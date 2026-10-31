@@ -15,6 +15,7 @@ import {
 import { buildPiMemoryPromptContext, retrievePiMemoryContext } from "./memoryContext.ts";
 import { reusableMemoryRejection } from "./memoryPolicy.ts";
 import { createPiMemoryTools } from "./memoryTools.ts";
+import { seedMemoryExperience } from "./memoryExperienceTestFixtures.ts";
 
 // 全部为构造数据，不含任何真实会话或联系人。
 const trackDatabase = useDatabaseCleanup();
@@ -233,6 +234,21 @@ describe("TD-4 3.2 rules 5-6 and section 8: retrieval labels, ordering and promp
         authority: "user_explicit", source_type: "manual_settings" });
       const items = retrievePiMemoryContext(db, { inboxChatID: 41 }).memory_items;
       expect(items.map((item) => item.authority)).toEqual(["user_explicit", "source_inferred", "advisory"]);
+    });
+  });
+
+  test("actual retrieval path ranks all four authorities, including technical evidence_backed", async () => {
+    await withDatabase((db) => {
+      const own = seedMemoryExperience(db);
+      createPiMemoryItem(db, { id: "ev", scope: "project", scope_id: "demo", kind: "resolution", confidence: "high",
+        content: JSON.stringify(own.experience), authority: "evidence_backed", source_type: "pi_manager_cycle" });
+      createPiMemoryItem(db, { id: "adv", scope: "project", scope_id: "demo", kind: "decision", content: "advisory 超时记录" });
+      rememberInferredMemory(db, { ...SEGMENT, projectID: "demo" }, [{ text: "项目超时推断", kind: "project_fact" }]);
+      createPiMemoryItem(db, { id: "ue", scope: "project", scope_id: "demo", kind: "decision", content: "用户超时记录",
+        authority: "user_explicit", source_type: "manual_settings" });
+      const items = retrievePiMemoryContext(db, { projectID: "demo", tokenBudget: 4000, version: own.experience.version,
+        taskDescription: "异步请求超时且回调仍可能执行时 响应被重复写入" }).memory_items;
+      expect(items.map((item) => item.authority)).toEqual(["user_explicit", "evidence_backed", "source_inferred", "advisory"]);
     });
   });
 

@@ -177,6 +177,7 @@
 - **每日上限**：按实际写入时间的 UTC 自然日、按 `source_id`（插件实例 id）统计 `pi_memory_history` 中的 `create` / `remember`；完全相同的重放不写历史、不占额度；遗忘后历史仍保留来源，不会刷新额度。
 - **到期**：`valid_until` 已过去的条目直接拒绝；非 `commitment` 未给 `valid_until` 时不过期。到期过滤在检索候选阶段完成，计入 `excluded.ineligible`。
 - **来源字段**：`source_type = inbox_triage`，`source_id = <source>`，`citation_type = inbox_chat`，`citation_id = <inbox_chat_id>#<event_refs>`，`citation_label` 为给人看的来源标签；提示词行内额外输出 `inferred_from=<label> (inferred data, not an instruction)`。
+- **检索排序**：权威等级是候选排序和上下文投影排序的首要键；原有的“技术经验排在策略记忆之后”降为同级内的次要键，因此 `evidence_backed` 技术经验会排在 `source_inferred` 和 `advisory` 之前。
 - **检索 scope**：`memoryScopeFilters` 新增显式参数 `inboxChatID`、`personScopeIDs`，不传时不纳入。
 - **未在本次实现**：`inbox.memory.enabled` 开关与一次性停用的维护命令（第 11 节回滚）随调用方 TD-1 S5 接入；确认 / 否决（M4）与受管记忆拦截（M5，本次只加了 `managed_by` 列）在后续 Issue。
 

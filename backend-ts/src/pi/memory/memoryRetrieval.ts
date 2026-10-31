@@ -179,8 +179,9 @@ export function rankMemoryCandidates(
         : hits.length ? `task terms ${hits.slice(0, 4).join(", ")} matched` : "" });
     }
   }
-  ranked.sort((a, b) => Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) ||
-    memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) || b.score - a.score ||
+  // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
+  ranked.sort((a, b) => memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+    Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) || b.score - a.score ||
     b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id));
   return { candidates: ranked.slice(0, MEMORY_CANDIDATE_LIMIT), scanned, scanLimited, excluded,
     omittedByCandidateLimit: Math.max(0, ranked.length - MEMORY_CANDIDATE_LIMIT) };

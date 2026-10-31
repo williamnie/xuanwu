@@ -169,8 +169,9 @@ export function rawMemoryContextItems(
 ): PiMemoryContextItem[] {
   const seen = new Set<string>();
   let technicalCount = 0;
-  return ranked.sort((a, b) => Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) ||
-    memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+  // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
+  return ranked.sort((a, b) => memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+    Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) ||
     b.score - a.score || memoryOrder(a.item, b.item)).flatMap(({ item, reason }) => {
     if (seen.has(item.id)) return [];
     seen.add(item.id);
