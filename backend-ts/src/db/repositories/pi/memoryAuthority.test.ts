@@ -28,6 +28,12 @@ test("source_inferred is preserved on read/write and is never normalized to user
   expect(memoryAuthorityRank("source_inferred")).toBeLessThan(memoryAuthorityRank("advisory"));
 });
 
+test("authority rank orders user_explicit > evidence_backed > source_inferred > advisory", () => {
+  const shuffled = ["advisory", "source_inferred", "user_explicit", "evidence_backed"];
+  expect(shuffled.sort((a, b) => memoryAuthorityRank(a) - memoryAuthorityRank(b)))
+    .toEqual(["user_explicit", "evidence_backed", "source_inferred", "advisory"]);
+});
+
 test("person and inbox_chat scopes map to memory_type=source", () => {
   expect(normalizeCreate({ ...ROW, memory_type: "", scope: "person" }).memory_type).toBe("source");
   expect(normalizeCreate({ ...ROW, memory_type: "", scope: "inbox_chat" }).memory_type).toBe("source");
