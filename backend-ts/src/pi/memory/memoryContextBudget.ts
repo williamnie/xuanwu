@@ -72,8 +72,8 @@ export function scopeKey(input: { scope: string; scopeId?: string }): string {
 
 export function scopeRank(item: PiMemoryItem): number {
   if (item.scope === "issue") return 0;
-  if (item.scope === "inbox") return 1;
-  if (item.scope === "source") return 2;
+  if (item.scope === "inbox" || item.scope === "inbox_chat") return 1;
+  if (item.scope === "source" || item.scope === "person") return 2;
   if (item.scope === "skill") return 3;
   if (item.scope === "conversation") return 4;
   if (item.scope === "session") return 5;

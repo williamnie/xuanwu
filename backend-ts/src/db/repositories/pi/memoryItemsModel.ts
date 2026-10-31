@@ -11,7 +11,17 @@ export const PI_MEMORY_TYPES = ["user", "project", "inbox", "source", "skill"] a
 
 export const PI_MEMORY_LAYERS = ["ephemeral", "working", "long_term"] as const;
 
-export const PI_MEMORY_AUTHORITIES = ["advisory", "user_explicit", "evidence_backed"] as const;
+export const PI_MEMORY_AUTHORITIES = ["advisory", "user_explicit", "evidence_backed", "source_inferred"] as const;
+
+/** TD-4：检索排序 user_explicit > evidence_backed > source_inferred > advisory。 */
+export function memoryAuthorityRank(authority: string): number {
+  switch (authority) {
+    case "user_explicit": return 0;
+    case "evidence_backed": return 1;
+    case "source_inferred": return 2;
+    default: return 3;
+  }
+}
 
 export function normalizeCreate(input: PiMemoryItemInput): PiMemoryItem {
   const scope = cleanString(input.scope);
@@ -33,6 +43,8 @@ export function normalizeCreate(input: PiMemoryItemInput): PiMemoryItem {
     memory_key: cleanString(input.memory_key) || cleanString(input.id),
     occurrence_count: positiveInteger(input.occurrence_count, 1),
     last_seen_at: cleanString(input.last_seen_at),
+    expires_at: cleanString(input.expires_at),
+    managed_by: cleanString(input.managed_by),
     revision: 1, created_at: "", updated_at: ""
   };
 }
@@ -50,6 +62,8 @@ export function normalizeUpdate(input: PiMemoryItemInput): PiMemoryItemInput {
   if (hasPatchValue(input, "memory_key")) output.memory_key = cleanString(input.memory_key);
   if (hasPatchValue(input, "occurrence_count")) output.occurrence_count = positiveInteger(input.occurrence_count, 1);
   if (hasPatchValue(input, "last_seen_at")) output.last_seen_at = cleanString(input.last_seen_at);
+  if (hasPatchValue(input, "expires_at")) output.expires_at = cleanString(input.expires_at);
+  if (hasPatchValue(input, "managed_by")) output.managed_by = cleanString(input.managed_by);
   return output;
 }
 
@@ -77,6 +91,8 @@ export function mapPiMemoryItem(row: Record<string, unknown>): PiMemoryItem {
     memory_key: optionalString(row.memory_key) || id,
     occurrence_count: integerValue(row.occurrence_count, "pi_memory_items.occurrence_count"),
     last_seen_at: optionalString(row.last_seen_at) || updatedAt,
+    expires_at: optionalString(row.expires_at),
+    managed_by: optionalString(row.managed_by),
     revision: integerValue(row.revision, "pi_memory_items.revision"),
     created_at: requiredString(row.created_at, "pi_memory_items.created_at"),
     updated_at: updatedAt
@@ -117,6 +133,7 @@ function memoryTypeForScope(scope: string): PiMemoryType {
   if (scope === "inbox") return "inbox";
   if (scope === "source") return "source";
   if (scope === "skill") return "skill";
+  if (scope === "person" || scope === "inbox_chat") return "source";
   return "user";
 }
 

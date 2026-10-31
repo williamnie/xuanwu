@@ -21,8 +21,14 @@ const REUSABLE_MEMORY_KINDS = [
   "constraint"
 ] as const;
 
+// TD-4 4.1：只有 Inbox 分拣写入的 source_inferred 记忆能用这四种 kind，且它们不能用上面的 7 种。
+export const INBOX_INFERRED_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
+export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
+export const INBOX_TRIAGE_SOURCE = "inbox_triage";
+
 type ReusableMemoryKind = (typeof REUSABLE_MEMORY_KINDS)[number];
 type ReusableMemoryWrite = {
+  authority?: string;
   confidence?: string;
   content: string;
   evidenceRef?: string;
@@ -57,6 +63,8 @@ export function containsSensitiveMemoryContent(content: string): boolean {
 
 export function reusableMemoryRejection(input: ReusableMemoryWrite): string | undefined {
   if (cleanString(input.content) === "") return "memory content is required";
+  if (cleanString(input.source) === INBOX_TRIAGE_SOURCE) return inboxTriageMemoryRejection(input);
+  if (cleanString(input.authority) === "source_inferred") return "only inbox_triage can write source_inferred memory";
   if (!isReusableMemoryKind(input.kind)) return "memory kind is not reusable";
   if (!validMemoryKey(input.memoryKey)) return "memory_key must be a stable lowercase identifier";
   if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
@@ -77,7 +85,25 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
 
 export function retrievableMemoryKind(kind: string): boolean {
   const normalized = cleanString(kind).toLowerCase();
-  return isReusableMemoryKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
+  return isReusableMemoryKind(normalized) || isInboxInferredKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
+}
+
+export function isInboxInferredKind(kind: string): kind is InboxInferredKind {
+  return (INBOX_INFERRED_KINDS as readonly string[]).includes(cleanString(kind));
+}
+
+// TD-4 第 10 节：Inbox 分拣是唯一不经审批写长期记忆的外部来源，只能写 source_inferred。
+function inboxTriageMemoryRejection(input: ReusableMemoryWrite): string | undefined {
+  if (cleanString(input.authority) !== "source_inferred") return "inbox_triage memory authority must be source_inferred";
+  if (!isInboxInferredKind(input.kind)) return "inbox_triage memory kind must be person_fact, project_fact, commitment or episode";
+  // memory_key 由引擎生成（inferredMemory.ts），模型不能自选 key 去撞已有记忆。
+  if (!INBOX_INFERRED_KEY_PATTERN.test(cleanString(input.memoryKey)) || !cleanString(input.memoryKey).startsWith(`inbox.${input.kind}.`)) {
+    return "inbox_triage memory_key must be engine-generated";
+  }
+  if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
+  if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
+  if (transientStatusSnapshot(input.content)) return "current Work/Run/Issue status snapshots are not memory";
+  return undefined;
 }
 
 export function retrievableMemoryContent(kind: string, content: string): boolean {
@@ -130,6 +156,7 @@ function normalChatSource(source: string | undefined): boolean {
   return ["feishu_runner_chat", "telegram_runner_chat", "runner_chat"].includes(cleanString(source));
 }
 
+const INBOX_INFERRED_KEY_PATTERN = /^inbox\.(?:person_fact|project_fact|commitment|episode)\.[a-f0-9]{12}\.[a-f0-9]{16}$/;
 const EXPERIENCE_MEMORY_KINDS = new Set(["debugging_pattern", "resolution"]);
 const LEGACY_REUSABLE_KINDS = new Set([
   "preference", "project_policy", "project_policy_memory", "skill_policy", "source_project_hint"

@@ -1,4 +1,5 @@
 import { guardianInboxActiveIndexMigration } from "./094_guardian_inbox_active_index.ts";
+import { piMemoryInferredMigration } from "./095_pi_memory_inferred.ts";
 import { remoteRunsMigration } from "./093_remote_runs.ts";
 import { remoteNodesMigration } from "./092_remote_nodes.ts";
 import { hotPathReadIndexesMigration } from "./091_hot_path_read_indexes.ts";
@@ -192,4 +193,5 @@ export const migrations = [
   remoteNodesMigration,
   remoteRunsMigration,
   guardianInboxActiveIndexMigration,
+  piMemoryInferredMigration,
 ];

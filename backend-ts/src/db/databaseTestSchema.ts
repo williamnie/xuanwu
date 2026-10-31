@@ -52,7 +52,7 @@ export const MIGRATIONS = words(`
   083_attention_action_recent_index 084_supervisor_natural_instructions 085_runtime_read_indexes
   086_github_issue_cases 087_pi_memory_history 088_pi_memory_reflections 089_runtime_activity_indexes
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
-  094_guardian_inbox_active_index
+  094_guardian_inbox_active_index 095_pi_memory_inferred
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -72,6 +72,7 @@ export const COLUMNS: Record<string, string[]> = {
   pi_reports: words("delegation_id heartbeat_id issue_ids_json since_at source status until_at"),
   pi_memory_items: words(`
     citation_id citation_label citation_type citation_url authority authorized_at authorized_by layer memory_type
+    expires_at managed_by
   `),
   event_summary_projection_compact: words(`
     event_type_ref event_created_at payload_ref project_ref run_ref source_event_id source_sha256

@@ -32,6 +32,7 @@ import {
   normalizeUpdate,
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
+import { INBOX_TRIAGE_SOURCE, isInboxInferredKind } from "../../../pi/memory/memoryPolicy.ts";
 
 export { listPiMemoryHistory } from "./memoryHistory.ts";
 
@@ -42,6 +43,8 @@ export type PiMemoryItem = {
   disabled: number; memory_type: PiMemoryType; layer: PiMemoryLayer;
   authority: PiMemoryAuthority; authorized_by: string; authorized_at: string;
   memory_key: string; occurrence_count: number; last_seen_at: string;
+  // TD-4：expires_at 为空表示不过期；managed_by 为空表示非受管记忆。
+  expires_at: string; managed_by: string;
   citation_type: string; citation_id: string; citation_label: string; citation_url: string;
   revision: number; created_at: string; updated_at: string;
 };
@@ -67,13 +70,13 @@ const TABLE = "pi_memory_items";
 const COLUMNS = `id, scope, scope_id, kind, content, source_type, source_id,
   confidence, pinned, disabled, memory_type, layer, citation_type, citation_id,
   citation_label, citation_url, authority, authorized_by, authorized_at,
-  memory_key, occurrence_count, last_seen_at, created_at, updated_at, revision`;
+  memory_key, occurrence_count, last_seen_at, expires_at, managed_by, created_at, updated_at, revision`;
 
 const UPDATE_COLUMNS = [
   "scope", "scope_id", "kind", "content", "source_type", "source_id",
   "confidence", "pinned", "disabled", "memory_type", "layer", "citation_type",
   "citation_id", "citation_label", "citation_url", "authority", "authorized_by", "authorized_at",
-  "memory_key", "occurrence_count", "last_seen_at"
+  "memory_key", "occurrence_count", "last_seen_at", "expires_at", "managed_by"
 ] as const;
 
 export function createPiMemoryItem(db: RunnerDatabase, input: PiMemoryItemInput): PiMemoryItem {
@@ -82,6 +85,7 @@ export function createPiMemoryItem(db: RunnerDatabase, input: PiMemoryItemInput)
 
 function createMemory(db: RunnerDatabase, input: PiMemoryItemInput): PiMemoryItem {
   const record = normalizeCreate(input);
+  assertInferredMemoryWrite(record);
   if (memorySuppression(db, record.scope, record.scope_id, record.memory_key)) {
     throw new PiMemoryWriteError("memory is suppressed; explicit user re-enable required");
   }
@@ -90,13 +94,13 @@ function createMemory(db: RunnerDatabase, input: PiMemoryItemInput): PiMemoryIte
   const revision = db.sqlite.query<{ revision: number }, [string]>(
     "select coalesce(max(revision), 0) + 1 as revision from pi_memory_history where memory_id=?"
   ).get(record.id)!.revision;
-  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (${COLUMNS.split(",").map(() => "?").join(", ")})`,
     [record.id, record.scope, record.scope_id, record.kind, record.content, record.source_type,
       record.source_id, record.confidence, record.pinned, record.disabled, record.memory_type,
       record.layer, record.citation_type, record.citation_id, record.citation_label,
       record.citation_url, record.authority, record.authorized_by, record.authorized_at,
       record.memory_key, record.occurrence_count,
-      record.last_seen_at || timestamp, timestamp, timestamp, revision]);
+      record.last_seen_at || timestamp, record.expires_at, record.managed_by, timestamp, timestamp, revision]);
   const item = mustGetPiMemoryItem(db, record.id);
   recordMemoryHistory(db, item, "create");
   recordMemoryReceipt(db, item);
@@ -126,6 +130,7 @@ export function rememberPiMemoryItem(
       if (options.reenable) clearMemorySuppression(db, { scope, scope_id: scopeID, memory_key: memoryKey });
       return createMemory(db, { ...input, disabled: 0, occurrence_count: 1 });
     }
+    assertInferredAuthorityStable(current, input);
     if (input.authority === "evidence_backed" && (current.authority === "user_explicit" ||
       ["user_preference", "project_preference", "preference", "constraint"].includes(current.kind))) {
       throw new PiMemoryWriteError("automatic experience cannot overwrite explicit user memory");
@@ -159,6 +164,7 @@ export function updatePiMemoryItem(
   return db.transaction(() => {
     const current = mustGetPiMemoryItem(db, id);
     assertMemoryRevision(current, options.expectedRevision);
+    if (hasPatchValue(input, "authority")) assertInferredAuthorityStable(current, input);
     const operation = hasPatchValue(input, "disabled")
       ? integerInput(input.disabled) ? "disable" : "enable" : "edit";
     return writeMemoryUpdate(db, current, input, operation, options);
@@ -226,6 +232,26 @@ export function deletePiMemoryItem(db: RunnerDatabase, id: string): boolean {
     db.sqlite.run("delete from pi_memory_receipts where memory_id=?", [id]);
     return deleteByID(db, TABLE, id);
   }).immediate();
+}
+
+// TD-4 3.2：source_inferred 只能由 inbox_triage 写入，且只能用推断 kind。
+function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority" | "source_type" | "kind">): void {
+  if (record.authority !== "source_inferred") return;
+  if (record.source_type !== INBOX_TRIAGE_SOURCE) throw new PiMemoryWriteError("source_inferred memory may only be written by inbox_triage");
+  if (!isInboxInferredKind(record.kind)) throw new PiMemoryWriteError("source_inferred memory kind must be person_fact, project_fact, commitment or episode");
+}
+
+// TD-4 3.2 第 3、4 条：推断不能覆盖其他权威；已有推断的 authority 不能被任何自动流程改写，
+// 升级为 user_explicit 只走用户确认接口（后续 M4）。
+function assertInferredAuthorityStable(current: PiMemoryItem, input: PiMemoryItemInput): void {
+  const incoming = cleanString(input.authority);
+  if (incoming === "source_inferred" && current.authority !== "source_inferred") {
+    throw new PiMemoryWriteError(`inferred memory cannot overwrite ${current.authority} memory`);
+  }
+  if (current.authority === "source_inferred" && incoming !== "" && incoming !== "source_inferred") {
+    throw new PiMemoryWriteError("source_inferred authority changes only through explicit user confirmation");
+  }
+  if (incoming === "source_inferred") assertInferredMemoryWrite({ ...current, ...normalizeUpdate(input) } as PiMemoryItem);
 }
 
 function mustGetPiMemoryItem(db: RunnerDatabase, id: string): PiMemoryItem {

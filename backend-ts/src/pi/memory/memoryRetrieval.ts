@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { parseMemoryExperience } from "./memoryExperience.ts";
+import { memoryAuthorityRank } from "../../db/repositories/pi/memoryItemsModel.ts";
 import { containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
 
 // 利用已有 scope 索引取有界窗口，不扫描 history、不建第二套索引或存储。
@@ -41,6 +42,11 @@ const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 export function technicalMemory(item: Pick<PiMemoryItem, "kind" | "authority"> & { content?: string }): boolean {
   return item.authority === "evidence_backed" || ["debugging_pattern", "resolution"].includes(item.kind) ||
     Boolean(item.content && parseMemoryExperience(item.content));
+}
+
+export function memoryExpired(item: Pick<PiMemoryItem, "expires_at">, nowISO = new Date().toISOString()): boolean {
+  const expiresAt = item.expires_at ? Date.parse(item.expires_at) : Number.NaN;
+  return Number.isFinite(expiresAt) && expiresAt <= Date.parse(nowISO);
 }
 
 function memoryTaskText(input: MemoryTaskContext): string {
@@ -129,6 +135,7 @@ export function rankMemoryCandidates(
   let scanned = 0;
   let scanLimited = false;
   const excluded = { ineligible: 0, version_mismatch: 0, applicability_mismatch: 0, unrelated: 0 };
+  const nowISO = new Date().toISOString();
   // 旧全局偏好曾用空 scope_id，仍按 runner 全局偏好读取。
   const windows = scopes.flatMap((scope) => scope.scope === "global" && (!scope.scopeId || scope.scopeId === "runner")
     ? [{ scope: "global", scopeId: "runner" }, { scope: "global", scopeId: "" }] : [scope]);
@@ -141,14 +148,15 @@ export function rankMemoryCandidates(
         case when length(m.content)<=${MAX_CONTENT_CHARS} then m.content else '' end as content,
         m.source_type, m.source_id, m.confidence, m.pinned, m.disabled, m.memory_type, m.layer,
         m.authority, m.authorized_by, m.authorized_at, m.memory_key, m.occurrence_count, m.last_seen_at,
-        m.citation_type, m.citation_id, m.citation_label, m.citation_url, m.revision, m.created_at, m.updated_at,
+        m.expires_at, m.managed_by, m.citation_type, m.citation_id, m.citation_label, m.citation_url, m.revision, m.created_at, m.updated_at,
         exists(select 1 from pi_memory_suppressions s where s.scope=m.scope and s.scope_id=m.scope_id and s.memory_key=m.memory_key) as suppressed
       from window w join pi_memory_items m on m.rowid=w.memory_rowid order by m.updated_at desc, m.rowid desc`)
       .all(scope.scope, scope.scopeId ?? "runner", MEMORY_SCAN_LIMIT + 1);
     scanLimited ||= pool.length > MEMORY_SCAN_LIMIT;
     scanned += Math.min(pool.length, MEMORY_SCAN_LIMIT);
     for (const item of pool.slice(0, MEMORY_SCAN_LIMIT)) {
-      if (item.disabled || item.suppressed || !item.content ||
+      // TD-4 第 6 节：到期记忆不进入检索，但仍保留给记忆页和整理流程。
+      if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
         !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
         containsSensitiveMemoryContent(item.content) || (input.kind && item.kind !== input.kind)) { excluded.ineligible++; continue; }
       const experience = parseMemoryExperience(item.content);
@@ -172,7 +180,7 @@ export function rankMemoryCandidates(
     }
   }
   ranked.sort((a, b) => Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) ||
-    Number(b.item.authority === "user_explicit") - Number(a.item.authority === "user_explicit") || b.score - a.score ||
+    memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) || b.score - a.score ||
     b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id));
   return { candidates: ranked.slice(0, MEMORY_CANDIDATE_LIMIT), scanned, scanLimited, excluded,
     omittedByCandidateLimit: Math.max(0, ranked.length - MEMORY_CANDIDATE_LIMIT) };

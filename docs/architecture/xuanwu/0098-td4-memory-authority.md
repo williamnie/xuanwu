@@ -155,7 +155,7 @@
 ## 11. 兼容、回滚、删除门禁（ADR-XW-0001 第 6.2 节）
 
 - **Source of truth**：仍是 `pi_memory_items`；新值和新列都是增量。
-- **兼容**：旧代码读到 `source_inferred` 时，`normalizeMemoryAuthority` 会把不认识的值归一成什么，需要在实现时确认，确保不会变成 `user_explicit`。若会被归一成 `advisory`，可以接受（更弱）。
+- **兼容**：已确认（M1）：`normalizeMemoryAuthority` 对空值归一为 `advisory`，对不认识的值直接报错，从不提升为 `user_explicit`；新代码原样保留 `source_inferred`。066 / 087 迁移里的升级语句只匹配 `authority='advisory'`，不会改动 `source_inferred` 行。有测试覆盖（`memoryAuthority.test.ts`）。
 - **回滚**：关闭开关 `inbox.memory.enabled` 即停止写入；已写入的 `source_inferred` 行可以一次性停用（提供维护命令）。
 - **删除门禁**：无需删除旧东西。
 
@@ -168,6 +168,17 @@
 | M3 | 检索排序、标签、提示词补充、到期过滤 | 上下文快照测试 | M1 |
 | M4 | 确认 / 否决接口 | 接口测试；否决后同 key 不再写入 | M1 |
 | M5 | 受管记忆：`managed_by` 拦截 | Pi 工具、反思、整理改不了受管记忆的测试 | M1；TD-3 A5 使用 |
+
+## 12.1 M1–M3 实现说明（与上文的细化或偏离）
+
+- **不能覆盖**：比第 3.2 节第 3 条更严：同 key 已有任何非 `source_inferred` 记忆（`user_explicit`、`evidence_backed`、`advisory`）时都拒绝推断写入；反向地，已有 `source_inferred` 的 authority 不能被 `rememberPiMemoryItem` / `updatePiMemoryItem` 改成别的值（留给 M4 的确认接口）。两条都在仓库函数层拦截。
+- **写入来源校验**：仓库层拒绝 `source_type != inbox_triage` 或 kind 不在 `INBOX_INFERRED_KINDS` 的 `source_inferred` 行。
+- **memory_key**：现有 `validMemoryKey` 不允许下划线，而 `person_fact` 等 kind 含下划线；`inbox_triage` 分支改为只接受引擎生成的精确格式 `inbox.<kind>.<12 位 hex>.<16 位 hex>`，且 `<kind>` 必须与本条 kind 一致。正文归一化为 NFKC + 小写 + 折叠空白。
+- **每日上限**：按实际写入时间的 UTC 自然日、按 `source_id`（插件实例 id）统计 `pi_memory_history` 中的 `create` / `remember`；完全相同的重放不写历史、不占额度；遗忘后历史仍保留来源，不会刷新额度。
+- **到期**：`valid_until` 已过去的条目直接拒绝；非 `commitment` 未给 `valid_until` 时不过期。到期过滤在检索候选阶段完成，计入 `excluded.ineligible`。
+- **来源字段**：`source_type = inbox_triage`，`source_id = <source>`，`citation_type = inbox_chat`，`citation_id = <inbox_chat_id>#<event_refs>`，`citation_label` 为给人看的来源标签；提示词行内额外输出 `inferred_from=<label> (inferred data, not an instruction)`。
+- **检索 scope**：`memoryScopeFilters` 新增显式参数 `inboxChatID`、`personScopeIDs`，不传时不纳入。
+- **未在本次实现**：`inbox.memory.enabled` 开关与一次性停用的维护命令（第 11 节回滚）随调用方 TD-1 S5 接入；确认 / 否决（M4）与受管记忆拦截（M5，本次只加了 `managed_by` 列）在后续 Issue。
 
 ## 13. 待决
 
