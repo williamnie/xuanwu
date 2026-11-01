@@ -3,7 +3,7 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/compat
 import { getAutomationTrigger, listAutomations } from "../../db/repositories/automations.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { listIssues } from "../../db/repositories/issues.ts";
-import { getPiMemoryItem, listPiActions, listPiMemoryItems, updatePiPersona } from "../../db/repositories/pi.ts";
+import { getPiMemoryItem, listPiActions, listPiMemoryItems, savePiSoul } from "../../db/repositories/pi.ts";
 import { EventBus } from "../../events/bus.ts";
 import { createPiRuntimeSession, PI_RUNNER_CHAT_ACTIONS } from "./piRuntime.ts";
 import { createDefaultRouter } from "../server.ts";
@@ -13,12 +13,10 @@ import type { TestFixture } from "./piRuntimeSmoke.testFixture.ts";
 
 export function registerKeepsPersonaFinalInControlledCases(testScope: TestFixture) {
   const { openFixtureDatabase, fauxPi, SMOKE_PROVIDER, EXECUTABLE, runnerChat, collectEventTypes, agentRecord, projectRecord } = testScope;
-  test("keeps Persona final in controlled Chat runtime and strips it plus optional resources from internal profiles", async () => {
+  test("keeps Soul final in controlled Chat runtime and strips it plus optional resources from internal profiles", async () => {
       const database = await openFixtureDatabase();
       writeFauxModelsConfig(database, SMOKE_PROVIDER);
-      updatePiPersona(database, { expected_revision: 0, enabled: 1 }, {
-        actor: "runtime-smoke", reason: "controlled canary", requestedAt: new Date().toISOString()
-      });
+      savePiSoul(database, { content: "## 它是谁\n- 名字：阿青\n", expected_revision: 0 }, { actor: "runtime-smoke" });
       const chat = await createPiRuntimeSession(database, {
         agent: agentRecord(),
         channelContext: "CHANNEL_RUNTIME_SENTINEL",
@@ -30,18 +28,18 @@ export function registerKeepsPersonaFinalInControlledCases(testScope: TestFixtur
       chat.dispose();
       expect(chatPrompt).toContain("Controlled Supervisor resource summary:");
       expect(chatPrompt).toContain("CHANNEL_RUNTIME_SENTINEL");
-      expect(chatPrompt.match(/Chat presentation profile:/g)).toHaveLength(1);
+      expect(chatPrompt.match(/## Soul（用户写的人格与偏好）/g)).toHaveLength(1);
       expect(chatPrompt.indexOf("Controlled Supervisor resource summary:")).toBeLessThan(
-        chatPrompt.indexOf("Chat presentation profile:")
+        chatPrompt.indexOf("## Soul（用户写的人格与偏好）")
       );
-      const afterPersona = chatPrompt.slice(chatPrompt.indexOf("Chat presentation profile:"));
-      expect(afterPersona).toContain("Prefer natural language otherwise.");
+      const afterPersona = chatPrompt.slice(chatPrompt.indexOf("## Soul（用户写的人格与偏好）"));
+      expect(afterPersona).toContain("- 名字：阿青");
       expect(afterPersona).toContain("Current date:");
       expect(afterPersona).not.toContain("Supervisor commitment context");
       expect(afterPersona).not.toContain("Reusable Supervisor memory");
       expect(afterPersona).not.toContain("Agent-specific Supervisor behavior");
   
-      for (const profile of ["acceptance", "recovery", "notification"] as const) {
+      for (const profile of ["acceptance", "recovery"] as const) {
         const runtime = await createPiRuntimeSession(database, {
           agent: agentRecord(),
           conversationID: `controlled-${profile}`,
@@ -52,11 +50,27 @@ export function registerKeepsPersonaFinalInControlledCases(testScope: TestFixtur
         const tools = runtime.session.getActiveToolNames();
         runtime.dispose();
         expect(prompt).toContain(`Runtime prompt profile: ${profile}`);
-        expect(prompt).not.toContain("Chat presentation profile:");
+        expect(prompt).not.toContain("## Soul（用户写的人格与偏好）");
         expect(prompt).not.toContain("CHANNEL_RUNTIME_SENTINEL");
         expect(prompt).not.toContain("Relevant Skill Metadata:");
-        if (profile === "notification") expect(tools).toEqual([]);
-        else expect(tools.length).toBeGreaterThan(0);
+        expect(tools.length).toBeGreaterThan(0);
+      }
+      // 通知与简报是无工具会话，读 Soul 全文。
+      for (const profile of ["notification", "brief"] as const) {
+        const runtime = await createPiRuntimeSession(database, {
+          agent: agentRecord(),
+          conversationID: `controlled-${profile}`,
+          promptProfile: profile,
+          project: projectRecord("demo")
+        });
+        const prompt = runtime.session.systemPrompt;
+        const tools = runtime.session.getActiveToolNames();
+        runtime.dispose();
+        expect(prompt).toContain(`Runtime prompt profile: ${profile}`);
+        expect(prompt.match(/## Soul（用户写的人格与偏好）/g)).toHaveLength(1);
+        expect(prompt).not.toContain("CHANNEL_RUNTIME_SENTINEL");
+        expect(prompt).not.toContain("Relevant Skill Metadata:");
+        expect(tools).toEqual([]);
       }
     });
   

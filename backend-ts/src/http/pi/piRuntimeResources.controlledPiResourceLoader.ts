@@ -5,7 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import type { SmokeRuntime } from "../../spikes/piSmokeSupport.ts";
 import type { RuntimeSessionInput } from "./piRuntime.ts";
 import type { ControlledPiResourceOptions, PiRuntimeResourceSnapshot, AllowedRoot, PiRuntimeResourceDiagnostic, ResourcePackage, ResourceExtensionPaths, Discovery, ResourceType, ResourcePathEntry } from "./piRuntimeResources.model.ts";
-import { splitFinalPersonaPrompt, coreOnlyLoader, resourcePromptSummary, safeMessage, notAllowedDiagnostic, publicPath } from "./piRuntimeResources.piManifest.ts";
+import { splitFinalSoulPrompt, coreOnlyLoader, resourcePromptSummary, safeMessage, notAllowedDiagnostic, publicPath } from "./piRuntimeResources.piManifest.ts";
 import { discoverResources, sortedDiagnostics, sdkDiagnostic, resourceDiagnostic, namedPaths, sortedNames, normalizeID, sanitizeExtensions } from "./piRuntimeResources.discoverResources.ts";
 import { pathAllowed } from "./piRuntimeResources.validExtensionFile.ts";
 
@@ -28,7 +28,7 @@ export class ControlledPiResourceLoader implements ResourceLoader {
   private readonly promptParts: { base: string; final: string };
 
   constructor(private readonly sdk: SmokeRuntime, private readonly options: ControlledPiResourceOptions) {
-    this.promptParts = splitFinalPersonaPrompt(options.systemPrompt);
+    this.promptParts = splitFinalSoulPrompt(options.systemPrompt);
     this.active = coreOnlyLoader(sdk, this.promptParts.base);
   }
 

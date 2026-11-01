@@ -6,7 +6,8 @@ export const PI_RUNTIME_PROMPT_PROFILES = [
   "memory_reflection",
   "recovery",
   "manager_cycle",
-  "notification"
+  "notification",
+  "brief"
 ] as const;
 
 export type PiRuntimePromptProfile = typeof PI_RUNTIME_PROMPT_PROFILES[number];

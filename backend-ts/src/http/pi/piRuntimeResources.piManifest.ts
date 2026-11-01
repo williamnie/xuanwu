@@ -2,6 +2,7 @@ import type { ResourceLoader } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { PI_SOUL_PROMPT_HEADER } from "../../pi/soul/soul.ts";
 import type { SmokeRuntime } from "../../spikes/piSmokeSupport.ts";
 import { cleanString, unique } from "../../util/values.ts";
 import type { PiRuntimeResourceDiagnostic, ResourcePackage, PiPackageManifest, PiRuntimeResourceSnapshot, ResourceType, AllowedRoot } from "./piRuntimeResources.model.ts";
@@ -18,8 +19,9 @@ export const MAX_EXTENSION_BYTES = 512 * 1024;
 
 export const SUMMARY_ITEM_LIMIT = 16;
 
-export function splitFinalPersonaPrompt(systemPrompt: string): { base: string; final: string } {
-  const header = "Chat presentation profile:";
+/** 把末尾的 Soul 段（TD-7）切出来，由受控资源加载器放在所有资源摘要之后。 */
+export function splitFinalSoulPrompt(systemPrompt: string): { base: string; final: string } {
+  const header = PI_SOUL_PROMPT_HEADER;
   const marker = `\n${header}`;
   const index = systemPrompt.lastIndexOf(marker);
   if (index >= 0) return { base: systemPrompt.slice(0, index), final: systemPrompt.slice(index + 1) };

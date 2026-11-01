@@ -13,57 +13,44 @@ const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
 
 describe("Bun PI settings API", () => {
-  test("updates Persona with Supervisor settings atomically and returns a safe prompt summary", async () => {
+  test("retires Persona writes with 410, keeps read-only deprecated data, and summarizes Soul without its text", async () => {
     const database = await openFixtureDatabase();
     const router = createDefaultRouter({ database });
     const initial = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
     expect(await initial.json()).toMatchObject({
-      persona: { enabled: 0, language_mode: "system", revision: 0, verbosity: "adaptive" }
+      persona: { enabled: 0, language_mode: "system", revision: 0, verbosity: "adaptive", deprecated: true, replaced_by: "/api/pi/soul" }
     });
 
-    const updated = await request(router, "/api/pi/supervisor", "PATCH", {
-      name: "Xuanwu Persona Canary",
-      persona: {
-        expected_revision: 0,
-        enabled: true,
-        personality: "自然可靠",
-        communication_style: "先说结论",
-        verbosity: "concise",
-        language_mode: "follow_user"
-      }
+    const retired = await request(router, "/api/pi/supervisor", "PATCH", {
+      name: "must-not-apply",
+      persona: { expected_revision: 0, enabled: true, personality: "自然可靠" }
     });
-    expect(updated.status).toBe(200);
-    expect(await updated.json()).toMatchObject({
-      name: "Xuanwu Persona Canary",
-      persona: { enabled: 1, revision: 1, verbosity: "concise", language_mode: "follow_user" }
-    });
+    expect(retired.status).toBe(410);
+    expect(await retired.json()).toMatchObject({ message: expect.stringContaining("Soul") });
+    const afterRetired = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
+    expect(await afterRetired.json()).toMatchObject({ name: "Xuanwu Supervisor", persona: { enabled: 0, revision: 0 } });
 
+    const renamed = await request(router, "/api/pi/supervisor", "PATCH", { name: "Xuanwu Canary" });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toMatchObject({ name: "Xuanwu Canary", persona: { deprecated: true } });
+
+    const saved = await request(router, "/api/pi/soul", "PUT", {
+      content: "## 它是谁\n- 名字：阿青\n\n## 关于我\n- 做数据平台\n",
+      expected_revision: 0
+    });
+    expect(saved.status).toBe(200);
     const summary = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor/runtime-prompt`));
     const summaryText = await summary.text();
-    expect(summaryText).not.toContain("自然可靠");
-    expect(summaryText).not.toContain("先说结论");
+    expect(summaryText).not.toContain("做数据平台");
     expect(JSON.parse(summaryText)).toMatchObject({
       runtime_prompt_summary: {
-        profiles: ["chat", "acceptance", "memory_reflection", "recovery", "manager_cycle", "notification"],
-        persona_configured: true,
-        persona_enabled: true,
-        persona_revision: 1,
-        persona_chars: 8,
-        persona_profiles: ["chat", "notification.message"],
-        language_mode: "follow_user"
+        profiles: ["chat", "acceptance", "memory_reflection", "recovery", "manager_cycle", "notification", "brief"],
+        soul_configured: true,
+        soul_revision: 1,
+        soul_profiles: ["chat", "notification", "brief"],
+        soul_triage_sections: [{ title: "关于我", found: true }, { title: "我在意的", found: false }],
+        language_mode: "system"
       }
-    });
-
-    const conflict = await request(router, "/api/pi/supervisor", "PATCH", {
-      name: "must-roll-back",
-      persona: { expected_revision: 0, enabled: false }
-    });
-    expect(conflict.status).toBe(409);
-    expect(await conflict.json()).toMatchObject({ message: expect.stringContaining("persona revision conflict") });
-    const afterConflict = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
-    expect(await afterConflict.json()).toMatchObject({
-      name: "Xuanwu Persona Canary",
-      persona: { enabled: 1, revision: 1 }
     });
   });
 

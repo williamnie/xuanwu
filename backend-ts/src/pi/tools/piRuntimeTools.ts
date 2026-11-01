@@ -198,7 +198,7 @@ function selectedToolNames(
   available: Set<string>,
   registry: AssistantTool[]
 ): Set<string> {
-  if (selection.promptProfile === "notification") return new Set();
+  if (selection.promptProfile === "notification" || selection.promptProfile === "brief") return new Set();
   if (selection.promptProfile === "chat" && selection.chatToolMode === "legacy_full") {
     return new Set(available);
   }
@@ -215,7 +215,7 @@ function selectedToolNames(
 
 function runtimeToolProfile(selection: PiRuntimeToolSelection): PiRuntimeToolProfile {
   if (selection.promptProfile === "chat") return selection.chatToolMode === "review" ? "review" : "chat";
-  if (selection.promptProfile === "notification" || selection.promptProfile === "memory_reflection") throw new Error("notification profile has no runtime tools");
+  if (selection.promptProfile === "notification" || selection.promptProfile === "brief" || selection.promptProfile === "memory_reflection") throw new Error(`${selection.promptProfile} profile has no runtime tools`);
   return selection.promptProfile;
 }
 

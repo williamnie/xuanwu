@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { PI_SOUL_PROMPT_HEADER } from "../../pi/soul/soul.ts";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -84,14 +85,16 @@ export function registerKeepsConfirmedProjectGlobalMemoryCases(testScope: TestFi
           assembled_estimated_tokens: estimatedTokens(prompt),
           planning_estimated_tokens: estimatedTokens(ISSUE_PLANNING_POLICY),
           role_chars: role.length,
-          role_estimated_tokens: estimatedTokens(role)
+          role_estimated_tokens: estimatedTokens(role),
+          // TD-7：Soul 是用户写的内容（另有 10,000 字上限），不计入固定开销预算。
+          soul_estimated_tokens: prompt.includes(PI_SOUL_PROMPT_HEADER) ? estimatedTokens(prompt.slice(prompt.indexOf(PI_SOUL_PROMPT_HEADER))) : 0
         };
   
         expect(benchmark).toMatchSnapshot();
         expect(benchmark.role_estimated_tokens).toBeLessThanOrEqual(1_000);
         // 保留原有提示词预算，另列共享规范和内部工具适配的固定开销。
         expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_000);
-        expect(benchmark.assembled_estimated_tokens - benchmark.planning_estimated_tokens).toBeLessThanOrEqual(6_500);
+        expect(benchmark.assembled_estimated_tokens - benchmark.planning_estimated_tokens - benchmark.soul_estimated_tokens).toBeLessThanOrEqual(6_500);
       });
     });
 }

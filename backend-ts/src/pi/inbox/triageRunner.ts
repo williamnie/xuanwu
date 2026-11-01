@@ -12,6 +12,8 @@ import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositorie
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { InboxTriageHandler, InboxTriageJob, InboxTriageOutcome } from "./inboxScheduler.ts";
 import { applyTriageDecisions, planPrefilterSkip, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
+import { getPiSoul } from "../../db/repositories/pi/soul.ts";
+import { soulTriageSummary } from "../soul/soul.ts";
 import { buildTriageContext, saveTriageContextSnapshot, type TriageContextOptions, type TriageSelfProfile } from "./triageContext.ts";
 import { triagePromptVersion, triageSystemPrompt } from "./triagePrompt.ts";
 import { PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
@@ -76,7 +78,7 @@ export async function runInboxTriage(
   const clock = options.now ?? (() => new Date());
   const rules = options.rules ?? (options.dataDir ? readTriageRules(options.dataDir) : { compiled: "", hash: "" });
   const promptVersion = triagePromptVersion(rules.hash);
-  const self = typeof options.self === "function" ? options.self(job) : options.self;
+  const self = withSoulSummary(db, typeof options.self === "function" ? options.self(job) : options.self);
   const context = buildTriageContext(db, job, {
     self, rules: rules.compiled, timeZone: options.timeZone, now: clock(), budgets: options.budgets
   });
@@ -168,6 +170,13 @@ export async function runInboxTriage(
     try { await options.onProposalsCreated(proposalIds); } catch { /* 自动执行失败时提案仍等用户确认 */ }
   }
   return { status: "applied", runId: run.id, plan };
+}
+
+/** TD-7：调用方没给 Soul 摘要时，从 `pi_soul` 确定性提取两节（未保存过 Soul 时默认模板两节都是占位，结果为空）。 */
+function withSoulSummary(db: RunnerDatabase, self: TriageSelfProfile | undefined): TriageSelfProfile | undefined {
+  if (self?.soulSummary !== undefined) return self;
+  const soulSummary = soulTriageSummary(getPiSoul(db).content);
+  return soulSummary === "" ? self : { ...self, soulSummary };
 }
 
 /** 把 runner 包装成调度器处理器。 */

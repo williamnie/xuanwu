@@ -2,7 +2,8 @@ import { PI_MANAGER_ROLE } from "../../agents/roles.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { ensureDefaultPiAgent } from "../../db/defaultPiAgent.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
-import { createPiConversation, getPiAgent, getPiConversation, getPiPersona, getPiSupervisor, listPiConversations, type PiAgent, type PiConversation } from "../../db/repositories/pi.ts";
+import { chatLanguageMode } from "../../i18n/chatLanguageMode.ts";
+import { createPiConversation, getPiAgent, getPiConversation, getPiSupervisor, listPiConversations, type PiAgent, type PiConversation } from "../../db/repositories/pi.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import { piConversationDetail } from "./piConversationTranscript.ts";
@@ -112,8 +113,7 @@ export function conversationOutputLanguage(
 ): AppLanguage | undefined {
   const explicit = cleanString(requested);
   if (explicit !== "") return parseAppLanguage(explicit);
-  const persona = getPiPersona(db);
-  if (persona?.enabled !== 1 || persona.language_mode !== "follow_user") return undefined;
+  if (chatLanguageMode(db) !== "follow_user") return undefined;
   return inferAppLanguageFromText(userPrompt, appLanguage(db));
 }
 

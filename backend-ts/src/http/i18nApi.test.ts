@@ -21,7 +21,12 @@ describe("i18n API", () => {
     try {
       const router = createDefaultRouter({ database });
       const initial = await router.handle(new Request(`${BASE_URL}/api/i18n`));
-      expect(await initial.json()).toEqual({ language: "zh-CN", supported_languages: ["zh-CN", "en-US"] });
+      expect(await initial.json()).toEqual({
+        language: "zh-CN",
+        supported_languages: ["zh-CN", "en-US"],
+        chat_language_mode: "system",
+        supported_chat_language_modes: ["system", "follow_user"]
+      });
 
       const saved = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
         method: "PUT",
@@ -77,9 +82,19 @@ describe("i18n API", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "en-US" })
       }));
+      // TD-7：persona 的 language_mode 不再生效，改由系统设置 chat.language_mode 决定。
       updatePiPersona(database, { enabled: 1, expected_revision: 0, language_mode: "follow_user" }, {
         actor: "test", reason: "conversation language", requestedAt: new Date().toISOString()
       });
+      expect(conversationOutputLanguage(database, undefined, "帮我看看这个任务")).toBeUndefined();
+      const mode = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ chat_language_mode: "follow_user" })
+      }));
+      expect(await mode.json()).toMatchObject({ language: "en-US", chat_language_mode: "follow_user" });
+      const chatPrompt = buildPiRuntimeSystemPrompt({ agent: agentRecord(), conversationID: "follow-user", promptProfile: "chat" }, database);
+      expect(chatPrompt).toContain("For final Chat prose only, follow the language of the current user message.");
 
       expect(conversationOutputLanguage(database, undefined, "帮我看看这个任务")).toBe("zh-CN");
       expect(conversationOutputLanguage(database, "en-US", "帮我看看这个任务")).toBe("en-US");
@@ -100,8 +115,14 @@ describe("i18n API", () => {
         body: JSON.stringify({ language: "fr-FR" })
       }));
       expect(response.status).toBe(400);
+      const badMode = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ language: "en-US", chat_language_mode: "always_english" })
+      }));
+      expect(badMode.status).toBe(400);
       const current = await router.handle(new Request(`${BASE_URL}/api/i18n`));
-      expect(await current.json()).toMatchObject({ language: "zh-CN" });
+      expect(await current.json()).toMatchObject({ language: "zh-CN", chat_language_mode: "system" });
     } finally {
       database.close();
       await rm(root, { recursive: true, force: true });

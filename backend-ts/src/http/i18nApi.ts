@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { APP_LANGUAGES, appLanguage, saveAppLanguage } from "../i18n/language.ts";
+import { CHAT_LANGUAGE_MODES, chatLanguageMode, saveChatLanguageMode } from "../i18n/chatLanguageMode.ts";
 import { HttpError, json, parseJsonBody } from "./errors.ts";
 import type { Router } from "./router.ts";
 
@@ -7,11 +8,16 @@ export function registerI18nRoutes(router: Router, context: { database: RunnerDa
   router.get("/api/i18n", () => json(languageResponse(context.database)));
   router.put("/api/i18n", async (request) => {
     const body = await parseJsonBody(request);
-    const language = body && typeof body === "object" && !Array.isArray(body)
-      ? (body as Record<string, unknown>).language
-      : undefined;
+    const input = body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+    if (input.language === undefined && input.chat_language_mode === undefined) {
+      throw new HttpError(400, "language or chat_language_mode is required");
+    }
     try {
-      saveAppLanguage(context.database, language);
+      context.database.transaction(() => {
+        if (input.language !== undefined) saveAppLanguage(context.database, input.language);
+        // TD-7：原 persona.language_mode，对话最终回复是否跟随用户消息语言。
+        if (input.chat_language_mode !== undefined) saveChatLanguageMode(context.database, input.chat_language_mode);
+      }).immediate();
     } catch (error) {
       throw new HttpError(400, error instanceof Error ? error.message : "invalid language");
     }
@@ -22,6 +28,8 @@ export function registerI18nRoutes(router: Router, context: { database: RunnerDa
 function languageResponse(db: RunnerDatabase): Record<string, unknown> {
   return {
     language: appLanguage(db),
-    supported_languages: APP_LANGUAGES
+    supported_languages: APP_LANGUAGES,
+    chat_language_mode: chatLanguageMode(db),
+    supported_chat_language_modes: CHAT_LANGUAGE_MODES
   };
 }

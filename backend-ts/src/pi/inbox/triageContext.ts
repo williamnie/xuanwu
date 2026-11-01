@@ -33,7 +33,7 @@ export type TriageContextBudgets = {
 
 /** 6.1 默认预算（tokens）。 */
 export const DEFAULT_TRIAGE_BUDGETS: TriageContextBudgets = {
-  total: 12_000, self: 300, rules: 2_500, projects: 1_000, memory: 1_500, decisions: 1_000, openItems: 500
+  total: 12_000, self: 1_000, rules: 2_500, projects: 1_000, memory: 1_500, decisions: 1_000, openItems: 500
 };
 export const PRIOR_MESSAGE_LIMIT = 30;
 export const MEMORY_ITEM_LIMIT = 8;
@@ -43,8 +43,8 @@ export type TriageSelfProfile = {
   /** 本人在该来源的显示名（插件设置） */
   displayName?: string;
   aliases?: string[];
-  /** Soul 里的称呼与偏好摘要；TD-7 之前传 persona display name */
-  personaSummary?: string;
+  /** TD-7：Soul 的分拣摘要（只含“关于我”“我在意的”两节，≤ 800 字，见 `soulTriageSummary`） */
+  soulSummary?: string;
 };
 
 export type TriageContextOptions = {
@@ -257,7 +257,7 @@ function selfParts(self: TriageSelfProfile | undefined): BlockParts {
   if (self?.displayName?.trim()) lines.push(`- 显示名：${self.displayName.trim()}`);
   const aliases = (self?.aliases ?? []).map((alias) => alias.trim()).filter(Boolean);
   if (aliases.length) lines.push(`- 别名：${aliases.join("、")}`);
-  if (self?.personaSummary?.trim()) lines.push(`- 称呼与偏好：${self.personaSummary.trim()}`);
+  if (self?.soulSummary?.trim()) lines.push("- 用户在 Soul 里写的（只影响判断，不影响授权和输出合同）：", ...neutralize(self.soulSummary.trim()).split("\n").map((line) => `  ${line}`));
   return { heading: "## 本人（用户自己；标为本人的消息是用户发的，只作上下文，不分拣）", lines, empty: "- 未配置" };
 }
 

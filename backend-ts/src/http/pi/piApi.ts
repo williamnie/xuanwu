@@ -8,13 +8,14 @@ import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import {
   deleteProjectPiSettings,
   getPiPersona,
+  getPiSoul,
   getPiSupervisor,
   getProjectPiSettings,
   listProjectPiSettings,
   updatePiSupervisor,
-  updatePiPersona,
-  PiPersonaRevisionConflictError,
 } from "../../db/repositories/pi.ts";
+import { chatLanguageMode } from "../../i18n/chatLanguageMode.ts";
+import { registerPiSoulRoutes } from "./piSoulApi.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import { registerPiActionProposalRoutes } from "./piActionProposalsApi.ts";
@@ -47,7 +48,7 @@ import { registerPiReportRoutes } from "./piReportsApi.ts";
 import { registerPiSourcePolicyRoutes } from "./piSourcePoliciesApi.ts";
 import { registerPiSkillRoutes } from "./piSkillsApi.ts";
 import { registerPiToolRegistryRoutes } from "./piToolRegistryApi.ts";
-import { piRuntimePromptSummary } from "./piRuntimePrompt.ts";
+import { piRuntimePromptSummary } from "./piRuntimePromptSummary.ts";
 import type { Router } from "../router.ts";
 import { bindProjectAutomaticTakeover } from "../../domain/project/automaticTakeover.ts";
 import { appLanguage } from "../../i18n/language.ts";
@@ -76,6 +77,7 @@ export function registerPiRoutes(router: Router, context: PiApiContext): void {
   router.get("/api/pi/supervisor", () => piSupervisorResponse(context));
   router.get("/api/pi/supervisor/runtime-prompt", () => piSupervisorPromptResponse(context));
   router.patch("/api/pi/supervisor", (request) => patchPiSupervisorResponse(context, request));
+  registerPiSoulRoutes(router, context);
   registerPiActionProposalRoutes(router, context);
   registerPiActivityRoutes(router, context);
   registerPiActionRoutes(router, context);
@@ -120,7 +122,8 @@ function piSupervisorPromptResponse(context: PiApiContext): Response {
     runtime_prompt_summary: piRuntimePromptSummary(
       agent,
       appLanguage(context.database),
-      getPiPersona(context.database)
+      getPiSoul(context.database),
+      chatLanguageMode(context.database)
     )
   });
 }
@@ -128,23 +131,22 @@ function piSupervisorPromptResponse(context: PiApiContext): Response {
 async function patchPiSupervisorResponse(context: PiApiContext, request: Request): Promise<Response> {
   ensureDefaultPiAgent(context.database);
   const raw = await parseObjectBody(request);
-  const persona = personaPatch(raw.persona);
+  // TD-7 第 7 节：persona 已退役，写接口直接 410，提示去 Soul 页面。
+  if (raw.persona !== undefined && raw.persona !== null) throw new HttpError(410, PERSONA_RETIRED_MESSAGE);
   const body = normalizeAgentInput(withoutPersona(raw));
   if (inputDisablesAgent(body)) assertAgentCanBeDisabled(context.database, DEFAULT_PI_AGENT_ID);
   return writeResponse(() => context.database.transaction(() => {
     updatePiSupervisor(context.database, body);
-    if (persona) updatePiPersona(context.database, persona, {
-      actor: request.headers.get("x-runner-actor") || "operator",
-      reason: request.headers.get("x-change-reason") || "Supervisor persona settings updated",
-      requestedAt: new Date().toISOString(),
-      source: "supervisor_settings_http"
-    });
     return supervisorSettings(context.database);
   }).immediate());
 }
 
+export const PERSONA_RETIRED_MESSAGE = "persona 已退役，请到 Soul 页面修改（PUT /api/pi/soul）；回复语言改用系统设置 chat_language_mode（PUT /api/i18n）";
+
+/** 兼容窗：persona 只读返回并标 `deprecated: true`；source of truth 为 Soul。 */
 function supervisorSettings(db: RunnerDatabase) {
-  return { ...requirePiSupervisor(db), persona: getPiPersona(db) };
+  const persona = getPiPersona(db);
+  return { ...requirePiSupervisor(db), persona: persona ? { ...persona, deprecated: true, replaced_by: "/api/pi/soul" } : null };
 }
 
 function requirePiSupervisor(db: RunnerDatabase) {
@@ -221,7 +223,6 @@ async function writeResponse(write: () => unknown | Promise<unknown>, status = 2
     return json(await write(), { status });
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    if (error instanceof PiPersonaRevisionConflictError) throw new HttpError(409, error.message);
     if (error instanceof Error) throw new HttpError(400, error.message);
     throw error;
   }
@@ -232,11 +233,6 @@ function withoutPersona(input: Record<string, unknown>): Record<string, unknown>
   return agent;
 }
 
-function personaPatch(value: unknown) {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "persona must be an object");
-  return value as Parameters<typeof updatePiPersona>[1];
-}
 
 async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
   try {

@@ -1,6 +1,6 @@
 # TD-7：Soul 替代 persona
 
-- 状态：Draft
+- 状态：U1–U4 已实施（前端 U5 另立 issue）
 - 日期：2026-10-31
 - 上游：ADR-XW-0098 第 3 节"Soul"一行（已定：Soul 替代 persona）、第 6 节
 - 参考：朱雀 `src/soul.ts`
@@ -134,6 +134,28 @@ create table if not exists pi_soul_history (
 | U5 | 前端 Soul 页面（TD-5） | — |
 | U6 | 删除门禁满足后清理 | 另立 issue |
 
-## 10. 待决
+## 10. 实施记录（U1–U4）
+
+| 位置 | 内容 |
+| --- | --- |
+| `db/schema/102_pi_soul.ts` | 建 `pi_soul`、`pi_soul_history`；`pi_soul` 为空且有 persona 行时一次性迁移（revision 1，`updated_by = migration:persona`），同时写 `chat.language_mode`（已有设置不覆盖） |
+| `pi/soul/soul.ts` | 默认模板、`compileSoul`、`soulPrompt`、`soulTriageSummary`、`soulTriageSectionStatus`、`soulDisplayName` |
+| `pi/soul/soulFromPersona.ts` | 第 6 节字段映射（纯函数） |
+| `db/repositories/pi/soul.ts` | 读、保存（`expected_revision`）、历史、回滚；审计事件 `pi_soul_updated` / `pi_soul_reverted` 只记长度与哈希 |
+| `http/pi/piSoulApi.ts` | 第 8 节五个接口；托管执行者写入 403 |
+| `i18n/chatLanguageMode.ts` | `chat.language_mode` 读写与对话固定规则里的语言语句 |
+
+与上文的偏离或补充（均已在本文或相关 TD 同步）：
+
+1. **数据块**：Soul 包在 `<xuanwu-soul>…</xuanwu-soul>` 里，块内 `xuanwu-` 按 TD-1 6.3 中和，固定说明在块前。对话中 Soul 段位于提示词最后（受控资源加载器按段标题 `## Soul（用户写的人格与偏好）` 把它放在资源摘要之后，替代原 persona 段的位置）。
+2. **分拣预算**：800 字中文约 800 tokens，TD-1 6.1 "本人"块预算从 300 调为 1,000（TD-1 已改）。调用方未传 `soulSummary` 时，分拣 runner 从 `pi_soul` 提取；默认模板两节都是占位，摘要为空。
+3. **简报**：新增 `brief` 提示词场景（无工具、不加载 Jev，固定规则 + 运行时上下文 + Soul 全文）；TD-6 的简报模块落地后直接使用。
+4. **通知**：`notificationPresentation` 不再读 persona；`communication_style`、`verbosity` 固定为默认值，措辞偏好由通知会话系统提示词里的 Soul 全文提供。显示名优先取 Soul"它是谁 · 名字"（与默认名"玄武"不同时），否则沿用 supervisor 名称规则。
+5. **`chat.language_mode` 的入口**：`GET/PUT /api/i18n` 增加 `chat_language_mode`（`system` / `follow_user`）。迁移规则：persona `enabled = 1` 且 `language_mode = follow_user` 才是 `follow_user`，与迁移前行为一致。
+6. **全新安装**：迁移时还没有 persona 行，不写 `pi_soul`；读取返回默认模板、`revision = 0`、`is_default = true`，第一次保存用 `expected_revision = 0`。
+7. **兼容窗**：`GET /api/pi/supervisor` 的 `persona` 带 `deprecated: true`、`replaced_by: "/api/pi/soul"`；`PATCH /api/pi/supervisor` 带 `persona` 返回 410（不带时照常改 supervisor）。`/api/pi/supervisor/runtime-prompt` 的 `persona_*` 摘要字段换成 `soul_*`（只给 revision、长度、两节是否取到，不回显正文）。`personaPrompt.ts` 已无引用，按第 7 节删除门禁再删。
+8. **提示词体积基线**：固定开销预算不计 Soul 段（用户内容，另有 10,000 字上限），快照里单列 `soul_estimated_tokens`。
+
+## 11. 待决
 
 - [ ] 是否允许 Pi 提议修改 Soul（一种永远要问用户的动作），第一版不做。

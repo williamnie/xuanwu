@@ -1,3 +1,7 @@
+/**
+ * 已退役（TD-7）：Soul 替代 persona，运行时不再引用本文件。
+ * 兼容窗内保留，删除门禁满足后与 PersonaSettingsPanel、persona 接口一起删除（TD-7 第 7 节）。
+ */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiPersona, type PiPersona } from "../../db/repositories/pi.ts";
 
