@@ -1,0 +1,209 @@
+/**
+ * TD-2 6.2：来源插件 send 作为 outbox 的一个投递目标，不新增写路径。
+ *
+ * - 入队只接受 ADR-0064 OutboundEnvelope：带 action_id、idempotency_key、action_gate_ref，
+ *   authority 必须是 `human_approval`（TD-0 D6：第一版不开放自动发送）。
+ * - 投递：认领（CAS）→ 再校验信封 → 调插件 send：
+ *   - 已发出：标 sent，回执 provider_message_ref 存 provider_request_ref，并给已入库的回声补标 xuanwu_sent；
+ *   - 没发出去：按 outbox 现有重试（首次 + 最多 2 次），幂等键不变；
+ *   - 结果未知（退出码 3、超时）：标 unknown，进 Attention，**绝不重发**，由用户确认。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { claimSyncOutboxSending, markSyncOutboxFailed, markSyncOutboxRetry, markSyncOutboxSent } from "../../db/repositories/imReplyOutboxDispatch.ts";
+import type { SyncOutboxRecord } from "../../db/repositories/imReplyOutboxTypes.ts";
+import { markExternalEventXuanwuSent } from "../../db/repositories/inbox/inboxEvents.ts";
+import { listPiGuardianAlerts, resolvePiGuardianAlert, upsertPiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
+import {
+  enqueueSourcePluginSendRow, getSourcePluginSend, listDispatchableSourcePluginSends, listSourcePluginSendsByStatus, markSourcePluginSendUnknown,
+  resolveSourcePluginSendUnknown
+} from "../../db/repositories/sourcePluginOutbox.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
+import { validateOutboundEnvelope, type OutboundEnvelope } from "../channelConnectorContracts.ts";
+import { SendNotStarted, sendRequestError, type SendOutcome, type SendRequest } from "./pluginActions.ts";
+
+export const SOURCE_PLUGIN_SEND_OPERATION = "message.send";
+export const SOURCE_PLUGIN_SEND_UNKNOWN_ALERT = "source_plugin_send_unknown";
+
+export type SourcePluginSender = (source: string, request: SendRequest) => Promise<SendOutcome>;
+
+/** 构造一条代发信封；调用方（Action Gate 批准后）提供批准引用与幂等键。 */
+export function buildSourcePluginSendEnvelope(input: {
+  source: string;
+  replyTarget: Record<string, unknown>;
+  text: string;
+  quoteRef?: string;
+  actionId: string;
+  actionGateRef: string;
+  idempotencyKey: string;
+  correlationId?: string;
+  occurredAt?: string;
+}): OutboundEnvelope {
+  return {
+    audit: {
+      action_id: input.actionId,
+      correlation_id: input.correlationId ?? input.actionId,
+      event_ref: `source-plugin-send:${input.source}:${input.idempotencyKey}`,
+      idempotency_key: input.idempotencyKey,
+      occurred_at: input.occurredAt ?? new Date().toISOString()
+    },
+    authorization: { action_gate_ref: input.actionGateRef, authority: "human_approval", decision: "allow" },
+    connector_id: input.source,
+    idempotency_key: input.idempotencyKey,
+    operation: SOURCE_PLUGIN_SEND_OPERATION,
+    payload: { reply_target: input.replyTarget, text: input.text, ...(input.quoteRef ? { quote_ref: input.quoteRef } : {}) },
+    target: `source-plugin:${input.source}`
+  };
+}
+
+/** 校验信封并转成插件 send 的 stdin；返回错误列表或请求。 */
+export function sendRequestFromEnvelope(value: unknown, source?: string): { ok: true; request: SendRequest } | { ok: false; errors: string[] } {
+  const conformance = validateOutboundEnvelope(value);
+  if (!conformance.ok) return { ok: false, errors: conformance.errors };
+  const envelope = value as OutboundEnvelope;
+  const errors: string[] = [];
+  if (envelope.authorization.authority !== "human_approval") errors.push("source plugin send requires human_approval authority");
+  if (envelope.operation !== SOURCE_PLUGIN_SEND_OPERATION) errors.push(`operation must be ${SOURCE_PLUGIN_SEND_OPERATION}`);
+  if (envelope.idempotency_key !== envelope.audit.idempotency_key) errors.push("idempotency_key must match audit.idempotency_key");
+  if (source !== undefined && envelope.connector_id !== source) errors.push("connector_id does not match outbox source");
+  const payload = envelope.payload;
+  const request: SendRequest = {
+    idempotency_key: envelope.idempotency_key,
+    reply_target: payload.reply_target as Record<string, unknown>,
+    text: typeof payload.text === "string" ? payload.text : "",
+    quote_ref: typeof payload.quote_ref === "string" ? payload.quote_ref : undefined
+  };
+  const requestError = sendRequestError(request);
+  if (requestError !== "") errors.push(requestError);
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, request };
+}
+
+export class SourcePluginSendRejected extends Error {
+  constructor(readonly errors: string[]) {
+    super(`source plugin send rejected: ${errors.join("; ")}`);
+  }
+}
+
+/** 入队：不合格的信封直接拒绝；同一幂等键重复入队返回已有行。 */
+export function enqueueSourcePluginSend(db: RunnerDatabase, envelope: OutboundEnvelope, input: { createdBy?: string; now?: Date } = {}): {
+  record: SyncOutboxRecord; created: boolean;
+} {
+  const checked = sendRequestFromEnvelope(envelope);
+  if (!checked.ok) throw new SourcePluginSendRejected(checked.errors);
+  return enqueueSourcePluginSendRow(db, {
+    source: envelope.connector_id,
+    dedupeKey: envelope.idempotency_key,
+    content: checked.request.text,
+    payloadJson: JSON.stringify(envelope),
+    correlationId: envelope.audit.correlation_id,
+    approvalRef: envelope.authorization.action_gate_ref,
+    createdBy: input.createdBy
+  }, input.now);
+}
+
+export type SourcePluginDispatchResult = { processed: number; sent: number; retry: number; failed: number; unknown: number; skipped: number };
+
+export async function dispatchSourcePluginOutbox(options: {
+  db: RunnerDatabase;
+  send: SourcePluginSender;
+  now?: () => Date;
+  limit?: number;
+  source?: string;
+}): Promise<SourcePluginDispatchResult> {
+  const now = options.now ?? (() => new Date());
+  const result: SourcePluginDispatchResult = { processed: 0, sent: 0, retry: 0, failed: 0, unknown: 0, skipped: 0 };
+  for (const candidate of listDispatchableSourcePluginSends(options.db, { now: now(), limit: options.limit, source: options.source })) {
+    const claimed = claimSyncOutboxSending(options.db, candidate.id, now());
+    if (!claimed) { result.skipped += 1; continue; }
+    result.processed += 1;
+    await deliverOne(options.db, claimed, options.send, now, result);
+  }
+  return result;
+}
+
+async function deliverOne(
+  db: RunnerDatabase, row: SyncOutboxRecord, send: SourcePluginSender, now: () => Date, result: SourcePluginDispatchResult
+): Promise<void> {
+  let envelope: unknown;
+  try {
+    envelope = JSON.parse(row.payload_json);
+  } catch {
+    envelope = null;
+  }
+  const checked = sendRequestFromEnvelope(envelope, row.source);
+  if (!checked.ok) {
+    markSyncOutboxFailed(db, row.id, { error: `invalid outbound envelope: ${checked.errors.join("; ")}`, timestamp: now() });
+    result.failed += 1;
+    return;
+  }
+  let outcome: SendOutcome;
+  try {
+    outcome = await send(row.source, checked.request);
+  } catch (error) {
+    // 调用插件之前的错误（插件未运行、设置无法解析）走 send 外层；进程已起之后的异常一律算结果未知。
+    outcome = error instanceof SendNotStarted
+      ? { kind: "failed", reason: error.message }
+      : { kind: "unknown", reason: `send threw: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const at = now();
+  switch (outcome.kind) {
+    case "sent": {
+      markSyncOutboxSent(db, row.id, { providerRequestRef: outcome.providerMessageRef, resultJson: JSON.stringify({ provider_message_ref: outcome.providerMessageRef }), timestamp: at });
+      markExternalEventXuanwuSent(db, row.source, outcome.providerMessageRef);
+      result.sent += 1;
+      return;
+    }
+    case "failed": {
+      const next = markSyncOutboxRetry(db, row.id, { error: redactSensitiveText(outcome.reason), timestamp: at });
+      if (next.status === "failed") result.failed += 1;
+      else result.retry += 1;
+      return;
+    }
+    case "unknown":
+      markUnknown(db, row, outcome.reason, at);
+      result.unknown += 1;
+  }
+}
+
+function markUnknown(db: RunnerDatabase, row: SyncOutboxRecord, rawReason: string, at: Date): void {
+  const reason = redactSensitiveText(rawReason);
+  const alert = upsertPiGuardianAlert(db, {
+    alert_type: SOURCE_PLUGIN_SEND_UNKNOWN_ALERT,
+    run_group_id: unknownAlertGroup(row.id),
+    severity: "high",
+    message: `来源插件 ${row.source} 代发结果未知，未自动重发，请确认消息是否已发出`,
+    evidence_json: JSON.stringify({ outbox_id: row.id, source: row.source, idempotency_key: row.dedupe_key, reason, text_preview: row.content.slice(0, 200) })
+  });
+  markSourcePluginSendUnknown(db, row.id, { error: reason, attentionRef: `pi_guardian_alerts:${alert.id}`, now: at });
+}
+
+/**
+ * 宿主在投递中途退出时，行会停在 sending：插件可能已经发出，按结果未知处理（进 Attention，不重发）。
+ * 只在运行时启动、尚未开始投递时调用。返回处理条数。
+ */
+export function recoverInterruptedSourcePluginSends(db: RunnerDatabase, now = new Date()): number {
+  const rows = listSourcePluginSendsByStatus(db, "sending");
+  for (const row of rows) markUnknown(db, row, "host stopped while send was in flight", now);
+  return rows.length;
+}
+
+/**
+ * 用户确认结果未知的代发：`sent` 标已发出（可附消息 id 用于回声标记），`not_sent` 标失败。
+ * 两者都不会自动重发；同时关闭对应的 Attention。
+ */
+export function confirmSourcePluginSend(
+  db: RunnerDatabase, outboxId: number, outcome: "sent" | "not_sent", input: { providerRef?: string; actor?: string; now?: Date } = {}
+): boolean {
+  const row = getSourcePluginSend(db, outboxId);
+  if (!row || row.status !== "unknown") return false;
+  const changed = resolveSourcePluginSendUnknown(db, outboxId, outcome, input);
+  if (!changed) return false;
+  if (outcome === "sent" && input.providerRef) markExternalEventXuanwuSent(db, row.source, input.providerRef);
+  for (const alert of listPiGuardianAlerts(db, { alertType: SOURCE_PLUGIN_SEND_UNKNOWN_ALERT, status: "open" })) {
+    if (alert.run_group_id === unknownAlertGroup(outboxId)) resolvePiGuardianAlert(db, alert.id);
+  }
+  return true;
+}
+
+function unknownAlertGroup(outboxId: number): string {
+  return `source-plugin-send:${outboxId}`;
+}

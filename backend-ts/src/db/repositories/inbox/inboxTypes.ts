@@ -14,6 +14,13 @@ export type InboxChatType = typeof INBOX_CHAT_TYPES[number];
 export const INBOX_EVENT_STATUSES = ["", "pending", "covered", "context", "dropped"] as const;
 export type InboxEventStatus = typeof INBOX_EVENT_STATUSES[number];
 
+/**
+ * external_events.origin（TD-2 5.4 / 6.1）：'' = 插件实时推送；`history` = history 读回（含断档补拉）；
+ * `xuanwu_sent` = 玄武经插件 send 代发的消息被渠道推回（影子评测不把它当作用户本人回复）。
+ */
+export const INBOX_EVENT_ORIGINS = ["", "history", "xuanwu_sent"] as const;
+export type InboxEventOrigin = typeof INBOX_EVENT_ORIGINS[number];
+
 export function inboxTierOverride(value: unknown): InboxTierOverride {
   if (value === "" || value === undefined || value === null) return "";
   if (INBOX_TIERS.includes(value as InboxTier)) return value as InboxTier;

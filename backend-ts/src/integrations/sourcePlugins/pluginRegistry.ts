@@ -136,6 +136,11 @@ export class PluginRegistry {
     updateSourcePlugin(this.db, id, { health });
   }
 
+  /** TD-2 7.4 断档区间（gap_json）。 */
+  saveGaps(id: string, gaps: unknown[]): void {
+    updateSourcePlugin(this.db, id, { gaps });
+  }
+
   private audit(id: string, action: string, actor = "user", payload: Record<string, unknown> = {}): void {
     createPiActionEvent(this.db, {
       action_id: `source-plugin:${id}:${crypto.randomUUID()}`,

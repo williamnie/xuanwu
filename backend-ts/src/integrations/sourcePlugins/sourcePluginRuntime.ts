@@ -2,6 +2,7 @@
  * 来源插件运行时装配：PluginCatalog + PluginRegistry + 每个已启用实例一个 PluginSupervisor。
  * 只在 core 进程里运行（`runtime/core.startup.ts`）。第一版只有 LocalPluginHost（host = local）；
  * host = node:<id> 的实例要等 NodePluginHost（TD-2 P6），此处跳过并记诊断。
+ * 另负责 TD-2 第 6 节：history 读取入口，以及插件代发 outbox 的投递循环（结果未知绝不重发）。
  */
 import { join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -11,8 +12,11 @@ import type { PluginHealthSnapshot } from "./pluginHealth.ts";
 import { PluginRegistry } from "./pluginRegistry.ts";
 import { PluginSupervisor, type PluginSupervisorOptions } from "./pluginSupervisor.ts";
 import { LocalPluginHost, type PluginHost } from "./localPluginHost.ts";
+import { SendNotStarted, type HistoryRequest, type HistoryResult, type SendOutcome, type SendRequest } from "./pluginActions.ts";
+import { dispatchSourcePluginOutbox, recoverInterruptedSourcePluginSends, type SourcePluginDispatchResult } from "./pluginOutbox.ts";
 
 export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
+export const OUTBOX_INTERVAL_MS = 5_000;
 
 export type SourcePluginRuntimeOptions = {
   db: RunnerDatabase;
@@ -23,6 +27,8 @@ export type SourcePluginRuntimeOptions = {
   resolveSecret?: (ref: string) => string;
   supervisor?: Partial<PluginSupervisorOptions>;
   log?: (event: Record<string, unknown>) => void;
+  /** 代发 outbox 的投递间隔；0 = 不自动投递（测试里手动调 dispatchOutbox） */
+  outboxIntervalMs?: number;
 };
 
 export class SourcePluginRuntime {
@@ -31,6 +37,8 @@ export class SourcePluginRuntime {
   private readonly supervisors = new Map<string, PluginSupervisor>();
   private readonly host: PluginHost;
   private readonly log: (event: Record<string, unknown>) => void;
+  private outboxTimer: ReturnType<typeof setInterval> | null = null;
+  private dispatching: Promise<SourcePluginDispatchResult> | null = null;
 
   constructor(private readonly options: SourcePluginRuntimeOptions) {
     const roots = options.roots ?? defaultRoots(options.stateDir);
@@ -47,12 +55,21 @@ export class SourcePluginRuntime {
       return [] as string[];
     });
     if (upgraded.length > 0) this.log({ event: "source_plugins.upgraded", instances: upgraded });
+    const interrupted = recoverInterruptedSourcePluginSends(this.options.db);
+    if (interrupted > 0) this.log({ event: "source_plugins.send_interrupted", count: interrupted });
     for (const record of this.registry.list()) {
       if (record.enabled) await this.startInstance(record.id);
+    }
+    const interval = this.options.outboxIntervalMs ?? OUTBOX_INTERVAL_MS;
+    if (interval > 0 && !this.outboxTimer) {
+      this.outboxTimer = setInterval(() => { void this.dispatchOutbox(); }, interval);
     }
   }
 
   async stop(): Promise<void> {
+    if (this.outboxTimer) clearInterval(this.outboxTimer);
+    this.outboxTimer = null;
+    await this.dispatching?.catch(() => undefined);
     const all = [...this.supervisors.values()];
     this.supervisors.clear();
     await Promise.all(all.map((supervisor) => supervisor.stop()));
@@ -68,6 +85,32 @@ export class SourcePluginRuntime {
   async disable(id: string, actor?: string): Promise<void> {
     this.registry.setEnabled(id, false, actor);
     await this.stopInstance(id);
+  }
+
+  /** TD-2 6.1：按会话读历史（TD-1 组上文时用）。插件未运行或不支持时返回失败，调用方退回本地记录。 */
+  async history(id: string, request: HistoryRequest): Promise<HistoryResult> {
+    const supervisor = this.supervisors.get(id);
+    if (!supervisor) {
+      return { ok: false, error: `source plugin ${id} is not running`, stored: 0, pending: 0, duplicates: 0, excluded: 0, invalid: 0, errors: 0 };
+    }
+    return supervisor.history(request);
+  }
+
+  /** 投递一轮代发 outbox。同一时间只跑一轮（认领 CAS 之外的进程内保护）。 */
+  dispatchOutbox(): Promise<SourcePluginDispatchResult> {
+    this.dispatching ??= dispatchSourcePluginOutbox({ db: this.options.db, send: (source, request) => this.send(source, request) })
+      .catch((error) => {
+        this.log({ event: "source_plugins.outbox_failed", error: String(error) });
+        return { processed: 0, sent: 0, retry: 0, failed: 0, unknown: 0, skipped: 0 };
+      })
+      .finally(() => { this.dispatching = null; });
+    return this.dispatching;
+  }
+
+  private send(source: string, request: SendRequest): Promise<SendOutcome> {
+    const supervisor = this.supervisors.get(source);
+    if (!supervisor) return Promise.reject(new SendNotStarted(`source plugin ${source} is not running`));
+    return supervisor.send(request);
   }
 
   supervisor(id: string): PluginSupervisor | undefined {

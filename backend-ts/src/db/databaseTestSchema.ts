@@ -53,6 +53,7 @@ export const MIGRATIONS = words(`
   086_github_issue_cases 087_pi_memory_history 088_pi_memory_reflections 089_runtime_activity_indexes
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
+  098_source_plugin_delivery
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -70,7 +71,7 @@ export const COLUMNS: Record<string, string[]> = {
   issue_runs: words("provider_session_id runtime_metadata_json git_base_revision"),
   cron_tasks: words("claim_token claim_started_at"),
   pi_reports: words("delegation_id heartbeat_id issue_ids_json since_at source status until_at"),
-  external_events: words("inbox_chat_id sender_key is_self inbox_status inbox_decision_id"),
+  external_events: words("inbox_chat_id sender_key is_self inbox_status inbox_decision_id origin"),
   pi_memory_items: words(`
     citation_id citation_label citation_type citation_url authority authorized_at authorized_by layer memory_type
     expires_at managed_by
@@ -131,7 +132,10 @@ export const INDEXES: Record<string, string[]> = {
   pi_issue_completion_watches: words("ux_pi_issue_completion_watches_active_key"),
   pi_issue_completion_watch_items: words("idx_pi_issue_completion_watch_items_issue"),
   automation_watches: words("idx_automation_watches_due ux_automation_watches_dedupe ux_automation_watches_legacy"),
-  sync_outbox: words("idx_sync_outbox_operation_dispatch ux_sync_outbox_tracker_dedupe"),
+  sync_outbox: words(`
+    idx_sync_outbox_operation_dispatch ux_sync_outbox_tracker_dedupe ux_sync_outbox_source_plugin_send_dedupe
+    idx_sync_outbox_provider_ref
+  `),
   feishu_conversation_state: words("idx_feishu_conversation_state_updated idx_feishu_conversation_state_project"),
   im_conversation_state: words("idx_im_conversation_state_updated"),
   im_interaction_bindings: words("idx_im_interaction_bindings_status"),

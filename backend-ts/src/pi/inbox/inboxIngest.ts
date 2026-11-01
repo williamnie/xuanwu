@@ -7,7 +7,7 @@ import { createExternalEvent, findExternalEventByDedupe } from "../../db/reposit
 import { upsertInboxChat, updateInboxChatActivity, type InboxChatActivityPatch, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { latestCounterpartSenderKey, setExternalEventInboxFields } from "../../db/repositories/inbox/inboxEvents.ts";
 import { findInboxPerson, upsertInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
-import type { InboxEventStatus, InboxTier } from "../../db/repositories/inbox/inboxTypes.ts";
+import type { InboxEventOrigin, InboxEventStatus, InboxTier } from "../../db/repositories/inbox/inboxTypes.ts";
 import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResolution } from "./inboxTier.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 
@@ -24,6 +24,13 @@ export type InboxIngestOptions = {
   maxWaitSec?: number;
   /** 计算 due_at 的时钟上限；插件时间超前时以此为准。回放可传入虚拟时钟。 */
   now?: Date;
+  /** TD-2 5.4 / 6.1：'' 实时推送；history 读回；xuanwu_sent 代发回声 */
+  origin?: InboxEventOrigin;
+  /**
+   * 是否允许标 pending。缺省时 origin = history 为 false（history 读回一律 context），其余为 true。
+   * 断档补拉（TD-2 7.4）显式传 true：补回的他人消息按档位进入分拣。
+   */
+  allowPending?: boolean;
 };
 
 export type InboxIngestResult =
@@ -34,6 +41,7 @@ export type InboxIngestResult =
     eventId: number;
     inboxChatId: number;
     inboxStatus: Extract<InboxEventStatus, "pending" | "context">;
+    origin: InboxEventOrigin;
     isSelf: boolean;
     /** 插件给 false、宿主按本人 ID 改为 true；调用方应记诊断 */
     selfCorrected: boolean;
@@ -97,9 +105,11 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
       url: event.url
     }
   }, now);
-  const inboxStatus: "pending" | "context" = tier.tier === "triage" && !self.isSelf ? "pending" : "context";
+  const origin = options.origin ?? "";
+  const allowPending = options.allowPending ?? origin !== "history";
+  const inboxStatus: "pending" | "context" = allowPending && tier.tier === "triage" && !self.isSelf ? "pending" : "context";
   setExternalEventInboxFields(db, stored.id, {
-    inbox_chat_id: chat.id, sender_key: event.sender.key, is_self: self.isSelf, inbox_status: inboxStatus
+    inbox_chat_id: chat.id, sender_key: event.sender.key, is_self: self.isSelf, inbox_status: inboxStatus, origin
   });
 
   const patch = nextChatActivity(chat, {
@@ -111,7 +121,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
   });
   updateInboxChatActivity(db, chat.id, patch, now);
   return {
-    status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus,
+    status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus, origin,
     isSelf: self.isSelf, selfCorrected: self.corrected, tier, chat: { ...chat, ...patch }
   };
 }

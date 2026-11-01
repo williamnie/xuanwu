@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { validateInboundEnvelope, type InboundEnvelope } from "../channelConnectorContracts.ts";
+import { isSourcePluginSentRef } from "../../db/repositories/sourcePluginOutbox.ts";
 import { ingestInboxEvent, type InboxIngestResult } from "../../pi/inbox/inboxIngest.ts";
 import type { PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
 import { validateSourceEventLine, type SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
@@ -22,6 +23,13 @@ export type SinkOutcome =
   /** 校验通过但入库失败（数据库错误等）；该事件没有落库 */
   | { kind: "error"; error: string };
 
+/**
+ * history 读回：origin = history，默认只当上下文。
+ * 断档补拉传 allowPending = true 与 pendingWindow：只有发生在断档区间内的消息可标 pending，
+ * 插件多返回的区间外旧消息仍只当上下文（避免把早已过去的消息送去分拣）。
+ */
+export type SinkIngestMode = { origin?: "" | "history"; allowPending?: boolean; pendingWindow?: { start: string; end: string } };
+
 export type SourceEventSinkOptions = {
   db: RunnerDatabase;
   /** 插件实例 id，即 Inbox 的 source */
@@ -35,7 +43,7 @@ export type SourceEventSinkOptions = {
 export class SourceEventSink {
   constructor(private readonly options: SourceEventSinkOptions) {}
 
-  handleLine(text: string): SinkOutcome {
+  handleLine(text: string, mode: SinkIngestMode = {}): SinkOutcome {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -49,20 +57,26 @@ export class SourceEventSink {
     if (line.type !== undefined && line.type !== "event") return { kind: "invalid", reason: "unknown_type" };
     const validation = validateSourceEventLine(line);
     if (!validation.ok) return { kind: "invalid", reason: validation.reason };
-    return this.ingest(validation.event);
+    return this.ingest(validation.event, mode);
   }
 
-  /** 已校验的事件入库（history 等其他路径也可复用）。 */
-  ingest(event: SourceEventLine): SinkOutcome {
+  /**
+   * 已校验的事件入库（history、断档补拉复用）。
+   * 回执里出现过的消息 id（玄武代发的回声）标 `origin = xuanwu_sent`，优先于 history。
+   */
+  ingest(event: SourceEventLine, mode: SinkIngestMode = {}): SinkOutcome {
     const envelope = toInboundEnvelope(this.options.source, event);
     const conformance = validateInboundEnvelope(envelope);
     if (!conformance.ok) return { kind: "invalid", reason: `envelope: ${conformance.errors.join("; ")}` };
     try {
+      const echo = isSourcePluginSentRef(this.options.db, this.options.source, event.id);
       const result = ingestInboxEvent(this.options.db, envelope.payload as unknown as SourceEventLine, {
         source: this.options.source,
         selfIds: this.options.selfIds(),
         pluginDefaultTiers: this.options.defaultTiers,
-        now: this.options.now?.()
+        now: this.options.now?.(),
+        origin: echo ? "xuanwu_sent" : mode.origin ?? "",
+        allowPending: (mode.allowPending ?? mode.origin !== "history") && inWindow(event.occurred_at, mode.pendingWindow)
       });
       return { kind: "event", result };
     } catch (error) {
@@ -104,4 +118,10 @@ function statusLine(line: Record<string, unknown>): SinkOutcome {
   }
   const detail = typeof line.detail === "string" ? line.detail.slice(0, 500) : "";
   return { kind: "status", state: state as PluginStatusState, detail };
+}
+
+function inWindow(occurredAt: string, window?: { start: string; end: string }): boolean {
+  if (!window) return true;
+  const at = Date.parse(occurredAt);
+  return at >= Date.parse(window.start) && at <= Date.parse(window.end);
 }

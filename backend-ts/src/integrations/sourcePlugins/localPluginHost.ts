@@ -23,6 +23,8 @@ export type PluginLaunch = {
   env: Record<string, string>;
   /** poll 不需要 stdin，启动后立即关闭；stream 保持打开，停止时先关 stdin */
   keepStdinOpen: boolean;
+  /** 一次性命令（history / send）：写入 stdin 后关闭；用户数据只经 stdin 传（TD-2 12 第 7 条） */
+  input?: string;
   onStdout(chunk: Buffer): void;
   onStderr(chunk: Buffer): void;
 };
@@ -77,7 +79,8 @@ class LocalPluginProcess implements PluginProcess {
     // 主进程退出后清理进程组里遗留的子进程，否则它们持有的管道会让 close 永远不来。
     child.on("exit", () => this.signalGroup("SIGKILL"));
     child.on("close", (code, signal) => this.finish({ code, signal }));
-    if (!spec.keepStdinOpen) child.stdin?.end();
+    if (spec.input !== undefined) child.stdin?.end(spec.input);
+    else if (!spec.keepStdinOpen) child.stdin?.end();
   }
 
   get pid(): number {

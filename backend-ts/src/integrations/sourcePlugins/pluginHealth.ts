@@ -4,7 +4,7 @@
  * - disabled：未启用
  * - failed：重启熔断、未授权、依赖缺失（需要人处理，不再自动重启）
  * - disconnected：stream 进程退出正在退避重启
- * - degraded：有无效行、超长行、限流丢弃、stderr 报错、入库失败，或 poll 最近一次失败
+ * - degraded：有无效行、超长行、限流丢弃、stderr 报错、入库失败，poll 最近一次失败，或 history / send / 断档补拉最近失败
  * - healthy：stream 进程在运行 / poll 最近一次成功，且没有降级条件
  *
  * stream 的降级条件在 DEGRADED_WINDOW_MS 内有效；poll 每次运行开始时清空。
@@ -13,7 +13,9 @@ import type { ConnectorHealth } from "../channelConnectorContracts.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
 export type PluginHealthState = ConnectorHealth["state"];
-export type PluginIssueKind = "invalid_line" | "oversize_line" | "rate_limited" | "stderr_error" | "ingest_error" | "run_failed";
+export type PluginIssueKind =
+  | "invalid_line" | "oversize_line" | "rate_limited" | "stderr_error" | "ingest_error" | "run_failed"
+  | "history_failed" | "send_failed" | "catch_up_failed";
 export type PluginFailReason = "circuit_open" | "auth_required" | "requires_missing" | "plugin_missing" | "start_failed";
 
 export const DEGRADED_WINDOW_MS = 10 * 60_000;

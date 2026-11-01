@@ -297,6 +297,23 @@ stream 插件在进程重启、节点离线期间会漏消息。按 `source.catc
 - 安装、升级、启停、设置的入口目前只有 `PluginRegistry` / `SourcePluginRuntime` 的函数，HTTP / 页面入口在 TD-5。启动时对已安装实例做版本同步（10 节升级规则），再启动已启用的 `host = local` 实例；`node:*` 实例跳过并记诊断（P6）。
 - `jsonl-file`：`poll`，间隔 60s；设置 `JSONL_FILE`（路径）、`JSONL_REPLAY_SPEED`（0 = 一次读完；> 0 时按相邻事件 `occurred_at` 间隔 / 倍速等待，单次上限 60s）、`JSONL_SELF_IDS`（`role = self_id`）。游标 `line:<已处理行数>`，文件变短时从头读；非 JSON 行写 stderr 后跳过，文件里 `type` 不是 event 的行忽略。
 
+### 7.6 实现补充（P4、P8 补定）
+
+实现位置：`pluginActions.ts`（history / send 一次性进程）、`pluginOutbox.ts`（outbox 入队与投递）、`pluginGaps.ts`（断档与补拉）、`db/repositories/sourcePluginOutbox.ts`，迁移 `098_source_plugin_delivery`。上文没写明、由实现补定的规则：
+
+- `external_events` 新增 `origin` 列：`''` 实时推送、`history` history 读回（含断档补拉）、`xuanwu_sent` 代发回声。回声与 history 同时成立时取 `xuanwu_sent`。
+- history / send 经 `PluginHost` 起进程（独立进程组，超时走停止序列，宽限 5s），请求只经 stdin。history 输出里的游标、状态行忽略；单次最多处理 1000 行。history、send、补拉失败分别记 `history_failed` / `send_failed` / `catch_up_failed`，进入 `degraded`。
+- outbox 复用 `sync_outbox`，`operation_kind = source_plugin_send`，`dedupe_key` = 信封 `idempotency_key`（同来源唯一，重复入队返回已有行），`payload_json` 存完整 `OutboundEnvelope`，`max_attempts = 3`（首次 + 2 次重试，冷却沿用 outbox 默认 10s）。入队和投递前都校验：ADR-0064 合同、`authority = human_approval`、`operation = message.send`、`connector_id` = 插件实例 id、`reply_target` 为对象、文本非空且 ≤ 2000 字。
+- send 结果分类（对 6.2 的细化）：退出码 0 → `sent`（`provider_request_ref` = 回执 `provider_message_ref`，可为空）；3 或超时 → `unknown`；**非宿主发起的信号终止也按 `unknown`**（进程可能已发出）；进程没能启动、插件未运行、无 send 能力 → 没发出去（可重试）；其他退出码 → 没发出去。
+- `unknown`：outbox 标 `unknown`（不可被认领），写 `pi_guardian_alerts`（`alert_type = source_plugin_send_unknown`，`run_group_id = source-plugin-send:<outbox id>`），`attention_ref` 指向该告警。用户经 `confirmSourcePluginSend` 确认为已发（可附消息 id 补标回声）或未发（标 `failed`），两者都不重发并关闭告警；要重发须走新的批准与幂等键。宿主在投递中途退出、行停在 `sending` 的，下次启动时同样转为 `unknown`。
+- 回声标记两条路径：事件入库时回执已存在 → 直接标 `xuanwu_sent`；回声先于回执入库 → 拿到回执后对同来源同 id 的事件补标。
+- 投递循环挂在 `SourcePluginRuntime`，默认每 5s 一轮，进程内同时只跑一轮；Action Gate 批准后生成信封并调用 `enqueueSourcePluginSend` 的入口在 TD-1 / TD-3 接入。
+- 断档：只对 stream 且 `catch_up ≠ cursor` 记录。进程任何退出（崩溃、停用、熔断）开区间，下次起进程闭区间；宿主异常退出时，若持久化健康仍为"运行中"，以那次快照时间为断开时间。`gap_json` 最多保留 50 条。
+- 补拉（`catch_up = history`）：重新起进程后等 30s（给插件连上的时间）再跑；会话为最近 7 天有消息的会话，按 `chat_key` 合并（同会话不同话题只拉一次），最近优先，上限 50 个，每次 `limit = 100`。窗口为 `[断开 − 60s, min(恢复 + 60s, 补拉时刻)]`，且不早于 7 天前（整段早于 7 天的区间直接视为补完）。
+- **对 7.4 的细化**：补回的他人消息**仍按档位**决定是否 `pending`（`context_only` 的群不会因补拉进入分拣），且只有 `occurred_at` 落在窗口内的才可标 `pending`，插件多返回的窗口外旧消息只当上下文。本人消息一律 `context`。
+- 补拉全部会话成功 → 删除该区间；有失败 → 保留并累计次数，下次重新起进程时重试，3 次后标 `abandoned`（只作提示）。`catch_up = none` 的区间只记不删，供 Inbox 页面提示。
+- 已知限制：单个会话在一个断档里超过 100 条只能补回最近 100 条（不翻页）；断档期间才出现的新会话补不回（不在"最近 7 天有消息"里）。
+
 ## 8. 插件宿主位置：本机或远程节点
 
 ### 8.1 为什么要支持节点
