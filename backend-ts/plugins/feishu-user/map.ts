@@ -4,6 +4,7 @@
  *
  * - 去掉机器人路径（`event consume … --as bot`、`+messages-reply --as bot`、「联系我」）：飞书机器人是玄武的原生 channel。
  * - 跳过你和机器人的单聊：那里的话是对玄武说的（对话入口），不能被这里当成本人消息或外部消息收进 Inbox。
+ *   单聊失败即关闭：确认对方是真人才收（见 ChatBook）。
  * - `chat.key` 一律用飞书 `chat_id`（单聊也是 oc_ 开头的会话 ID），绝不用发送方；`is_self` 按本人 open_id 判断。
  * - `reply_target` 只放会话 `chat_id`：以本人身份发回原会话。
  * - 时间认不出的消息丢弃（朱雀用当前时间顶上）。
@@ -162,27 +163,89 @@ function messagesOf(data: unknown): Json[] {
   return Array.isArray(messages) ? messages.map(obj) : [];
 }
 
-/** 你和机器人的单聊：按会话 ID（设置）或对方 open_id（lark-cli 的应用就是那个机器人时自动认出）。 */
-export function isBotChat(item: Json, identity: Pick<Identity, "botChats" | "botOpenIds">): boolean {
-  if (str(item.chat_type) !== "p2p") return false;
-  if (identity.botChats.includes(str(item.chat_id))) return true;
+/**
+ * 单聊分类账（TD-2 11.2）：哪些单聊已确认是和真人的（`peers`），哪些已确认是和机器人 / 应用的（`bots`）。
+ * 由 run.ts 持久化在插件自己的状态文件里，跨次运行累积。
+ *
+ * **失败即关闭**：飞书 open_id 按应用区分，玄武机器人与 lark-cli 不是同一个应用时，插件无法从 open_id 认出
+ * 玄武机器人。所以单聊不是"认不出机器人就当真人"，而是"确认是真人才收"：
+ *
+ * - `bots`：设置 `FEISHU_BOT_CHATS` 里的会话；对方 open_id 等于 lark-cli 应用自身机器人的会话；以及出现过
+ *   `sender_type` 为 `app` / `bot` 的发言的单聊（玄武机器人一回话就被认出）。整段跳过，永不输出。
+ * - `peers`：出现过对方（不是本人、`sender_type = user`）发言的单聊。机器人单聊里除了本人只有机器人，
+ *   不可能出现别的真人用户，所以这是正向确认。`bots` 优先于 `peers`。
+ * - 两者都不是的单聊（只有本人的发言，或发言缺 `sender_type`）：消息不输出（`unconfirmed_direct`），
+ *   等对方说话确认后再收；之前本人的话可经 history 读回当上下文。
+ */
+export type ChatBook = { bots: Set<string>; peers: Set<string> };
+
+export const CHAT_BOOK_MAX = 5000;
+
+export function emptyChatBook(): ChatBook {
+  return { bots: new Set(), peers: new Set() };
+}
+
+/** 状态文件内容 → 分类账；认不出的内容当空账（失败即关闭：只会少收，不会多收）。 */
+export function parseChatBook(raw: unknown): ChatBook {
+  const value = obj(raw);
+  const list = (items: unknown) => (Array.isArray(items) ? items.map(str).filter((id) => id.startsWith("oc_")) : []);
+  return { bots: new Set(list(value.bots)), peers: new Set(list(value.peers)) };
+}
+
+/** 分类账 → 状态文件内容；各保留最近 CHAT_BOOK_MAX 个（被挤掉的真人单聊要等对方再说话才重新确认）。 */
+export function serializeChatBook(book: ChatBook): { bots: string[]; peers: string[] } {
+  return { bots: [...book.bots].slice(-CHAT_BOOK_MAX), peers: [...book.peers].slice(-CHAT_BOOK_MAX) };
+}
+
+const BOT_SENDER_TYPES = new Set(["app", "bot"]);
+
+/** 用这一轮搜到的消息更新分类账（先于映射跑，同一轮里机器人的回话也能挡住本人更早的话）。 */
+export function learnDirectChats(items: readonly Json[], identity: Identity, book: ChatBook): void {
+  for (const item of items) {
+    if (str(item.chat_type) !== "p2p") continue;
+    const chatId = str(item.chat_id);
+    if (chatId === "") continue;
+    const partner = str(obj(item.chat_partner).open_id);
+    const sender = obj(item.sender);
+    const senderId = str(sender.id) || str(sender.open_id);
+    const senderType = str(sender.sender_type);
+    if (identity.botChats.includes(chatId) || (partner !== "" && identity.botOpenIds.includes(partner)) || BOT_SENDER_TYPES.has(senderType)
+      || (senderId !== "" && identity.botOpenIds.includes(senderId))) {
+      book.bots.add(chatId);
+      book.peers.delete(chatId);
+      continue;
+    }
+    if (senderType === "user" && senderId !== "" && !identity.selfIds.includes(senderId) && !book.bots.has(chatId)) {
+      book.peers.delete(chatId);
+      book.peers.add(chatId);
+    }
+  }
+}
+
+/** 单聊能否输出：`bot_chat`（机器人单聊）、`unconfirmed_direct`（还没确认是真人）或空串（可以）。 */
+export function directChatVerdict(item: Json, identity: Identity, book: ChatBook): "" | "bot_chat" | "unconfirmed_direct" {
+  if (str(item.chat_type) !== "p2p") return "";
+  const chatId = str(item.chat_id);
+  if (chatId === "") return ""; // 由映射按 missing_chat_id 丢弃
   const partner = str(obj(item.chat_partner).open_id);
-  return partner !== "" && identity.botOpenIds.includes(partner);
+  if (identity.botChats.includes(chatId) || (partner !== "" && identity.botOpenIds.includes(partner)) || book.bots.has(chatId)) return "bot_chat";
+  return book.peers.has(chatId) ? "" : "unconfirmed_direct";
 }
 
 export type MapResult = { kind: "event"; line: EventLine } | { kind: "skip"; reason: string };
 
 /**
- * `im +messages-search --as user` 的一条 → 5.1 事件行。机器人（sender_type 不是 user）发的消息跳过，
- * 包括玄武自己的机器人在群里说的话；和机器人的单聊整段跳过。
+ * `im +messages-search --as user` 的一条 → 5.1 事件行。只收 `sender_type = user` 的发言（缺字段也不收），
+ * 机器人 / 应用发的跳过，包括玄武自己的机器人在群里说的话；单聊按 `book` 判断（见 ChatBook）。
  */
-export function mapSearchItem(raw: unknown, identity: Identity, mentionsSelf: boolean): MapResult {
+export function mapSearchItem(raw: unknown, identity: Identity, mentionsSelf: boolean, book: ChatBook): MapResult {
   const item = obj(raw);
-  if (isBotChat(item, identity)) return { kind: "skip", reason: "bot_chat" };
+  const verdict = directChatVerdict(item, identity, book);
+  if (verdict !== "") return { kind: "skip", reason: verdict };
   const fields = messageFields(item, identity.selfIds);
   if (!fields.ok) return { kind: "skip", reason: fields.reason };
   if (fields.chatId === "") return { kind: "skip", reason: "missing_chat_id" };
-  if (fields.senderType !== "" && fields.senderType !== "user") return { kind: "skip", reason: "not_a_user" };
+  if (fields.senderType !== "user") return { kind: "skip", reason: "not_a_user" };
   const direct = str(item.chat_type) === "p2p";
   const partner = obj(item.chat_partner);
   const name = str(item.chat_name) || (direct ? str(partner.name) : "");
@@ -209,15 +272,18 @@ export function mapSearchItem(raw: unknown, identity: Identity, mentionsSelf: bo
 }
 
 /**
- * 一轮里几次搜索的结果 → 去重后的事件行，按时间从早到晚。同一条消息可能同时出现在 at-me 和 all-group：
- * 只输出一次，任一次来自 at-me 就标 mentions_self。
+ * 一轮里几次搜索的结果 → 去重后的事件行，按时间从早到晚。先用全部结果更新单聊分类账（会改 `book`），再映射。
+ * 同一条消息可能同时出现在 at-me 和 all-group：只输出一次，任一次来自 at-me 就标 mentions_self。
  */
-export function mapSearchRuns(runs: { data: unknown; mentionsSelf: boolean }[], identity: Identity): { lines: EventLine[]; skipped: Record<string, number> } {
+export function mapSearchRuns(
+  runs: { data: unknown; mentionsSelf: boolean }[], identity: Identity, book: ChatBook
+): { lines: EventLine[]; skipped: Record<string, number> } {
+  learnDirectChats(runs.flatMap((run) => messagesOf(run.data)), identity, book);
   const byId = new Map<string, EventLine>();
   const skipped: Record<string, number> = {};
   for (const run of runs) {
     for (const item of messagesOf(run.data)) {
-      const result = mapSearchItem(item, identity, run.mentionsSelf);
+      const result = mapSearchItem(item, identity, run.mentionsSelf, book);
       if (result.kind === "skip") {
         skipped[result.reason] = (skipped[result.reason] ?? 0) + 1;
         continue;

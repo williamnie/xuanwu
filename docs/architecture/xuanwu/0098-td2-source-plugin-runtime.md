@@ -414,7 +414,11 @@ create table if not exists source_plugins (
 - `poll`，间隔 60s、超时 120s，`catch_up = cursor`。飞书不给个人推送，朱雀里本人那条路本来就是定时拉；去掉机器人长连接后不再需要常驻进程。游标为本次窗口结束时间（ISO），时间窗为 `[游标 − 5 分钟, 现在]`（`+messages-search` 索引延迟，朱雀做法），最多往回 24 小时；首次运行只拉最近一个间隔。任一次搜索失败以 1 退出，游标不前进。
 - 只走 `--as=user`：搜索（`im +messages-search`）、history（`im +chat-messages-list`）、send（`im +messages-send`）。机器人路径（`event consume`、`+messages-reply --as bot`、「联系我」、`FEISHU_BOT` / `FEISHU_OWNER_OPEN_ID` 设置）全部去掉。
 - `chat.key` = 飞书 `chat_id`（单聊也是 `oc_` 会话 ID），`chat.type` 按 `chat_type`：`p2p` → `direct`，否则 `group`；`thread_key` = `thread_id`（有时）。`sender.key` = 发送方 open_id，缺失时 `name:<名字>`。`reply_target = {chat_id}`，以本人身份发回原会话。本人在单聊里发的消息 label 用对方名字，没有就留空（宿主不覆盖已有 label）。
-- **跳过与机器人的单聊**：`chat_type = p2p` 且 `chat_id` 在设置 `FEISHU_BOT_CHATS` 里，或对方 open_id 等于 lark-cli 应用自身的机器人 open_id（`/open-apis/bot/v3/info`，lark-cli 的应用就是玄武机器人时自动生效）。open_id 按应用区分，玄武机器人与 lark-cli 不是同一个应用时必须填 `FEISHU_BOT_CHATS`（`chat_id` 不按应用区分）。实时搜索还跳过 `sender_type` 不是 `user` 的消息（机器人 / 应用发言，含玄武机器人在群里的话）；history 保留它们当上下文，`hints.sender_type` 标出。
+- **跳过与机器人的单聊（失败即关闭）**：飞书 open_id 按应用区分，玄武机器人与 lark-cli 不是同一个应用时，插件无法从 open_id 认出玄武机器人，所以单聊不按"认不出机器人就当真人"处理，而是**确认对方是真人才收**。插件维护单聊分类账（`~/.config/xuanwu-feishu-user/chats.json`，0600，跨次运行累积，各保留最近 5000 个；读不出当空账）：
+  - 机器人单聊（永不输出，整段跳过）：设置 `FEISHU_BOT_CHATS` 里的会话（`chat_id` 不按应用区分，配置后连本人发给机器人、它还没回的话也挡住）；对方 open_id 等于 lark-cli 应用自身机器人 open_id（`/open-apis/bot/v3/info`）的会话；出现过 `sender_type` 为 `app` / `bot` 的发言的单聊（玄武机器人一回话即被认出并记住）。机器人单聊判定优先，且不可被之后的发言改回真人。
+  - 真人单聊（可输出）：出现过对方发言（`sender_type = user`、发送方不是本人）的单聊。机器人单聊里除本人外只有机器人，不会出现别的真人用户，这是正向确认。分类在映射之前用本轮全部结果更新，同一轮里机器人的回话也能挡住本人更早的话。
+  - 都不是（只有本人的发言，或对方发言缺 `sender_type`）：消息不输出（stderr 计 `unconfirmed_direct`），等对方说话后再收。代价：本人先开口、对方还没回的新单聊，本人那几句不进实时流（之后可经 history 读回当上下文）。`FEISHU_BOT_CHATS` 仍建议填，但不填也不会把机器人单聊收进来。
+  - 实时搜索只收 `sender_type = user` 的发言（缺字段也不收，与朱雀一致），机器人 / 应用发言（含玄武机器人在群里的话）跳过；history 保留它们当上下文，`hints.sender_type` 标出。
 - 本人识别：设置 `FEISHU_SELF_OPEN_ID`（`role = self_id`，`text`）；留空时插件用 `lark-cli auth status` 的当前用户，但宿主无法再校验，页面应提示填上。
 - 同一条消息出现在多个搜索范围（`at-me` 与 `all-group`）只输出一次，任一范围是 `at-me` 就标 `hints.mentions_self = true`。删除的、空的、缺 id / 会话 / 发送方 / 时间认不出的消息丢弃（不再用当前时间顶上）；非文本消息正文为 `[<msg_type> 消息]`。
 - history：按 `chat.key` 读；结束时间放宽 1 分钟（输出时间只精确到分钟）；单页上限 50，`limit > 50` 时只读最近 50 条（能否翻页待实测）；输出最多 `limit` 条。请求不合法退出码 2，lark-cli 失败 1。
@@ -430,7 +434,7 @@ create table if not exists source_plugins (
 - 草稿、垃圾邮件、已删除（`DRAFT` / `SPAM` / `TRASH`）不输出。正文优先 `text/plain`，否则 HTML 转文字；`text = 主题 + 空行 + 正文`，超过 8000 字由插件截断并标 `hints.truncated`；`hints.labels` 为 Gmail 标签；`url` 指向该线程。去掉朱雀的 【朱雀】前缀 / owner / 「联系我」逻辑（TD-6 再定）。
 - send：回到原线程（`threadId`），主题加 `Re:`，带 `In-Reply-To` / `References`；收件地址校验为单个邮箱、头部去换行防注入。Gmail 没有幂等键：插件把发成功的幂等键与消息 id 记在 `~/.config/xuanwu-gmail/state.json`（0600，最近 500 条），同键再来直接回成功并给原消息 id。退出码：发出 → 0（receipt 为 Gmail 消息 id，回声邮件经 `in:sent` 拉回时 id 相同，可按 7.6 标 `xuanwu_sent`）；服务端明确拒绝或没登录 → 1；网络错误（请求可能已发出）→ 3；请求不合法 → 2。
 - 凭据归插件：令牌在 `~/.config/xuanwu-gmail/token.json`（0600），OAuth 客户端文件由 `GMAIL_CLIENT_FILE` 指定（默认 `~/.config/xuanwu-gmail/client.json`）。`auth.check` 只看本机令牌是否齐全、**不联网**：宿主做授权检查时只给最小环境（7.5，不含插件设置），过期的 access token 由 run / send 用 refresh token 刷新，refresh 失败时 run 以 1 退出。
-- 待 P9 实测核对：飞书 `+messages-search` / `+chat-messages-list` 的字段（`chat_partner`、`sender.sender_type`、`thread_id`、时间格式）、`+chat-messages-list` 能否翻页、`+messages-send` 回执字段；Gmail `after:` 的边界与回声邮件 id 是否与 send 返回的 id 一致。
+- 待 P9 实测核对：飞书 `+messages-search` / `+chat-messages-list` 的字段（`chat_partner`、`sender.sender_type`、`thread_id`、时间格式；尤其是本人与机器人单聊里机器人的回话是否被搜出且 `sender_type` 为 `app`，否则这类单聊只靠 `FEISHU_BOT_CHATS` 或一直停在"未确认"）、`+chat-messages-list` 能否翻页、`+messages-send` 回执字段；Gmail `after:` 的边界与回声邮件 id 是否与 send 返回的 id 一致。
 
 ## 12. 安全不变量
 

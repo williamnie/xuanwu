@@ -9,13 +9,19 @@ import { validateSourceEventLine } from "../../src/pi/inbox/sourceEvent.ts";
 import {
   botOpenIdFromInfo, envelopeData, historyArgs, larkIdempotencyKey, localIso, mapHistory, mapSearchItem, mapSearchRuns,
   pollWindow, searchRuns, selfOpenIdFromStatus, sendArgs, sendExitCode, sendReceiptRef, settingList, toIso,
-  type EventLine, type HistoryRequest, type Identity, type MapResult
+  emptyChatBook, learnDirectChats, parseChatBook, serializeChatBook,
+  type ChatBook, type EventLine, type HistoryRequest, type Identity, type MapResult
 } from "./map.ts";
 
 const SELF = "ou_self";
 const BOT = "ou_bot";
 const T0 = 1793433600000; // 2026-10-31T08:00:00.000Z
 const IDENTITY: Identity = { selfIds: [SELF], botChats: ["oc_botchat_cfg"], botOpenIds: [BOT] };
+
+/** 一本已确认 oc_direct_a 是真人单聊的分类账（单条映射测试用）。 */
+function confirmed(): ChatBook {
+  return { bots: new Set(), peers: new Set(["oc_direct_a"]) };
+}
 
 function line(result: MapResult): EventLine {
   if (result.kind !== "event") throw new Error(`expected event, got skip: ${result.reason}`);
@@ -44,7 +50,7 @@ describe("manifest", () => {
 
 describe("search results", () => {
   test("someone's direct message: chat key is the chat_id, never the sender; reply goes back to the chat", () => {
-    const event = line(mapSearchItem(message({}), IDENTITY, false));
+    const event = line(mapSearchItem(message({}), IDENTITY, false, confirmed()));
     expect(event).toEqual({
       type: "event", id: "om_1", occurred_at: "2026-10-31T08:00:00.000Z",
       chat: { key: "oc_direct_a", type: "direct", label: "张三（飞书单聊）" }, thread_key: "",
@@ -54,37 +60,37 @@ describe("search results", () => {
   });
 
   test("my own direct message stays in the original chat with the peer's label", () => {
-    const mine = line(mapSearchItem(message({ message_id: "om_2", content: "开，下午三点", sender: { id: SELF, name: "我", sender_type: "user" } }), IDENTITY, false));
+    const mine = line(mapSearchItem(message({ message_id: "om_2", content: "开，下午三点", sender: { id: SELF, name: "我", sender_type: "user" } }), IDENTITY, false, confirmed()));
     expect(mine.chat).toEqual({ key: "oc_direct_a", type: "direct", label: "张三（飞书单聊）" });
     expect(mine.is_self).toBe(true);
     expect(mine.sender.key).toBe(SELF);
     expect(mine.reply_target).toEqual({ chat_id: "oc_direct_a" });
     // No partner name: the label is left empty rather than becoming my own name.
-    const bare = line(mapSearchItem(message({ message_id: "om_3", chat_partner: {}, sender: { id: SELF, name: "我", sender_type: "user" } }), IDENTITY, false));
+    const bare = line(mapSearchItem(message({ message_id: "om_3", chat_partner: {}, sender: { id: SELF, name: "我", sender_type: "user" } }), IDENTITY, false, confirmed()));
     expect(bare.chat).toEqual({ key: "oc_direct_a", type: "direct", label: "" });
   });
 
   test("group messages: label from chat name, thread id kept, at-me marks mentions_self", () => {
-    const event = line(mapSearchItem(message({ message_id: "om_g1", chat_id: "oc_group_1", chat_type: "group", chat_name: "项目群", chat_partner: undefined, thread_id: "omt_9", sender: { id: "ou_li", name: "李四", sender_type: "user" }, content: "@你 报价呢" }), IDENTITY, true));
+    const event = line(mapSearchItem(message({ message_id: "om_g1", chat_id: "oc_group_1", chat_type: "group", chat_name: "项目群", chat_partner: undefined, thread_id: "omt_9", sender: { id: "ou_li", name: "李四", sender_type: "user" }, content: "@你 报价呢" }), IDENTITY, true, confirmed()));
     expect(event).toMatchObject({ chat: { key: "oc_group_1", type: "group", label: "飞书群「项目群」" }, thread_key: "omt_9", hints: { mentions_self: true } });
-    const unnamed = line(mapSearchItem(message({ chat_id: "oc_group_xyz123", chat_type: "group", chat_partner: undefined }), IDENTITY, false));
+    const unnamed = line(mapSearchItem(message({ chat_id: "oc_group_xyz123", chat_type: "group", chat_partner: undefined }), IDENTITY, false, confirmed()));
     expect(unnamed.chat.label).toBe("飞书群 …xyz123");
   });
 
   test("direct chats with the bot are skipped, whether configured by chat id or recognised by the bot's open_id", () => {
-    expect(mapSearchItem(message({ chat_id: "oc_botchat_cfg", chat_partner: { open_id: "ou_other_app_bot" }, sender: { id: SELF, sender_type: "user" } }), IDENTITY, false))
+    expect(mapSearchItem(message({ chat_id: "oc_botchat_cfg", chat_partner: { open_id: "ou_other_app_bot" }, sender: { id: SELF, sender_type: "user" } }), IDENTITY, false, confirmed()))
       .toEqual({ kind: "skip", reason: "bot_chat" });
-    expect(mapSearchItem(message({ chat_id: "oc_botchat_auto", chat_partner: { open_id: BOT, name: "玄武" }, sender: { id: SELF, sender_type: "user" } }), IDENTITY, false))
+    expect(mapSearchItem(message({ chat_id: "oc_botchat_auto", chat_partner: { open_id: BOT, name: "玄武" }, sender: { id: SELF, sender_type: "user" } }), IDENTITY, false, confirmed()))
       .toEqual({ kind: "skip", reason: "bot_chat" });
     // A group that happens to contain the bot is not a bot direct chat.
-    expect(mapSearchItem(message({ chat_id: "oc_botchat_cfg", chat_type: "group" }), IDENTITY, false).kind).toBe("event");
+    expect(mapSearchItem(message({ chat_id: "oc_botchat_cfg", chat_type: "group" }), IDENTITY, false, confirmed()).kind).toBe("event");
     // Messages sent by bots/apps in groups are not triaged from the user path.
-    expect(mapSearchItem(message({ chat_type: "group", sender: { id: "cli_app", sender_type: "app" } }), IDENTITY, false))
+    expect(mapSearchItem(message({ chat_type: "group", sender: { id: "cli_app", sender_type: "app" } }), IDENTITY, false, confirmed()))
       .toEqual({ kind: "skip", reason: "not_a_user" });
   });
 
   test("deleted, empty, id-less, chat-less and unparseable-time messages are dropped; non-text gets a placeholder", () => {
-    const skip = (extra: Record<string, unknown>) => mapSearchItem(message(extra), IDENTITY, false);
+    const skip = (extra: Record<string, unknown>) => mapSearchItem(message(extra), IDENTITY, false, confirmed());
     expect(skip({ deleted: true })).toEqual({ kind: "skip", reason: "deleted" });
     expect(skip({ message_id: "" })).toEqual({ kind: "skip", reason: "missing_id" });
     expect(skip({ chat_id: "" })).toEqual({ kind: "skip", reason: "missing_chat_id" });
@@ -99,9 +105,88 @@ describe("search results", () => {
     const { lines, skipped } = mapSearchRuns([
       { data: { messages: [group("om_b", T0 + 2000), group("om_a", T0)] }, mentionsSelf: false },
       { data: { messages: [group("om_b", T0 + 2000), message({ chat_id: "oc_botchat_cfg" })] }, mentionsSelf: true }
-    ], IDENTITY);
+    ], IDENTITY, confirmed());
     expect(lines.map((item) => [item.id, item.hints.mentions_self])).toEqual([["om_a", false], ["om_b", true]]);
     expect(skipped).toEqual({ bot_chat: 1 });
+  });
+});
+
+describe("direct chats are fail-closed (bot may belong to another Feishu app)", () => {
+  // Xuanwu's bot is a different Feishu app from lark-cli's: its open_id here is unknown and nothing is configured.
+  const UNCONFIGURED: Identity = { selfIds: [SELF], botChats: [], botOpenIds: [] };
+  const XW_BOT = "ou_xuanwu_bot_seen_by_other_app";
+  const dm = (chat: string, id: string, sender: Record<string, unknown>, at: number, partner: Record<string, unknown> = {}) =>
+    ({ message_id: id, chat_id: chat, chat_type: "p2p", chat_partner: partner, content: `msg ${id}`, create_time: String(at), sender });
+  const me = { id: SELF, name: "我", sender_type: "user" };
+  const bot = { id: XW_BOT, name: "玄武", sender_type: "app" };
+  const zhang = { id: "ou_zhang", name: "张三", sender_type: "user" };
+
+  test("bot of another app, no configuration: my messages and the bot's replies are never emitted, and the chat is remembered", () => {
+    const book = emptyChatBook();
+    const { lines, skipped } = mapSearchRuns([{ data: { messages: [
+      dm("oc_xw_dm", "om_x1", me, T0, { open_id: XW_BOT, name: "玄武" }),
+      dm("oc_xw_dm", "om_x2", bot, T0 + 1000, { open_id: XW_BOT, name: "玄武" })
+    ] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(lines).toEqual([]);
+    expect(skipped).toEqual({ bot_chat: 2 });
+    expect([...book.bots]).toEqual(["oc_xw_dm"]);
+    // Next run: only my new command is in the window; the remembered verdict still blocks it.
+    const next = mapSearchRuns([{ data: { messages: [dm("oc_xw_dm", "om_x3", me, T0 + 60_000)] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(next.lines).toEqual([]);
+    expect(next.skipped).toEqual({ bot_chat: 1 });
+  });
+
+  test("bot has not replied yet and nothing is configured: my messages are held, not emitted", () => {
+    const book = emptyChatBook();
+    const { lines, skipped } = mapSearchRuns([{ data: { messages: [dm("oc_xw_dm", "om_x1", me, T0, { open_id: XW_BOT })] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(lines).toEqual([]);
+    expect(skipped).toEqual({ unconfirmed_direct: 1 });
+    expect(book.peers.size + book.bots.size).toBe(0);
+  });
+
+  test("bot messages without sender_type never confirm a chat as human", () => {
+    const book = emptyChatBook();
+    const { lines } = mapSearchRuns([{ data: { messages: [
+      dm("oc_xw_dm", "om_x1", me, T0), dm("oc_xw_dm", "om_x2", { id: XW_BOT, name: "玄武" }, T0 + 1000)
+    ] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(lines).toEqual([]);
+    expect(book.peers.has("oc_xw_dm")).toBe(false);
+  });
+
+  test("a configured bot chat is blocked even before the bot ever replies", () => {
+    const identity: Identity = { ...UNCONFIGURED, botChats: ["oc_xw_dm"] };
+    const book = emptyChatBook();
+    const { lines, skipped } = mapSearchRuns([{ data: { messages: [dm("oc_xw_dm", "om_x1", me, T0)] }, mentionsSelf: false }], identity, book);
+    expect(lines).toEqual([]);
+    expect(skipped).toEqual({ bot_chat: 1 });
+    // Even a message that looks like it comes from a human in a configured bot chat cannot unlock it.
+    learnDirectChats([dm("oc_xw_dm", "om_x2", zhang, T0)], identity, book);
+    expect(book.peers.has("oc_xw_dm")).toBe(false);
+  });
+
+  test("normal personal direct chat: once the peer speaks, both sides are emitted, also in later runs", () => {
+    const book = emptyChatBook();
+    const { lines } = mapSearchRuns([{ data: { messages: [
+      dm("oc_direct_a", "om_1", me, T0, { open_id: "ou_zhang", name: "张三" }),
+      dm("oc_direct_a", "om_2", zhang, T0 + 1000, { open_id: "ou_zhang", name: "张三" })
+    ] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(lines.map((item) => [item.id, item.chat.key, item.is_self])).toEqual([["om_1", "oc_direct_a", true], ["om_2", "oc_direct_a", false]]);
+    const later = mapSearchRuns([{ data: { messages: [dm("oc_direct_a", "om_3", me, T0 + 60_000, { open_id: "ou_zhang", name: "张三" })] }, mentionsSelf: false }], UNCONFIGURED, book);
+    expect(later.lines.map((item) => [item.id, item.is_self])).toEqual([["om_3", true]]);
+    // Groups are not affected by the direct-chat book.
+    const group = mapSearchRuns([{ data: { messages: [{ ...dm("oc_group_1", "om_g", me, T0), chat_type: "group", chat_name: "项目群" }] }, mentionsSelf: false }], UNCONFIGURED, emptyChatBook());
+    expect(group.lines).toHaveLength(1);
+  });
+
+  test("a bot reply flips a chat to bot for good; the book round-trips and ignores garbage", () => {
+    const book: ChatBook = { bots: new Set(), peers: new Set(["oc_odd"]) };
+    learnDirectChats([dm("oc_odd", "om_b", bot, T0)], UNCONFIGURED, book);
+    learnDirectChats([dm("oc_odd", "om_z", zhang, T0 + 1000)], UNCONFIGURED, book);
+    expect(book).toEqual({ bots: new Set(["oc_odd"]), peers: new Set() });
+    const restored = parseChatBook(JSON.parse(JSON.stringify(serializeChatBook({ bots: new Set(["oc_b"]), peers: new Set(["oc_p"]) }))));
+    expect(restored).toEqual({ bots: new Set(["oc_b"]), peers: new Set(["oc_p"]) });
+    expect(parseChatBook({ peers: ["--evil", 3, "oc_ok"] })).toEqual({ bots: new Set(), peers: new Set(["oc_ok"]) });
+    expect(parseChatBook("not an object")).toEqual(emptyChatBook());
   });
 });
 

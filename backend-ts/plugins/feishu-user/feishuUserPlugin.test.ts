@@ -18,7 +18,9 @@ const PLUGIN_DIR = join(officialPluginsDir(), "feishu-user");
 
 let bin = "";
 let marks = "";
+let home = "";
 let previousPath: string | undefined;
+let previousHome: string | undefined;
 
 const user = (id: string, name: string) => ({ id, name, sender_type: "user" });
 /** `im +messages-search` 各范围返回的构造消息。 */
@@ -26,8 +28,12 @@ const SEARCH: Record<string, unknown[]> = {
   p2p: [
     { message_id: "om_d1", chat_id: "oc_direct_a", chat_type: "p2p", chat_partner: { open_id: "ou_zhang", name: "张三" }, content: "评审改到周五？", create_time: String(T0), sender: user("ou_zhang", "张三") },
     { message_id: "om_d2", chat_id: "oc_direct_a", chat_type: "p2p", chat_partner: { open_id: "ou_zhang", name: "张三" }, content: "可以", create_time: String(T0 + 60_000), sender: user(SELF, "我") },
-    // My direct chat with the bot: a conversation with Xuanwu, not an inbox source.
-    { message_id: "om_bot1", chat_id: "oc_bot_dm", chat_type: "p2p", chat_partner: { open_id: "ou_xuanwu_bot", name: "玄武" }, content: "批准 12", create_time: String(T0 + 90_000), sender: user(SELF, "我") }
+    // My direct chat with Xuanwu's bot, which is a different Feishu app from lark-cli's (open_id not recognisable)
+    // and is not configured in FEISHU_BOT_CHATS: the bot's reply gives it away.
+    { message_id: "om_bot1", chat_id: "oc_bot_dm", chat_type: "p2p", chat_partner: { open_id: "ou_xuanwu_bot", name: "玄武" }, content: "批准 12", create_time: String(T0 + 90_000), sender: user(SELF, "我") },
+    { message_id: "om_bot2", chat_id: "oc_bot_dm", chat_type: "p2p", chat_partner: { open_id: "ou_xuanwu_bot", name: "玄武" }, content: "已批准", create_time: String(T0 + 95_000), sender: { id: "ou_xuanwu_bot", name: "玄武", sender_type: "app" } },
+    // A direct chat where only I have spoken so far: not confirmed as human yet, held back.
+    { message_id: "om_u1", chat_id: "oc_unknown_dm", chat_type: "p2p", chat_partner: { open_id: "ou_unknown" }, content: "在吗", create_time: String(T0 + 100_000), sender: user(SELF, "我") }
   ],
   group: [
     { message_id: "om_g1", chat_id: "oc_group_1", chat_type: "group", chat_name: "项目群", content: "@你 报价呢", create_time: String(T0 + 120_000), sender: user("ou_li", "李四") }
@@ -45,7 +51,7 @@ function writeFakeLark(): void {
   const script = `#!/bin/sh
 case "$1 $2" in
   "auth status") printf '%s' '{"identities":{"user":{"openId":"${SELF}"}}}' ;;
-  "api GET") printf '%s' '{"code":0,"bot":{"open_id":"ou_xuanwu_bot"}}' ;;
+  "api GET") printf '%s' '{"code":0,"bot":{"open_id":"ou_lark_cli_own_bot"}}' ;;
   "im +messages-search")
     printf '%s\\n' "$@" >> "${marks}/search-args"
     case "$3" in
@@ -81,16 +87,22 @@ beforeEach(() => {
   writeFakeLark();
   previousPath = process.env.PATH;
   process.env.PATH = `${bin}:${previousPath ?? ""}`;
+  // run.ts keeps its direct-chat book under $HOME; never touch the real one.
+  home = mkdtempSync(join(tmpdir(), "xuanwu-fake-lark-home-"));
+  previousHome = process.env.HOME;
+  process.env.HOME = home;
 });
 
 afterEach(() => {
   process.env.PATH = previousPath;
+  process.env.HOME = previousHome;
+  rmSync(home, { recursive: true, force: true });
   rmSync(bin, { recursive: true, force: true });
   rmSync(marks, { recursive: true, force: true });
 });
 
 describe("feishu-user plugin via the host", () => {
-  test("poll: chats keyed by chat_id, my messages flagged, bot direct chat skipped, cursor saved", async () => {
+  test("poll: chats keyed by chat_id, my messages flagged, other-app bot chat and unconfirmed chat skipped without config, cursor saved", async () => {
     await withPluginEnv(async (env) => {
       const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: officialPluginsDir(), origin: "catalog" }], log: () => {} });
       await runtime.registry.install("feishu-user");
@@ -108,7 +120,8 @@ describe("feishu-user plugin via the host", () => {
         ["om_d2", "oc_direct_a", "direct", 1],
         ["om_g1", "oc_group_1", "group", 0]
       ]);
-      expect(countRows(env.db, "select count(*) n from inbox_chats where source='feishu-user' and chat_key='oc_bot_dm'")).toBe(0);
+      expect(countRows(env.db, "select count(*) n from inbox_chats where source='feishu-user' and chat_key in ('oc_bot_dm','oc_unknown_dm')")).toBe(0);
+      expect(JSON.parse(readFileSync(join(home, ".config", "xuanwu-feishu-user", "chats.json"), "utf8"))).toEqual({ bots: ["oc_bot_dm"], peers: ["oc_direct_a"] });
       const chat = env.db.sqlite.query<{ label: string; reply_target_json: string }, []>(
         "select label, reply_target_json from inbox_chats where source='feishu-user' and chat_key='oc_direct_a'"
       ).get()!;
