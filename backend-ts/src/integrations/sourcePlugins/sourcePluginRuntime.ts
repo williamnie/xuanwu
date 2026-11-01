@@ -1,0 +1,146 @@
+/**
+ * 来源插件运行时装配：PluginCatalog + PluginRegistry + 每个已启用实例一个 PluginSupervisor。
+ * 只在 core 进程里运行（`runtime/core.startup.ts`）。第一版只有 LocalPluginHost（host = local）；
+ * host = node:<id> 的实例要等 NodePluginHost（TD-2 P6），此处跳过并记诊断。
+ */
+import { join } from "node:path";
+import type { RunnerDatabase } from "../../db/database.ts";
+import { upsertPiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
+import { PluginCatalog, officialPluginsDir, type CatalogRoot } from "./pluginCatalog.ts";
+import type { PluginHealthSnapshot } from "./pluginHealth.ts";
+import { PluginRegistry } from "./pluginRegistry.ts";
+import { PluginSupervisor, type PluginSupervisorOptions } from "./pluginSupervisor.ts";
+import { LocalPluginHost, type PluginHost } from "./localPluginHost.ts";
+
+export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
+
+export type SourcePluginRuntimeOptions = {
+  db: RunnerDatabase;
+  /** 数据目录；本地插件在 `<stateDir>/plugins/<id>/` */
+  stateDir?: string;
+  roots?: CatalogRoot[];
+  host?: PluginHost;
+  resolveSecret?: (ref: string) => string;
+  supervisor?: Partial<PluginSupervisorOptions>;
+  log?: (event: Record<string, unknown>) => void;
+};
+
+export class SourcePluginRuntime {
+  readonly catalog: PluginCatalog;
+  readonly registry: PluginRegistry;
+  private readonly supervisors = new Map<string, PluginSupervisor>();
+  private readonly host: PluginHost;
+  private readonly log: (event: Record<string, unknown>) => void;
+
+  constructor(private readonly options: SourcePluginRuntimeOptions) {
+    const roots = options.roots ?? defaultRoots(options.stateDir);
+    this.catalog = new PluginCatalog(roots);
+    this.registry = new PluginRegistry(options.db, this.catalog);
+    this.host = options.host ?? new LocalPluginHost();
+    this.log = options.log ?? ((event) => console.info(JSON.stringify(event)));
+  }
+
+  async start(): Promise<void> {
+    for (const diagnostic of this.catalog.diagnostics) this.log({ event: "source_plugins.catalog_skipped", ...diagnostic });
+    const upgraded = await this.registry.syncVersions().catch((error) => {
+      this.log({ event: "source_plugins.upgrade_failed", error: String(error) });
+      return [] as string[];
+    });
+    if (upgraded.length > 0) this.log({ event: "source_plugins.upgraded", instances: upgraded });
+    for (const record of this.registry.list()) {
+      if (record.enabled) await this.startInstance(record.id);
+    }
+  }
+
+  async stop(): Promise<void> {
+    const all = [...this.supervisors.values()];
+    this.supervisors.clear();
+    await Promise.all(all.map((supervisor) => supervisor.stop()));
+  }
+
+  /** 启用并启动；已在运行时先停后起（升级、改设置后调用）。 */
+  async enable(id: string, actor?: string): Promise<void> {
+    this.registry.setEnabled(id, true, actor);
+    await this.stopInstance(id);
+    await this.startInstance(id);
+  }
+
+  async disable(id: string, actor?: string): Promise<void> {
+    this.registry.setEnabled(id, false, actor);
+    await this.stopInstance(id);
+  }
+
+  supervisor(id: string): PluginSupervisor | undefined {
+    return this.supervisors.get(id);
+  }
+
+  /** ADR-0076 诊断用：每个已安装实例的健康。 */
+  health(): Array<{ id: string; plugin_id: string; version: string; origin: string; health: PluginHealthSnapshot | Record<string, unknown> }> {
+    return this.registry.list().map((record) => ({
+      id: record.id,
+      plugin_id: record.plugin_id,
+      version: record.version,
+      origin: record.origin,
+      health: this.supervisors.get(record.id)?.snapshot()
+        ?? { ...record.health, state: record.enabled ? (record.health.state ?? "disconnected") : "disabled" }
+    }));
+  }
+
+  private async startInstance(id: string): Promise<void> {
+    const record = this.registry.get(id);
+    if (!record || !record.enabled || this.supervisors.has(id)) return;
+    const plugin = this.registry.plugin(record);
+    if (!plugin) return this.log({ event: "source_plugins.plugin_missing", instance: id, plugin_id: record.plugin_id });
+    if (record.host !== "local") return this.log({ event: "source_plugins.host_unsupported", instance: id, host: record.host });
+    const supervisor = new PluginSupervisor({
+      db: this.options.db,
+      registry: this.registry,
+      instanceId: id,
+      plugin,
+      host: this.host,
+      resolveSecret: this.options.resolveSecret,
+      onFailed: (snapshot) => this.raiseAttention(id, snapshot),
+      ...this.options.supervisor
+    });
+    this.supervisors.set(id, supervisor);
+    await supervisor.start().catch((error) => this.log({ event: "source_plugins.start_failed", instance: id, error: String(error) }));
+  }
+
+  private async stopInstance(id: string): Promise<void> {
+    const supervisor = this.supervisors.get(id);
+    if (!supervisor) return;
+    this.supervisors.delete(id);
+    await supervisor.stop();
+  }
+
+  /** TD-2 7.3：熔断、未授权、依赖缺失进 Attention。 */
+  private raiseAttention(id: string, snapshot: PluginHealthSnapshot): void {
+    this.log({ event: "source_plugins.failed", instance: id, reason: snapshot.reason, error: snapshot.last_error });
+    try {
+      upsertPiGuardianAlert(this.options.db, {
+        alert_type: SOURCE_PLUGIN_ALERT_TYPE,
+        run_group_id: `source-plugin:${id}`,
+        severity: "high",
+        message: `来源插件 ${id} 已停止：${failureLabel(snapshot.reason)}`,
+        evidence_json: JSON.stringify({ instance: id, reason: snapshot.reason, last_error: snapshot.last_error, stderr_tail: snapshot.stderr_tail })
+      });
+    } catch (error) {
+      this.log({ event: "source_plugins.attention_failed", instance: id, error: String(error) });
+    }
+  }
+}
+
+export function defaultRoots(stateDir?: string): CatalogRoot[] {
+  const roots: CatalogRoot[] = [{ dir: officialPluginsDir(), origin: "catalog" }];
+  if (stateDir) roots.push({ dir: join(stateDir, "plugins"), origin: "local" });
+  return roots;
+}
+
+function failureLabel(reason: string): string {
+  switch (reason) {
+    case "circuit_open": return "1 小时内重启次数过多，已熔断";
+    case "auth_required": return "需要重新登录";
+    case "requires_missing": return "依赖程序缺失";
+    default: return reason || "启动失败";
+  }
+}

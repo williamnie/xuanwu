@@ -68,7 +68,8 @@ export function installTerminationHandlers(
   projectionWorker: BackgroundProjectionWorker,
   imReceiverRuntime: ImReceiverRuntime,
   releaseUpdateMonitor: ReleaseUpdateMonitor,
-  githubIssueSync: GitHubIssueSyncRuntime
+  githubIssueSync: GitHubIssueSyncRuntime,
+  sourcePlugins?: { stop(): Promise<void> }
 ): void {
   let stopping = false;
   const stop = async (signal: string) => {
@@ -80,6 +81,7 @@ export function installTerminationHandlers(
     releaseUpdateMonitor.stop();
     await githubIssueSync.stop();
     await imReceiverRuntime.stop();
+    await sourcePlugins?.stop().catch(() => undefined);
     server.stop(true);
     await providersRegistry.stopAll();
     readDatabase.close();

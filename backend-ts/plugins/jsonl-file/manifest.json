@@ -1,0 +1,23 @@
+{
+  "manifest_version": "pi-cli-connector.v1",
+  "id": "jsonl-file",
+  "name": "JSONL 文件",
+  "kind": "cli",
+  "version": "0.1.0",
+  "description": "读取一个按 TD-2 5.1 标准事件格式写好的 JSONL 文件，逐行交给 Inbox；按行号续传，可按事件时间间隔回放。用于回放评测和运行时测试。",
+  "auth": { "type": "none" },
+  "settings": [
+    { "key": "JSONL_FILE", "label": "JSONL 文件路径", "type": "text", "required": true,
+      "description": "绝对路径；每行一个标准事件（type 可省略）。" },
+    { "key": "JSONL_REPLAY_SPEED", "label": "回放倍速", "type": "text", "default": "0",
+      "description": "0 = 不等待，一次读完；大于 0 时按相邻事件 occurred_at 的间隔除以倍速等待（单次等待上限 60 秒）。" },
+    { "key": "JSONL_SELF_IDS", "label": "本人 ID", "type": "list", "default": [], "role": "self_id",
+      "description": "sender.key 在此列表中的事件由宿主强制视为本人消息。" }
+  ],
+  "source": {
+    "mode": "poll",
+    "command": { "executable": "bun", "args": ["run.ts"] },
+    "interval_ms": 60000,
+    "catch_up": "cursor"
+  }
+}

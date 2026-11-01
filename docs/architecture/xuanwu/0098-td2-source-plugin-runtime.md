@@ -282,6 +282,21 @@ stream 插件在进程重启、节点离线期间会漏消息。按 `source.catc
 
 钉钉 `dws event +listen-im` 是否支持续传未核实（第 14 节），先按 `history` 实现。
 
+### 7.5 实现补充（P2–P3 补定）
+
+实现位置：`integrations/sourcePlugins/`（`pluginCatalog`、`pluginRegistry`、`pluginSupervisor`、`pluginRun`、`localPluginHost`、`sourceEventSink`、`pluginHealth`、`pluginLines`、`pluginEnv`、`sourcePluginRuntime`），迁移 `097_source_plugins`，启动挂在 `runtime/sourcePlugins.startup.ts`（由 `core.startup.ts` 调用，`core` / `all` 角色才会走到；不阻塞 core 启动）。上文没写明、由实现补定的规则：
+
+- 插件目录里的 manifest 文件名固定为 `manifest.json`，目录名必须等于 manifest `id`；同 id 时官方插件优先，本地插件被跳过并记诊断。
+- 设置值经环境变量传入的编码：`text` / `select` / `secret` 原样，`bool` 为 `true` / `false`，`list` / `multi` 为 JSON 字符串数组。`secret` 设置只接受 `secret://` 引用，启动插件时经 SecretService 解析，只进子进程环境。
+- 游标（对 5.3 的加严）：一次运行里只要有行因限流被丢弃、或校验通过的事件入库失败，本次运行之后的游标都不再保存，让重启 / 下次 poll 从旧游标续传、靠去重补回；无效行和超长行是插件自身问题，重放也不会变好，不阻塞游标。
+- poll 未声明 `timeout_ms` 时默认 10 分钟；超时走停止序列（grace 5s），按失败处理。poll 失败（非 0 退出、超时）记 `degraded`，下一次成功运行恢复 `healthy`。
+- stream 进程任何退出（包括退出码 0）都按退避重启；`degraded` 条件在 stream 下 10 分钟内有效，poll 每次运行开始时清空。stderr 出现 `error` / `fatal` / `panic` / `exception` / `traceback` 记为 stderr 报错。
+- 主进程退出后，宿主对其进程组补发 SIGKILL，清理插件遗留的子进程。
+- manifest 命令为 `bun` 且宿主自身跑在 bun 上时，直接用宿主的 bun（不依赖最小环境里的 PATH，版本一致）。编译后的二进制部署（P7）需核对插件用哪个 bun。
+- `failed`（熔断、`auth_required`、依赖缺失）写入 `pi_guardian_alerts`（`alert_type = source_plugin_failed`，`run_group_id = source-plugin:<实例 id>`），由现有 Attention 投影展示。健康快照写 `source_plugins.health_json`，形状为 ADR-0064 `ConnectorHealth` 加计数器、stderr 尾部、最近退出等诊断字段；接入 ADR-0076 诊断面板与插件中心页面在 TD-5。
+- 安装、升级、启停、设置的入口目前只有 `PluginRegistry` / `SourcePluginRuntime` 的函数，HTTP / 页面入口在 TD-5。启动时对已安装实例做版本同步（10 节升级规则），再启动已启用的 `host = local` 实例；`node:*` 实例跳过并记诊断（P6）。
+- `jsonl-file`：`poll`，间隔 60s；设置 `JSONL_FILE`（路径）、`JSONL_REPLAY_SPEED`（0 = 一次读完；> 0 时按相邻事件 `occurred_at` 间隔 / 倍速等待，单次上限 60s）、`JSONL_SELF_IDS`（`role = self_id`）。游标 `line:<已处理行数>`，文件变短时从头读；非 JSON 行写 stderr 后跳过，文件里 `type` 不是 event 的行忽略。
+
 ## 8. 插件宿主位置：本机或远程节点
 
 ### 8.1 为什么要支持节点
@@ -391,7 +406,7 @@ P1、P5 与 TD-1 的 S1 / S2 互不依赖，可以并行。
 - [ ] `dws event +listen-im` 断线后能否续传（决定钉钉的 `catch_up` 是 `cursor` 还是 `history`），P7 实测。
 - [ ] `dws chat +chat-messages` 的时间参数与返回字段（朱雀 DESIGN 里标为待验证），P7 实测。
 - [ ] 本地自定义插件是否第一版就开放，还是只允许官方插件。
-- [ ] 审计落 `pi_action_events` 还是 settings 审计，实现时按现有代码定。
+- [x] 审计落 `pi_action_events`（P2 定）：现有 settings 审计（GitHub 设置、secret 变更）都写 `pi_action_events`，插件审计沿用，`event_type = source_plugin.<动作>`，秘密只记被修改的 key。
 
 ## 15. 实测记录
 

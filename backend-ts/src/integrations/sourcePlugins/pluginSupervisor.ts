@@ -1,0 +1,242 @@
+/**
+ * TD-2 7.1 / 7.3 PluginSupervisor：每个已启用插件实例一个，负责起进程、读输出、重启、健康。
+ *
+ * poll：按间隔跑一次；上一次没结束时跳过本次；只有进程成功退出才保存本次最后一个游标。
+ * stream：常驻；游标行在它之前的事件落库后立即保存；退出后按 5s → 15s → 1min → 5min 退避重启，
+ *   连续稳定运行 10 分钟后退避清零；1 小时内重启 ≥ 10 次熔断为 failed；auth_required 停止重启。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { resolveSourceRuntime, type SourceRuntimeSettings } from "../../pi/intake/connectorManifestV1Source.ts";
+import type { PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
+import type { CatalogPlugin } from "./pluginCatalog.ts";
+import { hostBaseEnv, missingRequirements, runPluginCommand, settingsEnv } from "./pluginEnv.ts";
+import { PluginHealthTracker, type PluginFailReason, type PluginHealthSnapshot } from "./pluginHealth.ts";
+import { LineRateLimiter } from "./pluginLines.ts";
+import type { PluginRegistry } from "./pluginRegistry.ts";
+import { PluginRun, type PluginRunResult } from "./pluginRun.ts";
+import type { PluginHost } from "./localPluginHost.ts";
+import { SourceEventSink } from "./sourceEventSink.ts";
+
+export const STREAM_BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
+export const STREAM_STABLE_MS = 10 * 60_000;
+export const RESTART_CIRCUIT = { maxRestarts: 10, windowMs: 60 * 60_000 };
+export const POLL_TIMEOUT_DEFAULT_MS = 10 * 60_000;
+export const POLL_STOP_GRACE_MS = 5_000;
+export const AUTH_CHECK_TIMEOUT_MS = 30_000;
+
+export type PluginSupervisorOptions = {
+  db: RunnerDatabase;
+  registry: PluginRegistry;
+  instanceId: string;
+  plugin: CatalogPlugin;
+  host: PluginHost;
+  resolveSecret?: (ref: string) => string;
+  backoffMs?: number[];
+  stableMs?: number;
+  circuit?: { maxRestarts: number; windowMs: number };
+  linesPerSecond?: number;
+  pollTimeoutMs?: number;
+  /** 测试用：覆盖 manifest 的 poll 间隔（manifest 下限 10s） */
+  pollIntervalMs?: number;
+  clock?: () => number;
+  /** 入库时钟上限；回放可传虚拟时钟 */
+  ingestNow?: () => Date;
+  /** 进入 failed 时调用（宿主据此进 Attention） */
+  onFailed?: (snapshot: PluginHealthSnapshot) => void;
+};
+
+export class PluginSupervisor {
+  readonly runtime: SourceRuntimeSettings;
+  private readonly health: PluginHealthTracker;
+  private readonly sink: SourceEventSink;
+  private readonly limiter: LineRateLimiter;
+  private readonly clock: () => number;
+  private current: PluginRun | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private stopped = true;
+  private attempt = 0;
+  private restartTimes: number[] = [];
+
+  constructor(private readonly options: PluginSupervisorOptions) {
+    this.clock = options.clock ?? Date.now;
+    this.runtime = resolveSourceRuntime(options.plugin.manifest.source);
+    this.health = new PluginHealthTracker(this.runtime.mode, this.clock);
+    this.limiter = new LineRateLimiter(options.linesPerSecond, this.clock);
+    this.sink = new SourceEventSink({
+      db: options.db,
+      source: options.instanceId,
+      selfIds: () => options.registry.selfIds(options.instanceId),
+      defaultTiers: options.plugin.manifest.source.default_tier as PluginDefaultTiers | undefined,
+      now: options.ingestNow
+    });
+  }
+
+  get running(): boolean {
+    return this.current !== null;
+  }
+
+  snapshot(): PluginHealthSnapshot {
+    return this.health.snapshot();
+  }
+
+  /** 预检（依赖、授权）后开始运行。预检失败时状态为 failed，不会自动重试。 */
+  async start(): Promise<void> {
+    if (!this.stopped) return;
+    this.stopped = false;
+    this.health.setEnabled(true);
+    this.health.clearFailure();
+    const missing = await missingRequirements(this.options.plugin);
+    if (missing.length > 0) return this.fail("requires_missing", `missing required programs: ${missing.join(", ")}`);
+    const check = this.options.plugin.manifest.auth?.check;
+    if (check) {
+      const result = await runPluginCommand(this.options.plugin, check, { env: hostBaseEnv(), timeoutMs: AUTH_CHECK_TIMEOUT_MS });
+      if (result.status !== 0) return this.fail("auth_required", (result.stdout || result.stderr).split("\n")[0] ?? "");
+    }
+    if (this.stopped) return;
+    if (this.runtime.mode === "stream") this.launchStream();
+    else void this.pollLoop();
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.clearTimer();
+    const run = this.current;
+    if (run) await this.stopRun(run);
+    this.health.setEnabled(false);
+    this.persist();
+  }
+
+  /** 跑一次 poll。上一次没结束时跳过并返回 null。 */
+  async pollOnce(): Promise<PluginRunResult | null> {
+    if (this.current) return null;
+    const run = this.launch(false);
+    if (!run) return null;
+    const timeoutMs = this.runtime.timeout_ms ?? this.options.pollTimeoutMs ?? POLL_TIMEOUT_DEFAULT_MS;
+    const timer = setTimeout(() => { void run.process.stop(POLL_STOP_GRACE_MS); }, timeoutMs);
+    const result = await run.done.finally(() => clearTimeout(timer));
+    this.current = null;
+    const ok = result.exit.code === 0 && !result.exit.requested && !result.exit.error;
+    if (ok && result.lastCursor !== "" && !result.cursorBlocked) this.saveCursor(result.lastCursor);
+    if (!this.health.isFailed()) this.health.pollFinished(ok, ok ? "" : exitDescription(result, timeoutMs));
+    this.persist();
+    return result;
+  }
+
+  private async pollLoop(): Promise<void> {
+    if (this.stopped) return;
+    await this.pollOnce();
+    if (this.stopped || this.health.isFailed()) return;
+    const interval = this.options.pollIntervalMs ?? this.runtime.interval_ms!;
+    this.timer = setTimeout(() => { this.timer = null; void this.pollLoop(); }, interval);
+  }
+
+  private launchStream(): void {
+    if (this.stopped || this.current) return;
+    const run = this.launch(true);
+    if (!run) return;
+    const startedAt = this.clock();
+    void run.done.then((result) => this.onStreamExit(run, result, startedAt));
+  }
+
+  private onStreamExit(run: PluginRun, result: PluginRunResult, startedAt: number): void {
+    if (this.current === run) this.current = null;
+    if (this.stopped || this.health.isFailed()) return this.persist();
+    const now = this.clock();
+    if (now - startedAt >= (this.options.stableMs ?? STREAM_STABLE_MS)) {
+      this.attempt = 0;
+      this.health.stableReset();
+    }
+    const circuit = this.options.circuit ?? RESTART_CIRCUIT;
+    this.restartTimes = this.restartTimes.filter((at) => now - at < circuit.windowMs);
+    if (this.restartTimes.length >= circuit.maxRestarts) {
+      return this.fail("circuit_open", `restarted ${this.restartTimes.length} times within ${circuit.windowMs}ms; last ${exitDescription(result)}`);
+    }
+    const backoff = this.options.backoffMs ?? STREAM_BACKOFF_MS;
+    const delay = backoff[Math.min(this.attempt, backoff.length - 1)]!;
+    this.attempt += 1;
+    this.restartTimes.push(now);
+    this.health.issue("run_failed", exitDescription(result));
+    this.health.restartScheduled(now + delay, this.attempt);
+    this.persist();
+    this.timer = setTimeout(() => { this.timer = null; this.launchStream(); }, delay);
+  }
+
+  private launch(stream: boolean): PluginRun | null {
+    const record = this.options.registry.get(this.options.instanceId);
+    if (!record) {
+      this.fail("plugin_missing", `plugin instance ${this.options.instanceId} is not installed`);
+      return null;
+    }
+    let env: Record<string, string>;
+    try {
+      env = this.buildEnv(record.settings, record.secret_refs, record.cursor);
+    } catch (error) {
+      this.fail("start_failed", error instanceof Error ? error.message : String(error));
+      return null;
+    }
+    const run = new PluginRun({
+      host: this.options.host, sink: this.sink, health: this.health, limiter: this.limiter,
+      cwd: this.options.plugin.dir, command: this.options.plugin.manifest.source.command, env, keepStdinOpen: stream,
+      callbacks: {
+        onCursor: (cursor) => { if (stream) this.saveCursor(cursor); },
+        onStatus: (state, detail) => {
+          if (state !== "auth_required") return;
+          this.fail("auth_required", detail);
+          void this.stopRun(run);
+        }
+      }
+    });
+    this.current = run;
+    this.persist();
+    return run;
+  }
+
+  private buildEnv(settings: Parameters<typeof settingsEnv>[1], secretRefs: Record<string, string>, cursor: string): Record<string, string> {
+    const secrets: Record<string, string> = {};
+    for (const [key, ref] of Object.entries(secretRefs)) {
+      if (!this.options.resolveSecret) throw new Error(`secret setting ${key} requires a secret store`);
+      secrets[key] = this.options.resolveSecret(ref);
+    }
+    return {
+      ...hostBaseEnv(),
+      ...settingsEnv(this.options.plugin.manifest.settings ?? [], settings, secrets),
+      XUANWU_CURSOR: cursor,
+      XUANWU_SOURCE: this.options.instanceId
+    };
+  }
+
+  private stopRun(run: PluginRun): Promise<unknown> {
+    const grace = this.runtime.mode === "stream" ? this.runtime.stop_grace_ms! : POLL_STOP_GRACE_MS;
+    return run.process.stop(grace);
+  }
+
+  private saveCursor(cursor: string): void {
+    this.options.registry.saveCursor(this.options.instanceId, cursor);
+    this.health.counters.cursors_saved += 1;
+  }
+
+  private fail(reason: PluginFailReason, error: string): void {
+    this.health.fail(reason, error);
+    this.clearTimer();
+    this.persist();
+    this.options.onFailed?.(this.health.snapshot());
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private persist(): void {
+    try {
+      this.options.registry.saveHealth(this.options.instanceId, this.health.snapshot() as unknown as Record<string, unknown>);
+    } catch { /* 实例可能已被卸载 */ }
+  }
+}
+
+function exitDescription(result: PluginRunResult, timeoutMs?: number): string {
+  const { exit } = result;
+  if (exit.error) return `start error: ${exit.error}`;
+  if (exit.requested && timeoutMs !== undefined) return `timed out after ${timeoutMs}ms`;
+  return exit.signal ? `exited by signal ${exit.signal}` : `exited with code ${exit.code}`;
+}

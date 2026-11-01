@@ -35,6 +35,7 @@ import { assertInternalCoreAddress } from "../serverRole.ts";
 import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
+import { startSourcePluginRuntime } from "./sourcePlugins.startup.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
 
 export async function startCoreRuntime(args: string[], role: "all" | "core"): Promise<void> {
@@ -209,7 +210,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     githubIssueSync,
     role
   });
-  installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync);
+  const sourcePlugins = startSourcePluginRuntime(database, config.stateDir);
+  installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {
     console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", component: "im-receiver-runtime", error: safeError(error) }));

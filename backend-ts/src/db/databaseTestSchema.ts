@@ -21,7 +21,7 @@ export const TABLES = words(`
   pi_memory_reflection_settings pi_memory_reflections pi_memory_suppressions pi_notification_intents
   pi_notification_preferences pi_persona pi_recovery_attempts pi_reports pi_run_group_items pi_run_groups
   pi_skill_intent_audits project_holds project_pi_policies project_pi_settings projects remote_runs run_attempts
-  schema_migrations session_command_events session_turn_references sqlite_sequence sqlite_stat1 sync_outbox
+  schema_migrations session_command_events session_turn_references source_plugins sqlite_sequence sqlite_stat1 sync_outbox
   tracker_issue_links tracker_project_mappings tracker_sync_cursors tracker_sync_events uploads work_events
   work_relations works
 `);
@@ -52,7 +52,7 @@ export const MIGRATIONS = words(`
   083_attention_action_recent_index 084_supervisor_natural_instructions 085_runtime_read_indexes
   086_github_issue_cases 087_pi_memory_history 088_pi_memory_reflections 089_runtime_activity_indexes
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
-  094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain
+  094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
 `);
 
 export const COLUMNS: Record<string, string[]> = {
