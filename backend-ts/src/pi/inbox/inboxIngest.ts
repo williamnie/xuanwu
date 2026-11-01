@@ -1,0 +1,174 @@
+/**
+ * TD-1 5.1：把一条已通过 TD-2 合同校验的 SourceEventLine 按会话入库。
+ * 只负责入库、档位、本人校验与会话状态 / due_at；调度与分拣在 S4/S5。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { createExternalEvent, findExternalEventByDedupe } from "../../db/repositories/externalEvents.ts";
+import { upsertInboxChat, updateInboxChatActivity, type InboxChatActivityPatch, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
+import { latestCounterpartSenderKey, setExternalEventInboxFields } from "../../db/repositories/inbox/inboxEvents.ts";
+import { findInboxPerson, upsertInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
+import type { InboxEventStatus, InboxTier } from "../../db/repositories/inbox/inboxTypes.ts";
+import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResolution } from "./inboxTier.ts";
+import type { SourceEventLine } from "./sourceEvent.ts";
+
+export const DEFAULT_QUIET_SEC = 120;
+export const DEFAULT_MAX_WAIT_SEC = 600;
+
+export type InboxIngestOptions = {
+  /** 插件实例 id，写入 external_events.source 与 inbox_chats.source */
+  source: string;
+  /** 插件设置里 role=self_id 的值（TD-2 `PluginRegistry.selfIds(source)`） */
+  selfIds?: Iterable<string>;
+  pluginDefaultTiers?: PluginDefaultTiers;
+  quietSec?: number;
+  maxWaitSec?: number;
+  /** 计算 due_at 的时钟上限；插件时间超前时以此为准。回放可传入虚拟时钟。 */
+  now?: Date;
+};
+
+export type InboxIngestResult =
+  | { status: "duplicate"; eventId: number; inboxChatId: number }
+  | { status: "excluded"; inboxChatId: number; tier: TierResolution }
+  | {
+    status: "stored";
+    eventId: number;
+    inboxChatId: number;
+    inboxStatus: Extract<InboxEventStatus, "pending" | "context">;
+    isSelf: boolean;
+    /** 插件给 false、宿主按本人 ID 改为 true；调用方应记诊断 */
+    selfCorrected: boolean;
+    tier: TierResolution;
+    chat: InboxChatRecord;
+  };
+
+export function ingestInboxEvent(db: RunnerDatabase, event: SourceEventLine, options: InboxIngestOptions): InboxIngestResult {
+  const source = options.source.trim();
+  if (source === "") throw new Error("inbox ingest requires source");
+  const now = options.now ?? new Date();
+  return db.transaction(() => ingestInside(db, event, { ...options, source }, now)).immediate();
+}
+
+function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: InboxIngestOptions, now: Date): InboxIngestResult {
+  const existing = findExternalEventByDedupe(db, options.source, event.id);
+  if (existing) {
+    const row = db.sqlite.query<{ inbox_chat_id: number }, [number]>("select inbox_chat_id from external_events where id=?").get(existing.id);
+    return { status: "duplicate", eventId: existing.id, inboxChatId: row?.inbox_chat_id ?? 0 };
+  }
+
+  const chat = upsertInboxChat(db, {
+    source: options.source,
+    chat_key: event.chat.key,
+    thread_key: event.thread_key,
+    chat_type: event.chat.type,
+    label: event.chat.label,
+    reply_target: event.reply_target
+  }, now);
+
+  const self = verifyIsSelf(event.is_self, event.sender.key, options.selfIds ?? []);
+  if (!self.isSelf) upsertInboxPerson(db, { source: options.source, person_key: event.sender.key, display_name: event.sender.name }, now);
+
+  const tier = resolveInboxTier({
+    chatType: chat.chat_type,
+    chatOverride: chat.tier_override,
+    personOverride: personOverride(db, options.source, chat, event.sender.key, self.isSelf),
+    pluginDefaults: options.pluginDefaultTiers
+  });
+  if (tier.tier === "excluded") return { status: "excluded", inboxChatId: chat.id, tier };
+
+  const stored = createExternalEvent(db, {
+    source: options.source,
+    provider: options.source,
+    external_id: event.id,
+    dedupe_key: event.id,
+    event_type: "message",
+    occurred_at: event.occurred_at,
+    actor: event.sender.name,
+    content: event.text.trim() === "" ? "[空消息]" : event.text,
+    trust_level: "untrusted",
+    raw_json: event,
+    normalized_message: {
+      chat: event.chat,
+      thread_key: event.thread_key,
+      sender: event.sender,
+      plugin_is_self: event.is_self,
+      is_self: self.isSelf,
+      truncated: event.truncated,
+      hints: event.hints,
+      url: event.url
+    }
+  }, now);
+  const inboxStatus: "pending" | "context" = tier.tier === "triage" && !self.isSelf ? "pending" : "context";
+  setExternalEventInboxFields(db, stored.id, {
+    inbox_chat_id: chat.id, sender_key: event.sender.key, is_self: self.isSelf, inbox_status: inboxStatus
+  });
+
+  const patch = nextChatActivity(chat, {
+    at: clampTime(event.occurred_at, now),
+    isSelf: self.isSelf,
+    pending: inboxStatus === "pending",
+    quietSec: options.quietSec ?? DEFAULT_QUIET_SEC,
+    maxWaitSec: options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC
+  });
+  updateInboxChatActivity(db, chat.id, patch, now);
+  return {
+    status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus,
+    isSelf: self.isSelf, selfCorrected: self.corrected, tier, chat: { ...chat, ...patch }
+  };
+}
+
+/** 人的显式档位：群里看发送方；单聊看对方（本人发言时取该会话最近的非本人发送方）。 */
+function personOverride(db: RunnerDatabase, source: string, chat: InboxChatRecord, senderKey: string, isSelf: boolean): InboxTier | "" {
+  const key = !isSelf ? senderKey : chat.chat_type === "direct" ? latestCounterpartSenderKey(db, chat.id) : "";
+  if (key === "") return "";
+  return findInboxPerson(db, source, key)?.tier_override ?? "";
+}
+
+export type ChatActivityInput = {
+  /** 消息时间（ISO），已按时钟上限截断 */
+  at: string;
+  isSelf: boolean;
+  /** 本条入库为 pending（triage 档位的他人消息） */
+  pending: boolean;
+  quietSec: number;
+  maxWaitSec: number;
+};
+
+/**
+ * TD-1 5.2 的入库侧状态更新：
+ * - 任何入库消息都推进 last_event_at，从而推迟 due_at（本人消息也一样）；
+ * - 只有 pending 消息能让 idle 会话进入 collecting，并在首次时记 pending_since；
+ * - triaging / waiting_model / failed 不在入库时改变状态（由调度器处理），但 pending_since 与 due_at 仍维护。
+ */
+export function nextChatActivity(chat: InboxChatRecord, input: ChatActivityInput): InboxChatActivityPatch {
+  const lastEventAt = maxIso(chat.last_event_at, input.at);
+  const patch: InboxChatActivityPatch = { last_event_at: lastEventAt };
+  if (input.isSelf) patch.last_self_at = maxIso(chat.last_self_at, input.at);
+  let pendingSince = chat.pending_since;
+  let state = chat.state;
+  if (input.pending) {
+    if (pendingSince === "") pendingSince = input.at;
+    if (state === "idle") state = "collecting";
+  }
+  if (pendingSince !== chat.pending_since) patch.pending_since = pendingSince;
+  if (state !== chat.state) patch.state = state;
+  if (pendingSince !== "") patch.due_at = computeDueAt(lastEventAt, pendingSince, input.quietSec, input.maxWaitSec);
+  return patch;
+}
+
+/** due_at = min(last_event_at + quiet_sec, pending_since + max_wait_sec) */
+export function computeDueAt(lastEventAt: string, pendingSince: string, quietSec = DEFAULT_QUIET_SEC, maxWaitSec = DEFAULT_MAX_WAIT_SEC): string {
+  const quiet = Date.parse(lastEventAt) + quietSec * 1000;
+  const maxWait = Date.parse(pendingSince) + maxWaitSec * 1000;
+  return new Date(Math.min(quiet, maxWait)).toISOString();
+}
+
+function clampTime(occurredAt: string, now: Date): string {
+  const parsed = Date.parse(occurredAt);
+  if (Number.isNaN(parsed)) return now.toISOString();
+  return new Date(Math.min(parsed, now.getTime())).toISOString();
+}
+
+function maxIso(current: string, next: string): string {
+  if (current === "") return next;
+  return Date.parse(next) > Date.parse(current) ? next : current;
+}

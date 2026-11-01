@@ -100,7 +100,7 @@
 
 ## 4. 数据模型
 
-所有新表放新迁移（当前最后一个是 `094_guardian_inbox_active_index`）。
+所有新表放新迁移 `096_inbox_domain`（S3 已实现，2026-10-31；`095_pi_memory_inferred` 由 TD-4 占用）。
 
 ### 4.1 `inbox_chats`（新表）
 
@@ -223,6 +223,12 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 ```
 
 去重沿用 `external_events.dedupe_key`。
+
+实现补充（S3，`pi/inbox/inboxIngest.ts`）：
+
+- 档位第 2 级"人"：群里取该条消息的发送方；单聊中本人发言时，取该会话最近一位非本人发送方作为对方。
+- 计算 `due_at` 用的消息时间取 `min(occurred_at, now)`，防止插件时钟超前把分拣推迟；回放可注入虚拟时钟。
+- 只有 `pending` 消息能让 `idle` 会话进入 `collecting`；`triaging` / `waiting_model` / `failed` 不在入库时改状态，留给调度器（S4）。
 
 ### 5.2 状态
 

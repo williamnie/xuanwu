@@ -1,0 +1,52 @@
+import type { RunnerDatabase } from "../../database.ts";
+import { lastInsertID } from "../../sql.ts";
+
+/** TD-1 4.4。S3 只提供建档与读取，调度与分拣（S4/S5）在此之上实现。 */
+export type InboxTriageTrigger = "quiet_window" | "max_wait" | "manual" | "replay";
+export type InboxTriageRunStatus = "running" | "applied" | "invalid" | "failed" | "skipped";
+
+export type InboxTriageRunRecord = {
+  id: number;
+  inbox_chat_id: number;
+  bundle_id: number;
+  first_event_id: number;
+  last_event_id: number;
+  trigger: InboxTriageTrigger;
+  prefilter_json: string;
+  model: string;
+  prompt_version: string;
+  input_tokens: number;
+  output_tokens: number;
+  output_json: string;
+  status: InboxTriageRunStatus;
+  error: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type InboxTriageRunCreate = Pick<InboxTriageRunRecord,
+  "inbox_chat_id" | "first_event_id" | "last_event_id" | "trigger" | "prompt_version"> &
+  Partial<Pick<InboxTriageRunRecord, "bundle_id" | "model" | "prefilter_json">>;
+
+export function createInboxTriageRun(db: RunnerDatabase, input: InboxTriageRunCreate, timestamp = new Date()): InboxTriageRunRecord {
+  if (input.prompt_version.trim() === "") throw new Error("inbox triage run requires prompt_version");
+  const now = timestamp.toISOString();
+  db.sqlite.run(
+    `insert into inbox_triage_runs (inbox_chat_id, bundle_id, first_event_id, last_event_id, trigger, prefilter_json,
+       model, prompt_version, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [input.inbox_chat_id, input.bundle_id ?? 0, input.first_event_id, input.last_event_id, input.trigger,
+      input.prefilter_json ?? "{}", input.model ?? "", input.prompt_version, now, now]
+  );
+  return getInboxTriageRun(db, lastInsertID(db))!;
+}
+
+export function getInboxTriageRun(db: RunnerDatabase, id: number): InboxTriageRunRecord | null {
+  const row = db.sqlite.query<Record<string, unknown>, [number]>("select * from inbox_triage_runs where id=?").get(id);
+  if (!row) return null;
+  return {
+    ...(row as unknown as InboxTriageRunRecord),
+    id: Number(row.id), inbox_chat_id: Number(row.inbox_chat_id), bundle_id: Number(row.bundle_id),
+    first_event_id: Number(row.first_event_id), last_event_id: Number(row.last_event_id),
+    input_tokens: Number(row.input_tokens), output_tokens: Number(row.output_tokens)
+  };
+}
