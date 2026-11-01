@@ -14,11 +14,18 @@ export function claudeCommandObservation(
   // SDK 的成功工具结果代表前台 Bash 已完成；失败不能猜测具体退出码。
   const exitCode = background || result.interrupted === true ? null
     : typeof explicit === "number" && Number.isSafeInteger(explicit) ? explicit
-    : block.is_error !== true ? 0 : null;
+    : block.is_error !== true ? 0 : reportedExitCode(content);
   return {
     ...command,
     aggregatedOutput: redactSensitiveText(content),
     exitCode,
     status: background ? "running" : block.is_error || result.interrupted ? "failed" : "completed"
   };
+}
+
+// Claude Code 的 Bash 非零退出只标 is_error，退出码写在结果首行 "Exit code N"；只认这一处，不从正文其他位置猜。
+function reportedExitCode(content: string): number | null {
+  const match = /^Exit code (\d{1,3})$/m.exec(content.split("\n", 1)[0] ?? "");
+  const code = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(code) && code > 0 && code <= 255 ? code : null;
 }

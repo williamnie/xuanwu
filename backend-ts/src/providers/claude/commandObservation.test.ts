@@ -36,6 +36,9 @@ test("history joins results to Bash by ID and leaves unmatched commands running"
 test("failure, interrupted and background results never become successful commands", () => {
   expect(claudeCommandObservation({}, { is_error: true }, {}).exitCode).toBeNull();
   expect(claudeCommandObservation({}, { is_error: true }, { exit_code: 2 }).exitCode).toBe(2);
+  expect(claudeCommandObservation({}, { is_error: true, content: "Exit code 1\n3 fail" }, {})).toMatchObject({ exitCode: 1, status: "failed" });
+  expect(claudeCommandObservation({}, { is_error: true, content: "boom\nExit code 1" }, {}).exitCode).toBeNull();
+  expect(claudeCommandObservation({}, { is_error: true, content: "Exit code 0" }, {}).exitCode).toBeNull();
   expect(claudeCommandObservation({}, {}, { interrupted: true }).exitCode).toBeNull();
   expect(claudeCommandObservation({}, {}, { backgroundTaskId: "task" }).exitCode).toBeNull();
 });
