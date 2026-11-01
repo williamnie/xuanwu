@@ -132,6 +132,20 @@
 | `source.catch_up` | `none` / `history` / `cursor`：断档后怎么补（第 7.4 节） |
 | 命令 | 一律 `{executable, args}`，复用 v0 的模板校验：无 shell 语法，参数不以 `-` 开头的用户值插入 |
 
+### 4.4 校验细则（P1 实现时补定）
+
+实现位置：`pi/intake/connectorManifest.ts`（分派）、`connectorManifestV1.ts`、`connectorManifestV1Source.ts`。上表没写明、由 P1 补定的规则：
+
+- 必须至少声明 `source` 或 `commands` 之一；`commands` 出现时按 v0 规则校验（非空数组）。v1 的 `health` 可选，出现时按 v0 校验。`version` 可选，出现时为非空字符串。
+- `source`、`auth.check/login`、`requires[].check`、`setup`、`history`、`send` 的命令没有输入字段，出现 `{{input.x}}` 即报错；用户数据只经 stdin / 环境变量传入（第 12 节第 7 条）。
+- `setup` 的形状为 `null` 或 `{command, timeout_ms?}`，与 `history` / `send` 一致。各 `timeout_ms` 若声明了顶层 `timeout.max_ms`，不得超过它。
+- `settings[].key` 是环境变量名（`^[A-Z_][A-Z0-9_]*$`），不得重复、不得与 `env[]` 重名，不得占用宿主保留名（`PATH`、`HOME`、`LANG`、`TZ`、`XUANWU_*`）；`label` 必填。
+- `select` / `multi` 必须有非空且不重复的 `options`，其他类型不得有 `options`；`default` 必须与类型一致（`select` 取值在 `options` 内，`multi` 为其子集）；`secret` 不得出现 `default` 键（包括 `null` / 空串）。
+- `role = self_id` 只能用于 `text` 或 `list`。
+- `interval_ms` / `timeout_ms` 只能用于 poll，`stop_grace_ms` 只能用于 stream，写在另一模式下报错。默认值由 `resolveSourceRuntime` 补齐（poll 300s，stream 15s，`catch_up` 缺省为 `none`）。
+- `default_tier` 的键限于 `chat_type` 四种取值，值限于 TD-1 的三档；`catch_up = history` 要求声明 `source.history`。
+- 未知 `manifest_version` 直接拒绝。本步只做解析与校验，`cliConnectorProvider` 注册表仍只加载 v0，接入 v1 放在 P2。
+
 ## 5. 事件协议
 
 ### 5.1 输出格式

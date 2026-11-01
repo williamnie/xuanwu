@@ -2,8 +2,8 @@ import { isToolPermission, type ToolJsonSchema, type ToolPermission } from "../t
 import { isRecord } from "../../util/values.ts";
 
 export type CliCommandTemplate = { executable: string; args?: string[] };
-type CliConnectorAuth = { type: "none" | "env" | "oauth" | "custom"; env?: string[]; description?: string };
-type CliConnectorEnvVar = { name: string; required?: boolean; secret?: boolean; description?: string };
+export type CliConnectorAuth = { type: "none" | "env" | "oauth" | "custom"; env?: string[]; description?: string };
+export type CliConnectorEnvVar = { name: string; required?: boolean; secret?: boolean; description?: string };
 export type CliExitCodeContract = {
   success: number[];
   retryable?: number[];
@@ -11,7 +11,7 @@ export type CliExitCodeContract = {
   usage_error?: number[];
 };
 export type CliStderrSummary = { summary: "first_line" | "last_line" | "tail" | "none"; max_bytes?: number };
-type CliConnectorTimeout = { default_ms?: number; max_ms?: number };
+export type CliConnectorTimeout = { default_ms?: number; max_ms?: number };
 export type CliConnectorHealth = {
   command: CliCommandTemplate; timeout_ms?: number; stdout: { mode: "json" }; exit_codes: CliExitCodeContract;
 };
@@ -27,12 +27,12 @@ export type CliConnectorManifest = {
   description?: string; auth?: CliConnectorAuth; env?: CliConnectorEnvVar[];
   timeout?: CliConnectorTimeout; health: CliConnectorHealth; commands: CliConnectorCommand[];
 };
-type CliManifestValidationIssue = { path: string; message: string };
+export type CliManifestValidationIssue = { path: string; message: string };
 type CliConnectorManifestParseResult =
   { ok: true; manifest: CliConnectorManifest } | { ok: false; issues: CliManifestValidationIssue[] };
 
 const ID_RE = /^[a-z0-9][a-z0-9._-]*$/;
-const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
+export const ENV_RE = /^[A-Z_][A-Z0-9_]*$/;
 const TEMPLATE_RE = /{{\s*input\.([A-Za-z0-9_]+)\s*}}/g;
 const AUTH_TYPES = new Set(["none", "env", "oauth", "custom"]);
 const STDERR_MODES = new Set(["first_line", "last_line", "tail", "none"]);
@@ -67,7 +67,7 @@ export function validateCliConnectorManifest(value: unknown): CliManifestValidat
   return issues;
 }
 
-function validateCommands(issues: CliManifestValidationIssue[], value: unknown, maxMs?: number): void {
+export function validateCommands(issues: CliManifestValidationIssue[], value: unknown, maxMs?: number): void {
   if (!Array.isArray(value) || value.length === 0) {
     issues.push({ path: "commands", message: "must be a non-empty array" });
     return;
@@ -95,7 +95,7 @@ function validateCommand(issues: CliManifestValidationIssue[], value: unknown, p
   validateTimeoutValue(issues, value.timeout_ms, `${path}.timeout_ms`, maxMs);
 }
 
-function validateTemplate(
+export function validateTemplate(
   issues: CliManifestValidationIssue[],
   value: unknown,
   path: string,
@@ -124,7 +124,7 @@ function validateArgTemplate(
   }
 }
 
-function validateAuth(issues: CliManifestValidationIssue[], value: unknown): void {
+export function validateAuth(issues: CliManifestValidationIssue[], value: unknown): void {
   if (value === undefined) return;
   if (!isRecord(value)) return addIssue(issues, "auth", "must be an object");
   if (typeof value.type !== "string" || !AUTH_TYPES.has(value.type)) {
@@ -134,7 +134,7 @@ function validateAuth(issues: CliManifestValidationIssue[], value: unknown): voi
   optionalString(issues, value.description, "auth.description");
 }
 
-function validateEnv(issues: CliManifestValidationIssue[], value: unknown): void {
+export function validateEnv(issues: CliManifestValidationIssue[], value: unknown): void {
   if (value === undefined) return;
   if (!Array.isArray(value)) return addIssue(issues, "env", "must be an array");
   value.forEach((item, index) => {
@@ -150,7 +150,7 @@ function validateEnv(issues: CliManifestValidationIssue[], value: unknown): void
   });
 }
 
-function validateTimeout(issues: CliManifestValidationIssue[], value: unknown): void {
+export function validateTimeout(issues: CliManifestValidationIssue[], value: unknown): void {
   if (value === undefined) return;
   if (!isRecord(value)) return addIssue(issues, "timeout", "must be an object");
   validateTimeoutValue(issues, value.default_ms, "timeout.default_ms");
@@ -160,7 +160,7 @@ function validateTimeout(issues: CliManifestValidationIssue[], value: unknown): 
   }
 }
 
-function validateHealth(issues: CliManifestValidationIssue[], value: unknown, maxMs?: number): void {
+export function validateHealth(issues: CliManifestValidationIssue[], value: unknown, maxMs?: number): void {
   if (value === undefined) return addIssue(issues, "health", "must be an object");
   if (!isRecord(value)) return addIssue(issues, "health", "must be an object");
   validateTemplate(issues, value.command, "health.command", new Set());
@@ -235,7 +235,7 @@ function validateIntegerArray(issues: CliManifestValidationIssue[], value: unkno
   }
 }
 
-function validateTimeoutValue(issues: CliManifestValidationIssue[], value: unknown, path: string, maxMs?: number): void {
+export function validateTimeoutValue(issues: CliManifestValidationIssue[], value: unknown, path: string, maxMs?: number): void {
   if (value === undefined) return;
   if (!isPositiveInteger(value)) return addIssue(issues, path, "must be a positive integer");
   if (maxMs !== undefined && value > maxMs) issues.push({ path, message: "must not exceed timeout.max_ms" });
@@ -247,30 +247,30 @@ function optionalFieldRef(issues: CliManifestValidationIssue[], value: unknown, 
   if (!fields.has(value)) issues.push({ path, message: "must reference schema properties" });
 }
 
-function addIssue(issues: CliManifestValidationIssue[], path: string, message: string): void { issues.push({ path, message }); }
+export function addIssue(issues: CliManifestValidationIssue[], path: string, message: string): void { issues.push({ path, message }); }
 
-function requireLiteral(issues: CliManifestValidationIssue[], value: unknown, expected: string, path: string): void {
+export function requireLiteral(issues: CliManifestValidationIssue[], value: unknown, expected: string, path: string): void {
   if (value !== expected) issues.push({ path, message: `must be ${expected}` });
 }
 
-function requireID(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
+export function requireID(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
   requireString(issues, value, path);
   if (typeof value === "string" && value.trim() !== "" && !ID_RE.test(value)) {
     issues.push({ path, message: "must use lowercase letters, digits, dot, underscore, or dash" });
   }
 }
 
-function requireString(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
+export function requireString(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
   if (typeof value !== "string" || value.trim() === "") {
     issues.push({ path, message: "must be a non-empty string" });
   }
 }
 
-function optionalString(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
+export function optionalString(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
   if (value !== undefined && typeof value !== "string") addIssue(issues, path, "must be a string");
 }
 
-function optionalBoolean(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
+export function optionalBoolean(issues: CliManifestValidationIssue[], value: unknown, path: string): void {
   if (value !== undefined && typeof value !== "boolean") issues.push({ path, message: "must be a boolean" });
 }
 
@@ -279,19 +279,19 @@ function schemaProperties(schema: unknown): Set<string> {
   return new Set(Object.keys(schema.properties));
 }
 
-function maxTimeout(value: unknown): number | undefined {
+export function maxTimeout(value: unknown): number | undefined {
   if (!isRecord(value) || !isPositiveInteger(value.max_ms)) return undefined;
   return value.max_ms;
 }
 
-function safeExecutable(value: string): boolean {
+export function safeExecutable(value: string): boolean {
   return value.trim() !== "" && !/[\s|&;<>()$`]/.test(value);
 }
 
-function isPositiveInteger(value: unknown): value is number {
+export function isPositiveInteger(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) > 0;
 }
 
-function jsonError(error: unknown): string {
+export function jsonError(error: unknown): string {
   return error instanceof Error ? error.message : "invalid JSON";
 }
