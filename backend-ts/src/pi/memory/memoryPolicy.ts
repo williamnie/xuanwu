@@ -25,6 +25,9 @@ const REUSABLE_MEMORY_KINDS = [
 export const INBOX_INFERRED_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
 export const INBOX_TRIAGE_SOURCE = "inbox_triage";
+// TD-4 第 9 节：受管记忆是放权规则（TD-3）的视图，只有规则同步能改。
+export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
+export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
 
 // TD-4 4.2：三层展示由 kind 推导，不加列；未列出的旧 kind 返回 ''。
 export type MemoryCategory = "fact" | "episode" | "procedure" | "";

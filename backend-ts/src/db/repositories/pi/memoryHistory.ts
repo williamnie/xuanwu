@@ -8,6 +8,8 @@ export type PiMemoryWriteOptions = {
   reenable?: boolean;
   expectedRevision?: number;
   correction?: PiMemoryCorrection;
+  // TD-4 第 9 节：只有受管记忆的所有者（规则同步）带上自己的标识才能写受管记忆。
+  managedBy?: string;
 };
 type PiMemoryHistoryEntry = {
   memory_id: string; revision: number; operation: string; snapshot: Partial<PiMemoryItem>;

@@ -29,7 +29,10 @@ function updateBatchItem(db: RunnerDatabase, id: string, action: Exclude<PiMemor
 }
 
 function forgetBatch(db: RunnerDatabase, ids: string[]) {
-  const forgotten = ids.filter((id) => deletePiMemoryItem(db, id));
+  // 受管记忆等被仓库层拒绝的条目计入 skipped，不中断整批。
+  const forgotten = ids.filter((id) => {
+    try { return deletePiMemoryItem(db, id); } catch { return false; }
+  });
   return { action: "forget" as const, forgotten, skipped: ids.filter((id) => !forgotten.includes(id)) };
 }
 

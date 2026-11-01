@@ -32,7 +32,7 @@ import {
   normalizeUpdate,
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
-import { INBOX_TRIAGE_SOURCE, isInboxInferredKind } from "../../../pi/memory/memoryPolicy.ts";
+import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 
 export { listPiMemoryHistory } from "./memoryHistory.ts";
 
@@ -57,6 +57,7 @@ export type PiMemoryItemFilter = {
   memoryType?: PiMemoryType | string;
   scope?: string;
   scopeId?: string;
+  authority?: PiMemoryAuthority | string;
 };
 
 export type PiMemoryType = (typeof PI_MEMORY_TYPES)[number];
@@ -79,13 +80,16 @@ const UPDATE_COLUMNS = [
   "memory_key", "occurrence_count", "last_seen_at", "expires_at", "managed_by"
 ] as const;
 
-export function createPiMemoryItem(db: RunnerDatabase, input: PiMemoryItemInput): PiMemoryItem {
-  return db.transaction(() => createMemory(db, input)).immediate();
+export function createPiMemoryItem(
+  db: RunnerDatabase, input: PiMemoryItemInput, options: PiMemoryWriteOptions = {}
+): PiMemoryItem {
+  return db.transaction(() => createMemory(db, input, options)).immediate();
 }
 
-function createMemory(db: RunnerDatabase, input: PiMemoryItemInput): PiMemoryItem {
+function createMemory(db: RunnerDatabase, input: PiMemoryItemInput, options: PiMemoryWriteOptions): PiMemoryItem {
   const record = normalizeCreate(input);
   assertInferredMemoryWrite(record);
+  assertManagedMemoryShape(record, options);
   if (memorySuppression(db, record.scope, record.scope_id, record.memory_key)) {
     throw new PiMemoryWriteError("memory is suppressed; explicit user re-enable required");
   }
@@ -117,6 +121,7 @@ export function rememberPiMemoryItem(
   requireCreateFields({ scope, memory_key: memoryKey }, ["scope", "memory_key"]);
   return db.transaction(() => {
     const current = getPiMemoryItemByKey(db, scope, scopeID, memoryKey);
+    if (current) assertManagedMemoryWrite(current, input, options);
     const suppressed = memorySuppression(db, scope, scopeID, memoryKey);
     // reenable 是可信调用方确认的独立用户操作，不能从普通自动写入的 disabled=0 推导。
     if ((current?.disabled || suppressed) && !options.reenable) {
@@ -128,7 +133,7 @@ export function rememberPiMemoryItem(
     if (!current) {
       if (options.correction || options.expectedRevision !== undefined) throw new PiMemoryWriteError("memory to correct is missing");
       if (options.reenable) clearMemorySuppression(db, { scope, scope_id: scopeID, memory_key: memoryKey });
-      return createMemory(db, { ...input, disabled: 0, occurrence_count: 1 });
+      return createMemory(db, { ...input, disabled: 0, occurrence_count: 1 }, options);
     }
     assertInferredAuthorityStable(current, input);
     if (input.authority === "evidence_backed" && (current.authority === "user_explicit" ||
@@ -163,6 +168,7 @@ export function updatePiMemoryItem(
 ): PiMemoryItem {
   return db.transaction(() => {
     const current = mustGetPiMemoryItem(db, id);
+    assertManagedMemoryWrite(current, input, options);
     assertMemoryRevision(current, options.expectedRevision);
     if (hasPatchValue(input, "authority")) assertInferredAuthorityStable(current, input);
     const operation = hasPatchValue(input, "disabled")
@@ -199,7 +205,8 @@ export function listPiMemoryItems(db: RunnerDatabase, filter: PiMemoryItemFilter
     ["scope_id=?", filter.scopeId],
     ["disabled=?", filter.disabled],
     ["memory_type=?", filter.memoryType],
-    ["layer=?", filter.layer]
+    ["layer=?", filter.layer],
+    ["authority=?", filter.authority]
   ], "updated_at desc, id asc"));
 }
 
@@ -219,10 +226,11 @@ export function getPiMemoryItemByKey(
   return row ? mapPiMemoryItem(row) : null;
 }
 
-export function deletePiMemoryItem(db: RunnerDatabase, id: string): boolean {
+export function deletePiMemoryItem(db: RunnerDatabase, id: string, options: Pick<PiMemoryWriteOptions, "managedBy"> = {}): boolean {
   return db.transaction(() => {
     const current = getPiMemoryItem(db, id);
     if (!current) return false;
+    assertManagedMemoryWrite(current, {}, options);
     suppressMemory(db, current, "forgotten");
     recordMemoryHistory(db, { ...current, revision: current.revision + 1, updated_at: now() }, "forget");
     // 遗忘后仅保留版本/操作/来源归属，不让历史接口变成被遗忘内容的旁路。
@@ -242,7 +250,7 @@ function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority" | "sou
 }
 
 // TD-4 3.2 第 3、4 条：推断不能覆盖其他权威；已有推断的 authority 不能被任何自动流程改写，
-// 升级为 user_explicit 只走用户确认接口（后续 M4）。
+// 升级为 user_explicit 只走用户确认接口 confirmInferredMemory。
 function assertInferredAuthorityStable(current: PiMemoryItem, input: PiMemoryItemInput): void {
   const incoming = cleanString(input.authority);
   if (incoming === "source_inferred" && current.authority !== "source_inferred") {
@@ -252,6 +260,75 @@ function assertInferredAuthorityStable(current: PiMemoryItem, input: PiMemoryIte
     throw new PiMemoryWriteError("source_inferred authority changes only through explicit user confirmation");
   }
   if (incoming === "source_inferred") assertInferredMemoryWrite({ ...current, ...normalizeUpdate(input) } as PiMemoryItem);
+}
+
+export type ConfirmInferredMemoryInput = {
+  // 用户在记忆页编辑后的正文；不给则沿用当前正文。
+  content?: string;
+  confirmedBy: string;
+  expectedRevision?: number;
+};
+
+// TD-4 第 7 节：用户确认推断记忆，升级为 user_explicit；这是 source_inferred 改 authority 的唯一入口。
+export function confirmInferredMemory(db: RunnerDatabase, id: string, input: ConfirmInferredMemoryInput): PiMemoryItem {
+  return db.transaction(() => {
+    const current = mustGetPiMemoryItem(db, id);
+    assertManagedMemoryWrite(current, {}, {});
+    if (current.authority !== "source_inferred") throw new PiMemoryWriteError(`only source_inferred memory can be confirmed; current authority is ${current.authority}`);
+    if (current.disabled) throw new PiMemoryWriteError("rejected or disabled memory cannot be confirmed");
+    const confirmedBy = cleanString(input.confirmedBy);
+    if (!confirmedBy) throw new PiMemoryWriteError("confirmation requires the confirming user");
+    assertMemoryRevision(current, input.expectedRevision);
+    const content = input.content === undefined ? current.content : cleanString(input.content);
+    if (!content) throw new PiMemoryWriteError("memory content is required");
+    return writeMemoryUpdate(db, current, {
+      content, authority: "user_explicit", authorized_by: confirmedBy, authorized_at: now()
+    }, "confirm", {});
+  }).immediate();
+}
+
+// TD-4 第 7 节：否决 = 停用 + 抑制；同 key 以后不再写入（rememberPiMemoryItem 拒绝 disabled/suppressed key）。
+export function rejectInferredMemory(db: RunnerDatabase, id: string, options: { expectedRevision?: number } = {}): PiMemoryItem {
+  return db.transaction(() => {
+    const current = mustGetPiMemoryItem(db, id);
+    assertManagedMemoryWrite(current, {}, {});
+    if (current.authority !== "source_inferred") throw new PiMemoryWriteError(`only source_inferred memory can be rejected; current authority is ${current.authority}`);
+    assertMemoryRevision(current, options.expectedRevision);
+    if (current.disabled) {
+      if (!memorySuppression(db, current.scope, current.scope_id, current.memory_key)) suppressMemory(db, current, "disabled");
+      return current;
+    }
+    return writeMemoryUpdate(db, current, { disabled: 1 }, "reject", {});
+  }).immediate();
+}
+
+// TD-4 第 9 节：受管记忆只能由其所有者（规则同步）改动；Pi 工具、反思、整理、导入、普通接口一律拒绝。
+function assertManagedMemoryWrite(current: PiMemoryItem, input: PiMemoryItemInput, options: Pick<PiMemoryWriteOptions, "managedBy">): void {
+  const owner = cleanString(options.managedBy);
+  if (current.managed_by !== "" && owner !== current.managed_by) {
+    throw new PiMemoryWriteError(`memory is managed by ${current.managed_by}; change the rule instead of the memory`);
+  }
+  if (hasPatchValue(input, "managed_by") && cleanString(input.managed_by) !== current.managed_by) {
+    throw new PiMemoryWriteError("managed_by is stable; only the rule owner creates managed memory");
+  }
+  if (current.managed_by !== "") assertManagedMemoryShape({ ...current, ...normalizeUpdate(input) } as PiMemoryItem, options);
+}
+
+function assertManagedMemoryShape(
+  record: Pick<PiMemoryItem, "managed_by" | "authority" | "kind" | "scope" | "source_type" | "source_id">,
+  options: Pick<PiMemoryWriteOptions, "managedBy">
+): void {
+  if (record.managed_by === "") return;
+  if (!(MANAGED_MEMORY_OWNERS as readonly string[]).includes(record.managed_by)) {
+    throw new PiMemoryWriteError(`managed_by must be one of ${MANAGED_MEMORY_OWNERS.join(", ")}`);
+  }
+  if (cleanString(options.managedBy) !== record.managed_by) {
+    throw new PiMemoryWriteError(`only ${record.managed_by} can write managed memory`);
+  }
+  if (record.authority !== "user_explicit" || record.kind !== "workflow" || record.scope !== "global" ||
+    record.source_type !== record.managed_by || record.source_id === "") {
+    throw new PiMemoryWriteError("managed memory must be global user_explicit workflow sourced from its rule");
+  }
 }
 
 function mustGetPiMemoryItem(db: RunnerDatabase, id: string): PiMemoryItem {

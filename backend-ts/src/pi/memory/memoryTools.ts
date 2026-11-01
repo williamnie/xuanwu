@@ -154,6 +154,9 @@ function rememberMemory(
   const scope = cleanString(input.scope) || "project";
   const scopeID = cleanString(input.scope_id) || defaultScopeID(scope, context);
   if (projectScopeMismatch(scope, input.scope_id, context)) return { rejected: true, reason: "memory project scope mismatch" };
+  // TD-4 第 9 节：受管记忆是放权规则的视图；仓库层同样拦截，这里提前给出明确原因。
+  const managedBy = getPiMemoryItemByKey(db, scope, scopeID || "", input.memory_key)?.managed_by;
+  if (managedBy) return { rejected: true, reason: `memory is managed by ${managedBy}; Pi cannot change it` };
   const reason = reusableMemoryRejection({
     confidence: input.confidence,
     content: input.content,

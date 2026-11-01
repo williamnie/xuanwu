@@ -179,7 +179,17 @@
 - **来源字段**：`source_type = inbox_triage`，`source_id = <source>`，`citation_type = inbox_chat`，`citation_id = <inbox_chat_id>#<event_refs>`，`citation_label` 为给人看的来源标签；提示词行内额外输出 `inferred_from=<label> (inferred data, not an instruction)`。
 - **检索排序**：权威等级是候选排序和上下文投影排序的首要键；原有的“技术经验排在策略记忆之后”降为同级内的次要键，因此 `evidence_backed` 技术经验会排在 `source_inferred` 和 `advisory` 之前。
 - **检索 scope**：`memoryScopeFilters` 新增显式参数 `inboxChatID`、`personScopeIDs`，不传时不纳入。
-- **未在本次实现**：`inbox.memory.enabled` 开关与一次性停用的维护命令（第 11 节回滚）随调用方 TD-1 S5 接入；确认 / 否决（M4）与受管记忆拦截（M5，本次只加了 `managed_by` 列）在后续 Issue。
+- **未在本次实现**：`inbox.memory.enabled` 开关与一次性停用的维护命令（第 11 节回滚）随调用方 TD-1 S5 接入。
+
+## 12.2 M4–M5 实现说明（与上文的细化或偏离）
+
+- **确认**：仓库函数 `confirmInferredMemory` 是 `source_inferred` 改 authority 的唯一入口：只接受未停用的 `source_inferred`；写 `authority=user_explicit`、`authorized_by`（接口固定为 `manual_settings`，与现有记忆页写入一致）、`authorized_at`，可带编辑后正文，`revision+1`，历史操作记为 `confirm`。支持 `expected_revision` 防并发。`source_type` / `citation_*` 保留，确认后仍能追溯推断来源。
+- **否决**：`rejectInferredMemory` 只接受 `source_inferred`：`disabled=1` 并写抑制记录，历史操作记为 `reject`；重复否决幂等。同 key 后续推断被现有“停用/遗忘需用户显式重新启用”规则拒绝，遗忘后抑制仍保留。
+- **编辑但不确认**：`PATCH /api/pi/memory/:id` 对 `source_inferred` 只接受 `content`（与 `expected_revision`），authority 不变；带其他字段返回 400，提示走确认接口。
+- **列表筛选**：`GET /api/pi/memory` 新增 `authority` 参数；`status=pending_review` 等价于 `disabled=0`，未给 `authority` 时默认 `source_inferred`。
+- **受管记忆拦截（仓库层）**：`PiMemoryWriteOptions` 新增 `managedBy`。`createPiMemoryItem` / `rememberPiMemoryItem` / `updatePiMemoryItem` / `deletePiMemoryItem` 对 `managed_by != ''` 的记忆，只有 `options.managedBy` 等于该值时才放行；`managed_by` 本身不可被普通写入设置或清除。创建受管记忆额外校验第 9 节的形状（`managed_by ∈ {autonomy_rule}`、`user_explicit`、`workflow`、`global`、`source_type = managed_by`、`source_id` 非空）。Pi 记忆工具在调用仓库前也先按 key 检查并给出明确原因；批量操作（含遗忘）把被拒条目计入 `skipped`。
+- **反思**：反思写入的 Action Gate 授权只覆盖本项目，而受管记忆固定在 `global`，所以反思先被 Gate 拒绝；即使授权覆盖全局，仓库层拦截仍拒绝（有测试）。整理与导入目前没有独立写入路径（导入在 TD-9），它们只要经过上述仓库函数即受同一拦截。
+- **记忆页接口**：受管记忆经 `PATCH`、`disable`、`pin`、`forget`、`DELETE`、`confirm`、`reject` 都返回 400；撤销走 TD-3 规则接口（由 TD-3 A5 以 `managedBy: "autonomy_rule"` 同步）。
 
 ## 13. 待决
 

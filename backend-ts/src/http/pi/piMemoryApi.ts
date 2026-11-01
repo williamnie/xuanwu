@@ -2,10 +2,12 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { memoryReflectionEnabled, setMemoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
+  confirmInferredMemory,
   deletePiMemoryItem,
   getPiMemoryItem,
   listPiMemoryItems,
   listPiMemoryHistory,
+  rejectInferredMemory,
   rememberPiMemoryItem,
   updatePiMemoryItem,
   type PiMemoryItemFilter,
@@ -43,6 +45,9 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
   router.post("/api/pi/memory/candidates", () => retiredReviewQueueResponse());
   router.post("/api/pi/memory/:id/approve", () => retiredReviewQueueResponse());
   router.post("/api/pi/memory/:id/promote", () => retiredReviewQueueResponse());
+  // TD-4 第 7 节：推断记忆的确认 / 否决；不是已退役审核队列的恢复，推断记忆不确认也照常生效。
+  router.post("/api/pi/memory/:id/confirm", async (request) => confirmMemoryResponse(context, request));
+  router.post("/api/pi/memory/:id/reject", async (request) => rejectMemoryResponse(context, request));
   router.post("/api/pi/memory/:id/enable", (request) => enableMemoryResponse(context, request));
   router.post("/api/pi/memory/:id/disable", (request) => disableMemoryResponse(context, request));
   router.post("/api/pi/memory/:id/pin", (request) => pinMemoryResponse(context, request));
@@ -70,14 +75,50 @@ async function createMemoryResponse(context: PiMemoryContext, request: Request):
   }), 201);
 }
 
-async function patchMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
+async function confirmMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
   if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
   const raw = await parseObjectBody(request);
+  const unknown = Object.keys(raw).filter((key) => !["content", "expected_revision"].includes(key));
+  if (unknown.length) throw new HttpError(400, `unsupported confirm fields: ${unknown.join(", ")}`);
+  let content: string | undefined;
+  if (hasValue(raw, "content")) {
+    if (typeof raw.content !== "string" || cleanString(raw.content) === "") throw new HttpError(400, "content must be a non-empty string");
+    content = cleanString(raw.content);
+    assertSafeContent(content);
+  }
+  return writeResponse(() => confirmInferredMemory(context.database, id, {
+    content, confirmedBy: "manual_settings", expectedRevision: expectedRevision(raw)
+  }));
+}
+
+async function rejectMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
+  const id = memoryID(request);
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  const raw = await parseObjectBody(request);
+  return writeResponse(() => rejectInferredMemory(context.database, id, { expectedRevision: expectedRevision(raw) }));
+}
+
+async function patchMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
+  const id = memoryID(request);
+  const current = getPiMemoryItem(context.database, id);
+  if (!current) throw new HttpError(404, "资源不存在");
+  const raw = await parseObjectBody(request);
+  if (current.authority === "source_inferred") return patchInferredMemoryResponse(context, id, raw);
   const body = normalizeMemoryInput(raw, false);
   assertReusableManualMemory({ ...getPiMemoryItem(context.database, id), ...body });
   if (hasValue(raw, "content") || hasValue(raw, "kind")) markUserMemory(body);
   return writeResponse(() => updatePiMemoryItem(context.database, id, body, { expectedRevision: expectedRevision(raw) }));
+}
+
+// TD-4 第 7 节“编辑但不确认”：只改正文并记历史，authority 保持 source_inferred。
+function patchInferredMemoryResponse(context: PiMemoryContext, id: string, raw: Record<string, unknown>): Promise<Response> {
+  const unknown = Object.keys(raw).filter((key) => !["content", "expected_revision"].includes(key));
+  if (unknown.length) throw new HttpError(400, `inferred memory edits accept only content; confirm to change authority (got ${unknown.join(", ")})`);
+  if (typeof raw.content !== "string" || cleanString(raw.content) === "") throw new HttpError(400, "content must be a non-empty string");
+  const content = cleanString(raw.content);
+  assertSafeContent(content);
+  return writeResponse(() => updatePiMemoryItem(context.database, id, { content }, { expectedRevision: expectedRevision(raw) }));
 }
 
 function markUserMemory(body: PiMemoryItemInput): void {
@@ -107,16 +148,16 @@ function disableMemoryResponse(context: PiMemoryContext, request: Request): Prom
   return writeResponse(() => updatePiMemoryItem(context.database, id, { disabled: 1 }));
 }
 
-function deleteMemoryResponse(context: PiMemoryContext, request: Request): Response {
+function deleteMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
   if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
-  return json({ deleted: deletePiMemoryItem(context.database, id) });
+  return writeResponse(() => ({ deleted: deletePiMemoryItem(context.database, id) }));
 }
 
-function forgetMemoryResponse(context: PiMemoryContext, request: Request): Response {
+function forgetMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
   if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
-  return json({ forgotten: deletePiMemoryItem(context.database, id) });
+  return writeResponse(() => ({ forgotten: deletePiMemoryItem(context.database, id) }));
 }
 
 function pinMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
@@ -176,8 +217,12 @@ const FLAG_FIELDS = ["pinned", "disabled"] as const;
 
 function memoryFilter(request: Request): PiMemoryItemFilter {
   const params = new URL(request.url).searchParams;
-  const statusDisabled = statusParam(params.get("status"));
+  const status = cleanString(params.get("status")).toLowerCase();
+  const statusDisabled = statusParam(status);
+  const authority = cleanString(params.get("authority"));
+  // TD-4 第 7 节：pending_review = 仍生效、尚未被用户确认的推断记忆。
   return {
+    authority: status === "pending_review" ? authority || "source_inferred" : authority,
     disabled: statusDisabled ?? disabledParam(params.get("disabled")),
     layer: cleanString(params.get("layer")),
     memoryType: cleanString(params.get("memory_type")),
@@ -188,7 +233,7 @@ function memoryFilter(request: Request): PiMemoryItemFilter {
 
 function statusParam(value: string | null): number | undefined {
   const text = cleanString(value).toLowerCase();
-  if (text === "active") return 0;
+  if (text === "active" || text === "pending_review") return 0;
   if (text === "candidate" || text === "disabled") return 1;
   return undefined;
 }
