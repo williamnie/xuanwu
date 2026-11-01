@@ -1,3 +1,4 @@
+import { recoverIssueWithProvider } from "../../runner/providerRuntime.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
@@ -46,7 +47,7 @@ export async function resumeRevisionInSameSession(
   const providerID = cleanString(previousRun.provider);
   if (!isExecutorProviderId(providerID)) throw new Error(`无法继续原 Session：provider "${providerID}" 不受支持`);
   const provider = providersForProjectID(db, runtime.providers, issue.project_id)?.[providerID];
-  if (!provider?.sendSessionMessage || !provider.capabilities.includes("resume_session")) {
+  if (!provider || (!provider.sendSessionMessage && !(provider.id === "claude" && provider.recover)) || !provider.capabilities.includes("resume_session")) {
     throw new Error(`provider "${providerID}" 不支持在原 Session 中继续调整`);
   }
   const project = getProject(db, issue.project_id);
@@ -81,7 +82,18 @@ export async function resumeRevisionInSameSession(
   const run = preparation.run;
   try {
     mustGetCurrentOpenIssueRun(db, issue.id, run.id);
-    const result = await provider.sendSessionMessage({
+    const recovered = provider.id === "claude" && provider.recover
+      ? await recoverIssueWithProvider(provider, {
+        database: db, bus: runtime.bus, issueId: issue.id, issueRunId: run.id,
+        cwd: project.cwd, projectId: project.id,
+        prompt: revisionPrompt(issue, request, feedback),
+        session: { provider: providerID, sessionId: previousRun.provider_session_id }
+      }) : undefined;
+    const result = recovered ? {
+      provider_session_id: recovered.session?.sessionId,
+      sessionId: recovered.session?.sessionId,
+      turn_id: recovered.session?.turnId
+    } : await provider.sendSessionMessage!({
       cwd: project.cwd,
       prompt: revisionPrompt(issue, request, feedback),
       projectId: project.id,
@@ -91,7 +103,9 @@ export async function resumeRevisionInSameSession(
       || cleanString(result.sessionId)
       || previousRun.provider_session_id;
     const turnID = requiredText(result.turn_id, "provider turn id");
-    updateIssueRuntime(db, issue.id, {
+    const stillOpen = listIssueRuns(db, issue.id).at(-1)?.id === run.id
+      && listIssueRuns(db, issue.id).at(-1)?.ended_at === "";
+    if (stillOpen) updateIssueRuntime(db, issue.id, {
       issue_run_id: run.id,
       provider: providerID,
       provider_session_id: sessionID,
@@ -103,7 +117,7 @@ export async function resumeRevisionInSameSession(
         revision_source: "human_review"
       }
     });
-    upsertAgentSession(db, {
+    if (stillOpen) upsertAgentSession(db, {
       issue_id: issue.id,
       project_id: project.id,
       provider: providerID,
@@ -143,7 +157,7 @@ export async function resumeRevisionInSameSession(
   } catch (error) {
     const now = new Date().toISOString();
     db.sqlite.run(
-      "update issue_runs set status='failed', ended_at=?, exit_reason='human_revision_resume_failed', error=? where id=?",
+      "update issue_runs set status='failed', ended_at=?, exit_reason='human_revision_resume_failed', error=? where id=? and ended_at=''",
       [now, errorMessage(error), run.id]
     );
     recordIssueEvent(db, issue.id, HUMAN_REVIEW_EVENT_TYPES.revisionResumeFailed, {
