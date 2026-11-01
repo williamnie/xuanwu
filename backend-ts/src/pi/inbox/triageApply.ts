@@ -442,6 +442,7 @@ function proposal(
 ): string {
   const record = createActionProposal(db, {
     id: `inbox-triage-${runId}-${index + 1}`,
+    origin: "inbox",
     skill_run_id: `inbox_triage_run:${runId}`,
     source_item_ids: [`inbox_chat:${chat.id}`],
     summary: summary || decision.reason || type,

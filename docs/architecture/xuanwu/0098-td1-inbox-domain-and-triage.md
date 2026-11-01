@@ -385,7 +385,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | `remember` | `memory.create` | — |
 | `ignore` | 无 | — |
 
-提案来源标记为 `external`，走 `sourcePermissionPolicy` 的外部路径。对 Inbox 来源，`action_mode` 固定为 `draft_only`，不读 `PROFILE_DEFAULTS` 的 `auto_low_risk`。
+提案来源标记为 `external`，走 `sourcePermissionPolicy` 的外部路径。对 Inbox 来源，`action_mode` 固定为 `draft_only`，不读 `PROFILE_DEFAULTS` 的 `auto_low_risk`。（TD-3 实现后：提案带 `pi_action_proposals.origin = inbox`，执行时不再走 `sourcePermissionPolicy`，改由 TD-3 的放权规则判定，payload 里的授权字段被去掉。）
 
 实现补充（S5，`pi/inbox/triageSchema.ts`、`triagePrompt.ts`、`triageRunner.ts`、`triageApply.ts`、`triageRules.ts`、`triageModel.ts`，2026-11-01）：
 

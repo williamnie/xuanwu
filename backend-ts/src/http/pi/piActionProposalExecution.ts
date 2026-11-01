@@ -11,6 +11,8 @@ import {
   type PiAction
 } from "../../db/repositories/pi.ts";
 import { createPendingPiAction, recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
+import { isInboxProposal, type InboxAutonomyCategory } from "../../pi/actions/inboxAutonomy.ts";
+import { recordInboxAutoRun } from "../../pi/actions/inboxAutonomyRecords.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
@@ -24,7 +26,16 @@ type ExecuteProposalInput = {
   actionEdits?: ActionEditMap;
   actor?: string;
   proposalID: string;
+  /** 用户选择"批准，以后同类自动"（TD-3 第 6 节；只对 Inbox 提案有效） */
+  approveAlways?: { scopeKind?: string; reason?: string };
+  /** 由放权规则自动执行（TD-3 5.1 第 7 行）；内部调用，HTTP 不可传 */
+  autonomy?: { ruleId: number; category: InboxAutonomyCategory };
 };
+
+/** TD-3 5.3：Inbox 提案执行时忽略、并从执行 payload 中去掉的授权字段。 */
+export const INBOX_IGNORED_AUTHORIZATION_FIELDS = [
+  "source_policy", "reply_policy", "issue_policy", "auto_reply_enabled", "project_confirmed", "policy"
+] as const;
 
 type ExecutionSummary = {
   error?: string;
@@ -45,7 +56,7 @@ export async function approveAndExecuteActionProposal(
     ? editable
     : approveActionProposal(context.database, editable.id, cleanString(input.actor) || "user");
   const executions: ExecutionSummary[] = [];
-  for (const action of approved.actions) executions.push(await executeProposalAction(context, approved, action, input.actor));
+  for (const action of approved.actions) executions.push(await executeProposalAction(context, approved, action, input));
   const updated = updateActionProposalActions(context.database, approved.id, withExecution(approved.actions, executions));
   markSourceItems(context.database, updated, executions);
   return { ...updated, executions };
@@ -69,10 +80,17 @@ async function executeProposalAction(
   context: ProposalExecutionContext,
   proposal: ActionProposalRecord,
   action: ActionProposalAction,
-  actor = "user"
+  input: ExecuteProposalInput
 ): Promise<ExecutionSummary> {
-  const payload = executablePayload(context.database, proposal, action);
-  const permission = sourcePermission(proposal, action, payload);
+  const actor = cleanString(input.actor) || "user";
+  const inbox = isInboxProposal(proposal);
+  const payload = inbox
+    ? withoutAuthorizationFields(executablePayload(context.database, proposal, action))
+    : executablePayload(context.database, proposal, action);
+  // 5.3：Inbox 提案不走 sourcePermission（它从 payload 读授权）；是否需要确认只由放权判定决定，
+  // 用户手动批准的路径一律先进待批再由用户的批准放行。
+  const permission = inbox ? undefined : sourcePermission(proposal, action, payload);
+  const confirmation = inbox ? input.autonomy === undefined : requiresConfirmation(action, permission);
   const created = createPendingPiAction(context.database, {
     bus: context.bus,
     source: "action_proposal"
@@ -84,20 +102,52 @@ async function executeProposalAction(
     payload,
     projectID: projectID(action, payload),
     rationale: action.rationale || proposal.summary,
-    riskOverride: { requiresConfirmation: requiresConfirmation(action, permission), riskLevel: action.risk }
+    riskOverride: { requiresConfirmation: confirmation, riskLevel: action.risk }
   }) as { action_id?: string };
   const actionID = cleanString(created.action_id);
   recordSourcePolicyDecision(context.database, getPiAction(context.database, actionID), permission);
-  const final = await finishAction(context, actionID, cleanString(actor) || "user");
+  if (input.autonomy) return summaryFromAction(await finishAutonomousAction(context, proposal, actionID, input.autonomy));
+  const final = await finishAction(context, actionID, actor, inbox ? input.approveAlways : undefined);
   return summaryFromAction(final);
 }
 
-async function finishAction(context: ProposalExecutionContext, id: string, actor: string): Promise<PiAction> {
+async function finishAction(
+  context: ProposalExecutionContext, id: string, actor: string, approveAlways?: ExecuteProposalInput["approveAlways"]
+): Promise<PiAction> {
   const current = getPiAction(context.database, id);
   if (!current) throw new HttpError(500, "PI action missing after proposal execution enqueue");
-  if (current.status === "pending") return await resolvePiActionDecision(context, { actionID: id, actor, decision: "approve" });
+  if (current.status === "pending") {
+    return await resolvePiActionDecision(context, approveAlways
+      ? { actionID: id, actor, decision: "approve_always", scopeKind: approveAlways.scopeKind, reason: approveAlways.reason }
+      : { actionID: id, actor, decision: "approve" });
+  }
   if (current.status === "approved") return await executeApprovedPiAction(context, id);
   return current;
+}
+
+/**
+ * TD-3 5.2：规则放开时以 requiresConfirmation=false 交给 Action Gate，两者取更严格：Gate 仍判为需要确认
+ * （待批）时留给用户，不代用户批准。执行完成后计入放行规则的 auto_runs 与每日上限。
+ */
+async function finishAutonomousAction(
+  context: ProposalExecutionContext, proposal: ActionProposalRecord, id: string, autonomy: NonNullable<ExecuteProposalInput["autonomy"]>
+): Promise<PiAction> {
+  const current = getPiAction(context.database, id);
+  if (!current) throw new HttpError(500, "PI action missing after proposal execution enqueue");
+  recordPiActionAuditEvent(context.database, current, "inbox_autonomy_decision", {
+    actor: "inbox_autonomy", decision: "auto", reason: "rule_auto", payload: { rule_id: autonomy.ruleId, proposal_id: proposal.id }
+  });
+  const final = current.status === "approved" ? await executeApprovedPiAction(context, id) : current;
+  if (final.status === "completed" || final.status === "executing") {
+    recordInboxAutoRun(context.database, { rule_id: autonomy.ruleId, pi_action_id: final.id, proposal_id: proposal.id, category: autonomy.category });
+  }
+  return final;
+}
+
+function withoutAuthorizationFields(payload: JsonObject): JsonObject {
+  const next = { ...payload };
+  for (const field of INBOX_IGNORED_AUTHORIZATION_FIELDS) delete next[field];
+  return next;
 }
 
 function executablePayload(

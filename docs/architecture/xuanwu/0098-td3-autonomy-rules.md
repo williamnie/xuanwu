@@ -139,7 +139,7 @@ Pi、分拣、记忆写入、插件都**不能**写这张表。代码上，写 `
 
 用户希望在记忆系统里看到并管理放权。做法：规则表是真值，记忆只是它的一个视图。
 
-- 某条规则变成 `auto` 或 `deny` 时，写一条记忆：authority `user_explicit`，kind `procedure`，scope 为全局，正文由模板生成，例如"钉钉里『张三（单聊）』引起的建提醒，可以直接建，不用问我"。记忆的 `source_ref` 指向规则 id，规则的 `memory_item_id` 指回记忆。
+- 某条规则变成 `auto` 或 `deny` 时，写一条记忆：authority `user_explicit`，kind `workflow`（TD-4 第 9 节定的受管形状；三层展示里归入 procedure），scope 为全局，正文由模板生成，例如"钉钉里『张三（单聊）』引起的建提醒，可以直接建，不用问我"。记忆的 `source_ref` 指向规则 id，规则的 `memory_item_id` 指回记忆。
 - 规则回到 `ask` 时，对应记忆标为停用（不删，保留历史）。
 - 在记忆页对这类记忆点"撤销"，调用规则接口把 `mode` 改回 `ask`，再由规则同步记忆。**方向是单向的：规则 → 记忆；记忆页只是发起修改的入口。**
 - 这类记忆带只读标记：Pi 的记忆工具不能修改或停用它，记忆整理（反思队列）不能合并它。
@@ -186,8 +186,35 @@ TD-4 需要在记忆模型上支持：外部引用（`source_ref`）、只读标
 | A5 | 规则 → 记忆同步与撤销 | 第 8 节的测试；Pi 的记忆工具改不了这类记忆 | A3、TD-4 |
 | A6 | 接口 | 接口测试 | A3 |
 
+## 12.1 A1–A6 实现说明（与上文的细化或偏离，2026-11-01）
+
+代码：`db/schema/100_inbox_autonomy_rules.ts`、`db/repositories/pi/autonomyRules.ts`、`pi/actions/inboxAutonomy*.ts`、`http/pi/piAutonomyDecisions.ts`、`http/pi/piAutonomyApi.ts`、`http/pi/piInboxAutonomyExecution.ts`。
+
+- **提案来源**：迁移 100 给 `pi_action_proposals` 加 `origin` 列（`''` / `inbox`），只由 `triageApply` 写 `inbox`；`POST /api/pi/action-proposals` 不接受该字段。判定 Inbox 提案只看这一列。
+- **判定入口**：`runInboxProposalAutonomy`（分拣落地后经 `TriageRunnerOptions.onProposalsCreated` 调用）。`ask` 时提案保持 `proposed`，沿用现有"用户在提案上批准"的路径，不额外生成待批 PI 动作；`deny` 时提案以 `inbox_autonomy` 身份驳回（原因 `rule_deny`），不计入用户驳回；`auto` 时以 `inbox_autonomy` 身份批准并执行。分拣 runner 仍未挂到运行时（TD-1 7.3），所以自动执行要等 runner 接入时传入该回调才生效。
+- **5.1 第 7 行"显式 mode"**：`updated_by = ''` 的行是第一次遇到类别时系统建的计数行，不算显式；用户写过的行（含被驳回改回 ask 的）都算显式。所以"整个来源放开"不会被系统计数行挡住，而"某个会话收回"（用户把会话级改成 ask）能挡住来源级 auto。
+- **5.1 第 2 行**：按白名单判定（只有 `reminder.create` 与 triage 状态的 `issue.create` 可放开）；`message.reply_draft` 也锁定为问。
+- **5.1 第 4 行**：TD-6 值守模式尚未实现，判定上下文接受 `off_duty` 与"下班改为问"列表，调用方暂不传（视为上班）；默认列表为全部可放开动作。
+- **5.1 第 5 行**：每日计数 = 当天（设置时区自然日）`pi_action_events` 中 `inbox.autonomy_auto_executed` 的条数。
+- **5.2**：规则放开时以 `requiresConfirmation=false`、`riskLevel=动作 risk` 交给 Gate；Gate 仍判为待批时动作留在待批（结果 `auto_pending_gate`），不代用户批准。
+- **5.3**：Inbox 提案执行时不调用 `decideSourcePermission`，并从执行 payload 中**去掉** `source_policy`、`reply_policy`、`issue_policy`、`auto_reply_enabled`、`project_confirmed`、`policy`（比"忽略"更严）；用户手动批准的路径一律先进待批再由用户放行。
+- **发送方（人级范围）**：被覆盖的原消息里最新的他人 `sender_key`；单聊找不到时取对方。人级规则的 `label` 取 `inbox_people.display_name`。
+- **计数挂点**：用户批准 / 驳回一个从待批状态被决定的 Inbox PI 动作时计数（`resolvePiActionDecision`，提案批准路径也经过这里，不会重复计数）；用户在提案上直接驳回（不生成 PI 动作）时在提案驳回处计数。已执行或已驳回的动作再次决定不计数。
+- **接口补充**：
+  - 仓库里原本没有 `POST /api/pi/actions/:id/decision`，本次新增，body `decision` ∈ approve / approve_always / reject / request_changes / snooze / execute，`approve_always` 对 Inbox 动作带 `scope_kind`（chat / person / source，默认 chat）。MCP 的 `approve_always` 逻辑不变。
+  - 提案级"批准，以后同类自动"：`POST /api/pi/action-proposals/:id/approve` 带 `decision: "approve_always"` 与 `scope_kind`（Command Center 的 `approve_always` 动作同样支持）；只对 Inbox 提案有效，其他提案 400。
+  - 新增 `POST /api/pi/autonomy/rules/:id/suggestion`（`accept: true|false`），记录放开提示的回应（第 10 节），接受时写会话级 auto，并结束对应 Attention 条目。
+  - 设置存 `app_preferences` 的 `inbox.autonomy.settings`，字段 `enabled`、`daily_cap`、`suggest_streak`，另加计日用的 `time_zone`（默认 `Asia/Shanghai`，与分拣一致）。
+  - 写接口只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者 403；操作者取 `x-runner-actor`（缺省 `operator`），与 Inbox 接口一致。仓库函数另外拒绝空操作者与 `inbox_autonomy` / `system` / `pi` 等系统身份。
+- **mode 写入的调用方约束**：仓库函数 `setAutonomyRuleMode` / `upsertAutonomyRuleMode` / `resetAutonomyRulesToAsk` 只由 `http/pi/piAutonomyDecisions.ts` 调用，后者改 mode 的函数只由 `src/http/` 下的处理器调用；`autonomyRuleModeCallers.test.ts` 扫描源码保证。IM / 飞书卡片上的驳回经 `resolvePiActionDecision` 间接触发回退，属于用户操作。
+- **放开提示**：Attention 条目 `primary_intent = inbox_autonomy_suggestion`，`schema_item.autonomy_rule_id` 指向规则；需要一条 `context_bundles` + `intake_runs`（`skill_id = inbox.autonomy.v1`）作为外键载体。
+- **记忆**：受管记忆 id `autonomy-rule-<规则 id>`，`memory_key = autonomy.rule.<规则 id>`，`scope_id = runner`，`authorized_by` 为改规则的用户。deny 的正文为"……不要建，也不用问我"。
+- **"做错了"**：只接受带 `inbox.autonomy_auto_executed` 事件的动作（409 否则）；重复标记幂等（`already_flagged`）；不计入 `rejected_count`。
+- **已知问题（不在本次范围）**：`reminder.create` 执行时要求 `project_id`（"native Automation requires project_id"），而 `triageApply` 在会话未绑定项目时生成的提醒提案没有 `project_id`，这类提案无论自动还是手动批准都会执行失败。需要在 TD-1 的提醒落地里补项目归属或改用不依赖项目的提醒载体。
+
 ## 13. 待决
 
 - [ ] 提示阈值默认 5 是否合适：上线后按实际审批频次调整。
 - [ ] `message.reply_send` 何时可以放开、需要哪些附加保护（延迟发送与撤回窗口），等影子评测有数据后另写设计。
 - [ ] 其他来源"授权从 payload 读"的结构风险，另立 issue。
+- [ ] 未绑定项目的会话里 `reminder.create` 提案缺 `project_id` 导致执行失败（见 12.1 已知问题）。

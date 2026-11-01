@@ -60,6 +60,11 @@ export type TriageRunnerOptions = {
   projectsRequiringConfirmation?: () => Iterable<string>;
   /** TD-1 第 9 节 Jev 预分类；省略即 off */
   prefilter?: InboxPrefilterOptions;
+  /**
+   * TD-3：结论落地（事务提交）之后，把本段新建的提案交给放权判定（`runInboxProposalsAutonomy`）。
+   * 失败只影响自动执行，不影响分拣结果；省略时提案全部等用户确认。
+   */
+  onProposalsCreated?: (proposalIds: string[]) => Promise<unknown> | unknown;
 };
 
 export type TriageRunResult = InboxTriageOutcome & { runId?: number; plan?: TriagePlan };
@@ -142,8 +147,9 @@ export async function runInboxTriage(
   }
 
   const plan = planTriageDecisions(output, context, { invalidReason, truncatedCount: job.truncatedEventIds.length });
+  let applied: ReturnType<typeof applyTriageDecisions>;
   try {
-    applyTriageDecisions(db, {
+    applied = applyTriageDecisions(db, {
       job, context, runId: run.id, bundleId: bundle.id, plan, now: clock(),
       projectsRequiringConfirmation: options.projectsRequiringConfirmation?.(),
       runPatch: {
@@ -156,6 +162,10 @@ export async function runInboxTriage(
     const message = error instanceof Error ? error.message : String(error);
     updateInboxTriageRun(db, run.id, { ...usage, status: "failed", error: redactSensitiveText(`apply failed: ${message}`) }, clock());
     return { status: "failed", error: message, runId: run.id, plan };
+  }
+  const proposalIds = applied.decisions.map((decision) => decision.proposal_id).filter(Boolean);
+  if (proposalIds.length > 0 && options.onProposalsCreated) {
+    try { await options.onProposalsCreated(proposalIds); } catch { /* 自动执行失败时提案仍等用户确认 */ }
   }
   return { status: "applied", runId: run.id, plan };
 }

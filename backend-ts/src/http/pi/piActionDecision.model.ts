@@ -26,5 +26,7 @@ export type PiActionResolveInput = {
   comment?: string;
   decision: PiActionResolveDecision;
   reason?: string;
+  /** TD-3：Inbox 动作 `approve_always` 的放开范围（chat | person | source，默认 chat） */
+  scopeKind?: string;
   snoozedUntil?: string;
 };

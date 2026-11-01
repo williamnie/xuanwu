@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunnerDatabase } from "./database.ts";
-import { createActionProposal, createPiAction } from "./repositories/pi.ts";
+import { createPiAction } from "./repositories/pi.ts";
 import { runMigrations } from "./migrations.ts";
 import { migrations } from "./schema/index.ts";
 
@@ -26,20 +26,18 @@ describe("PI decision layer consolidation migration", () => {
       const runnerDB = { sqlite: db } as RunnerDatabase;
       createPiAction(runnerDB, action("skill-run-1", "skill-runtime:1", "completed"));
       createPiAction(runnerDB, action("child-action-1", "action-proposal:proposal-1:action-1", "completed"));
-      createActionProposal(runnerDB, {
-        actions: [{
+      // 用 052 之前的表结构直接写入：仓库函数跟随最新表结构（例如 100 新增的 origin 列），不能用于旧表。
+      db.run(
+        `insert into pi_action_proposals (id, skill_run_id, source_item_ids_json, summary, actions_json, status, created_at, updated_at)
+         values (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ["proposal-1", "skill-run-1", JSON.stringify(["attention_inbox_item:42"]), "Inspect issue 738", JSON.stringify([{
           id: "action-1",
           payload: { query: "#738" },
           requires_approval: false,
           risk: "low",
           type: "issue.status_lookup"
-        }],
-        id: "proposal-1",
-        skill_run_id: "skill-run-1",
-        source_item_ids: ["attention_inbox_item:42"],
-        status: "approved",
-        summary: "Inspect issue 738"
-      });
+        }]), "approved", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z"]
+      );
 
       runMigrations(db, migrations);
       migrations[index]!.apply!(db);

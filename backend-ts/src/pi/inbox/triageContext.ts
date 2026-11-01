@@ -16,6 +16,7 @@ import { retrievePiMemoryContext, type PiMemoryContextItem } from "../memory/mem
 import { estimateTokens } from "../memory/memoryContextBudget.ts";
 import { inferredLabel } from "../memory/memoryContextProjection.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
+import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
 
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
 export const DEFAULT_TRIAGE_TIME_ZONE = "Asia/Shanghai";
@@ -84,6 +85,8 @@ export type TriageContext = {
   /** 段内必须被结论覆盖的 ref */
   triage_refs: string[];
   memory_ids: string[];
+  /** TD-3 第 8 节：本会话已放开（自动执行）的动作类型，直接从规则表读，不经过记忆检索 */
+  autonomy_auto_actions: string[];
   /** 所有出现在上下文里的事件 id（上文 + 段），用于快照与审计 */
   event_ids: number[];
   blocks: Record<TriageContextBlockName, string>;
@@ -120,6 +123,8 @@ export function buildTriageContext(
   const decisionsBlock = fitBlock(decisionParts(db, decisions.slice(0, DECISION_LIMIT), timeZone), budgets.decisions, "decisions", truncatedBlocks);
   const openBlock = fitBlock(openItemParts(db, decisions), budgets.openItems, "open_items", truncatedBlocks);
   const segmentBlock = segmentText(segment);
+  const autonomyActions = autoReleasedInboxActions(db, chat);
+  const autonomyBlock = autonomyText(autonomyActions);
 
   let memoryItems = memoryFor(db, chat, segment, projectInfo.boundProjectId, budgets.memory);
   const firstSegmentId = segmentEvents[0]?.id;
@@ -130,8 +135,8 @@ export function buildTriageContext(
   const header = headerText(chat, now, timeZone);
   let memoryBlock = memoryText(memoryItems);
   let priorBlock = priorText(prior);
-  const render = () => [header, selfBlock, rulesBlock, projectsBlock, memoryBlock, decisionsBlock, openBlock, priorBlock, segmentBlock,
-    CLOSING_INSTRUCTION].join("\n\n");
+  const render = () => [header, selfBlock, rulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), memoryBlock, decisionsBlock,
+    openBlock, priorBlock, segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
   const trimmed = { prior_messages: 0, memory_items: 0 };
   // 6.1：超预算时由远到近裁掉上文，然后裁记忆；段本身不裁。按渲染后的全文计，和返回的 tokens.total 同一口径。
   while (estimateTokens(render()) > budgets.total && prior.length > 0) {
@@ -165,6 +170,7 @@ export function buildTriageContext(
     prior,
     triage_refs: segment.filter((item) => item.to_triage).map((item) => item.ref),
     memory_ids: memoryItems.map((item) => item.id),
+    autonomy_auto_actions: autonomyActions,
     event_ids: [...prior, ...segment].map((item) => item.event_id),
     blocks,
     tokens: { ...tokens, total: totalTokens, budget: budgets.total },
@@ -253,6 +259,13 @@ function selfParts(self: TriageSelfProfile | undefined): BlockParts {
   if (aliases.length) lines.push(`- 别名：${aliases.join("、")}`);
   if (self?.personaSummary?.trim()) lines.push(`- 称呼与偏好：${self.personaSummary.trim()}`);
   return { heading: "## 本人（用户自己；标为本人的消息是用户发的，只作上下文，不分拣）", lines, empty: "- 未配置" };
+}
+
+/** 已放开的动作；没有时不渲染（不改变未放开会话的上下文）。 */
+function autonomyText(actions: string[]): string {
+  if (actions.length === 0) return "";
+  return ["## 本会话已由用户放开的动作（由引擎按规则自动执行；你照常给出结论，不要因此改变判断）",
+    ...actions.map((action) => `- ${action}`)].join("\n");
 }
 
 function rulesParts(rules: string | undefined): BlockParts {

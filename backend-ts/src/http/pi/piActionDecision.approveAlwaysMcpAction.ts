@@ -1,4 +1,4 @@
-import { updatePiAction, type PiAction } from "../../db/repositories/pi.ts";
+import { getPiAction, updatePiAction, type PiAction } from "../../db/repositories/pi.ts";
 import { publishPiActionEvent, recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import { HttpError } from "../errors.ts";
 import { grantPiMcpCapabilityApproval } from "../../db/repositories/pi.ts";
@@ -7,12 +7,17 @@ import { mcpCapabilityFingerprint } from "../../mcp/approvalPolicy.ts";
 import { getPiMcpCapability } from "../../db/repositories/piMcpCapabilities.ts";
 import { cleanString } from "../../util/values.ts";
 import type { PiActionDecisionContext, PiActionResolveInput } from "./piActionDecision.model.ts";
+import { applyInboxApproval, applyInboxRejection, grantInboxApproveAlways, inboxActionLink, type InboxActionLink } from "./piAutonomyDecisions.ts";
 import { approveAction, actor, requireCurrentApprovableAction, isTerminal, assertApprovableGate, parsePayload, requireAction, writeAction, statusResult } from "./piActionDecision.assertFreshPiAction.ts";
 
 export async function resolvePiActionDecision(
   context: PiActionDecisionContext,
   input: PiActionResolveInput
 ): Promise<PiAction> {
+  if (input.decision === "approve" || input.decision === "approve_always" || input.decision === "reject") {
+    const link = inboxActionLink(context.database, getPiAction(context.database, input.actionID));
+    if (link) return await resolveInboxActionDecision(context, input, link);
+  }
   if (input.decision === "approve") return approveAction(context, input.actionID, actor(input.actor));
   if (input.decision === "approve_always") {
     return approveAlwaysMcpAction(context, input.actionID, actor(input.actor), input.reason);
@@ -22,6 +27,31 @@ export async function resolvePiActionDecision(
     return requestChangesAction(context, input.actionID, actor(input.actor), input.comment || input.reason);
   }
   return snoozeAction(context, input.actionID, actor(input.actor), input.snoozedUntil ?? "", input.reason);
+}
+
+/**
+ * TD-3：Inbox 提案生成的动作。approve / reject 照常处理并计数（第 7 节）；`approve_always` 走放权规则
+ * （第 6 节，按 `scope_kind` 写 auto），不走 MCP 的能力授权。只有真正从待批状态被决定时才计数。
+ */
+async function resolveInboxActionDecision(
+  context: PiActionDecisionContext, input: PiActionResolveInput, link: InboxActionLink
+): Promise<PiAction> {
+  const actorID = actor(input.actor);
+  const before = requireAction(context.database, input.actionID);
+  const decidable = !isTerminal(before) && before.status !== "executing" && before.status !== "approved";
+  if (input.decision === "reject") {
+    const rejected = rejectAction(context, input.actionID, actorID, input.reason);
+    if (decidable && rejected.status === "rejected" && link.category) {
+      applyInboxRejection(context.database, link.category, actorID, input.reason);
+    }
+    return rejected;
+  }
+  if (input.decision === "approve_always" && decidable) {
+    grantInboxApproveAlways(context.database, link, actorID, input.scopeKind, input.reason);
+  }
+  const approved = await approveAction(context, input.actionID, actorID);
+  if (decidable && approved.status !== before.status) applyInboxApproval(context.database, link);
+  return approved;
 }
 
 export async function approveAlwaysMcpAction(

@@ -13,6 +13,8 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import { executeApprovedPiAction, resolvePiActionDecision } from "../pi/piActionDecision.ts";
 import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
+import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
+import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString } from "../../util/values.ts";
@@ -59,11 +61,14 @@ export async function resolveProposalDecision(
   const proposal = getActionProposal(context.database, proposalID);
   if (!proposal) throw new HttpError(404, "action proposal not found");
   const actor = actorID(body);
-  if (action === "approve") {
+  const always = action === "approve_always" || (action === "approve" && cleanString(body.decision) === "approve_always");
+  if (always && !isInboxProposal(proposal)) throw new HttpError(400, "approve_always on proposals is only supported for inbox proposals");
+  if (action === "approve" || action === "approve_always") {
     const result = await approveAndExecuteActionProposal(context, {
       actionEdits: actionEdits(body.action_edits ?? body.actionEdits),
       actor,
-      proposalID
+      proposalID,
+      approveAlways: always ? { scopeKind: cleanString(body.scope_kind ?? body.scopeKind) || "chat", reason: cleanString(body.reason) } : undefined
     });
     recordProposalAudit(context.database, result, "action_proposal.approved", actor, cleanString(body.reason));
     for (const [index, execution] of result.executions.entries()) {
@@ -81,7 +86,10 @@ export async function resolveProposalDecision(
     return result;
   }
   if (action !== "reject") throw new HttpError(400, "unsupported proposal decision");
+  const wasOpen = proposal.status === "proposed";
   const rejected = rejectActionProposal(context.database, proposalID, actor, cleanString(body.reason));
+  // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
+  if (wasOpen) applyInboxProposalRejection(context.database, rejected, actor, cleanString(body.reason));
   for (const source of rejected.source_item_ids) {
     const id = inboxItemID(source);
     if (id > 0) updateAttentionInboxItemStatus(context.database, id, "ignored");
@@ -106,6 +114,7 @@ export async function resolveInternalActionDecision(
     comment: cleanString(body.comment ?? body.reason ?? body.requested_changes),
     decision: action as "approve" | "approve_always" | "reject" | "request_changes" | "snooze",
     reason: cleanString(body.reason),
+    scopeKind: cleanString(body.scope_kind ?? body.scopeKind) || undefined,
     snoozedUntil: cleanString(body.until ?? body.snoozed_until)
   });
 }

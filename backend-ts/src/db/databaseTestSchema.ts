@@ -13,7 +13,7 @@ export const TABLES = words(`
   feishu_conversation_state feishu_project_selections git_repo_mapping_events git_repo_mappings github_issue_cases
   im_context_cursors im_context_event_bindings im_context_rollovers im_conversation_state im_interaction_bindings
   im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_reply_shadow inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
-  nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations
+  nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations pi_autonomy_rules
   pi_conversations pi_delegations pi_guardian_alerts pi_guardian_decisions pi_guardian_event_inbox
   pi_guardian_watchdog_status pi_heartbeat_controls pi_heartbeat_events pi_heartbeat_runs
   pi_issue_completion_watch_items pi_issue_completion_watches pi_mcp_approval_grants pi_mcp_capabilities
@@ -53,7 +53,7 @@ export const MIGRATIONS = words(`
   086_github_issue_cases 087_pi_memory_history 088_pi_memory_reflections 089_runtime_activity_indexes
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
-  098_source_plugin_delivery 099_inbox_reply_shadow
+  098_source_plugin_delivery 099_inbox_reply_shadow 100_inbox_autonomy_rules
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -72,6 +72,7 @@ export const COLUMNS: Record<string, string[]> = {
   cron_tasks: words("claim_token claim_started_at"),
   pi_reports: words("delegation_id heartbeat_id issue_ids_json since_at source status until_at"),
   external_events: words("inbox_chat_id sender_key is_self inbox_status inbox_decision_id origin"),
+  pi_action_proposals: words("origin"),
   pi_memory_items: words(`
     citation_id citation_label citation_type citation_url authority authorized_at authorized_by layer memory_type
     expires_at managed_by
@@ -119,6 +120,7 @@ export const INDEXES: Record<string, string[]> = {
   `),
   inbox_chats: words("idx_inbox_chats_due"),
   inbox_decisions: words("idx_inbox_decisions_chat"),
+  pi_autonomy_rules: words("idx_pi_autonomy_rules_mode"),
   external_links: words("idx_external_links_external idx_external_links_issue"),
   pi_approval_requests: words("idx_pi_approval_requests_issue ux_pi_approval_requests_provider_session_approval"),
   pi_guardian_event_inbox: words("ux_pi_guardian_event_source idx_pi_guardian_event_active"),

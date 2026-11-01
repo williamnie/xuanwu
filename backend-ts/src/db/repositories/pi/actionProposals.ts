@@ -16,6 +16,7 @@ import {
 import { placeholders } from "../../sql.ts";
 
 type ActionProposalStatus = "approved" | "proposed" | "rejected";
+export type ActionProposalOrigin = "" | "inbox";
 
 type ActionProposalInput = {
   actions: unknown[];
@@ -25,6 +26,8 @@ type ActionProposalInput = {
   decision_reason?: string;
   evidence_refs?: unknown[];
   id?: string;
+  /** TD-3 5.3：`inbox` 表示 Inbox 分拣产生的提案；只由引擎代码写入，HTTP 创建接口不接受 */
+  origin?: ActionProposalOrigin;
   skill_run_id: string;
   source_item_ids: unknown[];
   status?: string;
@@ -43,6 +46,7 @@ export type ActionProposalRecord = {
   evidence_refs: string[];
   evidence_refs_json: string;
   id: string;
+  origin: ActionProposalOrigin;
   skill_run_id: string;
   source_item_ids: string[];
   source_item_ids_json: string;
@@ -62,7 +66,7 @@ type ActionProposalFilter = {
 const TABLE = "pi_action_proposals";
 const COLUMNS = `id, skill_run_id, source_item_ids_json, summary, actions_json,
   evidence_refs_json, target_hints_json, confidence, status, decision_reason,
-  decided_by, approved_by, created_at, updated_at`;
+  decided_by, approved_by, created_at, updated_at, origin`;
 
 export function createActionProposal(
   db: RunnerDatabase,
@@ -72,11 +76,11 @@ export function createActionProposal(
   const record = normalizeCreate(input, timestamp);
   const existing = getActionProposal(db, record.id);
   if (existing) return existing;
-  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (${placeholders(14)})`, [
+  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (${placeholders(15)})`, [
     record.id, record.skill_run_id, record.source_item_ids_json, record.summary,
     record.actions_json, record.evidence_refs_json, record.target_hints_json,
     record.confidence, record.status, record.decision_reason, record.decided_by,
-    record.approved_by, record.created_at, record.updated_at
+    record.approved_by, record.created_at, record.updated_at, record.origin
   ]);
   return requireActionProposal(db, record.id);
 }
@@ -150,6 +154,7 @@ function normalizeCreate(input: ActionProposalInput, timestamp: Date): ActionPro
     evidence_refs: evidenceRefs,
     evidence_refs_json: JSON.stringify(evidenceRefs),
     id: proposalID(input.id),
+    origin: proposalOrigin(input.origin),
     skill_run_id: requiredString(input.skill_run_id, "skill_run_id"),
     source_item_ids: sourceItemIDs(input.source_item_ids),
     source_item_ids_json: JSON.stringify(sourceItemIDs(input.source_item_ids)),
@@ -190,6 +195,7 @@ function mapActionProposal(row: Record<string, unknown>): ActionProposalRecord {
     evidence_refs: stringList(jsonArray(row.evidence_refs_json)),
     evidence_refs_json: optionalString(row.evidence_refs_json) || "[]",
     id: requiredRowString(row.id, "pi_action_proposals.id"),
+    origin: proposalOrigin(row.origin),
     skill_run_id: optionalString(row.skill_run_id),
     source_item_ids: stringList(jsonArray(row.source_item_ids_json)),
     source_item_ids_json: optionalString(row.source_item_ids_json) || "[]",
@@ -242,4 +248,8 @@ function sourceItemIDs(value: unknown): string[] {
 function sourceItemID(value: unknown): string {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return String(value);
   return cleanString(value);
+}
+
+function proposalOrigin(value: unknown): ActionProposalOrigin {
+  return cleanString(value) === "inbox" ? "inbox" : "";
 }
