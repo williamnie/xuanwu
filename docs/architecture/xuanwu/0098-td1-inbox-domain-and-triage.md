@@ -254,6 +254,16 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 - 启动时把残留的 `triaging` 改回 `collecting`（结论按 run 原子写入，未完成的 run 不留结论）。
 - 失败退避：30s、2min、10min，第三次失败进 `failed`。
 
+实现补充（S4，`pi/inbox/inboxScheduler.ts`、`db/repositories/inbox/inboxChatSchedule.ts`，2026-11-01）：
+
+- 调度器不调用模型，分拣由注入的处理器完成（S5 的 runner + apply）；处理器返回 `applied` 时应已在同一事务里写完结论、事件 `inbox_status` 与 cursor。S5 之前不挂到运行时，挂载时受 `inbox.enabled` 控制。
+- 段：截止点取领取时会话内最大事件 id；从第一条被分拣的他人消息到截止点之间的本人 / context 消息一并给出，作为段内上下文（5.5）。超过 40 条时只分拣最近 40 条，更早的作为 `truncatedEventIds` 交给 apply 标 `context`。
+- 触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到（手动把 `due_at` 提前）为 `manual`。
+- 退避按第 n 次失败取 30s、2min；默认上限 3 次，第 3 次失败即进 `failed`，所以 10min 一档只在调高上限时使用。手动"立即分拣"会让 `failed` 会话清零重来。
+- `waiting_model`：领取前模型不可用，或处理器报告模型不可用时进入，不消耗重试次数，60 秒后复查。
+- 处于失败退避（`collecting` 且 `attempts>0`）或 `waiting_model` 时，入库只会推后 `due_at`、不会提前，避免 max_wait 已过的会话在每条新消息上立即重试（`inboxIngest.nextChatActivity`）。
+- 停机打断进行中的分拣不算失败，会话放回 `collecting`。启动修复同时把这些会话上 `running` 的 run 标为 `failed`。
+
 ### 5.4 默认参数（暂定，由回放决定）
 
 | 参数 | 暂定值 | 依据 |
@@ -291,6 +301,15 @@ ADR 2.5 第 1 条"本人回复之后，在它之前的未分拣消息视为已�
 | **段** | 待分拣消息，每条带 `ref`、时间、发送方、是否本人 | 必须完整 | `external_events` |
 
 超预算时由远到近裁掉上文，然后裁记忆；段本身不裁，超过单段上限时按 5.4 截断。
+
+实现补充（S4，`pi/inbox/triageContext.ts`，2026-11-01）：
+
+- ref：段内他人消息为 `e<事件 id>`，结论必须引用；段内本人 / context 消息与上文为 `c<事件 id>`，出现在结论里即无效（供 7.2 覆盖校验使用）。
+- 预算按渲染后的全文估算（`estimateTokens`）；固定块超出各自预算时按整行裁剪并注明省略。
+- 记忆检索把段内文本作为 `taskDescription` 传入，而不是 `query`：作用域内的非技术记忆全部参与排序，文本只影响相关度。用 `query` 会把不含相同词的人物或全局记忆滤掉。
+- `projects` 表没有描述字段，项目列表只给 id 和名称。
+- 快照写入 `context_bundles`（`reason=inbox_triage`），`source_query` 记录会话 id、需分拣的 ref、记忆 id、各块 token 与裁剪情况；`bundle_id` 由 S5 写进 `inbox_triage_runs`。
+- 时区默认 `Asia/Shanghai`（与标注 CLI 一致），由调用方传入用户时区。
 
 ### 6.2 修复 `isRelated`
 

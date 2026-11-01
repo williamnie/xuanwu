@@ -80,3 +80,53 @@ function mapInboxEvent(row: Record<string, unknown>): InboxEventRow {
     content: String(row.content ?? "")
   };
 }
+
+/** 分拣用的消息行：在 InboxEventRow 之上带发送方显示名与来源标记。 */
+export type InboxMessageRow = InboxEventRow & { actor: string; origin: InboxEventOrigin };
+
+/**
+ * 按会话读消息（TD-1 5.3 / 6.1）。`afterId` / `uptoId` 为开 / 闭区间边界，`beforeId` 为开区间上界；
+ * `newestFirst` 配合 `limit` 取离边界最近的若干条，返回时仍按 id 升序。不读 dropped。
+ */
+export function listInboxChatMessages(
+  db: RunnerDatabase,
+  inboxChatId: number,
+  filter: { afterId?: number; uptoId?: number; beforeId?: number; limit?: number; newestFirst?: boolean } = {}
+): InboxMessageRow[] {
+  const where = ["inbox_chat_id=?", "inbox_status<>'dropped'"];
+  const args: number[] = [inboxChatId];
+  if (filter.afterId !== undefined) { where.push("id>?"); args.push(filter.afterId); }
+  if (filter.uptoId !== undefined) { where.push("id<=?"); args.push(filter.uptoId); }
+  if (filter.beforeId !== undefined) { where.push("id<?"); args.push(filter.beforeId); }
+  const limit = filter.limit !== undefined ? ` limit ${Math.max(0, Math.floor(filter.limit))}` : "";
+  const rows = db.sqlite.query<Record<string, unknown>, number[]>(
+    `select id, inbox_chat_id, sender_key, is_self, inbox_status, inbox_decision_id, occurred_at, content, actor, origin
+     from external_events where ${where.join(" and ")} order by id ${filter.newestFirst ? "desc" : "asc"}${limit}`
+  ).all(...args).map((row) => ({
+    ...mapInboxEvent(row),
+    actor: String(row.actor ?? ""),
+    origin: (row.origin === "history" || row.origin === "xuanwu_sent" ? row.origin : "") as InboxEventOrigin
+  }));
+  return filter.newestFirst ? rows.reverse() : rows;
+}
+
+/** 会话内最大事件 id；调度器领取时以它作为本次分拣的截止点。 */
+export function maxInboxChatEventId(db: RunnerDatabase, inboxChatId: number): number {
+  return db.sqlite.query<{ id: number | null }, [number]>(
+    "select max(id) as id from external_events where inbox_chat_id=?"
+  ).get(inboxChatId)?.id ?? 0;
+}
+
+/** 会话内仍待分拣的最早一条他人消息的时间（用于分拣后重算 pending_since）。 */
+export function earliestPendingOccurredAt(db: RunnerDatabase, inboxChatId: number): string {
+  return db.sqlite.query<{ occurred_at: string | null }, [number]>(
+    "select occurred_at from external_events where inbox_chat_id=? and inbox_status='pending' order by id limit 1"
+  ).get(inboxChatId)?.occurred_at ?? "";
+}
+
+/** 会话内最早一条 pending 消息的 id；没有时为 0。 */
+export function firstPendingInboxEventId(db: RunnerDatabase, inboxChatId: number): number {
+  return db.sqlite.query<{ id: number | null }, [number]>(
+    "select min(id) as id from external_events where inbox_chat_id=? and inbox_status='pending'"
+  ).get(inboxChatId)?.id ?? 0;
+}
