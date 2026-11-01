@@ -93,7 +93,7 @@ function sessionTurnItems(turn: Record<string, unknown>): CompletionCardSessionI
   return boundedSequence(items, 24).map((item) => {
     const dynamic = codexDynamicExecObservation(item);
     const exitCode = dynamic?.exitCode ?? integer(item.exitCode);
-    const output = dynamic?.aggregatedOutput || cleanString(item.aggregatedOutput)
+    const output = dynamic?.aggregatedOutput || cleanString(item.aggregatedOutput) || cleanString(item.output)
       || [cleanString(item.stdout), cleanString(item.stderr)].filter(Boolean).join("\n");
     return {
       command: boundedUtf8(redactSensitiveText(dynamic?.command || commandText(item)), MAX_COMMAND_BYTES),
