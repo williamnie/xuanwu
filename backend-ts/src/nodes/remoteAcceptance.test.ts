@@ -131,9 +131,12 @@ describe("unattended acceptance of remote work", () => {
     }, { providers: {} });
 
     expect(result.status).toBe("in_progress");
-    expect(fake.sessionMessages).toHaveLength(1);
-    expect(fake.sessionMessages[0]).toMatchObject({ sessionId: `thread-${issueId}` });
-    expect(fake.sessionMessages[0]!.prompt).toContain("把按钮文案改成「保存」");
-    expect(listIssueRuns(database, issueId).at(-1)).toMatchObject({ provider_turn_id: "msg-turn-1" });
+    // 与 PI 续跑同一条 Run 链路：节点 recover 原会话，终态经 Run 事件收口，而不是只投递会话消息。
+    await waitUntil(() => fake.recovered.length === 1);
+    expect(fake.sessionMessages).toHaveLength(0);
+    expect(fake.recovered[0]!.session).toMatchObject({ sessionId: `thread-${issueId}` });
+    expect(fake.recovered[0]!.prompt).toContain("把按钮文案改成「保存」");
+    await waitUntil(() => listIssueRuns(database, issueId).at(-1)?.ended_at !== "");
+    expect(listIssueRuns(database, issueId).at(-1)).toMatchObject({ provider_session_id: `thread-${issueId}` });
   });
 });
