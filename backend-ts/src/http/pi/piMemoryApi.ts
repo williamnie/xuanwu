@@ -12,7 +12,7 @@ import {
   type PiMemoryItemInput
 } from "../../db/repositories/pi.ts";
 import { applyPiMemoryBatchAction, type PiMemoryBatchAction } from "../../pi/memory/memoryLifecycle.ts";
-import { assertMemoryContentSafe, reusableMemoryRejection } from "../../pi/memory/memoryPolicy.ts";
+import { assertMemoryContentSafe, memoryCategory, reusableMemoryRejection } from "../../pi/memory/memoryPolicy.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { readMemoryDiagnostics } from "./piMemoryDiagnostics.ts";
@@ -34,7 +34,8 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
     setMemoryReflectionEnabled(context.database, projectID, body.enabled);
     return json({ project_id: projectID, enabled: body.enabled });
   });
-  router.get("/api/pi/memory", (request) => json(listPiMemoryItems(context.database, memoryFilter(request))));
+  router.get("/api/pi/memory", (request) => json(listPiMemoryItems(context.database, memoryFilter(request))
+    .map((item) => ({ ...item, category: memoryCategory(item.kind) }))));
   router.get("/api/pi/memory/digest", () => retiredReviewQueueResponse());
   router.get("/api/pi/memory/:id/history", (request) => json(listPiMemoryHistory(context.database, memoryID(request))));
   router.post("/api/pi/memory", async (request) => createMemoryResponse(context, request));

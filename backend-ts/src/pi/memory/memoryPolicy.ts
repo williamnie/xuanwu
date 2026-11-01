@@ -26,6 +26,17 @@ export const INBOX_INFERRED_KINDS = ["person_fact", "project_fact", "commitment"
 export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
 export const INBOX_TRIAGE_SOURCE = "inbox_triage";
 
+// TD-4 4.2：三层展示由 kind 推导，不加列；未列出的旧 kind 返回 ''。
+export type MemoryCategory = "fact" | "episode" | "procedure" | "";
+const MEMORY_CATEGORY_BY_KIND: Record<string, Exclude<MemoryCategory, "">> = {
+  user_preference: "fact", project_preference: "fact", constraint: "fact", person_fact: "fact", project_fact: "fact",
+  decision: "episode", episode: "episode", commitment: "episode",
+  workflow: "procedure", debugging_pattern: "procedure", resolution: "procedure"
+};
+export function memoryCategory(kind: string): MemoryCategory {
+  return MEMORY_CATEGORY_BY_KIND[cleanString(kind).toLowerCase()] ?? "";
+}
+
 type ReusableMemoryKind = (typeof REUSABLE_MEMORY_KINDS)[number];
 type ReusableMemoryWrite = {
   authority?: string;

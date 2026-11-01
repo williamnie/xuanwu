@@ -13,7 +13,7 @@ import {
   inferredMemoryKey, rememberInferredMemory, type InferredMemorySegment
 } from "./inferredMemory.ts";
 import { buildPiMemoryPromptContext, retrievePiMemoryContext } from "./memoryContext.ts";
-import { reusableMemoryRejection } from "./memoryPolicy.ts";
+import { memoryCategory, reusableMemoryRejection } from "./memoryPolicy.ts";
 import { createPiMemoryTools } from "./memoryTools.ts";
 import { seedMemoryExperience } from "./memoryExperienceTestFixtures.ts";
 
@@ -311,6 +311,15 @@ describe("TD-4 sections 5-6 and 10: scope, key and expiry", () => {
       const noProject = rememberInferredMemory(db, { ...SEGMENT, projectID: "" }, [{ text: "项目下周三提测", kind: "project_fact" }]);
       expect(noProject.written[0]!.scope).toBe("inbox_chat");
     });
+  });
+
+  test("section 4.2 category is derived from kind for all eleven kinds", () => {
+    const expected: Record<string, string> = {
+      user_preference: "fact", project_preference: "fact", constraint: "fact", person_fact: "fact", project_fact: "fact",
+      decision: "episode", episode: "episode", commitment: "episode",
+      workflow: "procedure", debugging_pattern: "procedure", resolution: "procedure", preference: ""
+    };
+    expect(Object.fromEntries(Object.keys(expected).map((kind) => [kind, memoryCategory(kind)]))).toEqual(expected);
   });
 
   test("memory_key is inbox.<kind>.<scope hash>.<normalized content hash>", () => {
