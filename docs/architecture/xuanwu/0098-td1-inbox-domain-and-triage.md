@@ -488,6 +488,22 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 静默窗扫描：`quiet_sec ∈ {30, 60, 120, 300}` × `max_wait_sec ∈ {300, 600}`，用虚拟时钟回放，选重复结论最少、且平均等待可接受的一组，回填 5.4 并关闭 ADR 第 6 节对应的待决项。
 
+**实现补充（S6 工具，2026-11-01）**：`backend-ts/scripts/inbox-replay.ts` 的 `run` / `baseline` / `report` 子命令，库代码在 `pi/inbox/replay/`（`replayRun.ts`、`replayMetrics.ts`、`zhuqueBaseline.ts`、`outputGuard.ts`）。真实评测与门禁判定由人工 Issue 执行。
+
+- 用法：`run --dir <数据目录> --out <输出目录> [--model fake|pi] [--state-dir <玄武 state 目录>] [--sweep | --quiet-sec 30,60 --max-wait-sec 300,600] [--group-tier triage|context_only]`；`baseline --dir <数据目录> --export <朱雀导出目录> --out <输出目录>`；`report --dir <数据目录> --out <输出目录>`。每个变体写 `<out>/runs/<变体>/predictions.json`（统一格式 `inbox.replay.predictions.v1`，结论按 events.jsonl 的事件 id 记录）和该变体的回放数据库；`report` 对所有变体用同一套代码打分，写 `report.md` / `report.json`。输出目录在仓库内（含经符号链接指进仓库）时拒绝写入。
+- 回放路径：事件按 `occurred_at` 顺序经 `inboxIngest` 写入新库，虚拟时钟在相邻两条消息之间推进到各会话的 `due_at`，真实调度器与 runner 照常领取、分拣、退避。没有经 jsonl-file 插件进程：插件轮询走真实时间，无法接虚拟时钟；插件与直接调用 `inboxIngest` 等价已由 TD-2 P2 的验收测试覆盖。分拣本身不占虚拟时间，等待时间只反映静默窗参数。
+- 模型：`fake` 是确定性替身（段内有问句出一个回复草稿，否则 ignore），只用于冒烟与测试，不是基线；`pi` 用 `--state-dir` 中 PI Supervisor 的模型与凭据。`--state-dir` 只读打开（不迁移、不写），同时提供项目列表（供 triage_issue 选择）与分拣规则。
+- 指标口径：
+  - 针对本人的错误结论：覆盖本人消息的非 ignore 结论，加上目标是本人的回复草稿（回复目标里出现本人 ID，或回复的消息是本人消息）。
+  - 项目归属错误：落在已标注段里的 triage_issue，项目不等于标注（标注可写项目 id 或名称，不区分大小写），且不需用户确认项目。没有项目概念的变体（朱雀）记 n/a。
+  - 重复结论："同一件事"取标注用的切段（同会话、间隔 ≤ 10 分钟）；结论归到它覆盖的最后一条消息所在段；同段同类（回复草稿 / 待办 / issue）的活跃结论第二个起每个记 1。
+  - 覆盖率：分母是进入分拣（入库为 pending）的他人消息；`context_only` 档位的他人消息另记总数，不进分母。
+  - 结论准确率：段的预测取覆盖它的结论里最强的一个（triage_issue > reply_draft > todo > reminder > remember > needs_review > ignore）；段内消息都没进入分拣记 `not_triaged`，进入了却没有结论记 `no_decision`，两者都算不一致。另输出混淆矩阵，以及标注 `ignore` 且备注 `self_handled` 的段的准确率（5.5）。
+  - 回复误报：标注为 ignore 的段出了回复草稿。
+  - 调用与 token：模型调用数（含 schema 重试）与输入输出 token 之和，除以进入分拣的他人消息数。另记从消息到结论的平均 / P90 等待秒数，供静默窗选择。
+- 朱雀基线（a）：`tasks` 的 reply → reply_draft，work 且 assignee=codex → triage_issue，其余 work → todo；不挂任务的 `message.send`（payload.eventId）→ reply_draft；挂在任务上的 `user.notify` / `room.post` 不另计；其余已分拣事件记隐式 ignore（时间取批次 `finished_at`）。任务里的事件 id 是朱雀 `source_events.id`，经 `external_id` 对到 events.jsonl。朱雀记忆不带事件引用，remember 无法观察，按 ignore 计。调用数取 `triage_debug_entries` 中 `request` 条数，token 取 assistant 消息的 usage，分母是有调试记录的批次里的回放事件（朱雀把本人消息也送进了分拣）。
+- 基线（b）（`llmIntake` 旧路径）本次未实现，需要时另开 Issue。
+
 ### 10.4 代回复影子评测（TD-0 6.1）
 
 上线后持续运行，不依赖标注：
@@ -593,7 +609,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | S3 | 迁移 + `inboxIngest` + 档位 + is_self | 回放数据入库后：会话数 = 14，本人消息全部 `context` | S2 |
 | S4 | 调度器 + 静默窗 + 上下文组装 | 虚拟时钟下段切分符合预期；上下文快照只含本会话 | S3 |
 | S5 | 提示词、schema、runner、apply；分拣规则 | 覆盖率 100%；校验分支全部有单测 | S4 |
-| S6 | 回放评测与静默窗扫描 | 达到 10.3 门禁；回填 5.4 参数 | S5 |
+| S6 | 回放评测与静默窗扫描（工具已实现，2026-11-01；真实评测与门禁判定由人工执行） | 达到 10.3 门禁；回填 5.4 参数 | S5 |
 | S7 | HTTP 接口（已实现，2026-11-01） | 接口测试 | S5 |
 | S8 | Jev shadow、回复影子评测（已实现，2026-11-01；回放数据待 S6 一起跑） | 回放中产出 shadow 数据 | S5 |
 
