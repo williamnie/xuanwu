@@ -2,7 +2,8 @@ import { codexLoginMessage, sourceForForm } from './piCredentialSource.js';
 import { useState } from 'react';
 import { useI18n } from '../i18n/context.js';
 import { Field, TextField } from './PiSettingsFields.jsx';
-import { CodexOAuthPanel, CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
+import { CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
+import { SubscriptionLoginPanel } from './PiSubscriptionLoginPanel.jsx';
 
 export function ConnectionModeTabs({ oauthMode, state }) {
   const { language, t } = useI18n();
@@ -72,8 +73,8 @@ export function OAuthConnectionFlow({ state }) {
   return (
     <section className="provider-flow-section">
       <FlowHeading badge="可选捷径" description={t('credential.storedHint')} title={t('credential.storedLogin')} />
-      <CodexOAuthPanel state={state} />
-      <p className="supervisor-oauth-note">助手快捷登录目前支持 Codex / ChatGPT。Claude Code 的本机登录请前往“编程工具”检查。</p>
+      <SubscriptionLoginPanel state={state} />
+      <p className="supervisor-oauth-note">服务商列表来自 Pi SDK（ChatGPT、Claude、GitHub Copilot 等）。这里的登录只给玄武助手用；Claude Code 的本机登录请前往“编程工具”检查。</p>
     </section>
   );
 }

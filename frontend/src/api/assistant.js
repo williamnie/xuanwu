@@ -115,6 +115,38 @@ export const assistantApi = {
     body: JSON.stringify({}),
   }),
 
+  // TD-8：Pi SDK 各家 provider 的订阅登录（openai-codex 也走这里，带 interactive 时网页回答登录方式选择）。
+  getPiOAuthProviders: () => request('/api/pi/oauth/providers'),
+
+  getPiOAuthStatus: (provider) => request(`/api/pi/oauth/${encodeURIComponent(provider)}/status`),
+
+  startPiProviderOAuthLogin: (provider) => request(`/api/pi/oauth/${encodeURIComponent(provider)}/login`, {
+    method: 'POST',
+    body: JSON.stringify({ interactive: true }),
+  }),
+
+  respondPiOAuthPrompt: (provider, promptId, value) => request(`/api/pi/oauth/${encodeURIComponent(provider)}/respond`, {
+    method: 'POST',
+    body: JSON.stringify({ prompt_id: promptId, value }),
+  }),
+
+  logoutPiProviderOAuth: (provider) => request(`/api/pi/oauth/${encodeURIComponent(provider)}/logout`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  }),
+
+  importLocalPiCredentials: () => request('/api/pi/credentials/import-local-pi', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  }),
+
+  getPiModelPolicy: () => request('/api/pi/model-policy'),
+
+  updatePiModelPolicy: (policy) => request('/api/pi/model-policy', {
+    method: 'PUT',
+    body: JSON.stringify(policy),
+  }),
+
   getPiConversations: ({ projectId = '', status = '' } = {}) => {
     const params = new URLSearchParams();
     if (projectId) params.append('project_id', projectId);

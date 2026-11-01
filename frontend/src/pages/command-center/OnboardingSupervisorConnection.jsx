@@ -1,9 +1,11 @@
 import { CodexLoginReuse } from '../PiAgentSettingsPanel.jsx';
 import { credentialReady as oauthCredentialReady, sourceForForm, sourceMatches } from '../piCredentialSource.js';
 import { useI18n } from '../../i18n/context.js';
-import { CheckCircle2, Copy, ExternalLink, KeyRound, Loader2, RefreshCw, Save, XCircle } from 'lucide-react';
+import { CheckCircle2, Loader2, RefreshCw, Save, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { usePiAgentSettingsState } from '../piAgentSettingsState.js';
+import { SubscriptionLoginPanel } from '../PiSubscriptionLoginPanel.jsx';
+import { isOAuthApi } from '../piSubscriptionLogin.js';
 
 const OPENAI_PROTOCOLS = new Set(['openai-responses', 'openai-completions']);
 
@@ -12,14 +14,14 @@ export default function OnboardingSupervisorConnection({ onComplete }) {
   const { t } = useI18n();
   const reuse = sourceForForm(state.form) === 'codex_login';
   const [keyVisible, setKeyVisible] = useState(false);
-  const oauthMode = state.form.api === 'openai-codex-responses';
+  const oauthMode = isOAuthApi(state.form.api);
   const openAICompatible = OPENAI_PROTOCOLS.has(state.form.api);
   const apiSupported = openAICompatible || state.form.api === 'anthropic';
   const activeTest = state.connectionTest.providerId === state.form.modelProvider && sourceMatches(state.form, state.connectionTest)
     ? state.connectionTest
     : null;
   const tested = activeTest?.result?.ok === true;
-  const oauthConfigured = oauthCredentialReady(state.form, state.oauthStatus);
+  const oauthConfigured = oauthCredentialReady(state.form, state.oauthStatus, state.subscriptionStatuses);
   const credentialReady = oauthMode
     ? oauthConfigured
     : Boolean(apiSupported && state.form.baseUrl.trim() && (state.form.apiKey.trim() || state.selectedProvider?.api_key_configured));
@@ -41,7 +43,7 @@ export default function OnboardingSupervisorConnection({ onComplete }) {
       </nav>
 
       {oauthMode ? (
-        reuse ? <CodexLoginReuse state={state} /> : <OAuthFlow configured={oauthConfigured} state={state} />
+        reuse ? <CodexLoginReuse state={state} /> : <section className="first-delivery-connection-flow"><SubscriptionLoginPanel state={state} /></section>
       ) : (
         <ApiFlow apiSupported={apiSupported} keyVisible={keyVisible} openAICompatible={openAICompatible} setKeyVisible={setKeyVisible} state={state} />
       )}
@@ -118,31 +120,6 @@ function ApiFlow({ apiSupported, keyVisible, openAICompatible, setKeyVisible, st
         </label>
       </div>
       <p className="first-delivery-flow-note">GLM、DeepSeek 等兼容服务填写自己的 Base URL；其他原生协议留在高级设置。</p></>}
-    </section>
-  );
-}
-
-function OAuthFlow({ configured, state }) {
-  const { t } = useI18n();
-  const status = state.oauthStatus;
-  const lifecycle = status?.status || status?.pi_oauth?.status || 'idle';
-  const label = configured ? '已授权' : lifecycle === 'pending' ? '等待授权' : lifecycle === 'error' ? '授权失败' : '未授权';
-  return (
-    <section className="first-delivery-connection-flow first-delivery-oauth-flow">
-      <div className="first-delivery-oauth-heading">
-        <div><strong>{t('credential.storedLogin')}</strong><p>{t('credential.storedHint')}</p></div>
-        <span className={configured ? 'ready' : lifecycle}>{label}</span>
-      </div>
-      {status?.message ? <p className={lifecycle === 'error' ? 'oauth-error' : ''}>{status.message}</p> : null}
-      {status?.auth_url ? <code>{status.auth_url}</code> : null}
-      <div className="first-delivery-oauth-actions">
-        <button className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.startPiCodexOAuthLogin} type="button">
-          {state.oauthBusy ? <Loader2 className="spin-animation" size={14} /> : <KeyRound size={14} />} {configured ? '重新授权' : '开始授权'}
-        </button>
-        <button className="btn btn-secondary" disabled={!status?.auth_url} onClick={state.copyPiCodexOAuthUrl} type="button"><Copy size={14} /> 复制地址</button>
-        <button className="btn btn-secondary" disabled={!status?.auth_url} onClick={state.openPiCodexOAuthUrl} type="button"><ExternalLink size={14} /> 打开授权页</button>
-        <button aria-label="刷新 OAuth 状态" className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.loadOAuthStatus} title="刷新 OAuth 状态" type="button"><RefreshCw size={14} /></button>
-      </div>
     </section>
   );
 }

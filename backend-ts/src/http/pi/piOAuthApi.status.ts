@@ -31,6 +31,22 @@ export async function listOAuthProviders(context: PiOAuthContext) {
     })));
 }
 
+/**
+ * 订阅登录 provider 的模型目录（Pi SDK 内置；支持联网刷新的顺带刷新一次，刷新失败仍返回内置目录）。
+ * 没有玄武保存的订阅凭据时返回 null。
+ */
+export async function discoverPiOAuthProviderModels(context: PiOAuthContext, providerId: string): Promise<string[] | null> {
+  if (!await hasStoredPiCredential(piAuthPath(context.database), providerId)) return null;
+  const runtime = await oauthRuntimeFor(context);
+  const provider = requireOAuthProvider(runtime, providerId);
+  try {
+    await runtime.refresh?.({ allowNetwork: true, providers: [providerId], signal: AbortSignal.timeout(10_000) });
+  } catch {
+    // 刷新只是锦上添花；内置目录足够选模型。
+  }
+  return [...new Set((runtime.getProvider(providerId) ?? provider).getModels().map((model) => model.id).filter(Boolean))];
+}
+
 export function requireOAuthProvider(runtime: PiOAuthRuntime, providerId: string): Provider {
   const provider = runtime.getProvider(providerId);
   if (!provider) throw new HttpError(404, `没有这个模型服务商：${providerId}`);

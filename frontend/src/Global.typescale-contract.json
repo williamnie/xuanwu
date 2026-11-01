@@ -1031,13 +1031,6 @@
       "context": "badge-inset"
     },
     {
-      "file": "pages/command-center/FirstDeliveryGuide.css",
-      "selector": ".first-delivery-oauth-heading > span",
-      "property": "padding",
-      "reason": "Spec 4.0.1: tab count, provider/OAuth status or capability chip inset.",
-      "context": "badge-inset"
-    },
-    {
       "file": "pages/Automations.css",
       "selector": ".automation-row small,.automation-row em",
       "property": "margin-top",

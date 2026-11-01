@@ -12,6 +12,8 @@ const panelSource = [
   './PiSupervisorBehaviorSettings.jsx',
   './PiSettingsFields.jsx',
   './PiCodexOAuthPanel.jsx',
+  './PiSubscriptionLoginPanel.jsx',
+  './PiModelPolicySettings.jsx',
   './piProviderConnectionLabels.js',
 ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
 const panelStylesSource = readStylesheet(new URL('./PiAgentSettingsPanel.css', import.meta.url), 'utf8');
@@ -21,6 +23,7 @@ const stateSource = [
   './piAgentConnectionActions.js',
   './piAgentOAuthActions.js',
   './piAgentSettingsPersistence.js',
+  './piSubscriptionLogin.js',
 ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
 const assistantSource = readFileSync(new URL('../api/assistant.js', import.meta.url), 'utf8');
 
@@ -53,26 +56,49 @@ test('Soul replaces Persona: its own revisioned panel in AI settings, no persona
   assert.doesNotMatch(panelSource + stateSource, /助手名称|agentName|name: form\./);
 });
 
-test('Xuanwu Supervisor Settings exposes OpenAI Codex OAuth as an optional shortcut', () => {
+test('Xuanwu Supervisor Settings offers subscription sign-in for every Pi SDK OAuth provider (TD-8 L4)', () => {
   assert.match(panelSource, /Codex OAuth/);
+  assert.match(panelSource, /<SubscriptionLoginPanel state=\{state\} \/>/);
+  assert.match(panelSource, /aria-label="订阅服务商"/);
+  assert.match(panelSource, /state\.oauthProviders/);
+  assert.match(panelSource, /state\.selectSubscriptionProvider\(event\.target\.value\)/);
+  // 三种交互：链接、设备码、输入（含选择登录方式）
   assert.match(panelSource, /复制登录地址/);
-  assert.match(panelSource, /state\.oauthStatus\?\.auth_url/);
-  assert.match(panelSource, /openai-codex-responses/);
-  assert.match(panelSource, /startPiCodexOAuthLogin/);
-  assert.match(panelSource, /等待浏览器完成授权；再次登录会生成新的授权地址/);
-  assert.match(panelSource, /授权失败，可在“更多”中重新授权/);
+  assert.match(panelSource, /打开授权页/);
+  assert.match(panelSource, /复制设备码/);
+  assert.match(panelSource, /deviceCode\.userCode/);
+  assert.match(panelSource, /prompt\.type === 'select'/);
+  assert.match(panelSource, /prompt\.type === 'secret' \? 'password' : 'text'/);
+  assert.match(panelSource, /state\.respondSubscriptionPrompt\(prompt\.id, answer\)/);
   assert.match(panelSource, /status\?\.message/);
-  assert.match(stateSource, /copyPiCodexOAuthUrl/);
-  assert.doesNotMatch(stateSource, /openOAuthUrl\\(result\\.auth_url\\)/);
+  assert.match(panelSource, /从本机 Pi 导入/);
+  assert.match(panelSource, /玄武已有的不覆盖/);
   assert.match(panelSource, /description=\{t\('credential.storedHint'\)\}/);
-  assert.equal(translate('zh-CN', 'credential.storedHint'), '为玄武助手单独授权，与 Codex 互不影响');
+  assert.equal(translate('zh-CN', 'credential.storedHint'), '用 ChatGPT、Claude 等订阅账号为玄武助手单独授权，与 Codex 互不影响');
   assert.doesNotMatch(panelSource, /User-Agent|Provider ID/);
   assert.match(stateSource, /getPiCodexOAuthStatus/);
-  assert.match(stateSource, /startPiCodexOAuthLogin/);
-  assert.match(stateSource, /logoutPiCodexOAuth/);
+  assert.match(stateSource, /startPiProviderOAuthLogin/);
+  assert.match(stateSource, /respondPiOAuthPrompt/);
+  assert.match(stateSource, /logoutPiProviderOAuth/);
+  assert.match(stateSource, /importLocalPiCredentials/);
+  assert.match(stateSource, /GENERIC_OAUTH_API = 'pi-oauth'/);
+  assert.match(stateSource, /if \(form\.api !== GENERIC_OAUTH_API\) await assistantApi\.updatePiProviderSettings/);
   assert.match(assistantSource, /getPiCodexOAuthStatus:/);
-  assert.match(assistantSource, /\/api\/pi\/oauth\/openai-codex\/status/);
-  assert.match(assistantSource, /\/api\/pi\/oauth\/openai-codex\/login/);
+  assert.match(assistantSource, /\/api\/pi\/oauth\/providers/);
+  assert.match(assistantSource, /\/api\/pi\/oauth\/\$\{encodeURIComponent\(provider\)\}\/respond/);
+  assert.match(assistantSource, /body: JSON\.stringify\(\{ interactive: true \}\)/);
+  assert.match(assistantSource, /\/api\/pi\/credentials\/import-local-pi/);
+});
+
+test('model policy stage lets non-chat purposes follow the chat model or pick their own (TD-8 L4)', () => {
+  assert.match(panelSource, /title="按用途分模型"/);
+  assert.match(panelSource, /<ModelPolicySettings state=\{state\} \/>/);
+  assert.match(panelSource, /跟随对话模型/);
+  assert.match(panelSource, /单独指定/);
+  assert.match(panelSource, /assistantApi\.updatePiModelPolicy\(policyPayload\(chat, draft\)\)/);
+  assert.doesNotMatch(readFileSync(new URL('./PiModelPolicySettings.jsx', import.meta.url), 'utf8'), /btn-primary/);
+  assert.match(assistantSource, /\/api\/pi\/model-policy/);
+  assert.match(assistantSource, /method: 'PUT',\s*body: JSON\.stringify\(policy\)/);
 });
 
 test('Supervisor page uses one flat API-first connection console with discovered models', () => {
@@ -85,7 +111,7 @@ test('Supervisor page uses one flat API-first connection console with discovered
   assert.match(panelSource, /<ProviderConnectionSettings state=\{state\} \/>/);
   assert.match(panelSource, /API 连接/);
   assert.match(panelSource, /t\('credential.storedLogin'\)/);
-  assert.equal(translate('zh-CN', 'credential.storedLogin'), '单独登录 ChatGPT 账号');
+  assert.equal(translate('zh-CN', 'credential.storedLogin'), '订阅账号登录');
   assert.match(panelSource, /API 协议/);
   assert.match(panelSource, /API 地址/);
   assert.match(panelSource, /API Key/);
@@ -171,7 +197,7 @@ test('Supervisor settings no longer expose multi-agent or internal provider cont
 
 test('Supervisor settings distinguishes model credentials from Codex and Claude Code login state', () => {
   assert.doesNotMatch(panelSource, /MODEL RUNTIME/);
-  assert.match(panelSource, /助手快捷登录目前支持 Codex \/ ChatGPT/);
+  assert.match(panelSource, /服务商列表来自 Pi SDK/);
   assert.match(panelSource, /Claude Code 的本机登录请前往“编程工具”检查/);
   assert.match(panelSource, /Base URL \/ API Path/);
 });
@@ -187,9 +213,8 @@ test('connection choices reuse radio cards, OAuth secondary actions are disclose
   assert.match(panelSource, /settings-notification-modes provider-mode-tabs/);
   assert.match(panelSource, /className="settings-notification-mode"/);
   assert.match(panelSource, /name="assistant-connection-mode"/);
-  assert.match(panelSource, /<details className="settings-disclosure supervisor-oauth-more">/);
-  assert.match(panelSource, /'Signed in' : '已登录'/);
-  assert.match(panelSource, /'Authorization' : '授权'/);
+  assert.match(panelSource, /className="supervisor-oauth-panel subscription-login-panel"/);
+  assert.match(panelSource, /授权：\{label\.text\}/);
   assert.match(panelSource, /'Tested and available' : '已测试可用'/);
   assert.match(panelSource, /piConnectionStatus\(state\)/);
   assert.match(stateSource, /if \(key === 'modelId'\) invalidateConnectionTest\(\)/);

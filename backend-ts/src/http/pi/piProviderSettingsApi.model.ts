@@ -1,10 +1,12 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { type PiOpenAICodexModelDiscovery } from "./piOAuthApi.ts";
+import type { PiOAuthRuntimeFactory } from "./piOAuthApi.model.ts";
 import { type SecretService } from "../../security/secrets/service.ts";
 
 export type PiProviderSettingsContext = {
   database: RunnerDatabase;
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
+  piOAuthRuntime?: PiOAuthRuntimeFactory;
   secrets?: SecretService;
 };
 

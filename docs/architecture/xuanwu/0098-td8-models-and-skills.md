@@ -1,6 +1,6 @@
 # TD-8：模型与登录；知识型与可执行技能并存
 
-- 状态：Draft（A 部分 L1–L3 已实施，见 A5）
+- 状态：Draft（A 部分 L1–L4 已实施，见 A5、A6）
 - 日期：2026-10-31
 - 上游：ADR-XW-0098 第 3 节"模型与登录""技能"两行、第 6 节（技能：两类并存已定）
 - 参考：朱雀 `src/models.ts`、`src/skills.ts`；ADR-XW-0058（可执行 Skill Runtime）
@@ -89,6 +89,24 @@
 4. **chat 回落与同步**：没保存过策略（或 chat 缺失）时，chat 取 PI Supervisor 的 `model_provider/model_id`，老数据不用迁移。保存策略时 chat 同步写回 Supervisor（现有对话运行时继续从那里取模型）；经 `PATCH /api/pi/supervisor` 改模型时，已保存策略里的 chat 也跟着改，两处不会分叉。存储里的坏数据按未设置处理。
 5. **调用方接入**：本次只接入分拣（TD-1）。记忆整理（TD-4）、简报与通知改写（TD-6）落地时调用 `resolveModelFor(db, "memory" | "brief" | "notification")`。
 6. **导入范围与"本机"判定**：只导入 `auth.json`，不复制 `models.json`（朱雀会顺带复制，玄武的 provider 设置有自己的接口）。返回结果另有 `invalid`（源文件里无法识别的条目，只列 provider 名）。"本机"指请求方地址是 loopback。经 Web 网关转发时取网关注入的对端地址，这个头只在直接对端是 loopback 时才信任。拿不到对端地址时按远程处理（403）。源目录默认 `~/.pi/agent`，测试可以注入。
+7. **开发模式下的"本机"判定**：`dev.sh` 经 Vite 代理转发，后端看到的对端总是 127.0.0.1，而 Vite 默认监听 `0.0.0.0`，所以开发模式下局域网访问也会被当成本机。生产经 Web 网关，不受影响。开发时如需限制，用 `FRONTEND_HOST=127.0.0.1`。
+
+### A6. 实施记录（L4 前端）
+
+| 位置 | 内容 |
+| --- | --- |
+| `frontend/src/pages/PiSubscriptionLoginPanel.jsx` | 订阅账号登录面板（设置页与首次引导共用）：选服务商（来自 `GET /api/pi/oauth/providers`）；按会话 events 展示授权链接、设备码、进度；按 prompt 展示选择按钮或输入框（`secret` 用密码框），经 `respond` 提交；退出登录；从本机 Pi 导入 |
+| `frontend/src/pages/piSubscriptionLogin.js` | `pi-oauth` 连接标记、事件整理、状态文案 |
+| `frontend/src/pages/PiModelPolicySettings.jsx`、`piModelPolicy.js` | 设置页"按用途分模型"：对话一行只读（取上方默认模型）；分拣、记忆整理、简报、通知改写可选"跟随对话模型"或"单独指定"（服务商 + 模型 ID） |
+| `frontend/src/pages/command-center/OnboardingSupervisorConnection.jsx` | 首次引导的"订阅账号登录"换成同一个面板；`firstDeliverySetup.js` 的已保存连接自检认识非 Codex 的订阅连接 |
+| `backend-ts/src/http/pi/piProviderSettingsApi.*` | `test-connection` 与 `models` 接受 `auth: "oauth"`：非 Codex 的订阅 provider 读玄武的订阅凭据，模型取 SDK 目录 |
+
+L4 的取舍：
+
+1. **两种订阅连接**：openai-codex 沿用原来的 `openai-codex-responses` 连接，保留"复用 Codex 登录"。其他 provider 用前端标记 `pi-oauth`：不写模型连接配置（`models.json`），保存时只把 Supervisor 的默认模型设成该 provider 的 SDK 内置模型，凭据就是订阅登录存进玄武 `auth.json` 的那份。如果同一 provider 另外保存过 API Key 连接，运行时以 API Key 为准。
+2. **登录交互**：网页发起登录时带 `interactive: true`，所以 openai-codex 的"浏览器 / 设备码"选择也交给用户（无头部署可以选设备码）。面板里全是 secondary 按钮，页面主操作仍是"保存并设为默认"（单点强调）。
+3. **阶段顺序**：设置页"玄武助手"改为三段：01 连接助手模型、02 按用途分模型、03 助手偏好。
+4. **已知遗留（与本次无关）**：980px 宽度下，设置页"连接助手模型"的主列只有约 270px，"保存后，玄武助手会使用…"这行提示被挤成竖排。改动前后测得的宽度相同，留给后续的布局整理。
 
 ---
 

@@ -1,4 +1,5 @@
 import { sourceForForm, sourceMatches } from './piCredentialSource.js';
+import { GENERIC_OAUTH_API, isOAuthApi } from './piSubscriptionLogin.js';
 
 export const DEFAULT_PI_AGENT_FORM = {
   api: 'openai-responses',
@@ -15,7 +16,7 @@ export const DEFAULT_PI_AGENT_FORM = {
 
 export function connectionFormForApi(api, form, providers, presets) {
   const currentSaved = providers.some((provider) => provider.id === form.modelProvider);
-  const currentUnsaved = form.api !== 'openai-codex-responses' && !currentSaved;
+  const currentUnsaved = !isOAuthApi(form.api) && !currentSaved;
   const providerID = currentUnsaved ? availableProviderID(api, providers) : providerIDForApi(api);
   const configured = currentUnsaved
     ? undefined
@@ -63,6 +64,7 @@ export function defaultBaseURL(api) {
 
 export function providerPayload(form) {
   return {
+    ...(form.api === GENERIC_OAUTH_API ? { auth: 'oauth' } : {}),
     api: form.api.trim(),
     api_key: form.apiKey.trim(),
     base_url: form.baseUrl.trim(),
@@ -82,15 +84,18 @@ export function supervisorPayload(form) {
   };
 }
 
-export function formFromState(supervisor, providers) {
+/** `oauthProviders`：支持订阅登录的 provider；默认模型用的是没有模型连接配置的订阅 provider 时，表单是 `pi-oauth`。 */
+export function formFromState(supervisor, providers, oauthProviders = []) {
   if (!supervisor) return DEFAULT_PI_AGENT_FORM;
   const provider = providers.find((item) => item.id === supervisor.model_provider);
+  const subscription = !provider && supervisor.model_provider !== 'openai-codex'
+    && oauthProviders.some((item) => item.id === supervisor.model_provider);
   return {
     ...DEFAULT_PI_AGENT_FORM,
     credentialSource: supervisor.credential_source || 'stored',
-    api: provider?.api || (supervisor.model_provider === 'openai-codex' ? 'openai-codex-responses' : DEFAULT_PI_AGENT_FORM.api),
+    api: provider?.api || (supervisor.model_provider === 'openai-codex' ? 'openai-codex-responses' : subscription ? GENERIC_OAUTH_API : DEFAULT_PI_AGENT_FORM.api),
     apiKey: '',
-    baseUrl: provider?.base_url || DEFAULT_PI_AGENT_FORM.baseUrl,
+    baseUrl: subscription ? '' : provider?.base_url || DEFAULT_PI_AGENT_FORM.baseUrl,
     enabled: supervisor.enabled === 1,
     instructions: normalizedInstructions(supervisor.instructions),
     modelId: supervisor.model_id || provider?.models?.[0] || DEFAULT_PI_AGENT_FORM.modelId,

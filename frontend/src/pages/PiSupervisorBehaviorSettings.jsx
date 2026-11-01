@@ -1,4 +1,5 @@
 import { credentialReady } from './piCredentialSource.js';
+import { isOAuthApi } from './piSubscriptionLogin.js';
 import { Loader2, Save } from 'lucide-react';
 import { connectionApiLabel } from './piProviderConnectionLabels.js';
 import { Field } from './PiSettingsFields.jsx';
@@ -15,7 +16,7 @@ export function SupervisorBehaviorSettings({ state }) {
         </Field>
       </details>
       <SupervisorEnableField form={state.form} updateField={state.updateField} />
-      <SaveRow onSave={state.handleAgentSave} saving={state.saving} disabled={state.form.api === 'openai-codex-responses' && !credentialReady(state.form, state.oauthStatus)} />
+      <SaveRow onSave={state.handleAgentSave} saving={state.saving} disabled={isOAuthApi(state.form.api) && !credentialReady(state.form, state.oauthStatus, state.subscriptionStatuses)} />
     </>
   );
 }

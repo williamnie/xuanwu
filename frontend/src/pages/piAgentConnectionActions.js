@@ -3,19 +3,20 @@ import { assistantApi } from '../api/assistant.js';
 import { message } from '../store/toastStore';
 import { clearFirstDeliveryConnectionTest, recordFirstDeliveryConnectionTest } from '../utils/firstDeliveryConnection.js';
 import { loadPiCodexOAuthStatus } from './piAgentOAuthActions.js';
-import { refreshAfterSave } from './piAgentSettingsPersistence.js';
+import { loadOAuthProviderList, refreshAfterSave } from './piAgentSettingsPersistence.js';
 import { providerPayload, formFromState, codexLoginForm } from './piAgentSettingsForm.js';
 
-export function loadPiSettings(setProviders, setProviderCatalog, setForm, setLoading, setPromptSummary, setModelDiscovery, setOauthStatus, onboarding, isCurrent) {
+export function loadPiSettings(setProviders, setProviderCatalog, setForm, setLoading, setPromptSummary, setModelDiscovery, setOauthStatus, onboarding, isCurrent, setOauthProviders = () => {}) {
   setLoading(true);
-  Promise.all([assistantApi.getPiSupervisor(), assistantApi.getPiProviderSettings(), assistantApi.getPiProviderCatalog(), assistantApi.getPiCodexOAuthStatus()])
-    .then(([supervisor, providerSettings, providerCatalog, oauthStatus]) => {
+  Promise.all([assistantApi.getPiSupervisor(), assistantApi.getPiProviderSettings(), assistantApi.getPiProviderCatalog(), assistantApi.getPiCodexOAuthStatus(), loadOAuthProviderList()])
+    .then(([supervisor, providerSettings, providerCatalog, oauthStatus, oauthProviders]) => {
       if (!isCurrent()) return;
       setOauthStatus(oauthStatus);
+      setOauthProviders(oauthProviders);
       const nextProviders = providerSettings?.providers || [];
       setProviders(nextProviders);
       setProviderCatalog({ presets: providerCatalog?.presets || [] });
-      const savedForm = formFromState(supervisor, nextProviders);
+      const savedForm = formFromState(supervisor, nextProviders, oauthProviders);
       const nextForm = onboarding && recommendCodexLogin(supervisor, nextProviders, oauthStatus) ? codexLoginForm(savedForm) : savedForm;
       setForm(nextForm);
       setPromptSummary(null);

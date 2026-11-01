@@ -121,8 +121,11 @@ test('repeated cards and expanded panels use secondary actions within their inte
     assert.match(rule.body, /color:\s*var\(--text-primary\)/, selector);
   }
   assert.doesNotMatch(read('pages/CodeAgentsPanel.jsx'), /btn-primary/);
-  assert.match(read('pages/PiCodexOAuthPanel.jsx'), /className="btn btn-secondary" onClick=\{pending/);
-  assert.match(read('pages/command-center/OnboardingSupervisorConnection.jsx'), /className="btn btn-secondary" disabled=\{state.oauthBusy\}/);
+  // TD-8：订阅登录面板（设置页与首次引导共用）只用 secondary，页面主操作仍是"保存"。
+  const subscriptionPanel = read('pages/PiSubscriptionLoginPanel.jsx');
+  assert.match(subscriptionPanel, /className="btn btn-secondary" disabled=\{state.oauthBusy\} onClick=\{state.startSubscriptionLogin\}/);
+  assert.doesNotMatch(subscriptionPanel, /btn-primary/);
+  assert.match(read('pages/command-center/OnboardingSupervisorConnection.jsx'), /<SubscriptionLoginPanel state=\{state\} \/>/);
   const modal = rules(styles['pages/work/HumanReview.css']).find(rule => rule.selector === '.work-review-dialog button.primary');
   assert.match(modal.body, /background: var\(--button-primary-bg\)/);
   assert.match(spec, /2026-10-15 补充/);

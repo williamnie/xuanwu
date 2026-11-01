@@ -11,6 +11,7 @@ export function connectionTarget(value) {
 
 export function connectionApiLabel(api) {
   if (api === 'openai-codex-responses') return 'ChatGPT OAuth';
+  if (api === 'pi-oauth') return '订阅登录';
   if (api === 'openai-responses') return 'OpenAI Responses';
   if (api === 'openai-completions') return 'OpenAI Chat Completions';
   if (api === 'anthropic') return 'Anthropic Messages';

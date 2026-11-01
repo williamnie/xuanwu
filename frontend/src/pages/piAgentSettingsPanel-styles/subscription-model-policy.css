@@ -1,0 +1,168 @@
+/* TD-8 L4：订阅账号登录（任意 Pi SDK OAuth provider）。按钮行横排，交互步骤用细线分隔。 */
+.subscription-login-panel .supervisor-oauth-controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.subscription-provider-field {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 360px;
+}
+
+.subscription-provider-field > span {
+  color: var(--text-muted);
+}
+
+.subscription-login-steps {
+  border-top: 1px solid var(--border-color);
+  display: grid;
+}
+
+.subscription-login-step {
+  border-bottom: 1px solid var(--border-light);
+  display: grid;
+  gap: var(--space-1-5);
+  padding: var(--space-2-5) 0;
+}
+
+.subscription-login-step > span {
+  color: var(--text-muted);
+}
+
+.subscription-login-step p {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  margin: 0;
+}
+
+.subscription-login-step code {
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  overflow-wrap: anywhere;
+}
+
+.subscription-device-code {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  letter-spacing: 0.12em;
+}
+
+.subscription-login-input {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.subscription-login-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.subscription-login-progress {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  font-size: var(--text-2xs);
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: var(--space-2) 0;
+}
+
+.subscription-local-import {
+  align-items: center;
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  padding-top: var(--space-2-5);
+}
+
+.subscription-local-import span {
+  color: var(--text-muted);
+  flex: 1 1 240px;
+  font-size: var(--text-2xs);
+}
+
+@media (max-width: 760px) {
+  .subscription-provider-field {
+    max-width: none;
+  }
+
+  .subscription-login-input {
+    flex-direction: column;
+  }
+}
+
+/* TD-8 L4：按用途分模型。每个用途一行，细线分隔，不套卡片。 */
+.model-policy-settings {
+  display: grid;
+}
+
+.model-policy-row {
+  align-items: center;
+  border-bottom: 1px solid var(--border-light);
+  display: grid;
+  gap: var(--space-2) var(--space-3);
+  grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1.4fr);
+  padding: var(--space-2-5) 0;
+}
+
+.model-policy-row > span {
+  color: var(--text-muted);
+}
+
+.model-policy-row > div:nth-child(2) {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.model-policy-row strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.model-policy-row small {
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+
+.model-policy-chat {
+  grid-template-columns: 72px minmax(0, 1fr);
+}
+
+.model-policy-controls {
+  display: grid;
+  gap: var(--space-1-5);
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.model-policy-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+  padding-top: var(--space-3);
+}
+
+.model-policy-actions span,
+.model-policy-empty {
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}
+
+.model-policy-empty {
+  align-items: center;
+  display: flex;
+  gap: var(--space-1-5);
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .model-policy-row,
+  .model-policy-chat {
+    grid-template-columns: 1fr;
+  }
+}

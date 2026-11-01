@@ -2,6 +2,7 @@ import { codexLoginMessage, sourceForForm } from './piCredentialSource.js';
 import { useI18n } from '../i18n/context.js';
 import { piConnectionStatus } from './piConnectionStatus.js';
 import { connectionTarget } from './piProviderConnectionLabels.js';
+import { GENERIC_OAUTH_API } from './piSubscriptionLogin.js';
 
 export function ConnectionProgress({ oauthMode, state }) {
   const { language, t } = useI18n();
@@ -24,7 +25,7 @@ export function ConnectionProgress({ oauthMode, state }) {
       <div className="provider-connection-summary">
         <span>{english ? 'Selected connection' : '当前连接'}</span>
         <dl>
-          <div><dt>{english ? 'Auth' : '认证'}</dt><dd>{reuse ? t('credential.reuse') : oauthMode ? 'Codex OAuth' : 'API Key'}</dd></div>
+          <div><dt>{english ? 'Auth' : '认证'}</dt><dd>{reuse ? t('credential.reuse') : state.form.api === GENERIC_OAUTH_API ? `OAuth · ${state.form.modelProvider}` : oauthMode ? 'Codex OAuth' : 'API Key'}</dd></div>
           <div><dt>{english ? 'API' : '协议'}</dt><dd>{state.form.api}</dd></div>
           <div><dt>{english ? 'URL' : '地址'}</dt><dd>{oauthMode ? (english ? 'Configured by OAuth' : 'OAuth 自动配置') : connectionTarget(state.form.baseUrl)}</dd></div>
           <div><dt>{english ? 'Model' : '模型'}</dt><dd>{state.form.modelId || (english ? 'Choose a model' : '待选择')}</dd></div>

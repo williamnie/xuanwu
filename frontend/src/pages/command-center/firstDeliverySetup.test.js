@@ -43,6 +43,21 @@ test('OAuth readiness uses the assistant credential and only the existing connec
   assert.equal(calls.length, 1);
 });
 
+test('subscription login of another provider is checked by its own login state and tested as an OAuth connection', async () => {
+  const { api, calls } = fixture({
+    getPiSupervisor: async () => ({ enabled: 1, model_provider: 'anthropic', model_id: 'claude-fixture' }),
+    getPiProviderSettings: async () => ({ providers: [] }),
+    getPiOAuthStatus: async (provider) => ({ provider, configured: true }),
+  });
+  assert.deepEqual(await createFirstDeliveryConnectionCheck(api)(), { ok: true });
+  assert.deepEqual(calls[0], ['anthropic', { auth: 'oauth', api: 'pi-oauth', base_url: '', models: 'claude-fixture', user_agent: '' }]);
+  api.getPiOAuthStatus = async () => ({ configured: false });
+  assert.equal(await createFirstDeliveryConnectionCheck(api)(), null);
+  api.getPiOAuthStatus = async () => { throw new Error('not found'); };
+  assert.equal(await createFirstDeliveryConnectionCheck(api)(), null);
+  assert.equal(calls.length, 1);
+});
+
 test('automatic failures do not poll; a manual successful save supersedes the failed check', async () => {
   let calls = 0;
   const { api } = fixture({ testPiProviderConnection: async () => { calls++; throw new Error('unavailable'); } });

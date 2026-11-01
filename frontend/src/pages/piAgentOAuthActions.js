@@ -1,5 +1,6 @@
 import { assistantApi } from '../api/assistant.js';
 import { message } from '../store/toastStore';
+import { CODEX_PROVIDER, importResultMessage } from './piSubscriptionLogin.js';
 
 export async function loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy) {
   setOauthBusy(true);
@@ -12,30 +13,84 @@ export async function loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy) {
   }
 }
 
-export async function startPiOAuthLogin(setForm, setOauthBusy, setOauthStatus) {
+/** 读某个订阅登录 provider 的状态；`setStatusFor(provider, status)` 由 state 决定写到哪里。 */
+export async function loadPiOAuthStatus(providerId, setStatusFor, setOauthBusy) {
+  if (!providerId) return;
   setOauthBusy(true);
   try {
-    const result = await assistantApi.startPiCodexOAuthLogin();
-    setOauthStatus(current => ({ ...current, ...result }));
-    applyCodexOAuthPreset(setForm);
-    message.success('已生成 Codex OAuth 登录地址，请复制到已登录 ChatGPT 的浏览器打开');
+    setStatusFor(providerId, await assistantApi.getPiOAuthStatus(providerId));
   } catch (err) {
-    message.error(err.message || '启动 Codex OAuth 登录失败');
+    message.error(err.message || '读取登录状态失败');
   } finally {
     setOauthBusy(false);
   }
 }
 
-export async function copyOAuthUrl(url) {
-  if (!url) return message.error('当前没有可复制的 OAuth 登录地址');
+/** 发起订阅登录（interactive：链接、设备码、输入都由网页展示与回答）。 */
+export async function startPiOAuthLogin(providerId, setStatusFor, setOauthBusy, setForm) {
+  if (!providerId) return;
+  setOauthBusy(true);
+  try {
+    const result = await assistantApi.startPiProviderOAuthLogin(providerId);
+    setStatusFor(providerId, result);
+    if (providerId === CODEX_PROVIDER && setForm) applyCodexOAuthPreset(setForm);
+  } catch (err) {
+    message.error(err.message || '启动登录失败');
+  } finally {
+    setOauthBusy(false);
+  }
+}
+
+/** 把用户的输入（授权码、回调 URL、选项）交给登录流程；输入不进本地状态以外的任何地方。 */
+export async function respondPiOAuthPrompt(providerId, promptId, value, setStatusFor) {
+  try {
+    setStatusFor(providerId, await assistantApi.respondPiOAuthPrompt(providerId, promptId, value));
+    return true;
+  } catch (err) {
+    message.error(err.message || '提交失败，刷新状态后重试');
+    return false;
+  }
+}
+
+export async function logoutPiOAuth(providerId, setStatusFor, setOauthBusy) {
+  if (!providerId) return;
+  setOauthBusy(true);
+  try {
+    setStatusFor(providerId, await assistantApi.logoutPiProviderOAuth(providerId));
+    message.success('已退出登录');
+  } catch (err) {
+    message.error(err.message || '退出登录失败');
+  } finally {
+    setOauthBusy(false);
+  }
+}
+
+export async function importLocalPiCredentials(setImporting) {
+  setImporting(true);
+  try {
+    const result = await assistantApi.importLocalPiCredentials();
+    message.success(importResultMessage(result));
+    return result;
+  } catch (err) {
+    message.error(err.status === 403
+      ? '只能在玄武所在的这台机器上本机打开设置页时导入'
+      : err.message || '从本机 Pi 导入失败');
+    return null;
+  } finally {
+    setImporting(false);
+  }
+}
+
+export async function copyOAuthUrl(url, label = 'OAuth 登录地址') {
+  if (!url) return message.error(`当前没有可复制的${label}`);
   if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-    return message.error('当前浏览器不支持直接复制，请手动选中登录地址复制');
+    return message.error(`当前浏览器不支持直接复制，请手动选中${label}复制`);
   }
   try {
     await navigator.clipboard.writeText(url);
-    message.success('已复制 OAuth 登录地址');
+    message.success(`已复制${label}`);
   } catch (err) {
-    message.error(err.message || '复制 OAuth 登录地址失败');
+    message.error(err.message || `复制${label}失败`);
   }
 }
 
@@ -49,19 +104,6 @@ function applyCodexOAuthPreset(setForm) {
     modelProvider: 'openai-codex',
     credentialSource: 'stored'
   }));
-}
-
-export async function logoutPiOAuth(setOauthBusy, setOauthStatus) {
-  setOauthBusy(true);
-  try {
-    const result = await assistantApi.logoutPiCodexOAuth();
-    setOauthStatus(current => ({ ...current, ...result }));
-    message.success('已退出玄武助手 Codex OAuth');
-  } catch (err) {
-    message.error(err.message || '退出玄武助手 Codex OAuth 失败');
-  } finally {
-    setOauthBusy(false);
-  }
 }
 
 export function openOAuthUrl(url) {

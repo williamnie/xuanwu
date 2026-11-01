@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { ConnectionModeTabs, ApiConnectionFlow, OAuthConnectionFlow } from './PiProviderConnectionFlow.jsx';
 import { ConnectionProgress } from './PiProviderConnectionProgress.jsx';
 import { connectionDisplayName } from './piProviderConnectionLabels.js';
+import { isOAuthApi } from './piSubscriptionLogin.js';
 
 export function ProviderConnectionSettings({ state }) {
-  const oauthMode = state.form.api === 'openai-codex-responses';
+  const oauthMode = isOAuthApi(state.form.api);
   return (
     <div className="provider-console">
       <div className="provider-console-main">
@@ -135,7 +136,7 @@ function ConnectionActions({ state }) {
         <button className="btn btn-secondary" disabled={busy} onClick={state.testConnection} type="button">
           {busy ? <Loader2 size={14} className="spin-animation" /> : <PlugZap size={14} />} 测试连接
         </button>
-        <button className="btn btn-primary" disabled={state.saving || (state.form.api === 'openai-codex-responses' && !credentialReady(state.form, state.oauthStatus))} onClick={state.handleConnectionApply} type="button">
+        <button className="btn btn-primary" disabled={state.saving || (isOAuthApi(state.form.api) && !credentialReady(state.form, state.oauthStatus, state.subscriptionStatuses))} onClick={state.handleConnectionApply} type="button">
           {state.saving ? <Loader2 size={14} className="spin-animation" /> : <Save size={14} />} 保存并设为默认
         </button>
       </div>

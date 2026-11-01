@@ -6,8 +6,9 @@ import { clearFirstDeliveryConnectionTest } from '../utils/firstDeliveryConnecti
 import { watchPiOAuthStatus } from './piOAuthStatusPolling.js';
 import { DEFAULT_PI_AGENT_FORM, connectionFormForApi, availableProviderID, defaultBaseURL, providerModelOptions, codexLoginForm } from './piAgentSettingsForm.js';
 import { loadPiSettings, discoverPiModels, testPiConnection, deletePiProviderConnection, selectConfiguredProvider } from './piAgentConnectionActions.js';
-import { loadPiCodexOAuthStatus, startPiOAuthLogin, copyOAuthUrl, logoutPiOAuth, openOAuthUrl, loadPiPromptSummary } from './piAgentOAuthActions.js';
-import { savePiConnectionAndSupervisor, savePiSupervisorSettings } from './piAgentSettingsPersistence.js';
+import { loadPiCodexOAuthStatus, loadPiOAuthStatus, startPiOAuthLogin, respondPiOAuthPrompt, copyOAuthUrl, logoutPiOAuth, openOAuthUrl, importLocalPiCredentials, loadPiPromptSummary } from './piAgentOAuthActions.js';
+import { loadOAuthProviderList, savePiConnectionAndSupervisor, savePiSupervisorSettings } from './piAgentSettingsPersistence.js';
+import { CODEX_PROVIDER, GENERIC_OAUTH_API, isOAuthApi, loginInteraction, subscriptionForm, subscriptionProviderForForm } from './piSubscriptionLogin.js';
 export { DEFAULT_PI_AGENT_FORM } from './piAgentSettingsForm.js';
 
 const CONNECTION_FIELDS = new Set(['api', 'apiKey', 'baseUrl', 'modelProvider', 'userAgent', 'credentialSource']);
@@ -23,6 +24,9 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const [loading, setLoading] = useState(true);
   const [oauthBusy, setOauthBusy] = useState(false);
   const [oauthStatus, setOauthStatus] = useState(null);
+  const [oauthProviders, setOauthProviders] = useState([]);
+  const [subscriptionStatuses, setSubscriptionStatuses] = useState({});
+  const [importingLocalPi, setImportingLocalPi] = useState(false);
   const [promptSummary, setPromptSummary] = useState(null);
   const [promptSummaryLoading, setPromptSummaryLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,9 +52,18 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const loadSettings = useCallback(() => {
     invalidateConnectionTest();
     const attempt = connectionAttemptRef.current;
-    loadPiSettings(setProviders, setProviderCatalog, setForm, setLoading, setPromptSummary, setModelDiscovery, setOauthStatus, onboarding, () => connectionAttemptRef.current === attempt);
+    loadPiSettings(setProviders, setProviderCatalog, setForm, setLoading, setPromptSummary, setModelDiscovery, setOauthStatus, onboarding, () => connectionAttemptRef.current === attempt, setOauthProviders);
   }, [invalidateConnectionTest, onboarding]);
-  const loadOAuthStatus = () => loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy);
+  // Codex 的登录状态沿用 oauthStatus（含"复用 Codex 登录"信息）；其他 provider 各自存一份。
+  const setStatusFor = useCallback((providerId, status) => {
+    if (providerId === CODEX_PROVIDER) setOauthStatus((current) => ({ ...current, ...status }));
+    else setSubscriptionStatuses((current) => ({ ...current, [providerId]: status }));
+  }, []);
+  const subscriptionProvider = subscriptionProviderForForm(form) || CODEX_PROVIDER;
+  const subscriptionStatus = subscriptionProvider === CODEX_PROVIDER ? oauthStatus : subscriptionStatuses[subscriptionProvider] || null;
+  const loadOAuthStatus = () => subscriptionProvider === CODEX_PROVIDER
+    ? loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy)
+    : loadPiOAuthStatus(subscriptionProvider, setStatusFor, setOauthBusy);
   const loadPromptSummary = () => loadPiPromptSummary(setPromptSummary, setPromptSummaryLoading);
   const updateField = (key, value) => {
     if (key === 'instructions') setPromptSummary(null);
@@ -84,7 +97,7 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
     setForm(connectionFormForApi(api, form, providers, providerCatalog.presets));
   };
   const startNewApiConnection = () => {
-    const api = form.api === 'openai-codex-responses' ? 'openai-responses' : form.api;
+    const api = isOAuthApi(form.api) ? 'openai-responses' : form.api;
     invalidateConnectionTest();
     setModelDiscovery({ busy: false, providerId: '', result: null });
     setForm((current) => ({
@@ -97,11 +110,25 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
       userAgent: ''
     }));
   };
-  const selectApiMode = () => selectApiProtocol(form.api === 'openai-codex-responses' ? 'openai-responses' : form.api);
+  const selectApiMode = () => selectApiProtocol(isOAuthApi(form.api) ? 'openai-responses' : form.api);
   const selectOAuthMode = () => {
     const preset = providerCatalog.presets.find((item) => item.auth === 'oauth');
     if (!preset) return message.error('当前版本没有可用的玄武助手 OAuth 登录');
     selectProviderPreset(preset);
+  };
+  /** 订阅登录里换 provider：Codex 用原有预设，其他 provider 切到 `pi-oauth` 连接并读它的登录状态。 */
+  const selectSubscriptionProvider = (providerId) => {
+    if (!providerId) return;
+    if (providerId === CODEX_PROVIDER) return selectOAuthMode();
+    invalidateConnectionTest();
+    setModelDiscovery({ busy: false, providerId: '', result: null });
+    const next = subscriptionForm(form, providerId);
+    setForm(next);
+    void loadPiOAuthStatus(providerId, setStatusFor, setOauthBusy);
+    const attempt = connectionAttemptRef.current;
+    if (oauthProviders.some((item) => item.id === providerId && item.configured)) {
+      void discoverPiModels(next, setModelDiscovery, () => connectionAttemptRef.current === attempt);
+    }
   };
   const selectCodexLogin = () => {
     if (!oauthStatus?.codex_login?.available) return;
@@ -128,11 +155,11 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
     });
   };
   const handleConnectionApply = () => {
-    if (form.api === 'openai-codex-responses' && !credentialReady(form, oauthStatus)) return Promise.resolve(false);
+    if (isOAuthApi(form.api) && !credentialReady(form, oauthStatus, subscriptionStatuses)) return Promise.resolve(false);
     return savePiConnectionAndSupervisor({ form, setForm, setPromptSummary, setProviders, setSaving });
   };
   const handleAgentSave = () => {
-    if (form.api === 'openai-codex-responses' && !credentialReady(form, oauthStatus)) return Promise.resolve(false);
+    if (isOAuthApi(form.api) && !credentialReady(form, oauthStatus, subscriptionStatuses)) return Promise.resolve(false);
     return savePiSupervisorSettings({ form, providers, setForm, setPromptSummary, setProviders, setSaving });
   };
   const selectModelProvider = (providerId) => {
@@ -144,15 +171,26 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
     const attempt = ++connectionAttemptRef.current;
     return testPiConnection(form, setConnectionTest, setModelDiscovery, () => connectionAttemptRef.current === attempt);
   };
-  const startPiCodexOAuthLogin = () => {
+  const startSubscriptionLogin = () => {
     invalidateConnectionTest();
-    return startPiOAuthLogin(setForm, setOauthBusy, setOauthStatus);
+    return startPiOAuthLogin(subscriptionProvider, setStatusFor, setOauthBusy, setForm);
   };
-  const copyPiCodexOAuthUrl = () => copyOAuthUrl(oauthStatus?.auth_url);
-  const openPiCodexOAuthUrl = () => openOAuthUrl(oauthStatus?.auth_url);
-  const logoutPiCodexOAuth = () => {
+  const respondSubscriptionPrompt = (promptId, value) => respondPiOAuthPrompt(subscriptionProvider, promptId, value, setStatusFor);
+  const interaction = loginInteraction(subscriptionStatus);
+  const copySubscriptionUrl = () => copyOAuthUrl(interaction.authUrl);
+  const openSubscriptionUrl = () => openOAuthUrl(interaction.authUrl);
+  const copyDeviceCode = () => copyOAuthUrl(interaction.deviceCode?.userCode, '设备码');
+  const openDeviceVerification = () => openOAuthUrl(interaction.deviceCode?.verificationUri);
+  const logoutSubscription = () => {
     invalidateConnectionTest();
-    return logoutPiOAuth(setOauthBusy, setOauthStatus);
+    return logoutPiOAuth(subscriptionProvider, setStatusFor, setOauthBusy);
+  };
+  const reloadOAuthProviders = async () => setOauthProviders(await loadOAuthProviderList());
+  const importLocalPi = async () => {
+    const result = await importLocalPiCredentials(setImportingLocalPi);
+    if (!result) return;
+    await Promise.all([reloadOAuthProviders(), loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy)]);
+    if (form.api === GENERIC_OAUTH_API) await loadPiOAuthStatus(form.modelProvider, setStatusFor, setOauthBusy);
   };
 
   useEffect(() => {
@@ -166,6 +204,28 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
     return watchPiOAuthStatus({ readStatus: assistantApi.getPiCodexOAuthStatus, onStatus: setOauthStatus });
   }, [oauthBusy, oauthLifecycle, oauthStartedAt]);
 
-  return { connectionTest, deletingProviderId, form, loading, modelDiscovery, modelOptions, modelSelectAvailable, oauthBusy, oauthStatus, promptSummary, promptSummaryLoading, providerCatalog, providers, saving, selectedPreset, selectedProvider,
-    copyPiCodexOAuthUrl, deleteProviderConnection, discoverModels, handleAgentSave, handleConnectionApply, loadOAuthStatus, loadPromptSummary, loadSettings, logoutPiCodexOAuth, openPiCodexOAuthUrl, selectApiMode, selectApiProtocol, selectModelProvider, selectOAuthMode, selectCodexLogin, selectProviderPreset, startNewApiConnection, startPiCodexOAuthLogin, testConnection, updateField };
+  // 非 Codex 的订阅登录：进行中时轮询；登录成功后刷新 provider 列表并读取模型目录（每次登录只做一次）。
+  const genericProvider = form.api === GENERIC_OAUTH_API ? form.modelProvider : '';
+  const genericStatus = genericProvider ? subscriptionStatuses[genericProvider] : null;
+  const genericLifecycle = genericStatus?.status;
+  const genericStartedAt = genericStatus?.started_at;
+  useEffect(() => {
+    if (!genericProvider || oauthBusy || genericLifecycle !== 'pending') return;
+    return watchPiOAuthStatus({
+      readStatus: () => assistantApi.getPiOAuthStatus(genericProvider),
+      onStatus: (status) => setStatusFor(genericProvider, status),
+    });
+  }, [genericProvider, genericLifecycle, genericStartedAt, oauthBusy, setStatusFor]);
+  const completedLoginRef = useRef('');
+  useEffect(() => {
+    if (!genericProvider || genericLifecycle !== 'authenticated') return;
+    const key = `${genericProvider}:${genericStartedAt || ''}`;
+    if (completedLoginRef.current === key) return;
+    completedLoginRef.current = key;
+    void loadOAuthProviderList().then(setOauthProviders);
+    void discoverPiModels(form, setModelDiscovery);
+  }, [form, genericLifecycle, genericProvider, genericStartedAt]);
+
+  return { connectionTest, deletingProviderId, form, importingLocalPi, interaction, loading, modelDiscovery, modelOptions, modelSelectAvailable, oauthBusy, oauthProviders, oauthStatus, promptSummary, promptSummaryLoading, providerCatalog, providers, saving, selectedPreset, selectedProvider, subscriptionProvider, subscriptionStatus, subscriptionStatuses,
+    copyDeviceCode, copySubscriptionUrl, deleteProviderConnection, discoverModels, handleAgentSave, handleConnectionApply, importLocalPi, loadOAuthStatus, loadPromptSummary, loadSettings, logoutSubscription, openDeviceVerification, openSubscriptionUrl, respondSubscriptionPrompt, selectApiMode, selectApiProtocol, selectModelProvider, selectOAuthMode, selectCodexLogin, selectProviderPreset, selectSubscriptionProvider, startNewApiConnection, startSubscriptionLogin, testConnection, updateField };
 }

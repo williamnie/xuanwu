@@ -1,6 +1,7 @@
 import { assistantApi } from '../api/assistant.js';
 import { message } from '../store/toastStore';
 import { providerPayload, supervisorPayload, formFromState } from './piAgentSettingsForm.js';
+import { GENERIC_OAUTH_API } from './piSubscriptionLogin.js';
 
 export async function savePiConnectionAndSupervisor({ form, setForm, setPromptSummary, setProviders, setSaving }) {
   if (!isValidForm(form)) return false;
@@ -8,7 +9,8 @@ export async function savePiConnectionAndSupervisor({ form, setForm, setPromptSu
   let connectionSaved = false;
   try {
     const providerID = form.modelProvider.trim();
-    await assistantApi.updatePiProviderSettings(providerID, providerPayload(form));
+    // 订阅连接（非 Codex）没有模型连接配置：凭据在订阅登录里，模型取 SDK 目录，只需设为默认模型。
+    if (form.api !== GENERIC_OAUTH_API) await assistantApi.updatePiProviderSettings(providerID, providerPayload(form));
     connectionSaved = true;
     await saveSupervisor(supervisorPayload(form));
     setPromptSummary(null);
@@ -45,7 +47,7 @@ async function ensureSelectedProviderModel(form, providers) {
   const providerID = form.modelProvider.trim();
   const modelID = form.modelId.trim();
   const configured = providers.find((provider) => provider.id === providerID);
-  if (configured?.models?.includes(modelID)) return;
+  if (form.api === GENERIC_OAUTH_API || configured?.models?.includes(modelID)) return;
   await assistantApi.updatePiProviderSettings(providerID, providerPayload(form));
 }
 
@@ -54,10 +56,23 @@ async function saveSupervisor(payload) {
 }
 
 export async function refreshAfterSave(setProviders, setForm) {
-  const [supervisor, providerSettings] = await Promise.all([assistantApi.getPiSupervisor(), assistantApi.getPiProviderSettings()]);
+  const [supervisor, providerSettings, oauthProviders] = await Promise.all([
+    assistantApi.getPiSupervisor(),
+    assistantApi.getPiProviderSettings(),
+    loadOAuthProviderList(),
+  ]);
   const nextProviders = providerSettings?.providers || [];
   setProviders(nextProviders);
-  setForm({ ...formFromState(supervisor, nextProviders), apiKey: '' });
+  setForm({ ...formFromState(supervisor, nextProviders, oauthProviders), apiKey: '' });
+}
+
+/** 订阅登录的 provider 列表；读不到时按空列表处理，不挡住其他设置。 */
+export async function loadOAuthProviderList() {
+  try {
+    return (await assistantApi.getPiOAuthProviders())?.providers || [];
+  } catch {
+    return [];
+  }
 }
 
 function isValidForm(form) {

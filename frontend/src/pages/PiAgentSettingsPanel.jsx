@@ -1,4 +1,5 @@
-import { sourceForForm } from './piCredentialSource.js';
+import { credentialReady, sourceForForm } from './piCredentialSource.js';
+import { GENERIC_OAUTH_API } from './piSubscriptionLogin.js';
 import { CheckCircle2, CircleDashed, RefreshCw } from 'lucide-react';
 import { useI18n } from '../i18n/context.js';
 import { PanelLoader } from '../components/TurtleLoader';
@@ -6,6 +7,7 @@ import { usePiAgentSettingsState } from './piAgentSettingsState';
 import { ProviderConnectionSettings } from './PiProviderConnectionSettings.jsx';
 import { connectionApiLabel } from './piProviderConnectionLabels.js';
 import { SupervisorBehaviorSettings } from './PiSupervisorBehaviorSettings.jsx';
+import { ModelPolicySettings } from './PiModelPolicySettings.jsx';
 import './PiAgentSettingsPanel.css';
 export { CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
 
@@ -31,8 +33,15 @@ function SupervisorSettingsForm({ state }) {
         <ProviderConnectionSettings state={state} />
       </ConfigurationStage>
       <ConfigurationStage
-        description="设置玄武的名称、思考强度、工作指令，以及对话和通知的表达方式。"
+        description="分拣、记忆整理、简报、通知改写可以各用各的模型；不指定就跟随上面的默认模型。"
         index="02"
+        title="按用途分模型"
+      >
+        <ModelPolicySettings state={state} />
+      </ConfigurationStage>
+      <ConfigurationStage
+        description="设置玄武的名称、思考强度、工作指令，以及对话和通知的表达方式。"
+        index="03"
         title="助手偏好"
       >
         <SupervisorBehaviorSettings state={state} />
@@ -43,7 +52,9 @@ function SupervisorSettingsForm({ state }) {
 
 export function SupervisorReadiness({ state }) {
   const { t } = useI18n();
-  const connectionSaved = Boolean(state.selectedProvider);
+  // 订阅连接（非 Codex）没有模型连接配置，登录成功即算已连接。
+  const connectionSaved = Boolean(state.selectedProvider)
+    || (state.form.api === GENERIC_OAUTH_API && credentialReady(state.form, state.oauthStatus, state.subscriptionStatuses));
   const modelSelected = Boolean(state.form.modelId.trim());
   return (
     <div className="supervisor-readiness" aria-label="Xuanwu assistant readiness">

@@ -1,8 +1,8 @@
 export default Object.freeze({
   "credential.reuse": "Use Codex sign-in",
   "credential.reuseHint": "Share the Codex sign-in. Codex handles renewal; save to apply.",
-  "credential.storedLogin": "Sign in to ChatGPT separately",
-  "credential.storedHint": "Authorize Xuanwu separately, independently of Codex.",
+  "credential.storedLogin": "Sign in with a subscription",
+  "credential.storedHint": "Authorize Xuanwu with a ChatGPT, Claude or other subscription separately, independently of Codex.",
   "credential.available": "Available",
   "credential.loginRequired": "Sign in again in Codex",
   "credential.unsupported": "This Codex sign-in cannot be reused. Use an independent sign-in.",

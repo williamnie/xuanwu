@@ -46,11 +46,14 @@ test('first delivery owns a standalone first-run page and starts the selected pr
   assert.match(firstDeliveryApiSource, /startProjectLoop: \(id\) => request\(`\/api\/projects\/\$\{id\}\/loop\/start`/);
 });
 
-test('onboarding Supervisor keeps only compatible API families and PI Codex OAuth at the first level', () => {
+test('onboarding Supervisor keeps only compatible API families and subscription sign-in at the first level', () => {
   assert.match(connectorSource, /OPENAI-COMPATIBLE API/);
   assert.match(connectorSource, /ANTHROPIC-COMPATIBLE API/);
   assert.match(connectorSource, /t\('credential.storedLogin'\)/);
-  assert.equal(translate('zh-CN', 'credential.storedLogin'), '单独登录 ChatGPT 账号');
+  assert.equal(translate('zh-CN', 'credential.storedLogin'), '订阅账号登录');
+  // TD-8：订阅登录与设置页共用同一个面板（任意 Pi SDK OAuth 服务商）。
+  assert.match(connectorSource, /<SubscriptionLoginPanel state=\{state\} \/>/);
+  assert.match(connectorSource, /isOAuthApi\(state\.form\.api\)/);
   assert.match(connectorSource, /openai-responses/);
   assert.match(connectorSource, /openai-completions/);
   assert.doesNotMatch(connectorSource, /GOOGLE GEMINI|GEMINI API/);

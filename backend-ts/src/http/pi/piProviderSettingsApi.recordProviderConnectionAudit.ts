@@ -62,7 +62,8 @@ export async function discoverProviderModels(
   const config = current ? undefined : await readModelsConfig(modelsPath(context.database));
   const activeCurrent = current ?? config?.providers[id] ?? {};
   const activePreset = preset ?? PROVIDER_PRESETS.find((item) => item.id === id);
-  if ((activePreset?.auth ?? "api_key") === "oauth") {
+  // 预设标为 OAuth 的（Codex），或网页声明这是订阅登录连接（TD-8：任意支持 OAuth 的 SDK provider）。
+  if ((activePreset?.auth ?? "api_key") === "oauth" || body.auth === "oauth") {
     return await oauthModelDiscoveryResult(context, id, source);
   }
   return await probeApiKeyProvider(id, body, activeCurrent, activePreset, context.secrets!);

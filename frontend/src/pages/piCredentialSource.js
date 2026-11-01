@@ -1,7 +1,12 @@
+import { GENERIC_OAUTH_API } from './piSubscriptionLogin.js';
+
 export const sourceForForm = form => form.api === 'openai-codex-responses' ? form.credentialSource || 'stored' : 'stored';
-export const credentialReady = (form, status) => sourceForForm(form) === 'codex_login'
-  ? Boolean(status?.codex_login?.available)
-  : Boolean(status?.pi_oauth?.configured);
+/** 订阅连接的凭据是否就绪；`subscriptions` 是非 Codex provider 的登录状态（按 provider id）。 */
+export const credentialReady = (form, status, subscriptions = {}) => form.api === GENERIC_OAUTH_API
+  ? Boolean(subscriptions[form.modelProvider]?.configured)
+  : sourceForForm(form) === 'codex_login'
+    ? Boolean(status?.codex_login?.available)
+    : Boolean(status?.pi_oauth?.configured);
 export const sourceMatches = (form, result) => !result || (result.credentialSource || 'stored') === sourceForForm(form);
 export function credentialSourcePayload(form) {
   return form.api === 'openai-codex-responses' ? { credential_source: sourceForForm(form) } : {};

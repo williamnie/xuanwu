@@ -22,6 +22,7 @@ export type PiOAuthRuntime = {
   getProviders(): readonly Provider[];
   login(providerId: string, type: AuthType, interaction: AuthInteraction): Promise<Credential>;
   logout(providerId: string): Promise<void>;
+  refresh?(options: { allowNetwork?: boolean; providers?: string[]; signal?: AbortSignal }): Promise<unknown>;
 };
 
 export type PiOAuthRuntimeFactory = (database: RunnerDatabase) => Promise<PiOAuthRuntime>;

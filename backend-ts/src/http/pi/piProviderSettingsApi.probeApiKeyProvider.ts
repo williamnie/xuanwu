@@ -4,6 +4,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent, getPiSupervisor } from "../../db/repositories/pi.ts";
 import { HttpError } from "../errors.ts";
 import { discoverPiOpenAICodexModels, isPiOpenAICodexOAuthConfigured, removePiOpenAICodexOAuthCredential } from "./piOAuthApi.ts";
+import { discoverPiOAuthProviderModels } from "./piOAuthApi.status.ts";
 import { registerSecretForRedaction } from "../../security/redactionRegistry.ts";
 import { SecretStoreError } from "../../security/secrets/contracts.ts";
 import { type SecretService } from "../../security/secrets/service.ts";
@@ -48,7 +49,8 @@ export async function deleteProviderSettings(context: PiProviderSettingsContext,
 }
 
 export async function oauthModelDiscoveryResult(context: PiProviderSettingsContext, id: string, source?: CredentialSource): Promise<ProviderConnectionResult> {
-  const configured = id === "openai-codex" && await isPiOpenAICodexOAuthConfigured(context.database, source);
+  if (id !== "openai-codex") return await genericOAuthModelDiscoveryResult(context, id);
+  const configured = await isPiOpenAICodexOAuthConfigured(context.database, source);
   const failure = (error: string, message: string): ProviderConnectionResult => ({
     auth: "oauth",
     checked_at: new Date().toISOString(),
@@ -81,6 +83,30 @@ export async function oauthModelDiscoveryResult(context: PiProviderSettingsConte
     }
     return failure("model_api_failed", "Codex model API 请求失败");
   }
+}
+
+/** 非 Codex 的订阅登录 provider：凭据在玄武的 auth.json，模型取 SDK 目录（TD-8 L4）。 */
+async function genericOAuthModelDiscoveryResult(context: PiProviderSettingsContext, id: string): Promise<ProviderConnectionResult> {
+  const result = (ok: boolean, models: string[], error: string, message: string): ProviderConnectionResult => ({
+    auth: "oauth",
+    checked_at: new Date().toISOString(),
+    ...(ok ? {} : { error }),
+    message,
+    models,
+    ok,
+    provider_id: id,
+    status: ok ? "connected" : "failed"
+  });
+  let models: string[] | null;
+  try {
+    models = await discoverPiOAuthProviderModels(context, id);
+  } catch (error) {
+    if (error instanceof HttpError) return result(false, [], "oauth_provider_unsupported", error.message);
+    return result(false, [], "model_api_failed", "读取模型目录失败");
+  }
+  if (models === null) return result(false, [], "oauth_not_configured", "请先完成订阅登录");
+  if (models.length === 0) return result(false, [], "model_list_empty", "这个服务商没有可用模型");
+  return result(true, models, "", `已登录，发现 ${models.length} 个模型`);
 }
 
 export async function probeApiKeyProvider(

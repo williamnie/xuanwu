@@ -1,8 +1,8 @@
 export default Object.freeze({
   "credential.reuse": "使用 Codex 的登录",
   "credential.reuseHint": "与 Codex 共用登录，由 Codex 负责续期；保存后生效。",
-  "credential.storedLogin": "单独登录 ChatGPT 账号",
-  "credential.storedHint": "为玄武助手单独授权，与 Codex 互不影响",
+  "credential.storedLogin": "订阅账号登录",
+  "credential.storedHint": "用 ChatGPT、Claude 等订阅账号为玄武助手单独授权，与 Codex 互不影响",
   "credential.available": "可用",
   "credential.loginRequired": "需要在 Codex 中重新登录",
   "credential.unsupported": "此 Codex 登录不支持复用，请用独立登录",

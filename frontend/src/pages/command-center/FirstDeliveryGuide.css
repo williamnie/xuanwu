@@ -184,17 +184,7 @@
 .first-delivery-api-key button { background: transparent; border: 0; border-left: 1px solid var(--border-color); bottom: 1px; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); position: absolute; right: 1px; top: 1px; }
 .first-delivery-flow-note,
 .first-delivery-model-row > span,
-.first-delivery-oauth-flow p,
 .first-delivery-connection-actions p { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; margin: 0; }
-
-.first-delivery-oauth-heading { align-items: flex-start; display: flex; gap: var(--space-3); justify-content: space-between; }
-.first-delivery-oauth-heading strong { color: var(--text-primary); font-size: var(--text-md); }
-.first-delivery-oauth-heading > span { border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); font-size: var(--text-2xs); font-weight: 800; padding: var(--space-0-5) var(--space-1-5); }
-.first-delivery-oauth-heading > span.ready { border-color: color-mix(in srgb, var(--success) 36%, var(--border-color)); color: var(--success); }
-.first-delivery-oauth-heading > span.pending { border-color: color-mix(in srgb, var(--info) 36%, var(--border-color)); color: var(--info); }
-.first-delivery-oauth-flow > code { background: var(--surface-raised); border: 1px solid var(--border-light); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-2xs); overflow-wrap: anywhere; padding: var(--space-2); }
-.first-delivery-oauth-flow .oauth-error { color: var(--error); }
-.first-delivery-oauth-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 
 .first-delivery-model-row { align-items: end; border-bottom: 1px solid var(--border-light); display: grid; gap: var(--space-3); grid-template-columns: minmax(180px, .75fr) 1.25fr; padding: var(--space-3) 0; }
 .first-delivery-connection-result { align-items: center; border: 1px solid; display: flex; font-size: var(--text-sm); gap: var(--space-1-5); margin-top: var(--space-3); padding: var(--space-2) var(--space-2-5); }
@@ -229,7 +219,6 @@
   .first-delivery-project-form,
   .first-delivery-work-action,
   .first-delivery-connection-actions,
-  .first-delivery-oauth-heading { align-items: stretch; flex-direction: column; }
   .first-delivery-header { gap: var(--space-3); }
   .first-delivery-refresh { justify-content: center; }
   .first-delivery-checklist,
@@ -248,7 +237,6 @@
   .first-delivery-provider-tabs { display: grid; grid-template-columns: 1fr; }
   .first-delivery-provider-tabs button { text-align: left; }
   .first-delivery-connection-actions > div { display: grid; grid-template-columns: 1fr; }
-  .first-delivery-oauth-actions { display: grid; grid-template-columns: 1fr; }
   .first-delivery-recovery { align-items: flex-start; }
 }
 
