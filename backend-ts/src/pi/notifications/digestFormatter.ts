@@ -68,7 +68,7 @@ function issueLine(issue: DigestIssue): string {
 }
 
 function nextStep(view: DigestView): string {
-  if (view.needsUser > 0) return "有任务需要你处理，请查看对应任务后继续。";
+  if (view.needsUser > 0) return "有任务处于待处理状态。";
   if (view.failed > 0) return "有任务失败或阻塞，请查看执行记录后再重试。";
   if (view.active > 0) return "还有任务在跑，我会在有新结果时再更新。";
   return "这批任务已经结束，暂时不用处理。";
