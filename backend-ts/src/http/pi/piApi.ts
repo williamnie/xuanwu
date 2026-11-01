@@ -132,6 +132,10 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
   const raw = await parseObjectBody(request);
   // TD-7：persona 已删除；仍带 persona 的旧客户端得到 410 和去处，而不是被静默忽略。
   if (raw.persona !== undefined && raw.persona !== null) throw new HttpError(410, PERSONA_RETIRED_MESSAGE);
+  // 名字只在 Soul 里写（它是谁 · 名字）；pi_agents.name 只是内部标识。原样带回当前值不算修改。
+  if (raw.name !== undefined && cleanString(raw.name) !== requirePiSupervisor(context.database).name) {
+    throw new HttpError(410, SUPERVISOR_NAME_RETIRED_MESSAGE);
+  }
   const body = normalizeAgentInput(withoutPersona(raw));
   if (inputDisablesAgent(body)) assertAgentCanBeDisabled(context.database, DEFAULT_PI_AGENT_ID);
   return writeResponse(() => context.database.transaction(() => {
@@ -140,6 +144,7 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
   }).immediate());
 }
 
+export const SUPERVISOR_NAME_RETIRED_MESSAGE = "助手名称已移到 Soul：在“它是谁 · 名字”里修改（PUT /api/pi/soul）";
 export const PERSONA_RETIRED_MESSAGE = "persona 已退役，请到 Soul 页面修改（PUT /api/pi/soul）；回复语言改用系统设置 chat_language_mode（PUT /api/i18n）";
 
 function supervisorSettings(db: RunnerDatabase) {

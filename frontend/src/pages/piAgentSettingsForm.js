@@ -1,8 +1,6 @@
 import { sourceForForm, sourceMatches } from './piCredentialSource.js';
-import { PRODUCT_TERMS } from '../brand';
 
 export const DEFAULT_PI_AGENT_FORM = {
-  agentName: PRODUCT_TERMS.supervisor,
   api: 'openai-responses',
   apiKey: '',
   baseUrl: 'https://api.openai.com/v1',
@@ -76,7 +74,6 @@ export function providerPayload(form) {
 export function supervisorPayload(form) {
   return {
     credential_source: sourceForForm(form),
-    name: form.agentName.trim() || DEFAULT_PI_AGENT_FORM.agentName,
     model_provider: form.modelProvider.trim(),
     model_id: form.modelId.trim(),
     thinking_level: form.thinkingLevel,
@@ -91,7 +88,6 @@ export function formFromState(supervisor, providers) {
   return {
     ...DEFAULT_PI_AGENT_FORM,
     credentialSource: supervisor.credential_source || 'stored',
-    agentName: normalizedSupervisorName(supervisor.name),
     api: provider?.api || (supervisor.model_provider === 'openai-codex' ? 'openai-codex-responses' : DEFAULT_PI_AGENT_FORM.api),
     apiKey: '',
     baseUrl: provider?.base_url || DEFAULT_PI_AGENT_FORM.baseUrl,
@@ -115,12 +111,6 @@ function normalizedInstructions(instructions) {
   const value = String(instructions || '').trim();
   if (!value) return DEFAULT_PI_AGENT_FORM.instructions;
   return instructions;
-}
-
-function normalizedSupervisorName(name) {
-  const value = String(name || '').trim();
-  if (!value) return DEFAULT_PI_AGENT_FORM.agentName;
-  return name;
 }
 
 export function codexLoginForm(form) {

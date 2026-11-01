@@ -1,7 +1,7 @@
 import { credentialReady } from './piCredentialSource.js';
 import { Loader2, Save } from 'lucide-react';
 import { connectionApiLabel } from './piProviderConnectionLabels.js';
-import { Field, TextField } from './PiSettingsFields.jsx';
+import { Field } from './PiSettingsFields.jsx';
 
 export function SupervisorBehaviorSettings({ state }) {
   return (
@@ -32,7 +32,6 @@ function AppliedModelSummary({ state }) {
 function SupervisorSettingsGrid({ state }) {
   return (
     <div className="supervisor-behavior-grid">
-      <TextField form={state.form} label="助手名称" name="agentName" updateField={state.updateField} />
       <ThinkingField form={state.form} updateField={state.updateField} />
     </div>
   );
@@ -56,7 +55,7 @@ function SaveRow({ onSave, saving, disabled }) {
   return (
     <div className="supervisor-save-row">
       <button className="btn btn-secondary" onClick={onSave} disabled={saving || disabled} type="button">{saving ? <Loader2 size={14} className="spin-animation" /> : <Save size={14} />} 保存运行偏好</button>
-      <span>保存名称、思考强度与长期说明，不会改写上方连接凭据；名字、性格和口吻在下方 Soul 中填写。</span>
+      <span>保存思考强度与长期说明，不会改写上方连接凭据；名字、性格和口吻在下方 Soul 中填写。</span>
     </div>
   );
 }

@@ -28,9 +28,13 @@ describe("Bun PI settings API", () => {
     const afterRetired = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
     expect(await afterRetired.json()).toMatchObject({ name: "Xuanwu Supervisor" });
 
+    // 名字只在 Soul 里改；原样带回当前名字照常保存其他字段。
     const renamed = await request(router, "/api/pi/supervisor", "PATCH", { name: "Xuanwu Canary" });
-    expect(renamed.status).toBe(200);
-    expect(await renamed.json()).toMatchObject({ name: "Xuanwu Canary" });
+    expect(renamed.status).toBe(410);
+    expect(await renamed.json()).toMatchObject({ message: expect.stringContaining("Soul") });
+    const unchanged = await request(router, "/api/pi/supervisor", "PATCH", { name: "Xuanwu Supervisor", thinking_level: "high" });
+    expect(unchanged.status).toBe(200);
+    expect(await unchanged.json()).toMatchObject({ name: "Xuanwu Supervisor", thinking_level: "high" });
 
     const saved = await request(router, "/api/pi/soul", "PUT", {
       content: "## 它是谁\n- 名字：阿青\n\n## 关于我\n- 做数据平台\n",

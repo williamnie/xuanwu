@@ -49,6 +49,8 @@ test('Soul replaces Persona: its own revisioned panel in AI settings, no persona
   assert.match(soulSource, /使用最新版本/);
   assert.doesNotMatch(soulSource, /window\.confirm|window\.alert/);
   assert.doesNotMatch(panelSource + stateSource, /persona/i);
+  // 名字只在 Soul 里写：助手面板不再有名称字段，保存也不带 name。
+  assert.doesNotMatch(panelSource + stateSource, /助手名称|agentName|name: form\./);
 });
 
 test('Xuanwu Supervisor Settings exposes OpenAI Codex OAuth as an optional shortcut', () => {
@@ -179,7 +181,6 @@ test('Supervisor settings relies on migrated canonical data instead of UI compat
   assert.match(stateSource, /normalizedInstructions\(supervisor\.instructions\)/);
   assert.match(stateSource, /说人话/);
   assert.doesNotMatch(stateSource, /Engineering Chief of Staff/);
-  assert.match(stateSource, /normalizedSupervisorName\(supervisor\.name\)/);
 });
 
 test('connection choices reuse radio cards, OAuth secondary actions are disclosed, and status stays separate', () => {

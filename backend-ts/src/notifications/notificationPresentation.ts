@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
-import { getPiSoul, getPiSupervisor } from "../db/repositories/pi.ts";
+import { getPiSoul } from "../db/repositories/pi.ts";
 import { SOUL_DEFAULT_NAME, soulDisplayName } from "../pi/soul/soul.ts";
 import { appLanguage, type AppLanguage } from "../i18n/language.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
@@ -15,21 +15,16 @@ const DEFAULT_STYLE = "先说用户真正关心的结果，再说必要的下一
 
 /**
  * TD-7：措辞偏好来自 Soul（通知会话的系统提示词里注入 Soul 全文），这里只保留确定性的显示名与语言。
- * 显示名：Soul“它是谁 · 名字”（用户改过默认名时）→ supervisor 名称 → 默认前缀。
+ * 显示名只来自 Soul“它是谁 · 名字”；没写或仍是默认名“玄武”时用默认前缀（玄武 Supervisor）。
  */
 export function notificationPresentation(db: RunnerDatabase): NotificationPresentation {
-  let supervisor: ReturnType<typeof getPiSupervisor> = null;
   let soulName = "";
   let language: AppLanguage = "zh-CN";
-  try { supervisor = getPiSupervisor(db); } catch { /* deterministic fallback below */ }
   try { soulName = soulDisplayName(getPiSoul(db).content); } catch { /* deterministic fallback below */ }
   try { language = appLanguage(db); } catch { /* deterministic fallback below */ }
-  const configuredName = supervisor?.name.trim() || "";
   const displayName = soulName !== "" && soulName !== SOUL_DEFAULT_NAME
     ? soulName
-    : configuredName !== "" && configuredName !== "Xuanwu Supervisor"
-      ? configuredName
-      : language === "zh-CN" ? SUPERVISOR_NOTIFICATION_PREFIX : "Xuanwu Supervisor";
+    : language === "zh-CN" ? SUPERVISOR_NOTIFICATION_PREFIX : "Xuanwu Supervisor";
   return {
     communication_style: DEFAULT_STYLE,
     display_name: displayName,

@@ -72,16 +72,18 @@ describe("Agent-first notification communication", () => {
 
   test("scopes the authenticated Supervisor presentation to notification wording", async () => {
     const db = await fixture();
+    // TD-7：名字只来自 Soul；pi_agents.name 是内部标识，不再影响显示名。
     db.sqlite.run("update pi_agents set name='石头' where id='runner-default'");
     // TD-7：措辞偏好来自 Soul；presentation 只保留确定性的显示名与语言。
     const presentation = notificationPresentation(db);
     const prompt = notificationPresentationPrompt(presentation);
-    expect(presentation).toMatchObject({ display_name: "石头", language: "zh-CN", verbosity: "adaptive" });
+    expect(presentation).toMatchObject({ display_name: "玄武 Supervisor", language: "zh-CN", verbosity: "adaptive" });
     expect(prompt).toContain("only to the wording of the JSON message field");
-    expect(applyNotificationSpeaker("玄武 Supervisor：任务已结束。", presentation)).toBe("石头：任务已结束。");
 
     savePiSoul(db, { content: "## 它是谁\n- 名字：阿青\n", expected_revision: 0 }, { actor: "test" });
-    expect(notificationPresentation(db).display_name).toBe("阿青");
+    const renamed = notificationPresentation(db);
+    expect(renamed.display_name).toBe("阿青");
+    expect(applyNotificationSpeaker("玄武 Supervisor：任务已结束。", renamed)).toBe("阿青：任务已结束。");
     expect(buildAgentCommunicationPrompt({
       intents: [],
       now: new Date("2026-07-19T12:00:00.000Z")

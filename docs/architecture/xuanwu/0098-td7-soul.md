@@ -158,6 +158,7 @@ create table if not exists pi_soul_history (
 7. **persona 接口**：`PATCH /api/pi/supervisor` 带 `persona` 返回 410（不带时照常改 supervisor）；`GET` 不再返回 `persona`（U6）。`/api/pi/supervisor/runtime-prompt` 的 `persona_*` 摘要字段换成 `soul_*`（只给 revision、长度、两节是否取到，不回显正文）。
 8. **提示词体积基线**：固定开销预算不计 Soul 段（用户内容，另有 10,000 字上限），快照里单列 `soul_estimated_tokens`。
 9. **前端（U5）**：`frontend/src/pages/soul/`。Soul 放在"设置 · AI 连接"玄武助手面板之下（TD-5）；左侧等宽原文编辑器，右侧"Pi 实际看到的"——无未保存修改时显示后端返回的 `compiled`，有草稿时用前端同规则（`soulCompile.js`，与后端用例对齐）实时预览并标"保存后生效"；分拣两节单独一块，标题缺失时提示。保存带 revision，409 时加载最新版本并保留草稿供恢复；历史版本首次展开才读取，有未保存草稿时禁用回滚。导出由页面用已保存内容直接生成 Markdown 文件（与 `GET /api/pi/soul/export` 内容相同）。`chat.language_mode` 在"偏好"的"对话回复语言"里设置。
+10. **名字只保留一处（2026-11-01，用户确认）**：助手面板去掉"助手名称"，名字只在 Soul"它是谁 · 名字"里写。`PATCH /api/pi/supervisor` 修改 `name` 返回 410（原样带回当前值不算修改）；通知显示名只取 Soul 的名字（仍是默认"玄武"时用默认前缀），不再回退到 `pi_agents.name`。`pi_agents.name` 只作内部标识（运行时上下文、会话名），老部署的自定义名称已由 102 迁移进 Soul。
 
 ## 11. 待决
 
