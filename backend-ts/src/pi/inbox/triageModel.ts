@@ -1,7 +1,7 @@
 /**
  * 运行时的分拣模型：复用 PI 的模型配置与鉴权，直接调用一次模型，不创建 AgentSession、不挂工具
- * （与 sessionTitleGenerator 同一做法）。玄武目前没有独立的 intake 模型策略存储，分拣模型取 PI Supervisor
- * 配置的模型；调用方可传 `pick` 覆盖（provider / model id）。没有可用模型时抛 TriageModelUnavailableError。
+ * （与 sessionTitleGenerator 同一做法）。分拣模型经 `resolveModelFor(db, "triage")` 取（TD-8 `pi.model_policy`，
+ * 未设置时回落到对话模型）；调用方可传 `pick` 覆盖（provider / model id）。没有可用模型时抛 TriageModelUnavailableError。
  *
  * 测试与回放不走这里，直接向 triageRunner 注入假模型。
  */
@@ -11,10 +11,11 @@ import { getPiSupervisor } from "../../db/repositories/pi.ts";
 import { installPiProviderSecretOverride } from "../../security/secrets/piProviderRuntime.ts";
 import { loadSmokeRuntime, resolveDefaultRepoRoot } from "../../spikes/piSmokeSupport.ts";
 import { createPiModelRuntime, selectedCredentialSource } from "../runtime/piModelRuntime.ts";
+import { resolveModelFor } from "../runtime/modelPolicy.ts";
 import { TriageModelUnavailableError, type TriageModel } from "./triageRunner.ts";
 
 export type PiTriageModelOptions = {
-  /** 覆盖分拣模型；默认用 PI Supervisor 的模型 */
+  /** 覆盖分拣模型；默认用 `pi.model_policy` 的 triage（回落到对话模型） */
   pick?: () => { model_provider: string; model_id: string } | null;
   maxTokens?: number;
   timeoutMs?: number;
@@ -22,14 +23,14 @@ export type PiTriageModelOptions = {
 };
 
 export function piTriageModelConfigured(db: RunnerDatabase, options: PiTriageModelOptions = {}): boolean {
-  const target = options.pick?.() ?? getPiSupervisor(db);
+  const target = options.pick?.() ?? policyTriageTarget(db);
   return Boolean(target?.model_provider && target.model_id);
 }
 
 export function createPiTriageModel(db: RunnerDatabase, options: PiTriageModelOptions = {}): TriageModel {
   return async (request) => {
     const agent = getPiSupervisor(db);
-    const target = options.pick?.() ?? agent;
+    const target = options.pick?.() ?? policyTriageTarget(db);
     if (!agent || !target?.model_provider || !target.model_id) throw new TriageModelUnavailableError("no PI model configured for inbox triage");
     const sdk = await loadSmokeRuntime(resolveDefaultRepoRoot(options.cwd));
     const { piRuntimePaths, resolvePiModel } = await import("../../http/pi/piRuntime.ts");
@@ -63,4 +64,9 @@ export function createPiTriageModel(db: RunnerDatabase, options: PiTriageModelOp
       outputTokens: usage?.output
     };
   };
+}
+
+function policyTriageTarget(db: RunnerDatabase): { model_provider: string; model_id: string } | null {
+  const resolved = resolveModelFor(db, "triage");
+  return resolved ? { model_provider: resolved.provider, model_id: resolved.model } : null;
 }

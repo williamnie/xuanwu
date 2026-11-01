@@ -52,7 +52,11 @@ import type { Router } from "../router.ts";
 import { bindProjectAutomaticTakeover } from "../../domain/project/automaticTakeover.ts";
 import { appLanguage } from "../../i18n/language.ts";
 import type { SystemRestartAuditEvent } from "../system/systemRestartApi.ts";
+import type { PiOAuthRuntimeFactory } from "./piOAuthApi.model.ts";
 import { cleanString } from "../../util/values.ts";
+import { syncModelPolicyChat } from "../../pi/runtime/modelPolicy.ts";
+import { registerPiModelPolicyRoutes } from "./piModelPolicyApi.ts";
+import { registerPiLocalImportRoutes } from "./piLocalPiImportApi.ts";
 
 type PiApiContext = {
   agenticClient?: AgenticWorkerClient;
@@ -64,6 +68,8 @@ type PiApiContext = {
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
   piOpenAICodexOAuthLogin?: PiOpenAICodexOAuthLogin;
   piOAuthLoginTimeoutMs?: number;
+  piOAuthRuntime?: PiOAuthRuntimeFactory;
+  localPiAgentDir?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   providersRegistry?: ProviderRegistry;
   restartDelayMs?: number;
@@ -91,6 +97,8 @@ export function registerPiRoutes(router: Router, context: PiApiContext): void {
   registerPiMemoryRoutes(router, context);
   registerPiMcpDiscoveryRoutes(router, context);
   registerPiMcpRegistryRoutes(router, context);
+  registerPiLocalImportRoutes(router, context);
+  registerPiModelPolicyRoutes(router, context);
   registerPiOAuthRoutes(router, context);
   registerPiProjectPolicyRoutes(router, context);
   registerPiProviderSettingsRoutes(router, context);
@@ -140,6 +148,7 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
   if (inputDisablesAgent(body)) assertAgentCanBeDisabled(context.database, DEFAULT_PI_AGENT_ID);
   return writeResponse(() => context.database.transaction(() => {
     updatePiSupervisor(context.database, body);
+    if (body.model_provider !== undefined || body.model_id !== undefined) syncModelPolicyChat(context.database);
     return supervisorSettings(context.database);
   }).immediate());
 }

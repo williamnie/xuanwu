@@ -1,6 +1,6 @@
 # TD-8：模型与登录；知识型与可执行技能并存
 
-- 状态：Draft
+- 状态：Draft（A 部分 L1–L3 已实施，见 A5）
 - 日期：2026-10-31
 - 上游：ADR-XW-0098 第 3 节"模型与登录""技能"两行、第 6 节（技能：两类并存已定）
 - 参考：朱雀 `src/models.ts`、`src/skills.ts`；ADR-XW-0058（可执行 Skill Runtime）
@@ -69,6 +69,26 @@
 | L2 | 通用 OAuth 路由与登录会话；旧路由别名 | 用 SDK 的假 provider 跑通链接、设备码、输入三种交互 |
 | L3 | 本机 Pi 导入 | 不覆盖已有；远程 403 |
 | L4 | 前端"模型与登录"页（TD-5） | — |
+
+### A5. 实施记录（L1–L3）
+
+| 位置 | 内容 |
+| --- | --- |
+| `pi/runtime/modelPolicy.ts` | `pi.model_policy`（存 `app_preferences`）读写、校验、`resolveModelFor(db, purpose)`，返回 `{ provider, model, purpose, source }` |
+| `http/pi/piModelPolicyApi.ts` | `GET/PUT /api/pi/model-policy`；托管执行者写入 403；审计 `model_policy_updated` |
+| `pi/inbox/triageModel.ts` | 分拣模型默认经 `resolveModelFor(db, "triage")` 取（TD-1） |
+| `http/pi/piOAuthApi.beginLogin.ts` | 通用登录会话：events、挂起输入、`respond`、超时与重开 |
+| `http/pi/piOAuthApi.status.ts` | 状态、provider 列表、退出 |
+| `http/pi/piLocalPiImportApi.ts` | `POST /api/pi/credentials/import-local-pi` |
+
+与上文的偏离或补充：
+
+1. **旧路由别名**：`/api/pi/oauth/openai-codex/*` 与 `/api/pi/oauth/:provider/*`（`provider = openai-codex`）本来就是同一个 URL，所以不另做转发，由通用路由直接处理。兼容只体现在两点：响应里多带旧字段（`credential_source`、`pi_oauth`、`codex_login`），以及请求体不带 `interactive: true` 时，openai-codex 的 select（选登录方式）自动选第一个默认项（旧网页答不了 select）。新网页传 `interactive: true`。兼容窗结束后（ADR-XW-0001 第 6.2 节）删掉这两点。
+2. **新增 `GET /api/pi/oauth/providers`**：列出 SDK 报告支持 OAuth 的 provider（名称、订阅名、是否已配置、登录状态），给 L4 页面用。不支持 OAuth 的返回 400，不存在的返回 404。
+3. **登录会话**：`login` 最多等 15 秒，等到第一个交互（链接、设备码、输入）或流程结束就返回，之后网页轮询 `status`。`respond` 的请求体是 `{ prompt_id, value }`：prompt 过期返回 409，select 的值不在选项里返回 400。回答只记一条 `provider_oauth_prompt_answered` 审计，不记内容。状态值沿用旧的 `idle | pending | authenticated | error`。会话超时、重开或退出时，挂起的输入一起撤掉。
+4. **chat 回落与同步**：没保存过策略（或 chat 缺失）时，chat 取 PI Supervisor 的 `model_provider/model_id`，老数据不用迁移。保存策略时 chat 同步写回 Supervisor（现有对话运行时继续从那里取模型）；经 `PATCH /api/pi/supervisor` 改模型时，已保存策略里的 chat 也跟着改，两处不会分叉。存储里的坏数据按未设置处理。
+5. **调用方接入**：本次只接入分拣（TD-1）。记忆整理（TD-4）、简报与通知改写（TD-6）落地时调用 `resolveModelFor(db, "memory" | "brief" | "notification")`。
+6. **导入范围与"本机"判定**：只导入 `auth.json`，不复制 `models.json`（朱雀会顺带复制，玄武的 provider 设置有自己的接口）。返回结果另有 `invalid`（源文件里无法识别的条目，只列 provider 名）。"本机"指请求方地址是 loopback。经 Web 网关转发时取网关注入的对端地址，这个头只在直接对端是 loopback 时才信任。拿不到对端地址时按远程处理（403）。源目录默认 `~/.pi/agent`，测试可以注入。
 
 ---
 

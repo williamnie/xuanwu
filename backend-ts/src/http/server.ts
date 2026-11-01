@@ -23,7 +23,7 @@ import { registerTrackerEventRoutes } from "./ingress/trackerEventsApi.ts";
 import { registerGitHubSettingsRoutes } from "./settings/githubSettingsApi.ts";
 import type { FeishuMessageSender } from "../integrations/feishu/feishuOutboxDispatcherCompat.ts";
 import type { createFeishuAgentBridge } from "../integrations/feishu/feishuAgentBridge.ts";
-import type { PiOpenAICodexModelDiscovery, PiOpenAICodexOAuthLogin } from "./pi/piOAuthApi.ts";
+import type { PiOAuthContextOptions, PiOpenAICodexModelDiscovery } from "./pi/piOAuthApi.ts";
 import type { EventRouterSourcePolicy } from "../pi/intake/eventRouter.ts";
 import type { LlmIntakeModel } from "../pi/intake/llmIntake.ts";
 import { registerReadApiRoutes } from "./readApi.ts";
@@ -53,7 +53,7 @@ import type { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRun
 import { cleanString } from "../util/values.ts";
 
 type ServerRuntime = DefaultRouterOptions & { database: RunnerDatabase; startedAt?: Date };
-type DefaultRouterOptions = {
+type DefaultRouterOptions = PiOAuthContextOptions & {
   agenticClient?: AgenticWorkerClient;
   authTokenManager?: AuthTokenManager;
   auditSystemRestart?: (event: SystemRestartAuditEvent) => void;
@@ -73,8 +73,6 @@ type DefaultRouterOptions = {
   feishuIntakePolicy?: EventRouterSourcePolicy;
   feishuSender?: FeishuMessageSender;
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
-  piOpenAICodexOAuthLogin?: PiOpenAICodexOAuthLogin;
-  piOAuthLoginTimeoutMs?: number;
   processGroupMemory?: { snapshot(): Record<string, unknown> };
   projectionWorker?: { snapshot(): Record<string, unknown> };
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
@@ -195,8 +193,8 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
       readDatabase: runtime.readDatabase,
       interruptTimeoutMs: runtime.interruptTimeoutMs,
       piOpenAICodexModelDiscovery: runtime.piOpenAICodexModelDiscovery,
-      piOpenAICodexOAuthLogin: runtime.piOpenAICodexOAuthLogin,
-      piOAuthLoginTimeoutMs: runtime.piOAuthLoginTimeoutMs,
+      piOpenAICodexOAuthLogin: runtime.piOpenAICodexOAuthLogin, piOAuthLoginTimeoutMs: runtime.piOAuthLoginTimeoutMs,
+      piOAuthRuntime: runtime.piOAuthRuntime, localPiAgentDir: runtime.localPiAgentDir,
       providers: runtime.providers,
       providersRegistry: runtime.providersRegistry,
       restartDelayMs: runtime.restartDelayMs,

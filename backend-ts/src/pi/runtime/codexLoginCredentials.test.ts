@@ -267,7 +267,7 @@ test("login and logout always use stored SDK path while codex_login is selected,
   const before=readFileSync(f.path,"utf8");const options:unknown[]=[];
   const mock=spyOn(ModelRuntime,"create").mockImplementation(async value=>{
     options.push(value);
-    return {
+    return { getProvider(id:string){return {id,name:"OpenAI",auth:{oauth:{name:"OpenAI"}}};},
       async login(_id:unknown,_type:unknown,interaction:any){
         interaction.notify({type:"auth_url",url:"https://fixture.invalid/oauth"});
         const credentials={type:"oauth",access:"synthetic-independent",refresh:"synthetic-independent-refresh",expires:Date.now()+3_600_000};

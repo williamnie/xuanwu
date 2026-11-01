@@ -32,6 +32,45 @@ export async function updatePiCredential(
   }
 }
 
+/**
+ * 把一批凭据并入 auth.json：已有的 provider 一律不覆盖。整批在同一把锁里读改写，返回写入与跳过的 provider。
+ */
+export async function insertPiCredentialsIfAbsent(
+  authPath: string,
+  entries: ReadonlyArray<readonly [string, Record<string, unknown>]>
+): Promise<{ imported: string[]; skipped: string[] }> {
+  await mkdir(dirname(authPath), { recursive: true, mode: 0o700 });
+  const release = await acquireLock(`${authPath}.lock`);
+  const temporary = `${authPath}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    const current = await readCredentialFile(authPath);
+    const imported: string[] = [];
+    const skipped: string[] = [];
+    for (const [provider, credential] of entries) {
+      if (Object.hasOwn(current, provider)) skipped.push(provider);
+      else {
+        current[provider] = credential;
+        imported.push(provider);
+      }
+    }
+    if (imported.length > 0) {
+      const file = await open(temporary, "wx", 0o600);
+      try {
+        await file.writeFile(`${JSON.stringify(current, null, 2)}\n`, "utf8");
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await rename(temporary, authPath);
+      await chmod(authPath, 0o600);
+    }
+    return { imported, skipped };
+  } finally {
+    await rm(temporary, { force: true });
+    await release();
+  }
+}
+
 async function readCredentialFile(path: string): Promise<Record<string, Record<string, unknown>>> {
   try {
     const value = JSON.parse(await readFile(path, "utf8"));

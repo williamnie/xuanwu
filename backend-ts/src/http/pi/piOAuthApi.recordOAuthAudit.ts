@@ -1,11 +1,12 @@
 import { codexLoginService, createPiModelRuntime, selectedCredentialSource, type CredentialSource } from "../../pi/runtime/piModelRuntime.ts";
 import { dirname, join } from "node:path";
 import type { OAuthAuthInfo, OAuthCredentials } from "@earendil-works/pi-ai";
+import type { PiOAuthContext, PiOAuthRuntime } from "./piOAuthApi.model.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { updatePiCredential } from "./piCredentialFile.ts";
 import { type PiOAuthFailureDiagnostic } from "./piOAuthDiagnostics.ts";
-import type { LoginState, PiOAuthLoginCallbacks, LoginAbortReason } from "./piOAuthApi.model.ts";
+import type { LoginState, LoginAbortReason } from "./piOAuthApi.model.ts";
 
 export const OPENAI_CODEX_PROVIDER = "openai-codex";
 
@@ -13,41 +14,16 @@ export const RUNNER_OAUTH_ORIGINATOR = "pi-agent";
 
 export const DEFAULT_OAUTH_LOGIN_TIMEOUT_MS = 10 * 60_000;
 
+/** 进行中/最近一次的登录会话，按「凭据文件 + provider」区分：同一 provider 同时只有一个。 */
 export const loginStates = new Map<string, LoginState>();
 
-export async function defaultOpenAICodexLogin(
-  db: RunnerDatabase,
-  callbacks: PiOAuthLoginCallbacks,
-  state: LoginState,
-  signal?: AbortSignal
-): Promise<OAuthCredentials> {
-  const runtime = await createOAuthRuntime(db, signal, undefined, "stored");
-  state.phase = "provider_login";
-  const credential = await runtime.login(OPENAI_CODEX_PROVIDER, "oauth", {
-    signal,
-    notify: (event) => {
-      if (event.type === "auth_url") callbacks.onAuth({ url: event.url, instructions: event.instructions });
-      if (event.type === "progress") callbacks.onProgress?.(event.message);
-    },
-    prompt: async (prompt) => {
-      if (prompt.type === "select") return "browser";
-      if (prompt.type === "manual_code") return await waitForPromptCancellation(prompt.signal);
-      return await callbacks.onPrompt({ message: prompt.message, placeholder: prompt.placeholder });
-    }
-  });
-  if (credential.type !== "oauth") throw new Error("OpenAI Codex OAuth returned a non-OAuth credential");
-  return credential;
+export function loginKey(db: RunnerDatabase, provider: string): string {
+  return `${piAuthPath(db)}#${provider}`;
 }
 
-export function waitForPromptCancellation(signal: AbortSignal | undefined): Promise<string> {
-  return new Promise((_, reject) => {
-    if (!signal) return;
-    if (signal.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
+/** 文案里的服务商叫法：openai-codex 沿用旧称「Codex」。 */
+export function providerLabel(state: Pick<LoginState, "provider" | "providerName">): string {
+  return state.provider === OPENAI_CODEX_PROVIDER ? "Codex" : state.providerName || state.provider;
 }
 
 export async function completeLogin(
@@ -56,53 +32,43 @@ export async function completeLogin(
   state: LoginState,
   persistInjectedCredential: boolean
 ): Promise<void> {
-  if (state.abortController.signal.aborted || loginStates.get(piAuthPath(db)) !== state) return;
+  if (state.abortController.signal.aborted || loginStates.get(loginKey(db, state.provider)) !== state) return;
   if (persistInjectedCredential) {
     state.phase = "credential_storage";
-    await updatePiCredential(piAuthPath(db), OPENAI_CODEX_PROVIDER, { type: "oauth", ...credentials });
+    await updatePiCredential(piAuthPath(db), state.provider, { ...credentials, type: "oauth" });
   }
   state.status = "authenticated";
   state.authUrl = undefined;
   state.instructions = undefined;
   state.error = undefined;
-  state.message = "Codex OAuth 登录成功";
+  state.prompt = null;
+  state.message = `${providerLabel(state)} OAuth 登录成功`;
   state.phase = "complete";
   recordOAuthAudit(db, "provider_oauth_configured", "succeeded", "", state);
 }
 
-export async function oauthStatus(db: RunnerDatabase, readCodex = true) {
-  const authPath = piAuthPath(db);
-  const configured = await hasStoredPiCredential(authPath);
-  const state = loginStates.get(authPath);
-  const base = {
-    provider: OPENAI_CODEX_PROVIDER,
-    credential_source: selectedCredentialSource(db),
-    pi_oauth: { configured, source: configured ? "stored" : "none", status: state?.status ?? "idle" },
-    ...(readCodex ? { codex_login: codexLoginService(db).status() } : {})
-  };
-  if (!state) return base;
-  return {
-    ...base,
-    auth_url: state.authUrl ?? "",
-    error: state.error ?? "",
-    instructions: state.instructions ?? "",
-    message: state.message ?? "",
-    started_at: state.startedAt,
-    status: state.status
-  };
-}
-
-export async function hasStoredPiCredential(authPath: string): Promise<boolean> {
+export async function hasStoredPiCredential(authPath: string, provider = OPENAI_CODEX_PROVIDER): Promise<boolean> {
   const { readStoredCredential } = await import("@earendil-works/pi-coding-agent");
-  return readStoredCredential(OPENAI_CODEX_PROVIDER, authPath) !== undefined;
+  return readStoredCredential(provider, authPath) !== undefined;
 }
 
-export function pendingState(timeoutMs: number): LoginState {
+export function pendingState(
+  timeoutMs: number,
+  provider: { id: string; name: string } = { id: OPENAI_CODEX_PROVIDER, name: OPENAI_CODEX_PROVIDER },
+  autoSelect = false
+): LoginState {
+  const started = Date.now();
   const state: LoginState = {
     attemptId: crypto.randomUUID(),
     abortController: new AbortController(),
+    autoSelect,
+    events: [],
+    expiresAt: new Date(started + Math.max(1, timeoutMs)).toISOString(),
     phase: "initializing_runtime",
-    startedAt: new Date().toISOString(),
+    prompt: null,
+    provider: provider.id,
+    providerName: provider.name,
+    startedAt: new Date(started).toISOString(),
     status: "pending"
   };
   state.timeout = setTimeout(() => {
@@ -119,6 +85,12 @@ export function piAuthPath(db: RunnerDatabase): string {
 
 export function piModelsPath(db: RunnerDatabase): string {
   return join(dirname(db.path), "pi-runtime", "agent", "models.json");
+}
+
+/** 登录/退出用的 runtime：测试注入的优先，否则用玄武自己的凭据文件（stored，不碰本机 Codex/Pi）。 */
+export async function oauthRuntimeFor(context: PiOAuthContext): Promise<PiOAuthRuntime> {
+  if (context.piOAuthRuntime) return await context.piOAuthRuntime(context.database);
+  return await createOAuthRuntime(context.database, undefined, undefined, "stored");
 }
 
 export async function createOAuthRuntime(db: RunnerDatabase, signal?: AbortSignal, source?: CredentialSource, mode: "assistant" | "stored" = "assistant") {
@@ -144,14 +116,15 @@ export async function cancelPendingLogin(state: LoginState, reason: Exclude<Logi
 }
 
 export function publicLoginFailure(state: LoginState, diagnostic?: PiOAuthFailureDiagnostic): { code: string; message: string } {
+  const label = providerLabel(state);
   if (state.abortReason === "timeout") {
-    return { code: "oauth_login_timeout", message: "Codex OAuth 登录已超时，请重新生成登录地址" };
+    return { code: "oauth_login_timeout", message: `${label} OAuth 登录已超时，请重新生成登录地址` };
   }
   if (state.abortReason === "restarted") {
-    return { code: "oauth_login_restarted", message: "已生成新的 Codex OAuth 登录地址" };
+    return { code: "oauth_login_restarted", message: `已生成新的 ${label} OAuth 登录地址` };
   }
   if (state.abortReason === "logout") {
-    return { code: "oauth_login_cancelled", message: "Codex OAuth 登录已取消" };
+    return { code: "oauth_login_cancelled", message: `${label} OAuth 登录已取消` };
   }
   const detail = diagnostic?.category === "network" ? "后端网络请求失败"
     : diagnostic?.category === "provider_http" ? `交换凭据失败（HTTP ${diagnostic.http_status}）`
@@ -160,7 +133,7 @@ export function publicLoginFailure(state: LoginState, diagnostic?: PiOAuthFailur
     : diagnostic?.category === "invalid_token_response" ? "授权服务返回的凭据格式异常"
     : diagnostic?.category === "callback" ? "授权回调失败"
     : "授权流程失败";
-  return { code: "oauth_login_failed", message: `Codex OAuth 登录失败：${detail}。请查看服务日志 [pi-oauth]（诊断 ID：${state.attemptId}），然后重新生成登录地址` };
+  return { code: "oauth_login_failed", message: `${label} OAuth 登录失败：${detail}。请查看服务日志 [pi-oauth]（诊断 ID：${state.attemptId}），然后重新生成登录地址` };
 }
 
 export function withRunnerOAuthOriginator(info: OAuthAuthInfo): OAuthAuthInfo {
@@ -174,7 +147,15 @@ export function withRunnerOAuthOriginator(info: OAuthAuthInfo): OAuthAuthInfo {
   }
 }
 
-export function recordOAuthAudit(db: RunnerDatabase, eventType: string, status: string, error = "", state?: LoginState, diagnostic?: PiOAuthFailureDiagnostic): void {
+export function recordOAuthAudit(
+  db: RunnerDatabase,
+  eventType: string,
+  status: string,
+  error = "",
+  state?: LoginState,
+  diagnostic?: PiOAuthFailureDiagnostic,
+  providerId = state?.provider ?? OPENAI_CODEX_PROVIDER
+): void {
   const details = state ? {
     attempt_id: state.attemptId,
     phase: state.phase,
@@ -188,14 +169,14 @@ export function recordOAuthAudit(db: RunnerDatabase, eventType: string, status: 
     } : {}),
     ...diagnostic
   } : {};
-  console.info("[pi-oauth]", JSON.stringify({ event: eventType, provider: OPENAI_CODEX_PROVIDER, status, error, ...details }));
+  console.info("[pi-oauth]", JSON.stringify({ event: eventType, provider: providerId, status, error, ...details }));
   createPiActionEvent(db, {
-    action_id: `provider-oauth:${OPENAI_CODEX_PROVIDER}:${crypto.randomUUID()}`,
+    action_id: `provider-oauth:${providerId}:${crypto.randomUUID()}`,
     actor: "user",
     error,
     event_type: eventType,
-    payload_json: JSON.stringify({ provider_id: OPENAI_CODEX_PROVIDER, source: "settings_http" }),
-    reason: `${eventType} for ${OPENAI_CODEX_PROVIDER}`,
+    payload_json: JSON.stringify({ provider_id: providerId, source: "settings_http" }),
+    reason: `${eventType} for ${providerId}`,
     result_json: JSON.stringify({ status, ...details })
   });
 }

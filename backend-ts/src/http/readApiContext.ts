@@ -5,6 +5,7 @@ import type { EventBus } from "../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import type { ProviderRegistry } from "../providers/core/registry.ts";
 import type { PiOpenAICodexModelDiscovery, PiOpenAICodexOAuthLogin } from "./pi/piOAuthApi.ts";
+import type { PiOAuthRuntimeFactory } from "./pi/piOAuthApi.model.ts";
 import type { SystemRestartAuditEvent } from "./system/systemRestartApi.ts";
 import type { NodeHub } from "../nodes/hub.ts";
 
@@ -21,6 +22,8 @@ export type ReadApiContext = {
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
   piOpenAICodexOAuthLogin?: PiOpenAICodexOAuthLogin;
   piOAuthLoginTimeoutMs?: number;
+  piOAuthRuntime?: PiOAuthRuntimeFactory;
+  localPiAgentDir?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   providersRegistry?: ProviderRegistry;
   restartDelayMs?: number;
