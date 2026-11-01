@@ -55,7 +55,8 @@ export async function applyPiAcceptanceDecision(
     return requestUser(runtime, card, {
       ...effectiveDecision,
       decision: "needs_user",
-      human_review_kind: "decision",
+      // 执行者已报完成、只是 PI 无法核验时，交给人判断是否接受当前交付；否则只能“确认决策/要求修改”，人工核验后无法收口。
+      human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
       rationale: `连续 ${continuation.noProgressStreak} 个 Run 没有实质进展，Runner 已暂停自动 continue，避免原地循环和持续消耗资源。${effectiveDecision.rationale}`,
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
