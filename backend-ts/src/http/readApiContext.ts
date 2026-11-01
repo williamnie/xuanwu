@@ -24,6 +24,8 @@ export type ReadApiContext = {
   piOAuthLoginTimeoutMs?: number;
   piOAuthRuntime?: PiOAuthRuntimeFactory;
   localPiAgentDir?: string;
+  /** 本机技能导入扫描的用户目录（默认 os.homedir()），测试注入。 */
+  localSkillHomeDir?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   providersRegistry?: ProviderRegistry;
   restartDelayMs?: number;

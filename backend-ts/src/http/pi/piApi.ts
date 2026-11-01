@@ -70,6 +70,7 @@ type PiApiContext = {
   piOAuthLoginTimeoutMs?: number;
   piOAuthRuntime?: PiOAuthRuntimeFactory;
   localPiAgentDir?: string;
+  localSkillHomeDir?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   providersRegistry?: ProviderRegistry;
   restartDelayMs?: number;

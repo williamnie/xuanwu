@@ -48,6 +48,12 @@ export class RedactionRegistry {
     this.values.delete(secret.trim());
   }
 
+  /** 文本里是否出现已登记的秘密值（不套用字段与短语规则）。 */
+  containsRegistered(text: string): boolean {
+    for (const value of this.values) if (text.includes(value)) return true;
+    return false;
+  }
+
   redactText(text: string): string {
     let output = text;
     for (const value of [...this.values].sort((left, right) => right.length - left.length)) {

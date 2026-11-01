@@ -59,6 +59,7 @@ type DefaultRouterOptions = PiOAuthContextOptions & {
   auditSystemRestart?: (event: SystemRestartAuditEvent) => void;
   bus?: EventBus;
   codexSessionsDir?: string;
+  localSkillHomeDir?: string;
   config?: RunnerConfig;
   database?: RunnerDatabase;
   readDatabase?: RunnerDatabase;
@@ -194,7 +195,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
       interruptTimeoutMs: runtime.interruptTimeoutMs,
       piOpenAICodexModelDiscovery: runtime.piOpenAICodexModelDiscovery,
       piOpenAICodexOAuthLogin: runtime.piOpenAICodexOAuthLogin, piOAuthLoginTimeoutMs: runtime.piOAuthLoginTimeoutMs,
-      piOAuthRuntime: runtime.piOAuthRuntime, localPiAgentDir: runtime.localPiAgentDir,
+      piOAuthRuntime: runtime.piOAuthRuntime, localPiAgentDir: runtime.localPiAgentDir, localSkillHomeDir: runtime.localSkillHomeDir,
       providers: runtime.providers,
       providersRegistry: runtime.providersRegistry,
       restartDelayMs: runtime.restartDelayMs,

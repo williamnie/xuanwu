@@ -18,7 +18,7 @@ import type { SkillRouteContext, JsonObject } from "./piSkillsApi.model.ts";
 import { skillsResponse, intakeRunsResponse, readRegistry, jevSkillView, decoratedSkill, requireDatabase, cleanParam, queryID, domainRunEvents, queryLimit, parseJson, skillDiagnostics } from "./piSkillsApi.decoratedSkill.ts";
 
 export function registerPiSkillRoutes(router: Router, context?: SkillRouteContext): void {
-  if (context) registerSkillLibraryRoutes(router, context.database);
+  if (context) registerSkillLibraryRoutes(router, context.database, { localHomeDir: context.localSkillHomeDir });
   if (context) registerJevSkillSettingsRoutes(router, context);
   router.get("/api/pi/skills", () => skillsResponse(context));
   router.get("/api/pi/skills/intake-runs", (request) => json(intakeRunsResponse(context, request)));

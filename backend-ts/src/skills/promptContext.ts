@@ -15,6 +15,10 @@ import { cleanString } from "../util/values.ts";
 
 type SkillPromptContextInput = {
   authorization?: PiGatePolicy;
+  /** 运行时提示词用途；只有对话与项目管理周期注入技能摘要，分拣、简报、通知等一律不注入（TD-8 B3）。 */
+  promptProfile?: string;
+  /** 当前任务文本（可选），用于按触发规则给技能排序。 */
+  query?: string;
   conversationID?: string;
   delegationID?: string;
   heartbeatID?: string;
@@ -30,12 +34,16 @@ type SkillPromptContext = {
 
 type SkillPromptContextAudit = {
   authorization_sources: string[];
+  /** 已授权且能找到的全部技能；skill_use 以此为准。 */
+  authorized_skill_ids: string[];
   conversation_id: string;
   delegation_id: string;
   heartbeat_id: string;
   injected_skill_ids: string[];
   injected_skills: SkillPromptSummary[];
   issue_id: number;
+  /** 已授权但因上限没有注入提示词的技能数，靠 skill_library_list 按需查。 */
+  omitted_skill_count: number;
   missing_skill_intents: string[];
   project_id: string;
   requested_skill_intents: string[];
@@ -43,6 +51,10 @@ type SkillPromptContextAudit = {
 };
 
 type AllowSource = { ids: string[]; name: string };
+
+/** TD-8 B3：对话最多注入的技能摘要数。 */
+export const MAX_INJECTED_SKILLS = 5;
+const INJECTING_PROFILES = new Set(["chat", "manager_cycle"]);
 type SkillPromptSummary = Pick<SkillMetadata,
   "allowed_roles" | "description" | "disable_model_invocation" | "id" | "name" | "risk_level" | "source_path" | "summary" | "trigger_rules"
 >;
@@ -59,8 +71,9 @@ export function buildSkillPromptContext(db: RunnerDatabase, input: SkillPromptCo
   const registry = new Map(listSkillRegistry(libraryRegistryOptions(db, input.project)).map(skill => [skill.id, skill]));
   const optionalJev = jevAvailableForContext(db, { ...input, projectID: input.project?.id });
   const ids = [...new Set([...filtered.authorized.filter(id => id !== JEV_SKILL_ID || optionalJev), ...(optionalJev ? [JEV_SKILL_ID] : [])])];
-  const injected = ids.flatMap((id) => registry.get(id) ?? []);
-  const audit = promptContextAudit(input, issue?.id ?? 0, requested, allowSources, filtered, injected);
+  const authorized = ids.flatMap((id) => registry.get(id) ?? []);
+  const injected = selectInjectedSkills(authorized, input, requested, optionalJev);
+  const audit = promptContextAudit(input, issue?.id ?? 0, requested, allowSources, filtered, authorized, injected);
   if (optionalJev && registry.has(JEV_SKILL_ID)) {
     audit.authorization_sources.push("optionalSkills.jev-assist");
     audit.unauthorized_skill_intents = audit.unauthorized_skill_intents.filter(id => id !== JEV_SKILL_ID);
@@ -127,6 +140,36 @@ function delegationAllowedSkills(db: RunnerDatabase, id: string | undefined): st
   return parseSkillIntentList(getPiDelegation(db, delegationID)?.allowed_skill_intents_json);
 }
 
+/**
+ * 从已授权技能里挑出注入提示词的少数几个：显式请求的 intent 在前（按请求顺序），其次可选的 Jev，
+ * 再按与当前任务文本的触发词匹配度，最后按 id。disable-model-invocation 的技能不进提示词。
+ */
+function selectInjectedSkills(authorized: SkillMetadata[], input: SkillPromptContextInput, requested: string[], optionalJev: boolean): SkillMetadata[] {
+  if (input.promptProfile !== undefined && !INJECTING_PROFILES.has(input.promptProfile)) return [];
+  const terms = queryTerms(input.query);
+  const rank = (skill: SkillMetadata) => {
+    const index = requested.indexOf(skill.id);
+    if (index >= 0) return index;
+    if (optionalJev && skill.id === JEV_SKILL_ID) return requested.length;
+    return requested.length + 1;
+  };
+  return authorized.filter(skill => !skill.disable_model_invocation)
+    .map(skill => ({ skill, rank: rank(skill), score: triggerScore(skill, terms) }))
+    .sort((left, right) => left.rank - right.rank || right.score - left.score || left.skill.id.localeCompare(right.skill.id))
+    .slice(0, MAX_INJECTED_SKILLS)
+    .map(item => item.skill);
+}
+
+function queryTerms(query: string | undefined): string[] {
+  return cleanString(query).toLowerCase().split(/[^\p{L}\p{N}_:-]+/u).filter(term => term.length >= 2);
+}
+
+function triggerScore(skill: SkillMetadata, terms: string[]): number {
+  if (terms.length === 0) return 0;
+  const haystack = `${skill.id} ${skill.name} ${skill.trigger_rules}`.toLowerCase();
+  return new Set(terms.filter(term => haystack.includes(term))).size;
+}
+
 function filterUnauthorized(candidates: string[], sources: AllowSource[]) {
   if (sources.length === 0) return { authorized: [], unauthorized: candidates };
   const allowedSets = sources.map((source) => new Set(source.ids));
@@ -140,18 +183,22 @@ function promptContextAudit(
   requested: string[],
   allowSources: AllowSource[],
   filtered: ReturnType<typeof filterUnauthorized>,
+  authorized: SkillMetadata[],
   injected: SkillMetadata[]
 ): SkillPromptContextAudit {
+  const authorizedIDs = authorized.map((skill) => skill.id);
   const injectedIDs = injected.map((skill) => skill.id);
   return {
     authorization_sources: allowSources.map((source) => source.name),
+    authorized_skill_ids: authorizedIDs,
     conversation_id: cleanString(input.conversationID),
     delegation_id: cleanString(input.delegationID),
     heartbeat_id: cleanString(input.heartbeatID),
     injected_skill_ids: injectedIDs,
     injected_skills: injected.map(skillPromptSummary),
     issue_id: issueID,
-    missing_skill_intents: filtered.authorized.filter((id) => !injectedIDs.includes(id)),
+    missing_skill_intents: filtered.authorized.filter((id) => !authorizedIDs.includes(id)),
+    omitted_skill_count: authorizedIDs.length - injectedIDs.length,
     project_id: input.project?.id ?? "",
     requested_skill_intents: requested,
     unauthorized_skill_intents: filtered.unauthorized
@@ -164,13 +211,17 @@ function formatPromptSection(audit: SkillPromptContextAudit): string {
     formatUntrustedContent(audit.injected_skills.filter(skill => !skill.disable_model_invocation), "skill"),
     "Skill metadata policy: only project/issue/delegation-authorized skill summaries above are visible in this prompt.",
     "Authorized injected skill ids:",
-    JSON.stringify(audit.injected_skill_ids)
+    JSON.stringify(audit.injected_skill_ids),
+    ...(audit.omitted_skill_count > 0
+      ? [`${audit.omitted_skill_count} more authorized skills are not listed here; call skill_library_list to find one, then skill_use to load it.`]
+      : [])
   ].join("\n");
 }
 
 function auditPayload(audit: SkillPromptContextAudit): Record<string, unknown> {
   return {
     authorization_sources: audit.authorization_sources,
+    authorized_skill_ids: audit.authorized_skill_ids,
     injected_skill_ids: audit.injected_skill_ids,
     injected_skill_summaries: audit.injected_skills.map((skill) => ({
       id: skill.id,
@@ -178,6 +229,7 @@ function auditPayload(audit: SkillPromptContextAudit): Record<string, unknown> {
       summary: truncate(skill.summary)
     })),
     missing_skill_intents: audit.missing_skill_intents,
+    omitted_skill_count: audit.omitted_skill_count,
     requested_skill_intents: audit.requested_skill_intents,
     scope: {
       conversation_id: audit.conversation_id,

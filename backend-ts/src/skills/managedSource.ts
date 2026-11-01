@@ -1,12 +1,21 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { SkillLibraryError, type SkillSource } from "./managedTypes.ts";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { SkillLibraryError, type SkillImportOrigin, type SkillSource } from "./managedTypes.ts";
+import { isKnowledgeTextPath } from "./skillKind.ts";
 
 const MAX_FILES = 512;
 const MAX_BYTES = 16 * 1024 * 1024;
 const SKIP = new Set([".git", "node_modules", ".DS_Store", ".xuanwu-skill.json"]);
+/** TD-8 B3：导入的知识型技能单文件 ≤ 256KB，整个技能 ≤ 2MB。 */
+export const IMPORT_MAX_FILE_BYTES = 256 * 1024;
+export const IMPORT_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
+export const IMPORT_AGENTS = ["claude", "codex", "pi", "project-claude"] as const;
 const SECRET = /^(?:\.env(?:\..*)?|auth\.json|credentials(?:\..*)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12))$/i;
+
+export function isSecretFileName(name: string): boolean {
+  return SECRET.test(name) && name !== ".env.example";
+}
 
 export function assertSkillResourcePath(path: string): void {
   if (path.split(/[\\/]/).some(name => SKIP.has(name) || (SECRET.test(name) && name !== ".env.example"))) throw new SkillLibraryError(400, "不允许读取技能中的凭据或内部管理文件");
@@ -15,22 +24,59 @@ export function assertSkillResourcePath(path: string): void {
 export function normalizeSkillSource(value: unknown): SkillSource {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new SkillLibraryError(400, "缺少技能来源");
   const input = value as Record<string, unknown>;
-  if (Object.keys(input).some(key => !["kind", "location", "ref", "subdirectory", "content"].includes(key))) throw new SkillLibraryError(400, "未知的技能来源字段");
+  if (Object.keys(input).some(key => !["kind", "location", "ref", "subdirectory", "content", "files", "origin"].includes(key))) throw new SkillLibraryError(400, "未知的技能来源字段");
   if (!["inline", "local", "git"].includes(String(input.kind))) throw new SkillLibraryError(400, "技能来源须为 inline、local 或 git");
   for (const key of ["location", "ref", "subdirectory", "content"]) {
     if (input[key] !== undefined && typeof input[key] !== "string") throw new SkillLibraryError(400, `${key} 必须为字符串`);
   }
   const source = { ...input } as SkillSource;
   if (source.kind === "inline") {
-    if (!source.content || Buffer.byteLength(source.content) > 128 * 1024) throw new SkillLibraryError(400, "SKILL.md 内容不能为空或超过 128 KiB");
+    const imported = source.files !== undefined || source.origin !== undefined;
+    const limit = imported ? IMPORT_MAX_FILE_BYTES : 128 * 1024;
+    if (!source.content || Buffer.byteLength(source.content) > limit) throw new SkillLibraryError(400, `SKILL.md 内容不能为空或超过 ${limit / 1024} KiB`);
     if (source.location || source.ref || source.subdirectory) throw new SkillLibraryError(400, "inline 来源只接受 content");
+    if (imported) {
+      source.files = normalizeInlineFiles(source.files, Buffer.byteLength(source.content));
+      source.origin = normalizeImportOrigin(source.origin);
+    }
   } else {
+    if (input.files !== undefined || input.origin !== undefined) throw new SkillLibraryError(400, "files 与 origin 只用于 inline 来源");
     if (!source.location || source.location.length > 4096 || source.content) throw new SkillLibraryError(400, "技能来源地址无效");
     if (source.kind === "local" && (!isAbsolute(source.location) || source.ref)) throw new SkillLibraryError(400, "本地来源需要绝对目录且不能指定 ref");
     if (source.kind === "git") normalizeGitSource(source);
     if (source.subdirectory) safeSubdirectory(source.subdirectory);
   }
   return source;
+}
+
+function normalizeInlineFiles(value: unknown, skillBytes: number): Record<string, string> {
+  if (value === undefined) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new SkillLibraryError(400, "files 必须是相对路径到文字内容的对象");
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length >= MAX_FILES) throw new SkillLibraryError(400, `技能文件数量超过 ${MAX_FILES}`);
+  let total = skillBytes;
+  const files: Record<string, string> = {};
+  for (const [path, content] of entries.sort(([left], [right]) => left.localeCompare(right))) {
+    if (typeof content !== "string") throw new SkillLibraryError(400, "files 的内容必须是字符串");
+    if (isAbsolute(path) || path.includes("\\") || path.includes("\0") || path.split("/").length > 12 || !isKnowledgeTextPath(path) || path === "SKILL.md" || path === "manifest.json" || path.split("/").some(isSecretFileName)) {
+      throw new SkillLibraryError(400, `不允许的技能文件路径：${path}`);
+    }
+    const bytes = Buffer.byteLength(content);
+    if (bytes > IMPORT_MAX_FILE_BYTES) throw new SkillLibraryError(400, `${path} 超过 256 KiB`);
+    total += bytes;
+    if (total > IMPORT_MAX_TOTAL_BYTES) throw new SkillLibraryError(400, "技能总大小超过 2 MiB");
+    files[path] = content;
+  }
+  return files;
+}
+
+function normalizeImportOrigin(value: unknown): SkillImportOrigin | undefined {
+  if (value === undefined) return undefined;
+  const origin = value as Partial<SkillImportOrigin>;
+  if (!origin || typeof origin !== "object" || Object.keys(origin).some(key => !["agent", "path", "digest"].includes(key))
+    || !(IMPORT_AGENTS as readonly unknown[]).includes(origin.agent) || typeof origin.path !== "string" || !isAbsolute(origin.path) || origin.path.length > 4096
+    || typeof origin.digest !== "string" || !/^[a-f0-9]{64}$/.test(origin.digest)) throw new SkillLibraryError(400, "导入来源信息无效");
+  return { agent: origin.agent!, path: origin.path, digest: origin.digest };
 }
 
 function normalizeGitSource(source: SkillSource): void {
@@ -60,8 +106,15 @@ function safeSubdirectory(value: string): string {
 export async function stageSkillSource(source: SkillSource, destination: string, scratch: string): Promise<{ digest: string; resolved_ref?: string; files: string[] }> {
   await mkdir(destination, { recursive: true });
   let resolved_ref: string | undefined;
-  if (source.kind === "inline") await writeFile(join(destination, "SKILL.md"), source.content!, { flag: "wx", mode: 0o600 });
-  else {
+  if (source.kind === "inline") {
+    await writeFile(join(destination, "SKILL.md"), source.content!, { flag: "wx", mode: 0o600 });
+    for (const [path, content] of Object.entries(source.files ?? {})) {
+      const target = resolve(destination, path);
+      if (!within(destination, target)) throw new SkillLibraryError(400, "技能文件路径越界");
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      await writeFile(target, content, { flag: "wx", mode: 0o600 });
+    }
+  } else {
     const resolved = await resolveSkillSourceRoot(source, scratch);
     resolved_ref = resolved.resolved_ref;
     await copySkillTree(resolved.directory, destination);

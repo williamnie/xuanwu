@@ -9,9 +9,35 @@ import { dirname } from "node:path";
 import { SkillLibraryError } from "../../skills/managedTypes.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { importLocalSkill, listLocalSkillImportCandidates } from "../../skills/localImport.ts";
+import { isLocalRequest } from "../pi/piLocalPiImportApi.ts";
 
-export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase): void {
+export type SkillLibraryRouteOptions = { localHomeDir?: string };
+
+const localImportSchema = Type.Object({
+  agent: Type.Union([Type.Literal("claude"), Type.Literal("codex"), Type.Literal("pi"), Type.Literal("project-claude")]),
+  name: Type.String({ minLength: 1, maxLength: 255, pattern: "^[^/\\\\]+$" }),
+  project_id: Type.Optional(Type.String({ minLength: 1 })),
+  scope: Type.Optional(Type.Union([Type.Literal("instance"), Type.Literal("project")])),
+  enabled: Type.Optional(Type.Boolean())
+}, { additionalProperties: false });
+
+export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase, options: SkillLibraryRouteOptions = {}): void {
   router.get("/api/pi/skill-library", request => response(() => listSkillLibrary(db, new URL(request.url).searchParams.get("project_id") || undefined)));
+  // TD-8 B3：从本机 agent 目录导入知识型技能。读的是这台机器上的用户目录，所以只允许本机访问。
+  const localImportGuard = (request: Request) => {
+    if (!isLocalRequest(request)) throw new HttpError(403, "只能在玄武所在的这台机器上本机访问时从本机 agent 目录导入技能");
+  };
+  router.get("/api/pi/skill-library/local-import", request => {
+    localImportGuard(request);
+    return response(() => listLocalSkillImportCandidates(db, { project_id: new URL(request.url).searchParams.get("project_id") || undefined }, { home: options.localHomeDir }));
+  });
+  router.post("/api/pi/skill-library/local-import", async request => {
+    localImportGuard(request);
+    const body = await parseJsonBody(request);
+    if (!Value.Check(localImportSchema, body)) throw new HttpError(400, "导入请求需要 agent 与技能目录名");
+    return response(() => importLocalSkill(db, body, { home: options.localHomeDir }));
+  });
   router.get("/api/pi/skill-library/:key", request => response(async () => {
     const key = new URL(request.url).pathname.split("/").at(-1)!;
     const skill = requireManagedSkill(db, key);

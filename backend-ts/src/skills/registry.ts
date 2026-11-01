@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { emptyRuntime, readSkillRuntimeManifest, type SkillRegistryTool, type SkillRuntimeMetadata } from "./runtimeManifest.ts";
 import { cleanString } from "../util/values.ts";
+import { skillKindOf, type SkillKind } from "./skillKind.ts";
 
 export type SkillMetadata = SkillRuntimeMetadata & {
   allowed_roles: string[];
@@ -16,6 +17,8 @@ export type SkillMetadata = SkillRuntimeMetadata & {
   instructions: string;
   name: string;
   risk_level: "low" | "medium" | "high";
+  /** TD-8 B3：由是否有有效 runtime manifest 推导。 */
+  skill_kind: SkillKind;
   source_path: string;
   summary: string;
   trigger_rules: string;
@@ -124,10 +127,15 @@ function resourceRoots(path: string, label: string): SkillRegistryRoot[] {
 }
 
 export function resolveSkillFile(id: string, options: SkillRegistryOptions = {}): string | undefined {
+  return resolveSkillEntry(id, options)?.file;
+}
+
+/** 与 resolveSkillFile 同一套查找顺序，同时返回该文件的元数据（含 skill_kind）。 */
+export function resolveSkillEntry(id: string, options: SkillRegistryOptions = {}): { file: string; metadata: SkillMetadata } | undefined {
   const wanted = normalizeID(id);
   for (const root of registryRoots(options)) for (const file of findSkillFiles(root, 0, [])) {
     const metadata = readSkillFile(file, root, options, []);
-    if (metadata && (metadata.id === wanted || metadata.name === wanted)) return file;
+    if (metadata && (metadata.id === wanted || metadata.name === wanted)) return { file, metadata };
   }
   return undefined;
 }
@@ -169,6 +177,7 @@ function readSkillFile(
   const description = cleanString(frontMatter.description);
   if (description === "") return badSkill(root, path, diagnostics, "missing_description", "SKILL.md missing description");
   const instructionSha256 = createHash("sha256").update(text).digest("hex");
+  const runtime = runtimeManifest(path, root, options, diagnostics);
   return {
     allowed_roles: allowedRoles(description),
     description,
@@ -181,7 +190,8 @@ function readSkillFile(
     risk_level: riskLevel(`${name} ${description}`),
     source_path: publicPath(path, root),
     summary: description,
-    ...runtimeManifest(path, root, options, diagnostics),
+    ...runtime,
+    skill_kind: skillKindOf(runtime),
     trigger_rules: description || `Use when ${name} is requested.`,
     version: cleanString(frontMatter.version) || `sha256:${instructionSha256.slice(0, 12)}`
   };
@@ -205,7 +215,7 @@ function hasFrontMatter(text: string): boolean {
   return text.startsWith("---") && text.indexOf("\n---", 3) >= 0;
 }
 
-function parseFrontMatter(text: string): Record<string, unknown> {
+export function parseFrontMatter(text: string): Record<string, unknown> {
   if (!text.startsWith("---")) return {};
   const end = text.indexOf("\n---", 3);
   if (end < 0) return {};
@@ -256,7 +266,7 @@ function repoRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 }
 
-function normalizeID(value: unknown): string {
+export function normalizeID(value: unknown): string {
   return cleanString(value).toLowerCase().replace(/[^a-z0-9_:-]+/g, "-").replace(/^-+|-+$/g, "");
 }
 

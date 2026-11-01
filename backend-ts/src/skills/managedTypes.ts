@@ -5,7 +5,12 @@ export type SkillSource = {
   ref?: string;
   subdirectory?: string;
   content?: string;
+  /** 仅 inline：SKILL.md 以外的文字文件（相对路径 → 内容），由本机导入流程生成（TD-8 B3）。 */
+  files?: Record<string, string>;
+  /** 仅 inline：从本机 agent 目录导入时的来源，用于标"已导入""有更新"。 */
+  origin?: SkillImportOrigin;
 };
+export type SkillImportOrigin = { agent: string; path: string; digest: string };
 export type SkillRevision = {
   revision: string;
   directory: string;

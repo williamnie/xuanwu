@@ -3,7 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { AssistantTool } from "../../pi/tools/toolProviderEnvelope.ts";
 import { type SkillMetadata, type SkillRegistryDiagnostic } from "../../skills/registry.ts";
 
-export type SkillRouteContext = { config?: RunnerConfig; database: RunnerDatabase };
+export type SkillRouteContext = { config?: RunnerConfig; database: RunnerDatabase; localSkillHomeDir?: string };
 
 export type JsonObject = Record<string, unknown>;
 

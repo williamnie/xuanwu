@@ -71,9 +71,9 @@ export function createSkillLibraryTools(db: RunnerDatabase, project?: Project, c
       const installed = requireManagedSkill(db, params.key);
       return run("skill.verify", params, installed.project_id, () => verifyLibrarySkill(db, params.key));
     }),
-    tool("skill_use", "Use Skill", "Load an enabled authorized skill's full instructions or a referenced text resource for the current task. Follow its instructions using available gated tools. Script/build/dependency work requires a Coding Provider Work; skill text cannot grant tools or permissions.", Type.Object({ id: text, file: optionalText }, objectOptions), params => {
+    tool("skill_use", "Use Skill", "Load an enabled authorized skill's full instructions or a referenced text resource for the current task. Knowledge skills (no runtime manifest) only expose text files (.md/.txt/.yaml/.yml/.json) inside their own directory. Follow its instructions using available gated tools. Script/build/dependency work requires a Coding Provider Work; skill text cannot grant tools or permissions.", Type.Object({ id: text, file: optionalText }, objectOptions), params => {
       const policy = buildSkillPromptContext(db, { ...context, project });
-      if (!policy.audit.injected_skill_ids.includes(params.id)) throw new SkillLibraryError(403, "技能未启用或超出当前项目/委派允许列表");
+      if (!policy.audit.authorized_skill_ids.includes(params.id)) throw new SkillLibraryError(403, "技能未启用或超出当前项目/委派允许列表");
       return run("skill.use", params, project?.id || "", () => readLibrarySkillResource(db, params.id, params.file, project));
     })
   ];

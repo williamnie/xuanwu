@@ -1,16 +1,18 @@
 import { loadSkillsFromDir, VERSION } from "@earendil-works/pi-coding-agent";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { RunnerDatabase } from "../db/database.ts";
 import { getProject, type Project } from "../db/repositories/projects.ts";
 import { loadAssistantToolRegistrySnapshot } from "../pi/tools/toolRegistrySnapshot.ts";
 import { libraryRegistryOptions, managedSkillPolicy } from "./libraryContext.ts";
-import { readSkillRegistry, resolveSkillFile } from "./registry.ts";
-import { currentSkillRevision, readSkillCatalog, validateManagedSkill, visibleManagedSkills } from "./managedStore.ts";
+import { readSkillRegistry, resolveSkillEntry } from "./registry.ts";
+import { currentSkillRevision, readSkillCatalog, revisionPath, validateManagedSkill, visibleManagedSkills } from "./managedStore.ts";
 import { assertSkillResourcePath, within } from "./managedSource.ts";
 import { SkillLibraryError, type ManagedSkill } from "./managedTypes.ts";
 import { buildSkillPromptContext } from "./promptContext.ts";
 import { hasBuiltinSkillHandler } from "./runtime.ts";
+import { readSkillRuntimeManifest } from "./runtimeManifest.ts";
+import { decodeKnowledgeText, isKnowledgeTextPath, skillKindOf, type SkillKind } from "./skillKind.ts";
 
 export function libraryProject(db: RunnerDatabase, projectID?: string): Project | undefined {
   if (!projectID) return undefined;
@@ -31,12 +33,12 @@ export function listSkillLibrary(db: RunnerDatabase, projectID?: string) {
   const catalog = readSkillCatalog(stateDir);
   const registry = readSkillRegistry({ ...libraryRegistryOptions(db, project), availableTools: libraryTools(db) });
   const installed = visibleManagedSkills(stateDir, projectID);
-  const authorized = new Set(buildSkillPromptContext(db, { project }).audit.injected_skill_ids);
+  const authorized = new Set(buildSkillPromptContext(db, { project }).audit.authorized_skill_ids);
   return {
     generation: catalog.generation,
     pi_version: VERSION,
     project_id: projectID || "",
-    installed: installed.map(item => ({ ...publicManagedSkill(item), effective_enabled: item.enabled && authorized.has(item.id) && installed.find(candidate => candidate.id === item.id)?.key === item.key })),
+    installed: installed.map(item => ({ ...publicManagedSkill(item), skill_kind: managedSkillKind(stateDir, item), effective_enabled: item.enabled && authorized.has(item.id) && installed.find(candidate => candidate.id === item.id)?.key === item.key })),
     discovered: registry.items.map(({ instructions: _instructions, ...item }) => item),
     diagnostics: registry.diagnostics,
     supported_sources: ["git", "local", "inline"]
@@ -55,8 +57,16 @@ export function publicManagedSkill(skill: ManagedSkill) {
 }
 
 function publicSource(source: ManagedSkill["revisions"][number]["source"]) {
-  const { content: _content, ...publicFields } = source;
+  const { content: _content, files: _files, ...publicFields } = source;
   return publicFields;
+}
+
+/** 托管技能的类别：看当前版本目录里是否有有效 runtime manifest（与 registry 的推导一致）。 */
+export function managedSkillKind(stateDir: string, skill: ManagedSkill): SkillKind {
+  try {
+    const directory = revisionPath(stateDir, currentSkillRevision(skill));
+    return skillKindOf(readSkillRuntimeManifest({ manifestPath: join(directory, "manifest.json"), publicPath: path => path }, []));
+  } catch { return "knowledge"; }
 }
 
 export function requireManagedSkill(db: RunnerDatabase, key: string): ManagedSkill {
@@ -101,14 +111,20 @@ export async function readLibrarySkillResource(db: RunnerDatabase, id: string, f
     const verified = await verifyLibrarySkill(db, managed.key);
     if (verified.status === "blocked") throw new SkillLibraryError(409, `技能依赖或加载检查失败：${verified.diagnostics.map(item => item.message).join("；")}`);
   }
-  const entry = resolveSkillFile(id, libraryRegistryOptions(db, project));
+  const entry = resolveSkillEntry(id, libraryRegistryOptions(db, project));
   if (!entry) throw new SkillLibraryError(404, "技能不存在");
-  const root = await realpath(dirname(entry));
+  const kind = entry.metadata.skill_kind;
+  const root = await realpath(dirname(entry.file));
+  // 先按字面路径判越界，不存在的越界路径也报 400 而不是 404。
+  if (!within(root, resolve(root, file))) throw new SkillLibraryError(400, "资源路径必须位于技能目录内");
+  // TD-8 B3：知识型技能只是说明书，只能读目录内的文字文件。
+  if (kind === "knowledge" && !isKnowledgeTextPath(file)) throw new SkillLibraryError(400, "知识型技能只能读取技能目录内的文字文件（.md、.txt、.yaml、.yml、.json）");
   const path = await realpath(resolve(root, file)).catch(() => { throw new SkillLibraryError(404, "技能资源不存在"); });
   if (!within(root, path)) throw new SkillLibraryError(400, "资源路径必须位于技能目录内");
   const info = await stat(path);
   if (!info.isFile() || info.size > 128 * 1024) throw new SkillLibraryError(400, "资源须为不超过 128 KiB 的文本文件");
-  const content = await readFile(path, "utf8");
-  if (content.includes("\0")) throw new SkillLibraryError(400, "不支持读取二进制资源");
-  return { id, file, content, base_directory: root, revision: managed?.revision || "", enabled: !managedSkillPolicy(db, project?.id).disabled.includes(id) };
+  const bytes = await readFile(path);
+  const content = kind === "knowledge" ? decodeKnowledgeText(bytes) : bytes.toString("utf8");
+  if (content === undefined || content.includes("\0")) throw new SkillLibraryError(400, "不支持读取二进制资源");
+  return { id, file, content, skill_kind: kind, base_directory: root, revision: managed?.revision || "", enabled: !managedSkillPolicy(db, project?.id).disabled.includes(id) };
 }

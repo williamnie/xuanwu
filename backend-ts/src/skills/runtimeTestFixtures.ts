@@ -146,6 +146,7 @@ export function fixtureSkill(
     required_tools: [],
     risk_level: "low",
     runtime_manifest_path: `fixture:${id}/manifest.json`,
+    skill_kind: "executable",
     source_path: `fixture:${id}/SKILL.md`,
     summary: `${id} runtime fixture`,
     trigger_rules: `Use ${id} in tests.`,
