@@ -59,7 +59,7 @@ describe("persona → Soul (TD-7 第 6 节)", () => {
     const soul = soulFromPersona({
       enabled: 1, personality: "严谨", communication_style: "", verbosity: "concise", language_mode: "system"
     }, "阿青");
-    expect(compileSoul(soul)).toBe("# Soul\n\n## 它是谁\n- 名字：阿青\n- 性格：严谨\n- 口吻：中文，短句；拿不准就直说拿不准；回答简短");
+    expect(compileSoul(soul)).toBe("# Soul\n\n## 它是谁\n- 名字：阿青\n- 性格：严谨\n- 口吻：短句；拿不准就直说拿不准；回答简短");
   });
 });
 
