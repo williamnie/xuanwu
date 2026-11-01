@@ -44,6 +44,8 @@ export type PluginSupervisorOptions = {
   plugin: CatalogPlugin;
   host: PluginHost;
   resolveSecret?: (ref: string) => string;
+  /** Inbox 会话因新消息变化时通知（SSE 推送） */
+  onInboxChatChanged?: (inboxChatId: number) => void;
   backoffMs?: number[];
   stableMs?: number;
   circuit?: { maxRestarts: number; windowMs: number };
@@ -91,7 +93,8 @@ export class PluginSupervisor {
       source: options.instanceId,
       selfIds: () => options.registry.selfIds(options.instanceId),
       defaultTiers: options.plugin.manifest.source.default_tier as PluginDefaultTiers | undefined,
-      now: options.ingestNow
+      now: options.ingestNow,
+      onChatChanged: options.onInboxChatChanged
     });
   }
 

@@ -38,6 +38,8 @@ export type SourceEventSinkOptions = {
   defaultTiers?: PluginDefaultTiers;
   /** 入库时钟上限；回放可传虚拟时钟 */
   now?: () => Date;
+  /** 新消息入库后通知（TD-1 11.3：会话列表变化经 SSE 推给前端）；通知失败不影响入库 */
+  onChatChanged?: (inboxChatId: number) => void;
 };
 
 export class SourceEventSink {
@@ -78,6 +80,9 @@ export class SourceEventSink {
         origin: echo ? "xuanwu_sent" : mode.origin ?? "",
         allowPending: (mode.allowPending ?? mode.origin !== "history") && inWindow(event.occurred_at, mode.pendingWindow)
       });
+      if (result.status === "stored") {
+        try { this.options.onChatChanged?.(result.inboxChatId); } catch { /* 通知失败不影响入库 */ }
+      }
       return { kind: "event", result };
     } catch (error) {
       return { kind: "error", error: error instanceof Error ? error.message : String(error) };

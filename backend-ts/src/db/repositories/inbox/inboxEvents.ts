@@ -130,3 +130,27 @@ export function firstPendingInboxEventId(db: RunnerDatabase, inboxChatId: number
     "select min(id) as id from external_events where inbox_chat_id=? and inbox_status='pending'"
   ).get(inboxChatId)?.id ?? 0;
 }
+
+/**
+ * TD-1 3.2「立即分拣最近 N 条」：档位不回溯，用户显式要求时把会话最近 N 条消息里
+ * 只作上下文（context）、尚未被结论覆盖的他人消息改回 pending。本人消息永远不会成为分拣对象。返回改动条数。
+ */
+export function reopenRecentInboxContextEvents(db: RunnerDatabase, inboxChatId: number, recent: number): number {
+  const limit = Math.max(0, Math.floor(recent));
+  if (limit === 0) return 0;
+  return Number(db.sqlite.run(
+    `update external_events set inbox_status='pending'
+     where id in (
+       select id from external_events where inbox_chat_id=? and inbox_status<>'dropped' order by id desc limit ?
+     ) and inbox_status='context' and is_self=0 and inbox_decision_id=0`,
+    [inboxChatId, limit]
+  ).changes ?? 0);
+}
+
+/** 会话里出现过的非本人发送方 key（去重，按首次出现）。 */
+export function listInboxChatSenderKeys(db: RunnerDatabase, inboxChatId: number): string[] {
+  return db.sqlite.query<{ sender_key: string }, [number]>(
+    `select sender_key from external_events where inbox_chat_id=? and is_self=0 and sender_key<>''
+     group by sender_key order by min(id)`
+  ).all(inboxChatId).map((row) => row.sender_key);
+}

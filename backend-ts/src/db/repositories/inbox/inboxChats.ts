@@ -116,6 +116,64 @@ export function setInboxChatTier(db: RunnerDatabase, id: number, tier: InboxTier
     [inboxTierOverride(tier), timestamp.toISOString(), id]);
 }
 
+/**
+ * 用户绑定 / 解绑项目（TD-1 7.4）：给 project_id 即 `user_bound`，空串即解绑回 `none`。
+ * 只有用户操作走这里；模型永远不能绑定会话。
+ */
+export function setInboxChatProjectBinding(db: RunnerDatabase, id: number, projectId: string, timestamp = new Date()): void {
+  const clean = cleanString(projectId);
+  db.sqlite.run("update inbox_chats set project_id=?, project_binding=?, updated_at=? where id=?",
+    [clean, clean === "" ? "none" : "user_bound", timestamp.toISOString(), id]);
+}
+
+/** 会话列表行：会话本身加最近一条消息与待分拣数（TD-1 11.3）。 */
+export type InboxChatSummary = InboxChatRecord & {
+  pending_count: number;
+  last_message: { id: number; actor: string; sender_key: string; is_self: boolean; occurred_at: string; content: string } | null;
+};
+
+/** 按最近活动新到旧列出会话；最近消息不含 dropped。 */
+export function listInboxChatSummaries(
+  db: RunnerDatabase, filter: { id?: number; source?: string; state?: InboxChatState; limit?: number } = {}
+): InboxChatSummary[] {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (filter.id !== undefined) { where.push("c.id=?"); args.push(filter.id); }
+  if (filter.source) { where.push("c.source=?"); args.push(cleanString(filter.source)); }
+  if (filter.state) { where.push("c.state=?"); args.push(filter.state); }
+  const clause = where.length ? ` where ${where.join(" and ")}` : "";
+  args.push(Math.max(1, Math.min(500, Math.floor(filter.limit ?? 200))));
+  const prefixed = COLUMNS.split(",").map((column) => `c.${column.trim()}`).join(", ");
+  return db.sqlite.query<Record<string, unknown>, (string | number)[]>(
+    `select ${prefixed},
+       (select count(*) from external_events p where p.inbox_chat_id=c.id and p.inbox_status='pending') as pending_count,
+       l.id as last_id, l.actor as last_actor, l.sender_key as last_sender_key, l.is_self as last_is_self,
+       l.occurred_at as last_occurred_at, l.content as last_content
+     from inbox_chats c
+     left join external_events l on l.id=(
+       select max(m.id) from external_events m where m.inbox_chat_id=c.id and m.inbox_status<>'dropped')
+     ${clause}
+     order by case when c.last_event_at='' then c.updated_at else c.last_event_at end desc, c.id desc
+     limit ?`
+  ).all(...args).map((row) => ({
+    ...mapInboxChat(row),
+    pending_count: Number(row.pending_count ?? 0),
+    last_message: row.last_id == null ? null : {
+      id: Number(row.last_id),
+      actor: String(row.last_actor ?? ""),
+      sender_key: String(row.last_sender_key ?? ""),
+      is_self: Number(row.last_is_self ?? 0) === 1,
+      occurred_at: String(row.last_occurred_at ?? ""),
+      content: String(row.last_content ?? "")
+    }
+  }));
+}
+
+export function getInboxChatSummary(db: RunnerDatabase, id: number): InboxChatSummary | null {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return listInboxChatSummaries(db, { id, limit: 1 })[0] ?? null;
+}
+
 function mapInboxChat(row: Record<string, unknown>): InboxChatRecord {
   return {
     id: Number(row.id),

@@ -534,6 +534,18 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 所有写操作记审计（ADR 第 4 节）。
 
+实现补充（S7，`http/pi/piInboxApi.ts`，2026-11-01）：
+
+- 权限：全部路由在 `/api/` 下，受现有 bearer token 保护。写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403（第 13 节第 3 条）；读操作不限。
+- 审计：写入 `pi_action_events`，`event_type` 为 `inbox.chat_tier_changed`、`inbox.chat_project_bound` / `inbox.chat_project_unbound`、`inbox.triage_requested`、`inbox.person_tier_changed`、`inbox.triage_rules_updated`、`inbox.chitchat_rule_appended`；`actor` 取 `x-runner-actor`（缺省 `operator`）。规则审计只记长度与哈希，不记原文。没有实际变化的写入不记审计。
+- SSE：会话变化经 `/api/events` 推 `type = inbox.chat_updated`，`payload = {chat_id, reason}`；HTTP 写入（`tier` / `project` / `triage_requested`）和插件新消息入库（`message`，经 `PluginSupervisor.onInboxChatChanged`）都会推。调度器状态迁移暂不推（runner 尚未挂到运行时，见 7.3）。
+- `GET /chats`：`tier = {effective, from, override}`，生效档位按 3.2 解析（单聊的人档位取对方；插件默认档位由调用方经 `inboxDefaultTiers` 提供，未提供时跳过这一级）；可按 `source`、`state` 过滤，按最近活动倒序。不返回 `reply_target`。
+- `GET /chats/:id`：消息按 id 升序分页（`limit` 默认 100、上限 500，`before` 取更早的一页），每条带覆盖它的结论；另返回参与者（供改人的档位）、结论列表（含提案 / 待办 / 记忆链接）与最近 5 次 run。
+- `PATCH /chats/:id`：`tier`（`''` 或 `null` 清除）与 `project_id`（`null` / `''` 解绑为 `none`，其他须是已存在的项目，写 `user_bound`）。改成 `triage` 时响应带 `tier_applies_to_future_only = true`。
+- `POST /chats/:id/triage`：复用 `requestInboxTriageNow`；可选 `recent`（≤ 40，即单段上限）实现 3.2 的"立即分拣最近 N 条"：会话最近 N 条里尚未被结论覆盖的他人 `context` 消息改回 `pending`。结果 `scheduled`（202）/ `nothing_pending`（200）；正在分拣返回 409。
+- `POST /decisions/:id/chitchat-rule`：发送方取结论覆盖消息里唯一的他人发送方；覆盖多个发送方时须传 `sender_key`。已有相同规则行时不追加（200，`appended = false`）。
+- 规则文件的数据目录：缺省取数据库所在目录（与 `triageModel.ts` 一致，默认即 `stateDir`）。
+
 ## 12. 与旧路径的关系、兼容与回滚（ADR-XW-0001 第 6.2 节）
 
 - **Source of truth**：带 `inbox_chat_id` 的事件，以 `inbox_decisions` 为结论真值；旧的 `attention_inbox_items`（非 todo）只服务旧路径。
@@ -563,7 +575,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | S4 | 调度器 + 静默窗 + 上下文组装 | 虚拟时钟下段切分符合预期；上下文快照只含本会话 | S3 |
 | S5 | 提示词、schema、runner、apply；分拣规则 | 覆盖率 100%；校验分支全部有单测 | S4 |
 | S6 | 回放评测与静默窗扫描 | 达到 10.3 门禁；回填 5.4 参数 | S5 |
-| S7 | HTTP 接口 | 接口测试 | S5 |
+| S7 | HTTP 接口（已实现，2026-11-01） | 接口测试 | S5 |
 | S8 | Jev shadow、回复影子评测 | 回放中产出 shadow 数据 | S5 |
 
 S1 可以立刻开始。S2 的标注需要用户参与，是关键路径。S3 起与 TD-2 并行：TD-2 完成前，事件只来自回放；TD-2 完成后接实时插件。

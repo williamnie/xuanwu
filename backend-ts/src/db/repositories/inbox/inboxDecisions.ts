@@ -37,14 +37,24 @@ export function createInboxDecision(db: RunnerDatabase, input: InboxDecisionCrea
       JSON.stringify(input.memory_ids ?? []), timestamp.toISOString()]
   );
   const id = lastInsertID(db);
-  return listInboxDecisions(db, input.inbox_chat_id).find((decision) => decision.id === id)!;
+  return getInboxDecision(db, id)!;
+}
+
+export function getInboxDecision(db: RunnerDatabase, id: number): InboxDecisionRecord | null {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const row = db.sqlite.query<Record<string, unknown>, [number]>("select * from inbox_decisions where id=?").get(id);
+  return row ? mapInboxDecision(row) : null;
 }
 
 /** 按会话新到旧列出结论（走 idx_inbox_decisions_chat）。 */
 export function listInboxDecisions(db: RunnerDatabase, inboxChatId: number, limit = 100): InboxDecisionRecord[] {
   return db.sqlite.query<Record<string, unknown>, [number, number]>(
     "select * from inbox_decisions where inbox_chat_id=? order by id desc limit ?"
-  ).all(inboxChatId, limit).map((row) => ({
+  ).all(inboxChatId, limit).map(mapInboxDecision);
+}
+
+function mapInboxDecision(row: Record<string, unknown>): InboxDecisionRecord {
+  return {
     id: Number(row.id),
     triage_run_id: Number(row.triage_run_id),
     inbox_chat_id: Number(row.inbox_chat_id),
@@ -58,7 +68,7 @@ export function listInboxDecisions(db: RunnerDatabase, inboxChatId: number, limi
     memory_ids: jsonArray(row.memory_ids_json).map(String),
     status: row.status === "superseded" ? "superseded" : "active",
     created_at: String(row.created_at ?? "")
-  }));
+  };
 }
 
 function jsonArray(value: unknown): unknown[] {

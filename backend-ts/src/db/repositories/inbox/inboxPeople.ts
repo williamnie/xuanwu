@@ -50,6 +50,21 @@ export function setInboxPersonTier(
   return findInboxPerson(db, source, personKey)!;
 }
 
+export function getInboxPerson(db: RunnerDatabase, id: number): InboxPersonRecord | null {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  const row = db.sqlite.query<Record<string, unknown>, [number]>(`select ${COLUMNS} from inbox_people where id=?`).get(id);
+  return row ? mapInboxPerson(row) : null;
+}
+
+/** 一组发送方在某来源下的档案（会话详情里列参与者用）。 */
+export function listInboxPeopleByKeys(db: RunnerDatabase, source: string, personKeys: string[]): InboxPersonRecord[] {
+  const keys = [...new Set(personKeys.map(cleanString).filter(Boolean))];
+  if (keys.length === 0) return [];
+  return db.sqlite.query<Record<string, unknown>, string[]>(
+    `select ${COLUMNS} from inbox_people where source=? and person_key in (${keys.map(() => "?").join(", ")}) order by id`
+  ).all(cleanString(source), ...keys).map(mapInboxPerson);
+}
+
 function mapInboxPerson(row: Record<string, unknown>): InboxPersonRecord {
   let tier: InboxTierOverride = "";
   try { tier = inboxTierOverride(row.tier_override); } catch { tier = ""; }

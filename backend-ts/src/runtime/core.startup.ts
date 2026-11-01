@@ -210,7 +210,7 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     githubIssueSync,
     role
   });
-  const sourcePlugins = startSourcePluginRuntime(database, config.stateDir);
+  const sourcePlugins = startSourcePluginRuntime(database, config.stateDir, bus);
   installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {

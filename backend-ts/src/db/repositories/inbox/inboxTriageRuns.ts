@@ -42,7 +42,17 @@ export function createInboxTriageRun(db: RunnerDatabase, input: InboxTriageRunCr
 
 export function getInboxTriageRun(db: RunnerDatabase, id: number): InboxTriageRunRecord | null {
   const row = db.sqlite.query<Record<string, unknown>, [number]>("select * from inbox_triage_runs where id=?").get(id);
-  if (!row) return null;
+  return row ? mapInboxTriageRun(row) : null;
+}
+
+/** 会话最近的分拣 run，新到旧。 */
+export function listInboxTriageRuns(db: RunnerDatabase, inboxChatId: number, limit = 10): InboxTriageRunRecord[] {
+  return db.sqlite.query<Record<string, unknown>, [number, number]>(
+    "select * from inbox_triage_runs where inbox_chat_id=? order by id desc limit ?"
+  ).all(inboxChatId, Math.max(1, Math.floor(limit))).map(mapInboxTriageRun);
+}
+
+function mapInboxTriageRun(row: Record<string, unknown>): InboxTriageRunRecord {
   return {
     ...(row as unknown as InboxTriageRunRecord),
     id: Number(row.id), inbox_chat_id: Number(row.inbox_chat_id), bundle_id: Number(row.bundle_id),
