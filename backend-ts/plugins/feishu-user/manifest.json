@@ -1,0 +1,42 @@
+{
+  "manifest_version": "pi-cli-connector.v1",
+  "id": "feishu-user",
+  "name": "飞书（本人）",
+  "kind": "cli",
+  "version": "0.3.0",
+  "description": "通过飞书官方 lark-cli 以你本人身份定时拉取你的单聊、群里 @你 和指定群的消息（飞书不给个人推送，会晚一两分钟）；以你本人身份读历史、代发。和机器人的单聊不收，那里由玄武的飞书机器人 channel 负责。",
+  "requires": [
+    { "bin": "lark-cli", "check": { "executable": "lark-cli", "args": ["--version"] },
+      "install_doc": "https://github.com/larksuite/cli" }
+  ],
+  "setup": null,
+  "auth": {
+    "type": "custom",
+    "check": { "executable": "bun", "args": ["auth.ts", "check"] },
+    "login": { "executable": "bun", "args": ["auth.ts", "login"] }
+  },
+  "settings": [
+    { "key": "FEISHU_KINDS", "label": "读哪些", "type": "multi",
+      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct"],
+      "description": "at-me：群里 @你；all-direct：所有单聊；all-group：所有群消息（量大）。" },
+    { "key": "FEISHU_GROUPS", "label": "另外读的群", "type": "list", "default": [],
+      "description": "群的 chat_id（oc_ 开头）。" },
+    { "key": "FEISHU_SELF_OPEN_ID", "label": "你的 open_id", "type": "text", "default": "", "role": "self_id",
+      "description": "用来认出哪些消息是你本人发的（ou_ 开头）。留空时用 lark-cli 当前登录的人，但宿主就无法再校验本人消息，建议填上。" },
+    { "key": "FEISHU_BOT_CHATS", "label": "和机器人的单聊", "type": "list", "default": [],
+      "description": "你和玄武飞书机器人的单聊 chat_id（oc_ 开头）。这些会话不收：那里的话是对玄武说的，由机器人 channel 处理。lark-cli 的应用就是那个机器人时会自动认出，可以不填。" },
+    { "key": "FEISHU_SEND_AS_USER", "label": "允许以你本人名义发送", "type": "bool", "default": true,
+      "description": "关掉后只读不发；开着时每条也都要经玄武批准。" }
+  ],
+  "source": {
+    "mode": "poll",
+    "command": { "executable": "bun", "args": ["run.ts"] },
+    "interval_ms": 60000,
+    "timeout_ms": 120000,
+    "default_tier": { "direct": "triage", "group": "context_only" },
+    "history": { "command": { "executable": "bun", "args": ["history.ts"] }, "timeout_ms": 30000 },
+    "send": { "command": { "executable": "bun", "args": ["send.ts"] }, "timeout_ms": 30000,
+              "idempotent": true },
+    "catch_up": "cursor"
+  }
+}

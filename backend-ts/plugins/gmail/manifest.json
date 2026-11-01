@@ -1,0 +1,35 @@
+{
+  "manifest_version": "pi-cli-connector.v1",
+  "id": "gmail",
+  "name": "Gmail",
+  "kind": "cli",
+  "version": "0.2.0",
+  "description": "定时拉取 Gmail 的新邮件（默认收件箱、跳过推广和社交分类）和你发出的邮件，按邮件线程归成会话；以你本人身份回信。OAuth 登录，只要读和发两个权限。",
+  "requires": [],
+  "setup": null,
+  "auth": {
+    "type": "oauth",
+    "check": { "executable": "bun", "args": ["auth.ts", "check"] },
+    "login": { "executable": "bun", "args": ["auth.ts", "login"] }
+  },
+  "settings": [
+    { "key": "GMAIL_CLIENT_FILE", "label": "OAuth 客户端文件", "type": "text", "required": true, "default": "~/.config/xuanwu-gmail/client.json",
+      "description": "Google Cloud Console → 启用 Gmail API → 凭据 → 创建 OAuth 客户端 ID（桌面应用）→ 下载 JSON，填它的路径。" },
+    { "key": "GMAIL_QUERY", "label": "拉哪些邮件", "type": "text", "default": "in:inbox -category:promotions -category:social",
+      "description": "Gmail 搜索语法。默认收件箱，跳过推广和社交。" },
+    { "key": "GMAIL_INCLUDE_SENT", "label": "也拉你发出的邮件", "type": "bool", "default": true,
+      "description": "你发出的邮件归到原线程，当作上下文，也用来认出玄武代发的回声。" },
+    { "key": "GMAIL_SELF_ADDRESSES", "label": "你的邮箱地址", "type": "list", "default": [], "role": "self_id",
+      "description": "登录账号以外的别名（小写）。登录的账号地址会自动算作本人；这里填上后宿主也能校验本人邮件。" }
+  ],
+  "source": {
+    "mode": "poll",
+    "command": { "executable": "bun", "args": ["run.ts"] },
+    "interval_ms": 120000,
+    "timeout_ms": 120000,
+    "default_tier": { "email_thread": "triage" },
+    "send": { "command": { "executable": "bun", "args": ["send.ts"] }, "timeout_ms": 30000,
+              "idempotent": true },
+    "catch_up": "cursor"
+  }
+}

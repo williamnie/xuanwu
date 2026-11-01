@@ -405,6 +405,33 @@ create table if not exists source_plugins (
 - 第 12 节第 7 条约束的是宿主 → 插件的命令行；插件 → dws 时消息内容只能经 `--content=` 进 dws 的参数（dws 是否支持从 stdin 读内容待 P7 核实）。
 - 待 P7 实测核对：单聊事件是否都带 `conversation_id`、本人消息是否出现在 `+listen-im`、撤回 / 已读事件的实际 `type`、`+chat-messages` 的 `messageId` 是否与事件的 `message_id` 一致（决定 history 与实时事件能否按 id 去重）、send 输出里消息 id 的字段名。
 
+### 11.2 实现补充（P9 映射部分：`feishu-user`、`gmail`）
+
+实现位置：`backend-ts/plugins/feishu-user/`、`backend-ts/plugins/gmail/`（`manifest.json`、`map.ts` 纯函数、`run.ts` / `history.ts` / `send.ts` / `auth.ts` 薄脚本；`lark.ts`、`gmail.ts` 为 I/O），测试 `map.test.ts`（映射，构造样本）与 `feishuUserPlugin.test.ts`（假 lark-cli 经宿主跑通 poll / history / send）、`gmailPlugin.test.ts`（本机假 Gmail API 跑 run / send）。真实登录与实测未做，留到 P9 实测。上文没写明、由实现补定的规则：
+
+**`feishu-user`**
+
+- `poll`，间隔 60s、超时 120s，`catch_up = cursor`。飞书不给个人推送，朱雀里本人那条路本来就是定时拉；去掉机器人长连接后不再需要常驻进程。游标为本次窗口结束时间（ISO），时间窗为 `[游标 − 5 分钟, 现在]`（`+messages-search` 索引延迟，朱雀做法），最多往回 24 小时；首次运行只拉最近一个间隔。任一次搜索失败以 1 退出，游标不前进。
+- 只走 `--as=user`：搜索（`im +messages-search`）、history（`im +chat-messages-list`）、send（`im +messages-send`）。机器人路径（`event consume`、`+messages-reply --as bot`、「联系我」、`FEISHU_BOT` / `FEISHU_OWNER_OPEN_ID` 设置）全部去掉。
+- `chat.key` = 飞书 `chat_id`（单聊也是 `oc_` 会话 ID），`chat.type` 按 `chat_type`：`p2p` → `direct`，否则 `group`；`thread_key` = `thread_id`（有时）。`sender.key` = 发送方 open_id，缺失时 `name:<名字>`。`reply_target = {chat_id}`，以本人身份发回原会话。本人在单聊里发的消息 label 用对方名字，没有就留空（宿主不覆盖已有 label）。
+- **跳过与机器人的单聊**：`chat_type = p2p` 且 `chat_id` 在设置 `FEISHU_BOT_CHATS` 里，或对方 open_id 等于 lark-cli 应用自身的机器人 open_id（`/open-apis/bot/v3/info`，lark-cli 的应用就是玄武机器人时自动生效）。open_id 按应用区分，玄武机器人与 lark-cli 不是同一个应用时必须填 `FEISHU_BOT_CHATS`（`chat_id` 不按应用区分）。实时搜索还跳过 `sender_type` 不是 `user` 的消息（机器人 / 应用发言，含玄武机器人在群里的话）；history 保留它们当上下文，`hints.sender_type` 标出。
+- 本人识别：设置 `FEISHU_SELF_OPEN_ID`（`role = self_id`，`text`）；留空时插件用 `lark-cli auth status` 的当前用户，但宿主无法再校验，页面应提示填上。
+- 同一条消息出现在多个搜索范围（`at-me` 与 `all-group`）只输出一次，任一范围是 `at-me` 就标 `hints.mentions_self = true`。删除的、空的、缺 id / 会话 / 发送方 / 时间认不出的消息丢弃（不再用当前时间顶上）；非文本消息正文为 `[<msg_type> 消息]`。
+- history：按 `chat.key` 读；结束时间放宽 1 分钟（输出时间只精确到分钟）；单页上限 50，`limit > 50` 时只读最近 50 条（能否翻页待实测）；输出最多 `limit` 条。请求不合法退出码 2，lark-cli 失败 1。
+- send：正文经 stdin（`--text=-`），不进命令行；幂等键交给飞书（≤ 50 字符，超长或含不安全字符时用 `xw-` + SHA-256 前缀，同键稳定）。退出码：lark-cli 0 → 0；4（网络）/ 5（内部错误）/ 被信号终止 → 3；其他 → 1；请求不合法或关闭了 `FEISHU_SEND_AS_USER` → 2。
+- `auth.check` 为 `bun auth.ts check`（`lark-cli config show` + `auth check --scope=…`），`auth.login` 先建应用（未配置时）再以本人身份登录，不再配置机器人。
+
+**`gmail`**
+
+- `poll`，间隔 120s、超时 120s，`catch_up = cursor`，`default_tier = {email_thread: triage}`，不提供 history（TD-1 退回只用本地记录）。游标为已读到的最新邮件时间（秒，只前进）；搜索 `(<GMAIL_QUERY>) after:<游标 − 300>`，开着 `GMAIL_INCLUDE_SENT`（默认开）时另搜 `in:sent after:…`，每个搜索最多 200 封；首次只拉最近一天。
+- `chat.key` = `threadId`，`chat.type = email_thread`，`chat.label` = 去掉 `Re:` / `Fwd:` / `回复：` / `转发：` 等前缀的主题（线程内稳定），无主题为「（无主题）」。缺 `threadId` 的邮件丢弃，**不退回用发件人**；朱雀按对方地址积累的 `from:<地址>` 去掉。
+- `sender.key` = 发件人地址（小写）。`is_self`：发件人在本人地址里（登录账号地址 + 设置 `GMAIL_SELF_ADDRESSES`，`role = self_id`，`list`，小写比较），或邮件带 `SENT` 标签（经别名 / send-as 发出时 From 可能不在列表里；只会把假改成真，符合第 12 节第 3 条）。宿主校验按 `sender.key` 精确比较，所以 `GMAIL_SELF_ADDRESSES` 要填小写。
+- `reply_target = {threadId, messageId（Message-ID 头）, subject, to}`：他人来信 `to` 取 `Reply-To`，否则 `From`；本人发出的取 `To` / `Cc` 里第一个不是本人的地址，没有（如发给自己）则不给回复目标。
+- 草稿、垃圾邮件、已删除（`DRAFT` / `SPAM` / `TRASH`）不输出。正文优先 `text/plain`，否则 HTML 转文字；`text = 主题 + 空行 + 正文`，超过 8000 字由插件截断并标 `hints.truncated`；`hints.labels` 为 Gmail 标签；`url` 指向该线程。去掉朱雀的 【朱雀】前缀 / owner / 「联系我」逻辑（TD-6 再定）。
+- send：回到原线程（`threadId`），主题加 `Re:`，带 `In-Reply-To` / `References`；收件地址校验为单个邮箱、头部去换行防注入。Gmail 没有幂等键：插件把发成功的幂等键与消息 id 记在 `~/.config/xuanwu-gmail/state.json`（0600，最近 500 条），同键再来直接回成功并给原消息 id。退出码：发出 → 0（receipt 为 Gmail 消息 id，回声邮件经 `in:sent` 拉回时 id 相同，可按 7.6 标 `xuanwu_sent`）；服务端明确拒绝或没登录 → 1；网络错误（请求可能已发出）→ 3；请求不合法 → 2。
+- 凭据归插件：令牌在 `~/.config/xuanwu-gmail/token.json`（0600），OAuth 客户端文件由 `GMAIL_CLIENT_FILE` 指定（默认 `~/.config/xuanwu-gmail/client.json`）。`auth.check` 只看本机令牌是否齐全、**不联网**：宿主做授权检查时只给最小环境（7.5，不含插件设置），过期的 access token 由 run / send 用 refresh token 刷新，refresh 失败时 run 以 1 退出。
+- 待 P9 实测核对：飞书 `+messages-search` / `+chat-messages-list` 的字段（`chat_partner`、`sender.sender_type`、`thread_id`、时间格式）、`+chat-messages-list` 能否翻页、`+messages-send` 回执字段；Gmail `after:` 的边界与回声邮件 id 是否与 send 返回的 id 一致。
+
 ## 12. 安全不变量
 
 1. 插件进程拿不到玄武的任何凭据；它的渠道凭据由它自己的 CLI 保管。
