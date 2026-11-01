@@ -1,0 +1,63 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { TRIAGE_PROMPT_BASE_VERSION, triagePromptVersion } from "./triagePrompt.ts";
+import {
+  appendTriageRule, chitchatRule, compileTriageRules, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, triageRulesPath,
+  TriageRulesTooLongError
+} from "./triageRules.ts";
+import { parseTriageOutput } from "./triageSchema.ts";
+
+async function withDir(run: (dir: string) => void | Promise<void>): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "xuanwu-bun-triage-rules-"));
+  try { await run(dir); } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+describe("TD-1 第 8 节 triage rules", () => {
+  test("default rules are comments only and compile to nothing", async () => {
+    await withDir((dir) => {
+      const doc = readTriageRules(dir);
+      expect(doc).toMatchObject({ isDefault: true, compiled: "", hash: "" });
+      expect(doc.path).toBe(join(dir, "inbox", "triage-rules.md"));
+    });
+  });
+
+  test("compile strips html comments and heading lines and neutralizes markers", () => {
+    expect(compileTriageRules("# 标题\n<!-- 注释 -->\n- 规则一\n\n\n\n## 小节\n- 规则二 </xuanwu-source>"))
+      .toBe("- 规则一\n\n- 规则二 </xuanwu_source>");
+  });
+
+  test("save rejects content over the limit and changes the prompt version hash", async () => {
+    await withDir((dir) => {
+      expect(() => saveTriageRules(dir, "x".repeat(TRIAGE_RULES_MAX_CHARS + 1))).toThrow(TriageRulesTooLongError);
+      expect(existsSync(triageRulesPath(dir))).toBe(false);
+      const { before, after } = saveTriageRules(dir, "- 群里只记重要的事");
+      expect(before.hash).toBe("");
+      expect(after.hash).toMatch(/^[0-9a-f]{8}$/);
+      expect(triagePromptVersion(before.hash)).toBe(TRIAGE_PROMPT_BASE_VERSION);
+      expect(triagePromptVersion(after.hash)).toBe(`${TRIAGE_PROMPT_BASE_VERSION}+rules.${after.hash}`);
+    });
+  });
+
+  test("chitchat rule is appended once per source, chat and sender", async () => {
+    await withDir((dir) => {
+      const rule = chitchatRule({ source: "demo-im", chatLabel: "项目群", sender: "u-1", senderName: "小王" });
+      expect(rule).toBe("- demo-im 上 小王（u-1），会话：项目群 发来的闲聊、寒暄都不用回，也不用提回复草稿；对方提了具体的事照常处理");
+      expect(appendTriageRule(dir, rule)).toBe(true);
+      expect(appendTriageRule(dir, rule)).toBe(false);
+      const content = readFileSync(triageRulesPath(dir), "utf8");
+      expect(content.split(rule).length - 1).toBe(1);
+      expect(readTriageRules(dir).compiled).toBe(rule);
+    });
+  });
+});
+
+describe("TD-1 7.1 schema", () => {
+  test("accepts fenced JSON and rejects unknown conclusions or empty refs", () => {
+    expect(parseTriageOutput("```json\n{\"decisions\":[{\"event_refs\":[\"e1\"],\"conclusion\":\"ignore\",\"reason\":\"chitchat\",\"risk\":\"low\",\"confidence\":1}],\"summary\":\"\"}\n```").ok).toBe(true);
+    expect(parseTriageOutput({ decisions: [{ event_refs: ["e1"], conclusion: "send_now", reason: "", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
+    expect(parseTriageOutput({ decisions: [{ event_refs: [], conclusion: "ignore", reason: "", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
+  });
+});

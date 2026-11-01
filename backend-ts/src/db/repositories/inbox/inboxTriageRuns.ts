@@ -50,3 +50,19 @@ export function getInboxTriageRun(db: RunnerDatabase, id: number): InboxTriageRu
     input_tokens: Number(row.input_tokens), output_tokens: Number(row.output_tokens)
   };
 }
+
+export type InboxTriageRunPatch = Partial<Pick<InboxTriageRunRecord,
+  "bundle_id" | "model" | "input_tokens" | "output_tokens" | "output_json" | "status" | "error" | "prefilter_json">>;
+
+/** S5：runner 写模型信息与结果；apply 在同一事务里把状态改为 applied / invalid。 */
+export function updateInboxTriageRun(db: RunnerDatabase, id: number, patch: InboxTriageRunPatch, timestamp = new Date()): void {
+  const sets: string[] = [];
+  const args: (string | number)[] = [];
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue;
+    sets.push(`${key}=?`);
+    args.push(key === "error" ? String(value).slice(0, 2000) : value as string | number);
+  }
+  if (sets.length === 0) return;
+  db.sqlite.run(`update inbox_triage_runs set ${sets.join(", ")}, updated_at=? where id=?`, [...args, timestamp.toISOString(), id]);
+}

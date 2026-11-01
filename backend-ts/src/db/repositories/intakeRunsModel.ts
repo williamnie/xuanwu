@@ -46,8 +46,12 @@ export type IntakeRunPatch = Partial<Omit<IntakeRunInput, "bundle_id" | "skill_i
 
 export type IntakeRunFilter = { bundleId?: number; limit?: number; status?: IntakeRunStatus };
 
+/** TD-1 3.4：`todo` 是用户本人的待办，复用 attention_inbox_items。 */
+export type AttentionInboxItemKind = "attention" | "todo";
+
 export type AttentionInboxItemInput = {
   actor_refs?: string[];
+  kind?: AttentionInboxItemKind;
   bundle_id: number;
   confidence: number;
   evidence_refs: string[];
@@ -69,7 +73,6 @@ export type AttentionInboxItemRecord = Required<AttentionInboxItemInput> & {
   created_at: string;
   evidence_refs_json: string;
   id: number;
-  kind: "attention";
   schema_item_json: string;
   secondary_intents_json: string;
   suggested_actions_json: string;
@@ -135,7 +138,7 @@ export function normalizeItem(input: AttentionInboxItemInput, timestamp: Date): 
     bundle_id: positiveInteger(input.bundle_id, "bundle_id"),
     intake_run_id: positiveInteger(input.intake_run_id, "intake_run_id"),
     title: requiredString(input.title, "title"), summary: requiredString(input.summary, "summary"),
-    kind: "attention", primary_intent: requiredString(input.primary_intent, "primary_intent"),
+    kind: input.kind === "todo" ? "todo" : "attention", primary_intent: requiredString(input.primary_intent, "primary_intent"),
     secondary_intents: stringList(input.secondary_intents), suggested_actions: stringList(input.suggested_actions),
     confidence: confidence(input.confidence), urgency: cleanString(input.urgency),
     evidence_refs: requiredStringList(input.evidence_refs, "evidence_refs"),
@@ -173,7 +176,7 @@ export function mapItem(row: Record<string, unknown>): AttentionInboxItemRecord 
     bundle_id: integerValue(row.bundle_id, "bundle_id"),
     intake_run_id: integerValue(row.intake_run_id, "intake_run_id"),
     title: requiredString(row.title, "title"), summary: requiredString(row.summary, "summary"),
-    kind: "attention", primary_intent: requiredString(row.primary_intent, "primary_intent"),
+    kind: row.kind === "todo" ? "todo" : "attention", primary_intent: requiredString(row.primary_intent, "primary_intent"),
     secondary_intents: stringList(jsonArray(row.secondary_intents_json)),
     suggested_actions: stringList(jsonArray(row.suggested_actions_json)),
     confidence: confidence(row.confidence), urgency: cleanString(row.urgency),

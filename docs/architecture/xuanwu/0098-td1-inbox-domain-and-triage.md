@@ -387,6 +387,19 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 提案来源标记为 `external`，走 `sourcePermissionPolicy` 的外部路径。对 Inbox 来源，`action_mode` 固定为 `draft_only`，不读 `PROFILE_DEFAULTS` 的 `auto_low_risk`。
 
+实现补充（S5，`pi/inbox/triageSchema.ts`、`triagePrompt.ts`、`triageRunner.ts`、`triageApply.ts`、`triageRules.ts`、`triageModel.ts`，2026-11-01）：
+
+- schema 允许多余字段（不因此判失败、不触发重试），但提案 payload 一律由引擎按白名单构造；模型输出的 `auto_reply_enabled`、`issue_policy`、`reply_target` 等字段不会进入 payload。payload 固定带 `action_mode=draft_only` 与 `source_policy`（`auto_reply_enabled=false`、`auto_create_triage_issue=false`、`auto_enqueue=false`），提案动作 `requires_approval=true`。
+- 覆盖校验：一个结论只要引用了段外 ref（上文、段内本人 / context 消息或未知 ref）就整个作废，其中的段内 ref 改为 `needs_review`（reason=`invalid_ref:<refs>`）；同一 ref 出现在多个结论时只算第一次；仍未覆盖的补一个 `needs_review`（reason=`not_covered`）。
+- `todo` / `reminder` / `triage_issue` 缺必要字段（标题、提醒时间等）时改为 `needs_review`。单段提案上限按回复草稿、待办、提醒、issue 合计 5 个，超出的合并为一个 `needs_review`（reason=`proposal_limit`）；记忆按段合计 5 条，`needs_review` 不写记忆。
+- `needs_review` 落为 `attention_inbox_items`（`primary_intent=inbox_needs_review`）。`attention_inbox_items.intake_run_id` 有外键，所以 todo / needs_review 需要时每个 run 建一条 `intake_runs`（`skill_id=inbox.triage.v1`）作为载体。
+- 回复草稿的 `evidence_refs` 把最后一条被覆盖的消息放在最前，`external_event_id` 也取它；`reply_target` 原样取会话的 `reply_target_json`。issue 提案正文附「来源」节（会话与每条原消息的 `external_event:<id>` 及插件给的链接），payload 带 `source_links`。
+- 7.4 第 2 条中"项目设置了 require_project_confirmation"：项目表没有此字段，由调用方经 `projectsRequiringConfirmation` 传入；模型给的项目不在项目列表里时不采用，并标记需确认。
+- 分拣规则作为用户消息里的规则块给模型（S4 的 `triageContext`），不拼进系统提示词；`prompt_version = inbox.triage.prompt.v1[+rules.<编译后规则 sha256 前 8 位>]`。
+- 分拣模型：玄武目前没有独立的 intake 模型策略存储，运行时适配器（`triageModel.ts`）取 PI Supervisor 配置的模型，可传覆盖；未配置时报模型不可用，调度器进 `waiting_model`。测试与回放注入假模型。
+- run 的 `output_json` 记模型输出、校验修正说明（notes），schema 两次失败时附原始输出预览，均经脱敏。
+- runner 尚未挂到运行时调度循环（`inbox.enabled` 开关与挂载留给接入实时插件时）；`createInboxTriageHandler` 可直接作为调度器的 `triage` 处理器。
+
 ### 7.4 项目归属
 
 1. 会话 `project_binding='user_bound'`：直接用 `project_id`，模型输出的 `project_id` 被忽略。

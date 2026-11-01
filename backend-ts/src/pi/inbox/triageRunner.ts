@@ -1,0 +1,148 @@
+/**
+ * TD-1 11.1 `triageRunner`：一段对话一次结构化模型调用。
+ *
+ * 流程：组装上下文（triageContext）→ 写快照与 run → 调模型 → schema 校验（失败同一输入重试一次）
+ * → 确定性校验与单事务落地（triageApply）。模型通过 `TriageModel` 注入：运行时用 PI 模型策略
+ * 取分拣模型（triageModel.ts），测试与回放注入假模型。
+ *
+ * 返回值是调度器（inboxScheduler）的 `InboxTriageOutcome`，可直接作为调度器的 `triage` 处理器。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
+import type { InboxTriageHandler, InboxTriageJob, InboxTriageOutcome } from "./inboxScheduler.ts";
+import { applyTriageDecisions, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
+import { buildTriageContext, saveTriageContextSnapshot, type TriageContextOptions, type TriageSelfProfile } from "./triageContext.ts";
+import { triagePromptVersion, triageSystemPrompt } from "./triagePrompt.ts";
+import { readTriageRules } from "./triageRules.ts";
+import { parseTriageOutput, TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID, type TriageOutput } from "./triageSchema.ts";
+
+export type TriageModelRequest = {
+  systemPrompt: string;
+  userPrompt: string;
+  schema: Record<string, unknown>;
+  schemaId: string;
+  /** 1 为首次调用，2 为 schema 校验失败后的重试 */
+  attempt: number;
+  signal: AbortSignal;
+};
+
+export type TriageModelResponse = {
+  /** 模型输出：已解析的对象或原始文本 */
+  output: unknown;
+  /** 实际使用的模型，例如 `openai/gpt-5-mini` */
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+};
+
+export type TriageModel = (request: TriageModelRequest) => Promise<TriageModelResponse>;
+
+/** 没有可用的分拣模型：调度器据此进 waiting_model，不消耗重试次数。 */
+export class TriageModelUnavailableError extends Error {
+  constructor(message = "no triage model available") {
+    super(message);
+    this.name = "TriageModelUnavailableError";
+  }
+}
+
+export type TriageRunnerOptions = {
+  model: TriageModel;
+  /** 玄武数据目录；从 `inbox/triage-rules.md` 读规则。与 `rules` 二选一 */
+  dataDir?: string;
+  /** 直接给定已编译的规则与哈希（测试、回放） */
+  rules?: { compiled: string; hash: string };
+  self?: TriageSelfProfile | ((job: InboxTriageJob) => TriageSelfProfile | undefined);
+  timeZone?: string;
+  budgets?: TriageContextOptions["budgets"];
+  now?: () => Date;
+  projectsRequiringConfirmation?: () => Iterable<string>;
+};
+
+export type TriageRunResult = InboxTriageOutcome & { runId?: number; plan?: TriagePlan };
+
+/** 分拣一段：调度器的 `triage` 处理器的实现。 */
+export async function runInboxTriage(
+  db: RunnerDatabase, job: InboxTriageJob, signal: AbortSignal, options: TriageRunnerOptions
+): Promise<TriageRunResult> {
+  const clock = options.now ?? (() => new Date());
+  const rules = options.rules ?? (options.dataDir ? readTriageRules(options.dataDir) : { compiled: "", hash: "" });
+  const promptVersion = triagePromptVersion(rules.hash);
+  const self = typeof options.self === "function" ? options.self(job) : options.self;
+  const context = buildTriageContext(db, job, {
+    self, rules: rules.compiled, timeZone: options.timeZone, now: clock(), budgets: options.budgets
+  });
+  const bundle = saveTriageContextSnapshot(db, context, job.trigger, clock());
+  const run = createInboxTriageRun(db, {
+    inbox_chat_id: job.chat.id, bundle_id: bundle.id,
+    first_event_id: job.events[0]?.id ?? job.pendingEventIds[0] ?? 0, last_event_id: job.cutoffEventId,
+    trigger: job.trigger, prompt_version: promptVersion
+  }, clock());
+
+  const usage = { model: "", input_tokens: 0, output_tokens: 0 };
+  const raw: unknown[] = [];
+  let output: TriageOutput | null = null;
+  let invalidReason = "";
+  try {
+    for (let attempt = 1; attempt <= 2 && output === null; attempt++) {
+      signal.throwIfAborted();
+      const response = await options.model({
+        systemPrompt: triageSystemPrompt(), userPrompt: context.text, schema: TRIAGE_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
+        schemaId: TRIAGE_SCHEMA_ID, attempt, signal
+      });
+      usage.model = response.model ?? usage.model;
+      usage.input_tokens += finite(response.inputTokens);
+      usage.output_tokens += finite(response.outputTokens);
+      raw.push(response.output);
+      const parsed = parseTriageOutput(response.output);
+      if (parsed.ok) output = parsed.output;
+      else invalidReason = parsed.error;
+    }
+    signal.throwIfAborted();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    updateInboxTriageRun(db, run.id, {
+      ...usage, status: "failed", error: redactSensitiveText(signal.aborted ? `interrupted: ${message}` : message)
+    }, clock());
+    if (signal.aborted) throw error;
+    if (error instanceof TriageModelUnavailableError) return { status: "model_unavailable", reason: message, runId: run.id };
+    return { status: "failed", error: message, runId: run.id };
+  }
+
+  const plan = planTriageDecisions(output, context, { invalidReason, truncatedCount: job.truncatedEventIds.length });
+  try {
+    applyTriageDecisions(db, {
+      job, context, runId: run.id, bundleId: bundle.id, plan, now: clock(),
+      projectsRequiringConfirmation: options.projectsRequiringConfirmation?.(),
+      runPatch: {
+        ...usage,
+        error: plan.status === "invalid" ? redactSensitiveText(invalidReason) : "",
+        output_json: redactSensitiveText(JSON.stringify({ output, notes: plan.notes, raw: output === null ? raw.map(rawPreview) : undefined }))
+      }
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    updateInboxTriageRun(db, run.id, { ...usage, status: "failed", error: redactSensitiveText(`apply failed: ${message}`) }, clock());
+    return { status: "failed", error: message, runId: run.id, plan };
+  }
+  return { status: "applied", runId: run.id, plan };
+}
+
+/** 把 runner 包装成调度器处理器。 */
+export function createInboxTriageHandler(db: RunnerDatabase, options: TriageRunnerOptions): InboxTriageHandler {
+  return async (job, signal) => {
+    const result = await runInboxTriage(db, job, signal, options);
+    if (result.status === "applied") return { status: "applied" };
+    if (result.status === "model_unavailable") return { status: "model_unavailable", reason: result.reason };
+    return { status: "failed", error: result.error };
+  };
+}
+
+function finite(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
+function rawPreview(value: unknown): string {
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+  return redactSensitiveText(text.slice(0, 4000));
+}
