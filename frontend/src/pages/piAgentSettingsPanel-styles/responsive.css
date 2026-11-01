@@ -49,7 +49,6 @@
   .supervisor-readiness,
   .provider-credential-grid,
   .supervisor-behavior-grid,
-  .persona-select-grid,
   .provider-progress-list {
     grid-template-columns: 1fr;
   }

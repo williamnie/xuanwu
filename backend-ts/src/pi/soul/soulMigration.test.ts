@@ -64,9 +64,15 @@ describe("persona → Soul (TD-7 第 6 节)", () => {
 });
 
 describe("102_pi_soul migration", () => {
+  /** 老版本数据库里一定有默认 supervisor 的 persona 行（063 当时补的）；新代码不再创建，这里显式构造。 */
+  function legacyPersonaRow(db: RunnerDatabase): void {
+    db.sqlite.run("insert or ignore into pi_persona (supervisor_id) values ('runner-default')");
+  }
+
   async function upgradedDatabase(setup: (db: RunnerDatabase) => void): Promise<RunnerDatabase> {
     const stateDir = join(await tempDir(), "state");
     const before = await openDatabase({ stateDir });
+    legacyPersonaRow(before);
     setup(before);
     // 模拟 102 之前的数据库：撤掉 Soul 表与迁移记录，重新打开时迁移再跑一次。
     before.sqlite.run("drop table pi_soul");
@@ -112,6 +118,7 @@ describe("102_pi_soul migration", () => {
   test("runs only while pi_soul is empty and never overwrites an existing setting", async () => {
     const db = await openDatabase({ stateDir: join(await tempDir(), "state") });
     try {
+      legacyPersonaRow(db);
       db.sqlite.run("update pi_persona set enabled=1, language_mode='follow_user' where supervisor_id='runner-default'");
       db.sqlite.run("insert into app_preferences (key, value, updated_at) values ('chat.language_mode', 'system', 'x')");
       expect(migratePersonaToSoul(db.sqlite)).toBe(true);
@@ -125,9 +132,10 @@ describe("102_pi_soul migration", () => {
     }
   });
 
-  test("a fresh install has no Soul row and reads the default template", async () => {
+  test("a fresh install has no persona row, no Soul row, and reads the default template", async () => {
     const db = await openDatabase({ stateDir: join(await tempDir(), "state") });
     try {
+      expect(db.sqlite.query("select count(*) as n from pi_persona").get()).toEqual({ n: 0 });
       expect(getPiSoul(db)).toMatchObject({ content: DEFAULT_SOUL, revision: 0, is_default: true });
       expect(chatLanguageMode(db)).toBe("system");
     } finally {

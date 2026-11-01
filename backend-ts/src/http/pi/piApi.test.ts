@@ -13,13 +13,11 @@ const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
 
 describe("Bun PI settings API", () => {
-  test("retires Persona writes with 410, keeps read-only deprecated data, and summarizes Soul without its text", async () => {
+  test("rejects legacy Persona writes with 410 and summarizes Soul without its text", async () => {
     const database = await openFixtureDatabase();
     const router = createDefaultRouter({ database });
     const initial = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
-    expect(await initial.json()).toMatchObject({
-      persona: { enabled: 0, language_mode: "system", revision: 0, verbosity: "adaptive", deprecated: true, replaced_by: "/api/pi/soul" }
-    });
+    expect(await initial.json()).not.toHaveProperty("persona");
 
     const retired = await request(router, "/api/pi/supervisor", "PATCH", {
       name: "must-not-apply",
@@ -28,11 +26,11 @@ describe("Bun PI settings API", () => {
     expect(retired.status).toBe(410);
     expect(await retired.json()).toMatchObject({ message: expect.stringContaining("Soul") });
     const afterRetired = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor`));
-    expect(await afterRetired.json()).toMatchObject({ name: "Xuanwu Supervisor", persona: { enabled: 0, revision: 0 } });
+    expect(await afterRetired.json()).toMatchObject({ name: "Xuanwu Supervisor" });
 
     const renamed = await request(router, "/api/pi/supervisor", "PATCH", { name: "Xuanwu Canary" });
     expect(renamed.status).toBe(200);
-    expect(await renamed.json()).toMatchObject({ name: "Xuanwu Canary", persona: { deprecated: true } });
+    expect(await renamed.json()).toMatchObject({ name: "Xuanwu Canary" });
 
     const saved = await request(router, "/api/pi/soul", "PUT", {
       content: "## 它是谁\n- 名字：阿青\n\n## 关于我\n- 做数据平台\n",

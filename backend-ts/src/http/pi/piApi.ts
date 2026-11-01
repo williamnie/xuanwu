@@ -7,7 +7,6 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import {
   deleteProjectPiSettings,
-  getPiPersona,
   getPiSoul,
   getPiSupervisor,
   getProjectPiSettings,
@@ -131,7 +130,7 @@ function piSupervisorPromptResponse(context: PiApiContext): Response {
 async function patchPiSupervisorResponse(context: PiApiContext, request: Request): Promise<Response> {
   ensureDefaultPiAgent(context.database);
   const raw = await parseObjectBody(request);
-  // TD-7 第 7 节：persona 已退役，写接口直接 410，提示去 Soul 页面。
+  // TD-7：persona 已删除；仍带 persona 的旧客户端得到 410 和去处，而不是被静默忽略。
   if (raw.persona !== undefined && raw.persona !== null) throw new HttpError(410, PERSONA_RETIRED_MESSAGE);
   const body = normalizeAgentInput(withoutPersona(raw));
   if (inputDisablesAgent(body)) assertAgentCanBeDisabled(context.database, DEFAULT_PI_AGENT_ID);
@@ -143,10 +142,8 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
 
 export const PERSONA_RETIRED_MESSAGE = "persona 已退役，请到 Soul 页面修改（PUT /api/pi/soul）；回复语言改用系统设置 chat_language_mode（PUT /api/i18n）";
 
-/** 兼容窗：persona 只读返回并标 `deprecated: true`；source of truth 为 Soul。 */
 function supervisorSettings(db: RunnerDatabase) {
-  const persona = getPiPersona(db);
-  return { ...requirePiSupervisor(db), persona: persona ? { ...persona, deprecated: true, replaced_by: "/api/pi/soul" } : null };
+  return requirePiSupervisor(db);
 }
 
 function requirePiSupervisor(db: RunnerDatabase) {

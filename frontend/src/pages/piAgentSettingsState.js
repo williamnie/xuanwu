@@ -25,7 +25,6 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const [oauthStatus, setOauthStatus] = useState(null);
   const [promptSummary, setPromptSummary] = useState(null);
   const [promptSummaryLoading, setPromptSummaryLoading] = useState(false);
-  const [personaConflictDraft, setPersonaConflictDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const selectedProvider = useMemo(
     () => providers.find((provider) => provider.id === form.modelProvider),
@@ -54,17 +53,13 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const loadOAuthStatus = () => loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy);
   const loadPromptSummary = () => loadPiPromptSummary(setPromptSummary, setPromptSummaryLoading);
   const updateField = (key, value) => {
-    if (key === 'instructions' || key.startsWith('persona')) setPromptSummary(null);
+    if (key === 'instructions') setPromptSummary(null);
     if (key === 'modelId') invalidateConnectionTest();
     if (CONNECTION_FIELDS.has(key)) {
       invalidateConnectionTest();
       setModelDiscovery({ busy: false, providerId: '', result: null });
     }
-    setForm((current) => ({
-      ...current,
-      [key]: value,
-      ...(key.startsWith('persona') && key !== 'personaRevision' && key !== 'personaDirty' ? { personaDirty: true } : {})
-    }));
+    setForm((current) => ({ ...current, [key]: value }));
   };
   const selectProviderPreset = (preset) => {
     invalidateConnectionTest();
@@ -134,18 +129,12 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   };
   const handleConnectionApply = () => {
     if (form.api === 'openai-codex-responses' && !credentialReady(form, oauthStatus)) return Promise.resolve(false);
-    return savePiConnectionAndSupervisor({ form, setForm, setPersonaConflictDraft, setPromptSummary, setProviders, setSaving });
+    return savePiConnectionAndSupervisor({ form, setForm, setPromptSummary, setProviders, setSaving });
   };
   const handleAgentSave = () => {
     if (form.api === 'openai-codex-responses' && !credentialReady(form, oauthStatus)) return Promise.resolve(false);
-    return savePiSupervisorSettings({ form, providers, setForm, setPersonaConflictDraft, setPromptSummary, setProviders, setSaving });
+    return savePiSupervisorSettings({ form, providers, setForm, setPromptSummary, setProviders, setSaving });
   };
-  const restorePersonaConflictDraft = () => {
-    if (!personaConflictDraft) return;
-    setForm((current) => ({ ...current, ...personaConflictDraft, personaDirty: true }));
-    setPersonaConflictDraft(null);
-  };
-  const dismissPersonaConflictDraft = () => setPersonaConflictDraft(null);
   const selectModelProvider = (providerId) => {
     invalidateConnectionTest();
     const attempt = connectionAttemptRef.current;
@@ -177,6 +166,6 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
     return watchPiOAuthStatus({ readStatus: assistantApi.getPiCodexOAuthStatus, onStatus: setOauthStatus });
   }, [oauthBusy, oauthLifecycle, oauthStartedAt]);
 
-  return { connectionTest, deletingProviderId, form, loading, modelDiscovery, modelOptions, modelSelectAvailable, oauthBusy, oauthStatus, personaConflictDraft, promptSummary, promptSummaryLoading, providerCatalog, providers, saving, selectedPreset, selectedProvider,
-    copyPiCodexOAuthUrl, deleteProviderConnection, dismissPersonaConflictDraft, discoverModels, handleAgentSave, handleConnectionApply, loadOAuthStatus, loadPromptSummary, loadSettings, logoutPiCodexOAuth, openPiCodexOAuthUrl, restorePersonaConflictDraft, selectApiMode, selectApiProtocol, selectModelProvider, selectOAuthMode, selectCodexLogin, selectProviderPreset, startNewApiConnection, startPiCodexOAuthLogin, testConnection, updateField };
+  return { connectionTest, deletingProviderId, form, loading, modelDiscovery, modelOptions, modelSelectAvailable, oauthBusy, oauthStatus, promptSummary, promptSummaryLoading, providerCatalog, providers, saving, selectedPreset, selectedProvider,
+    copyPiCodexOAuthUrl, deleteProviderConnection, discoverModels, handleAgentSave, handleConnectionApply, loadOAuthStatus, loadPromptSummary, loadSettings, logoutPiCodexOAuth, openPiCodexOAuthUrl, selectApiMode, selectApiProtocol, selectModelProvider, selectOAuthMode, selectCodexLogin, selectProviderPreset, startNewApiConnection, startPiCodexOAuthLogin, testConnection, updateField };
 }

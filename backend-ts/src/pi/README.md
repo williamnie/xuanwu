@@ -5,7 +5,7 @@ and keeps memory. Each folder owns one concern; dependencies point roughly downw
 
 | Folder | Responsibility |
 | --- | --- |
-| `runtime/` | Model runtime, persona and system prompt, structured output, session titles, Codex login reuse |
+| `runtime/` | Model runtime and system prompt (Soul lives in `soul/`), structured output, session titles, Codex login reuse |
 | `tools/` | Tool registry and model-facing tools: builtin catalog, repo/workspace reads, HTTP/browser providers, skill library |
 | `mcp/` | MCP tool and resource providers, transport, approval expiry |
 | `runnerTools/` | The Runner chat action layer (`runnerActions.ts`) and its tool definitions (issues, sessions, settings, triage) |

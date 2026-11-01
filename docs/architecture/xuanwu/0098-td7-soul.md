@@ -1,6 +1,6 @@
 # TD-7：Soul 替代 persona
 
-- 状态：U1–U4 已实施（前端 U5 另立 issue）
+- 状态：U1–U6 已实施（2026-11-01）
 - 日期：2026-10-31
 - 上游：ADR-XW-0098 第 3 节"Soul"一行（已定：Soul 替代 persona）、第 6 节
 - 参考：朱雀 `src/soul.ts`
@@ -110,9 +110,10 @@ create table if not exists pi_soul_history (
 ## 7. 退役 persona（ADR-XW-0001 第 6.2 节）
 
 - **Source of truth**：迁移完成后为 `pi_soul`；`language_mode` 为系统设置。
-- **兼容窗**：一个正式版本内保留 persona 的表和只读接口（`GET` 返回 410 之前先返回带 `deprecated: true` 的数据），写接口直接返回 410 并提示去 Soul 页面。
-- **回滚**：Soul 表保留，恢复旧版本代码即可继续读 persona 表（表未删除）。
-- **删除门禁**：连续一个正式版本无 persona 接口调用（以访问日志为准）后，删除 `PersonaSettingsPanel`、persona 接口、`personaPrompt.ts`；表再保留一个版本后删除。
+- **代码清理（2026-11-01，用户决定提前执行，不等兼容窗）**：前后端随同一个二进制发布，没有独立的旧前端会继续调用 persona 接口；为避免死代码长期无人敢删，U5 与 U6 合并完成。已删除：`PersonaSettingsPanel`、`personaSettingsModel`、助手设置里的 persona 字段与冲突草稿、`personaPrompt.ts`、persona 仓库（读写与审计）、启动时补 persona 默认行；`GET /api/pi/supervisor` 不再返回 `persona`。
+- **保留**：`PATCH /api/pi/supervisor` 带 `persona` 仍返回 410 并指向 Soul（几行守卫，旧脚本不会被静默忽略）；`pi_persona` 表与 `063_pi_persona` 迁移保留——`102_pi_soul` 要从它迁移老版本升级上来的数据，删表会让跨版本升级丢失 persona。
+- **回滚**：恢复旧版本代码即可继续读 persona 表（表未删除，Soul 表也不影响旧代码）。
+- **删表门禁**：所有部署都已升级过 `102_pi_soul` 后（以 Mac mini 等实际部署为准），另立迁移删除 `pi_persona`，同时把 `102` 的迁移逻辑改为表不存在时跳过（现已如此）。
 
 ## 8. 接口
 
@@ -132,10 +133,10 @@ create table if not exists pi_soul_history (
 | U2 | 注入：替换 `chat`、`notification` 的 persona 段；新增 `brief`、分拣摘要 | 提示词快照测试更新；分拣只含两节 |
 | U3 | 迁移与 `chat.language_mode` | 迁移单测：四个字段的各种组合；`language_mode` 行为不变 |
 | U4 | persona 接口进入兼容窗 | 写接口 410 |
-| U5 | 前端 Soul 页面（TD-5） | — |
-| U6 | 删除门禁满足后清理 | 另立 issue |
+| U5 | 前端 Soul 页面（TD-5） | 设置 · AI 连接里的 Soul 子区块；样式合同测试 |
+| U6 | 清理 persona 代码（见第 7 节，提前执行） | 无 persona 读写路径；表保留 |
 
-## 10. 实施记录（U1–U4）
+## 10. 实施记录（U1–U6）
 
 | 位置 | 内容 |
 | --- | --- |
@@ -153,9 +154,10 @@ create table if not exists pi_soul_history (
 3. **简报**：新增 `brief` 提示词场景（无工具、不加载 Jev，固定规则 + 运行时上下文 + Soul 全文）；TD-6 的简报模块落地后直接使用。
 4. **通知**：`notificationPresentation` 不再读 persona；`communication_style`、`verbosity` 固定为默认值，措辞偏好由通知会话系统提示词里的 Soul 全文提供。显示名优先取 Soul"它是谁 · 名字"（与默认名"玄武"不同时），否则沿用 supervisor 名称规则。
 5. **`chat.language_mode` 的入口**：`GET/PUT /api/i18n` 增加 `chat_language_mode`（`system` / `follow_user`）。迁移规则：persona `enabled = 1` 且 `language_mode = follow_user` 才是 `follow_user`，与迁移前行为一致。
-6. **全新安装**：迁移时还没有 persona 行，不写 `pi_soul`；读取返回默认模板、`revision = 0`、`is_default = true`，第一次保存用 `expected_revision = 0`。
-7. **兼容窗**：`GET /api/pi/supervisor` 的 `persona` 带 `deprecated: true`、`replaced_by: "/api/pi/soul"`；`PATCH /api/pi/supervisor` 带 `persona` 返回 410（不带时照常改 supervisor）。`/api/pi/supervisor/runtime-prompt` 的 `persona_*` 摘要字段换成 `soul_*`（只给 revision、长度、两节是否取到，不回显正文）。`personaPrompt.ts` 已无引用，按第 7 节删除门禁再删。
+6. **全新安装**：没有 persona 行（U6 起启动时也不再补），不写 `pi_soul`；读取返回默认模板、`revision = 0`、`is_default = true`，第一次保存用 `expected_revision = 0`。
+7. **persona 接口**：`PATCH /api/pi/supervisor` 带 `persona` 返回 410（不带时照常改 supervisor）；`GET` 不再返回 `persona`（U6）。`/api/pi/supervisor/runtime-prompt` 的 `persona_*` 摘要字段换成 `soul_*`（只给 revision、长度、两节是否取到，不回显正文）。
 8. **提示词体积基线**：固定开销预算不计 Soul 段（用户内容，另有 10,000 字上限），快照里单列 `soul_estimated_tokens`。
+9. **前端（U5）**：`frontend/src/pages/soul/`。Soul 放在"设置 · AI 连接"玄武助手面板之下（TD-5）；左侧等宽原文编辑器，右侧"Pi 实际看到的"——无未保存修改时显示后端返回的 `compiled`，有草稿时用前端同规则（`soulCompile.js`，与后端用例对齐）实时预览并标"保存后生效"；分拣两节单独一块，标题缺失时提示。保存带 revision，409 时加载最新版本并保留草稿供恢复；历史版本首次展开才读取，有未保存草稿时禁用回滚。导出由页面用已保存内容直接生成 Markdown 文件（与 `GET /api/pi/soul/export` 内容相同）。`chat.language_mode` 在"偏好"的"对话回复语言"里设置。
 
 ## 11. 待决
 

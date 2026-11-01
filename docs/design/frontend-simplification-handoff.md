@@ -25,7 +25,7 @@
 3. 任务列表行按钮和看板拖拽共用 `frontend/src/pages/work/workActions.js`。
 4. 设置路由映射在 `frontend/src/pages/settingsNavigation.js`。旧 section（`supervisor`、`code-agents`、`integrations`、`permissions`、`policies`、`diagnostics`、`skills`、`memory`、`activity`）必须继续落到正确位置。
 5. 只改界面，不改接口语义：
-   - `PersonaSettingsPanel` 是 persona 唯一的保存者，其他面板保存时不得携带 `persona` 字段。
+   - persona 已由 Soul 替代并删除（TD-7）；`SoulSettingsPanel` 是 Soul 唯一的保存者，助手面板保存时不得携带 `persona` 字段（后端返回 410）。
    - `RunnerSettingsPanel` 只 PUT `{max_parallel_projects}`。
    - 删除某个输入框的 UI 时，保存请求里要**原样带回原值**，不能变成空值或默认值。
 6. 删除面板前先确认它的功能有了新位置。“删掉即精简”是错的。

@@ -3,7 +3,6 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { buildRunnerPaths } from "../config/paths.ts";
 import { ensureDefaultPiAgent } from "./defaultPiAgent.ts";
-import { ensureDefaultPiPersona } from "./defaultPiPersona.ts";
 import { runMigrations } from "./migrations.ts";
 import { ISSUE_EVENT_QUERY_INDEX_NAMES } from "./schema/075_issue_event_query_indexes.ts";
 import { GUARDIAN_INBOX_ACTIVE_INDEX } from "./schema/094_guardian_inbox_active_index.ts";
@@ -57,7 +56,6 @@ export async function openDatabase(options: OpenDatabaseOptions = {}): Promise<R
       runMigrations(sqlite);
       assertRuntimeSchema(sqlite);
       ensureDefaultPiAgent({ readonly: false, sqlite });
-      ensureDefaultPiPersona({ readonly: false, sqlite });
       configureWalConnection(sqlite);
       refreshQueryPlannerStatistics(sqlite, 0x10002);
     }

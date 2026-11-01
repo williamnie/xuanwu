@@ -11,13 +11,6 @@ export const DEFAULT_PI_AGENT_FORM = {
   instructions: '先回答用户真正关心的问题，再补必要理由；说人话，避免不必要的内部术语和流程播报。',
   modelId: 'gpt-5.4',
   modelProvider: 'openai',
-  personaCommunicationStyle: '',
-  personaDirty: false,
-  personaEnabled: false,
-  personaLanguageMode: 'system',
-  personaPersonality: '',
-  personaRevision: 0,
-  personaVerbosity: 'adaptive',
   thinkingLevel: 'medium',
   userAgent: ''
 };
@@ -70,16 +63,6 @@ export function defaultBaseURL(api) {
   return 'https://api.openai.com/v1';
 }
 
-export function personaDraft(form) {
-  return {
-    personaCommunicationStyle: form.personaCommunicationStyle,
-    personaEnabled: form.personaEnabled,
-    personaLanguageMode: form.personaLanguageMode,
-    personaPersonality: form.personaPersonality,
-    personaVerbosity: form.personaVerbosity
-  };
-}
-
 export function providerPayload(form) {
   return {
     api: form.api.trim(),
@@ -98,15 +81,7 @@ export function supervisorPayload(form) {
     model_id: form.modelId.trim(),
     thinking_level: form.thinkingLevel,
     instructions: form.instructions,
-    enabled: form.enabled,
-    ...(form.personaDirty ? { persona: {
-      expected_revision: form.personaRevision,
-      enabled: form.personaEnabled,
-      personality: form.personaPersonality,
-      communication_style: form.personaCommunicationStyle,
-      verbosity: form.personaVerbosity,
-      language_mode: form.personaLanguageMode
-    } } : {})
+    enabled: form.enabled
   };
 }
 
@@ -124,14 +99,7 @@ export function formFromState(supervisor, providers) {
     instructions: normalizedInstructions(supervisor.instructions),
     modelId: supervisor.model_id || provider?.models?.[0] || DEFAULT_PI_AGENT_FORM.modelId,
     modelProvider: supervisor.model_provider || DEFAULT_PI_AGENT_FORM.modelProvider,
-    personaCommunicationStyle: supervisor.persona?.communication_style || '',
-    personaDirty: false,
-    personaEnabled: supervisor.persona?.enabled === 1,
-    personaLanguageMode: supervisor.persona?.language_mode || 'system',
-    personaPersonality: supervisor.persona?.personality || '',
-    personaRevision: Number.isInteger(supervisor.persona?.revision) ? supervisor.persona.revision : 0,
-    personaVerbosity: supervisor.persona?.verbosity || 'adaptive',
-    thinkingLevel: supervisor.thinking_level || DEFAULT_PI_AGENT_FORM.thinkingLevel,
+                  thinkingLevel: supervisor.thinking_level || DEFAULT_PI_AGENT_FORM.thinkingLevel,
     userAgent: provider?.user_agent || ''
   };
 }

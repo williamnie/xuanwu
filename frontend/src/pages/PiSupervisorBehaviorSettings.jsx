@@ -8,7 +8,7 @@ export function SupervisorBehaviorSettings({ state }) {
     <>
       <AppliedModelSummary state={state} />
       <SupervisorSettingsGrid state={state} />
-      <details className="persona-settings-disclosure supervisor-more-options">
+      <details className="settings-more-disclosure supervisor-more-options">
         <summary><span><strong>更多选项</strong><small>给玄武的长期说明</small></span></summary>
         <Field label="给玄武的长期说明">
           <textarea className="form-control" rows={4} value={state.form.instructions} onChange={(event) => state.updateField('instructions', event.target.value)} />
@@ -56,7 +56,7 @@ function SaveRow({ onSave, saving, disabled }) {
   return (
     <div className="supervisor-save-row">
       <button className="btn btn-secondary" onClick={onSave} disabled={saving || disabled} type="button">{saving ? <Loader2 size={14} className="spin-animation" /> : <Save size={14} />} 保存运行偏好</button>
-      <span>保存名称、思考强度与长期说明，不会改写上方连接凭据；表达风格在“通用”中单独保存。</span>
+      <span>保存名称、思考强度与长期说明，不会改写上方连接凭据；名字、性格和口吻在下方 Soul 中填写。</span>
     </div>
   );
 }

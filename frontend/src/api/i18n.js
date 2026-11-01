@@ -6,4 +6,9 @@ export const i18nApi = {
     method: 'PUT',
     body: JSON.stringify({ language }),
   }),
+  // TD-7：对话回复是否跟随用户消息的语言（原 persona.language_mode）。
+  setChatLanguageMode: (mode) => request('/api/i18n', {
+    method: 'PUT',
+    body: JSON.stringify({ chat_language_mode: mode }),
+  }),
 };

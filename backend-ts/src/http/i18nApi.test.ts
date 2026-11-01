@@ -6,7 +6,6 @@ import { openDatabase } from "../db/database.ts";
 import { buildPiRuntimeSystemPrompt } from "./pi/piRuntimePrompt.ts";
 import { createDefaultRouter } from "./server.ts";
 import { inferAppLanguageFromText } from "../i18n/language.ts";
-import { updatePiPersona } from "../db/repositories/pi.ts";
 import { conversationOutputLanguage } from "./pi/piConversationApi.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
 
@@ -82,10 +81,7 @@ describe("i18n API", () => {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ language: "en-US" })
       }));
-      // TD-7：persona 的 language_mode 不再生效，改由系统设置 chat.language_mode 决定。
-      updatePiPersona(database, { enabled: 1, expected_revision: 0, language_mode: "follow_user" }, {
-        actor: "test", reason: "conversation language", requestedAt: new Date().toISOString()
-      });
+      // TD-7：由系统设置 chat.language_mode 决定，默认跟随系统语言。
       expect(conversationOutputLanguage(database, undefined, "帮我看看这个任务")).toBeUndefined();
       const mode = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
         method: "PUT",

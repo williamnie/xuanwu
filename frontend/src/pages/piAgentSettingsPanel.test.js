@@ -35,23 +35,20 @@ test('Supervisor settings drop the read-only prompt summary and keep instruction
   assert.doesNotMatch(panelSource, /window\.confirm|window\.alert/);
 });
 
-test('Persona is edited in General by its own panel with its own revisioned save', () => {
-  const personaSource = readFileSync(new URL('./PersonaSettingsPanel.jsx', import.meta.url), 'utf8');
-  const personaModel = readFileSync(new URL('./personaSettingsModel.js', import.meta.url), 'utf8');
+test('Soul replaces Persona: its own revisioned panel in AI settings, no persona fields left in assistant saves', () => {
+  const soulSource = readFileSync(new URL('./soul/SoulSettingsPanel.jsx', import.meta.url), 'utf8');
+  const soulApiSource = readFileSync(new URL('../api/soul.js', import.meta.url), 'utf8');
   const sections = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
-  assert.match(sections, /<PersonaSettingsPanel \/>/);
-  assert.match(personaSource, /对话与通知的表达风格/);
-  assert.match(personaSource, /不改变通知是否发送/);
-  assert.match(personaSource, /assistantApi\.updatePiSupervisor\(personaPatchPayload\(form\)\)/);
-  assert.match(personaModel, /expected_revision: form\.revision/);
-  assert.match(personaSource, /saveError\?\.status === 409/);
-  assert.match(personaSource, /配置已被更新/);
-  assert.match(personaSource, /恢复本地草稿/);
-  assert.match(personaSource, /使用最新版本/);
-  assert.doesNotMatch(personaSource, /window\.confirm|window\.alert/);
-  // 助手面板不再编辑 persona，因此它的保存不会带上 persona、也不会覆盖“通用”里的草稿。
-  assert.doesNotMatch(panelSource, /ChatPersonaSettings|personaPersonality/);
-  assert.match(stateSource, /form\.personaDirty \? \{ persona:/);
+  assert.match(sections, /<PiAgentSettingsPanel \/>\n\s*<SoulSettingsPanel \/>/);
+  assert.match(sections, /<ChatLanguageModeCard \/>/);
+  assert.doesNotMatch(sections, /PersonaSettingsPanel/);
+  assert.match(soulApiSource, /expected_revision: expectedRevision/);
+  assert.match(soulSource, /soulApi\.save\(draft, saved\.revision\)/);
+  assert.match(soulSource, /saveError\?\.status === 409/);
+  assert.match(soulSource, /恢复我的草稿/);
+  assert.match(soulSource, /使用最新版本/);
+  assert.doesNotMatch(soulSource, /window\.confirm|window\.alert/);
+  assert.doesNotMatch(panelSource + stateSource, /persona/i);
 });
 
 test('Xuanwu Supervisor Settings exposes OpenAI Codex OAuth as an optional shortcut', () => {

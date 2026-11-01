@@ -11,7 +11,7 @@ import { insertProject } from "../../testing/harness.ts";
 import { configureFauxAgent, writeFauxModelsConfig } from "../../testing/fauxPi.ts";
 import type { TestFixture } from "./piRuntimeSmoke.testFixture.ts";
 
-export function registerKeepsPersonaFinalInControlledCases(testScope: TestFixture) {
+export function registerKeepsSoulFinalInControlledCases(testScope: TestFixture) {
   const { openFixtureDatabase, fauxPi, SMOKE_PROVIDER, EXECUTABLE, runnerChat, collectEventTypes, agentRecord, projectRecord } = testScope;
   test("keeps Soul final in controlled Chat runtime and strips it plus optional resources from internal profiles", async () => {
       const database = await openFixtureDatabase();

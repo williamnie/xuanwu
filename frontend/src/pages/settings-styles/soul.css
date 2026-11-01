@@ -1,0 +1,35 @@
+/* TD-7 / TD-5：Soul 编辑页。细线分割、等宽原文与预览，不用色块堆叠。 */
+.soul-settings-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: grid; gap: var(--space-3); padding: var(--space-4-5); }
+.soul-settings-panel .settings-product-header { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.soul-settings-panel .settings-product-header h3 { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.soul-boundary-notice { border-left: 2px solid var(--primary); color: var(--text-secondary); font-size: var(--text-xs); margin: 0; padding: var(--space-1-5) var(--space-2); }
+.soul-editor-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.soul-pane { display: grid; gap: var(--space-1-5); grid-template-rows: auto 1fr; min-width: 0; }
+.soul-pane__head { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.soul-count { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.soul-count--over { color: var(--error); }
+.soul-editor { font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; min-height: 420px; resize: vertical; }
+.soul-preview { background: var(--control-bg); border: 1px solid var(--border-color); border-radius: var(--radius-sm); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.6; margin: 0; max-height: 520px; overflow: auto; padding: var(--space-2-5) var(--space-3); white-space: pre-wrap; word-break: break-word; }
+.soul-preview--compact { max-height: 240px; }
+.soul-empty { color: var(--text-muted); font-size: var(--text-xs); margin: 0; }
+.soul-warning { border-left: 2px solid var(--warning); color: var(--text-secondary); font-size: var(--text-xs); margin: 0; padding: var(--space-1) var(--space-2); }
+.soul-conflict-notice { border-left: 2px solid var(--warning); color: var(--text-secondary); display: grid; font-size: var(--text-xs); gap: var(--space-1-5); padding: var(--space-2) var(--space-2-5); }
+.soul-conflict-notice > strong { color: var(--text-primary); }
+.soul-conflict-notice summary { cursor: pointer; }
+.soul-conflict-notice pre { font-family: var(--font-mono); max-height: 180px; overflow: auto; white-space: pre-wrap; }
+.soul-conflict-notice > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.soul-save-row { align-items: center; border-top: 1px solid var(--border-color); display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-3); }
+.soul-save-row > span { color: var(--text-muted); font-size: var(--text-sm); margin-right: auto; }
+.soul-history summary strong { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.soul-history__list { display: grid; gap: var(--space-1-5); list-style: none; margin: 0; padding: var(--space-2) 0; }
+.soul-history__list > li { border-bottom: 1px solid var(--border-light); display: grid; gap: var(--space-1-5); padding-bottom: var(--space-1-5); }
+.soul-history__row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.soul-history__row time { color: var(--text-muted); font-size: var(--text-xs); }
+.soul-history__actor { color: var(--text-secondary); font-size: var(--text-xs); margin-right: auto; }
+.soul-history .btn { font-size: var(--text-xs); min-height: 28px; padding: 0 var(--space-2-5); }
+
+@media (max-width: 760px) {
+  .soul-editor-grid { grid-template-columns: 1fr; }
+  .soul-editor { min-height: 320px; }
+  .soul-save-row > span { flex-basis: 100%; }
+}

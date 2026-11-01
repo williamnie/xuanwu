@@ -590,7 +590,7 @@
     },
     {
       "file": "pages/Settings.css",
-      "selector": ".persona-settings-panel",
+      "selector": ".soul-settings-panel",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset."
     },
@@ -1361,7 +1361,7 @@
     },
     {
       "file": "pages/PiAgentSettingsPanel.css",
-      "selector": ".persona-settings-disclosure > summary span, .prompt-debug-disclosure > summary span",
+      "selector": ".settings-more-disclosure > summary span, .prompt-debug-disclosure > summary span",
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."

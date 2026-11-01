@@ -11,7 +11,8 @@ import ExecutionPresetsPanel from './ExecutionPresetsPanel';
 import RemoteAccessTokenPanel from './RemoteAccessTokenPanel';
 import RemoteNodesPanel from './RemoteNodesPanel';
 import PiAgentSettingsPanel from './PiAgentSettingsPanel';
-import PersonaSettingsPanel from './PersonaSettingsPanel';
+import SoulSettingsPanel from './soul/SoulSettingsPanel.jsx';
+import ChatLanguageModeCard from './ChatLanguageModeCard.jsx';
 import PiMcpManagementPanel from './PiMcpManagementPanel';
 import CodeAgentsPanel from './CodeAgentsPanel';
 import ConnectorDiagnosticsPanel from './ConnectorDiagnosticsPanel';
@@ -51,12 +52,13 @@ export default function SettingsTabContent({ activeTab, advancedSection, navigat
   );
 }
 
-// 编程工具与玄武助手合并为一个分区；表达风格已移到“通用”，由独立面板单独保存。
+// 编程工具、玄武助手与 Soul（TD-5：Soul 子区块替代 persona，独立保存、带 revision）。
 function AiConnectionsTab() {
   return (
     <div className="settings-ai-page">
       <CodeAgentsPanel />
       <PiAgentSettingsPanel />
+      <SoulSettingsPanel />
     </div>
   );
 }
@@ -123,8 +125,8 @@ function PreferencesTab({ theme, toggleTheme }) {
   return (
     <div className="settings-preferences">
       <LanguageCard />
+      <ChatLanguageModeCard />
       <ThemeCard theme={theme} toggleTheme={toggleTheme} />
-      <PersonaSettingsPanel />
       <ReleaseUpdatePanel />
     </div>
   );
