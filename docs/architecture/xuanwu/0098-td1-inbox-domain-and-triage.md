@@ -428,6 +428,15 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 是否值得开，看回放里 `shadow` 的数据。
 
+**实现补充（S8，2026-11-01）**：
+
+- ADR-0097 的 `jev_classify_report` 只问报告意图 / 信息完整性 / 消息类型，没有"闲聊"类别。因此在同一个技能脚本（`skills/jev-assist/scripts/server.mjs`）里加了宿主专用工具 `jev_classify_chat`：一个问题 `chat_kind`（chitchat / notification / request / other），返回完整概率分布，是否跳过由宿主决定。凭据、模型、超时沿用 Jev 设置；该工具不注册给 Agent（`jevMcpServer` 的工具列表不变）。
+- `triagePrefilter.ts` 的运行时分类器 `createJevChatClassifier` 要求 Jev 已启用且有凭据，但不检查 Agent 的 scope：是否外发由 Inbox 预分类模式单独决定（默认 `off`）。每次调用写 `optional_skill.called` 审计（`source=inbox_prefilter`，只记输入哈希）。
+- 发给 Jev 的只有段内他人消息（脱敏，正文上限 12000 字，超出保留最近部分），不含本人消息和上文。
+- 跳过条件：`skip` 模式、拿到分类、`chat_kind=chitchat` 且 chitchat 概率 ≥ 阈值（默认 0.9）。跳过时整段一个 `ignore` 结论，run 状态 `skipped`，`model` 为空。
+- `prefilter_json` 字段：`mode`、`status`（off / observed / unavailable / error）、`skip`、`threshold`、`kind`、`chitchat`、`reason`、`model`、`input_sha256`、`message_count`、`duration_ms`；不含原文。模式为 `off` 时保持 `{}`。
+- 模式与阈值通过 `TriageRunnerOptions.prefilter` 传入；`parseInboxPrefilterConfig` 解析设置值（非法值回落 `off`）。分拣调度尚未挂到运行时，设置项的落盘位置与"打开前提示"的界面随 TD-5 一起接。
+
 ## 10. 评测
 
 ### 10.1 回放数据
@@ -489,6 +498,15 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 按"来源 + 会话 / 人 + 结论"汇总，TD-3 以后用它决定是否建议放开某一类。
 - 也可以在回放中离线跑：朱雀数据里有 51 条被本人在 15 分钟内回复。
 
+**实现补充（S8，2026-11-01）**：
+
+- 表 `inbox_reply_shadow`（迁移 `099_inbox_reply_shadow`）：每个 `applied` / `skipped` 的分拣 run 一行（`triage_run_id` 唯一）。列：`decision_id`（有回复草稿时取草稿结论，否则取覆盖段内最后一条他人消息的结论）、`conclusion`、`proposal_id`、`draft`、`draft_at`、`anchor_event_id` / `anchor_at`（段内最后一条他人消息）、`self_event_id` / `self_reply_at`、`outcome`、`judge_status` / `judge_model` / `judge_json`、`user_handling`、`person_key`（主结论只涉及一个对方时填写）。
+- 窗口按消息时间计：`anchor_at` 之后 30 分钟内同会话的第一条本人消息。这样实时与回放（虚拟时钟）口径一致。
+- 确定性结果 `outcome`：`both_replied`（有草稿、本人回了）/ `draft_unneeded`（有草稿、本人没回）/ `missed_reply`（无草稿、本人回了）/ `both_silent`；窗口未到且没看到本人消息时为 `pending`。设计只要求"出现本人消息时比对"，实现把窗口到期没回复的情况也记下来，否则"该不该回"只能统计一半。
+- 只有 `both_replied` 才调用一次小模型（`ReplyShadowJudge`，`createModelReplyShadowJudge` 可包装 `createPiTriageModel` 并选小模型），输出 `intent`（same / partial / different）和 `fact_conflict`。判断失败记 `judge_status=failed`，不影响确定性结果；未注入判断器记 `skipped`。
+- `user_handling`：本人回复是代发回声（`origin=xuanwu_sent`）时按文本相似度判 `sent_as_is` / `minor_edit`（字符二元组 Dice ≥ 0.8）/ `major_edit`；提案被拒为 `discarded`；其余 `unhandled`。审批与编辑流程可以用 `setReplyShadowHandling` 直接覆盖。
+- 入口：`scanReplyShadows(db, { now, judge })` 幂等，先登记新 run 再结算；`summarizeReplyShadows` 按"来源 + 会话 + 人 + 结论"汇总。和分拣调度一样，周期调用暂未挂到运行时。
+
 ## 11. 模块与接口
 
 ### 11.1 新模块（`backend-ts/src/pi/inbox/`）
@@ -517,6 +535,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | `pi/intake/contextBundleBuilder.ts` | 6.2 修复 |
 | `pi/intake/eventRouter.ts` | Inbox 来源不走 `routeRawEventToIntake`；`resolveSourcePolicy` 对 Inbox 来源强制 `draft_only` |
 | `db/schema/` | 新迁移：`inbox_chats`、`inbox_people`、`inbox_triage_runs`、`inbox_decisions`、`inbox_reply_shadow`；`external_events` 加列 |
+| `skills/jev-assist/scripts/server.mjs` | 增加宿主专用工具 `jev_classify_chat`（第 9 节实现补充） |
 | `pi/memory/inferredMemory.ts`（TD-4 新建） | 分拣的记忆写入入口；不经 `createMemoryFromAction` |
 | `attention_inbox_items` 的读写方 | 支持 `kind='todo'` 的状态流转 |
 
@@ -576,7 +595,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | S5 | 提示词、schema、runner、apply；分拣规则 | 覆盖率 100%；校验分支全部有单测 | S4 |
 | S6 | 回放评测与静默窗扫描 | 达到 10.3 门禁；回填 5.4 参数 | S5 |
 | S7 | HTTP 接口（已实现，2026-11-01） | 接口测试 | S5 |
-| S8 | Jev shadow、回复影子评测 | 回放中产出 shadow 数据 | S5 |
+| S8 | Jev shadow、回复影子评测（已实现，2026-11-01；回放数据待 S6 一起跑） | 回放中产出 shadow 数据 | S5 |
 
 S1 可以立刻开始。S2 的标注需要用户参与，是关键路径。S3 起与 TD-2 并行：TD-2 完成前，事件只来自回放；TD-2 完成后接实时插件。
 

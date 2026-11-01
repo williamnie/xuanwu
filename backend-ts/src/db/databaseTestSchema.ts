@@ -12,7 +12,7 @@ export const TABLES = words(`
   event_summary_projection_switch event_summary_projection_types external_events external_links
   feishu_conversation_state feishu_project_selections git_repo_mapping_events git_repo_mappings github_issue_cases
   im_context_cursors im_context_event_bindings im_context_rollovers im_conversation_state im_interaction_bindings
-  im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
+  im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_reply_shadow inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
   nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations
   pi_conversations pi_delegations pi_guardian_alerts pi_guardian_decisions pi_guardian_event_inbox
   pi_guardian_watchdog_status pi_heartbeat_controls pi_heartbeat_events pi_heartbeat_runs
@@ -53,7 +53,7 @@ export const MIGRATIONS = words(`
   086_github_issue_cases 087_pi_memory_history 088_pi_memory_reflections 089_runtime_activity_indexes
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
-  098_source_plugin_delivery
+  098_source_plugin_delivery 099_inbox_reply_shadow
 `);
 
 export const COLUMNS: Record<string, string[]> = {

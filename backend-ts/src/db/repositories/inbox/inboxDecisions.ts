@@ -53,6 +53,13 @@ export function listInboxDecisions(db: RunnerDatabase, inboxChatId: number, limi
   ).all(inboxChatId, limit).map(mapInboxDecision);
 }
 
+/** 某次分拣 run 产生的结论，按 id 升序。 */
+export function listInboxDecisionsByRun(db: RunnerDatabase, triageRunId: number): InboxDecisionRecord[] {
+  return db.sqlite.query<Record<string, unknown>, [number]>(
+    "select * from inbox_decisions where triage_run_id=? order by id"
+  ).all(triageRunId).map(mapInboxDecision);
+}
+
 function mapInboxDecision(row: Record<string, unknown>): InboxDecisionRecord {
   return {
     id: Number(row.id),

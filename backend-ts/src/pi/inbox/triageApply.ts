@@ -73,7 +73,8 @@ export type TriagePlan = {
   decisions: PlannedDecision[];
   /** 校验中发生的修正，写进 run.output_json 便于审计与评测 */
   notes: string[];
-  status: "applied" | "invalid";
+  /** skipped：Jev 预分类判为闲聊，整段 ignore，未调用分拣模型（TD-1 第 9 节） */
+  status: "applied" | "invalid" | "skipped";
 };
 
 type PlanContext = Pick<TriageContext, "triage_refs" | "segment">;
@@ -129,6 +130,20 @@ export function planTriageDecisions(
   decisions = mergeOverflow(decisions, (decision) => ACTIONABLE.has(decision.conclusion), TRIAGE_PROPOSAL_LIMIT, "proposal_limit", notes, make);
   capMemories(decisions, notes);
   return finish({ decisions, notes, status: "applied" }, messages, options.truncatedCount ?? 0);
+}
+
+/** TD-1 第 9 节 skip 模式：整段一个 ignore 结论，reason=prefilter_chitchat。 */
+export function planPrefilterSkip(
+  context: PlanContext, options: { chitchat: number; reason: string; truncatedCount?: number }
+): TriagePlan {
+  const messages = new Map(context.segment.map((item) => [item.ref, item]));
+  const refs = [...context.triage_refs];
+  const decisions: PlannedDecision[] = refs.length ? [{
+    conclusion: "ignore", refs, event_ids: refs.map((ref) => messages.get(ref)?.event_id ?? Number(ref.slice(1))),
+    reason: options.reason, purpose: "", risk: "low", confidence: clamp01(options.chitchat), memories: []
+  }] : [];
+  return finish({ decisions, notes: [`prefilter: chitchat=${options.chitchat}; triage model skipped`], status: "skipped" },
+    messages, options.truncatedCount ?? 0);
 }
 
 function normalizeDecision(planned: PlannedDecision, source: TriageOutputDecision, index: number, notes: string[]): PlannedDecision {

@@ -11,9 +11,10 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { InboxTriageHandler, InboxTriageJob, InboxTriageOutcome } from "./inboxScheduler.ts";
-import { applyTriageDecisions, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
+import { applyTriageDecisions, planPrefilterSkip, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
 import { buildTriageContext, saveTriageContextSnapshot, type TriageContextOptions, type TriageSelfProfile } from "./triageContext.ts";
 import { triagePromptVersion, triageSystemPrompt } from "./triagePrompt.ts";
+import { PREFILTER_SKIP_REASON, runTriagePrefilter, type InboxPrefilterOptions, type InboxPrefilterResult } from "./triagePrefilter.ts";
 import { readTriageRules } from "./triageRules.ts";
 import { parseTriageOutput, TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID, type TriageOutput } from "./triageSchema.ts";
 
@@ -57,6 +58,8 @@ export type TriageRunnerOptions = {
   budgets?: TriageContextOptions["budgets"];
   now?: () => Date;
   projectsRequiringConfirmation?: () => Iterable<string>;
+  /** TD-1 第 9 节 Jev 预分类；省略即 off */
+  prefilter?: InboxPrefilterOptions;
 };
 
 export type TriageRunResult = InboxTriageOutcome & { runId?: number; plan?: TriagePlan };
@@ -78,6 +81,35 @@ export async function runInboxTriage(
     first_event_id: job.events[0]?.id ?? job.pendingEventIds[0] ?? 0, last_event_id: job.cutoffEventId,
     trigger: job.trigger, prompt_version: promptVersion
   }, clock());
+
+  let prefilter: InboxPrefilterResult;
+  try {
+    prefilter = await runTriagePrefilter(job.chat, context.segment, options.prefilter, signal);
+  } catch (error) {
+    // 只有中断会走到这里：预分类本身的错误一律放行。
+    const message = error instanceof Error ? error.message : String(error);
+    updateInboxTriageRun(db, run.id, { status: "failed", error: redactSensitiveText(`interrupted: ${message}`) }, clock());
+    throw error;
+  }
+  if (prefilter.mode !== "off") {
+    updateInboxTriageRun(db, run.id, { prefilter_json: JSON.stringify(prefilter) }, clock());
+  }
+  if (prefilter.skip) {
+    const plan = planPrefilterSkip(context, {
+      chitchat: prefilter.chitchat ?? 0, reason: PREFILTER_SKIP_REASON, truncatedCount: job.truncatedEventIds.length
+    });
+    try {
+      applyTriageDecisions(db, {
+        job, context, runId: run.id, bundleId: bundle.id, plan, now: clock(),
+        runPatch: { output_json: JSON.stringify({ output: null, notes: plan.notes }) }
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      updateInboxTriageRun(db, run.id, { status: "failed", error: redactSensitiveText(`apply failed: ${message}`) }, clock());
+      return { status: "failed", error: message, runId: run.id, plan };
+    }
+    return { status: "applied", runId: run.id, plan };
+  }
 
   const usage = { model: "", input_tokens: 0, output_tokens: 0 };
   const raw: unknown[] = [];

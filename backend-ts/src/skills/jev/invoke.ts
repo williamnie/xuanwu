@@ -103,7 +103,7 @@ function stillAllowed(request: JevInvocation, fingerprint: string): boolean {
   const latest = readJevConfig(request.db);
   return !latest.diagnostic && JSON.stringify(latest.config) === fingerprint && jevAllowed(request.db, request.context ?? {}, latest.config);
 }
-async function resolveJevCredential(db: RunnerDatabase, config: JevSkillConfig): Promise<string> {
+export async function resolveJevCredential(db: RunnerDatabase, config: JevSkillConfig): Promise<string> {
   if (!config.apiKeyEnvFile) return config.apiKeyRef ? resolveSecretLocator(createSecretService({ stateDir: jevStateDirectory(db) }), config.apiKeyRef) : "";
   const metadata = await stat(config.apiKeyEnvFile);
   if (!metadata.isFile() || metadata.size > 65536 || (metadata.mode & 0o077) !== 0) throw new Error("unsafe_credential_file");

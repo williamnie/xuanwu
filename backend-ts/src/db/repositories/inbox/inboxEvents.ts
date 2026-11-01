@@ -111,6 +111,29 @@ export function listInboxChatMessages(
 }
 
 /** 会话内最大事件 id；调度器领取时以它作为本次分拣的截止点。 */
+/** 会话内 id 大于 `afterId` 的第一条本人消息（TD-1 10.4 影子评测用）。 */
+export function firstSelfInboxMessageAfter(db: RunnerDatabase, inboxChatId: number, afterId: number): InboxMessageRow | null {
+  return listInboxChatMessagesWhere(db, inboxChatId, "id>? and is_self=1", [afterId], 1)[0] ?? null;
+}
+
+/** 按 id 读会话内的消息（不含 dropped）。 */
+export function getInboxChatMessagesByIds(db: RunnerDatabase, inboxChatId: number, ids: number[]): InboxMessageRow[] {
+  const valid = ids.filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (valid.length === 0) return [];
+  return listInboxChatMessagesWhere(db, inboxChatId, `id in (${valid.map(() => "?").join(",")})`, valid, valid.length);
+}
+
+function listInboxChatMessagesWhere(db: RunnerDatabase, inboxChatId: number, clause: string, args: number[], limit: number): InboxMessageRow[] {
+  return db.sqlite.query<Record<string, unknown>, number[]>(
+    `select id, inbox_chat_id, sender_key, is_self, inbox_status, inbox_decision_id, occurred_at, content, actor, origin
+     from external_events where inbox_chat_id=? and inbox_status<>'dropped' and ${clause} order by id limit ${Math.max(1, Math.floor(limit))}`
+  ).all(inboxChatId, ...args).map((row) => ({
+    ...mapInboxEvent(row),
+    actor: String(row.actor ?? ""),
+    origin: (row.origin === "history" || row.origin === "xuanwu_sent" ? row.origin : "") as InboxEventOrigin
+  }));
+}
+
 export function maxInboxChatEventId(db: RunnerDatabase, inboxChatId: number): number {
   return db.sqlite.query<{ id: number | null }, [number]>(
     "select max(id) as id from external_events where inbox_chat_id=?"

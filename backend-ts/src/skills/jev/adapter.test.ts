@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 // 独立技能脚本与发布包共享源码，无需宿主 TypeScript 或 SDK 依赖。
 // @ts-expect-error Plain-JS optional skill package has no TypeScript declaration.
-import { classifyReport, handleRpc, INPUT_SCHEMA } from "../../../../skills/jev-assist/scripts/server.mjs";
+import { classifyChat, classifyReport, handleRpc, INPUT_SCHEMA } from "../../../../skills/jev-assist/scripts/server.mjs";
 import { JEV_INPUT_SCHEMA } from "./registry.ts";
 
 const input = { title: "错误报告", body: "打开页面报错，应该显示列表。" };
@@ -63,6 +63,23 @@ test("MCP tools/list uses the same bounded schema as the host and produces a rea
   });
   expect(response.result.structuredContent).toMatchObject({ status: "observed", reason: "advisory" });
   expect(response.result.isError).not.toBe(true);
+});
+
+test("host-only chat classifier returns the validated chitchat distribution regardless of mode, and is listed but separate", async () => {
+  const chat = { model: "jev-1.13.0", answers: { chat_kind: { type: "choice", choice: "chitchat", confidence: 0.6,
+    probabilities: { chitchat: 0.6, notification: 0.2, request: 0.1, other: 0.1 } } } };
+  let sent = "";
+  const fetch = async (_url: string, init: RequestInit) => { sent = String(init.body); return Response.json(chat); };
+  const result = await classifyChat({ title: "chat segment", body: "哈哈" }, { ...base, mode: "shadow", fetch });
+  expect(result).toMatchObject({ status: "observed", reason: "observed", model: "jev-1.13.0", chat_kind: { choice: "chitchat", probabilities: { chitchat: 0.6 } } });
+  expect(JSON.parse(sent).questions).toHaveProperty("chat_kind");
+  expect(sent).not.toContain(base.key);
+  const bad = structuredClone(chat); bad.answers.chat_kind.choice = "spam";
+  expect(await classifyChat({ title: "t", body: "b" }, { ...base, fetch: async () => Response.json(bad) })).toMatchObject({ status: "unavailable", reason: "invalid_response" });
+  const listed = await handleRpc({ id: 3, method: "tools/list" }, base);
+  expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["jev_classify_report", "jev_classify_chat"]);
+  const called = await handleRpc({ id: 4, method: "tools/call", params: { name: "jev_classify_chat", arguments: { title: "t", body: "b" } } }, { ...base, fetch: async () => Response.json(chat) });
+  expect(called.result.structuredContent).toMatchObject({ status: "observed", chat_kind: { choice: "chitchat" } });
 });
 
 test("standalone node MCP package runs without host modules or credentials", async () => {
