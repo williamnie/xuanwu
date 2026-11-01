@@ -1,0 +1,189 @@
+/**
+ * 钉钉插件进程测试：用假 dws（shell 脚本，构造的输出）驱动 run.ts / history.ts / send.ts，
+ * 经玄武宿主（SourcePluginRuntime、LocalPluginHost）入库或分类。不调用真实 dws。
+ */
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runSend, type ActionCommand } from "../../src/integrations/sourcePlugins/pluginActions.ts";
+import { officialPluginsDir } from "../../src/integrations/sourcePlugins/pluginCatalog.ts";
+import { LocalPluginHost } from "../../src/integrations/sourcePlugins/localPluginHost.ts";
+import { SourcePluginRuntime } from "../../src/integrations/sourcePlugins/sourcePluginRuntime.ts";
+import { countRows, waitFor, withPluginEnv } from "../../src/integrations/sourcePlugins/sourcePluginTestSupport.ts";
+
+const SELF = "od-self";
+const T0 = 1793433600000; // 2026-10-31T08:00:00.000Z
+const PLUGIN_DIR = join(officialPluginsDir(), "dingtalk");
+
+let bin = "";
+let marks = "";
+let previousPath: string | undefined;
+
+/** dws event +listen-im 各订阅吐出的构造事件。 */
+const LISTEN: Record<string, unknown[]> = {
+  "all-direct": [
+    { type: "user_im_message_receive_single", message_id: "d1", conversation_id: "cid-direct-a", sender: "张三", sender_open_dingtalk_id: "od-zhang", content: "评审改到周五？", create_time: T0 },
+    { type: "user_im_message_receive_single", message_id: "d2", conversation_id: "cid-direct-a", sender: "我", sender_open_dingtalk_id: SELF, content: "可以", create_time: T0 + 60_000 },
+    { type: "user_im_message_receive_single", message_id: "d3", conversation_id: "cid-direct-b", sender: "我", sender_open_dingtalk_id: SELF, content: "合同发你了", create_time: T0 + 120_000 },
+    { type: "user_im_message_read", event_id: "r1", conversation_id: "cid-direct-a", reader_open_dingtalk_id: "od-zhang", create_time: T0 + 130_000 },
+    { type: "user_im_message_recall", message_id: "d1", conversation_id: "cid-direct-a", sender_open_dingtalk_id: "od-zhang", content: "评审改到周五？", create_time: T0 + 140_000 }
+  ],
+  "at-me": [
+    { type: "user_im_message_receive_group", message_id: "g1", conversation_id: "cid-group-1", conversation_title: "项目群", sender: "李四", sender_open_dingtalk_id: "od-li", content: "@我 报价呢", create_time: T0 + 180_000, quoted_message: { sender: "我", content: "在做了" } }
+  ]
+};
+
+const HISTORY_OUTPUT = { result: { messages: [
+  { messageId: "h2", sender: "张三", senderId: "od-zhang", text: "那就周五", createTime: T0 - 60_000 },
+  { messageId: "h1", sender: { name: "我" }, senderId: SELF, text: "评审能挪吗", createTime: T0 - 120_000 }
+] } };
+
+/** 假 dws：按子命令记参数、给构造输出；监听进程收到 SIGTERM 时记下自己的 kind（模拟取消订阅）。 */
+function writeFakeDws(): void {
+  const listenCases = Object.entries(LISTEN).map(([kind, events]) =>
+    `      ${kind}) printf '%s\\n' ${events.map((event) => `'${JSON.stringify(event)}'`).join(" ")} ;;`).join("\n");
+  const script = `#!/bin/sh
+case "$1 $2" in
+  "event +listen-im")
+    kind="$4"
+    trap 'echo "$kind" >> "${marks}/unsubscribed"; exit 0' TERM
+    case "$kind" in
+${listenCases}
+    esac
+    sleep 30 & wait
+    ;;
+  "chat +chat-messages")
+    printf '%s\\n' "$@" > "${marks}/history-args"
+    printf '%s' '${JSON.stringify(HISTORY_OUTPUT)}'
+    ;;
+  "chat message")
+    printf '%s\\n' "$@" > "${marks}/send-args"
+    case "$5" in
+      *SIGNAL*) kill -TERM $$ ;;
+      *FAIL*) echo "rejected" >&2; exit 4 ;;
+    esac
+    printf '{"result":{"messageId":"msg-sent-1"}}'
+    ;;
+  *) exit 0 ;;
+esac
+`;
+  writeFileSync(join(bin, "dws"), script);
+  chmodSync(join(bin, "dws"), 0o755);
+}
+
+beforeEach(() => {
+  bin = mkdtempSync(join(tmpdir(), "xuanwu-fake-dws-"));
+  marks = mkdtempSync(join(tmpdir(), "xuanwu-fake-dws-marks-"));
+  writeFakeDws();
+  previousPath = process.env.PATH;
+  process.env.PATH = `${bin}:${previousPath ?? ""}`;
+});
+
+afterEach(() => {
+  process.env.PATH = previousPath;
+  rmSync(bin, { recursive: true, force: true });
+  rmSync(marks, { recursive: true, force: true });
+});
+
+function lines(path: string): string[] {
+  return readFileSync(path, "utf8").trim().split("\n");
+}
+
+describe("dingtalk plugin via the host", () => {
+  test("stream: my direct messages land in the original conversation; read and recall are dropped; stop unsubscribes", async () => {
+    await withPluginEnv(async (env) => {
+      const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: officialPluginsDir(), origin: "catalog" }], log: () => {} });
+      await runtime.registry.install("dingtalk");
+      runtime.registry.updateSettings("dingtalk", { values: { DWS_SELF_ID: SELF } });
+      await runtime.enable("dingtalk");
+      await waitFor(() => countRows(env.db, "select count(*) n from external_events where source='dingtalk'") >= 4, 10_000, "dingtalk events");
+      await runtime.stop();
+
+      const chats = env.db.sqlite.query<{ chat_key: string; chat_type: string; label: string; reply_target_json: string }, []>(
+        "select chat_key, chat_type, label, reply_target_json from inbox_chats where source='dingtalk' order by chat_key"
+      ).all();
+      expect(chats.map((chat) => chat.chat_key)).toEqual(["cid-direct-a", "cid-direct-b", "cid-group-1"]);
+      expect(chats.some((chat) => chat.chat_key.includes(SELF))).toBe(false);
+      const directA = chats[0]!;
+      expect(directA).toMatchObject({ chat_type: "direct", label: "张三（单聊）" });
+      expect(JSON.parse(directA.reply_target_json)).toEqual({ chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" });
+      // Only my messages seen in this chat so far: no reply target yet (never my own ID).
+      expect(JSON.parse(chats[1]!.reply_target_json || "{}")).toEqual({});
+      expect(JSON.parse(chats[2]!.reply_target_json)).toEqual({ chat: "group", conversationId: "cid-group-1" });
+
+      const events = env.db.sqlite.query<{ external_id: string; chat_key: string; is_self: number; content: string }, []>(
+        `select e.external_id, c.chat_key, e.is_self, e.content from external_events e join inbox_chats c on c.id = e.inbox_chat_id
+         where e.source='dingtalk' order by e.external_id`
+      ).all();
+      expect(events.map((event) => [event.external_id, event.chat_key, event.is_self])).toEqual([
+        ["d1", "cid-direct-a", 0],
+        ["d2", "cid-direct-a", 1],
+        ["d3", "cid-direct-b", 1],
+        ["g1", "cid-group-1", 0]
+      ]);
+      expect(events.find((event) => event.external_id === "g1")!.content).toContain("> 引用 我：在做了");
+      // Each dws listener got SIGTERM and could unsubscribe.
+      expect(lines(join(marks, "unsubscribed")).sort()).toEqual(["all-direct", "at-me"]);
+    });
+  }, 20_000);
+
+  test("history: request goes to +chat-messages by peer; my own messages come back as is_self", async () => {
+    await withPluginEnv(async (env) => {
+      const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: officialPluginsDir(), origin: "catalog" }], log: () => {} });
+      await runtime.registry.install("dingtalk");
+      runtime.registry.updateSettings("dingtalk", { values: { DWS_SELF_ID: SELF } });
+      await runtime.enable("dingtalk");
+      const result = await runtime.history("dingtalk", {
+        chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" },
+        reply_target: { chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" },
+        start: "2026-10-30T00:00:00.000Z", end: "2026-10-31T08:00:00.000Z", limit: 20
+      });
+      await runtime.stop();
+      expect(result).toMatchObject({ ok: true, stored: 2, pending: 0 });
+      expect(lines(join(marks, "history-args"))).toEqual([
+        "chat", "+chat-messages", "--open-dingtalk-id=od-zhang",
+        "--start=2026-10-30T00:00:00.000Z", "--end=2026-10-31T08:00:00.000Z",
+        "--order=desc", "--page-all", "--page-limit=5", "--max-results=20", "--no-reactions", "--format=json"
+      ]);
+      const rows = env.db.sqlite.query<{ external_id: string; chat_key: string; is_self: number; origin: string; inbox_status: string }, []>(
+        `select e.external_id, c.chat_key, e.is_self, e.origin, e.inbox_status from external_events e join inbox_chats c on c.id = e.inbox_chat_id
+         where e.source='dingtalk' and e.external_id like 'h%' order by e.external_id`
+      ).all();
+      expect(rows).toEqual([
+        { external_id: "h1", chat_key: "cid-direct-a", is_self: 1, origin: "history", inbox_status: "context" },
+        { external_id: "h2", chat_key: "cid-direct-a", is_self: 0, origin: "history", inbox_status: "context" }
+      ]);
+    });
+  }, 20_000);
+});
+
+describe("dingtalk send.ts", () => {
+  const spec = (): ActionCommand => ({
+    cwd: PLUGIN_DIR,
+    command: { executable: "bun", args: ["send.ts"] },
+    env: { PATH: process.env.PATH ?? "", DWS_SELF_ID: SELF },
+    timeoutMs: 15_000
+  });
+  const target = { chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" };
+
+  test("sent: content and idempotency key go to dws as --flag=value; receipt carries the message id", async () => {
+    const outcome = await runSend(new LocalPluginHost(), spec(), { idempotency_key: "act-7:send", reply_target: target, text: "-周五可以", quote_ref: "" });
+    expect(outcome).toEqual({ kind: "sent", providerMessageRef: "msg-sent-1" });
+    expect(lines(join(marks, "send-args"))).toEqual([
+      "chat", "message", "send", "--open-dingtalk-id=od-zhang", "--content=-周五可以", "--idempotency-key=act-7:send"
+    ]);
+  }, 20_000);
+
+  test("dws failure is not-sent; dws killed by a signal is unknown; bad requests never reach dws", async () => {
+    const host = new LocalPluginHost();
+    const failed = await runSend(host, spec(), { idempotency_key: "k1", reply_target: target, text: "FAIL" });
+    expect(failed.kind).toBe("failed");
+    const unknown = await runSend(host, spec(), { idempotency_key: "k2", reply_target: target, text: "SIGNAL" });
+    expect(unknown.kind).toBe("unknown");
+    rmSync(join(marks, "send-args"), { force: true });
+    const rejected = await runSend(host, spec(), { idempotency_key: "k3", reply_target: { chat: "group" }, text: "hi" });
+    expect(rejected).toMatchObject({ kind: "failed" });
+    expect(() => readFileSync(join(marks, "send-args"))).toThrow();
+  }, 30_000);
+});

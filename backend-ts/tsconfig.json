@@ -10,5 +10,5 @@
     "lib": ["ES2022"],
     "types": ["bun"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "plugins/**/*.ts"]
 }

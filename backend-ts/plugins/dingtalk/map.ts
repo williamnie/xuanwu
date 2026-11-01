@@ -1,0 +1,339 @@
+/**
+ * 钉钉来源插件的纯函数部分（TD-2 第 11 节）：dws 输出 ↔ TD-2 5.1 标准事件、history / send 的 dws 参数。
+ * 移植自朱雀 `plugins/dingtalk/map.ts`，按玄武合同修改：
+ *
+ * - `chat.key` 一律用 dws 的 `conversation_id`（TD-1 10.1：朱雀把单聊 key 写成 `d:<发送人>`，
+ *   本人发出的单聊消息全落进"和自己的会话"）。缺 `conversation_id` 的消息丢弃，绝不退回用发送方。
+ * - 单聊的回复目标（对方 openDingtalkId）放在 `reply_target`，与会话 key 分开。本人在单聊里发的消息，
+ *   发送方是本人，回复目标取这个会话里先前见过的对方（`PeerBook`）；没见过就不给回复目标。
+ * - 去掉朱雀的「联系我」/ `owner` 逻辑（TD-6 再定）。
+ *
+ * dws 字段见 dws 仓库 `skills/multi/dingtalk-event/references/event-im-output.md`；
+ * `+chat-messages` 的时间参数与返回字段尚待 P7 实测（TD-2 第 14 节）。
+ */
+
+type Json = Record<string, unknown>;
+
+export type ChatType = "direct" | "group";
+export const LISTEN_KINDS = ["at-me", "all-direct", "all-group"] as const;
+export const SEND_TEXT_MAX = 2000;
+export const HISTORY_LIMIT_MAX = 100;
+
+/** 发给 dws 的 ID 与幂等键：参数虽然不经 shell，但以 `-` 开头会被当成选项。 */
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_:+=/.$-]*$/;
+const SAFE_ID_MAX = 256;
+
+export type ReplyTarget =
+  | { chat: "group"; conversationId: string }
+  | { chat: "direct"; openDingtalkId: string; conversationId: string };
+
+/** TD-2 5.1 的事件行。 */
+export type EventLine = {
+  type: "event";
+  id: string;
+  occurred_at: string;
+  chat: { key: string; type: ChatType; label: string };
+  thread_key: string;
+  sender: { key: string; name: string };
+  is_self: boolean;
+  text: string;
+  reply_target: ReplyTarget | Json | null;
+  hints: Json;
+  url: null;
+};
+
+/** 一个 `dws event +listen-im` 进程：参数、收到的消息属于哪种会话、是否就是 @我 的订阅。 */
+export type Subscription = { args: string[]; chat: ChatType; mentionsSelf: boolean };
+
+export type MapResult = { kind: "event"; line: EventLine } | { kind: "skip"; reason: string };
+
+const str = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+
+const obj = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {});
+
+function safe(value: string, field: string): string {
+  if (value.length > SAFE_ID_MAX || !SAFE_ID.test(value)) throw new Error(`invalid ${field}: ${value.slice(0, 80)}`);
+  return value;
+}
+
+/** 秒、毫秒、数字字符串、ISO 都认；认不出返回空串（由调用方决定丢弃）。 */
+export function toIso(value: unknown): string {
+  const raw = str(value);
+  if (raw === "") return "";
+  if (/^\d+$/.test(raw)) {
+    const n = Number(raw);
+    if (!Number.isSafeInteger(n)) return "";
+    return new Date(n > 1e12 ? n : n * 1000).toISOString();
+  }
+  const parsed = Date.parse(raw);
+  return Number.isNaN(parsed) ? "" : new Date(parsed).toISOString();
+}
+
+/** 宿主把 `list` / `multi` 设置编码为 JSON 字符串数组；手工运行时也接受逗号分隔。 */
+export function settingList(raw: string | undefined): string[] {
+  const text = (raw ?? "").trim();
+  if (text === "") return [];
+  if (text.startsWith("[")) {
+    const parsed = JSON.parse(text) as unknown;
+    if (!Array.isArray(parsed)) throw new Error("setting must be a JSON array");
+    return parsed.map((item) => str(item)).filter(Boolean);
+  }
+  return text.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+/** 设置 → 监听进程；每组参数起一个 `dws event +listen-im`（共用 dws 本地 bus 和一条云端长连接）。 */
+export function listenSubscriptions(kinds: string[], groups: string[]): Subscription[] {
+  const subscriptions: Subscription[] = [];
+  const seen = new Set<string>();
+  const add = (subscription: Subscription) => {
+    const key = subscription.args.join(" ");
+    if (seen.has(key)) return;
+    seen.add(key);
+    subscriptions.push(subscription);
+  };
+  for (const kind of kinds) {
+    if (!(LISTEN_KINDS as readonly string[]).includes(kind)) throw new Error(`unknown kind: ${kind}`);
+    add({ args: ["--kind", kind], chat: kind === "all-direct" ? "direct" : "group", mentionsSelf: kind === "at-me" });
+  }
+  for (const group of groups) add({ args: ["--kind", "group", "--chat-id", safe(group, "group id")], chat: "group", mentionsSelf: false });
+  return subscriptions;
+}
+
+/**
+ * 单聊会话 → 对方。只从对方发来的消息里学（发送方不是本人）；本人在单聊里发消息时据此给出回复目标。
+ * 只在进程内存里，进程重启后要等对方再发一条才知道。
+ */
+export class PeerBook {
+  private readonly peers = new Map<string, { openDingtalkId: string; name: string }>();
+
+  learn(conversationId: string, openDingtalkId: string, name: string): void {
+    if (conversationId === "" || openDingtalkId === "") return;
+    this.peers.set(conversationId, { openDingtalkId, name });
+  }
+
+  get(conversationId: string): { openDingtalkId: string; name: string } | undefined {
+    return this.peers.get(conversationId);
+  }
+}
+
+/** 撤回、已读、表情回应等不是消息的事件。 */
+function nonMessageReason(event: Json): string {
+  const type = str(event.type).toLowerCase();
+  if (/recall/.test(type) || event.recalled === true || event.is_recalled === true) return "recall";
+  if (/(^|_)read(_|$)/.test(type) || str(event.reader_open_dingtalk_id) !== "") return "read_receipt";
+  if (/reaction|emotion/.test(type)) return "reaction";
+  return "";
+}
+
+function nestedLine(message: Json): string {
+  return `${str(message.sender) || str(message.sender_open_dingtalk_id) || "unknown"}：${str(message.content)}`;
+}
+
+function messageText(content: string, event: Json): { text: string; quoted: boolean; forwarded: number } {
+  let text = content;
+  const quoted = obj(event.quoted_message);
+  const hasQuote = Object.keys(quoted).length > 0;
+  if (hasQuote) text += `\n> 引用 ${nestedLine(quoted)}`;
+  const forwards = Array.isArray(event.forward_messages) ? event.forward_messages : [];
+  if (forwards.length > 0) {
+    text += `\n[合并转发 ${forwards.length} 条]\n${forwards.map((item) => `- ${nestedLine(obj(item))}`).join("\n")}`;
+  }
+  return { text, quoted: hasQuote, forwarded: forwards.length };
+}
+
+/** `dws event +listen-im` 的一行扁平 NDJSON → 5.1 事件行。 */
+export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | "mentionsSelf">, selfIds: readonly string[], peers: PeerBook): MapResult {
+  const nonMessage = nonMessageReason(event);
+  if (nonMessage !== "") return { kind: "skip", reason: nonMessage };
+  // 同一条消息可能从 at-me 和 all-group 两个订阅各来一次：用 message_id，宿主按 id 去重。
+  const id = str(event.message_id) || str(event.event_id);
+  if (id === "") return { kind: "skip", reason: "missing_id" };
+  const content = str(event.content);
+  if (content === "") return { kind: "skip", reason: "empty_content" };
+  const conversationId = str(event.conversation_id);
+  if (conversationId === "") return { kind: "skip", reason: "missing_conversation_id" };
+  const occurredAt = toIso(event.create_time ?? event.event_time ?? event.timestamp);
+  if (occurredAt === "") return { kind: "skip", reason: "invalid_time" };
+
+  const senderId = str(event.sender_open_dingtalk_id);
+  const senderName = str(event.sender) || str(event.sender_nick);
+  const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
+  if (senderKey === "") return { kind: "skip", reason: "missing_sender" };
+  const isSelf = senderId !== "" && selfIds.includes(senderId);
+
+  let label: string;
+  let replyTarget: ReplyTarget | null = null;
+  if (subscription.chat === "group") {
+    label = str(event.conversation_title) || str(event.conversation_name) || `群聊 …${conversationId.slice(-6)}`;
+    replyTarget = { chat: "group", conversationId };
+  } else if (!isSelf) {
+    if (senderId !== "") {
+      peers.learn(conversationId, senderId, senderName);
+      replyTarget = { chat: "direct", openDingtalkId: senderId, conversationId };
+    }
+    label = `${senderName || senderId}（单聊）`;
+  } else {
+    // 本人在单聊里发的：会话仍是这个 conversation_id；回复目标是对方，不是本人。
+    const peer = peers.get(conversationId);
+    if (peer) replyTarget = { chat: "direct", openDingtalkId: peer.openDingtalkId, conversationId };
+    label = peer && peer.name !== "" ? `${peer.name}（单聊）` : "";
+  }
+
+  const body = messageText(content, event);
+  const hints: Json = { mentions_self: subscription.mentionsSelf };
+  if (body.quoted) hints.quoted = true;
+  if (body.forwarded > 0) hints.forwarded_count = body.forwarded;
+  return {
+    kind: "event",
+    line: {
+      type: "event",
+      id,
+      occurred_at: occurredAt,
+      chat: { key: conversationId, type: subscription.chat, label },
+      thread_key: "",
+      sender: { key: senderKey, name: senderName || senderId },
+      is_self: isSelf,
+      text: body.text,
+      reply_target: replyTarget,
+      hints,
+      url: null
+    }
+  };
+}
+
+/** TD-2 6.1 的 history 请求。 */
+export type HistoryRequest = {
+  chat: { key: string; type: string; label?: string };
+  reply_target: Json | null;
+  start: string;
+  end: string;
+  limit: number;
+};
+
+function isoArg(value: unknown, field: string): string {
+  const parsed = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(parsed)) throw new Error(`invalid ${field}: ${String(value)}`);
+  return new Date(parsed).toISOString();
+}
+
+/** history 请求 → `dws chat +chat-messages` 参数：[start, end) 里最近的 limit 条。 */
+export function historyArgs(request: HistoryRequest): string[] {
+  const chat = obj(request.chat);
+  const target = obj(request.reply_target);
+  let flag: string;
+  if (chat.type === "group") {
+    // 群：chat.key 就是 conversation_id。
+    flag = `--group=${safe(str(chat.key) || str(target.conversationId), "conversationId")}`;
+  } else if (chat.type === "direct") {
+    // 单聊：+chat-messages 按对方 openDingtalkId 读；只有本人消息、还不知道对方时读不了。
+    const peer = str(target.openDingtalkId);
+    if (peer === "") throw new Error("direct chat history requires reply_target.openDingtalkId");
+    flag = `--open-dingtalk-id=${safe(peer, "openDingtalkId")}`;
+  } else {
+    throw new Error(`unsupported chat type: ${String(chat.type)}`);
+  }
+  const start = isoArg(request.start, "start");
+  const end = isoArg(request.end, "end");
+  if (Date.parse(start) > Date.parse(end)) throw new Error("start must not be after end");
+  const limit = request.limit;
+  if (!Number.isInteger(limit) || limit < 1 || limit > HISTORY_LIMIT_MAX) throw new Error(`invalid limit: ${String(limit)}`);
+  return [
+    "chat", "+chat-messages", flag,
+    `--start=${start}`, `--end=${end}`,
+    "--order=desc", "--page-all", "--page-limit=5", `--max-results=${limit}`, "--no-reactions", "--format=json"
+  ];
+}
+
+/**
+ * `+chat-messages --format json` 的输出 → 5.1 事件行（包含本人发的，按 DWS_SELF_ID 认）。
+ * 会话与回复目标取请求里的（history 只读一个会话），撤回的、空的、缺 id 或时间的消息跳过。
+ */
+export function mapHistory(output: unknown, request: HistoryRequest, selfIds: readonly string[]): EventLine[] {
+  const root = obj(output);
+  const inner = obj(root.result ?? root.data);
+  const messages = Array.isArray(root.messages) ? root.messages : Array.isArray(inner.messages) ? inner.messages : [];
+  const chatType: ChatType = request.chat.type === "group" ? "group" : "direct";
+  const target = Object.keys(obj(request.reply_target)).length > 0 ? obj(request.reply_target) : null;
+  const lines: EventLine[] = [];
+  for (const raw of messages) {
+    const item = obj(raw);
+    if (item.recalled === true || item.isRecalled === true) continue;
+    const id = str(item.messageId) || str(item.message_id);
+    const text = str(item.text) || str(item.content);
+    const occurredAt = toIso(item.createTime ?? item.create_time);
+    if (id === "" || text === "" || occurredAt === "") continue;
+    const who = item.sender;
+    const senderName = typeof who === "object" && who !== null ? str(obj(who).name) || str(obj(who).nick) : str(who);
+    const senderId = str(item.senderId) || (typeof who === "object" && who !== null ? str(obj(who).openDingtalkId) : "");
+    const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
+    if (senderKey === "") continue;
+    let body = text;
+    const quoted = obj(item.quotedMessage);
+    const hints: Json = {};
+    if (str(quoted.text) !== "") {
+      body += `\n> 引用 ${str(quoted.sender) || "unknown"}：${str(quoted.text)}`;
+      hints.quoted = true;
+    }
+    lines.push({
+      type: "event",
+      id,
+      occurred_at: occurredAt,
+      chat: { key: request.chat.key, type: chatType, label: str(request.chat.label) },
+      thread_key: "",
+      sender: { key: senderKey, name: senderName || senderId },
+      is_self: senderId !== "" && selfIds.includes(senderId),
+      text: body,
+      reply_target: target,
+      hints,
+      url: null
+    });
+  }
+  return lines;
+}
+
+/** TD-2 6.2 的 send 请求（宿主从 OutboundEnvelope 生成）。 */
+export type SendRequest = { idempotency_key: string; reply_target: unknown; text: string; quote_ref?: string };
+
+/**
+ * send 请求 → `dws chat message send` 参数。群发回原群，单聊发给对方 openDingtalkId。
+ * 都用 `--flag=value`：内容以 `-` 开头也不会被当成选项。幂等键原样交给 dws，重试不会重复投递。
+ * `quote_ref` 暂不使用（dws 是否支持引用回复待 P7 核实）。
+ */
+export function sendArgs(request: SendRequest): string[] {
+  const key = str(request.idempotency_key);
+  if (key === "") throw new Error("missing idempotency_key");
+  const text = typeof request.text === "string" ? request.text : "";
+  if (text.trim() === "") throw new Error("message is empty");
+  if ([...text].length > SEND_TEXT_MAX) throw new Error(`message exceeds ${SEND_TEXT_MAX} characters`);
+  const target = obj(request.reply_target);
+  let flag: string;
+  if (target.chat === "group" && str(target.conversationId) !== "") {
+    flag = `--conversation-id=${safe(str(target.conversationId), "conversationId")}`;
+  } else if (target.chat === "direct" && str(target.openDingtalkId) !== "") {
+    flag = `--open-dingtalk-id=${safe(str(target.openDingtalkId), "openDingtalkId")}`;
+  } else {
+    throw new Error("unsupported reply_target");
+  }
+  return ["chat", "message", "send", flag, `--content=${text}`, `--idempotency-key=${safe(key, "idempotency_key")}`];
+}
+
+/** 从 `dws chat message send` 的输出里找消息 id，作为回执的 provider_message_ref（找不到返回空串）。 */
+export function sendReceiptRef(stdout: string): string {
+  const candidates: Json[] = [];
+  for (const chunk of [stdout, ...stdout.split("\n")]) {
+    try {
+      const parsed = obj(JSON.parse(chunk.trim()));
+      candidates.push(parsed, obj(parsed.result), obj(parsed.data));
+    } catch {
+      // 不是 JSON
+    }
+  }
+  for (const candidate of candidates) {
+    for (const field of ["messageId", "message_id", "openMessageId", "msgId"]) {
+      const value = str(candidate[field]);
+      if (value !== "") return value;
+    }
+  }
+  return "";
+}

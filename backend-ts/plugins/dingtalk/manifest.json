@@ -1,0 +1,38 @@
+{
+  "manifest_version": "pi-cli-connector.v1",
+  "id": "dingtalk",
+  "name": "钉钉",
+  "kind": "cli",
+  "version": "0.4.0",
+  "description": "通过 dws 个人事件长连接接收单聊、@我 和指定群的消息；以用户本人身份读历史、代发。",
+  "requires": [
+    { "bin": "dws", "check": { "executable": "dws", "args": ["version"] },
+      "install_doc": "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli" }
+  ],
+  "setup": null,
+  "auth": {
+    "type": "custom",
+    "check": { "executable": "dws", "args": ["auth", "status", "--readonly", "--format", "json"] },
+    "login": { "executable": "dws", "args": ["auth", "login", "--device"] }
+  },
+  "settings": [
+    { "key": "DWS_KINDS", "label": "监听范围", "type": "multi",
+      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct"],
+      "description": "at-me：群里 @我；all-direct：所有单聊；all-group：所有群消息（量大）。" },
+    { "key": "DWS_GROUPS", "label": "另外监听的群", "type": "list", "default": [],
+      "description": "群的 openConversationId。" },
+    { "key": "DWS_SELF_ID", "label": "你的 openDingTalkId", "type": "text", "required": true,
+      "role": "self_id",
+      "description": "用来认出哪些消息是你本人发的；可以在 dws 收到的你自己消息的 sender_open_dingtalk_id 里找到。" }
+  ],
+  "source": {
+    "mode": "stream",
+    "command": { "executable": "bun", "args": ["run.ts"] },
+    "stop_grace_ms": 20000,
+    "default_tier": { "direct": "triage", "group": "context_only" },
+    "history": { "command": { "executable": "bun", "args": ["history.ts"] }, "timeout_ms": 30000 },
+    "send": { "command": { "executable": "bun", "args": ["send.ts"] }, "timeout_ms": 30000,
+              "idempotent": true },
+    "catch_up": "history"
+  }
+}

@@ -391,6 +391,20 @@ create table if not exists source_plugins (
 
 插件脚本继续用 Bun（玄武本身就跑在 Bun 上，节点也是同一个程序，不增加依赖）。
 
+### 11.1 实现补充（P5 补定：`dingtalk`）
+
+实现位置：`backend-ts/plugins/dingtalk/`（`manifest.json`、`map.ts` 纯函数、`run.ts` / `history.ts` / `send.ts` 薄脚本），测试 `map.test.ts`（映射）与 `dingtalkPlugin.test.ts`（假 dws 经宿主跑通 stream / history / send）。`backend-ts/tsconfig.json` 的 `include` 加入 `plugins/**/*.ts`，插件脚本也受类型检查。上文没写明、由实现补定的规则：
+
+- `chat.key` = dws `conversation_id`；缺 `conversation_id` 的消息丢弃并写 stderr，**不退回用发送方**。`sender.key` = `sender_open_dingtalk_id`，缺失时用 `name:<昵称>`（此时不可能被认成本人）；两者都缺丢弃。时间认不出丢弃（不再像朱雀那样用当前时间）。
+- `chat.type` 按订阅定：`all-direct` → `direct`，`at-me` / `all-group` / 指定群 → `group`；`at-me` 订阅的事件带 `hints.mentions_self = true`。引用、合并转发并入 `text`（格式沿用朱雀），并在 `hints` 标 `quoted` / `forwarded_count`。
+- 丢弃的非消息事件：`type` 含 `recall`、`read`（或带 `reader_open_dingtalk_id`）、`reaction` / `emotion`，以及没有 `content` 的事件。
+- `reply_target`：群 `{chat: "group", conversationId}`；单聊 `{chat: "direct", openDingtalkId: <对方>, conversationId}`。本人在单聊里发的消息，回复目标取本进程里该会话先前见过的对方（只在内存，重启后要等对方再发一条）；没见过就不给 `reply_target`、`chat.label` 留空——宿主 upsert 时空值不覆盖已有的回复目标和 label，所以不会把会话的回复目标改成本人。
+- `DWS_SELF_ID` 是单个 `text`（宿主 `selfIds` 对 `text` 不拆分），插件据此标 `is_self`，宿主按 5.2 再校验。
+- history：群按 `chat.key` 读（`--group=`），单聊按 `reply_target.openDingtalkId` 读（`--open-dingtalk-id=`）；单聊没有对方 ID 时 history 失败（宿主退回本地记录）。输出的会话、`reply_target` 取请求里的；`recalled` 的消息跳过。请求不合法退出码 2，dws 失败或输出不是 JSON 退出码 1。
+- send：`--conversation-id=` / `--open-dingtalk-id=`、`--content=`、`--idempotency-key=` 一律 `--flag=value`；ID 与幂等键限 `^[A-Za-z0-9][A-Za-z0-9_:+=/.$-]*$`、≤ 256。`quote_ref` 暂不使用。退出码：dws 成功 → 0（receipt 的 `provider_message_ref` 取 dws 输出里的 `messageId` / `message_id` / `openMessageId` / `msgId`，找不到为空）；dws 被信号终止 → 3；请求不合法 → 2；dws 起不来或非 0 退出 → 1（没发出去，宿主按原幂等键重试）。
+- 第 12 节第 7 条约束的是宿主 → 插件的命令行；插件 → dws 时消息内容只能经 `--content=` 进 dws 的参数（dws 是否支持从 stdin 读内容待 P7 核实）。
+- 待 P7 实测核对：单聊事件是否都带 `conversation_id`、本人消息是否出现在 `+listen-im`、撤回 / 已读事件的实际 `type`、`+chat-messages` 的 `messageId` 是否与事件的 `message_id` 一致（决定 history 与实时事件能否按 id 去重）、send 输出里消息 id 的字段名。
+
 ## 12. 安全不变量
 
 1. 插件进程拿不到玄武的任何凭据；它的渠道凭据由它自己的 CLI 保管。
