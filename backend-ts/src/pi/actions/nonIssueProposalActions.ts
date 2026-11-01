@@ -7,7 +7,8 @@ import { createAutomation } from "../../db/repositories/automations.ts";
 import { createAutomationWatch } from "../../db/repositories/automationWatches.ts";
 import { createIssueCompletionWatchAction } from "../runnerTools/issueCompletionWatchActions.ts";
 import { assertMemoryContentSafe, reusableMemoryRejection } from "../memory/memoryPolicy.ts";
-import { INVESTIGATE_WORKFLOW_REF } from "../../workflows/investigate.ts";
+import { createReminder } from "../../db/repositories/pi/reminders.ts";
+import { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "../reminders/reminderContract.ts";
 import { cleanString, stringList } from "../../util/values.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -87,30 +88,49 @@ export function createMemoryFromAction(db: RunnerDatabase, action: PiAction, pay
   };
 }
 
+/**
+ * ADR-XW-0098 2.6：提醒到期只触达用户（见 `pi/reminders/reminderDelivery.ts`），不建 Issue、不启动 Run。
+ * 有项目时归属项目，没有项目时归属本机控制面——Inbox 未绑定项目的会话也能建提醒。
+ */
 export function createReminderFromAction(db: RunnerDatabase, action: PiAction, payload: JsonObject): JsonObject {
   const nextRunAt = firstString(payload.due_at, payload.next_run_at, payload.remind_at);
   if (nextRunAt === "") throw new Error("reminder.create due_at is required");
-  const projectID = requiredProjectID(action, payload);
+  const title = firstString(payload.title, payload.summary, "提醒");
+  const projectID = firstString(payload.project_id, action.project_id);
   const audit = proposalAutomationAudit(action, "reminder");
-  const automation = createAutomation(db, {
-    id: `automation:reminder-${slug(action.id)}-${crypto.randomUUID()}`,
-    idempotency_namespace: `reminder:${action.id}`,
-    mode: "propose",
-    name: firstString(payload.title, payload.summary, "Supervisor reminder"),
-    next_run_at: nextRunAt,
-    owner: { kind: "project", project_id: projectID },
-    permission_policy_ref: `project-policy:${projectID}`,
-    status: payload.enabled === false ? "paused" : "active",
-    trigger: { type: "manual", config: {} },
-    trigger_created_by: audit.actor_id,
-    workflow_ref: INVESTIGATE_WORKFLOW_REF
-  }, audit.occurred_at, audit);
-  return {
-    automation_id: automation.id,
-    next_run_at: automation.next_run_at,
-    reminder_id: automation.id,
-    status: automation.status === "active" ? "scheduled" : "paused"
-  };
+  return db.transaction(() => {
+    const automation = createAutomation(db, {
+      id: `automation:reminder-${slug(action.id)}-${crypto.randomUUID()}`,
+      idempotency_namespace: `reminder:${action.id}`,
+      mode: "propose",
+      name: title,
+      next_run_at: nextRunAt,
+      owner: projectID ? { kind: "project", project_id: projectID } : { kind: "control_plane", control_plane_id: "local" },
+      permission_policy_ref: REMINDER_PERMISSION_POLICY_REF,
+      status: payload.enabled === false ? "paused" : "active",
+      trigger: { type: "manual", config: {} },
+      trigger_created_by: audit.actor_id,
+      workflow_ref: REMINDER_NOTIFY_WORKFLOW_REF
+    }, audit.occurred_at, audit);
+    const reminder = createReminder(db, {
+      automation_id: automation.id,
+      pi_action_id: action.id,
+      title,
+      summary: firstString(payload.summary, payload.description),
+      due_at: automation.next_run_at ?? nextRunAt,
+      source: cleanString(payload.source),
+      project_id: projectID,
+      inbox_chat_id: positiveID(payload.inbox_chat_id),
+      evidence_refs: stringList(payload.evidence_refs).filter((ref) => ref.startsWith("external_event:"))
+    });
+    return {
+      automation_id: automation.id,
+      next_run_at: automation.next_run_at,
+      reminder_id: automation.id,
+      reminder_record_id: reminder.id,
+      status: automation.status === "active" ? "scheduled" : "paused"
+    };
+  }).immediate();
 }
 
 export function createWatchThreadFromAction(db: RunnerDatabase, action: PiAction, payload: JsonObject): JsonObject {

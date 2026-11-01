@@ -90,7 +90,7 @@ export function autonomyFixture(prefix = "xuanwu-autonomy-") {
         source: SOURCE, source_kind: "inbox", origin: "external", inbox_chat_id: chatId,
         action_mode: "draft_only", source_policy: structuredClone(INBOX_SOURCE_POLICY)
       };
-      if (type === "reminder.create") return { ...base, title: "交周报", summary: "交周报", due_at: "2026-11-02T01:00:00.000Z", project_id: "demo-project" };
+      if (type === "reminder.create") return { ...base, title: "交周报", summary: "交周报", due_at: "2026-11-02T01:00:00.000Z" };
       if (type === "issue.create") {
         return { ...base, title: "导出按钮没反应", body: "用户反馈", status: "triage", project_id: "demo-project", project_confirmed: false };
       }

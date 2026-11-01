@@ -210,11 +210,11 @@ TD-4 需要在记忆模型上支持：外部引用（`source_ref`）、只读标
 - **放开提示**：Attention 条目 `primary_intent = inbox_autonomy_suggestion`，`schema_item.autonomy_rule_id` 指向规则；需要一条 `context_bundles` + `intake_runs`（`skill_id = inbox.autonomy.v1`）作为外键载体。
 - **记忆**：受管记忆 id `autonomy-rule-<规则 id>`，`memory_key = autonomy.rule.<规则 id>`，`scope_id = runner`，`authorized_by` 为改规则的用户。deny 的正文为"……不要建，也不用问我"。
 - **"做错了"**：只接受带 `inbox.autonomy_auto_executed` 事件的动作（409 否则）；重复标记幂等（`already_flagged`）；不计入 `rejected_count`。
-- **已知问题（不在本次范围）**：`reminder.create` 执行时要求 `project_id`（"native Automation requires project_id"），而 `triageApply` 在会话未绑定项目时生成的提醒提案没有 `project_id`，这类提案无论自动还是手动批准都会执行失败。需要在 TD-1 的提醒落地里补项目归属或改用不依赖项目的提醒载体。
+- **提醒载体（已修复）**：原 `reminder.create` 要求 `project_id` 且到期会在项目里物化 Issue Work/Run，与"只影响用户自己"不符；已按 ADR 2.6 改为只触达用户的提醒载体（见 ADR 2.6 实现补充），未绑定项目的会话里的提醒可以手动或自动执行。
 
 ## 13. 待决
 
 - [ ] 提示阈值默认 5 是否合适：上线后按实际审批频次调整。
 - [ ] `message.reply_send` 何时可以放开、需要哪些附加保护（延迟发送与撤回窗口），等影子评测有数据后另写设计。
 - [ ] 其他来源"授权从 payload 读"的结构风险，另立 issue。
-- [ ] 未绑定项目的会话里 `reminder.create` 提案缺 `project_id` 导致执行失败（见 12.1 已知问题）。
+- [x] 未绑定项目的会话里 `reminder.create` 执行失败：已改为只触达用户的提醒载体（ADR 2.6 实现补充）。

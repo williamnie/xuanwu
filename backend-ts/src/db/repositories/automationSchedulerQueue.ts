@@ -1,3 +1,4 @@
+import { REMINDER_NOTIFY_WORKFLOW_REF } from "../../pi/reminders/reminderContract.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getAutomation, getAutomationTrigger, recordAutomationEvent } from "./automations.ts";
 import type { AutomationAudit, AutomationDefinition, AutomationID, AutomationRun } from "../../domain/automation/contracts.ts";
@@ -60,7 +61,8 @@ export function materializeDueRuns(db: RunnerDatabase, now: Date): number {
     const trigger = mapTrigger(row, definition.id, definition.active_trigger_version);
     const scheduledFor = definition.next_run_at!;
     const run = queuedRun(definition, scheduledFor, now);
-    if (Date.parse(scheduledFor) < now.getTime() - MISFIRE_GRACE_MS) {
+    // 提醒错过时间也补发（迟到的提醒比丢掉的提醒有用）；其他自动化按原策略跳过。
+    if (Date.parse(scheduledFor) < now.getTime() - MISFIRE_GRACE_MS && definition.workflow_ref !== REMINDER_NOTIFY_WORKFLOW_REF) {
       insertRun(db, { ...run, completed_at: now.toISOString(), status: "skipped" }, {
         detail: "missed run skipped by deterministic policy", outcome: "misfire_skipped"
       });

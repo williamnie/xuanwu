@@ -5,6 +5,7 @@ import { sourcePluginsMigration } from "./097_source_plugins.ts";
 import { sourcePluginDeliveryMigration } from "./098_source_plugin_delivery.ts";
 import { inboxReplyShadowMigration } from "./099_inbox_reply_shadow.ts";
 import { inboxAutonomyRulesMigration } from "./100_inbox_autonomy_rules.ts";
+import { piRemindersMigration } from "./101_pi_reminders.ts";
 import { remoteRunsMigration } from "./093_remote_runs.ts";
 import { remoteNodesMigration } from "./092_remote_nodes.ts";
 import { hotPathReadIndexesMigration } from "./091_hot_path_read_indexes.ts";
@@ -204,4 +205,5 @@ export const migrations = [
   sourcePluginDeliveryMigration,
   inboxReplyShadowMigration,
   inboxAutonomyRulesMigration,
+  piRemindersMigration,
 ];

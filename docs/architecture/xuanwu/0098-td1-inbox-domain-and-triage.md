@@ -380,7 +380,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | --- | --- | --- |
 | `reply_draft` | `pi_action_proposals`，动作 `message.reply_draft`；用户在界面上点发送才生成 `message.reply_send` | 引擎：会话的 `reply_target_json` + 最后一条被覆盖的消息 |
 | `todo` | `attention_inbox_items(kind='todo')` | — |
-| `reminder` | 提案 `reminder.create`，等确认 | — |
+| `reminder` | 提案 `reminder.create`，等确认（TD-3 放开后可自动）；会话绑定项目时带 `project_id`，未绑定时提醒归属本机控制面；到期只触达用户（ADR 2.6 实现补充） | — |
 | `triage_issue` | 提案 `issue.create`（triage 状态），附原消息与会话链接（`external_links` 的 issue ↔ event 关系），满足 ADR 2.7 的回复来源 | 项目见 7.4 |
 | `remember` | `memory.create` | — |
 | `ignore` | 无 | — |

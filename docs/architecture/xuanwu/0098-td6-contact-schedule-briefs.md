@@ -14,7 +14,7 @@
 3. **值守**：下班后照常收消息、分拣，但不打扰用户（紧急除外），攒到早报。
 4. **早晚报**：引擎取事实、Pi 只负责写成几段话；没有模型时直接发事实清单。
 
-**不在本文**：通知管线本身（沿用 `unifiedNotificationPipeline`）；项目生命周期通知的路由（不变）；提醒到期触达（沿用 `reminder.create` → automation，本文只规定它在值守时的行为）。
+**不在本文**：通知管线本身（沿用 `unifiedNotificationPipeline`）；项目生命周期通知的路由（不变）；提醒到期触达（沿用 `reminder.create` → automation，到期由提醒执行器写 Attention 并推送到用户配置的 `notify_route`，见 ADR 2.6 实现补充；本文只规定它在值守时的行为）。
 
 ## 2. 现状（已核）
 

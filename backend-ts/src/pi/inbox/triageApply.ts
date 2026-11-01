@@ -308,7 +308,9 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             ...base,
             title: redactSensitiveText(decision.reminder!.text),
             summary: redactSensitiveText(decision.reminder!.text),
-            due_at: decision.reminder!.due_at
+            due_at: decision.reminder!.due_at,
+            // 会话绑定了项目时归入该项目；未绑定时提醒归属本机控制面（ADR 2.6：提醒只触达用户，不需要项目）。
+            ...(boundProject(input.context.project) ? { project_id: boundProject(input.context.project) } : {})
           }, redactSensitiveText(decision.reminder!.text), now);
           break;
         case "triage_issue":

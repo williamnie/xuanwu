@@ -21,6 +21,7 @@ import {
   type AutomationWorkflowDispatcher
 } from "./automationWorkRunExecutor.ts";
 import { prepareStandingOrderExecution } from "./standingOrderRuntime.ts";
+import { deliverDueReminder, isReminderAutomation } from "../pi/reminders/reminderDelivery.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
 
@@ -40,11 +41,15 @@ const BUILTIN_WORKFLOW_ACTIONS = [
 
 /** Production composition for the native Automation scheduler. */
 export function createNativeAutomationExecutor(options: NativeAutomationRuntimeOptions): AutomationExecutor {
-  return createAutomationWorkRunExecutor({
+  const workRun = createAutomationWorkRunExecutor({
     dispatch: createNativeWorkflowDispatcher(options),
     prepare: prepareStandingOrderExecution,
     workflow_registry: createNativeWorkflowRegistry(options.database)
   });
+  // ADR-XW-0098 2.6：提醒到期只触达用户，不物化 Issue Work/Run。
+  return async (input) => isReminderAutomation(input.automation)
+    ? deliverDueReminder(input.database, input.automation, input.now)
+    : await workRun(input);
 }
 
 function createNativeWorkflowRegistry(database: RunnerDatabase): WorkflowRegistry {
