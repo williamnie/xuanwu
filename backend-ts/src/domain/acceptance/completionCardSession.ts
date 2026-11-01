@@ -130,10 +130,13 @@ export function latestFinalMessage(events: ReturnType<typeof listIssueEvents>, r
 
 export function providerOutcome(events: ReturnType<typeof listIssueEvents>, run: IssueRun): { outcome: string; reason: string } {
   for (const event of [...events].reverse()) {
-    if (event.type !== "issue.runner_outcome") continue;
+    if (event.type !== "issue.runner_outcome" && event.type !== "issue.pi_acceptance_requested.v1") continue;
     const payload = objectValue(parseJson(event.payload));
     if (cleanString(payload.issue_run_id) !== run.id) continue;
-    return { outcome: cleanString(payload.outcome), reason: cleanString(payload.reason) };
+    if (event.type === "issue.pi_acceptance_requested.v1" && !cleanString(payload.provider_outcome)) continue;
+    return event.type === "issue.runner_outcome"
+      ? { outcome: cleanString(payload.outcome), reason: cleanString(payload.reason) }
+      : { outcome: cleanString(payload.provider_outcome), reason: cleanString(payload.provider_reason) };
   }
   return { outcome: "unknown", reason: "" };
 }

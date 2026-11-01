@@ -177,7 +177,7 @@ export function collectIssueEventDiagnosticField(value: unknown, state: ParseSta
 }
 
 export function isProviderErrorField(value: string): boolean {
-  return /^(?:status|statuscode|httpstatus|httpstatuscode|code|kind|error|message|retryafter|retryafterms|retryafterat|ratelimited|ratelimitreset|ratelimitresetat|retryat|resetat|resetsat|resetsatiso|provider|model|servicetier|limitid|limitname)$/.test(value);
+  return /^(?:apierrorstatus|apierror|result|status|statuscode|httpstatus|httpstatuscode|code|kind|error|message|retryafter|retryafterms|retryafterat|ratelimited|ratelimitreset|ratelimitresetat|retryat|resetat|resetsat|resetsatiso|provider|model|servicetier|limitid|limitname)$/.test(value);
 }
 
 export function collectProviderEvent(event: Partial<ProviderEvent> | undefined, state: ParseState): void {

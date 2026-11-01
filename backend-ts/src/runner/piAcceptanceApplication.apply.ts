@@ -1,3 +1,4 @@
+import { deferLimitedAcceptance } from "./piAcceptanceProviderWait.ts";
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getIssue, type Issue } from "../db/repositories/issues.ts";
@@ -49,6 +50,8 @@ export async function applyPiAcceptanceDecision(
   recordDecision(runtime.database, card, effectiveDecision);
   if (effectiveDecision.decision === "needs_user") return requestUser(runtime, card, effectiveDecision);
   if (effectiveDecision.decision === "failed") return failIssue(runtime, card, effectiveDecision);
+  const waiting = deferLimitedAcceptance(runtime, card, effectiveDecision);
+  if (waiting) return waiting;
   if (effectiveDecision.decision === "retry") return retryInNewSession(runtime, card, effectiveDecision);
   const continuation = recordContinuationProgress(runtime.database, card, effectiveDecision);
   if (continuation.noProgressStreak >= MAX_CONSECUTIVE_NO_PROGRESS_CONTINUATIONS) {

@@ -170,6 +170,7 @@ function acceptancePrompt(card: CompletionCard, language: string): string {
     "The executor final message is a claim that may help correlate facts, but it is not sufficient by itself.",
     "Do not require test/lint/build for every task. Require evidence appropriate to this Issue's actual requested outcome and risk.",
     "Choose accept when the bounded facts are sufficient. Every normal completed Work must receive this PI judgment; do not defer merely because deterministic code did not label a command.",
+    "A provider usage limit is not a code or verification failure. Do not broaden previously identified defects or discard earlier observed successful results merely because later Runs hit a usage limit. revalidation_required restricts reuse as current proof; it does not mean the historical tests failed. Request only verification needed for the concrete remaining defect; never replay all historical commands mechanically. The Host defers continuation until a known provider reset time and pauses when that time is unknown.",
     "Choose continue_same_session when the same executor should fix a concrete defect or produce missing proof; include an actionable follow_up_prompt.",
     "Use the available read-only repository and Session tools before deciding; code review and independent checks are PI work, not separate lifecycle states.",
     "Choose retry only when the existing Provider Session cannot responsibly continue and a fresh Session is required; include an actionable follow_up_prompt.",
