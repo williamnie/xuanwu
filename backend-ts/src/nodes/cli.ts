@@ -6,6 +6,7 @@ import type { ExecutorProvider } from "../providers/types.ts";
 import { NodeAgent, NodeAgentFatalError, type NodeAgentOptions } from "./agent.ts";
 import { nodeExecutionHandlers, nodeProviderInfo } from "./nodeExecutor.ts";
 import { nodeGitHandlers } from "./nodeGit.ts";
+import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
 
@@ -119,7 +120,7 @@ function nodeAgentOptions(
   }
   return {
     ...config,
-    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers },
+    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers, ...nodeRepoReadHandlers },
     info: () => ({
       hostname: hostname(),
       ...(config.maxParallel ? { max_parallel: config.maxParallel } : {}),
