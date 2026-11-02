@@ -32,7 +32,7 @@ export function catalogForRemoteNode(node: RemoteNode, online: boolean): NodePro
           state: "ready",
           manifest: {
             id: asProviderId(provider.id),
-            displayName: `${node.name} · ${builtin?.displayName ?? provider.id}`,
+            displayName: `${node.name} · ${provider.mode === "herdr" ? "Claude 原生终端（herdr）" : builtin?.displayName ?? provider.id}`,
             supportLevel: builtin?.supportLevel ?? "experimental",
             transports: ["rpc"],
             capabilities,

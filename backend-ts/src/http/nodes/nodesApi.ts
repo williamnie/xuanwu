@@ -11,6 +11,7 @@ import {
 } from "../../db/repositories/nodes.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
 import { isPrivateNetworkAddress } from "../../nodes/network.ts";
+import { readNodeNativeTerminals } from "../../nodes/nativeTerminals.ts";
 import {
   NODE_HEARTBEAT_MS,
   NODE_HELLO_PATH,
@@ -43,6 +44,14 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     const body = await parseObjectBody(request);
     const created = createRemoteNode(context.database, { name: body.name });
     return json({ node: nodeView(context, created.node), token: created.token }, { status: 201 });
+  });
+  // 节点上 herdr 等原生终端的实时清单：hello 只在连接时上报，pane 变化需现查。
+  router.get("/api/nodes/:id/native-terminals", async (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const node = listRemoteNodes(context.database).find((item) => item.id === id && !item.revoked_at);
+    if (!node) return jsonError(404, "node not found");
+    const view = await readNodeNativeTerminals(context.hub, node);
+    return json({ ...view, errors: view.errors.map((item) => ({ ...item, error: redactSensitiveText(item.error) })) });
   });
   router.delete("/api/nodes/:id", (request) => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");

@@ -25,11 +25,13 @@ export type NodeProviderInfo = {
   session_methods?: string[];
   ready: boolean;
   reason?: string;
+  /** provider 的运行模式（如 Claude 的 sdk / herdr），用于展示与原生终端查询。 */
+  mode?: string;
   version?: string;
 };
 
 const NODE_PROVIDER_CAPABILITIES = new Set(["issue_execution", "interrupt", "approvals", "model_list", "resume_session", "sessions"]);
-export const NODE_PROVIDER_READ_METHODS = ["listModels", "listSessionTurns", "listSessions", "readSession"] as const;
+export const NODE_PROVIDER_READ_METHODS = ["listModels", "listSessionTurns", "listSessions", "readSession", "runtimeStatus"] as const;
 export const NODE_PROVIDER_SESSION_METHODS = ["createSession", "sendSessionMessage"] as const;
 const INTERRUPT_SCOPES = new Set(["active", "session", "turn"]);
 
@@ -137,6 +139,7 @@ export function normalizeNodeInfo(value: unknown): NodeInfo {
         : {}),
       ready: provider.ready === true,
       ...(cleanString(provider.reason) === "" ? {} : { reason: cleanString(provider.reason).slice(0, 512) }),
+      ...(/^[a-z][a-z0-9-]{0,31}$/.test(cleanString(provider.mode)) ? { mode: cleanString(provider.mode) } : {}),
       ...(cleanString(provider.version) === "" ? {} : { version: cleanString(provider.version).slice(0, 64) })
     })).filter((provider) => provider.id !== ""),
     version: cleanString(source.version).slice(0, 64)

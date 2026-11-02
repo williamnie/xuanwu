@@ -24,7 +24,10 @@ export async function startNodeProviders(
   const registry = createProviderRegistry();
   // 审批请求与会话事件经节点送回中心总线（前端会话页、飞书审批通知依赖它们）。
   if (config.providers.codex) registry.registerFactory(codexFactory({ appEventSink, ownershipFile }));
-  if (config.providers.claude) registry.registerFactory(claudeFactory({ eventSink: (event) => appEventSink(claudeProviderAppEvent(event)) }));
+  // 与中心可能共用 stateDir，herdr 台账放在独立子目录，避免互相认领或清理对方的终端。
+  if (config.providers.claude) {
+    registry.registerFactory(claudeFactory({ eventSink: (event) => appEventSink(claudeProviderAppEvent(event)), stateDir: join(config.stateDir, "node") }));
+  }
   if (config.providers["pi-coding-agent"]) {
     registry.registerFactory(piFactory({ command: config.providers["pi-coding-agent"].command ?? "pi" }));
   }

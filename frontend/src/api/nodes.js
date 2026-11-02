@@ -8,6 +8,8 @@ export const nodesApi = {
     body: JSON.stringify({ name }),
   }),
 
+  nativeTerminals: (id) => request(`/api/nodes/${encodeURIComponent(id)}/native-terminals`),
+
   revokeNode: (id) => request(`/api/nodes/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   }),

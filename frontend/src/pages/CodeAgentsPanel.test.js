@@ -20,3 +20,15 @@ test('Code Agents panel lists remote node tools read-only beside the hub tools',
   const remote = source.slice(source.indexOf('function RemoteNodeAgents'), source.indexOf('function CodeAgentRow'));
   assert.doesNotMatch(remote, /onToggle|<button/);
 });
+
+test('Claude herdr mode shows local terminals and live remote node terminals', () => {
+  assert.match(source, /agent\.id === 'claude' && agent\.enabled && isHerdrRuntime\(agent\.runtime\) \? <LocalHerdrDetails runtime=\{agent\.runtime\} \/>/);
+  assert.match(source, /agent\.mode === 'herdr' \? <RemoteHerdrDetails nodeId=\{group\.id\} online=\{group\.online\} \/>/);
+  assert.match(source, /agent\.reason \? <small>\{agent\.reason\}<\/small>/);
+});
+
+test('herdr session header shows the pane and suppresses exported resume commands', () => {
+  const header = readFileSync(new URL('./sessions/SessionTranscriptHeader.jsx', import.meta.url), 'utf8');
+  assert.match(header, /const note = herdrResumeNote\(session\);/);
+  assert.match(header, /Terminal: herdr/);
+});

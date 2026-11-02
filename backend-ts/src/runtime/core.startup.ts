@@ -80,7 +80,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   }
   if (config.providers.claude) {
     providersRegistry.registerFactory(claudeFactory({
-      eventSink: (event) => bus?.publish(claudeProviderAppEvent(event))
+      eventSink: (event) => bus?.publish(claudeProviderAppEvent(event)),
+      stateDir: config.stateDir
     }));
   }
   if (config.providers["pi-coding-agent"]) {

@@ -55,6 +55,7 @@ export function remoteCodeAgentGroups(nodes, localAgents = []) {
     return {
       id: node.id,
       name: node.name || node.id,
+      online: Boolean(node.online),
       status: nodeStatus(node),
       agents: providers.map(provider => {
         const executable = provider.ready && provider.capabilities?.includes('issue_execution');
@@ -64,7 +65,10 @@ export function remoteCodeAgentGroups(nodes, localAgents = []) {
           label: labels.get(provider.id) || BUILTIN_AGENT_LABELS[provider.id] || provider.id,
           available,
           status: !node.online ? '节点离线' : available ? '可用' : '未就绪',
-          detail: [provider.version ? `版本 ${provider.version}` : '',
+          mode: provider.mode || '',
+          // 未就绪原因（如 herdr 未安装 / 未登录）需要在节点上处理，原样展示。
+          reason: node.online && !executable ? provider.reason || '' : '',
+          detail: [provider.mode === 'herdr' ? 'herdr 原生终端' : '', provider.version ? `版本 ${provider.version}` : '',
             ...(provider.capabilities || []).map(capability => REMOTE_CAPABILITY_LABELS[capability]).filter(Boolean)]
             .filter(Boolean).join(' · '),
         };

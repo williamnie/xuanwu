@@ -5,6 +5,8 @@ import { systemApi } from '../api/system.js';
 import { message } from '../store/toastStore.js';
 import { codexBackendChoices, codexBackendUpdatePayload } from '../utils/codexBackends.js';
 import { remoteCodeAgentGroups } from './remoteNodesModel.js';
+import { isHerdrRuntime } from './nativeTerminalModel.js';
+import { LocalHerdrDetails, RemoteHerdrDetails } from './NativeTerminalDetails.jsx';
 import './CodeAgentsPanel.css';
 
 const AGENT_DESCRIPTIONS = Object.freeze({
@@ -148,6 +150,8 @@ function RemoteNodeAgents({ group }) {
               </div>
               <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id} · 运行在节点 {group.name}</p>
               {agent.detail ? <small>{agent.detail}</small> : null}
+              {agent.reason ? <small>{agent.reason}</small> : null}
+              {agent.mode === 'herdr' ? <RemoteHerdrDetails nodeId={group.id} online={group.online} /> : null}
             </div>
           </article>
         ))}
@@ -173,6 +177,7 @@ function CodeAgentRow({ agent, busy, onSaveCodexCommands, onSelectCodexBackend, 
         <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id}</p>
         {agent.enabled && !available && agent.readiness_reason ? <small>{agent.readiness_reason}</small> : null}
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
+        {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}
         {agent.id === 'codex' ? (
           <>
             <CodexBackendSelector busy={busy || !agent.enabled} onSelect={onSelectCodexBackend} settings={runnerSettings} />

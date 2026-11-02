@@ -129,6 +129,7 @@ export function nodeProviderInfo(providers: Record<string, ExecutorProvider>): N
       session_methods: NODE_PROVIDER_SESSION_METHODS.filter((method) => typeof provider[method] === "function"),
       ready: status?.ready ?? true,
       ...(status?.reason ? { reason: status.reason } : {}),
+      ...(status?.mode ? { mode: status.mode } : {}),
       ...(status?.version ? { version: status.version } : {})
     };
   });

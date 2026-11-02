@@ -174,6 +174,12 @@ export type ProviderRuntimeStatus = {
   ready: boolean;
   reason?: string;
   platform_profile?: Record<string, boolean | string>;
+  /** 原生终端模式（如 Claude herdr）当前由本服务持有的终端；不含提示词或凭据。 */
+  native_terminal?: {
+    mode: string;
+    persistent: boolean;
+    sessions: Array<{ session_id: string; pane_id: string; cwd: string; busy: boolean; adopted: boolean }>;
+  };
   version: string;
 };
 
