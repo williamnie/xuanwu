@@ -224,7 +224,7 @@ function AdvancedSettingsTab({ navigateTo, onSectionChange, RuntimeStatusPanel, 
     diagnostics: <AdvancedDiagnostics RuntimeStatusPanel={RuntimeStatusPanel} />,
     security: <><PermissionsSettingsPanel navigateTo={navigateTo} /><SourcePoliciesPanel /></>,
     skills: <><SkillsRuntimePanel /><PiMcpManagementPanel embedded /></>,
-    memory: <PiMemoryPanel />,
+    memory: <PiMemoryPanel navigateTo={navigateTo} />,
     presets: <ExecutionPresetsPanel />,
     activity: <ActivityTimelinePanel navigateTo={navigateTo} />,
   };

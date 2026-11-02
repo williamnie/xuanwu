@@ -1,130 +1,91 @@
-.pi-memory-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
+/* TD-9 第 3 节：设置 · 高级 · 记忆。终端视窗（spec 5.0）+ 细线分隔的卡片；pill 按 spec 5.5 的配方，只用既有令牌。 */
+.pi-memory-panel { min-width: 0; }
+.pi-memory-panel__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.pi-memory-refresh { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-muted); cursor: pointer; display: inline-flex; height: 28px; justify-content: center; transition: background-color 140ms ease, color 140ms ease; width: 28px; }
+.pi-memory-refresh:hover:not(:disabled) { background: var(--nav-hover); color: var(--text-primary); }
+.pi-memory-refresh:disabled { cursor: not-allowed; opacity: 0.48; }
 
-.pi-memory-panel__header,
-.pi-memory-panel__card-header,
-.pi-memory-panel__controls,
-.pi-memory-panel__small-field {
-  align-items: center;
-  display: flex;
-}
+.pi-memory-panel__intro { display: flex; flex-direction: column; gap: var(--space-2-5); }
+.pi-memory-panel__description { color: var(--text-muted); font-size: var(--text-md); line-height: 1.55; margin: 0; }
+.pi-memory-panel__entry { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pi-memory-export { align-items: center; display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.pi-memory-check { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-1-5); }
 
-.pi-memory-panel__header,
-.pi-memory-panel__card-header {
-  justify-content: space-between;
-}
+/* 微标签（spec 3.3）。 */
+.pi-memory-label { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.pi-memory-muted { align-items: center; color: var(--text-muted); display: inline-flex; font-size: var(--text-sm); gap: var(--space-1-5); margin: 0; }
+.pi-memory-error { border-left: 2px solid var(--error); color: var(--error); font-size: var(--text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--space-1) var(--space-2); }
+.pi-memory-notice { align-items: center; border-left: 2px solid var(--warning); color: var(--text-secondary); display: flex; font-size: var(--text-sm); gap: var(--space-1-5); margin: 0; padding: var(--space-1) var(--space-2); }
+.pi-memory-empty { color: var(--text-muted); font-size: var(--text-md); margin: 0; padding: var(--space-6) 0; text-align: center; }
 
-.pi-memory-panel__header {
-  gap: var(--space-3);
-}
+/* 筛选：层 Tab（spec 5.3）通栏细线条，active = 卡片底 + 2px 主色下划线。 */
+.pi-memory-filters { display: flex; flex-direction: column; gap: var(--space-2-5); }
+.pi-memory-tabs { border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
+.pi-memory-tabs::-webkit-scrollbar { display: none; }
+.pi-memory-tabs button { background: transparent; border: 0; border-radius: var(--radius-xs); color: var(--text-muted); cursor: pointer; flex-shrink: 0; font-size: var(--text-xs); font-weight: 650; letter-spacing: 0.045em; padding: var(--space-1-5) var(--space-3); position: relative; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
+.pi-memory-tabs button:hover { background: var(--nav-hover); color: var(--text-primary); }
+.pi-memory-tabs button[aria-selected='true'] { background: var(--bg-card); color: var(--text-primary); }
+.pi-memory-tabs button[aria-selected='true']::after { background: var(--primary); bottom: 0; content: ''; height: 2px; left: 0; position: absolute; right: 0; }
+.pi-memory-filter-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.pi-memory-search { align-items: center; color: var(--text-muted); display: inline-flex; flex: 1 1 220px; gap: var(--space-1-5); min-width: 0; }
+.pi-memory-search .form-control { min-width: 0; width: 100%; }
+.pi-memory-select { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.pi-memory-select .form-control { width: auto; }
+.pi-memory-pending[aria-pressed='true'] { border-color: var(--warning-glow); color: var(--warning); }
 
-.pi-memory-panel__heading {
-  font-size: var(--text-2xl);
-  font-weight: 700;
-}
+/* 批量与二次确认：在本块内展开，不另开模态。 */
+.pi-memory-bulk { align-items: center; border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-2-5); }
+.pi-memory-confirm { align-items: center; border-left: 2px solid var(--warning); display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; padding: var(--space-1-5) var(--space-2-5); }
+.pi-memory-confirm span { color: var(--text-primary); font-size: var(--text-sm); }
+.pi-memory-confirm > div { display: flex; gap: var(--space-1-5); }
+.pi-memory-panel .btn.is-danger { border-color: color-mix(in srgb, var(--error) 45%, transparent); color: var(--error); }
+.pi-memory-panel .btn.is-danger:hover:not(:disabled) { background: var(--error-bg); border-color: var(--error); color: var(--error); }
 
-.pi-memory-panel__description {
-  color: var(--text-muted);
-  font-size: var(--text-md);
-  line-height: 1.55;
-  margin-top: var(--space-1);
-}
+/* 列表：细线分隔的卡片行，不套色块。 */
+.pi-memory-list { display: flex; flex-direction: column; }
+.pi-memory-card { border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3) 0; }
+.pi-memory-card:first-child { border-top: 0; }
+.pi-memory-card[data-status='disabled'], .pi-memory-card[data-status='expired'] { opacity: 0.72; }
+.pi-memory-card__head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.pi-memory-card__scope { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.06em; margin-left: auto; overflow-wrap: anywhere; }
+.pi-memory-card__content { font-size: var(--text-base); resize: vertical; }
+.pi-memory-card__text { color: var(--text-primary); font-size: var(--text-base); line-height: 1.55; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pi-memory-card__facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; }
+.pi-memory-card__facts > div { align-items: baseline; display: flex; gap: var(--space-2); min-width: 0; }
+.pi-memory-card__facts dt { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.pi-memory-card__facts dd { color: var(--text-secondary); font-size: var(--text-sm); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.pi-memory-card__path { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.pi-memory-card__actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.pi-memory-link { align-items: center; background: transparent; border: 0; color: var(--primary); cursor: pointer; display: inline-flex; font-size: var(--text-sm); gap: var(--space-1); padding: 0; text-decoration: none; }
+.pi-memory-link:hover { text-decoration: underline; }
 
-.pi-memory-panel__error {
-  color: var(--error);
-  font-size: var(--text-base);
-}
+/* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
+.pi-memory-pill { align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); display: inline-flex; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-0-5) var(--space-2); text-transform: uppercase; }
+.pi-memory-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.pi-memory-pill[data-tone='success'] { background: var(--success-bg); border-color: var(--success-glow); color: var(--success); }
 
-.pi-memory-panel__summary {
-  display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
+.pi-memory-history { border-left: 1px solid var(--border-color-hover); display: flex; flex-direction: column; gap: var(--space-1-5); list-style: none; margin: 0; padding: 0 0 0 var(--space-2-5); }
+.pi-memory-history li { color: var(--text-secondary); display: flex; flex-direction: column; font-size: var(--text-sm); gap: var(--space-0-5); overflow-wrap: anywhere; }
+.pi-memory-history__meta { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.06em; }
 
-.pi-memory-panel__summary-copy {
-  color: var(--text-muted);
-  font-size: var(--text-md);
-  grid-column: 1 / -1;
-  line-height: 1.55;
-  margin: 0;
-}
+/* 导入与手动添加：面板内细线分隔的区块。 */
+.pi-memory-import, .pi-memory-create { border-bottom: 1px solid var(--border-color); border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--space-2-5); padding: var(--space-3) 0; }
+.pi-memory-import__head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.pi-memory-import__head .btn { margin-left: auto; }
+.pi-memory-import__list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.pi-memory-candidate { border-top: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2-5) 0; }
+.pi-memory-candidate:first-child { border-top: 0; }
+.pi-memory-candidate__head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 
-.pi-memory-panel__summary-pill,
-.pi-memory-panel__card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  padding: var(--space-2-5);
-}
-
-.pi-memory-panel__summary-label {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-
-.pi-memory-panel__summary-value {
-  color: var(--text-primary);
-  font-size: var(--text-xl);
-}
-
-.pi-memory-panel__card {
-  padding: var(--space-3);
-}
-
-.pi-memory-panel__form-title {
-  font-size: var(--text-lg);
-  margin-bottom: var(--space-2);
-}
-
-.pi-memory-panel__controls {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-2-5);
-}
-
-.pi-memory-panel__empty {
-  color: var(--text-muted);
-  font-size: var(--text-base);
-}
-
-.pi-memory-panel__list {
-  display: grid;
-  gap: var(--space-2-5);
-}
-
-.pi-memory-panel__card-header {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-.pi-memory-panel__state {
-  color: var(--success);
-  font-size: var(--text-md);
-  font-weight: 700;
-}
-
-.pi-memory-panel__state.is-disabled,
-.pi-memory-panel__meta,
-.pi-memory-panel__small-field {
-  color: var(--text-muted);
-}
-
-.pi-memory-panel__small-field {
-  font-size: var(--text-md);
-  gap: var(--space-1-5);
-}
-
-.pi-memory-panel__small-control {
-  width: 170px;
-}
-
+.pi-memory-panel__small-field { align-items: center; color: var(--text-muted); display: flex; font-size: var(--text-md); gap: var(--space-1-5); }
+.pi-memory-panel__small-control { width: 170px; }
 /* Apply the metadata role to field captions, preserving editable values. */
-.pi-memory-panel__field-label {
-  font-size: var(--text-2xs);
-  font-weight: 700;
+.pi-memory-panel__field-label { font-size: var(--text-2xs); font-weight: 700; }
+
+@media (max-width: 760px) {
+  .pi-memory-panel__body { padding: var(--space-3); }
+  .pi-memory-export { margin-left: 0; }
+  .pi-memory-card__scope { margin-left: 0; }
+  .pi-memory-select, .pi-memory-search { flex: 1 1 100%; }
+  .pi-memory-select .form-control { flex: 1 1 auto; }
 }

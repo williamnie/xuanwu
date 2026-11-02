@@ -4,50 +4,45 @@ import test from 'node:test';
 
 const clientSource = readFileSync(new URL('../api/piMemoryClient.js', import.meta.url), 'utf8');
 const panelSource = readFileSync(new URL('./PiMemoryPanel.jsx', import.meta.url), 'utf8');
+const formSource = readFileSync(new URL('./memory/MemoryCreateForm.jsx', import.meta.url), 'utf8');
 const sectionsSource = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
 
-test('PI memory panel exposes automatic reusable memory management without a review queue', () => {
+test('memory page is mounted in settings · advanced with navigation for source links', () => {
   assert.match(sectionsSource, /import PiMemoryPanel from '\.\/PiMemoryPanel'/);
-  assert.match(sectionsSource, /<PiMemoryPanel \/>/);
-  assert.match(clientSource, /list:\s*\(filter = \{\}\)/);
-  assert.match(clientSource, /create:\s*\(memory\)/);
-  assert.match(clientSource, /pin:\s*\(id\)/);
-  assert.match(clientSource, /forget:\s*\(id\)/);
-  assert.match(clientSource, /enable:\s*\(id\)/);
-  assert.doesNotMatch(clientSource, /promote:\s*\(id\)/);
-  assert.match(clientSource, /disable:\s*\(id\)/);
-  assert.match(clientSource, /update:\s*\(id, updates\)/);
-  assert.match(panelSource, /玄武的记忆/);
-  assert.match(panelSource, /玄武会记住可复用的偏好、决策、工作方法、问题根因、修复方式和验证经验/);
-  assert.match(panelSource, /任务和执行的当前状态始终以实时数据为准/);
-  assert.match(panelSource, /同一条记忆会更新而不是重复追加/);
-  assert.match(panelSource, /记忆自动生效，不需要逐条人工审核/);
-  assert.match(panelSource, /memory_key/);
-  assert.match(panelSource, /occurrence_count/);
-  assert.match(panelSource, /last_seen_at/);
-  assert.match(panelSource, /piMemoryApi\.create/);
-  assert.match(panelSource, /piMemoryApi\.pin/);
-  assert.match(panelSource, /piMemoryApi\.forget/);
-  assert.match(panelSource, /piMemoryApi\.enable/);
-  assert.doesNotMatch(panelSource, /piMemoryApi\.promote/);
-  assert.match(panelSource, /piMemoryApi\.disable/);
-  assert.match(panelSource, /piMemoryApi\.update/);
-  assert.doesNotMatch(panelSource, /batch review/);
-  assert.doesNotMatch(panelSource, /Candidate memory/);
-  assert.doesNotMatch(panelSource, /Daily\/Weekly digest/);
-  assert.doesNotMatch(panelSource, /window\.confirm/);
-  assert.doesNotMatch(panelSource, /window\.alert/);
+  assert.match(sectionsSource, /<PiMemoryPanel navigateTo=\{navigateTo\} \/>/);
 });
 
+test('client covers TD-9 list filters, confirm / reject, history, export and the import endpoints', () => {
+  for (const name of ['list', 'create', 'pin', 'forget', 'enable', 'disable', 'update', 'confirm', 'reject', 'history', 'exportMarkdown', 'batch']) {
+    assert.match(clientSource, new RegExp(`\\b${name}:`), name);
+  }
+  for (const param of ['category', 'authority', 'scope', 'status', 'q']) assert.match(clientSource, new RegExp(`addParam\\(params, '${param}'`));
+  assert.match(clientSource, /\/api\/pi\/memory\/export\?format=markdown&include_disabled=/);
+  assert.match(clientSource, /\/api\/pi\/memory\/import\/scan/);
+  assert.match(clientSource, /\/api\/pi\/memory\/import\/candidates\?status=/);
+  assert.match(clientSource, /\/accept`/);
+  assert.match(clientSource, /\/ignore`/);
+  assert.doesNotMatch(clientSource, /promote:\s*\(id\)/);
+  // 不提供不经筛选的批量入库入口（TD-9 4.3）。
+  assert.doesNotMatch(clientSource, /import\/(?:all|bulk|batch)/);
+});
+
+test('managed memory revoke goes through the autonomy rule API; no browser dialogs', () => {
+  assert.match(panelSource, /if \(name === 'revoke'\) return autonomyRulesApi\.setMode\(item\.source_id, 'ask'\)/);
+  assert.match(panelSource, /piMemoryApi\.confirm\(item\.id/);
+  assert.match(panelSource, /piMemoryApi\.reject\(item\.id/);
+  assert.doesNotMatch(panelSource, /window\.confirm/);
+  assert.doesNotMatch(panelSource, /window\.alert/);
+  // 页面里唯一的主色实底是"手动添加"表单的提交按钮（spec 0.3）。
+  assert.doesNotMatch(panelSource, /btn-primary/);
+  assert.equal([...formSource.matchAll(/btn-primary/g)].length, 1);
+});
 
 test('memory field captions are separate from editable values and metadata payloads', () => {
   const metadataCss = readFileSync(new URL('../components/Metadata.css', import.meta.url), 'utf8');
-  assert.equal([...panelSource.matchAll(/<span className="pi-memory-panel__field-label">\{label\}<\/span>/g)].length, 2);
-  assert.match(panelSource, /<input className="form-control pi-memory-panel__small-control" value=\{value\}/);
-  assert.match(panelSource, /<select className="form-control pi-memory-panel__small-control" value=\{value\}/);
-  assert.match(panelSource, /<option key=\{entry\} value=\{entry\}>\{entry\}<\/option>/);
+  assert.equal([...formSource.matchAll(/<span className="pi-memory-panel__field-label">\{label\}<\/span>/g)].length, 2);
+  assert.match(formSource, /<input className="form-control pi-memory-panel__small-control" value=\{value\}/);
+  assert.match(formSource, /<select className="form-control pi-memory-panel__small-control" value=\{value\}/);
   assert.match(metadataCss, /\.pi-memory-panel__field-label,/);
-  assert.match(metadataCss, /\.pi-memory-panel__meta-label,/);
-  assert.doesNotMatch(metadataCss, /\.pi-memory-panel__(?:small-field|small-control|meta)[,{]/);
-  assert.match(panelSource, /<span className="pi-memory-panel__meta-label">source<\/span>=\{item.source_type/);
+  assert.doesNotMatch(metadataCss, /\.pi-memory-panel__(?:small-field|small-control)[,{]/);
 });

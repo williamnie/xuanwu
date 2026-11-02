@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { eventsApi } from '../../api/events.js';
 import { inboxApi } from '../../api/inbox.js';
 import { PanelLoader } from '../../components/TurtleLoader';
+import { clearNavigationIntent, MESSAGES_CHAT_INTENT, peekNavigationIntent } from '../navigationIntent.js';
 import { selectProjects, useDataStore } from '../../store/dataStore';
 import { message as toast } from '../../store/toastStore';
 import { MessagesChatDetail } from './MessagesChatDetail.jsx';
@@ -99,7 +100,9 @@ function useMessagesState(narrow) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [selectedId, setSelectedId] = useState(0);
+  // 从记忆页的来源跳过来时预选那个会话（一次性意图，挂载后清掉）。
+  const [selectedId, setSelectedId] = useState(() => Number(peekNavigationIntent(MESSAGES_CHAT_INTENT)) || 0);
+  useEffect(() => { clearNavigationIntent(MESSAGES_CHAT_INTENT); }, []);
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(null);

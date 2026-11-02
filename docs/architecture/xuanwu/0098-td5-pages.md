@@ -196,8 +196,21 @@ F4 / F5 实现说明（2026-11-01）：
 - **放开提示**："以后自动" / "不用了"调 `POST /api/pi/autonomy/rules/:id/suggestion`（`accept`）。状态点用仅告知的 `--text-faint`。
 - 所有卡片按钮都是 secondary（含二次确认里的"确认发送"）；组件测试逐个断言。
 - **放权规则表（F5）**：设置 · 高级 · 安全与权限的执行权限面板下新增"放权规则"块（`frontend/src/pages/autonomy/`），沿用该页的 `.settings-permission-table` 细线表格；七列按本节第 7 节。显式规则（用户写过的）排在前面；不可放开的动作禁用"自动"选项。顶部"允许按规则自动执行"复选框与"每日上限"（0–1000）共用一个 secondary"保存"，只写这两个字段，提示阈值与时区保持不变；"全部改回问我"是 danger 样式（error 文字 + error 边框，spec 5.1），没有自动规则时禁用，点了在本块内二次确认。本块不放主色按钮。
-- **未做**：待确认记忆的计数行（属 TD-4 / F6 的记忆页联动）；"跳到待我处理里的那张卡"的定位（消息页仍只跳到待我处理页）。浅深色与断点目检在 Issue #1023。
+- **未做**：待确认记忆的计数行（属 TD-4 / F6 的记忆页联动，已在 F6 补上）；"跳到待我处理里的那张卡"的定位（消息页仍只跳到待我处理页）。浅深色与断点目检在 Issue #1023。
 - 样式 `InboxItemCard.css`、`AutonomyRules.css` 纳入字阶合同；放权规则表两处堆叠文本的 2px 间距登记进 `Global.typescale-contract.json`。未新增颜色、圆角、字号、阴影、图标或动效。
+
+F6 实现说明（2026-11-02）：设置 · 高级 · 记忆改为终端视窗（`frontend/src/pages/PiMemoryPanel.jsx` 容器与状态，`pages/memory/` 下 `MemoryCard.jsx` 卡片、`MemoryToolbar.jsx` 筛选 / 批量 / 导出、`MemoryImportPanel.jsx` 导入、`MemoryCreateForm.jsx` 手动添加、`memoryPageModel.js` 纯函数），接口 `frontend/src/api/piMemoryClient.js` 对应 TD-9 第 5 节。实现补定与偏离：
+
+- **筛选**：层用 Tab（全部 / 事实 / 情景 / 程序，spec 5.3）；权威、范围、状态为 select；"待确认 N"是 secondary 快捷筛选（`status = pending_review`），计数单独请求一次。范围"会话"对应 `scope = inbox_chat`。关键词输入 250ms 防抖，筛选都走服务端参数。
+- **卡片**：pill 依次为状态（生效 success / 待确认 warning / 已停用、已过期 muted）、层、权威，受管记忆另加"受管"；范围右对齐。来源按 TD-9 3.2：推断记忆为"来源插件 · 会话名 · 日期"，点击跳到消息页并预选该会话（经一次性的页面跳转意图 `pages/navigationIntent.js`，不进 URL）；**只定位到会话，不滚到具体消息**。经验记忆有 `citation_url`（仅 http/https）时可点，否则显示引用文本；导入的显示原文件路径；受管显示"放权规则 #id"。
+- **操作**：按 TD-9 3.3 由 `memoryActions` 决定，全部 secondary。受管记忆只有"撤销"（`PATCH /api/pi/autonomy/rules/:source_id {mode: ask}`），规则已回到问我（记忆已停用）时没有操作；推断记忆为确认（正文改过时按钮为"改后确认"，带 `content`）、否决、停用 / 启用、Pin，**不提供"只改不确认"的保存**；其他为保存（正文改过才可点）、停用 / 启用、Pin、遗忘。已 Pin 的不再显示 Pin（后端无取消 Pin 接口）。写操作都带 `expected_revision`。"历史"在卡片内展开（倒序），不另开抽屉。
+- **批量**："全部确认 · N"（只含筛选结果里未停用的推断记忆，逐条调 confirm）与"全部停用 · N"（跳过受管与已停用的，走 `/batch`），二次确认在本块内展开（与放权规则表"全部改回问我"同一写法）。
+- **导入**：入口按钮显示待筛选数量（`GET candidates?status=new` 的 `counts.new`，不触发扫描）；打开即 `POST /import/scan`，候选逐条"编辑 / 收进来 / 忽略"，kind 可在 10 种导入 kind 里改，只提交改过的字段；blocked 候选单列原因，不能导入；`server_local = false` 时提示"读取的是服务器上的目录"。导入与手动添加在页内展开，不用抽屉（设置抽屉的标题固定带"设置"后缀）。
+- **导出**："导出 Markdown"带"含已停用"勾选，下载 `xuanwu-memory-<日期>.md`。
+- **主色**：页面里唯一的主色实底是"手动添加"展开后的"添加"按钮；默认视图没有主色实底。
+- **待我处理联动**：BriefCard 下方一行"待确认记忆 N 条 →"（`PendingMemoryLine.jsx`，N 为 0 时不显示），点击跳到记忆页并预设"待确认"筛选，补上 F4 / F5 未做的计数行。
+- 样式全部在 `PiMemoryPanel.css`（已在字阶合同内）；pill 内边距与历史行堆叠文本的 2px 登记进 `Global.typescale-contract.json`。未新增颜色、圆角、字号、阴影、图标或动效。浅深色与断点目检在 Issue #1023。
+- 顺带修复：`utils/projectOptionLabel.test.js` 的节点缓存用例改为手动替换 `Date.now` / `nodesApi.listNodes`（bun test 未实现 node:test 的 `t.mock`），并从真实时间之后开始计时，避免受其他用例留下的缓存影响。
 
 ## 11. 待决
 

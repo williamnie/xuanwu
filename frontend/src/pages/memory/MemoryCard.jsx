@@ -1,0 +1,94 @@
+import { Ban, Check, ExternalLink, History, Pin, RotateCcw, Save, Trash2, X, XCircle } from 'lucide-react';
+import {
+  ACTION_LABELS, authorityLabel, canEditContent, categoryLabel, contentDraft, draftChanged, historyRows, isManaged,
+  memoryActions, memoryMeta, memorySource, scopeText, statusOf,
+} from './memoryPageModel.js';
+
+const ACTION_ICONS = { revoke: RotateCcw, confirm: Check, reject: Ban, save: Save, enable: Check, disable: XCircle, pin: Pin, forget: Trash2 };
+
+/**
+ * TD-9 3.2 / 3.3：一张记忆卡片。正文可内联编辑（受管记忆除外）；按钮由 memoryActions 决定，
+ * 全部是 secondary（spec 0.3 / 5.8.1：重复卡片操作不放主色实底）。
+ */
+export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftChange, onOpenSource, onToggleHistory, projects = [] }) {
+  const status = statusOf(item);
+  const source = memorySource(item);
+  const text = typeof draft === 'string' ? draft : contentDraft(item);
+  const actions = memoryActions(item);
+  const changed = draftChanged(item, text);
+  const disabledAll = Boolean(busy);
+  return (
+    <article className="pi-memory-card" data-status={status.id}>
+      <header className="pi-memory-card__head">
+        <span className="pi-memory-pill" data-tone={status.tone}>{status.label}</span>
+        <span className="pi-memory-pill">{categoryLabel(item)}</span>
+        <span className="pi-memory-pill" data-tone={item.authority === 'source_inferred' && !isManaged(item) ? 'warning' : 'muted'}>{authorityLabel(item.authority)}</span>
+        {isManaged(item) ? <span className="pi-memory-pill" title="由放权规则同步，只能撤销">受管</span> : null}
+        <span className="pi-memory-card__scope">{scopeText(item, projects)}</span>
+      </header>
+      {canEditContent(item) ? (
+        <textarea
+          aria-label="记忆正文"
+          className="form-control pi-memory-card__content"
+          onChange={event => onDraftChange?.(item.id, event.target.value)}
+          rows={2}
+          value={text}
+        />
+      ) : <p className="pi-memory-card__text">{item.content}</p>}
+      <dl className="pi-memory-card__facts">
+        <div><dt>来源</dt><dd><MemorySourceValue onOpenSource={onOpenSource} source={source} /></dd></div>
+        <div><dt>记录</dt><dd>{memoryMeta(item).join(' · ')}</dd></div>
+      </dl>
+      <div className="pi-memory-card__actions">
+        {actions.map(action => {
+          const Icon = ACTION_ICONS[action];
+          const label = action === 'confirm' && changed ? '改后确认' : ACTION_LABELS[action];
+          const inactive = disabledAll || (action === 'save' && !changed);
+          return (
+            <button
+              className={`btn btn-secondary${action === 'reject' || action === 'forget' ? ' is-danger' : ''}`}
+              data-action={action}
+              disabled={inactive}
+              key={action}
+              onClick={() => onAction?.(item, action, text)}
+              type="button"
+            >
+              <Icon size={14} />{busy === `${item.id}:${action}` ? '处理中…' : label}
+            </button>
+          );
+        })}
+        <button className="btn btn-secondary" data-action="history" disabled={disabledAll} onClick={() => onToggleHistory?.(item)} type="button">
+          {history ? <X size={14} /> : <History size={14} />}{history ? '收起历史' : '历史'}
+        </button>
+      </div>
+      {history ? <MemoryHistory history={history} /> : null}
+    </article>
+  );
+}
+
+function MemorySourceValue({ onOpenSource, source }) {
+  if (source.kind === 'inbox' && source.chatId) {
+    return <button className="pi-memory-link" onClick={() => onOpenSource?.(source)} type="button">{source.text}<ExternalLink size={13} /></button>;
+  }
+  if (source.url) {
+    return <a className="pi-memory-link" href={source.url} rel="noreferrer" target="_blank">{source.text}<ExternalLink size={13} /></a>;
+  }
+  return <span className={source.kind === 'import' ? 'pi-memory-card__path' : undefined}>{source.text}</span>;
+}
+
+function MemoryHistory({ history }) {
+  if (history.loading) return <p className="pi-memory-muted">正在读取历史…</p>;
+  if (history.error) return <p className="pi-memory-error" role="alert">{history.error}</p>;
+  const rows = historyRows(history.entries);
+  if (rows.length === 0) return <p className="pi-memory-muted">还没有历史记录</p>;
+  return (
+    <ol className="pi-memory-history">
+      {rows.map(row => (
+        <li key={row.key}>
+          <span className="pi-memory-history__meta">R{row.revision} · {row.operation} · {row.authority} · {row.at}</span>
+          <span>{row.content}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}

@@ -1,233 +1,247 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, Pin, Plus, Save, Trash2, XCircle } from 'lucide-react';
-import { piMemoryApi } from '../api/piMemoryClient';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileInput, Plus, RefreshCw } from 'lucide-react';
+import { piMemoryApi, piMemoryImportApi } from '../api/piMemoryClient';
+import { autonomyRulesApi } from '../api/sourcePlugins.js';
+import { PanelLoader } from '../components/TurtleLoader';
+import { selectProjects, useDataStore } from '../store/dataStore';
 import { message } from '../store/toastStore';
+import { MemoryCard } from './memory/MemoryCard.jsx';
+import { MemoryCreateForm } from './memory/MemoryCreateForm.jsx';
+import MemoryImportPanel from './memory/MemoryImportPanel.jsx';
+import { MemoryBulkBar, MemoryExportControl, MemoryFilters } from './memory/MemoryToolbar.jsx';
+import {
+  bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, draftChanged, exportFilename, listFilter, PENDING_STATUS,
+} from './memory/memoryPageModel.js';
+import { clearNavigationIntent, MEMORY_FILTER_INTENT, MESSAGES_CHAT_INTENT, peekNavigationIntent, setNavigationIntent } from './navigationIntent.js';
 import './PiMemoryPanel.css';
 
-export default function PiMemoryPanel() {
-  const state = usePiMemoryPanel();
-  const activeCount = state.items.filter((item) => Number(item.disabled) === 0).length;
-  const disabledCount = state.items.length - activeCount;
-  const recent = state.items[0];
+// TD-9 第 3 节 / TD-5 第 7 节：设置 · 高级 · 记忆。按事实 / 情景 / 程序浏览，显示权威与来源，
+// 确认推断记忆、撤销放权、导入与导出。
+export default function PiMemoryPanel({ navigateTo }) {
+  const projects = useDataStore(selectProjects);
+  const state = usePiMemoryPage();
+  const [panel, setPanel] = useState('');
+  const openSource = source => {
+    if (!source.chatId || !navigateTo) return;
+    setNavigationIntent(MESSAGES_CHAT_INTENT, source.chatId);
+    navigateTo('messages');
+  };
   return (
-    <section className="glass-card pi-memory-panel">
-      <div className="pi-memory-panel__header">
-        <div>
-          <h2 className="pi-memory-panel__heading">玄武的记忆</h2>
+    <section className="pi-memory-panel e2b-terminal-window" aria-busy={state.loading}>
+      <header className="e2b-window-header">
+        <span aria-hidden="true" className="e2b-window-dots"><span className="e2b-dot" /><span className="e2b-dot" /><span className="e2b-dot" /></span>
+        <div className="e2b-window-title"><span className="e2b-window-tag">MEMORY</span></div>
+        <div className="e2b-window-meta">
+          <span className="e2b-meta-code font-mono">{state.items.length} SHOWN · {state.pendingCount} PENDING</span>
+          <button aria-label="刷新记忆" className="pi-memory-refresh" disabled={state.loading} onClick={state.load} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
+        </div>
+      </header>
+      <div className="pi-memory-panel__body">
+        <div className="pi-memory-panel__intro">
           <p className="pi-memory-panel__description">
             玄武会记住可复用的偏好、决策、工作方法、问题根因、修复方式和验证经验；同一条记忆会更新而不是重复追加。
-            任务和执行的当前状态始终以实时数据为准，不会保存为记忆。
+            任务和执行的当前状态始终以实时数据为准，不会保存为记忆。从消息里推断出的记忆要你确认后才算"我说的"；放权规则同步来的记忆只能撤销。
           </p>
+          <div className="pi-memory-panel__entry">
+            <button aria-expanded={panel === 'import'} className="btn btn-secondary" onClick={() => setPanel(panel === 'import' ? '' : 'import')} type="button">
+              <FileInput size={14} />导入{state.importPending ? ` · ${state.importPending}` : ''}
+            </button>
+            <button aria-expanded={panel === 'create'} className="btn btn-secondary" onClick={() => setPanel(panel === 'create' ? '' : 'create')} type="button">
+              <Plus size={14} />手动添加
+            </button>
+            <MemoryExportControl busy={state.busy === 'export'} includeDisabled={state.includeDisabled} onExport={state.exportMarkdown} onIncludeDisabledChange={state.setIncludeDisabled} />
+          </div>
         </div>
-        <button className="btn btn-secondary" onClick={state.load} disabled={state.loading}>
-          {state.loading ? <Loader2 size={15} className="spin-animation" /> : null} 刷新
-        </button>
+        {panel === 'import' ? <MemoryImportPanel onImported={state.load} /> : null}
+        {panel === 'create' ? <MemoryCreateForm onCreated={state.load} /> : null}
+        <MemoryFilters filters={state.filters} onChange={state.setFilters} pendingCount={state.pendingCount} />
+        <MemoryBulkBar
+          busy={state.busy}
+          confirmCount={bulkConfirmTargets(state.items).length}
+          confirming={state.bulkConfirming}
+          disableCount={bulkDisableTargets(state.items).length}
+          onCancel={() => state.setBulkConfirming('')}
+          onConfirm={state.runBulk}
+          onRequest={state.setBulkConfirming}
+        />
+        {state.error ? <div className="pi-memory-error" role="alert">{state.error}</div> : null}
+        {state.loading && state.items.length === 0 ? <PanelLoader label="正在读取记忆…" /> : null}
+        {!state.loading && !state.error && state.items.length === 0 ? <p className="pi-memory-empty">没有符合筛选条件的记忆。</p> : null}
+        {state.items.length > 0 ? (
+          <div className="pi-memory-list">
+            {state.items.map(item => (
+              <MemoryCard
+                busy={state.busy}
+                draft={state.drafts[item.id]}
+                history={state.histories[item.id]}
+                item={item}
+                key={item.id}
+                onAction={state.action}
+                onDraftChange={state.updateDraft}
+                onOpenSource={openSource}
+                onToggleHistory={state.toggleHistory}
+                projects={projects}
+              />
+            ))}
+          </div>
+        ) : null}
       </div>
-      <MemorySummary activeCount={activeCount} disabledCount={disabledCount} recent={recent} />
-      <MemoryCreateForm state={state} />
-      {state.error && <div className="pi-memory-panel__error">{state.error}</div>}
-      <MemoryList state={state} />
     </section>
   );
 }
 
-function usePiMemoryPanel() {
+function initialFilters() {
+  const intent = peekNavigationIntent(MEMORY_FILTER_INTENT);
+  return intent && typeof intent === 'object' ? { ...DEFAULT_FILTERS, ...intent } : DEFAULT_FILTERS;
+}
+
+function usePiMemoryPage() {
+  const [filters, setFilters] = useState(initialFilters);
+  useEffect(() => { clearNavigationIntent(MEMORY_FILTER_INTENT); }, []);
   const [items, setItems] = useState([]);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [importPending, setImportPending] = useState(0);
   const [drafts, setDrafts] = useState({});
-  const [newDraft, setNewDraft] = useState(defaultNewDraft);
-  const [loading, setLoading] = useState(false);
+  const [histories, setHistories] = useState({});
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [bulkConfirming, setBulkConfirming] = useState('');
+  const [includeDisabled, setIncludeDisabled] = useState(false);
+  const requestRef = useRef(0);
+
   const load = useCallback(async () => {
+    const requestId = ++requestRef.current;
     setLoading(true);
     try {
-      const memory = await piMemoryApi.list();
-      const list = Array.isArray(memory) ? memory : [];
-      setItems(list);
-      setDrafts(Object.fromEntries(list.map((item) => [item.id, draftFromItem(item)])));
+      const [list, pending, imports] = await Promise.all([
+        piMemoryApi.list(listFilter(filters)),
+        piMemoryApi.list({ status: PENDING_STATUS }),
+        piMemoryImportApiCounts(),
+      ]);
+      if (requestId !== requestRef.current) return;
+      setItems(Array.isArray(list) ? list : []);
+      setPendingCount(Array.isArray(pending) ? pending.length : 0);
+      setImportPending(imports);
+      setDrafts({});
       setError('');
     } catch (err) {
-      setError(err.message || '读取玄武助手 memory 失败');
+      if (requestId === requestRef.current) setError(err.message || '读取记忆失败');
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  const create = useCallback(async () => {
-    setBusy('new:create');
-    try {
-      await piMemoryApi.create({ ...newDraft, disabled: 0 });
-      message.success('玄武助手 memory 已添加');
-      setNewDraft(defaultNewDraft());
-      await load();
-    } catch (err) {
-      message.error(err.message || '添加玄武助手 memory 失败');
-    } finally {
-      setBusy('');
-    }
-  }, [load, newDraft]);
-  const action = useCallback(async (item, name) => {
+  }, [filters]);
+  // 关键词输入防抖；其余筛选变化同样走这里。
+  useEffect(() => {
+    const timer = setTimeout(() => { void load(); }, filters.q ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [load, filters.q]);
+
+  const action = useCallback(async (item, name, draft) => {
     setBusy(`${item.id}:${name}`);
     try {
-      await runMemoryAction(item, name, drafts[item.id] || {});
-      message.success('玄武助手 memory 已更新');
+      await runMemoryAction(item, name, draft);
+      message.success(ACTION_SUCCESS[name] || '记忆已更新');
+      setHistories(current => ({ ...current, [item.id]: undefined }));
       await load();
     } catch (err) {
-      message.error(err.message || '更新玄武助手 memory 失败');
+      message.error(err.message || '更新记忆失败');
     } finally {
       setBusy('');
     }
-  }, [drafts, load]);
-  const updateDraft = useCallback((id, field, value) => setDrafts((current) => ({
-    ...current, [id]: { ...(current[id] || {}), [field]: value }
-  })), []);
-  const updateNewDraft = useCallback((field, value) => setNewDraft((current) => ({ ...current, [field]: value })), []);
-  return { action, busy, create, drafts, error, items, load, loading, newDraft, updateDraft, updateNewDraft };
+  }, [load]);
+
+  const runBulk = useCallback(async (kind) => {
+    const targets = kind === 'confirm' ? bulkConfirmTargets(items) : bulkDisableTargets(items);
+    setBusy(`bulk:${kind}`);
+    try {
+      if (kind === 'confirm') {
+        // 逐条确认（每条走 TD-4 的 confirm），失败的留在列表里。
+        const results = await Promise.allSettled(targets.map(item => piMemoryApi.confirm(item.id, { expectedRevision: item.revision })));
+        const failed = results.filter(result => result.status === 'rejected').length;
+        if (failed) message.error(`${targets.length - failed} 条已确认，${failed} 条失败`);
+        else message.success(`${targets.length} 条推断记忆已确认`);
+      } else {
+        const result = await piMemoryApi.batch({ action: 'disable', ids: targets.map(item => item.id) });
+        message.success(`${(result?.updated || []).length} 条记忆已停用`);
+      }
+      setBulkConfirming('');
+      await load();
+    } catch (err) {
+      message.error(err.message || '批量操作失败');
+    } finally {
+      setBusy('');
+    }
+  }, [items, load]);
+
+  const toggleHistory = useCallback(async (item) => {
+    if (histories[item.id]) {
+      setHistories(current => ({ ...current, [item.id]: undefined }));
+      return;
+    }
+    setHistories(current => ({ ...current, [item.id]: { loading: true } }));
+    try {
+      const entries = await piMemoryApi.history(item.id);
+      setHistories(current => ({ ...current, [item.id]: { entries } }));
+    } catch (err) {
+      setHistories(current => ({ ...current, [item.id]: { error: err.message || '读取历史失败' } }));
+    }
+  }, [histories]);
+
+  const exportMarkdown = useCallback(async () => {
+    setBusy('export');
+    try {
+      const text = await piMemoryApi.exportMarkdown({ includeDisabled });
+      downloadText(text, exportFilename());
+    } catch (err) {
+      message.error(err.message || '导出失败');
+    } finally {
+      setBusy('');
+    }
+  }, [includeDisabled]);
+
+  const updateDraft = useCallback((id, value) => setDrafts(current => ({ ...current, [id]: value })), []);
+  return {
+    action, bulkConfirming, busy, drafts, error, exportMarkdown, filters, histories, importPending, includeDisabled, items, load,
+    loading, pendingCount, runBulk, setBulkConfirming, setFilters, setIncludeDisabled, toggleHistory, updateDraft,
+  };
 }
 
-function MemorySummary({ activeCount, disabledCount, recent }) {
-  return (
-    <div className="pi-memory-panel__summary">
-      <SummaryPill label="Active memory" value={`${activeCount} 条`} />
-      <SummaryPill label="Disabled memory" value={`${disabledCount} 条`} />
-      <SummaryPill label="最近更新" value={recent ? `${recent.kind} · ${recent.last_seen_at || recent.updated_at}` : '暂无'} />
-      <p className="pi-memory-panel__summary-copy">
-        记忆自动生效，不需要逐条人工审核。只有稳定、可复用并可追溯的经验才允许写入；低置信度推断、状态快照、数量统计、队列状态和临时承诺会被拒绝。
-        你仍可随时编辑、禁用或忘记任何记忆。
-      </p>
-    </div>
-  );
-}
-
-function SummaryPill({ label, value }) {
-  return (
-    <div className="pi-memory-panel__summary-pill">
-      <div className="pi-memory-panel__summary-label">{label}</div>
-      <strong className="pi-memory-panel__summary-value">{value}</strong>
-    </div>
-  );
-}
-
-function MemoryCreateForm({ state }) {
-  const draft = state.newDraft;
-  return (
-    <div className="pi-memory-panel__card">
-      <h3 className="pi-memory-panel__form-title">手动补充可复用记忆</h3>
-      <textarea
-        className="form-control"
-        placeholder="例如：某类故障的根因、修复方式和复验方法"
-        rows={3}
-        value={draft.content}
-        onChange={(event) => state.updateNewDraft('content', event.target.value)}
-      />
-      <div className="pi-memory-panel__controls">
-        <SmallInput label="memory_key" value={draft.memory_key} onChange={(value) => state.updateNewDraft('memory_key', value)} />
-        <SmallSelect label="kind" value={draft.kind} values={MEMORY_KINDS} onChange={(value) => state.updateNewDraft('kind', value)} />
-        <SmallSelect label="memory_type" value={draft.memory_type} values={MEMORY_TYPES} onChange={(value) => state.updateNewDraft('memory_type', value)} />
-        <SmallSelect label="layer" value={draft.layer} values={MEMORY_LAYERS} onChange={(value) => state.updateNewDraft('layer', value)} />
-        <SmallInput label="scope" value={draft.scope} onChange={(value) => state.updateNewDraft('scope', value)} />
-        <SmallInput label="scope_id" value={draft.scope_id} onChange={(value) => state.updateNewDraft('scope_id', value)} />
-        <SmallInput label="citation_type" value={draft.citation_type} onChange={(value) => state.updateNewDraft('citation_type', value)} />
-        <SmallInput label="citation_id" value={draft.citation_id} onChange={(value) => state.updateNewDraft('citation_id', value)} />
-        <SmallInput label="confidence" value={draft.confidence} onChange={(value) => state.updateNewDraft('confidence', value)} />
-        <button className="btn btn-primary" onClick={state.create} disabled={Boolean(state.busy) || !draft.content.trim() || !draft.memory_key.trim()}>
-          <Plus size={14} />添加
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function MemoryList({ state }) {
-  if (!state.loading && state.items.length === 0) {
-    return <div className="pi-memory-panel__empty">暂无可复用记忆。</div>;
+/** 导入入口上的待筛选数量（不触发扫描）；读不到时不影响记忆列表。 */
+async function piMemoryImportApiCounts() {
+  try {
+    const result = await piMemoryImportApi.candidates('new');
+    return Number(result?.counts?.new) || 0;
+  } catch {
+    return 0;
   }
-  return <div className="pi-memory-panel__list">{state.items.map((item) => <MemoryCard key={item.id} item={item} state={state} />)}</div>;
 }
 
-function MemoryCard({ item, state }) {
-  const draft = state.drafts[item.id] || draftFromItem(item);
-  const disabled = Number(item.disabled) === 1;
-  return (
-    <article className="pi-memory-panel__card">
-      <div className="pi-memory-panel__card-header">
-        <strong>{item.memory_type || 'user'} / {item.kind}</strong>
-        <span className={`pi-memory-panel__state${disabled ? ' is-disabled' : ''}`}>
-          {disabled ? 'disabled' : 'active'} · {Number(item.pinned) === 1 ? 'pinned' : 'unpinned'} · {item.layer || 'long_term'} · {item.scope}:{item.scope_id || 'runner'} · seen {item.occurrence_count || 1}
-        </span>
-      </div>
-      <textarea className="form-control" value={draft.content} onChange={(event) => state.updateDraft(item.id, 'content', event.target.value)} rows={3} />
-      <div className="pi-memory-panel__controls">
-        <SmallInput label="memory_key" value={draft.memory_key} onChange={(value) => state.updateDraft(item.id, 'memory_key', value)} />
-        <SmallSelect label="kind" value={draft.kind} values={MEMORY_KINDS} onChange={(value) => state.updateDraft(item.id, 'kind', value)} />
-        <SmallSelect label="memory_type" value={draft.memory_type} values={MEMORY_TYPES} onChange={(value) => state.updateDraft(item.id, 'memory_type', value)} />
-        <SmallSelect label="layer" value={draft.layer} values={MEMORY_LAYERS} onChange={(value) => state.updateDraft(item.id, 'layer', value)} />
-        <SmallInput label="confidence" value={draft.confidence} onChange={(value) => state.updateDraft(item.id, 'confidence', value)} />
-        <SmallInput label="citation_type" value={draft.citation_type} onChange={(value) => state.updateDraft(item.id, 'citation_type', value)} />
-        <SmallInput label="citation_id" value={draft.citation_id} onChange={(value) => state.updateDraft(item.id, 'citation_id', value)} />
-        <button className="btn btn-secondary" onClick={() => state.action(item, 'save')} disabled={Boolean(state.busy)}><Save size={14} />保存</button>
-        {Number(item.pinned) !== 1 && <button className="btn btn-secondary" onClick={() => state.action(item, 'pin')} disabled={Boolean(state.busy)}><Pin size={14} />Pin</button>}
-        {disabled
-          ? <button className="btn btn-secondary" onClick={() => state.action(item, 'enable')} disabled={Boolean(state.busy)}><Check size={14} />启用</button>
-          : <button className="btn btn-secondary" onClick={() => state.action(item, 'disable')} disabled={Boolean(state.busy)}><XCircle size={14} />禁用</button>}
-        <button className="btn btn-secondary" onClick={() => state.action(item, 'forget')} disabled={Boolean(state.busy)}><Trash2 size={14} />忘记</button>
-      </div>
-      <small className="pi-memory-panel__meta">
-        <span className="pi-memory-panel__meta-label">source</span>={item.source_type || '-'}:{item.source_id || '-'} · <span className="pi-memory-panel__meta-label">evidence</span>={citationText(item)} · <span className="pi-memory-panel__meta-label">last_seen</span>={item.last_seen_at || item.updated_at}
-      </small>
-    </article>
-  );
-}
+const ACTION_SUCCESS = {
+  revoke: '已撤销放权，规则改回问我', confirm: '已确认', reject: '已否决', save: '已保存', enable: '已启用',
+  disable: '已停用', pin: '已 Pin', forget: '已遗忘',
+};
 
-function SmallInput({ label, onChange, value }) {
-  return <label className="pi-memory-panel__small-field"><span className="pi-memory-panel__field-label">{label}</span><input className="form-control pi-memory-panel__small-control" value={value} onChange={(event) => onChange(event.target.value)} /></label>;
-}
-
-function SmallSelect({ label, onChange, value, values }) {
-  return (
-    <label className="pi-memory-panel__small-field">
-      <span className="pi-memory-panel__field-label">{label}</span>
-      <select className="form-control pi-memory-panel__small-control" value={value} onChange={(event) => onChange(event.target.value)}>
-        {values.map((entry) => <option key={entry} value={entry}>{entry}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function draftFromItem(item) {
-  return {
-    citation_id: item.citation_id || '',
-    citation_type: item.citation_type || '',
-    confidence: item.confidence || 'medium',
-    content: item.content || '',
-    kind: item.kind || 'resolution',
-    layer: item.layer || 'long_term',
-    memory_key: item.memory_key || item.id,
-    memory_type: item.memory_type || 'project'
-  };
-}
-
-function defaultNewDraft() {
-  return {
-    citation_id: '', citation_type: 'manual', confidence: 'high', content: '',
-    kind: 'resolution', layer: 'long_term', memory_key: '', memory_type: 'project',
-    scope: 'project', scope_id: '', source_id: 'settings-memory-form', source_type: 'manual'
-  };
-}
-
+/** TD-9 3.3：受管记忆的撤销走 TD-3 规则接口（mode → ask），由规则同步记忆。 */
 function runMemoryAction(item, name, draft) {
+  if (name === 'revoke') return autonomyRulesApi.setMode(item.source_id, 'ask');
+  if (name === 'confirm') return piMemoryApi.confirm(item.id, { content: draftChanged(item, draft) ? draft.trim() : undefined, expectedRevision: item.revision });
+  if (name === 'reject') return piMemoryApi.reject(item.id, { expectedRevision: item.revision });
   if (name === 'pin') return piMemoryApi.pin(item.id);
   if (name === 'enable') return piMemoryApi.enable(item.id);
   if (name === 'disable') return piMemoryApi.disable(item.id);
   if (name === 'forget') return piMemoryApi.forget(item.id);
-  return piMemoryApi.update(item.id, draft);
+  if (name === 'save') return piMemoryApi.update(item.id, { content: String(draft || '').trim(), expected_revision: item.revision });
+  return Promise.reject(new Error(`不支持的记忆操作：${name}`));
 }
 
-function citationText(item) {
-  const ref = [item.citation_type, item.citation_id].filter(Boolean).join(':');
-  return [ref, item.citation_label || item.citation_url].filter(Boolean).join(' ') || '-';
+function downloadText(text, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
-
-const MEMORY_KINDS = ['user_preference', 'project_preference', 'decision', 'debugging_pattern', 'resolution', 'workflow', 'constraint'];
-const MEMORY_TYPES = ['user', 'project', 'inbox', 'source', 'skill'];
-const MEMORY_LAYERS = ['working', 'long_term'];

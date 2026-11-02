@@ -45,28 +45,39 @@ test('所有项目选项共用标签函数和节点缓存，包括自动化的�
   }
 });
 
-test('节点请求合并并缓存，加载失败保留节点名且不改变页面连接状态，过期可恢复', async t => {
-  let now = 100_000;
-  t.mock.method(Date, 'now', () => now);
+test('节点请求合并并缓存，加载失败保留节点名且不改变页面连接状态，过期可恢复', async () => {
+  // 手动替换而不是 t.mock：bun test 尚未实现 node:test 的 mock。
+  // 其他测试可能已用真实时间刷新过节点缓存，从真实时间之后的两分钟开始，保证首次请求不命中缓存。
+  let now = Date.now() + 120_000;
   let resolve;
-  const request = t.mock.method(nodesApi, 'listNodes', () => new Promise(done => { resolve = done; }));
-  const refresh = useDataStore.getState().refreshNodes;
-  const first = refresh();
-  assert.equal(refresh(), first);
-  resolve({ nodes: [{ id: 'node-1', name: '开发机' }] });
-  await first;
-  await refresh();
-  assert.equal(request.mock.callCount(), 1);
-  assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 开发机');
-  now += 60_001;
-  useDataStore.setState({ backendOnline: true });
-  request.mock.mockImplementation(async () => { throw new Error('offline'); });
-  await refresh();
-  assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 开发机');
-  assert.equal(useDataStore.getState().nodesById.get('node-1').online, undefined);
-  assert.equal(useDataStore.getState().backendOnline, true);
-  now += 60_001;
-  request.mock.mockImplementation(async () => ({ nodes: [{ id: 'node-1', name: '新名称' }] }));
-  await refresh();
-  assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 新名称');
+  let calls = 0;
+  let implementation = () => new Promise(done => { resolve = done; });
+  const originalNow = Date.now;
+  const originalListNodes = nodesApi.listNodes;
+  Date.now = () => now;
+  nodesApi.listNodes = (...args) => { calls += 1; return implementation(...args); };
+  try {
+    const refresh = useDataStore.getState().refreshNodes;
+    const first = refresh();
+    assert.equal(refresh(), first);
+    resolve({ nodes: [{ id: 'node-1', name: '开发机' }] });
+    await first;
+    await refresh();
+    assert.equal(calls, 1);
+    assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 开发机');
+    now += 60_001;
+    useDataStore.setState({ backendOnline: true });
+    implementation = async () => { throw new Error('offline'); };
+    await refresh();
+    assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 开发机');
+    assert.equal(useDataStore.getState().nodesById.get('node-1').online, undefined);
+    assert.equal(useDataStore.getState().backendOnline, true);
+    now += 60_001;
+    implementation = async () => ({ nodes: [{ id: 'node-1', name: '新名称' }] });
+    await refresh();
+    assert.equal(projectOptionLabel(remote, useDataStore.getState().nodesById), '项目 · 远程 · 新名称');
+  } finally {
+    Date.now = originalNow;
+    nodesApi.listNodes = originalListNodes;
+  }
 });
