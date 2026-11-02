@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { createPiRepoReadActions } from "../pi/tools/repoReadActionTools.ts";
 import { remoteProjectCwd } from "./projectLocation.ts";
 import { readRemoteRepo } from "./remoteRepoRead.ts";
-import { useTestNodeHub, waitUntil } from "./testing.ts";
+import { TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "./testing.ts";
+import { installCoreNodeReadProxy } from "./coreNodeReadProxy.ts";
+import { runRemoteGit } from "./remoteGit.ts";
 
 const startNodeHub = useTestNodeHub();
 
@@ -50,5 +52,27 @@ describe("PI repository reads for remote projects", () => {
     } as never);
     const result = await actions.readRepoExcerpt({ path: "src/memory.ts", max_lines: 1 });
     expect(JSON.stringify(result)).toContain("source_inferred");
+  });
+
+  test("a separate Agentic Worker process reads through Core's node proxy", async () => {
+    const { agent, baseUrl, cwd, hub, nodeId } = await hubWithFiles();
+    // 模拟分进程：Agentic Worker 没有节点连接，只能经 Core HTTP 转发。
+    const uninstall = installCoreNodeReadProxy({ coreAddr: baseUrl, authToken: () => TEST_ADMIN_TOKEN });
+    try {
+      expect(await readRemoteRepo(cwd, "excerpt", { path: "src/memory.ts", max_lines: 1 })).toMatchObject({ excerpt: "export const AUTH = [\"source_inferred\"];" });
+      await expect(readRemoteRepo(cwd, "excerpt", { path: ".env" })).rejects.toThrow(/sensitive/);
+      const git = await runRemoteGit(cwd, ["status", "--porcelain"], { stdoutLimit: 4096, timeoutMs: 5_000 });
+      expect(git?.rejected).toBeUndefined();
+      const denied = await fetch(`${baseUrl}/api/nodes/${nodeId}/read`, {
+        method: "POST", headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}`, "content-type": "application/json" },
+        body: JSON.stringify({ method: "run.start", params: {} })
+      });
+      expect(denied.status).toBe(400);
+      agent.stop();
+      await waitUntil(() => !hub.isOnline(nodeId));
+      await expect(readRemoteRepo(cwd, "tree", {})).rejects.toThrow(`node ${nodeId} is offline`);
+    } finally {
+      uninstall();
+    }
   });
 });

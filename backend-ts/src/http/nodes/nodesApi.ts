@@ -9,7 +9,8 @@ import {
   touchRemoteNode,
   type RemoteNode
 } from "../../db/repositories/nodes.ts";
-import type { NodeHub } from "../../nodes/hub.ts";
+import { NodeOfflineError, type NodeHub } from "../../nodes/hub.ts";
+import { NODE_PROXY_READ_METHODS } from "../../nodes/coreNodeReadProxy.ts";
 import { isPrivateNetworkAddress } from "../../nodes/network.ts";
 import { readNodeNativeTerminals } from "../../nodes/nativeTerminals.ts";
 import {
@@ -52,6 +53,23 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     if (!node) return jsonError(404, "node not found");
     const view = await readNodeNativeTerminals(context.hub, node);
     return json({ ...view, errors: view.errors.map((item) => ({ ...item, error: redactSensitiveText(item.error) })) });
+  });
+  // Agentic Worker 与 Core 分进程部署时没有节点连接；其 PI 验收的只读仓库 / git 读取经此转发到节点。
+  router.post("/api/nodes/:id/read", async (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const node = listRemoteNodes(context.database).find((item) => item.id === id && !item.revoked_at);
+    if (!node) return jsonError(404, "node not found");
+    const body = await parseObjectBody(request);
+    const method = cleanString(body.method);
+    if (!(NODE_PROXY_READ_METHODS as readonly string[]).includes(method)) return jsonError(400, `node read method ${method} is not allowed`);
+    if (!context.hub.isOnline(id)) return json({ offline: true }, { status: 503 });
+    const timeoutMs = Math.min(Math.max(Number(body.timeoutMs) || 15_000, 1_000), 60_000);
+    try {
+      return json({ result: await context.hub.request(id, method, body.params ?? {}, timeoutMs) });
+    } catch (error) {
+      if (error instanceof NodeOfflineError) return json({ offline: true }, { status: 503 });
+      return json({ error: redactSensitiveText(error instanceof Error ? error.message : String(error)).slice(0, 2_000) }, { status: 502 });
+    }
   });
   // 切换节点上的 Claude 运行方式：节点空闲时写入节点设置并重建实例，随后重新握手更新能力。
   router.put("/api/nodes/:id/providers/claude/mode", async (request) => {
