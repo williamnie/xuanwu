@@ -1474,20 +1474,6 @@
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1: autonomy rule label above its mono scope line."
-    },
-    {
-      "file": "pages/PiMemoryPanel.css",
-      "selector": ".pi-memory-pill",
-      "property": "padding",
-      "context": "badge-inset",
-      "reason": "Spec 5.5: memory layer / authority / status pill inset."
-    },
-    {
-      "file": "pages/PiMemoryPanel.css",
-      "selector": ".pi-memory-history li",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1: memory history meta line above its snapshot text."
     }
   ]
 }

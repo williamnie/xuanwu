@@ -60,12 +60,12 @@
 .pi-memory-link:hover { text-decoration: underline; }
 
 /* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
-.pi-memory-pill { align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); display: inline-flex; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-0-5) var(--space-2); text-transform: uppercase; }
+.pi-memory-pill { align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); display: inline-flex; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-1) var(--space-2); text-transform: uppercase; }
 .pi-memory-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
 .pi-memory-pill[data-tone='success'] { background: var(--success-bg); border-color: var(--success-glow); color: var(--success); }
 
 .pi-memory-history { border-left: 1px solid var(--border-color-hover); display: flex; flex-direction: column; gap: var(--space-1-5); list-style: none; margin: 0; padding: 0 0 0 var(--space-2-5); }
-.pi-memory-history li { color: var(--text-secondary); display: flex; flex-direction: column; font-size: var(--text-sm); gap: var(--space-0-5); overflow-wrap: anywhere; }
+.pi-memory-history li { color: var(--text-secondary); display: flex; flex-direction: column; font-size: var(--text-sm); gap: var(--space-1); overflow-wrap: anywhere; }
 .pi-memory-history__meta { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: 0.06em; }
 
 /* 导入与手动添加：面板内细线分隔的区块。 */

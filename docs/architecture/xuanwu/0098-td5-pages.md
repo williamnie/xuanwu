@@ -209,7 +209,7 @@ F6 实现说明（2026-11-02）：设置 · 高级 · 记忆改为终端视窗�
 - **导出**："导出 Markdown"带"含已停用"勾选，下载 `xuanwu-memory-<日期>.md`。
 - **主色**：页面里唯一的主色实底是"手动添加"展开后的"添加"按钮；默认视图没有主色实底。
 - **待我处理联动**：BriefCard 下方一行"待确认记忆 N 条 →"（`PendingMemoryLine.jsx`，N 为 0 时不显示），点击跳到记忆页并预设"待确认"筛选，补上 F4 / F5 未做的计数行。
-- 样式全部在 `PiMemoryPanel.css`（已在字阶合同内）；pill 内边距与历史行堆叠文本的 2px 登记进 `Global.typescale-contract.json`。未新增颜色、圆角、字号、阴影、图标或动效。浅深色与断点目检在 Issue #1023。
+- 样式全部在 `PiMemoryPanel.css`（已在字阶合同内），只用一般档间距令牌（pill 内边距、历史行堆叠文本用 `--space-1`），不使用 2px 微间距，`Global.typescale-contract.json` 没有新增登记。未新增颜色、圆角、字号、阴影、图标或动效。浅深色与断点目检在 Issue #1023。
 - 顺带修复：`utils/projectOptionLabel.test.js` 的节点缓存用例改为手动替换 `Date.now` / `nodesApi.listNodes`（bun test 未实现 node:test 的 `t.mock`），并从真实时间之后开始计时，避免受其他用例留下的缓存影响。
 
 ## 11. 待决
