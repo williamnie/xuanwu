@@ -37,7 +37,7 @@ export type NodeFilePayload = { data: string; path: string };
 /** run.start 的参数：ProviderRunInput 去掉回调；中心本机的图片与 Skill 目录改为随指令下发文件内容。 */
 export type NodeRunStartParams = {
   images?: Array<{ data: string; detail?: "high" | "original"; name: string }>;
-  input: Omit<ProviderRunInput, "images" | "onEvent" | "skillPackages">;
+  input: Omit<ProviderRunInput, "images" | "onEvent" | "skillPackages"> & { freshSessionPrompt?: string };
   /** recover：在原会话中续跑（ExecutorProvider.recover），需携带 session。 */
   mode?: "recover" | "run";
   providerId: string;

@@ -8,6 +8,9 @@ import { HerdrHooks } from "./herdrHooks.ts";
 import { HerdrTerminalRuntime, type HerdrProviderOptions, type Terminal } from "./herdrTerminals.ts";
 import { inspectHerdr, shellQuote } from "./herdrTransport.ts";
 
+/** Claude 进程在 SessionStart 之前就退出或卡住：任务未发送，可安全改开新会话。 */
+class ClaudeStartupError extends Error {}
+
 /** 原生 TUI：herdr 拥有 PTY，玄武只控制自己创建的 pane。
  * SDK 只用于读取原生历史，不执行 query；不发送 -p/stream-json，不解析 ANSI 判断成功。
  * 中心与远程节点共用本实现；各自的 stateDir 台账使服务重启不打断正在运行的终端。
@@ -42,7 +45,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
   async recover(input: ProviderRecoveryInput) {
     await this.adopting;
     if (input.images?.length) throw new Error("herdr 模式请在原生终端添加附件，当前 API 不支持图片输入");
-    const { terminal, turn } = await this.submit({ ...input, sessionId: input.session.sessionId }, input.onEvent);
+    const { terminal, turn } = await this.submit({ ...input, sessionId: input.session.sessionId }, input.onEvent, input.freshSessionPrompt);
     await turn.done;
     return { runId: `herdr:${terminal.id}:${turn.id}`, session: { provider: this.id, sessionId: terminal.id, turnId: turn.id } };
   }
@@ -117,9 +120,9 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     if (Buffer.byteLength(prompt) > 128 * 1024) throw new Error("Claude terminal prompt exceeds 128 KiB");
   }
 
-  private async launch(input: SessionCreateInput, resume = "", onEvent?: (event: ProviderEvent) => void) {
+  private async launch(input: SessionCreateInput, resume = "", onEvent?: (event: ProviderEvent) => void, freshId = "") {
     this.validate(input);
-    const id = resume || crypto.randomUUID();
+    const id = resume || freshId || crypto.randomUUID();
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Invalid Claude session ID");
     if (this.reservations.has(id) || this.terminals.has(id)) throw new Error("Claude herdr session is already owned");
     this.reservations.add(id);
@@ -150,8 +153,11 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       await this.rpc("pane.send_input", { pane_id: pane, text: "env -u CLAUDECODE -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CODE_OAUTH_TOKEN -u CLAUDE_CONFIG_DIR " + configDir + args.map(shellQuote).join(" "), keys: ["Enter"] });
       const deadline = Date.now() + Math.min(30_000, this.config.timeoutMs);
       while (!terminal.ready && terminal.turn === turn && !this.stopped && Date.now() < deadline) await Bun.sleep(50);
-      if (terminal.turn !== turn || this.stopped) throw new Error("Claude startup cancelled");
-      if (!terminal.ready) throw new Error("Claude 启动 hook 未就绪，请在 herdr 终端检查登录、目录信任和 hooks 设置；未发送任务");
+      if (this.stopped) throw new Error("Claude startup cancelled");
+      // claude 在 SessionStart 前退出（如 --resume 找不到会话）只会触发 SessionEnd，结束本轮。
+      if (terminal.turn !== turn && !terminal.ready) throw new ClaudeStartupError("Claude 在启动阶段退出（SessionStart 之前），未发送任务；请在 herdr 终端查看退出原因");
+      if (terminal.turn !== turn) throw new Error("Claude startup cancelled");
+      if (!terminal.ready) throw new ClaudeStartupError("Claude 启动 hook 未就绪，请在 herdr 终端检查登录、目录信任和 hooks 设置；未发送任务");
       // SessionStart 在后台触发，比输入框就绪早；等待 herdr 明确确认交互可用。
       while (true) {
         if (!terminal.turn || this.stopped) throw new Error("Claude startup cancelled");
@@ -170,7 +176,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     } finally { this.reservations.delete(id); }
   }
 
-  private async submit(input: SessionMessageInput, onEvent?: (event: ProviderEvent) => void) {
+  private async submit(input: SessionMessageInput, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string) {
     // 当前只保证原生终端输入，尚未验收运行中输入的消费时机，不把它宣称为 live steer。
     if (input.mode === "steer") throw new Error("herdr live steer 尚未验证；请在原生终端操作或等待当前轮结束");
     let terminal = this.terminals.get(input.sessionId);
@@ -179,10 +185,10 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       await terminal.turn.done.catch(() => {});
       terminal = this.terminals.get(input.sessionId);
     }
-    const info = terminal ? undefined : await getSessionInfo(input.sessionId);
+    const info = terminal ? undefined : await (this.options.sessionInfo ?? getSessionInfo)(input.sessionId);
     const cwd = input.cwd || terminal?.cwd || info?.cwd || "";
     this.validate({ ...input, cwd });
-    if (!terminal) return this.launch({ ...input, cwd }, input.sessionId, onEvent);
+    if (!terminal) return this.resumeOrStartFresh({ ...input, cwd }, !!info, onEvent, freshSessionPrompt);
     if (terminal.turn) throw new Error("Claude terminal is busy; wait for the current turn");
     if (cwd !== terminal.cwd || JSON.stringify(input.policy?.requested) !== JSON.stringify(terminal.policy.requested) || (input.model && input.model !== terminal.model)) throw new Error("Close the native session before changing its cwd, model or execution policy");
     // 先占位再 await，防止两个 HTTP 请求同时向同一个终端输入。
@@ -194,4 +200,27 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       return { terminal, turn };
     } catch (error) { this.finish(terminal, error as Error); await this.close(terminal); throw error; }
   }
+
+  /**
+   * 原会话无法续跑时改开新会话，而不是让整轮失败：
+   * - 本机没有该会话历史（例如上次启动即失败、会话从未创建）：沿用同一 ID 新建，玄武记录的会话仍然有效；
+   * - 有历史但 resume 在 SessionStart 前就退出：换新 ID 新建。
+   * 新会话没有原上下文，优先使用携带完整任务的 freshSessionPrompt。
+   */
+  private async resumeOrStartFresh(input: SessionMessageInput & { cwd: string }, hasHistory: boolean, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string) {
+    const fresh = async (id: string, reason: string) => {
+      const notice = `原 Claude 会话 ${input.sessionId} ${reason}，已改为开启新会话 ${id}。`;
+      const launched = await this.launch({ ...input, prompt: freshSessionPrompt || input.prompt }, "", onEvent, id);
+      this.emit(launched.terminal, { provider: this.id, type: "text", session: this.ref(launched.terminal), text: notice });
+      return launched;
+    };
+    if (!hasHistory) return fresh(input.sessionId, "没有可续跑的历史");
+    try {
+      return await this.launch(input, input.sessionId, onEvent);
+    } catch (error) {
+      if (!(error instanceof ClaudeStartupError)) throw error;
+      return fresh(crypto.randomUUID(), "续跑启动失败");
+    }
+  }
 }
+

@@ -11,7 +11,7 @@ import { herdrSocket, inspectHerdr, shellQuote, type HerdrRpc } from "./herdrTra
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000) {
+function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
   let hook: (event: string, data?: Record<string, unknown>) => Promise<any>;
   const calls: Array<{ method: string; params: Record<string, any> }> = [];
@@ -26,6 +26,8 @@ function fixture(timeoutMs = 2000) {
       const config = readFileSync(join(dirname(settings), "curl.conf"), "utf8");
       url = config.match(/url = "([^"]+)"/)![1];
       token = config.match(/Authorization: Bearer ([^"]+)/)![1];
+      // 模拟 claude --resume 立即退出：SessionStart 永不到达，只触发 SessionEnd。
+      if (opts.resumeExits && command.includes("'--resume'")) { setTimeout(() => void hook("SessionEnd"), 20); return { type: "ok" }; }
       await hook("SessionStart");
       return { type: "ok" };
     }
@@ -40,6 +42,7 @@ function fixture(timeoutMs = 2000) {
   };
   const provider = new ClaudeHerdrProvider({ command: "claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "local-cli", timeoutMs }, {
     rpc, probe: () => ({ ready: true, version: "0.9.5", claude: "/usr/bin/claude", curl: Bun.which("curl")!, socket: "/fixture" }), pollMs: 5,
+    sessionInfo: async () => opts.history ? { cwd: process.cwd() } : undefined,
     eventSink: (event) => events.push(event)
   });
   cleanups.push(async () => { session = original || session; await provider.stop(); });
@@ -169,5 +172,33 @@ describe("herdr configuration and dependency detection", () => {
     expect(herdrSocket({ HERDR_SOCKET_PATH: "/private/herdr.sock" })).toBe("/private/herdr.sock");
     expect(() => herdrSocket({ HERDR_SESSION: "../../tmp" })).toThrow();
     expect(shellQuote("it's $(touch no) `no`")).toBe("'it'\\''s $(touch no) `no`'");
+  });
+
+  test("recovering a session that never existed starts a fresh one with the same id and the full task", async () => {
+    const f = fixture();
+    const id = crypto.randomUUID();
+    const recovering = f.provider.recover({ ...f.input, issueId: 1, projectId: "p", prompt: "再试一次", freshSessionPrompt: "完整任务\n再试一次", session: { provider: "claude", sessionId: id } });
+    await waitFor(() => f.calls.some((c) => c.method === "agent.prompt"));
+    const launch = String(f.calls.find((c) => c.method === "pane.send_input")!.params.text);
+    expect(launch).toContain(`'--session-id' '${id}'`);
+    expect(launch).not.toContain("--resume");
+    expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n再试一次");
+    expect(f.events.some((e) => e.type === "text" && String(e.text).includes("已改为开启新会话"))).toBe(true);
+    await f.finish();
+    expect((await recovering).session?.sessionId).toBe(id);
+  });
+
+  test("a resume that exits before SessionStart (only SessionEnd fires) falls back to a new session id", async () => {
+    const f = fixture(2000, { history: true, resumeExits: true });
+    const id = crypto.randomUUID();
+    const recovering = f.provider.recover({ ...f.input, issueId: 1, projectId: "p", prompt: "继续", freshSessionPrompt: "完整任务\n继续", session: { provider: "claude", sessionId: id } });
+    await waitFor(() => f.calls.some((c) => c.method === "agent.prompt"));
+    const launches = f.calls.filter((c) => c.method === "pane.send_input").map((c) => String(c.params.text));
+    expect(launches[0]).toContain(`'--resume' '${id}'`);
+    expect(launches[1]).toContain("'--session-id'");
+    expect(launches[1]).not.toContain(id);
+    expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n继续");
+    await f.finish();
+    expect((await recovering).session?.sessionId).not.toBe(id);
   });
 });

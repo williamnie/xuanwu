@@ -26,6 +26,8 @@ export type HerdrProviderOptions = {
   eventSink?: (event: ProviderEvent) => void; probe?: () => HerdrProbe; rpc?: HerdrRpc; pollMs?: number;
   /** 提供时持久化终端台账：服务停止只断开 hooks、保留 pane，重启后核实归属并接回。 */
   stateDir?: string;
+  /** 测试注入：查询原生会话历史，默认读取 Claude 本机会话目录。 */
+  sessionInfo?: (id: string) => Promise<{ cwd?: string } | undefined>;
 };
 
 /**

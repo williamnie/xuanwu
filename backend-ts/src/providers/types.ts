@@ -156,6 +156,11 @@ export type ProviderRunInput = {
 
 export type ProviderRecoveryInput = ProviderRunInput & {
   session: SessionRef;
+  /**
+   * 原会话无法续跑（从未真正创建、历史已丢失）时，provider 改开新会话使用的完整提示：
+   * 原始任务加本次续跑说明。续跑提示本身只有标题与意见，单独发给新会话会丢失任务。
+   */
+  freshSessionPrompt?: string;
 };
 
 export type ProviderRunResult = {
