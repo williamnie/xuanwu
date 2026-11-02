@@ -1,0 +1,100 @@
+// TD-6 / TD-5 F10：联系我、作息、简报设置的表单模型。与后端 pi/contact/{contactSettings,userSchedule}.ts 的校验规则一致。
+
+export const WEEKDAYS = [
+  [1, '一'], [2, '二'], [3, '三'], [4, '四'], [5, '五'], [6, '六'], [0, '日'],
+];
+export const CONTACT_CHANNELS = [
+  ['', '未设置'], ['feishu', '飞书机器人'], ['telegram', 'Telegram'],
+];
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DEFAULT_MORNING = '08:45';
+const DEFAULT_EVENING = '19:15';
+
+export function formFromServer(settings = {}, schedule = {}) {
+  return {
+    channel: settings.channel || '',
+    chatId: settings.chat_id || '',
+    userId: settings.user_id || '',
+    dailyLimit: String(settings.daily_limit ?? 100),
+    urgentPerDay: String(settings.urgent_per_day ?? 3),
+    notifyPending: settings.notify_pending !== false,
+    timezone: schedule.timezone || 'Asia/Shanghai',
+    workdays: Array.isArray(schedule.workdays) ? [...schedule.workdays] : [1, 2, 3, 4, 5],
+    workStart: schedule.work_start || '09:00',
+    workEnd: schedule.work_end || '19:00',
+    morningEnabled: schedule.morning_brief !== null,
+    morningBrief: schedule.morning_brief || DEFAULT_MORNING,
+    eveningEnabled: schedule.evening_brief !== null,
+    eveningBrief: schedule.evening_brief || DEFAULT_EVENING,
+    holdNotices: schedule.off_duty?.hold_notices !== false,
+    holdPendingDigest: schedule.off_duty?.hold_pending_digest !== false,
+    replaceDailyDigest: schedule.briefs?.replace_daily_digest !== false,
+  };
+}
+
+export function toggleWorkday(workdays, day) {
+  const next = workdays.includes(day) ? workdays.filter(item => item !== day) : [...workdays, day];
+  return next.sort((a, b) => a - b);
+}
+
+/** 返回第一条校验错误（中文），没有错误返回 ''。 */
+export function validateForm(form) {
+  if (form.channel && (!form.chatId.trim() || !form.userId.trim())) return '设置联系我渠道时，会话 ID 和你的用户 ID 都要填';
+  if (!integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
+  if (!integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
+  if (!form.timezone.trim()) return '时区不能为空';
+  for (const [label, value] of [['上班时间', form.workStart], ['下班时间', form.workEnd]]) {
+    if (!CLOCK.test(value)) return `${label}要写成 HH:MM`;
+  }
+  if (form.workStart === form.workEnd) return '上班和下班时间不能相同';
+  if (form.morningEnabled && !CLOCK.test(form.morningBrief)) return '早报时间要写成 HH:MM';
+  if (form.eveningEnabled && !CLOCK.test(form.eveningBrief)) return '晚报时间要写成 HH:MM';
+  return '';
+}
+
+export function contactPayload(form) {
+  const channel = form.channel || '';
+  return {
+    channel,
+    chat_id: channel ? form.chatId.trim() : '',
+    user_id: channel ? form.userId.trim() : '',
+    daily_limit: Number(form.dailyLimit),
+    urgent_per_day: Number(form.urgentPerDay),
+    notify_pending: Boolean(form.notifyPending),
+  };
+}
+
+export function schedulePayload(form) {
+  return {
+    timezone: form.timezone.trim(),
+    workdays: [...form.workdays].sort((a, b) => a - b),
+    work_start: form.workStart,
+    work_end: form.workEnd,
+    morning_brief: form.morningEnabled ? form.morningBrief : null,
+    evening_brief: form.eveningEnabled ? form.eveningBrief : null,
+    off_duty: { hold_notices: Boolean(form.holdNotices), hold_pending_digest: Boolean(form.holdPendingDigest) },
+    briefs: { replace_daily_digest: Boolean(form.replaceDailyDigest) },
+  };
+}
+
+/** 作息状态一句话：在班 / 值守到何时。 */
+export function dutyText(view, formatTime = value => new Date(value).toLocaleString()) {
+  if (!view) return '';
+  if (view.on_duty) return '现在是上班时间';
+  return view.next_work_start ? `现在下班值守，${formatTime(view.next_work_start)} 恢复` : '现在下班值守（没有工作日）';
+}
+
+export const BRIEF_KIND_LABELS = { morning: '早报', evening: '晚报', manual: '简报' };
+
+export function briefMeta(brief) {
+  if (!brief) return '';
+  const kind = BRIEF_KIND_LABELS[brief.kind] || '简报';
+  const how = brief.generated_by === 'model' ? 'Pi 写的' : '事实清单';
+  const delivered = brief.delivery_status === 'sent' ? '已发到联系我' : brief.delivery_status === 'not_configured' ? '未设置联系我，只在这里' : brief.delivery_status || '未发送';
+  return `${kind} · ${how} · ${delivered}`;
+}
+
+function integerIn(value, min, max) {
+  const number = Number(value);
+  return String(value).trim() !== '' && Number.isInteger(number) && number >= min && number <= max;
+}

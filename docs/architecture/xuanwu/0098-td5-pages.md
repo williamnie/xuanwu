@@ -161,6 +161,8 @@
 | F10 | 联系我、作息、简报设置；简报卡片 | TD-6 C1–C5 |
 | F11 | 分拣调试 | TD-1 S5 |
 
+F10 实现说明（2026-11-01）：设置 · 通知与外部连接在通知设置下方新增"联系我与作息"子区块（`frontend/src/pages/contact/`），一个保存按钮依次写 `/api/pi/contact/settings` 与 `/api/pi/schedule`；本页已有通知设置的主按钮，所以这里的保存与"发一条测试消息"都用 secondary（0.3 单点强调）。渠道只列飞书机器人 / Telegram（形态 B 未做，不列"指定插件会话"）；"简报 · 启用"用早报、晚报各自的勾选表达（都不勾即不发）。待我处理顶部的简报卡片（`command-center/BriefCard.jsx`）沿用 `.ds-request-card`，状态点用仅告知的 `--text-faint`，正文折叠为前 4 行，"手动生成"为 secondary。
+
 ## 11. 待决
 
 - [x] 主导航新增项的名称（2026-10-31 定）："消息"，路由 `messages`；以后可调整。

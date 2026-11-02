@@ -1,0 +1,24 @@
+/* TD-6 / TD-5 F10：联系我、作息、简报设置。细线分节、等宽微标签，不用色块堆叠。 */
+.contact-settings-panel { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); display: grid; gap: var(--space-3); padding: var(--space-4-5); }
+.contact-settings-panel .settings-product-header h3 { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.contact-settings-notice { border-left: 2px solid var(--primary); color: var(--text-secondary); font-size: var(--text-xs); line-height: 1.5; margin: 0; padding: var(--space-1-5) var(--space-2); }
+.contact-settings-section { border-top: 1px solid var(--border-color); display: grid; gap: var(--space-2-5); padding-top: var(--space-3); }
+.contact-settings-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.contact-field { display: grid; gap: var(--space-1-5); min-width: 0; }
+.contact-field small { color: var(--text-muted); font-size: var(--text-xs); }
+.contact-settings-row { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; }
+.contact-settings-toggles { display: grid; gap: var(--space-1-5); }
+.contact-toggle { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-2); }
+.contact-weekdays { border: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin: 0; padding: 0; }
+.contact-weekdays legend { margin-bottom: var(--space-1-5); }
+.contact-weekdays label { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-1-5); }
+.contact-settings-status { color: var(--text-muted); font-size: var(--text-xs); margin: 0; }
+.contact-settings-save { align-items: center; border-top: 1px solid var(--border-color); display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; padding-top: var(--space-3); }
+.contact-settings-save > span { color: var(--text-muted); font-size: var(--text-sm); margin-right: auto; }
+
+@media (max-width: 760px) {
+  .contact-settings-panel { padding: var(--space-3); }
+  .contact-settings-grid { grid-template-columns: 1fr; }
+  .contact-settings-row { align-items: stretch; flex-direction: column; }
+  .contact-settings-save > span { flex-basis: 100%; }
+}

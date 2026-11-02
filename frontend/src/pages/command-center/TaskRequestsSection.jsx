@@ -7,6 +7,7 @@ import { HumanReviewCard } from '../work/HumanReview.jsx';
 import { useHumanReview } from '../work/useHumanReview.jsx';
 import { executeWorkMove } from '../work/workActions.js';
 import { AttentionCard, ApprovalDetail } from './AttentionSection.jsx';
+import BriefCard from './BriefCard.jsx';
 import { inboxFailure, inboxIsEmpty, taskRequestCards } from './taskRequestsModel.js';
 import { useInbox } from './useInbox.js';
 import { useAttentionActions } from './useAttentionActions.js';
@@ -50,6 +51,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onSummaryCha
     </header>
     {state.error ? <div className="task-requests-state is-error" role="alert"><AlertTriangle size={14} /><span>{t('inbox.loadFailed')}</span><button className="btn btn-secondary" onClick={refresh} type="button">{t('inbox.retry')}</button></div> : null}
     {state.complete === false ? <div className="task-requests-state is-error" role="alert"><AlertTriangle size={14} /><span>{t('inbox.partial', { sources: state.failedSources.map(source => t(`inbox.source.${source}`)).join(' / ') })}</span><button className="btn btn-secondary" onClick={refresh} type="button">{t('inbox.retry')}</button></div> : null}
+    <div className="brief-card-slot"><BriefCard /></div>
     {state.loading && cards.length === 0 ? <div className="task-requests-state"><RefreshCw className="is-spinning" size={14} />{t('inbox.loading')}</div> : null}
     {inboxIsEmpty(state) ? <div className="task-requests-empty"><CheckCircle2 size={34} /><p>{t('inbox.empty')}</p><button className="btn btn-secondary" onClick={onCreate} type="button">{t('board.newWork')}</button></div> : null}
     {cards.length > 0 ? <ul className="task-requests-list">

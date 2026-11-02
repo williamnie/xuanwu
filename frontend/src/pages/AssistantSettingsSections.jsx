@@ -2,6 +2,7 @@ import PiMemoryPanel from './PiMemoryPanel';
 import ActivityTimelinePanel from './ActivityTimelinePanel';
 import PermissionsSettingsPanel from './PermissionsSettingsPanel';
 import NotificationSettingsPanel from './NotificationSettingsPanel';
+import ContactScheduleSettingsPanel from './contact/ContactScheduleSettingsPanel.jsx';
 import RunnerSettingsPanel from './RunnerSettingsPanel';
 import ReleaseUpdatePanel from './ReleaseUpdatePanel';
 import SkillsRuntimePanel from './SkillsRuntimePanel';
@@ -68,6 +69,7 @@ function NotificationsTab() {
   return (
     <div className="settings-notifications-page">
       <NotificationSettingsPanel />
+      <ContactScheduleSettingsPanel />
       <h3 className="settings-subsection-title">{language === 'en-US' ? 'External connections' : '外部连接'}</h3>
       <IntegrationsSettingsTab />
     </div>

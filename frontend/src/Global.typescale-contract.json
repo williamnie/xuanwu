@@ -49,6 +49,7 @@
     "pages/command-center/DeliveryEffectivenessSection.css",
     "pages/command-center/FirstDeliveryGuide.css",
     "pages/command-center/RecentDeliveriesSection.css",
+    "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
     "pages/runs/Runs.css",
     "pages/work/HumanReview.css",
@@ -591,6 +592,12 @@
     {
       "file": "pages/Settings.css",
       "selector": ".soul-settings-panel",
+      "property": "padding",
+      "reason": "Spec 4: 14 / 18px panel or page inset."
+    },
+    {
+      "file": "pages/Settings.css",
+      "selector": ".contact-settings-panel",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset."
     },
