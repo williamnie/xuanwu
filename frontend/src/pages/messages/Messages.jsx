@@ -28,7 +28,7 @@ export default function Messages({ navigateTo }) {
       </div>
     );
   }
-  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmpty /></div>;
+  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmpty onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
 
   const onDecisionAction = (decision, kind) => {
     if (kind === 'chitchat') void state.appendChitchat(decision);

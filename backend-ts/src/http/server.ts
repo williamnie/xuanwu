@@ -20,6 +20,7 @@ import { registerImReplyOutboxRoutes } from "./ingress/imReplyOutboxApi.ts";
 import { registerWebhookEventRoutes } from "./ingress/webhookEventsApi.ts";
 import { registerGitEventRoutes } from "./ingress/gitEventsApi.ts";
 import { registerTrackerEventRoutes } from "./ingress/trackerEventsApi.ts";
+import { registerSourcePluginRoutes, type SourcePluginsApiContext } from "./settings/sourcePluginsApi.ts";
 import { registerGitHubSettingsRoutes } from "./settings/githubSettingsApi.ts";
 import type { FeishuMessageSender } from "../integrations/feishu/feishuOutboxDispatcherCompat.ts";
 import type { createFeishuAgentBridge } from "../integrations/feishu/feishuAgentBridge.ts";
@@ -83,6 +84,9 @@ type DefaultRouterOptions = PiOAuthContextOptions & {
   restartProcess?: () => void;
   releaseUpdateMonitor?: ReleaseUpdateMonitor;
   githubIssueSync?: GitHubIssueSyncRuntime;
+  /** TD-2 / TD-5 第 4 节：来源插件运行时（只在 core 角色存在） */
+  sourcePlugins?: SourcePluginsApiContext["runtime"];
+  sourcePluginSecrets?: SourcePluginsApiContext["secrets"];
   role?: "all" | "core";
   supervisorManaged?: boolean;
   testBlockMs?: number;
@@ -177,6 +181,9 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     registerGitEventRoutes(router, { database: runtime.database });
     registerTrackerEventRoutes(router, { database: runtime.database, githubIssueSync: runtime.githubIssueSync });
     registerGitHubSettingsRoutes(router, { config: runtime.config, database: runtime.database, githubIssueSync: runtime.githubIssueSync });
+    if (runtime.sourcePlugins) {
+      registerSourcePluginRoutes(router, { database: runtime.database, runtime: runtime.sourcePlugins, secrets: runtime.sourcePluginSecrets });
+    }
     registerImReplyOutboxRoutes(router, {
       config: runtime.config?.integrations.feishu,
       database: runtime.database,

@@ -218,6 +218,13 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
     expect((await call(fixture, `/api/pi/inbox/people/${alice.id}`, { method: "PATCH", body: JSON.stringify({}) })).status).toBe(400);
     expect((await call(fixture, `/api/pi/inbox/people/${alice.id}`, { method: "PATCH", body: JSON.stringify({ tier: "x" }) })).status).toBe(400);
     expect((await call(fixture, "/api/pi/inbox/people/9999", { method: "PATCH", body: JSON.stringify({ tier: "triage" }) })).status).toBe(404);
+
+    // 插件详情"会话"Tab：按来源列人，显式档位在前。
+    const people = await call(fixture, `/api/pi/inbox/people?source=${SOURCE}`);
+    expect(people.status).toBe(200);
+    expect(people.body[0]).toMatchObject({ id: alice.id, person_key: "u-alice", tier_override: "context_only" });
+    expect((await call(fixture, "/api/pi/inbox/people?source=other")).body).toEqual([]);
+    expect((await call(fixture, "/api/pi/inbox/people")).status).toBe(400);
   });
 
   test("GET/PUT /triage-rules reads defaults, saves with a length limit and audits without the text", async () => {

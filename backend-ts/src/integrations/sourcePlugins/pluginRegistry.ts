@@ -141,6 +141,11 @@ export class PluginRegistry {
     updateSourcePlugin(this.db, id, { gaps });
   }
 
+  /** 运行时动作（重启、登录发起）的审计，TD-2 9.2。 */
+  recordAction(id: string, action: "restarted" | "login_started", actor?: string): void {
+    this.audit(id, action, actor);
+  }
+
   private audit(id: string, action: string, actor = "user", payload: Record<string, unknown> = {}): void {
     createPiActionEvent(this.db, {
       action_id: `source-plugin:${id}:${crypto.randomUUID()}`,

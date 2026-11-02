@@ -294,7 +294,7 @@ stream 插件在进程重启、节点离线期间会漏消息。按 `source.catc
 - 主进程退出后，宿主对其进程组补发 SIGKILL，清理插件遗留的子进程。
 - manifest 命令为 `bun` 且宿主自身跑在 bun 上时，直接用宿主的 bun（不依赖最小环境里的 PATH，版本一致）。编译后的二进制部署（P7）需核对插件用哪个 bun。
 - `failed`（熔断、`auth_required`、依赖缺失）写入 `pi_guardian_alerts`（`alert_type = source_plugin_failed`，`run_group_id = source-plugin:<实例 id>`），由现有 Attention 投影展示。健康快照写 `source_plugins.health_json`，形状为 ADR-0064 `ConnectorHealth` 加计数器、stderr 尾部、最近退出等诊断字段；接入 ADR-0076 诊断面板与插件中心页面在 TD-5。
-- 安装、升级、启停、设置的入口目前只有 `PluginRegistry` / `SourcePluginRuntime` 的函数，HTTP / 页面入口在 TD-5。启动时对已安装实例做版本同步（10 节升级规则），再启动已启用的 `host = local` 实例；`node:*` 实例跳过并记诊断（P6）。
+- 安装、启停、设置、重启、登录的 HTTP 入口为 `http/settings/sourcePluginsApi.ts`（`/api/source-plugins`，TD-5 F3 补齐，见 TD-5 第 10 节 F3 实现说明）；升级仍只在启动时自动做，卸载与改宿主暂无 HTTP 入口。启动时对已安装实例做版本同步（10 节升级规则），再启动已启用的 `host = local` 实例；`node:*` 实例跳过并记诊断（P6）。
 - `jsonl-file`：`poll`，间隔 60s；设置 `JSONL_FILE`（路径）、`JSONL_REPLAY_SPEED`（0 = 一次读完；> 0 时按相邻事件 `occurred_at` 间隔 / 倍速等待，单次上限 60s）、`JSONL_SELF_IDS`（`role = self_id`）。游标 `line:<已处理行数>`，文件变短时从头读；非 JSON 行写 stderr 后跳过，文件里 `type` 不是 event 的行忽略。
 
 ### 7.6 实现补充（P4、P8 补定）

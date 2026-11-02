@@ -3,6 +3,7 @@ import ActivityTimelinePanel from './ActivityTimelinePanel';
 import PermissionsSettingsPanel from './PermissionsSettingsPanel';
 import NotificationSettingsPanel from './NotificationSettingsPanel';
 import ContactScheduleSettingsPanel from './contact/ContactScheduleSettingsPanel.jsx';
+import SourcePluginsPanel from './source-plugins/SourcePluginsPanel.jsx';
 import RunnerSettingsPanel from './RunnerSettingsPanel';
 import ReleaseUpdatePanel from './ReleaseUpdatePanel';
 import SkillsRuntimePanel from './SkillsRuntimePanel';
@@ -39,6 +40,7 @@ export default function SettingsTabContent({ activeTab, advancedSection, navigat
       {activeTab === 'general' && <Projects />}
       {activeTab === 'general' && <RemoteNodesPanel />}
       {activeTab === 'ai' && <AiConnectionsTab />}
+      {activeTab === 'plugins' && <SourcePluginsPanel />}
       {activeTab === 'notifications' && <NotificationsTab />}
       {activeTab === 'preferences' && <PreferencesTab theme={theme} toggleTheme={toggleTheme} />}
       {activeTab === 'advanced' && (

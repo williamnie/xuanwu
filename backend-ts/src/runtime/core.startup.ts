@@ -36,7 +36,7 @@ import { assertInternalCoreAddress } from "../serverRole.ts";
 import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
-import { startSourcePluginRuntime } from "./sourcePlugins.startup.ts";
+import { createSourcePluginRuntime, startSourcePluginRuntime } from "./sourcePlugins.startup.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
 
 export async function startCoreRuntime(args: string[], role: "all" | "core"): Promise<void> {
@@ -194,6 +194,7 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
       for (const projectId of projectIds) startProjectLoop({ bus, database, providers, onError: logProjectLoopError }, projectId);
     }
   });
+  const sourcePluginRuntime = createSourcePluginRuntime(database, config.stateDir, bus);
   const server = await startServer(config, {
     agenticClient,
     authTokenManager,
@@ -212,9 +213,11 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     providersRegistry,
     releaseUpdateMonitor,
     githubIssueSync,
+    sourcePlugins: sourcePluginRuntime.runtime,
+    sourcePluginSecrets: sourcePluginRuntime.secrets,
     role
   });
-  const sourcePlugins = startSourcePluginRuntime(database, config.stateDir, bus);
+  const sourcePlugins = startSourcePluginRuntime(sourcePluginRuntime.runtime);
   installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {

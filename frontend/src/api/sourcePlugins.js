@@ -1,0 +1,23 @@
+import { request } from './base.js';
+
+// TD-2 / TD-5 第 4 节：来源插件设置。secret 只写：响应里只有 secrets.<KEY>.configured。
+const pluginPath = id => `/api/source-plugins/${encodeURIComponent(id)}`;
+const post = path => request(path, { method: 'POST', body: '{}' });
+
+export const sourcePluginsApi = {
+  list: () => request('/api/source-plugins'),
+  checks: id => request(`${pluginPath(id)}/checks`),
+  install: id => post(`${pluginPath(id)}/install`),
+  enable: id => post(`${pluginPath(id)}/enable`),
+  disable: id => post(`${pluginPath(id)}/disable`),
+  restart: id => post(`${pluginPath(id)}/restart`),
+  saveSettings: (id, payload) => request(`${pluginPath(id)}/settings`, { method: 'PUT', body: JSON.stringify(payload) }),
+  startLogin: id => post(`${pluginPath(id)}/login`),
+  loginStatus: id => request(`${pluginPath(id)}/login`),
+};
+
+// TD-3 第 11 节：放权规则（插件详情"授权"Tab 按来源过滤）。
+export const autonomyRulesApi = {
+  list: ({ source = '' } = {}) => request(`/api/pi/autonomy/rules${source ? `?source=${encodeURIComponent(source)}` : ''}`),
+  setMode: (id, mode) => request(`/api/pi/autonomy/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ mode }) }),
+};

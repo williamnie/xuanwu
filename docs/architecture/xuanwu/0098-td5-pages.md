@@ -168,8 +168,21 @@ F1 / F2 实现说明（2026-11-01）：消息页在 `frontend/src/pages/messages
 - 结论颜色：`reminder` 本节未列，按"等用户确认"取 warning；`superseded` 的旧结论不进时间线。
 - 结论行操作：`ignore` →"这是闲聊 → 以后这个人的闲聊都不用管"（`POST /decisions/:id/chitchat-rule`）；`reply_draft` 与带提案 / 待办 / needs_review 条目的结论跳到待我处理；带记忆的结论跳到设置 · 记忆。
 - 档位：选择"跟随默认"即清除会话覆盖（PATCH `tier: null`）；响应带 `tier_applies_to_future_only` 时在 Fact Strip 下提示"只对之后的消息生效"并给 secondary"分拣最近 20 条"（`POST /triage`，`recent = 20`）。人的档位不在本页，留给插件详情的"会话"Tab（第 4.2 节）。
-- 空状态：TD-2 还没有插件 HTTP 接口，前端拿不到"是否启用了插件"，所以按"一个会话都没有"判断，文案改为"还没有来源插件送来的会话"；"去启用"按钮在来源插件设置（F3）就位后再接。
+- 空状态：前端按"一个会话都没有"判断，文案为"还没有来源插件送来的会话"；"去启用"按钮在 F3 后接到设置 · 来源插件。
 - 结论 pill 与会话状态点是页面内样式（`.messages-pill`、`.messages-state-dot`），按 5.5 的配方用既有 `--warning/--info/--error` 与对应 `*-bg`、`*-glow` 令牌，未新增颜色或组件变体；triaging 的 1.4s 脉冲登记进 `Global.styles.test.js` 的循环动画白名单，pill 的 2px 内边距登记进 `Global.typescale-contract.json`。
+
+F3 实现说明（2026-11-01）：设置新增第一层分区"来源插件"（`settings?section=plugins`，旧写法 `source-plugins` 同样落到这里），排在 AI 连接之后、通知与外部连接之前。前端在 `frontend/src/pages/source-plugins/`（`SourcePluginsPanel.jsx` 列表与状态、`SourcePluginDetail.jsx` 四个 Tab、`sourcePluginsModel.js` 纯函数），接口 `frontend/src/api/sourcePlugins.js`。实现补定与偏离：
+
+- 后端补齐 TD-2 的 HTTP 入口 `backend-ts/src/http/settings/sourcePluginsApi.ts`：`GET /api/source-plugins`（目录插件 + 已安装实例，未安装的也列出）、`GET /:id/checks`（现场跑 `requires` 与 `auth.check`，只给退出码结论和脱敏首行）、`POST /:id/install|enable|disable|restart`、`PUT /:id/settings`、`POST|GET /:id/login`。写操作对托管执行者 403；审计沿用 `PluginRegistry`（新增 `restarted`、`login_started` 两个动作）。运行时改为先装配再启动（`createSourcePluginRuntime` 在 `startServer` 之前），HTTP 才能拿到同一个实例。
+- secret 只写不回显：接口响应只有 `secrets.<KEY>.configured`，不出现值或 `secret://` 引用；明文经 SecretService 存为 `secret://source-plugins/<实例 id>/<KEY>`，库里只存引用。输入框沿用 API Key 字段的交互（`type=password`、`autoComplete=new-password`、"已配置，留空不覆盖"），留空提交即保留当前凭据；保存后输入框清空。
+- 列表的启用 / 停用开关用原生复选框（与联系我设置的开关同一写法），未安装的插件打开开关即先安装再启用；"设置"为 secondary。列表与抽屉里除"保存"外没有主色按钮。
+- 健康五态 → status-dot：healthy → success、degraded / disconnected → warning、failed → error、disabled → muted；插件健康不是运行中任务，**不脉冲**（不新增循环动画）。来源 pill：`LOCAL` 为 warning（title"本地插件，未经审查"），`CATALOG` 为 muted。
+- 登录：`auth.login` 在独立进程组里起，最多 10 分钟，输出去掉终端控制序列、经脱敏注册表处理、只留最后 4KB；接口最多等 5s 拿到首段输出（链接、设备码）再返回，页面在进行中时每 2s 取一次进度，结束后自动重新检测授权。"登录"按钮只在检测为未登录或健康原因为 `auth_required` 时出现。
+- "会话"Tab：会话列表取 `/api/pi/inbox/chats?source=`，单个或批量改档位都走现有 `PATCH /chats/:id`（批量是逐个请求，跳过已是目标档位的会话），"跟随默认"即清除覆盖；人的档位新增 `GET /api/pi/inbox/people?source=`（TD-1 11.3 同步补一行），改档位走现有 `PATCH /people/:id`。
+- "授权"Tab：`GET /api/pi/autonomy/rules?source=` 的规则逐条显示动作、范围、连续批准、自动次数、最近一次，mode 用 select（问我 / 自动 / 禁止），不可放开的动作（`releasable = false`）禁用"自动"选项。总开关、每日上限、"全部改回问我"留在 F5 的放权规则表，不在这里重复。
+- 保存设置时插件在运行，提示"设置已保存，插件正在运行，重启后生效"并给 secondary"重启"。
+- 未做：卸载、改宿主（节点，P6）、`inboxDefaultTiers` 接入插件 manifest 的 `default_tier`（消息页生效档位仍只按会话 / 人 / 系统默认解析）。浅深色与断点目检在 Issue #1023。
+- 样式 `SourcePlugins.css` 纳入字阶合同，4 处 2px 微间距（名称 / 规则堆叠文本、pill 内边距、行内 code 纵向内边距）登记进 `Global.typescale-contract.json`；未新增颜色、圆角、字号、阴影、图标或动效。
 
 F10 实现说明（2026-11-01）：设置 · 通知与外部连接在通知设置下方新增"联系我与作息"子区块（`frontend/src/pages/contact/`），一个保存按钮依次写 `/api/pi/contact/settings` 与 `/api/pi/schedule`；本页已有通知设置的主按钮，所以这里的保存与"发一条测试消息"都用 secondary（0.3 单点强调）。渠道只列飞书机器人 / Telegram（形态 B 未做，不列"指定插件会话"）；"简报 · 启用"用早报、晚报各自的勾选表达（都不勾即不发）。待我处理顶部的简报卡片（`command-center/BriefCard.jsx`）沿用 `.ds-request-card`，状态点用仅告知的 `--text-faint`，正文折叠为前 4 行，"手动生成"为 secondary。
 

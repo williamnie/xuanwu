@@ -1,0 +1,107 @@
+/* TD-5 第 4 节：设置 · 来源插件。终端视窗（spec 5.0）+ 细线分隔的行；pill / dot 按 spec 5.5 的配方，只用既有令牌。 */
+.source-plugins { min-width: 0; }
+.source-plugins-refresh { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-muted); cursor: pointer; display: inline-flex; height: 28px; justify-content: center; transition: background-color 140ms ease, color 140ms ease; width: 28px; }
+.source-plugins-refresh:hover:not(:disabled) { background: var(--nav-hover); color: var(--text-primary); }
+.source-plugins-refresh:disabled { cursor: not-allowed; opacity: 0.48; }
+.source-plugins-state { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.source-plugins-state.is-error { color: var(--error); }
+.source-plugins-empty { align-items: center; color: var(--text-muted); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-8) var(--space-4); text-align: center; }
+.source-plugins-empty p { color: var(--text-secondary); font-size: var(--text-md); margin: 0; }
+
+.source-plugins-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.source-plugins-row { align-items: center; border-top: 1px solid var(--border-light); display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 0.9fr) minmax(0, 1.2fr) auto; padding: var(--space-3) var(--space-4); transition: background-color 140ms ease; }
+.source-plugins-row:first-child { border-top: 0; }
+.source-plugins-row:hover { background: var(--nav-hover); }
+.source-plugins-name { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
+.source-plugins-name strong { color: var(--text-primary); font-size: var(--text-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-plugins-health { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.source-plugins-issue { color: var(--text-secondary); font-size: var(--text-sm); min-width: 0; overflow-wrap: anywhere; }
+.source-plugins-actions { align-items: center; display: flex; gap: var(--space-3); justify-content: flex-end; }
+
+.source-plugin-check { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-2); }
+
+/* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
+.source-plugin-pill { align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); display: inline-flex; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; justify-self: start; letter-spacing: 0.1em; padding: var(--space-0-5) var(--space-2); text-transform: uppercase; }
+.source-plugin-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.source-plugin-pill[data-tone='success'] { background: var(--success-bg); border-color: var(--success-glow); color: var(--success); }
+.source-plugin-pill[data-tone='error'] { background: var(--error-bg); border-color: var(--error-glow); color: var(--error); }
+
+/* status-dot（spec 5.5）：健康不是运行中任务，不脉冲。 */
+.source-plugin-dot { background-color: var(--text-faint); flex: 0 0 auto; }
+.source-plugin-dot[data-tone='success'] { background-color: var(--success); }
+.source-plugin-dot[data-tone='warning'] { background-color: var(--warning); }
+.source-plugin-dot[data-tone='error'] { background-color: var(--error); }
+
+/* 详情抽屉：Tabs（spec 5.3）通栏细线条，active = 卡片底 + 2px 主色下划线。 */
+.source-plugin-detail { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.source-plugin-tabs { border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; }
+.source-plugin-tabs::-webkit-scrollbar { display: none; }
+.source-plugin-tabs button { align-items: center; background: transparent; border: 0; border-radius: var(--radius-xs); color: var(--text-muted); cursor: pointer; display: inline-flex; flex-shrink: 0; font-size: var(--text-xs); font-weight: 650; gap: var(--space-1-5); letter-spacing: 0.045em; padding: var(--space-1-5) var(--space-3); position: relative; text-transform: uppercase; transition: background-color 140ms ease, color 140ms ease; }
+.source-plugin-tabs button:hover { background: var(--nav-hover); color: var(--text-primary); }
+.source-plugin-tabs button[aria-selected='true'] { background: var(--bg-card); color: var(--text-primary); }
+.source-plugin-tabs button[aria-selected='true']::after { background: var(--primary); bottom: 0; content: ''; height: 2px; left: 0; position: absolute; right: 0; }
+.source-plugin-tabs button span { font-family: var(--font-mono); font-size: var(--text-2xs); opacity: 0.8; }
+.source-plugin-tabpanel { min-width: 0; }
+.source-plugin-tabpanel[hidden] { display: none; }
+
+.source-plugin-overview, .source-plugin-chats { display: flex; flex-direction: column; gap: var(--space-4); }
+.source-plugin-description { color: var(--text-secondary); font-size: var(--text-base); line-height: 1.6; margin: 0; }
+.source-plugin-facts { border-bottom: 1px solid var(--border-light); border-top: 1px solid var(--border-light); display: flex; flex-wrap: wrap; margin: 0; }
+.source-plugin-fact { border-right: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+.source-plugin-fact:last-child { border-right: 0; }
+.source-plugin-fact dt { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.source-plugin-fact dd { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; margin: 0; }
+.source-plugin-fact dd[data-tone='success'] { color: var(--success); }
+.source-plugin-fact dd[data-tone='warning'] { color: var(--warning); }
+.source-plugin-fact dd[data-tone='error'] { color: var(--error); }
+
+.source-plugin-block { border-top: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-top: var(--space-3); }
+.source-plugin-block h4 { margin: 0; }
+.source-plugin-row { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: var(--text-md); gap: var(--space-2); }
+.source-plugin-issue { color: var(--warning); font-size: var(--text-sm); }
+.source-plugin-error { border-left: 2px solid var(--error); color: var(--error); font-size: var(--text-sm); margin: 0; overflow-wrap: anywhere; padding: var(--space-1) var(--space-2); }
+.source-plugin-muted { align-items: center; color: var(--text-muted); display: inline-flex; font-size: var(--text-sm); gap: var(--space-1-5); margin: 0; }
+.source-plugin-inline-code { background: var(--control-bg); border: 1px solid var(--border-light); border-radius: var(--radius-xs); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; padding: var(--space-0-5) var(--space-1-5); }
+.source-plugin-requires, .source-plugin-gaps { display: flex; flex-direction: column; gap: var(--space-1-5); list-style: none; margin: 0; padding: 0; }
+.source-plugin-requires li { align-items: center; display: flex; flex-wrap: wrap; font-size: var(--text-md); gap: var(--space-2); }
+.source-plugin-requires code { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-md); }
+.source-plugin-gaps li { border-left: 2px solid var(--warning); color: var(--text-secondary); font-size: var(--text-sm); padding: var(--space-1) var(--space-2); }
+
+/* 终端输出（spec 5.8）：登录输出、stderr 尾部。 */
+.source-plugin-terminal { background: var(--terminal-bg); border: 1px solid var(--terminal-border); border-radius: var(--radius-md); color: var(--terminal-text); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.55; margin: 0; max-height: 240px; overflow: auto; padding: var(--space-3); white-space: pre-wrap; word-break: break-word; }
+.source-plugin-login { display: flex; flex-direction: column; gap: var(--space-1-5); }
+.source-plugin-login small { color: var(--text-muted); font-size: var(--text-xs); }
+
+/* 设置表单 */
+.source-plugin-settings { display: flex; flex-direction: column; gap: var(--space-3); }
+.source-plugin-field { display: grid; gap: var(--space-1-5); min-width: 0; }
+.source-plugin-field.is-self-id { border-left: 2px solid var(--primary); padding-left: var(--space-2-5); }
+.source-plugin-field small { color: var(--text-muted); font-size: var(--text-xs); }
+.source-plugin-field .source-plugin-field-error { color: var(--error); }
+.source-plugin-options { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.source-plugin-notice { align-items: center; border-left: 2px solid var(--primary); color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-2); justify-content: space-between; padding: var(--space-1-5) var(--space-2); }
+.source-plugin-save { border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; padding-top: var(--space-3); }
+
+/* 会话 / 授权列表 */
+.source-plugin-batch { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.source-plugin-batch .form-control { width: auto; }
+.source-plugin-list-rows { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.source-plugin-list-rows li { align-items: center; border-top: 1px solid var(--border-light); display: grid; gap: var(--space-3); grid-template-columns: minmax(0, 1fr) auto minmax(0, 160px); padding: var(--space-2) 0; }
+.source-plugin-list-rows .form-control { min-width: 0; }
+.source-plugin-rules li { grid-template-columns: minmax(0, 1fr) minmax(0, 160px); }
+.source-plugin-rule-text { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
+.source-plugin-row-title { color: var(--text-primary); font-size: var(--text-md); font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+
+@media (max-width: 980px) {
+  .source-plugins-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .source-plugins-issue { grid-column: 1 / -1; }
+  .source-plugins-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+@media (max-width: 760px) {
+  .source-plugins-row { grid-template-columns: minmax(0, 1fr) auto; padding: var(--space-3); }
+  .source-plugins-health { grid-column: 1 / -1; }
+  .source-plugin-fact { flex: 1 1 50%; padding-inline: var(--space-3); }
+  .source-plugin-list-rows li, .source-plugin-rules li { grid-template-columns: minmax(0, 1fr); gap: var(--space-1-5); }
+  .source-plugin-batch .form-control { flex: 1 1 100%; }
+}

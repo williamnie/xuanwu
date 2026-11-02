@@ -563,6 +563,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | GET | `/api/pi/inbox/chats/:id` | 会话详情：消息与每条的结论 |
 | PATCH | `/api/pi/inbox/chats/:id` | 改档位、绑定或解绑项目 |
 | POST | `/api/pi/inbox/chats/:id/triage` | 立即分拣 |
+| GET | `/api/pi/inbox/people?source=` | 某来源下的人（显式档位在前；TD-5 插件详情"会话"Tab 用，2026-11-01 补） |
 | PATCH | `/api/pi/inbox/people/:id` | 改人的档位 |
 | GET/PUT | `/api/pi/inbox/triage-rules` | 分拣规则 |
 | POST | `/api/pi/inbox/decisions/:id/chitchat-rule` | 一键追加闲聊规则 |

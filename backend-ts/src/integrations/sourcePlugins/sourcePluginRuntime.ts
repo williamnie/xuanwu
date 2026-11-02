@@ -14,6 +14,9 @@ import { PluginSupervisor, type PluginSupervisorOptions } from "./pluginSupervis
 import { LocalPluginHost, type PluginHost } from "./localPluginHost.ts";
 import { SendNotStarted, type HistoryRequest, type HistoryResult, type SendOutcome, type SendRequest } from "./pluginActions.ts";
 import { dispatchSourcePluginOutbox, recoverInterruptedSourcePluginSends, type SourcePluginDispatchResult } from "./pluginOutbox.ts";
+import { hostBaseEnv, missingRequirements, runPluginCommand } from "./pluginEnv.ts";
+import { PluginLoginSessions, visibleLoginOutput, type PluginLoginView } from "./pluginLogin.ts";
+import { AUTH_CHECK_TIMEOUT_MS } from "./pluginSupervisor.ts";
 
 export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
 export const OUTBOX_INTERVAL_MS = 5_000;
@@ -29,6 +32,13 @@ export type SourcePluginRuntimeOptions = {
   log?: (event: Record<string, unknown>) => void;
   /** 代发 outbox 的投递间隔；0 = 不自动投递（测试里手动调 dispatchOutbox） */
   outboxIntervalMs?: number;
+  login?: PluginLoginSessions;
+};
+
+/** 设置页"概览"用的现场检测：依赖与授权（TD-5 4.2）。 */
+export type SourcePluginChecks = {
+  requires_missing: string[];
+  auth: { status: "authorized" | "unauthorized" | "not_required"; detail: string };
 };
 
 export class SourcePluginRuntime {
@@ -39,6 +49,7 @@ export class SourcePluginRuntime {
   private readonly log: (event: Record<string, unknown>) => void;
   private outboxTimer: ReturnType<typeof setInterval> | null = null;
   private dispatching: Promise<SourcePluginDispatchResult> | null = null;
+  readonly login: PluginLoginSessions;
 
   constructor(private readonly options: SourcePluginRuntimeOptions) {
     const roots = options.roots ?? defaultRoots(options.stateDir);
@@ -46,6 +57,7 @@ export class SourcePluginRuntime {
     this.registry = new PluginRegistry(options.db, this.catalog);
     this.host = options.host ?? new LocalPluginHost();
     this.log = options.log ?? ((event) => console.info(JSON.stringify(event)));
+    this.login = options.login ?? new PluginLoginSessions();
   }
 
   async start(): Promise<void> {
@@ -69,6 +81,7 @@ export class SourcePluginRuntime {
   async stop(): Promise<void> {
     if (this.outboxTimer) clearInterval(this.outboxTimer);
     this.outboxTimer = null;
+    this.login.stopAll();
     await this.dispatching?.catch(() => undefined);
     const all = [...this.supervisors.values()];
     this.supervisors.clear();
@@ -85,6 +98,44 @@ export class SourcePluginRuntime {
   async disable(id: string, actor?: string): Promise<void> {
     this.registry.setEnabled(id, false, actor);
     await this.stopInstance(id);
+  }
+
+  /** 重启已启用的实例（改设置后"重启"按钮）；未启用时什么都不做，返回 false。 */
+  async restart(id: string, actor?: string): Promise<boolean> {
+    const record = this.registry.get(id);
+    if (!record?.enabled) return false;
+    await this.stopInstance(id);
+    await this.startInstance(id);
+    this.registry.recordAction(id, "restarted", actor);
+    return true;
+  }
+
+  isRunning(id: string): boolean {
+    return this.supervisors.has(id);
+  }
+
+  /** 现场检测依赖与授权；只看退出码与脱敏后的首行输出（TD-2 4.3）。 */
+  async checks(id: string): Promise<SourcePluginChecks> {
+    const plugin = this.catalog.get(this.registry.get(id)?.plugin_id ?? id);
+    if (!plugin) return { requires_missing: [], auth: { status: "not_required", detail: "" } };
+    const requiresMissing = await missingRequirements(plugin);
+    const check = plugin.manifest.auth?.check;
+    if (!check) return { requires_missing: requiresMissing, auth: { status: "not_required", detail: "" } };
+    const result = await runPluginCommand(plugin, check, { env: hostBaseEnv(), timeoutMs: AUTH_CHECK_TIMEOUT_MS });
+    const firstLine = (result.stdout.trim() || result.stderr.trim() || result.error || "").split("\n")[0] ?? "";
+    return {
+      requires_missing: requiresMissing,
+      auth: { status: result.status === 0 ? "authorized" : "unauthorized", detail: visibleLoginOutput(firstLine).slice(0, 300) }
+    };
+  }
+
+  /** 发起 auth.login；输出脱敏后给页面。 */
+  async startLogin(id: string, actor?: string): Promise<PluginLoginView> {
+    const record = this.registry.get(id);
+    const plugin = this.catalog.get(record?.plugin_id ?? id);
+    if (!plugin?.manifest.auth?.login) throw new Error(`plugin ${id} has no login command`);
+    this.registry.recordAction(id, "login_started", actor);
+    return this.login.start(id, plugin);
   }
 
   /** TD-2 6.1：按会话读历史（TD-1 组上文时用）。插件未运行或不支持时返回失败，调用方退回本地记录。 */

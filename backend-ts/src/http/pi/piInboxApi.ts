@@ -1,7 +1,7 @@
 /**
  * TD-1 11.3：Inbox HTTP 接口（供 TD-5 页面）。
  *
- * - 读：会话列表、会话详情（消息与每条的结论）、分拣规则；
+ * - 读：会话列表、会话详情（消息与每条的结论）、某来源下的人、分拣规则；
  * - 写：改会话档位、绑定 / 解绑项目、立即分拣、改人的档位、编辑规则、一键追加闲聊规则。
  *
  * 写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403（TD-1 13.3：模型不能绑定项目、
@@ -24,7 +24,7 @@ import {
   type InboxMessageRow
 } from "../../db/repositories/inbox/inboxEvents.ts";
 import {
-  findInboxPerson, getInboxPerson, listInboxPeopleByKeys, setInboxPersonTier, type InboxPersonRecord
+  findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier, type InboxPersonRecord
 } from "../../db/repositories/inbox/inboxPeople.ts";
 import { listInboxTriageRuns, type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import {
@@ -62,6 +62,7 @@ export function registerPiInboxRoutes(router: Router, context: PiInboxApiContext
   router.get("/api/pi/inbox/chats/:id", (request) => json(chatDetail(context, request)));
   router.patch("/api/pi/inbox/chats/:id", (request) => patchChat(context, request));
   router.post("/api/pi/inbox/chats/:id/triage", (request) => triageNow(context, request));
+  router.get("/api/pi/inbox/people", (request) => json(peopleList(context, request)));
   router.patch("/api/pi/inbox/people/:id", (request) => patchPerson(context, request));
   router.get("/api/pi/inbox/triage-rules", () => json(rulesView(readTriageRules(dataDir(context)))));
   router.put("/api/pi/inbox/triage-rules", (request) => putRules(context, request));
@@ -172,6 +173,13 @@ async function triageNow(context: PiInboxApiContext, request: Request): Promise<
   if (outcome.result === "scheduled") publishInboxChatUpdated(context.bus, chat.id, "triage_requested");
   return json({ result: outcome.result, reopened: outcome.reopened, chat_id: chat.id },
     { status: outcome.result === "scheduled" ? 202 : 200 });
+}
+
+function peopleList(context: PiInboxApiContext, request: Request): JsonObject[] {
+  const params = new URL(request.url).searchParams;
+  const source = cleanParam(params.get("source"));
+  if (source === "") throw new HttpError(400, "需要 source");
+  return listInboxPeople(context.database, source, positiveInt(params.get("limit"))).map(personView);
 }
 
 async function patchPerson(context: PiInboxApiContext, request: Request): Promise<Response> {

@@ -52,6 +52,7 @@
     "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
     "pages/messages/Messages.css",
+    "pages/source-plugins/SourcePlugins.css",
     "pages/runs/Runs.css",
     "pages/work/HumanReview.css",
     "pages/work/TaskList.css",
@@ -1429,6 +1430,34 @@
       "property": "padding",
       "reason": "Spec 4.0.1: 2px inset of this badge / status label / reference chip.",
       "context": "badge-inset"
+    },
+    {
+      "file": "pages/source-plugins/SourcePlugins.css",
+      "selector": ".source-plugins-name",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1: plugin name above its mono id / version line."
+    },
+    {
+      "file": "pages/source-plugins/SourcePlugins.css",
+      "selector": ".source-plugin-pill",
+      "property": "padding",
+      "context": "badge-inset",
+      "reason": "Spec 4.0.1 / 5.5: 2px inset of the origin / dependency status-pill."
+    },
+    {
+      "file": "pages/source-plugins/SourcePlugins.css",
+      "selector": ".source-plugin-inline-code",
+      "property": "padding",
+      "context": "inline-code",
+      "reason": "Spec 4.0.1: vertical 2px padding of the inline auth.check detail code."
+    },
+    {
+      "file": "pages/source-plugins/SourcePlugins.css",
+      "selector": ".source-plugin-rule-text",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1: autonomy rule title, scope and counters stacked lines."
     }
   ]
 }

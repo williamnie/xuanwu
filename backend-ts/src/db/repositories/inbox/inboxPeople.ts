@@ -65,6 +65,14 @@ export function listInboxPeopleByKeys(db: RunnerDatabase, source: string, person
   ).all(cleanString(source), ...keys).map(mapInboxPerson);
 }
 
+/** 某来源下的人（插件详情"会话"Tab 改人的档位用），显式档位在前，再按最近更新。 */
+export function listInboxPeople(db: RunnerDatabase, source: string, limit = 200): InboxPersonRecord[] {
+  const capped = Math.max(1, Math.min(Math.trunc(limit) || 200, 500));
+  return db.sqlite.query<Record<string, unknown>, [string, number]>(
+    `select ${COLUMNS} from inbox_people where source=? order by (tier_override<>'') desc, updated_at desc, id desc limit ?`
+  ).all(cleanString(source), capped).map(mapInboxPerson);
+}
+
 function mapInboxPerson(row: Record<string, unknown>): InboxPersonRecord {
   let tier: InboxTierOverride = "";
   try { tier = inboxTierOverride(row.tier_override); } catch { tier = ""; }

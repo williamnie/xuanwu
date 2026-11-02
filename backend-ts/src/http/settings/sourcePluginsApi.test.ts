@@ -1,0 +1,168 @@
+import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
+import { getSourcePlugin } from "../../db/repositories/sourcePlugins.ts";
+import { PluginLoginSessions } from "../../integrations/sourcePlugins/pluginLogin.ts";
+import { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourcePluginRuntime.ts";
+import { SLEEP_FOREVER, waitFor, withPluginEnv, writeFakePlugin, type PluginTestEnv } from "../../integrations/sourcePlugins/sourcePluginTestSupport.ts";
+import { createSecretService } from "../../security/secrets/service.ts";
+import { createRouter } from "../router.ts";
+import { registerSourcePluginRoutes } from "./sourcePluginsApi.ts";
+
+// TD-2 / TD-5 第 4 节：来源插件设置接口。全部为构造数据和假插件。
+const SECRET_VALUE = "tok-very-secret-123";
+const SETTINGS = [
+  { key: "DEMO_SELF", label: "本人 ID", type: "text", role: "self_id" },
+  { key: "DEMO_KINDS", label: "监听范围", type: "multi", options: ["direct", "group"], default: ["direct"] },
+  { key: "DEMO_TOKEN", label: "令牌", type: "secret" }
+];
+
+async function withApi(run: (ctx: { env: PluginTestEnv; call: Call; runtime: SourcePluginRuntime; resolve: (ref: string) => string }) => Promise<void>): Promise<void> {
+  await withPluginEnv(async (env) => {
+    const dir = writeFakePlugin(env.pluginsDir, "demo", SLEEP_FOREVER, { mode: "stream" }, {
+      description: "演示插件",
+      settings: SETTINGS,
+      requires: [{ bin: "bun" }],
+      auth: {
+        type: "custom",
+        check: { executable: "bun", args: ["check.ts"] },
+        login: { executable: "bun", args: ["login.ts"] }
+      }
+    });
+    writeFileSync(join(dir, "check.ts"), `console.log(process.env.HOME ? "logged in as demo" : "x"); process.exit(0);`);
+    writeFileSync(join(dir, "login.ts"), `console.log("open https://login.example.test/device and enter code ABCD-1234"); setTimeout(() => process.exit(0), 200);`);
+    const secrets = createSecretService({ stateDir: join(env.root, "secrets"), backend: "file" });
+    const runtime = new SourcePluginRuntime({
+      db: env.db, roots: [{ dir: env.pluginsDir, origin: "local" }], outboxIntervalMs: 0, log: () => {},
+      resolveSecret: (ref) => secrets.resolve(ref), login: new PluginLoginSessions({ firstOutputWaitMs: 2000 })
+    });
+    const router = createRouter();
+    registerSourcePluginRoutes(router, { database: env.db, runtime, secrets: () => secrets });
+    const call: Call = async (method, path, body, headers = {}) => {
+      const response = await router.handle(new Request(`http://local${path}`, {
+        method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body)
+      }));
+      const text = await response.text();
+      return { status: response.status, text, body: text ? JSON.parse(text) : null };
+    };
+    try {
+      await run({ env, call, runtime, resolve: (ref) => secrets.resolve(ref) });
+    } finally {
+      await runtime.stop();
+    }
+  });
+}
+
+type Call = (method: string, path: string, body?: unknown, headers?: Record<string, string>) => Promise<{ status: number; text: string; body: any }>;
+
+test("list shows catalog plugins before install; install creates a disabled instance with defaults", async () => {
+  await withApi(async ({ call }) => {
+    const before = await call("GET", "/api/source-plugins");
+    expect(before.status).toBe(200);
+    const listed = before.body.plugins.find((plugin: { id: string }) => plugin.id === "demo");
+    expect(listed).toMatchObject({ name: "fake demo", origin: "local", installed: false, enabled: false, mode: "stream" });
+    expect(listed.auth).toEqual({ check: true, login: true });
+    expect(listed.health.state).toBe("disabled");
+    // secret 字段在结构里没有 default，只给 configured。
+    expect(listed.settings.find((setting: { key: string }) => setting.key === "DEMO_TOKEN")).not.toHaveProperty("default");
+    expect(listed.secrets).toEqual({ DEMO_TOKEN: { configured: false } });
+
+    const installed = await call("POST", "/api/source-plugins/demo/install", {});
+    expect(installed.status).toBe(200);
+    expect(installed.body).toMatchObject({ installed: true, enabled: false, values: { DEMO_KINDS: ["direct"] } });
+    expect((await call("POST", "/api/source-plugins/demo/install", {})).status).toBe(409);
+    expect((await call("POST", "/api/source-plugins/nope/install", {})).status).toBe(404);
+  });
+});
+
+test("secret settings are write-only: stored as a secret:// ref, never echoed back", async () => {
+  await withApi(async ({ env, call, resolve }) => {
+    await call("POST", "/api/source-plugins/demo/install", {});
+    const saved = await call("PUT", "/api/source-plugins/demo/settings", {
+      values: { DEMO_SELF: "me-1", DEMO_KINDS: ["direct", "group"] }, secrets: { DEMO_TOKEN: SECRET_VALUE }
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.body.restart_required).toBe(false);
+    expect(saved.body.plugin.values).toEqual({ DEMO_SELF: "me-1", DEMO_KINDS: ["direct", "group"] });
+    expect(saved.body.plugin.secrets).toEqual({ DEMO_TOKEN: { configured: true } });
+    expect(saved.text).not.toContain(SECRET_VALUE);
+    expect(saved.text).not.toContain("secret://");
+    const listed = await call("GET", "/api/source-plugins");
+    expect(listed.text).not.toContain(SECRET_VALUE);
+    expect(listed.text).not.toContain("secret://");
+
+    const record = getSourcePlugin(env.db, "demo")!;
+    expect(record.secret_refs.DEMO_TOKEN).toStartWith("secret://");
+    expect(resolve(record.secret_refs.DEMO_TOKEN!)).toBe(SECRET_VALUE);
+    expect(JSON.stringify(record.settings)).not.toContain(SECRET_VALUE);
+
+    // 留空保留当前凭据。
+    const kept = await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_SELF: "me-2" }, secrets: { DEMO_TOKEN: "" } });
+    expect(kept.body.plugin.secrets.DEMO_TOKEN.configured).toBe(true);
+    expect(getSourcePlugin(env.db, "demo")!.secret_refs.DEMO_TOKEN).toBe(record.secret_refs.DEMO_TOKEN);
+
+    const audits = listPiActionEvents(env.db).filter((event) => event.event_type.startsWith("source_plugin."));
+    expect(audits.map((event) => event.event_type)).toContain("source_plugin.settings_changed");
+    expect(JSON.stringify(audits)).not.toContain(SECRET_VALUE);
+  });
+});
+
+test("invalid settings and non-user writers are rejected", async () => {
+  await withApi(async ({ call }) => {
+    await call("POST", "/api/source-plugins/demo/install", {});
+    expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_KINDS: ["bogus"] } })).status).toBe(400);
+    expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { NOPE: "x" } })).status).toBe(400);
+    expect((await call("PUT", "/api/source-plugins/demo/settings", { secrets: { DEMO_SELF: "x" } })).status).toBe(400);
+    expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_TOKEN: "x" } })).status).toBe(400);
+    const managed = { "x-xuanwu-managed-execution": "1" };
+    expect((await call("POST", "/api/source-plugins/demo/enable", {}, managed)).status).toBe(403);
+    expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_SELF: "x" } }, managed)).status).toBe(403);
+    expect((await call("POST", "/api/source-plugins/demo/login", {}, managed)).status).toBe(403);
+    expect((await call("POST", "/api/source-plugins/Bad%20Id/enable", {})).status).toBe(400);
+  });
+});
+
+test("enable / settings-change restart hint / restart / disable", async () => {
+  await withApi(async ({ env, call, runtime }) => {
+    await call("POST", "/api/source-plugins/demo/install", {});
+    expect((await call("POST", "/api/source-plugins/demo/restart", {})).status).toBe(409);
+    const enabled = await call("POST", "/api/source-plugins/demo/enable", {});
+    expect(enabled.status).toBe(200);
+    expect(enabled.body).toMatchObject({ enabled: true, running: true });
+    await waitFor(() => runtime.supervisor("demo")?.snapshot().running === true, 5000, "stream running");
+
+    const saved = await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_SELF: "me" } });
+    expect(saved.body.restart_required).toBe(true);
+    const restarted = await call("POST", "/api/source-plugins/demo/restart", {});
+    expect(restarted.status).toBe(200);
+    expect(restarted.body.running).toBe(true);
+
+    const disabled = await call("POST", "/api/source-plugins/demo/disable", {});
+    expect(disabled.body).toMatchObject({ enabled: false, running: false });
+    expect(disabled.body.health.state).toBe("disabled");
+    const events = listPiActionEvents(env.db).map((event) => event.event_type);
+    for (const type of ["source_plugin.installed", "source_plugin.enabled", "source_plugin.restarted", "source_plugin.disabled"]) {
+      expect(events).toContain(type);
+    }
+  });
+});
+
+test("checks report requirements and auth; login returns redacted first output and progress", async () => {
+  await withApi(async ({ env, call }) => {
+    const checks = await call("GET", "/api/source-plugins/demo/checks");
+    expect(checks.body).toEqual({ requires_missing: [], auth: { status: "authorized", detail: "logged in as demo" } });
+
+    const login = await call("POST", "/api/source-plugins/demo/login", {});
+    expect(login.status).toBe(200);
+    expect(login.body.login.output).toContain("ABCD-1234");
+    expect(login.body.login.output).toContain("https://login.example.test/device");
+    let progress = await call("GET", "/api/source-plugins/demo/login");
+    for (let i = 0; i < 100 && progress.body.login.state === "running"; i += 1) {
+      await Bun.sleep(20);
+      progress = await call("GET", "/api/source-plugins/demo/login");
+    }
+    expect(progress.body.login).toMatchObject({ state: "succeeded", exit_code: 0 });
+    expect(listPiActionEvents(env.db).map((event) => event.event_type)).toContain("source_plugin.login_started");
+  });
+});
