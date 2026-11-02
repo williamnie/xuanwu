@@ -1,0 +1,240 @@
+// TD-5 第 2 节 / TD-1 11.3：消息页的纯函数模型。组件只做渲染，取值、映射、筛选、时间线拼装都在这里。
+
+export const NARROW_QUERY = '(max-width: 760px)';
+export const RECENT_TRIAGE_COUNT = 20;
+
+/** 档位选择：'' 表示不在会话上覆盖，按人 / 插件 / 系统默认解析（TD-1 3.2）。 */
+export const TIER_OPTIONS = [
+  ['', '跟随默认'],
+  ['triage', '分拣'],
+  ['context_only', '只作上下文'],
+  ['excluded', '排除'],
+];
+export const TIER_LABELS = { triage: 'TRIAGE', context_only: 'CONTEXT', excluded: 'EXCLUDED' };
+const TIER_FROM_LABELS = { chat: '会话设置', person: '按人设置', plugin: '插件默认', system: '系统默认' };
+
+/** 会话状态 → status-dot（TD-5 2.2）。tone 对应 spec 5.5 的状态色。 */
+const STATE_VIEWS = {
+  idle: { label: 'IDLE', tone: 'muted' },
+  collecting: { label: 'COLLECTING', tone: 'muted' },
+  triaging: { label: 'TRIAGING', tone: 'running' },
+  waiting_model: { label: 'WAITING MODEL', tone: 'warning' },
+  failed: { label: 'FAILED', tone: 'error' },
+};
+
+/** 结论类型 → pill（TD-5 2.2）。reminder 未在 TD-5 列出：与待办同为"等用户处理"，取 warning。 */
+const CONCLUSION_VIEWS = {
+  reply_draft: { label: 'REPLY DRAFT', text: '回复草稿', tone: 'warning' },
+  todo: { label: 'TODO', text: '待办', tone: 'warning' },
+  reminder: { label: 'REMINDER', text: '提醒', tone: 'warning' },
+  triage_issue: { label: 'TRIAGE ISSUE', text: '待确认 issue', tone: 'info' },
+  ignore: { label: 'IGNORE', text: '不用管', tone: 'muted' },
+  remember: { label: 'REMEMBER', text: '记住', tone: 'muted' },
+  needs_review: { label: 'NEEDS REVIEW', text: '需要你看', tone: 'error' },
+  superseded: { label: 'SUPERSEDED', text: '已被重新判断', tone: 'muted' },
+};
+
+export function stateView(state) {
+  return STATE_VIEWS[state] || { label: String(state || 'UNKNOWN').toUpperCase(), tone: 'muted' };
+}
+
+export function conclusionView(conclusion) {
+  return CONCLUSION_VIEWS[conclusion] || { label: String(conclusion || '').toUpperCase(), text: conclusion || '', tone: 'muted' };
+}
+
+export function sourceLabel(source) {
+  return String(source || '').toUpperCase();
+}
+
+export function chatTitle(chat) {
+  return chat?.label || chat?.chat_key || `会话 ${chat?.id ?? ''}`.trim();
+}
+
+export function chatTypeLabel(chat) {
+  if (chat?.chat_type === 'direct') return '单聊';
+  if (chat?.chat_type === 'group') return '群';
+  return '';
+}
+
+export function tierLabel(tier) {
+  return TIER_LABELS[tier?.effective] || String(tier?.effective || '').toUpperCase();
+}
+
+export function tierHint(tier) {
+  if (!tier) return '';
+  return tier.override ? '会话设置' : `${TIER_FROM_LABELS[tier.from] || '默认'}`;
+}
+
+/** 列表元数据行右侧：有待处理就显示数量，否则显示档位（TD-5 2.1 草图）。 */
+export function chatBadge(chat) {
+  const pending = Number(chat?.pending_count) || 0;
+  if (pending > 0) return { text: `${pending} 待处理`, tone: 'warning' };
+  return { text: tierLabel(chat?.tier), tone: 'muted' };
+}
+
+export function chatPreview(chat) {
+  const last = chat?.last_message;
+  if (!last) return '还没有消息';
+  const who = last.is_self ? '我' : (last.actor || last.sender_key || '');
+  const text = String(last.content || '').replace(/\s+/g, ' ').trim();
+  return who ? `${who}：${text}` : text;
+}
+
+export const DEFAULT_FILTERS = Object.freeze({ source: '', tier: '', pendingOnly: false });
+
+export function sourceOptions(chats) {
+  return [...new Set((chats || []).map(chat => chat.source).filter(Boolean))].sort();
+}
+
+export function filterChats(chats, filters = DEFAULT_FILTERS) {
+  return (chats || []).filter(chat => (
+    (!filters.source || chat.source === filters.source)
+    && (!filters.tier || chat.tier?.effective === filters.tier)
+    && (!filters.pendingOnly || (Number(chat.pending_count) || 0) > 0)
+  ));
+}
+
+export function hasActiveFilters(filters) {
+  return Boolean(filters?.source || filters?.tier || filters?.pendingOnly);
+}
+
+/**
+ * 760px 以下单列：先列表，选中后看详情（头部带返回）；桌面两栏同时显示（TD-5 2.1）。
+ * 返回 'split' | 'list' | 'detail'。
+ */
+export function paneMode({ narrow, selectedId }) {
+  if (!narrow) return 'split';
+  return selectedId ? 'detail' : 'list';
+}
+
+/**
+ * 选中哪个会话：保留仍在列表里的选择；桌面没有选择时选第一条，窄屏不自动进详情。
+ * 选中的会话被筛选隐藏时仍保留（详情不跳走），只在会话已不存在时清除。
+ */
+export function resolveSelection({ chats, selectedId, narrow }) {
+  const list = chats || [];
+  if (selectedId && list.some(chat => chat.id === selectedId)) return selectedId;
+  if (narrow) return 0;
+  return list[0]?.id ?? 0;
+}
+
+/** 列表里替换一条（PATCH 返回的新会话视图），保持顺序。 */
+export function replaceChat(chats, next) {
+  return (chats || []).map(chat => (chat.id === next.id ? next : chat));
+}
+
+/**
+ * 时间线：消息按 id 升序；每个结论作为一行插在它覆盖的、已加载的最后一条消息之后（TD-5 2.1）。
+ * 只展示 active 结论；superseded 的旧结论不进时间线。
+ */
+export function buildTimeline(messages, decisions) {
+  const byId = new Map((decisions || []).map(decision => [decision.id, decision]));
+  const lastIndex = new Map();
+  (messages || []).forEach((message, index) => {
+    const decisionId = message.decision?.id;
+    if (decisionId && message.decision.status !== 'superseded') lastIndex.set(decisionId, index);
+  });
+  const items = [];
+  (messages || []).forEach((message, index) => {
+    items.push({ kind: 'message', key: `m${message.id}`, message });
+    const decisionId = message.decision?.id;
+    if (decisionId && lastIndex.get(decisionId) === index) {
+      const decision = byId.get(decisionId) || { ...message.decision, links: {} };
+      items.push({ kind: 'decision', key: `d${decisionId}`, decision });
+    }
+  });
+  return items;
+}
+
+export function senderLabel(message, people = []) {
+  if (message?.is_self) return '我';
+  const person = people.find(item => item.person_key === message?.sender_key);
+  return person?.display_name || message?.actor || message?.sender_key || '对方';
+}
+
+/**
+ * 结论行上的操作（TD-5 2.3）：ignore 可一键追加闲聊规则；reply_draft / 其他待处理结论跳到待我处理；
+ * 记忆跳到设置 · 记忆。返回 { kind, label } 列表，由组件绑定行为。
+ */
+export function decisionActions(decision) {
+  const actions = [];
+  if (!decision || decision.status === 'superseded') return actions;
+  if (decision.conclusion === 'ignore') actions.push({ kind: 'chitchat', label: '这是闲聊 → 以后这个人的闲聊都不用管' });
+  if (decision.conclusion === 'reply_draft') actions.push({ kind: 'open-inbox', label: '去处理草稿' });
+  else if (decision.proposal_id || decision.links?.proposal) actions.push({ kind: 'open-inbox', label: '查看提案' });
+  if (decision.conclusion !== 'reply_draft' && (decision.attention_item_id > 0 || decision.links?.attention_item)) {
+    actions.push({ kind: 'open-inbox', label: decision.conclusion === 'todo' ? '查看待办' : '去处理' });
+  }
+  if ((decision.memory_ids || []).length > 0) actions.push({ kind: 'open-memory', label: `查看记忆 · ${decision.memory_ids.length}` });
+  return dedupeActions(actions);
+}
+
+function dedupeActions(actions) {
+  const seen = new Set();
+  return actions.filter(action => {
+    if (seen.has(action.kind)) return false;
+    seen.add(action.kind);
+    return true;
+  });
+}
+
+/** 头部 Fact Strip（spec 5.6）：消息数 / 待处理 / 最近分拣 / 状态。 */
+export function detailFacts(detail, formatTime = defaultTime) {
+  const chat = detail?.chat || {};
+  const loaded = detail?.messages?.length || 0;
+  const lastRun = detail?.triage_runs?.[0];
+  const state = stateView(chat.state);
+  return [
+    { key: 'messages', label: 'MESSAGES', value: detail?.has_more ? `${loaded}+` : String(loaded) },
+    { key: 'pending', label: 'PENDING', value: String(Number(chat.pending_count) || 0), tone: Number(chat.pending_count) > 0 ? 'warning' : '' },
+    { key: 'last-triage', label: 'LAST TRIAGE', value: lastRun ? formatTime(lastRun.created_at) : '—', tone: lastRun?.status === 'failed' ? 'error' : '' },
+    { key: 'state', label: 'STATE', value: state.label, tone: state.tone === 'muted' ? '' : state.tone },
+  ];
+}
+
+/** 改档位后的提示（TD-5 2.3）：从非 triage 改成 triage 只对之后的消息生效，提供"分拣最近 20 条"。 */
+export function tierChangeNotice(response) {
+  if (!response?.tier_applies_to_future_only) return null;
+  return { text: '只对之后的消息生效。', action: `分拣最近 ${RECENT_TRIAGE_COUNT} 条` };
+}
+
+export function triageResultText(response) {
+  if (response?.result === 'scheduled') {
+    return response.reopened > 0 ? `已安排分拣，重新纳入 ${response.reopened} 条消息` : '已安排分拣';
+  }
+  if (response?.result === 'nothing_pending') return '没有待分拣的消息';
+  return '';
+}
+
+export function projectOptions(projects, currentId = '') {
+  const list = (projects || []).map(project => [project.id, project.name || project.id]);
+  if (currentId && !list.some(([id]) => id === currentId)) list.push([currentId, currentId]);
+  return [['', '不绑定项目'], ...list];
+}
+
+/** SSE：只关心 inbox.chat_updated；返回需要刷新的会话 id（0 表示事件无关）。 */
+export function chatUpdateFromEvent(event) {
+  if (event?.type !== 'inbox.chat_updated') return 0;
+  const id = Number(event.payload?.chat_id);
+  return Number.isInteger(id) && id > 0 ? id : 0;
+}
+
+function defaultTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = number => String(number).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function formatMessageTime(value, now = new Date()) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  const pad = number => String(number).padStart(2, '0');
+  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  return sameDay ? clock : `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`;
+}
+
+export { defaultTime as formatFactTime };

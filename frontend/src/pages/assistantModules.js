@@ -38,6 +38,13 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     availability: 'compatibility',
   },
   {
+    page: 'messages',
+    label: PRODUCT_NAV_LABELS.messages,
+    icon: 'messages',
+    placement: 'primary',
+    availability: 'available',
+  },
+  {
     page: 'analytics',
     label: PRODUCT_NAV_LABELS.analytics,
     icon: 'analytics',

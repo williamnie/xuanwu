@@ -51,6 +51,7 @@
     "pages/command-center/RecentDeliveriesSection.css",
     "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
+    "pages/messages/Messages.css",
     "pages/runs/Runs.css",
     "pages/work/HumanReview.css",
     "pages/work/TaskList.css",
@@ -1421,6 +1422,13 @@
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
+    },
+    {
+      "file": "pages/messages/Messages.css",
+      "selector": ".messages-pill",
+      "property": "padding",
+      "reason": "Spec 4.0.1: 2px inset of this badge / status label / reference chip.",
+      "context": "badge-inset"
     }
   ]
 }

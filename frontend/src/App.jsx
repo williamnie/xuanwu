@@ -29,6 +29,7 @@ import { useI18n } from './i18n/context.js';
 // 页面仅在用户实际访问时下载，避免 Dashboard 首屏载入编辑器和会话历史等重型依赖。
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Analytics = lazy(() => import('./pages/Analytics'));
+const Messages = lazy(() => import('./pages/messages/Messages.jsx'));
 const WorkBoard = lazy(() => import('./pages/WorkBoard'));
 const TaskSubviewTabs = lazy(() => import('./pages/work/TaskSubviewTabs.jsx'));
 const Runs = lazy(() => import('./pages/Runs'));
@@ -41,6 +42,7 @@ const OnboardingPage = lazy(() => import('./pages/OnboardingPage.jsx'));
 
 const MOBILE_PAGE_TITLE_KEYS = {
   'ask-xuanwu': 'nav.askXuanwu',
+  messages: 'nav.messages',
   automations: 'nav.automations',
   'inbox': 'nav.commandCenter',
   analytics: 'nav.analytics',
@@ -237,7 +239,7 @@ export default function App() {
               <Dashboard navigateTo={navigateTo} />
             ) : currentPage === 'analytics' ? (
               <Analytics />
-            ) : currentPage === 'tasks' ? (
+            ) : currentPage === 'messages' ? <Messages navigateTo={navigateTo} /> : currentPage === 'tasks' ? (
               <WorkBoard
                 filterProject={filterProject}
                 onProjectChange={setFilterProject}

@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { eventsApi } from '../../api/events.js';
+import { inboxApi } from '../../api/inbox.js';
+import { PanelLoader } from '../../components/TurtleLoader';
+import { selectProjects, useDataStore } from '../../store/dataStore';
+import { message as toast } from '../../store/toastStore';
+import { MessagesChatDetail } from './MessagesChatDetail.jsx';
+import { MessagesChatList, MessagesEmpty } from './MessagesChatList.jsx';
+import {
+  DEFAULT_FILTERS, NARROW_QUERY, RECENT_TRIAGE_COUNT, chatUpdateFromEvent, filterChats, paneMode, replaceChat,
+  resolveSelection, sourceOptions, tierChangeNotice, triageResultText,
+} from './messagesModel.js';
+import './Messages.css';
+
+// TD-5 第 2 节：消息页（路由 messages）。桌面两栏；760px 以下单列，先列表，点进详情，头部带返回。
+export default function Messages({ navigateTo }) {
+  const projects = useDataStore(selectProjects);
+  const narrow = useNarrowViewport();
+  const state = useMessagesState(narrow);
+  const mode = paneMode({ narrow, selectedId: state.selectedId });
+
+  if (state.loading && !state.chats) return <PanelLoader label="正在读取会话…" />;
+  if (!state.chats) {
+    return (
+      <div className="messages-page-error" role="alert">
+        <span>{state.error || '会话暂不可用'}</span>
+        <button className="btn btn-secondary" onClick={() => state.loadChats()} type="button">重试</button>
+      </div>
+    );
+  }
+  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmpty /></div>;
+
+  const onDecisionAction = (decision, kind) => {
+    if (kind === 'chitchat') void state.appendChitchat(decision);
+    else if (kind === 'open-inbox') navigateTo('inbox');
+    else if (kind === 'open-memory') navigateTo('settings', null, '', '', { settingsSection: 'memory' });
+  };
+
+  return (
+    <MessagesLayout
+      detail={state.detail && state.detail.chat.id === state.selectedId ? (
+        <MessagesChatDetail
+          busy={state.busy}
+          detail={state.detail}
+          notice={state.notice}
+          onBack={mode === 'detail' ? () => state.select(0) : null}
+          onDecisionAction={onDecisionAction}
+          onLoadEarlier={state.loadEarlier}
+          onNoticeAction={() => state.triageNow(RECENT_TRIAGE_COUNT)}
+          onProjectChange={value => state.patchChat('project', { project_id: value || null })}
+          onTierChange={value => state.patchChat('tier', { tier: value || null })}
+          onTriageNow={() => state.triageNow(0)}
+          projects={projects}
+        />
+      ) : state.selectedId ? <PanelLoader label="正在读取会话…" /> : <p className="messages-list-empty">选一个会话查看消息</p>}
+      list={(
+        <MessagesChatList
+          chats={state.visibleChats}
+          filters={state.filters}
+          loading={state.loading}
+          onFiltersChange={state.setFilters}
+          onRefresh={() => state.loadChats()}
+          onSelect={state.select}
+          selectedId={state.selectedId}
+          sources={state.sources}
+          totalCount={state.chats.length}
+        />
+      )}
+      mode={mode}
+    />
+  );
+}
+
+/** 两栏 / 单列骨架。单列时只渲染当前那一栏（不依赖 CSS 隐藏），桌面两栏同时渲染。 */
+export function MessagesLayout({ detail, list, mode }) {
+  return (
+    <div className="messages-page" data-pane={mode}>
+      {mode !== 'detail' ? <aside aria-label="会话列表" className="messages-list-pane">{list}</aside> : null}
+      {mode !== 'list' ? <section aria-label="会话详情" className="messages-detail-pane">{detail}</section> : null}
+    </div>
+  );
+}
+
+function useNarrowViewport() {
+  const [narrow, setNarrow] = useState(() => globalThis.matchMedia?.(NARROW_QUERY).matches || false);
+  useEffect(() => {
+    if (!globalThis.matchMedia) return undefined;
+    const query = globalThis.matchMedia(NARROW_QUERY);
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  return narrow;
+}
+
+function useMessagesState(narrow) {
+  const [chats, setChats] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [selectedId, setSelectedId] = useState(0);
+  const [detail, setDetail] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState(null);
+  const selectedRef = useRef(0);
+  // 先于下面读详情的 effect 同步，异步响应据此丢弃已切走的会话。
+  useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
+
+  const loadChats = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const data = await inboxApi.listChats();
+      setChats(Array.isArray(data) ? data : []);
+      setError('');
+    } catch (err) {
+      setError(err.message || '读取会话失败');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  const loadDetail = useCallback(async (id) => {
+    if (!id) return;
+    try {
+      const data = await inboxApi.getChat(id);
+      if (selectedRef.current === id) setDetail(data);
+    } catch (err) {
+      if (selectedRef.current === id) toast.error(err.message || '读取会话详情失败');
+    }
+  }, []);
+
+  useEffect(() => { void loadChats(); }, [loadChats]);
+
+  // 保持选择有效：桌面默认选第一条；窄屏不自动进详情。
+  useEffect(() => {
+    if (!chats) return;
+    const next = resolveSelection({ chats, selectedId, narrow });
+    if (next !== selectedId) setSelectedId(next);
+  }, [chats, narrow, selectedId]);
+
+  useEffect(() => {
+    setNotice(null);
+    if (selectedId) void loadDetail(selectedId);
+    else setDetail(null);
+  }, [loadDetail, selectedId]);
+
+  // 实时更新沿用 /api/events 的 SSE（与对话页同一订阅），不新增轮询。
+  useEffect(() => {
+    let timer = 0;
+    const touched = new Set();
+    const unsubscribe = eventsApi.subscribeToEvents(event => {
+      const id = chatUpdateFromEvent(event);
+      if (!id) return;
+      touched.add(id);
+      if (timer) return;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        void loadChats({ silent: true });
+        if (touched.has(selectedRef.current)) void loadDetail(selectedRef.current);
+        touched.clear();
+      }, 250);
+    });
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [loadChats, loadDetail]);
+
+  const select = useCallback((id) => {
+    setDetail(current => (current?.chat?.id === id ? current : null));
+    setSelectedId(id);
+  }, []);
+
+  const patchChat = async (kind, patch) => {
+    if (!selectedId || busy) return;
+    setBusy(kind);
+    try {
+      const response = await inboxApi.updateChat(selectedId, patch);
+      if (response?.chat) {
+        setChats(current => replaceChat(current, response.chat));
+        setDetail(current => (current?.chat?.id === response.chat.id ? { ...current, chat: response.chat } : current));
+      }
+      if (kind === 'tier') setNotice(tierChangeNotice(response));
+      if (response?.changed?.length) toast.success(kind === 'tier' ? '档位已更新' : '项目绑定已更新');
+    } catch (err) {
+      toast.error(err.message || '保存失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const triageNow = async (recent) => {
+    if (!selectedId || busy) return;
+    setBusy('triage');
+    try {
+      const response = await inboxApi.triageNow(selectedId, recent);
+      toast.success(triageResultText(response) || '已提交');
+      setNotice(null);
+      await Promise.all([loadChats({ silent: true }), loadDetail(selectedId)]);
+    } catch (err) {
+      toast.error(err.message || '立即分拣失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const loadEarlier = async () => {
+    if (!detail?.next_before || busy) return;
+    const id = detail.chat.id;
+    setBusy('earlier');
+    try {
+      const older = await inboxApi.getChat(id, { before: detail.next_before });
+      if (selectedRef.current !== id) return;
+      setDetail(current => ({
+        ...current,
+        messages: [...(older.messages || []), ...(current.messages || [])],
+        has_more: older.has_more,
+        next_before: older.next_before,
+      }));
+    } catch (err) {
+      toast.error(err.message || '加载更早的消息失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const appendChitchat = async (decision) => {
+    if (busy) return;
+    setBusy(`decision:${decision.id}`);
+    try {
+      const response = await inboxApi.appendChitchatRule(decision.id);
+      toast.success(response?.appended ? '已加入分拣规则：以后这个人的闲聊不用管' : '分拣规则里已有这一条');
+    } catch (err) {
+      toast.error(err.message || '追加闲聊规则失败');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const visibleChats = useMemo(() => filterChats(chats, filters), [chats, filters]);
+  const sources = useMemo(() => sourceOptions(chats), [chats]);
+
+  return {
+    appendChitchat, busy, chats, detail, error, filters, loadChats, loadEarlier, loading, notice, patchChat,
+    select, selectedId, setFilters, sources, triageNow, visibleChats,
+  };
+}

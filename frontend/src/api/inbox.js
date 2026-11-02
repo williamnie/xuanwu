@@ -1,0 +1,31 @@
+import { request } from './base.js';
+
+// TD-1 11.3 / TD-5 第 2 节：消息页（会话列表、详情、档位、项目绑定、立即分拣、闲聊规则）。
+const chatPath = id => `/api/pi/inbox/chats/${encodeURIComponent(id)}`;
+
+export const inboxApi = {
+  listChats: ({ source = '', state = '', limit = 0 } = {}) => {
+    const params = new URLSearchParams();
+    if (source) params.set('source', source);
+    if (state) params.set('state', state);
+    if (limit) params.set('limit', String(limit));
+    const query = params.toString();
+    return request(`/api/pi/inbox/chats${query ? `?${query}` : ''}`);
+  },
+  getChat: (id, { before = 0, limit = 0 } = {}) => {
+    const params = new URLSearchParams();
+    if (before) params.set('before', String(before));
+    if (limit) params.set('limit', String(limit));
+    const query = params.toString();
+    return request(`${chatPath(id)}${query ? `?${query}` : ''}`);
+  },
+  updateChat: (id, patch) => request(chatPath(id), { method: 'PATCH', body: JSON.stringify(patch) }),
+  triageNow: (id, recent = 0) => request(`${chatPath(id)}/triage`, {
+    method: 'POST',
+    body: JSON.stringify(recent > 0 ? { recent } : {}),
+  }),
+  appendChitchatRule: (decisionId, senderKey = '') => request(
+    `/api/pi/inbox/decisions/${encodeURIComponent(decisionId)}/chitchat-rule`,
+    { method: 'POST', body: JSON.stringify(senderKey ? { sender_key: senderKey } : {}) },
+  ),
+};

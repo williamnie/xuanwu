@@ -1,0 +1,126 @@
+import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MessagesLayout } from './Messages.jsx';
+import { DecisionRow, MessageRow, MessagesChatDetail } from './MessagesChatDetail.jsx';
+import { MessagesChatItem, MessagesChatList, MessagesEmpty } from './MessagesChatList.jsx';
+import { DEFAULT_FILTERS } from './messagesModel.js';
+
+// TD-5 第 2 节：消息页组件。全部为构造数据。
+const noop = () => {};
+const tier = (effective, override = '') => ({ effective, from: override ? 'chat' : 'system', override });
+const CHAT = {
+  id: 7, source: 'alpha', chat_type: 'direct', label: '甲', tier: tier('context_only'), state: 'triaging', pending_count: 2,
+  project_id: '', project_binding: 'none', last_error: '',
+  last_message: { actor: '甲', is_self: false, content: '周五能交吗', occurred_at: '2026-10-01T02:00:00Z' },
+};
+const DETAIL = {
+  chat: CHAT,
+  people: [{ person_key: 'u-1', display_name: '甲' }],
+  messages: [
+    { id: 1, sender_key: 'u-1', is_self: false, origin: '', content: '周五能交吗', occurred_at: '2026-10-01T02:00:00Z',
+      decision: { id: 3, conclusion: 'reply_draft', status: 'active' } },
+    { id: 2, sender_key: 'me', is_self: true, origin: 'xuanwu_sent', content: '可以', occurred_at: '2026-10-01T02:05:00Z', decision: null },
+  ],
+  decisions: [{ id: 3, conclusion: 'reply_draft', purpose: '确认交付时间', status: 'active', proposal_id: 'p-1', memory_ids: [], links: {} }],
+  triage_runs: [],
+  has_more: true,
+  next_before: 1,
+};
+const detailProps = {
+  detail: DETAIL, onDecisionAction: noop, onLoadEarlier: noop, onNoticeAction: noop, onProjectChange: noop,
+  onTierChange: noop, onTriageNow: noop, projects: [{ id: 'proj-a', name: 'Project A' }],
+};
+
+test('single column renders only the active pane; desktop renders both', () => {
+  const list = <span>LIST-PANE</span>;
+  const detail = <span>DETAIL-PANE</span>;
+  const split = renderToStaticMarkup(<MessagesLayout detail={detail} list={list} mode="split" />);
+  expect(split).toContain('data-pane="split"');
+  expect(split).toContain('LIST-PANE');
+  expect(split).toContain('DETAIL-PANE');
+  const onlyList = renderToStaticMarkup(<MessagesLayout detail={detail} list={list} mode="list" />);
+  expect(onlyList).toContain('LIST-PANE');
+  expect(onlyList).not.toContain('DETAIL-PANE');
+  const onlyDetail = renderToStaticMarkup(<MessagesLayout detail={detail} list={list} mode="detail" />);
+  expect(onlyDetail).not.toContain('LIST-PANE');
+  expect(onlyDetail).toContain('DETAIL-PANE');
+});
+
+test('detail header has a back button only when a handler is given (narrow detail mode)', () => {
+  expect(renderToStaticMarkup(<MessagesChatDetail {...detailProps} />)).not.toContain('返回会话列表');
+  expect(renderToStaticMarkup(<MessagesChatDetail {...detailProps} onBack={noop} />)).toContain('返回会话列表');
+});
+
+test('detail shows header controls, facts, timeline with conclusion row, and a secondary triage button', () => {
+  const html = renderToStaticMarkup(<MessagesChatDetail {...detailProps} />);
+  for (const text of ['ALPHA', '单聊', 'CONTEXT', '跟随默认（CONTEXT）', '不绑定项目', 'Project A', 'MESSAGES', '2+', 'PENDING',
+    'LAST TRIAGE', 'TRIAGING', '加载更早的消息', '周五能交吗', 'XUANWU SENT', 'REPLY DRAFT', '确认交付时间', '去处理草稿', '立即分拣']) {
+    expect(html).toContain(text);
+  }
+  // 时间线顺序：消息 1 → 它的结论行 → 消息 2
+  expect(html.indexOf('周五能交吗', html.indexOf('role="log"'))).toBeLessThan(html.indexOf('REPLY DRAFT'));
+  expect(html.indexOf('REPLY DRAFT')).toBeLessThan(html.indexOf('>可以<'));
+  // 本页不放主色实底按钮（spec 0.3）
+  expect(html).not.toContain('btn-primary');
+  expect(html).toContain('btn btn-secondary');
+});
+
+test('tier notice offers triaging the recent 20 after switching to triage', () => {
+  const html = renderToStaticMarkup(<MessagesChatDetail {...detailProps} notice={{ text: '只对之后的消息生效。', action: '分拣最近 20 条' }} />);
+  expect(html).toContain('只对之后的消息生效。');
+  expect(html).toContain('分拣最近 20 条');
+});
+
+test('self messages are marked for the left hairline, not a bubble', () => {
+  const self = renderToStaticMarkup(<MessageRow message={DETAIL.messages[1]} people={DETAIL.people} />);
+  expect(self).toContain('data-self="true"');
+  expect(self).toContain('>我<');
+  const other = renderToStaticMarkup(<MessageRow message={DETAIL.messages[0]} people={DETAIL.people} />);
+  expect(other).not.toContain('data-self');
+  expect(other).toContain('>甲<');
+});
+
+test('ignore conclusions offer the chitchat rule; tones follow TD-5 2.2', () => {
+  const html = renderToStaticMarkup(<DecisionRow decision={{ id: 9, conclusion: 'ignore', reason: 'chitchat', status: 'active', memory_ids: [] }} onAction={noop} />);
+  expect(html).toContain('data-tone="muted"');
+  expect(html).toContain('这是闲聊 → 以后这个人的闲聊都不用管');
+  const issue = renderToStaticMarkup(<DecisionRow decision={{ id: 10, conclusion: 'triage_issue', reason: '修复', status: 'active', proposal_id: 'p', memory_ids: [] }} onAction={noop} />);
+  expect(issue).toContain('data-tone="info"');
+  const review = renderToStaticMarkup(<DecisionRow decision={{ id: 11, conclusion: 'needs_review', reason: 'not_covered', status: 'active', memory_ids: [] }} onAction={noop} />);
+  expect(review).toContain('data-tone="error"');
+});
+
+test('chat list: filters, active item indicator, pending badge, triaging pulse dot', () => {
+  const html = renderToStaticMarkup(
+    <MessagesChatList chats={[CHAT]} filters={DEFAULT_FILTERS} onFiltersChange={noop} onRefresh={noop} onSelect={noop}
+      selectedId={7} sources={['alpha']} totalCount={1} />,
+  );
+  for (const text of ['05 MESSAGES', 'SOURCE', 'TIER', '有待处理', '全部来源', 'ALPHA', 'aria-current="true"', '2 待处理', '甲：周五能交吗']) {
+    expect(html).toContain(text);
+  }
+  expect(html).toContain('data-tone="running"');
+  const filteredOut = renderToStaticMarkup(
+    <MessagesChatList chats={[]} filters={{ ...DEFAULT_FILTERS, pendingOnly: true }} onFiltersChange={noop} onRefresh={noop}
+      onSelect={noop} selectedId={0} sources={[]} totalCount={3} />,
+  );
+  expect(filteredOut).toContain('没有符合筛选的会话');
+  const item = renderToStaticMarkup(<MessagesChatItem active={false} chat={{ ...CHAT, pending_count: 0 }} onSelect={noop} />);
+  expect(item).toContain('CONTEXT');
+  expect(item).not.toContain('aria-current');
+});
+
+test('empty state uses a lucide icon and only shows "去启用" when the plugin page is wired', () => {
+  const html = renderToStaticMarkup(<MessagesEmpty />);
+  expect(html).toContain('还没有来源插件送来的会话');
+  expect(html).toContain('lucide');
+  expect(html).not.toContain('去启用');
+  expect(renderToStaticMarkup(<MessagesEmpty onOpenPlugins={noop} />)).toContain('去启用');
+});
+
+test('stylesheet collapses to one column at 760px', () => {
+  const css = readFileSync(new URL('./Messages.css', import.meta.url), 'utf8');
+  const narrow = css.slice(css.indexOf('@media (max-width: 760px)'));
+  expect(narrow).toContain('.messages-page { grid-template-columns: minmax(0, 1fr);');
+  expect(css).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);');
+});

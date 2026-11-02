@@ -24,6 +24,7 @@ const EXPECTED_PAGES = [
   'runs',
   'automations',
   'ask-xuanwu',
+  'messages',
   'analytics',
   'settings',
 ];
@@ -74,8 +75,8 @@ test('product navigation has one ordered Xuanwu identity and centralized labels'
   assert.match(runSidebarSource, />执行记录</);
   assert.doesNotMatch(runSidebarSource, /RUN_INSPECTOR|TELEMETRY: RUNTIME/);
   assert.match(piChatSource, /04 ASK_XUANWU/);
-  assert.match(automationsSource, /06 AUTOMATION_LOOPS/);
-  assert.match(analyticsSource, /05 TELEMETRY_ANALYTICS/);
+  assert.match(automationsSource, /07 AUTOMATION_LOOPS/);
+  assert.match(analyticsSource, /06 TELEMETRY_ANALYTICS/);
 });
 
 test('legacy page ids redirect into canonical product routes without replacing hidden detail routes', () => {

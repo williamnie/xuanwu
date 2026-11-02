@@ -69,6 +69,7 @@ export default Object.freeze({
   'nav.commandCenter': '待我处理',
   'nav.analytics': '统计',
   'nav.askXuanwu': '对话',
+  'nav.messages': '消息',
   'nav.work': '任务',
   'nav.runs': '执行记录',
   'nav.automations': '自动化',

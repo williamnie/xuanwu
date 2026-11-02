@@ -1,0 +1,258 @@
+/* TD-5 第 2 节：消息页。两栏骨架沿用"左列表、右内容"；只用规范令牌与既有组件语言（5.4 / 5.5 / 5.6 / 5.9）。 */
+.messages-page {
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  margin-top: var(--space-6);
+  min-height: 0;
+  overflow: hidden;
+}
+
+.messages-list-pane {
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.messages-detail-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+/* ---- 左栏：标题、筛选、会话列表项（spec 5.4） ---- */
+.messages-list { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+.messages-list-header { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.messages-list-title { display: grid; gap: var(--space-1); }
+.messages-list-title h2 { color: var(--text-primary); font-size: var(--text-xl); font-weight: 650; margin: 0; }
+.messages-icon-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  width: 28px;
+}
+.messages-icon-btn:hover:not(:disabled) { background: var(--nav-hover); border-color: var(--border-color-hover); color: var(--text-primary); }
+.messages-icon-btn:disabled { cursor: not-allowed; opacity: 0.48; }
+
+.messages-filters { border-bottom: 1px solid var(--border-color); display: grid; gap: var(--space-2); padding-bottom: var(--space-3); }
+.messages-filter { display: grid; gap: var(--space-1); min-width: 0; }
+.messages-filter small { color: var(--text-muted); font-size: var(--text-xs); }
+.messages-filter-check { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-2); }
+
+.messages-chat-items { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+.messages-chat-item {
+  background: transparent;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2-5);
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  width: 100%;
+}
+.messages-chat-item:hover { background: var(--nav-hover); }
+.messages-chat-item.active { background: var(--nav-active); border-left-color: var(--primary); color: var(--text-primary); }
+.messages-chat-item-head { align-items: center; display: flex; gap: var(--space-2); min-width: 0; }
+.messages-chat-item-title { font-size: var(--text-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-chat-item-title small { color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+.messages-chat-item-meta {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  gap: var(--space-2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.messages-chat-item-badge[data-tone='warning'] { color: var(--warning); }
+.messages-chat-item-meta time { margin-left: auto; }
+.messages-chat-item-preview { color: var(--text-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-list-empty { color: var(--text-muted); font-size: var(--text-sm); margin: 0; padding: var(--space-4); text-align: center; }
+
+/* 会话状态 status-dot（spec 5.5）：triaging → info 脉冲；collecting / idle → muted；failed → error；waiting_model → warning。 */
+.messages-state-dot { background-color: var(--text-faint); flex: 0 0 auto; }
+.messages-state-dot[data-tone='running'] { animation: messages-state-pulse 1.4s ease-in-out infinite; background-color: var(--info); box-shadow: 0 0 0 3px var(--info-glow); }
+.messages-state-dot[data-tone='warning'] { background-color: var(--warning); }
+.messages-state-dot[data-tone='error'] { background-color: var(--error); }
+@keyframes messages-state-pulse { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+
+/* ---- 右栏：头部、Fact Strip（spec 5.6）、时间线、底部操作 ---- */
+.messages-detail { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.messages-detail-header {
+  align-items: flex-start;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+.messages-detail-title { display: grid; flex: 1 1 200px; gap: var(--space-1); min-width: 0; }
+.messages-detail-title h3 { color: var(--text-primary); font-size: var(--text-2xl); font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+.messages-detail-controls { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.messages-detail-controls .messages-filter { min-width: 160px; }
+
+.messages-facts { border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; margin: 0; }
+.messages-fact { border-right: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) var(--space-4); }
+.messages-fact:last-child { border-right: 0; }
+.messages-fact dt { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.messages-fact dd { align-items: center; color: var(--text-primary); display: inline-flex; font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; gap: var(--space-1-5); margin: 0; }
+.messages-fact dd[data-tone='running'] { color: var(--info); }
+.messages-fact dd[data-tone='warning'] { color: var(--warning); }
+.messages-fact dd[data-tone='error'] { color: var(--error); }
+
+.messages-notice,
+.messages-error {
+  align-items: center;
+  border-bottom: 1px solid var(--border-light);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-4);
+}
+.messages-notice { border-left: 2px solid var(--primary); color: var(--text-secondary); }
+.messages-error { border-left: 2px solid var(--error); color: var(--error); overflow-wrap: anywhere; }
+.messages-btn-sm { font-size: var(--text-xs); min-height: 28px; padding: 0 var(--space-2-5); }
+
+.messages-timeline { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4); }
+.messages-load-earlier {
+  align-self: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  text-transform: uppercase;
+}
+.messages-load-earlier:hover:not(:disabled) { color: var(--text-primary); }
+
+/* 消息不用气泡：发送方 mono 微标签 + 正文；本人消息左侧 1px --border-color-hover 细边条。 */
+.messages-message { border-left: 1px solid transparent; display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); }
+.messages-message[data-self='true'] { border-left-color: var(--border-color-hover); }
+.messages-message header { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.messages-sender,
+.messages-origin,
+.messages-message time {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.messages-sender { color: var(--text-secondary); }
+.messages-message time { font-weight: 600; letter-spacing: 0.06em; }
+.messages-message p { color: var(--text-primary); font-size: var(--text-base); line-height: 1.55; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* 结论行：细线分隔，pill + 理由一句 + 关联对象链接。 */
+.messages-decision {
+  align-items: center;
+  border-bottom: 1px solid var(--border-light);
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+.messages-decision-reason { color: var(--text-secondary); flex: 1 1 200px; font-size: var(--text-sm); min-width: 0; overflow-wrap: anywhere; }
+.messages-decision-actions { display: inline-flex; flex-wrap: wrap; gap: var(--space-3); }
+.messages-link {
+  background: transparent;
+  border: 0;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: var(--text-sm);
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--border-color-hover);
+  text-underline-offset: 3px;
+  transition: color 140ms ease;
+}
+.messages-link:hover:not(:disabled) { color: var(--text-primary); }
+.messages-link:disabled { cursor: not-allowed; opacity: 0.48; }
+
+/* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底；结论不脉冲。 */
+.messages-pill {
+  align-items: center;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  color: var(--text-muted);
+  display: inline-flex;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: var(--space-0-5) var(--space-2);
+  text-transform: uppercase;
+}
+.messages-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.messages-pill[data-tone='info'] { background: var(--info-bg); border-color: var(--info-glow); color: var(--info); }
+.messages-pill[data-tone='error'] { background: var(--error-bg); border-color: var(--error-glow); color: var(--error); }
+
+.messages-detail-footer {
+  align-items: center;
+  border-top: 1px solid var(--border-color);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-2-5) var(--space-4);
+}
+.messages-detail-footer > span { color: var(--text-muted); font-size: var(--text-sm); }
+
+/* 空状态（spec 5.9）与整页错误。 */
+.messages-empty {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+  justify-content: center;
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+.messages-empty p { color: var(--text-primary); font-size: var(--text-md); margin: 0; }
+.messages-empty small { font-size: var(--text-sm); }
+.messages-page-error { align-items: center; color: var(--error); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-3); margin-top: var(--space-6); }
+
+/* 760px 以下单列：只渲染列表或详情之一（见 paneMode），这里收掉两栏网格与分隔线。 */
+@media (max-width: 760px) {
+  .messages-page { grid-template-columns: minmax(0, 1fr); margin-top: var(--space-3); }
+  .messages-list-pane { border-right: 0; }
+  .messages-detail-header { padding: var(--space-3); }
+  .messages-detail-controls { width: 100%; }
+  .messages-detail-controls .messages-filter { flex: 1 1 140px; min-width: 0; }
+  .messages-fact { flex: 1 1 50%; padding-inline: var(--space-3); }
+  .messages-timeline { padding: var(--space-3); }
+  .messages-detail-footer { padding: var(--space-2-5) var(--space-3); }
+}

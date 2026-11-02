@@ -204,6 +204,7 @@ const loopingMotion = {
   "pages/WorkDetail.css: .work-run-list li[data-status='running'] > i, .work-run-list li[data-status='recovering'] > i, .work-run-list li[data-status='created'] > i": "work-run-pulse 1.4s ease-in-out infinite",
   "pages/runs/Runs.css: .run-attempt-tabs button[data-status='running'] i, .run-attempt-tabs button[data-status='created'] i": "run-attempt-pulse 1.4s ease-in-out infinite",
   "pages/work/TaskList.css: .task-list-dot[data-status='in_progress']": "task-list-pulse 1.4s ease-in-out infinite",
+  "pages/messages/Messages.css: .messages-state-dot[data-tone='running']": "messages-state-pulse 1.4s ease-in-out infinite",
   "pages/sessions/Sessions.css: .project-order-saving": "spin 1s linear infinite",
   "pages/sessions/Sessions.css: .runtime-status-pill.running .runtime-status-dot": "pulse 1.4s ease-in-out infinite",
   "pages/sessions/Sessions.css: .spin-animation": "spin 1s linear infinite",

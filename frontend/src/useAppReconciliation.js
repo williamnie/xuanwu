@@ -27,6 +27,7 @@ const PROJECT_RECONCILE_EVENT_TYPES = new Set([
 const PAGE_DATA_SLICES = {
   analytics: ['workSummary'],
   automations: ['projects'],
+  messages: ['projects'],
   'inbox': ['projects', 'workSummary'],
   settings: ['projects', 'workSummary'],
   tasks: ['projects', 'workSummary'],

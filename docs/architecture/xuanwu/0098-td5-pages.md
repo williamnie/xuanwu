@@ -161,6 +161,16 @@
 | F10 | 联系我、作息、简报设置；简报卡片 | TD-6 C1–C5 |
 | F11 | 分拣调试 | TD-1 S5 |
 
+F1 / F2 实现说明（2026-11-01）：消息页在 `frontend/src/pages/messages/`（`Messages.jsx` 页面与状态、`MessagesChatList.jsx` 左栏、`MessagesChatDetail.jsx` 右栏、`messagesModel.js` 纯函数），接口 `frontend/src/api/inbox.js` 对应 TD-1 11.3。实现补定与偏离：
+
+- 导航位置：「消息」放在主导航「对话」之后（编号 05），统计、自动化顺延为 06、07。
+- 两栏是页面内的网格（左栏宽 `--sidebar-width`），不像对话页那样把列表挂进应用侧栏。760px 以下由 `paneMode` 决定只渲染列表或详情之一（不是 CSS 隐藏）：未选中时显示列表，选中后显示详情，头部"返回"清除选择；桌面默认选中第一条，窄屏不自动进详情。
+- 结论颜色：`reminder` 本节未列，按"等用户确认"取 warning；`superseded` 的旧结论不进时间线。
+- 结论行操作：`ignore` →"这是闲聊 → 以后这个人的闲聊都不用管"（`POST /decisions/:id/chitchat-rule`）；`reply_draft` 与带提案 / 待办 / needs_review 条目的结论跳到待我处理；带记忆的结论跳到设置 · 记忆。
+- 档位：选择"跟随默认"即清除会话覆盖（PATCH `tier: null`）；响应带 `tier_applies_to_future_only` 时在 Fact Strip 下提示"只对之后的消息生效"并给 secondary"分拣最近 20 条"（`POST /triage`，`recent = 20`）。人的档位不在本页，留给插件详情的"会话"Tab（第 4.2 节）。
+- 空状态：TD-2 还没有插件 HTTP 接口，前端拿不到"是否启用了插件"，所以按"一个会话都没有"判断，文案改为"还没有来源插件送来的会话"；"去启用"按钮在来源插件设置（F3）就位后再接。
+- 结论 pill 与会话状态点是页面内样式（`.messages-pill`、`.messages-state-dot`），按 5.5 的配方用既有 `--warning/--info/--error` 与对应 `*-bg`、`*-glow` 令牌，未新增颜色或组件变体；triaging 的 1.4s 脉冲登记进 `Global.styles.test.js` 的循环动画白名单，pill 的 2px 内边距登记进 `Global.typescale-contract.json`。
+
 F10 实现说明（2026-11-01）：设置 · 通知与外部连接在通知设置下方新增"联系我与作息"子区块（`frontend/src/pages/contact/`），一个保存按钮依次写 `/api/pi/contact/settings` 与 `/api/pi/schedule`；本页已有通知设置的主按钮，所以这里的保存与"发一条测试消息"都用 secondary（0.3 单点强调）。渠道只列飞书机器人 / Telegram（形态 B 未做，不列"指定插件会话"）；"简报 · 启用"用早报、晚报各自的勾选表达（都不勾即不发）。待我处理顶部的简报卡片（`command-center/BriefCard.jsx`）沿用 `.ds-request-card`，状态点用仅告知的 `--text-faint`，正文折叠为前 4 行，"手动生成"为 secondary。
 
 ## 11. 待决

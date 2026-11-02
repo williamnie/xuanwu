@@ -3,6 +3,7 @@ import {
   CalendarClock,
   BriefcaseBusiness,
   ChevronLeft,
+  Inbox,
   Layers,
   MessageSquare,
   Moon,
@@ -26,6 +27,7 @@ import './AppSidebar.css';
 const NAV_ICONS = {
   'command-center': LayoutDashboard,
   'ask-xuanwu': MessageSquare,
+  messages: Inbox,
   work: BriefcaseBusiness,
   runs: Layers,
   automations: CalendarClock,
@@ -36,6 +38,7 @@ const NAV_ICONS = {
 const NAV_TRANSLATION_KEYS = {
   'inbox': 'nav.commandCenter',
   'ask-xuanwu': 'nav.askXuanwu',
+  messages: 'nav.messages',
   tasks: 'nav.work',
   runs: 'nav.runs',
   automations: 'nav.automations',
@@ -48,8 +51,9 @@ const NAV_CODE_PREFIX = {
   tasks: '02',
   runs: '03',
   'ask-xuanwu': '04',
-  analytics: '05',
-  automations: '06',
+  messages: '05',
+  analytics: '06',
+  automations: '07',
 };
 
 export default function AppSidebar({

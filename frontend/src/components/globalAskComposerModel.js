@@ -12,6 +12,7 @@ const PAGE_LABELS = {
   'command-center': '工作台',
   inbox: '工作台',
   handoffs: 'Handoffs',
+  messages: '消息',
   issues: 'Work',
   projects: 'Projects',
   runs: 'Runs',

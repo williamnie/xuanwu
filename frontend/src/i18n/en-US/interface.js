@@ -69,6 +69,7 @@ export default Object.freeze({
   'nav.commandCenter': 'Inbox',
   'nav.analytics': 'Analytics',
   'nav.askXuanwu': 'Chat',
+  'nav.messages': 'Messages',
   'nav.work': 'Tasks',
   'nav.runs': 'Execution logs',
   'nav.automations': 'Automations',
