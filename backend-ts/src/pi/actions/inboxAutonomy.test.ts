@@ -45,8 +45,10 @@ describe("decideInboxAutonomy (TD-3 5.1)", () => {
   });
 
   test("row 4: off duty asks for actions in the off-duty ask list", () => {
-    expect(decideInboxAutonomy(ACTION, { ...AUTO_CHAT, off_duty: true }).reason).toBe("off_duty");
+    expect(decideInboxAutonomy(ACTION, { ...AUTO_CHAT, off_duty: true, off_duty_ask_actions: ["reminder.create"] }).reason).toBe("off_duty");
     expect(decideInboxAutonomy(ACTION, { ...AUTO_CHAT, off_duty: true, off_duty_ask_actions: ["issue.create"] }).result).toBe("auto");
+    // TD-6 4.3：第一版"下班改为问"列表为空，下班照常自动执行已放开的类别。
+    expect(decideInboxAutonomy(ACTION, { ...AUTO_CHAT, off_duty: true }).result).toBe("auto");
   });
 
   test("row 5: daily cap reached asks", () => {

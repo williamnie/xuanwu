@@ -4,6 +4,7 @@ import { resolvePiNotificationPreference } from "../pi/notifications/notificatio
 import { alreadyQueuedNotification } from "./notificationOutbox.ts";
 import { applyNotificationSpeaker, notificationPresentation } from "./notificationPresentation.ts";
 import { cleanString } from "../util/values.ts";
+import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
 import type { UnifiedNotificationInput, UnifiedNotificationRouteResult, NotificationRoute } from "./unifiedNotificationPipeline.model.ts";
 import { uniqueRoutes, routeFromIntent, withDeepLink, duplicateResult, noQueueResult, contentWithDeepLink, decisionValue, preferenceChannels, quietResumeAt, notificationDecision, payloadWithDeepLink, stateForDecision, parseRecord } from "./unifiedNotificationPipeline.presentation.ts";
 import { normalizeInput } from "./unifiedNotificationPipeline.presentation.ts";
@@ -90,7 +91,9 @@ export function routeOne(
   });
   const allowedChannels = preferenceChannels(preference.effective.digest_policy);
   const channelFiltered = allowedChannels.length > 0 && !allowedChannels.includes(route.channel);
-  const quietUntil = quietResumeAt(db, input.projectID, input.now);
+  const quietUntil = quietResumeAt(db, input.projectID, input.now, {
+    contactRoute: isContactRoute(readContactSettings(db), route)
+  });
   const decision = channelFiltered
     ? "suppress"
     : notificationDecision(input, preference.effective.mode, quietUntil);

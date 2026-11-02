@@ -1,7 +1,7 @@
 type CronLikeSchedule = {
   mode: string; next_run_at: string; quiet_hours_json?: string; time_of_day: string; timezone?: string; working_hours_json?: string;
 };
-type ZonedParts = {
+export type ZonedParts = {
   day: number; hour: number; minute: number; month: number; second: number; weekday: number; year: number;
 };
 
@@ -33,7 +33,7 @@ function addZonedDays(date: Date, days: number, timezone: string, time: { hour: 
   return zonedTimeToUtc(parts, timezone);
 }
 
-function zonedTimeToUtc(parts: ZonedParts, timezone: string): Date {
+export function zonedTimeToUtc(parts: ZonedParts, timezone: string): Date {
   let utc = new Date(Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second));
   for (let i = 0; i < 2; i += 1) {
     const actual = zonedParts(utc, timezone);
@@ -44,7 +44,7 @@ function zonedTimeToUtc(parts: ZonedParts, timezone: string): Date {
   return utc;
 }
 
-function zonedParts(date: Date, timezone: string): ZonedParts {
+export function zonedParts(date: Date, timezone: string): ZonedParts {
   const values = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
     day: "2-digit",
     hour: "2-digit",

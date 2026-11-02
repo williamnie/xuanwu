@@ -66,7 +66,7 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
   "notification_preference_read", "notification_preference_update",
   "session_list", "session_read_summary", "work_list", "work_read", "memory_search",
-  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember"
+  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "notify_user"
 ]);
 const REVIEW_TOOLS = new Set([
   "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
@@ -84,7 +84,7 @@ const MANAGER_CYCLE_TOOLS = new Set([
   "project_status", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
   "issue_comment", "issue_enqueue_next_triage", "issue_enqueue_batch_triage", "issue_state_diagnose",
   "work_list", "work_read", "work_control", "run_list", "run_read",
-  "memory_search", "memory_remember", "review_workflow_request", "report_workflow_request"
+  "memory_search", "memory_remember", "review_workflow_request", "report_workflow_request", "notify_user"
 ]);
 const TOOL_ALIASES: Record<string, string[]> = {
   skill_install: ["安装技能", "install skill", "添加 skill", "安装 skills"],
@@ -109,6 +109,7 @@ const TOOL_ALIASES: Record<string, string[]> = {
   issue_completion_watch_list: ["list completion notifications", "查看完成提醒", "查看结果通知"],
   issue_status_summary: ["unfinished issue count", "issue count", "未完成 issue 数量", "还有多少 issue 没做"],
   notification_preference_read: ["read notification preferences", "查看通知设置"],
+  notify_user: ["notify the user", "contact the user", "告诉用户", "通知我", "找用户"],
   notification_preference_update: ["update notification preferences", "修改通知设置"]
 };
 

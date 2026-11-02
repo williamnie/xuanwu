@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { createExternalLink } from "../db/repositories/externalLinks.ts";
 import { getPiAction, getPiApprovalRequest, listPiNotificationIntents, type PiNotificationIntent } from "../db/repositories/pi.ts";
 import { resolveAgentCommunicationIncident } from "./agentCommunicationIncidents.ts";
+import { deliverVerbatimIntent, isVerbatimIntent } from "../pi/contact/contactDelivery.ts";
 import { applyNotificationSpeaker, notificationPresentation } from "./notificationPresentation.ts";
 import type { AgentCommunicationDecider, AgentCommunicationGatewayResult } from "./agentCommunicationGateway.model.ts";
 import { boundedLimit, communicationGroups, emptyResult, markSuppressed, fallbackIdentity, markCoveredIntents, markSent, markApprovalDelivered, communicationEnvelope } from "./agentCommunicationGateway.intent.ts";
@@ -19,10 +20,18 @@ export async function runAgentCommunicationGatewayOnce(
   options: { decide?: AgentCommunicationDecider; limit?: number; now?: Date } = {}
 ): Promise<AgentCommunicationGatewayResult> {
   const now = options.now ?? new Date();
-  const pending = listPiNotificationIntents(db, { state: "agent_pending" })
+  const all = listPiNotificationIntents(db, { state: "agent_pending" })
     .slice(0, boundedLimit(options.limit));
+  // TD-6 3.5：verbatim（待决汇总、简报、Pi 找你）不经通知 Agent 决定与改写，直接原样投递。
+  const verbatim = all.filter(isVerbatimIntent);
+  const pending = all.filter((intent) => !isVerbatimIntent(intent));
   const groups = communicationGroups(pending);
-  const result = emptyResult(pending.length, groups.length);
+  const result = emptyResult(all.length, groups.length + verbatim.length);
+  for (const intent of verbatim) {
+    const delivered = deliverVerbatimIntent(db, intent, now);
+    if (delivered.status === "sent") result.queued += 1;
+    else result.suppressed += 1;
+  }
   for (const intents of groups) {
     await processGroup(db, intents, options.decide ?? ((input) => decideAgentCommunicationWithRuntime(db, input)), now, result);
   }

@@ -4,6 +4,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import type { OutboundEnvelope } from "../channelConnectorContracts.ts";
 import type { GuardianAlertDelivery } from "../../pi/guardian/guardianAlertDelivery.ts";
 import type { FeishuConnectorConfig } from "./feishu.ts";
+import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
 import {
   createFeishuMessageClient,
   type FeishuMessageClient
@@ -43,6 +44,7 @@ import {
 type FeishuChannelModuleOptions = {
   agentBridge?: ReturnType<typeof createFeishuAgentBridge>;
   bus?: EventBus;
+  contactCommand?: ContactCommandHandler;
   config: () => FeishuConnectorConfig;
   database: RunnerDatabase;
   /** Assembly-time transport override (tests); production leaves it unset. */
@@ -74,6 +76,7 @@ export function createFeishuChannelModule(options: FeishuChannelModuleOptions): 
   const agentBridge = options.agentBridge ?? createFeishuAgentBridge({
     config,
     connector,
+    contactCommand: options.contactCommand,
     database: options.database,
     runConversation: supervisorConversationRunner(options),
     sender: options.sender

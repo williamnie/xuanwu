@@ -8,6 +8,7 @@ import {
   createPiNotificationPreferenceTools,
   PI_NOTIFICATION_PREFERENCE_TOOL_NAMES
 } from "../../pi/notifications/notificationPreferenceTools.ts";
+import { createPiContactTools, PI_CONTACT_TOOL_NAMES } from "../../pi/contact/notifyUserTool.ts";
 import { createPiRunnerActions, type PiRunnerActionContext } from "../../pi/runnerTools/runnerActions.ts";
 import { PI_MCP_TOOL_NAMES } from "../../pi/mcp/mcpToolDefinitions.ts";
 import { createPiRunnerActionTools, PI_RUNNER_ACTION_TOOL_NAMES } from "../../pi/runnerTools/runnerActionTools.ts";
@@ -29,6 +30,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_LOCAL_WORKSPACE_TOOL_NAMES,
   ...PI_MEMORY_TOOL_NAMES,
   ...PI_NOTIFICATION_PREFERENCE_TOOL_NAMES,
+  ...PI_CONTACT_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES
 ] as const;
 
@@ -57,6 +59,14 @@ export function createPiProjectTools(
       conversationID: context.conversationID,
       delegationID: context.delegationID,
       heartbeatID: context.heartbeatID,
+      projectID: project?.id,
+      source: context.source
+    }),
+    ...createPiContactTools(db, {
+      conversationID: context.conversationID,
+      delegationID: context.delegationID,
+      heartbeatID: context.heartbeatID,
+      issueID: context.issueID,
       projectID: project?.id,
       source: context.source
     })

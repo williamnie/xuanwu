@@ -11,6 +11,14 @@ import { quietHoursResumeAt } from "../schedule/cronSchedule.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { routeNotification, type NotificationRoute } from "./unifiedNotificationPipeline.ts";
 import { cleanString, positiveInteger } from "../util/values.ts";
+import { isContactKind } from "../pi/contact/contactDelivery.ts";
+import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
+import { readUserSchedule } from "../pi/contact/userSchedule.ts";
+
+function briefsReplaceDailyDigest(db: RunnerDatabase): boolean {
+  const schedule = readUserSchedule(db);
+  return schedule.briefs.replace_daily_digest && (schedule.morning_brief !== null || schedule.evening_brief !== null);
+}
 
 export type DailyDigestResult = {
   aggregated: number;
@@ -63,8 +71,14 @@ export function queueDailyNotificationDigests(
 }
 
 function dailyCandidates(db: RunnerDatabase, now: Date): DigestCandidate[] {
+  const replacedByBriefs = briefsReplaceDailyDigest(db);
+  const contact = readContactSettings(db);
   return listPiNotificationIntents(db, { state: "aggregated" })
     .filter((intent) => intent.run_group_id === "" && intent.kind !== "daily_digest")
+    // TD-6：联系我内容（攒着的 Pi 找你、待决汇总等）只进简报或上班补发，不进项目通知日报；
+    // 5.4：简报启用且 replace_daily_digest 时，项目通知日报不再发到联系我渠道（由简报告知）。
+    .filter((intent) => !isContactKind(intent.kind) &&
+      !(replacedByBriefs && isContactRoute(contact, { channel: intent.target_channel, chatID: intent.target_chat_id })))
     .map((intent) => candidate(db, intent))
     .filter((item): item is DigestCandidate => item !== null)
     .filter((item) => dueForDailyDigest(item, now));

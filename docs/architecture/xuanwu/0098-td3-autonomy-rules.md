@@ -194,7 +194,7 @@ TD-4 需要在记忆模型上支持：外部引用（`source_ref`）、只读标
 - **判定入口**：`runInboxProposalAutonomy`（分拣落地后经 `TriageRunnerOptions.onProposalsCreated` 调用）。`ask` 时提案保持 `proposed`，沿用现有"用户在提案上批准"的路径，不额外生成待批 PI 动作；`deny` 时提案以 `inbox_autonomy` 身份驳回（原因 `rule_deny`），不计入用户驳回；`auto` 时以 `inbox_autonomy` 身份批准并执行。分拣 runner 仍未挂到运行时（TD-1 7.3），所以自动执行要等 runner 接入时传入该回调才生效。
 - **5.1 第 7 行"显式 mode"**：`updated_by = ''` 的行是第一次遇到类别时系统建的计数行，不算显式；用户写过的行（含被驳回改回 ask 的）都算显式。所以"整个来源放开"不会被系统计数行挡住，而"某个会话收回"（用户把会话级改成 ask）能挡住来源级 auto。
 - **5.1 第 2 行**：按白名单判定（只有 `reminder.create` 与 triage 状态的 `issue.create` 可放开）；`message.reply_draft` 也锁定为问。
-- **5.1 第 4 行**：TD-6 值守模式尚未实现，判定上下文接受 `off_duty` 与"下班改为问"列表，调用方暂不传（视为上班）；默认列表为全部可放开动作。
+- **5.1 第 4 行**：TD-6 C1 已接入：调用方不传 `off_duty` 时按用户作息（`pi.user_schedule`）判定是否下班；"下班改为问"列表按 TD-6 4.3 第一版为空（代回复本来就锁定为问），所以下班照常自动执行已放开的类别。列表仍可由调用方传入（测试与以后的设置项用）。
 - **5.1 第 5 行**：每日计数 = 当天（设置时区自然日）`pi_action_events` 中 `inbox.autonomy_auto_executed` 的条数。
 - **5.2**：规则放开时以 `requiresConfirmation=false`、`riskLevel=动作 risk` 交给 Gate；Gate 仍判为待批时动作留在待批（结果 `auto_pending_gate`），不代用户批准。
 - **5.3**：Inbox 提案执行时不调用 `decideSourcePermission`，并从执行 payload 中**去掉** `source_policy`、`reply_policy`、`issue_policy`、`auto_reply_enabled`、`project_confirmed`、`policy`（比"忽略"更严）；用户手动批准的路径一律先进待批再由用户放行。

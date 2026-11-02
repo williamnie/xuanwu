@@ -4,6 +4,7 @@ import { type FeishuMessageClient } from "./feishuClient.ts";
 import { type FeishuConversationClock } from "./feishuConversationRouting.ts";
 import type { FeishuIngestResult } from "./feishuIngest.ts";
 import type { ChannelConnector } from "../channelConnectorContracts.ts";
+import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
 
 export type FeishuConversationRunner = (input: FeishuRunnerInput) => Promise<FeishuRunnerResult>;
 
@@ -28,6 +29,8 @@ export type FeishuAgentBridgeOptions = {
   clock?: FeishuConversationClock;
   config: () => FeishuConnectorConfig;
   connector?: ChannelConnector;
+  /** TD-6 3.4：联系我渠道的文本指令，交给 Pi 之前先试 */
+  contactCommand?: ContactCommandHandler;
   database: RunnerDatabase;
   runConversation?: FeishuConversationRunner;
   sender?: FeishuMessageClient;

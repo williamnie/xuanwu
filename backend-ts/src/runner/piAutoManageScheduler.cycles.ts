@@ -1,6 +1,7 @@
 import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushScheduler.ts";
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";
 import { queuePendingImActionNotifications } from "../pi/actions/pendingActionNotifications.ts";
+import { runContactCycleOnce } from "../pi/contact/contactScheduler.ts";
 import { queueDailyNotificationDigests } from "../notifications/dailyDigest.ts";
 import { runAgentCommunicationGatewayOnce } from "../notifications/agentCommunicationGateway.ts";
 import { drainGuardianDecisionOrchestrator } from "../pi/guardian/guardianDecisionOrchestrator.ts";
@@ -140,6 +141,8 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     started: acceptance.started
   };
   await timedSchedulePhase(timing, "pending_action_notifications", () => queuePendingImActionNotifications(input.database));
+  // TD-6：早晚报、下班转上班补发、待决汇总（联系我渠道，verbatim）。
+  await timedSchedulePhase(timing, "contact_cycle", () => runContactCycleOnce(input.database, { now: optionalDate(input.watchdogNow) }));
   const agentCommunications = await timedSchedulePhase(timing, "agent_communications", () => runAgentCommunicationGatewayOnce(input.database, {
     decide: input.agentCommunicationDecider,
     now: optionalDate(input.watchdogNow)

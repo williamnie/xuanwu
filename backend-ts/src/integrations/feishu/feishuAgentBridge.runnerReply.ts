@@ -84,12 +84,19 @@ export async function runnerReply(
   projectContext: ImProjectContextResult
 ): Promise<FeishuRunnerResult> {
   try {
-    if (!options.runConversation) {
-      throw new Error("Xuanwu Supervisor conversation provider is unavailable");
-    }
     const targetProjectId = resolvedProjectId(projectContext);
     if (route.isNewCommand && route.prompt === "") {
       return { conversationId: route.conversationId, projectId: "", targetProjectId, text: newConversationText(options.database) };
+    }
+    const command = await options.contactCommand?.({
+      channel: "feishu",
+      chatID: input.event.chat_id,
+      senderIDs: [input.event.sender.open_id ?? "", input.event.sender.id],
+      text: input.event.text
+    });
+    if (command?.handled) return { conversationId: route.conversationId, projectId: "", targetProjectId, text: command.reply };
+    if (!options.runConversation) {
+      throw new Error("Xuanwu Supervisor conversation provider is unavailable");
     }
     const prompt = route.prompt || input.event.text || "[Feishu attachment message]";
     const actionTarget = resolveFeishuActionTarget(options.database, input.event);

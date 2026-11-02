@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { ChannelConnector } from "../channelConnectorContracts.ts";
+import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
 import { type ImConversationPromptProjection } from "../im/imConversationContext.ts";
 import { type ImConversationRoute } from "../im/imConversationRouting.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
@@ -20,6 +21,8 @@ export type TelegramSupervisorConversation = (input: {
 export type Options = {
   config: () => TelegramConnectorConfig;
   connector: ChannelConnector;
+  /** TD-6 3.4：联系我渠道的文本指令，交给 Pi 之前先试 */
+  contactCommand?: ContactCommandHandler;
   database: RunnerDatabase;
   runSupervisorConversation?: TelegramSupervisorConversation;
 };

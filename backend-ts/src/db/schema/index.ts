@@ -79,6 +79,7 @@ import { reusablePiMemoryMigration } from "./062_reusable_pi_memory.ts";
 import { piOwnedIssueLifecycleMigration } from "./064_pi_owned_issue_lifecycle.ts";
 import { piPersonaMigration } from "./063_pi_persona.ts";
 import { piSoulMigration } from "./102_pi_soul.ts";
+import { piContactBriefsMigration } from "./103_pi_contact_briefs.ts";
 import { unlimitedProjectRecoveryBudgetMigration } from "./065_unlimited_project_recovery_budget.ts";
 import { piContextMemoryAuthorityMigration } from "./066_pi_context_memory_authority.ts";
 import { compactEventSummaryCreatedAtMigration } from "./067_compact_event_summary_created_at.ts";
@@ -208,4 +209,5 @@ export const migrations = [
   inboxAutonomyRulesMigration,
   piRemindersMigration,
   piSoulMigration,
+  piContactBriefsMigration,
 ];

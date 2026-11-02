@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { readProjectPiPolicy, updatePiNotificationIntent, type PiNotificationIntent } from "../db/repositories/pi.ts";
 import { quietHoursResumeAt } from "../schedule/cronSchedule.ts";
 import { redactSensitiveText } from "../util/redact.ts";
+import { readUserSchedule, userQuietResumeAt } from "../pi/contact/userSchedule.ts";
 import { applyNotificationSpeaker, notificationPresentation } from "./notificationPresentation.ts";
 import { cleanString, positiveInteger } from "../util/values.ts";
 import type { UnifiedNotificationInput, NotificationDecision, NotificationRoute, UnifiedNotificationRouteResult } from "./unifiedNotificationPipeline.model.ts";
@@ -47,8 +48,19 @@ export function notificationDecision(
   return "send_now";
 }
 
-export function quietResumeAt(db: RunnerDatabase, projectID: string, now: Date): string {
-  if (projectID === "") return "";
+/**
+ * 安静时段的恢复时间。来源：项目的 `quiet_hours_json`；TD-6 4.2：路由到联系我渠道时再加上用户作息
+ * （下班即安静），两者取并集，返回更晚的恢复时间。都不安静时返回 ""。
+ */
+export function quietResumeAt(
+  db: RunnerDatabase, projectID: string, now: Date, options: { contactRoute?: boolean } = {}
+): string {
+  const project = projectID === "" ? "" : projectQuietResumeAt(db, projectID, now);
+  const user = options.contactRoute ? userQuietResumeAt(readUserSchedule(db), now) : "";
+  return laterTime(project, user);
+}
+
+function projectQuietResumeAt(db: RunnerDatabase, projectID: string, now: Date): string {
   const policy = readProjectPiPolicy(db, projectID);
   return quietHoursResumeAt({
     mode: "daily",
@@ -57,6 +69,12 @@ export function quietResumeAt(db: RunnerDatabase, projectID: string, now: Date):
     time_of_day: "00:00",
     timezone: policy.timezone
   }, now);
+}
+
+export function laterTime(left: string, right: string): string {
+  if (left === "") return right;
+  if (right === "") return left;
+  return Date.parse(left) >= Date.parse(right) ? left : right;
 }
 
 export function preferenceChannels(policy: Record<string, unknown>): string[] {

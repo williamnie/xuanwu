@@ -130,3 +130,38 @@ function messageEvent(text: string, messageId: string): Record<string, unknown> 
     }
   };
 }
+
+describe("Feishu agent bridge contact commands (TD-6 3.4)", () => {
+  test("a handled contact command replies directly and never reaches Pi; other text still goes to Pi", async () => {
+    const database = await openFixtureDatabase();
+    const sent: FeishuTextMessageInput[] = [];
+    const calls: string[] = [];
+    const seen: Array<{ chatID: string; text: string }> = [];
+    const config = configFixture();
+    const bridge = createFeishuAgentBridge({
+      clock: fixedClock(),
+      config: () => config,
+      contactCommand: async (input) => {
+        seen.push({ chatID: input.chatID, text: input.text });
+        return input.text === "批准 3" ? { handled: true, reply: "已批准 #3：建提醒：交周报" } : { handled: false };
+      },
+      database,
+      runConversation: async ({ conversationId, prompt }) => {
+        calls.push(prompt);
+        return { conversationId, text: "runner reply" };
+      },
+      sender: { sendTextMessage: async (input) => {
+        sent.push(input);
+        return { messageId: `om_contact_${sent.length}` };
+      } }
+    });
+
+    await bridge.handle(normalizeEvent("批准 3", "om_contact_cmd", config, database));
+    await bridge.handle(normalizeEvent("批准 3 吧", "om_contact_chat", config, database));
+
+    expect(seen).toEqual([{ chatID: "oc_group", text: "批准 3" }, { chatID: "oc_group", text: "批准 3 吧" }]);
+    expect(calls).toEqual(["批准 3 吧"]);
+    expect(sent.map((item) => item.text)).toEqual(["已批准 #3：建提醒：交周报", "runner reply"]);
+    database.close();
+  });
+});

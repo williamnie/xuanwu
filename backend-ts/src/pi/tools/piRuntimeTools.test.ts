@@ -43,9 +43,10 @@ describe("PI runtime tool registry adapter", () => {
       "agent_catalog_list", "capability_invoke", "capability_search", "context_status", "issue_read",
       "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
       "notification_preference_read", "notification_preference_update",
-      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME
+      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME, "notify_user"
     ]));
-    expect(kit.tools.length).toBeLessThan(40);
+    // TD-6 增加 notify_user 后对话工具面为 40 个。
+    expect(kit.tools.length).toBeLessThanOrEqual(40);
     expect(kit.tools).not.toContain("issue_delete");
     const customToolNames = kit.customTools.map((tool) => tool.name).sort();
     expect(customToolNames).toEqual(expect.arrayContaining([

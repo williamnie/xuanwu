@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import type { OutboundEnvelope } from "../channelConnectorContracts.ts";
+import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
 import {
   type ImChannelModule,
   type ImChannelModuleInternals,
@@ -16,6 +17,7 @@ import type { TelegramConnectorConfig } from "./telegramTypes.ts";
 type TelegramChannelModuleOptions = {
   bus?: EventBus;
   client?: TelegramBotClient;
+  contactCommand?: ContactCommandHandler;
   config: () => TelegramConnectorConfig;
   database: RunnerDatabase;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
@@ -35,6 +37,7 @@ export function createTelegramChannelModule(options: TelegramChannelModuleOption
   const agentBridge = createTelegramAgentBridge({
     config: options.config,
     connector,
+    contactCommand: options.contactCommand,
     database: options.database,
     runSupervisorConversation: options.runSupervisorConversation
   });

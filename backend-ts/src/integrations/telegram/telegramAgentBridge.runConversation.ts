@@ -21,6 +21,13 @@ export async function runConversation(
   if (route.isNewCommand && route.prompt === "") {
     return { kind: "reply", projectContext, route, targetProjectId: resolvedProject, text: newConversationText(options.database) };
   }
+  const command = await options.contactCommand?.({
+    channel: "telegram",
+    chatID: input.normalized.message.conversation.id,
+    senderIDs: [input.normalized.message.sender.id],
+    text: input.normalized.message.text
+  });
+  if (command?.handled) return { kind: "reply", projectContext, route, targetProjectId: resolvedProject, text: command.reply };
   if (projectContext.status === "ambiguous") {
     return { kind: "selection", projectContext, route, text: projectSelectionText(options.database) };
   }

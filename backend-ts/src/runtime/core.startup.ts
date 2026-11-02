@@ -14,6 +14,7 @@ import { startServer } from "../http/server.ts";
 import { primeProviderStatus } from "../http/system/systemStatus.ts";
 import { createFeishuChannelModule, createBuiltinImChannelRegistry } from "../integrations/feishu/feishuChannelModule.ts";
 import { createTelegramChannelModule } from "../integrations/telegram/telegramChannelModule.ts";
+import { createContactCommandHandler } from "../http/pi/piContactCommands.ts";
 import type { ImConversationPromptProjection } from "../integrations/im/imConversationContext.ts";
 import { createImGuardianAlertDelivery } from "../integrations/im/imGuardianAlerts.ts";
 import { feishuConnectorStatus } from "../integrations/feishu/feishu.ts";
@@ -142,9 +143,11 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     });
     return { conversationId: result.conversation_id, targetProjectId, text: result.text };
   };
+  const contactCommand = createContactCommandHandler({ bus, database, providers });
   const feishuModule = createFeishuChannelModule({
     bus,
     config: () => config.integrations.feishu,
+    contactCommand,
     database,
     providers,
     runSupervisorConversation
@@ -152,6 +155,7 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   const telegramModule = createTelegramChannelModule({
     bus,
     config: () => config.integrations.telegram,
+    contactCommand,
     database,
     providers,
     runSupervisorConversation

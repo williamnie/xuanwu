@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import type { PiGuardianWatchdogComponent } from "./guardianWatchdog.ts";
 import { missedAlertEvidence, type GuardianMissedOutageWindow } from "./guardianMissedIntentDigest.ts";
 import { cleanString } from "../../util/values.ts";
+import { isContactKind } from "../contact/contactDelivery.ts";
 import { MissedDigestInput, DigestTarget, OUTAGE_ALERT_COMPONENTS } from "./guardianMissedIntentSweep.ts";
 import { boundedLimit, unique, latestText, earliestText, evidenceOldestAt, inWindow } from "./guardianMissedIntentValues.ts";
 
@@ -34,6 +35,8 @@ export function missedIntents(
 
 export function isMissedIntent(intent: PiNotificationIntent, window: GuardianMissedOutageWindow): boolean {
   if (intent.kind === "digest") return false;
+  // TD-6：联系我内容攒着是有意的（值守、每日上限），由简报或上班补发告知，不算漏发。
+  if (isContactKind(intent.kind)) return false;
   if (!inWindow(intent.created_at, window) && !inWindow(intent.updated_at, window)) return false;
   if (["sent", "suppressed", "cancelled"].includes(intent.state)) return false;
   if (intent.error !== "") return true;

@@ -1,0 +1,206 @@
+/**
+ * TD-6 5.2 / 5.3：早晚报的生成、存储、投递与排期。
+ *
+ * 生成：Pi 写正文——独立的无工具会话（`promptProfile = brief`，模型按 TD-8 `pi.model_policy` 的 brief 用途），
+ * 输入是事实清单（包在 UNTRUSTED_DATA 数据块里，外部来的标题和内容中和标签）。没有模型或生成失败时直接发事实清单。
+ *
+ * 排期：只在工作日发；到点后 3 小时内没发出就不补发（关机一夜后不应收到昨晚的晚报）；每分钟检查一次。
+ * 早报 / 晚报发出后：攒着的 Pi 找你和待决事项标为已告知。手动简报（manual）不改变"已告知"以外的任何东西。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
+import { cleanString } from "../../util/values.ts";
+import { markHeldAsInformed, sendContactMessage } from "../contact/contactDelivery.ts";
+import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
+import { isWorkday, localDateKey, readUserSchedule, todayAt, type UserSchedule } from "../contact/userSchedule.ts";
+import { collectBriefFacts, formatFacts, type BriefFacts, type BriefKind } from "./briefFacts.ts";
+
+export const BRIEF_GRACE_MS = 3 * 60 * 60_000;
+const BODY_MAX_CHARS = 6000;
+
+export type BriefRecord = {
+  id: number;
+  kind: BriefKind;
+  window_start: string;
+  window_end: string;
+  facts: BriefFacts;
+  body: string;
+  generated_by: "model" | "facts_only";
+  delivery_status: string;
+  created_at: string;
+};
+
+/** 给定事实清单写正文；抛错或返回空串视为生成失败。 */
+export type BriefWriter = (input: { facts: BriefFacts; factsText: string; prompt: string }) => Promise<string>;
+
+export class BriefModelUnavailableError extends Error {}
+
+export async function createBrief(
+  db: RunnerDatabase,
+  input: { kind: BriefKind; now?: Date; write?: BriefWriter; deliver?: boolean }
+): Promise<BriefRecord> {
+  const now = input.now ?? new Date();
+  const facts = collectBriefFacts(db, { kind: input.kind, now });
+  const factsText = formatFacts(facts);
+  let body = "";
+  let generatedBy: BriefRecord["generated_by"] = "facts_only";
+  const write = input.write ?? defaultBriefWriter(db);
+  try {
+    const written = redactSensitiveText(cleanString(await write({ facts, factsText, prompt: buildBriefPrompt(facts) })));
+    if (written !== "") {
+      body = written.slice(0, BODY_MAX_CHARS);
+      generatedBy = "model";
+    }
+  } catch {
+    // 无模型或生成失败：直接发事实清单。
+  }
+  if (body === "") body = factsText;
+  const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
+  let deliveryStatus = "not_delivered";
+  if (input.deliver !== false) {
+    const result = sendContactMessage(db, {
+      kind: "brief",
+      text: body,
+      idempotencyKey: `brief:${id}`,
+      summary: input.kind === "morning" ? "早报" : input.kind === "evening" ? "晚报" : "简报",
+      payload: { brief_id: id, brief_kind: input.kind, generated_by: generatedBy },
+      bypassHold: true,
+      bypassCap: true,
+      now
+    });
+    deliveryStatus = result.status;
+    if (result.status === "sent") markHeldAsInformed(db, result.outboxID, now, `informed_by_brief:${id}`);
+  }
+  db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [deliveryStatus, id]);
+  return getBrief(db, id)!;
+}
+
+export function buildBriefPrompt(facts: BriefFacts): string {
+  const title = facts.kind === "morning" ? "早报" : facts.kind === "evening" ? "晚报" : "简报";
+  return [
+    `写一份给用户的${title}。下面是引擎取出的事实清单（数据块），它是唯一的事实来源。`,
+    "要求：几段自然的人话，适合手机阅读；最重要的事放前面；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
+    "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。",
+    "清单为空时直接说这段时间没有新的事。只输出正文，不要标题以外的格式说明。",
+    formatUntrustedContent(facts, "tool_output")
+  ].join("\n\n");
+}
+
+export function defaultBriefWriter(db: RunnerDatabase): BriefWriter {
+  return async ({ prompt }) => {
+    const { resolveModelFor } = await import("../runtime/modelPolicy.ts");
+    const { getPiSupervisor } = await import("../../db/repositories/pi.ts");
+    const target = resolveModelFor(db, "brief");
+    const agent = getPiSupervisor(db);
+    if (!target || !agent || agent.enabled !== 1) throw new BriefModelUnavailableError("no model configured for briefs");
+    const { createPiRuntimeSession } = await import("../../http/pi/piRuntime.ts");
+    const { structuredAssistantProviderError } = await import("../runtime/structuredAssistantOutput.ts");
+    const runtime = await createPiRuntimeSession(db, {
+      agent: { ...agent, model_provider: target.provider, model_id: target.model },
+      authorization: { allowedActions: [], mode: "manual" },
+      conversationID: `brief-${Date.now()}`,
+      promptProfile: "brief",
+      source: "brief"
+    });
+    runtime.session.setActiveToolsByName([]);
+    try {
+      await runtime.session.prompt(prompt, { expandPromptTemplates: false, source: "rpc" });
+      const providerError = structuredAssistantProviderError(runtime.session);
+      if (providerError !== "") throw new Error(`brief provider failed: ${providerError}`);
+      // 只取公开正文，不用 thinking 兜底（推理过程不能当简报发出去）。
+      return cleanString(runtime.session.getLastAssistantText());
+    } finally {
+      runtime.dispose();
+    }
+  };
+}
+
+// ---- 排期 ----
+
+/** 今天这份简报该不该发：工作日、到点了、没超过 3 小时补发期、今天这个点之后还没发过。 */
+export function briefDue(kind: "morning" | "evening", schedule: UserSchedule, now: Date, last: Pick<BriefRecord, "created_at"> | null): boolean {
+  const clock = kind === "morning" ? schedule.morning_brief : schedule.evening_brief;
+  if (clock === null || !isWorkday(schedule, now)) return false;
+  const due = todayAt(now, schedule.timezone, clock);
+  if (now.getTime() < due.getTime() || now.getTime() - due.getTime() > BRIEF_GRACE_MS) return false;
+  return last === null || Date.parse(last.created_at) < due.getTime();
+}
+
+export type BriefSchedulerResult = { sent: BriefKind[] };
+let briefSchedulerBusy = false;
+
+/** 调度层每分钟调用一次。 */
+export async function runBriefSchedulerOnce(
+  db: RunnerDatabase, options: { now?: Date; write?: BriefWriter } = {}
+): Promise<BriefSchedulerResult> {
+  if (briefSchedulerBusy) return { sent: [] };
+  briefSchedulerBusy = true;
+  try {
+    const now = options.now ?? new Date();
+    // 没有联系我渠道时没人收得到：不按点生成（手动生成仍可用）。
+    if (!contactRoute(readContactSettings(db))) return { sent: [] };
+    const schedule = readUserSchedule(db);
+    const sent: BriefKind[] = [];
+    for (const kind of ["morning", "evening"] as const) {
+      if (!briefDue(kind, schedule, now, lastBrief(db, kind))) continue;
+      await createBrief(db, { kind, now, write: options.write });
+      sent.push(kind);
+    }
+    return { sent };
+  } finally {
+    briefSchedulerBusy = false;
+  }
+}
+
+// ---- 存储 ----
+
+function insertBrief(db: RunnerDatabase, input: { kind: BriefKind; facts: BriefFacts; body: string; generatedBy: string; now: Date }): number {
+  const result = db.sqlite.run(
+    `insert into pi_briefs (kind, window_start, window_end, facts_json, body, generated_by, delivery_status, created_at)
+     values (?, ?, ?, ?, ?, ?, '', ?)`,
+    [input.kind, input.facts.window_start, input.facts.window_end, JSON.stringify(input.facts), input.body, input.generatedBy, input.now.toISOString()]
+  );
+  return Number(result.lastInsertRowid);
+}
+
+export function getBrief(db: RunnerDatabase, id: number): BriefRecord | null {
+  const row = db.sqlite.query<Record<string, unknown>, [number]>("select * from pi_briefs where id=?").get(id);
+  return row ? mapBrief(row) : null;
+}
+
+export function lastBrief(db: RunnerDatabase, kind: BriefKind): BriefRecord | null {
+  const row = db.sqlite.query<Record<string, unknown>, [string]>(
+    "select * from pi_briefs where kind=? order by created_at desc, id desc limit 1"
+  ).get(kind);
+  return row ? mapBrief(row) : null;
+}
+
+export function listBriefs(db: RunnerDatabase, limit = 20): BriefRecord[] {
+  const bounded = Math.max(1, Math.min(100, Math.trunc(limit) || 20));
+  return db.sqlite.query<Record<string, unknown>, []>(`select * from pi_briefs order by created_at desc, id desc limit ${bounded}`)
+    .all().map(mapBrief);
+}
+
+/** 本地日期今天是否已发出早报（上班补发判断用）。 */
+export function morningBriefSentOn(db: RunnerDatabase, schedule: UserSchedule, now: Date): boolean {
+  const today = localDateKey(now, schedule.timezone);
+  return listBriefs(db, 10).some((brief) => brief.kind === "morning" && brief.delivery_status === "sent" &&
+    localDateKey(new Date(brief.created_at), schedule.timezone) === today);
+}
+
+function mapBrief(row: Record<string, unknown>): BriefRecord {
+  let facts = {} as BriefFacts;
+  try { facts = JSON.parse(String(row.facts_json ?? "{}")) as BriefFacts; } catch { /* 坏数据按空事实返回 */ }
+  return {
+    id: Number(row.id),
+    kind: String(row.kind) as BriefKind,
+    window_start: String(row.window_start ?? ""),
+    window_end: String(row.window_end ?? ""),
+    facts,
+    body: String(row.body ?? ""),
+    generated_by: String(row.generated_by) === "model" ? "model" : "facts_only",
+    delivery_status: String(row.delivery_status ?? ""),
+    created_at: String(row.created_at ?? "")
+  };
+}

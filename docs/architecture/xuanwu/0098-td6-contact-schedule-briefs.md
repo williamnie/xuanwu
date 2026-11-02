@@ -1,6 +1,6 @@
 # TD-6：联系我、用户作息、值守与早晚报
 
-- 状态：Draft
+- 状态：Draft（C1–C5 已实现，见 9.1）
 - 日期：2026-10-31
 - 上游：ADR-XW-0098 第 2.3、2.6 节；TD-0 第 1 节 D3、D4，第 5.4、5.5 节；TD-3 第 5.1 节第 4 行
 - 参考：朱雀 `src/contact.ts`、`src/schedule.ts`、`src/brief.ts`
@@ -221,6 +221,23 @@ create table if not exists pi_briefs (
 | C4 | `notify_user` 工具 | 分拣不可用的测试；紧急降级 | C2 |
 | C5 | 早晚报：事实、生成、无模型降级、排期、仪表盘 | 3 小时不补发；无模型时发事实清单 | C1、TD-1 S5 |
 | C6 | 形态 B（钉钉指定会话） | 只认本人消息；回声过滤；该会话不进 Inbox | C3、TD-2 P4 |
+
+## 9.1 C1–C5 实现说明（与上文的细化或偏离，2026-11-01）
+
+代码：`db/schema/103_pi_contact_briefs.ts`、`pi/contact/*`（作息、联系我设置、短号、待决事项、投递、待决汇总、`notify_user`、调度）、`pi/briefs/*`、`http/pi/piContactCommands.ts`、`http/pi/piContactApi.ts`；接入点：`unifiedNotificationPipeline.*`（`quietResumeAt`）、`agentCommunicationGateway.dispatch.ts`（verbatim 放行）、`dailyDigest.ts`、`guardianMissedIntentQueries.ts`、飞书 / Telegram 对话桥、`runner/piAutoManageScheduler.cycles.ts`。
+
+- **存储**：用户作息存 `app_preferences` 的 `pi.user_schedule`，联系我设置存 `pi.contact.settings`（4.1 "以现有存储为准"）。`briefs.replace_daily_digest` 放在作息设置的 `briefs` 对象里。工作日用 0=周日 … 6=周六；`work_end` 早于 `work_start` 表示跨午夜的班，班次属于开始那天。
+- **联系我设置**：`channel`（`feishu` / `telegram`，空表示未设置）、`chat_id`、`user_id`、`daily_limit`（默认 100）、`urgent_per_day`（默认 3）、`notify_pending`。设置渠道时 `chat_id` 与 `user_id` 都必填：文本指令要求"联系我会话 + 发送者是 `user_id`"同时成立（第 8 节第 1 条），飞书同时比对 open_id 与 user_id。
+- **quietResumeAt（4.2）**：新增 `contactRoute` 选项，路由指向联系我会话时把用户作息作为第二个来源，返回两者中更晚的恢复时间；`routeOne` 按路由自动判断。
+- **verbatim（3.5）**：联系我内容不走 `routeNotification`（它会套用显示名前缀），由 `sendContactMessage` 直接写 intent（payload `delivery_mode = verbatim`、`content`、`urgent`）并原样写 outbox；网关遇到 `agent_pending` 的 verbatim intent 也不调用通知 Agent，直接原样投递。intent kind：`pending_digest`、`pi_user_notice`、`brief`，另加测试消息 `contact_test`。
+- **每日上限**：按用户时区自然日统计已发出的 verbatim intent；第 `daily_limit` 条末尾附"（今天先不发了，后面的事攒到下一份简报。）"，之后的 intent 记 `aggregate` + error `daily_cap_reached`，进下一份简报。简报本身不受上限约束（它是出口）。
+- **待决事项与短号（3.2、3.4、第 6 节）**：待决 = `pi_action_proposals.status = proposed`（含 Inbox 提案、回复草稿）+ `pi_actions.status = pending`。`pi_contact_refs.action_id` 存与 Attention 决策一致的引用 `proposal:<id>` / `pi_action:<id>`。"给过短号"即视为提过，不另建已告知表。防抖实现为：未编号事项中最新一件出现满 30 秒才发（无状态，按 `created_at`）。分配短号从最近一次分配的号往后循环，跳过 7 天内仍有效的号；同一事项已有有效短号时复用。
+- **文本指令**：`驳回 12 以后自动` 没有意义，不认作指令（交给 Pi）。指令执行放在 `http/pi/`（TD-3 约束：改放权规则的函数只能从用户操作的处理器调用），由运行时注入飞书 / Telegram 对话桥；actor 为 `contact:<渠道>`。"以后自动"开放给可放开的 Inbox 动作（TD-3 第 1 节）与有项目的 MCP 工具调用，其余回复"这类动作暂不支持自动，只批准了这一次。"。回执："已批准 #12：…" / "已驳回 #12：…" / "#12 已失效。" / "#12 已处理：…。" / "#12 没办成：…"。
+- **notify_user（3.3）**：放在 chat 与 manager_cycle 工具面；分拣本身是一次无工具的模型调用（`triageModel.ts`），另外工具在来源为 triage 时不创建、执行时再校验一次，并有扫描测试保证 `pi/inbox/` 不引用它。紧急的原话前加"紧急："，带 issue 时加"（任务 #N）"。对话工具面因此为 40 个，两处工具数量上限测试从 `< 40` 调为 `≤ 40`。
+- **值守（4.3）**：下班攒着的 intent 记 `aggregate`，`flush_after_at` = 下一个上班开始时间。上班后若当天早报已发出，攒着的标为已告知（`suppressed`，error `informed_by_morning_brief`）；否则发一条"下班期间攒下的"汇总（Pi 找过你的原话 + 仍待决的编号事项）。联系我内容不进项目通知日报，也不被 guardian 漏发巡查当作漏发。TD-3 "下班改为问"列表第一版为空，自动执行判定按作息传入 `off_duty`。
+- **简报（5.1–5.3）**：事实"工程"块额外给出"攒着的项目通知"条数——路由到联系我会话、因作息聚合的项目通知在 `replace_daily_digest` 开启时不进日报，由简报告知并在简报发出后标为已告知。"健康"块取已启用插件的健康状态与未结束 / 已放弃的断档；"结果未知的发送"取 `sync_outbox.status = unknown`。正文由 `promptProfile = brief` 的无工具会话写（模型按 TD-8 `pi.model_policy` 的 brief 用途），只取公开正文、不用 thinking 兜底；生成失败或返回空时发 `formatFacts`。任何一份简报（含手动）发出后，攒着的内容都标为已告知。
+- **排期（5.3）偏离**：没有用 `schedule/cronSchedule.ts` 的 cron 任务（旧 cron 调度在 W3 切换后已不再调用），改为在调度层的 agentic 周期（约 30 秒一次）里按顺序跑：到点的简报 → 上班补发 → 待决汇总。到点后 3 小时内没发出不补发。没有设置联系我渠道时不按点生成简报（没人收得到；手动生成仍可用）。
+- **未做**：前端（设置页编辑作息与联系我、仪表盘展示最近一份简报）本次未实现，接口已就绪；形态 B（C6）按第 10 节推后。提醒到期仍按 ADR 2.6 推送到 `reminders.notify_route`，未改为联系我渠道。
 
 ## 10. 待决
 

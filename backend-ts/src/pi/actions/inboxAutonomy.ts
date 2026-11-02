@@ -22,13 +22,14 @@ import {
 import { isSensitiveText } from "../inbox/triageApply.ts";
 import { cleanString } from "../../util/values.ts";
 import { readInboxAutonomySettings, zonedDayStart, type InboxAutonomySettings } from "./inboxAutonomySettings.ts";
+import { isOnDuty, readUserSchedule } from "../contact/userSchedule.ts";
 
 /** 第 1 节：第一版可放开的动作。其他一律 `action_locked_to_ask`。 */
 export const INBOX_AUTONOMY_RELEASABLE_ACTIONS = ["reminder.create", "issue.create"] as const;
 /** 第 9 节：锁定为问的动作（说明用；判定按白名单，不在可放开列表里的都锁定）。改动需要修改代码和 TD-3。 */
 export const INBOX_AUTONOMY_LOCKED_ACTIONS = ["message.reply_send", "message.reply_draft", "calendar.create", "calendar.update", "issue.enqueue"] as const;
-/** TD-6 值守模式下"下班改为问"的默认列表：第一版所有可放开的动作下班都改为问。 */
-export const INBOX_AUTONOMY_OFF_DUTY_ASK_ACTIONS: readonly string[] = INBOX_AUTONOMY_RELEASABLE_ACTIONS;
+/** TD-6 4.3 值守模式下"下班改为问"的列表：第一版为空（代回复本来就锁定为问），下班照常自动执行已放开的类别。 */
+export const INBOX_AUTONOMY_OFF_DUTY_ASK_ACTIONS: readonly string[] = [];
 
 /** 第 9 节：在分拣的敏感词（沿用朱雀 SENSITIVE）之上补充的词。 */
 const EXTRA_SENSITIVE = /合同|报价|发票|离职|薪资|工资|裁员/i;
@@ -202,7 +203,7 @@ export type InboxAutonomyEvaluation = {
 
 export type InboxAutonomyEvaluationOptions = {
   now?: Date;
-  /** TD-6 值守模式；第一版未接入时省略 */
+  /** TD-6 值守模式；省略时按用户作息判定 */
   offDuty?: boolean;
   offDutyAskActions?: readonly string[];
   /** 审计主体，默认 `proposal:<id>` */
@@ -225,7 +226,7 @@ export function evaluateInboxAutonomy(
     issue_status: action.type === "issue.create" ? cleanString(action.payload.status) || "triage" : undefined
   }, {
     settings, rules, auto_runs_today: countInboxAutoRunsToday(db, settings.time_zone, now),
-    off_duty: options.offDuty, off_duty_ask_actions: options.offDutyAskActions
+    off_duty: options.offDuty ?? !isOnDuty(readUserSchedule(db), now), off_duty_ask_actions: options.offDutyAskActions
   });
   // 找不到会话时无法确定类别：不管规则怎么写，都问用户。
   const decision: InboxAutonomyDecision = category || decided.result !== "auto" ? decided : { ...decided, result: "ask", reason: "rule_ask", rule_id: 0 };
