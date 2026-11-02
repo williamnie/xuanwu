@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bot, SquareTerminal, Terminal } from 'lucide-react';
 import { message } from '../store/toastStore.js';
-import { assertClaudeMode, claudeModeChoices, HERDR_ATTACH_COMMAND } from '../utils/claudeModes.js';
+import { assertClaudeMode, claudeModeChoices } from '../utils/claudeModes.js';
 
 const ICONS = { sdk: Bot, herdr: SquareTerminal, 'cli-fallback': Terminal };
 
@@ -51,7 +51,6 @@ export function ClaudeModeSelector({ busy, currentMode, onSaved, save, scope = '
           );
         })}
       </div>
-      {currentMode === 'herdr' ? <p className="codex-backend-note">接手终端：在执行节点运行 <code>{HERDR_ATTACH_COMMAND}</code>。</p> : null}
     </div>
   );
 }

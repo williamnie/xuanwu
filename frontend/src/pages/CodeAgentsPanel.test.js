@@ -24,7 +24,9 @@ test('Code Agents panel lists remote node tools read-only beside the hub tools',
 test('Claude herdr mode shows local terminals and live remote node terminals', () => {
   assert.match(source, /agent\.id === 'claude' && agent\.enabled && isHerdrRuntime\(agent\.runtime\) \? <LocalHerdrDetails runtime=\{agent\.runtime\} \/>/);
   assert.match(source, /agent\.id === 'claude' \? <RemoteClaudeControls mode=\{agent\.mode\}/);
-  assert.match(source, /agent\.reason \? <small>\{agent\.reason\}<\/small>/);
+  // herdr 未就绪原因由醒目提示展示，普通小字不再重复。
+  assert.match(source, /agent\.reason && !\(agent\.id === 'claude' && agent\.mode === 'herdr'\) \? <small>\{agent\.reason\}<\/small>/);
+  assert.match(source, /reason=\{agent\.reason\}/);
 });
 
 test('herdr session header shows the pane and suppresses exported resume commands', () => {

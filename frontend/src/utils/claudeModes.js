@@ -5,8 +5,6 @@ export const CLAUDE_MODE_CHOICES = Object.freeze([
   { id: 'cli-fallback', label: 'Claude CLI', description: 'SDK 不可用时的命令行兼容方式。' },
 ]);
 
-export const HERDR_ATTACH_COMMAND = 'herdr session attach xuanwu';
-
 export function claudeModeChoices(currentMode) {
   const active = CLAUDE_MODE_CHOICES.some(choice => choice.id === currentMode) ? currentMode : 'sdk';
   return CLAUDE_MODE_CHOICES.map(choice => ({ ...choice, active: choice.id === active }));

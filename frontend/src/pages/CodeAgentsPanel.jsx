@@ -152,8 +152,8 @@ function RemoteNodeAgents({ group, onChanged }) {
               </div>
               <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id} · 运行在节点 {group.name}</p>
               {agent.detail ? <small>{agent.detail}</small> : null}
-              {agent.reason ? <small>{agent.reason}</small> : null}
-              {agent.id === 'claude' ? <RemoteClaudeControls mode={agent.mode} nodeId={group.id} nodeName={group.name} onChanged={onChanged} online={group.online} /> : null}
+              {agent.reason && !(agent.id === 'claude' && agent.mode === 'herdr') ? <small>{agent.reason}</small> : null}
+              {agent.id === 'claude' ? <RemoteClaudeControls mode={agent.mode} nodeId={group.id} nodeName={group.name} onChanged={onChanged} online={group.online} reason={agent.reason} /> : null}
             </div>
           </article>
         ))}
@@ -177,7 +177,7 @@ function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCode
           <span className={available ? 'available' : ''}>{status}</span>
         </div>
         <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id}</p>
-        {agent.enabled && !available && agent.readiness_reason ? <small>{agent.readiness_reason}</small> : null}
+        {agent.enabled && !available && agent.readiness_reason && !(agent.id === 'claude' && isHerdrRuntime(agent.runtime)) ? <small>{agent.readiness_reason}</small> : null}
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
         {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} currentMode={agent.runtime?.mode} onSaved={onAgents} save={systemApi.setClaudeMode} /> : null}
         {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}

@@ -1,0 +1,73 @@
+/* herdr 原生终端状态：警告提示沿用 project-hold-notice 的令牌组合，空状态用细线中性底。 */
+.native-terminal-notice {
+  align-items: flex-start;
+  background: var(--warning-bg);
+  border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent);
+  border-radius: var(--radius-sm);
+  color: var(--warning);
+  display: flex;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+  line-height: 1.45;
+  margin: var(--space-2-5) 0 0;
+  padding: var(--space-2-5) var(--space-3);
+}
+
+.native-terminal-notice > svg {
+  flex-shrink: 0;
+}
+
+.native-terminal-notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.native-terminal-notice-body strong {
+  font-size: var(--text-md);
+}
+
+.native-terminal-notice-body span,
+.native-terminal-notice-body ol {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.native-terminal-notice-body ol {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.native-terminal-notice-body a {
+  color: var(--warning);
+  text-decoration: underline;
+}
+
+.code-agent-diagnostics dd.native-terminal-warn {
+  color: var(--warning);
+}
+
+.native-terminal-empty {
+  align-items: center;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+  margin: var(--space-2-5) 0 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.native-terminal-attach {
+  border-top: 1px solid var(--border-light);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  margin: var(--space-2) 0 0;
+  overflow-wrap: anywhere;
+  padding-top: var(--space-2);
+}

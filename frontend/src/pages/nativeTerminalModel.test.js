@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { herdrDiagnostics, herdrResumeNote, isHerdrRuntime, nativeTerminalRows, remoteNativeTerminalNotice, sessionNativeTerminal } from './nativeTerminalModel.js';
+import { herdrDiagnostics, herdrResumeNote, herdrUnavailableNotice, isHerdrRuntime, nativeTerminalRows, remoteNativeTerminalNotice, sessionNativeTerminal } from './nativeTerminalModel.js';
 import { remoteCodeAgentGroups } from './remoteNodesModel.js';
 
 const runtime = {
@@ -14,9 +14,12 @@ const runtime = {
 test('local herdr diagnostics show version, login, restart reattachment and terminal count', () => {
   assert.equal(isHerdrRuntime(runtime), true);
   assert.equal(isHerdrRuntime({ mode: 'sdk' }), false);
-  assert.deepEqual(Object.fromEntries(herdrDiagnostics(runtime)), {
+  assert.deepEqual(Object.fromEntries(herdrDiagnostics(runtime).map(([k, v]) => [k, v])), {
     模式: 'herdr 原生终端', herdr: '0.9.5', 登录: '本地 CLI 已登录', 重启接回: '已启用', 终端: '2 个',
   });
+  // 未安装 / 未登录时这两项用警告色，而不是与其他事实同样的中性灰。
+  const missing = herdrDiagnostics({ mode: 'herdr', ready: false, native_terminal: { persistent: true, sessions: [] } });
+  assert.deepEqual(missing.filter(([, , tone]) => tone === 'warn').map(([k, v]) => [k, v]), [['herdr', '未检测到'], ['登录', '未确认']]);
 });
 
 test('terminal rows expose pane, compact directory and adopted state', () => {
@@ -28,11 +31,18 @@ test('terminal rows expose pane, compact directory and adopted state', () => {
 });
 
 test('remote notices make offline, outdated and failing nodes explicit', () => {
-  assert.match(remoteNativeTerminalNotice({ online: false }), /离线/);
-  assert.match(remoteNativeTerminalNotice({ online: true, unsupported: ['claude'], terminals: [] }), /升级/);
-  assert.match(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [{ error: 'timed out' }], terminals: [] }), /timed out/);
-  assert.match(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [], terminals: [] }), /没有/);
-  assert.equal(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [], terminals: [{}] }), '');
+  assert.deepEqual(remoteNativeTerminalNotice({ online: false }).tone, 'warn');
+  assert.match(remoteNativeTerminalNotice({ online: true, unsupported: ['claude'], terminals: [] }).text, /升级/);
+  assert.match(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [{ error: 'timed out' }], terminals: [] }).text, /timed out/);
+  assert.equal(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [], terminals: [] }).tone, 'empty');
+  assert.equal(remoteNativeTerminalNotice({ online: true, unsupported: [], errors: [], terminals: [{}] }), null);
+});
+
+test('unavailable herdr shows the specific cause once, followed by fixed steps', () => {
+  const notice = herdrUnavailableNotice('未检测到 herdr，请将其加入玄武服务的 PATH。 herdr 原生终端模式需要在执行节点安装 herdr 0.9.5+（https://herdr.dev/docs/install/）');
+  assert.equal(notice.cause, '未检测到 herdr，请将其加入玄武服务的 PATH。');
+  assert.equal(notice.steps.length, 3);
+  assert.equal(herdrUnavailableNotice(''), null);
 });
 
 test('session header and resume note never suggest a parallel resume of a live herdr pane', () => {
