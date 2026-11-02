@@ -34,7 +34,7 @@ export function registerSessionResumeFollowupSendsACases(testScope: TestFixture)
       });
       await dispatchPiAction({ database: db, providers: { codex: provider } }, action);
   
-      expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.", sessionId: "thread-305" }]);
+      expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.\n\nXuanwu Run ID: issue-305-attempt-1", sessionId: "thread-305" }]);
       expect(JSON.parse(getAgentSession(db, "codex:thread-305")?.raw_ref ?? "{}")).toMatchObject({
         provider_turn_id: "turn-followup"
       });

@@ -20,6 +20,7 @@ import {
 import { liveGitSummary } from "./completionCardGit.ts";
 import { commandText } from "./completionCardCommands.ts";
 import { eventBelongsToRun } from "./completionCardReview.ts";
+import { promptRunID } from "../run/runPromptMarker.ts";
 
 export async function completionSession(
   repository: string,
@@ -30,7 +31,7 @@ export async function completionSession(
   const turns = Array.isArray(summary.turns) ? summary.turns.map(objectValue) : [];
   const latest = [...turns].reverse().find((turn) => sessionTurnID(turn) !== "") ?? {};
   const latestTurnID = sessionTurnID(latest);
-  const matches = latestTurnID !== "" && latestTurnID === run.provider_turn_id;
+  const matches = latestTurnID !== "" && (latestTurnID === run.provider_turn_id || turnPromptRunID(latest) === run.id);
   const newer = latestTurnID !== "" && !matches;
   return {
     current_git: newer ? await liveGitSummary(repository, run, sessionObservedAt(summary, latest, run)) : null,
@@ -75,6 +76,13 @@ function normalizedTimestamp(value: unknown): string {
   if (text === "") return "";
   const timestamp = new Date(text);
   return Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : "";
+}
+
+// 在截断前的原始轮次上找用户提示词里的 Run 标记；人在终端里追加的轮次没有本 Run 的标记。
+function turnPromptRunID(turn: Record<string, unknown>): string {
+  const items = Array.isArray(turn.items) ? turn.items.map(objectValue) : [];
+  const prompt = items.find((item) => item.type === "userMessage");
+  return prompt ? promptRunID(sessionItemText(prompt)) : "";
 }
 
 function sessionTurnID(turn: Record<string, unknown>): string {

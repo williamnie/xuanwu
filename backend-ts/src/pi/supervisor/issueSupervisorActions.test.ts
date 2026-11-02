@@ -42,7 +42,7 @@ describe("PI issue supervisor actions", () => {
         providers: { codex: provider }
       });
 
-      expect(provider.calls).toEqual([{ prompt: "Inspect state and continue safely.", sessionId: "thread-305" }]);
+      expect(provider.calls).toEqual([{ prompt: "Inspect state and continue safely.\n\nXuanwu Run ID: issue-305-attempt-1", sessionId: "thread-305" }]);
       expect(result.executed_actions).toHaveLength(1);
       expect(listPiActions(db, { issueId: 305 })).toContainEqual(expect.objectContaining({
         action_type: "session.resume_followup",

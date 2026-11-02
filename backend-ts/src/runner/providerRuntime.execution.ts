@@ -13,6 +13,7 @@ import { getIssue } from "../db/repositories/issues.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { buildIssuePrompt } from "./projectLoop.prompt.ts";
+import { appendRunPromptMarker } from "../domain/run/runPromptMarker.ts";
 
 /** 原会话无法续跑时给新会话的完整提示：原始任务在前，本次续跑说明在后。 */
 export function recoveryFreshSessionPrompt(db: RunnerDatabase, issueId: number, recoveryPrompt: string): string | undefined {
@@ -67,9 +68,9 @@ export async function runIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
   let result: ProviderRunResult;
   try {
-    const prompt = resolvedInput.database ? appendRunMemoryPrompt(
+    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
       resolvedInput.database, input.issueId, activeRunID, input.prompt, "execution"
-    ) : input.prompt;
+    ) : input.prompt, activeRunID);
     result = await provider.run(providerInput({ ...resolvedInput, prompt }, eventSink.push));
   } catch (error) {
     if (!isProviderInterruptedError(error) && !eventSink.hasFailure()) {
@@ -128,11 +129,12 @@ export async function recoverIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
   let result: ProviderRunResult;
   try {
-    const prompt = resolvedInput.database ? appendRunMemoryPrompt(
+    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
       resolvedInput.database, input.issueId, activeRunID, input.prompt, "recovery"
-    ) : input.prompt;
-    const freshSessionPrompt = resolvedInput.freshSessionPrompt
+    ) : input.prompt, activeRunID);
+    const fallbackPrompt = resolvedInput.freshSessionPrompt
       ?? (resolvedInput.database ? recoveryFreshSessionPrompt(resolvedInput.database, input.issueId, prompt) : undefined);
+    const freshSessionPrompt = fallbackPrompt === undefined ? undefined : appendRunPromptMarker(fallbackPrompt, activeRunID);
     result = await provider.recover(providerRecoveryInput({ ...resolvedInput, prompt, ...(freshSessionPrompt ? { freshSessionPrompt } : {}) }, eventSink.push));
   } catch (error) {
     if (!isProviderInterruptedError(error) && !eventSink.hasFailure()) {
