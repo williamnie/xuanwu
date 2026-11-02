@@ -6,6 +6,7 @@ import { applyIssueStateRepair } from "../../pi/issues/issueStateManager.ts";
 import { createIssueEnqueueCron } from "../../pi/runnerTools/runnerIssueScheduleActions.ts";
 import { askUserActionResult, createMemoryFromAction, createReminderFromAction, createWatchThreadFromAction, noActionResult } from "../../pi/actions/nonIssueProposalActions.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
+import { enqueueInboxReplySend, isInboxReplyPayload } from "../../pi/inbox/inboxReplySend.ts";
 import { dispatchSupervisorPiAction } from "./piSupervisorActionDispatch.ts";
 import { dispatchNeedsUserEscalation } from "../../notifications/piNeedsUserAction.ts";
 import { cancelIssueCompletionWatchAction, createIssueCompletionWatchAction, type IssueCompletionWatchCancelInput, type IssueCompletionWatchCreateInput } from "../../pi/runnerTools/issueCompletionWatchActions.ts";
@@ -77,6 +78,8 @@ export async function dispatchPiAction(
     case "message.reply_draft":
       return createImReplyDraft(context.database, replyDraftPayload(payload, action));
     case "message.reply_send":
+      // TD-1 7.3：Inbox 来源的回复走来源插件 outbox（用户已批准该动作）。
+      if (isInboxReplyPayload(payload)) return enqueueInboxReplySend(context.database, action, payload);
       return approveImReplyDraft(context.database, createImReplyDraft(
         context.database,
         replyDraftPayload(payload, action)

@@ -3,9 +3,10 @@ import { listIssueBackedWorks, workIDToIssueID } from "../../domain/work/issueAd
 import { readIssueDecisionProjection, type HumanReviewRequest } from "../../domain/review/humanReview.ts";
 import type { WorkLedgerEntry } from "../../domain/work/contracts.ts";
 import { HttpError } from "../errors.ts";
+import { readInboxPersonalItems } from "./commandCenterInboxItems.ts";
 
 export const COMMAND_CENTER_INBOX_CONTRACT = "xw.command-center.inbox.v1";
-const INBOX_SOURCES = ["human_review", "preparing", "failed_work", "attention"] as const;
+const INBOX_SOURCES = ["human_review", "preparing", "failed_work", "attention", "inbox"] as const;
 export type InboxSource = typeof INBOX_SOURCES[number];
 export type InboxItem = {
   key: string;
@@ -20,6 +21,8 @@ export type InboxItem = {
   review_request_id?: string;
   review_revision?: number;
   attention?: Record<string, unknown>;
+  /** 来源 `inbox`（TD-5 第 3 节）：回复草稿 / 提醒 / triage issue / 待办 / 放开提示 */
+  inbox?: Record<string, unknown>;
 };
 export type InboxReaders = Record<InboxSource, () => InboxItem[]>;
 type Cursor = { version: typeof COMMAND_CENTER_INBOX_CONTRACT; group: number; occurred_at: string; key: string };
@@ -42,7 +45,8 @@ export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () 
     human_review: () => taskRequests().filter(item => item.source === "human_review"),
     preparing: () => taskRequests().filter(item => item.source === "preparing"),
     failed_work: () => listInboxWorks(db, "failed").map(work => workItem(work, "failed_work")),
-    attention: readAttention
+    attention: readAttention,
+    inbox: () => readInboxPersonalItems(db)
   };
 }
 
@@ -121,7 +125,7 @@ function inboxInput(request: Request): { limit: number; cursor?: Cursor } {
       || cursor.version !== COMMAND_CENTER_INBOX_CONTRACT || ![0, 1].includes(cursor.group)
       || typeof cursor.occurred_at !== "string" || !Number.isFinite(Date.parse(cursor.occurred_at))
       || typeof cursor.key !== "string" || cursor.key.length > 512
-      || !/^(human_review|preparing|failed_work|attention):.+$/.test(cursor.key)
+      || !/^(human_review|preparing|failed_work|attention|inbox):.+$/.test(cursor.key)
       || (cursor.key.startsWith("preparing:") ? 1 : 0) !== cursor.group) throw new Error();
     return { limit: Number(value), cursor };
   } catch { throw new HttpError(400, "invalid or unsupported inbox cursor"); }

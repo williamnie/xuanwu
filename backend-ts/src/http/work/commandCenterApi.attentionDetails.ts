@@ -5,12 +5,13 @@ import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import { json } from "../errors.ts";
 import { guardianAlertPresentation } from "../../pi/guardian/guardianAlertPresentation.ts";
 import { type InboxItem } from "./commandCenterInbox.ts";
+import { isInboxOwnedAttention } from "./commandCenterInboxItems.ts";
 import { attentionIsVisible, piActionAttentionDetails, DEFAULT_LIMIT, MAX_LIMIT, COMMAND_CENTER_SECTIONS, SUMMARY_TEXT_LIMIT } from "./commandCenterApi.piActionAttentionDetails.ts";
 import type { CommandCenterSectionName, CommandCenterFreshness } from "./commandCenterApi.model.ts";
 
 export function readInboxAttention(db: RunnerDatabase, now: Date): InboxItem[] {
   return listPersistedAttention(db, { unbounded: true, visibleInboxOnly: true, now })
-    .filter(item => attentionIsVisible(item, now) && attentionHandling(db, item, now) === "user_action_required")
+    .filter(item => !isInboxOwnedAttention(item) && attentionIsVisible(item, now) && attentionHandling(db, item, now) === "user_action_required")
     .map(item => {
       const refs = [...item.related_refs, ...item.source_refs.flatMap(ref => ref.correlation_refs)];
       const issue = refs.map(ref => /^issue:([1-9]\d*)$/.exec(ref)?.[1]).find(Boolean);

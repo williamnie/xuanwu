@@ -6,6 +6,7 @@ export function taskRequestCards(items = [], t = key => key) {
   return items.map(item => {
     const base = { key: item.key, work: item.work };
     if (item.source === 'attention') return { ...base, kind: 'attention', attention: item.attention };
+    if (item.source === 'inbox') return { ...base, kind: 'inbox', inbox: item.inbox };
     if (item.source === 'human_review' && item.actionable && item.request?.status === 'open') {
       return { ...base, kind: 'review', request: { ...item.request, id: item.review_request_id, revision: item.review_revision } };
     }

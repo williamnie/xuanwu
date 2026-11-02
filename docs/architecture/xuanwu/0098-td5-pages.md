@@ -186,6 +186,19 @@ F3 实现说明（2026-11-01）：设置新增第一层分区"来源插件"（`s
 
 F10 实现说明（2026-11-01）：设置 · 通知与外部连接在通知设置下方新增"联系我与作息"子区块（`frontend/src/pages/contact/`），一个保存按钮依次写 `/api/pi/contact/settings` 与 `/api/pi/schedule`；本页已有通知设置的主按钮，所以这里的保存与"发一条测试消息"都用 secondary（0.3 单点强调）。渠道只列飞书机器人 / Telegram（形态 B 未做，不列"指定插件会话"）；"简报 · 启用"用早报、晚报各自的勾选表达（都不勾即不发）。待我处理顶部的简报卡片（`command-center/BriefCard.jsx`）沿用 `.ds-request-card`，状态点用仅告知的 `--text-faint`，正文折叠为前 4 行，"手动生成"为 secondary。
 
+F4 / F5 实现说明（2026-11-01）：
+
+- **数据来源**：`/api/command-center/inbox` 新增来源 `inbox`（`backend-ts/src/http/work/commandCenterInboxItems.ts`），一次读出三类：`origin = inbox` 且仍为 `proposed` 的回复草稿 / 提醒 / triage issue 提案；`kind = todo`、`status = new` 的待办；`primary_intent = inbox_autonomy_suggestion`、`status = new` 的放开提示。待办与放开提示原本也会作为通用 Attention 出现，现在由 `inbox` 来源专门呈现，Attention 来源排除同一批条目，一件事只有一张卡；`inbox_needs_review` 仍是通用 Attention 卡。前端卡片在 `frontend/src/pages/command-center/InboxItemCard.jsx`（纯函数 `inboxItemsModel.js`），接口 `frontend/src/api/inboxItems.js`。
+- **回复草稿**：引用为结论覆盖的他人原话（≤ 600 字，1px `--border-color-hover` 左边条，与消息页本人消息同一写法）；草稿 textarea 默认只读，"改了再发"切换为可编辑（再点为"取消修改"，恢复原稿），"发送"总是发送框里的当前文字，并在卡内二次确认（"确认发送到 X？发出后无法撤回"）。"丢弃"即驳回提案。
+- **发送路径**（补 TD-1 7.3 / TD-2 7.6 留下的接入）：新增 `POST /api/pi/inbox/proposals/:id/send`（`content` ≤ 2000 字，只接受用户、托管执行者 403）。提案动作由 `message.reply_draft` 改为 `message.reply_send` 后走提案批准路径：生成待批 PI 动作、由用户批准；执行时 Inbox 回复投进来源插件 outbox（`pi/inbox/inboxReplySend.ts`，`authority = human_approval`，`action_gate_ref = pi_action:<id>`，幂等键 `inbox-reply:<PI 动作 id>`）。回复目标与来源一律取会话（`inbox_chats.reply_target`），不读 payload。审计 `inbox.reply_send_requested` 记是否改过与长度，不记正文。
+- **待办**："完成" / "忽略"为 `POST /api/pi/inbox/todos/:id/complete|dismiss`。`attention_inbox_items` 没有 TD-1 3.4 写的 `done / dismissed` 状态，分别落为既有的 `actioned` / `ignored`；审计 `inbox.todo_completed` / `inbox.todo_dismissed`。
+- **提醒 / triage issue**：沿用提案批准 / 驳回接口；"批准，以后同类自动"即 `decision = approve_always`，卡内一个范围 select（本会话 / 这个人 / 整个来源，默认本会话，TD-3 第 6 节）。是否显示由后端的 `releasable` 决定：只有 `reminder.create` 与 triage 状态的 `issue.create`；回复草稿、非 triage 的 issue 等锁定为问的动作不显示该按钮和范围。卡片没有另开审批模态。
+- **放开提示**："以后自动" / "不用了"调 `POST /api/pi/autonomy/rules/:id/suggestion`（`accept`）。状态点用仅告知的 `--text-faint`。
+- 所有卡片按钮都是 secondary（含二次确认里的"确认发送"）；组件测试逐个断言。
+- **放权规则表（F5）**：设置 · 高级 · 安全与权限的执行权限面板下新增"放权规则"块（`frontend/src/pages/autonomy/`），沿用该页的 `.settings-permission-table` 细线表格；七列按本节第 7 节。显式规则（用户写过的）排在前面；不可放开的动作禁用"自动"选项。顶部"允许按规则自动执行"复选框与"每日上限"（0–1000）共用一个 secondary"保存"，只写这两个字段，提示阈值与时区保持不变；"全部改回问我"是 danger 样式（error 文字 + error 边框，spec 5.1），没有自动规则时禁用，点了在本块内二次确认。本块不放主色按钮。
+- **未做**：待确认记忆的计数行（属 TD-4 / F6 的记忆页联动）；"跳到待我处理里的那张卡"的定位（消息页仍只跳到待我处理页）。浅深色与断点目检在 Issue #1023。
+- 样式 `InboxItemCard.css`、`AutonomyRules.css` 纳入字阶合同；放权规则表两处堆叠文本的 2px 间距登记进 `Global.typescale-contract.json`。未新增颜色、圆角、字号、阴影、图标或动效。
+
 ## 11. 待决
 
 - [x] 主导航新增项的名称（2026-10-31 定）："消息"，路由 `messages`；以后可调整。

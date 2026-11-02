@@ -53,6 +53,8 @@
     "pages/command-center/TaskRequestsSection.css",
     "pages/messages/Messages.css",
     "pages/source-plugins/SourcePlugins.css",
+    "pages/command-center/InboxItemCard.css",
+    "pages/autonomy/AutonomyRules.css",
     "pages/runs/Runs.css",
     "pages/work/HumanReview.css",
     "pages/work/TaskList.css",
@@ -1458,6 +1460,20 @@
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1: autonomy rule title, scope and counters stacked lines."
+    },
+    {
+      "file": "pages/autonomy/AutonomyRules.css",
+      "selector": ".autonomy-rules-action",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1: autonomy rule action name above its mono action type."
+    },
+    {
+      "file": "pages/autonomy/AutonomyRules.css",
+      "selector": ".autonomy-rules-scope",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1: autonomy rule label above its mono scope line."
     }
   ]
 }

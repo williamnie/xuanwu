@@ -307,7 +307,7 @@ stream 插件在进程重启、节点离线期间会漏消息。按 `source.catc
 - send 结果分类（对 6.2 的细化）：退出码 0 → `sent`（`provider_request_ref` = 回执 `provider_message_ref`，可为空）；3 或超时 → `unknown`；**非宿主发起的信号终止也按 `unknown`**（进程可能已发出）；进程没能启动、插件未运行、无 send 能力 → 没发出去（可重试）；其他退出码 → 没发出去。
 - `unknown`：outbox 标 `unknown`（不可被认领），写 `pi_guardian_alerts`（`alert_type = source_plugin_send_unknown`，`run_group_id = source-plugin-send:<outbox id>`），`attention_ref` 指向该告警。用户经 `confirmSourcePluginSend` 确认为已发（可附消息 id 补标回声）或未发（标 `failed`），两者都不重发并关闭告警；要重发须走新的批准与幂等键。宿主在投递中途退出、行停在 `sending` 的，下次启动时同样转为 `unknown`。
 - 回声标记两条路径：事件入库时回执已存在 → 直接标 `xuanwu_sent`；回声先于回执入库 → 拿到回执后对同来源同 id 的事件补标。
-- 投递循环挂在 `SourcePluginRuntime`，默认每 5s 一轮，进程内同时只跑一轮；Action Gate 批准后生成信封并调用 `enqueueSourcePluginSend` 的入口在 TD-1 / TD-3 接入。
+- 投递循环挂在 `SourcePluginRuntime`，默认每 5s 一轮，进程内同时只跑一轮；Action Gate 批准后生成信封并调用 `enqueueSourcePluginSend` 的入口在 TD-1 / TD-3 接入。（2026-11-01 已接入：用户在待我处理发送 Inbox 回复草稿 → 用户批准的 `message.reply_send` 执行时入队，见 TD-5 F4 实现说明。）
 - 断档：只对 stream 且 `catch_up ≠ cursor` 记录。进程任何退出（崩溃、停用、熔断）开区间，下次起进程闭区间；宿主异常退出时，若持久化健康仍为"运行中"，以那次快照时间为断开时间。`gap_json` 最多保留 50 条。
 - 补拉（`catch_up = history`）：重新起进程后等 30s（给插件连上的时间）再跑；会话为最近 7 天有消息的会话，按 `chat_key` 合并（同会话不同话题只拉一次），最近优先，上限 50 个，每次 `limit = 100`。窗口为 `[断开 − 60s, min(恢复 + 60s, 补拉时刻)]`，且不早于 7 天前（整段早于 7 天的区间直接视为补完）。
 - **对 7.4 的细化**：补回的他人消息**仍按档位**决定是否 `pending`（`context_only` 的群不会因补拉进入分拣），且只有 `occurred_at` 落在窗口内的才可标 `pending`，插件多返回的窗口外旧消息只当上下文。本人消息一律 `context`。

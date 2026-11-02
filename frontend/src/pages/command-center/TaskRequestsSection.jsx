@@ -8,6 +8,7 @@ import { useHumanReview } from '../work/useHumanReview.jsx';
 import { executeWorkMove } from '../work/workActions.js';
 import { AttentionCard, ApprovalDetail } from './AttentionSection.jsx';
 import BriefCard from './BriefCard.jsx';
+import InboxItemCard from './InboxItemCard.jsx';
 import { inboxFailure, inboxIsEmpty, taskRequestCards } from './taskRequestsModel.js';
 import { useInbox } from './useInbox.js';
 import { useAttentionActions } from './useAttentionActions.js';
@@ -59,7 +60,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onSummaryCha
         {card.kind === 'review' ? <div className="task-request-review">
           <button className="task-request-title" onClick={() => navigateTo('tasks', card.work.id)} type="button">{card.work.title} <ArrowRight size={13} /></button>
           <HumanReviewCard compact disabled={review.submitting} onSelect={action => review.select(card.work, card.request, action)} request={card.request} />
-        </div> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
+        </div> : card.kind === 'inbox' ? <InboxItemCard failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
           <span className="dot" /><div><div className="kind">{card.label}</div><div className="title">{card.work.title}</div><div className="detail">{card.detail}</div></div>
           <div className="actions">
             {card.retry ? <button className="btn btn-secondary" disabled={Boolean(busyId)} onClick={() => retry(card)} type="button">{busyId === card.work.id ? t('inbox.submitting') : t('inbox.retry')}</button> : null}

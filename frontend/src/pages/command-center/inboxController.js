@@ -1,4 +1,4 @@
-export const INBOX_SOURCES = ['human_review', 'preparing', 'failed_work', 'attention'];
+export const INBOX_SOURCES = ['human_review', 'preparing', 'failed_work', 'attention', 'inbox'];
 export const inboxInitialState = () => ({ items: [], total: null, counts: {}, complete: null, failedSources: [], cursor: null, error: null, loading: true, loadingMore: false });
 
 // EventBus names used by issue mutations, approvals, Attention and PI actionAudit /
@@ -7,7 +7,7 @@ export const inboxInitialState = () => ({ items: [], total: null, counts: {}, co
 export function isInboxRefreshEvent(event) {
   // Codex provider approvals are published as codex.event + method, not approval.*.
   if (event?.type === 'codex.event') return ['approval/requested', 'approval/resolved'].includes(event.method);
-  return /^(issue\.(created|deleted|status_changed|updated)|approval\..+|attention\..+|pi\.action_.+|pi\.(needs_user|issue_ready_for_acceptance|project_blocked))$/.test(event?.type || '');
+  return /^(issue\.(created|deleted|status_changed|updated)|approval\..+|attention\..+|inbox\.chat_updated|pi\.action_.+|pi\.(needs_user|issue_ready_for_acceptance|project_blocked))$/.test(event?.type || '');
 }
 
 export function createInboxController({ fetchPage, onChange, setTimer = setTimeout, clearTimer = clearTimeout }) {

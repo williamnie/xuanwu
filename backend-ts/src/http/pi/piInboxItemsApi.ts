@@ -1,0 +1,109 @@
+/**
+ * TD-5 第 3 节：待我处理里 Inbox 事项的写操作（读走 `/api/command-center/inbox` 的 `inbox` 来源）。
+ *
+ * | POST /api/pi/inbox/proposals/:id/send     回复草稿"发送" / "改了再发"（body.content） |
+ * | POST /api/pi/inbox/todos/:id/complete     待办"完成" |
+ * | POST /api/pi/inbox/todos/:id/dismiss      待办"忽略" |
+ *
+ * 丢弃草稿、批准 / 驳回提醒与 triage issue、"批准，以后同类自动"沿用 `/api/pi/action-proposals/:id/*`；
+ * 放开提示的回应沿用 `/api/pi/autonomy/rules/:id/suggestion`。
+ * 写操作只接受用户：托管执行者 403；操作者取 `x-runner-actor`（缺省 `operator`）。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import type { EventBus } from "../../events/bus.ts";
+import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
+import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
+import { getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
+import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
+import { INBOX_REPLY_MAX_LENGTH } from "../../pi/inbox/inboxReplySend.ts";
+import { cleanString } from "../../util/values.ts";
+import { HttpError, json, parseJsonBody } from "../errors.ts";
+import type { Router } from "../router.ts";
+import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
+import type { PiActionDecisionContext } from "./piActionDecision.ts";
+import { requireAutonomyUser } from "./piAutonomyApi.ts";
+
+export type PiInboxItemsApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
+
+type JsonObject = Record<string, unknown>;
+
+export const INBOX_REPLY_SEND_REQUESTED_EVENT = "inbox.reply_send_requested";
+export const INBOX_TODO_UPDATED_EVENT = "attention.inbox_todo_updated";
+
+export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsApiContext): void {
+  router.post("/api/pi/inbox/proposals/:id/send", (request) => sendReply(context, request));
+  router.post("/api/pi/inbox/todos/:id/complete", (request) => updateTodo(context, request, "actioned"));
+  router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
+}
+
+async function sendReply(context: PiInboxItemsApiContext, request: Request): Promise<Response> {
+  const actor = requireAutonomyUser(request);
+  const id = routeValue(request, "proposals");
+  const body = await objectBody(request);
+  const proposal = getActionProposal(context.database, id);
+  if (!proposal) throw new HttpError(404, "action proposal not found");
+  if (!isInboxProposal(proposal)) throw new HttpError(400, "only inbox reply drafts can be sent here");
+  if (proposal.status !== "proposed") throw new HttpError(409, "reply draft already handled");
+  const action = proposal.actions[0];
+  if (proposal.actions.length !== 1 || action?.type !== "message.reply_draft") {
+    throw new HttpError(400, "proposal is not a reply draft");
+  }
+  const original = cleanString(action.payload.draft);
+  const content = typeof body.content === "string" ? body.content.trim() : original;
+  if (content === "") throw new HttpError(400, "reply content is required");
+  if (content.length > INBOX_REPLY_MAX_LENGTH) throw new HttpError(400, `reply content exceeds ${INBOX_REPLY_MAX_LENGTH} characters`);
+  const edited = content !== original;
+  // 草稿 → 代发：动作类型与正文由用户这一步决定；回复目标仍由执行侧从会话读取。
+  updateActionProposalActions(context.database, proposal.id, [{
+    ...action,
+    type: "message.reply_send",
+    payload: { ...action.payload, draft: content, content, text: content, edited_by_user: edited }
+  }]);
+  createPiActionEvent(context.database, {
+    action_id: `proposal:${proposal.id}`, actor, event_type: INBOX_REPLY_SEND_REQUESTED_EVENT, decision: "send",
+    reason: edited ? "user edited and sent the inbox reply draft" : "user sent the inbox reply draft",
+    payload_json: JSON.stringify({ proposal_id: proposal.id, edited, length: content.length })
+  });
+  const result = await resolveProposalDecision(context, proposal.id, "approve", { actor, reason: "user sent inbox reply draft" });
+  return json(result);
+}
+
+async function updateTodo(context: PiInboxItemsApiContext, request: Request, status: "actioned" | "ignored"): Promise<Response> {
+  const actor = requireAutonomyUser(request);
+  const id = Number(routeValue(request, "todos"));
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "invalid todo id");
+  const item = getAttentionInboxItem(context.database, id);
+  if (!item || item.kind !== "todo") throw new HttpError(404, "todo not found");
+  if (item.status !== "new") throw new HttpError(409, "todo already handled");
+  const updated = context.database.transaction(() => {
+    const next = updateAttentionInboxItemStatus(context.database, id, status);
+    createPiActionEvent(context.database, {
+      action_id: `attention_inbox_item:${id}`, actor,
+      event_type: status === "actioned" ? "inbox.todo_completed" : "inbox.todo_dismissed",
+      decision: status === "actioned" ? "complete" : "dismiss",
+      reason: status === "actioned" ? "user completed the todo" : "user dismissed the todo",
+      payload_json: JSON.stringify({ attention_item_id: id })
+    });
+    return next;
+  }).immediate();
+  context.bus?.publish({
+    type: INBOX_TODO_UPDATED_EVENT, payload: JSON.stringify({ attention_item_id: id, status }), created_at: new Date().toISOString()
+  });
+  return json({ id: updated.id, status: updated.status });
+}
+
+function routeValue(request: Request, segment: string): string {
+  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
+  const raw = decodeURIComponent(parts[parts.indexOf(segment) + 1] ?? "").trim();
+  if (raw === "") throw new HttpError(400, "id is required");
+  return raw;
+}
+
+async function objectBody(request: Request): Promise<JsonObject> {
+  let body: unknown;
+  try { body = await parseJsonBody(request); } catch (error) {
+    if (error instanceof HttpError) return {};
+    throw error;
+  }
+  return body && typeof body === "object" && !Array.isArray(body) ? body as JsonObject : {};
+}

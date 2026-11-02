@@ -23,6 +23,7 @@ import { registerPiActionRoutes } from "./piActionsApi.ts";
 import { registerPiAttentionInboxRoutes } from "./piAttentionInboxApi.ts";
 import { registerPiInboxRoutes } from "./piInboxApi.ts";
 import { registerPiAutonomyRoutes } from "./piAutonomyApi.ts";
+import { registerPiInboxItemRoutes } from "./piInboxItemsApi.ts";
 import { registerPiReminderRoutes } from "./piRemindersApi.ts";
 import { registerPiContactRoutes } from "./piContactApi.ts";
 import { registerPiApprovalRequestRoutes } from "./piApprovalRequestsApi.ts";
@@ -91,6 +92,7 @@ export function registerPiRoutes(router: Router, context: PiApiContext): void {
   registerPiAttentionInboxRoutes(router, context);
   registerPiInboxRoutes(router, context);
   registerPiAutonomyRoutes(router, context);
+  registerPiInboxItemRoutes(router, context);
   registerPiReminderRoutes(router, context);
   registerPiContactRoutes(router, context);
   registerPiApprovalRequestRoutes(router, context);

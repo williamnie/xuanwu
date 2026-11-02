@@ -1,0 +1,32 @@
+/* TD-5 第 7 节：放权规则表沿用安全与权限页的 .settings-permission-table（细线分隔），只补七列网格与顶部设置条。 */
+.autonomy-rules-head { align-items: center; display: flex; gap: var(--space-2); justify-content: space-between; }
+.autonomy-rules-head .settings-block-title { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.autonomy-rules-copy { align-items: center; color: var(--text-muted); display: flex; font-size: var(--text-sm); gap: var(--space-2); line-height: 1.5; margin: 0; }
+.autonomy-rules-settings { align-items: center; border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); justify-content: space-between; padding-bottom: var(--space-2-5); }
+.autonomy-rules-fields { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.autonomy-rules-switch { align-items: center; color: var(--text-secondary); display: inline-flex; font-size: var(--text-md); gap: var(--space-1-5); }
+.autonomy-rules-cap { align-items: center; display: inline-flex; gap: var(--space-2); }
+.autonomy-rules-cap .form-control { width: 96px; }
+.autonomy-rules .btn.is-danger { border-color: color-mix(in srgb, var(--error) 45%, transparent); color: var(--error); }
+.autonomy-rules .btn.is-danger:hover:not(:disabled) { background: var(--error-bg); border-color: var(--error); color: var(--error); }
+.autonomy-rules-confirm {
+  align-items: center;
+  border-left: 2px solid var(--error);
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-1-5) var(--space-2-5);
+}
+.autonomy-rules-confirm span { color: var(--text-primary); font-size: var(--text-sm); }
+.autonomy-rules-confirm > div { display: flex; gap: var(--space-1-5); }
+.autonomy-rules-table .settings-permission-row {
+  grid-template-columns: minmax(120px, 1.1fr) minmax(80px, 0.7fr) minmax(130px, 1.2fr) minmax(110px, 0.8fr) minmax(64px, 0.5fr) minmax(64px, 0.5fr) minmax(120px, 0.9fr);
+  min-width: 820px;
+}
+.autonomy-rules-action { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; overflow-wrap: anywhere; }
+.autonomy-rules-scope { display: flex; flex-direction: column; gap: var(--space-0-5); min-width: 0; overflow-wrap: anywhere; }
+.autonomy-rules-action strong { color: var(--text-primary); font-weight: 600; }
+.autonomy-rules-number { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); }
+.autonomy-rules-table .form-control { min-width: 0; width: 100%; }

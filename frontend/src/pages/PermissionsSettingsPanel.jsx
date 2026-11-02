@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCw, ShieldCheck } from 'lucide-react';
 import { PanelLoader } from '../components/TurtleLoader';
 import { connectorPermissionRows } from './settingsProductModels.js';
+import AutonomyRulesPanel from './autonomy/AutonomyRulesPanel.jsx';
 
 const RISK_MATRIX = [
   { family: '可信只读操作', gate: '直接执行', risk: 'read_only', scope: '无需授权' },
@@ -24,6 +25,7 @@ export default function PermissionsSettingsPanel({ navigateTo }) {
       {!state.error && state.loading && rows.length === 0 && <PanelLoader label="正在读取外部连接权限…" />}
       {!state.error && (!state.loading || rows.length > 0) && <ConnectorPermissionMatrix rows={rows} />}
       <ApprovalRiskMatrix />
+      <AutonomyRulesPanel />
       <AuditBoundary navigateTo={navigateTo} />
     </section>
   );

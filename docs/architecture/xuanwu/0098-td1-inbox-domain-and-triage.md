@@ -567,6 +567,8 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | PATCH | `/api/pi/inbox/people/:id` | 改人的档位 |
 | GET/PUT | `/api/pi/inbox/triage-rules` | 分拣规则 |
 | POST | `/api/pi/inbox/decisions/:id/chitchat-rule` | 一键追加闲聊规则 |
+| POST | `/api/pi/inbox/proposals/:id/send` | 回复草稿发送 / 改了再发：转为 `message.reply_send`，用户批准后投来源插件 outbox（TD-5 F4，2026-11-01 补） |
+| POST | `/api/pi/inbox/todos/:id/complete` / `dismiss` | 待办完成 / 忽略（落为 `actioned` / `ignored`；TD-5 F4，2026-11-01 补） |
 
 所有写操作记审计（ADR 第 4 节）。
 

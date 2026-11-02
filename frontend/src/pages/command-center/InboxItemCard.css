@@ -1,0 +1,27 @@
+/* TD-5 第 3 节：Inbox 事项卡沿用 .ds-request-card（spec 5.8.1），只补引用、草稿、范围与发送确认行。 */
+.inbox-item-content { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; overflow-wrap: anywhere; }
+.inbox-item-quote {
+  border-left: 1px solid var(--border-color-hover);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  margin: 0;
+  padding: var(--space-1) var(--space-2-5);
+  white-space: pre-wrap;
+}
+.inbox-item-field, .inbox-item-scope { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.inbox-item-field textarea { font-size: var(--text-base); line-height: 1.5; resize: vertical; width: 100%; }
+.inbox-item-field textarea[readonly] { color: var(--text-secondary); }
+.inbox-item-scope { align-self: flex-start; }
+.inbox-item-error { color: var(--error); font-size: var(--text-xs); }
+.inbox-item-confirm {
+  align-items: center;
+  border-left: 2px solid var(--warning);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-1-5) var(--space-2-5);
+}
+.inbox-item-confirm span { color: var(--text-primary); font-size: var(--text-sm); }
+.inbox-item-confirm > div { display: flex; gap: var(--space-1-5); }

@@ -16,8 +16,11 @@ export const sourcePluginsApi = {
   loginStatus: id => request(`${pluginPath(id)}/login`),
 };
 
-// TD-3 第 11 节：放权规则（插件详情"授权"Tab 按来源过滤）。
+// TD-3 第 11 节：放权规则（插件详情"授权"Tab 按来源过滤；设置 · 安全与权限的放权规则表看全部）。
 export const autonomyRulesApi = {
   list: ({ source = '' } = {}) => request(`/api/pi/autonomy/rules${source ? `?source=${encodeURIComponent(source)}` : ''}`),
   setMode: (id, mode) => request(`/api/pi/autonomy/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ mode }) }),
+  getSettings: () => request('/api/pi/autonomy/settings'),
+  saveSettings: settings => request('/api/pi/autonomy/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  resetAll: () => request('/api/pi/autonomy/reset', { method: 'POST', body: JSON.stringify({ reason: 'user reset all rules to ask' }) }),
 };
