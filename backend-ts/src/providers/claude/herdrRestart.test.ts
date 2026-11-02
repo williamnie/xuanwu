@@ -35,7 +35,7 @@ function fakeHerdr() {
       await hook("SessionStart");
       return { type: "ok" };
     }
-    if (method === "agent.get") return { agent: { agent_status: state.status, interactive_ready: true, agent_session: { value: state.owner } } };
+    if (method === "agent.get") return { agent: { agent_status: state.status, agent_session: { value: state.owner } } };
     if (method === "agent.list") return { agents: [] };
     if (method === "agent.prompt") { state.status = "working"; await hook("UserPromptSubmit"); }
     return { type: "ok" };

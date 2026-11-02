@@ -31,7 +31,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
       await hook("SessionStart");
       return { type: "ok" };
     }
-    if (method === "agent.get") return { agent: { agent_status: state, interactive_ready: true, agent_session: { value: session } } };
+    if (method === "agent.get") return { agent: { agent_status: state, agent_session: { value: session } } }; // 真实 herdr 0.9.5 不为 shell 启动的 claude 返回 interactive_ready
     if (method === "agent.list") return { agents: [] };
     if (method === "agent.prompt") { state = "working"; await hook("UserPromptSubmit"); }
     return { type: "ok" };

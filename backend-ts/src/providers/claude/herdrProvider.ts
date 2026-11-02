@@ -162,7 +162,9 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       while (true) {
         if (!terminal.turn || this.stopped) throw new Error("Claude startup cancelled");
         const agent = await this.assertOwner(terminal);
-        if (agent.interactive_ready && ["idle", "done"].includes(agent.agent_status)) break;
+        // herdr 只给经 `agent start` 启动的 agent 报 interactive_ready（且字段为 false 时省略）；
+        // 玄武在普通 shell pane 中启动 claude，就绪信号是屏幕检测到输入框后的 idle/done。
+        if (!agent.launch_pending && agent.interactive_ready !== false && ["idle", "done"].includes(agent.agent_status)) break;
         if (Date.now() >= deadline) throw new Error("Claude 终端未就绪，请在 herdr 检查登录、目录信任或确认框；未发送任务");
         await Bun.sleep(100);
       }
