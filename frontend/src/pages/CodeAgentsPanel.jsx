@@ -7,6 +7,7 @@ import { codexBackendChoices, codexBackendUpdatePayload } from '../utils/codexBa
 import { remoteCodeAgentGroups } from './remoteNodesModel.js';
 import { isHerdrRuntime } from './nativeTerminalModel.js';
 import { LocalHerdrDetails, RemoteHerdrDetails } from './NativeTerminalDetails.jsx';
+import { ClaudeModeSelector } from './ClaudeModeSelector.jsx';
 import './CodeAgentsPanel.css';
 
 const AGENT_DESCRIPTIONS = Object.freeze({
@@ -116,6 +117,7 @@ export default function CodeAgentsPanel() {
             key={agent.id}
             onSaveCodexCommands={saveCodexCommands}
             onSelectCodexBackend={selectCodexBackend}
+            onRunnerSettings={runnerSettings => setState(current => ({ ...current, runnerSettings }))}
             onToggle={toggle}
             runnerSettings={state.runnerSettings}
           />
@@ -161,7 +163,7 @@ function RemoteNodeAgents({ group }) {
   );
 }
 
-function CodeAgentRow({ agent, busy, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
+function CodeAgentRow({ agent, busy, onRunnerSettings, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
   const available = agent.enabled && agent.submittable;
   const status = agent.enabled ? (available ? '可用' : '未就绪') : '已停用';
   return (
@@ -177,6 +179,7 @@ function CodeAgentRow({ agent, busy, onSaveCodexCommands, onSelectCodexBackend, 
         <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id}</p>
         {agent.enabled && !available && agent.readiness_reason ? <small>{agent.readiness_reason}</small> : null}
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
+        {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} onSaved={onRunnerSettings} settings={runnerSettings} /> : null}
         {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}
         {agent.id === 'codex' ? (
           <>

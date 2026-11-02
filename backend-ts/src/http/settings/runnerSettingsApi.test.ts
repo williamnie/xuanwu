@@ -82,6 +82,30 @@ describe("Runner settings API", () => {
       serverMode: "app"
     });
   });
+
+  test("saves the Claude mode for the next start and reports that a restart is required", async () => {
+    const database = await openFixtureDatabase();
+    const config = buildConfig({ dbPath: database.path, stateDir: dirname(database.path) });
+    const router = createDefaultRouter({ config, database });
+    expect(await (await router.handle(new Request(`${BASE_URL}/api/runner/settings`))).json()).toMatchObject({
+      claude_mode: "sdk", claude_mode_active: "sdk", claude_mode_restart_required: false
+    });
+
+    const saved = await request(router, { claude_mode: "herdr" });
+    expect(await saved.json()).toMatchObject({
+      claude_mode: "herdr", claude_mode_active: "sdk", claude_mode_restart_required: true,
+      runtime_apply: { claudeMode: "restart_required" }
+    });
+    expect(config.providers.claude?.mode).toBe("sdk");
+    const raw = JSON.parse(await readFile(localSettingsPath(database), "utf8"));
+    expect(raw.providers.claude).toEqual({ mode: "herdr" });
+    // 下次启动按保存的模式加载，并强制 herdr 需要的本地 CLI 登录。
+    const { loadConfig } = await import("../../config/env.ts");
+    const reloaded = loadConfig([], { XUANWU_STATE_DIR: dirname(database.path), XUANWU_CLAUDE_AUTH_MODE: "environment" });
+    expect(reloaded.providers.claude).toMatchObject({ mode: "herdr", authMode: "local-cli" });
+
+    expect((await request(router, { claude_mode: "tmux" })).status).toBe(400);
+  });
 });
 
 function request(router: ReturnType<typeof createDefaultRouter>, body: Record<string, unknown>) {

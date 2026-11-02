@@ -43,6 +43,9 @@ export function loadConfig(argv = Bun.argv.slice(2), env: Env = Bun.env): Runner
     codexAppCommand: localCodex.appCommand ?? baseOverrides.codexAppCommand,
     codexEnabled: localCodex.enabled ?? baseOverrides.codexEnabled,
     claudeEnabled: localClaude.enabled ?? baseOverrides.claudeEnabled,
+    claudeMode: localClaude.mode ?? baseOverrides.claudeMode,
+    // herdr 只复用本地 CLI 登录；设置页选择 herdr 时不能被环境里的其他认证方式挡住启动。
+    claudeAuthMode: localClaude.mode === "herdr" ? "local-cli" : baseOverrides.claudeAuthMode,
     piCommand: localPi.command ?? baseOverrides.piCommand,
     piCwd: localPi.cwd ?? baseOverrides.piCwd,
     piEnabled: localPi.enabled ?? baseOverrides.piEnabled,

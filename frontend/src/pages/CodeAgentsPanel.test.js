@@ -32,3 +32,10 @@ test('herdr session header shows the pane and suppresses exported resume command
   assert.match(header, /const note = herdrResumeNote\(session\);/);
   assert.match(header, /Terminal: herdr/);
 });
+
+test('Claude row offers the run-mode selector that persists herdr for the next start', () => {
+  assert.match(source, /agent\.id === 'claude' \? <ClaudeModeSelector busy=\{busy \|\| !agent\.enabled\} onSaved=\{onRunnerSettings\} settings=\{runnerSettings\} \/>/);
+  const selector = readFileSync(new URL('./ClaudeModeSelector.jsx', import.meta.url), 'utf8');
+  assert.match(selector, /claudeModeUpdatePayload\(mode\)/);
+  assert.match(selector, /<RestartAction \/>/);
+});

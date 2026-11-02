@@ -39,7 +39,8 @@ export type RunnerLocalSettings = {
       enabled?: boolean;
       serverMode?: "cli" | "app";
     };
-    claude?: { enabled?: boolean };
+    /** mode 由设置页写入；herdr 时加载配置会强制本地 CLI 登录。 */
+    claude?: { enabled?: boolean; mode?: "sdk" | "cli-fallback" | "herdr" };
     "pi-coding-agent"?: PiLocalSettings;
     qoder?: QoderLocalSettings;
     /** 早期 feature/provider 工作树兼容读取；规范化后只输出 pi-coding-agent。 */
@@ -131,7 +132,9 @@ function normalizedRunnerSettings(value: unknown): Pick<RunnerLocalSettings, "ru
 function normalizedProviderSettings(value: unknown): Pick<RunnerLocalSettings, "providers"> {
   const raw = objectValue(value);
   const codex = normalizedCodexSettings(raw.codex);
-  const claude = normalizedEnabledSettings(raw.claude);
+  const rawClaude = objectValue(raw.claude);
+  const claudeMode = ["sdk", "cli-fallback", "herdr"].includes(String(rawClaude.mode)) ? rawClaude.mode as "sdk" | "cli-fallback" | "herdr" : undefined;
+  const claude = { ...normalizedEnabledSettings(raw.claude), ...(claudeMode ? { mode: claudeMode } : {}) };
   const pi = normalizedPiSettings(raw["pi-coding-agent"] ?? raw.pi);
   const qoder = normalizedQoderSettings(raw.qoder);
   return Object.keys(codex).length === 0 && Object.keys(claude).length === 0 &&

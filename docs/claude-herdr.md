@@ -17,6 +17,10 @@
 4. 运行 `herdr` 并保持服务运行，确认 `herdr api snapshot` 成功。
 5. 配置以下环境变量，重启使用这些配置的玄武服务；安装或启动依赖后可重新探测 Code Agent。
 
+中心可在 **设置 → AI 连接 → Claude 运行方式** 选择“herdr 原生终端”。选择写入
+`runner-settings.local.json`，**重启玄武服务后生效**（会同时使用本地 CLI 登录）；页面会标出“当前运行”
+与“重启后生效”。远程节点没有页面入口，在节点机器上用下列环境变量设置，或写入节点 stateDir 的同一文件。
+
 ```sh
 export XUANWU_CLAUDE_MODE=herdr
 export XUANWU_CLAUDE_AUTH_MODE=local-cli
