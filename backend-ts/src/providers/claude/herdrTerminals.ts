@@ -7,6 +7,7 @@ import { ProviderInterruptedError, type ProviderEvent, type SessionCreateInput }
 import { ClaudePermissionBroker } from "./permissionBroker.ts";
 import { HerdrHooks, type HookBody } from "./herdrHooks.ts";
 import { HerdrTerminalStore } from "./herdrState.ts";
+import { transcriptSize, transcriptTurnCost } from "./herdrTranscriptUsage.ts";
 import { inspectHerdr, herdrRequest, type HerdrProbe, type HerdrRpc } from "./herdrTransport.ts";
 
 export type Turn = {
@@ -15,12 +16,16 @@ export type Turn = {
   timer: ReturnType<typeof setTimeout>; onEvent?: (event: ProviderEvent) => void;
   /** 服务重启前就在进行的一轮：没有调用方等待，事件只进 eventSink。 */
   adopted?: boolean;
+  /** 本轮开始时 transcript 的字节数；轮末从这里起汇总 token 用量。 */
+  transcriptOffset?: number;
 };
 export type Terminal = {
   id: string; pane: string; cwd: string; hooks: HerdrHooks; ready: boolean;
   policy: NonNullable<SessionCreateInput["policy"]>; model: string;
   turn?: Turn; controller: AbortController; monitor?: ReturnType<typeof setTimeout>;
   closing?: Promise<void>; adopted?: boolean;
+  /** Claude hooks 报告的会话 transcript 路径。 */
+  transcript?: string;
 };
 export type HerdrProviderOptions = {
   eventSink?: (event: ProviderEvent) => void; probe?: () => HerdrProbe; rpc?: HerdrRpc; pollMs?: number;
@@ -104,11 +109,13 @@ export abstract class HerdrTerminalRuntime {
 
   protected async hook(terminal: Terminal, body: HookBody): Promise<Record<string, unknown>> {
     const event = body.hook_event_name;
+    if (typeof body.transcript_path === "string" && body.transcript_path) terminal.transcript = body.transcript_path;
     if (event === "SessionStart") {
       await this.rpc("pane.report_agent_session", { pane_id: terminal.pane, source: "herdr:claude", agent: "claude", agent_session_id: terminal.id });
       terminal.ready = true;
     } else if (event === "UserPromptSubmit") {
       if (!terminal.turn) this.newTurn(terminal); // 人在同一个 pane 输入也进入统一生命周期。
+      if (!terminal.turn!.started) terminal.turn!.transcriptOffset = transcriptSize(terminal.transcript);
       terminal.turn!.started = true;
       terminal.turn!.stopSeen = false;
       this.emit(terminal, providerSessionStartedEvent("claude", terminal.id, { method: "herdr/UserPromptSubmit", turnId: terminal.turn!.id }));
@@ -171,8 +178,10 @@ export abstract class HerdrTerminalRuntime {
     this.broker.rejectInvocation(terminal.id, "Claude turn ended");
     if (turn.lastMessage) this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: redactSensitiveText(turn.lastMessage) });
     const outcome = error ? error instanceof ProviderInterruptedError ? "interrupted" : "failed" : "succeeded";
+    const cost = turn.transcriptOffset === undefined ? undefined : transcriptTurnCost(terminal.transcript, turn.transcriptOffset, this.ref(terminal));
     this.emit(terminal, { provider: this.id, type: error ? "error" : "done", session: this.ref(terminal), error: error ? redactSensitiveText(error.message) : undefined,
-      runEvent: normalizedRunEvent({ provider: this.id, method: "herdr/turn_end", kind: error ? "error" : "completed", outcome, session: this.ref(terminal), terminal: true }) });
+      runEvent: normalizedRunEvent({ provider: this.id, method: "herdr/turn_end", kind: error ? "error" : "completed", outcome, session: this.ref(terminal), terminal: true,
+        ...(cost ? { cost, metadata: { usage_scope: "attempt" } } : {}) }) });
     terminal.turn = undefined;
     if (error) turn.reject(error); else turn.resolve();
   }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { ClaudeHerdrProvider } from "./herdrProvider.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
@@ -11,7 +12,7 @@ import { herdrSocket, inspectHerdr, shellQuote, type HerdrRpc } from "./herdrTra
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean } = {}) {
+function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
   let hook: (event: string, data?: Record<string, unknown>) => Promise<any>;
   const calls: Array<{ method: string; params: Record<string, any> }> = [];
@@ -37,7 +38,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
     return { type: "ok" };
   };
   hook = async (event, data = {}) => {
-    const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ session_id: session, hook_event_name: event, ...data }) });
+    const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ session_id: session, hook_event_name: event, ...(opts.transcript ? { transcript_path: opts.transcript } : {}), ...data }) });
     return { status: response.status, body: await response.json().catch(() => null) };
   };
   const provider = new ClaudeHerdrProvider({ command: "claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "local-cli", timeoutMs }, {
@@ -82,6 +83,22 @@ describe("Claude herdr native terminal", () => {
     expect(f.calls.filter((c) => c.method === "workspace.create")).toHaveLength(1);
     await f.finish();
     await waitFor(() => f.events.filter((e) => e.runEvent?.outcome === "succeeded").length === 2);
+  });
+
+  test("turn end reports token usage summed from this turn's transcript lines only", async () => {
+    const transcript = join(mkdtempSync(join(tmpdir(), "herdr-usage-")), "session.jsonl");
+    const line = (id: string, usage: Record<string, number>) => JSON.stringify({ type: "assistant", message: { id, usage } }) + "\n";
+    writeFileSync(transcript, line("old", { input_tokens: 999, output_tokens: 999 }));
+    const f = fixture(2000, { transcript });
+    await f.provider.createSession(f.input);
+    // 同一条消息按内容块拆成多行，取最后一行；另一条消息累加。
+    appendFileSync(transcript, line("m1", { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }));
+    appendFileSync(transcript, line("m1", { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 5 }));
+    appendFileSync(transcript, '{"type":"user","message":{"content":"x"}}\n' + line("m2", { input_tokens: 3, cache_read_input_tokens: 200, output_tokens: 7 }));
+    await f.finish();
+    await waitFor(() => f.events.some((e) => e.runEvent?.outcome === "succeeded"));
+    const done = f.events.find((e) => e.runEvent?.outcome === "succeeded")!;
+    expect(done.runEvent!.cost!.usage).toMatchObject({ input_tokens: 315, cached_input_tokens: 300, output_tokens: 12, total_tokens: 327 });
   });
 
   test("busy submission/steer rejected without writing; concurrent requests reserve before awaiting", async () => {
