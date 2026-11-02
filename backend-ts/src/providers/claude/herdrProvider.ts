@@ -74,7 +74,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     const messages = input.includeTurns === false ? [] : await readBoundedClaudeSessionHistory(id, info, getSessionMessages);
     const terminal = this.terminals.get(id);
     return { ...publicClaudeSessionDetail(id, info, messages, !!terminal?.turn),
-      native_terminal: { mode: "herdr", ...(terminal ? { pane_id: terminal.pane, adopted: !!terminal.adopted, instruction: "打开 herdr 中对应 pane 可操作同一个 Claude 终端；不要同时另起 resume 进程。" } : {}) } };
+      native_terminal: { mode: "herdr", ...(terminal ? { pane_id: terminal.pane, adopted: !!terminal.adopted, instruction: "在执行节点运行 herdr session attach xuanwu 打开对应 pane 可操作同一个 Claude 终端；不要同时另起 resume 进程。" } : {}) } };
   }
 
   async interrupt(input: InterruptInput): Promise<void> {

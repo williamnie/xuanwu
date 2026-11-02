@@ -348,7 +348,7 @@ Redistributions must retain the required license and attribution notices, includ
 
 ## Claude native terminal (herdr, preview)
 
-Set `XUANWU_CLAUDE_MODE=herdr` to run interactive Claude in a herdr terminal.
-**Install and start herdr yourself on the execution node**; Xuanwu checks dependencies,
-version, service connectivity and Claude login, and never installs it automatically.
+Switch Claude to "herdr native terminal" in Settings → AI connections (per hub and per node,
+applied immediately) to run interactive Claude in a herdr terminal. Install herdr and the
+Claude CLI on the execution node; Xuanwu starts and supervises its own herdr session (`xuanwu`).
 The SDK remains the default. See [setup and limitations](docs/claude-herdr.md).

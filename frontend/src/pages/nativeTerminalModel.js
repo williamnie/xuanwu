@@ -1,6 +1,6 @@
 // Claude herdr 原生终端的展示模型：Code Agent 面板（本机 / 远程节点）与会话页共用。
 
-export const HERDR_TAKEOVER_HINT = '在执行节点打开 herdr 对应 pane 可接手同一个 Claude 终端；不要另起进程 resume 同一会话。';
+export const HERDR_TAKEOVER_HINT = '在执行节点运行 herdr session attach xuanwu 可接手对应 pane；不要另起进程 resume 同一会话。';
 
 export function isHerdrRuntime(runtime) {
   return runtime?.mode === 'herdr' || runtime?.native_terminal?.mode === 'herdr';

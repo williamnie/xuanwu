@@ -101,6 +101,11 @@ export const systemApi = {
     body: JSON.stringify({}),
   }),
 
+  setClaudeMode: (mode) => request('/api/code-agents/claude/mode', {
+    method: 'PUT',
+    body: JSON.stringify({ mode }),
+  }),
+
   updateCodeAgent: (id, enabled) => request(`/api/code-agents/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify({ enabled }),

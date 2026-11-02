@@ -153,16 +153,18 @@ describe("Claude herdr native terminal", () => {
 describe("herdr configuration and dependency detection", () => {
   test("explicit opt-in preserves SDK default; unsupported auth rejected", () => {
     expect(buildConfig({ claudeMode: "herdr", claudeAuthMode: "local-cli" }).providers.claude?.mode).toBe("herdr");
-    expect(() => buildConfig({ claudeMode: "herdr", claudeAuthMode: "platform-profile" })).toThrow("local-cli");
+    // 选择 herdr 即使用本机 CLI 登录，不因其他认证配置而无法启动。
+    expect(buildConfig({ claudeMode: "herdr", claudeAuthMode: "platform-profile" }).providers.claude?.authMode).toBe("local-cli");
     expect(buildConfig({}).providers.claude?.mode).toBe("sdk");
   });
   test("missing/unsupported dependencies give user installation instructions", () => {
     const result = inspectHerdr({ command: "/missing/claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "environment", timeoutMs: 1000 });
     expect(result.ready).toBe(false);
-    expect(result.reason).toContain("自行安装");
+    expect(result.reason).toContain("安装 herdr");
     expect(result.reason).toContain("https://herdr.dev/docs/install/");
   });
   test("socket selection and shell escaping do not execute prompt content", () => {
+    expect(herdrSocket({ HOME: "/home/a" })).toBe("/home/a/.config/herdr/sessions/xuanwu/herdr.sock");
     expect(herdrSocket({ HOME: "/home/a", HERDR_SESSION: "tasks" })).toBe("/home/a/.config/herdr/sessions/tasks/herdr.sock");
     expect(herdrSocket({ HERDR_SOCKET_PATH: "/private/herdr.sock" })).toBe("/private/herdr.sock");
     expect(() => herdrSocket({ HERDR_SESSION: "../../tmp" })).toThrow();

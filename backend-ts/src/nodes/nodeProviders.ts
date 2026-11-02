@@ -16,7 +16,7 @@ import { qoderFactory } from "../providers/qoder/factory.ts";
  */
 export async function startNodeProviders(
   appEventSink: (event: AppEvent) => void = () => {}
-): Promise<{ registry: ProviderRegistry; stateDir: string }> {
+): Promise<{ registry: ProviderRegistry; stateDir: string; providers: ReturnType<typeof loadConfig>["providers"] }> {
   const config = loadConfig([]);
   await mkdir(config.stateDir, { recursive: true });
   const ownershipFile = join(config.stateDir, "node-codex-process-ownership.json");
@@ -33,5 +33,5 @@ export async function startNodeProviders(
   }
   if (config.providers.qoder) registry.registerFactory(qoderFactory({}));
   await registry.startConfigured(config.providers as Record<string, { enabled?: boolean } & Record<string, unknown>>);
-  return { registry, stateDir: config.stateDir };
+  return { registry, stateDir: config.stateDir, providers: config.providers };
 }

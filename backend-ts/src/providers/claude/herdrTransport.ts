@@ -4,8 +4,9 @@ import { join } from "node:path";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import { detectProviderCommand } from "../core/command.ts";
 import { inspectClaudeCliAuth } from "./cliProvider.ts";
+import { ensureHerdrServer, XUANWU_HERDR_SESSION } from "./herdrServer.ts";
 
-export const HERDR_INSTALL_HINT = "herdr 原生终端模式依赖用户自行安装并启动 herdr（https://herdr.dev/docs/install/），玄武不会自动安装。请在执行节点、同一系统用户下运行 herdr，并确认 claude 已登录。";
+export const HERDR_INSTALL_HINT = "herdr 原生终端模式需要在执行节点安装 herdr 0.9.5+（https://herdr.dev/docs/install/），并以玄武服务用户登录 claude；herdr 服务由玄武自动启动。";
 export type HerdrProbe = { ready: boolean; reason?: string; version: string; claude: string; curl: string; socket: string };
 export type HerdrRpc = (method: string, params: Record<string, unknown>) => Promise<Record<string, any>>;
 type ProbeDependencies = {
@@ -14,22 +15,28 @@ type ProbeDependencies = {
   command: typeof detectProviderCommand;
   run: (argv: string[], env: Record<string, string | undefined>) => { exitCode: number; stdout: string };
   auth: typeof inspectClaudeCliAuth;
+  ensureServer: typeof ensureHerdrServer;
 };
 const probeDependencies: ProbeDependencies = {
   which: (name) => Bun.which(name), isSocket: (path) => statSync(path).isSocket(),
-  command: detectProviderCommand, auth: inspectClaudeCliAuth,
+  command: detectProviderCommand, auth: inspectClaudeCliAuth, ensureServer: ensureHerdrServer,
   run: (argv, env) => {
     const result = Bun.spawnSync(argv, { env, timeout: 3000, maxBuffer: 1024 * 1024, stdout: "pipe", stderr: "pipe" });
     return { exitCode: result.exitCode, stdout: result.stdout.toString() };
   }
 };
 
+/** 默认使用玄武专用会话；HERDR_SESSION / HERDR_SOCKET_PATH 仅作为高级覆盖保留。 */
+export function herdrSession(env: Record<string, string | undefined>): string {
+  const session = env.HERDR_SESSION || XUANWU_HERDR_SESSION;
+  if (!/^[a-zA-Z0-9_-]+$/.test(session)) throw new Error("Invalid HERDR_SESSION; use HERDR_SOCKET_PATH for an explicit socket");
+  return session;
+}
+
 export function herdrSocket(env: Record<string, string | undefined>): string {
   if (env.HERDR_SOCKET_PATH) return env.HERDR_SOCKET_PATH;
   const base = join(env.XDG_CONFIG_HOME || join(env.HOME || "", ".config"), "herdr");
-  const session = env.HERDR_SESSION;
-  if (session && !/^[a-zA-Z0-9_-]+$/.test(session)) throw new Error("Invalid HERDR_SESSION; use HERDR_SOCKET_PATH for an explicit socket");
-  return session ? join(base, "sessions", session, "herdr.sock") : join(base, "herdr.sock");
+  return join(base, "sessions", herdrSession(env), "herdr.sock");
 }
 
 /** 只检查依赖，不安装、不启动服务，不把外部命令输出（可能含凭据）投影给 UI。 */
@@ -39,7 +46,7 @@ export function inspectHerdr(config: ProviderRuntimeConfig, deps = probeDependen
   const fail = (reason: string) => ({ ...result, reason: `${reason} ${HERDR_INSTALL_HINT}` });
   if (process.platform === "win32") return fail("当前 herdr adapter 仅支持 macOS/Linux。");
   // 首版仅复用当前用户登录；不把 API 密钥通过终端命令行注入。
-  if (config.authMode && config.authMode !== "local-cli") return fail("herdr 模式需要 XUANWU_CLAUDE_AUTH_MODE=local-cli。");
+  if (config.authMode && config.authMode !== "local-cli") return fail("herdr 模式只支持本机 Claude CLI 登录。");
   for (const key of ["HOME", "CLAUDE_CONFIG_DIR"]) {
     if (config.env[key] && config.env[key] !== Bun.env[key]) return fail(`herdr 模式的 ${key} 必须与玄武服务一致，以便读取同一原生会话历史。`);
   }
@@ -52,14 +59,21 @@ export function inspectHerdr(config: ProviderRuntimeConfig, deps = probeDependen
   if (!result.curl) return fail("缺少 curl（本地 hooks 回调需要）。");
   try {
     result.socket = herdrSocket(env);
-    if (!deps.isSocket(result.socket)) return fail("herdr socket 不可用。");
     const version = deps.run([herdr, "--version"], env);
     const match = version.stdout.match(/\b(\d+)\.(\d+)\.(\d+)\b/);
     if (version.exitCode !== 0 || !match) return fail("无法确定 herdr 版本。");
     result.version = match[0];
     if (Number(match[1]) === 0 && (Number(match[2]) < 9 || (Number(match[2]) === 9 && Number(match[3]) < 5))) return fail("需要 herdr 0.9.5 或更新版本。");
-    const ping = deps.run([herdr, "api", "snapshot"], { ...env, HERDR_SOCKET_PATH: result.socket });
-    if (ping.exitCode !== 0 || !JSON.parse(ping.stdout).result) return fail("herdr 服务无响应或 API 不兼容。");
+    const ping = () => {
+      const snapshot = deps.run([herdr, "api", "snapshot"], { ...env, HERDR_SOCKET_PATH: result.socket });
+      try { return snapshot.exitCode === 0 && !!JSON.parse(snapshot.stdout).result; } catch { return false; }
+    };
+    // 服务未运行时由玄武在后台拉起；显式指定 socket 的高级配置不自动启动，避免接管别人的服务。
+    const server = env.HERDR_SOCKET_PATH
+      ? { started: false, reason: deps.isSocket(result.socket) && ping() ? undefined : "指定的 herdr socket 不可用。" }
+      : deps.ensureServer(herdr, result.socket, herdrSession(env), env, ping);
+    if (server.reason) return fail(server.reason);
+    if (!deps.isSocket(result.socket) || !ping()) return fail("herdr 服务无响应或 API 不兼容。");
     const auth = deps.auth({ ...config, command: result.claude, authMode: "local-cli" });
     if (!auth.checked || !auth.logged_in) return fail("无法确认 Claude 登录，请以服务用户运行 claude auth login。");
     return { ...result, ready: true };

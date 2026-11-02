@@ -15,7 +15,6 @@ import {
 import { localSettingsPath, updateLocalSettingsFile } from "../../config/localSettings.ts";
 import { kickAutoRunProjects, setProjectLoopMaxParallelProjects, type ProjectLoopRuntime } from "../../runner/projectLoopManager.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
-import { claudeModeApplyResult, claudeModeSettings, requestedClaudeMode, withClaudeMode } from "./claudeModeSettings.ts";
 import type { Router } from "../router.ts";
 
 type RunnerSettingsContext = ProjectLoopRuntime & {
@@ -28,7 +27,6 @@ type RunnerSettings = RunnerConcurrencyConfig & {
 
 type RuntimeApplyResult = {
   codexTransport: string;
-  claudeMode?: string;
 };
 
 export function registerRunnerSettingsRoutes(router: Router, context: RunnerSettingsContext): void {
@@ -39,7 +37,7 @@ export function registerRunnerSettingsRoutes(router: Router, context: RunnerSett
 }
 
 export function readRunnerSettings(context: RunnerSettingsContext): Record<string, unknown> {
-  return { ...publicRunnerSettings(currentSettings(context), settingsPath(context)), ...claudeModeSettings(context.config, settingsDir(context)) };
+  return publicRunnerSettings(currentSettings(context), settingsPath(context));
 }
 
 export async function updateRunnerSettings(
@@ -49,18 +47,14 @@ export async function updateRunnerSettings(
   const path = settingsPath(context);
   const current = currentSettings(context);
   const next = normalizeRunnerSettings(body, current);
-  const claudeMode = requestedClaudeMode(body);
-  await updateLocalSettingsFile(path, (settings) => {
-    const claude = withClaudeMode(settings.providers?.claude, claudeMode);
-    return {
-      ...settings,
-      providers: { ...settings.providers, codex: localCodexSettings(next.codexServer), ...(claude ? { claude } : {}) },
-      runner: { maxParallelProjects: next.maxParallelProjects }
-    };
-  });
-  const applyResult = { ...await applyRuntimeSettings(context, current, next), claudeMode: claudeModeApplyResult(context.config, claudeMode) };
+  await updateLocalSettingsFile(path, (settings) => ({
+    ...settings,
+    providers: { ...settings.providers, codex: localCodexSettings(next.codexServer) },
+    runner: { maxParallelProjects: next.maxParallelProjects }
+  }));
+  const applyResult = await applyRuntimeSettings(context, current, next);
   kickAutoRunProjects(context);
-  return { ...publicRunnerSettings(next, path), ...claudeModeSettings(context.config, settingsDir(context)), runtime_apply: applyResult };
+  return { ...publicRunnerSettings(next, path), runtime_apply: applyResult };
 }
 
 function publicRunnerSettings(settings: RunnerSettings, path: string): Record<string, unknown> {
@@ -157,12 +151,8 @@ function currentSettings(context: RunnerSettingsContext): RunnerSettings {
   };
 }
 
-function settingsDir(context: RunnerSettingsContext): string {
-  return context.config?.stateDir || dirname(context.database.path);
-}
-
 function settingsPath(context: RunnerSettingsContext): string {
-  return localSettingsPath(settingsDir(context));
+  return localSettingsPath(context.config?.stateDir || dirname(context.database.path));
 }
 
 function strictMaxParallelProjects(value: unknown): number {

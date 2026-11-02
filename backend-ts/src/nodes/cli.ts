@@ -8,6 +8,7 @@ import { nodeExecutionHandlers, nodeProviderInfo } from "./nodeExecutor.ts";
 import { nodeGitHandlers } from "./nodeGit.ts";
 import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
+import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
 
 export type NodeCliConfig = { allowedRoots: string[]; hubUrl: string; maxParallel?: number; token: string };
@@ -41,8 +42,10 @@ export async function runNodeCommand(args: string[], env: Record<string, string 
   }
   // provider 在 NodeAgent 之前启动，会话事件经这个转发口在 agent 创建后送达。
   const appEvents: { forward?: (event: unknown) => void } = {};
-  const { registry, stateDir } = await startNodeProviders((event) => appEvents.forward?.(event));
-  const agent = new NodeAgent(nodeAgentOptions(config, () => registry.readyProviders(), join(stateDir, "node")));
+  const { registry, stateDir, providers } = await startNodeProviders((event) => appEvents.forward?.(event));
+  const options = nodeAgentOptions(config, () => registry.readyProviders(), join(stateDir, "node"));
+  options.handlers = { ...options.handlers, ...nodeClaudeModeHandlers({ registry, config: providers.claude, stateDir }) };
+  const agent = new NodeAgent(options);
   appEvents.forward = (event) => agent.emitAppEvent(event);
   process.once("SIGINT", () => agent.stop());
   process.once("SIGTERM", () => agent.stop());

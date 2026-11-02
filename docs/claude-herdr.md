@@ -4,45 +4,37 @@
 输入提示词，通过临时 hooks 接收事件和处理执行策略。不调用 SDK `query()`、不使用
 `claude -p`；仅复用 SDK 的原生历史读取功能。默认 SDK 模式不变。
 
-## 用户自行安装
+## 启用方式
 
-**玄武不会自动安装 herdr，也不会安装全局 Claude hooks。** 请在实际执行节点
-（远程项目为远程节点）、与玄武服务相同的系统用户下完成：
+在 **设置 → AI 连接** 的 Claude 卡片中选择「herdr 原生终端」即可，本机与每个远程节点分别切换：
 
-1. 按 [herdr 安装说明](https://herdr.dev/docs/install/) 安装 **0.9.5 或更新版本**。
-2. 安装 Claude Code，运行 `claude auth login`；在项目目录手动运行一次 `claude`，完成
-   登录、目录信任等确认。
-3. 确认 `herdr`、`claude`、`curl` 在玄武服务的 PATH 中。交互 shell 可找到命令，
-   不代表 launchd/systemd 服务也能找到。
-4. 运行 `herdr` 并保持服务运行，确认 `herdr api snapshot` 成功。
-5. 配置以下环境变量，重启使用这些配置的玄武服务；安装或启动依赖后可重新探测 Code Agent。
+- 切换**立即生效**：玄武在进程内重建 Claude 执行器，并把选择写入执行节点自己的
+  `runner-settings.local.json`，之后重启也会沿用。有运行中的 Claude 任务或终端时拒绝切换。
+- 远程节点由中心转发给节点执行，节点空闲时切换并重新握手；旧版节点会提示升级。
+- **不需要环境变量，也不需要手动启动 herdr**。选择 herdr 即使用本机 Claude CLI 登录；
+  玄武在执行节点后台启动专用的 herdr 会话 `xuanwu`（与用户自己的 herdr 会话隔离），
+  服务进程脱离玄武进程组（systemd 下放入独立 transient unit），玄武重启不会带走 Claude 终端。
+  检测时发现服务不在会自动重新拉起。
+- 接手终端：在执行节点运行 `herdr session attach xuanwu`。
 
-中心可在 **设置 → AI 连接 → Claude 运行方式** 选择“herdr 原生终端”。选择写入
-`runner-settings.local.json`，**重启玄武服务后生效**（会同时使用本地 CLI 登录）；页面会标出“当前运行”
-与“重启后生效”。远程节点没有页面入口，在节点机器上用下列环境变量设置，或写入节点 stateDir 的同一文件。
+执行节点仍需要预先具备（一键安装 herdr 计划后续提供）：
 
-```sh
-export XUANWU_CLAUDE_MODE=herdr
-export XUANWU_CLAUDE_AUTH_MODE=local-cli
-export XUANWU_CLAUDE_CMD=/absolute/path/to/claude
-```
+1. [herdr](https://herdr.dev/docs/install/) **0.9.5 或更新版本**，位于玄武服务的 PATH 中。
+2. Claude Code CLI，并以玄武服务用户运行过 `claude auth login`、在项目目录完成一次目录信任。
+3. `curl`（hooks 回调使用）。
 
-不需要 Ikaga。首版仅支持 macOS/Linux，不支持 Windows。
-可用服务环境变量 `HERDR_SOCKET_PATH` 指定 socket，或 `HERDR_SESSION` 选择具名服务。
-默认路径为 `$XDG_CONFIG_HOME/herdr/herdr.sock`，未设置 XDG 时为 `~/.config/herdr/herdr.sock`。
-其他目录请显式配置 `HERDR_SOCKET_PATH`。
-
-本模式仅复用本地 CLI 登录，不支持 API key / platform-profile 认证切换。
+缺失时 Code Agent 状态显示不可用及原因，不会静默回退到 SDK。首版仅支持 macOS/Linux。
+`HERDR_SESSION`、`HERDR_SOCKET_PATH`、`XUANWU_CLAUDE_MODE` 仍可作为高级覆盖；显式指定 socket 时玄武不会自动启动服务。
 HOME、CLAUDE_CONFIG_DIR 必须与玄武服务一致，避免执行和历史查询使用不同目录。
 
 ## 检测与使用
 
 Code Agent 状态会检查可执行文件、herdr 版本、socket、API 响应和 Claude 登录。
 缺失、未启动、版本过旧或未登录会显示不可用及安装/启动指引，不静默回退到 SDK。
-模式选项也注明“需自行安装并启动 herdr”。
+herdr 服务未运行时会自动在后台启动；仍不可用时显示具体原因。
 
 每个会话创建一个“玄武 Claude” workspace，在指定项目目录启动 Claude。
-用户可以打开对应 pane 操作同一个终端，原生问题、登录、信任和特殊菜单仍在那里处理。
+用户可以用 `herdr session attach xuanwu` 打开对应 pane 操作同一个终端，原生问题、登录、信任和特殊菜单仍在那里处理。
 会话详情包含 `native_terminal.pane_id`。玄武输入 API 接收普通文本，斜杠命令在原生终端输入。
 
 后续轮次复用进程，回复结束不关闭 pane。中断会先发送 Esc，再关闭属于该会话的 pane；

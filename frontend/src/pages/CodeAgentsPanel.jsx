@@ -6,7 +6,7 @@ import { message } from '../store/toastStore.js';
 import { codexBackendChoices, codexBackendUpdatePayload } from '../utils/codexBackends.js';
 import { remoteCodeAgentGroups } from './remoteNodesModel.js';
 import { isHerdrRuntime } from './nativeTerminalModel.js';
-import { LocalHerdrDetails, RemoteHerdrDetails } from './NativeTerminalDetails.jsx';
+import { LocalHerdrDetails, RemoteClaudeControls } from './NativeTerminalDetails.jsx';
 import { ClaudeModeSelector } from './ClaudeModeSelector.jsx';
 import './CodeAgentsPanel.css';
 
@@ -117,7 +117,7 @@ export default function CodeAgentsPanel() {
             key={agent.id}
             onSaveCodexCommands={saveCodexCommands}
             onSelectCodexBackend={selectCodexBackend}
-            onRunnerSettings={runnerSettings => setState(current => ({ ...current, runnerSettings }))}
+            onAgents={response => setState(current => ({ ...current, agents: Array.isArray(response?.agents) ? response.agents : current.agents }))}
             onToggle={toggle}
             runnerSettings={state.runnerSettings}
           />
@@ -125,13 +125,13 @@ export default function CodeAgentsPanel() {
         {!state.loading && state.agents.length === 0 ? <div className="code-agents-empty">尚未检测到可用的编程工具。安装并登录后，点击“重新检测”。</div> : null}
       </div>
       {nodes.error ? <div className="code-agents-error" role="alert">{nodes.error}</div> : null}
-      {remoteGroups.map(group => <RemoteNodeAgents group={group} key={group.id} />)}
+      {remoteGroups.map(group => <RemoteNodeAgents group={group} key={group.id} onChanged={() => load()} />)}
     </section>
   );
 }
 
 // 远程工具只读展示：安装、登录与启停在节点机器上完成，节点重连后自动更新。
-function RemoteNodeAgents({ group }) {
+function RemoteNodeAgents({ group, onChanged }) {
   return (
     <section aria-label={`节点 ${group.name} 的编程工具`} className="code-agents-remote">
       <div className="code-agent-title">
@@ -153,7 +153,7 @@ function RemoteNodeAgents({ group }) {
               <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id} · 运行在节点 {group.name}</p>
               {agent.detail ? <small>{agent.detail}</small> : null}
               {agent.reason ? <small>{agent.reason}</small> : null}
-              {agent.mode === 'herdr' ? <RemoteHerdrDetails nodeId={group.id} online={group.online} /> : null}
+              {agent.id === 'claude' ? <RemoteClaudeControls mode={agent.mode} nodeId={group.id} nodeName={group.name} onChanged={onChanged} online={group.online} /> : null}
             </div>
           </article>
         ))}
@@ -163,7 +163,7 @@ function RemoteNodeAgents({ group }) {
   );
 }
 
-function CodeAgentRow({ agent, busy, onRunnerSettings, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
+function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCodexBackend, onToggle, runnerSettings }) {
   const available = agent.enabled && agent.submittable;
   const status = agent.enabled ? (available ? '可用' : '未就绪') : '已停用';
   return (
@@ -179,7 +179,7 @@ function CodeAgentRow({ agent, busy, onRunnerSettings, onSaveCodexCommands, onSe
         <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id}</p>
         {agent.enabled && !available && agent.readiness_reason ? <small>{agent.readiness_reason}</small> : null}
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
-        {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} onSaved={onRunnerSettings} settings={runnerSettings} /> : null}
+        {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} currentMode={agent.runtime?.mode} onSaved={onAgents} save={systemApi.setClaudeMode} /> : null}
         {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}
         {agent.id === 'codex' ? (
           <>

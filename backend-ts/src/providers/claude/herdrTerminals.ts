@@ -123,7 +123,7 @@ export abstract class HerdrTerminalRuntime {
     } else if (event === "PostToolUse" || event === "PostToolUseFailure") {
       this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), text: redactSensitiveText(JSON.stringify(body.tool_response ?? body.error ?? "")).slice(0, 64 * 1024) });
     } else if (event === "PermissionRequest") {
-      this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: "Claude 原生终端正在等待确认，请打开 herdr 对应 pane 处理。" });
+      this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: "Claude 原生终端正在等待确认，请在执行节点运行 herdr session attach xuanwu 打开对应 pane 处理。" });
     } else if (event === "Stop" && terminal.turn?.started) {
       terminal.turn.stopSeen = true;
       terminal.turn.lastMessage = cleanString(body.last_assistant_message);

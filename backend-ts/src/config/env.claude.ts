@@ -82,13 +82,12 @@ export function normalizeClaudeAuthMode(
   providerMode: "sdk" | "cli-fallback" | "herdr",
   environmentAuthConfigured: boolean
 ): "environment" | "local-cli" | "platform-profile" {
+  // herdr 只复用本机 Claude CLI 登录：选择该模式即使用 local-cli，不要求另配认证变量。
+  if (providerMode === "herdr") return "local-cli";
   const configured = cleanValue(value)?.toLowerCase();
   const mode = configured ?? (!environmentAuthConfigured ? "local-cli" : "environment");
   if (mode !== "environment" && mode !== "local-cli" && mode !== "platform-profile") {
     throw new Error(`XUANWU_CLAUDE_AUTH_MODE must be environment, local-cli, or platform-profile, received ${mode}`);
-  }
-  if (providerMode === "herdr" && mode !== "local-cli") {
-    throw new Error("herdr requires XUANWU_CLAUDE_AUTH_MODE=local-cli");
   }
   if (providerMode === "cli-fallback" && mode === "platform-profile") {
     throw new Error("XUANWU_CLAUDE_AUTH_MODE=platform-profile requires XUANWU_CLAUDE_MODE=sdk");

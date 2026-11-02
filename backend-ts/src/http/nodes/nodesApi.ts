@@ -53,6 +53,23 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     const view = await readNodeNativeTerminals(context.hub, node);
     return json({ ...view, errors: view.errors.map((item) => ({ ...item, error: redactSensitiveText(item.error) })) });
   });
+  // 切换节点上的 Claude 运行方式：节点空闲时写入节点设置并重建实例，随后重新握手更新能力。
+  router.put("/api/nodes/:id/providers/claude/mode", async (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const node = listRemoteNodes(context.database).find((item) => item.id === id && !item.revoked_at);
+    if (!node) return jsonError(404, "node not found");
+    if (!context.hub.isOnline(id)) return jsonError(409, "节点离线，上线后再切换");
+    const body = await parseObjectBody(request);
+    try {
+      const result = await context.hub.request(id, "provider.claude_mode", { mode: body.mode }, 60_000);
+      const updated = listRemoteNodes(context.database).find((item) => item.id === id);
+      return json({ result, node: updated ? nodeView(context, updated) : null });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("unknown method")) return jsonError(409, "节点版本过旧，升级 xuanwu node 后才能在页面切换");
+      return jsonError(409, redactSensitiveText(message).slice(0, 300));
+    }
+  });
   router.delete("/api/nodes/:id", (request) => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
     if (!revokeRemoteNode(context.database, id)) return jsonError(404, "node not found");

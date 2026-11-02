@@ -39,7 +39,7 @@ export function claudeManifest(): ExecutorProviderManifest {
         { kind: "enum", key: "mode", label: "Transport", options: [
           { value: "sdk", label: "SDK" },
           { value: "cli-fallback", label: "CLI fallback" },
-          { value: "herdr", label: "herdr 原生终端（需自行安装并启动 herdr）" }
+          { value: "herdr", label: "herdr 原生终端（herdr 服务由玄武自动启动）" }
         ] },
         { kind: "enum", key: "auth_mode", label: "Auth source", options: [
           { value: "local-cli", label: "本地 CLI 登录" },
