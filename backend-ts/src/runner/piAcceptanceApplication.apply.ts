@@ -6,7 +6,8 @@ import { assertCompletionCardIntegrity, type CompletionCard } from "../domain/ac
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
 import { githubWorkAcceptanceProblem } from "../integrations/github/issueWorkflow.ts";
 import { assertPriorEvidenceReferences, assertPriorExecutionEvidenceFresh } from "../domain/acceptance/priorExecutionEvidence.ts";
-import { MAX_CONSECUTIVE_NO_PROGRESS_CONTINUATIONS } from "./piAcceptanceApplication.model.ts";
+import { MAX_AUTOMATIC_SAME_SESSION_CONTINUATIONS, MAX_CONSECUTIVE_NO_PROGRESS_CONTINUATIONS } from "./piAcceptanceApplication.model.ts";
+import { pauseUndispatchedContinuation } from "./piAcceptanceDispatchGuard.ts";
 import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
 import { applied, assertCurrentCard, recordDecision } from "./piAcceptanceApplication.audit.ts";
 import { honorAcceptedDeliveryReview, recordContinuationProgress } from "./piAcceptanceApplication.progress.ts";
@@ -52,6 +53,8 @@ export async function applyPiAcceptanceDecision(
   if (effectiveDecision.decision === "failed") return failIssue(runtime, card, effectiveDecision);
   const waiting = deferLimitedAcceptance(runtime, card, effectiveDecision);
   if (waiting) return waiting;
+  const undispatched = pauseUndispatchedContinuation(runtime, card, effectiveDecision);
+  if (undispatched) return undispatched;
   if (effectiveDecision.decision === "retry") return retryInNewSession(runtime, card, effectiveDecision);
   const continuation = recordContinuationProgress(runtime.database, card, effectiveDecision);
   if (continuation.noProgressStreak >= MAX_CONSECUTIVE_NO_PROGRESS_CONTINUATIONS) {
@@ -64,6 +67,18 @@ export async function applyPiAcceptanceDecision(
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
         "需要人工检查当前 Provider Session，并决定继续、调整提示词、切换模型或终止。"
+      ]
+    });
+  }
+  if (continuation.continuationCount > MAX_AUTOMATIC_SAME_SESSION_CONTINUATIONS) {
+    return requestUser(runtime, card, {
+      ...effectiveDecision,
+      decision: "needs_user",
+      human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
+      rationale: `自上次人工介入以来已自动续跑 ${continuation.continuationCount - 1} 次仍未验收，Runner 已暂停自动 continue，避免同一缺口反复续跑。${effectiveDecision.rationale}`,
+      unmet_requirements: [
+        ...effectiveDecision.unmet_requirements,
+        "需要人工判断是否接受当前交付、补充验收证据，或调整要求后继续。"
       ]
     });
   }

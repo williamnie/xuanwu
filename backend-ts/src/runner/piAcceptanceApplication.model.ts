@@ -14,6 +14,9 @@ export const MAX_AUTOMATIC_FRESH_SESSION_RETRIES = 2;
 
 export const MAX_CONSECUTIVE_NO_PROGRESS_CONTINUATIONS = 3;
 
+// 两次人工介入之间最多自动续跑的次数，与 PI 自评的进展无关。
+export const MAX_AUTOMATIC_SAME_SESSION_CONTINUATIONS = 3;
+
 export type PiAcceptanceApplicationRuntime = {
   bus?: Pick<EventBus, "publish">;
   database: RunnerDatabase;
