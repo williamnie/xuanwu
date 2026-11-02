@@ -29,3 +29,21 @@ function reportedExitCode(content: string): number | null {
   const code = match ? Number(match[1]) : NaN;
   return Number.isSafeInteger(code) && code > 0 && code <= 255 ? code : null;
 }
+
+/**
+ * herdr 模式没有 SDK 流，只能从 PostToolUse / PostToolUseFailure hook 取 Bash 结果；
+ * 产出与 SDK 流相同的 commandExecution 项，供完成卡和验收引用（#1018）。
+ * 无法确定退出码（后台、被中断、失败文案无 "Exit code N"）时返回 null，不伪造证据。
+ */
+export function claudeHookCommandObservation(body: Record<string, unknown>): Record<string, unknown> | null {
+  if (body.tool_name !== "Bash" || !cleanString(body.tool_use_id)) return null;
+  const command = { id: cleanString(body.tool_use_id), type: "commandExecution", command: cleanString(objectValue(body.tool_input).command) };
+  const failed = body.hook_event_name === "PostToolUseFailure";
+  const response = objectValue(body.tool_response);
+  const content = failed
+    ? cleanString(body.error).replace(/^Error: /, "")
+    : [cleanString(response.stdout), cleanString(response.stderr)].filter(Boolean).join("\n");
+  const metadata = failed ? { interrupted: body.is_interrupt === true } : response;
+  const item = claudeCommandObservation(command, { content, is_error: failed }, metadata);
+  return item.exitCode === null ? null : item;
+}

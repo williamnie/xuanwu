@@ -123,6 +123,18 @@ describe("Claude herdr native terminal", () => {
     expect((await decision).body.hookSpecificOutput.permissionDecision).toBe("deny");
   });
 
+  test("PostToolUse Bash results are reported as command evidence with exit codes", async () => {
+    const f = fixture();
+    await f.provider.createSession(f.input);
+    await f.hook("PostToolUse", { tool_name: "Bash", tool_use_id: "tool-ok", tool_input: { command: "bun test" }, tool_response: { stdout: "3 pass", stderr: "" } });
+    await f.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "tool-bad", tool_input: { command: "bun run lint" }, error: "Exit code 1\nlint failed" });
+    const items = f.events.filter((e) => e.raw?.method === "item/completed").map((e) => JSON.parse(String(e.raw!.payload)).item);
+    expect(items).toEqual([
+      expect.objectContaining({ id: "tool-ok", type: "commandExecution", command: "bun test", exitCode: 0, aggregatedOutput: "3 pass" }),
+      expect.objectContaining({ id: "tool-bad", command: "bun run lint", exitCode: 1, status: "failed" })
+    ]);
+  });
+
   test("wrong session and subagent Stop cannot complete the main turn", async () => {
     const f = fixture();
     await f.provider.createSession(f.input);

@@ -5,6 +5,7 @@ import { providerSessionStartedEvent } from "../core/sessionLifecycle.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import { ProviderInterruptedError, type ProviderEvent, type SessionCreateInput } from "../types.ts";
 import { ClaudePermissionBroker } from "./permissionBroker.ts";
+import { claudeHookCommandObservation } from "./commandObservation.ts";
 import { HerdrHooks, type HookBody } from "./herdrHooks.ts";
 import { HerdrTerminalStore } from "./herdrState.ts";
 import { transcriptSize, transcriptTurnCost } from "./herdrTranscriptUsage.ts";
@@ -130,7 +131,14 @@ export abstract class HerdrTerminalRuntime {
       this.emit(terminal, { provider: this.id, type: "tool", session: this.ref(terminal), text: cleanString(body.tool_name) });
       return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: result?.behavior === "allow" ? "allow" : "deny", permissionDecisionReason: result?.behavior === "deny" ? result.message : result?.behavior === "allow" ? "玄武执行策略已批准" : "无法确认执行策略" } };
     } else if (event === "PostToolUse" || event === "PostToolUseFailure") {
-      this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), text: redactSensitiveText(JSON.stringify(body.tool_response ?? body.error ?? "")).slice(0, 64 * 1024) });
+      // Bash 结果按 SDK 流同样的 item/completed 命令项上报，完成卡才能拿到命令、输出和退出码。
+      const item = claudeHookCommandObservation(body);
+      if (item) {
+        this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), command: cleanString(item.command), status: cleanString(item.status),
+          text: cleanString(item.aggregatedOutput), raw: { method: "item/completed", payload: JSON.stringify({ item }) } });
+      } else {
+        this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), text: redactSensitiveText(JSON.stringify(body.tool_response ?? body.error ?? "")).slice(0, 64 * 1024) });
+      }
     } else if (event === "PermissionRequest") {
       this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: "Claude 原生终端正在等待确认，请在执行节点运行 herdr session attach xuanwu 打开对应 pane 处理。" });
     } else if (event === "Stop" && terminal.turn?.started) {

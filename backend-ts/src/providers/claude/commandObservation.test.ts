@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { projectClaudeSdkMessage, createClaudeSdkStreamState } from "./sdkStream.ts";
 import { publicClaudeSessionDetail } from "./sessionHistory.ts";
-import { claudeCommandObservation } from "./commandObservation.ts";
+import { claudeCommandObservation, claudeHookCommandObservation } from "./commandObservation.ts";
 import { commandsFromIssueLogs } from "../../domain/acceptance/completionCardCommands.ts";
 import { compactLifecycleEvent } from "../../runner/issueLogPersistence.telemetry.ts";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -57,4 +57,37 @@ test("unrelated tool results cannot complete a Bash command", () => {
   const unrelated = { ...result, message: { content: [{ type: "tool_result", tool_use_id: "read-1", content: "unrelated" }] } };
   expect(projectClaudeSdkMessage(unrelated, state)[0]?.raw?.method).toBe("user");
   expect(projectClaudeSdkMessage(result, state)[0]?.raw?.method).toBe("item/completed");
+});
+
+function collectHookCommand(body: Record<string, unknown>) {
+  const item = claudeHookCommandObservation(body);
+  if (!item) return [];
+  const event = { provider: "claude", type: "tool_result", command: String(item.command), status: String(item.status),
+    text: String(item.aggregatedOutput), raw: { method: "item/completed", payload: JSON.stringify({ item }) } } as const;
+  const compact = compactLifecycleEvent(event as never, false, "normal");
+  return commandsFromIssueLogs([{
+    type: "issue.log", created_at: "2026-11-02T00:00:01Z",
+    payload: JSON.stringify({ ...compact, issue_run_id: "run" })
+  }] as never, { id: "run", started_at: "2026-11-02T00:00:00Z", ended_at: "2026-11-02T00:00:02Z" } as never);
+}
+
+test("herdr PostToolUse Bash hook reaches acceptance as a passing command (#1018)", () => {
+  const observations = collectHookCommand({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_use_id: "toolu_1",
+    tool_input: { command: "bun test" }, tool_response: { stdout: "862 pass\n 0 fail", stderr: "", interrupted: false } });
+  expect(observations).toHaveLength(1);
+  expect(observations[0]).toMatchObject({ command: "bun test", exit_code: 0, output_excerpt: "862 pass\n 0 fail", status: "completed" });
+});
+
+test("herdr PostToolUseFailure keeps the reported Bash exit code", () => {
+  const observations = collectHookCommand({ hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_use_id: "toolu_2",
+    tool_input: { command: "bun run lint" }, error: "Error: Exit code 2\nlint failed" });
+  expect(observations[0]).toMatchObject({ command: "bun run lint", exit_code: 2, status: "failed" });
+});
+
+test("herdr hooks never fabricate exit codes for background, interrupted, unknown or non-Bash results", () => {
+  const base = { tool_name: "Bash", tool_use_id: "toolu_3", tool_input: { command: "sleep 99" } };
+  expect(claudeHookCommandObservation({ ...base, hook_event_name: "PostToolUse", tool_response: { stdout: "", backgroundTaskId: "bg-1" } })).toBeNull();
+  expect(claudeHookCommandObservation({ ...base, hook_event_name: "PostToolUseFailure", error: "Interrupted by user", is_interrupt: true })).toBeNull();
+  expect(claudeHookCommandObservation({ ...base, hook_event_name: "PostToolUseFailure", error: "permission denied by hook" })).toBeNull();
+  expect(claudeHookCommandObservation({ hook_event_name: "PostToolUse", tool_name: "Read", tool_use_id: "toolu_4", tool_input: {}, tool_response: {} })).toBeNull();
 });
