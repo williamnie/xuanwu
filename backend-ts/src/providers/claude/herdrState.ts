@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { SessionCreateInput } from "../types.ts";
 
 /** 重启后接回所需的最小事实；不保存提示词、回复或 hook 凭据。 */
@@ -23,7 +23,8 @@ export class HerdrTerminalStore {
   private readonly file: string;
 
   constructor(stateDir: string) {
-    this.root = join(stateDir, "claude-herdr");
+    // Claude 在任务 cwd 中启动，--settings 必须是绝对路径；stateDir 默认相对服务进程 cwd。
+    this.root = resolve(stateDir, "claude-herdr");
     this.file = join(this.root, "terminals.json");
     mkdirSync(join(this.root, "hooks"), { recursive: true, mode: 0o700 });
   }

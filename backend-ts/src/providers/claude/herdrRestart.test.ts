@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { ClaudeHerdrProvider } from "./herdrProvider.ts";
 import { HerdrTerminalStore } from "./herdrState.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
@@ -157,5 +157,13 @@ describe("Claude herdr restart reattachment", () => {
     expect(s.store().list().map((r) => r.id)).toEqual([session.thread_id]);
     await first.provider.interrupt({ session: { provider: "claude", sessionId: session.thread_id } });
     expect(s.store().list()).toHaveLength(0);
+  });
+
+  test("a relative stateDir still yields absolute hook settings, since Claude starts in the task cwd", () => {
+    const dir = mkdtempSync(join(process.cwd(), ".herdr-rel-"));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const store = new HerdrTerminalStore(relative(process.cwd(), dir));
+    expect(isAbsolute(store.root)).toBe(true);
+    expect(isAbsolute(store.hooksDir(crypto.randomUUID()))).toBe(true);
   });
 });
