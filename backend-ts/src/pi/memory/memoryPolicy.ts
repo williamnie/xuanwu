@@ -25,6 +25,8 @@ const REUSABLE_MEMORY_KINDS = [
 export const INBOX_INFERRED_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
 export const INBOX_TRIAGE_SOURCE = "inbox_triage";
+// TD-9 4.3：从本机其他 agent 的记忆目录导入（用户逐条选中）。
+export const USER_IMPORT_SOURCE = "user_import";
 // TD-4 第 9 节：受管记忆是放权规则（TD-3）的视图，只有规则同步能改。
 export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
 export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
@@ -79,6 +81,7 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
   if (cleanString(input.content) === "") return "memory content is required";
   if (cleanString(input.source) === INBOX_TRIAGE_SOURCE) return inboxTriageMemoryRejection(input);
   if (cleanString(input.authority) === "source_inferred") return "only inbox_triage can write source_inferred memory";
+  if (cleanString(input.source) === USER_IMPORT_SOURCE) return userImportMemoryRejection(input);
   if (!isReusableMemoryKind(input.kind)) return "memory kind is not reusable";
   if (!validMemoryKey(input.memoryKey)) return "memory_key must be a stable lowercase identifier";
   if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
@@ -117,6 +120,19 @@ function inboxTriageMemoryRejection(input: ReusableMemoryWrite): string | undefi
   if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
   if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
   if (transientStatusSnapshot(input.content)) return "current Work/Run/Issue status snapshots are not memory";
+  return undefined;
+}
+
+// TD-9 4.3：从别的 agent 的记忆导入，只能是用户逐条选中的；kind 在 7 种 + 三种事实 / 情景 kind 内。
+// memory_key 由导入流程生成（import.<origin>.<12 位 hex>），origin 含下划线，所以不走 validMemoryKey。
+// 不套用"当前状态快照"规则：内容是用户逐条看过的；检索时 retrievableMemoryContent 仍会过滤快照。
+function userImportMemoryRejection(input: ReusableMemoryWrite): string | undefined {
+  if (input.userAuthorized !== true) return "imported memory requires the user to select each item";
+  if (!["", "user_explicit"].includes(cleanString(input.authority))) return "imported memory authority must be user_explicit";
+  if (!isReusableMemoryKind(input.kind) && !USER_IMPORT_EXTRA_KINDS.has(cleanString(input.kind))) return "memory kind is not importable";
+  if (!USER_IMPORT_KEY_PATTERN.test(cleanString(input.memoryKey))) return "imported memory_key must be import.<origin>.<hash>";
+  if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
+  if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
   return undefined;
 }
 
@@ -171,6 +187,8 @@ function normalChatSource(source: string | undefined): boolean {
 }
 
 const INBOX_INFERRED_KEY_PATTERN = /^inbox\.(?:person_fact|project_fact|commitment|episode)\.[a-f0-9]{12}\.[a-f0-9]{16}$/;
+const USER_IMPORT_KEY_PATTERN = /^import\.(?:codex|claude_code)\.[a-f0-9]{12}$/;
+const USER_IMPORT_EXTRA_KINDS = new Set(["person_fact", "project_fact", "episode"]);
 const EXPERIENCE_MEMORY_KINDS = new Set(["debugging_pattern", "resolution"]);
 const LEGACY_REUSABLE_KINDS = new Set([
   "preference", "project_policy", "project_policy_memory", "skill_policy", "source_project_hint"

@@ -5,22 +5,21 @@ import {
   confirmInferredMemory,
   deletePiMemoryItem,
   getPiMemoryItem,
-  listPiMemoryItems,
   listPiMemoryHistory,
   rejectInferredMemory,
   rememberPiMemoryItem,
   updatePiMemoryItem,
-  type PiMemoryItemFilter,
   type PiMemoryItemInput
 } from "../../db/repositories/pi.ts";
 import { applyPiMemoryBatchAction, type PiMemoryBatchAction } from "../../pi/memory/memoryLifecycle.ts";
-import { assertMemoryContentSafe, memoryCategory, reusableMemoryRejection } from "../../pi/memory/memoryPolicy.ts";
+import { assertMemoryContentSafe, reusableMemoryRejection } from "../../pi/memory/memoryPolicy.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { readMemoryDiagnostics } from "./piMemoryDiagnostics.ts";
 import { cleanString } from "../../util/values.ts";
+import { registerPiMemoryPageRoutes, type PiMemoryPageContext } from "./piMemoryPageApi.ts";
 
-type PiMemoryContext = { database: RunnerDatabase };
+type PiMemoryContext = PiMemoryPageContext;
 
 export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext): void {
   router.get("/api/projects/:id/pi/memory-diagnostics", request =>
@@ -36,8 +35,8 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
     setMemoryReflectionEnabled(context.database, projectID, body.enabled);
     return json({ project_id: projectID, enabled: body.enabled });
   });
-  router.get("/api/pi/memory", (request) => json(listPiMemoryItems(context.database, memoryFilter(request))
-    .map((item) => ({ ...item, category: memoryCategory(item.kind) }))));
+  // 列表筛选（TD-4 第 7 节、TD-9 I1）、导出（TD-9 3.4）与导入（TD-9 第 4 节）。
+  registerPiMemoryPageRoutes(router, context);
   router.get("/api/pi/memory/digest", () => retiredReviewQueueResponse());
   router.get("/api/pi/memory/:id/history", (request) => json(listPiMemoryHistory(context.database, memoryID(request))));
   router.post("/api/pi/memory", async (request) => createMemoryResponse(context, request));
@@ -214,35 +213,6 @@ const STRING_FIELDS = [
   "citation_type", "citation_id", "citation_label", "citation_url", "confidence", "memory_key", "last_seen_at"
 ] as const;
 const FLAG_FIELDS = ["pinned", "disabled"] as const;
-
-function memoryFilter(request: Request): PiMemoryItemFilter {
-  const params = new URL(request.url).searchParams;
-  const status = cleanString(params.get("status")).toLowerCase();
-  const statusDisabled = statusParam(status);
-  const authority = cleanString(params.get("authority"));
-  // TD-4 第 7 节：pending_review = 仍生效、尚未被用户确认的推断记忆。
-  return {
-    authority: status === "pending_review" ? authority || "source_inferred" : authority,
-    disabled: statusDisabled ?? disabledParam(params.get("disabled")),
-    layer: cleanString(params.get("layer")),
-    memoryType: cleanString(params.get("memory_type")),
-    scope: cleanString(params.get("scope")),
-    scopeId: cleanString(params.get("scope_id"))
-  };
-}
-
-function statusParam(value: string | null): number | undefined {
-  const text = cleanString(value).toLowerCase();
-  if (text === "active" || text === "pending_review") return 0;
-  if (text === "candidate" || text === "disabled") return 1;
-  return undefined;
-}
-
-function disabledParam(value: string | null): number | undefined {
-  const text = cleanString(value).toLowerCase();
-  if (text === "") return undefined;
-  return text === "1" || text === "true" ? 1 : 0;
-}
 
 function memoryID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);

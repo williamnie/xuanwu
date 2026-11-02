@@ -134,6 +134,35 @@ create table if not exists pi_memory_import_candidates (
 | I4 | 收进来入库 | authority、scope、key 的测试 | I3、TD-4 M1 |
 | I5 | 前端记忆页与导入页（TD-5） | — | I1、I4 |
 
+## 6.1 I1–I4 实现说明（与上文的细化或偏离）
+
+代码：`pi/memory/memoryImportSources.ts`（解析器与读源）、`pi/memory/memoryImport.ts`（候选、扫描、忽略、收进来）、`pi/memory/memoryExport.ts`（筛选与导出）、`http/pi/piMemoryPageApi.ts`（列表、导出、导入路由）、迁移 `104_pi_memory_import_candidates`。
+
+- **列表筛选（I1）**：`category ∈ {fact, episode, procedure}`；`status` 取 `active`（未停用且未过期）、`disabled`、`expired`（未停用但 `expires_at` 已过）、`pending_review`（TD-4，同样排除已过期）；`q` 按空白切词，全部命中正文 / kind / key / 来源标签 / scope_id 才返回。非法的 `category` / `status` 返回 400。
+- **导出（3.4）**：除事实 / 情景 / 程序三节外，kind 推不出层的旧记录放在"其他"一节；`include_disabled=true` 时停用的条目标"已停用"，已过期的标"已过期"。来源：受管记忆写"规则 <id>"，导入的写"导入自 <原文件>"，其余优先 `citation_label`，再 `citation_type:citation_id`，最后 `source_type`。
+- **解析（4.1）**：
+  - Codex `User Profile` 整段一条，映射 `user_preference`；`memory_summary.md` 里不认识的小节按建议处理（`workflow`），`What's in Memory` 不导。
+  - Claude Code 没有或不认识 `type` 的文件归到"笔记"，kind 给 `project_fact`（导入时可改）。
+  - `section` 带上分组名，便于在页面区分：Codex 为 `偏好 · <Task Group>`、`历史任务 · <标题>`；Claude Code 为 `用户画像 · <name>` 等。
+  - `file` 存源文件的绝对路径；读不了的文件和原因随扫描结果返回（`sources[].errors`）。符号链接、目录、大于 1MB 的文件不读；回顾最多 500 个。
+  - 用户目录取 `os.homedir()`（测试经路由上下文 `localSkillHomeDir` 注入，与 TD-8 技能导入共用）；Codex 目录取 `$CODEX_HOME`，未设置时为 `~/.codex`。
+- **秘密拦截（4.2）**：朱雀没有 `redactSensitiveText`；实际采用朱雀 `looksSecret` 的规则，加上玄武记忆写入的 `containsSensitiveMemoryContent`（否则入库时也会被拒）。命中的候选标 `blocked` 并写 `block_reason`；被拦下的候选即使带着改过的正文也不能收，只能改源文件后重新扫描（内容哈希变化，作为新候选出现）。
+- **候选合并（4.2）**：
+  - 同一次扫描里，同来源、同内容（归一化空白后的 sha256）只保留第一条（`memory_summary.md` 常从 `MEMORY.md` 摘抄）。
+  - "已忽略不再出现"按**来源 + 内容哈希**判断，不看文件和段落：内容挪到别的文件后仍保持忽略；收过的同理保持 `imported`。忽略时同来源同哈希的所有行一起标 `ignored`。
+  - 源里已经没有的 `new` / `blocked` 行在扫描时删除；`imported` / `ignored` 行永久保留，作为用户的决定记录。
+  - 已收进来的候选不能再忽略（去记忆页停用或遗忘）。
+- **入库（4.3）**：
+  - `authorized_by = manual_settings`（与 TD-4 确认接口及记忆页其他写入一致），`source_type = import:<origin>`，`source_id = 候选 id`，`citation_type = file`，`citation_id = 原文件绝对路径`，`citation_label = "<Codex|Claude Code> · <section>"`，`layer = long_term`，`confidence = high`。
+  - scope：`project_hint` 等于某个本地玄武项目的 `cwd` 或在其下（取最长匹配）时为 `project`，否则 `global`（`scope_id` 为空）；远程项目（`node://`）不参与匹配。
+  - `memory_key` 用**源文件里的原始内容**的哈希（编辑过正文也不变）；同 key 已有生效记忆时走 `rememberPiMemoryItem` 合并；同 key 已被遗忘或停用时被现有抑制规则拒绝。
+  - `reusableMemoryRejection` 的 `user_import` 分支：要求 `userAuthorized = true`，authority 只能是 `user_explicit`，kind 在 7 种 + `person_fact` / `project_fact` / `episode` 内，key 必须匹配 `import.(codex|claude_code).<12 位 hex>`（`claude_code` 含下划线，不走通用 `validMemoryKey`），低置信度与敏感内容拒绝。**不套用"当前状态快照"规则**：内容由用户逐条看过；检索时 `retrievableMemoryContent` 仍会过滤快照。
+- **接口（第 5 节）**：
+  - `POST /import/scan` 返回 `{ sources, candidates（仅 new）, counts（按状态计数）, server_local }`；`server_local` 表示本次请求是否来自玄武所在机器，供页面在远程访问时提示"读取的是服务器上的目录"（4.4，接口不做本机限制）。
+  - `GET /import/candidates?status=` 返回 `{ candidates, counts }`，`status` 默认 `new`，可取 `new | imported | ignored | blocked`。
+  - `accept` 只接受 `content`、`kind` 两个字段，其他字段返回 400；重复收返回 409，被拦下的返回 400。
+  - 列表路由连同筛选解析一起移入 `piMemoryPageApi.ts`（`piMemoryApi.ts` 原已超过 300 行预算）；路由契约测试补上 TD-4 漏登记的 `confirm` / `reject` 与本次新增路由。
+
 ## 7. 待决
 
 - [ ] 是否也支持导入 Pi（`~/.pi/agent`）的记忆：朱雀没做，先不做。

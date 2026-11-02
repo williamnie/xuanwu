@@ -17,7 +17,7 @@ export const TABLES = words(`
   pi_briefs pi_contact_refs pi_conversations pi_delegations pi_guardian_alerts pi_guardian_decisions pi_guardian_event_inbox
   pi_guardian_watchdog_status pi_heartbeat_controls pi_heartbeat_events pi_heartbeat_runs
   pi_issue_completion_watch_items pi_issue_completion_watches pi_mcp_approval_grants pi_mcp_capabilities
-  pi_mcp_servers pi_memory_history pi_memory_items pi_memory_receipts pi_memory_reflection_cursor
+  pi_mcp_servers pi_memory_history pi_memory_import_candidates pi_memory_items pi_memory_receipts pi_memory_reflection_cursor
   pi_memory_reflection_settings pi_memory_reflections pi_memory_suppressions pi_notification_intents
   pi_notification_preferences pi_persona pi_recovery_attempts pi_reminders pi_reports pi_run_group_items pi_run_groups
   pi_skill_intent_audits pi_soul pi_soul_history project_holds project_pi_policies project_pi_settings projects remote_runs run_attempts
@@ -54,6 +54,7 @@ export const MIGRATIONS = words(`
   090_pi_credential_source 091_hot_path_read_indexes 092_remote_nodes 093_remote_runs
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
   098_source_plugin_delivery 099_inbox_reply_shadow 100_inbox_autonomy_rules 101_pi_reminders 102_pi_soul 103_pi_contact_briefs
+  104_pi_memory_import_candidates
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -124,6 +125,7 @@ export const INDEXES: Record<string, string[]> = {
   pi_reminders: words("idx_pi_reminders_status"),
   pi_contact_refs: words("idx_pi_contact_refs_action"),
   pi_briefs: words("idx_pi_briefs_kind"),
+  pi_memory_import_candidates: words("idx_pi_memory_import_candidates_hash idx_pi_memory_import_candidates_status"),
   external_links: words("idx_external_links_external idx_external_links_issue"),
   pi_approval_requests: words("idx_pi_approval_requests_issue ux_pi_approval_requests_provider_session_approval"),
   pi_guardian_event_inbox: words("ux_pi_guardian_event_source idx_pi_guardian_event_active"),

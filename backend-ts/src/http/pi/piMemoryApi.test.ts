@@ -4,6 +4,7 @@ import { registerDiagnosticsRequireHttpAuthenticationAndCases } from "./piMemory
 import { registerCreatesActiveMemoryAndUpdatesCases } from "./piMemoryApi.cases-creates-active-memory-and-updates.ts";
 import { registerMemoryCategoryCases } from "./piMemoryApi.cases-category.ts";
 import { registerMemoryConfirmRejectCases } from "./piMemoryApi.cases-confirm-reject.ts";
+import { registerMemoryPageImportCases } from "./piMemoryApi.cases-page-import.ts";
 
 const fixture = createTestFixture();
 
@@ -12,4 +13,5 @@ describe("Bun PI reusable memory API", () => {
   registerCreatesActiveMemoryAndUpdatesCases(fixture);
   registerMemoryCategoryCases(fixture);
   registerMemoryConfirmRejectCases(fixture);
+  registerMemoryPageImportCases(fixture);
 });
