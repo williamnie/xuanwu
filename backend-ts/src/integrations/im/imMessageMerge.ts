@@ -1,0 +1,51 @@
+/**
+ * How burst IM messages are presented to the Supervisor.
+ *
+ * People type in bursts: an ask, then a correction, then "also…". Treating
+ * every message as an independent request yields several overlapping turns
+ * and replies. The coordinator folds a burst into one turn; these helpers
+ * phrase it so the agent reads the burst as one evolving request.
+ */
+export type ImBurstMessage = { messageId: string; text: string };
+
+/** Quiet period production channels wait before starting a lane's first turn. */
+export const IM_DEFAULT_MERGE_WINDOW_MS = 1_500;
+
+const MAX_MESSAGE_RUNES = 4_000;
+
+export function mergeImBurstPrompt(messages: ImBurstMessage[]): string {
+  const items = messages.filter((item) => item.text.trim() !== "");
+  if (items.length <= 1) return items[0]?.text.trim() ?? "";
+  return [
+    `The user sent ${items.length} messages in a row in this conversation (oldest first). ` +
+      "Read them as one evolving request: later messages may add to, narrow, correct or cancel earlier ones, " +
+      "and the latest intent wins. Act once on the combined request and reply once, making clear how each message was handled.",
+    ...items.map((item, index) =>
+      `[${index + 1}/${items.length}${index === items.length - 1 ? ", latest" : ""}] message=${item.messageId}\n${clip(item.text)}`)
+  ].join("\n\n");
+}
+
+/** Text injected into a running Supervisor turn for a message that arrived mid-turn. */
+export function imSteerText(message: ImBurstMessage): string {
+  return [
+    `[Follow-up message ${message.messageId} from the same user, sent while you were working on this conversation. ` +
+      "Treat it as part of the current request: it may add to, correct or cancel what you are doing. " +
+      "Adjust before continuing, and cover it in your single final reply.]",
+    clip(message.text)
+  ].join("\n");
+}
+
+function clip(text: string): string {
+  const value = text.trim();
+  return value.length > MAX_MESSAGE_RUNES ? `${value.slice(0, MAX_MESSAGE_RUNES)}…` : value;
+}
+
+/**
+ * Reply for the rare case a conversation stayed busy past the wait budget
+ * (a long Web or scheduled turn). This is not a Supervisor outage.
+ */
+export function imConversationBusyText(presentation: { display_name: string; language: string }): string {
+  return presentation.language === "en-US"
+    ? `${presentation.display_name} is still finishing an earlier task in this conversation. Your message is saved and will be read with the next turn; send a short nudge if it is urgent.`
+    : `${presentation.display_name} 还在处理这个会话里更早的一件事，这条消息已经记下，下一轮会一起看；着急的话再发一句提醒。`;
+}

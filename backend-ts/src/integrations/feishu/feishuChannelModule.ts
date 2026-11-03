@@ -45,8 +45,11 @@ type FeishuChannelModuleOptions = {
   bus?: EventBus;
   config: () => FeishuConnectorConfig;
   database: RunnerDatabase;
+  /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
+  mergeWindowMs?: number;
   /** Assembly-time transport override (tests); production leaves it unset. */
   sender?: FeishuMessageClient;
+  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   runSupervisorConversation?: (input: {
     channelContext: string;
@@ -75,8 +78,10 @@ export function createFeishuChannelModule(options: FeishuChannelModuleOptions): 
     config,
     connector,
     database: options.database,
+    mergeWindowMs: options.mergeWindowMs,
     runConversation: supervisorConversationRunner(options),
-    sender: options.sender
+    sender: options.sender,
+    steerConversation: options.steerSupervisorConversation
   });
   const receiverManager = createFeishuReceiverManager({
     agentBridge,
@@ -181,9 +186,13 @@ export function createFeishuChannelModule(options: FeishuChannelModuleOptions): 
 
 function supervisorConversationRunner(options: FeishuChannelModuleOptions): FeishuConversationRunner | undefined {
   if (!options.runSupervisorConversation) return undefined;
-  return async ({ conversationId, event, prompt, targetIssueId, targetProjectId, targetProjectSource }) => {
+  return async ({ conversationId, event, mergedMessageIds, prompt, targetIssueId, targetProjectId, targetProjectSource }) => {
     const targetProject = targetProjectId ?? "";
-    const projection = buildFeishuConversationPromptProjection(options.database, { conversationId, event });
+    const projection = buildFeishuConversationPromptProjection(options.database, {
+      conversationId,
+      event,
+      excludeMessageIds: mergedMessageIds
+    });
     const result = await options.runSupervisorConversation!({
       channelContext: projection.prompt,
       channelContextProjection: projection,

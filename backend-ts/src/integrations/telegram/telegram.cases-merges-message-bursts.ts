@@ -1,0 +1,121 @@
+import { expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDatabase } from "../../db/database.ts";
+import { createExternalEvent } from "../../db/repositories/externalEvents.ts";
+import { PI_CONVERSATION_BUSY_MESSAGE } from "../../pi/runtime/piConversationBusy.ts";
+import { createTelegramAgentBridge, type TelegramSupervisorConversation } from "./telegramAgentBridge.ts";
+import { buildTelegramConnectorConfig } from "./telegramConfig.ts";
+import { createTelegramChannelConnector } from "./telegramChannelConnector.ts";
+import { normalizeTelegramMessageUpdate } from "./telegramEvents.ts";
+import type { TestFixture } from "./telegram.testFixture.ts";
+
+export function registerMergesMessageBurstsCases(testScope: TestFixture) {
+  const { trackDatabase, roots, tableCount } = testScope;
+
+  async function harness(run: TelegramSupervisorConversation, steer?: (conversationId: string, text: string) => Promise<boolean>) {
+    const root = await mkdtemp(join(tmpdir(), "xuanwu-telegram-burst-"));
+    roots.push(root);
+    const database = await openDatabase({ stateDir: join(root, "state") }).then(trackDatabase);
+    const config = buildTelegramConnectorConfig({
+      telegramAllowedChatIds: "1", telegramAllowedUserIds: "42", telegramBotToken: "fixture"
+    });
+    const sent: Array<{ replyTo?: string; text: string }> = [];
+    const connector = createTelegramChannelConnector({
+      config,
+      database,
+      sender: {
+        answerCallbackQuery: async () => true,
+        editMessageReplyMarkup: async () => true,
+        getMe: async () => ({ id: 9, is_bot: true, username: "runner_bot" }),
+        getUpdates: async () => [],
+        getWebhookInfo: async () => ({ pending_update_count: 0, url: "" }),
+        sendMessage: async (input) => {
+          sent.push({ replyTo: input.replyToMessageId, text: input.text });
+          return { chat: { id: 1, type: "private" }, date: 1, message_id: 900 + sent.length };
+        },
+        setMessageReaction: async () => true
+      }
+    });
+    const bridge = createTelegramAgentBridge({
+      config: () => config, connector, database, runSupervisorConversation: run, steerSupervisorConversation: steer
+    });
+    let messageId = 0;
+    const message = (text: string) => {
+      messageId += 1;
+      const update = {
+        message: { chat: { id: 1, type: "private" as const }, date: 1_700_000_000, from: { id: 42, is_bot: false }, message_id: messageId, text },
+        update_id: 100 + messageId
+      };
+      const normalized = normalizeTelegramMessageUpdate({ bot: { id: 9, is_bot: true, username: "runner_bot" }, config, update });
+      const event = createExternalEvent(database, {
+        content: normalized.prompt,
+        dedupe_key: normalized.envelope.audit.idempotency_key,
+        external_id: normalized.message.message_id,
+        normalized_message: { conversation: { id: "1" }, chat_id: "1" },
+        source: "telegram"
+      });
+      return bridge.handle({ externalEventId: event.id, normalized, update });
+    };
+    return { database, message, sent };
+  }
+
+  test("folds messages sent during a Supervisor turn into one follow-up turn with one reply", async () => {
+    const prompts: Array<{ context: string; prompt: string }> = [];
+    let releaseFirst!: () => void;
+    const firstTurn = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const { database, message, sent } = await harness(async (input) => {
+      prompts.push({ context: input.channelContext, prompt: input.prompt });
+      if (prompts.length === 1) await firstTurn;
+      return { text: `reply ${prompts.length}` };
+    });
+    const first = message("deploy the api");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = message("actually only staging");
+    const third = message("and run the smoke test first");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    releaseFirst();
+    expect((await Promise.all([first, second, third])).map((item) => item.reason))
+      .toEqual(["agent_reply_sent", "merged_into_turn", "agent_reply_sent"]);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]!.prompt).toBe("deploy the api");
+    expect(prompts[1]!.prompt).toContain("2 messages in a row");
+    expect(prompts[1]!.prompt).toContain("actually only staging");
+    expect(prompts[1]!.prompt).toContain("and run the smoke test first");
+    expect(prompts[1]!.context).not.toContain("actually only staging");
+    expect(sent.map((item) => item.text)).toEqual(["reply 1", "reply 2"]);
+    expect(database.sqlite.query<{ count: number }, []>(
+      "select count(*) as count from external_links where external_type='telegram_agent_reply' and relationship='agent_reply'"
+    ).get()?.count).toBe(3);
+  });
+
+  test("steers a mid-turn message into the live Supervisor turn", async () => {
+    const prompts: string[] = [];
+    const steered: string[] = [];
+    let releaseFirst!: () => void;
+    const firstTurn = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const { message, sent } = await harness(async (input) => {
+      prompts.push(input.prompt);
+      await firstTurn;
+      return { text: "one reply" };
+    }, async (_conversationId, text) => { steered.push(text); return true; });
+    const first = message("summarize the open issues");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const second = message("skip the closed ones");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    releaseFirst();
+    expect((await Promise.all([first, second])).map((item) => item.reason)).toEqual(["agent_reply_sent", "merged_into_turn"]);
+    expect(prompts).toEqual(["summarize the open issues"]);
+    expect(steered).toHaveLength(1);
+    expect(steered[0]).toContain("skip the closed ones");
+    expect(sent.map((item) => item.text)).toEqual(["one reply"]);
+  });
+
+  test("a busy conversation is not reported as a Supervisor outage", async () => {
+    const { database, message, sent } = await harness(async () => { throw new Error(PI_CONVERSATION_BUSY_MESSAGE); });
+    expect(await message("hello")).toMatchObject({ replied: true });
+    expect(sent[0]!.text).toContain("下一轮");
+    expect(tableCount(database, "pi_guardian_event_inbox")).toBe(0);
+  });
+}

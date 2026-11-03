@@ -21,7 +21,11 @@ export type Options = {
   config: () => TelegramConnectorConfig;
   connector: ChannelConnector;
   database: RunnerDatabase;
+  /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
+  mergeWindowMs?: number;
   runSupervisorConversation?: TelegramSupervisorConversation;
+  /** Inject a message into the live Supervisor turn of a conversation; true when accepted. */
+  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
 };
 
 export type BridgeInput = Parameters<TelegramInboundHandler>[0];

@@ -15,6 +15,7 @@ import { resolvePiChatToolMode } from "../../pi/runtime/runtimePromptProfile.ts"
 import { type AppLanguage } from "../../i18n/language.ts";
 import { cleanString } from "../../util/values.ts";
 import { activePiRuns, ensureConversationTitle, piConversationResultText } from "./piConversationView.ts";
+import { PI_CONVERSATION_BUSY_MESSAGE } from "../../pi/runtime/piConversationBusy.ts";
 import { conversationAuthorization, imRunnerChatSource, runnerChatSource } from "./piConversationAuthorization.ts";
 import type { PiConversationContext, PiConversationTurn, PiConversationTurnResult } from "./piConversationApi.model.ts";
 import { positiveInteger, requireConversation, conversationOutputLanguage, optionalConversationProject, oneShotProjectSource, requireConversationProject, requireConversationAgent } from "./piConversationApi.createConversationWithRuntime.ts";
@@ -31,7 +32,7 @@ export async function preparePiConversationTurn(
   const targetProjectId = cleanString(body.target_project_id ?? body.targetProjectId);
   const targetIssueId = positiveInteger(trusted.targetIssueId);
   const conversation = requireConversation(context.database, id);
-  if (activePiRuns.has(conversation.id)) throw new HttpError(409, "PI conversation is already running");
+  if (activePiRuns.has(conversation.id)) throw new HttpError(409, PI_CONVERSATION_BUSY_MESSAGE);
   const titledConversation = ensureConversationTitle(context.database, conversation, prompt);
   const review = isReviewConversationIntent(intent);
   const imSource = imRunnerChatSource(trusted.channelContextProjection?.connectorID);
@@ -118,7 +119,9 @@ export async function preparePiConversationTurn(
   }
   const startedAt = activeConversation.updated_at || new Date().toISOString();
   activePiRuns.set(conversation.id, {
+    acceptingSteer: true,
     session: runtime.session,
+    steers: new Set(),
     startedAt,
     text: "",
     turnID,

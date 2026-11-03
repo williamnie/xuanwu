@@ -209,3 +209,10 @@ export function recordLink(db: RunnerDatabase, input: BridgeInput, run: RunResul
 export function stableSelectionId(idempotencyKey: string): string {
   return `tg_${createHash("sha256").update(`telegram-project-selection:${idempotencyKey}`).digest("base64url").slice(0, 22)}`;
 }
+
+/** Messages folded into a replied turn count as answered, so a redelivery does not start another turn. */
+export function recordMergedReplies(db: RunnerDatabase, merged: BridgeInput[], run: RunResult): void {
+  for (const input of merged) {
+    recordLink(db, input, run, `merged:${run.conversationId || run.route.conversationId}`, REPLY_TYPE, "agent_reply");
+  }
+}

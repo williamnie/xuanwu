@@ -144,7 +144,9 @@ export function createFeishuReceiverManager(options: FeishuReceiverManagerOption
         rawPayloadRef: rawRef,
         transport: "websocket"
       });
-      await options.agentBridge?.handle({ event: normalized, ingest: result });
+      // Acknowledge the websocket event once it is durably ingested; the
+      // Supervisor turn runs in its conversation lane.
+      void options.agentBridge?.handle({ event: normalized, ingest: result }).catch(fail);
     } catch (error) {
       fail(error);
       publishFeishuAudit(receiverContext(config), {

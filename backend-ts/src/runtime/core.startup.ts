@@ -36,6 +36,8 @@ import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
+import { isPiConversationBusyError } from "../pi/runtime/piConversationBusy.ts";
+import { IM_DEFAULT_MERGE_WINDOW_MS } from "../integrations/im/imMessageMerge.ts";
 
 export async function startCoreRuntime(args: string[], role: "all" | "core"): Promise<void> {
   installUnhandledRejectionLogger();
@@ -127,8 +129,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   const runSupervisorConversation = async ({ channelContext, channelContextProjection, conversationId, prompt, targetIssueId, targetProjectId, targetProjectSource, title }: {
     channelContext: string; channelContextProjection?: ImConversationPromptProjection; conversationId: string; prompt: string; targetIssueId?: number; targetProjectId: string; targetProjectSource?: string; title: string;
   }) => {
-    const { runPiConversationPrompt } = await import("../http/pi/piConversationApi.ts");
-    const result = await runPiConversationPrompt({ bus, database, providers }, {
+    const { runPiConversationPrompt, waitForPiConversationIdle } = await import("../http/pi/piConversationApi.ts");
+    const run = () => runPiConversationPrompt({ bus, database, providers }, {
       channelContext,
       channelContextProjection,
       clearProjectId: true,
@@ -140,21 +142,38 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
       targetIssueId,
       title
     });
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run();
+    } catch (error) {
+      // A turn started elsewhere (Web, continuation) holds the conversation:
+      // wait for it rather than reporting the Supervisor as unavailable.
+      if (!isPiConversationBusyError(error) || !await waitForPiConversationIdle(conversationId)) throw error;
+      result = await run();
+    }
     return { conversationId: result.conversation_id, targetProjectId, text: result.text };
+  };
+  const steerSupervisorConversation = async (conversationId: string, text: string) => {
+    const { steerActivePiConversation } = await import("../http/pi/piConversationApi.ts");
+    return await steerActivePiConversation(conversationId, text) === "steered";
   };
   const feishuModule = createFeishuChannelModule({
     bus,
     config: () => config.integrations.feishu,
     database,
     providers,
-    runSupervisorConversation
+    mergeWindowMs: IM_DEFAULT_MERGE_WINDOW_MS,
+    runSupervisorConversation,
+    steerSupervisorConversation
   });
   const telegramModule = createTelegramChannelModule({
     bus,
     config: () => config.integrations.telegram,
     database,
     providers,
-    runSupervisorConversation
+    mergeWindowMs: IM_DEFAULT_MERGE_WINDOW_MS,
+    runSupervisorConversation,
+    steerSupervisorConversation
   });
   const imChannels = createBuiltinImChannelRegistry({ feishu: feishuModule.module, telegram: telegramModule.module });
   const releaseUpdateMonitor = createReleaseUpdateMonitor({

@@ -1,3 +1,4 @@
+import { redactSensitiveText } from "../../util/redact.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
@@ -19,7 +20,10 @@ type TelegramChannelModuleOptions = {
   config: () => TelegramConnectorConfig;
   database: RunnerDatabase;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
+  /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
+  mergeWindowMs?: number;
   runSupervisorConversation?: TelegramSupervisorConversation;
+  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
 };
 
 type TelegramChannelModule = ImChannelModuleInternals<TelegramConnectorConfig, TelegramBotClient> & {
@@ -36,13 +40,25 @@ export function createTelegramChannelModule(options: TelegramChannelModuleOption
     config: options.config,
     connector,
     database: options.database,
-    runSupervisorConversation: options.runSupervisorConversation
+    mergeWindowMs: options.mergeWindowMs,
+    runSupervisorConversation: options.runSupervisorConversation,
+    steerSupervisorConversation: options.steerSupervisorConversation
   });
   const receiverManager = createTelegramReceiverManager({
     bus: options.bus,
     client: options.client,
     database: options.database,
-    onMessage: async (input) => { await agentBridge.handle(input); },
+    // The poll loop only ingests and commits the cursor; Supervisor turns run
+    // per conversation so one long turn never blocks other chats.
+    onMessage: async (input) => {
+      void agentBridge.handle(input).catch((error: unknown) => {
+        console.warn(JSON.stringify({
+          action: "telegram_agent_bridge",
+          error: redactSensitiveText(error instanceof Error ? error.message : String(error)),
+          ok: false
+        }));
+      });
+    },
     presentInteractionResult: agentBridge.presentInteractionResult,
     projectSelection: agentBridge.resolveProjectSelection,
     providers: options.providers

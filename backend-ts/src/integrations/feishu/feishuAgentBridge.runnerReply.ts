@@ -1,3 +1,5 @@
+import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
+import { imConversationBusyText, imSteerText, mergeImBurstPrompt } from "../im/imMessageMerge.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import { type FeishuTextMessageResult } from "./feishuClient.ts";
@@ -22,13 +24,29 @@ export function createFeishuAgentBridge(options: FeishuAgentBridgeOptions) {
     acknowledge: (input) => sendAckReaction(options, input),
     alreadyHandled: (input) => alreadyReplied(options.database, input.event),
     dedupeKey: (input) => replyDedupeKey(input.event),
+    laneKey: (_input, prepared) => prepared.route.conversationId,
+    mergeWindowMs: options.mergeWindowMs,
     policy: replyPolicy,
     prepare: (input) => {
       const route = conversationRoute(options, input);
       return { projectContext: projectContextForRoute(options, input, route), route };
     },
-    reply: (input, runner) => sendReply(options, input, cleanString(runner.text), runner, "agent_reply_sent"),
-    run: (input, prepared) => runnerReply(options, input, prepared.route, prepared.projectContext),
+    reply: async (input, runner, merged) => {
+      const result = await sendReply(options, input, cleanString(runner.text), runner, "agent_reply_sent");
+      if (result.replied) {
+        for (const item of merged) {
+          recordReplyLink(options.database, item, runner, { messageId: `merged:${cleanString(runner.conversationId) || fallbackConversationID(input.event)}` });
+        }
+      }
+      return result;
+    },
+    run: (input, prepared, merged) => runnerReply(options, input, prepared.route, prepared.projectContext, merged),
+    steer: async (input, prepared) => {
+      if (!options.steerConversation || prepared.route.isNewCommand) return false;
+      const text = prepared.route.prompt || input.event.text;
+      if (cleanString(text) === "") return false;
+      return options.steerConversation(prepared.route.conversationId, imSteerText({ messageId: input.event.message_id, text }));
+    },
     text: (runner) => runner.text
   });
   return {
@@ -81,7 +99,8 @@ export async function runnerReply(
   options: FeishuAgentBridgeOptions,
   input: FeishuBridgeHandleInput,
   route: FeishuConversationRoute,
-  projectContext: ImProjectContextResult
+  projectContext: ImProjectContextResult,
+  merged: FeishuBridgeHandleInput[] = []
 ): Promise<FeishuRunnerResult> {
   try {
     if (!options.runConversation) {
@@ -91,12 +110,19 @@ export async function runnerReply(
     if (route.isNewCommand && route.prompt === "") {
       return { conversationId: route.conversationId, projectId: "", targetProjectId, text: newConversationText(options.database) };
     }
-    const prompt = route.prompt || input.event.text || "[Feishu attachment message]";
-    const actionTarget = resolveFeishuActionTarget(options.database, input.event);
+    const prompt = mergeImBurstPrompt([
+      ...merged.map((item) => ({ messageId: item.event.message_id, text: item.event.text })),
+      { messageId: input.event.message_id, text: route.prompt || input.event.text }
+    ]) || "[Feishu attachment message]";
+    // The newest message decides the target; older burst messages only fill in a reply-to target it lacks.
+    const actionTarget = [input, ...[...merged].reverse()]
+      .map((item) => resolveFeishuActionTarget(options.database, item.event))
+      .find((item) => item.source !== "none") ?? resolveFeishuActionTarget(options.database, input.event);
     const resolvedTargetProjectID = actionTarget.projectID || targetProjectId;
     const result = await options.runConversation({
       conversationId: route.conversationId,
       event: input.event,
+      mergedMessageIds: merged.map((item) => item.event.message_id),
       projectId: "",
       targetProjectId: resolvedTargetProjectID,
       targetProjectSource: actionTarget.source === "none"
@@ -107,6 +133,9 @@ export async function runnerReply(
     });
     return { ...result, projectId: "", targetProjectId: resolvedTargetProjectID, text: result.text };
   } catch (error) {
+    if (isPiConversationBusyError(error)) {
+      return { conversationId: route.conversationId, text: imConversationBusyText(notificationPresentation(options.database)) };
+    }
     const message = safeError(error);
     ingestPiGuardianEvent(options.database, {
       eventType: "guardian.pi_supervisor.unavailable",
