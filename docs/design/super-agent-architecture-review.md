@@ -1,6 +1,6 @@
 # 对照 DeepSeek Super-agent 的玄武架构评估
 
-- 状态：分析稿（非 canonical；结论需经后续 ADR 落地）
+- 状态：分析稿（非 canonical；结论需经后续 ADR 落地）；2026-11-03 补充第 9 节代码核实结果
 - 日期：2026-11-02
 - 参照：DeepSeek Harness 团队《Super-agent 设计探索：迈向更自主的 Agent 系统》（知乎专栏，2026-10-31）
 - 相关合同：ADR-XW-0001、0088、0092、0098（Proposed）、`docs/design/remote-agent-plan.md`
@@ -36,17 +36,17 @@
 | --- | --- | --- |
 | Router 层 | PI Supervisor：承接 Web/IM 对话，建 Work、派发、审批，自己不改代码 | ✅ 对齐 |
 | Worker 层 | Run/Attempt 交给 Codex/Claude/Pi/Qoder 执行，结果经 Evidence/Handoff 回收，Worker 不直接对外说话 | ✅ 对齐，而且多了完成判定 |
-| Router 批处理 | `integrations/im/imConversationCoordinator.ts`：每条消息一次 PI 调用，`inFlight` 只按消息去重，**不合并积压** | ❌ 缺失 |
+| Router 批处理 | `integrations/im/imConversationCoordinator.ts`：每条消息一次 PI 调用，不合并积压；同一会话忙时直接 409 报错，Telegram 全局串行（见 9.1） | ❌ 缺失，且有用户可见的问题 |
 | 两级过滤 | 对话入口：IM 白名单加 mention 解析（`telegramEvents.ts`、`feishuEvents.ts`），只有"显式请求"一档。Inbox：0098 设计了插件和会话三档（`triage`/`context_only`/`excluded`）作为 fast path，单次结构化分拣作为 slow path | 🟡 Inbox 已设计，对话入口没有"候选"档 |
 | Thread 概念 | IM：`imConversationRouting.ts` 按 thread/chat 映射 PI 会话。GitHub：issue 级评论游标，`/xuanwu answer` 等命令由程序直接落到 issue（`issueHumanBridge.ts`），非命令评论记成 `github_untrusted_supplement` 事件 | 🟡 Thread → PI 会话有了；Thread → Work 只有 GitHub issue 这一条 |
-| 订阅与直通 | IM 回复通知时，`resolveImActionTarget` 用程序解析出 `targetIssueId`，但**仍然进 PI 回合**，没有直投 Run。所有 provider 的 `steerWhileRunning` 都是 `false`（codex/claude/pi/qoder 的 `factory.ts`） | ❌ 缺失，有一半基础 |
+| 订阅与直通 | Xuanwu 自己开的草稿 PR：review、`/xuanwu revise`、CI 失败会由程序直通 `continueRepair`，不经 PI（`issueDelivery.ts`）。通用 git webhook 能建 `git_work` 链接，但没有消费方。IM 回复通知能解析出 `targetIssueId`，但仍进 PI 回合。所有 provider 的 `steerWhileRunning` 都是 `false`（见 9.2） | 🟡 已有一条直通实现，需要抽象推广 |
 | Inline & Spill | ADR-0092：IM 增量投影、bootstrap tools 加 `capability_search`、超预算换 Session、最小 capsule | ✅ 思路一致 |
 | 链式召回 | `memoryRetrieval` 按任务召回记忆；Work/Run/Evidence/Handoff 都有 ID，但 PI 注入时没有系统地内联"下一跳 ID + 摘要" | 🟡 对象图有，召回协议没有 |
 | 投机执行 | 没有 | ❌ 缺失 |
 | 全双工 | PI 建完 Work 后台排队执行，PI 回合不等 Run 完成；Run 有 interrupt/supersede | ✅ 架构层已经是异步的 |
 | 多信道带宽 | IM 发简短通知，Handoff/PR 结构化；但没有按信道写成可测的硬约束 | 🟡 |
 | 存算分离 / BYOM | `xuanwu node`：节点主动连回中心，状态全在中心 DB，节点只执行（`backend-ts/src/nodes/`） | ✅ 已交付，形态几乎一致 |
-| Watchdog | Guardian：`guardianWatchdog*`、失败分类、missed-intent sweep、运维日报，主要盯基础设施卡死（coordinator/outbox/scheduler 等）和失败恢复 | 🟡 有基础设施层；**没有发现用模型判断 Run 是否有实质进展、是否偏离目标的巡检** |
+| Watchdog | Guardian 盯基础设施卡死；Issue Supervisor 调度器对 15 分钟无更新、会话已停、Provider 报错的 Run 做 LLM 恢复决策，并有连续无进展预算（见 9.3） | 🟡 时间型巡检已有；**"活跃但原地打转或偏离目标"没人看** |
 | 安全（8.4） | 中心在用户机器上加内网/Tailscale；Action Gate；外部内容一律当数据（0098 §2.3）；凭据不入上下文 | ✅ 比 Super-agent 保守，这是玄武的优势 |
 
 ## 4. 是否需要升级架构
@@ -140,13 +140,97 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 
 ## 8. 建议的后续步骤
 
-1. 先实施 P0-2（会话合并），改动只在 coordinator 层，同时为 0098 的静默窗提供共用实现。
+1. 先实施 9.1（会话 lane），改动集中在 IM 到 PI 的接缝，同时为 0098 的静默窗提供共用实现。完整顺序见 9.4。
 2. 写 ADR：**事件平面与 Thread 订阅**（覆盖 P0-1、P1-1 和 Thread key 规范），与 0098 阶段 B 一起评审。
 3. 用 0098 的 jsonl-file 回放基线测 P0 两项的 PI 回合数、token 和回复质量，达标后再推进 P1。
 4. P1-2 投机 Work 单独写 ADR，重点是预算、隔离和授权。
 
-## 9. 待确认
+## 9. 核实结果（2026-11-03）
 
-- [ ] 同一 PI 会话在一个回合进行中收到新消息时，现在的具体行为（并发回合、排队还是拒绝）。本文只核对了 coordinator 按消息去重这一层。
-- [ ] GitHub PR 评论和 CI 事件现在是否进入任何 Work 路由（目前只核对了 issue 评论的游标链路，ingress 侧有 `gitEventsApi`、`webhookEventsApi`，后者目前只有 `work.create`）。
-- [ ] Guardian 里是否已有未被检索到的 Run 进展语义判断。
+### 9.1 同一 PI 会话忙时收到新消息：直接报错，不是排队
+
+**现状：**
+
+- `http/pi/piConversationApi.preparePiConversationTurn.ts:34`：`activePiRuns` 里已有该会话时，抛 `HttpError(409, "PI conversation is already running")`。
+- IM 侧（`telegramAgentBridge.runConversation.ts`、`feishuAgentBridge.runnerReply.ts`）捕获异常后做两件事：
+  1. 给用户回一条错误文案（`bridgeErrorText`）；
+  2. 写一条 **severity=urgent** 的 `guardian.pi_supervisor.unavailable` 事件。
+  用户只是连发了两条消息，却会收到报错，Guardian 也会产生一次误报。
+- **消息内容不会丢。** ADR-0092 的游标投影（`imConversationContext.ts`）会在下一回合把游标之后的入站消息带进上下文。但不会有任何机制主动触发"下一回合"，要等用户再发一条。
+- **飞书**：`http/ingress/feishuEventsApi.ts:147` 用 `void agentBridge.handle(...)` 处理，不同会话并发，同一会话撞上 409。
+- **Telegram**：`telegramReceiver.ts:108-110` 在轮询循环里 `await processUpdate`，`processUpdate` 又 `await onMessage`，后者等完整个 PI 回合。所以**所有 Telegram 会话全局串行**：一个会话的长回合会阻塞所有其他会话，同一会话也就不会撞 409。游标在 `onMessage` 之前已经提交，改成异步不影响去重。
+
+**能做的（即 P0-2 的具体方案）：**
+
+1. **每个 PI 会话一条 lane。** 会话忙时新消息不再抛 409，而是登记为"待处理"（只记 external_event id，内容已在 `external_events`）。当前回合结束后，lane 自动发起下一回合，把积压的消息一次性带进去。合并本身由现有游标投影完成，不需要新的内容通道。
+2. **lane 收口在 `runSupervisorConversation` 这一层**（`runtime/core.startup.ts:127`），飞书、Telegram 和以后的 Inbox 共用。Web 入口保留 409 语义，前端照常提示。
+3. **Telegram 改为按会话并发。** 轮询循环只负责入库和提交游标，`onMessage` 交给按会话 key 的 lane 执行，消除跨会话的队头阻塞。
+4. **409 不再算 Supervisor 不可用。** 会话忙是正常状态，不写 urgent 事件。
+5. **回复语义。** 合并回合只回复一次，回复的是最后一条消息（Telegram `reply_to` / 飞书 thread），并在投影里标出本回合合并了哪几条消息。
+6. **测试**：同一会话连发 N 条只产生 ≤2 次回合；两个会话并发互不阻塞；PI 回合失败后 lane 不丢积压；重启后积压消息仍能由下一条消息或启动扫描带出。
+
+### 9.2 GitHub PR 评论与 CI：直通链路已有一条，另一条接上了但没人消费
+
+**已有的直通链路（Xuanwu 自己开的草稿 PR）：** `integrations/github/issueDelivery.ts`，轮询方式：
+
+- 有写权限的人提交 `CHANGES_REQUESTED` review（且绑定当前 head sha），维护者评论 `/xuanwu revise <sha> ...`，或者 CI 失败（非 `report_only` 模式时）；
+- 以上任一情况都会进 `continueRepair`：写 `github.review_followup.v1` issue 事件 → `retryIssue` → `startProjectLoop`。
+
+这就是 Super-agent 意义上的 **Thread → Work 程序直通**：确定性、带权限校验、绑定版本、按 decision_id 幂等，**不经过 PI**。Issue 侧的 `issueHumanBridge.ts` 也一样：`/xuanwu answer|accept|reject` 由程序落到 issue，普通评论记成不可信补充事件。
+
+**断开的链路（通用 git webhook）：** `http/ingress/gitEventsApi.ts` → `integrations/git/gitEvents.ts`：
+
+- push / pull_request / review / check / deployment 事件会入库到 `external_events`；
+- payload 里出现 `xw:work:issues:N` 标记时，会建一条 `external_type="git_work"` 的 `external_links`；
+- 但全仓没有任何代码读取 `git_work` 链接，这些事件**只被记录，不会推动对应的 Work**。
+
+**缺口：**
+
+- 普通 PR 评论（不是 review、也不是 `/xuanwu revise`）不进任何路径；
+- 不是 Xuanwu 开的 PR，或者 IM 话题，都没有订阅关系；
+- 直通只能在 Work 已经 `done`、处于 delivery 阶段时触发 retry；**Run 执行中**到达的反馈没有"下一回合注入"的落点。
+
+**能做的（修正 P0-1）：**
+
+1. **不新造机制，把现有直通抽象出来。** `issueDelivery` 的 `review_cursor` + `continueRepair`、`issueHumanBridge` 的 `comment_cursor`，本质上都是"某个 Thread 订阅了某个 Work"的特例。抽出 `thread_subscriptions` 和统一的 `deliverThreadEventToWork(event, work)`：
+   - Work 已结束且允许修复 → 走现有的 repair/retry；
+   - Work 正在运行 → 写 issue 事件，并进入下一 Attempt/resume 的注入队列；
+   - 无权限或不可信 → 只记成补充事件。
+2. **先接上 `git_work` 链接**：作为第一个使用 `deliverThreadEventToWork` 的消费方，check 失败和 review 走与 `issueDelivery` 相同的权限和幂等规则。
+3. 再把 IM 里"回复某条通知"（`resolveImActionTarget` 已能确定性解析出 issue）接入同一个函数，替代目前"仍然进 PI 回合"的做法。PI 只收到一条摘要，不触发回合。
+
+### 9.3 Run 进展巡检：时间型已有，"忙但没进展"没有
+
+**已有：**
+
+- `runner/piIssueSupervisorScheduler*` 加 `pi/supervisor/issueSupervisorContextSupport.ts`。以下情况会生成诊断候选，交给 Supervisor 做一次带 schema 的 LLM 决策（wait / resume / retry / needs_user / blocked）：
+  - Provider 报错；
+  - Attempt 确定性失败；
+  - Run 未结束但会话已停；
+  - 会话超过 `DEFAULT_STALE_SECONDS = 15 min` 没有更新（`session_no_recent_progress`）。
+- `consecutiveNoProgress` 统计连续无效恢复的次数，用来控制恢复预算。
+- `db/repositories/runProgressSignals.ts:stalledSignal` 给 Run 进度投影提供"超阈值无活动"信号。
+- Guardian（`pi/guardian/guardianWatchdog*`）负责 coordinator、outbox、scheduler、digest 等**基础设施**的卡死检测，不看单个 Run 的进展。
+
+**缺口：** `issueSupervisorContextSupport.ts:78` 定义的 `freshActiveRun`（会话活跃且 15 分钟内有更新）**不会产生任何候选**。所以 Agent 一直在调工具、不停产生事件，但原地打转（反复执行同一条失败命令、来回改同一个文件）或者偏离 Work 目标的情况，在 Run 结束或超出预算之前没人看。这正是 Super-agent 的 Watchdog 用模型盯的那类异常。
+
+**能做的（修正 P2-2）：不新建 Watchdog，而是给现有 Supervisor 加一个诊断候选。**
+
+1. 新增 `session_active_no_progress` 候选，只用确定性规则触发，例如：
+   - Run 活跃超过 N 分钟（可配置）；
+   - 最近窗口内没有新的 diff 或 Evidence；
+   - 同一条命令以相同退出码失败了 ≥K 次；
+   - 工具调用里同一文件被反复读写。
+   这些数据来自 Run 进度投影（ADR-0025）和 herdr/hook 上报的 Bash 命令与退出码。
+2. 命中后复用现有决策调用，在 schema 里加 `off_track`（偏离目标）判断，输入为 Work 目标 + 紧凑时间线；可选动作沿用 wait / resume（带纠偏提示）/ interrupt+needs_user，全部经现有恢复预算和 Gate。
+3. **先 observe-only**：只记决策审计，不执行动作。用历史 Run 回放统计检出率和误报率，达标后再放开动作。
+
+### 9.4 调整后的实施顺序
+
+| 顺序 | 项目 | 理由 |
+| --- | --- | --- |
+| 1 | 9.1 会话 lane + Telegram 按会话并发 + 409 不报 urgent | 修的是用户可见的报错和 Guardian 误报；改动集中在 IM 到 PI 的接缝；也是 0098 静默窗的共用底座 |
+| 2 | 9.2 接上 `git_work` 消费，抽出 `deliverThreadEventToWork` | 已有可复用的直通实现，主要是抽象和补线 |
+| 3 | 9.2 IM 回复通知改走直通 | 依赖第 2 步 |
+| 4 | 9.3 `session_active_no_progress`（observe-only） | 复用 Supervisor 决策链，先拿回放数据 |
+| 5 | P1 候选事件档、投机 Work | 依赖 1～3 步的事件平面
