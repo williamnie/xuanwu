@@ -35,7 +35,7 @@ import { assertInternalCoreAddress } from "../serverRole.ts";
 import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
-import { releasePendingThreadFollowups } from "../domain/work/threadFollowups.ts";
+import { projectsAwaitingThreadRepair, releasePendingThreadFollowups } from "../domain/work/threadFollowups.ts";
 import { observeActiveRunsWithoutProgress } from "../runner/activeRunProgressWatch.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
 import { isPiConversationBusyError } from "../pi/runtime/piConversationBusy.ts";
@@ -244,9 +244,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   // make no progress are observed for later Supervisor review.
   const threadFollowupTimer = setInterval(() => {
     try {
-      for (const projectId of releasePendingThreadFollowups(database)) {
-        startProjectLoop({ bus, database, providers, onError: logProjectLoopError }, projectId);
-      }
+      const projects = new Set([...releasePendingThreadFollowups(database), ...projectsAwaitingThreadRepair(database)]);
+      for (const projectId of projects) startProjectLoop({ bus, database, providers, onError: logProjectLoopError }, projectId);
     } catch (error) {
       console.warn(JSON.stringify({ event: "runner.thread_followup_release_failed", error: safeError(error) }));
     }
