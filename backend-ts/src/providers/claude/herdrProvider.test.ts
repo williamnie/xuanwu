@@ -7,12 +7,12 @@ import { resolveExecutionPolicy } from "../core/policyResolution.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "./executionPolicy.ts";
 import { asProviderId, type ProviderEvent } from "../types.ts";
 import { buildConfig } from "../../config/env.ts";
-import { herdrSocket, inspectHerdr, shellQuote, type HerdrRpc } from "./herdrTransport.ts";
+import { HerdrRequestError, herdrSocket, inspectHerdr, shellQuote, type HerdrRpc } from "./herdrTransport.ts";
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string } = {}) {
+function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string; agentGetErrors?: string[] } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
   let hook: (event: string, data?: Record<string, unknown>) => Promise<any>;
   const calls: Array<{ method: string; params: Record<string, any> }> = [];
@@ -32,6 +32,8 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
       await hook("SessionStart");
       return { type: "ok" };
     }
+    // 模拟 herdr 尚未扫描到刚启动的 claude 进程：按顺序先返回这些错误码。
+    if (method === "agent.get" && opts.agentGetErrors?.length) throw new HerdrRequestError(method, opts.agentGetErrors.shift());
     if (method === "agent.get") return { agent: { agent_status: state, agent_session: { value: session } } }; // 真实 herdr 0.9.5 不为 shell 启动的 claude 返回 interactive_ready
     if (method === "agent.list") return { agents: [] };
     if (method === "agent.prompt") { state = "working"; await hook("UserPromptSubmit"); }
@@ -229,5 +231,21 @@ describe("herdr configuration and dependency detection", () => {
     expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n继续");
     await f.finish();
     expect((await recovering).session?.sessionId).not.toBe(id);
+  });
+
+  test("SessionStart arriving before herdr detects the claude process waits instead of failing the launch", async () => {
+    const f = fixture(2000, { agentGetErrors: ["agent_not_found", "agent_not_found", "agent_not_found"] });
+    await f.provider.createSession(f.input);
+    expect(f.calls.filter((c) => c.method === "agent.get").length).toBeGreaterThan(3);
+    expect(f.calls.filter((c) => c.method === "agent.prompt")).toHaveLength(1);
+    expect(f.calls.some((c) => c.method === "pane.close")).toBe(false);
+    await f.finish();
+    await waitFor(() => f.events.some((e) => e.runEvent?.outcome === "succeeded"));
+  });
+
+  test("other herdr rejections during startup still fail without sending the task", async () => {
+    const f = fixture(2000, { agentGetErrors: ["invalid_request"] });
+    await expect(f.provider.createSession(f.input)).rejects.toThrow("(invalid_request)");
+    expect(f.calls.some((c) => c.method === "agent.prompt")).toBe(false);
   });
 });

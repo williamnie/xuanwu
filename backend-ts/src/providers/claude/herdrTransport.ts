@@ -80,6 +80,20 @@ export function inspectHerdr(config: ProviderRuntimeConfig, deps = probeDependen
   } catch { return fail("herdr 服务未启动或 socket 不可访问。"); }
 }
 
+/**
+ * herdr 明确拒绝的请求。只保留机器可读的错误码（如 agent_not_found）便于诊断与分支处理；
+ * herdr 的 message 可能含终端内容，不进入错误文本。
+ */
+export class HerdrRequestError extends Error {
+  readonly code: string;
+  constructor(readonly method: string, code: unknown) {
+    const safe = typeof code === "string" && /^[a-z0-9_]{1,64}$/.test(code) ? code : "unknown";
+    super(`herdr ${method} rejected the request (${safe})`);
+    this.name = "HerdrRequestError";
+    this.code = safe;
+  }
+}
+
 /** Herdr 是 NDJSON 请求协议，并非 JSON-RPC 2.0。超时结果未知，调用方不得自动重发写操作。 */
 export function herdrRequest(path: string, method: string, params: Record<string, unknown>, timeoutMs = 35_000): Promise<Record<string, any>> {
   return new Promise((resolve, reject) => {
@@ -109,7 +123,7 @@ export function herdrRequest(path: string, method: string, params: Record<string
         try {
           const message = JSON.parse(line);
           if (message.id !== id) continue;
-          if (message.error) return finish(new Error(`herdr ${method} rejected the request`));
+          if (message.error) return finish(new HerdrRequestError(method, message.error.code));
           if (!message.result || typeof message.result !== "object") return finish(new Error("Invalid herdr response"));
           finish(undefined, message.result);
         } catch { finish(new Error("Invalid herdr JSON response")); }

@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inspectHerdr, herdrRequest } from "./herdrTransport.ts";
+import { HerdrRequestError, inspectHerdr, herdrRequest } from "./herdrTransport.ts";
 import { HerdrHooks } from "./herdrHooks.ts";
 
 describe("herdr readiness", () => {
@@ -79,7 +79,14 @@ describe("herdr socket framing", () => {
   });
   test("rejects errors and reports unknown timeout without retrying", async () => {
     await withSocket((id) => JSON.stringify({ id, error: { code: "not_found", message: "private" } }) + "\n", async (path) => {
-      await expect(herdrRequest(path, "agent.prompt", {})).rejects.toThrow("rejected");
+      const error = await herdrRequest(path, "agent.prompt", {}).catch((e) => e);
+      expect(error).toBeInstanceOf(HerdrRequestError);
+      expect(error.code).toBe("not_found");
+      expect(error.message).toBe("herdr agent.prompt rejected the request (not_found)");
+      expect(error.message).not.toContain("private");
+    });
+    await withSocket((id) => JSON.stringify({ id, error: { code: "Weird code; rm -rf", message: "private" } }) + "\n", async (path) => {
+      expect((await herdrRequest(path, "agent.get", {}).catch((e) => e)).code).toBe("unknown");
     });
     await withSocket(() => null, async (path) => {
       await expect(herdrRequest(path, "agent.prompt", {}, 10)).rejects.toThrow("outcome unknown");
