@@ -72,7 +72,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
  Guardian：基础设施 watchdog + 新增的进展语义巡检
 ```
 
-这层改造和 0098 阶段 B 的"chat 级静默窗、单次结构化分拣、context bundle 修正"同属一层，**应当合并设计，避免对话入口和 Inbox 各做一套合并和路由逻辑**（0001 §5 禁止复制平行状态机）。
+这层改造和 0098 阶段 B 的"chat 级静默窗、单次结构化分拣、context bundle 修正"都在事件进入系统的这一层，但服务两条按 0098 §2.3 分开的路径：对话入口（用户本人的指令，走 PI 会话）和 Inbox（第三方消息，永远是数据，走分拣）。两者的合并时机各自实现，共享的是 Work、授权和 Thread 直通，而不是调度器（见第 11 节更正）。
 
 ## 5. 建议新增的部分
 
@@ -89,7 +89,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 ### P0-2 按会话合并 PI 回合
 
 - **问题**：`imConversationCoordinator` 每条消息调一次 PI。用户连发三条，就是三次回合、三次回复。
-- **方案**：每个 PI 会话一条 lane。回合进行中到达的消息进入待办队列，回合结束后**一次性合并**进下一回合（Super-agent 的"推理期间积压即 batch"），不额外引入定时等待。Inbox 侧的静默窗（0098 §2.5-3）是同一机制的另一个参数，共用实现。
+- **方案**：每个 PI 会话一条 lane。回合进行中到达的消息进入待办队列，回合结束后**一次性合并**进下一回合（Super-agent 的"推理期间积压即 batch"），不额外引入定时等待。Inbox 侧的静默窗（0098 §2.5-3）另由持久化调度器实现，不共用（见第 11 节更正）。
 - **验收**：合并后每条消息仍可审计（逐条记 external_events，回合引用这些消息的 ID）；回复对每条消息有明确交代。
 
 ### P1-1 对话入口的"候选事件"档与两级过滤
@@ -140,7 +140,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 
 ## 8. 建议的后续步骤
 
-1. 先实施 9.1（会话 lane），改动集中在 IM 到 PI 的接缝，同时为 0098 的静默窗提供共用实现。完整顺序见 9.4。
+1. 先实施 9.1（会话 lane），改动集中在 IM 到 PI 的接缝。完整顺序见 9.4。
 2. 写 ADR：**事件平面与 Thread 订阅**（覆盖 P0-1、P1-1 和 Thread key 规范），与 0098 阶段 B 一起评审。
 3. 用 0098 的 jsonl-file 回放基线测 P0 两项的 PI 回合数、token 和回复质量，达标后再推进 P1。
 4. P1-2 投机 Work 单独写 ADR，重点是预算、隔离和授权。
@@ -163,7 +163,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 **能做的（即 P0-2 的具体方案）：**
 
 1. **每个 PI 会话一条 lane。** 会话忙时新消息不再抛 409，而是登记为"待处理"（只记 external_event id，内容已在 `external_events`）。当前回合结束后，lane 自动发起下一回合，把积压的消息一次性带进去。合并本身由现有游标投影完成，不需要新的内容通道。
-2. **lane 收口在 `runSupervisorConversation` 这一层**（`runtime/core.startup.ts:127`），飞书、Telegram 和以后的 Inbox 共用。Web 入口保留 409 语义，前端照常提示。
+2. **lane 收口在 `runSupervisorConversation` 这一层**（`runtime/core.startup.ts:127`），飞书、Telegram 等对话入口共用（Inbox 不走这里）。Web 入口保留 409 语义，前端照常提示。
 3. **Telegram 改为按会话并发。** 轮询循环只负责入库和提交游标，`onMessage` 交给按会话 key 的 lane 执行，消除跨会话的队头阻塞。
 4. **409 不再算 Supervisor 不可用。** 会话忙是正常状态，不写 urgent 事件。
 5. **回复语义。** 合并回合只回复一次，回复的是最后一条消息（Telegram `reply_to` / 飞书 thread），并在投影里标出本回合合并了哪几条消息。
@@ -229,7 +229,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 
 | 顺序 | 项目 | 理由 |
 | --- | --- | --- |
-| 1 | 9.1 会话 lane + Telegram 按会话并发 + 409 不报 urgent | 修的是用户可见的报错和 Guardian 误报；改动集中在 IM 到 PI 的接缝；也是 0098 静默窗的共用底座 |
+| 1 | 9.1 会话 lane + Telegram 按会话并发 + 409 不报 urgent | 修的是用户可见的报错和 Guardian 误报；改动集中在 IM 到 PI 的接缝 |
 | 2 | 9.2 接上 `git_work` 消费，抽出 `deliverThreadEventToWork` | 已有可复用的直通实现，主要是抽象和补线 |
 | 3 | 9.2 IM 回复通知改走直通 | 依赖第 2 步 |
 | 4 | 9.3 `session_active_no_progress`（observe-only） | 复用 Supervisor 决策链，先拿回放数据 |
@@ -251,3 +251,20 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 - 第 4 步放开动作之前，需要先用线上 `run.active_no_progress_observed.v1` 数据评估误报率，再决定是否交给 Supervisor 判断"偏离目标"，以及是否允许 interrupt 加纠偏。
 - `issueDelivery` 的草稿 PR 修复链路与 `deliverThreadEventToWork` 合并成一套。
 - P1 候选事件档和投机 Work。
+
+## 11. 更正：对话入口合并与 Inbox 静默窗不共用实现（2026-11-03）
+
+本文早先几处说"会话 lane 可以作为 0098 静默窗的共用底座"，这个说法不对，已在正文中改掉。核对 `docs/adr-0098-technical-designs` 分支后，结论如下：
+
+| | 对话入口（本文第 1 步） | Inbox（ADR-0098 TD-1 S4） |
+| --- | --- | --- |
+| 消息来源 | 用户本人与机器人的对话 | 用户本人账号收到的第三方消息 |
+| 内容地位 | 指令（仍受 Action Gate 约束） | 永远是数据 |
+| 合并方式 | 内存中的会话 lane：PI 回合内插话（steer），注入不了的在下一回合合并，首条消息 1.5 秒静默窗 | 持久化调度器 `pi/inbox/inboxScheduler.ts`：`inbox_chats` 状态机、静默窗与最长等待、失败退避、重启恢复、单会话独占 |
+| 处理者 | PI 会话回合 | 单次结构化分拣 |
+
+两者的要求不同。Inbox 需要持久化、可回放、能补拉；对话入口要的是低延迟和回合内插话。强行共用会让其中一方迁就另一方。0001 §5 禁止的是复制同一份状态机，这里是两种不同的状态，所以不冲突。
+
+两条路径真正应该共用的是下游：Work 账本、来源授权与 Action Gate，以及 `deliverThreadEventToWork`。Inbox 消息建出 issue 后，回到原会话的后续消息也应该走 Thread 直通。
+
+合并注意：联系我指令（TD-6 3.4，如"批准 12"）在对话入口里使用独立 lane（`imLaneKey(..., standalone=true)`），不会被插话进进行中的回合，也不会和连发消息合并。这一处已在分支合并提交 `75e82125` 中处理。
