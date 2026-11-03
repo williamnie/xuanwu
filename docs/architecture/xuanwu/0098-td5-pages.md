@@ -212,6 +212,14 @@ F6 实现说明（2026-11-02）：设置 · 高级 · 记忆改为终端视窗�
 - 样式全部在 `PiMemoryPanel.css`（已在字阶合同内），只用一般档间距令牌（pill 内边距、历史行堆叠文本用 `--space-1`），不使用 2px 微间距，`Global.typescale-contract.json` 没有新增登记。未新增颜色、圆角、字号、阴影、图标或动效。浅深色与断点目检在 Issue #1023。
 - 顺带修复：`utils/projectOptionLabel.test.js` 的节点缓存用例改为手动替换 `Date.now` / `nodesApi.listNodes`（bun test 未实现 node:test 的 `t.mock`），并从真实时间之后开始计时，避免受其他用例留下的缓存影响。
 
+F9 实现说明（2026-11-03）：设置 · 高级 · 技能与工具的技能库按 `skill_kind` 分"01 知识型""02 可执行"两个区块（`frontend/src/pages/SkillLibraryPanel.jsx` 的 `SkillLibrarySections`，纯函数 `pages/skills/skillSectionsModel.js`），导入在 `pages/skills/SkillLocalImportPanel.jsx`，接口 `api/skillLibrary.js` 的 `localImportCandidates` / `localImport` 对应 TD-8 B5 的 `GET|POST /api/pi/skill-library/local-import`。实现补定与偏离：
+
+- **分区**：两个区块共用顶部的作用域、查找与"安装技能"（手动安装的来源可能带 runtime manifest，装好后按 `skill_kind` 自动落到对应区块）；每个区块各有自己的列表与详情，详情只在选中技能所在的区块里显示。没有 `skill_kind` 的旧数据按知识型显示（与后端"manifest 无效即知识型"一致）。现有 `SkillsRuntimePanel` 的运行记录与配置紧接在技能库下方，标"02 · EXECUTABLE · RUNTIME"，作为可执行区块的内置部分；没有把它嵌进技能库的 DOM，避免技能库的表单样式串到运行面板。
+- **导入入口**：只在知识型区块头部，secondary"从本机导入"，在区块内展开（与记忆页导入同一写法，不用抽屉）；打开即扫描，"重新扫描"可再扫。候选逐条展示来源（Claude Code / Codex / Pi / 项目 · Claude Code）、名称、描述、`来源目录/目录名`、文件数与大小、状态 pill（未导入 muted / 有更新 warning / 已导入 success）、manifest 提示、丢弃清单（折叠）与秘密拦截清单（默认展开，error 色）。逐个"导入"/"导入更新"，没有批量；被拦、有问题（如名称无效、同名冲突）或已是最新的禁用并写明原因。导入只发"来源 + 目录名"（项目来源带 `project_id`），范围由后端按来源决定。结果行显示复制 / 丢弃数量与提示，随后刷新技能库并选中导入的技能。远程访问时后端 403，原文显示在导入区块里。
+- **导入的技能**：列表来源显示"直接编写 · 从本机导入"，详情显示源目录与"KIND"事实。不提供"编辑内容 / 更新版本"：inline 的编辑会以只含 SKILL.md 的来源覆盖，丢掉导入的参考文件，所以改为提示"改源文件后到从本机导入里导入更新"。
+- **主色**：技能库里唯一的主色实底仍是页面级"安装技能"；分区与导入的按钮全部 secondary（组件测试断言）。
+- 样式追加在 `SkillLibraryPanel.css`（已在字阶合同内），只用一般档间距令牌，pill 按 5.5 配方用既有 `*-bg` / `*-glow`；`Global.typescale-contract.json` 没有新增登记，未新增颜色、圆角、字号、阴影、图标或动效（图标 `FolderInput` 属 lucide）。组件测试 `pages/skills/SkillSections.test.jsx`。浅深色与断点目检在 Issue #1023。
+
 ## 11. 待决
 
 - [x] 主导航新增项的名称（2026-10-31 定）："消息"，路由 `messages`；以后可调整。

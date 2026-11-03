@@ -43,3 +43,34 @@
   .skill-library-detail { border-left: 0; border-top: 1px solid var(--border-light); padding: var(--space-3) 0 0; }
   .skill-library-heading { align-items: flex-start; }
 }
+/* TD-5 第 7 节：知识型 / 可执行两个区块，1px 细线分隔，不用卡片包裹。 */
+.skill-kind-section { display: grid; gap: var(--space-3); padding-top: var(--space-4); border-top: 1px solid var(--border-color); min-width: 0; }
+.skill-kind-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.skill-kind-head > div { display: grid; gap: var(--space-1); min-width: 0; }
+.skill-kind-head .btn { border-radius: var(--button-radius); min-height: 32px; gap: var(--space-1-5); }
+/* 从本机导入：区块内细线分隔的候选列表。 */
+.skill-import { display: grid; gap: var(--space-2-5); padding: var(--space-3) 0; border-block: 1px solid var(--border-light); min-width: 0; }
+.skill-import-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.skill-import-head .btn { margin-left: auto; border-radius: var(--button-radius); min-height: 32px; gap: var(--space-1-5); }
+.skill-library .skill-import-sources { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.skill-import code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.skill-import-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.skill-import-candidate { display: grid; gap: var(--space-2); padding: var(--space-2-5) 0; border-top: 1px solid var(--border-light); min-width: 0; overflow-wrap: anywhere; }
+.skill-import-candidate:first-child { border-top: 0; }
+.skill-import-candidate-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.skill-import-candidate-head strong { font-size: var(--text-base); }
+/* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
+.skill-import-pill { display: inline-flex; align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-1) var(--space-2); text-transform: uppercase; }
+.skill-import-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.skill-import-pill[data-tone='success'] { background: var(--success-bg); border-color: var(--success-glow); color: var(--success); }
+.skill-library .skill-import-notice { display: flex; align-items: center; gap: var(--space-1-5); color: var(--warning); }
+.skill-import-result { display: grid; gap: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--success); }
+.skill-import-result.is-error { border-left-color: var(--error); }
+.skill-library .skill-import-result.is-error p:first-child { color: var(--error); }
+.skill-import-result p:first-child { display: flex; align-items: center; gap: var(--space-1-5); }
+.skill-import-files ul { list-style: none; margin: var(--space-1-5) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+.skill-import-files li { display: flex; flex-wrap: wrap; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
+.skill-import-files.is-error summary, .skill-import-files.is-error li { color: var(--error); }
+@media (max-width: 760px) {
+  .skill-import-head .btn { margin-left: 0; }
+}

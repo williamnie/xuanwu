@@ -1,9 +1,11 @@
 import { projectOptionLabel } from '../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../store/useProjectNodes.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Download, LoaderCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, Download, FolderInput, LoaderCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { skillLibraryApi } from '../api/skillLibrary.js';
 import { projectsApi } from '../api/projects.js';
+import SkillLocalImportPanel from './skills/SkillLocalImportPanel.jsx';
+import { SKILL_SECTIONS, splitSkillsByKind } from './skills/skillSectionsModel.js';
 import './SkillLibraryPanel.css';
 
 const EMPTY = { installed: [], discovered: [], diagnostics: [] };
@@ -19,6 +21,7 @@ export default function SkillLibraryPanel() {
   const [selectedKey, setSelectedKey] = useState('');
   const [detail, setDetail] = useState(null);
   const [installing, setInstalling] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -81,7 +84,7 @@ export default function SkillLibraryPanel() {
   return (
     <section className="skill-library" aria-label="技能库" aria-busy={Boolean(busy) || loading}>
       <div className="skill-library-heading">
-        <div><h2><BookOpen size={16} aria-hidden="true" /> 技能库</h2><p>安装技能，在对话中按需使用。版本、来源与启用状态统一管理。</p>{library.pi_version && <small>Pi {library.pi_version}</small>}</div>
+        <div><h2><BookOpen size={16} aria-hidden="true" /> 技能库</h2><p>安装技能，在对话中按需使用。分知识型（只读说明）与可执行（带 runtime）两类，版本、来源与启用状态统一管理。</p>{library.pi_version && <small>Pi {library.pi_version}</small>}</div>
         <div className="skill-library-actions">
           <button type="button" className="btn btn-secondary" disabled={Boolean(busy) || loading} onClick={load}><RefreshCw size={14} />刷新</button>
           <button type="button" className="btn" disabled={Boolean(busy)} onClick={() => setInstalling(value => !value)}><Plus size={14} />{installing ? '收起安装' : '安装技能'}</button>
@@ -96,21 +99,54 @@ export default function SkillLibraryPanel() {
       {error && <p className="skill-library-error" role="alert">{error}</p>}
       {(busy || notice) && <p className="skill-library-notice" role="status">{busy ? <><LoaderCircle size={14} className="spin-animation" />正在{busy}…</> : <><Check size={14} />{notice}</>}</p>}
       {installing && <InstallForm projectId={projectId} busy={Boolean(busy)} onInstall={install} />}
-      {loading ? <p className="skill-library-empty" role="status">正在读取技能库…</p> : (
-        <div className="skill-library-grid">
-          <div className="skill-library-list" aria-label="已安装技能">
-            {items.length ? items.map(skill => <button type="button" key={skill.key} aria-current={selectedKey === skill.key} className={selectedKey === skill.key ? 'active' : ''} onClick={() => select(skill.key)} disabled={Boolean(busy)}>
-              <strong>{skill.id}</strong><span>{skill.enabled ? (skill.effective_enabled === false ? '受策略或项目版本限制' : '已启用') : '已停用'} · {skill.scope === 'project' ? '当前项目' : '整个实例'}</span><small>{SOURCE_LABELS[skill.source.kind]}</small>
-            </button>) : <p className="skill-library-empty">{query ? '没有匹配的技能。' : '尚未安装技能。可以从仓库、本地目录或技能说明开始。'}</p>}
-          </div>
-          {selected ? <SkillDetail key={selected.key} detail={detail} skill={selected} busy={Boolean(busy)} onManage={manage} onVerify={() => mutate('验证', () => skillLibraryApi.verify(selected.key), selected.key)} /> : <div className="skill-library-empty">选择技能查看说明、版本和验证结果。项目范围也会显示整个实例共享的技能。</div>}
-        </div>
-      )}
+      <SkillLibrarySections
+        busy={Boolean(busy)}
+        detail={selected ? <SkillDetail key={selected.key} detail={detail} skill={selected} busy={Boolean(busy)} onManage={manage} onVerify={() => mutate('验证', () => skillLibraryApi.verify(selected.key), selected.key)} /> : null}
+        groups={splitSkillsByKind(items)}
+        importPanel={importing ? <SkillLocalImportPanel projectId={projectId} onImported={result => { setNotice(''); return load().then(() => result?.skill?.key && select(result.skill.key)); }} /> : null}
+        importing={importing}
+        loading={loading}
+        onSelect={select}
+        onToggleImport={() => setImporting(value => !value)}
+        query={query}
+        selectedKey={selected?.key || ''}
+      />
       <details className="skill-library-discovered"><summary>已发现的其他技能（{otherSkills.length}）</summary><p>这些目录中的技能可供查询；要在对话中使用，需要安装到技能库或配置项目允许列表。</p>
         <ul>{otherSkills.map(item => <li key={item.id}><strong>{item.name}</strong><span>{item.description}</span><code>{item.source_path}</code></li>)}</ul>
       </details>
     </section>
   );
+}
+
+/** TD-5 第 7 节：技能库分"知识型""可执行"两个区块；知识型区块带"从本机导入"入口。 */
+export function SkillLibrarySections({ busy = false, detail = null, groups, importPanel = null, importing = false, loading = false, onSelect, onToggleImport, query = '', selectedKey = '' }) {
+  return SKILL_SECTIONS.map(section => {
+    const skills = groups[section.kind] || [];
+    const selectedHere = skills.some(skill => skill.key === selectedKey);
+    return (
+      <section aria-label={`${section.title}技能`} className="skill-kind-section" data-kind={section.kind} key={section.kind}>
+        <div className="skill-kind-head">
+          <div>
+            <span className="ds-mono-label">{section.index} · {section.label} · {loading ? '…' : skills.length}</span>
+            <h3>{section.title}</h3>
+            <p>{section.hint}</p>
+          </div>
+          {section.kind === 'knowledge' && <button type="button" className="btn btn-secondary" aria-expanded={importing} disabled={busy} onClick={onToggleImport}><FolderInput size={14} />{importing ? '收起导入' : '从本机导入'}</button>}
+        </div>
+        {section.kind === 'knowledge' && importPanel}
+        {loading ? <p className="skill-library-empty" role="status">正在读取技能库…</p> : (
+          <div className="skill-library-grid">
+            <div className="skill-library-list" aria-label={`已安装的${section.title}技能`}>
+              {skills.length ? skills.map(skill => <button type="button" key={skill.key} aria-current={selectedKey === skill.key} className={selectedKey === skill.key ? 'active' : ''} onClick={() => onSelect(skill.key)} disabled={busy}>
+                <strong>{skill.id}</strong><span>{skill.enabled ? (skill.effective_enabled === false ? '受策略或项目版本限制' : '已启用') : '已停用'} · {skill.scope === 'project' ? '当前项目' : '整个实例'}</span><small>{skill.source?.origin ? `${SOURCE_LABELS[skill.source.kind]} · 从本机导入` : SOURCE_LABELS[skill.source?.kind]}</small>
+              </button>) : <p className="skill-library-empty">{query ? '没有匹配的技能。' : section.kind === 'knowledge' ? '还没有知识型技能。可以从本机 agent 目录导入，或直接编写 SKILL.md。' : '技能库里没有可执行技能。可执行技能需带 runtime manifest，按 ADR-0058 的流程安装；内置的处理技能见下方。'}</p>}
+            </div>
+            {selectedHere && detail ? detail : <div className="skill-library-empty">选择技能查看说明、版本和验证结果。项目范围也会显示整个实例共享的技能。</div>}
+          </div>
+        )}
+      </section>
+    );
+  });
 }
 
 function InstallForm({ projectId, busy, onInstall }) {
@@ -154,15 +190,16 @@ function SkillDetail({ detail, skill, busy, onManage, onVerify }) {
   const [editRevision, setEditRevision] = useState('');
   const verification = detail?.verification;
   return <div className="skill-library-detail">
-    <div><h3>{skill.id}</h3><p>{skill.source.location || '直接编写的技能说明'}</p></div>
-    <dl className="skill-library-facts"><div><dt>STATUS</dt><dd>{skill.enabled ? (skill.effective_enabled === false ? '受策略或项目版本限制' : '已启用') : '已停用'}</dd></div><div><dt>VERSION</dt><dd>{skill.digest.slice(0, 12)}</dd></div><div><dt>SOURCE</dt><dd>{SOURCE_LABELS[skill.source.kind]}</dd></div></dl>
+    <div><h3>{skill.id}</h3><p>{skill.source.origin ? `从本机导入：${skill.source.origin.path}` : skill.source.location || '直接编写的技能说明'}</p></div>
+    <dl className="skill-library-facts"><div><dt>STATUS</dt><dd>{skill.enabled ? (skill.effective_enabled === false ? '受策略或项目版本限制' : '已启用') : '已停用'}</dd></div><div><dt>VERSION</dt><dd>{skill.digest.slice(0, 12)}</dd></div><div><dt>SOURCE</dt><dd>{SOURCE_LABELS[skill.source.kind]}</dd></div><div><dt>KIND</dt><dd>{skill.skill_kind === 'executable' ? '可执行' : '知识型'}</dd></div></dl>
     <div className="skill-library-actions">
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onManage(skill, skill.enabled ? 'disable' : 'enable')}>{skill.enabled ? '停用' : '启用'}</button>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={onVerify}><ShieldCheck size={14} />验证加载</button>
-      {skill.source.kind === 'inline' ? <button type="button" className="btn btn-secondary" disabled={busy || !detail} onClick={() => { setContent(detail.instructions); setEditRevision(skill.revision); setEditing(value => !value); }}>编辑内容</button> : <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onManage(skill, 'update')}>更新版本</button>}
+      {skill.source.origin ? null : skill.source.kind === 'inline' ? <button type="button" className="btn btn-secondary" disabled={busy || !detail} onClick={() => { setContent(detail.instructions); setEditRevision(skill.revision); setEditing(value => !value); }}>编辑内容</button> : <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onManage(skill, 'update')}>更新版本</button>}
       <button type="button" className="btn btn-secondary" disabled={busy || skill.revisions.length < 2} onClick={() => onManage(skill, 'rollback')}>回滚版本</button>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmRemove(value => !value)}>卸载</button>
     </div>
+    {skill.source.origin && <p>从本机导入的技能不在这里编辑：改源目录里的文件后，到"从本机导入"里导入更新（附带的参考文件会一起更新）。</p>}
     {confirmRemove && <div className="skill-library-confirm"><p>卸载 {skill.id} 后，新的对话任务将不再加载它。</p><div className="skill-library-actions"><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onManage(skill, 'uninstall')}>确认卸载</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmRemove(false)}>取消</button></div></div>}
     {editing && <form className="skill-library-form" onSubmit={async event => { event.preventDefault(); const result = await onManage({ ...skill, revision: editRevision }, 'update', { kind: 'inline', content }); if (result) setEditing(false); }}><label><span className="ds-mono-label">SKILL.md</span><textarea rows={12} value={content} onChange={event => setContent(event.target.value)} disabled={busy} required /></label><button type="submit" className="btn btn-secondary" disabled={busy}>保存新版本</button></form>}
     {!detail ? <p role="status">正在读取详情…</p> : <>

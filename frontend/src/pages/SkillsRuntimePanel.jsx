@@ -54,8 +54,9 @@ function PanelHeader({ loading, onRefresh }) {
   return (
     <div className="skills-runtime-head">
       <div>
+        <span className="ds-mono-label">02 · EXECUTABLE · RUNTIME</span>
         <h2><Boxes aria-hidden="true" size={16} /> 技能运行与配置</h2>
-        <p>查看处理技能的运行记录，配置按需使用的可选辅助技能。</p>
+        <p>可执行技能（内置处理技能与可选辅助技能）的运行记录与配置。</p>
       </div>
       <button className="btn btn-secondary" disabled={loading} onClick={onRefresh} type="button">
         <RefreshCw size={15} className={loading ? 'spin-animation' : ''} /> 刷新
