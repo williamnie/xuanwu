@@ -38,7 +38,7 @@ export function registerResumeFollowUpRevalidatesHarmlessCases(testScope: TestFi
   
       await expect(dispatchPiAction({ database: db, providers: { codex: provider } }, action))
         .resolves.toMatchObject({ turn_id: "turn-followup" });
-      expect(provider.calls).toEqual([{ prompt: "continue", sessionId: "thread-308" }]);
+      expect(provider.calls).toEqual([{ prompt: "continue\n\nXuanwu Run ID: issue-308-attempt-1", sessionId: "thread-308" }]);
     });
   
   test("resume follow-up still refuses a changed run or provider turn", async () => {

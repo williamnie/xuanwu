@@ -20,3 +20,25 @@ test('Code Agents panel lists remote node tools read-only beside the hub tools',
   const remote = source.slice(source.indexOf('function RemoteNodeAgents'), source.indexOf('function CodeAgentRow'));
   assert.doesNotMatch(remote, /onToggle|<button/);
 });
+
+test('Claude herdr mode shows local terminals and live remote node terminals', () => {
+  assert.match(source, /agent\.id === 'claude' && agent\.enabled && isHerdrRuntime\(agent\.runtime\) \? <LocalHerdrDetails runtime=\{agent\.runtime\} \/>/);
+  assert.match(source, /agent\.id === 'claude' \? <RemoteClaudeControls mode=\{agent\.mode\}/);
+  // herdr 未就绪原因由醒目提示展示，普通小字不再重复。
+  assert.match(source, /agent\.reason && !\(agent\.id === 'claude' && agent\.mode === 'herdr'\) \? <small>\{agent\.reason\}<\/small>/);
+  assert.match(source, /reason=\{agent\.reason\}/);
+});
+
+test('herdr session header shows the pane and suppresses exported resume commands', () => {
+  const header = readFileSync(new URL('./sessions/SessionTranscriptHeader.jsx', import.meta.url), 'utf8');
+  assert.match(header, /const note = herdrResumeNote\(session\);/);
+  assert.match(header, /Terminal: herdr/);
+});
+
+test('Claude run mode is switched from the page for the hub and for each node, without restarts', () => {
+  assert.match(source, /<ClaudeModeSelector busy=\{busy \|\| !agent\.enabled\} currentMode=\{agent\.runtime\?\.mode\} onSaved=\{onAgents\} save=\{systemApi\.setClaudeMode\} \/>/);
+  const details = readFileSync(new URL('./NativeTerminalDetails.jsx', import.meta.url), 'utf8');
+  assert.match(details, /save=\{next => nodesApi\.setClaudeMode\(nodeId, next\)\}/);
+  const selector = readFileSync(new URL('./ClaudeModeSelector.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(selector, /RestartAction|XUANWU_CLAUDE_MODE/);
+});

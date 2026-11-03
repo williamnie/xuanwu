@@ -62,8 +62,9 @@ export function nodeExecutionHandlers(
         terminal = true;
         if (returned) finish();
       };
-      const runInput = { ...input, cwd, onEvent, prompt: attachments.prompt, ...(attachments.images ? { images: attachments.images } : {}) };
-      void (mode === "recover" ? provider.recover!({ ...runInput, session: session! }) : provider.run(runInput))
+      const { freshSessionPrompt: _fresh, ...baseInput } = input;
+      const runInput = { ...baseInput, cwd, onEvent, prompt: attachments.prompt, ...(attachments.images ? { images: attachments.images } : {}) };
+      void (mode === "recover" ? provider.recover!({ ...runInput, session: session!, ...(attachments.freshSessionPrompt ? { freshSessionPrompt: attachments.freshSessionPrompt } : {}) }) : provider.run(runInput))
         .then((result) => {
           emit({ type: "result", result });
           returned = true;
@@ -129,6 +130,7 @@ export function nodeProviderInfo(providers: Record<string, ExecutorProvider>): N
       session_methods: NODE_PROVIDER_SESSION_METHODS.filter((method) => typeof provider[method] === "function"),
       ready: status?.ready ?? true,
       ...(status?.reason ? { reason: status.reason } : {}),
+      ...(status?.mode ? { mode: status.mode } : {}),
       ...(status?.version ? { version: status.version } : {})
     };
   });

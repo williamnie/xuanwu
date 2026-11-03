@@ -148,6 +148,11 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* Claude 有三种运行方式，说明较长，统一纵向排列，避免窄列挤压标题。 */
+.codex-backend-options.claude-mode-options {
+  grid-template-columns: 1fr;
+}
+
 .codex-backend-option {
   background: var(--bg-primary);
   border: 1px solid var(--border-light);

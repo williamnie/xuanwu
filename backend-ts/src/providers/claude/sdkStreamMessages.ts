@@ -1,3 +1,4 @@
+import { claudeCommandObservation } from "./commandObservation.ts";
 import { redactRegisteredSecrets } from "../../security/redactionRegistry.ts";
 import { normalizedRunEvent, providerRunCost, unknownRunEvent } from "../runEvents.ts";
 import type { ProviderEvent, SessionRef } from "../types.ts";
@@ -32,6 +33,12 @@ export function assistantEvents(
       })];
     }
     if (block.type === "tool_use") {
+      if (block.name === "Bash" && cleanString(block.id)) {
+        (state.commands ??= new Map()).set(cleanString(block.id), {
+          id: cleanString(block.id), type: "commandExecution",
+          command: safeText(objectValue(block.input).command)
+        });
+      }
       return [event({
         command: toolSummary(block),
         method,
@@ -57,6 +64,16 @@ export function toolResultEvents(
   return arrayValue(message.content).flatMap((item) => {
     const block = objectValue(item);
     if (block.type !== "tool_result") return [];
+    const command = state.commands?.get(cleanString(block.tool_use_id));
+    if (command) {
+      state.commands!.delete(cleanString(block.tool_use_id));
+      const item = claudeCommandObservation(command, block, record.tool_use_result);
+      if (item.exitCode !== null) return [event({
+        method: "item/completed", raw: { method: "item/completed", payload: JSON.stringify({ item }) },
+        session: sessionRef(state), command: cleanString(item.command),
+        status: cleanString(item.status), text: cleanString(item.aggregatedOutput), type: "tool_result"
+      })];
+    }
     const session = sessionRef(state);
     return [event({
       method,

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { ClaudeHerdrProvider } from "./herdrProvider.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
@@ -11,7 +12,7 @@ import { herdrSocket, inspectHerdr, shellQuote, type HerdrRpc } from "./herdrTra
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000) {
+function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
   let hook: (event: string, data?: Record<string, unknown>) => Promise<any>;
   const calls: Array<{ method: string; params: Record<string, any> }> = [];
@@ -26,20 +27,23 @@ function fixture(timeoutMs = 2000) {
       const config = readFileSync(join(dirname(settings), "curl.conf"), "utf8");
       url = config.match(/url = "([^"]+)"/)![1];
       token = config.match(/Authorization: Bearer ([^"]+)/)![1];
+      // 模拟 claude --resume 立即退出：SessionStart 永不到达，只触发 SessionEnd。
+      if (opts.resumeExits && command.includes("'--resume'")) { setTimeout(() => void hook("SessionEnd"), 20); return { type: "ok" }; }
       await hook("SessionStart");
       return { type: "ok" };
     }
-    if (method === "agent.get") return { agent: { agent_status: state, interactive_ready: true, agent_session: { value: session } } };
+    if (method === "agent.get") return { agent: { agent_status: state, agent_session: { value: session } } }; // 真实 herdr 0.9.5 不为 shell 启动的 claude 返回 interactive_ready
     if (method === "agent.list") return { agents: [] };
     if (method === "agent.prompt") { state = "working"; await hook("UserPromptSubmit"); }
     return { type: "ok" };
   };
   hook = async (event, data = {}) => {
-    const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ session_id: session, hook_event_name: event, ...data }) });
+    const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ session_id: session, hook_event_name: event, ...(opts.transcript ? { transcript_path: opts.transcript } : {}), ...data }) });
     return { status: response.status, body: await response.json().catch(() => null) };
   };
   const provider = new ClaudeHerdrProvider({ command: "claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "local-cli", timeoutMs }, {
     rpc, probe: () => ({ ready: true, version: "0.9.5", claude: "/usr/bin/claude", curl: Bun.which("curl")!, socket: "/fixture" }), pollMs: 5,
+    sessionInfo: async () => opts.history ? { cwd: process.cwd() } : undefined,
     eventSink: (event) => events.push(event)
   });
   cleanups.push(async () => { session = original || session; await provider.stop(); });
@@ -81,6 +85,22 @@ describe("Claude herdr native terminal", () => {
     await waitFor(() => f.events.filter((e) => e.runEvent?.outcome === "succeeded").length === 2);
   });
 
+  test("turn end reports token usage summed from this turn's transcript lines only", async () => {
+    const transcript = join(mkdtempSync(join(tmpdir(), "herdr-usage-")), "session.jsonl");
+    const line = (id: string, usage: Record<string, number>) => JSON.stringify({ type: "assistant", message: { id, usage } }) + "\n";
+    writeFileSync(transcript, line("old", { input_tokens: 999, output_tokens: 999 }));
+    const f = fixture(2000, { transcript });
+    await f.provider.createSession(f.input);
+    // 同一条消息按内容块拆成多行，取最后一行；另一条消息累加。
+    appendFileSync(transcript, line("m1", { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 1 }));
+    appendFileSync(transcript, line("m1", { input_tokens: 2, cache_read_input_tokens: 100, cache_creation_input_tokens: 10, output_tokens: 5 }));
+    appendFileSync(transcript, '{"type":"user","message":{"content":"x"}}\n' + line("m2", { input_tokens: 3, cache_read_input_tokens: 200, output_tokens: 7 }));
+    await f.finish();
+    await waitFor(() => f.events.some((e) => e.runEvent?.outcome === "succeeded"));
+    const done = f.events.find((e) => e.runEvent?.outcome === "succeeded")!;
+    expect(done.runEvent!.cost!.usage).toMatchObject({ input_tokens: 315, cached_input_tokens: 300, output_tokens: 12, total_tokens: 327 });
+  });
+
   test("busy submission/steer rejected without writing; concurrent requests reserve before awaiting", async () => {
     const f = fixture();
     const session = await f.provider.createSession(f.input);
@@ -101,6 +121,18 @@ describe("Claude herdr native terminal", () => {
     const event = f.events.find((e) => e.runEvent?.kind === "approval_requested")!;
     await f.provider.resolveApproval((event.payload as { id: string }).id, { decision: "deny" });
     expect((await decision).body.hookSpecificOutput.permissionDecision).toBe("deny");
+  });
+
+  test("PostToolUse Bash results are reported as command evidence with exit codes", async () => {
+    const f = fixture();
+    await f.provider.createSession(f.input);
+    await f.hook("PostToolUse", { tool_name: "Bash", tool_use_id: "tool-ok", tool_input: { command: "bun test" }, tool_response: { stdout: "3 pass", stderr: "" } });
+    await f.hook("PostToolUseFailure", { tool_name: "Bash", tool_use_id: "tool-bad", tool_input: { command: "bun run lint" }, error: "Exit code 1\nlint failed" });
+    const items = f.events.filter((e) => e.raw?.method === "item/completed").map((e) => JSON.parse(String(e.raw!.payload)).item);
+    expect(items).toEqual([
+      expect.objectContaining({ id: "tool-ok", type: "commandExecution", command: "bun test", exitCode: 0, aggregatedOutput: "3 pass" }),
+      expect.objectContaining({ id: "tool-bad", command: "bun run lint", exitCode: 1, status: "failed" })
+    ]);
   });
 
   test("wrong session and subagent Stop cannot complete the main turn", async () => {
@@ -153,19 +185,49 @@ describe("Claude herdr native terminal", () => {
 describe("herdr configuration and dependency detection", () => {
   test("explicit opt-in preserves SDK default; unsupported auth rejected", () => {
     expect(buildConfig({ claudeMode: "herdr", claudeAuthMode: "local-cli" }).providers.claude?.mode).toBe("herdr");
-    expect(() => buildConfig({ claudeMode: "herdr", claudeAuthMode: "platform-profile" })).toThrow("local-cli");
+    // 选择 herdr 即使用本机 CLI 登录，不因其他认证配置而无法启动。
+    expect(buildConfig({ claudeMode: "herdr", claudeAuthMode: "platform-profile" }).providers.claude?.authMode).toBe("local-cli");
     expect(buildConfig({}).providers.claude?.mode).toBe("sdk");
   });
   test("missing/unsupported dependencies give user installation instructions", () => {
     const result = inspectHerdr({ command: "/missing/claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "environment", timeoutMs: 1000 });
     expect(result.ready).toBe(false);
-    expect(result.reason).toContain("自行安装");
+    expect(result.reason).toContain("安装 herdr");
     expect(result.reason).toContain("https://herdr.dev/docs/install/");
   });
   test("socket selection and shell escaping do not execute prompt content", () => {
+    expect(herdrSocket({ HOME: "/home/a" })).toBe("/home/a/.config/herdr/sessions/xuanwu/herdr.sock");
     expect(herdrSocket({ HOME: "/home/a", HERDR_SESSION: "tasks" })).toBe("/home/a/.config/herdr/sessions/tasks/herdr.sock");
     expect(herdrSocket({ HERDR_SOCKET_PATH: "/private/herdr.sock" })).toBe("/private/herdr.sock");
     expect(() => herdrSocket({ HERDR_SESSION: "../../tmp" })).toThrow();
     expect(shellQuote("it's $(touch no) `no`")).toBe("'it'\\''s $(touch no) `no`'");
+  });
+
+  test("recovering a session that never existed starts a fresh one with the same id and the full task", async () => {
+    const f = fixture();
+    const id = crypto.randomUUID();
+    const recovering = f.provider.recover({ ...f.input, issueId: 1, projectId: "p", prompt: "再试一次", freshSessionPrompt: "完整任务\n再试一次", session: { provider: "claude", sessionId: id } });
+    await waitFor(() => f.calls.some((c) => c.method === "agent.prompt"));
+    const launch = String(f.calls.find((c) => c.method === "pane.send_input")!.params.text);
+    expect(launch).toContain(`'--session-id' '${id}'`);
+    expect(launch).not.toContain("--resume");
+    expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n再试一次");
+    expect(f.events.some((e) => e.type === "text" && String(e.text).includes("已改为开启新会话"))).toBe(true);
+    await f.finish();
+    expect((await recovering).session?.sessionId).toBe(id);
+  });
+
+  test("a resume that exits before SessionStart (only SessionEnd fires) falls back to a new session id", async () => {
+    const f = fixture(2000, { history: true, resumeExits: true });
+    const id = crypto.randomUUID();
+    const recovering = f.provider.recover({ ...f.input, issueId: 1, projectId: "p", prompt: "继续", freshSessionPrompt: "完整任务\n继续", session: { provider: "claude", sessionId: id } });
+    await waitFor(() => f.calls.some((c) => c.method === "agent.prompt"));
+    const launches = f.calls.filter((c) => c.method === "pane.send_input").map((c) => String(c.params.text));
+    expect(launches[0]).toContain(`'--resume' '${id}'`);
+    expect(launches[1]).toContain("'--session-id'");
+    expect(launches[1]).not.toContain(id);
+    expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n继续");
+    await f.finish();
+    expect((await recovering).session?.sessionId).not.toBe(id);
   });
 });

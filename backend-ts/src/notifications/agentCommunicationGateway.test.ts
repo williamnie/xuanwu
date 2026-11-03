@@ -94,7 +94,7 @@ describe("Agent-first notification communication", () => {
     expect(buildAgentCommunicationPrompt({
       intents: listPiNotificationIntents(db, { issueId: issue.id }),
       now: new Date("2026-07-19T12:00:00.000Z")
-    }, presentation)).toContain("This batch genuinely requires the user. Ask at most one direct question");
+    }, presentation)).toContain("Only ask for a decision that is still outstanding after considering prior Issue exchanges.");
   });
 
   test("accepts schema-valid notification JSON returned only as model thinking", () => {

@@ -22,6 +22,10 @@ export function parseResetTime(value: string, now: Date): string | undefined {
 
 export function naturalRetryTime(value: string, now: Date): string | undefined {
   if (!/(?:try again|retry|reset|rate limit)/i.test(value)) return undefined;
+  const zoned = zonedResetTime(value, now);
+  if (zoned) return zoned;
+  // 限额窗口长度不是剩余等待时间。
+  if (/hit your .*limit/i.test(value)) return undefined;
   const duration = durationMs(value);
   if (duration !== undefined) return iso(now.getTime() + duration);
   return dateAfterMarker(value) ?? undefined;
@@ -147,4 +151,24 @@ function truncate(value: string): string {
 
 function iso(timestamp: number): string | undefined {
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().replace(/\.\d{3}Z$/, "Z") : undefined;
+}
+
+/** Claude 的无日期重置时间按消息发生时的时区解释，包含跨日及夏令时。 */
+function zonedResetTime(value: string, now: Date): string | undefined {
+  const match = value.match(/resets?\s+(\d{1,2}):(\d{2})\s*(am|pm)\s*\(([^)]+)\)/i);
+  if (!match) return undefined;
+  const hour = Number(match[1]), minute = Number(match[2]);
+  if (hour < 1 || hour > 12 || minute > 59) return undefined;
+  try {
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: match[4], hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    });
+    const target = `${String(hour % 12 + (match[3]!.toLowerCase() === "pm" ? 12 : 0)).padStart(2, "0")}:${match[2]}`;
+    const start = Math.ceil(now.getTime() / 60_000) * 60_000;
+    for (let offset = 0; offset <= 26 * 60; offset++) {
+      const candidate = start + offset * 60_000;
+      if (formatter.format(candidate) === target) return new Date(candidate).toISOString();
+    }
+  } catch { /* 无效时区不能猜测恢复时间。 */ }
+  return undefined;
 }

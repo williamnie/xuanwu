@@ -13,6 +13,7 @@ import { dirname } from "node:path";
 import { issueExecutionContext } from "../domain/work/issueExecutionAuthority.ts";
 import { isRemoteProjectCwd } from "../nodes/projectLocation.ts";
 import { NODE_SKILL_ROOT_TOKEN } from "../nodes/protocol.ts";
+import { withThreadFollowupContext } from "../domain/work/threadFollowups.ts";
 
 export function buildIssuePromptForTest(project: Project, issue: Issue, database?: RunnerDatabase): string {
   return buildIssuePrompt(project, issue, database);
@@ -32,7 +33,7 @@ export function withRunnerContext(project: Project, issue: Issue, prompt: string
   return withMcpRequirementContext(
     project,
     issue,
-    withSkillIntentContext(project, issue, withGovernedRetryContext(database, issue, prompt), database)
+    withSkillIntentContext(project, issue, withThreadFollowupContext(database, issue.id, withGovernedRetryContext(database, issue, prompt)), database)
   );
 }
 

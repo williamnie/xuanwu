@@ -222,6 +222,44 @@ function qoderProbe(ready: boolean): QoderRuntimeProbe {
   };
 }
 
+describe("Claude run mode", () => {
+  test("switches Claude to herdr in place, persists it and refuses while Claude is busy", async () => {
+    const root = await mkdtemp(join(tmpdir(), "xuanwu-claude-mode-"));
+    roots.push(root);
+    const stateDir = join(root, "state");
+    const database = await openDatabase({ stateDir }).then(trackDatabase);
+    const config = buildConfig({ stateDir, dbPath: database.path });
+    let busy = false;
+    const created: string[] = [];
+    const registry = createProviderRegistry();
+    registry.registerFactory({
+      manifest: { id: asProviderId("claude"), displayName: "Claude", supportLevel: "preview", transports: ["sdk", "herdr"], capabilities: { issueExecution: true } },
+      parseConfig: (raw) => ({ ...(raw as Record<string, unknown>) }),
+      autoDetect: () => ({ installed: true, ready: true }),
+      create: (raw) => {
+        const mode = String((raw as { mode?: string }).mode);
+        created.push(mode);
+        return { id: "claude", capabilities: ["issue_execution"], run: async () => ({ runId: "r" }), stop: async () => {},
+          runtimeStatus: () => ({ ready: true, mode, version: "", active_sessions: 0, api_key_configured: false,
+            native_terminal: { mode: "herdr", persistent: true, sessions: busy ? [{ session_id: "s", pane_id: "p", cwd: "/", busy: true, adopted: false }] : [] } }) } as never;
+      }
+    });
+    await registry.startConfigured(config.providers);
+    const providers = registry.readyProviders();
+    const router = createDefaultRouter({ config, database, providers, providersRegistry: registry });
+
+    const switched = await request(router, `${BASE_URL}/claude/mode`, "PUT", { mode: "herdr" });
+    expect(switched.status).toBe(200);
+    expect(created).toEqual(["sdk", "herdr"]);
+    expect(config.providers.claude).toMatchObject({ mode: "herdr", authMode: "local-cli" });
+    expect(JSON.parse(await readFile(join(stateDir, "runner-settings.local.json"), "utf8")).providers.claude).toMatchObject({ mode: "herdr" });
+    expect((await request(router, `${BASE_URL}/claude/mode`, "PUT", { mode: "tmux" })).status).toBe(400);
+    busy = true;
+    expect((await request(router, `${BASE_URL}/claude/mode`, "PUT", { mode: "sdk" })).status).toBe(409);
+    expect(created).toEqual(["sdk", "herdr"]);
+  });
+});
+
 function codexFactory(installed: () => boolean): ProviderFactory {
   const provider = {
     id: "codex",

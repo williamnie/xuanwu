@@ -81,7 +81,7 @@ test("spawns Claude stream-json CLI and persists provider runtime/events", async
       "claude", "-p", "--verbose", "--output-format", "stream-json",
       "--permission-mode", "dontAsk", "--allowedTools", "Read,Grep,Glob,LS,Edit,MultiEdit,Write,Bash",
       "--session-id", "sess-1",
-      "--model", "sonnet", "--max-turns", "50", "issue prompt"
+      "--model", "sonnet", "--max-turns", "50", `issue prompt\n\nXuanwu Run ID: issue-${issueId}-attempt-1`
     ]);
     expect(result).toEqual({ runId: `cli:claude:${issueId}`, session: { provider: "claude", sessionId: "sess-1", turnId: "turn-1" } });
     expect(getIssue(db, issueId)).toMatchObject({ status: "in_progress", codex_thread_id: "", codex_turn_id: "" });

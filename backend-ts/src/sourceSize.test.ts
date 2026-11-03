@@ -31,7 +31,6 @@ const retainedLimits: Record<string, number> = {
   "integrations/feishu/feishuReceiver.ts": 309,
   "providers/core/registry.test.ts": 308,
   "providers/core/registry.ts": 308,
-  "providers/claude/herdrProvider.ts": 312,
   "providers/codex/events.ts": 322,
   "providers/pi/rpcTransport.ts": 317
 };

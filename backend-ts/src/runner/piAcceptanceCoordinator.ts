@@ -1,3 +1,4 @@
+import { acceptanceProviderWait } from "./piAcceptanceProviderWait.ts";
 import { reconcileMemoryReflectionEvents } from "../pi/memory/memoryReflectionQueue.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { getIssue, listIssueRuns, listIssues, type Issue } from "../db/repositories/issues.ts";
@@ -105,6 +106,8 @@ async function dispatchIssueAcceptance(
   now: Date
 ): Promise<{ error: string; ok: boolean }> {
   if (activeIssues.has(issue.id)) return { error: "", ok: true };
+  const retryAt = acceptanceProviderWait(input.database, issue.id);
+  if (retryAt && Date.parse(retryAt) > now.getTime()) return { error: "", ok: true };
   activeIssues.add(issue.id);
   let card: CompletionCard | undefined;
   const previous = readPiAcceptanceActivity(input.database, issue.id);
@@ -197,10 +200,13 @@ async function completionSessionInput(
 function dueIssues(db: RunnerDatabase, now: Date, cooldownMs: number): Issue[] {
   return listIssues(db, { status: "in_progress" }).filter((issue) => {
     if (!piOwnedPending(db, issue)) return false;
+    const retryAt = acceptanceProviderWait(db, issue.id);
+    if (retryAt && Date.parse(retryAt) > now.getTime()) return false;
     const activity = readPiAcceptanceActivity(db, issue.id);
     if (!activity) return true;
     if (activity.status === "queued" && activity.source === "human-review-redundant-recovery") return true;
     if (activity.status === "completed") {
+      if (retryAt) return true;
       if (listIssueEvents(db, issue.id, { limit: 1, afterID: activity.event_id,
         types: ["issue.human_review_answered.v1", "issue.pi_acceptance_requested.v1"] }).length > 0) return true;
       const currentCard = readCurrentIssueCompletionCard(db, issue.id);

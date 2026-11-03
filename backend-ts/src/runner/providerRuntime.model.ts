@@ -27,7 +27,7 @@ export type RunnerIssueExecutionInput = Omit<ProviderRunInput, "onEvent"> & {
   issueRunId?: string;
 };
 
-export type RunnerIssueRecoveryInput = RunnerIssueExecutionInput & { session: SessionRef };
+export type RunnerIssueRecoveryInput = RunnerIssueExecutionInput & { session: SessionRef; freshSessionPrompt?: string };
 
 export type ProviderRuntimeStart = {
   issueId: number;

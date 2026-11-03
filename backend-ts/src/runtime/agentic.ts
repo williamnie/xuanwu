@@ -5,6 +5,9 @@ import { bunBuildInfo } from "../buildInfo.ts";
 import { loadConfig } from "../config/env.ts";
 import { openDatabase } from "../db/database.ts";
 import { assertInternalCoreAddress } from "../serverRole.ts";
+import { DEFAULT_CORE_ADDR } from "../config/webGateway.ts";
+import { createAuthTokenManager } from "../http/auth.ts";
+import { installCoreNodeReadProxy } from "../nodes/coreNodeReadProxy.ts";
 import { reconcileStaleManagerCycleConversations } from "../runner/staleSessionReconciler.ts";
 
 export async function startAgenticRuntime(args: string[]): Promise<void> {
@@ -20,6 +23,9 @@ export async function startAgenticRuntime(args: string[]): Promise<void> {
   process.once("SIGINT", stopCodexLogin);
   const reconciliation = reconcileStaleManagerCycleConversations(database);
   const server = await startAgenticServer(config, database);
+  // 节点连接只在 Core：PI 验收读取远程项目代码 / git 时经 Core 转发。
+  const coreTokens = await createAuthTokenManager(config);
+  installCoreNodeReadProxy({ coreAddr: Bun.env.XUANWU_CORE_ADDR?.trim() || DEFAULT_CORE_ADDR, authToken: coreTokens.refresh });
   const stopReflectionWorker = startMemoryReflectionWorker(database);
   installTerminationHandlers(server, database, stopReflectionWorker);
   console.log(JSON.stringify({

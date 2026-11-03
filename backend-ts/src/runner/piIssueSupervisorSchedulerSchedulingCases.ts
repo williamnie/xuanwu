@@ -177,7 +177,7 @@ export function registerPiIssueSupervisorSchedulerSchedulingCases() {
 
     expect(result).toMatchObject({ decisions: 1, failed: 0, signaled: 1 });
     expect(provider.calls).toEqual([{
-      prompt: "Inspect current state and continue safely.",
+      prompt: "Inspect current state and continue safely.\n\nXuanwu Run ID: issue-500-attempt-1",
       sessionId: "thread-500"
     }]);
     expect(listPiActions(db, { issueId: 500 })).toContainEqual(expect.objectContaining({

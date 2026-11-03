@@ -1,3 +1,5 @@
+import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
+import { imConversationBusyText } from "../im/imMessageMerge.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { consumeImProjectSelection } from "../../db/repositories/imProjectSelections.ts";
 import { ingestPiGuardianEvent } from "../../pi/guardian/guardianEventIngest.ts";
@@ -5,6 +7,9 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { resolveImActionTarget } from "../im/imActionTarget.ts";
 import { buildImConversationPromptProjection } from "../im/imConversationContext.ts";
 import { type ImConversationRoute } from "../im/imConversationRouting.ts";
+import { mergeImBurstPrompt } from "../im/imMessageMerge.ts";
+import { deliverImRepliesToWork } from "../im/imThreadDelivery.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
 import { deliverImOutboundNow } from "../im/imOutboundDelivery.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import { createTelegramImOutboundEnvelope } from "./telegramChannelConnector.ts";
@@ -15,7 +20,8 @@ export async function runConversation(
   options: Options,
   input: BridgeInput,
   route: ImConversationRoute,
-  projectContext: ImProjectContextResult
+  projectContext: ImProjectContextResult,
+  merged: BridgeInput[] = []
 ): Promise<RunResult> {
   const resolvedProject = projectContext.status === "resolved" ? projectContext.projectId : "";
   if (route.isNewCommand && route.prompt === "") {
@@ -33,19 +39,34 @@ export async function runConversation(
   }
   try {
     if (!options.runSupervisorConversation) throw new Error("Xuanwu Supervisor conversation provider is unavailable");
-    const replyTo = id(input.update.message?.reply_to_message?.message_id);
-    const target = resolveImActionTarget(options.database, {
+    // The newest message decides the target; older burst messages only fill in a reply-to target it lacks.
+    const target = [input, ...[...merged].reverse()].map((item) => resolveImActionTarget(options.database, {
+      connectorId: "telegram",
+      conversationId: item.normalized.message.conversation.id,
+      repliedMessageId: id(item.update.message?.reply_to_message?.message_id),
+      text: item === input ? route.prompt || item.normalized.prompt : item.normalized.prompt
+    })).find((item) => item.source !== "none") ?? resolveImActionTarget(options.database, {
       connectorId: "telegram",
       conversationId: input.normalized.message.conversation.id,
-      repliedMessageId: replyTo,
+      repliedMessageId: id(input.update.message?.reply_to_message?.message_id),
       text: route.prompt || input.normalized.prompt
     });
-    const targetProjectId = target.projectID || resolvedProject;
+    // Replies to a Work notification are delivered to that Work deterministically;
+    // the Supervisor turn below still answers the user and decides any action.
+    const repliedIssue = deliverImRepliesToWork(options.database, "telegram", [...merged, input].map((item) => ({
+      author: item.normalized.message.sender.id,
+      messageId: item.normalized.message.message_id,
+      repliedMessageIds: [id(item.update.message?.reply_to_message?.message_id)],
+      text: item === input ? route.prompt || item.normalized.prompt : item.normalized.prompt
+    })));
+    const repliedProject = target.source === "none" && repliedIssue > 0 ? getIssue(options.database, repliedIssue)?.project_id ?? "" : "";
+    const targetProjectId = target.projectID || repliedProject || resolvedProject;
     const projection = buildImConversationPromptProjection(options.database, {
         conversation: {
           connectorId: "telegram",
           conversationId: input.normalized.message.conversation.id,
           currentMessageId: input.normalized.message.message_id,
+          excludeMessageIds: merged.map((item) => item.normalized.message.message_id),
           piConversationId: route.conversationId,
           threadId: input.normalized.message.thread?.id ?? ""
         }
@@ -54,10 +75,15 @@ export async function runConversation(
       channelContext: projection.prompt,
       channelContextProjection: projection,
       conversationId: route.conversationId,
-      prompt: route.prompt || input.normalized.prompt || "[Telegram attachment message]",
-      targetIssueId: target.issueID || undefined,
+      prompt: mergeImBurstPrompt([
+        ...merged.map((item) => ({ messageId: item.normalized.message.message_id, text: item.normalized.prompt })),
+        { messageId: input.normalized.message.message_id, text: route.prompt || input.normalized.prompt }
+      ]) || "[Telegram attachment message]",
+      targetIssueId: target.issueID || repliedIssue || undefined,
       targetProjectId,
-      targetProjectSource: target.source === "none" ? projectContext.source : `${target.source}:${target.sourceRef}`,
+      targetProjectSource: target.source !== "none"
+        ? `${target.source}:${target.sourceRef}`
+        : repliedProject ? `replied_work_thread:${repliedIssue}` : projectContext.source,
       title: `Telegram · ${input.normalized.message.conversation.id}`
     });
     return {
@@ -65,10 +91,13 @@ export async function runConversation(
       kind: "reply",
       projectContext,
       route,
-      targetIssueId: target.issueID || undefined,
+      targetIssueId: target.issueID || repliedIssue || undefined,
       targetProjectId: result.targetProjectId ?? targetProjectId
     };
   } catch (error) {
+    if (isPiConversationBusyError(error)) {
+      return { kind: "reply", projectContext, route, text: imConversationBusyText(notificationPresentation(options.database)) };
+    }
     const message = safeError(error);
     ingestPiGuardianEvent(options.database, {
       eventType: "guardian.pi_supervisor.unavailable",

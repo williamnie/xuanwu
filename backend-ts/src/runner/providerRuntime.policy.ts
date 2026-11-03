@@ -122,5 +122,5 @@ export function providerRecoveryInput(
   input: RunnerIssueRecoveryInput,
   onEvent: ProviderRunInput["onEvent"]
 ): ProviderRecoveryInput {
-  return { ...providerInput(input, onEvent), session: input.session };
+  return { ...providerInput(input, onEvent), session: input.session, ...(input.freshSessionPrompt ? { freshSessionPrompt: input.freshSessionPrompt } : {}) };
 }

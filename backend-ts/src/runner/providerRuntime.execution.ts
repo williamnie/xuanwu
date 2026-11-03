@@ -9,6 +9,26 @@ import { providerEventSink, activeAttemptSequence } from "./providerRuntime.even
 import { providerRunErrorEvent } from "./providerRuntime.errors.ts";
 import { resetDebugIssueLogMode } from "./providerRuntime.outcomes.ts";
 import { persistRuntimeResult } from "./providerRuntime.persistence.ts";
+import { getIssue } from "../db/repositories/issues.ts";
+import { getProject } from "../db/repositories/projects.ts";
+import type { RunnerDatabase } from "../db/database.ts";
+import { buildIssuePrompt } from "./projectLoop.prompt.ts";
+import { appendRunPromptMarker } from "../domain/run/runPromptMarker.ts";
+
+/** 原会话无法续跑时给新会话的完整提示：原始任务在前，本次续跑说明在后。 */
+export function recoveryFreshSessionPrompt(db: RunnerDatabase, issueId: number, recoveryPrompt: string): string | undefined {
+  const issue = getIssue(db, issueId);
+  const project = issue && getProject(db, issue.project_id);
+  if (!issue || !project) return undefined;
+  return [
+    buildIssuePrompt(project, issue, db),
+    "",
+    "---",
+    "原 Provider Session 无法续跑，玄武已为你开启新会话；此前会话的上下文不可用，请以工作区现状（git 状态、已有提交）为准。以下是本次续跑说明：",
+    "",
+    recoveryPrompt
+  ].join("\n");
+}
 
 export async function runIssueWithProvider(
   provider: Pick<ExecutorProvider, "capabilities" | "id" | "manifest" | "policyAdapter" | "run" | "runtimeStatus">,
@@ -48,9 +68,9 @@ export async function runIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
   let result: ProviderRunResult;
   try {
-    const prompt = resolvedInput.database ? appendRunMemoryPrompt(
+    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
       resolvedInput.database, input.issueId, activeRunID, input.prompt, "execution"
-    ) : input.prompt;
+    ) : input.prompt, activeRunID);
     result = await provider.run(providerInput({ ...resolvedInput, prompt }, eventSink.push));
   } catch (error) {
     if (!isProviderInterruptedError(error) && !eventSink.hasFailure()) {
@@ -109,10 +129,13 @@ export async function recoverIssueWithProvider(
   const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
   let result: ProviderRunResult;
   try {
-    const prompt = resolvedInput.database ? appendRunMemoryPrompt(
+    const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
       resolvedInput.database, input.issueId, activeRunID, input.prompt, "recovery"
-    ) : input.prompt;
-    result = await provider.recover(providerRecoveryInput({ ...resolvedInput, prompt }, eventSink.push));
+    ) : input.prompt, activeRunID);
+    const fallbackPrompt = resolvedInput.freshSessionPrompt
+      ?? (resolvedInput.database ? recoveryFreshSessionPrompt(resolvedInput.database, input.issueId, prompt) : undefined);
+    const freshSessionPrompt = fallbackPrompt === undefined ? undefined : appendRunPromptMarker(fallbackPrompt, activeRunID);
+    result = await provider.recover(providerRecoveryInput({ ...resolvedInput, prompt, ...(freshSessionPrompt ? { freshSessionPrompt } : {}) }, eventSink.push));
   } catch (error) {
     if (!isProviderInterruptedError(error) && !eventSink.hasFailure()) {
       eventSink.push(providerRunErrorEvent(providerID, error));

@@ -9,6 +9,7 @@ export const PROVIDER = "claude" as const;
 export const RAW_LIMIT = 2_000;
 
 export type ClaudeSdkStreamState = {
+  commands?: Map<string, Record<string, unknown>>;
   completed: boolean;
   interrupted: boolean;
   partialTextSeen: boolean;

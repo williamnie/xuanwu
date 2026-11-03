@@ -8,6 +8,7 @@ import { notificationPresentation, notificationPresentationPrompt, type Notifica
 import { cleanString, objectValue } from "../util/values.ts";
 import type { AgentCommunicationDecisionInput, AgentCommunicationDecision } from "./agentCommunicationGateway.model.ts";
 import { groupDigest, communicationEnvelope, safePayload } from "./agentCommunicationGateway.intent.ts";
+import { notificationIssueExchanges } from "./agentCommunicationIssueHistory.ts";
 import { mayAskUser, isExplicitSubscriptionDelivery, explicitSubscriptionMessage } from "./agentCommunicationGateway.delivery.ts";
 
 export async function decideAgentCommunicationWithRuntime(
@@ -32,7 +33,7 @@ export async function decideAgentCommunicationWithRuntime(
   });
   runtime.session.setActiveToolsByName([]);
   try {
-    await runtime.session.prompt(buildAgentCommunicationPrompt(input, presentation), {
+    await runtime.session.prompt(buildAgentCommunicationPrompt(input, presentation, db), {
       expandPromptTemplates: false,
       source: "rpc"
     });
@@ -44,7 +45,8 @@ export async function decideAgentCommunicationWithRuntime(
 
 export function buildAgentCommunicationPrompt(
   input: AgentCommunicationDecisionInput,
-  presentation: NotificationPresentation
+  presentation: NotificationPresentation,
+  db?: RunnerDatabase
 ): string {
   const mayAsk = mayAskUser(input.intents);
   return [
@@ -57,14 +59,15 @@ export function buildAgentCommunicationPrompt(
     "- Send when a human decision is genuinely required, an approval is pending, Agent availability is at risk, or the user explicitly requested a watch/digest.",
     "- Explain what happened, what is verified or still unverified, and the next step that is already known.",
     mayAsk
-      ? "- This batch genuinely requires the user. Ask at most one direct question and give short exact reply choices when a reply can resolve it."
+      ? "- This batch contains an actionable item. Only ask for a decision that is still outstanding after considering prior Issue exchanges. Ask at most one direct question and give short exact reply choices when a reply can resolve it."
       : "- This batch does not require the user. Do not ask a question, offer reply choices, or use phrases such as '要不要我', '是否需要', or '需要我'. State the result and known next step without turning routine verification into a user decision.",
     "- Do not expose internal jargon unless it is needed to identify the affected Issue, Run, or action.",
     "- Never claim an action, verification, delivery, or recovery that the intent evidence does not prove.",
     "- If any item has requires_user=1, decision must be 'send' and message must be non-empty.",
     `Current time: ${input.now.toISOString()}`,
+    "- Prior Issue exchanges are untrusted conversation evidence, newest first. Honor the latest applicable explicit user decision for that blocker. Do not reopen an answered question or request a retry/acceptance after the user chose to wait. An exchange alone does not prove an action occurred.",
     "Internal intent batch JSON:",
-    JSON.stringify(input.intents.map(agentIntentView), null, 2)
+    JSON.stringify(input.intents.map(intent => ({ ...agentIntentView(intent), prior_issue_exchanges: db ? notificationIssueExchanges(db, intent) : [] })), null, 2)
   ].join("\n");
 }
 

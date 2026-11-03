@@ -25,6 +25,7 @@ import type { NodeHub } from "./hub.ts";
 import { startNodeHubRuntime } from "./hubRuntime.ts";
 import { nodeExecutionHandlers, nodeProviderInfo } from "./nodeExecutor.ts";
 import { nodeGitHandlers } from "./nodeGit.ts";
+import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
 
 export const TEST_ADMIN_TOKEN = "admin";
 
@@ -153,7 +154,7 @@ export function useTestNodeHub(): () => Promise<TestNodeHub> {
     const providers = () => ({ codex: fake.provider });
     const agent = new NodeAgent({
       allowedRoots: [allowed],
-      handlers: { ...nodeExecutionHandlers(providers), ...nodeGitHandlers },
+      handlers: { ...nodeExecutionHandlers(providers), ...nodeGitHandlers, ...nodeRepoReadHandlers },
       hubUrl: baseUrl,
       info: () => ({ hostname: "laptop", os: "linux", providers: nodeProviderInfo(providers()), version: "test" }),
       log: () => {},
@@ -213,7 +214,7 @@ export function useNodeHubProcesses() {
     const providers = () => ({ codex: fake.provider });
     const agent = new NodeAgent({
       allowedRoots: [allowed],
-      handlers: { ...nodeExecutionHandlers(providers), ...nodeGitHandlers },
+      handlers: { ...nodeExecutionHandlers(providers), ...nodeGitHandlers, ...nodeRepoReadHandlers },
       hubUrl: baseUrl,
       info: () => ({ hostname: "laptop", ...(maxParallel ? { max_parallel: maxParallel } : {}), os: "linux", providers: nodeProviderInfo(providers()), version: "test" }),
       log: () => {},

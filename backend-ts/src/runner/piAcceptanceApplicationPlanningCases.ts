@@ -54,10 +54,23 @@ export function registerPiAcceptanceApplicationPlanningCases() {
     expect(readIssueDecisionProjection(db, issue.id)).toMatchObject({
       owner: "human",
       phase: "human_review",
-      request: { kind: "decision" }
+      // 执行者已报完成、PI 无法核验：人工可直接接受当前交付（#996）。
+      request: { kind: "acceptance" }
     });
     expect(published).toContainEqual(expect.objectContaining({ type: "pi.needs_user" }));
     expect(continuationStreaks(db, issue.id)).toEqual([1, 2, 3]);
+
+    const request = readIssueDecisionProjection(db, issue.id).request!;
+    await reviewHumanIssue(db, issue.id, {
+      action: "accept", comment: "人工核验通过", review_request_id: request.id, review_revision: request.revision
+    });
+    const afterHuman = await applyPiAcceptanceDecision(
+      runtime,
+      await buildIssueCompletionCard(db, issue.id),
+      decision("continue_same_session", "仍无法独立核验。", undefined, false)
+    );
+    expect(afterHuman.status).toBe("done");
+    expect(provider.inputs).toHaveLength(2);
   });
 
   test("resets the no-progress streak when PI observes meaningful progress", async () => {

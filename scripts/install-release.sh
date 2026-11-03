@@ -551,6 +551,8 @@ PLIST
     <string>$(xml_escape "$STATE_DIR/pi-coding-agent")</string>
     <key>XUANWU_MANAGED_EXECUTION</key>
     <string>1</string>
+    <key>XUANWU_CORE_ADDR</key>
+    <string>$(xml_escape "$CORE_ADDR")</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -830,6 +832,7 @@ Environment=HOME=$HOME
 Environment=PATH=$PATH_VALUE
 Environment=PI_PACKAGE_DIR=$STATE_DIR/pi-coding-agent
 Environment=XUANWU_MANAGED_EXECUTION=1
+Environment=XUANWU_CORE_ADDR=$CORE_ADDR
 ExecStart=$BIN_PATH serve --role agentic --addr $AGENTIC_ADDR --state-dir $STATE_DIR --db $DB_PATH$(auth_token_file_systemd_args)
 Restart=always
 RestartSec=2

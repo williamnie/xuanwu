@@ -10,6 +10,8 @@ import {
   type RepoSearchInput,
   type RepoTreeInput
 } from "./repoReadActions.ts";
+import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
+import { readRemoteRepo } from "../../nodes/remoteRepoRead.ts";
 
 export type PiRepoReadActionLayer = {
   readRepoExcerpt(input: RepoReadExcerptInput): unknown;
@@ -30,24 +32,35 @@ export function createPiRepoReadActions(db: RunnerDatabase, context: RepoActionC
         start_line: input.start_line
       }),
       projectID: context.project?.id ?? "",
-      execute: () => readRepoExcerpt(requireProject(context), input),
+      execute: () => readLocalOrRemote(context, "excerpt", input, readRepoExcerpt),
       resultForAudit: summarizeRepoToolResult
     }),
     readRepoTree: (input) => executeSafePiAction(db, context, {
       actionType: "repo.tree",
       payload: cleanPayload({ max_depth: input.max_depth, max_entries: input.max_entries, path: input.path }),
       projectID: context.project?.id ?? "",
-      execute: () => readRepoTree(requireProject(context), input),
+      execute: () => readLocalOrRemote(context, "tree", input, readRepoTree),
       resultForAudit: summarizeRepoToolResult
     }),
     searchRepo: (input) => executeSafePiAction(db, context, {
       actionType: "repo.search",
       payload: cleanPayload({ max_results: input.max_results, path: input.path, query: input.query }),
       projectID: context.project?.id ?? "",
-      execute: () => searchRepo(requireProject(context), input),
+      execute: () => readLocalOrRemote(context, "search", input, searchRepo),
       resultForAudit: summarizeRepoToolResult
     })
   };
+}
+
+// 远程项目的 cwd 是 node://，中心本机读不到；改由所在节点执行同一套有界只读扫描。
+function readLocalOrRemote<T extends object>(
+  context: RepoActionContext,
+  method: "excerpt" | "search" | "tree",
+  input: T,
+  local: (project: Project, input: T) => unknown
+): unknown {
+  const project = requireProject(context);
+  return isRemoteProjectCwd(project.cwd) ? readRemoteRepo(project.cwd, method, input) : local(project, input);
 }
 
 function requireProject(context: RepoActionContext): Project {

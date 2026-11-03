@@ -39,7 +39,7 @@ export function claudeManifest(): ExecutorProviderManifest {
         { kind: "enum", key: "mode", label: "Transport", options: [
           { value: "sdk", label: "SDK" },
           { value: "cli-fallback", label: "CLI fallback" },
-          { value: "herdr", label: "herdr 原生终端（需自行安装并启动 herdr）" }
+          { value: "herdr", label: "herdr 原生终端（herdr 服务由玄武自动启动）" }
         ] },
         { kind: "enum", key: "auth_mode", label: "Auth source", options: [
           { value: "local-cli", label: "本地 CLI 登录" },
@@ -53,6 +53,8 @@ export function claudeManifest(): ExecutorProviderManifest {
 
 type ClaudeFactoryOptions = {
   eventSink?: (event: ProviderEvent) => void;
+  /** herdr 终端台账目录；中心与节点各用自己的 stateDir，使服务重启后接回原生终端。 */
+  stateDir?: string;
 };
 
 export function claudeFactory(options: ClaudeFactoryOptions = {}): ProviderFactory {
@@ -71,7 +73,7 @@ export function claudeFactory(options: ClaudeFactoryOptions = {}): ProviderFacto
     },
     create: (config: RegistryProviderConfig) => {
       const instance: ExecutorProvider = config.mode === "herdr"
-        ? new ClaudeHerdrProvider(config as ProviderRuntimeConfig, options)
+        ? new ClaudeHerdrProvider(config as ProviderRuntimeConfig, { eventSink: options.eventSink, stateDir: options.stateDir })
         : createClaudeExecutorProvider(config as ProviderRuntimeConfig, options.eventSink);
       return Object.assign(instance, { manifest, policyAdapter: claudeExecutionPolicyAdapter }) as RegisteredProvider;
     }

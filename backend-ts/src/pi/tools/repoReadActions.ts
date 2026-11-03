@@ -61,7 +61,7 @@ export type SearchState = {
   results: unknown[]; skipped: Array<{ path: string; reason: string }>; truncated: boolean;
 };
 
-export function readRepoExcerpt(project: Project, input: RepoReadExcerptInput) {
+export function readRepoExcerpt(project: Pick<Project, "cwd">, input: RepoReadExcerptInput) {
   const target = resolveRepoTarget(project.cwd, input.path);
   const maxBytes = byteLimit(input.max_bytes);
   let start = boundedInteger(input.start_line, 1, Number.MAX_SAFE_INTEGER, 1);
@@ -116,7 +116,7 @@ export function excerptSourceLines(lines: string[], excerpt: string, redacted: s
   return lines.length;
 }
 
-export function searchRepo(project: Project, input: RepoSearchInput) {
+export function searchRepo(project: Pick<Project, "cwd">, input: RepoSearchInput) {
   const query = cleanQuery(input.query);
   const base = resolveRepoTarget(project.cwd, input.path || ".");
   const deadline = Date.now() + SEARCH_TIMEOUT_MS;
@@ -133,7 +133,7 @@ export function searchRepo(project: Project, input: RepoSearchInput) {
   return { query, results: state.results, skipped: state.skipped, source: "repo_search", truncated: state.truncated };
 }
 
-export function readRepoTree(project: Project, input: RepoTreeInput = {}) {
+export function readRepoTree(project: Pick<Project, "cwd">, input: RepoTreeInput = {}) {
   const root = resolveRepoTarget(project.cwd, input.path || ".");
   const state = {
     entries: 0,

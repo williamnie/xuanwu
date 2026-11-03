@@ -24,7 +24,11 @@ export type Options = {
   /** TD-6 3.4：联系我渠道的文本指令，交给 Pi 之前先试 */
   contactCommand?: ContactCommandHandler;
   database: RunnerDatabase;
+  /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
+  mergeWindowMs?: number;
   runSupervisorConversation?: TelegramSupervisorConversation;
+  /** Inject a message into the live Supervisor turn of a conversation; true when accepted. */
+  steerSupervisorConversation?: (conversationId: string, text: string) => Promise<boolean>;
 };
 
 export type BridgeInput = Parameters<TelegramInboundHandler>[0];

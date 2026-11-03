@@ -11,7 +11,11 @@ import { cleanString } from "../../util/values.ts";
 export const PI_TURN_HEARTBEAT_MS = 15_000;
 
 type ActivePiRun = {
+  /** False once the turn has absorbed its last queued message; later steers must wait for the next turn. */
+  acceptingSteer: boolean;
   session: PiRuntimeSession["session"];
+  /** Steers still running the session's input handlers; the turn waits for them before closing. */
+  steers: Set<Promise<unknown>>;
   startedAt: string;
   text: string;
   turnID: string;

@@ -43,6 +43,7 @@ export function loadConfig(argv = Bun.argv.slice(2), env: Env = Bun.env): Runner
     codexAppCommand: localCodex.appCommand ?? baseOverrides.codexAppCommand,
     codexEnabled: localCodex.enabled ?? baseOverrides.codexEnabled,
     claudeEnabled: localClaude.enabled ?? baseOverrides.claudeEnabled,
+    claudeMode: localClaude.mode ?? baseOverrides.claudeMode,
     piCommand: localPi.command ?? baseOverrides.piCommand,
     piCwd: localPi.cwd ?? baseOverrides.piCwd,
     piEnabled: localPi.enabled ?? baseOverrides.piEnabled,

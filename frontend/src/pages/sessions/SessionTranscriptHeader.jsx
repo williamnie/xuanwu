@@ -5,13 +5,19 @@ import { buildSessionResumeCommand, markdownFilenameForSession, sessionToMarkdow
 import { message as toast } from '../../store/toastStore';
 import { ExternalLink } from 'lucide-react';
 import { CreateSessionIssueButton, SessionInfoPopover } from './SessionInfoPanel';
+import { herdrResumeNote, sessionNativeTerminal } from '../nativeTerminalModel.js';
 
 export function SessionTranscriptHeader({ session, project, running, working, pendingApproval, navigateTo }) {
   const provider = providerLabel(session?.provider);
   const providerSessionId = session?.provider_session_id || session?.sessionId || session?.id || '';
   const codexAppUrl = useMemo(() => codexAppThreadUrl(session), [session]);
-  const resume = useMemo(() => buildSessionResumeCommand(session), [session]);
+  // herdr 终端仍在运行时不导出 resume 命令，避免与原生终端双写同一会话。
+  const resume = useMemo(() => {
+    const note = herdrResumeNote(session);
+    return note ? { action: 'runner', command: '', note } : buildSessionResumeCommand(session);
+  }, [session]);
   const model = session?.model || '';
+  const native = useMemo(() => sessionNativeTerminal(session), [session]);
   const copyResumeCommand = useCallback(async () => {
     if (!resume.command) {
       toast.warning(resume.note);
@@ -54,6 +60,11 @@ export function SessionTranscriptHeader({ session, project, running, working, pe
         <div className="session-runtime-meta">
           <span>Coding tool: {provider}</span>
           <code title={providerSessionId}>{providerSessionId}</code>
+          {native ? (
+            <span title={native.hint}>
+              Terminal: herdr{native.live ? <> · pane <code>{native.pane}</code></> : ' · 已关闭'}{native.adopted ? ' · 重启后接回' : ''}
+            </span>
+          ) : null}
         </div>
         <RuntimeStatusPill running={working} pendingApproval={pendingApproval} />
         <div className="session-runtime-actions">

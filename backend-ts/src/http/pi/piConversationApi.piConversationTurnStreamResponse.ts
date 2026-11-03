@@ -11,6 +11,7 @@ import type { Router } from "../router.ts";
 import { type ImConversationPromptProjection } from "../../integrations/im/imConversationContext.ts";
 import { cleanString } from "../../util/values.ts";
 import { PI_TURN_HEARTBEAT_MS, activePiRuns, lastAssistantErrorMessage, recordActivePiTurnEvent } from "./piConversationView.ts";
+import { MAX_LATE_STEER_ROUNDS } from "./piConversationSteer.ts";
 import type { PiConversationContext, PiConversationTurnResult, PiConversationTurn } from "./piConversationApi.model.ts";
 import { piConversationListResponse, piConversationCreateResponse, piConversationResponse, parseObjectBody, pathPart, writeResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER } from "./piConversationApi.createConversationWithRuntime.ts";
 import { preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.preparePiConversationTurn.ts";
@@ -85,6 +86,7 @@ export async function executePiConversationTurn(
       },
       source: "rpc"
     });
+    await absorbLateSteers(conversation.id, runtime.session);
     return piConversationTurnResult(turn);
   } finally {
     if (turn.contextReservation && !contextPresented) {
@@ -94,13 +96,42 @@ export async function executePiConversationTurn(
       const latestConversation = getPiConversation(context.database, conversation.id) ?? conversation;
       persistPiSessionIndex(context.database, touchPiConversation(context.database, latestConversation));
     } finally {
-      if (activePiRuns.get(conversation.id)?.session === runtime.session) activePiRuns.delete(conversation.id);
+      const active = activePiRuns.get(conversation.id);
+      if (active?.session === runtime.session) {
+        active.acceptingSteer = false;
+        activePiRuns.delete(conversation.id);
+      }
       try {
         unsubscribe();
       } finally {
         runtime.dispose();
       }
     }
+  }
+}
+
+/**
+ * Messages steered after the agent's last model call are still queued when
+ * `prompt()` resolves. Deliver them inside the same turn so the turn's reply
+ * covers every message it accepted, then stop accepting new steers.
+ */
+export async function absorbLateSteers(conversationID: string, session: PiConversationTurn["runtime"]["session"]): Promise<void> {
+  const active = activePiRuns.get(conversationID);
+  if (!active || active.session !== session) return;
+  try {
+    for (let round = 0; ; round += 1) {
+      while (active.steers.size > 0) await Promise.allSettled([...active.steers]);
+      // No await between settling and this check, so nothing new can slip in.
+      if (round >= MAX_LATE_STEER_ROUNDS) active.acceptingSteer = false;
+      if (session.pendingMessageCount === 0) return;
+      const queued = session.clearQueue();
+      const text = [...queued.steering, ...queued.followUp].join("\n\n").trim();
+      if (text === "") return;
+      await session.prompt(text, { expandPromptTemplates: false, source: "rpc" });
+      if (!active.acceptingSteer) return;
+    }
+  } finally {
+    active.acceptingSteer = false;
   }
 }
 

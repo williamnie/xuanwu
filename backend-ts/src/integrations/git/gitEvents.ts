@@ -8,6 +8,8 @@ import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { upsertAttentionInboxItemByEvidence } from "../../db/repositories/attentionInboxItemUpsert.ts";
 import { getIssueBackedWork, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
+import { deliverThreadEventToWork } from "../../domain/work/threadFollowups.ts";
+import { gitThreadEvent } from "./gitThreadEvents.ts";
 import { buildContextBundleFromEvents } from "../../pi/intake/contextBundleBuilder.ts";
 import {
   CHANNEL_CONNECTOR_CONTRACT_VERSION,
@@ -154,6 +156,7 @@ function normalizeGitProviderEvent(input: GitEventSyncInput): NormalizedGitEvent
 
 function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, normalized: NormalizedGitEvent, projectID: string): void {
   const refs = relatedRefs(normalized.payload);
+  const linkedIssues = new Set<number>();
   for (const workID of refs.work_ids) {
     let issueID = 0;
     try { issueID = workIDToIssueID(workID); } catch { continue; }
@@ -162,6 +165,7 @@ function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, norm
       external_event_id: event.id, external_type: "git_work", issue_id: issueID,
       project_id: projectID, relationship: normalized.event_type, source: normalized.provider
     });
+    linkedIssues.add(issueID);
   }
   for (const handoffID of refs.handoff_ids) {
     const handoff = getStoredHandoff(db, handoffID);
@@ -170,6 +174,23 @@ function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, norm
       external_event_id: event.id, external_type: "git_handoff", issue_id: handoff.issue_id,
       project_id: projectID, relationship: normalized.event_type, source: normalized.provider
     });
+    if (handoff.issue_id > 0) linkedIssues.add(handoff.issue_id);
+  }
+  // The payload names Xuanwu's own Work, so this PR/check thread is bound to it:
+  // deliver the event to the Work instead of only storing it.
+  const thread = gitThreadEvent(normalized);
+  if (!thread) return;
+  for (const issueID of linkedIssues) {
+    deliverThreadEventToWork(db, {
+      author: normalized.actor,
+      authorized: thread.authorized,
+      decisionID: normalized.dedupe_key,
+      issueID,
+      kind: normalized.event_type,
+      source: normalized.provider,
+      text: thread.text,
+      threadKey: `${normalized.provider}:${normalized.repository}:${thread.threadRef}`
+    }, { allowRepair: thread.authorized });
   }
 }
 

@@ -68,6 +68,7 @@
     "pages/FeishuSettingsPanel.css",
     "pages/GitHubSettingsPanel.css",
     "pages/JevSkillSettings.css",
+    "pages/NativeTerminalDetails.css",
     "pages/PiAgentSettingsPanel.css",
     "pages/PiMcpManagementPanel.css",
     "pages/PiMemoryPanel.css",

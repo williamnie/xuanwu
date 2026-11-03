@@ -156,6 +156,11 @@ export type ProviderRunInput = {
 
 export type ProviderRecoveryInput = ProviderRunInput & {
   session: SessionRef;
+  /**
+   * 原会话无法续跑（从未真正创建、历史已丢失）时，provider 改开新会话使用的完整提示：
+   * 原始任务加本次续跑说明。续跑提示本身只有标题与意见，单独发给新会话会丢失任务。
+   */
+  freshSessionPrompt?: string;
 };
 
 export type ProviderRunResult = {
@@ -174,6 +179,12 @@ export type ProviderRuntimeStatus = {
   ready: boolean;
   reason?: string;
   platform_profile?: Record<string, boolean | string>;
+  /** 原生终端模式（如 Claude herdr）当前由本服务持有的终端；不含提示词或凭据。 */
+  native_terminal?: {
+    mode: string;
+    persistent: boolean;
+    sessions: Array<{ session_id: string; pane_id: string; cwd: string; busy: boolean; adopted: boolean }>;
+  };
   version: string;
 };
 

@@ -7,6 +7,8 @@ import { PI_CONTINUATION_PROGRESS_EVENT, PI_HUMAN_ACCEPTANCE_HONORED_EVENT } fro
 import { parseJson } from "./piAcceptanceApplication.audit.ts";
 
 export type ContinuationProgress = {
+  // 自上次人工介入以来 PI 自动续跑的次数（含本次）；不随 PI 自评的 made_progress 清零。
+  continuationCount: number;
   noProgressStreak: number;
 };
 
@@ -21,7 +23,12 @@ export function recordContinuationProgress(
   });
   const existing = events.map((event) => ({ event, payload: objectValue(parseJson(event.payload)) }))
     .find(({ payload }) => cleanString(payload.card_fingerprint) === card.fingerprint);
-  if (existing) return { noProgressStreak: nonNegativeInteger(existing.payload.no_progress_streak) };
+  if (existing) {
+    return {
+      continuationCount: nonNegativeInteger(existing.payload.continuation_count),
+      noProgressStreak: nonNegativeInteger(existing.payload.no_progress_streak)
+    };
+  }
 
   const previous = events.at(-1);
   const previousPayload = objectValue(parseJson(previous?.payload ?? ""));
@@ -33,8 +40,11 @@ export function recordContinuationProgress(
     ? nonNegativeInteger(previousPayload.no_progress_streak)
     : 0;
   const noProgressStreak = decision.progress.made_progress ? 0 : priorStreak + 1;
+  // 执行者每轮补一点就能让 made_progress 为真（#996 连续 6 轮），总数只在人工介入后重置。
+  const continuationCount = (humanIntervened ? 0 : nonNegativeInteger(previousPayload.continuation_count)) + 1;
   recordIssueEvent(db, card.issue.id, PI_CONTINUATION_PROGRESS_EVENT, {
     card_fingerprint: card.fingerprint,
+    continuation_count: continuationCount,
     evidence_refs: decision.progress.evidence_refs,
     made_progress: decision.progress.made_progress,
     no_progress_streak: noProgressStreak,
@@ -42,7 +52,7 @@ export function recordContinuationProgress(
     provider_session_id: card.run.provider_session_id,
     run_id: card.run.id
   });
-  return { noProgressStreak };
+  return { continuationCount, noProgressStreak };
 }
 
 export function honorAcceptedDeliveryReview(

@@ -44,7 +44,7 @@ export async function materializeRunAttachments(
   runRef: string,
   params: Pick<NodeRunStartParams, "images" | "skillPackages">,
   input: NodeRunStartParams["input"]
-): Promise<{ cleanup: () => Promise<void>; images?: ProviderPromptImage[]; prompt: string }> {
+): Promise<{ cleanup: () => Promise<void>; freshSessionPrompt?: string; images?: ProviderPromptImage[]; prompt: string }> {
   const skillsRoot = join(workDir, "skills");
   for (const pkg of params.skillPackages ?? []) {
     if (!SKILL_DIRECTORY.test(pkg.directory)) throw new Error("invalid skill package directory");
@@ -73,6 +73,7 @@ export async function materializeRunAttachments(
   return {
     cleanup: () => rm(attachmentDir, { force: true, recursive: true }),
     ...(images.length > 0 ? { images } : {}),
+    ...(typeof input.freshSessionPrompt === "string" ? { freshSessionPrompt: input.freshSessionPrompt.replaceAll(NODE_SKILL_ROOT_TOKEN, skillsRoot) } : {}),
     prompt: input.prompt.replaceAll(NODE_SKILL_ROOT_TOKEN, skillsRoot)
   };
 }

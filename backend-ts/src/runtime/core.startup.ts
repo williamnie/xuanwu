@@ -37,7 +37,11 @@ import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
 import { createSourcePluginRuntime, startSourcePluginRuntime } from "./sourcePlugins.startup.ts";
+import { releasePendingThreadFollowups } from "../domain/work/threadFollowups.ts";
+import { observeActiveRunsWithoutProgress } from "../runner/activeRunProgressWatch.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
+import { isPiConversationBusyError } from "../pi/runtime/piConversationBusy.ts";
+import { IM_DEFAULT_MERGE_WINDOW_MS } from "../integrations/im/imMessageMerge.ts";
 
 export async function startCoreRuntime(args: string[], role: "all" | "core"): Promise<void> {
   installUnhandledRejectionLogger();
@@ -82,7 +86,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   }
   if (config.providers.claude) {
     providersRegistry.registerFactory(claudeFactory({
-      eventSink: (event) => bus?.publish(claudeProviderAppEvent(event))
+      eventSink: (event) => bus?.publish(claudeProviderAppEvent(event)),
+      stateDir: config.stateDir
     }));
   }
   if (config.providers["pi-coding-agent"]) {
@@ -128,8 +133,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   const runSupervisorConversation = async ({ channelContext, channelContextProjection, conversationId, prompt, targetIssueId, targetProjectId, targetProjectSource, title }: {
     channelContext: string; channelContextProjection?: ImConversationPromptProjection; conversationId: string; prompt: string; targetIssueId?: number; targetProjectId: string; targetProjectSource?: string; title: string;
   }) => {
-    const { runPiConversationPrompt } = await import("../http/pi/piConversationApi.ts");
-    const result = await runPiConversationPrompt({ bus, database, providers }, {
+    const { runPiConversationPrompt, waitForPiConversationIdle } = await import("../http/pi/piConversationApi.ts");
+    const run = () => runPiConversationPrompt({ bus, database, providers }, {
       channelContext,
       channelContextProjection,
       clearProjectId: true,
@@ -141,16 +146,31 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
       targetIssueId,
       title
     });
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run();
+    } catch (error) {
+      // A turn started elsewhere (Web, continuation) holds the conversation:
+      // wait for it rather than reporting the Supervisor as unavailable.
+      if (!isPiConversationBusyError(error) || !await waitForPiConversationIdle(conversationId)) throw error;
+      result = await run();
+    }
     return { conversationId: result.conversation_id, targetProjectId, text: result.text };
   };
   const contactCommand = createContactCommandHandler({ bus, database, providers });
+  const steerSupervisorConversation = async (conversationId: string, text: string) => {
+    const { steerActivePiConversation } = await import("../http/pi/piConversationApi.ts");
+    return await steerActivePiConversation(conversationId, text) === "steered";
+  };
   const feishuModule = createFeishuChannelModule({
     bus,
     config: () => config.integrations.feishu,
     contactCommand,
     database,
     providers,
-    runSupervisorConversation
+    mergeWindowMs: IM_DEFAULT_MERGE_WINDOW_MS,
+    runSupervisorConversation,
+    steerSupervisorConversation
   });
   const telegramModule = createTelegramChannelModule({
     bus,
@@ -158,7 +178,9 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     contactCommand,
     database,
     providers,
-    runSupervisorConversation
+    mergeWindowMs: IM_DEFAULT_MERGE_WINDOW_MS,
+    runSupervisorConversation,
+    steerSupervisorConversation
   });
   const imChannels = createBuiltinImChannelRegistry({ feishu: feishuModule.module, telegram: telegramModule.module });
   const releaseUpdateMonitor = createReleaseUpdateMonitor({
@@ -226,6 +248,25 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   projectionWorker.start();
   releaseUpdateMonitor.start();
   githubIssueSync.start();
+  // Work-thread maintenance: follow-ups that arrived while their Work was
+  // running become a repair attempt once that attempt ends; busy runs that
+  // make no progress are observed for later Supervisor review.
+  const threadFollowupTimer = setInterval(() => {
+    try {
+      for (const projectId of releasePendingThreadFollowups(database)) {
+        startProjectLoop({ bus, database, providers, onError: logProjectLoopError }, projectId);
+      }
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "runner.thread_followup_release_failed", error: safeError(error) }));
+    }
+    try {
+      // Observe-only: records busy-but-stuck runs the Supervisor never examines.
+      observeActiveRunsWithoutProgress(database);
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "runner.active_run_watch_failed", error: safeError(error) }));
+    }
+  }, 30_000);
+  threadFollowupTimer.unref?.();
   void startAutoRunLoops(
     database,
     providers,

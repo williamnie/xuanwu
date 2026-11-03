@@ -9,6 +9,8 @@ type ImContextConversation = {
   connectorId: string;
   conversationId: string;
   currentMessageId: string;
+  /** Older burst messages already merged into the prompt; kept out of the projection to avoid repeating them. */
+  excludeMessageIds?: string[];
   piConversationId?: string;
   scopeKey?: string;
   threadId: string;
@@ -120,7 +122,9 @@ function recentInboundEvents(
        and id>?
      order by id desc limit ${MAX_QUERY_EVENTS}`
   ).all(current.connectorId, current.currentMessageId, current.conversationId, afterID);
+  const excluded = new Set(current.excludeMessageIds ?? []);
   return rows.flatMap((row): ContextEvent[] => {
+    if (excluded.has(row.external_id)) return [];
     const normalized = jsonObject(row.normalized_message_json);
     if (!inboundThreadMatches(current.threadId, row.external_id, normalized)) return [];
     return [{

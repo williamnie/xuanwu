@@ -1,3 +1,4 @@
+import { claudeCommandObservation } from "./commandObservation.ts";
 import type { GetSessionMessagesOptions, SDKSessionInfo, SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import { redactRegisteredSecrets } from "../../security/redactionRegistry.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -136,8 +137,21 @@ export function assertClaudeSessionHistoryIdentity(
 
 function claudeTranscriptTurns(messages: SessionMessage[]): ProviderSessionTurn[] {
   const turns: ProviderSessionTurn[] = [];
+  const commands = new Map<string, Record<string, unknown>>();
   for (const entry of messages) {
     const items = transcriptItems(entry);
+    for (const item of items) {
+      if (item.type === "commandExecution") commands.set(String(item.id), item);
+    }
+    const content = objectValue(entry.message).content;
+    for (const value of Array.isArray(content) ? content : []) {
+      const block = objectValue(value);
+      const command = commands.get(cleanString(block.tool_use_id));
+      if (block.type === "tool_result" && command) {
+        Object.assign(command, claudeCommandObservation(command, block, objectValue(entry).tool_use_result));
+        commands.delete(cleanString(block.tool_use_id));
+      }
+    }
     if (items.length === 0) continue;
     const startsUserTurn = entry.type === "user" && items.some((item) => item.type === "userMessage");
     if (startsUserTurn || turns.length === 0) turns.push({ id: entry.uuid || `turn-${turns.length + 1}`, items: [] });
@@ -187,7 +201,7 @@ function transcriptToolUse(id: string, block: Record<string, unknown>): Record<s
   const name = cleanString(block.name) || "tool";
   const input = objectValue(block.input);
   if (name === "Bash") {
-    return { id, type: "commandExecution", command: redactSensitiveText(cleanString(input.command)), text: "", status: "completed" };
+    return { id, type: "commandExecution", command: redactSensitiveText(cleanString(input.command)), text: "", status: "running" };
   }
   if (name === "Edit" || name === "Write") {
     return {

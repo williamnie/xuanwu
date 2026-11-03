@@ -120,7 +120,7 @@ describe("PI supervisor resume follow-up idempotency", () => {
 
     await dispatchPiAction({ database: db, providers: { codex: provider } }, resumeAction(db, 315));
 
-    expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.", sessionId: "thread-315" }]);
+    expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.\n\nXuanwu Run ID: issue-315-attempt-1", sessionId: "thread-315" }]);
     expect(attempts(db, 315)).toContainEqual(expect.objectContaining({
       expected_provider_turn_id: "turn-old",
       result_provider_turn_id: "turn-followup",
@@ -211,7 +211,7 @@ describe("PI supervisor resume follow-up idempotency", () => {
 
     await dispatchPiAction({ database: db, providers: { codex: provider } }, resumeAction(db, 318));
 
-    expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.", sessionId: "thread-318" }]);
+    expect(provider.calls).toEqual([{ prompt: "Inspect current state and continue safely.\n\nXuanwu Run ID: issue-318-attempt-1", sessionId: "thread-318" }]);
     expect(attempts(db, 318)).toContainEqual(expect.objectContaining({
       id: "recovery-resume-action-318",
       result_provider_turn_id: "turn-followup",

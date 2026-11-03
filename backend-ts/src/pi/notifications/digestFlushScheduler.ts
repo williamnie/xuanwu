@@ -15,6 +15,7 @@ import {
   type PiRunGroup,
   type PiRunGroupItem
 } from "../../db/repositories/pi.ts";
+import { digestIssueReason } from "./digestIssueEvidence.ts";
 import { lifecycleReport } from "../reports/runGroupReportStatus.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
@@ -153,11 +154,12 @@ function refreshItemFromIssue(db: RunnerDatabase, item: PiRunGroupItem, timestam
   const issue = getIssue(db, item.issue_id);
   const report = lifecycleReport(issue?.status ?? "");
   if (!issue || !report) return;
-  if (item.final_issue_status === issue.status && item.report_reason === issue.error) return;
+  const reason = digestIssueReason(db, issue);
+  if (item.final_issue_status === issue.status && item.report_reason === reason) return;
   updatePiRunGroupItem(db, item.run_group_id, item.issue_id, {
     completed_at: item.completed_at || timestamp,
     final_issue_status: issue.status,
-    report_reason: issue.error
+    report_reason: reason
   });
 }
 

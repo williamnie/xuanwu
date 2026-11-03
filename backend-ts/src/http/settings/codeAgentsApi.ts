@@ -9,6 +9,7 @@ import {
 import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import { asProviderId, type ExecutorProvider, type ExecutorProviderId } from "../../providers/types.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { parseClaudeMode, switchClaudeMode } from "../../providers/claude/modeSwitch.ts";
 import type { Router } from "../router.ts";
 
 type CodeAgentsContext = {
@@ -22,6 +23,18 @@ export function registerCodeAgentsRoutes(router: Router, context: CodeAgentsCont
   router.get("/api/code-agents", () => json(codeAgentsResponse(context)));
   router.post("/api/code-agents/discover", async () => {
     await context.providersRegistry.refreshConfigured(context.config.providers);
+    syncReadyProviders(context);
+    return json(codeAgentsResponse(context));
+  });
+  // Claude 运行方式（SDK / herdr 原生终端）：进程内重建实例，立即生效，不需要重启服务。
+  router.put("/api/code-agents/claude/mode", async (request: Request) => {
+    const body = await objectBody(request);
+    let mode;
+    try { mode = parseClaudeMode(body.mode); } catch (error) { throw new HttpError(400, (error as Error).message); }
+    const config = context.config.providers.claude;
+    if (!config) throw new HttpError(404, "code agent \"claude\" is not configured");
+    if (claudeBusy(context)) throw new HttpError(409, "有运行中的 Claude 任务或终端，结束后再切换运行方式");
+    await switchClaudeMode({ registry: context.providersRegistry, config, stateDir: context.config.stateDir, mode });
     syncReadyProviders(context);
     return json(codeAgentsResponse(context));
   });
@@ -61,6 +74,13 @@ async function objectBody(request: Request): Promise<Record<string, unknown>> {
   const body = await parseJsonBody(request);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "request body must be an object");
   return body as Record<string, unknown>;
+}
+
+function claudeBusy(context: CodeAgentsContext): boolean {
+  if (activeRunCount(context.database, "claude") > 0) return true;
+  if (context.providersRegistry.collectProcessLeases().some((lease) => String(lease.provider) === "claude")) return true;
+  const runtime = context.providersRegistry.describe(asProviderId("claude")).instance?.runtimeStatus?.();
+  return !!runtime?.native_terminal?.sessions.some((session) => session.busy);
 }
 
 function activeRunCount(database: RunnerDatabase, provider: string): number {

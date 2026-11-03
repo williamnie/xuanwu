@@ -20,6 +20,7 @@ import {
 import { liveGitSummary } from "./completionCardGit.ts";
 import { commandText } from "./completionCardCommands.ts";
 import { eventBelongsToRun } from "./completionCardReview.ts";
+import { promptRunID } from "../run/runPromptMarker.ts";
 
 export async function completionSession(
   repository: string,
@@ -30,7 +31,7 @@ export async function completionSession(
   const turns = Array.isArray(summary.turns) ? summary.turns.map(objectValue) : [];
   const latest = [...turns].reverse().find((turn) => sessionTurnID(turn) !== "") ?? {};
   const latestTurnID = sessionTurnID(latest);
-  const matches = latestTurnID !== "" && latestTurnID === run.provider_turn_id;
+  const matches = latestTurnID !== "" && (latestTurnID === run.provider_turn_id || turnPromptRunID(latest) === run.id);
   const newer = latestTurnID !== "" && !matches;
   return {
     current_git: newer ? await liveGitSummary(repository, run, sessionObservedAt(summary, latest, run)) : null,
@@ -77,6 +78,13 @@ function normalizedTimestamp(value: unknown): string {
   return Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : "";
 }
 
+// 在截断前的原始轮次上找用户提示词里的 Run 标记；人在终端里追加的轮次没有本 Run 的标记。
+function turnPromptRunID(turn: Record<string, unknown>): string {
+  const items = Array.isArray(turn.items) ? turn.items.map(objectValue) : [];
+  const prompt = items.find((item) => item.type === "userMessage");
+  return prompt ? promptRunID(sessionItemText(prompt)) : "";
+}
+
 function sessionTurnID(turn: Record<string, unknown>): string {
   return cleanString(turn.id) || cleanString(turn.turn_id) || cleanString(turn.turnId);
 }
@@ -93,7 +101,7 @@ function sessionTurnItems(turn: Record<string, unknown>): CompletionCardSessionI
   return boundedSequence(items, 24).map((item) => {
     const dynamic = codexDynamicExecObservation(item);
     const exitCode = dynamic?.exitCode ?? integer(item.exitCode);
-    const output = dynamic?.aggregatedOutput || cleanString(item.aggregatedOutput)
+    const output = dynamic?.aggregatedOutput || cleanString(item.aggregatedOutput) || cleanString(item.output)
       || [cleanString(item.stdout), cleanString(item.stderr)].filter(Boolean).join("\n");
     return {
       command: boundedUtf8(redactSensitiveText(dynamic?.command || commandText(item)), MAX_COMMAND_BYTES),
@@ -130,10 +138,13 @@ export function latestFinalMessage(events: ReturnType<typeof listIssueEvents>, r
 
 export function providerOutcome(events: ReturnType<typeof listIssueEvents>, run: IssueRun): { outcome: string; reason: string } {
   for (const event of [...events].reverse()) {
-    if (event.type !== "issue.runner_outcome") continue;
+    if (event.type !== "issue.runner_outcome" && event.type !== "issue.pi_acceptance_requested.v1") continue;
     const payload = objectValue(parseJson(event.payload));
     if (cleanString(payload.issue_run_id) !== run.id) continue;
-    return { outcome: cleanString(payload.outcome), reason: cleanString(payload.reason) };
+    if (event.type === "issue.pi_acceptance_requested.v1" && !cleanString(payload.provider_outcome)) continue;
+    return event.type === "issue.runner_outcome"
+      ? { outcome: cleanString(payload.outcome), reason: cleanString(payload.reason) }
+      : { outcome: cleanString(payload.provider_outcome), reason: cleanString(payload.provider_reason) };
   }
   return { outcome: "unknown", reason: "" };
 }

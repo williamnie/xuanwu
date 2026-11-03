@@ -13,16 +13,46 @@ describe("herdr readiness", () => {
     command: () => ({ installed: true, path: "/bin/claude" }),
     isSocket: () => true,
     run: (argv: string[]) => ({ exitCode: 0, stdout: argv.includes("--version") ? "herdr 0.9.5" : '{"result":{"type":"snapshot"}}' }),
-    auth: () => ({ checked: true, logged_in: true })
+    auth: () => ({ checked: true, logged_in: true }),
+    // 默认：服务已在运行，不需要拉起。
+    ensureServer: () => ({ started: false })
   };
   test("checks missing executable, service, version, protocol, and login separately", () => {
     expect(inspectHerdr(config, deps).ready).toBe(true);
     expect(inspectHerdr(config, { ...deps, which: () => null }).reason).toContain("未检测到 herdr");
     expect(inspectHerdr(config, { ...deps, command: () => ({ installed: false }) }).reason).toContain("Claude Code CLI");
-    expect(inspectHerdr(config, { ...deps, isSocket: () => false }).reason).toContain("socket");
+    expect(inspectHerdr(config, { ...deps, isSocket: () => false }).reason).toContain("服务无响应");
+    expect(inspectHerdr(config, { ...deps, ensureServer: () => ({ started: false, reason: "无法启动 herdr 服务：boom" }) }).reason).toContain("无法启动 herdr 服务");
     expect(inspectHerdr(config, { ...deps, run: () => ({ exitCode: 0, stdout: "herdr 0.8.9" }) }).reason).toContain("0.9.5");
     expect(inspectHerdr(config, { ...deps, run: (argv) => argv.includes("--version") ? deps.run(argv) : { exitCode: 1, stdout: "secret must not be exposed" } }).reason).toContain("服务无响应");
     expect(inspectHerdr(config, { ...deps, auth: () => ({ checked: true, logged_in: false }) }).reason).toContain("claude auth login");
+  });
+});
+
+describe("herdr server management", () => {
+  const config = { command: "claude", cwd: "/tmp", env: {}, authMode: "local-cli" as const, timeoutMs: 1000 };
+  const base = {
+    which: (name: string) => `/bin/${name}`,
+    command: () => ({ installed: true, path: "/bin/claude" }),
+    run: (argv: string[]) => ({ exitCode: 0, stdout: argv.includes("--version") ? "herdr 0.9.5" : '{"result":{"type":"snapshot"}}' }),
+    auth: () => ({ checked: true, logged_in: true })
+  };
+  test("starts Xuanwu's own herdr session when the service is not running", () => {
+    let socketUp = false;
+    const calls: string[][] = [];
+    const result = inspectHerdr(config, { ...base, isSocket: () => socketUp,
+      ensureServer: (herdr, socket, session) => { calls.push([herdr, socket, session]); socketUp = true; return { started: true }; } });
+    expect(result.ready).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]![2]).toBe("xuanwu");
+    expect(calls[0]![1]).toEndWith("/herdr/sessions/xuanwu/herdr.sock");
+  });
+  test("an explicit socket is never auto-started", () => {
+    let started = false;
+    const result = inspectHerdr({ ...config, env: { HERDR_SOCKET_PATH: "/private/h.sock" } }, { ...base, isSocket: () => false,
+      ensureServer: () => { started = true; return { started: true }; } });
+    expect(started).toBe(false);
+    expect(result.reason).toContain("指定的 herdr socket 不可用");
   });
 });
 

@@ -11,6 +11,8 @@ export type FeishuConversationRunner = (input: FeishuRunnerInput) => Promise<Fei
 export type FeishuRunnerInput = {
   conversationId: string;
   event: FeishuNormalizedMessageEvent;
+  /** Older burst messages merged into `prompt`; excluded from the context projection. */
+  mergedMessageIds?: string[];
   prompt: string;
   projectId: string;
   targetProjectId?: string;
@@ -32,8 +34,12 @@ export type FeishuAgentBridgeOptions = {
   /** TD-6 3.4：联系我渠道的文本指令，交给 Pi 之前先试 */
   contactCommand?: ContactCommandHandler;
   database: RunnerDatabase;
+  /** Quiet period before a conversation's first turn so a quick burst becomes one turn. */
+  mergeWindowMs?: number;
   runConversation?: FeishuConversationRunner;
   sender?: FeishuMessageClient;
+  /** Inject a message into the live Supervisor turn of a conversation; true when accepted. */
+  steerConversation?: (conversationId: string, text: string) => Promise<boolean>;
 };
 
 export type FeishuBridgeHandleInput = { event: FeishuNormalizedMessageEvent; ingest: FeishuIngestResult };

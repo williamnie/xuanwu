@@ -95,6 +95,16 @@ export class NodeAgent {
     if (run.pending.length === 0) this.runEvents.delete(runRef);
   }
 
+  /** 是否有尚未结束的运行（会话事件保留通道除外）；切换 provider 前用于确认节点空闲。 */
+  hasActiveRuns(): boolean {
+    return [...this.runEvents.entries()].some(([runRef, run]) => runRef !== NODE_APP_EVENT_STREAM && !run.finished);
+  }
+
+  /** 本机 provider 变化后（如切换 Claude 运行方式）重新上报握手信息，中心据此更新节点能力。 */
+  async refreshInfo(): Promise<void> {
+    await this.hello();
+  }
+
   /** cwd 必须解析（含符号链接）后落在某个 allowedRoot 之内。 */
   async resolveAllowedPath(path: string): Promise<string> {
     if (typeof path !== "string" || !isAbsolute(path)) throw new Error("path must be absolute");

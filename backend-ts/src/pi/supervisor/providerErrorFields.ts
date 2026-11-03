@@ -87,7 +87,7 @@ export function classify(state: ParseState): ProviderErrorCategory {
 }
 
 export function hasRateLimitText(value: string): boolean {
-  return /rate limit|too many requests|quota temporarily unavailable|at capacity|server ?overloaded|serveroverloaded|overloaded/.test(value);
+  return /usage_limit_reached|hit your (?:\d+[ -]hour|weekly|monthly) limit|rate limit|too many requests|quota temporarily unavailable|at capacity|server ?overloaded|serveroverloaded|overloaded/.test(value);
 }
 
 export function diagnosisCode(category: ProviderErrorCategory, state: ParseState): PiSupervisorDiagnosisCode | undefined {
@@ -126,7 +126,7 @@ export function allText(state: ParseState): string {
 }
 
 export function isStatusKey(value: string): boolean {
-  return /^(?:status|statuscode|httpstatus|httpstatuscode|code)$/.test(value);
+  return /^(?:status|statuscode|httpstatus|httpstatuscode|apierrorstatus|code)$/.test(value);
 }
 
 export function isResetKey(value: string): boolean {
