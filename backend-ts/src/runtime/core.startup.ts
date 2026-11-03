@@ -36,6 +36,7 @@ import { createReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
 import { releasePendingThreadFollowups } from "../domain/work/threadFollowups.ts";
+import { observeActiveRunsWithoutProgress } from "../runner/activeRunProgressWatch.ts";
 import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
 import { isPiConversationBusyError } from "../pi/runtime/piConversationBusy.ts";
 import { IM_DEFAULT_MERGE_WINDOW_MS } from "../integrations/im/imMessageMerge.ts";
@@ -238,8 +239,9 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   projectionWorker.start();
   releaseUpdateMonitor.start();
   githubIssueSync.start();
-  // Follow-ups that arrived while their Work was running become a repair
-  // attempt once that attempt ends, instead of being dropped.
+  // Work-thread maintenance: follow-ups that arrived while their Work was
+  // running become a repair attempt once that attempt ends; busy runs that
+  // make no progress are observed for later Supervisor review.
   const threadFollowupTimer = setInterval(() => {
     try {
       for (const projectId of releasePendingThreadFollowups(database)) {
@@ -247,6 +249,12 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
       }
     } catch (error) {
       console.warn(JSON.stringify({ event: "runner.thread_followup_release_failed", error: safeError(error) }));
+    }
+    try {
+      // Observe-only: records busy-but-stuck runs the Supervisor never examines.
+      observeActiveRunsWithoutProgress(database);
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "runner.active_run_watch_failed", error: safeError(error) }));
     }
   }, 30_000);
   threadFollowupTimer.unref?.();

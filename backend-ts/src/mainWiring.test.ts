@@ -14,7 +14,8 @@ describe("server entrypoint wiring", () => {
     expect(source).toContain("const runSupervisorConversation = async ({ channelContext, channelContextProjection, conversationId, prompt, targetIssueId, targetProjectId, targetProjectSource, title }");
     expect(source).toContain("createFeishuChannelModule({");
     expect(source).toContain("createTelegramChannelModule({");
-    expect(source.match(/runSupervisorConversation\n/g)).toHaveLength(2);
+    expect(source.match(/runSupervisorConversation,\n\s+steerSupervisorConversation\n/g)).toHaveLength(2);
+    expect(source).toContain("mergeWindowMs: IM_DEFAULT_MERGE_WINDOW_MS,");
     expect(source).toContain("conversationId,");
     expect(source).toContain("targetProjectSource,");
     expect(source).toContain("channelContext,");
