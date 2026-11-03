@@ -70,3 +70,22 @@ function looksActionable(value: string): boolean {
   const text = cleanString(value);
   return text.length > 0 && text.length <= 160 && /(?:接受|同意|批准|通过|确认|完成|不用管|不阻塞|继续|调整|修改|拒绝|驳回|accept|approve|confirm|complete|continue|adjust|reject)/i.test(text);
 }
+
+/**
+ * The Work a replied-to notification was about, whatever its status. Unlike
+ * `resolveImActionTarget` (open human-review decisions only), this binds the
+ * reply chain as a Thread of that Work so the reply reaches it directly.
+ */
+export function resolveImRepliedIssue(db: RunnerDatabase, input: { connectorId: string; repliedMessageIds: string[] }): number {
+  const refs = [...new Set(input.repliedMessageIds.map(cleanString).filter(Boolean))];
+  if (refs.length === 0) return 0;
+  const placeholders = refs.map(() => "?").join(",");
+  // feishu_message_id is the legacy receipt carrier still read during its compat window.
+  const rows = db.sqlite.query<{ issue_id: number }, string[]>(
+    `select distinct issue_id from sync_outbox
+      where source=? and status='sent' and issue_id>0
+        and (provider_request_ref in (${placeholders}) or feishu_message_id in (${placeholders}))
+      limit 2`
+  ).all(cleanString(input.connectorId), ...refs, ...refs);
+  return rows.length === 1 && getIssue(db, rows[0]!.issue_id) ? rows[0]!.issue_id : 0;
+}

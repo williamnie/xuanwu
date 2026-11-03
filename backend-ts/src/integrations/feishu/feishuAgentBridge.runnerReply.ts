@@ -1,5 +1,7 @@
 import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
 import { imConversationBusyText, imSteerText, mergeImBurstPrompt } from "../im/imMessageMerge.ts";
+import { deliverImRepliesToWork } from "../im/imThreadDelivery.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import { type FeishuTextMessageResult } from "./feishuClient.ts";
@@ -118,17 +120,26 @@ export async function runnerReply(
     const actionTarget = [input, ...[...merged].reverse()]
       .map((item) => resolveFeishuActionTarget(options.database, item.event))
       .find((item) => item.source !== "none") ?? resolveFeishuActionTarget(options.database, input.event);
-    const resolvedTargetProjectID = actionTarget.projectID || targetProjectId;
+    // Replies to a Work notification are delivered to that Work deterministically;
+    // the Supervisor turn below still answers the user and decides any action.
+    const repliedIssue = deliverImRepliesToWork(options.database, "feishu", [...merged, input].map((item) => ({
+      author: item.event.sender.open_id || item.event.sender.id,
+      messageId: item.event.message_id,
+      repliedMessageIds: [item.event.thread_id, item.event.root_id],
+      text: item === input ? route.prompt || item.event.text : item.event.text
+    })));
+    const repliedProject = actionTarget.source === "none" && repliedIssue > 0 ? getIssue(options.database, repliedIssue)?.project_id ?? "" : "";
+    const resolvedTargetProjectID = actionTarget.projectID || repliedProject || targetProjectId;
     const result = await options.runConversation({
       conversationId: route.conversationId,
       event: input.event,
       mergedMessageIds: merged.map((item) => item.event.message_id),
       projectId: "",
       targetProjectId: resolvedTargetProjectID,
-      targetProjectSource: actionTarget.source === "none"
-        ? projectContext.source
-        : `${actionTarget.source}:${actionTarget.sourceRef}`,
-      targetIssueId: actionTarget.issueID || undefined,
+      targetProjectSource: actionTarget.source !== "none"
+        ? `${actionTarget.source}:${actionTarget.sourceRef}`
+        : repliedProject ? `replied_work_thread:${repliedIssue}` : projectContext.source,
+      targetIssueId: actionTarget.issueID || repliedIssue || undefined,
       prompt
     });
     return { ...result, projectId: "", targetProjectId: resolvedTargetProjectID, text: result.text };

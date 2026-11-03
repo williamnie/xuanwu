@@ -10,6 +10,9 @@ import { buildTelegramConnectorConfig } from "./telegramConfig.ts";
 import { createTelegramChannelConnector } from "./telegramChannelConnector.ts";
 import { normalizeTelegramMessageUpdate } from "./telegramEvents.ts";
 import type { TestFixture } from "./telegram.testFixture.ts";
+import { createIssue } from "../../db/repositories/issueCreate.ts";
+import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
+import { THREAD_FOLLOWUP_EVENT } from "../../domain/work/threadFollowups.ts";
 
 export function registerMergesMessageBurstsCases(testScope: TestFixture) {
   const { trackDatabase, roots, tableCount } = testScope;
@@ -42,10 +45,13 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
       config: () => config, connector, database, runSupervisorConversation: run, steerSupervisorConversation: steer
     });
     let messageId = 0;
-    const message = (text: string) => {
+    const message = (text: string, replyTo?: number) => {
       messageId += 1;
       const update = {
-        message: { chat: { id: 1, type: "private" as const }, date: 1_700_000_000, from: { id: 42, is_bot: false }, message_id: messageId, text },
+        message: {
+          chat: { id: 1, type: "private" as const }, date: 1_700_000_000, from: { id: 42, is_bot: false }, message_id: messageId, text,
+          ...(replyTo ? { reply_to_message: { chat: { id: 1, type: "private" as const }, date: 1_700_000_000, message_id: replyTo } } : {})
+        },
         update_id: 100 + messageId
       };
       const normalized = normalizeTelegramMessageUpdate({ bot: { id: 9, is_bot: true, username: "runner_bot" }, config, update });
@@ -117,5 +123,25 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
     expect(await message("hello")).toMatchObject({ replied: true });
     expect(sent[0]!.text).toContain("下一轮");
     expect(tableCount(database, "pi_guardian_event_inbox")).toBe(0);
+  });
+
+  test("a reply to a Work notification is delivered to that Work and focuses the Supervisor on it", async () => {
+    const calls: Array<{ targetIssueId?: number }> = [];
+    const { database, message } = await harness(async (input) => {
+      calls.push({ targetIssueId: input.targetIssueId });
+      return { text: "noted" };
+    });
+    database.sqlite.run("insert into projects (id, name, cwd, auto_run, created_at, updated_at) values ('demo', 'demo', ?, 0, '2026-11-03', '2026-11-03')", [tmpdir()]);
+    const issue = createIssue(database, { project_id: "demo", status: "done", title: "Shipped" });
+    database.sqlite.run(
+      `insert into sync_outbox (source, issue_id, content, status, provider_request_ref, created_at, updated_at)
+       values ('telegram', ?, 'Done: shipped', 'sent', '555', '2026-11-03', '2026-11-03')`,
+      [issue.id]
+    );
+    await message("the button color is still wrong", 555);
+    expect(calls).toEqual([{ targetIssueId: issue.id }]);
+    const followups = listIssueEvents(database, issue.id, { types: [THREAD_FOLLOWUP_EVENT] });
+    expect(followups).toHaveLength(1);
+    expect(JSON.parse(followups[0]!.payload)).toMatchObject({ kind: "im_reply", reason: "the button color is still wrong" });
   });
 }

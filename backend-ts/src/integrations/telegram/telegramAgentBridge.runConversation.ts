@@ -8,6 +8,8 @@ import { resolveImActionTarget } from "../im/imActionTarget.ts";
 import { buildImConversationPromptProjection } from "../im/imConversationContext.ts";
 import { type ImConversationRoute } from "../im/imConversationRouting.ts";
 import { mergeImBurstPrompt } from "../im/imMessageMerge.ts";
+import { deliverImRepliesToWork } from "../im/imThreadDelivery.ts";
+import { getIssue } from "../../db/repositories/issues.ts";
 import { deliverImOutboundNow } from "../im/imOutboundDelivery.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import { createTelegramImOutboundEnvelope } from "./telegramChannelConnector.ts";
@@ -42,7 +44,16 @@ export async function runConversation(
       repliedMessageId: id(input.update.message?.reply_to_message?.message_id),
       text: route.prompt || input.normalized.prompt
     });
-    const targetProjectId = target.projectID || resolvedProject;
+    // Replies to a Work notification are delivered to that Work deterministically;
+    // the Supervisor turn below still answers the user and decides any action.
+    const repliedIssue = deliverImRepliesToWork(options.database, "telegram", [...merged, input].map((item) => ({
+      author: item.normalized.message.sender.id,
+      messageId: item.normalized.message.message_id,
+      repliedMessageIds: [id(item.update.message?.reply_to_message?.message_id)],
+      text: item === input ? route.prompt || item.normalized.prompt : item.normalized.prompt
+    })));
+    const repliedProject = target.source === "none" && repliedIssue > 0 ? getIssue(options.database, repliedIssue)?.project_id ?? "" : "";
+    const targetProjectId = target.projectID || repliedProject || resolvedProject;
     const projection = buildImConversationPromptProjection(options.database, {
         conversation: {
           connectorId: "telegram",
@@ -61,9 +72,11 @@ export async function runConversation(
         ...merged.map((item) => ({ messageId: item.normalized.message.message_id, text: item.normalized.prompt })),
         { messageId: input.normalized.message.message_id, text: route.prompt || input.normalized.prompt }
       ]) || "[Telegram attachment message]",
-      targetIssueId: target.issueID || undefined,
+      targetIssueId: target.issueID || repliedIssue || undefined,
       targetProjectId,
-      targetProjectSource: target.source === "none" ? projectContext.source : `${target.source}:${target.sourceRef}`,
+      targetProjectSource: target.source !== "none"
+        ? `${target.source}:${target.sourceRef}`
+        : repliedProject ? `replied_work_thread:${repliedIssue}` : projectContext.source,
       title: `Telegram · ${input.normalized.message.conversation.id}`
     });
     return {
@@ -71,7 +84,7 @@ export async function runConversation(
       kind: "reply",
       projectContext,
       route,
-      targetIssueId: target.issueID || undefined,
+      targetIssueId: target.issueID || repliedIssue || undefined,
       targetProjectId: result.targetProjectId ?? targetProjectId
     };
   } catch (error) {

@@ -8,6 +8,7 @@ import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { upsertAttentionInboxItemByEvidence } from "../../db/repositories/attentionInboxItemUpsert.ts";
 import { getIssueBackedWork, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
+import { deliverThreadEventToWork } from "../../domain/work/threadFollowups.ts";
 import { buildContextBundleFromEvents } from "../../pi/intake/contextBundleBuilder.ts";
 import {
   CHANNEL_CONNECTOR_CONTRACT_VERSION,
@@ -154,6 +155,7 @@ function normalizeGitProviderEvent(input: GitEventSyncInput): NormalizedGitEvent
 
 function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, normalized: NormalizedGitEvent, projectID: string): void {
   const refs = relatedRefs(normalized.payload);
+  const linkedIssues = new Set<number>();
   for (const workID of refs.work_ids) {
     let issueID = 0;
     try { issueID = workIDToIssueID(workID); } catch { continue; }
@@ -162,6 +164,7 @@ function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, norm
       external_event_id: event.id, external_type: "git_work", issue_id: issueID,
       project_id: projectID, relationship: normalized.event_type, source: normalized.provider
     });
+    linkedIssues.add(issueID);
   }
   for (const handoffID of refs.handoff_ids) {
     const handoff = getStoredHandoff(db, handoffID);
@@ -170,7 +173,69 @@ function linkWorkAndHandoff(db: RunnerDatabase, event: ExternalEventRecord, norm
       external_event_id: event.id, external_type: "git_handoff", issue_id: handoff.issue_id,
       project_id: projectID, relationship: normalized.event_type, source: normalized.provider
     });
+    if (handoff.issue_id > 0) linkedIssues.add(handoff.issue_id);
   }
+  // The payload names Xuanwu's own Work, so this PR/check thread is bound to it:
+  // deliver the event to the Work instead of only storing it.
+  const thread = gitThreadEvent(normalized);
+  if (!thread) return;
+  for (const issueID of linkedIssues) {
+    deliverThreadEventToWork(db, {
+      author: normalized.actor,
+      authorized: thread.authorized,
+      decisionID: normalized.dedupe_key,
+      issueID,
+      kind: normalized.event_type,
+      source: normalized.provider,
+      text: thread.text,
+      threadKey: `${normalized.provider}:${normalized.repository}:${thread.threadRef}`
+    }, { allowRepair: thread.authorized });
+  }
+}
+
+const FAILED_CHECK_CONCLUSIONS = new Set(["failure", "timed_out", "action_required", "startup_failure", "failed"]);
+const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+/**
+ * The part of a Git event that is feedback for the Work: failed checks
+ * (system facts) and review feedback. Reviews count as authorized only from
+ * repository owners, members or collaborators; everything else is kept as an
+ * untrusted supplement. Successful checks, pushes and deployments are not
+ * feedback.
+ */
+function gitThreadEvent(normalized: NormalizedGitEvent): { authorized: boolean; text: string; threadRef: string } | null {
+  const payload = normalized.payload;
+  const pull = objectValue(payload.pull_request);
+  const mergeRequest = objectValue(payload.merge_request);
+  const threadRef = firstText(pull.number, mergeRequest.iid, objectValue(payload.object_attributes).iid, normalized.external_id);
+  if (normalized.event_type === "check") {
+    const run = objectValue(payload.check_run);
+    const suite = objectValue(payload.check_suite);
+    const workflow = objectValue(payload.workflow_run);
+    const pipeline = objectValue(payload.object_attributes);
+    const conclusion = firstText(run.conclusion, suite.conclusion, workflow.conclusion, pipeline.status).toLowerCase();
+    if (!FAILED_CHECK_CONCLUSIONS.has(conclusion)) return null;
+    const name = firstText(run.name, workflow.name, suite.app && objectValue(suite.app).name, pipeline.ref, "CI");
+    const summary = firstText(objectValue(run.output).summary, objectValue(run.output).title, run.details_url, workflow.html_url, pipeline.url);
+    return { authorized: true, text: `CI check "${name}" concluded ${conclusion}.${summary ? ` ${summary}` : ""}`, threadRef: `check:${threadRef}` };
+  }
+  if (normalized.event_type === "review") {
+    const review = objectValue(payload.review);
+    const comment = objectValue(payload.comment);
+    const note = objectValue(payload.object_attributes);
+    const body = firstText(review.body, comment.body, note.note);
+    const state = firstText(review.state).toLowerCase();
+    if (body === "" && state !== "changes_requested") return null;
+    const association = firstText(review.author_association, comment.author_association).toUpperCase();
+    const authorized = TRUSTED_ASSOCIATIONS.has(association) && (state === "changes_requested" || state === "" || state === "commented");
+    const path = firstText(comment.path);
+    return {
+      authorized,
+      text: [state === "changes_requested" ? "Changes requested." : "", path ? `${path}:` : "", body].filter(Boolean).join(" "),
+      threadRef: `review:${threadRef}`
+    };
+  }
+  return null;
 }
 
 function unknownRepositoryAttention(
