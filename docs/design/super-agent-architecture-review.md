@@ -234,3 +234,20 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 | 3 | 9.2 IM 回复通知改走直通 | 依赖第 2 步 |
 | 4 | 9.3 `session_active_no_progress`（observe-only） | 复用 Supervisor 决策链，先拿回放数据 |
 | 5 | P1 候选事件档、投机 Work | 依赖 1～3 步的事件平面
+
+## 10. 实施记录（2026-11-03）
+
+第 9.4 节的 1～4 步已经实现。以下是与原方案的差异，以及仍未完成的部分。
+
+| 步骤 | 提交 | 实现要点 | 与方案的差异 |
+| --- | --- | --- | --- |
+| 1 会话 lane 与消息合并 | `d36b9e29` | `imConversationCoordinator` 按 PI 会话建 lane。回合进行中到达的消息先 `steer` 进当前回合（pi-coding-agent `AgentSession.steer`），注入不了的在下一回合合并。合并提示词把连发消息当作一个演进中的请求，后一条可修正或撤回前一条，只回复一次。PI 回合结束前吸收迟到的 steer（`absorbLateSteers`）。会话忙由其他来源占用时等待后重试，不写 urgent 告警。Telegram 轮询和飞书长连接不再等待 PI 回合。生产环境首条消息有 1.5 秒静默窗 | 比方案多了**回合内插话**：PI 运行时本身支持 steer，新消息直接进入正在进行的思考，而不是等下一回合 |
+| 2 Thread 直通 | `aa4610be` | `domain/work/threadFollowups.ts` 的 `deliverThreadEventToWork`：不可信事件记为补充数据；有权限的反馈在 Work 已结束时请求修复，运行中则排队，Core 每 30 秒把排队反馈释放为修复尝试。按 `decision_id` 幂等，每个 Work 最多 3 次 Thread 触发的修复。通用 git webhook 的失败 CI 和仓库成员 review 改走这条路径 | 没有新建 `thread_subscriptions` 表：git 事件沿用 payload 里的 `xw:work` 标记，IM 沿用通知回执，绑定关系已经能确定解析。`issueDelivery` 的草稿 PR 修复链路保持原样，没有迁移 |
+| 3 IM 回复通知 | `aa4610be` | 回复任意状态 Work 的通知时，消息确定性写入该 Work 的 Thread 反馈，并把 Supervisor 回合聚焦到该 Work | **仍然执行 PI 回合**，没有按方案跳过：IM 回复里常有问题需要回答，跳过会让用户得不到回复。IM 反馈不自动触发修复，由 Supervisor 决定 |
+| 4 忙碌无进展观测 | `d9d491e5` | `runner/activeRunProgressWatch.ts`：运行超过 20 分钟的活跃 Run，若最近 20 分钟内同一命令以相同退出码失败 ≥4 次且之后没有成功，或执行 ≥40 条命令但没有任何文件变更，记录 `run.active_no_progress_observed.v1` | 用确定性信号单独实现，没有接入 Supervisor 决策链：现有决策链的前置条件是 Provider 回合已停，活跃回合会被 `reconcileCurrentProviderTurn` 过滤掉。目前只记录、不调用模型 |
+
+**仍待完成：**
+
+- 第 4 步放开动作之前，需要先用线上 `run.active_no_progress_observed.v1` 数据评估误报率，再决定是否交给 Supervisor 判断"偏离目标"，以及是否允许 interrupt 加纠偏。
+- `issueDelivery` 的草稿 PR 修复链路与 `deliverThreadEventToWork` 合并成一套。
+- P1 候选事件档和投机 Work。
