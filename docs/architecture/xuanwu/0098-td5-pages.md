@@ -218,7 +218,7 @@ F9 实现说明（2026-11-03）：设置 · 高级 · 技能与工具的技能�
 - **导入入口**：只在知识型区块头部，secondary"从本机导入"，在区块内展开（与记忆页导入同一写法，不用抽屉）；打开即扫描，"重新扫描"可再扫。候选逐条展示来源（Claude Code / Codex / Pi / 项目 · Claude Code）、名称、描述、`来源目录/目录名`、文件数与大小、状态 pill（未导入 muted / 有更新 warning / 已导入 success）、manifest 提示、丢弃清单（折叠）与秘密拦截清单（默认展开，error 色）。逐个"导入"/"导入更新"，没有批量；被拦、有问题（如名称无效、同名冲突）或已是最新的禁用并写明原因。导入只发"来源 + 目录名"（项目来源带 `project_id`），范围由后端按来源决定。结果行显示复制 / 丢弃数量与提示，随后刷新技能库并选中导入的技能。远程访问时后端 403，原文显示在导入区块里。
 - **导入的技能**：列表来源显示"直接编写 · 从本机导入"，详情显示源目录与"KIND"事实。不提供"编辑内容 / 更新版本"：inline 的编辑会以只含 SKILL.md 的来源覆盖，丢掉导入的参考文件，所以改为提示"改源文件后到从本机导入里导入更新"。
 - **主色**：技能库里唯一的主色实底仍是页面级"安装技能"；分区与导入的按钮全部 secondary（组件测试断言）。
-- 样式追加在 `SkillLibraryPanel.css`（已在字阶合同内），只用一般档间距令牌，pill 按 5.5 配方用既有 `*-bg` / `*-glow`；`Global.typescale-contract.json` 没有新增登记，未新增颜色、圆角、字号、阴影、图标或动效（图标 `FolderInput` 属 lucide）。组件测试 `pages/skills/SkillSections.test.jsx`。浅深色与断点目检在 Issue #1023。
+- 样式追加在 `SkillLibraryPanel.css`（已在字阶合同内），只用一般档间距令牌，pill 按 5.5 配方用既有 `*-bg` / `*-glow`；`Global.typescale-contract.json` 没有新增登记，未新增颜色、圆角、字号、阴影、图标或动效（图标 `FolderInput` 属 lucide）。组件测试：`pages/skills/SkillSections.test.jsx`（静态渲染：分区、候选状态与禁用规则）与 `pages/skills/SkillLocalImport.interaction.test.jsx`（happy-dom 挂载真实 `SkillLocalImportPanel` / `SkillLibraryPanel`，只在 fetch 层用构造数据替换后端：打开即扫描、逐个导入的请求体、导入后重新扫描与刷新技能库并选中、导入失败与 403 的提示、被拦候选点击不发请求）。为此新增 devDependency `@happy-dom/global-registrator`，只在该测试文件内注册并在结束时注销。浅深色与断点目检在 Issue #1023。
 
 ## 11. 待决
 
