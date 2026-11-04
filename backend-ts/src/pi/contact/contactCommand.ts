@@ -23,6 +23,8 @@ export function parseContactCommand(text: string): ContactCommand | null {
 export type ContactCommandInput = {
   channel: string;
   chatID: string;
+  /** 可信渠道入站的会话类型，身份绑定必须是 p2p / private。 */
+  chatType?: string;
   /** 发送者在该渠道的身份（飞书可同时给 open_id 与 user_id） */
   senderIDs: string[];
   text: string;

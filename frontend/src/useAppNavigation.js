@@ -131,7 +131,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       ? internalProviderSessionId || sessionId || ''
       : '';
     const targetSettingsSection = resolvedPage === 'settings'
-      ? String(navigationOptions?.settingsSection || 'general').trim()
+      ? String(navigationOptions?.settingsSection || 'preferences').trim()
       : '';
     const targetRoute = {
       currentPage: resolvedPage,

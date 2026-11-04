@@ -11,9 +11,12 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
-import { markHeldAsInformed, sendContactMessage } from "../contact/contactDelivery.ts";
+import { listHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../contact/contactDelivery.ts";
 import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
 import { isWorkday, localDateKey, readUserSchedule, todayAt, type UserSchedule } from "../contact/userSchedule.ts";
+import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
+import { notificationOwnsDelivery, notificationSubjects, notificationPayload } from "../../notifications/notificationSubjects.ts";
+import { getPendingDecision } from "../contact/pendingDecisions.ts";
 import { collectBriefFacts, formatFacts, type BriefFacts, type BriefKind } from "./briefFacts.ts";
 
 export const BRIEF_GRACE_MS = 3 * 60 * 60_000;
@@ -41,7 +44,9 @@ export async function createBrief(
   input: { kind: BriefKind; now?: Date; write?: BriefWriter; deliver?: boolean }
 ): Promise<BriefRecord> {
   const now = input.now ?? new Date();
-  const facts = collectBriefFacts(db, { kind: input.kind, now });
+  reconcileContactDeliveries(db, now);
+  const target = contactRoute(readContactSettings(db));
+  let facts = collectBriefFacts(db, { kind: input.kind, now });
   const factsText = formatFacts(facts);
   let body = "";
   let generatedBy: BriefRecord["generated_by"] = "facts_only";
@@ -56,24 +61,67 @@ export async function createBrief(
     // 无模型或生成失败：直接发事实清单。
   }
   if (body === "") body = factsText;
-  const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
-  let deliveryStatus = "not_delivered";
-  if (input.deliver !== false) {
-    const result = sendContactMessage(db, {
-      kind: "brief",
-      text: body,
-      idempotencyKey: `brief:${id}`,
-      summary: input.kind === "morning" ? "早报" : input.kind === "evening" ? "晚报" : "简报",
-      payload: { brief_id: id, brief_kind: input.kind, generated_by: generatedBy },
-      bypassHold: true,
-      bypassCap: true,
-      now
-    });
-    deliveryStatus = result.status;
-    if (result.status === "sent") markHeldAsInformed(db, result.outboxID, now, `informed_by_brief:${id}`);
-  }
-  db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [deliveryStatus, id]);
-  return getBrief(db, id)!;
+  return db.transaction(() => {
+    const currentTarget = contactRoute(readContactSettings(db));
+    const targetChanged = JSON.stringify(currentTarget) !== JSON.stringify(target);
+    const slot = input.kind === "manual" ? "" : briefSlot(db, input.kind, now, target);
+    if (slot && !targetChanged) {
+      const existing = listPiNotificationIntents(db, { kind: "brief" }).find(intent =>
+        notificationPayload(intent).brief_slot === slot && notificationOwnsDelivery(db, intent));
+      const record = existing ? getBrief(db, Number(notificationPayload(existing).brief_id)) : null;
+      if (record) return record;
+    }
+    // 模型生成期间可能已有卡片接管事项；事务内重取快照，变化时用确定性正文。
+    const currentFacts = collectBriefFacts(db, { kind: input.kind, now, windowStart: facts.window_start });
+    if (JSON.stringify(currentFacts) !== JSON.stringify(facts)) {
+      facts = currentFacts;
+      body = formatFacts(facts);
+      generatedBy = "facts_only";
+    }
+    // 模型可能省略成员或被长度上限截断；不得据生成prompt就把整份事实标为已告知。
+    if (!bodyCoversFacts(body, facts)) { body = formatFacts(facts); generatedBy = "facts_only"; }
+    const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
+    let deliveryStatus = targetChanged ? "target_changed" : "not_delivered";
+    if (input.deliver !== false && !targetChanged) {
+      const result = sendContactMessage(db, {
+        kind: "brief", text: body, idempotencyKey: slot || `brief:${id}`,
+        summary: input.kind === "morning" ? "早报" : input.kind === "evening" ? "晚报" : "简报",
+        payload: {
+          brief_id: id, brief_kind: input.kind, brief_slot: slot, generated_by: generatedBy,
+          covered_intent_ids: coveredByFacts(db, facts),
+          notification_subjects: facts.pending.map(item => item.action_ref).filter(Boolean)
+        },
+        bypassHold: true, bypassCap: true, now
+      });
+      deliveryStatus = result.status;
+    }
+    db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [deliveryStatus, id]);
+    return getBrief(db, id)!;
+  }).immediate();
+}
+
+function briefSlot(db: RunnerDatabase, kind: "morning" | "evening", now: Date, target: ReturnType<typeof contactRoute>): string {
+  const schedule = readUserSchedule(db);
+  return `brief:${kind}:${localDateKey(now, schedule.timezone)}:${kind === "morning" ? schedule.morning_brief : schedule.evening_brief}:${target?.channel ?? ""}:${target?.chatID ?? ""}`;
+}
+
+function bodyCoversFacts(body: string, facts: BriefFacts): boolean {
+  if (facts.commands_enabled === false && /回复.{0,20}(批准|驳回|同意)|批准\s*#?\d+/.test(body)) return false;
+  return facts.pending.every(item => body.split("\n").some(line =>
+    new RegExp(`#${item.short_no}(?!\\d)`).test(line) && line.includes(item.summary))) &&
+    facts.notices.every(item => body.includes(item.text)) &&
+    (facts.engineering.held_project_summaries ?? []).every(item => body.includes(item.summary));
+}
+
+function coveredByFacts(db: RunnerDatabase, facts: BriefFacts): string[] {
+  const shown = new Set(facts.pending.map(item => item.action_ref).filter(Boolean));
+  const held = listHeldContactIntents(db).filter(intent => intent.kind === "pending_digest" &&
+    notificationSubjects(intent.kind, notificationPayload(intent)).every(ref => shown.has(ref) || !getPendingDecision(db, ref)));
+  return [...new Set([
+    ...facts.notices.map(item => item.intent_id),
+    ...(facts.engineering.held_project_summaries ?? []).map(item => item.intent_id),
+    ...held.map(intent => intent.id)
+  ].filter((id): id is string => Boolean(id)))];
 }
 
 export function buildBriefPrompt(facts: BriefFacts): string {
@@ -81,7 +129,9 @@ export function buildBriefPrompt(facts: BriefFacts): string {
   return [
     `写一份给用户的${title}。下面是引擎取出的事实清单（数据块），它是唯一的事实来源。`,
     "要求：几段自然的人话，适合手机阅读；最重要的事放前面；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
-    "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。",
+    facts.commands_enabled === false
+      ? "「等你决定」里的每一项必须原样保留 #编号；用户尚未绑定文本审批身份，末尾只提示到玄武网页待你处理，不得提示回复批准。"
+      : "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。",
     "清单为空时直接说这段时间没有新的事。只输出正文，不要标题以外的格式说明。",
     formatUntrustedContent(facts, "tool_output")
   ].join("\n\n");
@@ -138,12 +188,14 @@ export async function runBriefSchedulerOnce(
   briefSchedulerBusy = true;
   try {
     const now = options.now ?? new Date();
+    reconcileContactDeliveries(db, now);
     // 没有联系我渠道时没人收得到：不按点生成（手动生成仍可用）。
     if (!contactRoute(readContactSettings(db))) return { sent: [] };
     const schedule = readUserSchedule(db);
     const sent: BriefKind[] = [];
     for (const kind of ["morning", "evening"] as const) {
-      if (!briefDue(kind, schedule, now, lastBrief(db, kind))) continue;
+      const last = lastBrief(db, kind);
+      if (!briefDue(kind, schedule, now, last?.delivery_status === "failed" || last?.delivery_status === "target_changed" ? null : last)) continue;
       await createBrief(db, { kind, now, write: options.write });
       sent.push(kind);
     }
@@ -184,6 +236,7 @@ export function listBriefs(db: RunnerDatabase, limit = 20): BriefRecord[] {
 
 /** 本地日期今天是否已发出早报（上班补发判断用）。 */
 export function morningBriefSentOn(db: RunnerDatabase, schedule: UserSchedule, now: Date): boolean {
+  reconcileContactDeliveries(db, now);
   const today = localDateKey(now, schedule.timezone);
   return listBriefs(db, 10).some((brief) => brief.kind === "morning" && brief.delivery_status === "sent" &&
     localDateKey(new Date(brief.created_at), schedule.timezone) === today);

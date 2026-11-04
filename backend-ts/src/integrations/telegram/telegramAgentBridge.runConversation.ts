@@ -30,6 +30,7 @@ export async function runConversation(
   const command = await options.contactCommand?.({
     channel: "telegram",
     chatID: input.normalized.message.conversation.id,
+    chatType: input.update.message?.chat.type,
     senderIDs: [input.normalized.message.sender.id],
     text: input.normalized.message.text
   });

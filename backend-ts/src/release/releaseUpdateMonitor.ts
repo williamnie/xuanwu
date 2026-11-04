@@ -12,6 +12,8 @@ import {
   type ReleaseUpdateCheck
 } from "./releaseUpdateCheck.ts";
 import { notificationPresentation, type NotificationPresentation } from "../notifications/notificationPresentation.ts";
+import { routeNotification } from "../notifications/unifiedNotificationPipeline.ts";
+import { contactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
 
 const DEFAULT_INITIAL_DELAY_MS = 30_000;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -93,9 +95,33 @@ async function notifyConfiguredChannels(
   check: ReleaseUpdateCheck,
   now: Date
 ): Promise<void> {
-  const routes = configuredRoutes(options.feishuConfig(), options.telegramConfig());
+  const feishu = options.feishuConfig();
+  const telegram = options.telegramConfig();
+  const contact = contactRoute(readContactSettings(options.database));
   const notificationID = `release_update:${check.latest}`;
   const content = releaseUpdateText(check, notificationPresentation(options.database));
+  if (contact) {
+    // 主联系目标一经选择，不因该平台暂不可用而改发其他平台；旧默认值仅在未选择时兼容。
+    const enabled = contact.channel === "feishu"
+      ? feishuConnectorStatus(feishu).enabled === true
+      : telegramConnectorStatus(telegram).enabled;
+    if (!enabled) return;
+    routeNotification(options.database, {
+      content,
+      idempotencyKey: notificationID,
+      kind: NOTIFICATION_TYPE,
+      notificationID,
+      notificationType: NOTIFICATION_TYPE,
+      now,
+      payload: { delivery_mode: "verbatim", content },
+      routes: [contact],
+      sourceEventID: notificationID,
+      sourceEventType: NOTIFICATION_TYPE,
+      summary: `玄武 ${check.latest} 可更新`
+    });
+    return;
+  }
+  const routes = configuredRoutes(feishu, telegram);
   for (const route of routes) {
     try {
       const queued = queueNotificationOutbox(options.database, {

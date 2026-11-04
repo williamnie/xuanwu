@@ -5,13 +5,16 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { cleanString, objectValue, positiveInteger } from "../util/values.ts";
 import { DEFAULT_LIMIT } from "./agentCommunicationGateway.model.ts";
 import type { CommunicationEnvelope, AgentCommunicationGatewayResult } from "./agentCommunicationGateway.model.ts";
+import { bypassOwnerPolicy } from "./ownerNotificationPolicy.ts";
 
 export function communicationGroups(intents: PiNotificationIntent[]): PiNotificationIntent[][] {
   const groups = new Map<string, PiNotificationIntent[]>();
   for (const intent of intents) {
     const envelope = communicationEnvelope(intent);
     const actionBoundary = envelope.approvalActionID === "" ? "batch" : envelope.approvalActionID;
-    const key = [intent.project_id, envelope.channel, deliveryTargetIdentity(envelope), actionBoundary].join("\0");
+    const policyClass = bypassOwnerPolicy(intent.kind, intent.severity) ? "exempt"
+      : ["pi_action_pending", "pi_needs_user", "pending_digest"].includes(intent.kind) ? "pending" : "ordinary";
+    const key = [intent.project_id, envelope.channel, deliveryTargetIdentity(envelope), actionBoundary, policyClass].join("\0");
     const group = groups.get(key) ?? [];
     group.push(intent);
     groups.set(key, group);

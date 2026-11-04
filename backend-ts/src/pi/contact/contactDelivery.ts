@@ -20,11 +20,12 @@ import {
 import { queueNotificationOutbox } from "../../notifications/notificationOutbox.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import { zonedDayStart } from "../actions/inboxAutonomySettings.ts";
+import { bypassOwnerPolicy, ownerNotificationCount, ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
+import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { contactRoute, readContactSettings, type ContactSettings } from "./contactSettings.ts";
 import { findValidContactRef } from "./contactRefs.ts";
 import { getPendingDecision } from "./pendingDecisions.ts";
-import { isOnDuty, localDateKey, nextWorkStart, readUserSchedule, type UserSchedule } from "./userSchedule.ts";
+import { isOnDuty, readUserSchedule, type UserSchedule } from "./userSchedule.ts";
 
 export const CONTACT_KINDS = ["pi_user_notice", "pending_digest", "brief", "contact_test"] as const;
 export type ContactKind = typeof CONTACT_KINDS[number];
@@ -54,7 +55,7 @@ export type ContactMessageInput = {
 };
 
 export type ContactMessageResult = {
-  status: "sent" | "held" | "capped" | "duplicate" | "not_configured";
+  status: "sent" | "queued" | "held" | "capped" | "duplicate" | "not_configured";
   intent: PiNotificationIntent | null;
   outboxID: number;
 };
@@ -68,110 +69,150 @@ export function isVerbatimIntent(intent: Pick<PiNotificationIntent, "payload_jso
 }
 
 export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInput): ContactMessageResult {
-  const settings = readContactSettings(db);
-  const route = contactRoute(settings);
-  if (!route) return { status: "not_configured", intent: null, outboxID: 0 };
-  const now = input.now ?? new Date();
-  const schedule = readUserSchedule(db);
-  let text = redactSensitiveText(cleanString(input.text));
-  if (text === "") throw new Error("contact message text is required");
-  const base = {
-    conversation_id: cleanString(input.conversationID),
-    idempotency_key: `contact:${input.idempotencyKey}`,
-    issue_id: input.issueID ?? 0,
-    kind: input.kind,
-    project_id: cleanString(input.projectID),
-    requires_user: input.kind === "pending_digest" ? 1 : 0,
-    severity: input.urgent ? "urgent" : "info",
-    source_event_id: cleanString(input.sourceEventID),
-    source_event_type: `contact.${input.kind}`,
-    summary: redactSensitiveText(cleanString(input.summary) || text.split("\n", 1)[0]!.slice(0, 200)),
-    target_channel: route.channel,
-    target_chat_id: route.chatID
-  };
-  const payload = (content: string) => ({ ...(input.payload ?? {}), content, delivery_mode: VERBATIM, urgent: input.urgent === true });
-  if (!input.bypassHold && shouldHold(input, schedule, now)) {
-    const intent = createPiNotificationIntent(db, {
-      ...base, decision: "aggregate", flush_after_at: nextWorkStart(schedule, now), payload_json: payload(text), state: "aggregated"
-    });
-    return { status: intent.state === "aggregated" ? "held" : existingStatus(intent), intent, outboxID: intent.sent_outbox_id };
-  }
-  if (!input.bypassCap) {
-    const sent = contactSentToday(db, settings, schedule, now);
-    if (sent >= settings.daily_limit) {
-      const intent = createPiNotificationIntent(db, {
-        ...base, decision: "aggregate", error: DAILY_CAP_ERROR, payload_json: payload(text), state: "aggregated"
-      });
-      return { status: intent.state === "aggregated" ? "capped" : existingStatus(intent), intent, outboxID: intent.sent_outbox_id };
+  return db.transaction(() => {
+    const settings = readContactSettings(db);
+    const route = contactRoute(settings);
+    if (!route) return { status: "not_configured" as const, intent: null, outboxID: 0 };
+    const now = input.now ?? new Date();
+    let text = redactSensitiveText(cleanString(input.text));
+    if (text === "") throw new Error("contact message text is required");
+    const severity = input.urgent ? "urgent" : "info";
+    if (!bypassOwnerPolicy(input.kind, severity) && ownerNotificationCount(db, now) === settings.daily_limit - 1) {
+      text = `${text}\n\n${CAP_NOTICE}`;
     }
-    if (sent === settings.daily_limit - 1) text = `${text}\n\n${CAP_NOTICE}`;
-  }
-  const intent = createPiNotificationIntent(db, {
-    ...base, decision: "send_now", payload_json: payload(text), ready_at: now.toISOString(), state: "ready"
-  });
-  if (intent.sent_outbox_id > 0 || intent.state !== "ready") return { status: existingStatus(intent), intent, outboxID: intent.sent_outbox_id };
-  return deliverVerbatimIntent(db, intent, now);
+    const hold = ownerNotificationHold(db, { kind: input.kind, severity, channel: route.channel, chatID: route.chatID, now });
+    let intent = createPiNotificationIntent(db, {
+      conversation_id: cleanString(input.conversationID),
+      idempotency_key: retryKey(db, `contact:${input.idempotencyKey}`),
+      issue_id: input.issueID ?? 0, kind: input.kind, project_id: cleanString(input.projectID),
+      requires_user: input.kind === "pending_digest" ? 1 : 0, severity,
+      source_event_id: cleanString(input.sourceEventID), source_event_type: `contact.${input.kind}`,
+      summary: redactSensitiveText(cleanString(input.summary) || text.split("\n", 1)[0]!.slice(0, 200)),
+      target_channel: route.channel, target_chat_id: route.chatID,
+      payload_json: { ...(input.payload ?? {}), content: text, delivery_mode: VERBATIM, urgent: input.urgent === true },
+      decision: hold ? "aggregate" : "send_now", state: hold ? "aggregated" : "ready",
+      error: hold?.reason === DAILY_CAP_ERROR ? DAILY_CAP_ERROR : "",
+      flush_after_at: hold?.until || "", ready_at: hold ? "" : now.toISOString()
+    });
+    if (!hold && intent.state === "aggregated" && intent.sent_outbox_id === 0) intent = updatePiNotificationIntent(db, intent.id, { state: "ready", decision: "send_now", error: "", flush_after_at: "" });
+    if (intent.sent_outbox_id > 0 || intent.state !== "ready") return { status: existingStatus(db, intent), intent, outboxID: intent.sent_outbox_id };
+    return deliverVerbatimIntent(db, intent, now);
+  }).immediate();
 }
 
-/** 原样投递一个 verbatim intent：正文来自 payload.content（或网关暂存的 content_seed），不改写。 */
-export function deliverVerbatimIntent(db: RunnerDatabase, intent: PiNotificationIntent, now = new Date()): ContactMessageResult {
-  const payload = payloadOf(intent);
-  const seed = objectValue(payload.agent_communication).content_seed;
-  const content = redactSensitiveText(cleanString(payload.content) || cleanString(seed));
-  if (content === "" || intent.target_channel === "" || (intent.target_chat_id === "" && intent.target_thread_id === "" && intent.target_message_id === "")) {
-    const failed = updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "verbatim_missing_content_or_target", state: "failed" });
-    return { status: "duplicate", intent: failed, outboxID: 0 };
-  }
-  const queued = queueNotificationOutbox(db, {
-    channel: intent.target_channel,
-    content,
-    createdBy: "contact",
-    issueID: intent.issue_id > 0 && db.sqlite.query("select 1 from issues where id=?").get(intent.issue_id) ? intent.issue_id : 0,
-    notificationID: `contact:${intent.id}`,
-    notificationType: "contact_verbatim",
-    projectID: intent.project_id,
-    target: { chatID: intent.target_chat_id, messageID: intent.target_message_id, threadID: intent.target_thread_id }
-  });
-  if (!queued.queued) {
-    const duplicate = updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "duplicate_contact_message", state: "suppressed" });
-    return { status: "duplicate", intent: duplicate, outboxID: 0 };
-  }
-  const sent = updatePiNotificationIntent(db, intent.id, {
-    error: "", sent_at: now.toISOString(), sent_outbox_id: queued.outboxID, state: "sent"
-  });
-  return { status: "sent", intent: sent, outboxID: queued.outboxID };
+/** 原样消息仍经同一预算门；入队和真实送达分开，不据 intent.sent 推断收件人已看到。 */
+export function deliverVerbatimIntent(db: RunnerDatabase, supplied: PiNotificationIntent, now = new Date()): ContactMessageResult {
+  return db.transaction(() => {
+    const intent = listPiNotificationIntents(db).find(item => item.id === supplied.id) ?? supplied;
+    if (intent.sent_outbox_id > 0) return { status: existingStatus(db, intent), intent, outboxID: intent.sent_outbox_id };
+    const payload = payloadOf(intent);
+    const seed = objectValue(payload.agent_communication).content_seed;
+    const content = redactSensitiveText(cleanString(payload.content) || cleanString(seed));
+    if (content === "" || intent.target_channel === "" || (intent.target_chat_id === "" && intent.target_thread_id === "" && intent.target_message_id === "")) {
+      const failed = updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "verbatim_missing_content_or_target", state: "failed" });
+      return { status: "duplicate" as const, intent: failed, outboxID: 0 };
+    }
+    const hold = ownerNotificationHold(db, { kind: intent.kind, severity: intent.severity, channel: intent.target_channel, chatID: intent.target_chat_id, now });
+    if (hold) {
+      const held = updatePiNotificationIntent(db, intent.id, { decision: "aggregate", state: "aggregated", flush_after_at: hold.until, error: hold.reason === DAILY_CAP_ERROR ? DAILY_CAP_ERROR : "" });
+      return { status: hold.reason === DAILY_CAP_ERROR ? "capped" as const : "held" as const, intent: held, outboxID: 0 };
+    }
+    const queued = queueNotificationOutbox(db, {
+      channel: intent.target_channel, content, createdBy: "contact",
+      issueID: intent.issue_id > 0 && db.sqlite.query("select 1 from issues where id=?").get(intent.issue_id) ? intent.issue_id : 0,
+      notificationID: `contact:${intent.id}`, notificationType: "contact_verbatim", projectID: intent.project_id,
+      target: { chatID: intent.target_chat_id, messageID: intent.target_message_id, threadID: intent.target_thread_id }
+    });
+    if (!queued.queued) return { status: "duplicate" as const, intent, outboxID: 0 };
+    const pending = updatePiNotificationIntent(db, intent.id, {
+      error: "", sent_at: now.toISOString(), sent_outbox_id: queued.outboxID, state: "queued"
+    });
+    return { status: "queued" as const, intent: pending, outboxID: queued.outboxID };
+  }).immediate();
 }
 
-/** 今天（用户时区）已经经联系我渠道发出的条数。 */
-export function contactSentToday(db: RunnerDatabase, settings: ContactSettings, schedule: UserSchedule, now: Date): number {
-  const dayStart = zonedDayStart(now, schedule.timezone).toISOString();
-  return db.sqlite.query<{ n: number }, [string, string, string, string]>(`
-    select count(*) as n from pi_notification_intents
-    where target_channel=? and target_chat_id=? and state='sent' and sent_outbox_id>0
-      and json_valid(payload_json) and json_extract(payload_json, '$.delivery_mode')='${VERBATIM}'
-      and julianday(sent_at) >= julianday(?) and julianday(sent_at) <= julianday(?)
-  `).get(settings.channel, settings.chat_id, dayStart, now.toISOString())?.n ?? 0;
+/** 兼容调用名；预算包含普通主动通知在途预留，绝不代表这些消息已送达。 */
+export function contactSentToday(db: RunnerDatabase, _settings: ContactSettings, _schedule: UserSchedule, now: Date): number {
+  return ownerNotificationCount(db, now);
+}
+
+/** 失败必须有明确无回执的 outbox 证据；未知、在途和已送达均复用原责任。 */
+function retryKey(db: RunnerDatabase, base: string): string {
+  let key = base;
+  for (;;) {
+    const row = db.sqlite.query<{ id: string; status: string; provider_request_ref: string }, [string]>(`
+      select i.id,o.status,o.provider_request_ref from pi_notification_intents i
+      left join sync_outbox o on o.id=i.sent_outbox_id where i.idempotency_key=?
+    `).get(key);
+    if (!row || row.status !== "failed" || row.provider_request_ref) return key;
+    key = `${base}:retry:${row.id}`;
+  }
+}
+
+/** outbox 是送达权威；旧版本把入队写成 sent 的记录也在这里纠正。 */
+export function reconcileContactDeliveries(db: RunnerDatabase, now = new Date()): number {
+  return db.transaction(() => {
+    let informed = 0;
+    for (const intent of listPiNotificationIntents(db)) {
+      if (!isVerbatimIntent(intent) || intent.sent_outbox_id <= 0) continue;
+      const outbox = outboxReceipt(db, intent.sent_outbox_id);
+      if (!outbox) continue;
+      const delivered = outbox.status === "sent";
+      const failed = outbox.status === "failed" && !outbox.provider_request_ref;
+      const state = delivered ? "sent" : failed ? "failed" : "queued";
+      if (intent.state !== state) updatePiNotificationIntent(db, intent.id, {
+        state, ...(delivered ? { sent_at: outbox.sent_at || now.toISOString() } : {})
+      });
+      const payload = payloadOf(intent);
+      const briefID = Number(payload.brief_id);
+      if (Number.isSafeInteger(briefID) && briefID > 0) db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [state, briefID]);
+      if (delivered) informed += markHeldAsInformed(db, intent.sent_outbox_id, now, `informed_by:${intent.id}`);
+    }
+    return informed;
+  }).immediate();
+}
+
+function outboxReceipt(db: RunnerDatabase, id: number) {
+  return db.sqlite.query<{ status: string; provider_request_ref: string; sent_at: string }, [number]>(
+    "select status,provider_request_ref,sent_at from sync_outbox where id=?"
+  ).get(id);
+}
+
+/** 在途汇总已经承担这些成员的发送；失败才释放，unknown 不能另发。 */
+export function coveredContactIntentIDs(db: RunnerDatabase): Set<string> {
+  const covered = new Set<string>();
+  for (const intent of listPiNotificationIntents(db)) {
+    if (intent.sent_outbox_id <= 0 || !notificationOwnsDelivery(db, intent)) continue;
+    const ids = payloadOf(intent).covered_intent_ids;
+    if (Array.isArray(ids)) for (const id of ids) covered.add(cleanString(id));
+  }
+  return covered;
 }
 
 /** 攒着（值守或超上限）、还没告知用户的联系我内容。 */
 export function listHeldContactIntents(db: RunnerDatabase): PiNotificationIntent[] {
-  return listPiNotificationIntents(db, { state: "aggregated" }).filter((intent) => HELD_CONTACT_KINDS.includes(intent.kind));
+  const target = contactRoute(readContactSettings(db));
+  if (!target) return [];
+  const covered = coveredContactIntentIDs(db);
+  return listPiNotificationIntents(db, { state: "aggregated" }).filter(intent =>
+    HELD_CONTACT_KINDS.includes(intent.kind) && intent.target_channel === target.channel &&
+    intent.target_chat_id === target.chatID && !covered.has(intent.id));
 }
 
-/** 简报发出后：攒着的 Pi 找你、待决汇总，以及路由到联系我渠道、攒着的其他通知，都算已告知。 */
+/** 只结算成功汇总正文中的快照成员，不把后来新来的内容或别的目标吞掉。 */
 export function markHeldAsInformed(db: RunnerDatabase, outboxID: number, now: Date, reason: string): number {
-  const settings = readContactSettings(db);
+  if (outboxID <= 0 || outboxReceipt(db, outboxID)?.status !== "sent") return 0;
+  const parents = listPiNotificationIntents(db).filter(intent => intent.sent_outbox_id === outboxID);
   let count = 0;
-  for (const intent of listPiNotificationIntents(db, { state: "aggregated" })) {
-    const contactKind = HELD_CONTACT_KINDS.includes(intent.kind);
-    const onContactRoute = settings.channel !== "" && intent.target_channel === settings.channel && intent.target_chat_id === settings.chat_id &&
-      intent.kind !== "digest" && intent.run_group_id === "";
-    if (!contactKind && !onContactRoute) continue;
-    if (Date.parse(intent.created_at) > now.getTime()) continue;
-    updatePiNotificationIntent(db, intent.id, outboxID > 0
-      ? { error: reason, sent_at: now.toISOString(), sent_outbox_id: outboxID, state: "sent" }
-      : { decision: "suppress", error: reason, state: "suppressed" });
-    count++;
+  for (const parent of parents) {
+    const ids = payloadOf(parent).covered_intent_ids;
+    if (!Array.isArray(ids)) continue;
+    const covered = new Set(ids.map(cleanString));
+    for (const intent of listPiNotificationIntents(db, { state: "aggregated" })) {
+      if (!covered.has(intent.id) || intent.target_channel !== parent.target_channel || intent.target_chat_id !== parent.target_chat_id) continue;
+      updatePiNotificationIntent(db, intent.id, { error: reason, sent_at: now.toISOString(), sent_outbox_id: outboxID, state: "sent" });
+      count++;
+    }
   }
   return count;
 }
@@ -187,84 +228,56 @@ export function flushHeldContactIntents(
   options: { now?: Date; morningBriefSentToday?: (now: Date) => boolean } = {}
 ): HeldFlushResult {
   const now = options.now ?? new Date();
-  const schedule = readUserSchedule(db);
-  if (!isOnDuty(schedule, now)) return { held: 0, informed: 0, sent: false };
-  const due = listHeldContactIntents(db).filter((intent) =>
-    intent.error === "" && intent.flush_after_at !== "" && Date.parse(intent.flush_after_at) <= now.getTime());
-  if (due.length === 0) return { held: 0, informed: 0, sent: false };
-  const briefed = options.morningBriefSentToday?.(now) ?? morningBriefSentToday(db, schedule, now);
-  if (briefed) {
-    for (const intent of due) updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "informed_by_morning_brief", state: "suppressed" });
-    return { held: due.length, informed: due.length, sent: false };
-  }
-  const text = heldSummaryText(db, due, now);
-  if (text === "") {
-    for (const intent of due) updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "held_items_already_resolved", state: "suppressed" });
-    return { held: due.length, informed: due.length, sent: false };
-  }
-  const result = sendContactMessage(db, {
-    kind: "pending_digest",
-    text,
-    idempotencyKey: `held_flush:${due.map((intent) => intent.id).sort().join(",")}`,
-    summary: "下班期间攒下的",
-    payload: { intent_ids: due.map((intent) => intent.id), held_flush: true },
-    bypassHold: true,
-    now
-  });
-  if (result.status !== "sent") return { held: due.length, informed: 0, sent: false };
-  for (const intent of due) {
-    updatePiNotificationIntent(db, intent.id, { error: "", sent_at: now.toISOString(), sent_outbox_id: result.outboxID, state: "sent" });
-  }
-  return { held: due.length, informed: due.length, sent: true };
+  const informed = reconcileContactDeliveries(db, now);
+  return db.transaction(() => {
+    if (!isOnDuty(readUserSchedule(db), now)) return { held: 0, informed, sent: false };
+    const due = listHeldContactIntents(db).filter(intent => intent.flush_after_at !== "" && Date.parse(intent.flush_after_at) <= now.getTime());
+    if (due.length === 0) return { held: 0, informed, sent: false };
+    const snapshot = heldSummary(db, due, now);
+    if (snapshot.text === "") return { held: due.length, informed, sent: false };
+    const result = sendContactMessage(db, {
+      kind: "pending_digest", text: snapshot.text,
+      idempotencyKey: `held_flush:${snapshot.covered.join(",")}`,
+      summary: "下班期间攒下的",
+      payload: { covered_intent_ids: snapshot.covered, notification_subjects: snapshot.subjects, held_flush: true },
+      now
+    });
+    return { held: due.length, informed, sent: result.status === "sent" };
+  }).immediate();
 }
 
-function heldSummaryText(db: RunnerDatabase, intents: PiNotificationIntent[], now: Date): string {
-  const notices = intents.filter((intent) => intent.kind === "pi_user_notice").map((intent) => cleanString(payloadOf(intent).content)).filter(Boolean);
-  const refs = new Set<string>();
-  for (const intent of intents.filter((item) => item.kind === "pending_digest")) {
-    const list = payloadOf(intent).refs;
-    if (Array.isArray(list)) for (const ref of list) refs.add(cleanString(objectValue(ref).action_id));
-  }
-  const pending = [...refs].filter(Boolean).flatMap((ref) => {
+function heldSummary(db: RunnerDatabase, intents: PiNotificationIntent[], now: Date) {
+  const notices = intents.filter(intent => intent.kind === "pi_user_notice").slice(0, HELD_LIST_MAX);
+  const digests = intents.filter(intent => intent.kind === "pending_digest").slice(0, 1);
+  const refs = [...new Set(digests.flatMap(intent => notificationSubjects(intent.kind, payloadOf(intent))))];
+  const pending = refs.flatMap(ref => {
     const decision = getPendingDecision(db, ref);
     const short = findValidContactRef(db, ref, now);
-    return decision && short ? [`#${short.short_no} ${decision.summary}`] : [];
+    return decision && short ? [{ ref, line: `#${short.short_no} ${decision.summary}` }] : [];
   });
+  const subjects = pending.map(item => item.ref);
+  const shown = new Set(subjects);
+  const covered = [...notices.map(intent => intent.id), ...digests.filter(intent => {
+    const members = notificationSubjects(intent.kind, payloadOf(intent));
+    return members.length > 0 && members.every(ref => shown.has(ref) || !getPendingDecision(db, ref));
+  }).map(intent => intent.id)].sort();
   const sections: string[] = [];
-  if (notices.length > 0) {
-    sections.push([`下班期间 Pi 找过你 ${notices.length} 次：`, ...notices.slice(0, HELD_LIST_MAX).map((text) => `- ${text}`)].join("\n"));
+  if (notices.length) sections.push([`下班期间 Pi 找过你 ${notices.length} 次：`, ...notices.map(intent => `- ${cleanString(payloadOf(intent).content)}`)].join("\n"));
+  if (pending.length) sections.push([`有 ${pending.length} 件事等你决定：`, "", ...pending.flatMap(item => [item.line, ""]),
+    readContactSettings(db).user_id ? "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。" : "请到网页待我处理确认；绑定本人后可在这里回复批准编号。"].join("\n").trim());
+  return { text: sections.length ? [`下班期间攒下的：`, ...sections].join("\n\n") : "", covered, subjects };
+}
+
+function existingStatus(db: RunnerDatabase, intent: PiNotificationIntent): ContactMessageResult["status"] {
+  if (intent.sent_outbox_id > 0) {
+    const receipt = outboxReceipt(db, intent.sent_outbox_id);
+    if (receipt?.status === "sent") return "sent";
+    if (receipt && (receipt.status !== "failed" || receipt.provider_request_ref)) return "queued";
   }
-  if (pending.length > 0) {
-    sections.push([
-      `有 ${pending.length} 件事等你决定：`, "", ...pending.slice(0, HELD_LIST_MAX).flatMap((line) => [line, ""]),
-      "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"
-    ].join("\n").trim());
-  }
-  return sections.length === 0 ? "" : [`下班期间攒下的：`, ...sections].join("\n\n");
-}
-
-function morningBriefSentToday(db: RunnerDatabase, schedule: UserSchedule, now: Date): boolean {
-  const rows = db.sqlite.query<{ created_at: string }, []>(
-    "select created_at from pi_briefs where kind='morning' and delivery_status='sent' order by created_at desc limit 3"
-  ).all();
-  const today = localDateKey(now, schedule.timezone);
-  return rows.some((row) => localDateKey(new Date(row.created_at), schedule.timezone) === today);
-}
-
-function shouldHold(input: ContactMessageInput, schedule: UserSchedule, now: Date): boolean {
-  if (isOnDuty(schedule, now)) return false;
-  if (input.kind === "pending_digest") return schedule.off_duty.hold_pending_digest;
-  if (input.kind === "pi_user_notice") return schedule.off_duty.hold_notices && input.urgent !== true;
-  return false;
-}
-
-function existingStatus(intent: PiNotificationIntent): ContactMessageResult["status"] {
   if (intent.state === "aggregated") return intent.error === DAILY_CAP_ERROR ? "capped" : "held";
   return "duplicate";
 }
 
 function payloadOf(intent: Pick<PiNotificationIntent, "payload_json">): Record<string, unknown> {
-  try {
-    return objectValue(JSON.parse(intent.payload_json || "{}"));
-  } catch { return {}; }
+  return notificationPayload(intent);
 }

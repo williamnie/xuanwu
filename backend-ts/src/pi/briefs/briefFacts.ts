@@ -7,8 +7,11 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { INBOX_AUTONOMY_AUTO_EXECUTED_EVENT } from "../actions/inboxAutonomy.ts";
 import { assignContactRef } from "../contact/contactRefs.ts";
-import { listHeldContactIntents } from "../contact/contactDelivery.ts";
+import { coveredContactIntentIDs, listHeldContactIntents } from "../contact/contactDelivery.ts";
 import { actionLabel, listPendingDecisions } from "../contact/pendingDecisions.ts";
+import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
+import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
+import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { readUserSchedule, todayAt } from "../contact/userSchedule.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
@@ -21,9 +24,10 @@ export type BriefFacts = {
   window_start: string;
   window_end: string;
   /** 等你决定：待批的动作与提案，带短号 */
-  pending: Array<{ short_no: number; summary: string }>;
+  pending: Array<{ short_no: number; summary: string; action_ref?: string }>;
+  commands_enabled?: boolean;
   /** Pi 找过你：攒着的 pi_user_notice */
-  notices: Array<{ text: string; urgent: boolean; at: string }>;
+  notices: Array<{ text: string; urgent: boolean; at: string; intent_id?: string }>;
   /** 自动做了：放权规则放行的动作 */
   auto_done: Array<{ summary: string; at: string }>;
   /** 没做成：失败的动作、结果未知的发送 */
@@ -39,6 +43,7 @@ export type BriefFacts = {
     stuck: Array<{ id: number; title: string; status: string }>;
     /** 路由到联系我渠道、攒着的项目通知条数（简报替代项目通知日报时由简报告知） */
     held_project_notices: number;
+    held_project_summaries?: Array<{ intent_id: string; summary: string }>;
   };
   health: {
     unhealthy_plugins: Array<{ id: string; state: string; reason: string }>;
@@ -63,6 +68,7 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     window_start: windowStart,
     window_end: windowEnd,
     pending: pendingFacts(db, input.now),
+    commands_enabled: Boolean(readContactSettings(db).user_id),
     notices: noticeFacts(db),
     auto_done: autoDoneFacts(db, windowStart, windowEnd),
     failed: failedFacts(db, windowStart, windowEnd),
@@ -74,16 +80,25 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
 }
 
 function pendingFacts(db: RunnerDatabase, now: Date): BriefFacts["pending"] {
-  return listPendingDecisions(db).slice(0, LIST_MAX).map((item) => ({
+  const target = contactRoute(readContactSettings(db));
+  const claimed = new Set<string>();
+  if (target) for (const intent of listPiNotificationIntents(db)) {
+    if (intent.target_channel !== target.channel || intent.target_chat_id !== target.chatID || !notificationOwnsDelivery(db, intent)) continue;
+    // 尚未入队的联系我汇总可由简报接管；已入队、unknown 和已送达的卡片/汇总不重复讲。
+    if (intent.kind === "pending_digest" && intent.state === "aggregated" && intent.sent_outbox_id === 0) continue;
+    for (const ref of notificationSubjects(intent.kind, notificationPayload(intent))) claimed.add(ref);
+  }
+  return listPendingDecisions(db).filter(item => !claimed.has(item.ref)).slice(0, LIST_MAX).map(item => ({
     short_no: assignContactRef(db, item.ref, now).short_no,
-    summary: item.summary
+    summary: item.summary,
+    action_ref: item.ref
   }));
 }
 
 function noticeFacts(db: RunnerDatabase): BriefFacts["notices"] {
   return listHeldContactIntents(db).filter((intent) => intent.kind === "pi_user_notice").slice(0, LIST_MAX).map((intent) => {
     const payload = parse(intent.payload_json);
-    return { text: text(payload.content || intent.summary, 300), urgent: payload.urgent === true, at: intent.created_at };
+    return { text: text(payload.content || intent.summary, 300), urgent: payload.urgent === true, at: intent.created_at, intent_id: intent.id };
   });
 }
 
@@ -149,18 +164,13 @@ function engineeringFacts(db: RunnerDatabase, from: string, to: string): BriefFa
   const stuck = db.sqlite.query<{ id: number; title: string; status: string }, []>(`
     select id, title, status from issues where status in ('needs_user','failed') order by updated_at desc limit ${LIST_MAX}
   `).all().map((row) => ({ id: row.id, title: text(row.title, 120), status: row.status }));
-  const held = listHeldNonContact(db);
-  return { completed, stuck, held_project_notices: held };
-}
-
-function listHeldNonContact(db: RunnerDatabase): number {
-  const settings = db.sqlite.query<{ value: string }, [string]>("select value from app_preferences where key=?").get("pi.contact.settings");
-  const parsed = parse(settings?.value ?? "{}");
-  const channel = cleanString(parsed.channel);
-  const chat = cleanString(parsed.chat_id);
-  if (channel === "" || chat === "") return 0;
-  return count(db, `select count(*) as n from pi_notification_intents where state='aggregated' and run_group_id='' and kind not in
-    ('digest','pi_user_notice','pending_digest','brief','contact_test') and target_channel=? and target_chat_id=?`, channel, chat);
+  const target = contactRoute(readContactSettings(db));
+  const covered = coveredContactIntentIDs(db);
+  const held = target ? listPiNotificationIntents(db, { state: "aggregated" }).filter(intent =>
+    intent.target_channel === target.channel && intent.target_chat_id === target.chatID && intent.run_group_id === "" &&
+    !["digest", "pi_user_notice", "pending_digest", "brief", "contact_test"].includes(intent.kind) && !covered.has(intent.id)
+  ).slice(0, LIST_MAX).map(intent => ({ intent_id: intent.id, summary: text(intent.summary, 200) })) : [];
+  return { completed, stuck, held_project_notices: held.length, held_project_summaries: held };
 }
 
 function healthFacts(db: RunnerDatabase): BriefFacts["health"] {
@@ -200,7 +210,7 @@ export function formatFacts(facts: BriefFacts): string {
   const sections: string[] = [`${title}（事实清单）`];
   if (facts.pending.length > 0) {
     sections.push([`等你决定（${facts.pending.length}）：`, ...facts.pending.map((item) => `#${item.short_no} ${item.summary}`),
-      "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"].join("\n"));
+      facts.commands_enabled === false ? "请到玄武网页的待你处理查看和决定。" : "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"].join("\n"));
   }
   if (facts.notices.length > 0) sections.push([`Pi 找过你（${facts.notices.length}）：`, ...facts.notices.map((item) => `- ${item.urgent ? "[紧急] " : ""}${item.text}`)].join("\n"));
   if (facts.auto_done.length > 0) sections.push([`自动做了（${facts.auto_done.length}）：`, ...facts.auto_done.map((item) => `- ${item.summary}`)].join("\n"));
@@ -216,6 +226,7 @@ export function formatFacts(facts: BriefFacts): string {
   for (const item of facts.engineering.completed) engineering.push(`- 完成 #${item.id} ${item.title}`);
   for (const item of facts.engineering.stuck) engineering.push(`- 卡住 #${item.id} ${item.title}（${item.status}）`);
   if (facts.engineering.held_project_notices > 0) engineering.push(`- 攒着的项目通知 ${facts.engineering.held_project_notices} 条`);
+  for (const item of facts.engineering.held_project_summaries ?? []) engineering.push(`- ${item.summary}`);
   if (engineering.length > 0) sections.push(["工程：", ...engineering].join("\n"));
   const health: string[] = facts.health.unhealthy_plugins.map((item) => `- 插件 ${item.id}：${item.state}${item.reason ? `（${item.reason}）` : ""}`);
   if (facts.health.open_gaps > 0) health.push(`- 可能漏收的断档 ${facts.health.open_gaps} 段`);

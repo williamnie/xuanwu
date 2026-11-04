@@ -120,7 +120,7 @@ test('App routes canonical pages to the currently verified compatibility surface
   assert.match(appSource, /currentPage === 'ask-xuanwu'[\s\S]*<PiChat[\s\S]*initialConversationId=\{selectedPiConversationId\}[\s\S]*onConversationChange=\{rememberPiConversation\}/);
   assert.match(appSource, /currentPage === 'automations'[\s\S]*<TaskSubviewTabs active="automations"[\s\S]*<Automations \/>/);
   assert.doesNotMatch(appSource, /pages\/Connections|currentPage === 'connections'/);
-  assert.match(appSource, /currentPage === 'settings'[\s\S]*settingsSection \|\| 'general'/);
+  assert.match(appSource, /currentPage === 'settings'[\s\S]*settingsSection \|\| 'preferences'/);
   assert.doesNotMatch(appSource, /currentPage === 'projects'|<Projects/);
   assert.doesNotMatch(appSource, /AttentionInbox|currentPage === 'attention-inbox'|currentPage === 'pi-inbox'/);
 });

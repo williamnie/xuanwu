@@ -277,7 +277,7 @@ export default function App() {
                 <Automations />
               </div>
             ) : currentPage === 'settings' ? (
-              <Settings initialTab={settingsSection || 'general'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
+              <Settings initialTab={settingsSection || 'preferences'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
             ) : (
               <Dashboard navigateTo={navigateTo} />
             )}

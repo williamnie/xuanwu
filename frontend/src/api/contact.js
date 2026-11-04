@@ -4,6 +4,7 @@ import { request } from './base.js';
 export const contactApi = {
   getSettings: () => request('/api/pi/contact/settings'),
   saveSettings: settings => request('/api/pi/contact/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  createBinding: () => request('/api/pi/contact/binding', { method: 'POST', body: JSON.stringify({}) }),
   sendTest: text => request('/api/pi/contact/test', { method: 'POST', body: JSON.stringify(text ? { text } : {}) }),
   getSchedule: () => request('/api/pi/schedule'),
   saveSchedule: schedule => request('/api/pi/schedule', { method: 'PUT', body: JSON.stringify(schedule) }),

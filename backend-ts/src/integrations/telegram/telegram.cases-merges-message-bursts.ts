@@ -172,4 +172,28 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
     await first;
     expect(sent.map((item) => item.text)).toEqual(["已批准 #12", "turn reply"]);
   });
+
+  test("binding challenges stay out of active Supervisor turns and carry trusted chat type", async () => {
+    const steered: string[] = [];
+    let releaseFirst!: () => void;
+    const firstTurn = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const command = "绑定玄武 0123456789abcdef0123456789abcdef";
+    const { message, sent } = await harness(async () => {
+      await firstTurn;
+      return { text: "turn reply" };
+    }, async (_conversationId, text) => { steered.push(text); return true; }, async (input) => {
+      if (!input.text.startsWith("绑定玄武")) return { handled: false };
+      expect(input.chatType).toBe("private");
+      expect(input.senderIDs).toEqual(["42"]);
+      return { handled: true, reply: "binding handled" };
+    });
+    const first = message("summarize the open issues");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await message(command)).toMatchObject({ replied: true, reason: "agent_reply_sent" });
+    expect(steered).toEqual([]);
+    releaseFirst();
+    await first;
+    expect(sent.map((item) => item.text)).toEqual(["binding handled", "turn reply"]);
+  });
+
 }

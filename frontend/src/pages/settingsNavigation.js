@@ -84,7 +84,7 @@ export function advancedSectionCopy(section, language = 'zh-CN') {
 const SECTION_IDS = new Set(SETTINGS_SECTIONS.map(item => item.id));
 const ADVANCED_SECTION_IDS = new Set(SETTINGS_ADVANCED_SECTIONS.map(item => item.id));
 
-export function resolveSettingsRoute(value = 'general') {
+export function resolveSettingsRoute(value = 'preferences') {
   const route = String(value || '').trim();
   if (SECTION_IDS.has(route)) return { tab: route, section: '' };
   if (LEGACY_SECTION_ROUTES[route]) return { ...LEGACY_SECTION_ROUTES[route] };
@@ -93,10 +93,10 @@ export function resolveSettingsRoute(value = 'general') {
     if (ADVANCED_SECTION_IDS.has(section)) return { tab: 'advanced', section };
     if (LEGACY_SECTION_ROUTES[section]?.tab === 'advanced') return { ...LEGACY_SECTION_ROUTES[section] };
   }
-  return { tab: 'general', section: '' };
+  return { tab: 'preferences', section: '' };
 }
 
 export function settingsRouteId(route) {
   if (route?.tab === 'advanced' && ADVANCED_SECTION_IDS.has(route.section)) return `advanced:${route.section}`;
-  return SECTION_IDS.has(route?.tab) ? route.tab : 'general';
+  return SECTION_IDS.has(route?.tab) ? route.tab : 'preferences';
 }

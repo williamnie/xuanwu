@@ -48,7 +48,7 @@ export function queueNotificationOutbox(
 ): QueueNotificationOutboxResult {
   const record = normalizeQueueInput(input);
   return db.transaction(() => {
-    if (alreadyQueuedNotification(db, record.channel, record.notificationType, record.notificationID)) {
+    if (alreadyQueuedNotification(db, record.channel, record.notificationType, record.notificationID, record.target)) {
       return { outboxID: 0, queued: false, reason: "duplicate" as const };
     }
     const draft = createImReplyDraft(db, {
@@ -66,7 +66,7 @@ export function queueNotificationOutbox(
     });
     const approved = approveImReplyDraft(db, draft.id);
     createExternalLink(db, {
-      conversation_id: record.target.threadID || record.target.chatID,
+      conversation_id: record.target.threadID || record.target.chatID || record.target.messageID,
       external_event_id: record.target.eventID,
       external_id: record.notificationID,
       external_type: record.notificationType,
@@ -83,14 +83,19 @@ export function alreadyQueuedNotification(
   db: RunnerDatabase,
   channel: string,
   notificationType: string,
-  notificationID: string
+  notificationID: string,
+  target?: NotificationOutboxTarget
 ): boolean {
-  return listExternalLinksByExternal(db, {
+  const links = listExternalLinksByExternal(db, {
     externalID: cleanString(notificationID),
     externalType: cleanString(notificationType),
-    limit: 1,
+    limit: target ? 500 : 1,
     source: cleanString(channel)
-  }).length > 0;
+  });
+  if (!target) return links.length > 0;
+  const ids = [target.chatID, target.threadID, target.messageID].filter(Boolean);
+  // 老记录没有目标时不能安全判定，保守保持旧幂等行为，避免升级重放。
+  return links.some(link => link.conversation_id === "" || ids.includes(link.conversation_id));
 }
 
 function normalizeQueueInput(input: QueueNotificationOutboxInput) {

@@ -10,23 +10,29 @@ const SCHEDULE = {
   off_duty: { hold_notices: true, hold_pending_digest: false }, briefs: { replace_daily_digest: true },
 };
 
-test('server values round-trip through the form unchanged', () => {
+test('editable settings round-trip without resubmitting the bound identity', () => {
   const form = formFromServer(SETTINGS, SCHEDULE);
   assert.equal(validateForm(form), '');
-  assert.deepEqual(contactPayload(form), SETTINGS);
+  const editable = { ...SETTINGS };
+  delete editable.user_id;
+  assert.deepEqual(contactPayload(form), editable);
+  assert.equal(form.userId, SETTINGS.user_id);
   assert.deepEqual(schedulePayload(form), SCHEDULE);
   assert.equal(form.eveningEnabled, false);
   assert.equal(form.eveningBrief, '19:15'); // 重新启用时有默认值
 });
 
-test('clearing the channel clears chat and user ids', () => {
+test('clearing the channel clears its target without posting an identity', () => {
   const form = { ...formFromServer(SETTINGS, SCHEDULE), channel: '' };
-  assert.deepEqual(contactPayload(form), { ...SETTINGS, channel: '', chat_id: '', user_id: '' });
+  const editable = { ...SETTINGS };
+  delete editable.user_id;
+  assert.deepEqual(contactPayload(form), { ...editable, channel: '', chat_id: '' });
 });
 
 test('validation mirrors the backend rules', () => {
   const base = formFromServer(SETTINGS, SCHEDULE);
-  assert.match(validateForm({ ...base, userId: ' ' }), /用户 ID/);
+  assert.equal(validateForm({ ...base, userId: '' }), ''); // 接收通知不要求文字审批身份
+  assert.match(validateForm({ ...base, chatId: ' ' }), /主联系会话/);
   assert.match(validateForm({ ...base, dailyLimit: '0' }), /每日上限/);
   assert.match(validateForm({ ...base, urgentPerDay: '2.5' }), /紧急/);
   assert.match(validateForm({ ...base, workStart: '9:00' }), /上班时间/);
@@ -45,5 +51,6 @@ test('duty and brief descriptions', () => {
   assert.equal(dutyText({ on_duty: true }), '现在是上班时间');
   assert.equal(dutyText({ on_duty: false, next_work_start: '2026-11-02T01:00:00.000Z' }, () => '周一 09:00'), '现在下班值守，周一 09:00 恢复');
   assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'sent' }), '早报 · 事实清单 · 已发到联系我');
-  assert.equal(briefMeta({ kind: 'manual', generated_by: 'model', delivery_status: 'not_configured' }), '简报 · Pi 写的 · 未设置联系我，只在这里');
+  assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'queued' }), '早报 · 事实清单 · 已排队，等待送达');
+  assert.equal(briefMeta({ kind: 'manual', generated_by: 'model', delivery_status: 'not_configured' }), '简报 · Pi 写的 · 尚未选择主联系会话，只在这里');
 });

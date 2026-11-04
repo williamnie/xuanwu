@@ -8,6 +8,7 @@ import { runDueAutomations } from "../../runner/automationScheduler.ts";
 import { createNativeAutomationExecutor } from "../../runner/automationRuntime.ts";
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { autonomyFixture, MANAGED, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
+import { writeContactSettings } from "../../pi/contact/contactSettings.ts";
 
 // ADR-XW-0098 2.6：提醒到期只触达用户，不建 Issue、不启动 Run；未绑定项目的会话也能建提醒。全部为构造数据。
 const setup = autonomyFixture("xuanwu-reminders-");
@@ -116,6 +117,25 @@ describe("reminder.create carrier", () => {
     const result = await runDue(f, new Date("2026-11-02T01:00:10.000Z"));
     expect(result.failed + result.deadLettered).toBe(1);
     expect(getReminderByAutomation(f.db, automationId)?.status).toBe("undeliverable");
+  });
+
+  test("the chosen contact overrides the legacy reminder target without granting commands or using the source chat", async () => {
+    const f = await setup();
+    await f.call("/api/pi/reminders/settings", {
+      method: "PUT", json: { notify_route: { channel: "feishu", chat_id: "legacy-self", thread_id: "legacy-thread" } }
+    });
+    writeContactSettings(f.db, { channel: "telegram", chat_id: "owner-contact", user_id: "", daily_limit: 1 });
+    // 主会话未绑定审批身份，提醒也能投递；周日下班的用户定时提醒不受作息影响。
+    await approveReminder(f, "2026-11-01T14:00:00.000Z");
+    expect(await runDue(f, new Date("2026-11-01T14:00:10.000Z"))).toMatchObject({ executed: 1, failed: 0 });
+    const intents = f.db.sqlite.query<{ target_channel: string; target_chat_id: string; target_thread_id: string; decision: string }, []>(
+      "select target_channel,target_chat_id,target_thread_id,decision from pi_notification_intents where kind='reminder_due'"
+    ).all();
+    expect(intents).toEqual([{ target_channel: "telegram", target_chat_id: "owner-contact", target_thread_id: "", decision: "send_now" }]);
+    // 只读兼容，旧值不被自动迁移或删除。
+    expect((await f.call("/api/pi/reminders/settings")).body.notify_route).toEqual({
+      channel: "feishu", chat_id: "legacy-self", thread_id: "legacy-thread"
+    });
   });
 
   test("an auto-released inbox reminder from an unbound chat now executes", async () => {

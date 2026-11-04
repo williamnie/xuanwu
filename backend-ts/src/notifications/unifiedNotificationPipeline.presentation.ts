@@ -11,7 +11,7 @@ export function normalizeInput(db: RunnerDatabase, input: UnifiedNotificationInp
   const presentation = notificationPresentation(db);
   return {
     approvalActionID: cleanString(input.approvalActionID),
-    content: applyNotificationSpeaker(
+    content: input.payload?.delivery_mode === "verbatim" ? requiredText(redactSensitiveText(input.content), "content") : applyNotificationSpeaker(
       requiredText(redactSensitiveText(input.content), "content"),
       presentation
     ),

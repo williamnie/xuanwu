@@ -5,7 +5,7 @@
  *   内容与证据存 `pi_reminders`；有项目时归属项目，没有项目时归属本机控制面（不再要求 project_id）。
  * - 到期时 `deliverDueReminder`：
  *   1. 写一条 Attention 条目（primary_intent `reminder_due`），这是一定能到的触达面；
- *   2. 用户配置了个人通知路由（`reminders.notify_route`）时，经统一通知管线立即推送（不受静默聚合影响，
+ *   2. 优先使用用户明确选择的主联系会话，未选择时兼容 `reminders.notify_route`，经统一通知管线立即推送（不受静默聚合影响，
  *      TD-6：提醒是用户自己设的时间，照发）。
  *   **永远不发到引起提醒的外部会话**：那是第三方，提醒只给用户本人。
  * - 两个触达面都没有时，提醒记为 undeliverable，自动化运行记失败，便于在运行记录里看到。
@@ -18,6 +18,7 @@ import { getReminderByAutomation, markReminderDelivery, type ReminderRecord } fr
 import { routeNotification } from "../../notifications/unifiedNotificationPipeline.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
+import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
 
 import { REMINDER_NOTIFY_WORKFLOW_REF } from "./reminderContract.ts";
 
@@ -108,7 +109,10 @@ function attentionFor(db: RunnerDatabase, reminder: ReminderRecord, late: boolea
 
 /** 返回 outbox id；没有配置路由时返回 null（未推送），推送被去重或暂存时返回 0。 */
 function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now: Date): number | null {
-  const route = readReminderNotifyRoute(db);
+  const contact = contactRoute(readContactSettings(db));
+  const route = contact
+    ? { channel: contact.channel, chat_id: contact.chatID!, thread_id: "" }
+    : readReminderNotifyRoute(db);
   if (!route) return null;
   const result = routeNotification(db, {
     content: reminderText(reminder, late),

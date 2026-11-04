@@ -1,6 +1,7 @@
 import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
 import { imConversationBusyText, imLaneKey, imSteerText, mergeImBurstPrompt } from "../im/imMessageMerge.ts";
 import { parseContactCommand } from "../../pi/contact/contactCommand.ts";
+import { isContactBindingCommand } from "../../pi/contact/contactBinding.ts";
 import { deliverImRepliesToWork } from "../im/imThreadDelivery.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -29,7 +30,7 @@ export function createFeishuAgentBridge(options: FeishuAgentBridgeOptions) {
     dedupeKey: (input) => replyDedupeKey(input.event),
     // A contact command ("批准 12") must run as itself, never be steered into or merged with a Supervisor turn.
     laneKey: (input, prepared) => imLaneKey(prepared.route.conversationId, input.event.message_id,
-      Boolean(options.contactCommand) && parseContactCommand(input.event.text) !== null),
+      Boolean(options.contactCommand) && (parseContactCommand(input.event.text) !== null || isContactBindingCommand(input.event.text))),
     mergeWindowMs: options.mergeWindowMs,
     policy: replyPolicy,
     prepare: (input) => {
@@ -115,6 +116,7 @@ export async function runnerReply(
     const command = await options.contactCommand?.({
       channel: "feishu",
       chatID: input.event.chat_id,
+      chatType: input.event.chat_type,
       senderIDs: [input.event.sender.open_id ?? "", input.event.sender.id],
       text: input.event.text
     });

@@ -15,6 +15,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import { isInboxProposal, isReleasableInboxAction } from "../../pi/actions/inboxAutonomy.ts";
 import { parseContactCommand, type ContactCommand, type ContactCommandHandler, type ContactCommandInput, type ContactCommandOutcome } from "../../pi/contact/contactCommand.ts";
 import { lookupContactRef } from "../../pi/contact/contactRefs.ts";
+import { consumeContactBinding } from "../../pi/contact/contactBinding.ts";
 import { isContactSender, readContactSettings } from "../../pi/contact/contactSettings.ts";
 import { describeDecision, getPendingDecision, parseDecisionRef, type PendingDecision } from "../../pi/contact/pendingDecisions.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -39,12 +40,14 @@ export function createContactCommandHandler(context: ContactCommandContext): Con
 
 export async function handleContactCommand(context: ContactCommandContext, input: ContactCommandInput): Promise<ContactCommandOutcome> {
   const db = context.database;
+  const now = context.now?.() ?? new Date();
+  const binding = consumeContactBinding(db, input, now);
+  if (binding) return binding;
   const settings = readContactSettings(db);
   if (!isContactSender(settings, input)) return { handled: false };
   const command = parseContactCommand(input.text);
   if (!command) return { handled: false };
   const actor = `contact:${settings.channel}`;
-  const now = context.now?.() ?? new Date();
   const lookup = lookupContactRef(db, command.shortNo, now);
   if (lookup.status !== "valid") {
     return finish(db, actor, command, "", lookup.status, `#${command.shortNo} 已失效。`);

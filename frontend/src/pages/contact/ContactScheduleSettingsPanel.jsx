@@ -1,55 +1,50 @@
-import { useCallback, useEffect, useState } from 'react';
 import { BellRing, RotateCcw, Save, Send } from 'lucide-react';
-import { contactApi } from '../../api/contact.js';
 import { PanelLoader } from '../../components/TurtleLoader';
-import { message } from '../../store/toastStore';
 import {
-  CONTACT_CHANNELS, WEEKDAYS, contactPayload, dutyText, formFromServer, schedulePayload, toggleWorkday, validateForm,
+  CONTACT_CHANNELS, WEEKDAYS, dutyText, toggleWorkday,
 } from './contactScheduleModel.js';
+import { contactTargetKey, contactTargetLabel } from './contactTargets.js';
+import { useContactSchedule } from './useContactSchedule.js';
 
 // TD-6 / TD-5 F10：设置 · 通知与外部连接里的「联系我、作息、简报」。一个保存按钮写两份设置；
 // 本页已有通知设置的主按钮，这里统一 secondary（规范 0.3 单点强调）。
 export default function ContactScheduleSettingsPanel() {
   const state = useContactSchedule();
-  if (state.loading && !state.saved) return <PanelLoader label="正在读取联系我与作息…" />;
-  if (!state.saved) return <div className="settings-inline-error" role="alert">{state.error || '联系我与作息暂不可用'}</div>;
+  return <ContactScheduleSettingsView state={state} />;
+}
+
+export function ContactScheduleSettingsView({ state }) {
+  if (state.loading && !state.saved) return <PanelLoader label="正在读取联系我与通知…" />;
+  if (!state.saved) return <div className="settings-inline-error" role="alert">{state.error || '联系我与通知暂不可用'}</div>;
   const { form, update } = state;
   return (
     <form className="contact-settings-panel" onSubmit={state.save}>
       <header className="settings-product-header">
-        <h3><BellRing size={15} /> 联系我与作息</h3>
+        <h3><BellRing size={15} /> 联系我与通知</h3>
         <span className="ds-mono-label">{state.view?.on_duty ? 'ON DUTY' : 'OFF DUTY'}</span>
       </header>
-      <p className="contact-settings-notice">玄武经这个渠道主动找你：等你决定的事、Pi 要你拍板的话、早晚报。在这个会话里回「批准 12」「驳回 12」「批准 12 以后自动」就能直接处理；其他会话里的同样文字不算指令。</p>
+      <p className="contact-settings-notice">现有通知继续按原配置发送；选择主联系会话后，主动找你、提醒和简报统一发到这里。原会话回复与项目通知仍保留各自的接收位置。</p>
       {state.error ? <div className="settings-inline-error" role="alert">{state.error}</div> : null}
 
       <section className="contact-settings-section" aria-labelledby="contact-section-title">
         <span className="ds-mono-label" id="contact-section-title">CONTACT</span>
+        <ContactTargetSettings state={state} />
         <div className="contact-settings-grid">
-          <Field label="渠道">
-            <select className="form-control" onChange={event => update('channel', event.target.value)} value={form.channel}>
-              {CONTACT_CHANNELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </Field>
-          <Field hint="你和机器人单聊的会话 ID" label="会话 ID">
-            <input className="form-control" disabled={!form.channel} onChange={event => update('chatId', event.target.value)} value={form.chatId} />
-          </Field>
-          <Field hint="飞书填 open_id，Telegram 填数字 user id" label="你的用户 ID">
-            <input className="form-control" disabled={!form.channel} onChange={event => update('userId', event.target.value)} value={form.userId} />
-          </Field>
-          <Field hint="按你的时区计自然日" label="每日上限">
+          <Field hint="普通主动通知，按你的时区计自然日" label="每日上限">
             <input className="form-control" max={1000} min={1} onChange={event => update('dailyLimit', event.target.value)} type="number" value={form.dailyLimit} />
           </Field>
           <Field hint="同一会话每天，超出按非紧急" label="紧急次数">
             <input className="form-control" max={50} min={0} onChange={event => update('urgentPerDay', event.target.value)} type="number" value={form.urgentPerDay} />
           </Field>
         </div>
+        <p className="contact-settings-status">每日上限不包含聊天回复、操作回执、定时提醒、简报和关键告警。</p>
         <div className="contact-settings-row">
-          <Toggle checked={form.notifyPending} label="有新的待决事项时发汇总（带编号）" onChange={value => update('notifyPending', value)} />
-          <button className="btn btn-secondary" disabled={!state.saved.contact.channel || state.testing || state.dirty} onClick={state.sendTest} title={state.dirty ? '先保存再测试' : undefined} type="button">
-            <Send size={14} />{state.testing ? '发送中…' : '发一条测试消息'}
+          <Toggle checked={form.notifyPending} label="有新的待决事项时发汇总（同一事项不重复提醒）" onChange={value => update('notifyPending', value)} />
+          <button className="btn btn-secondary" disabled={!state.saved.contact.channel || state.testing || state.dirty || state.saving || state.loading} onClick={state.sendTest} title={state.dirty ? '先保存再测试' : undefined} type="button">
+            <Send size={14} />{state.testing ? '提交中…' : '发送测试'}
           </button>
         </div>
+        <ContactBindingSettings state={state} />
       </section>
 
       <section className="contact-settings-section" aria-labelledby="schedule-section-title">
@@ -75,7 +70,7 @@ export default function ContactScheduleSettingsPanel() {
           ))}
         </fieldset>
         <div className="contact-settings-toggles">
-          <Toggle checked={form.holdNotices} label="下班后 Pi 找你的话先攒着（紧急的照发）" onChange={value => update('holdNotices', value)} />
+          <Toggle checked={form.holdNotices} label="下班后普通主动通知先攒着（紧急的照发）" onChange={value => update('holdNotices', value)} />
           <Toggle checked={form.holdPendingDigest} label="下班后待决汇总先攒着，上班或早报时告诉你" onChange={value => update('holdPendingDigest', value)} />
         </div>
         <p className="contact-settings-status">{dutyText(state.view)}</p>
@@ -87,8 +82,8 @@ export default function ContactScheduleSettingsPanel() {
           <BriefClock checked={form.morningEnabled} label="早报" onChecked={value => update('morningEnabled', value)} onTime={value => update('morningBrief', value)} time={form.morningBrief} />
           <BriefClock checked={form.eveningEnabled} label="晚报" onChecked={value => update('eveningEnabled', value)} onTime={value => update('eveningBrief', value)} time={form.eveningBrief} />
         </div>
-        <Toggle checked={form.replaceDailyDigest} label="启用简报时，项目通知日报不再发到联系我渠道" onChange={value => update('replaceDailyDigest', value)} />
-        <p className="contact-settings-status">只在工作日发；到点 3 小时内没发出就不补发。没有设置联系我渠道时不按点生成，可以在待我处理里手动生成。</p>
+        <Toggle checked={form.replaceDailyDigest} label="启用简报时，主联系会话里的项目日报由简报替代" onChange={value => update('replaceDailyDigest', value)} />
+        <p className="contact-settings-status">只在工作日发；到点 3 小时内没发出就不补发。尚未选择主联系会话时不按点生成，可以在待我处理里手动生成。</p>
       </section>
 
       <div className="contact-settings-save">
@@ -100,68 +95,64 @@ export default function ContactScheduleSettingsPanel() {
   );
 }
 
-function useContactSchedule() {
-  const [saved, setSaved] = useState(null);
-  const [form, setForm] = useState(null);
-  const [view, setView] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [error, setError] = useState('');
-  const apply = useCallback((contact, scheduleView) => {
-    setSaved({ contact, schedule: scheduleView.schedule });
-    setView(scheduleView);
-    setForm(formFromServer(contact, scheduleView.schedule));
-  }, []);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [contact, scheduleView] = await Promise.all([contactApi.getSettings(), contactApi.getSchedule()]);
-      apply(contact.settings, scheduleView);
-      setError('');
-    } catch (loadError) {
-      setError(loadError.message || '读取联系我与作息失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [apply]);
-  useEffect(() => { void load(); }, [load]);
-  const pristine = saved ? formFromServer(saved.contact, saved.schedule) : null;
-  const dirty = Boolean(form && pristine) && JSON.stringify(form) !== JSON.stringify(pristine);
-  const save = async event => {
-    event.preventDefault();
-    if (!form || saving || !dirty) return;
-    const invalid = validateForm(form);
-    if (invalid) { setError(invalid); return; }
-    setSaving(true);
-    try {
-      const contact = await contactApi.saveSettings(contactPayload(form));
-      const scheduleView = await contactApi.saveSchedule(schedulePayload(form));
-      apply(contact.settings, scheduleView);
-      setError('');
-      message.success('联系我与作息已保存');
-    } catch (saveError) {
-      setError(saveError.message || '保存失败');
-    } finally {
-      setSaving(false);
-    }
-  };
-  const sendTest = async () => {
-    setTesting(true);
-    try {
-      const result = await contactApi.sendTest();
-      message.success(result?.status === 'sent' ? '测试消息已发出，去渠道里看看' : `测试消息没有发出：${result?.status || '未知'}`);
-    } catch (testError) {
-      message.error(testError.message || '测试消息发送失败');
-    } finally {
-      setTesting(false);
-    }
-  };
-  return {
-    dirty, error, form, loading, save, saved, saving, sendTest, testing, view,
-    reset: () => { setForm(pristine); setError(''); },
-    update: (field, value) => setForm(current => ({ ...current, [field]: value })),
-  };
+function ContactTargetSettings({ state }) {
+  const { candidates, form } = state;
+  const selected = contactTargetKey(form.channel, form.chatId);
+  const custom = selected && !candidates.some(candidate => candidate.key === selected);
+  return (
+    <div className="contact-target-settings">
+      <Field hint="请选择你本人的联系会话；默认目标也可能是群，选择前请核对。选择后需保存才生效。" label="主联系会话">
+        <select className="form-control" disabled={state.saving || state.bindingBusy || state.loading} onChange={event => {
+          const candidate = candidates.find(item => item.key === event.target.value);
+          state.updateTarget(candidate?.channel || '', candidate?.chatId || '');
+        }} value={selected}>
+          <option value="">仅保留现有通知（主联系会话待选择）</option>
+          {candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}（已有默认会话）</option>)}
+          {custom ? <option value={selected}>{contactTargetLabel(form.channel, form.chatId)}（已指定会话）</option> : null}
+        </select>
+      </Field>
+      {state.candidatesLoading ? <p className="contact-settings-status">正在读取已接入平台的默认会话…</p> : null}
+      {state.candidateNotices.map(notice => <p className="contact-settings-status" key={notice}>{notice}</p>)}
+      <details className="contact-manual-target">
+        <summary>手动指定会话</summary>
+        <div className="contact-settings-grid">
+          <Field label="平台">
+            <select className="form-control" disabled={state.saving || state.bindingBusy || state.loading} onChange={event => state.update('channel', event.target.value)} value={form.channel}>
+              {CONTACT_CHANNELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field>
+          <Field hint="填写你与机器人的会话 ID；用户 ID 不是会话 ID。" label="会话 ID">
+            <input className="form-control" disabled={!form.channel || state.saving || state.bindingBusy || state.loading} onChange={event => state.update('chatId', event.target.value)} value={form.chatId} />
+          </Field>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function ContactBindingSettings({ state }) {
+  const { binding, form, saved } = state;
+  const sameTarget = form.channel === saved.contact.channel && form.chatId.trim() === saved.contact.chat_id;
+  const bound = sameTarget && Boolean(saved.contact.user_id);
+  const disabled = !saved.contact.channel || state.dirty || state.saving || state.loading || state.bindingBusy;
+  return (
+    <div className="contact-binding" aria-live="polite">
+      <span className="ds-mono-label">文本审批</span>
+      <p className="contact-settings-status">{bound
+        ? '本人已绑定。在主联系会话里回复「批准 编号」或「驳回 编号」可处理待决事项。'
+        : '尚未绑定本人。保存主联系会话即可接收通知；完成本人绑定后才开启文字审批，也可继续通过原有卡片或网页处理。'}</p>
+      {!bound ? <div className="contact-settings-row">
+        <button className="btn btn-secondary" disabled={disabled} onClick={state.createBinding} type="button">{state.bindingBusy ? '生成中…' : '绑定本人'}</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={state.refreshBinding} type="button">刷新绑定状态</button>
+      </div> : null}
+      {!bound && binding && sameTarget ? <div className="contact-binding-command">
+        <p className="contact-settings-status">请由你本人在选中的会话里发送以下一次性指令，发送后刷新绑定状态；不要转发给其他人。</p>
+        <code>{binding.command}</code>
+        <p className="contact-settings-status">有效期至 {new Date(binding.expires_at).toLocaleString()}。重新生成后，旧指令失效。</p>
+      </div> : null}
+      {state.dirty ? <p className="contact-settings-status">先保存修改，再绑定本人或发送测试。</p> : null}
+    </div>
+  );
 }
 
 function Field({ children, hint, label }) {

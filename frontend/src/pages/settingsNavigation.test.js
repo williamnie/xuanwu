@@ -59,9 +59,9 @@ test('Legacy section values, bare or advanced-prefixed, land in the new location
   }
 });
 
-test('Unknown or retired sections fail safe to Projects', () => {
-  for (const value of ['unknown', 'assistant', 'runner-brain', 'connections', 'connectors', 'advanced:model-runtime', 'automations', 'approvals', '']) {
-    assert.deepEqual(resolveSettingsRoute(value), { tab: 'general', section: '' }, value);
+test('Missing, unknown or retired sections default to General', () => {
+  for (const value of [undefined, null, 'unknown', 'assistant', 'runner-brain', 'connections', 'connectors', 'advanced:model-runtime', 'automations', 'approvals', '']) {
+    assert.deepEqual(resolveSettingsRoute(value), { tab: 'preferences', section: '' }, String(value));
   }
 });
 

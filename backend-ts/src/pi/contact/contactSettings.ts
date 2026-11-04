@@ -2,7 +2,7 @@
  * TD-6 第 3.1 节：联系我渠道设置（形态 A：玄武已配置的飞书机器人或 Telegram）。
  *
  * 存 `app_preferences` 的 `pi.contact.settings`。`channel` 为空表示没有配置联系我。
- * 文本指令只对 `chat_id` 会话里、发送者为 `user_id` 的消息生效（第 8 节第 1 条），两者都必须填写。
+ * 收件目标与审批身份分开：`chat_id` 足以投递，`user_id` 为空时文本审批关闭。
  * 形态 B（来源插件的指定会话）第一版不做。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -10,6 +10,7 @@ import type { NotificationRoute } from "../../notifications/unifiedNotificationP
 import { cleanString } from "../../util/values.ts";
 
 export const CONTACT_SETTINGS_KEY = "pi.contact.settings";
+export const CONTACT_BINDING_KEY = "pi.contact.binding";
 export const CONTACT_CHANNELS = ["feishu", "telegram"] as const;
 export type ContactChannel = typeof CONTACT_CHANNELS[number];
 
@@ -47,7 +48,7 @@ export function readContactSettings(db: RunnerDatabase): ContactSettings {
   const channel = isContactChannel(stored.channel) ? stored.channel : "";
   const chatID = cleanString(stored.chat_id);
   const userID = cleanString(stored.user_id);
-  const configured = channel !== "" && chatID !== "" && userID !== "";
+  const configured = channel !== "" && chatID !== "";
   return {
     channel: configured ? channel : "",
     chat_id: configured ? chatID : "",
@@ -62,6 +63,12 @@ export function readContactSettings(db: RunnerDatabase): ContactSettings {
 export function writeContactSettings(
   db: RunnerDatabase, patch: Record<string, unknown>, timestamp = new Date()
 ): { before: ContactSettings; after: ContactSettings } {
+  return db.transaction(() => writeSettings(db, patch, timestamp)).immediate();
+}
+
+function writeSettings(
+  db: RunnerDatabase, patch: Record<string, unknown>, timestamp: Date
+): { before: ContactSettings; after: ContactSettings } {
   const before = readContactSettings(db);
   const next: ContactSettings = { ...before };
   if ("channel" in patch) {
@@ -72,6 +79,9 @@ export function writeContactSettings(
     next.channel = channel as ContactChannel | "";
   }
   if ("chat_id" in patch) next.chat_id = cleanString(patch.chat_id);
+  const targetChanged = next.channel !== before.channel || next.chat_id !== before.chat_id;
+  // 新目标不能继承旧身份；内部可信调用仍可显式写入已验证的身份。
+  if (targetChanged) next.user_id = "";
   if ("user_id" in patch) next.user_id = cleanString(patch.user_id);
   if ("daily_limit" in patch) next.daily_limit = requiredInteger(patch.daily_limit, 1, 1000, "daily_limit");
   if ("urgent_per_day" in patch) next.urgent_per_day = requiredInteger(patch.urgent_per_day, 0, 50, "urgent_per_day");
@@ -82,13 +92,16 @@ export function writeContactSettings(
   if (next.channel === "") {
     next.chat_id = "";
     next.user_id = "";
-  } else if (next.chat_id === "" || next.user_id === "") {
-    throw new ContactSettingsError("chat_id and user_id are required when a contact channel is set");
+  } else if (next.chat_id === "") {
+    throw new ContactSettingsError("chat_id is required when a contact channel is set");
   }
   db.sqlite.run(
     "insert into app_preferences (key, value, updated_at) values (?, ?, ?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at",
     [CONTACT_SETTINGS_KEY, JSON.stringify(next), timestamp.toISOString()]
   );
+  if (targetChanged || next.user_id !== before.user_id) {
+    db.sqlite.run("delete from app_preferences where key=?", [CONTACT_BINDING_KEY]);
+  }
   return { before, after: next };
 }
 

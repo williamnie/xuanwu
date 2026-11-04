@@ -4,7 +4,7 @@ export const WEEKDAYS = [
   [1, '一'], [2, '二'], [3, '三'], [4, '四'], [5, '五'], [6, '六'], [0, '日'],
 ];
 export const CONTACT_CHANNELS = [
-  ['', '未设置'], ['feishu', '飞书机器人'], ['telegram', 'Telegram'],
+  ['', '暂不选择主联系会话'], ['feishu', '飞书机器人'], ['telegram', 'Telegram'],
 ];
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DEFAULT_MORNING = '08:45';
@@ -39,7 +39,7 @@ export function toggleWorkday(workdays, day) {
 
 /** 返回第一条校验错误（中文），没有错误返回 ''。 */
 export function validateForm(form) {
-  if (form.channel && (!form.chatId.trim() || !form.userId.trim())) return '设置联系我渠道时，会话 ID 和你的用户 ID 都要填';
+  if (form.channel && !form.chatId.trim()) return '请选择或填写主联系会话';
   if (!integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
   if (!integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
   if (!form.timezone.trim()) return '时区不能为空';
@@ -57,7 +57,6 @@ export function contactPayload(form) {
   return {
     channel,
     chat_id: channel ? form.chatId.trim() : '',
-    user_id: channel ? form.userId.trim() : '',
     daily_limit: Number(form.dailyLimit),
     urgent_per_day: Number(form.urgentPerDay),
     notify_pending: Boolean(form.notifyPending),
@@ -90,7 +89,9 @@ export function briefMeta(brief) {
   if (!brief) return '';
   const kind = BRIEF_KIND_LABELS[brief.kind] || '简报';
   const how = brief.generated_by === 'model' ? 'Pi 写的' : '事实清单';
-  const delivered = brief.delivery_status === 'sent' ? '已发到联系我' : brief.delivery_status === 'not_configured' ? '未设置联系我，只在这里' : brief.delivery_status || '未发送';
+  const delivered = brief.delivery_status === 'sent' ? '已发到联系我'
+    : brief.delivery_status === 'queued' ? '已排队，等待送达'
+      : brief.delivery_status === 'not_configured' ? '尚未选择主联系会话，只在这里' : brief.delivery_status || '未发送';
   return `${kind} · ${how} · ${delivered}`;
 }
 

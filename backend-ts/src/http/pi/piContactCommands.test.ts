@@ -5,7 +5,7 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
 import { createBrief, runBriefSchedulerOnce } from "../../pi/briefs/briefs.ts";
 import { formatFacts } from "../../pi/briefs/briefFacts.ts";
-import { flushHeldContactIntents, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
+import { flushHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
 import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { createPiContactTools, notifyUser } from "../../pi/contact/notifyUserTool.ts";
 import { handleContactCommand, LOCKED_TO_ASK_NOTE } from "./piContactCommands.ts";
@@ -120,9 +120,9 @@ describe("notify_user tool (3.3)", () => {
     configure(f, { urgent_per_day: 1 });
     const context = { conversationID: "conv-1", source: "runner_chat" };
     expect(notifyUser(f.db, context, { text: "构建好了，等你看结果", related: { issue_id: 42 } }, "call-a", ON_DUTY))
-      .toMatchObject({ status: "sent", urgent: false, downgraded: false });
-    expect(notifyUser(f.db, context, { text: "线上报错", urgent: true }, "call-b", ON_DUTY)).toMatchObject({ status: "sent", urgent: true });
-    expect(notifyUser(f.db, context, { text: "又报错了", urgent: true }, "call-c", ON_DUTY)).toMatchObject({ status: "sent", urgent: false, downgraded: true });
+      .toMatchObject({ status: "queued", urgent: false, downgraded: false });
+    expect(notifyUser(f.db, context, { text: "线上报错", urgent: true }, "call-b", ON_DUTY)).toMatchObject({ status: "queued", urgent: true });
+    expect(notifyUser(f.db, context, { text: "又报错了", urgent: true }, "call-c", ON_DUTY)).toMatchObject({ status: "queued", urgent: false, downgraded: true });
     // 同一天下班后：降级后的非紧急攒着
     expect(notifyUser(f.db, context, { text: "第三次", urgent: true }, "call-d", SH("2026-11-02T20:00:00"))).toMatchObject({ status: "held", downgraded: true });
     expect(outbox(f).map((row) => row.content)).toEqual(["（任务 #42）构建好了，等你看结果", "紧急：线上报错", "又报错了"]);
@@ -140,9 +140,11 @@ describe("briefs (5.1–5.3)", () => {
     expect(brief.body).toBe(formatFacts(brief.facts));
     expect(brief.body).toContain("#1 建提醒：交周报提醒");
     expect(brief.body).toContain("Pi 找过你（1）：\n- 部署好了");
-    expect(brief.delivery_status).toBe("sent");
+    expect(brief.delivery_status).toBe("queued");
     expect(outbox(f).map((row) => row.content)).toEqual([brief.body]);
-    // 早报发出后：攒着的 Pi 找你算已告知，上班时不再补发
+    // 只有送达回执确认后，早报覆盖的 Pi 找你才算已告知。
+    f.db.sqlite.run("update sync_outbox set status='sent',provider_request_ref='receipt'");
+    reconcileContactDeliveries(f.db, SH("2026-11-02T08:46:00"));
     expect(listPiNotificationIntents(f.db, { kind: "pi_user_notice" })[0]!.state).toBe("sent");
     expect(flushHeldContactIntents(f.db, { now: SH("2026-11-02T09:05:00") }).held).toBe(0);
   });
@@ -184,9 +186,10 @@ describe("briefs (5.1–5.3)", () => {
 describe("HTTP (7)", () => {
   test("settings and schedule round-trip, validation is 400, managed executors are 403", async () => {
     const f = await setup();
-    const put = await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "telegram", chat_id: CHAT, user_id: USER_ID } });
+    const put = await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "telegram", chat_id: CHAT } });
     expect(put.status).toBe(200);
-    expect(put.body.settings).toMatchObject({ channel: "telegram", chat_id: CHAT, user_id: USER_ID, daily_limit: 100, urgent_per_day: 3 });
+    expect(put.body.settings).toMatchObject({ channel: "telegram", chat_id: CHAT, user_id: "", daily_limit: 100, urgent_per_day: 3 });
+    expect(put.body.commands_enabled).toBe(false);
     expect((await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "dingtalk" } })).status).toBe(400);
     expect((await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "feishu", chat_id: "", user_id: "" } })).status).toBe(400);
     expect((await f.call("/api/pi/contact/settings", { method: "PUT", headers: MANAGED, json: { daily_limit: 5 } })).status).toBe(403);
@@ -204,12 +207,12 @@ describe("HTTP (7)", () => {
     expect((await f.call("/api/pi/contact/test", { method: "POST" })).status).toBe(409);
     configure(f);
     const sent = await f.call("/api/pi/contact/test", { method: "POST", json: { text: "测试一下" } });
-    expect(sent.body).toMatchObject({ status: "sent" });
+    expect(sent.body).toMatchObject({ status: "queued" });
     expect(outbox(f).map((row) => row.content)).toEqual(["测试一下"]);
     f.db.sqlite.run("update pi_agents set enabled=0");
     const brief = await f.call("/api/pi/briefs", { method: "POST" });
     expect(brief.status).toBe(201);
-    expect(brief.body.brief).toMatchObject({ kind: "manual", generated_by: "facts_only", delivery_status: "sent" });
+    expect(brief.body.brief).toMatchObject({ kind: "manual", generated_by: "facts_only", delivery_status: "queued" });
     const list = await f.call("/api/pi/briefs");
     expect(list.body.briefs.map((item: { id: number }) => item.id)).toEqual([brief.body.brief.id]);
   });

@@ -1,6 +1,7 @@
 import { createImConversationCoordinator } from "../im/imConversationCoordinator.ts";
 import { imLaneKey, imSteerText } from "../im/imMessageMerge.ts";
 import { parseContactCommand } from "../../pi/contact/contactCommand.ts";
+import { isContactBindingCommand } from "../../pi/contact/contactBinding.ts";
 import { type ImConversationRoute } from "../im/imConversationRouting.ts";
 import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import type { Options, BridgeInput, RunResult } from "./telegramAgentBridge.model.ts";
@@ -17,7 +18,7 @@ export function createTelegramAgentBridge(options: Options) {
     dedupeKey: (input) => input.normalized.envelope.audit.idempotency_key,
     // A contact command ("批准 12") must run as itself, never be steered into or merged with a Supervisor turn.
     laneKey: (input, prepared) => imLaneKey(prepared.route.conversationId, input.normalized.message.message_id,
-      Boolean(options.contactCommand) && parseContactCommand(input.normalized.message.text) !== null),
+      Boolean(options.contactCommand) && (parseContactCommand(input.normalized.message.text) !== null || isContactBindingCommand(input.normalized.message.text))),
     mergeWindowMs: options.mergeWindowMs,
     policy: (input) => input.normalized.attention.decision === "ignore" ? "ignored_by_attention" : "",
     prepare: (input) => prepare(options, input),

@@ -13,7 +13,7 @@ import { SettingsHeader, SettingsNavigation, SettingsSectionIntro } from './Sett
 import { resolveSettingsRoute, settingsRouteId } from './settingsNavigation';
 import './Settings.css';
 
-export default function Settings({ initialTab = 'general', navigateTo, onSectionChange, pageTitle, theme, toggleTheme }) {
+export default function Settings({ initialTab = 'preferences', navigateTo, onSectionChange, pageTitle, theme, toggleTheme }) {
   const [route, setRoute] = useState(() => resolveSettingsRoute(initialTab));
   const contentRef = useRef(null);
 

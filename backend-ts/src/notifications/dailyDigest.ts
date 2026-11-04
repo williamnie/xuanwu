@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../db/database.ts";
 import {
   getPiNotificationPreference,
+  getPiNotificationIntent,
   listPiNotificationIntents,
   readProjectPiPolicy,
   updatePiNotificationIntent,
@@ -11,7 +12,7 @@ import { quietHoursResumeAt } from "../schedule/cronSchedule.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { routeNotification, type NotificationRoute } from "./unifiedNotificationPipeline.ts";
 import { cleanString, positiveInteger } from "../util/values.ts";
-import { isContactKind } from "../pi/contact/contactDelivery.ts";
+import { isContactKind, coveredContactIntentIDs } from "../pi/contact/contactDelivery.ts";
 import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
 import { readUserSchedule } from "../pi/contact/userSchedule.ts";
 
@@ -73,7 +74,9 @@ export function queueDailyNotificationDigests(
 function dailyCandidates(db: RunnerDatabase, now: Date): DigestCandidate[] {
   const replacedByBriefs = briefsReplaceDailyDigest(db);
   const contact = readContactSettings(db);
+  const covered = coveredContactIntentIDs(db);
   return listPiNotificationIntents(db, { state: "aggregated" })
+    .filter(intent => !covered.has(intent.id))
     .filter((intent) => intent.run_group_id === "" && intent.kind !== "daily_digest")
     // TD-6：联系我内容（攒着的 Pi 找你、待决汇总等）只进简报或上班补发，不进项目通知日报；
     // 5.4：简报启用且 replace_daily_digest 时，项目通知日报不再发到联系我渠道（由简报告知）。
@@ -133,6 +136,17 @@ function groupedCandidates(candidates: DigestCandidate[]): DigestCandidate[][] {
 }
 
 function queueDigestGroup(db: RunnerDatabase, group: DigestCandidate[], now: Date): boolean {
+  return db.transaction(() => {
+    const covered = coveredContactIntentIDs(db);
+    const current = group.flatMap(item => {
+      const intent = getPiNotificationIntent(db, item.intent.id);
+      return intent?.state === "aggregated" && !covered.has(intent.id) && intent.sent_outbox_id === 0 ? [{ ...item, intent }] : [];
+    });
+    return queueDigestGroupLocked(db, current, now);
+  }).immediate();
+}
+
+function queueDigestGroupLocked(db: RunnerDatabase, group: DigestCandidate[], now: Date): boolean {
   const first = group[0];
   if (!first) return false;
   const policy = readProjectPiPolicy(db, first.intent.project_id);

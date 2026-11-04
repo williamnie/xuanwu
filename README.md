@@ -102,6 +102,14 @@ See [Codex integration](docs/codex-integration.md) for the naming rules and API 
 
 ## Roadmap
 
+In Settings → Notifications & connections → Contact & notifications, choose a primary
+contact conversation from your configured Feishu or Telegram defaults. Personal notices,
+reminders and briefs use that explicit target; existing notifications and project/conversation
+routes remain in place until you choose one. Receiving notifications does not grant approval
+authority: enable text approvals separately by returning the one-time binding command in the
+selected private chat. Cards and pending summaries share per-item, per-destination delivery
+deduplication, and queued messages are not reported as delivered.
+
 Xuanwu is evolving toward a provider-neutral, remotely operable control plane for always-on
 engineering work.
 

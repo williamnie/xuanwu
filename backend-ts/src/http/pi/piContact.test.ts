@@ -5,7 +5,7 @@ import { runAgentCommunicationGatewayOnce } from "../../notifications/agentCommu
 import { quietResumeAt } from "../../notifications/unifiedNotificationPipeline.presentation.ts";
 import { routeNotification } from "../../notifications/unifiedNotificationPipeline.ts";
 import { createBrief } from "../../pi/briefs/briefs.ts";
-import { CAP_NOTICE, flushHeldContactIntents, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
+import { CAP_NOTICE, flushHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
 import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { runPendingDigestOnce } from "../../pi/contact/pendingDigest.ts";
 import { writeUserSchedule } from "../../pi/contact/userSchedule.ts";
@@ -20,7 +20,7 @@ describe("verbatim delivery (3.5)", () => {
     configure(f);
     const text = "有 2 件事等你决定：\n\n#12 建提醒：交周报\n\n#13 代回复：好的\n\n回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。";
     const result = sendContactMessage(f.db, { kind: "pending_digest", text, idempotencyKey: "verbatim-1", now: ON_DUTY });
-    expect(result.status).toBe("sent");
+    expect(result.status).toBe("queued");
     expect(outbox(f)).toEqual([{ id: result.outboxID, content: text, target_chat_id: CHAT }]);
     expect(JSON.parse(result.intent!.payload_json)).toMatchObject({ delivery_mode: "verbatim", content: text });
   });
@@ -56,16 +56,19 @@ describe("daily limit (3.5)", () => {
     configure(f, { daily_limit: 3 });
     const statuses = [1, 2, 3, 4].map((n) =>
       sendContactMessage(f.db, { kind: "pi_user_notice", text: `第 ${n} 条`, idempotencyKey: `cap-${n}`, now: ON_DUTY }).status);
-    expect(statuses).toEqual(["sent", "sent", "sent", "capped"]);
+    expect(statuses).toEqual(["queued", "queued", "queued", "capped"]);
     const contents = outbox(f).map((row) => row.content);
     expect(contents[2]).toBe(`第 3 条\n\n${CAP_NOTICE}`);
     expect(contents).toHaveLength(3);
     const capped = listPiNotificationIntents(f.db, { state: "aggregated" });
     expect(capped.map((intent) => [intent.kind, intent.error])).toEqual([["pi_user_notice", "daily_cap_reached"]]);
     const brief = await createBrief(f.db, { kind: "manual", now: ON_DUTY, write: async () => { throw new Error("no model"); } });
-    expect(brief.delivery_status).toBe("sent");
+    expect(brief.delivery_status).toBe("queued");
     expect(brief.body).toContain("第 4 条");
-    // 简报发出后，超上限攒着的那条算已告知
+    // 入队不算告知，只有提供方确认后才结算简报实际包含的成员。
+    expect(listPiNotificationIntents(f.db, { state: "aggregated" })).toHaveLength(1);
+    f.db.sqlite.run("update sync_outbox set status='sent',provider_request_ref='receipt'");
+    reconcileContactDeliveries(f.db, ON_DUTY);
     expect(listPiNotificationIntents(f.db, { state: "aggregated" })).toEqual([]);
   });
 });
@@ -78,9 +81,9 @@ describe("off duty (4.3)", () => {
     expect(held.status).toBe("held");
     expect(held.intent).toMatchObject({ decision: "aggregate", state: "aggregated", flush_after_at: NEXT_START });
     const urgent = sendContactMessage(f.db, { kind: "pi_user_notice", text: "紧急：线上挂了", urgent: true, idempotencyKey: "urgent-1", now: OFF_DUTY });
-    expect(urgent.status).toBe("sent");
+    expect(urgent.status).toBe("queued");
     const brief = sendContactMessage(f.db, { kind: "brief", text: "晚报", bypassHold: true, bypassCap: true, idempotencyKey: "brief-x", now: OFF_DUTY });
-    expect(brief.status).toBe("sent");
+    expect(brief.status).toBe("queued");
     expect(outbox(f).map((row) => row.content)).toEqual(["紧急：线上挂了", "晚报"]);
   });
 
@@ -90,18 +93,21 @@ describe("off duty (4.3)", () => {
     sendContactMessage(f.db, { kind: "pi_user_notice", text: "部署好了", idempotencyKey: "held-2", now: OFF_DUTY });
     expect(flushHeldContactIntents(f.db, { now: SH("2026-11-02T08:59:00") }).held).toBe(0); // 还没上班
     const result = flushHeldContactIntents(f.db, { now: SH("2026-11-02T09:05:00"), morningBriefSentToday: () => false });
-    expect(result).toEqual({ held: 1, informed: 1, sent: true });
+    expect(result).toEqual({ held: 1, informed: 0, sent: false });
     expect(outbox(f).at(-1)!.content).toBe("下班期间攒下的：\n\n下班期间 Pi 找过你 1 次：\n- 部署好了");
+    expect(listPiNotificationIntents(f.db, { kind: "pi_user_notice" })[0]!.state).toBe("aggregated");
+    f.db.sqlite.run("update sync_outbox set status='sent',provider_request_ref='receipt'");
+    expect(reconcileContactDeliveries(f.db, ON_DUTY)).toBe(1);
     expect(listPiNotificationIntents(f.db, { kind: "pi_user_notice" })[0]!.state).toBe("sent");
   });
 
-  test("at work start after today's morning brief, held items count as told and nothing is re-sent", async () => {
+  test("a morning-brief boolean cannot swallow held items outside its delivered snapshot", async () => {
     const f = await setup();
     configure(f);
     sendContactMessage(f.db, { kind: "pi_user_notice", text: "部署好了", idempotencyKey: "held-3", now: OFF_DUTY });
     const result = flushHeldContactIntents(f.db, { now: SH("2026-11-02T09:05:00"), morningBriefSentToday: () => true });
-    expect(result).toEqual({ held: 1, informed: 1, sent: false });
-    expect(outbox(f)).toEqual([]);
+    expect(result).toEqual({ held: 1, informed: 0, sent: false });
+    expect(outbox(f)).toHaveLength(1);
   });
 
   test("quietResumeAt adds the user schedule only for the contact route, and routed notices aggregate", async () => {
@@ -132,7 +138,7 @@ describe("pending digest and short numbers (3.2, 3.4)", () => {
     const proposal = f.inboxProposal({ summary: "交周报提醒" });
     const createdAt = Date.parse(getActionProposal(f.db, proposal.id)!.created_at);
     expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 10_000) }).status).toBe("debounced");
-    expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 31_000) })).toEqual({ status: "sent", items: 1 });
+    expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 31_000) })).toEqual({ status: "queued", items: 1 });
     expect(outbox(f).map((row) => row.content)).toEqual([
       "有 1 件事等你决定：\n\n#1 建提醒：交周报提醒\n\n回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"
     ]);

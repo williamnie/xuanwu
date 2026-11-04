@@ -4,10 +4,9 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { errorMessage } from "../../util/values.ts";
-import { morningBriefSentOn, runBriefSchedulerOnce, type BriefWriter } from "../briefs/briefs.ts";
-import { flushHeldContactIntents } from "./contactDelivery.ts";
+import { runBriefSchedulerOnce, type BriefWriter } from "../briefs/briefs.ts";
+import { flushHeldContactIntents, reconcileContactDeliveries } from "./contactDelivery.ts";
 import { runPendingDigestOnce } from "./pendingDigest.ts";
-import { readUserSchedule } from "./userSchedule.ts";
 
 export type ContactCycleResult = { briefs: string[]; held_flushed: number; pending_digest: string; errors: string[] };
 
@@ -16,13 +15,12 @@ export async function runContactCycleOnce(
 ): Promise<ContactCycleResult> {
   const now = options.now ?? new Date();
   const result: ContactCycleResult = { briefs: [], held_flushed: 0, pending_digest: "skipped", errors: [] };
+  reconcileContactDeliveries(db, now);
   try {
     result.briefs = (await runBriefSchedulerOnce(db, { now, write: options.write })).sent;
   } catch (error) { result.errors.push(`briefs: ${errorMessage(error)}`); }
   try {
-    result.held_flushed = flushHeldContactIntents(db, {
-      now, morningBriefSentToday: (at) => morningBriefSentOn(db, readUserSchedule(db), at)
-    }).informed;
+    result.held_flushed = flushHeldContactIntents(db, { now }).informed;
   } catch (error) { result.errors.push(`held_flush: ${errorMessage(error)}`); }
   try {
     result.pending_digest = runPendingDigestOnce(db, { now }).status;

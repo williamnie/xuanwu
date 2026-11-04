@@ -1,0 +1,38 @@
+import type { RunnerDatabase } from "../db/database.ts";
+import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
+import { isOnDuty, nextWorkStart, readUserSchedule } from "../pi/contact/userSchedule.ts";
+import { zonedDayStart } from "../pi/actions/inboxAutonomySettings.ts";
+
+// 用户指定时刻、简报出口和确定性关键告警不是普通主动消息；也不占用 notify_user 的紧急次数。
+export function bypassOwnerPolicy(kind: string, severity = ""): boolean {
+  return ["brief", "contact_test", "reminder_due", "guardian_alert", "guardian_alert_notification"].includes(kind) || severity === "urgent";
+}
+
+/** 含在途预留，避免多个生产者同时耗用最后一个名额；unknown 保留名额，不当作已送达。 */
+export function ownerNotificationCount(db: RunnerDatabase, now: Date): number {
+  const settings = readContactSettings(db);
+  const schedule = readUserSchedule(db);
+  return db.sqlite.query<{ n: number }, [string, string, string, string]>(`
+    select count(distinct o.id) as n from pi_notification_intents i join sync_outbox o on o.id=i.sent_outbox_id
+    where i.target_channel=? and i.target_chat_id=? and (o.status<>'failed' or o.provider_request_ref<>'')
+      and i.kind not in ('brief','contact_test','reminder_due','guardian_alert','guardian_alert_notification')
+      and not exists (select 1 from pi_notification_intents parent where parent.sent_outbox_id=o.id
+        and (parent.kind in ('brief','contact_test','reminder_due','guardian_alert','guardian_alert_notification') or parent.severity='urgent'))
+      and i.severity<>'urgent' and julianday(i.sent_at)>=julianday(?) and julianday(i.sent_at)<=julianday(?)
+  `).get(settings.channel, settings.chat_id, zonedDayStart(now, schedule.timezone).toISOString(), now.toISOString())?.n ?? 0;
+}
+
+export function ownerNotificationHold(db: RunnerDatabase, input: {
+  kind: string; severity?: string; channel: string; chatID?: string; now: Date; checkCap?: boolean;
+}): { reason: string; until: string } | null {
+  const settings = readContactSettings(db);
+  if (!isContactRoute(settings, input) || bypassOwnerPolicy(input.kind, input.severity)) return null;
+  const schedule = readUserSchedule(db);
+  const pending = input.kind === "pending_digest" || input.kind === "pi_action_pending" || input.kind === "pi_needs_user";
+  const holdOffDuty = pending ? schedule.off_duty.hold_pending_digest : schedule.off_duty.hold_notices;
+  if (holdOffDuty && !isOnDuty(schedule, input.now)) return { reason: "off_duty", until: nextWorkStart(schedule, input.now) };
+  if (input.checkCap !== false && ownerNotificationCount(db, input.now) >= settings.daily_limit) {
+    return { reason: "daily_cap_reached", until: nextWorkStart(schedule, input.now) };
+  }
+  return null;
+}

@@ -13,6 +13,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { createBrief, listBriefs, type BriefWriter } from "../../pi/briefs/briefs.ts";
 import { sendContactMessage } from "../../pi/contact/contactDelivery.ts";
+import { beginContactBinding } from "../../pi/contact/contactBinding.ts";
 import { ContactSettingsError, readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
 import { isOnDuty, nextWorkStart, readUserSchedule, UserScheduleError, writeUserSchedule } from "../../pi/contact/userSchedule.ts";
 import { cleanString } from "../../util/values.ts";
@@ -23,8 +24,9 @@ import { requireAutonomyUser } from "./piAutonomyApi.ts";
 export type PiContactRouteContext = { database: RunnerDatabase; briefWriter?: BriefWriter };
 
 export function registerPiContactRoutes(router: Router, context: PiContactRouteContext): void {
-  router.get("/api/pi/contact/settings", () => json({ settings: readContactSettings(context.database) }));
+  router.get("/api/pi/contact/settings", () => json(contactSettingsView(context.database)));
   router.put("/api/pi/contact/settings", (request) => putContactSettings(context.database, request));
+  router.post("/api/pi/contact/binding", (request) => postContactBinding(context.database, request));
   router.post("/api/pi/contact/test", (request) => postContactTest(context.database, request));
   router.get("/api/pi/schedule", () => json(scheduleView(context.database)));
   router.put("/api/pi/schedule", (request) => putSchedule(context.database, request));
@@ -37,13 +39,40 @@ async function putContactSettings(db: RunnerDatabase, request: Request): Promise
   const body = await objectBody(request);
   let change;
   try {
-    change = writeContactSettings(db, body);
+    change = db.transaction(() => {
+      const current = readContactSettings(db);
+      const sameTarget = (!("channel" in body) || cleanString(body.channel) === current.channel) &&
+        (!("chat_id" in body) || cleanString(body.chat_id) === current.chat_id);
+      if ("user_id" in body && cleanString(body.user_id) !== "" &&
+        (!sameTarget || cleanString(body.user_id) !== current.user_id)) {
+        throw new ContactSettingsError("审批身份需在主联系会话内发送绑定口令验证，不能直接填写用户 ID");
+      }
+      return writeContactSettings(db, body);
+    }).immediate();
   } catch (error) {
     if (error instanceof ContactSettingsError) throw new HttpError(400, error.message);
     throw error;
   }
   audit(db, actor, "contact_settings", "contact.settings_updated", request, { before: change.before, after: change.after });
-  return json({ settings: change.after });
+  return json({ settings: change.after, commands_enabled: Boolean(change.after.user_id) });
+}
+
+function contactSettingsView(db: RunnerDatabase) {
+  const settings = readContactSettings(db);
+  return { settings, commands_enabled: Boolean(settings.user_id) };
+}
+
+function postContactBinding(db: RunnerDatabase, request: Request): Response {
+  const actor = requireAutonomyUser(request);
+  try {
+    const binding = beginContactBinding(db);
+    // 不记录绑定口令或其摘要，审计只保留有效期。
+    audit(db, actor, "contact_binding", "contact.binding_started", request, { expires_at: binding.expires_at });
+    return json(binding);
+  } catch (error) {
+    if (error instanceof ContactSettingsError) throw new HttpError(400, error.message);
+    throw error;
+  }
 }
 
 async function postContactTest(db: RunnerDatabase, request: Request): Promise<Response> {

@@ -64,6 +64,7 @@ export function queueFeishuPiNeedsUserNotification(
     notificationType: PI_NEEDS_USER_NOTIFY_TYPE,
     payload: {
       action_id: notifyID,
+      ...(getPiAction(db, notifyID) ? { notification_subjects: [`pi_action:${notifyID}`] } : {}),
       issue_id: issueID,
       provider: safeText(payload.provider),
       ...(reviewID ? { review_request_id: reviewID, review_revision: decision!.request!.revision } : {})
