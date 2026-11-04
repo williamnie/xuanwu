@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bug, Download, RefreshCw } from 'lucide-react';
 import { inboxApi } from '../../api/inbox.js';
 import { projectsApi } from '../../api/projects.js';
@@ -21,6 +21,8 @@ export default function TriageDebugPanel() {
   const [selectedId, setSelectedId] = useState(null);
   const [detail, setDetail] = useState(null);
   const [state, setState] = useState({ loading: true, detailLoading: false, error: '', busy: '' });
+  // 列表请求序号：筛选 / 刷新 / 翻页的响应可能乱序到达，只采用最后一次发出的请求。
+  const listRequest = useRef(0);
 
   useEffect(() => {
     inboxApi.listChats().then(list => setChats(Array.isArray(list) ? list : [])).catch(() => setChats([]));
@@ -28,26 +30,31 @@ export default function TriageDebugPanel() {
   }, []);
 
   const load = useCallback(async (nextFilters, before = 0) => {
+    const requestId = ++listRequest.current;
     setState(previous => ({ ...previous, loading: true }));
     try {
       const result = await inboxApi.listTriageRuns({ ...filtersQuery(nextFilters), before });
+      if (requestId !== listRequest.current) return;
       const items = Array.isArray(result?.items) ? result.items : [];
       setRuns(current => before ? [...current, ...items] : items);
       setPage({ hasMore: Boolean(result?.has_more), nextBefore: result?.next_before ?? null });
       if (!before) setSelectedId(current => items.some(item => item.id === current) ? current : items[0]?.id ?? null);
       setState(previous => ({ ...previous, loading: false, error: '' }));
     } catch (error) {
+      if (requestId !== listRequest.current) return;
       setState(previous => ({ ...previous, loading: false, error: error.status === 404 ? '当前 runtime 尚未提供分拣调试接口。' : (error.message || '读取分拣记录失败') }));
     }
   }, []);
   useEffect(() => { void load(filters); }, [filters, load]);
 
   useEffect(() => {
-    if (!selectedId) { setDetail(null); return undefined; }
+    // 换选中的 run 时立即丢掉旧详情：新详情到达前不能再对旧 run 标注或撤销。
+    setDetail(null);
+    if (!selectedId) { setState(previous => ({ ...previous, detailLoading: false })); return undefined; }
     let cancelled = false;
     setState(previous => ({ ...previous, detailLoading: true }));
     inboxApi.getTriageRun(selectedId)
-      .then(result => { if (!cancelled) setDetail(result); })
+      .then(result => { if (!cancelled && result?.run?.id === selectedId) setDetail(result); })
       .catch(error => { if (!cancelled) { setDetail(null); message.error(error.message || '读取分拣详情失败'); } })
       .finally(() => { if (!cancelled) setState(previous => ({ ...previous, detailLoading: false })); });
     return () => { cancelled = true; };
@@ -78,6 +85,9 @@ export default function TriageDebugPanel() {
     downloadText(labelsJsonl(result), `xuanwu-triage-labels-${new Date().toISOString().slice(0, 10)}.jsonl`);
   }).catch(error => message.error(error.message || '导出标注集失败'));
 
+  // 只渲染与当前选择一致的详情（双保险：旧请求即便晚到也不会接上新选择的标注操作）。
+  const currentDetail = detail && detail.run?.id === selectedId ? detail : null;
+
   return (
     <section className="settings-matrix-block triage-debug" aria-busy={state.loading}>
       <div className="triage-debug-head">
@@ -105,10 +115,10 @@ export default function TriageDebugPanel() {
         />
         <TriageRunDetail
           busy={state.busy}
-          detail={detail}
+          detail={currentDetail}
           loading={state.detailLoading}
-          onRemove={detail ? removeAnnotation(detail.run.id) : undefined}
-          onSave={detail ? saveAnnotation(detail.run.id) : undefined}
+          onRemove={currentDetail ? removeAnnotation(currentDetail.run.id) : undefined}
+          onSave={currentDetail ? saveAnnotation(currentDetail.run.id) : undefined}
           projects={projects}
         />
       </div>

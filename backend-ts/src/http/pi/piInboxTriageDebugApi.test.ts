@@ -149,6 +149,33 @@ describe("Inbox triage debug API (TD-5 §7)", () => {
     expect(annotated.body.items[0].annotation.expected_conclusion).toBe("ignore");
   });
 
+  test("a triage_issue run with the wrong project can be labelled with the expected project only", async () => {
+    const { call, db, ids, chatId } = await setup();
+    const other = join(dirname(db.path), "other-repo");
+    mkdirSync(other, { recursive: true });
+    createProject(db, { id: "other-project", name: "Other", cwd: other });
+    const run = createInboxTriageRun(db, {
+      inbox_chat_id: chatId, first_event_id: ids.e3!, last_event_id: ids.e3!, trigger: "manual", prompt_version: "inbox.triage.prompt.v1"
+    });
+    updateInboxTriageRun(db, run.id, { status: "applied" });
+    createInboxDecision(db, { triage_run_id: run.id, inbox_chat_id: chatId, conclusion: "triage_issue", reason: "修登录页", event_ids: [ids.e3!], project_id: "demo-project" });
+    const put = (body: unknown) => call(`/api/pi/inbox/triage-runs/${run.id}/annotation`, { method: "PUT", body: JSON.stringify(body) });
+
+    const detail = await call(`/api/pi/inbox/triage-runs/${run.id}`);
+    expect(detail.body.run.predicted).toBe("triage_issue");
+    expect(detail.body.run.predicted_projects).toEqual(["demo-project"]);
+    const same = await put({ expected_conclusion: "triage_issue", expected_project: "demo-project" });
+    expect(same.status).toBe(400);
+    expect(same.body.message).toContain("期望项目与玄武的判断相同");
+    expect((await put({ expected_conclusion: "triage_issue" })).status).toBe(400);
+
+    const corrected = await put({ expected_conclusion: "triage_issue", expected_project: "other-project", note: "项目归属错了" });
+    expect(corrected.status).toBe(201);
+    expect(corrected.body.annotation).toMatchObject({ expected_conclusion: "triage_issue", expected_project: "other-project", predicted_conclusion: "triage_issue" });
+    const exported = await call("/api/pi/inbox/triage-annotations");
+    expect(exported.body.labels.map((label: { conclusion: string; project: string }) => [label.conclusion, label.project])).toEqual([["triage_issue", "other-project"]]);
+  });
+
   test("exports annotations in the TD-1 label-set shape and removes them on delete", async () => {
     const { call, run, db } = await setup();
     await call(`/api/pi/inbox/triage-runs/${run.id}/annotation`, { method: "PUT", body: JSON.stringify({ expected_conclusion: "todo", note: "要我自己做" }) });

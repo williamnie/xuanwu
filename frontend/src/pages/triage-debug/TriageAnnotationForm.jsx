@@ -32,7 +32,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
   const startEditing = () => { setDraft(annotationDraft(annotation)); setErrors({}); setServerError(''); setEditing(true); };
   const submit = async (event) => {
     event.preventDefault();
-    const checked = validateAnnotation(draft, { predicted, projects });
+    const checked = validateAnnotation(draft, { predicted, predictedProjects: run.predicted_projects || [], projects });
     setErrors(checked.errors);
     if (!checked.valid) return;
     setServerError('');
@@ -61,7 +61,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
             {annotation.note ? <span className="triage-debug-muted">备注：{annotation.note}</span> : null}
           </div>
         ) : (
-          <p className="triage-debug-muted">玄武这次判为「{conclusionView(predicted).text || '无结论'}」。判断错了就标出你期望的结论，会进入分拣标注集。</p>
+          <p className="triage-debug-muted">玄武这次判为「{conclusionView(predicted).text || '无结论'}」{predictedProjectText(run)}。判断错了就标出你期望的结论（结论对但项目错了，也可只纠正项目），会进入分拣标注集。</p>
         )}
         <div className="triage-annotation-actions">
           <button className="btn btn-secondary" data-action="annotate" disabled={Boolean(busy)} onClick={startEditing} type="button">
@@ -94,7 +94,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
         >
           <option value="">选择期望结论</option>
           {conclusionOptions(predicted).map(option => (
-            <option disabled={option.disabled} key={option.value} value={option.value}>{option.disabled ? `${option.label}（玄武的判断）` : option.label}</option>
+            <option disabled={option.disabled} key={option.value} value={option.value}>{optionText(option)}</option>
           ))}
         </select>
         {errors.expected_conclusion ? <small className="triage-annotation-error" id="triage-annotation-conclusion-error" role="alert">{errors.expected_conclusion}</small> : null}
@@ -143,4 +143,15 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
       {serverError ? <div className="settings-inline-error" role="alert">{serverError}</div> : null}
     </form>
   );
+}
+
+function optionText(option) {
+  if (!option.predicted) return option.label;
+  return option.disabled ? `${option.label}（玄武的判断）` : `${option.label}（玄武的判断，可纠正项目）`;
+}
+
+function predictedProjectText(run) {
+  if (run.predicted !== 'triage_issue') return '';
+  const projects = (run.predicted_projects || []).map(id => id || '未归属');
+  return projects.length ? `，项目「${projects.join('、')}」` : '';
 }

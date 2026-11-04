@@ -36,7 +36,7 @@ const detailOf = run => ({
     ],
   },
   output: { model_output: { decisions: [], summary: '要反馈' }, notes: ['decision 0: ok'], raw: [], validation: run.status === 'failed' ? 'failed' : 'passed' },
-  decisions: run.status === 'failed' ? [] : [{ id: 21, conclusion: 'reply_draft', reason: '对方在等反馈', event_ids: [11], status: 'active' }],
+  decisions: run.status === 'failed' ? [] : [{ id: 21 + run.id, conclusion: run.predicted || 'reply_draft', reason: `结论理由 #${run.id}`, event_ids: [11], status: 'active', project_id: run.predicted_projects?.[0] || '' }],
 });
 
 /** 构造的后端：记录每次请求，按路径返回 state 里的数据。 */
@@ -47,10 +47,15 @@ function fakeBackend(state) {
     const method = (init.method || 'GET').toUpperCase();
     const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push({ method, path: url.pathname, search: url.search, body });
+    // 可选的闸门：测试按请求挂起响应，用来模拟加载中与乱序到达。
+    const gate = state.gate?.(method, url);
+    if (gate) await gate;
     const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.pathname === '/api/pi/inbox/triage-runs' && method === 'GET') {
       const status = url.searchParams.get('status');
-      return reply(200, { items: state.runs.filter(run => !status || run.status === status), has_more: false, next_before: null });
+      const annotated = url.searchParams.get('annotated');
+      const items = state.runs.filter(run => (!status || run.status === status) && (!annotated || Boolean(run.annotation) === (annotated === '1')));
+      return reply(200, { items, has_more: false, next_before: null });
     }
     const match = /^\/api\/pi\/inbox\/triage-runs\/(\d+)(\/annotation)?$/.exec(url.pathname);
     if (match) {
@@ -68,7 +73,7 @@ function fakeBackend(state) {
       }
     }
     if (url.pathname === '/api/pi/inbox/chats') return reply(200, [{ id: 3, label: 'demo-chat', chat_key: 'c-3' }]);
-    if (url.pathname === '/api/projects') return reply(200, [{ id: 'demo-project', name: 'Demo' }]);
+    if (url.pathname === '/api/projects') return reply(200, [{ id: 'demo-project', name: 'Demo' }, { id: 'other-project', name: 'Other' }]);
     if (url.pathname === '/api/nodes') return reply(200, { nodes: [] });
     return reply(404, { message: `unexpected ${method} ${url.pathname}` });
   };
@@ -104,7 +109,7 @@ test('shows the selected run input, output, validation and tokens', async () => 
   expect(text).toContain('420 / 6000');
   expect(text).toContain('周五前能给反馈吗？');
   expect(text).toContain('裁掉 1 条上文');
-  expect(text).toContain('对方在等反馈');
+  expect(text).toContain('结论理由 #7');
   expect(text).toContain('decision 0: ok');
   expect(text).toContain('校验通过');
   expect([...container.querySelectorAll('.triage-snapshot li')].map(item => item.dataset.role)).toEqual(['CONTEXT', 'SEGMENT']);
@@ -185,4 +190,102 @@ test('status filter is sent to the API', async () => {
   const listCalls = calls.filter(call => call.path === '/api/pi/inbox/triage-runs');
   expect(listCalls.at(-1).search).toBe('?status=failed');
   expect(container.querySelectorAll('.triage-run-item')).toHaveLength(1);
+});
+
+/** 可手动放行的闸门。 */
+function deferred() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+const detailTitle = () => container.querySelector('.triage-run-detail-head .ds-mono-label')?.textContent || '';
+
+test('switching runs drops the old detail at once, so the old run cannot be labelled while the new one loads', async () => {
+  const gates = {};
+  const state = { runs: [summary(7), summary(8)], gate: (method, url) => gates[`${method} ${url.pathname}`]?.promise };
+  const calls = fakeBackend(state);
+  await mount();
+  expect(detailTitle()).toContain('RUN #7');
+  expect(action('annotate')).not.toBeNull();
+
+  gates['GET /api/pi/inbox/triage-runs/8'] = deferred();
+  await click([...container.querySelectorAll('.triage-run-item')][1]);
+  // 新详情未到：旧详情与它的标注 / 撤销按钮都不在了。
+  expect(detailTitle()).toBe('');
+  expect(action('annotate')).toBeNull();
+  expect(action('remove')).toBeNull();
+  expect(container.textContent).toContain('加载分拣详情');
+
+  gates['GET /api/pi/inbox/triage-runs/8'].release();
+  await flush();
+  expect(detailTitle()).toContain('RUN #8');
+  await click(action('annotate'));
+  await choose(field('expected_conclusion'), 'todo');
+  await click(action('save'));
+  expect(annotationCalls(calls).map(call => call.path)).toEqual(['/api/pi/inbox/triage-runs/8/annotation']);
+});
+
+test('a slow detail response for an earlier selection does not replace the current one', async () => {
+  const gates = {};
+  const state = { runs: [summary(7), summary(8), summary(9)], gate: (method, url) => gates[`${method} ${url.pathname}`]?.promise };
+  const calls = fakeBackend(state);
+  await mount();
+  const items = () => [...container.querySelectorAll('.triage-run-item')];
+
+  gates['GET /api/pi/inbox/triage-runs/8'] = deferred();
+  await click(items()[1]);
+  await click(items()[2]);
+  expect(detailTitle()).toContain('RUN #9');
+
+  gates['GET /api/pi/inbox/triage-runs/8'].release();
+  await flush();
+  expect(detailTitle()).toContain('RUN #9');
+  expect(items()[2].getAttribute('aria-current')).toBe('true');
+  await click(action('annotate'));
+  await choose(field('expected_conclusion'), 'ignore');
+  await click(action('save'));
+  expect(annotationCalls(calls).map(call => call.path)).toEqual(['/api/pi/inbox/triage-runs/9/annotation']);
+});
+
+test('list responses that arrive out of order keep the latest filter', async () => {
+  const slow = deferred();
+  const state = {
+    runs: [summary(7), summary(8, { status: 'failed', predicted: '', conclusions: [], annotatable: false })],
+    gate: (method, url) => (url.pathname === '/api/pi/inbox/triage-runs' && url.searchParams.get('status') === 'applied' ? slow.promise : undefined),
+  };
+  fakeBackend(state);
+  await mount();
+  const select = container.querySelector('select[aria-label="按状态筛选"]');
+  await choose(select, 'applied');
+  await choose(select, 'failed');
+  expect([...container.querySelectorAll('.triage-run-item')].map(item => item.textContent)).toEqual([expect.stringContaining('#8')]);
+
+  slow.release();
+  await flush();
+  const items = [...container.querySelectorAll('.triage-run-item')];
+  expect(items).toHaveLength(1);
+  expect(items[0].textContent).toContain('#8');
+  expect(detailTitle()).toContain('RUN #8');
+});
+
+test('a triage_issue with the wrong project can be corrected to another project', async () => {
+  const run = summary(7, { predicted: 'triage_issue', conclusions: ['triage_issue'], predicted_projects: ['demo-project'] });
+  const calls = fakeBackend({ runs: [run] });
+  await mount();
+  expect(container.textContent).toContain('项目「demo-project」');
+  await click(action('annotate'));
+  const option = [...field('expected_conclusion').options].find(item => item.value === 'triage_issue');
+  expect(option.disabled).toBe(false);
+  expect(option.textContent).toContain('可纠正项目');
+
+  await choose(field('expected_conclusion'), 'triage_issue');
+  await choose(field('expected_project'), 'demo-project');
+  await click(action('save'));
+  expect(alerts()).toContain('与玄武选的项目相同；只纠正项目时请选另一个项目');
+  expect(annotationCalls(calls)).toHaveLength(0);
+
+  await choose(field('expected_project'), 'other-project');
+  await click(action('save'));
+  expect(annotationCalls(calls).map(call => call.body)).toEqual([{ expected_conclusion: 'triage_issue', expected_project: 'other-project', note: '' }]);
+  expect(container.textContent).toContain('项目归属错了：期望项目「other-project」');
 });

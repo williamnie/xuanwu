@@ -79,3 +79,18 @@ test('labelsJsonl writes one TD-1 label per line', () => {
   expect(text).toBe('{"segment_id":"run-7","conclusion":"todo","project":"","note":"","event_ids":["e1"]}\n');
   expect(labelsJsonl({ labels: [] })).toBe('');
 });
+
+test('a predicted triage_issue can be re-labelled only with a different project', () => {
+  const options = conclusionOptions('triage_issue');
+  const issue = options.find(option => option.value === 'triage_issue');
+  expect(issue).toMatchObject({ predicted: true, disabled: false });
+  expect(options.some(option => option.disabled)).toBe(false);
+  const context = { predicted: 'triage_issue', predictedProjects: ['demo-project'], projects: [...PROJECTS, { id: 'other-project', name: 'Other' }] };
+  expect(validateAnnotation({ expected_conclusion: 'triage_issue', expected_project: 'demo-project' }, context).errors.expected_project)
+    .toBe('与玄武选的项目相同；只纠正项目时请选另一个项目');
+  expect(validateAnnotation({ expected_conclusion: 'triage_issue', expected_project: 'other-project' }, context).valid).toBe(true);
+  // 玄武没给项目（未归属）时，选任何已存在的项目都是纠正。
+  expect(validateAnnotation({ expected_conclusion: 'triage_issue', expected_project: 'demo-project' }, { ...context, predictedProjects: [''] }).valid).toBe(true);
+  expect(annotationSummary({ expected_conclusion: 'triage_issue', expected_project: 'other-project', predicted_conclusion: 'triage_issue' }))
+    .toBe('项目归属错了：期望项目「other-project」');
+});

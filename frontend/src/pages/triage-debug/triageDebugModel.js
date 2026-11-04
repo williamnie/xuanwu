@@ -124,12 +124,16 @@ export function annotationDraft(annotation) {
   };
 }
 
-/** 期望结论选项：玄武判断出的那个禁用（标的就是"判断错了"）。 */
+/**
+ * 期望结论选项：玄武判断出的那个禁用（标的就是"判断错了"）。
+ * 例外：玄武判为 triage_issue 时仍可选它，用来只纠正项目（TD-1 10.3 的"项目归属错误"）。
+ */
 export function conclusionOptions(predicted) {
   return ANNOTATION_CONCLUSIONS.map(value => ({
     value,
     label: `${conclusionView(value).text} · ${value}`,
-    disabled: value === predicted,
+    predicted: value === predicted,
+    disabled: value === predicted && value !== 'triage_issue',
   }));
 }
 
@@ -141,22 +145,23 @@ export function changeDraftConclusion(draft, conclusion) {
 /**
  * 表单校验，与后端规则一致：
  * - 期望结论必填，且是六种之一；
- * - 不能与玄武的判断相同（判断没错不用标）；
+ * - 不能与玄武的判断相同（判断没错不用标）；玄武判为 triage_issue 时可再选 triage_issue，但项目必须与玄武选的不同；
  * - triage_issue 必须选项目，且项目在列表里；其他结论不带项目；
  * - 备注 ≤ 200 字。
  * 返回 { errors: { field: message }, payload }，errors 为空才可提交。
  */
-export function validateAnnotation(draft, { predicted = '', projects = [] } = {}) {
+export function validateAnnotation(draft, { predicted = '', predictedProjects = [], projects = [] } = {}) {
   const errors = {};
   const conclusion = String(draft?.expected_conclusion || '');
   const project = String(draft?.expected_project || '').trim();
   const note = String(draft?.note || '').trim();
   if (conclusion === '') errors.expected_conclusion = '选择你期望的结论';
   else if (!ANNOTATION_CONCLUSIONS.includes(conclusion)) errors.expected_conclusion = '结论不合法';
-  else if (conclusion === predicted) errors.expected_conclusion = '与玄武的判断相同；判断没错不用标注';
+  else if (conclusion === predicted && conclusion !== 'triage_issue') errors.expected_conclusion = '与玄武的判断相同；判断没错不用标注';
   if (conclusion === 'triage_issue') {
     if (project === '') errors.expected_project = '交给玄武做的事需要选择项目';
     else if (projects.length > 0 && !projects.some(item => item.id === project)) errors.expected_project = '项目不存在';
+    else if (predicted === 'triage_issue' && predictedProjects.includes(project)) errors.expected_project = '与玄武选的项目相同；只纠正项目时请选另一个项目';
   }
   if (note.length > ANNOTATION_NOTE_MAX) errors.note = `备注不能超过 ${ANNOTATION_NOTE_MAX} 字（现在 ${note.length} 字）`;
   const payload = { expected_conclusion: conclusion, expected_project: conclusion === 'triage_issue' ? project : '', note };
@@ -167,6 +172,7 @@ export function annotationSummary(annotation) {
   if (!annotation) return '';
   const expected = conclusionView(annotation.expected_conclusion);
   const predicted = annotation.predicted_conclusion ? conclusionView(annotation.predicted_conclusion).text : '无结论';
+  if (annotation.predicted_conclusion === annotation.expected_conclusion) return `项目归属错了：期望项目「${annotation.expected_project}」`;
   return `判断错了：玄武判为「${predicted}」，期望「${expected.text}」`;
 }
 

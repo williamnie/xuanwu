@@ -471,7 +471,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 规模估计 60~80 段，一次 30~45 分钟。
 - 标注文件放数据目录，不进仓库。
 - 标注工具：第一版是一个 CLI，逐段显示、键入结论；TD-5 的 TriageDebug 页面以后接手。
-- 线上标注（2026-11-03，TD-5 F11）：处理记录 · 分拣调试按分拣 run 标"判断错了"及期望结论，存 `inbox_triage_annotations`；`GET /api/pi/inbox/triage-annotations` 导出与 `labels.jsonl` 同形的标注集。
+- 线上标注（2026-11-03，TD-5 F11）：处理记录 · 分拣调试按分拣 run 标"判断错了"及期望结论，存 `inbox_triage_annotations`；结论同为 `triage_issue` 时可只标期望项目（须不同于玄武选的项目），对应 10.3 的"项目归属错误"；`GET /api/pi/inbox/triage-annotations` 导出与 `labels.jsonl` 同形的标注集。
 
 ### 10.3 指标与门禁
 

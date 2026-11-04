@@ -121,8 +121,12 @@ async function putAnnotation(context: PiInboxTriageDebugContext, request: Reques
   const body = await objectBody(request);
   const expected = conclusionValue(body.expected_conclusion);
   const predicted = predictedConclusion(decisions);
-  if (expected === predicted) throw new HttpError(400, "期望结论与玄武的判断相同；判断没错不用标注");
   const project = projectValue(context.database, expected, body.expected_project);
+  // 结论同为 triage_issue 时允许只纠正项目（TD-1 10.3 的"项目归属错误"）；项目也相同才算判断没错。
+  if (expected === predicted && expected !== "triage_issue") throw new HttpError(400, "期望结论与玄武的判断相同；判断没错不用标注");
+  if (expected === predicted && predictedProjects(decisions).includes(project)) {
+    throw new HttpError(400, "期望项目与玄武的判断相同；判断没错不用标注");
+  }
   const note = noteValue(body.note);
   const before = getInboxTriageAnnotation(context.database, run.id);
   const saved = context.database.transaction(() => {
@@ -168,6 +172,7 @@ function runSummary(run: InboxTriageRunRecord, chat: InboxChatRecord | null, dec
     error: redactAuditText(run.error),
     conclusions: decisions.map((decision) => decision.conclusion),
     predicted: predictedConclusion(decisions),
+    predicted_projects: predictedProjects(decisions),
     message_count: new Set(decisions.flatMap((decision) => decision.event_ids)).size,
     annotatable: ANNOTATABLE_STATUSES.has(run.status) && decisions.some((decision) => decision.event_ids.length > 0),
     annotation: annotation ? annotationView(annotation) : null,
@@ -239,6 +244,11 @@ function annotationView(annotation: InboxTriageAnnotationRecord): JsonObject {
 function predictedConclusion(decisions: InboxDecisionRecord[]): string {
   const present = new Set(decisions.map((decision) => decision.conclusion));
   return PREDICTION_PRIORITY.find((conclusion) => present.has(conclusion)) ?? "";
+}
+
+/** 玄武给 triage_issue 结论选的项目（未归属时为空串），去重。 */
+function predictedProjects(decisions: InboxDecisionRecord[]): string[] {
+  return [...new Set(decisions.filter((decision) => decision.conclusion === "triage_issue").map((decision) => decision.project_id))];
 }
 
 function conclusionValue(value: unknown): AnnotationConclusion {
