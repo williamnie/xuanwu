@@ -6,7 +6,7 @@ import { ProviderInterruptedError, type ExecutorProvider, type ProviderEvent, ty
 import { publicClaudeSessionDetail, publicClaudeSessionSummary, readBoundedClaudeSessionHistory } from "./sessionHistory.ts";
 import { HerdrHooks } from "./herdrHooks.ts";
 import { HerdrTerminalRuntime, type HerdrProviderOptions, type Terminal } from "./herdrTerminals.ts";
-import { inspectHerdr, shellQuote } from "./herdrTransport.ts";
+import { HerdrRequestError, inspectHerdr, shellQuote } from "./herdrTransport.ts";
 
 /** Claude 进程在 SessionStart 之前就退出或卡住：任务未发送，可安全改开新会话。 */
 class ClaudeStartupError extends Error {}
@@ -98,6 +98,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     await this.adopting;
     this.broker.rejectAll("Claude herdr provider stopped");
     await Promise.all([...this.terminals.values()].map(async (terminal) => {
+      this.clearIdle(terminal);
       // 已就绪且有台账的终端只断开：Claude 继续运行，停机期间工具调用因 hooks 不可达被拒，重启后接回。
       if (this.store && terminal.ready && !terminal.closing) {
         this.finish(terminal, new ProviderInterruptedError("玄武服务停止；herdr 终端保留，重启后自动接回"));
@@ -140,7 +141,8 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
         env: { ...this.config.env, HOME: Bun.env.HOME || "", PATH: Bun.env.PATH || "", XUANWU_MANAGED_EXECUTION: "1" } });
       const pane = created.root_pane?.pane_id;
       if (typeof pane !== "string" || !pane) throw new Error("herdr did not return a root pane");
-      terminal = { id, pane, cwd: input.cwd, hooks, ready: false, policy: input.policy!, model: cleanString(input.model) || cleanString(this.config.model), controller: new AbortController() };
+      terminal = { id, pane, cwd: input.cwd, hooks, ready: false, policy: input.policy!, model: cleanString(input.model) || cleanString(this.config.model), controller: new AbortController(),
+        terminalId: cleanString(created.root_pane?.terminal_id) || undefined };
       this.terminals.set(id, terminal);
       this.store?.put({ id, pane, cwd: input.cwd, model: terminal.model, policy: terminal.policy, startedAt: new Date().toISOString() });
       if (this.stopped) throw new Error("Claude startup cancelled");
@@ -155,16 +157,23 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       while (!terminal.ready && terminal.turn === turn && !this.stopped && Date.now() < deadline) await Bun.sleep(50);
       if (this.stopped) throw new Error("Claude startup cancelled");
       // claude 在 SessionStart 前退出（如 --resume 找不到会话）只会触发 SessionEnd，结束本轮。
-      if (terminal.turn !== turn && !terminal.ready) throw new ClaudeStartupError("Claude 在启动阶段退出（SessionStart 之前），未发送任务；请在 herdr 终端查看退出原因");
+      if (terminal.turn !== turn && !terminal.ready) throw new ClaudeStartupError("Claude 在启动阶段退出（SessionStart 之前），未发送任务；退出前的终端输出见会话日志");
       if (terminal.turn !== turn) throw new Error("Claude startup cancelled");
       if (!terminal.ready) throw new ClaudeStartupError("Claude 启动 hook 未就绪，请在 herdr 终端检查登录、目录信任和 hooks 设置；未发送任务");
       // SessionStart 在后台触发，比输入框就绪早；等待 herdr 明确确认交互可用。
       while (true) {
         if (!terminal.turn || this.stopped) throw new Error("Claude startup cancelled");
-        const agent = await this.assertOwner(terminal);
+        let agent: Record<string, any> | undefined;
+        try {
+          agent = await this.assertOwner(terminal);
+        } catch (error) {
+          // herdr 靠扫描进程识别 agent；Claude 启动快时 SessionStart hook 会先于识别到达，
+          // 此时 agent.get 报 agent_not_found，属于“尚未就绪”，继续等到截止时间。其他错误照常失败。
+          if (!(error instanceof HerdrRequestError && error.code === "agent_not_found")) throw error;
+        }
         // herdr 只给经 `agent start` 启动的 agent 报 interactive_ready（且字段为 false 时省略）；
         // 玄武在普通 shell pane 中启动 claude，就绪信号是屏幕检测到输入框后的 idle/done。
-        if (!agent.launch_pending && agent.interactive_ready !== false && ["idle", "done"].includes(agent.agent_status)) break;
+        if (agent && !agent.launch_pending && agent.interactive_ready !== false && ["idle", "done"].includes(agent.agent_status)) break;
         if (Date.now() >= deadline) throw new Error("Claude 终端未就绪，请在 herdr 检查登录、目录信任或确认框；未发送任务");
         await Bun.sleep(100);
       }

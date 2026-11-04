@@ -121,6 +121,26 @@ export function releasePendingThreadFollowups(db: RunnerDatabase, limit = 50): s
 }
 
 /**
+ * Projects with a Work whose thread feedback requested a repair that has not
+ * started yet. Webhook ingress has no project-loop runtime, so the Core
+ * maintenance timer wakes these loops; starting an active loop is a no-op.
+ */
+export function projectsAwaitingThreadRepair(db: RunnerDatabase, limit = 50): string[] {
+  return db.sqlite.query<{ project_id: string }, [string, string, number]>(
+    `select distinct i.project_id as project_id from issues i
+      where i.status='todo' and exists (
+        select 1 from issue_events e
+         where e.issue_id=i.id and json_valid(e.payload) and (
+           (e.type=? and json_extract(e.payload, '$.repair_requested')=1) or
+           (e.type=? and json_extract(e.payload, '$.outcome')='repair_requested'))
+           and e.created_at >= coalesce((select max(r.started_at) from issue_runs r where r.issue_id=i.id), '')
+      )
+      and not exists (select 1 from issue_runs r where r.issue_id=i.id and r.ended_at='')
+      limit ?`
+  ).all(THREAD_FOLLOWUP_EVENT, THREAD_FOLLOWUP_RELEASED_EVENT, limit).map((row) => row.project_id).filter(Boolean);
+}
+
+/**
  * Prompt section for the next attempt: follow-ups and supplements recorded
  * since the previous attempt started, newest last, bounded.
  */

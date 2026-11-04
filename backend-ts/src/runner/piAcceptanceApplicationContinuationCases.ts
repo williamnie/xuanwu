@@ -70,6 +70,35 @@ export function registerPiAcceptanceApplicationContinuationCases() {
     });
   });
 
+  test("human approval reopens exhausted fresh-session retries without repeatedly resetting the budget", async () => {
+    const db = await fixture();
+    const provider = new FreshSessionProvider();
+    const issue = completedIssue(db, "Regression #1020", "session-broken", "turn-broken");
+    const runtime = { database: db, providers: { codex: provider } };
+    const retry = async () => applyPiAcceptanceDecision(runtime,
+      await buildIssueCompletionCard(db, issue.id), decision("retry", "新建会话继续执行。"));
+    for (let i = 0; i < 2; i++) {
+      recordIssueEvent(db, issue.id, "issue.pi_acceptance_applied.v1", { action: "retry" });
+    }
+    expect((await retry()).status).toBe("needs_user");
+    expect(provider.inputs).toHaveLength(0);
+    for (let round = 0; round < 2; round++) {
+      const request = readIssueDecisionProjection(db, issue.id).request!;
+      await reviewHumanIssue(db, issue.id, {
+        action: "accept", comment: "远程节点已修复，请新建会话继续，保留现有改动。",
+        review_request_id: request.id, review_revision: request.revision
+      });
+      // 即使所有事件同秒写入，也必须依据事件顺序正确计算本轮额度。
+      db.sqlite.run("update issue_events set created_at='2026-11-04T00:00:00Z' where issue_id=?", [issue.id]);
+      for (let i = 0; i < 2; i++) expect((await retry()).status).toBe("in_progress");
+      expect(provider.inputs).toHaveLength((round + 1) * 2);
+      expect(provider.inputs[round * 2]?.prompt).toContain("远程节点已修复");
+      expect((await retry()).status).toBe("needs_user");
+      expect(provider.inputs).toHaveLength((round + 1) * 2);
+      expect(listIssueRuns(db, issue.id)).toHaveLength(1 + (round + 1) * 2);
+    }
+  });
+
   test("accepted delivery review blocks PI retry from creating another Provider Session", async () => {
     const db = await fixture();
     const provider = new FreshSessionProvider();

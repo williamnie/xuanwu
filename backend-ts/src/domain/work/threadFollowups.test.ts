@@ -14,6 +14,7 @@ import {
   THREAD_FOLLOWUP_RELEASED_EVENT,
   THREAD_SUPPLEMENT_EVENT,
   deliverThreadEventToWork,
+  projectsAwaitingThreadRepair,
   releasePendingThreadFollowups,
   withThreadFollowupContext,
   type ThreadEventInput
@@ -47,6 +48,17 @@ describe("Thread → Work direct delivery", () => {
     setStatus(db, issue.id, "done");
     expect(deliverThreadEventToWork(db, event(issue.id, { decisionID: "ci-over-budget" }), { allowRepair: true })).toBe("queued_for_next_attempt");
     expect(issueStatus(db, issue.id)).toBe("done");
+  });
+
+  test("a requested repair that has not started wakes its project loop until a run starts", async () => {
+    const db = await fixture();
+    const issue = createIssue(db, { project_id: "demo", status: "done", title: "Done work" });
+    expect(projectsAwaitingThreadRepair(db)).toEqual([]);
+    deliverThreadEventToWork(db, event(issue.id, { decisionID: "ci-wake" }), { allowRepair: true });
+    expect(issueStatus(db, issue.id)).toBe("todo");
+    expect(projectsAwaitingThreadRepair(db)).toEqual(["demo"]);
+    db.sqlite.run("insert into issue_runs (id, issue_id, attempt, status, started_at) values ('run-wake', ?, 9, 'in_progress', '2999-01-01T00:00:00Z')", [issue.id]);
+    expect(projectsAwaitingThreadRepair(db)).toEqual([]);
   });
 
   test("feedback for running Work is queued and released as a repair after the attempt ends", async () => {

@@ -27,6 +27,12 @@ export type Terminal = {
   closing?: Promise<void>; adopted?: boolean;
   /** Claude hooks 报告的会话 transcript 路径。 */
   transcript?: string;
+  /** herdr 终端实例 ID；pane ID 在 herdr 重启后会复用，关闭裸 shell 前用它确认仍是同一个终端。 */
+  terminalId?: string;
+  /** 轮次结束后的空闲回收计时器。 */
+  idle?: ReturnType<typeof setTimeout>;
+  /** Claude 退出后关闭玄武自建 shell 的进行中任务，防止 SessionEnd 与启动失败重复处理。 */
+  reaping?: Promise<boolean>;
 };
 export type HerdrProviderOptions = {
   eventSink?: (event: ProviderEvent) => void; probe?: () => HerdrProbe; rpc?: HerdrRpc; pollMs?: number;
@@ -34,7 +40,21 @@ export type HerdrProviderOptions = {
   stateDir?: string;
   /** 测试注入：查询原生会话历史，默认读取 Claude 本机会话目录。 */
   sessionInfo?: (id: string) => Promise<{ cwd?: string } | undefined>;
+  /** 轮次结束后空闲多久关闭 pane（毫秒，0 关闭回收）；默认读 XUANWU_CLAUDE_HERDR_IDLE_CLOSE_MS。 */
+  idleCloseMs?: number;
+  /** SessionEnd 后等待 pane 回到裸 shell 的时长。 */
+  shellReapMs?: number;
 };
+
+export const DEFAULT_HERDR_IDLE_CLOSE_MS = 30 * 60_000;
+
+/** 空闲回收时长：未设置或非法时用默认 30 分钟，0 表示不回收。 */
+export function herdrIdleCloseMs(value: string | undefined = Bun.env.XUANWU_CLAUDE_HERDR_IDLE_CLOSE_MS): number {
+  const text = value?.trim();
+  if (!text) return DEFAULT_HERDR_IDLE_CLOSE_MS;
+  const ms = Number(text);
+  return Number.isFinite(ms) && ms >= 0 ? ms : DEFAULT_HERDR_IDLE_CLOSE_MS;
+}
 
 /**
  * herdr 终端生命周期：hooks 事件、轮次收口、归属校验、关闭与重启接回。
@@ -49,11 +69,13 @@ export abstract class HerdrTerminalRuntime {
   protected stopped = false;
   protected readonly store?: HerdrTerminalStore;
   protected readonly adopting: Promise<void>;
+  protected readonly idleCloseMs: number;
 
   constructor(protected readonly config: ProviderRuntimeConfig, protected readonly options: HerdrProviderOptions = {}) {
     this.probe = (options.probe ?? (() => inspectHerdr(config)))();
     this.rpc = options.rpc ?? ((method, params) => herdrRequest(this.probe.socket, method, params));
     if (options.stateDir) this.store = new HerdrTerminalStore(options.stateDir);
+    this.idleCloseMs = options.idleCloseMs ?? herdrIdleCloseMs();
     this.adopting = this.adopt().catch(() => {});
   }
 
@@ -76,14 +98,15 @@ export abstract class HerdrTerminalRuntime {
         const agent = (await this.rpc("agent.get", { target: record.pane })).agent;
         if (!agent || agent.agent_session?.value !== record.id) throw new Error("owner changed");
         const hooks = new HerdrHooks(this.probe.curl, record.id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), store.hooksDir(record.id));
-        terminal = { id: record.id, pane: record.pane, cwd: record.cwd, hooks, ready: true, policy: record.policy, model: record.model, controller: new AbortController(), adopted: true };
+        const terminalId = await this.paneTerminalId(record.pane);
+        terminal = { id: record.id, pane: record.pane, cwd: record.cwd, hooks, ready: true, policy: record.policy, model: record.model, controller: new AbortController(), adopted: true, terminalId };
         this.terminals.set(record.id, terminal);
         if (!["idle", "done"].includes(agent.agent_status)) {
           const turn = this.newTurn(terminal);
           turn.started = true;
           turn.adopted = true;
           this.monitor(terminal);
-        }
+        } else this.armIdle(terminal); // 重启前已空闲的终端同样按空闲时长回收。
       } catch {
         if (terminal) { this.terminals.delete(terminal.id); terminal.hooks.dispose(); }
         store.remove(record.id);
@@ -96,6 +119,7 @@ export abstract class HerdrTerminalRuntime {
   protected newTurn(terminal: Terminal, onEvent?: (event: ProviderEvent) => void): Turn {
     let resolve!: () => void;
     let reject!: (error: Error) => void;
+    this.clearIdle(terminal);
     const done = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
     // 会话 API 入队即返回，后台失败通过事件交付，避免未订阅 Promise 拒绝。
     void done.catch(() => {});
@@ -147,10 +171,12 @@ export abstract class HerdrTerminalRuntime {
     } else if (event === "SessionEnd") {
       this.finish(terminal, new Error("Claude terminal exited"));
       terminal.ready = false;
-      // 已退出的终端保留给人查看，不能关闭可能已启动其他命令的 shell。
+      this.clearIdle(terminal);
       this.terminals.delete(terminal.id);
       this.store?.remove(terminal.id);
       setTimeout(() => terminal.hooks.dispose(), 0);
+      // 只在 pane 回到玄武启动 Claude 的那个空 shell 时关闭；用户在里面另起了命令则保留。
+      void this.closeBareShell(terminal, this.options.shellReapMs ?? 5000);
     }
     return {};
   }
@@ -192,18 +218,76 @@ export abstract class HerdrTerminalRuntime {
         ...(cost ? { cost, metadata: { usage_scope: "attempt" } } : {}) }) });
     terminal.turn = undefined;
     if (error) turn.reject(error); else turn.resolve();
+    if (this.terminals.get(terminal.id) === terminal && !terminal.closing) this.armIdle(terminal);
+  }
+
+  /**
+   * Issue 跑完、会话不再续聊时 Claude 进程会一直空闲占内存；空闲超过 idleCloseMs 后关闭 pane。
+   * 关闭前同样核实归属；之后的续跑走 --resume，原生历史不受影响。
+   */
+  protected armIdle(terminal: Terminal): void {
+    this.clearIdle(terminal);
+    if (!this.idleCloseMs || this.stopped) return;
+    terminal.idle = setTimeout(async () => {
+      terminal.idle = undefined;
+      const current = () => !terminal.turn && !terminal.closing && !this.stopped && this.terminals.get(terminal.id) === terminal;
+      if (!current()) return;
+      try {
+        const agent = await this.assertOwner(terminal);
+        if (!["idle", "done"].includes(agent.agent_status)) { this.armIdle(terminal); return; }
+      } catch { /* 归属已变或 Claude 已退出：交给 close 判断能否安全关闭。 */ }
+      if (current()) await this.close(terminal).catch(() => {});
+    }, this.idleCloseMs);
+  }
+
+  protected clearIdle(terminal: Terminal): void {
+    if (terminal.idle) clearTimeout(terminal.idle);
+    terminal.idle = undefined;
+  }
+
+  protected async paneTerminalId(pane: string): Promise<string | undefined> {
+    try { return cleanString((await this.rpc("pane.get", { pane_id: pane })).pane?.terminal_id) || undefined; } catch { return undefined; }
+  }
+
+  /**
+   * Claude 已退出、pane 里只剩玄武启动它的 shell（前台进程组就是 shell 本身）时关闭 pane，
+   * 并把最后几行终端输出写进事件，退出原因不随 pane 丢失。终端实例对不上或另有前台进程时一律保留。
+   */
+  protected closeBareShell(terminal: Terminal, waitMs: number): Promise<boolean> {
+    if (terminal.reaping) return terminal.reaping;
+    terminal.reaping = (async () => {
+      if (!terminal.terminalId) return false;
+      const deadline = Date.now() + waitMs;
+      try {
+        while (true) {
+          if (await this.paneTerminalId(terminal.pane) !== terminal.terminalId) return false;
+          const info = (await this.rpc("pane.process_info", { pane_id: terminal.pane })).process_info;
+          if (info?.shell_pid && info.foreground_process_group_id === info.shell_pid) break;
+          if (Date.now() >= deadline) return false;
+          await Bun.sleep(Math.min(200, this.options.pollMs ?? 200));
+        }
+        const tail = await this.rpc("pane.read", { pane_id: terminal.pane, source: "recent", lines: 20 }).then((r) => cleanString(r.read?.text)).catch(() => "");
+        await this.rpc("pane.close", { pane_id: terminal.pane });
+        this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: `Claude 已退出，已关闭 herdr pane ${terminal.pane}。${tail ? `退出前终端输出：\n${redactSensitiveText(tail).slice(-4000)}` : ""}` });
+        return true;
+      } catch { return false; }
+    })();
+    return terminal.reaping;
   }
 
   protected async close(terminal: Terminal): Promise<void> {
     if (terminal.closing) return terminal.closing;
     terminal.closing = (async () => {
       terminal.controller.abort();
+      this.clearIdle(terminal);
       try {
-        // 启动尚未确认或 owner 已换时留下 pane 给用户检查，不能猜测进程归属。
         await this.assertOwner(terminal);
         await this.rpc("pane.close", { pane_id: terminal.pane });
       } catch {
-        this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: `未能确认关闭 herdr pane ${terminal.pane}，请在原生终端检查；玄武 hooks 已停用并拒绝后续工具执行。` });
+        // Claude 已退出且只剩空 shell 时可安全关闭；其他情况（owner 已换、另有进程）留下 pane 给用户检查，不猜测归属。
+        if (!await this.closeBareShell(terminal, 0)) {
+          this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: `未能确认关闭 herdr pane ${terminal.pane}，请在原生终端检查；玄武 hooks 已停用并拒绝后续工具执行。` });
+        }
       } finally {
         this.terminals.delete(terminal.id);
         this.store?.remove(terminal.id);

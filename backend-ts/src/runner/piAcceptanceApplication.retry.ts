@@ -25,15 +25,22 @@ export async function retryInNewSession(
 ): Promise<Issue> {
   const db = runtime.database;
   const issue = mustGetIssue(db, card.issue.id);
+  // 人工同意后开启新的有界重试窗口；按事件 ID 划界，避免同秒回答或旧授权反复重置额度。
+  const latestAnswer = listIssueEvents(db, issue.id, {
+    limit: 1, types: ["issue.human_review_answered.v1"]
+  }).at(-1);
+  const answer = objectValue(parseJson(latestAnswer?.payload ?? ""));
+  const approved = answer.action === "accept" && objectValue(answer.request_snapshot).kind === "decision";
   const automaticRetries = listIssueEvents(db, issue.id, {
     limit: 500,
+    afterID: approved ? latestAnswer?.id : undefined,
     types: [PI_ACCEPTANCE_APPLIED_EVENT]
   }).filter((event) => cleanString(objectValue(parseJson(event.payload)).action) === "retry").length;
   if (automaticRetries >= MAX_AUTOMATIC_FRESH_SESSION_RETRIES) {
     return requestUser(runtime, card, {
       ...decision,
       decision: "needs_user",
-      rationale: `同一 Issue 已自动创建 ${automaticRetries} 个新执行 Session，已达到安全上限；为避免重复执行、并发修改和资源浪费，Runner 已停止继续重试。${decision.rationale}`,
+      rationale: `自上次人工确认以来，同一 Issue 已自动创建 ${automaticRetries} 个新执行 Session，已达到安全上限；为避免重复执行、并发修改和资源浪费，Runner 已停止继续重试。${decision.rationale}`,
       unmet_requirements: [
         ...decision.unmet_requirements,
         "需要人工检查现有 Session、工作区改动和失败原因后再决定继续或重试。"

@@ -13,13 +13,23 @@ export const IM_DEFAULT_MERGE_WINDOW_MS = 1_500;
 
 const MAX_MESSAGE_RUNES = 4_000;
 
+/**
+ * A message typed while the agent works on one request often answers a
+ * question the agent asked earlier ("which project?"). Without this hint the
+ * model folds the answer into the current request and drops the earlier one.
+ */
+const EARLIER_QUESTION_HINT =
+  "It may also answer a question you asked earlier in this conversation (for example which project you meant); " +
+  "if so, finish that earlier request with the answer as well, and do not let either request drop.";
+
 export function mergeImBurstPrompt(messages: ImBurstMessage[]): string {
   const items = messages.filter((item) => item.text.trim() !== "");
   if (items.length <= 1) return items[0]?.text.trim() ?? "";
   return [
     `The user sent ${items.length} messages in a row in this conversation (oldest first). ` +
       "Read them as one evolving request: later messages may add to, narrow, correct or cancel earlier ones, " +
-      "and the latest intent wins. Act once on the combined request and reply once, making clear how each message was handled.",
+      "and the latest intent wins. " + EARLIER_QUESTION_HINT +
+      " Act once on the combined request and reply once, making clear how each message was handled.",
     ...items.map((item, index) =>
       `[${index + 1}/${items.length}${index === items.length - 1 ? ", latest" : ""}] message=${item.messageId}\n${clip(item.text)}`)
   ].join("\n\n");
@@ -38,8 +48,8 @@ export function imLaneKey(conversationId: string, messageId: string, standalone:
 export function imSteerText(message: ImBurstMessage): string {
   return [
     `[Follow-up message ${message.messageId} from the same user, sent while you were working on this conversation. ` +
-      "Treat it as part of the current request: it may add to, correct or cancel what you are doing. " +
-      "Adjust before continuing, and cover it in your single final reply.]",
+      "It may add to, correct or cancel what you are doing now. " + EARLIER_QUESTION_HINT +
+      " Adjust before continuing, and cover it in your single final reply.]",
     clip(message.text)
   ].join("\n");
 }
