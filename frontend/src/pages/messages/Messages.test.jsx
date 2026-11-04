@@ -110,12 +110,33 @@ test('chat list: filters, active item indicator, pending badge, triaging pulse d
   expect(item).not.toContain('aria-current');
 });
 
-test('empty state uses a lucide icon and only shows "去启用" when the plugin page is wired', () => {
+test('empty state stays neutral until plugin status is known', () => {
   const html = renderToStaticMarkup(<MessagesEmpty />);
   expect(html).toContain('还没有来源插件送来的会话');
   expect(html).toContain('lucide');
   expect(html).not.toContain('去启用');
-  expect(renderToStaticMarkup(<MessagesEmpty onOpenPlugins={noop} />)).toContain('去启用');
+  const unknown = renderToStaticMarkup(<MessagesEmpty onOpenPlugins={noop} />);
+  expect(unknown).toContain('查看来源插件');
+  expect(unknown).not.toContain('去启用');
+});
+
+test('enabled plugins with no chats show waiting copy even if another plugin is disabled', () => {
+  for (const health of ['healthy', 'failed']) {
+    const html = renderToStaticMarkup(<MessagesEmpty onOpenPlugins={noop} plugins={[
+      { enabled: false }, { enabled: true, health: { state: health } },
+    ]} />);
+    expect(html).toContain('来源插件已启用，尚未收到会话');
+    expect(html).toContain('查看来源插件');
+    expect(html).not.toContain('去启用');
+  }
+});
+
+test('enable action is shown only when no plugin is enabled', () => {
+  for (const plugins of [[], [{ enabled: false }]]) {
+    const html = renderToStaticMarkup(<MessagesEmpty onOpenPlugins={noop} plugins={plugins} />);
+    expect(html).toContain('去启用');
+    expect(html).not.toContain('来源插件已启用');
+  }
 });
 
 test('stylesheet collapses to one column at 760px', () => {

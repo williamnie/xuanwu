@@ -85,17 +85,21 @@ export function MessagesChatItem({ active, chat, onSelect }) {
   );
 }
 
-/**
- * spec 5.9 空状态：一个会话都没有时。前端还拿不到插件启用状态（TD-2 无插件 HTTP 接口），
- * 所以按"没有会话"判断，文案不断言插件未启用；来源插件设置页（TD-5 F3）就位后再接"去启用"。
- */
-export function MessagesEmpty({ onOpenPlugins }) {
+/** spec 5.9：没有会话不代表来源插件未启用；未知状态使用中性提示。 */
+export function MessagesEmpty({ onOpenPlugins, plugins = null }) {
+  const hasEnabled = plugins?.some(plugin => plugin.enabled);
+  const noneEnabled = plugins !== null && !hasEnabled;
+  const description = hasEnabled
+    ? '来源插件已启用，尚未收到会话。收到消息后，会话和分拣结论会出现在这里。'
+    : noneEnabled
+      ? '启用钉钉、飞书、Gmail 等来源插件后，会话和分拣结论会出现在这里。'
+      : '收到来源消息后，会话和分拣结论会出现在这里。可在来源插件设置中查看启用和运行状态。';
   return (
     <div className="messages-empty">
       <Inbox aria-hidden="true" size={34} />
       <p>还没有来源插件送来的会话</p>
-      <small>启用钉钉、飞书、Gmail 等来源插件后，会话和分拣结论会出现在这里。</small>
-      {onOpenPlugins ? <button className="btn btn-secondary" onClick={onOpenPlugins} type="button">去启用</button> : null}
+      <small>{description}</small>
+      {onOpenPlugins ? <button className="btn btn-secondary" onClick={onOpenPlugins} type="button">{noneEnabled ? '去启用' : '查看来源插件'}</button> : null}
     </div>
   );
 }

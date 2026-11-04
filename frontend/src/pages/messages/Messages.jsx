@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { eventsApi } from '../../api/events.js';
 import { inboxApi } from '../../api/inbox.js';
+import { sourcePluginsApi } from '../../api/sourcePlugins.js';
 import { PanelLoader } from '../../components/TurtleLoader';
 import { clearNavigationIntent, MESSAGES_CHAT_INTENT, peekNavigationIntent } from '../navigationIntent.js';
 import { selectProjects, useDataStore } from '../../store/dataStore';
@@ -29,7 +30,7 @@ export default function Messages({ navigateTo }) {
       </div>
     );
   }
-  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmpty onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
+  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmptyState onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
 
   const onDecisionAction = (decision, kind) => {
     if (kind === 'chitchat') void state.appendChitchat(decision);
@@ -70,6 +71,21 @@ export default function Messages({ navigateTo }) {
       mode={mode}
     />
   );
+}
+
+// 仅在没有会话时查询插件，启用状态与是否收到消息是两个独立事实。
+function MessagesEmptyState({ onOpenPlugins }) {
+  const [plugins, setPlugins] = useState(null);
+  useEffect(() => {
+    let active = true;
+    sourcePluginsApi.list().then(data => {
+      if (active && Array.isArray(data?.plugins)) setPlugins(data.plugins);
+    }).catch(() => {
+      // 查询失败保留未知态，不能把失败误报成未启用。
+    });
+    return () => { active = false; };
+  }, []);
+  return <MessagesEmpty onOpenPlugins={onOpenPlugins} plugins={plugins} />;
 }
 
 /** 两栏 / 单列骨架。单列时只渲染当前那一栏（不依赖 CSS 隐藏），桌面两栏同时渲染。 */
