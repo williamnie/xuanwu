@@ -220,6 +220,16 @@ F9 实现说明（2026-11-03）：设置 · 高级 · 技能与工具的技能�
 - **主色**：技能库里唯一的主色实底仍是页面级"安装技能"；分区与导入的按钮全部 secondary（组件测试断言）。
 - 样式追加在 `SkillLibraryPanel.css`（已在字阶合同内），只用一般档间距令牌，pill 按 5.5 配方用既有 `*-bg` / `*-glow`；`Global.typescale-contract.json` 没有新增登记，未新增颜色、圆角、字号、阴影、图标或动效（图标 `FolderInput` 属 lucide）。组件测试：`pages/skills/SkillSections.test.jsx`（静态渲染：分区、候选状态与禁用规则）与 `pages/skills/SkillLocalImport.interaction.test.jsx`（happy-dom 挂载真实 `SkillLocalImportPanel` / `SkillLibraryPanel`，只在 fetch 层用构造数据替换后端：打开即扫描、逐个导入的请求体、导入后重新扫描与刷新技能库并选中、导入失败与 403 的提示、被拦候选点击不发请求）。为此新增 devDependency `@happy-dom/global-registrator`，只在该测试文件内注册并在结束时注销。浅深色与断点目检在 Issue #1023。
 
+F11 实现说明（2026-11-03）：设置 · 高级 · 处理记录在 Activity 时间线下方新增"分拣调试"块（`frontend/src/pages/triage-debug/`：`TriageDebugPanel.jsx` 列表 / 详情与状态、`TriageAnnotationForm.jsx` 标注表单、`triageDebugModel.js` 纯函数与表单校验），接口在 `frontend/src/api/inbox.js`。实现补定与偏离：
+
+- **后端入口**（补 TD-1 11.3，`backend-ts/src/http/pi/piInboxTriageDebugApi.ts`，挂在 `registerPiInboxRoutes` 下）：`GET /api/pi/inbox/triage-runs`（跨会话、新到旧，`chat_id` / `status` / `annotated=1|0` 筛选，`before` 游标分页）、`GET /api/pi/inbox/triage-runs/:id`（上下文快照、模型输出、校验说明、结论）、`PUT|DELETE /api/pi/inbox/triage-runs/:id/annotation`、`GET /api/pi/inbox/triage-annotations`（导出）。写操作对托管执行者 403，审计 `inbox.triage_annotated` / `inbox.triage_annotation_removed`，备注只记长度。
+- **标注集**：新表 `inbox_triage_annotations`（迁移 `105_inbox_triage_annotations`），每个 run 至多一条，再标即覆盖；记期望结论、项目、备注、标注时玄武的判断（该 run 结论里最强的一个，TD-1 10.3 口径）与覆盖的消息。TD-1 10.2 的标注集原是数据目录里的 `labels.jsonl`；线上标注存库，"导出标注集"下载与 `labels.jsonl` 同形的 `xuanwu-triage-labels-<日期>.jsonl`（`segment_id = run-<id>`，`event_ids` 为插件给的事件 id），可直接交给回放 `report`。段按分拣 run 切，不按回放的"静默 10 分钟"切。
+- **按会话、按 run**：会话用筛选 select（数据来自消息页同一接口），不另做会话列表；左列为 run 列表（spec 5.4），右侧详情：Fact Strip（状态、触发、模型、token 入 / 出、上下文 / 预算、时间）→ 01 输入（快照里的消息，段内 `SEGMENT` 与上文 `CONTEXT` 分开标；被裁剪时写明）→ 02 输出（结论 pill + 理由，模型原始输出与未通过校验的原始输出折叠）→ 03 校验（通过 / 无效 / 预分类跳过 / 失败 + 引擎校验说明）→ 04 标注。快照只存每条消息前 200 字，详情里显示的就是这段摘要。760px 以下单列。
+- **表单校验**（前后端同一套规则）：期望结论必填，只能是六种之一（`needs_review` / `superseded` 是系统结论，不作标准答案）；与玄武的判断相同时拒绝（选项里禁用该项）；`triage_issue` 必须选已存在的项目，其他结论不带项目（切换结论时自动清空）；备注 ≤ 200 字，提供 self_handled / chitchat / notice / unrelated 建议。没有结论的 run（running / failed）不能标注。
+- **主色**：本块全部 secondary（"判断错了""保存标注""撤销标注""导出标注集"），组件测试断言没有主色实底。
+- run 状态点：running 只着 info 色、**不脉冲**（偏离 spec 5.5 的运行中脉冲）：分拣中的 run 很短，且不为此在 `Global.styles.test.js` 新增循环动画白名单。
+- 样式 `TriageDebug.css` 纳入字阶合同，pill 内边距用 `--space-1`，没有 2px 微间距，`Global.typescale-contract.json` 只登记了文件；未新增颜色、圆角、字号、阴影、图标或动效（图标 `Bug`、`Flag` 属 lucide）。项目选项沿用 `projectOptionLabel`，已登记进它的合同测试。组件测试：`triage-debug/triageDebugModel.test.js`（校验规则、视图）与 `triage-debug/TriageDebug.interaction.test.jsx`（happy-dom 挂载真实面板，只在 fetch 层用构造数据替换后端：详情渲染、非法输入不发请求、合法标注的请求体、撤销、服务端拒绝留在表单内、状态筛选）。浅深色与断点目检在 Issue #1023。
+
 ## 11. 待决
 
 - [x] 主导航新增项的名称（2026-10-31 定）："消息"，路由 `messages`；以后可调整。

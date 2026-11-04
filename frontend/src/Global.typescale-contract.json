@@ -55,6 +55,7 @@
     "pages/source-plugins/SourcePlugins.css",
     "pages/command-center/InboxItemCard.css",
     "pages/autonomy/AutonomyRules.css",
+    "pages/triage-debug/TriageDebug.css",
     "pages/runs/Runs.css",
     "pages/work/HumanReview.css",
     "pages/work/TaskList.css",

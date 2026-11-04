@@ -1,5 +1,6 @@
 import PiMemoryPanel from './PiMemoryPanel';
 import ActivityTimelinePanel from './ActivityTimelinePanel';
+import TriageDebugPanel from './triage-debug/TriageDebugPanel.jsx';
 import PermissionsSettingsPanel from './PermissionsSettingsPanel';
 import NotificationSettingsPanel from './NotificationSettingsPanel';
 import ContactScheduleSettingsPanel from './contact/ContactScheduleSettingsPanel.jsx';
@@ -226,7 +227,7 @@ function AdvancedSettingsTab({ navigateTo, onSectionChange, RuntimeStatusPanel, 
     skills: <><SkillsRuntimePanel /><PiMcpManagementPanel embedded /></>,
     memory: <PiMemoryPanel navigateTo={navigateTo} />,
     presets: <ExecutionPresetsPanel />,
-    activity: <ActivityTimelinePanel navigateTo={navigateTo} />,
+    activity: <><ActivityTimelinePanel navigateTo={navigateTo} /><TriageDebugPanel /></>,
   };
 
   return (

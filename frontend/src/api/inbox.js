@@ -36,4 +36,21 @@ export const inboxApi = {
     `/api/pi/inbox/decisions/${encodeURIComponent(decisionId)}/chitchat-rule`,
     { method: 'POST', body: JSON.stringify(senderKey ? { sender_key: senderKey } : {}) },
   ),
+  // TD-5 第 7 节：处理记录 · 分拣调试（run 的输入 / 输出 / 校验 / token）与"判断错了"标注。
+  listTriageRuns: ({ chatId = '', status = '', annotated = '', before = 0, limit = 0 } = {}) => {
+    const params = new URLSearchParams();
+    if (chatId) params.set('chat_id', String(chatId));
+    if (status) params.set('status', status);
+    if (annotated) params.set('annotated', annotated);
+    if (before) params.set('before', String(before));
+    if (limit) params.set('limit', String(limit));
+    const query = params.toString();
+    return request(`/api/pi/inbox/triage-runs${query ? `?${query}` : ''}`);
+  },
+  getTriageRun: id => request(`/api/pi/inbox/triage-runs/${encodeURIComponent(id)}`),
+  saveTriageAnnotation: (id, payload) => request(`/api/pi/inbox/triage-runs/${encodeURIComponent(id)}/annotation`, {
+    method: 'PUT', body: JSON.stringify(payload),
+  }),
+  removeTriageAnnotation: id => request(`/api/pi/inbox/triage-runs/${encodeURIComponent(id)}/annotation`, { method: 'DELETE' }),
+  exportTriageAnnotations: () => request('/api/pi/inbox/triage-annotations'),
 };

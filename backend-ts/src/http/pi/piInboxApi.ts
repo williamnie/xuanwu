@@ -40,6 +40,7 @@ import {
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -67,6 +68,8 @@ export function registerPiInboxRoutes(router: Router, context: PiInboxApiContext
   router.get("/api/pi/inbox/triage-rules", () => json(rulesView(readTriageRules(dataDir(context)))));
   router.put("/api/pi/inbox/triage-rules", (request) => putRules(context, request));
   router.post("/api/pi/inbox/decisions/:id/chitchat-rule", (request) => appendChitchatRule(context, request));
+  // TD-5 第 7 节：处理记录 · 分拣调试（run 输入 / 输出 / 校验 / token 与标注）。
+  registerPiInboxTriageDebugRoutes(router, { database: context.database, now: context.now });
 }
 
 /** 会话变化推给前端；ingest / 调度器侧也可复用。 */

@@ -71,7 +71,7 @@ export type ReplayMetrics = {
 };
 
 /** Labels are one conclusion per segment; a segment's prediction is the strongest conclusion covering it. */
-const PREDICTION_PRIORITY: ReplayConclusion[] = ["triage_issue", "reply_draft", "todo", "reminder", "remember", "needs_review", "ignore"];
+export const PREDICTION_PRIORITY: ReplayConclusion[] = ["triage_issue", "reply_draft", "todo", "reminder", "remember", "needs_review", "ignore"];
 /** Kinds that produce something the user has to handle; two of the same for one segment is a duplicate. */
 const DUPLICATE_KINDS = new Set<ReplayConclusion>(["reply_draft", "todo", "triage_issue"]);
 /** Predicted value for a labelled segment none of whose messages was triage-eligible (context_only tier). */

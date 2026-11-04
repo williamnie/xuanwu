@@ -1,0 +1,112 @@
+/* TD-5 第 7 节：处理记录 · 分拣调试。左列 run 列表（spec 5.4）+ 右侧详情（Fact Strip 5.6、细线分隔的小节）；
+   pill 按 spec 5.5 的配方，只用既有令牌；不新增颜色、圆角、字号、阴影、图标或动效。 */
+.triage-debug { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.triage-debug-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
+.triage-debug-head .settings-block-title { align-items: center; display: inline-flex; gap: var(--space-1-5); }
+.triage-debug-head-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.triage-debug-copy { align-items: center; color: var(--text-muted); display: flex; font-size: var(--text-sm); gap: var(--space-2); line-height: 1.5; margin: 0; }
+.triage-debug-muted { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
+
+.triage-debug-filters { border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); padding-bottom: var(--space-2-5); }
+.triage-debug-filters label { display: flex; flex-direction: column; gap: var(--space-1); min-width: 160px; }
+
+.triage-debug-body { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, var(--sidebar-width)) minmax(0, 1fr); min-width: 0; }
+
+/* ---- 左列：run 列表（spec 5.4 侧边栏列表项） ---- */
+.triage-run-list { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.triage-run-list ul { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+.triage-run-item {
+  background: transparent;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2-5);
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+  width: 100%;
+}
+.triage-run-item:hover { background: var(--nav-hover); }
+.triage-run-item[aria-current='true'] { background: var(--nav-active); border-left-color: var(--primary); color: var(--text-primary); }
+.triage-run-title { align-items: center; display: flex; gap: var(--space-1-5); min-width: 0; }
+.triage-run-title strong { flex: 1; font-size: var(--text-md); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.triage-run-meta { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.triage-run-meta small { color: var(--text-muted); }
+
+/* status-dot（spec 5.5）：只着色，不新增循环动画。 */
+.triage-run-dot { background-color: var(--text-faint); flex: 0 0 auto; }
+.triage-run-dot[data-tone='running'] { background-color: var(--info); }
+.triage-run-dot[data-tone='success'] { background-color: var(--success); }
+.triage-run-dot[data-tone='error'] { background-color: var(--error); }
+
+/* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
+.triage-debug-pill { align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); display: inline-flex; flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-1) var(--space-2); text-transform: uppercase; }
+.triage-debug-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
+.triage-debug-pill[data-tone='info'],
+.triage-debug-pill[data-tone='running'] { background: var(--info-bg); border-color: var(--info-glow); color: var(--info); }
+.triage-debug-pill[data-tone='success'] { background: var(--success-bg); border-color: var(--success-glow); color: var(--success); }
+.triage-debug-pill[data-tone='error'] { background: var(--error-bg); border-color: var(--error-glow); color: var(--error); }
+
+/* ---- 右侧：详情 ---- */
+.triage-run-detail { border: 1px solid var(--border-color); border-radius: var(--radius-sm); display: flex; flex-direction: column; min-width: 0; }
+.triage-run-detail.triage-debug-muted { padding: var(--space-4); }
+.triage-run-detail-head { background: var(--surface-raised); border-bottom: 1px solid var(--border-color); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2-5) var(--space-4); }
+.triage-run-detail-head strong { color: var(--text-primary); font-size: var(--text-xl); font-weight: 650; overflow-wrap: anywhere; }
+.triage-run-detail-head .ds-mono-label { color: var(--text-muted); overflow-wrap: anywhere; }
+.triage-run-detail > .settings-inline-error { margin: var(--space-2-5) var(--space-4) 0; }
+
+.triage-debug-facts { border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; margin: 0; }
+.triage-debug-fact { border-right: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding: var(--space-2) var(--space-4); }
+.triage-debug-fact:last-child { border-right: 0; }
+.triage-debug-fact dt { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.triage-debug-fact dd { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-md); font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+.triage-debug-fact dd[data-tone='running'] { color: var(--info); }
+.triage-debug-fact dd[data-tone='success'] { color: var(--success); }
+.triage-debug-fact dd[data-tone='error'] { color: var(--error); }
+
+.triage-debug-section { border-bottom: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.triage-debug-section:last-child { border-bottom: 0; }
+.triage-debug-section h4 { color: var(--text-muted); margin: 0; }
+
+.triage-snapshot { display: flex; flex-direction: column; gap: var(--space-1-5); list-style: none; margin: 0; padding: 0; }
+.triage-snapshot li { border-left: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-2-5); }
+.triage-snapshot li[data-role='SEGMENT'] { border-left-color: var(--border-color-hover); }
+.triage-snapshot li > span:last-child { color: var(--text-secondary); font-size: var(--text-base); line-height: 1.5; overflow-wrap: anywhere; }
+.triage-snapshot li[data-role='CONTEXT'] > span:last-child { color: var(--text-muted); }
+
+.triage-decisions { display: flex; flex-direction: column; gap: var(--space-1-5); list-style: none; margin: 0; padding: 0; }
+.triage-decisions li { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.triage-decisions li > span:nth-child(2) { color: var(--text-secondary); flex: 1; font-size: var(--text-base); min-width: 0; overflow-wrap: anywhere; }
+.triage-decisions small { color: var(--text-muted); }
+
+.triage-debug-raw summary { color: var(--text-muted); cursor: pointer; font-size: var(--text-sm); }
+.triage-debug-raw pre { background: var(--control-bg); border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); margin: var(--space-2) 0 0; max-height: 320px; overflow: auto; padding: var(--space-2) var(--space-2-5); white-space: pre-wrap; word-break: break-word; }
+
+.triage-debug-validation { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-2); margin: 0; }
+.triage-debug-notes { color: var(--text-secondary); display: flex; flex-direction: column; font-family: var(--font-mono); font-size: var(--text-xs); gap: var(--space-1); margin: 0; padding-left: var(--space-4); }
+
+/* ---- 标注 ---- */
+.triage-annotation { display: flex; flex-direction: column; gap: var(--space-2-5); }
+.triage-annotation-current { color: var(--text-secondary); display: flex; flex-direction: column; font-size: var(--text-sm); gap: var(--space-1); }
+.triage-annotation-current .triage-debug-pill { align-self: flex-start; }
+.triage-annotation-form { display: grid; gap: var(--space-2-5) var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.triage-annotation-field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.triage-annotation-note,
+.triage-annotation-form > .triage-annotation-actions,
+.triage-annotation-form > .settings-inline-error { grid-column: 1 / -1; }
+.triage-annotation-field .form-control[aria-invalid='true'] { border-color: var(--error); }
+.triage-annotation-error { color: var(--error); font-size: var(--text-sm); }
+.triage-annotation-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+
+@media (max-width: 760px) {
+  .triage-debug-body { grid-template-columns: minmax(0, 1fr); }
+  .triage-debug-filters label { flex: 1 1 100%; min-width: 0; }
+  .triage-debug-fact { flex: 1 1 50%; padding-inline: var(--space-3); }
+  .triage-debug-section { padding-inline: var(--space-3); }
+  .triage-run-detail-head { padding-inline: var(--space-3); }
+  .triage-annotation-form { grid-template-columns: minmax(0, 1fr); }
+}

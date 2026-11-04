@@ -471,6 +471,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 规模估计 60~80 段，一次 30~45 分钟。
 - 标注文件放数据目录，不进仓库。
 - 标注工具：第一版是一个 CLI，逐段显示、键入结论；TD-5 的 TriageDebug 页面以后接手。
+- 线上标注（2026-11-03，TD-5 F11）：处理记录 · 分拣调试按分拣 run 标"判断错了"及期望结论，存 `inbox_triage_annotations`；`GET /api/pi/inbox/triage-annotations` 导出与 `labels.jsonl` 同形的标注集。
 
 ### 10.3 指标与门禁
 
@@ -569,6 +570,9 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | POST | `/api/pi/inbox/decisions/:id/chitchat-rule` | 一键追加闲聊规则 |
 | POST | `/api/pi/inbox/proposals/:id/send` | 回复草稿发送 / 改了再发：转为 `message.reply_send`，用户批准后投来源插件 outbox（TD-5 F4，2026-11-01 补） |
 | POST | `/api/pi/inbox/todos/:id/complete` / `dismiss` | 待办完成 / 忽略（落为 `actioned` / `ignored`；TD-5 F4，2026-11-01 补） |
+| GET | `/api/pi/inbox/triage-runs`、`/api/pi/inbox/triage-runs/:id` | 分拣调试：run 列表（`chat_id` / `status` / `annotated` 筛选）与单个 run 的输入快照、输出、校验、token（TD-5 F11，2026-11-03 补） |
+| PUT / DELETE | `/api/pi/inbox/triage-runs/:id/annotation` | 标注"判断错了"及期望结论 / 撤销（TD-5 F11） |
+| GET | `/api/pi/inbox/triage-annotations` | 导出标注集（`inbox.triage.labels.v1`，与 `labels.jsonl` 同形；TD-5 F11） |
 
 所有写操作记审计（ADR 第 4 节）。
 

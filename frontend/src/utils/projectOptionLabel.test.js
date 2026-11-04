@@ -24,7 +24,7 @@ test('所有项目选项共用标签函数和节点缓存，包括自动化的�
     ['command-center/FirstDeliveryGuide.jsx', 1], ['command-center/DeliveryEffectivenessSection.jsx', 1],
     ['ExecutionPresetsPanel.jsx', 1], ['Handoffs.jsx', 1], ['GitHubSettingsPanel.jsx', 1],
     ['SkillLibraryPanel.jsx', 1], ['Automations.jsx', 2], ['TelegramProjectMappings.jsx', 1],
-    ['sessions/NewSessionWorkspace.jsx', 1],
+    ['sessions/NewSessionWorkspace.jsx', 1], ['triage-debug/TriageAnnotationForm.jsx', 1],
   ]);
   for (const [file, count] of expected) {
     const source = readFileSync(new URL(`../pages/${file}`, import.meta.url), 'utf8')
