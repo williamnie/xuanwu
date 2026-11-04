@@ -1,11 +1,11 @@
-// 设置 6 个分区（方案 6.3 + TD-5 1.2）：项目 / AI 连接 / 来源插件 / 通知与外部连接 / 通用 / 高级。
+// 设置 6 个分区（方案 6.3 + TD-5 1.2）：通用 / 项目 / AI 连接 / 来源插件 / 通知与外部连接 / 高级。
 // “高级”是一个页面，内部按节折叠；节通过 advanced:<id> 深链展开。
 export const SETTINGS_SECTIONS = Object.freeze([
+  { id: 'preferences' },
   { id: 'general' },
   { id: 'ai' },
   { id: 'plugins' },
   { id: 'notifications' },
-  { id: 'preferences' },
   { id: 'advanced' },
 ]);
 

@@ -10,7 +10,7 @@ import {
 } from './settingsNavigation.js';
 
 test('Settings has six sections and Advanced is one page of collapsible parts', () => {
-  assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['general', 'ai', 'plugins', 'notifications', 'preferences', 'advanced']);
+  assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['preferences', 'general', 'ai', 'plugins', 'notifications', 'advanced']);
   assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'memory', 'presets', 'activity']);
 });
 
