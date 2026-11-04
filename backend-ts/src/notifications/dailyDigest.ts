@@ -76,6 +76,7 @@ function dailyCandidates(db: RunnerDatabase, now: Date): DigestCandidate[] {
   const contact = readContactSettings(db);
   const covered = coveredContactIntentIDs(db);
   return listPiNotificationIntents(db, { state: "aggregated" })
+    .filter(intent => intent.error !== "daily_cap_reached" && !(intent.error === "off_duty" && intent.flush_after_at === ""))
     .filter(intent => !covered.has(intent.id))
     .filter((intent) => intent.run_group_id === "" && intent.kind !== "daily_digest")
     // TD-6：联系我内容（攒着的 Pi 找你、待决汇总等）只进简报或上班补发，不进项目通知日报；
@@ -140,7 +141,8 @@ function queueDigestGroup(db: RunnerDatabase, group: DigestCandidate[], now: Dat
     const covered = coveredContactIntentIDs(db);
     const current = group.flatMap(item => {
       const intent = getPiNotificationIntent(db, item.intent.id);
-      return intent?.state === "aggregated" && !covered.has(intent.id) && intent.sent_outbox_id === 0 ? [{ ...item, intent }] : [];
+      return intent?.state === "aggregated" && intent.error !== "daily_cap_reached" &&
+        !(intent.error === "off_duty" && intent.flush_after_at === "") && !covered.has(intent.id) && intent.sent_outbox_id === 0 ? [{ ...item, intent }] : [];
     });
     return queueDigestGroupLocked(db, current, now);
   }).immediate();

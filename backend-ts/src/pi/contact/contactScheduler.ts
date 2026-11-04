@@ -15,7 +15,9 @@ export async function runContactCycleOnce(
 ): Promise<ContactCycleResult> {
   const now = options.now ?? new Date();
   const result: ContactCycleResult = { briefs: [], held_flushed: 0, pending_digest: "skipped", errors: [] };
-  reconcileContactDeliveries(db, now);
+  try {
+    reconcileContactDeliveries(db, now);
+  } catch (error) { result.errors.push(`receipts: ${errorMessage(error)}`); }
   try {
     result.briefs = (await runBriefSchedulerOnce(db, { now, write: options.write })).sent;
   } catch (error) { result.errors.push(`briefs: ${errorMessage(error)}`); }

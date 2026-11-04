@@ -14,6 +14,9 @@ import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { THREAD_FOLLOWUP_EVENT } from "../../domain/work/threadFollowups.ts";
+import { createContactCommandHandler } from "../../http/pi/piContactCommands.ts";
+import { beginContactBinding } from "../../pi/contact/contactBinding.ts";
+import { readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
 
 export function registerMergesMessageBurstsCases(testScope: TestFixture) {
   const { trackDatabase, roots, tableCount } = testScope;
@@ -27,9 +30,10 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
     roots.push(root);
     const database = await openDatabase({ stateDir: join(root, "state") }).then(trackDatabase);
     const config = buildTelegramConnectorConfig({
-      telegramAllowedChatIds: "1", telegramAllowedUserIds: "42", telegramBotToken: "fixture"
+      telegramAllowedChatIds: "1,42,43", telegramAllowedUserIds: "42,43", telegramBotToken: "fixture"
     });
     const sent: Array<{ replyTo?: string; text: string }> = [];
+    const reactions: string[] = [];
     const connector = createTelegramChannelConnector({
       config,
       database,
@@ -43,19 +47,19 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
           sent.push({ replyTo: input.replyToMessageId, text: input.text });
           return { chat: { id: 1, type: "private" }, date: 1, message_id: 900 + sent.length };
         },
-        setMessageReaction: async () => true
+        setMessageReaction: async (input) => { reactions.push(String(input.messageId)); return true; }
       }
     });
     const bridge = createTelegramAgentBridge({
       config: () => config, connector, contactCommand, database, runSupervisorConversation: run, steerSupervisorConversation: steer
     });
     let messageId = 0;
-    const message = (text: string, replyTo?: number) => {
+    const message = (text: string, replyTo?: number, chat = { id: 1, type: "private" as "private" | "group", senderID: 42 }) => {
       messageId += 1;
       const update = {
         message: {
-          chat: { id: 1, type: "private" as const }, date: 1_700_000_000, from: { id: 42, is_bot: false }, message_id: messageId, text,
-          ...(replyTo ? { reply_to_message: { chat: { id: 1, type: "private" as const }, date: 1_700_000_000, message_id: replyTo } } : {})
+          chat: { id: chat.id, type: chat.type }, date: 1_700_000_000, from: { id: chat.senderID, is_bot: false }, message_id: messageId, text,
+          ...(replyTo ? { reply_to_message: { chat: { id: chat.id, type: chat.type }, date: 1_700_000_000, message_id: replyTo } } : {})
         },
         update_id: 100 + messageId
       };
@@ -64,12 +68,12 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
         content: normalized.prompt,
         dedupe_key: normalized.envelope.audit.idempotency_key,
         external_id: normalized.message.message_id,
-        normalized_message: { conversation: { id: "1" }, chat_id: "1" },
+        normalized_message: { conversation: { id: String(chat.id) }, chat_id: String(chat.id) },
         source: "telegram"
       });
       return bridge.handle({ externalEventId: event.id, normalized, update });
     };
-    return { database, message, sent };
+    return { database, message, sent, reactions };
   }
 
   test("folds messages sent during a Supervisor turn into one follow-up turn with one reply", async () => {
@@ -194,6 +198,49 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
     releaseFirst();
     await first;
     expect(sent.map((item) => item.text)).toEqual(["binding handled", "turn reply"]);
+  });
+
+  test("binding commands in non-owner chats are silent even during a turn; ordinary questions keep their reply and ack", async () => {
+    const calls: string[] = [];
+    const steered: string[] = [];
+    let release!: () => void;
+    let started!: () => void;
+    const active = new Promise<void>((resolve) => { release = resolve; });
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    let commandHandler: ContactCommandHandler = async () => ({ handled: false });
+    const { database, message, sent, reactions } = await harness(async ({ prompt }) => {
+      calls.push(prompt);
+      started();
+      await active;
+      return { text: "ordinary reply" };
+    }, async (_id, text) => { steered.push(text); return true; }, input => commandHandler(input));
+    commandHandler = createContactCommandHandler({ database });
+    writeContactSettings(database, { channel: "telegram", chat_id: "42" });
+    const challenge = beginContactBinding(database);
+    const group = { id: 1, type: "group" as const, senderID: 42 };
+    for (const chat of [group, { id: 43, type: "private" as const, senderID: 43 }, { id: 42, type: "group" as const, senderID: 42 }]) {
+      expect(await message(challenge.command, undefined, chat)).toEqual({ replied: false, reason: "empty_agent_reply" });
+    }
+    expect(tableCount(database, "sync_outbox")).toBe(0);
+    expect(calls).toEqual([]);
+    expect(reactions).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(readContactSettings(database).user_id).toBe("");
+
+    const first = message("如何绑定玄武", undefined, group);
+    await running;
+    const outboxCount = tableCount(database, "sync_outbox");
+    expect(await message(challenge.command, undefined, group)).toEqual({ replied: false, reason: "empty_agent_reply" });
+    expect(calls).toEqual(["如何绑定玄武"]);
+    expect(steered).toEqual([]);
+    expect(tableCount(database, "sync_outbox")).toBe(outboxCount);
+    release();
+    await first;
+    expect(sent.map(item => item.text)).toEqual(["ordinary reply"]);
+    expect(reactions).toHaveLength(1);
+    expect(await message(challenge.command, undefined, { id: 42, type: "private", senderID: 42 })).toMatchObject({ replied: true });
+    expect(readContactSettings(database).user_id).toBe("42");
+    expect(sent.at(-1)!.text).toContain("身份绑定成功");
   });
 
 }

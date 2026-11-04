@@ -5,6 +5,9 @@ import { createFeishuAgentBridge } from "./feishuAgentBridge.ts";
 import type { FeishuTextMessageInput } from "./feishuClient.ts";
 import { ingestFeishuMessageEvent } from "./feishuIngest.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { createContactCommandHandler } from "../../http/pi/piContactCommands.ts";
+import { beginContactBinding } from "../../pi/contact/contactBinding.ts";
+import { readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -105,20 +108,22 @@ function normalizeEvent(
   text: string,
   messageId: string,
   config: ReturnType<typeof configFixture>,
-  database: RunnerDatabase
+  database: RunnerDatabase,
+  chat: { chat_id?: string; chat_type?: string } = {}
 ) {
-  const raw = messageEvent(text, messageId);
+  const raw = messageEvent(text, messageId, chat);
   return {
     event: normalizeFeishuMessageEvent(raw),
     ingest: ingestFeishuMessageEvent(raw, { config, database }, { transport: "websocket" })
   };
 }
 
-function messageEvent(text: string, messageId: string): Record<string, unknown> {
+function messageEvent(text: string, messageId: string, chat: { chat_id?: string; chat_type?: string } = {}): Record<string, unknown> {
   return {
     message: {
       chat_id: "oc_group",
       chat_type: "group",
+      ...chat,
       content: JSON.stringify({ text }),
       create_time: "1781244167890",
       message_id: messageId
@@ -197,6 +202,70 @@ describe("Feishu agent bridge contact commands (TD-6 3.4)", () => {
     expect(calls).toEqual(["普通对话"]);
     release();
     await first;
+    database.close();
+  });
+
+  test("misdirected binding commands stay silent and isolated while ordinary group chat keeps its reply and ack", async () => {
+    const database = await openFixtureDatabase();
+    const config = buildFeishuConnectorConfig({
+      FEISHU_ALLOWED_CHAT_IDS: "oc_group,oc_owner,oc_other", FEISHU_APP_ID: "cli_app_id", FEISHU_APP_SECRET: "fixture"
+    });
+    writeContactSettings(database, { channel: "feishu", chat_id: "oc_owner" });
+    const challenge = beginContactBinding(database);
+    const calls: string[] = [];
+    const steered: string[] = [];
+    const sent: string[] = [];
+    const reactions: string[] = [];
+    let release!: () => void;
+    let started!: () => void;
+    const active = new Promise<void>((resolve) => { release = resolve; });
+    const running = new Promise<void>((resolve) => { started = resolve; });
+    const bridge = createFeishuAgentBridge({
+      clock: fixedClock(), config: () => config, database,
+      contactCommand: createContactCommandHandler({ database }),
+      runConversation: async ({ conversationId, prompt }) => {
+        calls.push(prompt);
+        started();
+        await active;
+        return { conversationId, text: "ordinary reply" };
+      },
+      steerConversation: async (_id, text) => { steered.push(text); return true; },
+      sender: {
+        addMessageReaction: async ({ messageId }) => { reactions.push(messageId); return { reactionId: `reaction-${reactions.length}` }; },
+        sendTextMessage: async ({ text }) => { sent.push(text); return { messageId: `reply-${sent.length}` }; }
+      }
+    });
+    // 没有活跃对话时错投群和别人的单聊都不创建任何 outbox。
+    for (const [id, chat] of [
+      ["om_binding_group", { chat_id: "oc_group", chat_type: "group" }],
+      ["om_binding_other", { chat_id: "oc_other", chat_type: "p2p" }],
+      ["om_binding_owner_group", { chat_id: "oc_owner", chat_type: "group" }]
+    ] as const) {
+      expect(await bridge.handle(normalizeEvent(challenge.command, id, config, database, chat)))
+        .toEqual({ replied: false, reason: "empty_agent_reply" });
+    }
+    expect(database.sqlite.query<{ n: number }, []>("select count(*) n from sync_outbox").get()!.n).toBe(0);
+    expect(calls).toEqual([]);
+    expect(reactions).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(readContactSettings(database).user_id).toBe("");
+
+    const first = bridge.handle(normalizeEvent("如何绑定玄武", "om_ordinary_question", config, database));
+    await running;
+    const count = database.sqlite.query<{ n: number }, []>("select count(*) n from sync_outbox").get()!.n;
+    expect(await bridge.handle(normalizeEvent(challenge.command, "om_binding_during_turn", config, database)))
+      .toEqual({ replied: false, reason: "empty_agent_reply" });
+    expect(steered).toEqual([]);
+    expect(calls).toEqual(["如何绑定玄武"]);
+    expect(database.sqlite.query<{ n: number }, []>("select count(*) n from sync_outbox").get()!.n).toBe(count);
+    release();
+    await first;
+    expect(sent).toEqual(["ordinary reply"]);
+    expect(reactions).toEqual(["om_ordinary_question"]);
+    expect(await bridge.handle(normalizeEvent(challenge.command, "om_binding_owner", config, database, { chat_id: "oc_owner", chat_type: "p2p" })))
+      .toMatchObject({ replied: true });
+    expect(readContactSettings(database).user_id).toBe("ou_open_1");
+    expect(sent.at(-1)).toContain("身份绑定成功");
     database.close();
   });
 

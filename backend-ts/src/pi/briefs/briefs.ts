@@ -11,13 +11,13 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
-import { listHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../contact/contactDelivery.ts";
+import { coveredContactIntentIDs, reconcileContactDeliveries, sendContactMessage } from "../contact/contactDelivery.ts";
 import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
 import { isWorkday, localDateKey, readUserSchedule, todayAt, type UserSchedule } from "../contact/userSchedule.ts";
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
 import { notificationOwnsDelivery, notificationSubjects, notificationPayload } from "../../notifications/notificationSubjects.ts";
 import { getPendingDecision } from "../contact/pendingDecisions.ts";
-import { collectBriefFacts, formatFacts, type BriefFacts, type BriefKind } from "./briefFacts.ts";
+import { collectBriefFacts, formatFacts, heldPendingCardSubjects, type BriefFacts, type BriefKind } from "./briefFacts.ts";
 
 export const BRIEF_GRACE_MS = 3 * 60 * 60_000;
 const BODY_MAX_CHARS = 6000;
@@ -115,8 +115,15 @@ function bodyCoversFacts(body: string, facts: BriefFacts): boolean {
 
 function coveredByFacts(db: RunnerDatabase, facts: BriefFacts): string[] {
   const shown = new Set(facts.pending.map(item => item.action_ref).filter(Boolean));
-  const held = listHeldContactIntents(db).filter(intent => intent.kind === "pending_digest" &&
-    notificationSubjects(intent.kind, notificationPayload(intent)).every(ref => shown.has(ref) || !getPendingDecision(db, ref)));
+  const target = contactRoute(readContactSettings(db));
+  const alreadyCovered = coveredContactIntentIDs(db);
+  const held = target ? listPiNotificationIntents(db, { state: "aggregated" }).filter(intent => {
+    if (intent.sent_outbox_id !== 0 || alreadyCovered.has(intent.id) ||
+      intent.target_channel !== target.channel || intent.target_chat_id !== target.chatID) return false;
+    const subjects = intent.kind === "pending_digest"
+      ? notificationSubjects(intent.kind, notificationPayload(intent)) : heldPendingCardSubjects(db, intent);
+    return subjects.length > 0 && subjects.every(ref => shown.has(ref) || !getPendingDecision(db, ref));
+  }) : [];
   return [...new Set([
     ...facts.notices.map(item => item.intent_id),
     ...(facts.engineering.held_project_summaries ?? []).map(item => item.intent_id),

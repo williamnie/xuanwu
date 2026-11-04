@@ -37,16 +37,19 @@ export function consumeContactBinding(db: RunnerDatabase, input: ContactCommandI
   if (!isContactBindingCommand(input.text)) return null;
   const token = COMMAND.exec(cleanString(input.text))?.[1] ?? "";
   const failed: ContactCommandOutcome = { handled: true, reply: INVALID_REPLY };
-  if (!TOKEN.test(token) || !isPrivateInput(input)) return failed;
+  // 错投到群或其他会话的口令既不能公开回复，也不能继续进入模型/合并中的对话。
+  const ignored: ContactCommandOutcome = { handled: true, reply: "" };
+  if (!isPrivateInput(input)) return ignored;
   return db.transaction(() => {
+    const settings = readContactSettings(db);
+    if (settings.channel !== input.channel || settings.chat_id !== cleanString(input.chatID)) return ignored;
+    if (!TOKEN.test(token)) return failed;
     const row = db.sqlite.query<{ value: string }, [string]>("select value from app_preferences where key=?").get(CONTACT_BINDING_KEY);
     let binding: Partial<BindingRecord> = {};
     try { binding = JSON.parse(row?.value || "{}"); } catch { return failed; }
-    const settings = readContactSettings(db);
     if (!binding || typeof binding !== "object" || typeof binding.digest !== "string" ||
       !/^[a-f0-9]{64}$/.test(binding.digest) || !Number.isFinite(Date.parse(binding.expires_at ?? "")) ||
       Date.parse(binding.expires_at!) <= now.getTime() ||
-      settings.channel !== input.channel || settings.chat_id !== cleanString(input.chatID) ||
       binding.channel !== settings.channel || binding.chat_id !== settings.chat_id ||
       !timingSafeEqual(Buffer.from(binding.digest, "hex"), Buffer.from(digest(token), "hex"))) return failed;
     const sender = input.senderIDs.map(cleanString).find(Boolean)!;

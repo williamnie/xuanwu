@@ -76,7 +76,7 @@ export async function processGroup(
       });
       if (hold) {
         for (const intent of active) updatePiNotificationIntent(db, intent.id, {
-          state: "aggregated", decision: "aggregate", error: hold.reason === "daily_cap_reached" ? hold.reason : "", flush_after_at: hold.until
+          state: "aggregated", decision: "aggregate", error: hold.reason, flush_after_at: hold.until
         });
         return false;
       }

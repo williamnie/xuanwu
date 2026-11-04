@@ -133,8 +133,8 @@ function routeOneLocked(db: RunnerDatabase, input: ReturnType<typeof normalizeIn
   const intent = createPiNotificationIntent(db, {
     conversation_id: input.conversationID,
     decision,
-    error: channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason === "daily_cap_reached" ? ownerHold.reason : "",
-    flush_after_at: decision === "aggregate" ? ownerHold?.until || quietUntil : "",
+    error: channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason || "",
+    flush_after_at: decision === "aggregate" ? ownerHold ? ownerHold.until : quietUntil : "",
     idempotency_key: key,
     issue_id: input.issueID,
     kind: input.kind,

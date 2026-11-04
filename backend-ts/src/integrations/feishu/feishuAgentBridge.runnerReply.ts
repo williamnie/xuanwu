@@ -25,7 +25,9 @@ export function createFeishuAgentBridge(options: FeishuAgentBridgeOptions) {
     { projectContext: ImProjectContextResult; route: FeishuConversationRoute },
     FeishuRunnerResult
   >({
-    acknowledge: (input) => sendAckReaction(options, input),
+    acknowledge: (input) => isContactBindingCommand(input.event.text)
+      ? Promise.resolve()
+      : sendAckReaction(options, input),
     alreadyHandled: (input) => alreadyReplied(options.database, input.event),
     dedupeKey: (input) => replyDedupeKey(input.event),
     // A contact command ("批准 12") must run as itself, never be steered into or merged with a Supervisor turn.

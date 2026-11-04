@@ -67,18 +67,35 @@ describe("contact target and approval identity", () => {
     expect(isContactSender(readContactSettings(f.db), { ...PRIVATE, senderIDs: ["43"] })).toBe(false);
   });
 
-  test("wrong target, unknown or group chat, wrong sender and token cannot consume a challenge", async () => {
+  test("non-target or untrusted chats silently consume command handling without consuming the challenge", async () => {
     const f = await setup();
     writeContactSettings(f.db, { channel: "telegram", chat_id: "42" });
     const challenge = beginContactBinding(f.db, ON_DUTY);
     const context = { ...f.context, now: () => ON_DUTY };
     for (const patch of [
-      { chatID: "43" }, { channel: "feishu", chatType: "p2p" }, { chatType: undefined },
-      { chatType: "group" }, { senderIDs: [] }, { senderIDs: ["43"] }, { text: "绑定玄武 " + "0".repeat(32) }
+      { chatID: "43", senderIDs: ["43"] }, { channel: "feishu", chatType: "p2p" }, { chatType: undefined },
+      { chatType: "group" }, { senderIDs: [] }, { senderIDs: ["43"] }
     ]) {
       const result = await handleContactCommand(context, { ...PRIVATE, text: challenge.command, ...patch });
+      expect(result).toEqual({ handled: true, reply: "" });
+      expect(readContactSettings(f.db).user_id).toBe("");
+    }
+    expect((await handleContactCommand(context, { ...PRIVATE, text: challenge.command })).handled).toBe(true);
+    expect(readContactSettings(f.db).user_id).toBe("42");
+  });
+
+  test("the target private chat gets generic invalid-token feedback; ordinary binding questions remain chat", async () => {
+    const f = await setup();
+    writeContactSettings(f.db, { channel: "telegram", chat_id: "42" });
+    const challenge = beginContactBinding(f.db, ON_DUTY);
+    const context = { ...f.context, now: () => ON_DUTY };
+    for (const text of ["绑定玄武", "绑定玄武 wrong-code", "绑定玄武 " + "0".repeat(32)]) {
+      const result = await handleContactCommand(context, { ...PRIVATE, text });
       expect(result.handled && result.reply).toContain("绑定未完成");
       expect(readContactSettings(f.db).user_id).toBe("");
+    }
+    for (const text of ["如何绑定玄武", "请解释绑定玄武的步骤", "绑定玄武的方法是什么？", "普通聊天"]) {
+      expect(await handleContactCommand(context, { ...PRIVATE, text })).toEqual({ handled: false });
     }
     expect((await handleContactCommand(context, { ...PRIVATE, text: challenge.command })).handled).toBe(true);
     expect(readContactSettings(f.db).user_id).toBe("42");
@@ -107,7 +124,7 @@ describe("contact target and approval identity", () => {
     const challenge = beginContactBinding(f.db, ON_DUTY);
     const input = { channel: "feishu", chatID: "oc_dm", senderIDs: ["ou_owner", "user_owner"], text: challenge.command };
     const context = { ...f.context, now: () => ON_DUTY };
-    await handleContactCommand(context, { ...input, chatType: "group" });
+    expect(await handleContactCommand(context, { ...input, chatType: "group" })).toEqual({ handled: true, reply: "" });
     expect(readContactSettings(f.db).user_id).toBe("");
     await handleContactCommand(context, { ...input, chatType: "p2p" });
     expect(readContactSettings(f.db).user_id).toBe("ou_owner");

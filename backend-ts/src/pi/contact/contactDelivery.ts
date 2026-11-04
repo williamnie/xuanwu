@@ -8,11 +8,12 @@
  *   紧急照发；简报本身就是出口，照发。
  * - 每日上限：联系我渠道每天（用户时区自然日）最多 `daily_limit` 条，第 `daily_limit` 条附一句"今天先不发了"，
  *   之后的攒到下一份简报（intent 决策 aggregate，error `daily_cap_reached`）。简报不受上限约束。
- * - 下班转上班：当天早报已发出时攒着的内容视为已告知；否则发一条"下班期间攒下的"汇总。
+ * - 下班转上班：仅真实送达快照内的成员算已告知；其余非超限内容发补充汇总，超限内容只进简报。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   createPiNotificationIntent,
+  getPiNotificationIntent,
   listPiNotificationIntents,
   updatePiNotificationIntent,
   type PiNotificationIntent
@@ -21,7 +22,7 @@ import { queueNotificationOutbox } from "../../notifications/notificationOutbox.
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { bypassOwnerPolicy, ownerNotificationCount, ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
-import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
+import { notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { contactRoute, readContactSettings, type ContactSettings } from "./contactSettings.ts";
 import { findValidContactRef } from "./contactRefs.ts";
 import { getPendingDecision } from "./pendingDecisions.ts";
@@ -91,10 +92,12 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
       target_channel: route.channel, target_chat_id: route.chatID,
       payload_json: { ...(input.payload ?? {}), content: text, delivery_mode: VERBATIM, urgent: input.urgent === true },
       decision: hold ? "aggregate" : "send_now", state: hold ? "aggregated" : "ready",
-      error: hold?.reason === DAILY_CAP_ERROR ? DAILY_CAP_ERROR : "",
+      error: hold?.reason || "",
       flush_after_at: hold?.until || "", ready_at: hold ? "" : now.toISOString()
     });
-    if (!hold && intent.state === "aggregated" && intent.sent_outbox_id === 0) intent = updatePiNotificationIntent(db, intent.id, { state: "ready", decision: "send_now", error: "", flush_after_at: "" });
+    if (!hold && intent.state === "aggregated" && intent.sent_outbox_id === 0 && intent.error !== DAILY_CAP_ERROR) {
+      intent = updatePiNotificationIntent(db, intent.id, { state: "ready", decision: "send_now", error: "", flush_after_at: "" });
+    }
     if (intent.sent_outbox_id > 0 || intent.state !== "ready") return { status: existingStatus(db, intent), intent, outboxID: intent.sent_outbox_id };
     return deliverVerbatimIntent(db, intent, now);
   }).immediate();
@@ -103,7 +106,7 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
 /** 原样消息仍经同一预算门；入队和真实送达分开，不据 intent.sent 推断收件人已看到。 */
 export function deliverVerbatimIntent(db: RunnerDatabase, supplied: PiNotificationIntent, now = new Date()): ContactMessageResult {
   return db.transaction(() => {
-    const intent = listPiNotificationIntents(db).find(item => item.id === supplied.id) ?? supplied;
+    const intent = getPiNotificationIntent(db, supplied.id) ?? supplied;
     if (intent.sent_outbox_id > 0) return { status: existingStatus(db, intent), intent, outboxID: intent.sent_outbox_id };
     const payload = payloadOf(intent);
     const seed = objectValue(payload.agent_communication).content_seed;
@@ -114,7 +117,7 @@ export function deliverVerbatimIntent(db: RunnerDatabase, supplied: PiNotificati
     }
     const hold = ownerNotificationHold(db, { kind: intent.kind, severity: intent.severity, channel: intent.target_channel, chatID: intent.target_chat_id, now });
     if (hold) {
-      const held = updatePiNotificationIntent(db, intent.id, { decision: "aggregate", state: "aggregated", flush_after_at: hold.until, error: hold.reason === DAILY_CAP_ERROR ? DAILY_CAP_ERROR : "" });
+      const held = updatePiNotificationIntent(db, intent.id, { decision: "aggregate", state: "aggregated", flush_after_at: hold.until, error: hold.reason });
       return { status: hold.reason === DAILY_CAP_ERROR ? "capped" as const : "held" as const, intent: held, outboxID: 0 };
     }
     const queued = queueNotificationOutbox(db, {
@@ -149,23 +152,49 @@ function retryKey(db: RunnerDatabase, base: string): string {
   }
 }
 
-/** outbox 是送达权威；旧版本把入队写成 sent 的记录也在这里纠正。 */
+/** outbox 是送达权威；仅选状态需要同步的记录，稳定历史不进入写事务。 */
 export function reconcileContactDeliveries(db: RunnerDatabase, now = new Date()): number {
+  const candidates = db.sqlite.query<{ id: string }, []>(`
+    with deliveries as (
+      select i.id,i.state,i.payload_json,i.target_channel,i.target_chat_id,
+        case when o.status='sent' then 'sent'
+          when o.status='failed' and o.provider_request_ref='' then 'failed' else 'queued' end as receipt_state,
+        json_extract(i.payload_json,'$.brief_id') as brief_id
+      from pi_notification_intents i join sync_outbox o on o.id=i.sent_outbox_id
+      where i.sent_outbox_id>0 and json_valid(i.payload_json)
+        and json_extract(i.payload_json,'$.delivery_mode')='verbatim'
+    )
+    select d.id from deliveries d left join pi_briefs b on b.id=d.brief_id
+    where d.state<>d.receipt_state or (b.id is not null and b.delivery_status<>d.receipt_state)
+      or (d.receipt_state='sent' and exists (
+        select 1 from json_each(case when json_type(d.payload_json,'$.covered_intent_ids')='array'
+          then json_extract(d.payload_json,'$.covered_intent_ids') else '[]' end) snapshot
+        join pi_notification_intents member on member.id=snapshot.value and member.state='aggregated'
+          and member.target_channel=d.target_channel and member.target_chat_id=d.target_chat_id
+      ))
+  `).all();
+  if (candidates.length === 0) return 0;
   return db.transaction(() => {
     let informed = 0;
-    for (const intent of listPiNotificationIntents(db)) {
-      if (!isVerbatimIntent(intent) || intent.sent_outbox_id <= 0) continue;
+    for (const { id } of candidates) {
+      // 无锁候选只用于缩小范围；取得写锁后重读，允许并发协调者已经完成同步。
+      const intent = getPiNotificationIntent(db, id);
+      if (!intent || !isVerbatimIntent(intent) || intent.sent_outbox_id <= 0) continue;
       const outbox = outboxReceipt(db, intent.sent_outbox_id);
       if (!outbox) continue;
       const delivered = outbox.status === "sent";
       const failed = outbox.status === "failed" && !outbox.provider_request_ref;
       const state = delivered ? "sent" : failed ? "failed" : "queued";
-      if (intent.state !== state) updatePiNotificationIntent(db, intent.id, {
+      const changed = intent.state !== state;
+      if (changed) updatePiNotificationIntent(db, intent.id, {
         state, ...(delivered ? { sent_at: outbox.sent_at || now.toISOString() } : {})
       });
-      const payload = payloadOf(intent);
-      const briefID = Number(payload.brief_id);
-      if (Number.isSafeInteger(briefID) && briefID > 0) db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [state, briefID]);
+      const briefID = Number(payloadOf(intent).brief_id);
+      if (Number.isSafeInteger(briefID) && briefID > 0) {
+        const brief = db.sqlite.query<{ delivery_status: string }, [number]>("select delivery_status from pi_briefs where id=?").get(briefID);
+        if (brief && brief.delivery_status !== state) db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [state, briefID]);
+      }
+      // 兼容父项已标 sent、成员尚未结算的旧快照；候选 SQL 保证稳定历史不会反复进入这里。
       if (delivered) informed += markHeldAsInformed(db, intent.sent_outbox_id, now, `informed_by:${intent.id}`);
     }
     return informed;
@@ -180,13 +209,18 @@ function outboxReceipt(db: RunnerDatabase, id: number) {
 
 /** 在途汇总已经承担这些成员的发送；失败才释放，unknown 不能另发。 */
 export function coveredContactIntentIDs(db: RunnerDatabase): Set<string> {
-  const covered = new Set<string>();
-  for (const intent of listPiNotificationIntents(db)) {
-    if (intent.sent_outbox_id <= 0 || !notificationOwnsDelivery(db, intent)) continue;
-    const ids = payloadOf(intent).covered_intent_ids;
-    if (Array.isArray(ids)) for (const id of ids) covered.add(cleanString(id));
-  }
-  return covered;
+  const rows = db.sqlite.query<{ id: string }, []>(`
+    select distinct member.id
+    from pi_notification_intents parent join sync_outbox o on o.id=parent.sent_outbox_id
+    join json_each(case when json_valid(parent.payload_json) then
+      case when json_type(parent.payload_json,'$.covered_intent_ids')='array'
+        then json_extract(parent.payload_json,'$.covered_intent_ids') else '[]' end else '[]' end) snapshot
+    join pi_notification_intents member on member.id=snapshot.value
+      and member.state='aggregated' and member.target_channel=parent.target_channel
+      and member.target_chat_id=parent.target_chat_id
+    where parent.sent_outbox_id>0 and (o.status<>'failed' or o.provider_request_ref<>'')
+  `).all();
+  return new Set(rows.map(row => row.id));
 }
 
 /** 攒着（值守或超上限）、还没告知用户的联系我内容。 */
@@ -202,16 +236,24 @@ export function listHeldContactIntents(db: RunnerDatabase): PiNotificationIntent
 /** 只结算成功汇总正文中的快照成员，不把后来新来的内容或别的目标吞掉。 */
 export function markHeldAsInformed(db: RunnerDatabase, outboxID: number, now: Date, reason: string): number {
   if (outboxID <= 0 || outboxReceipt(db, outboxID)?.status !== "sent") return 0;
-  const parents = listPiNotificationIntents(db).filter(intent => intent.sent_outbox_id === outboxID);
+  const parents = db.sqlite.query<Pick<PiNotificationIntent, "payload_json" | "target_channel" | "target_chat_id">, [number]>(`
+    select payload_json,target_channel,target_chat_id from pi_notification_intents
+    where sent_outbox_id=? and json_valid(payload_json)
+      and json_type(payload_json,'$.covered_intent_ids')='array'
+  `).all(outboxID);
   let count = 0;
   for (const parent of parents) {
     const ids = payloadOf(parent).covered_intent_ids;
     if (!Array.isArray(ids)) continue;
-    const covered = new Set(ids.map(cleanString));
-    for (const intent of listPiNotificationIntents(db, { state: "aggregated" })) {
-      if (!covered.has(intent.id) || intent.target_channel !== parent.target_channel || intent.target_chat_id !== parent.target_chat_id) continue;
-      updatePiNotificationIntent(db, intent.id, { error: reason, sent_at: now.toISOString(), sent_outbox_id: outboxID, state: "sent" });
-      count++;
+    for (const id of new Set(ids.map(cleanString).filter(Boolean))) {
+      const intent = getPiNotificationIntent(db, id);
+      if (!intent || intent.state !== "aggregated" || intent.target_channel !== parent.target_channel || intent.target_chat_id !== parent.target_chat_id) continue;
+      // snapshot 成员按主键 CAS；不扫描或重写其他待发消息。
+      const updated = db.sqlite.run(`update pi_notification_intents
+        set error=?,sent_at=?,sent_outbox_id=?,state='sent',updated_at=?
+        where id=? and state='aggregated' and target_channel=? and target_chat_id=?`,
+        [reason, now.toISOString(), outboxID, now.toISOString(), id, parent.target_channel, parent.target_chat_id]);
+      count += updated.changes;
     }
   }
   return count;
@@ -220,8 +262,8 @@ export function markHeldAsInformed(db: RunnerDatabase, outboxID: number, now: Da
 export type HeldFlushResult = { held: number; informed: number; sent: boolean };
 
 /**
- * 4.3 下班转上班：到了 `flush_after_at` 的攒着内容——当天早报已发出则视为已告知；否则发一条"下班期间攒下的"汇总。
- * 超上限攒着的（没有 flush_after_at）只进下一份简报，这里不碰。
+ * 4.3 下班转上班：只补发未被真实送达快照覆盖的值守内容。
+ * 超上限内容只进下一份简报；旧记录即便误带 flush_after_at 也不能在这里补发。
  */
 export function flushHeldContactIntents(
   db: RunnerDatabase,
@@ -231,7 +273,7 @@ export function flushHeldContactIntents(
   const informed = reconcileContactDeliveries(db, now);
   return db.transaction(() => {
     if (!isOnDuty(readUserSchedule(db), now)) return { held: 0, informed, sent: false };
-    const due = listHeldContactIntents(db).filter(intent => intent.flush_after_at !== "" && Date.parse(intent.flush_after_at) <= now.getTime());
+    const due = listHeldContactIntents(db).filter(intent => intent.error !== DAILY_CAP_ERROR && intent.flush_after_at !== "" && Date.parse(intent.flush_after_at) <= now.getTime());
     if (due.length === 0) return { held: 0, informed, sent: false };
     const snapshot = heldSummary(db, due, now);
     if (snapshot.text === "") return { held: due.length, informed, sent: false };

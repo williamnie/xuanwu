@@ -11,8 +11,12 @@ import { coveredContactIntentIDs, listHeldContactIntents } from "../contact/cont
 import { actionLabel, listPendingDecisions } from "../contact/pendingDecisions.ts";
 import { contactRoute, readContactSettings } from "../contact/contactSettings.ts";
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
+import type { PiNotificationIntent } from "../../db/repositories/pi/notificationIntents.ts";
+import { getPiAction } from "../../db/repositories/pi/actions.ts";
+import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { readUserSchedule, todayAt } from "../contact/userSchedule.ts";
+import { parseDecisionRef } from "../contact/pendingDecisions.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
 export const BRIEF_KINDS: readonly BriefKind[] = ["morning", "evening", "manual"];
@@ -84,8 +88,9 @@ function pendingFacts(db: RunnerDatabase, now: Date): BriefFacts["pending"] {
   const claimed = new Set<string>();
   if (target) for (const intent of listPiNotificationIntents(db)) {
     if (intent.target_channel !== target.channel || intent.target_chat_id !== target.chatID || !notificationOwnsDelivery(db, intent)) continue;
-    // 尚未入队的联系我汇总可由简报接管；已入队、unknown 和已送达的卡片/汇总不重复讲。
+    // 尚未入队的汇总和能映射到真实待决事项的卡片可由简报接管；未知/已入队的投递不重讲。
     if (intent.kind === "pending_digest" && intent.state === "aggregated" && intent.sent_outbox_id === 0) continue;
+    if (heldPendingCardSubjects(db, intent).length > 0) continue;
     for (const ref of notificationSubjects(intent.kind, notificationPayload(intent))) claimed.add(ref);
   }
   return listPendingDecisions(db).filter(item => !claimed.has(item.ref)).slice(0, LIST_MAX).map(item => ({
@@ -93,6 +98,17 @@ function pendingFacts(db: RunnerDatabase, now: Date): BriefFacts["pending"] {
     summary: item.summary,
     action_ref: item.ref
   }));
+}
+
+/** 仅接管未投递且引用已知决策记录的卡片；无 action 映射的 needs-user 通知仍走工程通知段。 */
+export function heldPendingCardSubjects(db: RunnerDatabase, intent: PiNotificationIntent): string[] {
+  if (!["pi_action_pending", "pi_needs_user"].includes(intent.kind) || intent.state !== "aggregated" || intent.sent_outbox_id !== 0) return [];
+  const subjects = notificationSubjects(intent.kind, notificationPayload(intent));
+  return subjects.length > 0 && subjects.every(ref => {
+    const parsed = parseDecisionRef(ref);
+    if (!parsed) return false;
+    return parsed.kind === "pi_action" ? Boolean(getPiAction(db, parsed.id)) : Boolean(getActionProposal(db, parsed.id));
+  }) ? subjects : [];
 }
 
 function noticeFacts(db: RunnerDatabase): BriefFacts["notices"] {
@@ -168,7 +184,9 @@ function engineeringFacts(db: RunnerDatabase, from: string, to: string): BriefFa
   const covered = coveredContactIntentIDs(db);
   const held = target ? listPiNotificationIntents(db, { state: "aggregated" }).filter(intent =>
     intent.target_channel === target.channel && intent.target_chat_id === target.chatID && intent.run_group_id === "" &&
-    !["digest", "pi_user_notice", "pending_digest", "brief", "contact_test"].includes(intent.kind) && !covered.has(intent.id)
+    !["digest", "pi_user_notice", "pending_digest", "brief", "contact_test"].includes(intent.kind) && !covered.has(intent.id) &&
+    // 卡片的可操作内容只在待决段呈现；超出待决段上限的成员留待下一份，不能以内部摘要结算。
+    heldPendingCardSubjects(db, intent).length === 0
   ).slice(0, LIST_MAX).map(intent => ({ intent_id: intent.id, summary: text(intent.summary, 200) })) : [];
   return { completed, stuck, held_project_notices: held.length, held_project_summaries: held };
 }

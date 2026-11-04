@@ -37,6 +37,8 @@ export function isMissedIntent(intent: PiNotificationIntent, window: GuardianMis
   if (intent.kind === "digest") return false;
   // TD-6：联系我内容攒着是有意的（值守、每日上限），由简报或上班补发告知，不算漏发。
   if (isContactKind(intent.kind)) return false;
+  // 用户主动选择的暂存不是故障漏发；不能由恢复汇总再承担一遍发送责任。
+  if (intent.state === "aggregated" && ["off_duty", "daily_cap_reached"].includes(intent.error)) return false;
   if (!inWindow(intent.created_at, window) && !inWindow(intent.updated_at, window)) return false;
   if (["sent", "suppressed", "cancelled"].includes(intent.state)) return false;
   if (intent.error !== "") return true;

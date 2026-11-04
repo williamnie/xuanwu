@@ -13,7 +13,9 @@ export function createTelegramAgentBridge(options: Options) {
     projectContext: ImProjectContextResult;
     route: ImConversationRoute;
   }, RunResult>({
-    acknowledge: (input) => acknowledge(options, input),
+    acknowledge: (input) => isContactBindingCommand(input.normalized.message.text)
+      ? Promise.resolve()
+      : acknowledge(options, input),
     alreadyHandled: (input) => linked(options.database, input, REPLY_TYPE, "agent_reply"),
     dedupeKey: (input) => input.normalized.envelope.audit.idempotency_key,
     // A contact command ("批准 12") must run as itself, never be steered into or merged with a Supervisor turn.

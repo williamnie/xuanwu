@@ -30,9 +30,10 @@ export function ownerNotificationHold(db: RunnerDatabase, input: {
   const schedule = readUserSchedule(db);
   const pending = input.kind === "pending_digest" || input.kind === "pi_action_pending" || input.kind === "pi_needs_user";
   const holdOffDuty = pending ? schedule.off_duty.hold_pending_digest : schedule.off_duty.hold_notices;
-  if (holdOffDuty && !isOnDuty(schedule, input.now)) return { reason: "off_duty", until: nextWorkStart(schedule, input.now) };
+  // 超限内容只进入下一份简报；不能被下班恢复或普通日报提前释放。
   if (input.checkCap !== false && ownerNotificationCount(db, input.now) >= settings.daily_limit) {
-    return { reason: "daily_cap_reached", until: nextWorkStart(schedule, input.now) };
+    return { reason: "daily_cap_reached", until: "" };
   }
+  if (holdOffDuty && !isOnDuty(schedule, input.now)) return { reason: "off_duty", until: nextWorkStart(schedule, input.now) };
   return null;
 }
