@@ -153,6 +153,7 @@ echo "[bun-build] outfile: $OUTFILE"
     bun build ./src/main.ts --compile '--env=XUANWU_BUILD_*' --outfile "$OUTFILE"
 )
 
+bash "$ROOT_DIR/scripts/stage-source-plugins.sh" "$OUTFILE.source-plugins"
 stage_claude_sdk_executable
 stage_qodercli_runtime
 stage_pi_policy_extension

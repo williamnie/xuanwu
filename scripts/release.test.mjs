@@ -82,6 +82,7 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     const fresh = spawnSync('bash', [join(root, 'scripts', 'install-release.sh')], { env, encoding: 'utf8' });
     assert.equal(fresh.status, 0, `${fresh.stdout}\n${fresh.stderr}`);
     assert.match(runVersion(join(install, 'xuanwu'), env), /v1\.0\.0/);
+    assert.equal(await readFile(join(install, 'xuanwu.source-plugins', 'fixture-version'), 'utf8'), 'v1');
     assert.match(await readFile(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), 'utf8'), /release-v1/);
     assert.match(runVersion(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), env), /1\.1\.23/);
     assert.equal(await readFile(join(install, 'xuanwu.qodercli', 'policies', 'sandbox-default.toml'), 'utf8'), 'fixture-policy\n');
@@ -145,6 +146,7 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     });
     assert.equal(upgrade.status, 0, `${upgrade.stdout}\n${upgrade.stderr}`);
     assert.match(runVersion(join(install, 'xuanwu'), updateEnv), /v1\.1\.0/);
+    assert.equal(await readFile(join(install, 'xuanwu.source-plugins', 'fixture-version'), 'utf8'), 'v2');
     assert.match(await readFile(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), 'utf8'), /release-v2/);
     assert.match(runVersion(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), env), /1\.1\.40/);
     assert.equal(await readFile(join(state, 'runner.db'), 'utf8'), 'authority-survives-release-changes');
@@ -156,6 +158,7 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     assert.equal(rollback.status, 0, `${rollback.stdout}\n${rollback.stderr}`);
     assert.match(runVersion(join(install, 'xuanwu'), updateEnv), /v1\.0\.0/);
     assert.match(runVersion(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), env), /1\.1\.23/);
+    assert.equal(await readFile(join(install, 'xuanwu.source-plugins', 'fixture-version'), 'utf8'), 'v1');
     assert.match(await readFile(join(install, 'xuanwu.qodercli', 'qodercli.mjs'), 'utf8'), /release-v1/);
     assert.equal(await readFile(join(state, 'runner.db'), 'utf8'), 'authority-survives-release-changes');
     assert.equal((await readFile(authTokenPath, 'utf8')).trim(), authToken);
@@ -347,6 +350,8 @@ exit 0
     await writeExecutable(join(fixture, 'xuanwu.qodercli', 'qodercli.mjs'), `#!/bin/sh\n# release-${name}\necho ${qoderCliVersion}\n`);
     await writeFile(join(fixture, 'xuanwu.qodercli', 'policies', 'sandbox-default.toml'), 'fixture-policy\n');
   }
+  await mkdir(join(fixture, 'xuanwu.source-plugins'), { recursive: true });
+  await writeFile(join(fixture, 'xuanwu.source-plugins', 'fixture-version'), name);
   await writeFile(join(fixture, 'xuanwu.pi-policy-extension.ts'), `// release-${name}\nexport default function extension() {}\n`);
   if (options.includeAgentSkill !== false) {
     await mkdir(join(fixture, 'skills', 'xuanwu'), { recursive: true });

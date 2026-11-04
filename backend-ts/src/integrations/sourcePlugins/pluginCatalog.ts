@@ -45,7 +45,10 @@ export class PluginCatalog {
 
   private scan(root: CatalogRoot): void {
     const base = resolve(root.dir);
-    if (!existsSync(base)) return;
+    if (!existsSync(base)) {
+      if (root.origin === "catalog") this.diagnostics.push({ dir: base, reason: "official source plugin directory is missing; reinstall runtime assets" });
+      return;
+    }
     for (const name of readdirSync(base).sort()) {
       const dir = join(base, name);
       if (!isDirectory(dir)) continue;
@@ -89,8 +92,11 @@ export function loadPluginDir(dir: string, origin: SourcePluginOrigin): CatalogP
   };
 }
 
-/** 官方插件目录：仓库里的 `backend-ts/plugins/`，相对本文件定位。 */
+/** 源码从仓库读取；编译包从可执行文件旁的独立资源目录读取。 */
 export function officialPluginsDir(): string {
+  if (import.meta.url.includes("$bunfs") || import.meta.url.includes("~BUN")) {
+    return `${process.execPath}.source-plugins`;
+  }
   return resolve(import.meta.dir, "../../../plugins");
 }
 

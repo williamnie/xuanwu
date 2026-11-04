@@ -374,7 +374,7 @@ create table if not exists source_plugins (
 
 ## 10. 目录、安装与升级
 
-- **官方目录**：仓库 `backend-ts/plugins/<id>/`，随程序发布，代码审查过。首批：`dingtalk`、`feishu-user`、`gmail`、`jsonl-file`。
+- **官方目录**：源码启动读取仓库 `backend-ts/plugins/<id>/`；编译后读取 `<可执行文件绝对路径>.source-plugins/<id>/`，随程序发布，代码审查过。构建与 release 打包通过 `scripts/stage-source-plugins.sh` 复制运行文件（排除测试），部署、升级和回滚同步这份资源；与 PI 的 `plugins/` 目录独立。首批：`dingtalk`、`feishu-user`、`gmail`、`jsonl-file`。
 - **本地插件**：数据目录 `plugins/<id>/`，页面上标"未经审查"，只能在中心本机运行。
 - **安装**：校验 manifest → 检测 `requires` → 跑 `setup` → 写 `source_plugins`（默认不启用）。
 - **升级**：官方插件随程序升级。版本变化时，重跑 `setup`；已启用的实例停止后用新版本启动；设置按 key 保留，新增的 key 取默认值，删除的 key 丢弃并记审计。

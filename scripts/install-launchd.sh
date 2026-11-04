@@ -216,7 +216,7 @@ stage_pi_policy_extension() {
 
 backup_current_runtime() {
   local rollback_dir="" source
-  for source in "$LAUNCHD_BINARY_PATH" "$LAUNCHD_BINARY_PATH.claude-agent-sdk" "$QODERCLI_RUNTIME_PATH" "$LEGACY_QODERCLI_EXECUTABLE_PATH" "$LAUNCHD_BINARY_PATH.pi-policy-extension.ts" "$LAUNCHD_BINARY_PATH.build.stamp" "$LEGACY_PLIST" "$WEB_PLIST" "$CORE_PLIST" "$AGENTIC_PLIST"; do
+  for source in "$LAUNCHD_BINARY_PATH" "$LAUNCHD_BINARY_PATH.source-plugins" "$LAUNCHD_BINARY_PATH.claude-agent-sdk" "$QODERCLI_RUNTIME_PATH" "$LEGACY_QODERCLI_EXECUTABLE_PATH" "$LAUNCHD_BINARY_PATH.pi-policy-extension.ts" "$LAUNCHD_BINARY_PATH.build.stamp" "$LEGACY_PLIST" "$WEB_PLIST" "$CORE_PLIST" "$AGENTIC_PLIST"; do
     [ -e "$source" ] || continue
     if [ -z "$rollback_dir" ]; then
       rollback_dir="$APP_SUPPORT_DIR/rollback/$(date -u '+%Y%m%dT%H%M%SZ')"
@@ -397,6 +397,7 @@ else
 fi
 stage_launchd_binary
 stage_claude_sdk_executable
+stage_dir_atomically "$BINARY_PATH.source-plugins" "$LAUNCHD_BINARY_PATH.source-plugins"
 stage_qodercli_runtime
 stage_pi_policy_extension
 stage_pi_package_assets

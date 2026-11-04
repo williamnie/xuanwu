@@ -167,6 +167,7 @@ snapshot_release() {
   mkdir -p "$snapshot/bin" "$snapshot/state" "$snapshot/service"
   copy_file_if_present "$BIN_PATH" "$snapshot/bin/xuanwu"
   copy_file_if_present "$CLAUDE_SDK_EXECUTABLE_PATH" "$snapshot/bin/xuanwu.claude-agent-sdk"
+  copy_dir_if_present "$BIN_PATH.source-plugins" "$snapshot/bin/xuanwu.source-plugins"
   copy_dir_if_present "$QODERCLI_RUNTIME_PATH" "$snapshot/bin/xuanwu.qodercli"
   copy_file_if_present "$LEGACY_QODERCLI_EXECUTABLE_PATH" "$snapshot/bin/xuanwu.qodercli.mjs"
   copy_file_if_present "$PI_POLICY_EXTENSION_PATH" "$snapshot/bin/xuanwu.pi-policy-extension.ts"
@@ -217,6 +218,7 @@ restore_snapshot() {
   mkdir -p "$INSTALL_DIR" "$STATE_DIR"
   restore_file "$snapshot/bin/xuanwu" "$BIN_PATH"
   restore_file "$snapshot/bin/xuanwu.claude-agent-sdk" "$CLAUDE_SDK_EXECUTABLE_PATH"
+  restore_dir "$snapshot/bin/xuanwu.source-plugins" "$BIN_PATH.source-plugins"
   restore_dir "$snapshot/bin/xuanwu.qodercli" "$QODERCLI_RUNTIME_PATH"
   restore_file "$snapshot/bin/xuanwu.qodercli.mjs" "$LEGACY_QODERCLI_EXECUTABLE_PATH"
   restore_file "$snapshot/bin/xuanwu.pi-policy-extension.ts" "$PI_POLICY_EXTENSION_PATH" 0644

@@ -12,6 +12,15 @@ const redeployScript = new URL('../redeploy.sh', import.meta.url);
 const updateReleaseScript = new URL('./update-release.sh', import.meta.url);
 const daemonScript = new URL('./daemon.sh', import.meta.url);
 
+test('source plugins are staged separately from PI plugins and included in runtime backups', () => {
+  const build = readFileSync(new URL('../backend-ts/scripts/build-binary.sh', import.meta.url), 'utf8');
+  const pack = readFileSync(new URL('./package-release.sh', import.meta.url), 'utf8');
+  assert.ok(build.includes('bash "$ROOT_DIR/scripts/stage-source-plugins.sh" "$OUTFILE.source-plugins"'));
+  assert.ok(pack.includes('bash "$ROOT_DIR/scripts/stage-source-plugins.sh" "$outfile.source-plugins"'));
+  assert.ok(source.includes('stage_dir_atomically "$BINARY_PATH.source-plugins" "$LAUNCHD_BINARY_PATH.source-plugins"'));
+  assert.match(source, /for source in[^\n]*"\$LAUNCHD_BINARY_PATH\.source-plugins"/);
+});
+
 test('launchd deployment atomically replaces the running Mach-O inode', () => {
   assert.match(source, /stage_file_atomically\(\)/);
   assert.match(source, /mktemp "\$target_dir\/\.xuanwu-stage\.XXXXXX"/);

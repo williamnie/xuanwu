@@ -313,6 +313,7 @@ download_binary() {
     || fail "release asset does not contain Qoder CLI runtime policies"
   [ -f "$tmp/xuanwu.pi-policy-extension.ts" ] \
     || fail "release asset does not contain Pi policy extension"
+  [ -d "$tmp/xuanwu.source-plugins" ] || fail "release asset does not contain source plugins"
   binary_version="$("$tmp/xuanwu" --version | awk 'NR == 1 { print $2 }')"
   [ "$binary_version" = "$RESOLVED_VERSION" ] \
     || fail "binary version $binary_version does not match release metadata $RESOLVED_VERSION"
@@ -338,6 +339,16 @@ download_binary() {
   pi_policy_staged="$INSTALL_DIR/.xuanwu.pi-policy-extension.ts.stage.$$"
   install -m 0644 "$tmp/xuanwu.pi-policy-extension.ts" "$pi_policy_staged"
   mv -f "$pi_policy_staged" "$PI_POLICY_EXTENSION_PATH"
+  local plugins_staged plugins_previous
+  plugins_staged="$INSTALL_DIR/.xuanwu.source-plugins.stage.$$"
+  plugins_previous="$INSTALL_DIR/.xuanwu.source-plugins.previous.$$"
+  cp -R "$tmp/xuanwu.source-plugins" "$plugins_staged"
+  if [ -e "$BIN_PATH.source-plugins" ]; then mv "$BIN_PATH.source-plugins" "$plugins_previous"; fi
+  if ! mv "$plugins_staged" "$BIN_PATH.source-plugins"; then
+    [ -e "$plugins_previous" ] && mv "$plugins_previous" "$BIN_PATH.source-plugins"
+    fail "could not install source plugins"
+  fi
+  if [ -e "$plugins_previous" ]; then rm -rf "$plugins_previous"; fi
   staged="$INSTALL_DIR/.xuanwu.stage.$$"
   install -m 0755 "$tmp/xuanwu" "$staged"
   mv -f "$staged" "$BIN_PATH"
