@@ -37,8 +37,17 @@ herdr 服务未运行时会自动在后台启动；仍不可用时显示具体�
 用户可以用 `herdr session attach xuanwu` 打开对应 pane 操作同一个终端，原生问题、登录、信任和特殊菜单仍在那里处理。
 会话详情包含 `native_terminal.pane_id`。玄武输入 API 接收普通文本，斜杠命令在原生终端输入。
 
-后续轮次复用进程，回复结束不关闭 pane。中断会先发送 Esc，再关闭属于该会话的 pane；
+后续轮次复用进程，回复结束不立即关闭 pane。中断会先发送 Esc，再关闭属于该会话的 pane；
 下次通过 `--resume <id>` 恢复。
+
+### pane 回收
+
+- **空闲回收**：一轮结束后 30 分钟内没有新一轮（包括人在 pane 中输入），核实归属后关闭 pane，
+  避免 Issue 跑完后 Claude 进程一直驻留。之后的续跑或续聊自动走 `--resume`，原生历史不受影响。
+  用 `XUANWU_CLAUDE_HERDR_IDLE_CLOSE_MS` 调整（毫秒，`0` 不回收）；服务重启接回的空闲终端同样计时。
+- **Claude 退出后的空 shell**：Claude 退出（含 `--resume` 启动即失败）后，若 pane 的前台进程组就是
+  玄武启动 Claude 的那个 shell，且 herdr 终端实例 ID 与创建时一致，则关闭 pane，并把最后 20 行终端输出
+  写入会话日志。用户在 pane 里另起了命令、或终端实例已不同（herdr 重启后 pane ID 复用）时一律保留。
 
 ## 服务重启与远程节点
 

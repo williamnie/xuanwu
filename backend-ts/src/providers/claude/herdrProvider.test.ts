@@ -12,14 +12,20 @@ import { HerdrRequestError, herdrSocket, inspectHerdr, shellQuote, type HerdrRpc
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string; agentGetErrors?: string[] } = {}) {
+function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: boolean; transcript?: string; agentGetErrors?: string[]; idleCloseMs?: number } = {}) {
   let session = "", settings = "", url = "", token = "", state = "idle";
+  // pane 里的前台进程：claude 运行中、退回裸 shell、或用户另起的命令。
+  let foreground: "claude" | "shell" | "other" = "claude";
+  let workspaces = 0;
   let hook: (event: string, data?: Record<string, unknown>) => Promise<any>;
   const calls: Array<{ method: string; params: Record<string, any> }> = [];
   const events: ProviderEvent[] = [];
   const rpc: HerdrRpc = async (method, params) => {
     calls.push({ method, params });
-    if (method === "workspace.create") return { root_pane: { pane_id: "w1:p1" } };
+    if (method === "workspace.create") { workspaces++; foreground = "claude"; return { root_pane: { pane_id: `w${workspaces}:p1`, terminal_id: `term_${workspaces}` } }; }
+    if (method === "pane.get") return { pane: { pane_id: params.pane_id, terminal_id: `term_${workspaces}` } };
+    if (method === "pane.process_info") return { process_info: { shell_pid: 10, foreground_process_group_id: foreground === "shell" ? 10 : 20 } };
+    if (method === "pane.read") return { read: { text: "Error: No conversation found" } };
     if (method === "pane.send_input") {
       const command = String(params.text);
       session = command.match(/'--(?:session-id|resume)' '([^']+)'/)![1];
@@ -28,12 +34,13 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
       url = config.match(/url = "([^"]+)"/)![1];
       token = config.match(/Authorization: Bearer ([^"]+)/)![1];
       // 模拟 claude --resume 立即退出：SessionStart 永不到达，只触发 SessionEnd。
-      if (opts.resumeExits && command.includes("'--resume'")) { setTimeout(() => void hook("SessionEnd"), 20); return { type: "ok" }; }
+      if (opts.resumeExits && command.includes("'--resume'")) { setTimeout(() => { foreground = "shell"; void hook("SessionEnd"); }, 20); return { type: "ok" }; }
       await hook("SessionStart");
       return { type: "ok" };
     }
     // 模拟 herdr 尚未扫描到刚启动的 claude 进程：按顺序先返回这些错误码。
     if (method === "agent.get" && opts.agentGetErrors?.length) throw new HerdrRequestError(method, opts.agentGetErrors.shift());
+    if (method === "agent.get" && foreground !== "claude") throw new HerdrRequestError(method, "agent_not_found");
     if (method === "agent.get") return { agent: { agent_status: state, agent_session: { value: session } } }; // 真实 herdr 0.9.5 不为 shell 启动的 claude 返回 interactive_ready
     if (method === "agent.list") return { agents: [] };
     if (method === "agent.prompt") { state = "working"; await hook("UserPromptSubmit"); }
@@ -45,6 +52,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
   };
   const provider = new ClaudeHerdrProvider({ command: "claude", cwd: process.cwd(), env: {}, mode: "herdr", authMode: "local-cli", timeoutMs }, {
     rpc, probe: () => ({ ready: true, version: "0.9.5", claude: "/usr/bin/claude", curl: Bun.which("curl")!, socket: "/fixture" }), pollMs: 5,
+    idleCloseMs: opts.idleCloseMs ?? 0, shellReapMs: 100,
     sessionInfo: async () => opts.history ? { cwd: process.cwd() } : undefined,
     eventSink: (event) => events.push(event)
   });
@@ -58,6 +66,7 @@ function fixture(timeoutMs = 2000, opts: { history?: boolean; resumeExits?: bool
     settings: () => settings,
     replaceOwner: () => { original = session; session = crypto.randomUUID(); },
     idle: () => { state = "idle"; },
+    exitClaude: (to: "shell" | "other") => { foreground = to; return hook("SessionEnd"); },
     finish: async () => { await hook("Stop", { last_assistant_message: "completed reply" }); state = "idle"; }
   };
 }
@@ -174,6 +183,47 @@ describe("Claude herdr native terminal", () => {
     await waitFor(() => f.provider.runtimeStatus().active_sessions === 0);
   });
 
+  test("idle terminal is closed after idleCloseMs and the next message resumes it", async () => {
+    const f = fixture(2000, { idleCloseMs: 40, history: true });
+    const created = await f.provider.createSession(f.input);
+    await f.finish();
+    await waitFor(() => f.calls.some((c) => c.method === "pane.close"));
+    expect(f.provider.runtimeStatus().active_sessions).toBe(0);
+    expect(existsSync(f.settings())).toBe(false);
+    await f.provider.sendSessionMessage({ ...f.input, sessionId: created.thread_id, prompt: "follow up" });
+    const launches = f.calls.filter((c) => c.method === "pane.send_input").map((c) => String(c.params.text));
+    expect(launches[1]).toContain(`'--resume' '${created.thread_id}'`);
+  });
+
+  test("a new turn before the idle deadline keeps the pane", async () => {
+    const f = fixture(2000, { idleCloseMs: 60 });
+    const created = await f.provider.createSession(f.input);
+    await f.finish();
+    await waitFor(() => f.events.some((e) => e.runEvent?.outcome === "succeeded"));
+    await Bun.sleep(30);
+    await f.provider.sendSessionMessage({ ...f.input, sessionId: created.thread_id, prompt: "follow up" });
+    await Bun.sleep(80);
+    expect(f.calls.some((c) => c.method === "pane.close")).toBe(false);
+    expect(f.provider.runtimeStatus().active_sessions).toBe(1);
+  });
+
+  test("Claude exit back to the bare shell closes the pane and keeps its last output", async () => {
+    const f = fixture();
+    await f.provider.createSession(f.input);
+    await f.exitClaude("shell");
+    await waitFor(() => f.calls.some((c) => c.method === "pane.close"));
+    expect(f.events.some((e) => e.type === "text" && String(e.text).includes("No conversation found"))).toBe(true);
+  });
+
+  test("Claude exit with another foreground command leaves the pane alone", async () => {
+    const f = fixture();
+    await f.provider.createSession(f.input);
+    await f.exitClaude("other");
+    await Bun.sleep(150);
+    expect(f.calls.some((c) => c.method === "pane.close")).toBe(false);
+    expect(f.provider.runtimeStatus().active_sessions).toBe(0);
+  });
+
   test("read-only denies writes and API control characters never reach terminal", async () => {
     const f = fixture();
     await expect(f.provider.createSession({ ...f.input, prompt: "hello\u001b[2J" })).rejects.toThrow("control characters");
@@ -229,6 +279,8 @@ describe("herdr configuration and dependency detection", () => {
     expect(launches[1]).toContain("'--session-id'");
     expect(launches[1]).not.toContain(id);
     expect(f.calls.find((c) => c.method === "agent.prompt")!.params.text).toBe("完整任务\n继续");
+    // 失败的 resume 留下的空 shell pane 被关闭，不再堆积。
+    expect(f.calls.filter((c) => c.method === "pane.close").map((c) => c.params.pane_id)).toEqual(["w1:p1"]);
     await f.finish();
     expect((await recovering).session?.sessionId).not.toBe(id);
   });
