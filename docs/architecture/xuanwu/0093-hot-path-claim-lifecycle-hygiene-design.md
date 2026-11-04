@@ -1213,3 +1213,7 @@ v3 已按两轮 review 收敛以下默认值；批准前本文保持 Proposed：
 - 对真实 live DB 记录 20 次 warm + 1 次 cold timing/bytes、100k fixture 绝对查询时间、`EXPLAIN QUERY PLAN` 与 `pragma quick_check`；
 - 记录 slow-Git + concurrent writer、Codex scan/persist counters 和受控 Release dry/tag evidence；
 - 完成上述证据后再由 reviewer 将本文状态改为 Accepted。本文没有授权或执行 live 数据删除、VACUUM、commit、push、deploy 或 release。
+
+### Issue #1024 后续契约修订
+
+本文关于 legacy `/api/issues` 无参全量返回的约束由 Issue #1024 的显式要求替代：默认 limit=100，保留数组响应，提供总数与下一页响应头以及 summary 视图。当前接口与调用方审计见 [Issue 列表接口](../../api-issues-list.md)。内部数据库查询语义不变。

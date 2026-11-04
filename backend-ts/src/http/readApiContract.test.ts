@@ -1,3 +1,4 @@
+import { createTestFixture } from "./readApi.testFixture.ts";
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../db/database.ts";
 import { AUTOMATION_API_AUTHORITY, registerAutomationRoutes } from "./work/automationApi.ts";
@@ -21,6 +22,37 @@ import { MEMORY_DIAGNOSTICS_CONTRACT } from "./pi/piMemoryDiagnostics.ts";
 import { COMMAND_CENTER_INBOX_CONTRACT } from "./work/commandCenterInbox.ts";
 
 describe("read API route contracts", () => {
+  const fixture = createTestFixture();
+  test("Issue lists default to bounded arrays with stable pages and optional summaries", async () => {
+    const { database, api } = await fixture.readApi();
+    const ids = Array.from({ length: 105 }, (_, index) => fixture.addIssue(database, `Issue ${index}`, "triage", {
+      description: "full description", source_session_id: "pagination"
+    }));
+    const first = await api.raw("/api/issues");
+    expect(first.headers.get("X-Total-Count")).toBe("105");
+    expect(first.headers.get("X-Next-Offset")).toBe("100");
+    const page = await first.json() as Array<Record<string, unknown>>;
+    expect(page).toHaveLength(100);
+    expect(page[0].description).toBe("full description");
+    const last = await api.raw("/api/issues?offset=100&view=summary");
+    expect(last.headers.get("X-Next-Offset")).toBe("");
+    const tail = await last.json() as Array<Record<string, unknown>>;
+    expect([...page, ...tail].map(item => item.id)).toEqual(ids);
+    expect(tail[0]).not.toHaveProperty("description");
+    expect(tail[0]).not.toHaveProperty("latest_run");
+    expect(tail[0]).not.toHaveProperty("dependency");
+    const filtered = await api.raw("/api/issues?projectId=demo&status=triage&sourceSessionId=codex:pagination&limit=3&offset=2&view=summary");
+    expect(filtered.headers.get("X-Total-Count")).toBe("105");
+    expect((await filtered.json() as Array<{id: number}>).map(item => item.id)).toEqual(ids.slice(2, 5));
+    const empty = await api.raw("/api/issues?status=done");
+    expect(empty.headers.get("X-Total-Count")).toBe("0");
+    expect(await empty.json()).toEqual([]);
+    expect((await api.raw("/api/issues?offset=999")).headers.get("X-Next-Offset")).toBe("");
+    for (const query of ["limit=101", "limit=0", "offset=-1", "view=unknown"]) {
+      expect((await api.raw(`/api/issues?${query}`)).status).toBe(400);
+    }
+    expect((await api.get(`/api/issues/${ids[0]}`)).body).toHaveProperty("description", "full description");
+  });
   test("rejects unsupported Work source filters before reading the database", async () => {
     const router = createRouter();
     registerWorkRoutes(router, { database: {} as RunnerDatabase });

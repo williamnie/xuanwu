@@ -6,10 +6,8 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { readIssueDecisionProjection } from "../domain/review/humanReview.ts";
 import type { createReadApiDomainHandlers } from "./readApiDomain.createReadApiDomainHandlers.ts";
 
-export type IssueListFilter = {
-  projectId: string;
-  sourceSessionId: string;
-  status: string;
+export type IssueListFilter = import("../db/repositories/issues.ts").IssueFilter & {
+  view?: "full" | "summary";
 };
 
 export type IssueMutationActor = {

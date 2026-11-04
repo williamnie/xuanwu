@@ -2,7 +2,7 @@ import { enqueueIssue, type IssueActionOptions } from "../db/repositories/issueA
 import { createIssueComment, type ListIssueEventsOptions } from "../db/repositories/issueEvents.ts";
 import { listAgentProfiles } from "../db/repositories/agentProfiles.ts";
 import { updateIssue } from "../db/repositories/issueUpdate.ts";
-import { getIssue, listIssueRuns, listIssues, type Issue } from "../db/repositories/issues.ts";
+import { getIssue, listIssueRuns, listIssues, countIssues, listIssueSummaries, type Issue } from "../db/repositories/issues.ts";
 import { getProject, listProjects, type Project, ProjectNotFoundError } from "../db/repositories/projects.ts";
 import { requestIssuePiAcceptance } from "../runner/piAcceptanceRequest.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -33,7 +33,10 @@ export function createReadApiDomainHandlers(context: ReadApiContext) {
         actionAndKickLoop(context, enqueueIssue, id, options, actor, "enqueue")
       ),
       events: (id: number, options: ListIssueEventsOptions) => listIssueEventsForApi(context.database, id, options),
-      list: (filter: IssueListFilter) => publicIssues(context, listIssues(context.database, filter)),
+      count: (filter: IssueListFilter) => countIssues(context.database, filter),
+      list: (filter: IssueListFilter) => filter.view === "summary"
+        ? listIssueSummaries(context.database, filter)
+        : publicIssues(context, listIssues(context.database, filter)),
       read: (id: number) => readIssue(context, id),
       requestHumanReview: (id: number, body: Record<string, unknown>, actor = OPERATOR_ACTOR) => (
         requestHumanReviewWithActor(context, id, body, actor)

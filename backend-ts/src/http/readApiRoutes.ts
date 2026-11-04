@@ -1,6 +1,6 @@
 import type { IssueActionOptions } from "../db/repositories/issueActions.ts";
 import type { ListIssueEventsOptions } from "../db/repositories/issueEvents.ts";
-import type { IssueFilter } from "../db/repositories/issues.ts";
+import type { IssueListFilter } from "./readApiDomain.model.ts";
 import { getProject, ProjectNotFoundError, type Project } from "../db/repositories/projects.ts";
 import { checkRemoteProjectPath, prepareRemoteProjectBody } from "../nodes/remoteProjects.ts";
 import { HttpError, json, parseJsonBody } from "./errors.ts";
@@ -75,7 +75,17 @@ async function remoteProjectBody(
 }
 
 function registerIssueCollectionRoutes(router: Router, handlers: ReadApiDomainHandlers, readHandlers = handlers): void {
-  router.get("/api/issues", (request) => json(readHandlers.issues.list(issueFilter(request))));
+  router.get("/api/issues", (request) => {
+    const filter = issueFilter(request);
+    const items = readHandlers.issues.list(filter);
+    const total = readHandlers.issues.count(filter);
+    const nextOffset = (filter.offset ?? 0) + items.length;
+    return json(items, { headers: {
+      "X-Total-Count": String(total),
+      "X-Next-Offset": nextOffset < total ? String(nextOffset) : "",
+      "Access-Control-Expose-Headers": "X-Total-Count, X-Next-Offset"
+    } });
+  });
   router.post("/api/issues", async (request) => {
     const body = await parseObjectBody(request);
     return writeResponse(() => handlers.issues.create(body), 201);
@@ -180,10 +190,13 @@ function writeResponse(write: () => unknown, status = 200): Response {
   }
 }
 
-function issueFilter(request: Request): IssueFilter {
+function issueFilter(request: Request): IssueListFilter {
   const params = new URL(request.url).searchParams;
+  const view = cleanParam(params.get("view")) || "full";
+  if (view !== "full" && view !== "summary") throw new HttpError(400, "view 必须是 full 或 summary");
   return {
-    limit: optionalPositiveIntegerParam(params, "limit", 100),
+    view,
+    limit: optionalPositiveIntegerParam(params, "limit", 100) ?? 100,
     offset: optionalNonNegativeIntegerParam(params, "offset"),
     projectId: cleanParam(params.get("projectId")),
     sourceSessionId: cleanParam(params.get("sourceSessionId") || params.get("source_session_id")),

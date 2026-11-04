@@ -252,3 +252,9 @@ xuanwu issue logs --addr "${XUANWU_ADDR:-127.0.0.1:3008}" --id <issue-id>
 ```
 
 Report completion only after the authoritative Issue status is `done`. If PI acceptance is still pending, report that pending state without changing the Issue to a made-up status. `pending_verification` is not a valid Issue status, and direct API writes of `failed` or `needs_user` are rejected because those decisions belong to PI. For an external operator observing a failure or human blocker, report the current status and evidence; do not force a lifecycle transition. Never substitute failure for a human requirement or success for missing verification.
+
+## Issue 列表分页
+
+`GET /api/issues` 默认最多返回 100 条，响应体仍是数组。可传 `limit=1..100` 与 `offset=0..`；按 `priority DESC, created_at ASC, id ASC` 排序。`X-Total-Count` 为筛选后的总数，`X-Next-Offset` 为下一页 offset，空字符串表示结束。需要全量时必须保留相同筛选逐页请求，不能把无参结果视为全量。
+
+列表查看优先使用 `GET /api/issues?view=summary&limit=100&offset=0`，按需加 `projectId`、`status`、`sourceSessionId`。summary 仅含 ID、项目、标题、状态、优先级、时间、来源会话、agent profile、尝试次数和评论数；不含 description、latest_run 或依赖详情。完整详情使用 `GET /api/issues/:id`。详见仓库 `docs/api-issues-list.md` 的遍历示例。

@@ -19,6 +19,14 @@ export function listIssues(db: RunnerDatabase, filter: IssueFilter = {}): Issue[
   return attachLatestRuns(db, rows.map(mapIssueRow));
 }
 
+/** Bounded HTTP list projection: avoid loading descriptions and hydrating runs. */
+export type IssueSummary = Pick<Issue, "id" | "project_id" | "title" | "status" | "priority" | "created_at" | "updated_at" | "source_session_id" | "agent_profile_id" | "attempt_count" | "comment_count">;
+
+export function listIssueSummaries(db: RunnerDatabase, filter: IssueFilter): IssueSummary[] {
+  const query = buildIssueListQuery(filter, "id, project_id, title, status, priority, created_at, updated_at, source_session_id, agent_profile_id, attempt_count, (select count(*) from issue_events where issue_id=issues.id and type='issue.comment') as comment_count");
+  return db.sqlite.query<IssueSummary, Array<number | string>>(query.sql).all(...query.args);
+}
+
 export function countIssues(db: RunnerDatabase, filter: IssueFilter = {}): number {
   const query = buildIssueWhere(filter);
   return db.sqlite.query<{ count: number }, Array<number | string>>(

@@ -11,12 +11,12 @@ import {
   mapIssueRunRow
 } from "./issuesModel.ts";
 
-export function buildIssueListQuery(filter: IssueFilter): { args: Array<number | string>; sql: string } {
+export function buildIssueListQuery(filter: IssueFilter, columns = ISSUE_COLUMNS): { args: Array<number | string>; sql: string } {
   const query = buildIssueWhere(filter);
   const pagination = issuePagination(filter);
   return {
     args: [...query.args, ...pagination.args],
-    sql: `select ${ISSUE_COLUMNS} from issues${query.where}${issueOrder(filter)}${pagination.sql}`
+    sql: `select ${columns} from issues${query.where}${issueOrder(filter)}${pagination.sql}`
   };
 }
 
@@ -77,7 +77,7 @@ function issueOrder(filter: IssueFilter): string {
   if (filter.sort === "updated_at") return ` order by updated_at ${direction}, id ${direction}`;
   if (filter.sort === "title") return ` order by title collate nocase ${direction}, id ${direction}`;
   if (filter.sort === "status") return ` order by status ${direction}, id ${direction}`;
-  return " order by priority desc, created_at asc";
+  return " order by priority desc, created_at asc, id asc";
 }
 
 function issuePagination(filter: IssueFilter): { args: number[]; sql: string } {
