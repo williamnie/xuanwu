@@ -45,7 +45,7 @@ describe("contact review policy boundaries", () => {
 
   test("capped notices wait for a brief, even after the next shift and with a legacy resume timestamp", async () => {
     const f = await setup(); configure(f, { daily_limit: 1 });
-    writeUserSchedule(f.db, { morning_brief: null, evening_brief: null, briefs: { replace_daily_digest: false } });
+    writeUserSchedule(f.db, { morning_brief: "08:45", evening_brief: null, briefs: { replace_daily_digest: false } });
     sendContactMessage(f.db, { kind: "pi_user_notice", text: "first", idempotencyKey: "first", now: ON_DUTY });
     const capped = sendContactMessage(f.db, { kind: "pi_user_notice", text: "second", idempotencyKey: "second", now: ON_DUTY });
     const project = ordinary(f, "project", ON_DUTY);
@@ -61,11 +61,11 @@ describe("contact review policy boundaries", () => {
     expect(getPiNotificationIntent(f.db, project.intent.id)?.state).toBe("aggregated");
   });
 
-  test("no workdays is an indefinite intentional hold, not an immediately due daily digest", async () => {
+  test("no workdays waits for next local day and does not enter the separate daily digest", async () => {
     const f = await setup(); configure(f);
     writeUserSchedule(f.db, { workdays: [], morning_brief: null, evening_brief: null, briefs: { replace_daily_digest: false } });
     const routed = ordinary(f, "no-shift", ON_DUTY);
-    expect(routed.intent).toMatchObject({ state: "aggregated", error: "off_duty", flush_after_at: "" });
+    expect(routed.intent).toMatchObject({ state: "aggregated", error: "off_duty", flush_after_at: SH("2026-11-03T00:00:00").toISOString() });
     f.db.sqlite.run("update pi_notification_intents set created_at=?", [OFF_DUTY.toISOString()]);
     expect(queueDailyNotificationDigests(f.db, { now: SH("2026-11-04T18:00:00") }).queued).toBe(0);
     expect(flushHeldContactIntents(f.db, { now: SH("2026-11-04T18:00:00") }).held).toBe(0);

@@ -227,17 +227,24 @@ export function registerMergesMessageBurstsCases(testScope: TestFixture) {
     expect(sent).toEqual([]);
     expect(readContactSettings(database).user_id).toBe("");
 
-    const first = message("如何绑定玄武", undefined, group);
+    const first = message("绑定玄武 怎么弄", undefined, group);
     await running;
     const outboxCount = tableCount(database, "sync_outbox");
     expect(await message(challenge.command, undefined, group)).toEqual({ replied: false, reason: "empty_agent_reply" });
-    expect(calls).toEqual(["如何绑定玄武"]);
+    expect(calls).toEqual(["绑定玄武 怎么弄"]);
     expect(steered).toEqual([]);
     expect(tableCount(database, "sync_outbox")).toBe(outboxCount);
     release();
     await first;
     expect(sent.map(item => item.text)).toEqual(["ordinary reply"]);
     expect(reactions).toHaveLength(1);
+    for (const [index, text] of ["绑定玄武 是什么", "如何绑定玄武"].entries()) {
+      expect(await message(text, undefined, index === 0 ? { id: 42, type: "private", senderID: 42 } : group))
+        .toMatchObject({ replied: true });
+    }
+    expect(calls).toEqual(["绑定玄武 怎么弄", "绑定玄武 是什么", "如何绑定玄武"]);
+    expect(sent.map(item => item.text)).toEqual(["ordinary reply", "ordinary reply", "ordinary reply"]);
+    expect(reactions).toHaveLength(3);
     expect(await message(challenge.command, undefined, { id: 42, type: "private", senderID: 42 })).toMatchObject({ replied: true });
     expect(readContactSettings(database).user_id).toBe("42");
     expect(sent.at(-1)!.text).toContain("身份绑定成功");

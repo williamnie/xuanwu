@@ -109,6 +109,10 @@ routes remain in place until you choose one. Receiving notifications does not gr
 authority: enable text approvals separately by returning the one-time binding command in the
 selected private chat. Cards and pending summaries share per-item, per-destination delivery
 deduplication, and queued messages are not reported as delivered.
+If no scheduled brief can run, capped notifications resume on the next local day under
+the current budget and any valid work schedule. A schedule with no workdays also uses this
+next-day fallback instead of holding notifications indefinitely. Questions such as “绑定玄武 是什么”
+remain normal chat; only a complete binding token is treated as a binding command.
 
 Xuanwu is evolving toward a provider-neutral, remotely operable control plane for always-on
 engineering work.

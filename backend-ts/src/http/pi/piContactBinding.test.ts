@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { beginContactBinding, CONTACT_BINDING_TTL_MS } from "../../pi/contact/contactBinding.ts";
+import { beginContactBinding, CONTACT_BINDING_TTL_MS, consumeContactBinding, isContactBindingCommand } from "../../pi/contact/contactBinding.ts";
 import { CONTACT_BINDING_KEY, contactRoute, isContactSender, readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
 import { handleContactCommand } from "./piContactCommands.ts";
 import { audits, MANAGED } from "./piInboxAutonomy.testFixture.ts";
@@ -89,13 +89,21 @@ describe("contact target and approval identity", () => {
     writeContactSettings(f.db, { channel: "telegram", chat_id: "42" });
     const challenge = beginContactBinding(f.db, ON_DUTY);
     const context = { ...f.context, now: () => ON_DUTY };
-    for (const text of ["绑定玄武", "绑定玄武 wrong-code", "绑定玄武 " + "0".repeat(32)]) {
+    for (const text of ["绑定玄武 " + "0".repeat(32), "  绑定玄武 " + "0".repeat(32) + "  "]) {
       const result = await handleContactCommand(context, { ...PRIVATE, text });
       expect(result.handled && result.reply).toContain("绑定未完成");
       expect(readContactSettings(f.db).user_id).toBe("");
     }
-    for (const text of ["如何绑定玄武", "请解释绑定玄武的步骤", "绑定玄武的方法是什么？", "普通聊天"]) {
-      expect(await handleContactCommand(context, { ...PRIVATE, text })).toEqual({ handled: false });
+    for (const text of [
+      "绑定玄武 是什么", "绑定玄武 怎么弄", "如何绑定玄武", "请解释绑定玄武的步骤", "绑定玄武的方法是什么？",
+      "普通聊天", "绑定玄武", "绑定玄武 wrong-code", "绑定玄武 " + "a".repeat(31), "绑定玄武 " + "a".repeat(33)
+    ]) {
+      expect(isContactBindingCommand(text)).toBe(false);
+      for (const patch of [{}, { chatType: "group" }, { chatID: "43", senderIDs: ["43"] }]) {
+        const input = { ...PRIVATE, text, ...patch };
+        expect(consumeContactBinding(f.db, input, ON_DUTY)).toBeNull();
+        expect(await handleContactCommand(context, input)).toEqual({ handled: false });
+      }
     }
     expect((await handleContactCommand(context, { ...PRIVATE, text: challenge.command })).handled).toBe(true);
     expect(readContactSettings(f.db).user_id).toBe("42");

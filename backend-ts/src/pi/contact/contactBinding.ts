@@ -14,7 +14,7 @@ const INVALID_REPLY = "绑定未完成：请在主联系会话的单聊中发送
 type BindingRecord = { channel: string; chat_id: string; digest: string; expires_at: string };
 
 export function isContactBindingCommand(text: string): boolean {
-  return /^绑定玄武(?:\s|$)/.test(cleanString(text));
+  return COMMAND.test(cleanString(text));
 }
 
 export function beginContactBinding(db: RunnerDatabase, now = new Date()): { command: string; expires_at: string } {

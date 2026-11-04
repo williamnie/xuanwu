@@ -7,8 +7,8 @@
  * - 值守（下班）：待决汇总、非紧急的 Pi 找你攒着（intent 决策 aggregate，`flush_after_at` = 下一个上班开始时间）；
  *   紧急照发；简报本身就是出口，照发。
  * - 每日上限：联系我渠道每天（用户时区自然日）最多 `daily_limit` 条，第 `daily_limit` 条附一句"今天先不发了"，
- *   之后的攒到下一份简报（intent 决策 aggregate，error `daily_cap_reached`）。简报不受上限约束。
- * - 下班转上班：仅真实送达快照内的成员算已告知；其余非超限内容发补充汇总，超限内容只进简报。
+ *   之后的攒到下一份简报；没有可运行简报时，次日重新检查预算和作息。简报不受上限约束。
+ * - 下班转上班：仅真实送达快照内的成员算已告知；其余值守内容发补充汇总；没有简报出口的超限内容由次日恢复阶段处理。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
@@ -34,7 +34,7 @@ export type ContactKind = typeof CONTACT_KINDS[number];
 export const HELD_CONTACT_KINDS: readonly string[] = ["pi_user_notice", "pending_digest"];
 export const VERBATIM = "verbatim";
 export const DAILY_CAP_ERROR = "daily_cap_reached";
-export const CAP_NOTICE = "（今天先不发了，后面的事攒到下一份简报。）";
+export const CAP_NOTICE = "（今天先不发了，后续消息会按通知设置汇总或在次日额度恢复后继续投递。）";
 const HELD_LIST_MAX = 10;
 
 export type ContactMessageInput = {
@@ -90,7 +90,8 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
       source_event_id: cleanString(input.sourceEventID), source_event_type: `contact.${input.kind}`,
       summary: redactSensitiveText(cleanString(input.summary) || text.split("\n", 1)[0]!.slice(0, 200)),
       target_channel: route.channel, target_chat_id: route.chatID,
-      payload_json: { ...(input.payload ?? {}), content: text, delivery_mode: VERBATIM, urgent: input.urgent === true },
+      payload_json: { ...(input.payload ?? {}), content: text, delivery_mode: VERBATIM, urgent: input.urgent === true,
+        ...(hold ? { owner_held_at: now.toISOString() } : {}) },
       decision: hold ? "aggregate" : "send_now", state: hold ? "aggregated" : "ready",
       error: hold?.reason || "",
       flush_after_at: hold?.until || "", ready_at: hold ? "" : now.toISOString()
@@ -115,9 +116,11 @@ export function deliverVerbatimIntent(db: RunnerDatabase, supplied: PiNotificati
       const failed = updatePiNotificationIntent(db, intent.id, { decision: "suppress", error: "verbatim_missing_content_or_target", state: "failed" });
       return { status: "duplicate" as const, intent: failed, outboxID: 0 };
     }
-    const hold = ownerNotificationHold(db, { kind: intent.kind, severity: intent.severity, channel: intent.target_channel, chatID: intent.target_chat_id, now });
+    const hold = ownerNotificationHold(db, { kind: intent.kind, severity: intent.severity, channel: intent.target_channel, chatID: intent.target_chat_id, now,
+      heldAt: cleanString(payload.owner_held_at) || intent.created_at });
     if (hold) {
-      const held = updatePiNotificationIntent(db, intent.id, { decision: "aggregate", state: "aggregated", flush_after_at: hold.until, error: hold.reason });
+      const held = updatePiNotificationIntent(db, intent.id, { decision: "aggregate", state: "aggregated", flush_after_at: hold.until, error: hold.reason,
+        payload_json: { ...payload, owner_held_at: payload.owner_held_at || now.toISOString() } });
       return { status: hold.reason === DAILY_CAP_ERROR ? "capped" as const : "held" as const, intent: held, outboxID: 0 };
     }
     const queued = queueNotificationOutbox(db, {
@@ -263,7 +266,7 @@ export type HeldFlushResult = { held: number; informed: number; sent: boolean };
 
 /**
  * 4.3 下班转上班：只补发未被真实送达快照覆盖的值守内容。
- * 超上限内容只进下一份简报；旧记录即便误带 flush_after_at 也不能在这里补发。
+ * 本函数不处理超限内容；它们由简报或无简报时的次日恢复阶段统一负责，避免双发。
  */
 export function flushHeldContactIntents(
   db: RunnerDatabase,

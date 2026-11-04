@@ -7,6 +7,7 @@ import { errorMessage } from "../../util/values.ts";
 import { runBriefSchedulerOnce, type BriefWriter } from "../briefs/briefs.ts";
 import { flushHeldContactIntents, reconcileContactDeliveries } from "./contactDelivery.ts";
 import { runPendingDigestOnce } from "./pendingDigest.ts";
+import { resumeDeferredOwnerNotifications } from "./deferredOwnerNotifications.ts";
 
 export type ContactCycleResult = { briefs: string[]; held_flushed: number; pending_digest: string; errors: string[] };
 
@@ -18,6 +19,9 @@ export async function runContactCycleOnce(
   try {
     reconcileContactDeliveries(db, now);
   } catch (error) { result.errors.push(`receipts: ${errorMessage(error)}`); }
+  try {
+    resumeDeferredOwnerNotifications(db, now);
+  } catch (error) { result.errors.push(`deferred_notifications: ${errorMessage(error)}`); }
   try {
     result.briefs = (await runBriefSchedulerOnce(db, { now, write: options.write })).sent;
   } catch (error) { result.errors.push(`briefs: ${errorMessage(error)}`); }

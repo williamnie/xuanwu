@@ -1,11 +1,24 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
-import { isOnDuty, nextWorkStart, readUserSchedule } from "../pi/contact/userSchedule.ts";
+import { isOnDuty, nextWorkStart, readUserSchedule, localDateKey, todayAt, type UserSchedule } from "../pi/contact/userSchedule.ts";
 import { zonedDayStart } from "../pi/actions/inboxAutonomySettings.ts";
 
 // 用户指定时刻、简报出口和确定性关键告警不是普通主动消息；也不占用 notify_user 的紧急次数。
 export function bypassOwnerPolicy(kind: string, severity = ""): boolean {
   return ["brief", "contact_test", "reminder_due", "guardian_alert", "guardian_alert_notification"].includes(kind) || severity === "urgent";
+}
+
+export function hasScheduledOwnerBrief(schedule: UserSchedule): boolean {
+  return schedule.workdays.length > 0 && (schedule.morning_brief !== null || schedule.evening_brief !== null);
+}
+
+export function isLaterOwnerDay(heldAt: string | undefined, now: Date, timezone: string): boolean {
+  return Boolean(heldAt && Number.isFinite(Date.parse(heldAt)) && localDateKey(new Date(heldAt), timezone) < localDateKey(now, timezone));
+}
+
+function nextOwnerDay(now: Date, timezone: string): string {
+  // 从本地零点跨到次日本地中午再取零点，避免夏令时日期只有 23 / 25 小时。
+  return todayAt(new Date(todayAt(now, timezone, "00:00").getTime() + 36 * 60 * 60_000), timezone, "00:00").toISOString();
 }
 
 /** 含在途预留，避免多个生产者同时耗用最后一个名额；unknown 保留名额，不当作已送达。 */
@@ -23,17 +36,21 @@ export function ownerNotificationCount(db: RunnerDatabase, now: Date): number {
 }
 
 export function ownerNotificationHold(db: RunnerDatabase, input: {
-  kind: string; severity?: string; channel: string; chatID?: string; now: Date; checkCap?: boolean;
+  kind: string; severity?: string; channel: string; chatID?: string; now: Date; checkCap?: boolean; heldAt?: string;
 }): { reason: string; until: string } | null {
   const settings = readContactSettings(db);
   if (!isContactRoute(settings, input) || bypassOwnerPolicy(input.kind, input.severity)) return null;
   const schedule = readUserSchedule(db);
   const pending = input.kind === "pending_digest" || input.kind === "pi_action_pending" || input.kind === "pi_needs_user";
   const holdOffDuty = pending ? schedule.off_duty.hold_pending_digest : schedule.off_duty.hold_notices;
-  // 超限内容只进入下一份简报；不能被下班恢复或普通日报提前释放。
+  // 有简报时汇总告知；没有自动出口则在次日重新按额度及有效作息检查。
   if (input.checkCap !== false && ownerNotificationCount(db, input.now) >= settings.daily_limit) {
-    return { reason: "daily_cap_reached", until: "" };
+    return { reason: "daily_cap_reached", until: hasScheduledOwnerBrief(schedule) ? "" : nextOwnerDay(input.now, schedule.timezone) };
   }
-  if (holdOffDuty && !isOnDuty(schedule, input.now)) return { reason: "off_duty", until: nextWorkStart(schedule, input.now) };
+  if (holdOffDuty && !isOnDuty(schedule, input.now)) {
+    const shift = nextWorkStart(schedule, input.now);
+    if (shift) return { reason: "off_duty", until: shift };
+    if (!isLaterOwnerDay(input.heldAt, input.now, schedule.timezone)) return { reason: "off_duty", until: nextOwnerDay(input.now, schedule.timezone) };
+  }
   return null;
 }

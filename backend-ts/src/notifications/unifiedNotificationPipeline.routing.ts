@@ -138,7 +138,12 @@ function routeOneLocked(db: RunnerDatabase, input: ReturnType<typeof normalizeIn
     idempotency_key: key,
     issue_id: input.issueID,
     kind: input.kind,
-    payload_json: payloadWithDeepLink({ ...input.payload, ...(subjects.length ? { notification_subjects: subjects } : {}) }, input.deepLink),
+    payload_json: payloadWithDeepLink({ ...input.payload, ...(subjects.length ? { notification_subjects: subjects } : {}),
+      ...(ownerHold ? { owner_held_at: input.now.toISOString(),
+        ...(input.payload.delivery_mode === "verbatim" ? {} : { agent_communication: {
+          content_seed: input.content, notification_id: input.notificationID || key, notification_type: input.notificationType,
+          approval_action_id: input.approvalActionID, route
+        } }) } : {}) }, input.deepLink),
     preference_id: preference.preferenceID,
     project_id: input.projectID,
     ready_at: decision === "send_now" ? input.now.toISOString() : "",

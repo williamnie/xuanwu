@@ -250,18 +250,26 @@ describe("Feishu agent bridge contact commands (TD-6 3.4)", () => {
     expect(sent).toEqual([]);
     expect(readContactSettings(database).user_id).toBe("");
 
-    const first = bridge.handle(normalizeEvent("如何绑定玄武", "om_ordinary_question", config, database));
+    const first = bridge.handle(normalizeEvent("绑定玄武 是什么", "om_ordinary_question", config, database));
     await running;
     const count = database.sqlite.query<{ n: number }, []>("select count(*) n from sync_outbox").get()!.n;
     expect(await bridge.handle(normalizeEvent(challenge.command, "om_binding_during_turn", config, database)))
       .toEqual({ replied: false, reason: "empty_agent_reply" });
     expect(steered).toEqual([]);
-    expect(calls).toEqual(["如何绑定玄武"]);
+    expect(calls).toEqual(["绑定玄武 是什么"]);
     expect(database.sqlite.query<{ n: number }, []>("select count(*) n from sync_outbox").get()!.n).toBe(count);
     release();
     await first;
     expect(sent).toEqual(["ordinary reply"]);
     expect(reactions).toEqual(["om_ordinary_question"]);
+    for (const [index, text] of ["绑定玄武 怎么弄", "如何绑定玄武"].entries()) {
+      expect(await bridge.handle(normalizeEvent(text, `om_binding_question_${index}`, config, database,
+        index === 0 ? { chat_id: "oc_owner", chat_type: "p2p" } : { chat_id: "oc_group", chat_type: "group" })))
+        .toMatchObject({ replied: true });
+    }
+    expect(calls).toEqual(["绑定玄武 是什么", "绑定玄武 怎么弄", "如何绑定玄武"]);
+    expect(sent).toEqual(["ordinary reply", "ordinary reply", "ordinary reply"]);
+    expect(reactions).toEqual(["om_ordinary_question", "om_binding_question_0", "om_binding_question_1"]);
     expect(await bridge.handle(normalizeEvent(challenge.command, "om_binding_owner", config, database, { chat_id: "oc_owner", chat_type: "p2p" })))
       .toMatchObject({ replied: true });
     expect(readContactSettings(database).user_id).toBe("ou_open_1");

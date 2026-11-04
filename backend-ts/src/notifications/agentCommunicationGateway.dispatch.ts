@@ -9,6 +9,7 @@ import { boundedLimit, communicationGroups, emptyResult, markSuppressed, fallbac
 import { decideAgentCommunicationWithRuntime, validateDecision } from "./agentCommunicationGateway.decision.ts";
 import { recordNonActionableQuestionObservation, queueAgentMessage, classifyAgentCommunicationFailure, queueAgentFailureFallback } from "./agentCommunicationGateway.delivery.ts";
 import { ownerNotificationHold, bypassOwnerPolicy } from "./ownerNotificationPolicy.ts";
+import { notificationPayload } from "./notificationSubjects.ts";
 
 /**
  * All normal user-visible notification intents stop here before outbox write.
@@ -72,11 +73,13 @@ export async function processGroup(
       const first = active[0]!;
       const exempt = active.some(intent => bypassOwnerPolicy(intent.kind, intent.severity));
       const hold = exempt ? null : ownerNotificationHold(db, {
-        kind: first.kind, severity: first.severity, channel: first.target_channel, chatID: first.target_chat_id, now
+        kind: first.kind, severity: first.severity, channel: first.target_channel, chatID: first.target_chat_id, now,
+        heldAt: String(notificationPayload(first).owner_held_at || first.created_at)
       });
       if (hold) {
         for (const intent of active) updatePiNotificationIntent(db, intent.id, {
-          state: "aggregated", decision: "aggregate", error: hold.reason, flush_after_at: hold.until
+          state: "aggregated", decision: "aggregate", error: hold.reason, flush_after_at: hold.until,
+          payload_json: { ...notificationPayload(intent), owner_held_at: notificationPayload(intent).owner_held_at || now.toISOString() }
         });
         return false;
       }
