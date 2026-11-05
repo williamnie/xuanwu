@@ -207,7 +207,7 @@ export default function App() {
             ) : currentPage === 'analytics' ? (
               <Analytics />
             ) : currentPage === 'messages' ? <Messages navigateTo={navigateTo} /> : currentPage === 'assistant' ? (
-              <Assistant initialSection={settingsSection || 'memory'} navigateTo={navigateTo} onSectionChange={navigateToAssistantSection} />
+              <Assistant initialSection={settingsSection || 'projects'} navigateTo={navigateTo} onSectionChange={navigateToAssistantSection} />
             ) : currentPage === 'tasks' ? (
               <WorkBoard
                 filterProject={filterProject}

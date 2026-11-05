@@ -139,7 +139,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       : '';
     const targetSettingsSection = resolvedPage === 'settings'
       ? String(navigationOptions?.settingsSection || 'preferences').trim()
-      : resolvedPage === 'assistant' ? String(navigationOptions?.settingsSection || 'memory').trim() : '';
+      : resolvedPage === 'assistant' ? String(navigationOptions?.settingsSection || 'projects').trim() : '';
     const targetRoute = {
       currentPage: resolvedPage,
       filterProject: String(navigationOptions?.project || '').trim(),

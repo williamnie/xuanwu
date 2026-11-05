@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ProjectProfilesView } from './ProjectProfilesPanel.jsx';
-import { fieldStatus, inputToValue, pendingCount, valueLines, valueToInput } from './projectProfileModel.js';
+import { CirclePeopleView } from '../circle/CirclePeoplePanel.jsx';
+import { CircleProjectsView } from '../circle/CircleProjectsPanel.jsx';
+import { batchLine, introOf, personLine } from '../circle/circleModel.js';
+import { fieldStatus, inputToValue, valueLines, valueToInput } from './projectProfileModel.js';
 import { ASSISTANT_SECTIONS } from './assistantNavigation.js';
 
-// TD-10：项目名片页面。全部为构造数据。
+// TD-10 名片与圈子（personal-agent-experience 5.3）。全部为构造数据。
 const field = (value, extra = {}) => ({ value, origin: 'inferred', confirmed: false, confidence: 'medium', evidence: [], suggestion: null, updated_at: '', ...extra });
 const PROFILE = {
   revision: 2, drafted_at: '2026-11-05T08:00:00.000Z', draft_model: 'fake/model', draft_notes: [],
@@ -17,14 +19,26 @@ const PROFILE = {
   },
 };
 
-test('profile page shows status, evidence and suggestions; only the draft button is primary', () => {
-  const html = renderToStaticMarkup(<ProjectProfilesView currentId="web" profile={PROFILE} projects={[{ id: 'web', name: 'web' }]} repos={[{ name: 'other', path: '/x/other', candidates: 3 }]} />);
-  for (const text of ['你写的', '推断', '已确认', '依据', 'README.md', 'Pi 建议改为：官网与落地页前端', '采用建议', '没问题', '让 Pi 重新起草', 'dev · https://dev.acme.test · ./deploy.sh dev', '甲（落地页）', 'other', '3 条记忆']) {
+test('circle project reads like an intro: guessed parts are marked, one ask at the bottom, one primary for the batch', () => {
+  const project = { project_id: 'web', name: 'web', local: true, drafted_at: PROFILE.drafted_at, fields: PROFILE.fields, guessed: ['aliases', 'environments', 'people'], suggestions: ['summary'], recent: [{ id: 7, title: '修导出', status: 'done' }], chats: 1 };
+  const html = renderToStaticMarkup(<CircleProjectsView currentId="web" onSelect={() => {}} state={{ loading: false, projects: [project], needing: 2, batch: null, error: '' }} />);
+  for (const text of ['还有 2 个项目没有介绍', '一次写好', '官网前端', '大家叫它', 'circle-guess', 'dev · https://dev.acme.test · ./deploy.sh dev', '甲（落地页）',
+    '#7 修导出（完成）', 'Pi 建议把「简介」改成：官网与落地页前端', '有 3 处是我猜的', '都对', '有不对的，改一下', '让我重新整理一遍']) {
     expect(html).toContain(text);
   }
   expect(html.match(/btn-primary/g)).toHaveLength(1);
-  expect(pendingCount(PROFILE)).toBe(4);
-  expect(ASSISTANT_SECTIONS.map(section => section.id)).toContain('projects');
+  expect(introOf(project).rows.map(row => row.id)).toEqual(['aliases', 'environments', 'people', 'repo_url']);
+  expect(batchLine({ running: true, done: 1, total: 3 }, 0)).toBe('正在给项目写介绍（1 / 3）…');
+  expect(ASSISTANT_SECTIONS.map(section => section.id)).toEqual(['projects', 'people', 'memory', 'import', 'triage', 'soul', 'autonomy']);
+});
+
+test('circle people: what Pi remembers, guesses can be confirmed', () => {
+  const html = renderToStaticMarkup(<CirclePeopleView state={{ loading: false, error: '', people: [{
+    source: 'dingtalk', person_key: 'u1', name: '甲', tier_override: 'context_only', chats: 2, messages: 5, last_at: '',
+    memories: [{ id: 'm1', content: '甲负责落地页', confirmed: false }], projects: [{ project_id: 'web', name: 'web', role: '落地页' }],
+  }] }} />);
+  for (const text of ['甲', 'dingtalk · 2 个会话 · 5 条消息', '在 web（落地页）', '你定的规则：只当背景看', '甲负责落地页', '对', '不对']) expect(html).toContain(text);
+  expect(personLine({ source: 'feishu', chats: 0, messages: 0 })).toBe('feishu');
 });
 
 test('edit text round-trips for each field kind', () => {

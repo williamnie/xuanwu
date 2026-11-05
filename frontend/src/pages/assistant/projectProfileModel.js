@@ -9,8 +9,6 @@ export const PROFILE_FIELDS = [
   { id: 'notes', label: '注意事项', kind: 'text', hint: '派活时值得知道的' },
 ];
 
-export const CONFIDENCE_LABELS = { high: '把握高', medium: '把握中', low: '把握低' };
-
 export function fieldStatus(state) {
   if (!state || isEmpty(state.value)) return { label: '空', tone: 'muted' };
   if (state.confirmed) return { label: state.origin === 'user' ? '你写的' : '已确认', tone: 'success' };
@@ -42,17 +40,4 @@ export function inputToValue(kind, text) {
   const cells = line => line.split('|').map(cell => cell.trim());
   if (kind === 'environments') return lines.map(line => { const [name = '', url = '', deploy = ''] = cells(line); return { name, url, deploy }; }).filter(env => env.name);
   return lines.map(line => { const [name = '', role = ''] = cells(line); return { name, role }; }).filter(person => person.name);
-}
-
-export function evidenceText(evidence) {
-  return (evidence || []).map(item => item.label).filter(Boolean).join('、');
-}
-
-/** 需要你看一眼的字段数：推断未确认 + 有待处理建议。 */
-export function pendingCount(profile) {
-  const fields = profile?.fields || {};
-  return PROFILE_FIELDS.filter(({ id }) => {
-    const state = fields[id];
-    return state && ((!state.confirmed && !isEmpty(state.value)) || state.suggestion);
-  }).length;
 }
