@@ -19,5 +19,7 @@ export const inboxItemsApi = {
   // 放开提示：以后自动 / 不用了。
   // 顶部汇报与"我替你处理了"（只读）。
   digest: () => request('/api/pi/inbox/digest'),
+  // 你的回复说明办完了、Pi 关掉的那几件：撤销。
+  undoClosed: undoId => post('/api/pi/inbox/closed/undo', { undo_id: undoId }),
   respondSuggestion: (ruleId, accept) => post(`/api/pi/autonomy/rules/${encodeURIComponent(ruleId)}/suggestion`, { accept }),
 };

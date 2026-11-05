@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import EngineeringCard from './EngineeringCard.jsx';
-import { digestSentence, engineeringView, handledCount, handledLine } from './engineeringCardModel.js';
+import { closedLine, digestSentence, engineeringView, handledCount, handledLine } from './engineeringCardModel.js';
 
 // personal-agent-experience 5.1：工程活卡片与顶部汇报。全部为构造数据。
 const INBOX = {
@@ -30,4 +30,9 @@ test('digest sentence and the handled-for-you line', () => {
   expect(digestSentence({ ...digest, new_messages: 0, triaging: 0 }, 0)).toBe('最近 24 小时没有新消息，没有需要你决定的事。');
   expect(handledLine(digest)).toBe('12 条闲聊没管 · 1 件自动做了（含建好的 issue） · 2 件你已经回过了，草稿我收起来了');
   expect(handledCount(digest)).toBe(15);
+});
+
+test('closed because you said it was done: listed with the reason', () => {
+  expect(handledLine({ handled: { closed_by_reply: 2 } })).toBe('2 件你说办完了，我关掉了');
+  expect(closedLine({ why: '你说"部署好了"', items: [{ title: '把页面部署到 dev' }] })).toBe('把页面部署到 dev（你说"部署好了"）');
 });

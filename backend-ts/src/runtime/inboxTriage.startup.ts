@@ -6,6 +6,9 @@ import { createInboxScheduler } from "../pi/inbox/inboxScheduler.ts";
 import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triageModel.ts";
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
+import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
+
+const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number
@@ -17,8 +20,22 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")
   });
   scheduler.start(options.intervalMs);
+  // 你回过之后，看看会话里开着的待办 / 工程活是不是已经办完（personal-agent-experience 5.1）。
+  const model = options.model ?? createPiTriageModel(db);
+  const available = options.modelAvailable ?? (() => piTriageModelConfigured(db));
+  const reviewAbort = new AbortController();
+  let reviewing: Promise<unknown> | null = null;
+  const reviewTimer = setInterval(() => {
+    if (reviewing || !available() || !autoTriageEnabled(db)) return;
+    reviewing = reviewSelfReplies(db, model, new Date(), reviewAbort.signal)
+      .catch((error) => console.warn("[inbox] self-reply review failed:", error instanceof Error ? error.message : error))
+      .finally(() => { reviewing = null; });
+  }, SELF_REPLY_REVIEW_INTERVAL_MS);
   return async () => {
+    clearInterval(reviewTimer);
+    reviewAbort.abort();
     scheduler.stop();
     await scheduler.idle();
+    await reviewing;
   };
 }

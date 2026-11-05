@@ -56,7 +56,7 @@ function sinceLabel(windowStart) {
 
 export function handledCount(digest) {
   const handled = digest?.handled || {};
-  return (handled.ignored || 0) + (handled.remembered || 0) + (handled.auto_done || 0) + (handled.replied_by_you || 0);
+  return (handled.ignored || 0) + (handled.remembered || 0) + (handled.auto_done || 0) + (handled.replied_by_you || 0) + (handled.closed_by_reply || 0);
 }
 
 /** "我替你处理了"折叠行。 */
@@ -66,6 +66,13 @@ export function handledLine(digest) {
     handled.ignored ? `${handled.ignored} 条闲聊没管` : '',
     handled.auto_done ? `${handled.auto_done} 件自动做了（含建好的 issue）` : '',
     handled.replied_by_you ? `${handled.replied_by_you} 件你已经回过了，草稿我收起来了` : '',
+    handled.closed_by_reply ? `${handled.closed_by_reply} 件你说办完了，我关掉了` : '',
     handled.remembered ? `记住了 ${handled.remembered} 件事` : '',
   ].filter(Boolean).join(' · ');
+}
+
+/** 关掉的那一次怎么说："把页面部署到 dev（你说"部署好了"）"。 */
+export function closedLine(record) {
+  const titles = (record?.items || []).map(item => item.title).filter(Boolean).join('、');
+  return record?.why ? `${titles}（${record.why}）` : titles;
 }

@@ -6,6 +6,7 @@ import { setInboxPersonTier } from "../../db/repositories/inbox/inboxPeople.ts";
 import { deletePiMemoryItem, getPiMemoryItem } from "../../db/repositories/pi.ts";
 import { createPiActionEvent, listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { cleanString } from "../../util/values.ts";
+import { reopenChatItems } from "../inbox/replyClose.ts";
 import { TELL_EVENT, TellError, type TellChange } from "./tellPi.ts";
 
 export const TELL_UNDONE_EVENT = "tell.undone";
@@ -28,6 +29,8 @@ export function undoTell(db: RunnerDatabase, undoId: unknown, actor: string, now
         db.sqlite.run("update issues set project_id=?, updated_at=? where id=? and status='triage' and project_id=?",
           [issue.before, now.toISOString(), issue.id, change.after]);
       }
+    } else if (change.kind === "closed") {
+      reopenChatItems(db, change.closed_id, actor, now);
     } else {
       setInboxPersonTier(db, change.source, change.person_key, change.before as never, now);
     }

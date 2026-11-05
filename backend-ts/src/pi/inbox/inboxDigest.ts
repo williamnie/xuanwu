@@ -5,6 +5,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { INBOX_AUTONOMY_AUTO_EXECUTED_EVENT } from "../actions/inboxAutonomy.ts";
 import { briefWindowStart } from "../briefs/briefFacts.ts";
+import { recentClosures, type ClosedRecord } from "./replyClose.ts";
 import { SELF_REPLY_ACTOR } from "./selfReplySupersede.ts";
 
 export type InboxDigest = {
@@ -22,12 +23,17 @@ export type InboxDigest = {
     auto_done: number;
     /** 你自己回过了，草稿作废 */
     replied_by_you: number;
+    /** 你的回复说明办完了，Pi 关掉的待办 / 工程活（可撤销） */
+    closed_by_reply: number;
   };
+  /** 最近关掉的那几次，带撤销 id */
+  closed: ClosedRecord[];
 };
 
 export function inboxDigest(db: RunnerDatabase, now = new Date()): InboxDigest {
   const from = briefWindowStart(db, now);
   const to = now.toISOString();
+  const closures = recentClosures(db, from);
   const conclusions = (conclusion: string) => count(db, `select count(*) as n from inbox_decisions where conclusion=?
     and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)`, conclusion, from, to);
   return {
@@ -43,8 +49,10 @@ export function inboxDigest(db: RunnerDatabase, now = new Date()): InboxDigest {
       auto_done: count(db, `select count(*) as n from pi_action_events where event_type=?
         and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)`, INBOX_AUTONOMY_AUTO_EXECUTED_EVENT, from, to),
       replied_by_you: count(db, `select count(*) as n from pi_action_events where actor=? and event_type='inbox.draft_superseded_by_self_reply'
-        and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)`, SELF_REPLY_ACTOR, from, to)
-    }
+        and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)`, SELF_REPLY_ACTOR, from, to),
+      closed_by_reply: closures.reduce((sum, record) => sum + record.items.length, 0)
+    },
+    closed: closures
   };
 }
 

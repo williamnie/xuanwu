@@ -34,3 +34,5 @@
 .inbox-digest-sentence { color: var(--text-primary); font-size: var(--text-base); line-height: 1.6; margin: 0; }
 .inbox-digest-handled summary { color: var(--text-secondary); cursor: pointer; font-size: var(--text-sm); }
 .inbox-digest-handled .ds-mono-label { margin-right: var(--space-2); }
+.inbox-digest-closed { color: var(--text-secondary); font-size: var(--text-sm); margin: var(--space-1-5) 0 0; }
+.inbox-digest-closed .messages-link { background: transparent; border: 0; color: var(--primary); cursor: pointer; font-size: inherit; padding: 0; }
