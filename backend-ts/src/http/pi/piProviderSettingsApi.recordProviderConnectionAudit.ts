@@ -9,6 +9,8 @@ import type { PiProviderSettingsContext, ProviderConnectionResult, ProviderConfi
 import { listProviderSettings, providerCatalog, upsertProviderSettings, providerID, parseObjectBody, auditBaseUrl } from "./piProviderSettingsApi.upsertProviderSettings.ts";
 import { deleteProviderSettings, oauthModelDiscoveryResult, probeApiKeyProvider } from "./piProviderSettingsApi.probeApiKeyProvider.ts";
 import { readModelsConfig, modelsPath, PROVIDER_PRESETS } from "./piProviderSettingsApi.normalizeModelsConfig.ts";
+import { callOAuthModelWithRuntime, modelToCall } from "./piProviderModelCall.ts";
+import { selectedCredentialSource } from "../../pi/runtime/piModelRuntime.ts";
 
 export function registerPiProviderSettingsRoutes(
   router: Router,
@@ -40,7 +42,7 @@ export async function testProviderConnection(
   const config = await readModelsConfig(modelsPath(context.database));
   const current = config.providers[id] ?? {};
   const preset = PROVIDER_PRESETS.find((item) => item.id === id);
-  const result = await discoverProviderModels(context, id, body, current, preset);
+  const result = await discoverProviderModels(context, id, body, current, preset, modelToCall(body));
   recordProviderConnectionAudit(context.database, id, body, current, preset, result, Date.now() - startedAt);
   return result;
 }
@@ -50,7 +52,9 @@ export async function discoverProviderModels(
   id: string,
   body: Record<string, unknown>,
   current?: ProviderConfig,
-  preset?: ProviderPreset
+  preset?: ProviderPreset,
+  /** "测试连接"时要真的调一次的模型；只列模型时为空 */
+  callModelId = ""
 ): Promise<ProviderConnectionResult> {
   let source: CredentialSource | undefined;
   try { if (body.credential_source !== undefined) source = credentialSource(body.credential_source); }
@@ -64,9 +68,22 @@ export async function discoverProviderModels(
   const activePreset = preset ?? PROVIDER_PRESETS.find((item) => item.id === id);
   // 预设标为 OAuth 的（Codex），或网页声明这是订阅登录连接（TD-8：任意支持 OAuth 的 SDK provider）。
   if ((activePreset?.auth ?? "api_key") === "oauth" || body.auth === "oauth") {
-    return await oauthModelDiscoveryResult(context, id, source);
+    const discovered = await oauthModelDiscoveryResult(context, id, source);
+    return discovered.ok && callModelId ? await withOAuthModelCall(context, id, source, callModelId, discovered) : discovered;
   }
-  return await probeApiKeyProvider(id, body, activeCurrent, activePreset, context.secrets!);
+  return await probeApiKeyProvider(id, body, activeCurrent, activePreset, context.secrets!, callModelId);
+}
+
+/** 订阅登录：用已保存的连接方式调一次模型。网页选的连接方式还没保存时没法按它调，只报目录并说明。 */
+async function withOAuthModelCall(
+  context: PiProviderSettingsContext, id: string, source: CredentialSource | undefined, modelId: string, discovered: ProviderConnectionResult
+): Promise<ProviderConnectionResult> {
+  if (source !== undefined && source !== selectedCredentialSource(context.database)) {
+    return { ...discovered, message: `${discovered.message}；保存后会再实际调用一次 ${modelId} 确认` };
+  }
+  const call = await (context.oauthModelCall ?? callOAuthModelWithRuntime)(context.database, id, modelId);
+  if (!call.ok) return { ...discovered, ok: false, status: "failed", error: call.error, message: `能登录，但模型 ${modelId} 调不通：${call.message}` };
+  return { ...discovered, message: `连接成功，${modelId} 回复正常（共 ${discovered.models.length} 个模型可选）`, model_call: { model: modelId, latency_ms: call.latency_ms } };
 }
 
 export function recordProviderConnectionAudit(

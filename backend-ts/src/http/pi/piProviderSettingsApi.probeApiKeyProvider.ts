@@ -12,6 +12,7 @@ import { cleanString, isRecord } from "../../util/values.ts";
 import type { PiProviderSettingsContext, ProviderConnectionResult, ProviderConfig, ProviderPreset } from "./piProviderSettingsApi.model.ts";
 import { modelsPath, readModelsConfig } from "./piProviderSettingsApi.normalizeModelsConfig.ts";
 import { writeModelsConfig, providerSecretName } from "./piProviderSettingsApi.upsertProviderSettings.ts";
+import { callApiKeyModel } from "./piProviderModelCall.ts";
 
 export async function deleteProviderSettings(context: PiProviderSettingsContext, id: string) {
   const supervisor = getPiSupervisor(context.database);
@@ -114,7 +115,9 @@ export async function probeApiKeyProvider(
   body: Record<string, unknown>,
   current: ProviderConfig,
   preset: ProviderPreset | undefined,
-  secrets: SecretService
+  secrets: SecretService,
+  /** 给了就在列出模型后真的调用一次这个模型（"测试连接"）；模型发现接口不传 */
+  callModelId = ""
 ): Promise<ProviderConnectionResult> {
   const api = cleanString(body.api) || current.api || preset?.api || "";
   const submittedKey = cleanString(body.api_key) || cleanString(body.apiKey);
@@ -159,11 +162,14 @@ export async function probeApiKeyProvider(
     }
     const models = await discoveredModelIDs(response);
     if (models.length === 0) return failure("model_list_empty", "Provider model API 未返回可用模型", response.status);
+    const call = callModelId ? await callApiKeyModel(api, baseUrl, apiKey, callModelId) : null;
+    if (call && !call.ok) return { ...failure(call.error, `能连上服务，但模型 ${callModelId} 调不通：${call.message}`, response.status), models };
     return {
       auth: "api_key",
       checked_at: new Date().toISOString(),
       http_status: response.status,
-      message: models.length > 0 ? `连接成功，发现 ${models.length} 个模型` : "连接成功",
+      message: call?.ok ? `连接成功，${callModelId} 回复正常（共 ${models.length} 个模型可选）` : `连接成功，发现 ${models.length} 个模型`,
+      ...(call?.ok ? { model_call: { model: callModelId, latency_ms: call.latency_ms } } : {}),
       models,
       ok: true,
       provider_id: id,

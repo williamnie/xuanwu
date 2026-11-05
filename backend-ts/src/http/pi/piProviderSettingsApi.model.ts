@@ -2,12 +2,15 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { type PiOpenAICodexModelDiscovery } from "./piOAuthApi.ts";
 import type { PiOAuthRuntimeFactory } from "./piOAuthApi.model.ts";
 import { type SecretService } from "../../security/secrets/service.ts";
+import type { OAuthModelCall } from "./piProviderModelCall.ts";
 
 export type PiProviderSettingsContext = {
   database: RunnerDatabase;
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
   piOAuthRuntime?: PiOAuthRuntimeFactory;
   secrets?: SecretService;
+  /** "测试连接"时订阅登录 provider 的真实调用；测试注入替身 */
+  oauthModelCall?: OAuthModelCall;
 };
 
 export type ModelsConfig = { providers: Record<string, ProviderConfig> };
@@ -74,4 +77,6 @@ export type ProviderConnectionResult = {
   ok: boolean;
   provider_id: string;
   status: "connected" | "failed";
+  /** 真的调用了一次选中的模型且成功 */
+  model_call?: { model: string; latency_ms: number };
 };
