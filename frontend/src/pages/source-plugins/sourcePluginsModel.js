@@ -21,6 +21,8 @@ const HEALTH_VIEWS = {
 const FAIL_REASONS = {
   circuit_open: '1 小时内重启次数过多，已熔断',
   auth_required: '未登录或登录已失效',
+  self_id_missing: '还没设置"你是谁"：你自己发的消息会被当成别人发的，去设置里选一下',
+  settings_missing: '有必填设置没填',
   requires_missing: '依赖程序缺失',
   plugin_missing: '插件文件已不在目录里',
   start_failed: '启动失败',
@@ -64,6 +66,8 @@ export function pluginIssue(plugin, checks = null) {
   if (missing.length > 0) return `缺少依赖：${missing.join('、')}`;
   if (checks?.auth?.status === 'unauthorized') return '未登录';
   const reason = plugin.health?.reason || '';
+  // 进程正常但必填设置没填（典型是本人 ID）：也要在列表上说出来，不然只看到"降级"。
+  if (reason === 'self_id_missing' || reason === 'settings_missing') return FAIL_REASONS[reason];
   if (plugin.health?.state === 'failed' && reason) {
     if (reason === 'requires_missing') return plugin.health.last_error || FAIL_REASONS.requires_missing;
     return FAIL_REASONS[reason] || reason;
@@ -227,4 +231,11 @@ export function replacePlugin(plugins, next) {
   return plugins.some(plugin => plugin.id === next.id)
     ? plugins.map(plugin => plugin.id === next.id ? next : plugin)
     : [...plugins, next];
+}
+
+/** 选中一个本人候选后的字段值：text 直接替换，list 追加（不重复）。 */
+export function selfIdValue(setting, value, key) {
+  if (setting.type !== 'list') return key;
+  const current = Array.isArray(value) ? value : [];
+  return current.includes(key) ? current : [...current, key];
 }

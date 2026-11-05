@@ -89,3 +89,8 @@ test('gap notices and plugin replacement', () => {
   expect(replacePlugin([{ id: 'a', v: 1 }], { id: 'a', v: 2 })).toEqual([{ id: 'a', v: 2 }]);
   expect(replacePlugin([{ id: 'a' }], { id: 'b' })).toEqual([{ id: 'a' }, { id: 'b' }]);
 });
+
+test('self id missing is spelled out in the plugin list', () => {
+  const plugin = { installed: true, health: { state: 'degraded', reason: 'self_id_missing' } };
+  expect(pluginIssue(plugin)).toContain('你是谁');
+});

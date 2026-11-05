@@ -5,6 +5,7 @@ import {
   needsLogin, originView, personTitle, pluginIssue, ruleScopeText, ruleTitle, secretPlaceholder, settingLabel,
   textToList, toggleMultiValue, versionLabel,
 } from './sourcePluginsModel.js';
+import SelfIdPicker from './SelfIdPicker.jsx';
 
 // TD-5 4.2：插件详情（放在 IntegrationSettingsDrawer 里）。四个 Tab：概览 / 设置 / 会话 / 授权。
 // 纯渲染组件：状态与请求在 SourcePluginsPanel。同一模态层只有"保存"一个主色按钮（spec 0.3）。
@@ -161,6 +162,7 @@ export function SettingField({ plugin, setting, value, error, onChange }) {
       {renderControl({ id, plugin, setting, value, onChange })}
       {setting.description ? <small>{setting.description}</small> : null}
       {setting.type === 'list' ? <small>一行一项</small> : null}
+      {selfId && plugin.installed ? <SelfIdPicker onChange={onChange} plugin={plugin} setting={setting} value={value} /> : null}
       {error ? <small className="source-plugin-field-error">{error}</small> : null}
     </div>
   );

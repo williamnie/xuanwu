@@ -220,3 +220,49 @@ export function reclassifySelfEvents(
     return { events: changed, chatIds };
   }).immediate();
 }
+
+export type SelfIdCandidate = {
+  sender_key: string;
+  name: string;
+  /** 出现在多少个不同的单聊里：单聊只有两方，本人出现在自己回过的每一个单聊里，别人只出现在和本人的那一个 */
+  direct_chats: number;
+  chats: number;
+  messages: number;
+  last_at: string;
+  /** 明显多于第二名时为 true，页面标"推荐" */
+  likely: boolean;
+};
+
+/**
+ * 本人 ID 的自动识别（用户很难自己找到 openDingtalkId）：按"出现在几个不同单聊里"给候选排序，由用户选。
+ * 只是建议，不会自动写入设置。没发过消息时没有候选。
+ */
+export function listSelfIdCandidates(db: RunnerDatabase, source: string, limit = 5): SelfIdCandidate[] {
+  const rows = db.sqlite.query<Record<string, unknown>, [string]>(
+    `select e.sender_key as sender_key,
+       count(distinct case when c.chat_type='direct' then e.inbox_chat_id end) as direct_chats,
+       count(distinct e.inbox_chat_id) as chats,
+       count(*) as messages,
+       max(e.occurred_at) as last_at,
+       (select e2.actor from external_events e2 where e2.source=e.source and e2.sender_key=e.sender_key and e2.actor<>''
+         order by e2.id desc limit 1) as name
+     from external_events e join inbox_chats c on c.id=e.inbox_chat_id
+     where e.source=? and e.inbox_chat_id>0 and e.sender_key<>''
+     group by e.sender_key
+     having direct_chats >= 2
+     order by direct_chats desc, chats desc, messages desc
+     limit 20`
+  ).all(cleanString(source));
+  const candidates = rows.slice(0, limit).map((row) => ({
+    sender_key: String(row.sender_key ?? ""),
+    name: String(row.name ?? "") || String(row.sender_key ?? ""),
+    direct_chats: Number(row.direct_chats ?? 0),
+    chats: Number(row.chats ?? 0),
+    messages: Number(row.messages ?? 0),
+    last_at: String(row.last_at ?? ""),
+    likely: false
+  }));
+  const [first, second] = candidates;
+  if (first && (!second || first.direct_chats >= second.direct_chats * 2)) first.likely = true;
+  return candidates;
+}

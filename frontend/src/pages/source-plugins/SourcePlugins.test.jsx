@@ -104,3 +104,16 @@ test('rules tab: source-filtered rules with mode select', () => {
   for (const text of ['代回复', 'reply.send · 会话 · c-1', '连续批准 2', '问我', '自动', '禁止', '代回复 模式']) expect(html).toContain(text);
   expect(renderToStaticMarkup(<RulesTab rules={[]} />)).toContain('这个来源还没有放权规则');
 });
+
+test('self id picker suggests candidates and fills the field on "就是我"', async () => {
+  const { SelfIdPickerView } = await import('./SelfIdPicker.jsx');
+  const { selfIdValue } = await import('./sourcePluginsModel.js');
+  const setting = { key: 'DWS_SELF_ID', type: 'text', role: 'self_id' };
+  const state = { loading: false, error: '', candidates: [{ sender_key: 'od-me', name: '我', direct_chats: 5, chats: 7, messages: 30, likely: true }] };
+  const html = renderToStaticMarkup(<SelfIdPickerView onChange={() => {}} onRefresh={() => {}} setting={setting} state={state} value="" />);
+  for (const text of ['我', '推荐', '出现在 5 个单聊', '就是我']) expect(html).toContain(text);
+  expect(renderToStaticMarkup(<SelfIdPickerView onChange={() => {}} onRefresh={() => {}} setting={setting} state={{ ...state, candidates: [] }} value="" />)).toContain('还认不出来');
+  expect(selfIdValue(setting, '', 'od-me')).toBe('od-me');
+  expect(selfIdValue({ ...setting, type: 'list' }, ['od-old'], 'od-me')).toEqual(['od-old', 'od-me']);
+  expect(html).not.toContain('btn-primary');
+});

@@ -127,6 +127,28 @@ test("setting the self id later reclassifies the user's earlier messages as self
   });
 });
 
+test("self id candidates: the sender seen across several direct chats is suggested, nothing is written", async () => {
+  await withPluginEnv(async ({ db, pluginsDir }) => {
+    writeFakePlugin(pluginsDir, "demo", "", { mode: "poll" }, {
+      settings: [{ key: "SELF", label: "self", type: "text", role: "self_id", required: true }]
+    });
+    const registry = new PluginRegistry(db, new PluginCatalog([{ dir: pluginsDir, origin: "local" }]));
+    await registry.install("demo");
+    expect(registry.selfIdCandidates("demo")).toEqual([]);
+    let n = 0;
+    const say = (chat: string, sender: string, name: string, type = "direct") => ingestInboxEvent(db, eventLine(`m${++n}`, {
+      chat: { key: chat, type, label: chat }, sender: { key: sender, name }
+    }) as unknown as SourceEventLine, { source: "demo", selfIds: [], now: new Date("2026-10-30T09:00:00.000Z") });
+    say("d-a", "u-a", "甲"); say("d-a", "u-me", "我");
+    say("d-b", "u-b", "乙"); say("d-b", "u-me", "我");
+    say("d-c", "u-c", "丙"); say("d-c", "u-me", "我");
+    say("g-1", "u-a", "甲", "group"); say("g-1", "u-me", "我", "group");
+    const candidates = registry.selfIdCandidates("demo");
+    expect(candidates.map((c) => [c.sender_key, c.name, c.direct_chats, c.chats, c.likely])).toEqual([["u-me", "我", 3, 4, true]]);
+    expect(registry.selfIds("demo")).toEqual([]);
+  });
+});
+
 test("failing setup or missing requirements abort install", async () => {
   await withPluginEnv(async ({ db, pluginsDir }) => {
     writeFakePlugin(pluginsDir, "needy", "", { mode: "poll" }, { requires: [{ bin: "xuanwu-definitely-missing-bin" }] });

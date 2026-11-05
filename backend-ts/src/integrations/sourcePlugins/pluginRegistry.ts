@@ -4,7 +4,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { reclassifySelfEvents } from "../../db/repositories/inbox/inboxEvents.ts";
+import { listSelfIdCandidates, reclassifySelfEvents, type SelfIdCandidate } from "../../db/repositories/inbox/inboxEvents.ts";
 import {
   deleteSourcePlugin, getSourcePlugin, insertSourcePlugin, listSourcePlugins, updateSourcePlugin,
   type SourcePluginRecord, type SourcePluginSettingValue
@@ -135,6 +135,11 @@ export class PluginRegistry {
       else if (Array.isArray(value)) ids.push(...value);
     }
     return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  }
+
+  /** 本人 ID 候选（只读建议）。 */
+  selfIdCandidates(id: string): SelfIdCandidate[] {
+    return listSelfIdCandidates(this.db, id);
   }
 
   saveCursor(id: string, cursor: string): void {

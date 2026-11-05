@@ -46,6 +46,11 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
   router.put("/api/source-plugins/:id/settings", (request) => putSettings(active, request));
   router.post("/api/source-plugins/:id/restart", (request) => restart(active, request));
   router.post("/api/source-plugins/:id/login", (request) => startLogin(active, request));
+  // 本人 ID 候选：从已收到的消息里按"出现在几个不同单聊"排序，供用户选，不自动写入。
+  router.get("/api/source-plugins/:id/self-candidates", (request) => {
+    const id = requireKnown(active.runtime, request);
+    return json({ candidates: active.runtime.registry.selfIdCandidates(id), self_ids: active.runtime.registry.selfIds(id) });
+  });
   router.get("/api/source-plugins/:id/login", (request) => json({ login: active.runtime.login.get(requireKnown(active.runtime, request)) }));
 }
 
