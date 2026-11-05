@@ -11,6 +11,7 @@ import { createPendingPiAction } from "../../pi/actions/actionEngine.ts";
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { audits, autonomyFixture, MANAGED, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 import { useProcessTimeZone } from "../../testing/timeZone.ts";
+import { writeInboxAutonomySettings } from "../../pi/actions/inboxAutonomySettings.ts";
 
 // 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
 useProcessTimeZone("Asia/Shanghai");
@@ -78,7 +79,8 @@ describe("TD-3 5.3 authorization never comes from the payload", () => {
         issue_policy: { auto_create_triage_issue: true }, source_policy: { action_mode: "auto_low_risk" }, auto_reply_enabled: true
       }
     });
-    // 没有任何规则：判定为问
+    // 关掉"默认自动建 triage issue"后没有任何规则：判定为问（payload 里的 issue_policy 不放行）
+    writeInboxAutonomySettings(f.db, { default_auto_triage_issue: false });
     expect((await runInboxProposalAutonomy(f.context, proposal.id)).status).toBe("asked");
     const approved = await approveProposal(f, proposal.id);
     expect(approved.status).toBe(200);
@@ -328,9 +330,10 @@ describe("TD-3 第 6 节 mode 的写入途径", () => {
 describe("TD-3 第 11 节接口", () => {
   test("settings GET/PUT validates values and audits changes; managed executors cannot write", async () => {
     const f = await setup();
-    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: 30, suggest_streak: 5, time_zone: "Asia/Shanghai" });
+    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: 30, suggest_streak: 5, time_zone: "Asia/Shanghai", default_auto_triage_issue: true });
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { daily_cap: -1 } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: "no" } })).status).toBe(400);
+    expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { default_auto_triage_issue: "yes" } })).status).toBe(400);
     // 计日时区就是用户时区，只在设置 · 通用里改。
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { time_zone: "UTC" } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: false }, headers: MANAGED })).status).toBe(403);

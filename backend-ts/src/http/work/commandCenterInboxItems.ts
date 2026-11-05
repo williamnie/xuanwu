@@ -3,7 +3,8 @@
  *
  * - 提案：`pi_action_proposals.origin = inbox` 且仍为 `proposed` 的回复草稿 / 提醒 / triage issue；
  * - 待办：`attention_inbox_items.kind = todo`、`status = new`；
- * - 放开提示：`primary_intent = inbox_autonomy_suggestion`、`status = new`（TD-3 A4）。
+ * - 放开提示：`primary_intent = inbox_autonomy_suggestion`、`status = new`（TD-3 A4）；
+ * - 工程活：Pi 从消息建好、还在 triage 的 issue（commandCenterEngineeringItems.ts）。
  *
  * 待办与放开提示原本也会作为通用 Attention 出现；它们在这里有专门的卡片，所以 Attention 来源要排除
  * 同一批条目（`isInboxOwnedAttention`），避免一件事出现两张卡。
@@ -17,8 +18,9 @@ import { isInboxProposal, isReleasableInboxAction, proposalChat } from "../../pi
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
 import { cleanString } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
+import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
 
-export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion";
+export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering";
 
 const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
   "message.reply_draft": "reply_draft",
@@ -35,7 +37,7 @@ type AttentionRow = {
 };
 
 export function readInboxPersonalItems(db: RunnerDatabase): InboxItem[] {
-  return [...proposalItems(db), ...attentionItems(db)];
+  return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)];
 }
 
 /** 已由 `inbox` 来源呈现的 Attention 条目（待办、放开提示），Attention 来源不再重复列出。 */

@@ -10,6 +10,7 @@ import { findInboxPerson, upsertInboxPerson } from "../../db/repositories/inbox/
 import type { InboxEventOrigin, InboxEventStatus, InboxTier } from "../../db/repositories/inbox/inboxTypes.ts";
 import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResolution } from "./inboxTier.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
+import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
 export const DEFAULT_QUIET_SEC = 120;
 export const DEFAULT_MAX_WAIT_SEC = 600;
@@ -120,6 +121,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     maxWaitSec: options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC
   });
   updateInboxChatActivity(db, chat.id, patch, now);
+  if (self.isSelf) supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now));
   return {
     status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus, origin,
     isSelf: self.isSelf, selfCorrected: self.corrected, tier, chat: { ...chat, ...patch }

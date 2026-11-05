@@ -4,6 +4,7 @@
  * | POST /api/pi/inbox/proposals/:id/send     回复草稿"发送" / "改了再发"（body.content） |
  * | POST /api/pi/inbox/todos/:id/complete     待办"完成" |
  * | POST /api/pi/inbox/todos/:id/dismiss      待办"忽略" |
+ * | GET  /api/pi/inbox/digest                 顶部汇报与"我替你处理了"（只读）     |
  *
  * 丢弃草稿、批准 / 驳回提醒与 triage issue、"批准，以后同类自动"沿用 `/api/pi/action-proposals/:id/*`；
  * 放开提示的回应沿用 `/api/pi/autonomy/rules/:id/suggestion`。
@@ -15,6 +16,7 @@ import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
+import { inboxDigest } from "../../pi/inbox/inboxDigest.ts";
 import { INBOX_REPLY_MAX_LENGTH } from "../../pi/inbox/inboxReplySend.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
@@ -34,6 +36,7 @@ export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsA
   router.post("/api/pi/inbox/proposals/:id/send", (request) => sendReply(context, request));
   router.post("/api/pi/inbox/todos/:id/complete", (request) => updateTodo(context, request, "actioned"));
   router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
+  router.get("/api/pi/inbox/digest", () => json({ digest: inboxDigest(context.database) }));
 }
 
 async function sendReply(context: PiInboxItemsApiContext, request: Request): Promise<Response> {

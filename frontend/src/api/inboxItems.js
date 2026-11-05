@@ -17,5 +17,7 @@ export const inboxItemsApi = {
   completeTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/complete`),
   dismissTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/dismiss`),
   // 放开提示：以后自动 / 不用了。
+  // 顶部汇报与"我替你处理了"（只读）。
+  digest: () => request('/api/pi/inbox/digest'),
   respondSuggestion: (ruleId, accept) => post(`/api/pi/autonomy/rules/${encodeURIComponent(ruleId)}/suggestion`, { accept }),
 };

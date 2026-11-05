@@ -9,6 +9,8 @@ import { executeWorkMove } from '../work/workActions.js';
 import { AttentionCard, ApprovalDetail } from './AttentionSection.jsx';
 import BriefCard from './BriefCard.jsx';
 import InboxItemCard from './InboxItemCard.jsx';
+import EngineeringCard from './EngineeringCard.jsx';
+import InboxDigestLine from './InboxDigestLine.jsx';
 import PendingMemoryLine from './PendingMemoryLine.jsx';
 import { inboxFailure, inboxIsEmpty, taskRequestCards } from './taskRequestsModel.js';
 import { useInbox } from './useInbox.js';
@@ -53,6 +55,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron
     </header>
     {state.error ? <div className="task-requests-state is-error" role="alert"><AlertTriangle size={14} /><span>{t('inbox.loadFailed')}</span><button className="btn btn-secondary" onClick={refresh} type="button">{t('inbox.retry')}</button></div> : null}
     {state.complete === false ? <div className="task-requests-state is-error" role="alert"><AlertTriangle size={14} /><span>{t('inbox.partial', { sources: state.failedSources.map(source => t(`inbox.source.${source}`)).join(' / ') })}</span><button className="btn btn-secondary" onClick={refresh} type="button">{t('inbox.retry')}</button></div> : null}
+    <InboxDigestLine needsYou={state.total} refreshKey={state.items} />
     <div className="brief-card-slot"><BriefCard /></div>
     <PendingMemoryLine navigateTo={navigateTo} />
     {state.loading && cards.length === 0 ? <div className="task-requests-state"><RefreshCw className="is-spinning" size={14} />{t('inbox.loading')}</div> : null}
@@ -62,7 +65,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron
         {card.kind === 'review' ? <div className="task-request-review">
           <button className="task-request-title" onClick={() => navigateTo('tasks', card.work.id)} type="button">{card.work.title} <ArrowRight size={13} /></button>
           <HumanReviewCard compact disabled={review.submitting} onSelect={action => review.select(card.work, card.request, action)} request={card.request} />
-        </div> : card.kind === 'inbox' ? <InboxItemCard onCreateIssue={onCreate} onCreateCron={onCreateCron} failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
+        </div> : card.kind === 'inbox' && card.inbox?.kind === 'engineering' ? <EngineeringCard inbox={card.inbox} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'inbox' ? <InboxItemCard onCreateIssue={onCreate} onCreateCron={onCreateCron} failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
           <span className="dot" /><div><div className="kind">{card.label}</div><div className="title">{card.work.title}</div><div className="detail">{card.detail}</div></div>
           <div className="actions">
             {card.retry ? <button className="btn btn-secondary" disabled={Boolean(busyId)} onClick={() => retry(card)} type="button">{busyId === card.work.id ? t('inbox.submitting') : t('inbox.retry')}</button> : null}

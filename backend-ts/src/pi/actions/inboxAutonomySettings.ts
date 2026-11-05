@@ -16,10 +16,12 @@ export type InboxAutonomySettings = {
   suggest_streak: number;
   /** 计日时区：只读，等于用户时区（设置 · 通用），这里不再单独保存 */
   time_zone: string;
+  /** 认出项目的工程活默认直接建 triage issue（不入队），默认开；关掉后回到"每次问" */
+  default_auto_triage_issue: boolean;
 };
 
 export const DEFAULT_INBOX_AUTONOMY_SETTINGS: InboxAutonomySettings = {
-  enabled: true, daily_cap: 30, suggest_streak: 5, get time_zone() { return systemTimeZone(); }
+  enabled: true, daily_cap: 30, suggest_streak: 5, get time_zone() { return systemTimeZone(); }, default_auto_triage_issue: true
 };
 
 /** 同一规则放开提示的冷却期（第 6 节：7 天内不重复提示）。 */
@@ -51,6 +53,10 @@ export function writeInboxAutonomySettings(
   }
   if ("daily_cap" in patch) next.daily_cap = integerIn(patch.daily_cap, 0, 1000, "daily_cap");
   if ("suggest_streak" in patch) next.suggest_streak = integerIn(patch.suggest_streak, 1, 1000, "suggest_streak");
+  if ("default_auto_triage_issue" in patch) {
+    if (typeof patch.default_auto_triage_issue !== "boolean") throw new InboxAutonomySettingsError("default_auto_triage_issue must be a boolean");
+    next.default_auto_triage_issue = patch.default_auto_triage_issue;
+  }
   if ("time_zone" in patch) {
     throw new InboxAutonomySettingsError("time_zone is the user time zone; change it in settings (PUT /api/i18n time_zone)");
   }
@@ -67,7 +73,8 @@ function normalizeInboxAutonomySettings(stored: Record<string, unknown>, fallbac
     enabled: typeof stored.enabled === "boolean" ? stored.enabled : fallback.enabled,
     daily_cap: safeInteger(stored.daily_cap, 0, 1000) ?? fallback.daily_cap,
     suggest_streak: safeInteger(stored.suggest_streak, 1, 1000) ?? fallback.suggest_streak,
-    time_zone: fallback.time_zone
+    time_zone: fallback.time_zone,
+    default_auto_triage_issue: typeof stored.default_auto_triage_issue === "boolean" ? stored.default_auto_triage_issue : fallback.default_auto_triage_issue
   };
 }
 

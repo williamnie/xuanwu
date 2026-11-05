@@ -1,7 +1,7 @@
 /**
  * TD-3 第 5 节：Inbox 来源动作的放权判定。
  *
- * `decideInboxAutonomy(action, context)` 是纯函数，按 5.1 的 8 行从上到下判定、命中即停；
+ * `decideInboxAutonomy(action, context)` 是纯函数，按 5.1 的 8 行（加上默认自动建 triage issue 一行）从上到下判定、命中即停；
  * `evaluateInboxAutonomy(db, …)` 从数据库组装上下文（类别、匹配规则、今日自动执行数、设置），
  * 第一次遇到某类别时建一行会话级 `ask` 计数行，并把每次判定写进 `pi_action_events`（第 10 节）。
  *
@@ -45,7 +45,7 @@ export function isReleasableInboxAction(actionType: string): boolean {
 export type InboxAutonomyResult = "ask" | "auto" | "deny";
 export type InboxAutonomyReason =
   | "autonomy_disabled" | "action_locked_to_ask" | "sensitive_or_high_risk" | "off_duty" | "daily_cap_reached"
-  | "rule_deny" | "rule_auto" | "rule_ask";
+  | "rule_deny" | "rule_auto" | "rule_ask" | "default_auto";
 
 export type InboxAutonomyAction = {
   action_type: string;
@@ -54,6 +54,8 @@ export type InboxAutonomyAction = {
   texts: string[];
   /** issue.create 只有 triage 状态可放开 */
   issue_status?: string;
+  /** issue.create：分拣认出了项目且不需要确认项目。只用于默认自动建（只会让结果更严格） */
+  project_ready?: boolean;
 };
 
 export type InboxAutonomyRuleSet = {
@@ -63,7 +65,7 @@ export type InboxAutonomyRuleSet = {
 };
 
 export type InboxAutonomyContext = {
-  settings: Pick<InboxAutonomySettings, "enabled" | "daily_cap">;
+  settings: Pick<InboxAutonomySettings, "enabled" | "daily_cap"> & Partial<Pick<InboxAutonomySettings, "default_auto_triage_issue">>;
   rules: InboxAutonomyRuleSet;
   /** 今日（按设置时区）已自动执行的次数 */
   auto_runs_today: number;
@@ -109,7 +111,12 @@ export function decideInboxAutonomy(action: InboxAutonomyAction, context: InboxA
   // 7. 最具体的、有显式 mode 的规则为 auto（会话 > 人 > 来源）；系统自动建的计数行（updated_by 为空）不算显式
   const explicit = ordered.find((rule) => rule.updated_by !== "");
   if (explicit?.mode === "auto") return stop("auto", "rule_auto", explicit.id);
-  // 8. 其余
+  // 8. 默认自动建 triage issue（personal-agent-experience 4.2 第 4 步："默认只起草、建待办和 issue"）：
+  //    没有用户显式规则、认出了项目时，建一个不入队的 triage issue，由用户在待我处理里点"开始"才排队。
+  if (!explicit && action.action_type === "issue.create" && action.project_ready === true && context.settings.default_auto_triage_issue === true) {
+    return stop("auto", "default_auto", context.rules.chat?.id ?? 0);
+  }
+  // 9. 其余
   return stop("ask", "rule_ask", explicit?.id ?? 0);
 }
 
@@ -223,7 +230,8 @@ export function evaluateInboxAutonomy(
     action_type: action.type,
     risk: action.risk,
     texts: autonomyTexts(proposal, action),
-    issue_status: action.type === "issue.create" ? cleanString(action.payload.status) || "triage" : undefined
+    issue_status: action.type === "issue.create" ? cleanString(action.payload.status) || "triage" : undefined,
+    project_ready: action.type === "issue.create" && cleanString(action.payload.project_id) !== "" && action.payload.project_confirmation_required !== true
   }, {
     settings, rules, auto_runs_today: countInboxAutoRunsToday(db, settings.time_zone, now),
     off_duty: options.offDuty ?? !isOnDuty(readUserSchedule(db), now), off_duty_ask_actions: options.offDutyAskActions
