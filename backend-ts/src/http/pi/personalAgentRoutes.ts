@@ -8,10 +8,12 @@ import { registerProjectProfileRoutes } from "../projectProfileApi.ts";
 import type { Router } from "../router.ts";
 import { registerCircleRoutes } from "./circleApi.ts";
 import { registerPiOnboardingRoutes } from "./piOnboardingApi.ts";
+import { registerTellRoutes } from "./tellApi.ts";
 
 export function registerPersonalAgentRoutes(router: Router, db: RunnerDatabase): void {
   const model = () => piTriageModelConfigured(db) ? createPiTriageModel(db) : undefined;
   registerProjectProfileRoutes(router, { database: db, model });
   registerPiOnboardingRoutes(router, { database: db, model });
   registerCircleRoutes(router, { database: db, model });
+  registerTellRoutes(router, { database: db, model });
 }

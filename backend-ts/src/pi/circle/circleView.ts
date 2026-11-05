@@ -62,26 +62,35 @@ export type CirclePerson = {
   projects: Array<{ project_id: string; name: string; role: string }>;
 };
 
+type PersonRow = { source: string; person_key: string; display_name: string; tier_override: string; chats: number; messages: number; last_at: string | null };
+
+const PERSON_SQL = `
+  select p.source, p.person_key, p.display_name, p.tier_override,
+    count(distinct e.inbox_chat_id) as chats, count(e.id) as messages, max(e.occurred_at) as last_at
+  from inbox_people p
+  left join external_events e on e.source=p.source and e.sender_key=p.person_key and e.is_self=0 and e.inbox_chat_id>0`;
+
 export function circlePeople(db: RunnerDatabase): CirclePerson[] {
-  const rows = db.sqlite.query<{ source: string; person_key: string; display_name: string; tier_override: string; chats: number; messages: number; last_at: string | null }, []>(`
-    select p.source, p.person_key, p.display_name, p.tier_override,
-      count(distinct e.inbox_chat_id) as chats, count(e.id) as messages, max(e.occurred_at) as last_at
-    from inbox_people p
-    left join external_events e on e.source=p.source and e.sender_key=p.person_key and e.is_self=0 and e.inbox_chat_id>0
-    group by p.id order by last_at desc limit ${PEOPLE_LIMIT}
-  `).all();
+  const rows = db.sqlite.query<PersonRow, []>(`${PERSON_SQL} group by p.id order by last_at desc limit ${PEOPLE_LIMIT}`).all();
   const roster = projectRoster(db);
-  return rows.map((row) => {
-    const name = row.display_name || row.person_key;
-    return {
-      source: row.source, person_key: row.person_key, name, tier_override: row.tier_override,
-      chats: Number(row.chats), messages: Number(row.messages), last_at: row.last_at ?? "",
-      memories: listPiMemoryItems(db, { scope: "person", scopeId: `${row.source}:${row.person_key}`, disabled: 0 }).map((memory) => ({
-        id: memory.id, content: memory.content, confirmed: memory.authority === "user_explicit" || Boolean(memory.authorized_by)
-      })),
-      projects: roster.filter((entry) => sameName(entry.person, name)).map(({ project_id, name: projectName, role }) => ({ project_id, name: projectName, role }))
-    };
-  });
+  return rows.map((row) => personView(db, row, roster));
+}
+
+export function circlePerson(db: RunnerDatabase, source: string, personKey: string): CirclePerson | null {
+  const row = db.sqlite.query<PersonRow, [string, string]>(`${PERSON_SQL} where p.source=? and p.person_key=? group by p.id`).get(source, personKey);
+  return row ? personView(db, row, projectRoster(db)) : null;
+}
+
+function personView(db: RunnerDatabase, row: PersonRow, roster: ReturnType<typeof projectRoster>): CirclePerson {
+  const name = row.display_name || row.person_key;
+  return {
+    source: row.source, person_key: row.person_key, name, tier_override: row.tier_override,
+    chats: Number(row.chats), messages: Number(row.messages), last_at: row.last_at ?? "",
+    memories: listPiMemoryItems(db, { scope: "person", scopeId: `${row.source}:${row.person_key}`, disabled: 0 }).map((memory) => ({
+      id: memory.id, content: memory.content, confirmed: memory.authority === "user_explicit" || Boolean(memory.authorized_by)
+    })),
+    projects: roster.filter((entry) => sameName(entry.person, name)).map(({ project_id, name: projectName, role }) => ({ project_id, name: projectName, role }))
+  };
 }
 
 function projectRoster(db: RunnerDatabase): Array<{ project_id: string; name: string; person: string; role: string }> {

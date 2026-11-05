@@ -5,10 +5,12 @@
  * | POST /api/circle/projects/draft-all              一次给所有还没有名片的本机项目起草           |
  * | POST /api/circle/projects/:id/confirm-guesses    "都对"：确认这张名片里所有猜的字段           |
  * | GET  /api/circle/people                          Pi 认识的人                                  |
+ * | GET  /api/circle/chats/:id                       消息页右侧：对方、项目、每条结论做到了哪一步  |
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getOrEmptyProjectProfile, saveProjectProfile } from "../../db/repositories/projectProfiles.ts";
 import { getProject } from "../../db/repositories/projects.ts";
+import { chatCircle } from "../../pi/circle/chatCircle.ts";
 import { circlePeople, circleProjects, guessedFields } from "../../pi/circle/circleView.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { projectsNeedingProfile, startProfileBatch } from "../../pi/onboarding/onboardingProfiles.ts";
@@ -42,6 +44,11 @@ export function registerCircleRoutes(router: Router, context: { database: Runner
     return json({ profile, confirmed: fields });
   });
   router.get("/api/circle/people", () => json({ people: circlePeople(db) }));
+  router.get("/api/circle/chats/:id", (request) => {
+    const circle = chatCircle(db, Number(new URL(request.url).pathname.split("/")[4]));
+    if (!circle) throw new HttpError(404, "inbox chat not found");
+    return json(circle);
+  });
 }
 
 function requireUser(request: Request): string {

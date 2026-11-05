@@ -9,3 +9,10 @@ export const circleApi = {
   confirmGuesses: id => post(`/api/circle/projects/${encodeURIComponent(id)}/confirm-guesses`),
   people: () => request('/api/circle/people'),
 };
+
+// 消息页右侧与"告诉 Pi"（5.4）。
+export const tellApi = {
+  chat: chatId => request(`/api/circle/chats/${encodeURIComponent(chatId)}`),
+  tell: (text, chatId) => request('/api/pi/tell', { method: 'POST', body: JSON.stringify({ text, chat_id: chatId || 0 }) }),
+  undo: undoId => request('/api/pi/tell/undo', { method: 'POST', body: JSON.stringify({ undo_id: undoId }) }),
+};

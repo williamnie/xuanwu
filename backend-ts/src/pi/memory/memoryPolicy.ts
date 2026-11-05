@@ -27,6 +27,8 @@ export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
 export const INBOX_TRIAGE_SOURCE = "inbox_triage";
 // TD-9 4.3：从本机其他 agent 的记忆目录导入（用户逐条选中）。
 export const USER_IMPORT_SOURCE = "user_import";
+/** 用户在"告诉 Pi"里亲口说的（personal-agent-experience 5.4）：user_explicit，可以是关于人或项目的事实。 */
+export const USER_TELL_SOURCE = "user_tell";
 // TD-4 第 9 节：受管记忆是放权规则（TD-3）的视图，只有规则同步能改。
 export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
 export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
@@ -82,6 +84,7 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
   if (cleanString(input.source) === INBOX_TRIAGE_SOURCE) return inboxTriageMemoryRejection(input);
   if (cleanString(input.authority) === "source_inferred") return "only inbox_triage can write source_inferred memory";
   if (cleanString(input.source) === USER_IMPORT_SOURCE) return userImportMemoryRejection(input);
+  if (cleanString(input.source) === USER_TELL_SOURCE) return userTellMemoryRejection(input);
   if (!isReusableMemoryKind(input.kind)) return "memory kind is not reusable";
   if (!validMemoryKey(input.memoryKey)) return "memory_key must be a stable lowercase identifier";
   if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
@@ -187,6 +190,16 @@ function normalChatSource(source: string | undefined): boolean {
 }
 
 const INBOX_INFERRED_KEY_PATTERN = /^inbox\.(?:person_fact|project_fact|commitment|episode)\.[a-f0-9]{12}\.[a-f0-9]{16}$/;
+// "告诉 Pi"：用户亲口说的一句话。key 由引擎生成（tell.<kind>.<12 位 hex>），只允许 user_explicit。
+function userTellMemoryRejection(input: ReusableMemoryWrite): string | undefined {
+  if (input.userAuthorized !== true) return "told memory requires the user's own statement";
+  if (cleanString(input.authority) !== "user_explicit") return "told memory authority must be user_explicit";
+  if (!isReusableMemoryKind(input.kind) && !USER_IMPORT_EXTRA_KINDS.has(cleanString(input.kind))) return "memory kind is not allowed";
+  if (!/^tell\.[a-z_]+\.[a-f0-9]{12}$/.test(cleanString(input.memoryKey))) return "told memory_key must be tell.<kind>.<hash>";
+  if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
+  return undefined;
+}
+
 const USER_IMPORT_KEY_PATTERN = /^import\.(?:codex|claude_code)\.[a-f0-9]{12}$/;
 const USER_IMPORT_EXTRA_KINDS = new Set(["person_fact", "project_fact", "episode"]);
 const EXPERIENCE_MEMORY_KINDS = new Set(["debugging_pattern", "resolution"]);

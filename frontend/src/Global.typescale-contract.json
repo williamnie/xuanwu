@@ -84,7 +84,8 @@
     "pages/TelegramSettingsPanel.css",
     "pages/RemoteNodesPanel.css",
     "pages/onboarding/PersonalOnboarding.css",
-    "pages/circle/Circle.css"
+    "pages/circle/Circle.css",
+    "pages/messages/MessagesPi.css"
   ],
   "panelPadding": [
     {
