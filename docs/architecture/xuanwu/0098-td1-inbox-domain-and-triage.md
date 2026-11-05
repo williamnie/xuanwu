@@ -256,9 +256,9 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 
 实现补充（S4，`pi/inbox/inboxScheduler.ts`、`db/repositories/inbox/inboxChatSchedule.ts`，2026-11-01）：
 
-- 调度器不调用模型，分拣由注入的处理器完成（S5 的 runner + apply）；处理器返回 `applied` 时应已在同一事务里写完结论、事件 `inbox_status` 与 cursor。S5 之前不挂到运行时，挂载时受 `inbox.enabled` 控制。
+- 调度器不调用模型，分拣由注入的处理器完成（S5 的 runner + apply）；处理器返回 `applied` 时应已在同一事务里写完结论、事件 `inbox_status` 与 cursor。Core（含 all 模式）启动调度器；自动领取受 `inbox.enabled` 控制，手动请求独立领取。
 - 段：截止点取领取时会话内最大事件 id；从第一条被分拣的他人消息到截止点之间的本人 / context 消息一并给出，作为段内上下文（5.5）。超过 40 条时只分拣最近 40 条，更早的作为 `truncatedEventIds` 交给 apply 标 `context`。
-- 触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到（手动把 `due_at` 提前）为 `manual`。
+- 优先按持久化的手动请求标记记录为 `manual`。其余触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到（手动把 `due_at` 提前）为 `manual`。
 - 退避按第 n 次失败取 30s、2min；默认上限 3 次，第 3 次失败即进 `failed`，所以 10min 一档只在调高上限时使用。手动"立即分拣"会让 `failed` 会话清零重来。
 - `waiting_model`：领取前模型不可用，或处理器报告模型不可用时进入，不消耗重试次数，60 秒后复查。
 - 处于失败退避（`collecting` 且 `attempts>0`）或 `waiting_model` 时，入库只会推后 `due_at`、不会提前，避免 max_wait 已过的会话在每条新消息上立即重试（`inboxIngest.nextChatActivity`）。
@@ -396,9 +396,9 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 回复草稿的 `evidence_refs` 把最后一条被覆盖的消息放在最前，`external_event_id` 也取它；`reply_target` 原样取会话的 `reply_target_json`。issue 提案正文附「来源」节（会话与每条原消息的 `external_event:<id>` 及插件给的链接），payload 带 `source_links`。
 - 7.4 第 2 条中"项目设置了 require_project_confirmation"：项目表没有此字段，由调用方经 `projectsRequiringConfirmation` 传入；模型给的项目不在项目列表里时不采用，并标记需确认。
 - 分拣规则作为用户消息里的规则块给模型（S4 的 `triageContext`），不拼进系统提示词；`prompt_version = inbox.triage.prompt.v1[+rules.<编译后规则 sha256 前 8 位>]`。
-- 分拣模型：玄武目前没有独立的 intake 模型策略存储，运行时适配器（`triageModel.ts`）取 PI Supervisor 配置的模型，可传覆盖；未配置时报模型不可用，调度器进 `waiting_model`。测试与回放注入假模型。
+- 分拣模型：运行时适配器（`triageModel.ts`）优先取 triage 用途模型，缺省回落到对话模型，可传覆盖；未配置时报模型不可用，调度器进 `waiting_model`。测试与回放注入假模型。
 - run 的 `output_json` 记模型输出、校验修正说明（notes），schema 两次失败时附原始输出预览，均经脱敏。
-- runner 尚未挂到运行时调度循环（`inbox.enabled` 开关与挂载留给接入实时插件时）；`createInboxTriageHandler` 可直接作为调度器的 `triage` 处理器。
+- Core 运行时使用 `createInboxTriageHandler` 调用分拣模型并写入结论。模型按 `pi.model_policy` 的 triage 用途解析，缺省回落到对话模型。
 
 ### 7.4 项目归属
 
@@ -435,7 +435,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 发给 Jev 的只有段内他人消息（脱敏，正文上限 12000 字，超出保留最近部分），不含本人消息和上文。
 - 跳过条件：`skip` 模式、拿到分类、`chat_kind=chitchat` 且 chitchat 概率 ≥ 阈值（默认 0.9）。跳过时整段一个 `ignore` 结论，run 状态 `skipped`，`model` 为空。
 - `prefilter_json` 字段：`mode`、`status`（off / observed / unavailable / error）、`skip`、`threshold`、`kind`、`chitchat`、`reason`、`model`、`input_sha256`、`message_count`、`duration_ms`；不含原文。模式为 `off` 时保持 `{}`。
-- 模式与阈值通过 `TriageRunnerOptions.prefilter` 传入；`parseInboxPrefilterConfig` 解析设置值（非法值回落 `off`）。分拣调度尚未挂到运行时，设置项的落盘位置与"打开前提示"的界面随 TD-5 一起接。
+- 模式与阈值通过 `TriageRunnerOptions.prefilter` 传入；`parseInboxPrefilterConfig` 解析设置值（非法值回落 `off`）。运行时预分类保持默认关闭。
 
 ## 10. 评测
 
@@ -522,7 +522,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 确定性结果 `outcome`：`both_replied`（有草稿、本人回了）/ `draft_unneeded`（有草稿、本人没回）/ `missed_reply`（无草稿、本人回了）/ `both_silent`；窗口未到且没看到本人消息时为 `pending`。设计只要求"出现本人消息时比对"，实现把窗口到期没回复的情况也记下来，否则"该不该回"只能统计一半。
 - 只有 `both_replied` 才调用一次小模型（`ReplyShadowJudge`，`createModelReplyShadowJudge` 可包装 `createPiTriageModel` 并选小模型），输出 `intent`（same / partial / different）和 `fact_conflict`。判断失败记 `judge_status=failed`，不影响确定性结果；未注入判断器记 `skipped`。
 - `user_handling`：本人回复是代发回声（`origin=xuanwu_sent`）时按文本相似度判 `sent_as_is` / `minor_edit`（字符二元组 Dice ≥ 0.8）/ `major_edit`；提案被拒为 `discarded`；其余 `unhandled`。审批与编辑流程可以用 `setReplyShadowHandling` 直接覆盖。
-- 入口：`scanReplyShadows(db, { now, judge })` 幂等，先登记新 run 再结算；`summarizeReplyShadows` 按"来源 + 会话 + 人 + 结论"汇总。和分拣调度一样，周期调用暂未挂到运行时。
+- 入口：`scanReplyShadows(db, { now, judge })` 幂等，先登记新 run 再结算；`summarizeReplyShadows` 按"来源 + 会话 + 人 + 结论"汇总。影子统计的周期调用暂未挂到运行时。
 
 ## 11. 模块与接口
 
@@ -580,7 +580,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 - 权限：全部路由在 `/api/` 下，受现有 bearer token 保护。写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403（第 13 节第 3 条）；读操作不限。
 - 审计：写入 `pi_action_events`，`event_type` 为 `inbox.chat_tier_changed`、`inbox.chat_project_bound` / `inbox.chat_project_unbound`、`inbox.triage_requested`、`inbox.person_tier_changed`、`inbox.triage_rules_updated`、`inbox.chitchat_rule_appended`；`actor` 取 `x-runner-actor`（缺省 `operator`）。规则审计只记长度与哈希，不记原文。没有实际变化的写入不记审计。
-- SSE：会话变化经 `/api/events` 推 `type = inbox.chat_updated`，`payload = {chat_id, reason}`；HTTP 写入（`tier` / `project` / `triage_requested`）和插件新消息入库（`message`，经 `PluginSupervisor.onInboxChatChanged`）都会推。调度器状态迁移暂不推（runner 尚未挂到运行时，见 7.3）。
+- SSE：会话变化经 `/api/events` 推 `type = inbox.chat_updated`，`payload = {chat_id, reason}`；HTTP 写入（`tier` / `project` / `triage_requested`）和插件新消息入库（`message`，经 `PluginSupervisor.onInboxChatChanged`）都会推。调度器领取和完成时推 `triage_state`，设置变化推 `inbox.triage_settings_updated`。
 - `GET /chats`：`tier = {effective, from, override}`，生效档位按 3.2 解析（单聊的人档位取对方；插件默认档位由调用方经 `inboxDefaultTiers` 提供，未提供时跳过这一级）；可按 `source`、`state` 过滤，按最近活动倒序。不返回 `reply_target`。
 - `GET /chats/:id`：消息按 id 升序分页（`limit` 默认 100、上限 500，`before` 取更早的一页），每条带覆盖它的结论；另返回参与者（供改人的档位）、结论列表（含提案 / 待办 / 记忆链接）与最近 5 次 run。
 - `PATCH /chats/:id`：`tier`（`''` 或 `null` 清除）与 `project_id`（`null` / `''` 解绑为 `none`，其他须是已存在的项目，写 `user_bound`）。改成 `triage` 时响应带 `tier_applies_to_future_only = true`。
@@ -592,7 +592,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 - **Source of truth**：带 `inbox_chat_id` 的事件，以 `inbox_decisions` 为结论真值；旧的 `attention_inbox_items`（非 todo）只服务旧路径。
 - **旧路径**：飞书机器人的 `feishuIntakeBridge` 属于对话入口一侧的群消息 intake，本 TD 不改它的行为，只修 6.2。TD-2 把"用户本人身份读飞书"做成插件后，再评估旧路径的去留。
-- **开关**：`inbox.enabled`（默认关）。关闭时插件事件只入库不分拣，不影响其他功能。
+- **开关**：`inbox.enabled`（默认关）。消息页通过 `GET/PUT /api/pi/inbox/triage-settings` 读取和修改开关。开启后处理已有及新增的待分拣消息；关闭后只领取显式手动排队的会话，进行中的分拣可完成。
 - **回滚**：关开关；新表保留，不影响旧表；`external_events` 新列有默认值，旧代码不读。
 - **删除门禁**：旧 `routeRawEventToIntake` + `pi-domain-proposal` 两段路径，在所有来源都迁到 Inbox 且回放和线上运行两周无回归后，另立 issue 删除。
 

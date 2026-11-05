@@ -30,7 +30,21 @@ export default function Messages({ navigateTo }) {
       </div>
     );
   }
-  if (state.chats.length === 0) return <div className="messages-page"><MessagesEmptyState onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
+  const autoControl = (
+    <div className="messages-auto">
+      <label className="messages-filter-check">
+        <input type="checkbox" role="switch" checked={state.autoEnabled === true}
+          disabled={state.autoEnabled === null || state.savingAuto} onChange={event => state.saveAuto(event.target.checked)} />
+        <span>自动分拣</span>
+      </label>
+      {state.settingsError ? (
+        <span role="alert">{state.settingsError} <button className="messages-link" type="button" onClick={state.loadAuto}>重试</button></span>
+      ) : (
+        <span>{state.autoEnabled === null ? '读取中…' : '开启后，自动处理各会话中积压及新到的待分拣消息。'}</span>
+      )}
+    </div>
+  );
+  if (state.chats.length === 0) return <div className="messages-page">{autoControl}<MessagesEmptyState onOpenPlugins={() => navigateTo('settings', null, '', '', { settingsSection: 'plugins' })} /></div>;
 
   const onDecisionAction = (decision, kind) => {
     if (kind === 'chitchat') void state.appendChitchat(decision);
@@ -40,8 +54,11 @@ export default function Messages({ navigateTo }) {
 
   return (
     <MessagesLayout
+      autoControl={autoControl}
       detail={state.detail && state.detail.chat.id === state.selectedId ? (
         <MessagesChatDetail
+          key={state.selectedId}
+          autoEnabled={state.autoEnabled}
           busy={state.busy}
           detail={state.detail}
           notice={state.notice}
@@ -89,9 +106,10 @@ function MessagesEmptyState({ onOpenPlugins }) {
 }
 
 /** 两栏 / 单列骨架。单列时只渲染当前那一栏（不依赖 CSS 隐藏），桌面两栏同时渲染。 */
-export function MessagesLayout({ detail, list, mode }) {
+export function MessagesLayout({ autoControl, detail, list, mode }) {
   return (
     <div className="messages-page" data-pane={mode}>
+      {autoControl}
       {mode !== 'detail' ? <aside aria-label="会话列表" className="messages-list-pane">{list}</aside> : null}
       {mode !== 'list' ? <section aria-label="会话详情" className="messages-detail-pane">{detail}</section> : null}
     </div>
@@ -122,7 +140,43 @@ function useMessagesState(narrow) {
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState(null);
+  const [autoEnabled, setAutoEnabled] = useState(null);
+  const [savingAuto, setSavingAuto] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
+  const settingsVersion = useRef(0);
+  const detailRequest = useRef(null);
   const selectedRef = useRef(0);
+
+  const loadAuto = useCallback(async () => {
+    const version = ++settingsVersion.current;
+    try {
+      const settings = await inboxApi.getTriageSettings();
+      if (version === settingsVersion.current) {
+        setAutoEnabled(settings.enabled);
+        setSettingsError('');
+      }
+    } catch {
+      if (version === settingsVersion.current) {
+        setAutoEnabled(null);
+        setSettingsError('无法读取自动分拣设置');
+      }
+    }
+  }, []);
+
+  const saveAuto = async enabled => {
+    if (savingAuto) return;
+    ++settingsVersion.current;
+    setSavingAuto(true);
+    try {
+      await inboxApi.setTriageSettings(enabled);
+    } catch (err) {
+      toast.error(err.message || '保存自动分拣设置失败');
+    } finally {
+      await loadAuto();
+      setSavingAuto(false);
+    }
+  };
+
   // 先于下面读详情的 effect 同步，异步响应据此丢弃已切走的会话。
   useEffect(() => { selectedRef.current = selectedId; }, [selectedId]);
 
@@ -140,16 +194,20 @@ function useMessagesState(narrow) {
   }, []);
 
   const loadDetail = useCallback(async (id) => {
-    if (!id) return;
+    if (!id || selectedRef.current !== id) return;
+    // 状态切换时必须读取新的快照，避免慢请求与完成事件合并后停在「分拣中」。
+    detailRequest.current?.abort();
+    const request = new AbortController();
+    detailRequest.current = request;
     try {
-      const data = await inboxApi.getChat(id);
-      if (selectedRef.current === id) setDetail(data);
+      const data = await inboxApi.getChat(id, { signal: request.signal });
+      if (!request.signal.aborted && selectedRef.current === id) setDetail(data);
     } catch (err) {
-      if (selectedRef.current === id) toast.error(err.message || '读取会话详情失败');
+      if (!request.signal.aborted && selectedRef.current === id) toast.error(err.message || '读取会话详情失败');
     }
   }, []);
 
-  useEffect(() => { void loadChats(); }, [loadChats]);
+  useEffect(() => { void loadChats(); void loadAuto(); }, [loadChats, loadAuto]);
 
   // 保持选择有效：桌面默认选第一条；窄屏不自动进详情。
   useEffect(() => {
@@ -162,13 +220,16 @@ function useMessagesState(narrow) {
     setNotice(null);
     if (selectedId) void loadDetail(selectedId);
     else setDetail(null);
+    return () => detailRequest.current?.abort();
   }, [loadDetail, selectedId]);
 
   // 实时更新沿用 /api/events 的 SSE（与对话页同一订阅），不新增轮询。
   useEffect(() => {
     let timer = 0;
     const touched = new Set();
+    let disconnected = false;
     const unsubscribe = eventsApi.subscribeToEvents(event => {
+      if (event?.type === 'inbox.triage_settings_updated') void loadAuto();
       const id = chatUpdateFromEvent(event);
       if (!id) return;
       touched.add(id);
@@ -179,12 +240,18 @@ function useMessagesState(narrow) {
         if (touched.has(selectedRef.current)) void loadDetail(selectedRef.current);
         touched.clear();
       }, 250);
+    }, () => { disconnected = true; }, () => {
+      if (!disconnected) return;
+      disconnected = false;
+      void loadAuto();
+      void loadChats({ silent: true });
+      void loadDetail(selectedRef.current);
     });
     return () => {
       window.clearTimeout(timer);
       unsubscribe();
     };
-  }, [loadChats, loadDetail]);
+  }, [loadAuto, loadChats, loadDetail]);
 
   const select = useCallback((id) => {
     setDetail(current => (current?.chat?.id === id ? current : null));
@@ -215,7 +282,7 @@ function useMessagesState(narrow) {
     try {
       const response = await inboxApi.triageNow(selectedId, recent);
       toast.success(triageResultText(response) || '已提交');
-      setNotice(null);
+      if (selectedRef.current === selectedId) setNotice(null);
       await Promise.all([loadChats({ silent: true }), loadDetail(selectedId)]);
     } catch (err) {
       toast.error(err.message || '立即分拣失败');
@@ -261,7 +328,8 @@ function useMessagesState(narrow) {
   const sources = useMemo(() => sourceOptions(chats), [chats]);
 
   return {
-    appendChitchat, busy, chats, detail, error, filters, loadChats, loadEarlier, loading, notice, patchChat,
+    appendChitchat, autoEnabled, busy, chats, detail, error, filters, loadAuto, loadChats, loadEarlier, loading, notice, patchChat,
+    saveAuto, savingAuto, settingsError,
     select, selectedId, setFilters, sources, triageNow, visibleChats,
   };
 }

@@ -162,7 +162,8 @@ export function nextChatActivity(chat: InboxChatRecord, input: ChatActivityInput
   }
   if (pendingSince !== chat.pending_since) patch.pending_since = pendingSince;
   if (state !== chat.state) patch.state = state;
-  if (pendingSince !== "") {
+  // 手动请求的领取、重试和等待模型时间均由调度器控制。
+  if (pendingSince !== "" && !chat.manual_queued) {
     const due = computeDueAt(lastEventAt, pendingSince, input.quietSec, input.maxWaitSec);
     // 失败退避与模型复查（S4 调度器写入的 due_at）不能被新消息提前，否则 max_wait 已过的会话会在每条新消息上立即重试。
     const holding = (state === "collecting" && chat.attempts > 0) || state === "waiting_model";

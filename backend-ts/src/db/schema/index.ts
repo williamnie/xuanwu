@@ -81,6 +81,7 @@ import { piPersonaMigration } from "./063_pi_persona.ts";
 import { piSoulMigration } from "./102_pi_soul.ts";
 import { piContactBriefsMigration } from "./103_pi_contact_briefs.ts";
 import { piMemoryImportCandidatesMigration } from "./104_pi_memory_import_candidates.ts";
+import { inboxManualQueueMigration } from "./106_inbox_manual_queue.ts";
 import { inboxTriageAnnotationsMigration } from "./105_inbox_triage_annotations.ts";
 import { unlimitedProjectRecoveryBudgetMigration } from "./065_unlimited_project_recovery_budget.ts";
 import { piContextMemoryAuthorityMigration } from "./066_pi_context_memory_authority.ts";
@@ -214,4 +215,5 @@ export const migrations = [
   piContactBriefsMigration,
   piMemoryImportCandidatesMigration,
   inboxTriageAnnotationsMigration,
+  inboxManualQueueMigration,
 ];

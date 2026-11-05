@@ -22,6 +22,7 @@ export type InboxChatRecord = {
   last_event_at: string;
   last_self_at: string;
   due_at: string;
+  manual_queued: boolean;
   attempts: number;
   last_error: string;
   created_at: string;
@@ -43,7 +44,7 @@ export type InboxChatActivityPatch = Partial<Pick<InboxChatRecord,
   "state" | "pending_since" | "last_event_at" | "last_self_at" | "due_at">>;
 
 const COLUMNS = `id, source, chat_key, thread_key, chat_type, label, reply_target_json, tier_override, project_id,
-  project_binding, state, cursor_event_id, pending_since, last_event_at, last_self_at, due_at, attempts,
+  project_binding, state, cursor_event_id, pending_since, last_event_at, last_self_at, due_at, manual_queued, attempts,
   last_error, created_at, updated_at`;
 const ACTIVITY_COLUMNS = ["state", "pending_since", "last_event_at", "last_self_at", "due_at"] as const;
 
@@ -192,6 +193,7 @@ function mapInboxChat(row: Record<string, unknown>): InboxChatRecord {
     last_event_at: String(row.last_event_at ?? ""),
     last_self_at: String(row.last_self_at ?? ""),
     due_at: String(row.due_at ?? ""),
+    manual_queued: Number(row.manual_queued) === 1,
     attempts: Number(row.attempts ?? 0),
     last_error: String(row.last_error ?? ""),
     created_at: String(row.created_at ?? ""),

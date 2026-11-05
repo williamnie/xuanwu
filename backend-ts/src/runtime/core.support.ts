@@ -69,13 +69,15 @@ export function installTerminationHandlers(
   imReceiverRuntime: ImReceiverRuntime,
   releaseUpdateMonitor: ReleaseUpdateMonitor,
   githubIssueSync: GitHubIssueSyncRuntime,
-  sourcePlugins?: { stop(): Promise<void> }
+  sourcePlugins?: { stop(): Promise<void> },
+  stopInboxTriage?: () => Promise<void>
 ): void {
   let stopping = false;
   const stop = async (signal: string) => {
     if (stopping) return;
     stopping = true;
     console.info(JSON.stringify({ event: "runner.shutdown_started", role: "core", signal }));
+    await stopInboxTriage?.();
     processGroupMemory.stop();
     projectionWorker.stop();
     releaseUpdateMonitor.stop();

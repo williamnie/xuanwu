@@ -4,6 +4,10 @@ import { request } from './base.js';
 const chatPath = id => `/api/pi/inbox/chats/${encodeURIComponent(id)}`;
 
 export const inboxApi = {
+  getTriageSettings: () => request('/api/pi/inbox/triage-settings'),
+  setTriageSettings: enabled => request('/api/pi/inbox/triage-settings', {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   listChats: ({ source = '', state = '', limit = 0 } = {}) => {
     const params = new URLSearchParams();
     if (source) params.set('source', source);
@@ -12,12 +16,12 @@ export const inboxApi = {
     const query = params.toString();
     return request(`/api/pi/inbox/chats${query ? `?${query}` : ''}`);
   },
-  getChat: (id, { before = 0, limit = 0 } = {}) => {
+  getChat: (id, { before = 0, limit = 0, signal } = {}) => {
     const params = new URLSearchParams();
     if (before) params.set('before', String(before));
     if (limit) params.set('limit', String(limit));
     const query = params.toString();
-    return request(`${chatPath(id)}${query ? `?${query}` : ''}`);
+    return request(`${chatPath(id)}${query ? `?${query}` : ''}`, { signal });
   },
   listPeople: (source, limit = 0) => {
     const params = new URLSearchParams({ source });

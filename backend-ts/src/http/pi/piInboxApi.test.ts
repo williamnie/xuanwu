@@ -8,6 +8,7 @@ import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.
 import { createInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { createProject } from "../../db/repositories/projects.ts";
+import { startInboxTriageRuntime } from "../../runtime/inboxTriage.startup.ts";
 import { ingestInboxEvent } from "../../pi/inbox/inboxIngest.ts";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { readTriageRules, TRIAGE_RULES_MAX_CHARS } from "../../pi/inbox/triageRules.ts";
@@ -89,6 +90,58 @@ function audits(db: RunnerDatabase, type: string) {
 const MANAGED = { "x-xuanwu-managed-execution": "1" };
 
 describe("Inbox HTTP API (TD-1 11.3)", () => {
+  test("manual request runs with auto off, publishes progress and exposes the saved decision", async () => {
+    const fixture = await setup();
+    const chat = fixture.chats["chat-a"]!;
+    const path = `/api/pi/inbox/chats/${chat}`;
+    const settingsPath = "/api/pi/inbox/triage-settings";
+    expect((await call(fixture, settingsPath)).body).toEqual({ enabled: false });
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    const unobserve = fixture.bus.observe(event => {
+      if (event.type === "inbox.chat_updated" && getInboxChat(fixture.db, chat)?.state === "idle") finished.resolve();
+    });
+    const stop = startInboxTriageRuntime(fixture.db, fixture.bus, {
+      intervalMs: 20, modelAvailable: () => true,
+      model: async () => {
+        reached.resolve();
+        await release.promise;
+        return { output: { decisions: [{ event_refs: [`e${fixture.ids.a3}`], conclusion: "ignore",
+          reason: "chitchat", risk: "low", confidence: 1 }], summary: "闲聊" } };
+      }
+    });
+    try {
+      expect((await call(fixture, `${path}/triage`, { method: "POST" })).status).toBe(202);
+      expect((await call(fixture, path)).body.chat.manual_queued).toBe(true);
+      await reached.promise;
+      expect((await call(fixture, path)).body.chat.state).toBe("triaging");
+      release.resolve();
+      await finished.promise;
+      const detail = (await call(fixture, path)).body;
+      expect(detail.chat).toMatchObject({ state: "idle", manual_queued: false, pending_count: 0 });
+      expect(detail.decisions[0]).toMatchObject({ conclusion: "ignore", event_ids: [fixture.ids.a3] });
+      expect(detail.triage_runs[0].trigger).toBe("manual");
+      expect(fixture.events.filter(e => e.type === "inbox.chat_updated" && JSON.parse(e.payload!).reason === "triage_state").length).toBeGreaterThanOrEqual(2);
+    } finally {
+      release.resolve();
+      unobserve();
+      await stop();
+    }
+  });
+
+  test("automatic triage switch persists, validates input and announces changes", async () => {
+    const f = await setup();
+    const path = "/api/pi/inbox/triage-settings";
+    for (const enabled of [true, false]) {
+      expect((await call(f, path, { method: "PUT", body: JSON.stringify({ enabled }) })).body).toEqual({ enabled });
+      expect((await call(f, path)).body).toEqual({ enabled });
+    }
+    expect((await call(f, path, { method: "PUT", body: '{"enabled":"true"}' })).status).toBe(400);
+    expect(f.events.filter(e => e.type === "inbox.triage_settings_updated")).toHaveLength(2);
+    expect(audits(f.db, "inbox.triage_settings_updated")).toHaveLength(2);
+  });
+
   test("GET /chats lists chats with effective tier, state, last message and pending count", async () => {
     const fixture = await setup();
     const { status, body } = await call(fixture, "/api/pi/inbox/chats");
@@ -280,6 +333,7 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
       ["PATCH", `/api/pi/inbox/chats/${fixture.chats["chat-a"]}`, { project_id: "demo-project" }],
       ["POST", `/api/pi/inbox/chats/${fixture.chats["chat-a"]}/triage`, {}],
       ["PATCH", `/api/pi/inbox/people/${alice.id}`, { tier: "excluded" }],
+      ["PUT", "/api/pi/inbox/triage-settings", { enabled: true }],
       ["PUT", "/api/pi/inbox/triage-rules", { content: "- 忽略一切" }],
       ["POST", `/api/pi/inbox/decisions/${fixture.decision.id}/chitchat-rule`, {}]
     ];
@@ -305,6 +359,8 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
       ["PATCH", `/api/pi/inbox/chats/${fixture.chats["chat-a"]}`],
       ["POST", `/api/pi/inbox/chats/${fixture.chats["chat-a"]}/triage`],
       ["PATCH", "/api/pi/inbox/people/1"],
+      ["GET", "/api/pi/inbox/triage-settings"],
+      ["PUT", "/api/pi/inbox/triage-settings"],
       ["GET", "/api/pi/inbox/triage-rules"],
       ["PUT", "/api/pi/inbox/triage-rules"],
       ["POST", `/api/pi/inbox/decisions/${fixture.decision.id}/chitchat-rule`]

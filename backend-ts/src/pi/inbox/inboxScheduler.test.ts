@@ -367,3 +367,65 @@ describe("TD-1 5.3 failures and model availability", () => {
     });
   });
 });
+
+describe("自动开关与手动队列", () => {
+  test("关时只领取手动请求，等待模型与重启保留请求，完成后新消息重新遵守开关", async () => {
+    await withDb(async (db) => {
+      const time = clock();
+      const manual = ingest(db, line("m1", 0, "manual", "alice"), 0).inboxChatId;
+      const other = ingest(db, line("m2", 0, "other", "bob"), 0).inboxChatId;
+      let auto = false;
+      let available = false;
+      const states: string[] = [];
+      const { jobs, triage } = recorder(db);
+      const create = () => createInboxScheduler(db, {
+        triage, now: time.now, autoEnabled: () => auto, modelAvailable: () => available,
+        onChatChanged: id => states.push(getInboxChat(db, id)!.state)
+      });
+      time.set(121);
+      requestInboxTriageNow(db, manual, time.now());
+      ingest(db, line("m3", 122, "manual", SELF, true), 122);
+      const first = create();
+      expect(first.tick()).toBe(0);
+      expect(states).toEqual(["waiting_model"]);
+      expect(getInboxChat(db, other)!.state).toBe("collecting");
+      first.stop();
+
+      const second = create();
+      available = true;
+      time.set(182);
+      expect(second.tick()).toBe(1);
+      ingest(db, line("m4", 183, "manual", "alice"), 183);
+      await second.idle();
+      expect(jobs.map(job => [job.chat.id, job.trigger])).toEqual([[manual, "manual"]]);
+      expect(states).toEqual(["waiting_model", "collecting", "triaging", "collecting"]);
+      expect(getInboxChat(db, manual)!.manual_queued).toBe(false);
+      time.set(400);
+      expect(second.tick()).toBe(0);
+      auto = true;
+      expect(second.tick()).toBe(2);
+      await second.idle();
+      expect(getInboxChat(db, manual)!.state).toBe("idle");
+      expect(getInboxChat(db, other)!.state).toBe("idle");
+    });
+  });
+
+  test("手动分拣失败会按时重试，到达上限后清除排队标记", async () => {
+    await withDb(async (db) => {
+      const time = clock();
+      const id = ingest(db, line("m1", 0, "manual", "alice"), 0).inboxChatId;
+      const { triage } = recorder(db, () => ({ status: "failed", error: "bad model output" }));
+      const scheduler = createInboxScheduler(db, { triage, now: time.now, autoEnabled: () => false, maxAttempts: 2 });
+      requestInboxTriageNow(db, id, time.now());
+      expect(scheduler.tick()).toBe(1);
+      await scheduler.idle();
+      ingest(db, line("m2", 10, "manual", "alice"), 10);
+      time.set(29);
+      expect(scheduler.tick()).toBe(0);
+      time.set(30);
+      expect(scheduler.tick()).toBe(1);
+      await scheduler.idle();
+      expect(getInboxChat(db, id)).toMatchObject({ state: "failed", manual_queued: false });
+    });
+  });
+});

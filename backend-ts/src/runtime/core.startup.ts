@@ -1,3 +1,4 @@
+import { startInboxTriageRuntime } from "./inboxTriage.startup.ts";
 import { startCodexLoginMaintenance } from "../pi/runtime/codexLoginMaintenance.ts";
 import { join } from "node:path";
 import { createHttpAgenticWorkerClient } from "../agentic/client.ts";
@@ -240,7 +241,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     role
   });
   const sourcePlugins = startSourcePluginRuntime(sourcePluginRuntime.runtime);
-  installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins);
+  const stopInboxTriage = startInboxTriageRuntime(database, bus);
+  installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins, stopInboxTriage);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {
     console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", component: "im-receiver-runtime", error: safeError(error) }));

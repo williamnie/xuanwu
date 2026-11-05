@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   buildTimeline, chatBadge, chatPreview, chatUpdateFromEvent, conclusionView, decisionActions, detailFacts, filterChats,
   hasActiveFilters, paneMode, projectOptions, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
-  triageResultText,
+  triageProgress, triageResultText,
 } from './messagesModel.js';
 
 // TD-5 第 2 节：消息页模型。全部为构造数据，不含任何真实会话。
@@ -105,6 +105,23 @@ test('project options keep an unknown bound project selectable; replaceChat keep
 
 test('only inbox.chat_updated events with a chat id trigger refresh', () => {
   assert.equal(chatUpdateFromEvent({ type: 'inbox.chat_updated', payload: { chat_id: 5, reason: 'message' } }), 5);
+  assert.equal(chatUpdateFromEvent({ type: 'inbox.chat_updated', payload: '{"chat_id":5}' }), 5);
+  assert.equal(chatUpdateFromEvent({ type: 'inbox.chat_updated', payload: 'invalid' }), 0);
   assert.equal(chatUpdateFromEvent({ type: 'issue.updated', payload: { chat_id: 5 } }), 0);
   assert.equal(chatUpdateFromEvent({ type: 'inbox.chat_updated', payload: {} }), 0);
+});
+
+test('pending messages are queued only when automatic triage or a manual request can run them', () => {
+  const detail = { chat: { state: 'collecting', pending_count: 3 } };
+  assert.equal(triageProgress(detail, false), '3 条消息待分拣');
+  assert.equal(triageProgress(detail, true), '已排队 · 3 条消息');
+  detail.chat.manual_queued = true;
+  assert.equal(triageProgress(detail, false), '已排队 · 3 条消息');
+  detail.chat.attempts = 1;
+  assert.equal(triageProgress(detail, false), '上次分拣失败，已排队重试');
+  detail.chat.state = 'waiting_model';
+  assert.equal(triageProgress(detail, false), '等待分拣模型可用');
+  detail.chat.state = 'triaging';
+  assert.equal(triageProgress(detail, false), '分拣中…');
+  assert.equal(triageProgress({ chat: { state: 'idle' }, triage_runs: [{ status: 'invalid' }] }, false), '分拣完成，有消息需要复核');
 });

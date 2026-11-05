@@ -12,14 +12,15 @@ export type InboxChatSchedulePatch = {
   due_at?: string;
   pending_since?: string;
   attempts?: number;
+  manual_queued?: boolean;
   last_error?: string;
 };
 
 /** 到期待领取的会话 id，按 due_at 先后。ISO 时间同格式，可按字符串比较。 */
-export function listDueInboxChatIds(db: RunnerDatabase, state: "collecting" | "waiting_model", now: string, limit: number): number[] {
+export function listDueInboxChatIds(db: RunnerDatabase, state: "collecting" | "waiting_model", now: string, limit: number, manualOnly = false): number[] {
   if (limit <= 0) return [];
   return db.sqlite.query<{ id: number }, [string, string, number]>(
-    "select id from inbox_chats where state=? and due_at<>'' and due_at<=? order by due_at, id limit ?"
+    `select id from inbox_chats where state=? and due_at<>'' and due_at<=? ${manualOnly ? "and manual_queued=1" : ""} order by due_at, id limit ?`
   ).all(state, now, limit).map((row) => row.id);
 }
 
@@ -32,6 +33,7 @@ export function transitionInboxChat(
   const args: (string | number)[] = [patch.state];
   if (patch.due_at !== undefined) { sets.push("due_at=?"); args.push(patch.due_at); }
   if (patch.pending_since !== undefined) { sets.push("pending_since=?"); args.push(patch.pending_since); }
+  if (patch.manual_queued !== undefined) { sets.push("manual_queued=?"); args.push(Number(patch.manual_queued)); }
   if (patch.attempts !== undefined) { sets.push("attempts=?"); args.push(patch.attempts); }
   if (patch.last_error !== undefined) { sets.push("last_error=?"); args.push(patch.last_error.slice(0, 2000)); }
   const result = db.sqlite.run(
@@ -85,7 +87,7 @@ export function requestInboxTriageNow(db: RunnerDatabase, id: number, now = new 
     if (countInboxChatEvents(db, id, "pending") === 0) return "nothing_pending";
     const iso = now.toISOString();
     transitionInboxChat(db, id, chat.state, {
-      state: "collecting", due_at: iso, attempts: 0, last_error: "",
+      state: "collecting", due_at: iso, manual_queued: true, attempts: 0, last_error: "",
       pending_since: chat.pending_since === "" ? iso : chat.pending_since
     }, now);
     return "scheduled";

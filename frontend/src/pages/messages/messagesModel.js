@@ -198,6 +198,24 @@ export function tierChangeNotice(response) {
   return { text: '只对之后的消息生效。', action: `分拣最近 ${RECENT_TRIAGE_COUNT} 条` };
 }
 
+export function triageProgress(detail, autoEnabled) {
+  const { chat } = detail;
+  const count = Number(chat.pending_count) || 0;
+  const scheduled = Boolean(chat.manual_queued || autoEnabled);
+  if (chat.state === 'triaging') return '分拣中…';
+  if (chat.state === 'failed') return '分拣失败，可重新分拣';
+  if (count > 0) {
+    if (scheduled && chat.state === 'waiting_model') return '等待分拣模型可用';
+    if (scheduled && chat.attempts > 0) return '上次分拣失败，已排队重试';
+    if (scheduled && chat.state === 'collecting') return `已排队 · ${count} 条消息`;
+    return `${count} 条消息待分拣`;
+  }
+  const latest = detail.triage_runs?.[0];
+  if (latest?.status === 'invalid') return '分拣完成，有消息需要复核';
+  if (latest?.status === 'applied' || latest?.status === 'skipped') return '分拣完成';
+  return '没有待分拣的消息';
+}
+
 export function triageResultText(response) {
   if (response?.result === 'scheduled') {
     return response.reopened > 0 ? `已安排分拣，重新纳入 ${response.reopened} 条消息` : '已安排分拣';
@@ -215,7 +233,11 @@ export function projectOptions(projects, currentId = '') {
 /** SSE：只关心 inbox.chat_updated；返回需要刷新的会话 id（0 表示事件无关）。 */
 export function chatUpdateFromEvent(event) {
   if (event?.type !== 'inbox.chat_updated') return 0;
-  const id = Number(event.payload?.chat_id);
+  let payload = event.payload;
+  if (typeof payload === 'string') {
+    try { payload = JSON.parse(payload); } catch { return 0; }
+  }
+  const id = Number(payload?.chat_id);
   return Number.isInteger(id) && id > 0 ? id : 0;
 }
 

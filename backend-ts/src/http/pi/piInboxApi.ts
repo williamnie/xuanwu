@@ -32,6 +32,7 @@ import {
 } from "../../db/repositories/inbox/inboxTypes.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
+import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
 import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
 import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
@@ -59,6 +60,8 @@ const DEFAULT_MESSAGE_LIMIT = 100;
 const MAX_MESSAGE_LIMIT = 500;
 
 export function registerPiInboxRoutes(router: Router, context: PiInboxApiContext): void {
+  router.get("/api/pi/inbox/triage-settings", () => json({ enabled: autoTriageEnabled(context.database) }));
+  router.put("/api/pi/inbox/triage-settings", request => putTriageSettings(context, request));
   router.get("/api/pi/inbox/chats", (request) => json(chatList(context, request)));
   router.get("/api/pi/inbox/chats/:id", (request) => json(chatDetail(context, request)));
   router.patch("/api/pi/inbox/chats/:id", (request) => patchChat(context, request));
@@ -152,6 +155,20 @@ async function patchChat(context: PiInboxApiContext, request: Request): Promise<
     tier_applies_to_future_only: changes.includes("tier") && tier === "triage",
     chat: chatView(context, saved)
   });
+}
+
+async function putTriageSettings(context: PiInboxApiContext, request: Request): Promise<Response> {
+  const actor = requireUser(request);
+  const { enabled } = await objectBody(request);
+  if (typeof enabled !== "boolean") throw new HttpError(400, "enabled 必须是布尔值");
+  const changed = context.database.transaction(() => {
+    if (autoTriageEnabled(context.database) === enabled) return false;
+    setAutoTriageEnabled(context.database, enabled, clock(context));
+    audit(context.database, actor, "inbox.triage_settings_updated", "inbox.enabled", { enabled }, request);
+    return true;
+  }).immediate();
+  if (changed) context.bus?.publish({ type: "inbox.triage_settings_updated", payload: JSON.stringify({ enabled }) });
+  return json({ enabled });
 }
 
 async function triageNow(context: PiInboxApiContext, request: Request): Promise<Response> {
@@ -270,6 +287,7 @@ function chatView(context: PiInboxApiContext, chat: InboxChatSummary): JsonObjec
     project_id: chat.project_id,
     project_binding: chat.project_binding,
     state: chat.state,
+    manual_queued: Boolean(chat.manual_queued),
     pending_count: chat.pending_count,
     last_message: chat.last_message ? { ...chat.last_message, content: preview(chat.last_message.content) } : null,
     pending_since: chat.pending_since,

@@ -65,6 +65,9 @@ export type InboxSchedulerOptions = {
   segmentMaxMessages?: number;
   /** 领取前检查是否有可用模型；返回 false 时到期会话进 waiting_model，不消耗重试次数 */
   modelAvailable?: () => boolean;
+  /** 关闭自动分拣时，仅领取持久化的手动请求。回放默认启用自动领取。 */
+  autoEnabled?: () => boolean;
+  onChatChanged?: (chatId: number) => void;
   onError?: (error: unknown) => void;
 };
 
@@ -95,41 +98,57 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
   let controller = new AbortController();
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  const notify = (id: number) => {
+    try { options.onChatChanged?.(id); } catch (error) { report(error); }
+  };
+
   const tick = (): number => {
     if (controller.signal.aborted) return 0;
     const now = clock();
     const iso = now.toISOString();
-    const available = options.modelAvailable ? safeAvailable(options.modelAvailable, report) : true;
-    if (!available) {
-      parkDueChats(db, now);
+    const free = concurrency - running.size;
+    if (free <= 0) return 0;
+    const manualOnly = options.autoEnabled ? !options.autoEnabled() : false;
+    let collecting = listDueInboxChatIds(db, "collecting", iso, free, manualOnly);
+    const waiting = listDueInboxChatIds(db, "waiting_model", iso, free, manualOnly);
+    if (!collecting.length && !waiting.length) return 0;
+    if (options.modelAvailable && !safeAvailable(options.modelAvailable, report)) {
+      const due = addSeconds(now, MODEL_RECHECK_SEC);
+      for (const id of collecting) {
+        if (transitionInboxChat(db, id, "collecting", { state: "waiting_model", due_at: due, last_error: "no model available" }, now)) notify(id);
+      }
+      for (const id of waiting) {
+        transitionInboxChat(db, id, "waiting_model", { state: "waiting_model", due_at: due }, now);
+      }
       return 0;
     }
-    for (const id of listDueInboxChatIds(db, "waiting_model", iso, 1000)) {
-      transitionInboxChat(db, id, "waiting_model", { state: "collecting", due_at: iso }, now);
+    if (waiting.length) {
+      for (const id of waiting) {
+        if (transitionInboxChat(db, id, "waiting_model", { state: "collecting", due_at: iso }, now)) notify(id);
+      }
+      collecting = listDueInboxChatIds(db, "collecting", iso, free, manualOnly);
     }
     let launched = 0;
-    const free = concurrency - running.size;
-    for (const id of listDueInboxChatIds(db, "collecting", iso, free)) {
-      if (running.size >= concurrency) break;
+    for (const id of collecting) {
       const chat = claimInboxChat(db, id, now);
       if (!chat) continue;
       launched++;
-      const work = runClaimed(chat, now).catch(report).finally(() => running.delete(id));
+      notify(id);
+      const work = runClaimed(chat, now).catch(report).finally(() => {
+        running.delete(id);
+        notify(id);
+      });
       running.set(id, work);
     }
     return launched;
   };
 
   const runClaimed = async (chat: InboxChatRecord, claimedAt: Date): Promise<void> => {
-    const job = buildTriageJob(db, chat, claimedAt, { quietSec, maxWaitSec, segmentMax });
-    if (job.pendingEventIds.length === 0) {
-      finishApplied(db, chat.id, clock(), quietSec, maxWaitSec);
-      return;
-    }
     const signal = controller.signal;
     let outcome: InboxTriageOutcome;
     try {
-      outcome = await options.triage(job, signal);
+      const job = buildTriageJob(db, chat, claimedAt, { quietSec, maxWaitSec, segmentMax });
+      outcome = job.pendingEventIds.length ? await options.triage(job, signal) : { status: "applied" };
     } catch (error) {
       if (signal.aborted) {
         // 停机打断不算失败：放回 collecting，不消耗重试次数。
@@ -196,6 +215,7 @@ export function buildTriageJob(
 
 /** 静默窗已到为 quiet_window；只有 max_wait 到了为 max_wait；都没到（手动把 due_at 提前）为 manual。 */
 export function triageTrigger(chat: InboxChatRecord, now: Date, quietSec: number, maxWaitSec: number): InboxTriageJob["trigger"] {
+  if (chat.manual_queued) return "manual";
   const nowMs = now.getTime();
   if (chat.last_event_at !== "" && Date.parse(chat.last_event_at) + quietSec * 1000 <= nowMs) return "quiet_window";
   if (chat.pending_since !== "" && Date.parse(chat.pending_since) + maxWaitSec * 1000 <= nowMs) return "max_wait";
@@ -208,13 +228,13 @@ function finishApplied(db: RunnerDatabase, chatId: number, now: Date, quietSec: 
     const chat = getInboxChat(db, chatId);
     if (!chat || chat.state !== "triaging") return;
     if (countInboxChatEvents(db, chatId, "pending") === 0) {
-      transitionInboxChat(db, chatId, "triaging", { state: "idle", due_at: "", pending_since: "", attempts: 0, last_error: "" }, now);
+      transitionInboxChat(db, chatId, "triaging", { state: "idle", manual_queued: false, due_at: "", pending_since: "", attempts: 0, last_error: "" }, now);
       return;
     }
     const pendingSince = clampIso(earliestPendingOccurredAt(db, chatId), now);
     const lastEventAt = chat.last_event_at === "" ? pendingSince : chat.last_event_at;
     transitionInboxChat(db, chatId, "triaging", {
-      state: "collecting", pending_since: pendingSince, attempts: 0, last_error: "",
+      state: "collecting", manual_queued: false, pending_since: pendingSince, attempts: 0, last_error: "",
       due_at: computeDueAt(lastEventAt, pendingSince, quietSec, maxWaitSec)
     }, now);
   }).immediate();
@@ -228,19 +248,12 @@ function finishFailed(
     if (!chat || chat.state !== "triaging") return;
     const attempts = chat.attempts + 1;
     if (attempts >= maxAttempts) {
-      transitionInboxChat(db, chatId, "triaging", { state: "failed", attempts, last_error: error, due_at: "" }, now);
+      transitionInboxChat(db, chatId, "triaging", { state: "failed", manual_queued: false, attempts, last_error: error, due_at: "" }, now);
       return;
     }
     const wait = backoff[Math.min(attempts, backoff.length) - 1] ?? backoff[backoff.length - 1] ?? 30;
     transitionInboxChat(db, chatId, "triaging", { state: "collecting", attempts, last_error: error, due_at: addSeconds(now, wait) }, now);
   }).immediate();
-}
-
-/** 没有可用模型：到期会话进 waiting_model，到复查时间再放回 collecting；不动 attempts。 */
-function parkDueChats(db: RunnerDatabase, now: Date): void {
-  for (const id of listDueInboxChatIds(db, "collecting", now.toISOString(), 1000)) {
-    transitionInboxChat(db, id, "collecting", { state: "waiting_model", due_at: addSeconds(now, MODEL_RECHECK_SEC), last_error: "no model available" }, now);
-  }
 }
 
 function safeAvailable(check: () => boolean, report: (error: unknown) => void): boolean {

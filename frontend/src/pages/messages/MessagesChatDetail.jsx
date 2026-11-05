@@ -1,15 +1,18 @@
+import { useState } from 'react';
 import { ArrowLeft, ListFilter } from 'lucide-react';
 import {
   TIER_OPTIONS, buildTimeline, chatTitle, chatTypeLabel, conclusionView, decisionActions, detailFacts, formatFactTime,
-  formatMessageTime, projectOptions, senderLabel, sourceLabel, stateView, tierHint, tierLabel,
+  formatMessageTime, projectOptions, senderLabel, sourceLabel, stateView, tierHint, tierLabel, triageProgress,
 } from './messagesModel.js';
 
 // TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · 档位 · 项目）→ Fact Strip → 时间线（消息 + 结论行）→ 底部"立即分拣"。
 // 本页不放主色实底按钮（spec 0.3）：所有操作 secondary。
 export function MessagesChatDetail({
-  busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction, onProjectChange,
+  autoEnabled = false, busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction, onProjectChange,
   onTierChange, onTriageNow, projects,
 }) {
+  const [showResults, setShowResults] = useState(false);
+  const results = (detail.decisions || []).filter(decision => decision.status !== 'superseded');
   const chat = detail.chat;
   const timeline = buildTimeline(detail.messages, detail.decisions);
   const state = stateView(chat.state);
@@ -82,23 +85,34 @@ export function MessagesChatDetail({
           ) : null}
         </div>
       ) : null}
-      {chat.state === 'failed' && chat.last_error ? <div className="messages-error" role="alert">{chat.last_error}</div> : null}
+      {['failed', 'waiting_model', 'collecting'].includes(chat.state) && chat.last_error ? <div className="messages-error" role="alert">{chat.last_error}</div> : null}
 
-      <div className="messages-timeline" aria-label="消息与分拣结论" role="log">
-        {detail.has_more ? (
-          <button className="messages-load-earlier" disabled={busy === 'earlier'} onClick={onLoadEarlier} type="button">
-            {busy === 'earlier' ? '正在加载…' : '加载更早的消息'}
-          </button>
-        ) : null}
-        {timeline.length === 0 ? <p className="messages-list-empty">这个会话还没有消息</p> : null}
-        {timeline.map(item => (item.kind === 'message'
-          ? <MessageRow key={item.key} message={item.message} people={detail.people} />
-          : <DecisionRow busy={busy} decision={item.decision} key={item.key} onAction={onDecisionAction} />))}
-      </div>
+      {showResults ? (
+        <section aria-label="分拣结果" className="messages-timeline">
+          <h4 className="messages-results-title">分拣结果</h4>
+          {results.length === 0 ? <p className="messages-list-empty">还没有分拣结论</p> : null}
+          {results.map(decision => <DecisionRow busy={busy} decision={decision} key={decision.id} onAction={onDecisionAction} localized />)}
+        </section>
+      ) : (
+        <div className="messages-timeline" aria-label="消息与分拣结论" role="log">
+          {detail.has_more ? (
+            <button className="messages-load-earlier" disabled={busy === 'earlier'} onClick={onLoadEarlier} type="button">
+              {busy === 'earlier' ? '正在加载…' : '加载更早的消息'}
+            </button>
+          ) : null}
+          {timeline.length === 0 ? <p className="messages-list-empty">这个会话还没有消息</p> : null}
+          {timeline.map(item => (item.kind === 'message'
+            ? <MessageRow key={item.key} message={item.message} people={detail.people} />
+            : <DecisionRow busy={busy} decision={item.decision} key={item.key} onAction={onDecisionAction} />))}
+        </div>
+      )}
 
       <footer className="messages-detail-footer">
-        <span>{chat.pending_count > 0 ? `${chat.pending_count} 条消息等待分拣` : '没有等待分拣的消息'}</span>
-        <button className="btn btn-secondary" disabled={busy === 'triage' || chat.state === 'triaging'} onClick={onTriageNow} type="button">
+        <span role="status">{triageProgress(detail, autoEnabled)}</span>
+        <button aria-pressed={showResults} className="messages-link" onClick={() => setShowResults(!showResults)} type="button">
+          {showResults ? '返回消息' : '查看分拣结果'}
+        </button>
+        <button className="btn btn-secondary" disabled={Boolean(busy) || chat.state === 'triaging' || !chat.pending_count} onClick={onTriageNow} type="button">
           <ListFilter size={14} />{busy === 'triage' ? '正在安排…' : '立即分拣'}
         </button>
       </footer>
@@ -120,13 +134,19 @@ export function MessageRow({ message, people }) {
   );
 }
 
-export function DecisionRow({ busy = '', decision, onAction }) {
+const REASON_TEXT = new Map(Object.entries({
+  chitchat: '闲聊', notification: '通知', self_handled: '本人已处理', irrelevant: '无关消息',
+  invalid_output: '模型输出无法解析', not_covered: '模型未给出这条消息的结论',
+}));
+
+export function DecisionRow({ busy = '', decision, localized = false, onAction }) {
   const view = conclusionView(decision.conclusion);
-  const reason = decision.purpose || decision.reason || view.text;
+  const reason = decision.purpose || REASON_TEXT.get(decision.reason) || decision.reason || view.text;
   return (
     <div className="messages-decision" data-conclusion={decision.conclusion}>
-      <span className="messages-pill" data-tone={view.tone}>{view.label}</span>
+      <span className="messages-pill" data-tone={view.tone}>{localized ? view.text : view.label}</span>
       <span className="messages-decision-reason">{reason}</span>
+      {localized && decision.created_at ? <time dateTime={decision.created_at}>{formatFactTime(decision.created_at)}</time> : null}
       <span className="messages-decision-actions">
         {decisionActions(decision).map(action => (
           <button
