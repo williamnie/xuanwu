@@ -13,6 +13,7 @@ const PAGE_LABELS = {
   inbox: '工作台',
   handoffs: 'Handoffs',
   messages: '消息',
+  assistant: '助理',
   issues: 'Work',
   projects: 'Projects',
   runs: 'Runs',

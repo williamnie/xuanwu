@@ -5,6 +5,7 @@ import { eventsApi } from '../../api/events.js';
 import { useI18n } from '../../i18n/context.js';
 import { attentionView } from './attentionModel.js';
 import './AttentionSection.css';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 const REFRESH_INTERVAL_MS = 30_000;
 
@@ -136,7 +137,7 @@ function Metric({ label, success = false, value = 0 }) {
 
 function formatTime(value) {
   const time = Date.parse(value || '');
-  return Number.isFinite(time) ? new Date(time).toLocaleString() : '时间未知';
+  return Number.isFinite(time) ? new Date(time).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false })) : '时间未知';
 }
 
 export function ApprovalDetail({ approval, onClose, onResolve, submitting }) {
@@ -212,7 +213,7 @@ function formatGateScope(scope) {
 
 function formatGateExpiry(value) {
   const timestamp = Date.parse(value || '');
-  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : '无独立期限';
+  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false })) : '无独立期限';
 }
 
 function State({ error = '', loading = false, onRetry }) {

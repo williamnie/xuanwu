@@ -7,7 +7,6 @@ import { selectProjects, useDataStore } from '../store/dataStore';
 import { message } from '../store/toastStore';
 import { MemoryCard } from './memory/MemoryCard.jsx';
 import { MemoryCreateForm } from './memory/MemoryCreateForm.jsx';
-import MemoryImportPanel from './memory/MemoryImportPanel.jsx';
 import { MemoryBulkBar, MemoryExportControl, MemoryFilters } from './memory/MemoryToolbar.jsx';
 import {
   bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, draftChanged, exportFilename, listFilter, PENDING_STATUS,
@@ -15,9 +14,9 @@ import {
 import { clearNavigationIntent, MEMORY_FILTER_INTENT, MESSAGES_CHAT_INTENT, peekNavigationIntent, setNavigationIntent } from './navigationIntent.js';
 import './PiMemoryPanel.css';
 
-// TD-9 第 3 节 / TD-5 第 7 节：设置 · 高级 · 记忆。按事实 / 情景 / 程序浏览，显示权威与来源，
-// 确认推断记忆、撤销放权、导入与导出。
-export default function PiMemoryPanel({ navigateTo }) {
+// TD-9 第 3 节：助理 · 记忆。按事实 / 情景 / 程序浏览，显示权威与来源，确认推断记忆、撤销放权与导出；
+// 导入在同一页的「导入记忆」分区（onOpenImport）。
+export default function PiMemoryPanel({ navigateTo, onOpenImport }) {
   const projects = useDataStore(selectProjects);
   const state = usePiMemoryPage();
   const [panel, setPanel] = useState('');
@@ -43,16 +42,17 @@ export default function PiMemoryPanel({ navigateTo }) {
             任务和执行的当前状态始终以实时数据为准，不会保存为记忆。从消息里推断出的记忆要你确认后才算"我说的"；放权规则同步来的记忆只能撤销。
           </p>
           <div className="pi-memory-panel__entry">
-            <button aria-expanded={panel === 'import'} className="btn btn-secondary" onClick={() => setPanel(panel === 'import' ? '' : 'import')} type="button">
-              <FileInput size={14} />导入{state.importPending ? ` · ${state.importPending}` : ''}
-            </button>
+            {onOpenImport ? (
+              <button className="btn btn-secondary" onClick={onOpenImport} type="button">
+                <FileInput size={14} />导入{state.importPending ? ` · ${state.importPending} 条待筛选` : ''}
+              </button>
+            ) : null}
             <button aria-expanded={panel === 'create'} className="btn btn-secondary" onClick={() => setPanel(panel === 'create' ? '' : 'create')} type="button">
               <Plus size={14} />手动添加
             </button>
             <MemoryExportControl busy={state.busy === 'export'} includeDisabled={state.includeDisabled} onExport={state.exportMarkdown} onIncludeDisabledChange={state.setIncludeDisabled} />
           </div>
         </div>
-        {panel === 'import' ? <MemoryImportPanel onImported={state.load} /> : null}
         {panel === 'create' ? <MemoryCreateForm onCreated={state.load} /> : null}
         <MemoryFilters filters={state.filters} onChange={state.setFilters} pendingCount={state.pendingCount} />
         <MemoryBulkBar

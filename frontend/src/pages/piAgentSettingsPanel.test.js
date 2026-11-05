@@ -38,11 +38,13 @@ test('Supervisor settings drop the read-only prompt summary and keep instruction
   assert.doesNotMatch(panelSource, /window\.confirm|window\.alert/);
 });
 
-test('Soul replaces Persona: its own revisioned panel in AI settings, no persona fields left in assistant saves', () => {
+test('Soul replaces Persona: its own revisioned panel on the assistant page, no persona fields left in assistant saves', () => {
   const soulSource = readFileSync(new URL('./soul/SoulSettingsPanel.jsx', import.meta.url), 'utf8');
   const soulApiSource = readFileSync(new URL('../api/soul.js', import.meta.url), 'utf8');
   const sections = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
-  assert.match(sections, /<PiAgentSettingsPanel \/>\n\s*<SoulSettingsPanel \/>/);
+  const assistant = readFileSync(new URL('./assistant/Assistant.jsx', import.meta.url), 'utf8');
+  assert.match(assistant, /section === 'soul' && <SoulSettingsPanel \/>/);
+  assert.doesNotMatch(sections, /SoulSettingsPanel/);
   assert.match(sections, /<ChatLanguageModeCard \/>/);
   assert.doesNotMatch(sections, /PersonaSettingsPanel/);
   assert.match(soulApiSource, /expected_revision: expectedRevision/);

@@ -12,6 +12,7 @@ import {
   filterActivityAuditItems,
 } from './activityAuditFilters';
 import './ActivityTimelinePanel.css';
+import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
 
 export default function ActivityTimelinePanel({ navigateTo }) {
   const [filters, setFilters] = useState(DEFAULT_ACTIVITY_FILTERS);
@@ -168,5 +169,5 @@ function isFailed(node) {
 function formatTime(value) {
   if (!value) return 'unknown time';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }

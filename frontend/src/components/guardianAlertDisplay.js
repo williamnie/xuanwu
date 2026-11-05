@@ -1,3 +1,4 @@
+import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
 const ALERT_TYPE_DISPLAYS = {
   coordinator_stalled: {
     message: '通知协调器存在待处理任务，后续通知分发可能延迟。请检查 Guardian 的 coordinator 状态和 pending intents。',
@@ -132,7 +133,7 @@ function fallbackRequiresUser(alert) {
 function formatDate(value) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return value;
-  return new Date(timestamp).toLocaleString();
+  return new Date(timestamp).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 function cleanText(value) {

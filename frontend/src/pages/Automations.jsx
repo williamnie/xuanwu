@@ -17,6 +17,7 @@ import {
   automationUpdatePayload, emptyAutomationForm, inboxCronForm, filterAutomations, triggerChanged, triggerUpdatePayload
 } from './automationsModel.js';
 import './Automations.css';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 const REFRESH_INTERVAL_MS = 30_000;
 
@@ -127,7 +128,7 @@ export default function Automations() {
       <div>
         <div className="automations-kicker font-mono">
           <Bot size={15} />
-          <span>07 AUTOMATION_LOOPS</span>
+          <span>08 AUTOMATION_LOOPS</span>
           <span className="text-zinc-500">[DISPATCH: CRON_EVENTS]</span>
         </div>
         <h1>{t('nav.automations')}</h1>
@@ -282,4 +283,4 @@ function triggerSummary(trigger, t) {
   return t('automations.trigger.manual');
 }
 
-function formatTime(value, language) { return value ? new Date(value).toLocaleString(language) : '—'; }
+function formatTime(value, language) { return value ? new Date(value).toLocaleString(language, withAppTimeZone()) : '—'; }

@@ -1,5 +1,6 @@
 // 设置 6 个分区（方案 6.3 + TD-5 1.2）：通用 / 项目 / AI 连接 / 来源插件 / 通知与外部连接 / 高级。
 // “高级”是一个页面，内部按节折叠；节通过 advanced:<id> 深链展开。
+// 记忆、导入、分拣排查、Soul、放权规则已移到主导航「助理」（assistant/assistantNavigation.js），旧深链由路由层转过去。
 export const SETTINGS_SECTIONS = Object.freeze([
   { id: 'preferences' },
   { id: 'general' },
@@ -13,7 +14,6 @@ export const SETTINGS_ADVANCED_SECTIONS = Object.freeze([
   { id: 'diagnostics' },
   { id: 'security' },
   { id: 'skills' },
-  { id: 'memory' },
   { id: 'presets' },
   { id: 'activity' },
 ]);
@@ -28,7 +28,6 @@ const LEGACY_SECTION_ROUTES = Object.freeze({
   policies: { tab: 'advanced', section: 'security' },
   diagnostics: { tab: 'advanced', section: 'diagnostics' },
   skills: { tab: 'advanced', section: 'skills' },
-  memory: { tab: 'advanced', section: 'memory' },
   presets: { tab: 'advanced', section: 'presets' },
   activity: { tab: 'advanced', section: 'activity' },
 });
@@ -57,7 +56,6 @@ const ADVANCED_SECTION_COPY = {
     diagnostics: { title: '运行维护', hint: '服务状态、诊断包、并发与重启' },
     security: { title: '安全与权限', hint: '连接能力、操作审批与来源策略' },
     skills: { title: '技能与工具', hint: '技能库、MCP 服务器与技能运行记录' },
-    memory: { title: '记忆', hint: '玄武记住的信息及其来源' },
     presets: { title: '执行预设', hint: '可复用的执行偏好与项目默认预设' },
     activity: { title: '处理记录', hint: '一条消息如何变成任务或动作' },
   },
@@ -65,7 +63,6 @@ const ADVANCED_SECTION_COPY = {
     diagnostics: { title: 'Maintenance', hint: 'Service health, diagnostics, concurrency, restart' },
     security: { title: 'Security & permissions', hint: 'Connection capabilities, approvals and source policies' },
     skills: { title: 'Skills & tools', hint: 'Skill library, MCP servers and skill runs' },
-    memory: { title: 'Memory', hint: 'What Xuanwu remembers and where it came from' },
     presets: { title: 'Execution presets', hint: 'Reusable execution preferences and project defaults' },
     activity: { title: 'Processing history', hint: 'How a message became a task or action' },
   },

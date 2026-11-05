@@ -1,4 +1,5 @@
 // TD-5 第 2 节 / TD-1 11.3：消息页的纯函数模型。组件只做渲染，取值、映射、筛选、时间线拼装都在这里。
+import { zonedParts } from '../../utils/appTime.js';
 
 export const NARROW_QUERY = '(max-width: 760px)';
 export const RECENT_TRIAGE_COUNT = 20;
@@ -241,22 +242,24 @@ export function chatUpdateFromEvent(event) {
   return Number.isInteger(id) && id > 0 ? id : 0;
 }
 
+// 按用户时区（设置 · 通用）显示，不用浏览器所在时区。
 function defaultTime(value) {
   if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = zonedParts(value);
+  if (!parts) return String(value);
   const pad = number => String(number).padStart(2, '0');
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${pad(parts.month)}-${pad(parts.day)} ${pad(parts.hour)}:${pad(parts.minute)}`;
 }
 
 export function formatMessageTime(value, now = new Date()) {
   if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
+  const parts = zonedParts(value);
+  if (!parts) return String(value);
+  const today = zonedParts(now);
   const pad = number => String(number).padStart(2, '0');
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-  return sameDay ? clock : `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${clock}`;
+  const clock = `${pad(parts.hour)}:${pad(parts.minute)}`;
+  const sameDay = parts.year === today.year && parts.month === today.month && parts.day === today.day;
+  return sameDay ? clock : `${pad(parts.month)}-${pad(parts.day)} ${clock}`;
 }
 
 export { defaultTime as formatFactTime };

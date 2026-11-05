@@ -16,6 +16,7 @@ import {
   mergeEvidencePages,
 } from './evidencePresentation.js';
 import './EvidencePanel.css';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 const PAGE_SIZE = 5;
 
@@ -236,5 +237,5 @@ function EvidenceDetail({ detail, downloadError, error, loading, onDownload }) {
 function formatTimestamp(value) {
   if (!value) return '时间未知';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false }));
 }

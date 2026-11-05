@@ -1,3 +1,4 @@
+import { withAppTimeZone } from '../../utils/appTime.js';
 // TD-5 第 4 节 / TD-2：来源插件设置的纯函数模型。组件只做渲染；取值、映射、草稿与提交载荷都在这里。
 
 /** 详情抽屉的四个 Tab（TD-5 4.2）。 */
@@ -100,7 +101,7 @@ export function gapNotices(plugin, formatTime = defaultTime) {
 
 function defaultTime(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false }));
 }
 
 // ---------- 设置表单 ----------

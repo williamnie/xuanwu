@@ -6,10 +6,14 @@ const clientSource = readFileSync(new URL('../api/piMemoryClient.js', import.met
 const panelSource = readFileSync(new URL('./PiMemoryPanel.jsx', import.meta.url), 'utf8');
 const formSource = readFileSync(new URL('./memory/MemoryCreateForm.jsx', import.meta.url), 'utf8');
 const sectionsSource = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
+const assistantSource = readFileSync(new URL('./assistant/Assistant.jsx', import.meta.url), 'utf8');
 
-test('memory page is mounted in settings · advanced with navigation for source links', () => {
-  assert.match(sectionsSource, /import PiMemoryPanel from '\.\/PiMemoryPanel'/);
-  assert.match(sectionsSource, /<PiMemoryPanel navigateTo=\{navigateTo\} \/>/);
+test('memory lives on the assistant page (not settings), with import as its own section', () => {
+  assert.match(assistantSource, /import PiMemoryPanel from '\.\.\/PiMemoryPanel'/);
+  assert.match(assistantSource, /<PiMemoryPanel navigateTo=\{navigateTo\} onOpenImport=\{\(\) => change\('import'\)\} \/>/);
+  assert.match(assistantSource, /section === 'import' && <MemoryImportPanel \/>/);
+  assert.doesNotMatch(sectionsSource, /PiMemoryPanel|MemoryImportPanel/);
+  assert.doesNotMatch(panelSource, /MemoryImportPanel/);
 });
 
 test('client covers TD-9 list filters, confirm / reject, history, export and the import endpoints', () => {

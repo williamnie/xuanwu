@@ -1,6 +1,4 @@
-import PiMemoryPanel from './PiMemoryPanel';
 import ActivityTimelinePanel from './ActivityTimelinePanel';
-import TriageDebugPanel from './triage-debug/TriageDebugPanel.jsx';
 import PermissionsSettingsPanel from './PermissionsSettingsPanel';
 import NotificationSettingsPanel from './NotificationSettingsPanel';
 import ContactScheduleSettingsPanel from './contact/ContactScheduleSettingsPanel.jsx';
@@ -14,8 +12,8 @@ import ExecutionPresetsPanel from './ExecutionPresetsPanel';
 import RemoteAccessTokenPanel from './RemoteAccessTokenPanel';
 import RemoteNodesPanel from './RemoteNodesPanel';
 import PiAgentSettingsPanel from './PiAgentSettingsPanel';
-import SoulSettingsPanel from './soul/SoulSettingsPanel.jsx';
 import ChatLanguageModeCard from './ChatLanguageModeCard.jsx';
+import TimeZoneCard from './TimeZoneCard.jsx';
 import PiMcpManagementPanel from './PiMcpManagementPanel';
 import CodeAgentsPanel from './CodeAgentsPanel';
 import ConnectorDiagnosticsPanel from './ConnectorDiagnosticsPanel';
@@ -56,13 +54,12 @@ export default function SettingsTabContent({ activeTab, advancedSection, navigat
   );
 }
 
-// 编程工具、玄武助手与 Soul（TD-5：Soul 子区块替代 persona，独立保存、带 revision）。
+// 编程工具与玄武助手的连接。Soul、记忆、分拣排查与放权规则在主导航「助理」页。
 function AiConnectionsTab() {
   return (
     <div className="settings-ai-page">
       <CodeAgentsPanel />
       <PiAgentSettingsPanel />
-      <SoulSettingsPanel />
     </div>
   );
 }
@@ -131,6 +128,7 @@ function PreferencesTab({ theme, toggleTheme }) {
     <div className="settings-preferences">
       <LanguageCard />
       <ChatLanguageModeCard />
+      <TimeZoneCard />
       <ThemeCard theme={theme} toggleTheme={toggleTheme} />
       <ReleaseUpdatePanel />
     </div>
@@ -225,9 +223,8 @@ function AdvancedSettingsTab({ navigateTo, onSectionChange, RuntimeStatusPanel, 
     diagnostics: <AdvancedDiagnostics RuntimeStatusPanel={RuntimeStatusPanel} />,
     security: <><PermissionsSettingsPanel navigateTo={navigateTo} /><SourcePoliciesPanel /></>,
     skills: <><SkillsRuntimePanel /><PiMcpManagementPanel embedded /></>,
-    memory: <PiMemoryPanel navigateTo={navigateTo} />,
     presets: <ExecutionPresetsPanel />,
-    activity: <><ActivityTimelinePanel navigateTo={navigateTo} /><TriageDebugPanel /></>,
+    activity: <ActivityTimelinePanel navigateTo={navigateTo} />,
   };
 
   return (

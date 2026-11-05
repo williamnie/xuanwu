@@ -6,6 +6,7 @@ import { systemApi } from './api/system.js';
 import { getAuthToken } from './api/authToken';
 import { compatibilityApi } from './api/compatibility.js';
 import { resolveProductPage } from './pages/assistantModules';
+import { assistantSectionForSettings } from './pages/assistant/assistantNavigation.js';
 
 import { message as toast } from './store/toastStore';
 
@@ -109,6 +110,12 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
   }, [updateAppState]);
 
   const navigateTo = useCallback((page, entityId = null, sessionId = '', handoffId = '', navigationOptions = {}) => {
+    // 记忆、Soul、放权规则等已从设置移到「助理」：旧调用直接落到助理对应分区。
+    const movedSection = page === 'settings' ? assistantSectionForSettings(navigationOptions?.settingsSection) : '';
+    if (movedSection) {
+      page = 'assistant';
+      navigationOptions = { ...navigationOptions, settingsSection: movedSection };
+    }
     const resolvedPage = resolveProductPage(page);
     const internalProviderSessionId = String(navigationOptions?.sessionId || '').trim();
     const suppressLegacyWarning = navigationOptions?.suppressLegacyWarning === true;
@@ -132,7 +139,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       : '';
     const targetSettingsSection = resolvedPage === 'settings'
       ? String(navigationOptions?.settingsSection || 'preferences').trim()
-      : '';
+      : resolvedPage === 'assistant' ? String(navigationOptions?.settingsSection || 'memory').trim() : '';
     const targetRoute = {
       currentPage: resolvedPage,
       filterProject: String(navigationOptions?.project || '').trim(),
@@ -172,6 +179,10 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
 
   const navigateToSettingsSection = useCallback((section) => {
     navigateTo('settings', null, '', '', { settingsSection: section });
+  }, [navigateTo]);
+
+  const navigateToAssistantSection = useCallback((section) => {
+    navigateTo('assistant', null, '', '', { settingsSection: section });
   }, [navigateTo]);
 
   const setPageContext = useCallback((context) => {
@@ -237,6 +248,6 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
   }, [setMobileSidebarOpen, startPageTransition, updateAppState]);
 
   return { appState, setAuthReady, writeBrowserRoute, setFilterProject, setTaskSource, setTaskScope,
-    setTheme, toggleSidebar, navigateTo, navigateToSettingsSection, setPageContext,
+    setTheme, toggleSidebar, navigateTo, navigateToSettingsSection, navigateToAssistantSection, setPageContext,
     openSupervisorConversation, rememberPiConversation };
 }

@@ -7,6 +7,7 @@ import { projectsApi } from '../api/projects.js';
 import SkillLocalImportPanel from './skills/SkillLocalImportPanel.jsx';
 import { SKILL_SECTIONS, splitSkillsByKind } from './skills/skillSectionsModel.js';
 import './SkillLibraryPanel.css';
+import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
 
 const EMPTY = { installed: [], discovered: [], diagnostics: [] };
 const OPERATIONS = { enable: '启用', disable: '停用', update: '更新', rollback: '回滚', uninstall: '卸载' };
@@ -205,7 +206,7 @@ function SkillDetail({ detail, skill, busy, onManage, onVerify }) {
     {!detail ? <p role="status">正在读取详情…</p> : <>
       <div className="skill-library-verification"><h4>加载验证 · {verification.status === 'ready' ? '可用' : verification.status === 'disabled' ? '已停用' : '待处理'}</h4><p>{verification.note}</p>{verification.diagnostics.map((item, index) => <p className="skill-library-error" key={`${item.code}-${index}`}>{item.message}</p>)}{verification.scripts.length > 0 && <p>附带 {verification.scripts.length} 个脚本，可在对话中安排执行任务。</p>}</div>
       <details open className="skill-library-instructions"><summary>技能说明</summary><pre>{detail.instructions}</pre></details>
-      <details><summary>版本历史（{skill.revisions.length}）</summary><ul>{[...skill.revisions].reverse().map(item => <li key={item.revision}><code>{item.digest.slice(0, 12)}</code> · {new Date(item.installed_at).toLocaleString()} {item.revision === skill.revision ? '· 当前版本' : ''}</li>)}</ul></details>
+      <details><summary>版本历史（{skill.revisions.length}）</summary><ul>{[...skill.revisions].reverse().map(item => <li key={item.revision}><code>{item.digest.slice(0, 12)}</code> · {new Date(item.installed_at).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }))} {item.revision === skill.revision ? '· 当前版本' : ''}</li>)}</ul></details>
     </>}
   </div>;
 }

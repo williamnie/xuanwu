@@ -1,3 +1,4 @@
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 // TD-5 第 3 节：待我处理里的 Inbox 事项（回复草稿、待办、提醒、triage issue、放开提示）。
 // 纯函数：卡片文案、状态点、操作列表与提交结果判定；组件只做渲染。
 
@@ -89,7 +90,7 @@ function inboxDetail(inbox) {
 
 function formatDue(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 /** 发送前的草稿校验：非空、≤ 2000 字（与后端一致）。返回错误文案或空串。 */

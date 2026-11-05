@@ -38,7 +38,7 @@ test('Settings renders six sections and keeps internal panels inside Advanced', 
     assert.match(sectionsSource, new RegExp(`activeTab === '${tab}'`));
   }
   assert.match(sectionsSource, /SETTINGS_ADVANCED_SECTIONS\.map/);
-  for (const section of ['diagnostics', 'security', 'skills', 'memory', 'activity']) {
+  for (const section of ['diagnostics', 'security', 'skills', 'activity']) {
     assert.match(sectionsSource, new RegExp(`${section}: <`));
   }
   assert.match(chromeSource, /SETTINGS_SECTIONS\.map/);
@@ -76,7 +76,7 @@ test('Settings Projects owns the complete project list and editor flow; preferen
   assert.match(stylesSource, /\.settings-language-bar \{[\s\S]*?min-height: 44px;/);
   assert.match(stylesSource, /\.settings-page \.glass-card \{\s*border-radius: var\(--radius-xs\);/);
   assert.doesNotMatch(sidebarSource, /sidebar-language-row|APP_VERSION|sidebar-version/);
-  for (const panel of ['PiAgentSettingsPanel', 'CodeAgentsPanel', 'ConnectorDiagnosticsPanel', 'FeishuSettingsPanel', 'PiMcpManagementPanel', 'SkillsRuntimePanel', 'PiMemoryPanel', 'ActivityTimelinePanel', 'SourcePoliciesPanel', 'PermissionsSettingsPanel', 'NotificationSettingsPanel']) {
+  for (const panel of ['PiAgentSettingsPanel', 'CodeAgentsPanel', 'ConnectorDiagnosticsPanel', 'FeishuSettingsPanel', 'PiMcpManagementPanel', 'SkillsRuntimePanel', 'ActivityTimelinePanel', 'SourcePoliciesPanel', 'PermissionsSettingsPanel', 'NotificationSettingsPanel']) {
     assert.match(sectionsSource, new RegExp(`<${panel}`), panel);
   }
   assert.doesNotMatch(sectionsSource, /ProviderAvailabilityPanel/);
@@ -169,7 +169,7 @@ test('Advanced maintenance keeps concurrency, remote access and restart, and Cod
 test('Xuanwu product sidebar removes the PI section and keeps internal config behind Settings', () => {
   const appSource = readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
   const sidebarSource = readFileSync(new URL('../components/AppSidebar.jsx', import.meta.url), 'utf8');
-  for (const route of ['pi-skills', 'pi-memory', 'pi-activity', 'pi-policies']) {
+  for (const route of ['pi-skills', 'pi-activity', 'pi-policies']) {
     assert.match(modulesSource, new RegExp(`page: '${route}'`));
   }
   assert.match(modulesSource, /'pi-automations': 'automations'/);

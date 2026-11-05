@@ -49,7 +49,7 @@ export default function Messages({ navigateTo }) {
   const onDecisionAction = (decision, kind) => {
     if (kind === 'chitchat') void state.appendChitchat(decision);
     else if (kind === 'open-inbox') navigateTo('inbox');
-    else if (kind === 'open-memory') navigateTo('settings', null, '', '', { settingsSection: 'memory' });
+    else if (kind === 'open-memory') navigateTo('assistant', null, '', '', { settingsSection: 'memory' });
   };
 
   return (

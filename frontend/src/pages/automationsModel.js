@@ -1,3 +1,4 @@
+import { getAppTimeZone } from '../utils/appTime.js';
 export const AUTOMATION_STATUSES = ['active', 'paused', 'draft', 'archived'];
 export const AUTOMATION_TRIGGERS = ['cron', 'continuous', 'manual', 'webhook'];
 
@@ -12,7 +13,7 @@ export function emptyAutomationForm(projectId = '') {
   return {
     id: '', mode: 'propose', name: '', next_run_at: '', permission_policy_ref: projectId ? `project-policy:${projectId}` : '',
     project_id: projectId, status: 'active', trigger_expression: '0 9 * * 1-5', trigger_event_type: 'issue.updated',
-    task_goal: '', trigger_interval: '300', trigger_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', trigger_type: 'cron',
+    task_goal: '', trigger_interval: '300', trigger_timezone: getAppTimeZone() || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', trigger_type: 'cron',
     workflow_ref: 'workflow:investigate@1'
   };
 }

@@ -27,6 +27,7 @@ import {
 } from './workDeliveryModel.js';
 import { useI18n } from '../../i18n/context.js';
 import WorkDeliveryEvidence from './WorkDeliveryEvidence.jsx';
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 export default function WorkDeliveryView({
   evidence = [],
@@ -79,7 +80,6 @@ export default function WorkDeliveryView({
       });
     return () => { active = false; };
   }, [refreshVersion, selectedId, selectedVersion, selectedUpdatedAt, t, work?.id]);
-
 
   const view = useMemo(() => workDeliveryView({ detail, evidence, language, work }), [detail, evidence, language, work]);
   const evidenceRows = useMemo(() => deliveryEvidenceRows(detail, evidence, language), [detail, evidence, language]);
@@ -300,5 +300,5 @@ function formatTime(value, language) {
   if (!value) return '—';
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return value;
-  return date.toLocaleString(language, { hour12: false });
+  return date.toLocaleString(language, withAppTimeZone({ hour12: false }));
 }

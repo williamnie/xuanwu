@@ -45,6 +45,13 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     availability: 'available',
   },
   {
+    page: 'assistant',
+    label: PRODUCT_NAV_LABELS.assistant,
+    icon: 'assistant',
+    placement: 'primary',
+    availability: 'available',
+  },
+  {
     page: 'analytics',
     label: PRODUCT_NAV_LABELS.analytics,
     icon: 'analytics',
@@ -76,6 +83,7 @@ export const PRODUCT_COMPAT_ROUTE_REDIRECTS = Object.freeze({
   'pi-approvals': 'inbox',
   'attention-inbox': 'inbox',
   'pi-inbox': 'inbox',
+  'pi-memory': 'assistant',
   projects: 'settings',
 });
 
@@ -97,13 +105,6 @@ export const PI_ASSISTANT_CONFIG_MODULES = [
     label: 'Skills',
     title: 'Skills',
     description: '查看 intake/domain skill、依赖工具、schema 与运行历史。'
-  },
-  {
-    page: 'pi-memory',
-    tab: 'memory',
-    label: 'Memory',
-    title: 'Memory',
-    description: '查看、编辑、禁用或忘记玄武助手自动维护的可复用记忆。'
   },
   {
     page: 'pi-activity',

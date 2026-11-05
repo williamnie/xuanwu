@@ -14,6 +14,7 @@ export const PRODUCT_NAV_LABELS = Object.freeze({
   automations: '自动化',
   askXuanwu: '对话',
   messages: '消息',
+  assistant: '助理',
   analytics: '统计',
   projects: '项目',
   settings: '设置',

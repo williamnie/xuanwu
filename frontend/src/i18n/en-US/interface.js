@@ -71,6 +71,7 @@ export default Object.freeze({
   'nav.analytics': 'Analytics',
   'nav.askXuanwu': 'Chat',
   'nav.messages': 'Messages',
+  'nav.assistant': 'Assistant',
   'nav.work': 'Tasks',
   'nav.runs': 'Execution logs',
   'nav.automations': 'Automations',

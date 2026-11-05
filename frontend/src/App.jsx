@@ -38,17 +38,12 @@ const PiChat = lazy(() => import('./pages/PiChat'));
 const GlobalAskComposer = lazy(() => import('./components/GlobalAskComposer'));
 const Automations = lazy(() => import('./pages/Automations'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Assistant = lazy(() => import('./pages/assistant/Assistant.jsx'));
 const OnboardingPage = lazy(() => import('./pages/OnboardingPage.jsx'));
 
 const MOBILE_PAGE_TITLE_KEYS = {
-  'ask-xuanwu': 'nav.askXuanwu',
-  messages: 'nav.messages',
-  automations: 'nav.automations',
-  'inbox': 'nav.commandCenter',
-  analytics: 'nav.analytics',
-  runs: 'nav.runs',
-  settings: 'nav.settings',
-  tasks: 'nav.work',
+  'ask-xuanwu': 'nav.askXuanwu', messages: 'nav.messages', assistant: 'nav.assistant', automations: 'nav.automations',
+  'inbox': 'nav.commandCenter', analytics: 'nav.analytics', runs: 'nav.runs', settings: 'nav.settings', tasks: 'nav.work',
 };
 
 function PageLoadingFallback() {
@@ -66,7 +61,7 @@ export default function App() {
   const mainContentRef = useRef(null);
   const { isMobileViewport, mobileSidebarOpen, setMobileSidebarOpen, mobileMenuButtonRef, sidebarRef, closeMobileSidebar, openMobileSidebar } = useMobileSidebar();
   const { appState, setAuthReady, writeBrowserRoute, setFilterProject, setTaskSource, setTaskScope,
-    setTheme, toggleSidebar, navigateTo, navigateToSettingsSection, setPageContext,
+    setTheme, toggleSidebar, navigateTo, navigateToSettingsSection, navigateToAssistantSection, setPageContext,
     openSupervisorConversation, rememberPiConversation } = useAppNavigation({ startPageTransition, setMobileSidebarOpen });
   const [firstRunOnboarding, setFirstRunOnboarding] = useState(() => readFirstRunOnboardingState() || 'pending');
   const [firstDeliveryWorkId, setFirstDeliveryWorkId] = useState('');
@@ -239,7 +234,9 @@ export default function App() {
               <Dashboard navigateTo={navigateTo} />
             ) : currentPage === 'analytics' ? (
               <Analytics />
-            ) : currentPage === 'messages' ? <Messages navigateTo={navigateTo} /> : currentPage === 'tasks' ? (
+            ) : currentPage === 'messages' ? <Messages navigateTo={navigateTo} /> : currentPage === 'assistant' ? (
+              <Assistant initialSection={settingsSection || 'memory'} navigateTo={navigateTo} onSectionChange={navigateToAssistantSection} />
+            ) : currentPage === 'tasks' ? (
               <WorkBoard
                 filterProject={filterProject}
                 onProjectChange={setFilterProject}

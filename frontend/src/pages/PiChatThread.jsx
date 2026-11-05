@@ -6,6 +6,7 @@ import { parsePiChatMessageContent, runnerContextModeLabel, runnerContextReferen
 import { useSmartAutoScroll } from './sessions/smartAutoScroll';
 import { useI18n } from '../i18n/context.js';
 import { openSupervisorSettings } from './piChatNavigation.js';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 export function ChatThread({ embedded = false, navigateTo, state }) {
   const { t } = useI18n();
@@ -145,9 +146,9 @@ function copyMessageDebugInfo(event, item, conversation, successMessage) {
 function formatMessageTime(value, language) {
   const date = new Date(value || '');
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(language || 'zh-CN', {
+  return new Intl.DateTimeFormat(language || 'zh-CN', withAppTimeZone({
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
-  }).format(date);
+  })).format(date);
 }

@@ -14,6 +14,7 @@ import { filterProjectSessionGroups, isSessionListFilterActive } from './session
 import { providerSupports } from './sessionOptions';
 import { projectForSession } from './projectSessionGrouping';
 import './ProjectSessionPagination.css';
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 function projectNameFromPath(cwd) {
   const trimmed = String(cwd || '').trim().replace(/[\\/]+$/, '');
@@ -25,12 +26,11 @@ function formatRelativeTime(seconds) {
   if (!seconds) return '';
   const now = Math.floor(Date.now() / 1000);
   const diff = now - seconds;
-  if (diff < 0) return '刚刚';
   if (diff < 60) return '刚刚';
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   if (diff < 2592000) return `${Math.floor(diff / 86400)}d`;
-  return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit' }).format(new Date(seconds * 1000));
+  return new Intl.DateTimeFormat('zh-CN', withAppTimeZone({ month: '2-digit', day: '2-digit' })).format(new Date(seconds * 1000));
 }
 
 function providerLabel(provider) {

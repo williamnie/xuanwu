@@ -1,3 +1,4 @@
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 
 export function prettyPayload(value) {
@@ -24,5 +25,5 @@ export function durationText(startValue, endValue) {
 export function formatTime(value) {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false }));
 }

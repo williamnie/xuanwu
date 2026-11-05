@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { History } from 'lucide-react';
 import { soulApi } from '../../api/soul.js';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 // 历史版本：首次展开才读取；回滚产生新版本。有未保存草稿时禁用回滚，避免草稿被悄悄覆盖。
 export default function SoulHistory({ currentRevision, disabled, onRevert }) {
@@ -51,5 +52,5 @@ export default function SoulHistory({ currentRevision, disabled, onRevert }) {
 
 function formatTime(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }

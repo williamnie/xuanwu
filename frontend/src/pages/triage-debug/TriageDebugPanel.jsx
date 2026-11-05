@@ -9,6 +9,7 @@ import {
   replaceRunAnnotation, runChatTitle, runFacts, runMeta, runStatusView, snapshotMessages, trimmedNotes, validationView,
 } from './triageDebugModel.js';
 import './TriageDebug.css';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 // TD-5 第 7 节：设置 · 高级 · 处理记录 · 分拣调试。按会话、按 run 看分拣输入（上下文快照）、输出、校验结果、token；
 // 可标注"判断错了"及期望结论，写入 TD-1 的标注集。本区块不放主色实底按钮。
@@ -276,7 +277,7 @@ export function TriageRunDetail({ detail, loading = false, projects = [], busy =
 function formatTime(value) {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 function downloadText(text, filename) {

@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   ChevronLeft,
   Inbox,
+  Bot,
   Layers,
   MessageSquare,
   Moon,
@@ -28,6 +29,7 @@ const NAV_ICONS = {
   'command-center': LayoutDashboard,
   'ask-xuanwu': MessageSquare,
   messages: Inbox,
+  assistant: Bot,
   work: BriefcaseBusiness,
   runs: Layers,
   automations: CalendarClock,
@@ -39,6 +41,7 @@ const NAV_TRANSLATION_KEYS = {
   'inbox': 'nav.commandCenter',
   'ask-xuanwu': 'nav.askXuanwu',
   messages: 'nav.messages',
+  assistant: 'nav.assistant',
   tasks: 'nav.work',
   runs: 'nav.runs',
   automations: 'nav.automations',
@@ -52,8 +55,9 @@ const NAV_CODE_PREFIX = {
   runs: '03',
   'ask-xuanwu': '04',
   messages: '05',
-  analytics: '06',
-  automations: '07',
+  assistant: '06',
+  analytics: '07',
+  automations: '08',
 };
 
 export default function AppSidebar({

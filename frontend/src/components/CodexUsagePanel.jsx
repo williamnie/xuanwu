@@ -12,6 +12,7 @@ import {
 } from './providerUsageModel.js';
 import './CodexUsagePanel.css';
 import './CodexUsagePanel.details.css';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 export default function CodexUsagePanel() {
   const [state, setState] = useState(() => ({ loading: true, data: readCodexUsageCache(), status: null, error: '' }));
@@ -247,7 +248,7 @@ function formatUpdatedAt(value) {
   if (!value) return '等待更新';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '更新时间未知';
-  return `更新于 ${date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
+  return `更新于 ${date.toLocaleTimeString('zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' }))}`;
 }
 
 function formatResetTime(value) {
@@ -258,8 +259,8 @@ function formatResetTime(value) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const resetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const days = Math.round((resetDay.getTime() - today.getTime()) / 86_400_000);
-  const dayLabel = days === 0 ? '今天' : days === 1 ? '明天' : date.toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
-  const time = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const dayLabel = days === 0 ? '今天' : days === 1 ? '明天' : date.toLocaleDateString('zh-CN', withAppTimeZone({ month: 'numeric', day: 'numeric' }));
+  const time = date.toLocaleTimeString('zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' }));
   return `${dayLabel} ${time} 重置`;
 }
 

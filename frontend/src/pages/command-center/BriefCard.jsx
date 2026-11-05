@@ -4,6 +4,7 @@ import { contactApi } from '../../api/contact.js';
 import { message } from '../../store/toastStore.js';
 import { BRIEF_KIND_LABELS, briefMeta } from '../contact/contactScheduleModel.js';
 import './BriefCard.css';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 // TD-6 / TD-5 F10：待我处理顶部的简报卡片（5.8.1 Request card 样式），展示最近一份简报，
 // 正文默认折叠显示前 4 行；"手动生成"统一 secondary。
@@ -64,5 +65,5 @@ export default function BriefCard() {
 
 function formatTime(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(value || '') : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }

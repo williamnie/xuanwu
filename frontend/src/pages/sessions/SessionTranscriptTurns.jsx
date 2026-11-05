@@ -2,6 +2,7 @@ import { memo, useMemo } from 'react';
 import { isRenderableToolItem, parseLiveSessionEvents, liveActivityStatus } from './sessionTranscriptItems';
 import { UserMessageBubble, AgentMessageBubble, MessageHeader, MarkdownText } from './SessionMessageContent.jsx';
 import { ToolsCollapsible } from './SessionTranscriptTools.jsx';
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 export const TurnItem = memo(function TurnItem({ turn, turnIndex, provider, model, project, session }) {
   const elements = [];
@@ -139,9 +140,9 @@ function providerIdentity(provider, model) {
   return modelText ? `${providerText} · ${modelText}` : providerText;
 }
 
-const transcriptTimeFormatter = new Intl.DateTimeFormat('zh-CN', {
+const transcriptTimeFormatter = { format: date => new Intl.DateTimeFormat('zh-CN', withAppTimeZone({
   hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-});
+})).format(date) };
 
 function formatTranscriptTime(value) {
   if (!value) return '';

@@ -6,6 +6,7 @@ import { message } from '../store/toastStore';
 import { useI18n } from '../i18n/context.js';
 import { appendFeishuSource, feishuSourceChoices, feishuSourceIncluded, feishuUsersEmpty } from './feishuSourceModel.js';
 import './FeishuSettingsPanel.css';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 const DEFAULT_FORM = {
   allowed_chat_ids: '',
@@ -151,7 +152,7 @@ function SourceDiscovery({ form, remote, saving, discover, discovering, discover
                 <span className="ds-mono-label">{t(kind)}</span>
                 <span><span className="ds-mono-label">{t('feishu.userId')}</span> <code>{source.user_id}</code></span>
                 <span><span className="ds-mono-label">{t('feishu.chatId')}</span> <code>{source.chat_id}</code></span>
-                <span><span className="ds-mono-label">{t('feishu.lastReceived')}</span> <time dateTime={source.observed_at}>{source.observed_at ? new Date(source.observed_at).toLocaleString(language) : '—'}</time></span>
+                <span><span className="ds-mono-label">{t('feishu.lastReceived')}</span> <time dateTime={source.observed_at}>{source.observed_at ? new Date(source.observed_at).toLocaleString(language, withAppTimeZone()) : '—'}</time></span>
               </span>
               <div className="feishu-discovery__choices">
                 {feishuSourceChoices(source).map(choice => {

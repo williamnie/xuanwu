@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { displayPiConversationTitle, visiblePiConversations } from './piChatPresentation';
 import { useI18n } from '../i18n/context.js';
 import { openSupervisorSettings, copyConversationDebugInfo } from './piChatNavigation.js';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 const PI_CHAT_APP_SIDEBAR_SLOT_ID = 'sessions-app-sidebar-slot';
 
@@ -164,9 +165,9 @@ function formatConversationDate(value, language) {
   if (Number.isNaN(date.getTime())) return '';
   const today = new Date();
   if (date.toDateString() === today.toDateString()) {
-    return new Intl.DateTimeFormat(language || 'zh-CN', { hour: '2-digit', minute: '2-digit' }).format(date);
+    return new Intl.DateTimeFormat(language || 'zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' })).format(date);
   }
-  return new Intl.DateTimeFormat(language || 'zh-CN', { month: 'numeric', day: 'numeric' }).format(date);
+  return new Intl.DateTimeFormat(language || 'zh-CN', withAppTimeZone({ month: 'numeric', day: 'numeric' })).format(date);
 }
 
 function conversationRuntimePresentation(conversation, unread, t) {

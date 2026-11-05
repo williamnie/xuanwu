@@ -14,7 +14,7 @@ test('round-trips product pages and their selected entity parameters', () => {
     { currentPage: 'runs', selectedSessionId: '019fc000-1111-7222-8333-123456789abc' },
     { currentPage: 'ask-xuanwu', selectedPiConversationId: 'pi:conversation/917' },
     { currentPage: 'settings', settingsSection: 'supervisor' },
-    { currentPage: 'pi-memory' },
+    { currentPage: 'assistant', settingsSection: 'import' },
   ];
 
   for (const route of routes) {
@@ -119,3 +119,16 @@ test('project task links round-trip encoded filters with scopes and legacy redir
   assert.equal(appHashForRoute({ ...route, filterProject: '' }), '#/tasks?scope=all');
   assert.equal(appRouteFromHash('#/settings?project=demo').filterProject, '');
 });
+
+test('memory, Soul and autonomy moved from settings to the assistant page; old links follow', () => {
+  assert.deepEqual(pick(appRouteFromHash('#/settings?section=advanced:memory')), { currentPage: 'assistant', settingsSection: 'memory' });
+  assert.deepEqual(pick(appRouteFromHash('#/settings?section=memory')), { currentPage: 'assistant', settingsSection: 'memory' });
+  assert.deepEqual(pick(appRouteFromHash('#/pi-memory')), { currentPage: 'assistant', settingsSection: 'memory' });
+  assert.deepEqual(pick(appRouteFromHash('#/assistant?section=triage')), { currentPage: 'assistant', settingsSection: 'triage' });
+  assert.deepEqual(pick(appRouteFromHash('#/settings?section=advanced:activity')), { currentPage: 'settings', settingsSection: 'advanced:activity' });
+  assert.equal(appHashForRoute({ currentPage: 'assistant', settingsSection: 'soul' }), '#/assistant?section=soul');
+});
+
+function pick(route) {
+  return { currentPage: route.currentPage, settingsSection: route.settingsSection };
+}

@@ -3,6 +3,7 @@ import { ArrowUpRight, History, LoaderCircle } from 'lucide-react';
 import { eventsApi } from '../../api/events.js';
 import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 const RUN_PAGE_SIZE = 10;
 
@@ -125,5 +126,5 @@ export default function WorkRunList({ navigateTo, onLatestRunChange, onTotalChan
 function formatTime(value) {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }));
 }

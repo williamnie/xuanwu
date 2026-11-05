@@ -25,6 +25,7 @@ const EXPECTED_PAGES = [
   'automations',
   'ask-xuanwu',
   'messages',
+  'assistant',
   'analytics',
   'settings',
 ];
@@ -75,8 +76,8 @@ test('product navigation has one ordered Xuanwu identity and centralized labels'
   assert.match(runSidebarSource, />执行记录</);
   assert.doesNotMatch(runSidebarSource, /RUN_INSPECTOR|TELEMETRY: RUNTIME/);
   assert.match(piChatSource, /04 ASK_XUANWU/);
-  assert.match(automationsSource, /07 AUTOMATION_LOOPS/);
-  assert.match(analyticsSource, /06 TELEMETRY_ANALYTICS/);
+  assert.match(automationsSource, /08 AUTOMATION_LOOPS/);
+  assert.match(analyticsSource, /07 TELEMETRY_ANALYTICS/);
 });
 
 test('legacy page ids redirect into canonical product routes without replacing hidden detail routes', () => {
@@ -92,6 +93,7 @@ test('legacy page ids redirect into canonical product routes without replacing h
     'pi-approvals': 'inbox',
     'attention-inbox': 'inbox',
     'pi-inbox': 'inbox',
+    'pi-memory': 'assistant',
     projects: 'settings',
   });
   for (const [legacyPage, canonicalPage] of Object.entries(PRODUCT_COMPAT_ROUTE_REDIRECTS)) {
@@ -103,7 +105,8 @@ test('legacy page ids redirect into canonical product routes without replacing h
   assert.equal(resolveProductPage('projects'), 'settings');
   assert.equal(productNavPageForRoute('issues'), 'tasks');
   assert.equal(productNavPageForRoute('pi-inbox'), 'inbox');
-  assert.equal(productNavPageForRoute('pi-memory'), 'settings');
+  assert.equal(productNavPageForRoute('pi-memory'), 'assistant');
+  assert.equal(productNavPageForRoute('pi-activity'), 'settings');
   assert.equal(productNavPageForRoute('projects'), 'settings');
   assert.equal(resolveProductPage('handoffs'), 'handoffs');
   assert.equal(PRODUCT_NAV_ITEMS.some(item => item.page === 'handoffs'), false);

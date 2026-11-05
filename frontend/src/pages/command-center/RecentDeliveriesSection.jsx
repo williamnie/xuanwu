@@ -18,6 +18,7 @@ import { message as toast } from '../../store/toastStore.js';
 import { displayRef } from '../handoffPageModel.js';
 import { recentDeliveryView } from './recentDeliveriesModel.js';
 import './RecentDeliveriesSection.css';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 const RECENT_DELIVERY_LIMIT = 5;
 const REFRESH_INTERVAL_MS = 30_000;
@@ -238,5 +239,5 @@ export default function RecentDeliveriesSection({ limit = RECENT_DELIVERY_LIMIT,
 function formatTime(value) {
   if (!value) return '—';
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toLocaleString() : value;
+  return Number.isFinite(date.getTime()) ? date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false })) : value;
 }

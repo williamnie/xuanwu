@@ -11,7 +11,7 @@ import {
 
 test('Settings has six sections and Advanced is one page of collapsible parts', () => {
   assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['preferences', 'general', 'ai', 'plugins', 'notifications', 'advanced']);
-  assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'memory', 'presets', 'activity']);
+  assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'presets', 'activity']);
 });
 
 test('Every section and advanced part has a visible purpose in both languages', () => {
@@ -47,8 +47,6 @@ test('Legacy section values, bare or advanced-prefixed, land in the new location
     'advanced:diagnostics': { tab: 'advanced', section: 'diagnostics' },
     skills: { tab: 'advanced', section: 'skills' },
     'advanced:skills': { tab: 'advanced', section: 'skills' },
-    memory: { tab: 'advanced', section: 'memory' },
-    'advanced:memory': { tab: 'advanced', section: 'memory' },
     presets: { tab: 'advanced', section: 'presets' },
     'advanced:presets': { tab: 'advanced', section: 'presets' },
     activity: { tab: 'advanced', section: 'activity' },

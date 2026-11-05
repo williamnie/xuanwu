@@ -14,6 +14,7 @@ import { issueIdFromWorkId } from '../workBoardModel.js';
 import { TASK_SCOPES, scopeCount } from './taskListModel.js';
 import { executeWorkMove, workRowActions } from './workActions.js';
 import './TaskList.css';
+import { withAppTimeZone } from '../../utils/appTime.js';
 
 
 const PAGE_SIZE = 30;
@@ -261,5 +262,5 @@ function relativeTime(value, language) {
   if (minutes < 60) return language === 'en-US' ? `${minutes}m ago` : `${minutes} 分钟前`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return language === 'en-US' ? `${hours}h ago` : `${hours} 小时前`;
-  return new Date(time).toLocaleDateString(language);
+  return new Date(time).toLocaleDateString(language, withAppTimeZone());
 }

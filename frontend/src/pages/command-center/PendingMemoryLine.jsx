@@ -15,7 +15,7 @@ export default function PendingMemoryLine({ navigateTo }) {
   }, []);
   return <PendingMemoryLineView count={count} onOpen={() => {
     setNavigationIntent(MEMORY_FILTER_INTENT, { status: 'pending_review' });
-    navigateTo?.('settings', null, '', '', { settingsSection: 'memory' });
+    navigateTo?.('assistant', null, '', '', { settingsSection: 'memory' });
   }} />;
 }
 

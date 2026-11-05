@@ -1,3 +1,4 @@
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 // TD-6 / TD-5 F10：联系我、作息、简报设置的表单模型。与后端 pi/contact/{contactSettings,userSchedule}.ts 的校验规则一致。
 
 export const WEEKDAYS = [
@@ -77,7 +78,7 @@ export function schedulePayload(form) {
 }
 
 /** 作息状态一句话：在班 / 值守到何时。 */
-export function dutyText(view, formatTime = value => new Date(value).toLocaleString()) {
+export function dutyText(view, formatTime = value => new Date(value).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }))) {
   if (!view) return '';
   if (view.on_duty) return '现在是上班时间';
   return view.next_work_start ? `现在下班值守，${formatTime(view.next_work_start)} 恢复` : '现在下班值守（没有工作日）';

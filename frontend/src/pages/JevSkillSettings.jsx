@@ -6,6 +6,7 @@ import {
   jevPayload, jevSettingsReducer,
 } from './jevSkillSettingsModel.js';
 import './JevSkillSettings.css';
+import { withAppTimeZone } from '../utils/appTime.js';
 
 export default function JevSkillSettings({ onStatus }) {
   const state = useJevSettings(onStatus);
@@ -210,7 +211,7 @@ function RecentCalls({ calls }) {
 
 function formatTime(value) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false }));
 }
 
 function safeError(error, key, fallback) {

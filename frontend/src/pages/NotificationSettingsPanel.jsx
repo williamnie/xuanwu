@@ -5,6 +5,7 @@ import { CheckCircle2, RefreshCw, Save, ShieldAlert } from 'lucide-react';
 import { message } from '../store/toastStore';
 import { PanelLoader } from '../components/TurtleLoader';
 import { buildNotificationPreferencePayload, notificationModeChoice, notificationModeValue } from './settingsProductModels.js';
+import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
 
 const NOTIFY_OPTIONS = [
   ['needs_user', '需要你处理'],
@@ -226,5 +227,5 @@ function channelText(preference) {
 function formatTime(value) {
   if (!value) return '未知';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }

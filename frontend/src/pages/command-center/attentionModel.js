@@ -1,3 +1,4 @@
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 
 export function attentionActionPayload(item, action, { nonce = eventNonce(), occurredAt = new Date().toISOString() } = {}) {
@@ -22,7 +23,7 @@ export function attentionView(item, now = new Date()) {
     actionLabel: item?.next_action || '查看来源并处理该事项',
     canAcknowledge: item?.status === 'open' || item?.status === 'waiting',
     canSnooze: item?.status === 'open' || item?.status === 'acknowledged',
-    statusLabel: snoozed ? `已暂停至 ${new Date(item.snoozed_until).toLocaleTimeString()}` : statusLabel(item?.status),
+    statusLabel: snoozed ? `已暂停至 ${new Date(item.snoozed_until).toLocaleTimeString(getAppLocale(), withAppTimeZone({ hour12: false }))}` : statusLabel(item?.status),
     tone: item?.priority || 'p3',
     typeLabel: typeLabel(item?.type),
   };

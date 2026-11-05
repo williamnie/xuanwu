@@ -1,6 +1,7 @@
 // TD-5 第 7 节 / TD-3：设置 · 高级 · 安全与权限 · 放权规则表的纯函数模型。
 
 import { RULE_MODE_OPTIONS, ruleScopeText, ruleTitle } from '../source-plugins/sourcePluginsModel.js';
+import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
 export { RULE_MODE_OPTIONS, ruleScopeText, ruleTitle };
 
@@ -30,7 +31,7 @@ export function autonomyRuleRows(rules = []) {
 export function lastRunText(rule) {
   if (!rule?.last_auto_at) return '—';
   const date = new Date(rule.last_auto_at);
-  return Number.isNaN(date.getTime()) ? String(rule.last_auto_at) : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? String(rule.last_auto_at) : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 /** 设置表单草稿（总开关、每日上限）。 */

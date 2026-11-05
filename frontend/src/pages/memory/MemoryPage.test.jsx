@@ -5,7 +5,8 @@ import { MemoryCard } from './MemoryCard.jsx';
 import { MemoryImportView } from './MemoryImportPanel.jsx';
 import { MemoryBulkBar, MemoryFilters } from './MemoryToolbar.jsx';
 import {
-  authorityLabel, bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, historyRows, importEdits, inferredChatId, listFilter,
+  authorityLabel, bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, filterImportCandidates, historyRows, importEdits,
+  importGroupCounts, importPreview, importProjectOptions, inferredChatId, listFilter, NO_PROJECT,
   memoryActions, memoryCategory, memorySource, scopeText, statusOf,
 } from './memoryPageModel.js';
 
@@ -126,7 +127,7 @@ test('import: candidates are accepted or ignored one by one; blocked ones cannot
   const candidate = { id: 5, origin: 'codex', file: '/home/demo/.codex/memories/MEMORY.md', section: 'User preferences', content: '用中文回复。', suggested_kind: 'user_preference', project_hint: '' };
   const blocked = { id: 6, origin: 'claude_code', file: '/home/demo/.claude/projects/x/memory/b.md', section: '', content: '[redacted]', suggested_kind: 'workflow', block_reason: 'looks like a secret' };
   const html = renderToStaticMarkup(<MemoryImportView onAction={() => {}} onDraftChange={() => {}} onRescan={() => {}} state={{ loading: false, error: '', candidates: [candidate], blocked: [blocked], serverLocal: false }} />);
-  for (const text of ['Codex', 'MEMORY.md · User preferences', '收进来', '忽略', '读取的是服务器上的目录', 'looks like a secret']) expect(html).toContain(text);
+  for (const text of ['Codex', 'MEMORY.md', 'User preferences', '收进来', '忽略', '读取的是服务器上的目录', 'looks like a secret', '勾选筛选出的 1 条']) expect(html).toContain(text);
   expect(actionsIn(html)).toEqual(['accept', 'ignore']);
   expect(html).not.toContain('btn-primary');
   expect(html).not.toMatch(/全部(收进来|导入)/);
@@ -137,4 +138,21 @@ test('import: candidates are accepted or ignored one by one; blocked ones cannot
 test('inbox shows one pending-memory count line linking to the memory page', () => {
   expect(renderToStaticMarkup(<PendingMemoryLineView count={0} onOpen={() => {}} />)).toBe('');
   expect(renderToStaticMarkup(<PendingMemoryLineView count={2} onOpen={() => {}} />)).toContain('待确认记忆 2 条');
+});
+
+test('import filters: preferences first, history tasks separate, by project and keyword; long text folds', () => {
+  const candidates = [
+    { id: 1, section: '偏好', content: '用中文回复', project_hint: '' },
+    { id: 2, section: '历史任务 · 部署 dev', content: 'x'.repeat(400), project_hint: '/Users/demo/Documents/acme/movo-web' },
+    { id: 3, section: '历史任务 · 修登录', content: '修了登录页', project_hint: '/Users/demo/Documents/acme/movo-web/' },
+    { id: 4, section: '通用技巧', content: '先跑测试', project_hint: '/Users/demo/Documents/acme/farpane' },
+  ];
+  expect(importGroupCounts(candidates)).toEqual({ core: 2, history: 2, '': 4 });
+  expect(filterImportCandidates(candidates, { group: 'core', project: '', q: '' }).map(c => c.id)).toEqual([1, 4]);
+  expect(filterImportCandidates(candidates, { group: 'history', project: 'movo-web', q: '登录' }).map(c => c.id)).toEqual([3]);
+  expect(filterImportCandidates(candidates, { group: '', project: NO_PROJECT, q: '' }).map(c => c.id)).toEqual([1]);
+  expect(importProjectOptions(candidates).map(option => option.label)).toEqual(['movo-web · 2', 'farpane · 1', '不属于项目 · 1']);
+  expect(importPreview('x'.repeat(400)).clipped).toBe(true);
+  expect(importPreview('x'.repeat(400), true)).toEqual({ text: 'x'.repeat(400), clipped: false });
+  expect(importPreview('短')).toEqual({ text: '短', clipped: false });
 });

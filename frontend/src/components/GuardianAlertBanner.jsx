@@ -9,6 +9,7 @@ import {
 } from '../store/dataStore';
 import { RECONCILE_INTERVAL_MS } from '../utils/stateGuards';
 import { buildGuardianAlertDisplay } from './guardianAlertDisplay';
+import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
 
 export default function GuardianAlertBanner() {
   const alerts = useDataStore(selectGuardianAlerts);
@@ -164,7 +165,7 @@ function alertRank(alert) {
 function formatDate(value) {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return value;
-  return new Date(timestamp).toLocaleString();
+  return new Date(timestamp).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 function errorMessage(error) {
