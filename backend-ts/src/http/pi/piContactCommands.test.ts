@@ -11,6 +11,10 @@ import { createPiContactTools, notifyUser } from "../../pi/contact/notifyUserToo
 import { handleContactCommand, LOCKED_TO_ASK_NOTE } from "./piContactCommands.ts";
 import { audits, MANAGED, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 import { CHAT, configure, contactFixture, fromOwner, OFF_DUTY, ON_DUTY, outbox, SH, USER_ID } from "./piContact.testFixture.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 // TD-6 文本指令、notify_user、早晚报与接口。全部为构造数据。
 const setup = contactFixture("xuanwu-contact-cmd-");

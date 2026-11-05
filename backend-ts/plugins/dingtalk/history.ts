@@ -3,7 +3,7 @@
  * `dws chat +chat-messages`（以用户本人身份读这个会话），每条消息按 5.1 事件行写到 stdout，包含本人发的。
  * 退出码：0 成功；非 0 失败（宿主退回只用本地记录）。
  */
-import { historyArgs, mapHistory, type HistoryRequest } from "./map.ts";
+import { dwsErrorSummary, historyArgs, mapHistory, type HistoryRequest } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
 let request: HistoryRequest;
@@ -18,7 +18,8 @@ try {
 const proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
 const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
 if (code !== 0) {
-  process.stderr.write(stderr || stdout);
+  // dws 出错时常把多行 JSON 写到 stdout；宿主只留最后一行（往往只是 "}"），所以先压成一行可读的原因。
+  process.stderr.write(`${dwsErrorSummary(stderr, stdout, code)}\n`);
   process.exit(1);
 }
 let output: unknown;

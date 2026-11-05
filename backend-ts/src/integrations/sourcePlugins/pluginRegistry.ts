@@ -4,6 +4,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
+import { reclassifySelfEvents } from "../../db/repositories/inbox/inboxEvents.ts";
 import {
   deleteSourcePlugin, getSourcePlugin, insertSourcePlugin, listSourcePlugins, updateSourcePlugin,
   type SourcePluginRecord, type SourcePluginSettingValue
@@ -100,10 +101,18 @@ export class PluginRegistry {
       if (!ref.startsWith(SECRET_REF_PREFIX)) throw new SourcePluginError("invalid_setting", `${key} must be a secret:// reference`);
       secretRefs[key] = ref;
     }
+    const selfBefore = this.selfIds(id);
     updateSourcePlugin(this.db, id, { settings: values, secret_refs: secretRefs });
     this.audit(id, "settings_changed", actor, {
       changed: Object.keys(input.values ?? {}), secrets_changed: Object.keys(input.secretRefs ?? {})
     });
+    const selfAfter = this.selfIds(id);
+    const added = selfAfter.filter((selfId) => !selfBefore.includes(selfId));
+    if (added.length > 0) {
+      // 没配本人 ID 时入库的本人消息被当成了他人消息：补标为本人，不再等分拣（已出的结论不回溯）。
+      const result = reclassifySelfEvents(this.db, id, added);
+      if (result.events > 0) this.audit(id, "self_events_reclassified", actor, { events: result.events, chats: result.chatIds.length });
+    }
     return this.requireRecord(id);
   }
 

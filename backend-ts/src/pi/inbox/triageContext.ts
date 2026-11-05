@@ -17,9 +17,9 @@ import { estimateTokens } from "../memory/memoryContextBudget.ts";
 import { inferredLabel } from "../memory/memoryContextProjection.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
+import { readUserTimeZone } from "../contact/userSchedule.ts";
 
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
-export const DEFAULT_TRIAGE_TIME_ZONE = "Asia/Shanghai";
 
 export type TriageContextBudgets = {
   total: number;
@@ -107,7 +107,8 @@ export function buildTriageContext(
 ): TriageContext {
   const chat = job.chat;
   const budgets = { ...DEFAULT_TRIAGE_BUDGETS, ...options.budgets };
-  const timeZone = options.timeZone ?? DEFAULT_TRIAGE_TIME_ZONE;
+  // 用户在设置里选的时区（没选过用服务器时区），不写死。
+  const timeZone = options.timeZone ?? readUserTimeZone(db).time_zone;
   const now = options.now ?? new Date();
   const pending = new Set(job.pendingEventIds);
   // 只取本会话、且属于段的事件；调用方传错会话的事件在这里被丢弃。

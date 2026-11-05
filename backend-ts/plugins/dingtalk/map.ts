@@ -117,6 +117,17 @@ export class PeerBook {
   }
 }
 
+/**
+ * 钉钉自己的系统账号（通话记录等）以单聊形式推送，既不是人发来的消息，也读不了历史
+ * （`+chat-messages` 对它退出码 1，会让补历史反复失败、插件显示降级）。按发送方名称丢弃。
+ */
+export const SYSTEM_SENDER_NAMES: ReadonlySet<string> = new Set(["钉钉电话"]);
+
+/** `[图片消息](mediaId=@lQLP…)` 这类媒体占位：mediaId 对人和模型都没有意义，只留方括号里的类型。 */
+export function cleanMediaPlaceholders(text: string): string {
+  return text.replace(/\[([^\[\]\n]{1,16})\]\(mediaId=[^)\s]*\)/g, "[$1]");
+}
+
 /** 撤回、已读、表情回应等不是消息的事件。 */
 function nonMessageReason(event: Json): string {
   const type = str(event.type).toLowerCase();
@@ -160,6 +171,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   const senderName = str(event.sender) || str(event.sender_nick);
   const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
   if (senderKey === "") return { kind: "skip", reason: "missing_sender" };
+  if (SYSTEM_SENDER_NAMES.has(senderName)) return { kind: "skip", reason: "system_sender" };
   const isSelf = senderId !== "" && selfIds.includes(senderId);
 
   let label: string;
@@ -172,15 +184,16 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
       peers.learn(conversationId, senderId, senderName);
       replyTarget = { chat: "direct", openDingtalkId: senderId, conversationId };
     }
-    label = `${senderName || senderId}（单聊）`;
+    // 只给对方的名字；"单聊 / 群"由页面按 chat.type 另外标，不写进名字（否则显示成"张三（单聊）（单聊）"）。
+    label = senderName || senderId;
   } else {
     // 本人在单聊里发的：会话仍是这个 conversation_id；回复目标是对方，不是本人。
     const peer = peers.get(conversationId);
     if (peer) replyTarget = { chat: "direct", openDingtalkId: peer.openDingtalkId, conversationId };
-    label = peer && peer.name !== "" ? `${peer.name}（单聊）` : "";
+    label = peer?.name ?? "";
   }
 
-  const body = messageText(content, event);
+  const body = messageText(cleanMediaPlaceholders(content), event);
   const hints: Json = { mentions_self: subscription.mentionsSelf };
   if (body.quoted) hints.quoted = true;
   if (body.forwarded > 0) hints.forwarded_count = body.forwarded;
@@ -200,6 +213,23 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
       url: null
     }
   };
+}
+
+/** dws 非 0 退出时的一行原因：优先取 JSON 里的 message / error，其次 stderr / stdout 第一行非空内容。 */
+export function dwsErrorSummary(stderr: string, stdout: string, code: number): string {
+  for (const text of [stdout, stderr]) {
+    try {
+      const parsed = obj(JSON.parse(text.trim()));
+      const error = parsed.error;
+      const nested = typeof error === "object" && error !== null ? obj(error) : {};
+      const message = str(parsed.message) || str(parsed.errmsg) || str(parsed.msg) || (typeof error === "string" ? error : "") ||
+        str(nested.message) || str(nested.msg);
+      const codeText = str(parsed.code) || str(parsed.errcode) || str(nested.code);
+      if (message !== "") return (codeText !== "" ? `${codeText}: ${message}` : message).replace(/\s+/g, " ").slice(0, 300);
+    } catch { /* 不是 JSON */ }
+  }
+  const line = `${stderr}\n${stdout}`.split(/\r?\n/).map((item) => item.trim()).find((item) => item !== "" && !/^[{}\[\],]+$/.test(item));
+  return (line ?? `dws exited with code ${code}`).slice(0, 300);
 }
 
 /** TD-2 6.1 的 history 请求。 */
@@ -267,8 +297,8 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
     const senderName = typeof who === "object" && who !== null ? str(obj(who).name) || str(obj(who).nick) : str(who);
     const senderId = str(item.senderId) || (typeof who === "object" && who !== null ? str(obj(who).openDingtalkId) : "");
     const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
-    if (senderKey === "") continue;
-    let body = text;
+    if (senderKey === "" || SYSTEM_SENDER_NAMES.has(senderName)) continue;
+    let body = cleanMediaPlaceholders(text);
     const quoted = obj(item.quotedMessage);
     const hints: Json = {};
     if (str(quoted.text) !== "") {

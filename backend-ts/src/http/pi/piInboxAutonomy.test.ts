@@ -10,6 +10,10 @@ import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomy
 import { createPendingPiAction } from "../../pi/actions/actionEngine.ts";
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { audits, autonomyFixture, MANAGED, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 // TD-3 第 5.3、6、7、8、11 节。全部为构造数据。
 const setup = autonomyFixture();
@@ -327,6 +331,8 @@ describe("TD-3 第 11 节接口", () => {
     expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: 30, suggest_streak: 5, time_zone: "Asia/Shanghai" });
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { daily_cap: -1 } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: "no" } })).status).toBe(400);
+    // 计日时区就是用户时区，只在设置 · 通用里改。
+    expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { time_zone: "UTC" } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: false }, headers: MANAGED })).status).toBe(403);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: false, suggest_streak: 3 } })).body)
       .toMatchObject({ enabled: false, suggest_streak: 3 });

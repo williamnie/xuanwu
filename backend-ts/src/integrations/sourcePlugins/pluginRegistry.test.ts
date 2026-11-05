@@ -5,7 +5,9 @@ import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { PluginCatalog, officialPluginsDir } from "./pluginCatalog.ts";
 import { settingsEnv } from "./pluginEnv.ts";
 import { PluginRegistry } from "./pluginRegistry.ts";
-import { withPluginEnv, writeFakePlugin } from "./sourcePluginTestSupport.ts";
+import { eventLine, withPluginEnv, writeFakePlugin } from "./sourcePluginTestSupport.ts";
+import { ingestInboxEvent } from "../../pi/inbox/inboxIngest.ts";
+import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 
 test("official catalog ships a valid jsonl-file poll plugin", () => {
   const catalog = new PluginCatalog([{ dir: officialPluginsDir(), origin: "catalog" }]);
@@ -80,6 +82,48 @@ test("registry install / settings / enable / upgrade / uninstall are audited; se
     expect(audit[1]!.payload_json).not.toContain("secret://");
     expect(JSON.parse(audit[1]!.payload_json)).toMatchObject({ secrets_changed: ["TOKEN"] });
     expect(JSON.parse(audit[3]!.payload_json)).toMatchObject({ from: "1.0.0", to: "2.0.0", dropped_settings: ["OLD"] });
+  });
+});
+
+test("setting the self id later reclassifies the user's earlier messages as self and stops them waiting for triage", async () => {
+  await withPluginEnv(async ({ db, pluginsDir }) => {
+    writeFakePlugin(pluginsDir, "demo", "", { mode: "poll" }, {
+      settings: [{ key: "SELF", label: "self", type: "text", role: "self_id", required: true }]
+    });
+    const registry = new PluginRegistry(db, new PluginCatalog([{ dir: pluginsDir, origin: "local" }]));
+    await registry.install("demo");
+    const ingest = (id: string, sender: string, at: string) => ingestInboxEvent(db, eventLine(id, {
+      occurred_at: at, sender: { key: sender, name: sender }
+    }) as unknown as SourceEventLine, { source: "demo", selfIds: registry.selfIds("demo"), now: new Date("2026-10-30T09:00:00.000Z") });
+    ingest("m1", "u-peer", "2026-10-30T08:00:00.000Z");
+    ingest("m2", "u-me", "2026-10-30T08:01:00.000Z");
+    const onlyMine = (id: string) => ingestInboxEvent(db, eventLine(id, {
+      chat: { key: "chat-b", type: "direct", label: "B" }, sender: { key: "u-me", name: "me" }
+    }) as unknown as SourceEventLine, { source: "demo", selfIds: [], now: new Date("2026-10-30T09:00:00.000Z") });
+    onlyMine("m3");
+    const status = () => db.sqlite.query<{ dedupe_key: string; is_self: number; inbox_status: string }, []>(
+      "select dedupe_key, is_self, inbox_status from external_events where source='demo' order by id").all();
+    expect(status().map((row) => row.inbox_status)).toEqual(["pending", "pending", "pending"]);
+
+    registry.updateSettings("demo", { values: { SELF: "u-me" } });
+    expect(status()).toEqual([
+      { dedupe_key: "m1", is_self: 0, inbox_status: "pending" },
+      { dedupe_key: "m2", is_self: 1, inbox_status: "context" },
+      { dedupe_key: "m3", is_self: 1, inbox_status: "context" }
+    ]);
+    const chats = db.sqlite.query<{ chat_key: string; state: string; last_self_at: string }, []>(
+      "select chat_key, state, last_self_at from inbox_chats where source='demo' order by chat_key").all();
+    expect(chats).toEqual([
+      { chat_key: "chat-a", state: "collecting", last_self_at: "2026-10-30T08:01:00.000Z" },
+      { chat_key: "chat-b", state: "idle", last_self_at: "2026-10-30T08:00:00.000Z" }
+    ]);
+    const people = db.sqlite.query<{ person_key: string }, []>("select person_key from inbox_people where source='demo' order by person_key").all();
+    expect(people.map((row) => row.person_key)).toEqual(["u-peer"]);
+    const audit = listPiActionEvents(db).filter((event) => event.event_type === "source_plugin.self_events_reclassified");
+    expect(JSON.parse(audit[0]!.payload_json)).toMatchObject({ events: 2, chats: 2 });
+    // 再保存同一个 ID 不重复回填。
+    registry.updateSettings("demo", { values: { SELF: "u-me" } });
+    expect(listPiActionEvents(db).filter((event) => event.event_type === "source_plugin.self_events_reclassified")).toHaveLength(1);
   });
 });
 

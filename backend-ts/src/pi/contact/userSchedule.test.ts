@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { briefDue } from "../briefs/briefs.ts";
 import { parseContactCommand } from "./contactCommand.ts";
 import { DEFAULT_USER_SCHEDULE, isOnDuty, nextWorkStart, userQuietResumeAt, type UserSchedule } from "./userSchedule.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 // TD-6 C1：作息边界（跨午夜、非工作日），C3：指令解析，C5：3 小时不补发。全部为构造数据。
 // 默认时区 Asia/Shanghai（UTC+8）。2026-11-02 是周一，2026-11-06 是周五，2026-11-07 是周六。

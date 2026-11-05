@@ -177,3 +177,46 @@ export function listInboxChatSenderKeys(db: RunnerDatabase, inboxChatId: number)
      group by sender_key order by min(id)`
   ).all(inboxChatId).map((row) => row.sender_key);
 }
+
+/**
+ * 本人 ID 设置后的回填（TD-2 9.3 补充）：插件此前没配本人 ID 时，用户自己发的消息被当成他人消息入库。
+ * 把该来源里发送方属于 selfIds 的事件改为本人：is_self=1；还在 pending 的改为 context（不再等分拣，已出结论的不动）。
+ * 同时清掉这些 key 在 inbox_people 里的行（本人不是联系人），并修正受影响会话的 last_self_at；
+ * 会话因此没有 pending 时退回 idle。返回改动的事件数与会话 id。
+ */
+export function reclassifySelfEvents(
+  db: RunnerDatabase, source: string, selfIds: readonly string[], timestamp = new Date()
+): { events: number; chatIds: number[] } {
+  const ids = [...new Set(selfIds.map((id) => cleanString(id)).filter(Boolean))];
+  const cleanSource = cleanString(source);
+  if (ids.length === 0 || cleanSource === "") return { events: 0, chatIds: [] };
+  const marks = ids.map(() => "?").join(",");
+  return db.transaction(() => {
+    const chatIds = db.sqlite.query<{ inbox_chat_id: number }, string[]>(
+      `select distinct inbox_chat_id from external_events
+       where source=? and inbox_chat_id>0 and is_self=0 and sender_key in (${marks})`
+    ).all(cleanSource, ...ids).map((row) => Number(row.inbox_chat_id));
+    const changed = Number(db.sqlite.run(
+      `update external_events set is_self=1, inbox_status=case when inbox_status='pending' then 'context' else inbox_status end
+       where source=? and inbox_chat_id>0 and is_self=0 and sender_key in (${marks})`,
+      [cleanSource, ...ids]
+    ).changes ?? 0);
+    db.sqlite.run(`delete from inbox_people where source=? and person_key in (${marks})`, [cleanSource, ...ids]);
+    const now = timestamp.toISOString();
+    for (const chatId of chatIds) {
+      const lastSelf = db.sqlite.query<{ at: string | null }, [number]>(
+        "select max(occurred_at) as at from external_events where inbox_chat_id=? and is_self=1"
+      ).get(chatId)?.at ?? "";
+      const pending = countInboxChatEvents(db, chatId, "pending");
+      db.sqlite.run(
+        `update inbox_chats set last_self_at=case when ?>last_self_at then ? else last_self_at end,
+           state=case when ?=0 and state='collecting' then 'idle' else state end,
+           pending_since=case when ?=0 and state='collecting' then '' else pending_since end,
+           due_at=case when ?=0 and state='collecting' then '' else due_at end,
+           updated_at=? where id=?`,
+        [lastSelf, lastSelf, pending, pending, pending, now, chatId]
+      );
+    }
+    return { events: changed, chatIds };
+  }).immediate();
+}

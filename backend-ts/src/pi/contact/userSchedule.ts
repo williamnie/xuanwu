@@ -26,8 +26,21 @@ export type UserSchedule = {
   briefs: { replace_daily_digest: boolean };
 };
 
+/**
+ * 服务器所在时区；用户没在设置里选过时区时用它（不写死某个时区）。
+ * 用户的时区是整个玄武的本地时间口径：分拣、提醒、简报、作息、放权日上限和页面显示都读它。
+ */
+export function systemTimeZone(): string {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone && validTimeZone(zone)) return zone;
+  } catch { /* 极少数运行时没有 Intl 时区数据 */ }
+  return "UTC";
+}
+
+/** timezone 是取值器：每次读都按当前服务器时区，不在模块加载时定死。 */
 export const DEFAULT_USER_SCHEDULE: UserSchedule = {
-  timezone: "Asia/Shanghai",
+  get timezone() { return systemTimeZone(); },
   workdays: [1, 2, 3, 4, 5],
   work_start: "09:00",
   work_end: "19:00",
@@ -41,14 +54,24 @@ export class UserScheduleError extends Error {
   constructor(message: string) { super(message); this.name = "UserScheduleError"; }
 }
 
-export function readUserSchedule(db: RunnerDatabase): UserSchedule {
+/** 用户时区与它的来源：user = 用户在设置里选过；system = 没选过，用服务器时区。 */
+export function readUserTimeZone(db: RunnerDatabase): { time_zone: string; source: "user" | "system" } {
+  const stored = storedSchedule(db);
+  if (typeof stored.timezone === "string" && validTimeZone(stored.timezone)) return { time_zone: stored.timezone, source: "user" };
+  return { time_zone: systemTimeZone(), source: "system" };
+}
+
+function storedSchedule(db: RunnerDatabase): Record<string, unknown> {
   const row = db.sqlite.query<{ value: string }, [string]>("select value from app_preferences where key=?").get(USER_SCHEDULE_KEY);
-  let stored: Record<string, unknown> = {};
   try {
     const parsed = JSON.parse(row?.value || "{}") as unknown;
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed as Record<string, unknown>;
-  } catch { stored = {}; }
-  return normalizeStored(stored);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+  } catch { /* 坏数据按未设置处理 */ }
+  return {};
+}
+
+export function readUserSchedule(db: RunnerDatabase): UserSchedule {
+  return normalizeStored(storedSchedule(db));
 }
 
 /** 部分更新；非法值抛 UserScheduleError（接口返回 400）。 */
@@ -182,7 +205,7 @@ function normalizeStored(stored: Record<string, unknown>): UserSchedule {
   const workStart = isClock(stored.work_start) ? stored.work_start : fallback.work_start;
   const workEnd = isClock(stored.work_end) && stored.work_end !== workStart ? stored.work_end : fallback.work_end;
   return {
-    timezone: typeof stored.timezone === "string" && validTimeZone(stored.timezone) ? stored.timezone : fallback.timezone,
+    timezone: typeof stored.timezone === "string" && validTimeZone(stored.timezone) ? stored.timezone : systemTimeZone(),
     workdays: workdays(stored.workdays) ?? [...fallback.workdays],
     work_start: workStart,
     work_end: workEnd === workStart ? fallback.work_end : workEnd,
@@ -214,7 +237,7 @@ function isClock(value: unknown): value is string {
   return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
-function validTimeZone(value: string): boolean {
+export function validTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value }).format(new Date());
     return value.trim() !== "";

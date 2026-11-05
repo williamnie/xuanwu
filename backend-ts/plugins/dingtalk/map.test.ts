@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseConnectorManifest } from "../../src/pi/intake/connectorManifest.ts";
 import { validateSourceEventLine } from "../../src/pi/inbox/sourceEvent.ts";
 import {
-  historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
+  cleanMediaPlaceholders, dwsErrorSummary, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
   type EventLine, type HistoryRequest, type MapResult
 } from "./map.ts";
 
@@ -39,6 +39,25 @@ describe("manifest", () => {
 });
 
 describe("live events", () => {
+  test("DingTalk system senders such as 钉钉电话 are skipped (their history cannot be read)", () => {
+    const result = mapEvent({ message_id: "m9", conversation_id: "cid-call", sender: "钉钉电话", sender_open_dingtalk_id: "Dt02-call",
+      content: "最近通话：张三", create_time: T0 }, DIRECT, [SELF], new PeerBook());
+    expect(result).toEqual({ kind: "skip", reason: "system_sender" });
+  });
+
+  test("media placeholders keep only their kind", () => {
+    const event = line(mapEvent({ message_id: "m8", conversation_id: "cid-direct-a", sender: "张三", sender_open_dingtalk_id: "od-zhang",
+      content: "[图片消息](mediaId=@lQLPKGrsXq_lTc3N)海哥看下这个", create_time: T0 }, DIRECT, [SELF], new PeerBook()));
+    expect(event.text).toBe("[图片消息]海哥看下这个");
+    expect(cleanMediaPlaceholders("[文件](mediaId=abc) 和 [链接](https://x.y)")).toBe("[文件] 和 [链接](https://x.y)");
+  });
+
+  test("dws error summary prefers the JSON message over a trailing brace", () => {
+    expect(dwsErrorSummary("", '{\n  "code": "403",\n  "message": "no permission to read conversation"\n}', 1)).toBe("403: no permission to read conversation");
+    expect(dwsErrorSummary("boom: auth expired\n", "", 1)).toBe("boom: auth expired");
+    expect(dwsErrorSummary("", "}\n", 2)).toBe("dws exited with code 2");
+  });
+
   test("someone's direct message: chat key is conversation_id, reply target is the peer", () => {
     const peers = new PeerBook();
     const event = line(mapEvent({
@@ -47,7 +66,7 @@ describe("live events", () => {
     }, DIRECT, [SELF], peers));
     expect(event).toEqual({
       type: "event", id: "m1", occurred_at: "2026-10-31T08:00:00.000Z",
-      chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" }, thread_key: "",
+      chat: { key: "cid-direct-a", type: "direct", label: "张三" }, thread_key: "",
       sender: { key: "od-zhang", name: "张三" }, is_self: false, text: "明天的评审还开吗",
       reply_target: { chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" },
       hints: { mentions_self: false }, url: null
@@ -60,7 +79,7 @@ describe("live events", () => {
     const mine = line(mapEvent({
       message_id: "m2", conversation_id: "cid-direct-a", sender: "我", sender_open_dingtalk_id: SELF, content: "在，下午聊", create_time: T0 + 60_000
     }, DIRECT, [SELF], peers));
-    expect(mine.chat).toEqual({ key: "cid-direct-a", type: "direct", label: "张三（单聊）" });
+    expect(mine.chat).toEqual({ key: "cid-direct-a", type: "direct", label: "张三" });
     expect(mine.is_self).toBe(true);
     expect(mine.sender.key).toBe(SELF);
     // Not my own ID: replies in this chat must go to the peer.
@@ -149,7 +168,7 @@ describe("live events", () => {
 describe("history", () => {
   const window = { start: "2026-10-30T00:00:00.000Z", end: "2026-10-31T08:00:00.000Z", limit: 30 };
   const directRequest: HistoryRequest = {
-    chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" },
+    chat: { key: "cid-direct-a", type: "direct", label: "张三" },
     reply_target: { chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" }, ...window
   };
 
@@ -181,13 +200,13 @@ describe("history", () => {
     expect(lines).toEqual([
       {
         type: "event", id: "m2", occurred_at: "2026-10-31T08:00:00.000Z",
-        chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" }, thread_key: "",
+        chat: { key: "cid-direct-a", type: "direct", label: "张三" }, thread_key: "",
         sender: { key: "od-zhang", name: "张三" }, is_self: false, text: "做好了\n> 引用 我：把支付回调改了",
         reply_target: directRequest.reply_target, hints: { quoted: true }, url: null
       },
       {
         type: "event", id: "m1", occurred_at: "2026-10-31T07:00:00.000Z",
-        chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" }, thread_key: "",
+        chat: { key: "cid-direct-a", type: "direct", label: "张三" }, thread_key: "",
         sender: { key: SELF, name: "我" }, is_self: true, text: "张三，把支付回调改了",
         reply_target: directRequest.reply_target, hints: {}, url: null
       }

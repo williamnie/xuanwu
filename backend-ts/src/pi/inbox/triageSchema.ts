@@ -50,7 +50,7 @@ export type TriageOutput = Static<typeof TRIAGE_OUTPUT_SCHEMA>;
 export type TriageOutputDecision = TriageOutput["decisions"][number];
 export type TriageOutputMemory = NonNullable<TriageOutputDecision["memories"]>[number];
 
-export type TriageParseResult = { ok: true; output: TriageOutput } | { ok: false; error: string };
+export type TriageParseResult = { ok: true; output: TriageOutput; repairs: string[] } | { ok: false; error: string };
 
 /** 解析模型原始输出（对象或文本，允许 ```json 围栏与前后多余文字）并按 schema 校验。 */
 export function parseTriageOutput(raw: unknown): TriageParseResult {
@@ -59,24 +59,45 @@ export function parseTriageOutput(raw: unknown): TriageParseResult {
     try { value = JSON.parse(extractJson(raw)); } catch { return { ok: false, error: "triage output is not valid JSON" }; }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "triage output is not a JSON object" };
-  const record = value as Record<string, unknown>;
-  if (Array.isArray(record.decisions)) {
-    value = { ...record, decisions: record.decisions.map(normalizeMemoryText) };
-  }
-  if (Value.Check(TRIAGE_OUTPUT_SCHEMA, value)) return { ok: true, output: value };
+  const repairs = repairMemories(value as Record<string, unknown>);
+  if (Value.Check(TRIAGE_OUTPUT_SCHEMA, value)) return { ok: true, output: value, repairs };
   const details = [...Value.Errors(TRIAGE_OUTPUT_SCHEMA, value)].slice(0, 6).map((error) => `${error.path || "/"}: ${error.message}`);
   return { ok: false, error: `triage output failed ${TRIAGE_SCHEMA_ID} validation: ${details.join("; ")}` };
 }
 
-// 部分模型将记忆正文写作 content。只兼容这一个无歧义别名，其余字段仍走完整校验。
-function normalizeMemoryText(decision: unknown): unknown {
-  if (!decision || typeof decision !== "object" || !("memories" in decision) || !Array.isArray(decision.memories)) return decision;
-  const memories = decision.memories.map((memory: unknown) => {
-    if (!memory || typeof memory !== "object" || "text" in memory || !("content" in memory) || typeof memory.content !== "string") return memory;
-    const { content, ...rest } = memory;
-    return { ...rest, text: content };
+
+/**
+ * 记忆只是结论的附带品：模型把 `text` 写成 `content` 这类小偏差，不能让整段对话的结论作废。
+ * 原地修正可识别的别名，仍不合法的那条记忆丢掉并记一条 repair；结论本身照常走 schema 校验。
+ */
+function repairMemories(value: Record<string, unknown>): string[] {
+  const repairs: string[] = [];
+  const decisions = Array.isArray(value.decisions) ? value.decisions : [];
+  decisions.forEach((decision, index) => {
+    if (!decision || typeof decision !== "object") return;
+    const record = decision as Record<string, unknown>;
+    if (!("memories" in record)) return;
+    if (!Array.isArray(record.memories)) {
+      delete record.memories;
+      repairs.push(`decisions/${index}/memories: not an array, dropped`);
+      return;
+    }
+    const kept: unknown[] = [];
+    record.memories.forEach((memory, memoryIndex) => {
+      if (memory && typeof memory === "object" && !Array.isArray(memory)) {
+        const item = memory as Record<string, unknown>;
+        if (typeof item.text !== "string" && typeof item.content === "string") {
+          item.text = item.content;
+          delete item.content;
+          repairs.push(`decisions/${index}/memories/${memoryIndex}: content renamed to text`);
+        }
+      }
+      if (Value.Check(memorySchema, memory)) kept.push(memory);
+      else repairs.push(`decisions/${index}/memories/${memoryIndex}: invalid memory dropped`);
+    });
+    record.memories = kept;
   });
-  return { ...decision, memories };
+  return repairs;
 }
 
 function extractJson(raw: string): string {

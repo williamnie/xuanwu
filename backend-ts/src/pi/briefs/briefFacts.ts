@@ -200,7 +200,9 @@ function healthFacts(db: RunnerDatabase): BriefFacts["health"] {
   for (const plugin of plugins) {
     const health = parse(plugin.health_json);
     const state = cleanString(health.state);
-    if (state !== "" && state !== "healthy") unhealthy.push({ id: plugin.id, state, reason: text(health.reason, 120) });
+    // reason 为空时退回 last_error：简报里"降级，原因未提供"对用户没有任何帮助。
+    const reason = cleanString(health.reason) || cleanString(health.last_error);
+    if (state !== "" && state !== "healthy") unhealthy.push({ id: plugin.id, state, reason: text(reason, 160) });
     try {
       const list = JSON.parse(plugin.gap_json || "[]") as unknown;
       if (Array.isArray(list)) gaps += list.filter((gap) => gap && typeof gap === "object" && ((gap as Record<string, unknown>).end === "" || (gap as Record<string, unknown>).abandoned === true)).length;

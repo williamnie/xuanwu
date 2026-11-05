@@ -3,6 +3,7 @@
  * 存在 `app_preferences` 的 `inbox.autonomy.settings`（JSON）。读不到或字段非法时用默认值。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { readUserTimeZone, systemTimeZone } from "../contact/userSchedule.ts";
 
 export const INBOX_AUTONOMY_SETTINGS_KEY = "inbox.autonomy.settings";
 
@@ -13,12 +14,12 @@ export type InboxAutonomySettings = {
   daily_cap: number;
   /** 连续批准达到该值时提示一次"以后同类自动？"，默认 5 */
   suggest_streak: number;
-  /** 计日时区 */
+  /** 计日时区：只读，等于用户时区（设置 · 通用），这里不再单独保存 */
   time_zone: string;
 };
 
 export const DEFAULT_INBOX_AUTONOMY_SETTINGS: InboxAutonomySettings = {
-  enabled: true, daily_cap: 30, suggest_streak: 5, time_zone: "Asia/Shanghai"
+  enabled: true, daily_cap: 30, suggest_streak: 5, get time_zone() { return systemTimeZone(); }
 };
 
 /** 同一规则放开提示的冷却期（第 6 节：7 天内不重复提示）。 */
@@ -31,7 +32,7 @@ export function readInboxAutonomySettings(db: RunnerDatabase): InboxAutonomySett
     const parsed = JSON.parse(row?.value || "{}");
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed as Record<string, unknown>;
   } catch { stored = {}; }
-  return normalizeInboxAutonomySettings(stored, DEFAULT_INBOX_AUTONOMY_SETTINGS);
+  return { ...normalizeInboxAutonomySettings(stored, DEFAULT_INBOX_AUTONOMY_SETTINGS), time_zone: readUserTimeZone(db).time_zone };
 }
 
 export class InboxAutonomySettingsError extends Error {
@@ -51,12 +52,12 @@ export function writeInboxAutonomySettings(
   if ("daily_cap" in patch) next.daily_cap = integerIn(patch.daily_cap, 0, 1000, "daily_cap");
   if ("suggest_streak" in patch) next.suggest_streak = integerIn(patch.suggest_streak, 1, 1000, "suggest_streak");
   if ("time_zone" in patch) {
-    if (typeof patch.time_zone !== "string" || !validTimeZone(patch.time_zone)) throw new InboxAutonomySettingsError("time_zone must be an IANA time zone");
-    next.time_zone = patch.time_zone;
+    throw new InboxAutonomySettingsError("time_zone is the user time zone; change it in settings (PUT /api/i18n time_zone)");
   }
+  const { time_zone: _derived, ...stored } = next;
   db.sqlite.run(
     "insert into app_preferences (key, value, updated_at) values (?, ?, ?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at",
-    [INBOX_AUTONOMY_SETTINGS_KEY, JSON.stringify(next), timestamp.toISOString()]
+    [INBOX_AUTONOMY_SETTINGS_KEY, JSON.stringify(stored), timestamp.toISOString()]
   );
   return { before, after: next };
 }
@@ -66,7 +67,7 @@ function normalizeInboxAutonomySettings(stored: Record<string, unknown>, fallbac
     enabled: typeof stored.enabled === "boolean" ? stored.enabled : fallback.enabled,
     daily_cap: safeInteger(stored.daily_cap, 0, 1000) ?? fallback.daily_cap,
     suggest_streak: safeInteger(stored.suggest_streak, 1, 1000) ?? fallback.suggest_streak,
-    time_zone: typeof stored.time_zone === "string" && validTimeZone(stored.time_zone) ? stored.time_zone : fallback.time_zone
+    time_zone: fallback.time_zone
   };
 }
 
@@ -78,10 +79,6 @@ function integerIn(value: unknown, min: number, max: number, name: string): numb
 
 function safeInteger(value: unknown, min: number, max: number): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
-}
-
-function validTimeZone(value: string): boolean {
-  try { new Intl.DateTimeFormat("en-US", { timeZone: value }); return value.trim() !== ""; } catch { return false; }
 }
 
 /** `now` 所在自然日（按 timeZone）零点对应的 UTC 时刻。 */

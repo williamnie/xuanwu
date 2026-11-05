@@ -60,4 +60,24 @@ describe("TD-1 7.1 schema", () => {
     expect(parseTriageOutput({ decisions: [{ event_refs: ["e1"], conclusion: "send_now", reason: "", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
     expect(parseTriageOutput({ decisions: [{ event_refs: [], conclusion: "ignore", reason: "", risk: "low", confidence: 1 }], summary: "" }).ok).toBe(false);
   });
+
+  test("repairs memory `content` alias and drops invalid memories without failing the run", () => {
+    const parsed = parseTriageOutput({
+      decisions: [
+        { event_refs: ["e1"], conclusion: "remember", reason: "r", risk: "low", confidence: 0.9,
+          memories: [{ kind: "episode", content: "Candy 建议用实际经营地址" }, { kind: "bogus", text: "x" }] },
+        { event_refs: ["e2"], conclusion: "ignore", reason: "chitchat", risk: "low", confidence: 1, memories: "oops" }
+      ],
+      summary: ""
+    });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.output.decisions[0]?.memories).toEqual([{ kind: "episode", text: "Candy 建议用实际经营地址" }]);
+    expect(parsed.output.decisions[1]?.memories).toBeUndefined();
+    expect(parsed.repairs).toEqual([
+      "decisions/0/memories/0: content renamed to text",
+      "decisions/0/memories/1: invalid memory dropped",
+      "decisions/1/memories: not an array, dropped"
+    ]);
+  });
 });

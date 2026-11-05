@@ -122,6 +122,7 @@ export async function runInboxTriage(
   const raw: unknown[] = [];
   let output: TriageOutput | null = null;
   let invalidReason = "";
+  let repairs: string[] = [];
   try {
     for (let attempt = 1; attempt <= 2 && output === null; attempt++) {
       signal.throwIfAborted();
@@ -136,7 +137,7 @@ export async function runInboxTriage(
       usage.output_tokens += finite(response.outputTokens);
       raw.push(response.output);
       const parsed = parseTriageOutput(response.output);
-      if (parsed.ok) output = parsed.output;
+      if (parsed.ok) { output = parsed.output; repairs = parsed.repairs.map((repair) => `repaired: ${repair}`); }
       else invalidReason = parsed.error;
     }
     signal.throwIfAborted();
@@ -151,6 +152,7 @@ export async function runInboxTriage(
   }
 
   const plan = planTriageDecisions(output, context, { invalidReason, truncatedCount: job.truncatedEventIds.length });
+  if (repairs.length > 0) plan.notes.unshift(...repairs);
   let applied: ReturnType<typeof applyTriageDecisions>;
   try {
     applied = applyTriageDecisions(db, {

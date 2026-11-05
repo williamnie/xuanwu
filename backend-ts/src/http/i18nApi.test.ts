@@ -21,6 +21,8 @@ describe("i18n API", () => {
       const router = createDefaultRouter({ database });
       const initial = await router.handle(new Request(`${BASE_URL}/api/i18n`));
       expect(await initial.json()).toEqual({
+        time_zone: expect.any(String),
+        time_zone_source: "system",
         language: "zh-CN",
         supported_languages: ["zh-CN", "en-US"],
         chat_language_mode: "system",
@@ -34,6 +36,16 @@ describe("i18n API", () => {
       }));
       expect(saved.status).toBe(200);
       expect(await saved.json()).toMatchObject({ language: "en-US" });
+
+      // 时区是用户设置：保存后成为整个玄武的本地时间口径，非法值 400。
+      const zoned = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ time_zone: "America/Los_Angeles" })
+      }));
+      expect(await zoned.json()).toMatchObject({ time_zone: "America/Los_Angeles", time_zone_source: "user" });
+      const badZone = await router.handle(new Request(`${BASE_URL}/api/i18n`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ time_zone: "Mars/Base" })
+      }));
+      expect(badZone.status).toBe(400);
 
       const summary = await router.handle(new Request(`${BASE_URL}/api/pi/supervisor/runtime-prompt`));
       expect(await summary.json()).toMatchObject({

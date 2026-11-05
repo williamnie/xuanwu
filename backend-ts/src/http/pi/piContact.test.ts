@@ -10,6 +10,10 @@ import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { runPendingDigestOnce } from "../../pi/contact/pendingDigest.ts";
 import { writeUserSchedule } from "../../pi/contact/userSchedule.ts";
 import { CHAT, configure, contactFixture, NEXT_START, OFF_DUTY, ON_DUTY, outbox, SH } from "./piContact.testFixture.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 // TD-6 联系我投递（verbatim、每日上限）、值守与待决汇总。全部为构造数据。
 const setup = contactFixture("xuanwu-contact-");

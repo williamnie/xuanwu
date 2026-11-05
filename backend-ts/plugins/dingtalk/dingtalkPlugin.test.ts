@@ -106,7 +106,7 @@ describe("dingtalk plugin via the host", () => {
       expect(chats.map((chat) => chat.chat_key)).toEqual(["cid-direct-a", "cid-direct-b", "cid-group-1"]);
       expect(chats.some((chat) => chat.chat_key.includes(SELF))).toBe(false);
       const directA = chats[0]!;
-      expect(directA).toMatchObject({ chat_type: "direct", label: "张三（单聊）" });
+      expect(directA).toMatchObject({ chat_type: "direct", label: "张三" });
       expect(JSON.parse(directA.reply_target_json)).toEqual({ chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" });
       // Only my messages seen in this chat so far: no reply target yet (never my own ID).
       expect(JSON.parse(chats[1]!.reply_target_json || "{}")).toEqual({});
@@ -135,7 +135,7 @@ describe("dingtalk plugin via the host", () => {
       runtime.registry.updateSettings("dingtalk", { values: { DWS_SELF_ID: SELF } });
       await runtime.enable("dingtalk");
       const result = await runtime.history("dingtalk", {
-        chat: { key: "cid-direct-a", type: "direct", label: "张三（单聊）" },
+        chat: { key: "cid-direct-a", type: "direct", label: "张三" },
         reply_target: { chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" },
         start: "2026-10-30T00:00:00.000Z", end: "2026-10-31T08:00:00.000Z", limit: 20
       });

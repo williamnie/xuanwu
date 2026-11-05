@@ -66,6 +66,7 @@ export function pluginView(
   const manifest = plugin?.manifest;
   const settings = manifest?.settings ?? [];
   const id = record?.id ?? plugin!.id;
+  const setupMissing = record ? missingRequiredSettings(settings, record) : [];
   return {
     id,
     plugin_id: record?.plugin_id ?? plugin!.id,
@@ -93,9 +94,33 @@ export function pluginView(
     values: record ? { ...record.settings } : {},
     secrets: Object.fromEntries(settings.filter((setting) => setting.type === "secret")
       .map((setting) => [setting.key, { configured: Boolean(record?.secret_refs[setting.key]) }])),
-    health: healthView(record, health),
+    setup_missing: setupMissing.map((setting) => setting.key),
+    health: withSetupHealth(healthView(record, health), record, setupMissing),
     gaps: record?.gaps ?? []
   };
+}
+
+type ManifestSetting = NonNullable<CatalogPlugin["manifest"]["settings"]>[number];
+
+/** 必填但没填的设置（secret 看是否配置了引用）。 */
+export function missingRequiredSettings(settings: readonly ManifestSetting[], record: SourcePluginRecord): ManifestSetting[] {
+  return settings.filter((setting) => {
+    if (setting.required !== true) return false;
+    if (setting.type === "secret") return !record.secret_refs[setting.key];
+    const value = record.settings[setting.key] ?? setting.default;
+    if (Array.isArray(value)) return value.every((item) => String(item).trim() === "");
+    return value === undefined || value === null || String(value).trim() === "";
+  });
+}
+
+/**
+ * 插件进程本身正常，但必填设置没填时也不算健康：没填本人 ID，用户自己发的消息会被当成别人发的去分拣。
+ * 只在进程层面是 healthy 时覆盖成 degraded，真正的故障原因优先。
+ */
+function withSetupHealth(view: JsonObject, record: SourcePluginRecord | undefined, missing: ManifestSetting[]): JsonObject {
+  if (!record?.enabled || missing.length === 0 || view.state !== "healthy") return view;
+  const selfMissing = missing.some((setting) => setting.role === "self_id");
+  return { ...view, state: "degraded", reason: selfMissing ? "self_id_missing" : "settings_missing" };
 }
 
 function healthView(record: SourcePluginRecord | undefined, health: JsonObject | undefined): JsonObject {
