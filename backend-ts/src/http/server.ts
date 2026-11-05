@@ -31,8 +31,7 @@ import { registerReadApiRoutes } from "./readApi.ts";
 import { instrumentLegacyCompatibilityResponse } from "./projects/legacyCompatibilityApi.ts";
 import { registerRunnerSettingsRoutes } from "./settings/runnerSettingsApi.ts";
 import { registerI18nRoutes } from "./i18nApi.ts";
-import { registerProjectProfileRoutes } from "./projectProfileApi.ts";
-import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triageModel.ts";
+import { registerPersonalAgentRoutes } from "./pi/personalAgentRoutes.ts";
 import { registerNodesRoutes } from "./nodes/nodesApi.ts";
 import { NodeHub } from "../nodes/hub.ts";
 import { recordRequestPeerAddress } from "./peerAddress.ts";
@@ -174,8 +173,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
       providers: runtime.providers
     });
     registerI18nRoutes(router, { database: runtime.database });
-    const profileDb = runtime.database;
-    registerProjectProfileRoutes(router, { database: profileDb, model: () => piTriageModelConfigured(profileDb) ? createPiTriageModel(profileDb) : undefined });
+    registerPersonalAgentRoutes(router, runtime.database);
     registerNodesRoutes(router, { database: runtime.database, hub: nodeHub });
     registerExternalEventRoutes(router, { database: runtime.database });
     registerWebhookEventRoutes(router, {

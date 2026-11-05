@@ -63,6 +63,15 @@ export function previewCodexProjects(db: RunnerDatabase): CodexSyncPreview {
   } };
 }
 
+/** Codex 里登记过、本机存在的工作区目录（只读）；读不到 Codex 状态文件时为空。 */
+export function codexWorkspaceRoots(): string[] {
+  try {
+    return existsSync(defaultCodexStatePath()) ? discoverCodexProjects().projects.map((project) => project.cwd) : [];
+  } catch {
+    return [];
+  }
+}
+
 function discoverCodexProjects(): ProjectDiscovery {
   const source = defaultCodexStatePath();
   const body = readFileSync(source, "utf8");

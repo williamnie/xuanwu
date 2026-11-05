@@ -1,0 +1,183 @@
+/* 上手对话（docs/design/personal-agent-experience.md 第 4 节）。顶栏沿用 OnboardingPage.css；助手消息不用气泡（spec 5.7）。 */
+.personal-onboarding { display: flex; flex-direction: column; }
+
+.personal-onboarding-center { display: flex; justify-content: center; margin: 0 auto; max-width: var(--composer-max-width); padding: var(--space-8) var(--page-gutter); width: 100%; }
+.personal-onboarding-model { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; }
+.personal-onboarding-model h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -.02em; margin: 0; }
+.personal-onboarding-model > p { color: var(--text-secondary); font-size: var(--text-base); line-height: 1.6; margin: 0; }
+
+.personal-onboarding-layout { display: flex; flex: 1; min-height: 0; }
+.personal-onboarding-rail {
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex: 0 0 var(--sidebar-width);
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-6) var(--space-3);
+}
+.personal-onboarding-rail > .onboarding-label { padding: 0 var(--space-2-5) var(--space-2); }
+.personal-onboarding-rail > .onboarding-note { padding: var(--space-4) var(--space-2-5) 0; }
+.personal-onboarding-step {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  gap: var(--space-2-5);
+  padding: var(--space-2) var(--space-2-5);
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.personal-onboarding-step:hover { background: var(--nav-hover); color: var(--text-primary); }
+.personal-onboarding-step.active { background: var(--nav-active); box-shadow: inset 3px 0 0 var(--primary); color: var(--text-primary); }
+.personal-onboarding-step small { color: var(--text-faint); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: .08em; margin-left: auto; text-transform: uppercase; }
+.personal-onboarding-dot { background-color: var(--text-faint); flex: 0 0 auto; }
+.personal-onboarding-step.done .personal-onboarding-dot { background-color: var(--success); }
+.personal-onboarding-step.active.pending .personal-onboarding-dot { background-color: var(--warning); }
+
+.personal-onboarding-main { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.personal-onboarding-thread {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0 auto;
+  max-width: var(--composer-max-width);
+  padding: var(--space-8) var(--page-gutter);
+  width: 100%;
+}
+.personal-onboarding-section,
+.personal-onboarding-talk { display: flex; flex-direction: column; gap: var(--space-5); }
+.personal-onboarding-composer {
+  align-items: center;
+  backdrop-filter: saturate(140%) blur(12px);
+  background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
+  border-top: 1px solid var(--border-light);
+  bottom: 0;
+  display: flex;
+  gap: var(--space-2);
+  justify-content: center;
+  padding: var(--space-3) var(--page-gutter) var(--space-5);
+  position: sticky;
+}
+.personal-onboarding-composer label {
+  align-items: center;
+  background: var(--bg-card);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex: 1;
+  gap: var(--space-2-5);
+  max-width: var(--composer-max-width);
+  padding: var(--space-2-5) var(--space-3);
+  transition: border-color 140ms ease;
+}
+.personal-onboarding-composer label:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+.personal-onboarding-composer input { background: transparent; border: 0; color: var(--text-primary); flex: 1; font-family: var(--font-display); font-size: var(--text-lg); min-width: 0; outline: 0; }
+
+/* 对话零件 */
+.onboarding-pi { align-items: flex-start; display: flex; gap: var(--space-3); }
+.onboarding-pi.muted { opacity: .6; }
+.onboarding-avatar {
+  align-items: center;
+  background: var(--primary-glow);
+  border-radius: var(--radius-sm);
+  color: var(--primary);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
+}
+.onboarding-pi-body { display: flex; flex: 1; flex-direction: column; gap: var(--space-2-5); min-width: 0; }
+.onboarding-say { color: var(--text-primary); font-size: var(--text-base); line-height: 1.65; margin: 0; }
+.onboarding-say.muted { color: var(--text-muted); }
+.onboarding-me {
+  align-self: flex-end;
+  background: var(--message-user);
+  border: 1px solid var(--message-user-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-base);
+  max-width: 80%;
+  padding: var(--space-2) var(--space-3);
+}
+.onboarding-card {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+.onboarding-label { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.onboarding-card .onboarding-label:not(:first-child) { margin-top: var(--space-1-5); }
+.onboarding-actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.onboarding-card .onboarding-actions { border-top: 1px solid var(--border-light); padding-top: var(--space-2-5); }
+.onboarding-working { align-items: center; color: var(--text-muted); display: flex; font-size: var(--text-sm); gap: var(--space-1-5); margin: 0; }
+.onboarding-error { border-left: 2px solid var(--error); color: var(--error); font-size: var(--text-sm); margin: 0; padding-left: var(--space-2); }
+.onboarding-line { color: var(--text-secondary); font-size: var(--text-md); line-height: 1.55; margin: 0; }
+.onboarding-line strong { color: var(--text-primary); }
+.onboarding-flag { color: var(--warning); }
+.onboarding-note { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.6; margin: 0; }
+.onboarding-link { background: transparent; border: 0; color: var(--primary); cursor: pointer; font-family: var(--font-display); font-size: inherit; padding: 0; }
+.onboarding-link:hover { color: var(--primary-hover); }
+.onboarding-lines { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: 0; padding: 0; }
+.onboarding-lines li { align-items: flex-start; color: var(--text-secondary); display: flex; font-size: var(--text-md); gap: var(--space-2); justify-content: space-between; line-height: 1.55; }
+.onboarding-lines.plain li::before { color: var(--text-faint); content: '—'; }
+.onboarding-lines.plain li { justify-content: flex-start; }
+.onboarding-remove {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 28px;
+  justify-content: center;
+  transition: background-color 140ms ease, color 140ms ease;
+  width: 28px;
+}
+.onboarding-remove:hover { background: var(--nav-hover); color: var(--error); }
+.onboarding-terminal {
+  background: var(--terminal-bg);
+  border-radius: var(--radius-sm);
+  color: var(--terminal-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: var(--space-3);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+@media (max-width: 760px) {
+  .personal-onboarding-layout { flex-direction: column; }
+  .personal-onboarding-rail { border-bottom: 1px solid var(--border-color); border-right: 0; flex: 0 0 auto; flex-direction: row; overflow-x: auto; padding: var(--space-2) var(--space-3); scrollbar-width: none; }
+  .personal-onboarding-rail::-webkit-scrollbar { display: none; }
+  .personal-onboarding-rail > .onboarding-label { align-self: center; padding: 0 var(--space-2) 0 0; white-space: nowrap; }
+  .personal-onboarding-rail > .onboarding-note { display: none; }
+  .personal-onboarding-step { flex: 0 0 auto; white-space: nowrap; }
+  .personal-onboarding-thread { padding: var(--space-5) var(--space-3); }
+  .personal-onboarding-composer { padding: var(--space-2) var(--space-3) var(--space-3); }
+  .onboarding-me { max-width: 90%; }
+}
+
+/* 待我处理顶部的"接着上手"提示条：细线分割，不用色块 */
+.onboarding-resume { align-items: center; border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-2-5); padding: var(--space-2-5) 0; }
+.onboarding-resume .personal-onboarding-dot { background-color: var(--warning); }
+.onboarding-resume p { color: var(--text-secondary); flex: 1; font-size: var(--text-md); margin: 0; }

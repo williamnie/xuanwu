@@ -55,7 +55,10 @@ export function createPiTriageModel(db: RunnerDatabase, options: PiTriageModelOp
       signal: request.signal, maxTokens: options.maxTokens ?? 8192, reasoning: "low", toolChoice: "none", maxRetries: 1,
       timeoutMs: options.timeoutMs ?? 120_000
     });
-    if (response.stopReason !== "stop") throw new Error(`triage model stopped: ${response.stopReason}`);
+    if (response.stopReason !== "stop") {
+      const detail = (response as { errorMessage?: string }).errorMessage;
+      throw new Error(`triage model stopped: ${response.stopReason}${detail ? ` (${detail.slice(0, 200)})` : ""}`);
+    }
     const usage = (response as { usage?: { input?: number; output?: number } }).usage;
     return {
       output: response.content.filter((part) => part.type === "text").map((part) => part.text).join(""),

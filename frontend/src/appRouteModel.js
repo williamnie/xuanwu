@@ -16,6 +16,7 @@ const ROUTABLE_PAGES = new Set([
   ...Object.keys(PRODUCT_COMPAT_ROUTE_REDIRECTS),
   ...Object.values(PRODUCT_COMPAT_ROUTE_REDIRECTS),
   'handoffs',
+  'onboarding',
 ]);
 
 export const DEFAULT_APP_ROUTE = Object.freeze({

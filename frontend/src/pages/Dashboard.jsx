@@ -8,6 +8,7 @@ import { AUTOMATION_DRAFT_INTENT, setNavigationIntent } from './navigationIntent
 import { inboxTodoDraft } from './command-center/inboxItemsModel.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
+import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
 import { useI18n } from '../i18n/context.js';
 import './Dashboard.css';
@@ -52,6 +53,7 @@ export default function Dashboard({ navigateTo }) {
           <button className="btn btn-secondary" onClick={() => refreshData(['projects', 'workSummary'])} type="button">重试连接</button>
         </div>
       )}
+      <OnboardingResumeHint onOpen={() => navigateTo('onboarding')} />
       <RuntimeHealthStrip backendOnline={backendOnline} navigateTo={navigateTo} />
 
       <div className="dashboard-hud-strip" role="region" aria-label="HUD 运行监控条">

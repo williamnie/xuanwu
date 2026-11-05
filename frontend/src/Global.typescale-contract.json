@@ -82,7 +82,8 @@
     "pages/SkillsRuntimePanel.css",
     "pages/SourcePoliciesPanel.css",
     "pages/TelegramSettingsPanel.css",
-    "pages/RemoteNodesPanel.css"
+    "pages/RemoteNodesPanel.css",
+    "pages/onboarding/PersonalOnboarding.css"
   ],
   "panelPadding": [
     {

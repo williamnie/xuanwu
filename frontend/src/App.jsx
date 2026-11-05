@@ -9,9 +9,9 @@ import AppSidebar from './components/AppSidebar';
 import GuardianAlertBanner from './components/GuardianAlertBanner';
 import ReleaseUpdateDialog from './components/ReleaseUpdateDialog';
 import TurtleLoader from './components/TurtleLoader';
-import { selectBackendOnline, selectLoading, selectProjects, selectWorkSummary, useDataStore } from './store/dataStore';
+import { selectBackendOnline, selectLoading, useDataStore } from './store/dataStore';
 
-import { isFirstDeliveryDetailRoute, readFirstRunOnboardingState, resolveFirstRunOnboarding, writeFirstRunOnboardingState } from './utils/firstRunOnboarding.js';
+import { useOnboardingGate } from './pages/onboarding/useOnboardingGate.js';
 import { assistantApi } from './api/assistant.js';
 import { createFirstDeliveryConnectionCheck } from './pages/command-center/firstDeliverySetup.js';
 import { Menu } from 'lucide-react';
@@ -39,7 +39,7 @@ const GlobalAskComposer = lazy(() => import('./components/GlobalAskComposer'));
 const Automations = lazy(() => import('./pages/Automations'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Assistant = lazy(() => import('./pages/assistant/Assistant.jsx'));
-const OnboardingPage = lazy(() => import('./pages/OnboardingPage.jsx'));
+const PersonalOnboarding = lazy(() => import('./pages/onboarding/PersonalOnboarding.jsx'));
 
 const MOBILE_PAGE_TITLE_KEYS = {
   'ask-xuanwu': 'nav.askXuanwu', messages: 'nav.messages', assistant: 'nav.assistant', automations: 'nav.automations',
@@ -60,18 +60,15 @@ export default function App() {
   const [pagePending, startPageTransition] = useTransition();
   const mainContentRef = useRef(null);
   const { isMobileViewport, mobileSidebarOpen, setMobileSidebarOpen, mobileMenuButtonRef, sidebarRef, closeMobileSidebar, openMobileSidebar } = useMobileSidebar();
-  const { appState, setAuthReady, writeBrowserRoute, setFilterProject, setTaskSource, setTaskScope,
+  const { appState, setAuthReady, setFilterProject, setTaskSource, setTaskScope,
     setTheme, toggleSidebar, navigateTo, navigateToSettingsSection, navigateToAssistantSection, setPageContext,
     openSupervisorConversation, rememberPiConversation } = useAppNavigation({ startPageTransition, setMobileSidebarOpen });
-  const [firstRunOnboarding, setFirstRunOnboarding] = useState(() => readFirstRunOnboardingState() || 'pending');
-  const [firstDeliveryWorkId, setFirstDeliveryWorkId] = useState('');
   const [checkFirstDeliveryConnection] = useState(() => createFirstDeliveryConnectionCheck(assistantApi));
   useLayoutEffect(() => watchCanonicalAppHash(), []);
 
   const backendOnline = useDataStore(selectBackendOnline);
   const loading = useDataStore(selectLoading);
-  const projects = useDataStore(selectProjects);
-  const workSummary = useDataStore(selectWorkSummary);
+  const onboarding = useOnboardingGate({ authReady: appState.authReady, backendOnline });
 
   useAppReconciliation({ authReady: appState.authReady, currentPage: appState.currentPage });
 
@@ -98,13 +95,6 @@ export default function App() {
   }, [currentPage]);
 
   useEffect(() => {
-    if (!authReady || loading || !backendOnline || firstRunOnboarding !== 'pending') return;
-    const next = resolveFirstRunOnboarding('', workSummary.counts.total);
-    writeFirstRunOnboardingState(next === 'active' ? 'active' : 'completed');
-    setFirstRunOnboarding(next);
-  }, [authReady, backendOnline, firstRunOnboarding, loading, workSummary.counts.total]);
-
-  useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('codex-theme', theme);
   }, [theme]);
@@ -118,16 +108,10 @@ export default function App() {
     setTheme(prev => prev === 'dark' ? 'light' : 'dark');
   };
 
-  const completeFirstRunOnboarding = () => {
-    writeFirstRunOnboardingState('completed');
-    setFirstRunOnboarding('hidden');
-    navigateTo('inbox');
-  };
-
-  const skipFirstRunOnboarding = () => {
-    writeFirstRunOnboardingState('dismissed');
-    setFirstRunOnboarding('hidden');
-    navigateTo('inbox');
+  const exitOnboarding = (page = 'inbox', section = '') => {
+    onboarding.close();
+    if (page === 'settings') navigateTo('settings', null, '', '', { settingsSection: section || 'preferences' });
+    else navigateTo(page);
   };
 
   const assistantModule = assistantModuleForPage(currentPage);
@@ -143,26 +127,15 @@ export default function App() {
     );
   }
 
-  const firstDeliveryDetailOpen = firstRunOnboarding === 'active'
-    && isFirstDeliveryDetailRoute(currentPage, selectedWorkId, firstDeliveryWorkId);
-  const shouldShowOnboarding = !firstDeliveryDetailOpen && (firstRunOnboarding === 'active'
-    || (firstRunOnboarding === 'pending' && !loading && backendOnline && workSummary.counts.total === 0));
-  if (shouldShowOnboarding) {
+  if (onboarding.view && (onboarding.open || currentPage === 'onboarding')) {
     return (
       <>
         <ToastContainer />
         <Suspense fallback={<PageLoadingFallback />}>
-          <OnboardingPage
+          <PersonalOnboarding
             checkSavedConnection={checkFirstDeliveryConnection}
-            onOpenWork={workId => {
-              setFirstDeliveryWorkId(workId);
-              // Make browser Back return to the guide, even if setup started on a deep link.
-              writeBrowserRoute({ currentPage: 'inbox' }, { replace: true });
-              navigateTo('tasks', workId);
-            }}
-            onComplete={completeFirstRunOnboarding}
-            onSkip={skipFirstRunOnboarding}
-            projects={projects}
+            initialView={onboarding.view}
+            onExit={exitOnboarding}
             theme={theme}
             toggleTheme={toggleTheme}
           />
@@ -221,7 +194,6 @@ export default function App() {
 
       {/* 右侧主工作区 */}
       <main className="main-content" ref={mainContentRef} aria-busy={pagePending} inert={isMobileViewport && mobileSidebarOpen ? true : undefined}>
-        {firstDeliveryDetailOpen ? <div className="first-delivery-return"><button className="btn btn-secondary" onClick={() => navigateTo('inbox')} type="button">返回引导</button><span>查看首次任务进度后，返回引导确认交付结果。</span></div> : null}
         {pagePending ? <span className="page-navigation-status" role="status">正在打开页面…</span> : null}
         <GuardianAlertBanner />
         {loading ? (

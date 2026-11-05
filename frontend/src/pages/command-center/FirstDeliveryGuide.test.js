@@ -30,9 +30,10 @@ test('first delivery owns a standalone first-run page and starts the selected pr
   assert.match(onboardingPageSource, /帮我只读检查这个项目/);
   assert.doesNotMatch(onboardingPageSource, /Evidence|Handoff|Issue/);
   assert.doesNotMatch(dashboardSource, /FirstDeliveryGuide/);
-  assert.match(appSource, /resolveFirstRunOnboarding/);
-  assert.match(appSource, /shouldShowOnboarding/);
-  assert.match(appSource, /<OnboardingPage/);
+  // 首次打开改由个人上手负责（docs/design/personal-agent-experience.md 第 4 节）；接模型一屏复用同一个连接组件。
+  assert.match(appSource, /useOnboardingGate/);
+  assert.match(appSource, /<PersonalOnboarding/);
+  assert.doesNotMatch(appSource, /<OnboardingPage|resolveFirstRunOnboarding/);
   assert.match(onboardingPageStyles, /backdrop-filter:\s*saturate\(140%\) blur\(12px\)/);
   assert.match(onboardingPageStyles, /@media \(max-width: 760px\)/);
   assert.doesNotMatch(onboardingPageStyles, /#[\da-f]{3,8}|rgba?\(/i);
@@ -79,15 +80,8 @@ test('path checking cancels stale requests and import is an explicit secondary a
   assert.match(projectsApiSource, /checkPath:[\s\S]*?\/api\/projects\/path-check\?/);
 });
 
-test('starting opens the created task without completing or dismissing setup, and Back returns to the guide', () => {
+test('starting opens the created task without completing or dismissing setup', () => {
   assert.match(guideSource, /onOpenWork\(targetWorkRef.current\)/);
-  assert.match(appSource, /isFirstDeliveryDetailRoute\(currentPage, selectedWorkId, firstDeliveryWorkId\)/);
-  assert.match(appSource, /const shouldShowOnboarding = !firstDeliveryDetailOpen/);
-  assert.match(appSource, /writeBrowserRoute\(\{ currentPage: 'inbox' \}, \{ replace: true \}\);\s*navigateTo\('tasks', workId\)/);
-  assert.match(appSource, /navigateTo\('inbox'\)[^\n]*返回引导/);
-  const openHandler = appSource.match(/onOpenWork=\{workId => \{([\s\S]*?)\}\}/)?.[1];
-  assert.ok(openHandler);
-  assert.doesNotMatch(openHandler, /writeFirstRunOnboardingState|skipFirstRun|completeFirstRun/);
 });
 
 test('tool preselection never binds a project and failed runtime checks survive other status failures', () => {

@@ -44,6 +44,7 @@ const largeRadii = {
   'components/editor/PromptEditor.css': ['.prompt-editor-shell.composer'],
   'pages/WorkBoard.css': ['.work-dialog-field .prompt-editor-shell.composer'],
   'pages/sessions/Sessions.css': ['.chat-bubble-container.user'],
+  'pages/onboarding/PersonalOnboarding.css': ['.personal-onboarding-composer label', '.onboarding-me'],
   'pages/sessions/SessionComposer.css': ['.client-chat-composer-section .prompt-editor-shell.composer, .new-session-composer-wrapper .prompt-editor-shell.composer, .pi-chat-composer .prompt-editor-shell.composer'],
 };
 
