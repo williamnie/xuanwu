@@ -7,8 +7,10 @@ import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triage
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
+import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
+const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number
@@ -31,11 +33,21 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .catch((error) => console.warn("[inbox] self-reply review failed:", error instanceof Error ? error.message : error))
       .finally(() => { reviewing = null; });
   }, SELF_REPLY_REVIEW_INTERVAL_MS);
+  // 项目介绍跟着仓库和消息变（personal-agent-experience 5.3）：仓库有新提交、多了记忆或结论时重新起草。
+  let refreshing: Promise<unknown> | null = null;
+  const refreshTimer = setInterval(() => {
+    if (refreshing || !available()) return;
+    refreshing = refreshStaleProfiles(db, { model, signal: reviewAbort.signal })
+      .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
+      .finally(() => { refreshing = null; });
+  }, PROFILE_REFRESH_INTERVAL_MS);
   return async () => {
     clearInterval(reviewTimer);
+    clearInterval(refreshTimer);
     reviewAbort.abort();
     scheduler.stop();
     await scheduler.idle();
     await reviewing;
+    await refreshing;
   };
 }
