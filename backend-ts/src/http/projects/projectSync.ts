@@ -8,7 +8,7 @@ import {
   createAutomaticallyManagedProject,
   ensureProjectAutomaticTakeover
 } from "../../domain/project/automaticTakeover.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, objectValue } from "../../util/values.ts";
 
 const STATE_PATH_ENV = "XUANWU_CODEX_STATE";
 const HASH_LENGTH = 8;
@@ -16,6 +16,7 @@ const HASH_LENGTH = 8;
 type CodexState = {
   "active-workspace-roots"?: unknown;
   "electron-saved-workspace-roots"?: unknown;
+  "local-projects"?: unknown;
   "remote-projects"?: unknown;
 };
 type RemoteProject = { hostId?: unknown; remotePath?: unknown };
@@ -73,6 +74,11 @@ function buildDiscovery(source: string, state: CodexState): ProjectDiscovery {
   const seen = new Set<string>();
   for (const root of [...stringArray(state["electron-saved-workspace-roots"]), ...stringArray(state["active-workspace-roots"])]) {
     addLocalRoot(discovery, seen, root);
+  }
+  for (const project of Object.values(objectValue(state["local-projects"]))) {
+    for (const root of stringArray(objectValue(project).rootPaths)) {
+      addLocalRoot(discovery, seen, root);
+    }
   }
   for (const remote of remoteProjects(state["remote-projects"])) {
     discovery.skipped.push({ cwd: remoteProjectLabel(remote), reason: "remote_project" });

@@ -43,6 +43,43 @@ export function registerSyncsMissingLocalCodexWorkspaceCases(testScope: TestFixt
       }
     });
   
+  test("previews and imports local-projects roots once across current and legacy Codex state", async () => {
+    const { cwd, database } = await openFixtureDatabase();
+    const root = await tempDir("xuanwu-bun-sync-local-projects-");
+    const farpane = join(root, "farpane");
+    const legacy = join(root, "legacy");
+    const statePath = join(root, "codex-state.json");
+    const previousStatePath = Bun.env.XUANWU_CODEX_STATE;
+    try {
+      await mkdir(farpane);
+      await mkdir(legacy);
+      await writeFile(statePath, JSON.stringify({
+        "electron-saved-workspace-roots": [cwd, legacy],
+        "active-workspace-roots": [cwd],
+        "local-projects": {
+          first: { name: "rustdeskNative", rootPaths: [farpane, cwd] },
+          second: { rootPaths: [farpane, join(root, "missing")] },
+          invalid: null
+        }
+      }));
+      Bun.env.XUANWU_CODEX_STATE = statePath;
+      const router = createDefaultRouter({ database });
+      await requestJSON(router, "/api/projects", "POST", { id: "project", cwd }, 201);
+      const preview = await requestJSON(router, "/api/projects/sync/codex/preview", "GET");
+      expect(preview.summary).toMatchObject({ discovered: 4, new: 2, existing: 1, skipped: 1 });
+      const result = await requestJSON(router, "/api/projects/sync/codex", "POST", {});
+      expect(result.summary).toEqual({ discovered: 4, created: 2, existing: 1, skipped: 1 });
+      expect(result.created.map((p: { cwd: string }) => p.cwd).sort()).toEqual([farpane, legacy].sort());
+      expect(result.skipped).toEqual([{ cwd: join(root, "missing"), reason: "path_not_found" }]);
+      expect((await requestJSON(router, "/api/projects/sync/codex", "POST", {})).summary)
+        .toEqual({ discovered: 4, created: 0, existing: 3, skipped: 1 });
+    } finally {
+      if (previousStatePath === undefined) delete Bun.env.XUANWU_CODEX_STATE;
+      else Bun.env.XUANWU_CODEX_STATE = previousStatePath;
+      database.close();
+    }
+  });
+
   test("previews Codex import read-only before syncing", async () => {
       const { cwd, database } = await openFixtureDatabase();
       const second = await tempDir("xuanwu-bun-sync-preview-");
