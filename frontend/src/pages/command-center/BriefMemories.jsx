@@ -3,6 +3,7 @@ import { piMemoryApi } from '../../api/piMemoryClient.js';
 import { message } from '../../store/toastStore.js';
 
 // 早报里的"这段时间我新记住的"（docs/design/personal-agent-experience.md 5.2）：回"都对"，或指出哪条不对。
+// 在飞书 / Telegram 里回「都对」「记 2 不对」效果相同（pi/contact/memoryReplyCommand.ts）。
 // 只列简报里、现在仍待确认的那几条；更早的待确认记忆在 设置 · 高级 · 原始记忆。
 export default function BriefMemories({ items = [] }) {
   const [pending, setPending] = useState(null);
@@ -14,7 +15,8 @@ export default function BriefMemories({ items = [] }) {
       .catch(() => { if (alive) setPending(new Set()); });
     return () => { alive = false; };
   }, []);
-  const open = pending ? items.filter(item => pending.has(item.id)) : [];
+  // 保留简报里的序号（记 N），与联系我渠道里回复的「记 2 不对」一致。
+  const open = pending ? items.map((item, offset) => ({ ...item, index: offset + 1 })).filter(item => pending.has(item.id)) : [];
   const decide = async (targets, accept) => {
     if (busy) return;
     setBusy(true);
@@ -39,7 +41,7 @@ export function BriefMemoriesView({ busy = false, items, onConfirmAll, onReject 
       <ul>
         {items.map(item => (
           <li key={item.id}>
-            <span>{item.about ? `${item.about}：` : ''}{item.content}</span>
+            <span>{item.index ? `记 ${item.index} · ` : ''}{item.about ? `${item.about}：` : ''}{item.content}</span>
             <button className="brief-card-toggle" disabled={busy} onClick={() => onReject(item)} type="button">不对</button>
           </li>
         ))}

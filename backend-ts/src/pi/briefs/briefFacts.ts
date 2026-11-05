@@ -257,7 +257,7 @@ export function formatFacts(facts: BriefFacts): string {
   if (facts.health.open_gaps > 0) health.push(`- 可能漏收的断档 ${facts.health.open_gaps} 段`);
   if (health.length > 0) sections.push(["健康：", ...health].join("\n"));
   if (facts.memory.recent?.length) {
-    sections.push(`新记住的（请用户回"都对"或指出哪条不对）：\n${facts.memory.recent.map((item) => `- ${item.about ? `${item.about}：` : ""}${item.content}`).join("\n")}`);
+    sections.push(`新记住的（照抄编号；告诉用户可以回"都对"，或"记 2 不对"）：\n${facts.memory.recent.map((item, index) => `- 记 ${index + 1} · ${item.about ? `${item.about}：` : ""}${item.content}`).join("\n")}`);
   }
   if (facts.memory.pending_inferred > 0) sections.push(`记忆：${facts.memory.pending_inferred} 条推断记忆待确认`);
   return sections.join("\n\n");

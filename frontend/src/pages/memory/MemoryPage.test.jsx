@@ -137,8 +137,8 @@ test('import: candidates are accepted or ignored one by one; blocked ones cannot
 
 test('new memories live in the brief: one "都对" and a "不对" per line (personal-agent-experience 5.2)', () => {
   expect(renderToStaticMarkup(<BriefMemoriesView items={[]} />)).toBe('');
-  const html = renderToStaticMarkup(<BriefMemoriesView items={[{ id: 'm1', content: '甲负责落地页开发', about: '甲' }]} onConfirmAll={() => {}} onReject={() => {}} />);
-  for (const text of ['这段时间我新记住的', '甲：甲负责落地页开发', '不对', '都对']) expect(html).toContain(text);
+  const html = renderToStaticMarkup(<BriefMemoriesView items={[{ id: 'm1', content: '甲负责落地页开发', about: '甲', index: 2 }]} onConfirmAll={() => {}} onReject={() => {}} />);
+  for (const text of ['这段时间我新记住的', '记 2 · 甲：甲负责落地页开发', '不对', '都对']) expect(html).toContain(text);
 });
 
 test('import filters: preferences first, history tasks separate, by project and keyword; long text folds', () => {

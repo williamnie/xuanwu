@@ -6,6 +6,7 @@
  * - 决定走与网页相同的路径（`resolveProposalDecision` / `resolveInternalActionDecision`），actor 为 `contact:<渠道>`。
  * - "以后自动"走 TD-3 的 `approve_always`（范围默认会话级）；动作锁定为"问"时只做本次批准，并回复"这类动作暂不支持自动"。
  * - 每条指令记审计（`contact.command`），执行结果用一句话回执。
+ * - 回复早报"新记住的"：「都对」「记 2 不对」（pi/contact/memoryReplyCommand.ts）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
@@ -15,6 +16,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import { isInboxProposal, isReleasableInboxAction } from "../../pi/actions/inboxAutonomy.ts";
 import { parseContactCommand, type ContactCommand, type ContactCommandHandler, type ContactCommandInput, type ContactCommandOutcome } from "../../pi/contact/contactCommand.ts";
 import { lookupContactRef } from "../../pi/contact/contactRefs.ts";
+import { handleMemoryReplyCommand } from "../../pi/contact/memoryReplyCommand.ts";
 import { consumeContactBinding } from "../../pi/contact/contactBinding.ts";
 import { isContactSender, readContactSettings } from "../../pi/contact/contactSettings.ts";
 import { describeDecision, getPendingDecision, parseDecisionRef, type PendingDecision } from "../../pi/contact/pendingDecisions.ts";
@@ -45,9 +47,12 @@ export async function handleContactCommand(context: ContactCommandContext, input
   if (binding) return binding;
   const settings = readContactSettings(db);
   if (!isContactSender(settings, input)) return { handled: false };
+  const actor = `contact:${settings.channel}`;
+  // 回复早报"新记住的"：「都对」「记 2 不对」（personal-agent-experience 5.2）
+  const memoryReply = handleMemoryReplyCommand(db, input.text, actor);
+  if (memoryReply) return memoryReply;
   const command = parseContactCommand(input.text);
   if (!command) return { handled: false };
-  const actor = `contact:${settings.channel}`;
   const lookup = lookupContactRef(db, command.shortNo, now);
   if (lookup.status !== "valid") {
     return finish(db, actor, command, "", lookup.status, `#${command.shortNo} 已失效。`);
