@@ -181,10 +181,15 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
   - 圈子只剩"项目"和"人"。
   - 旧链接都转到新位置：`#/assistant?section=memory|import|triage|soul|autonomy`、旧的 `#/settings?section=memory|soul|autonomy|triage-debug`、`#/pi-memory`。
 
-### 遗留
+### 收尾（2026-11-05）
 
-- 接模型那一屏的"测试连接"只检查模型目录，选中账号用不了的模型也会显示通过（见第 1 步）。
-- 待办和工程活不会因为你的回复自动关掉；"告诉 Pi"可以加一种"这个已经做完了"。
-- 仓库更新或有新消息时，项目介绍不会在后台自动更新。
-- 在联系我渠道（飞书 / Telegram）里回复简报"都对"，还不会确认记忆；目前只能在网页的简报卡里确认。
-- 旧的首次交付引导组件（`FirstDeliveryGuide*`、`OnboardingPage.*`）已不再接入，等你确认后删除。
+- **测试连接真的调一次模型**：只列出模型，只能证明 API 连得通。现在"测试连接"会对选中的模型实际发一句很短的话（最多 16 个 token）：
+  - API key 连接按协议调 `chat/completions`、`responses` 或 `messages`；
+  - 订阅登录（Codex 等）用 Pi 运行时按已保存的连接方式调用。
+  - 调不通时测试判为失败，原因照抄服务商的说法（例如"The 'gpt-5.4' model is not supported when using Codex with a ChatGPT account"），并照样返回模型列表，方便换一个。
+  - 推理模型回复被截断也算调用通过。
+  - 网页上选的连接方式还没保存时，只报模型目录，保存后再调用确认。（`http/pi/piProviderModelCall.ts`）
+- **你回过之后关掉已经办完的事**：本人消息不进分拣，所以单独看。开着"自动分拣"、接着模型时，每 30 秒看一次：会话里最近一条本人消息过了一分钟，就把你在这些事建好之后说的话交给模型，让它挑出你的回复已经说明办完或不用做的待办、以及还没开始的工程活。"好的""晚点弄"这种答应不算，拿不准的不关。同一条回复只看一次。关掉的在"我替你处理了"里列出，可以撤销。"告诉 Pi"也能说"这个已经做完了"（`mark_done`）。（`pi/inbox/selfReplyReview.ts`、`pi/inbox/replyClose.ts`）
+- **项目介绍在后台更新**：每 3 小时看一次本机项目的指纹（最近一次提交、README 修改时间、项目记忆数、项目会话的结论数）。指纹变了、且上次起草已超过 12 小时，就重新起草，每轮最多 2 个。你确认或改过的字段只会多一条建议。第一次见到某个项目只记下指纹，不起草。（`pi/projectProfile/profileRefresh.ts`）
+- **在联系我渠道回复早报**：简报里的"新记住的"带编号"记 N"。在飞书或 Telegram 的联系我会话里回「都对」会确认仍待确认的那几条，回「记 2 不对」或「第 2 条不对」会否决那一条；网页简报卡也显示同样的编号。（`pi/contact/memoryReplyCommand.ts`）
+- **旧的首次交付引导**已删除；后端 `POST /api/onboarding/works/:id/delivery-check` 还在，前端不再调用。
