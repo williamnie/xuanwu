@@ -9,6 +9,8 @@ import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.
 import { createInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { createPiMemoryItem } from "../../db/repositories/pi.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
+import { saveProjectProfile } from "../../db/repositories/projectProfiles.ts";
+import { emptyFields, mergeDraft } from "../projectProfile/profileFields.ts";
 import { rememberInferredMemory } from "../memory/inferredMemory.ts";
 import { ingestInboxEvent } from "./inboxIngest.ts";
 import { buildTriageJob } from "./inboxScheduler.ts";
@@ -178,6 +180,12 @@ describe("TD-1 6.1 blocks and budgets", () => {
       const context = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatA)!, NOW), { now: NOW });
       expect(context.project).toEqual({ mode: "bound", project_id: "demo-project" });
       expect(context.blocks.projects).toContain("demo-project");
+      // TD-10：项目名片摘要跟着项目一起进上下文，推断字段标「推断」。
+      saveProjectProfile(db, "demo-project", { fields: mergeDraft(emptyFields(), {
+        domains: { value: ["app-dev.demo.test"], confidence: "medium", evidence: [] }
+      }, NOW.toISOString()).fields });
+      const withProfile = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatA)!, NOW), { now: NOW });
+      expect(withProfile.blocks.projects).toContain("域名 app-dev.demo.test（推断）");
     });
   });
 

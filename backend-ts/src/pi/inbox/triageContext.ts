@@ -18,6 +18,8 @@ import { inferredLabel } from "../memory/memoryContextProjection.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
 import { readUserTimeZone } from "../contact/userSchedule.ts";
+import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
+import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
 
@@ -33,7 +35,7 @@ export type TriageContextBudgets = {
 
 /** 6.1 默认预算（tokens）。 */
 export const DEFAULT_TRIAGE_BUDGETS: TriageContextBudgets = {
-  total: 12_000, self: 1_000, rules: 2_500, projects: 1_000, memory: 1_500, decisions: 1_000, openItems: 500
+  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500
 };
 export const PRIOR_MESSAGE_LIMIT = 30;
 export const MEMORY_ITEM_LIMIT = 8;
@@ -279,19 +281,24 @@ function projectParts(db: RunnerDatabase, chat: InboxChatRecord): { parts: Block
   if (bound) {
     const project = getProject(db, bound);
     return {
-      parts: { heading: "## 项目（会话已由用户绑定，issue 一律归入此项目）", lines: [`- ${bound}${project ? `：${project.name}` : ""}`], empty: "" },
+      parts: { heading: "## 项目（会话已由用户绑定，issue 一律归入此项目）", lines: [`- ${bound}${project ? `：${project.name}` : ""}${profileLine(db, bound)}`], empty: "" },
       boundProjectId: bound, projectIds: [bound]
     };
   }
   const projects = listProjects(db);
   return {
     parts: {
-      heading: "## 项目（会话未绑定；triage_issue 需从下列项目中选择并给出 project_confidence）",
-      lines: projects.map((project) => `- ${project.id}：${project.name}`),
+      heading: "## 项目（会话未绑定；triage_issue 需从下列项目中选择并给出 project_confidence；名片里标「推断」的是 Pi 整理的，可能有误）",
+      lines: projects.map((project) => `- ${project.id}：${project.name}${profileLine(db, project.id)}`),
       empty: "- 暂无项目"
     },
     boundProjectId: "", projectIds: projects.map((project) => project.id)
   };
+}
+
+/** TD-10 第 5 节：项目名片摘要（别名、域名、负责人、简介），推断的字段标「推断」。没有名片时为空。 */
+function profileLine(db: RunnerDatabase, projectId: string): string {
+  return neutralize(profileSummaryLine(getProjectProfile(db, projectId)?.fields));
 }
 
 function decisionParts(db: RunnerDatabase, decisions: InboxDecisionRecord[], timeZone: string): BlockParts {

@@ -12,6 +12,10 @@ import { queueDailyNotificationDigests } from "./dailyDigest.ts";
 import { ownerNotificationCount } from "./ownerNotificationPolicy.ts";
 import { routeNotification, type NotificationRoute } from "./unifiedNotificationPipeline.ts";
 import type { UnifiedNotificationInput } from "./unifiedNotificationPipeline.model.ts";
+import { useProcessTimeZone } from "../testing/timeZone.ts";
+
+// 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 const setup = contactFixture("xuanwu-owner-policy-regression-");
 const send = async (): Promise<AgentCommunicationDecision> => ({ decision: "send", message: "任务状态已更新。", rationale: "有新的结果需要告知" });

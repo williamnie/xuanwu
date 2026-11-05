@@ -6,6 +6,10 @@ import { runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts
 import { runPendingDigestOnce } from "../pi/contact/pendingDigest.ts";
 import { writeUserSchedule } from "../pi/contact/userSchedule.ts";
 import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
+import { useProcessTimeZone } from "../testing/timeZone.ts";
+
+// 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 const setup = contactFixture("notification-merge-");
 async function fixture() {

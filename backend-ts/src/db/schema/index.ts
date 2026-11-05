@@ -84,6 +84,7 @@ import { piMemoryImportCandidatesMigration } from "./104_pi_memory_import_candid
 import { inboxManualQueueMigration } from "./106_inbox_manual_queue.ts";
 import { inboxTriageAnnotationsMigration } from "./105_inbox_triage_annotations.ts";
 import { inboxDirectChatLabelsMigration } from "./107_inbox_direct_chat_labels.ts";
+import { projectProfilesMigration } from "./108_project_profiles.ts";
 import { unlimitedProjectRecoveryBudgetMigration } from "./065_unlimited_project_recovery_budget.ts";
 import { piContextMemoryAuthorityMigration } from "./066_pi_context_memory_authority.ts";
 import { compactEventSummaryCreatedAtMigration } from "./067_compact_event_summary_created_at.ts";
@@ -218,4 +219,5 @@ export const migrations = [
   inboxTriageAnnotationsMigration,
   inboxManualQueueMigration,
   inboxDirectChatLabelsMigration,
+  projectProfilesMigration,
 ];

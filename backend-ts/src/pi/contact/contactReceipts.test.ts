@@ -8,6 +8,10 @@ import { writeUserSchedule } from "./userSchedule.ts";
 import { listHeldContactIntents, reconcileContactDeliveries, sendContactMessage, flushHeldContactIntents } from "./contactDelivery.ts";
 import { routeNotification } from "../../notifications/unifiedNotificationPipeline.ts";
 import { CHAT, configure, contactFixture, ON_DUTY, OFF_DUTY, SH } from "../../http/pi/piContact.testFixture.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 const setup = contactFixture("contact-receipts-");
 const fallback = async () => { throw new Error("no model"); };

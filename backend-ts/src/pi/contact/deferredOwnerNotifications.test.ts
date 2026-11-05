@@ -11,6 +11,10 @@ import { resumeDeferredOwnerNotifications } from "./deferredOwnerNotifications.t
 import { runPendingDigestOnce } from "./pendingDigest.ts";
 import { writeContactSettings } from "./contactSettings.ts";
 import { writeUserSchedule } from "./userSchedule.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 const setup = contactFixture("deferred-owner-");
 type Fixture = Awaited<ReturnType<typeof setup>>;

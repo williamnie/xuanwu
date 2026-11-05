@@ -8,6 +8,10 @@ import { isMissedIntent } from "../guardian/guardianMissedIntentQueries.ts";
 import { runContactCycleOnce } from "./contactScheduler.ts";
 import { flushHeldContactIntents, sendContactMessage } from "./contactDelivery.ts";
 import { writeUserSchedule } from "./userSchedule.ts";
+import { useProcessTimeZone } from "../../testing/timeZone.ts";
+
+// 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。
+useProcessTimeZone("Asia/Shanghai");
 
 const setup = contactFixture("contact-policy-review-");
 function ordinary(f: Awaited<ReturnType<typeof setup>>, id: string, now: Date) {

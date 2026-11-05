@@ -4,6 +4,7 @@ import MemoryImportPanel from '../memory/MemoryImportPanel.jsx';
 import TriageDebugPanel from '../triage-debug/TriageDebugPanel.jsx';
 import SoulSettingsPanel from '../soul/SoulSettingsPanel.jsx';
 import AutonomyRulesPanel from '../autonomy/AutonomyRulesPanel.jsx';
+import ProjectProfilesPanel from './ProjectProfilesPanel.jsx';
 import { useI18n } from '../../i18n/context.js';
 import { ASSISTANT_SECTIONS, assistantSectionCopy, resolveAssistantSection } from './assistantNavigation.js';
 import '../Settings.css';
@@ -70,6 +71,7 @@ export default function Assistant({ initialSection = 'memory', navigateTo, onSec
           </header>
           {section === 'memory' && <PiMemoryPanel navigateTo={navigateTo} onOpenImport={() => change('import')} />}
           {section === 'import' && <MemoryImportPanel />}
+          {section === 'projects' && <ProjectProfilesPanel navigateTo={navigateTo} />}
           {section === 'triage' && <TriageDebugPanel />}
           {section === 'soul' && <SoulSettingsPanel />}
           {section === 'autonomy' && <AutonomyRulesPanel />}
