@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { usePiAgentSettingsState } from '../piAgentSettingsState.js';
 import { SubscriptionLoginPanel } from '../PiSubscriptionLoginPanel.jsx';
 import { isOAuthApi } from '../piSubscriptionLogin.js';
+import './OnboardingSupervisorConnection.css';
 
 const OPENAI_PROTOCOLS = new Set(['openai-responses', 'openai-completions']);
 

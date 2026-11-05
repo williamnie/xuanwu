@@ -13,11 +13,6 @@ const runsSource = readFileSync(new URL('./Runs.jsx', import.meta.url), 'utf8');
 const activeWorkSource = readFileSync(new URL('./command-center/ActiveWorkSection.jsx', import.meta.url), 'utf8');
 const attentionSource = readFileSync(new URL('./command-center/AttentionSection.jsx', import.meta.url), 'utf8');
 const recentDeliveriesSource = readFileSync(new URL('./command-center/RecentDeliveriesSection.jsx', import.meta.url), 'utf8');
-const firstDeliverySource = [
-  './command-center/FirstDeliveryGuide.jsx',
-  './command-center/useFirstDeliveryGuideState.js',
-  './command-center/useFirstDeliveryActions.js',
-].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const usageSource = readFileSync(new URL('../components/CodexUsagePanel.jsx', import.meta.url), 'utf8');
 
 test('sessions page initial store refresh does not fetch global issue list or capabilities', () => {
@@ -64,16 +59,8 @@ test('Dashboard trusts bounded summaries instead of hydrating every card detail'
   assert.doesNotMatch(usageSource, /setInterval/);
 });
 
-test('first delivery onboarding uses bounded Work and Evidence reads', () => {
-  assert.match(firstDeliverySource, /workApi\.getWorks\(\{ pageSize: 8, query: FIRST_DELIVERY_TITLE \}/);
-  assert.match(firstDeliverySource, /systemApi\.getCodeAgents\(\)/);
-  assert.doesNotMatch(firstDeliverySource, /workApi\.getAllWorks\(\)/);
-  assert.doesNotMatch(firstDeliverySource, /Promise\.allSettled/);
-  assert.match(firstDeliverySource, /candidateWorkID/);
-});
-
 test('Dashboard request cleanup releases the active request before aborting it', () => {
-  for (const source of [activeWorkSource, attentionSource, recentDeliveriesSource, firstDeliverySource]) {
+  for (const source of [activeWorkSource, attentionSource, recentDeliveriesSource]) {
     assert.match(
       source,
       /const activeRequest = requestRef\.current;\s*requestRef\.current = null;\s*activeRequest\?\.controller\.abort\(\);/,

@@ -1,4 +1,48 @@
-/* 上手对话（docs/design/personal-agent-experience.md 第 4 节）。顶栏沿用 OnboardingPage.css；助手消息不用气泡（spec 5.7）。 */
+/* 上手对话（docs/design/personal-agent-experience.md 第 4 节）。助手消息不用气泡（spec 5.7）。 */
+/* 顶栏（毛玻璃仅限页面头部，spec 4.1） */
+.onboarding-page-shell { background: var(--bg-primary); color: var(--text-primary); min-height: 100vh; }
+.onboarding-page-topbar {
+  backdrop-filter: saturate(140%) blur(12px);
+  background: color-mix(in srgb, var(--bg-primary) 86%, transparent);
+  border-bottom: 1px solid var(--border-light);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.onboarding-page-topbar > div { align-items: center; display: flex; justify-content: space-between; margin: 0 auto; max-width: 1120px; min-height: 60px; padding: var(--space-2) var(--page-gutter); }
+.onboarding-page-actions { align-items: center; display: flex; gap: var(--space-1-5); }
+.onboarding-page-actions > span {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.onboarding-page-actions button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--border-color);
+  border-radius: var(--button-radius);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-sm);
+  gap: var(--space-1-5);
+  height: 30px;
+  justify-content: center;
+  padding: 0 var(--space-2);
+}
+.onboarding-page-actions button:hover { background: var(--nav-hover); border-color: var(--border-color-hover); color: var(--text-primary); }
+.onboarding-page-skip { white-space: nowrap; }
+@media (max-width: 760px) {
+.onboarding-page-topbar > div { min-height: 52px; }
+.onboarding-page-actions > span { display: none; }
+}
+@media (max-width: 480px) {
+.onboarding-page-topbar .brand-wordmark span { display: none; }
+.onboarding-page-skip { padding-inline: var(--space-1-5) !important; }
+}
 .personal-onboarding { display: flex; flex-direction: column; }
 
 .personal-onboarding-center { display: flex; justify-content: center; margin: 0 auto; max-width: var(--composer-max-width); padding: var(--space-8) var(--page-gutter); width: 100%; }

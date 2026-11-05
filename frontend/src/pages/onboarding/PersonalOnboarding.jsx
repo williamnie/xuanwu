@@ -10,8 +10,6 @@ import OnboardingMessagesStep from './OnboardingMessagesStep.jsx';
 import { OnboardingBoundariesStep, OnboardingContactStep, OnboardingReportStep } from './OnboardingSetupSteps.jsx';
 import { doneCount, ONBOARDING_STEPS, stepStatus } from './onboardingModel.js';
 import { MeSay, PiSay, Working } from './onboardingParts.jsx';
-import '../OnboardingPage.css';
-import '../command-center/FirstDeliveryGuide.css';
 import './PersonalOnboarding.css';
 
 const PROFILE_POLL_MS = 3000;

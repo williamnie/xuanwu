@@ -56,7 +56,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
         {picking ? (
           <div className="inbox-item-confirm" role="group" aria-label="改到别的项目">
             <select aria-label="改到哪个项目" className="form-control" onChange={event => setProjectId(event.target.value)} value={projectId}>
-              {projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById)}</option>)}
+              {projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}
             </select>
             <div>
               <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setPicking(false)} type="button">取消</button>

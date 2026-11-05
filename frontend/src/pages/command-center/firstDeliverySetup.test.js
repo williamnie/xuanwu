@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { codexImportFailure, createFirstDeliveryConnectionCheck, projectPathFeedback } from './firstDeliverySetup.js';
+import { createFirstDeliveryConnectionCheck } from './firstDeliverySetup.js';
 
 function fixture(overrides = {}) {
   const calls = [];
@@ -68,21 +68,6 @@ test('automatic failures do not poll; a manual successful save supersedes the fa
   check.remember({ ok: true });
   assert.deepEqual(await check(), { ok: true });
   assert.equal(calls, 1);
-});
-
-test('path feedback separates missing, non-directory, non-Git and already registered paths', () => {
-  assert.match(projectPathFeedback({ exists: false }), /不存在/);
-  assert.match(projectPathFeedback({ exists: true, directory: false }), /是文件/);
-  assert.match(projectPathFeedback({ exists: true, directory: true }), /Git 仓库/);
-  assert.match(projectPathFeedback({ exists: true, directory: true, git_repo: true }), /可以添加/);
-  assert.match(projectPathFeedback({ exists: true, directory: true, git_repo: true, existing_project_id: 'demo' }), /已有项目/);
-});
-
-test('Codex import failures explain missing, unreadable and malformed local workspace records', () => {
-  assert.match(codexImportFailure(new Error('ENOENT')), /未找到本机/);
-  assert.match(codexImportFailure(new Error('EACCES')), /访问权限/);
-  assert.match(codexImportFailure(new Error('JSON Parse error')), /记录无法读取/);
-  assert.match(codexImportFailure(new Error('unavailable')), /稍后重试/);
 });
 
 test('saved reuse source tests once using persisted selection, while an unsaved recommendation never auto-tests', async () => {

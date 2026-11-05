@@ -40,14 +40,12 @@
     "pages/Automations.css",
     "pages/Dashboard.css",
     "pages/Handoffs.css",
-    "pages/OnboardingPage.css",
     "pages/ProjectHoldNotice.css",
     "pages/WorkBoard.css",
     "pages/WorkDetail.css",
     "pages/command-center/ActiveWorkSection.css",
     "pages/command-center/AttentionSection.css",
     "pages/command-center/DeliveryEffectivenessSection.css",
-    "pages/command-center/FirstDeliveryGuide.css",
     "pages/command-center/RecentDeliveriesSection.css",
     "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
@@ -85,7 +83,8 @@
     "pages/RemoteNodesPanel.css",
     "pages/onboarding/PersonalOnboarding.css",
     "pages/circle/Circle.css",
-    "pages/messages/MessagesPi.css"
+    "pages/messages/MessagesPi.css",
+    "pages/command-center/OnboardingSupervisorConnection.css"
   ],
   "panelPadding": [
     {
@@ -667,7 +666,7 @@
       "reason": "Spec 5.7 26px avatar plus 20px transcript gutter."
     },
     {
-      "file": "pages/command-center/FirstDeliveryGuide.css",
+      "file": "pages/command-center/OnboardingSupervisorConnection.css",
       "selector": ".first-delivery-api-key .form-control",
       "property": "padding-right",
       "value": "58px",
@@ -1040,13 +1039,6 @@
       "context": "badge-inset"
     },
     {
-      "file": "pages/command-center/FirstDeliveryGuide.css",
-      "selector": ".first-delivery-agent-list em",
-      "property": "padding",
-      "reason": "Spec 4.0.1: tab count, provider/OAuth status or capability chip inset.",
-      "context": "badge-inset"
-    },
-    {
       "file": "pages/Automations.css",
       "selector": ".automation-row small,.automation-row em",
       "property": "margin-top",
@@ -1084,13 +1076,6 @@
     {
       "file": "pages/Handoffs.css",
       "selector": ".handoff-error > div",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/OnboardingPage.css",
-      "selector": ".onboarding-page-intro dl > div",
       "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
@@ -1178,13 +1163,6 @@
       "property": "gap",
       "context": "compact-list",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between compact menu / list items."
-    },
-    {
-      "file": "pages/command-center/FirstDeliveryGuide.css",
-      "selector": ".first-delivery-heading h2",
-      "property": "margin",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
       "file": "pages/command-center/RecentDeliveriesSection.css",
