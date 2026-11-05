@@ -126,7 +126,9 @@ export async function runInboxTriage(
     for (let attempt = 1; attempt <= 2 && output === null; attempt++) {
       signal.throwIfAborted();
       const response = await options.model({
-        systemPrompt: triageSystemPrompt(), userPrompt: context.text, schema: TRIAGE_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
+        systemPrompt: triageSystemPrompt(),
+        userPrompt: invalidReason ? `${context.text}\n\n上一次输出未通过校验：${invalidReason}。请按 schema 重新输出完整 JSON。` : context.text,
+        schema: TRIAGE_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
         schemaId: TRIAGE_SCHEMA_ID, attempt, signal
       });
       usage.model = response.model ?? usage.model;

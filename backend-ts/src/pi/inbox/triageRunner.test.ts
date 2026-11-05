@@ -291,19 +291,38 @@ describe("TD-1 S5 triage runner and apply", () => {
     });
   });
 
-  test("schema failure retries once with the same input, then the whole segment becomes needs_review", async () => {
+  test("schema failure retries once with validation feedback, then the whole segment becomes needs_review", async () => {
     await withDb(async (db) => {
       const { ids, chatId } = seedSegment(db);
       const model = fakeModel("不是 JSON", { decisions: [{ event_refs: [e(ids.m1!)], conclusion: "maybe" }] });
       const { result } = await triage(db, chatId, model);
       expect(result.status).toBe("applied");
       expect(model.calls.map((call) => call.attempt)).toEqual([1, 2]);
-      expect(model.calls[0]!.userPrompt).toBe(model.calls[1]!.userPrompt);
+      expect(model.calls[1]!.userPrompt).toContain(model.calls[0]!.userPrompt);
+      expect(model.calls[1]!.userPrompt).toContain("triage output is not valid JSON");
       const [decision] = listInboxDecisions(db, chatId);
       expect(decision).toMatchObject({ conclusion: "needs_review", reason: "invalid_output", event_ids: [ids.m1!, ids.m3!] });
       const run = getInboxTriageRun(db, result.runId!)!;
       expect(run.status).toBe("invalid");
       expect(run.input_tokens).toBe(200);
+    });
+  });
+
+  test("memory content alias is accepted and other decisions from the same response are preserved", async () => {
+    await withDb(async db => {
+      const { ids, chatId } = seedSegment(db);
+      const model = fakeModel({ summary: "请假和故障", decisions: [
+        { event_refs: [e(ids.m1!)], conclusion: "remember", reason: "请假", risk: "low", confidence: 1,
+          memories: [{ kind: "episode", content: "下周一请假" }] },
+        { event_refs: [e(ids.m3!)], conclusion: "todo", reason: "排查登录", risk: "low", confidence: 1,
+          todo: { title: "排查登录" } }
+      ] });
+      const { result } = await triage(db, chatId, model);
+      expect(getInboxTriageRun(db, result.runId!)!.status).toBe("applied");
+      expect(model.calls).toHaveLength(1);
+      const decisions = listInboxDecisions(db, chatId);
+      expect(decisions.map(d => d.conclusion).sort()).toEqual(["remember", "todo"]);
+      expect(decisions.find(d => d.conclusion === "remember")!.memory_ids).toHaveLength(1);
     });
   });
 

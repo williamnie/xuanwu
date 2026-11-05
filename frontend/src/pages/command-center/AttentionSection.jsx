@@ -91,10 +91,12 @@ export function AttentionCard({ item, onReviewApproval, onSubmit, submitting }) 
       <div className="detail">{details.description || view.actionLabel}</div>
       {details.notification?.delivery === 'sent' ? <div className="detail">{t('inbox.sent')}</div> : null}
       <details className="attention-request-facts"><summary>{t('inbox.details')}</summary>
-        {details.diagnostic && details.diagnostic !== details.title ? <code className="attention-card-diagnostic">{details.diagnostic}</code> : null}
-        <div className="attention-card-facts"><span><MapPin size={13} />{details.location || 'Runner'}</span><span><Clock3 size={13} />{formatTime(details.first_seen_at || item.created_at)}</span><span><Wrench size={13} />{details.component || details.source || 'Attention'}</span></div>
-        <div className="detail">{t('inbox.nextAction')}：{details.user_action || view.actionLabel}</div>
-        {details.pi_action ? <div className="detail">{t('inbox.assistantAction')}：{details.pi_action}</div> : null}
+        <div className="attention-request-facts-body">
+          {details.diagnostic && details.diagnostic !== details.title ? <code className="attention-card-diagnostic">{details.diagnostic}</code> : null}
+          <div className="attention-card-facts"><span><MapPin size={13} />{details.location || 'Runner'}</span><span><Clock3 size={13} />{formatTime(details.first_seen_at || item.created_at)}</span><span><Wrench size={13} />{details.component || details.source || 'Attention'}</span></div>
+          <div className="detail">{t('inbox.nextAction')}：{details.user_action || view.actionLabel}</div>
+          {details.pi_action ? <div className="detail">{t('inbox.assistantAction')}：{details.pi_action}</div> : null}
+        </div>
       </details>
     </div>
     <div className="actions">

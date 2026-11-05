@@ -86,7 +86,14 @@ export function attentionDetails(db: RunnerDatabase, item: AttentionRecord, now:
     state_label: "当前事项 · 需要你处理",
     title: attentionTitle(item.type, item.summary),
     user_action: attentionUserAction(item.type),
-    source: item.source_refs[0]?.authority ?? "Attention"
+    source: item.source_refs[0]?.authority ?? "Attention",
+    ...(item.reason_code === "inbox_needs_review" && item.source_refs.some(ref => ref.authority === "attention_inbox_items") ? {
+      component: "消息分拣",
+      title: "分拣结果需要复核",
+      description: item.summary === "invalid_output" ? "模型返回的格式未通过校验，本次消息已转为人工复核。" : "部分消息需要你核对分拣结论。",
+      user_action: "在消息页打开对应会话，对照原消息查看分拣结果。",
+      pi_action: "已保留来源消息和本次分拣记录。"
+    } : {})
   };
 }
 

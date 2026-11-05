@@ -9,10 +9,10 @@
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
  */
-import { TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
+import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v1";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v2";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -57,7 +57,9 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
 ## 输出
 只输出一个 JSON 对象，符合 ${TRIAGE_SCHEMA_ID}：
 {"decisions":[{"event_refs":["e1"],"conclusion":"ignore","reason":"chitchat","risk":"low","confidence":0.9}],"summary":"一两句话总结这一段"}
-每个结论必填 event_refs、conclusion、reason、risk（low 或 high）、confidence（0~1）；按结论类型填 purpose、draft、todo、reminder、issue、memories。不要输出其他字段，不要输出 JSON 以外的文字。`;
+每个结论必填 event_refs、conclusion、reason、risk（low 或 high）、confidence（0~1）；按结论类型填 purpose、draft、todo、reminder、issue、memories。不要输出其他字段，不要输出 JSON 以外的文字。
+memories 中每项必填 kind 和 text，text 是记忆正文。完整 JSON Schema：
+${JSON.stringify(TRIAGE_OUTPUT_SCHEMA)}`;
 
 /** prompt_version：正文版本 + 规则哈希（无规则时不带）。回放按版本对比。 */
 export function triagePromptVersion(rulesHash: string): string {

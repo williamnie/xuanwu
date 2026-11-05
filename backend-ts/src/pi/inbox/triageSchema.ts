@@ -59,9 +59,24 @@ export function parseTriageOutput(raw: unknown): TriageParseResult {
     try { value = JSON.parse(extractJson(raw)); } catch { return { ok: false, error: "triage output is not valid JSON" }; }
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "triage output is not a JSON object" };
+  const record = value as Record<string, unknown>;
+  if (Array.isArray(record.decisions)) {
+    value = { ...record, decisions: record.decisions.map(normalizeMemoryText) };
+  }
   if (Value.Check(TRIAGE_OUTPUT_SCHEMA, value)) return { ok: true, output: value };
   const details = [...Value.Errors(TRIAGE_OUTPUT_SCHEMA, value)].slice(0, 6).map((error) => `${error.path || "/"}: ${error.message}`);
   return { ok: false, error: `triage output failed ${TRIAGE_SCHEMA_ID} validation: ${details.join("; ")}` };
+}
+
+// 部分模型将记忆正文写作 content。只兼容这一个无歧义别名，其余字段仍走完整校验。
+function normalizeMemoryText(decision: unknown): unknown {
+  if (!decision || typeof decision !== "object" || !("memories" in decision) || !Array.isArray(decision.memories)) return decision;
+  const memories = decision.memories.map((memory: unknown) => {
+    if (!memory || typeof memory !== "object" || "text" in memory || !("content" in memory) || typeof memory.content !== "string") return memory;
+    const { content, ...rest } = memory;
+    return { ...rest, text: content };
+  });
+  return { ...decision, memories };
 }
 
 function extractJson(raw: string): string {
