@@ -16,3 +16,4 @@ export function clearNavigationIntent(key) {
 
 export const MESSAGES_CHAT_INTENT = 'messages.chat';
 export const MEMORY_FILTER_INTENT = 'memory.filter';
+export const AUTOMATION_DRAFT_INTENT = 'automations.create';

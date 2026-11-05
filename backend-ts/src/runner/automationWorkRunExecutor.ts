@@ -10,7 +10,7 @@ import { prepareReservedIssueRun } from "../domain/run/runPreparation.ts";
 import { makeDomainID, type RunID } from "../xuanwu/coreDomainContracts.ts";
 import { createIssueBackedWork, getIssueAsWork } from "../domain/work/issueAdapter.ts";
 import type { WorkLedgerEntry } from "../domain/work/contracts.ts";
-import type { AutomationDefinition } from "../domain/automation/contracts.ts";
+import type { AutomationDefinition, VersionedAutomationTrigger } from "../domain/automation/contracts.ts";
 import type { AutomationExecutor } from "./automationScheduler.ts";
 import type { WorkflowRegistry, WorkflowResolution } from "../workflows/registry.ts";
 import { requestIssuePiAcceptance } from "./piAcceptanceRequest.ts";
@@ -28,6 +28,7 @@ export type AutomationWorkflowDispatcher = (input: {
   context?: Record<string, unknown>;
   run_id: RunID;
   work: WorkLedgerEntry;
+  taskGoal?: string;
   workflow: WorkflowResolution;
 }) => Promise<AutomationWorkflowDispatchResult>;
 
@@ -70,7 +71,7 @@ export function createAutomationWorkRunExecutor(options: AutomationWorkRunExecut
       run.run_id,
       projectID,
       now,
-      input.trigger.type === "manual" ? input.trigger.config.target_issue_id : undefined
+      input.trigger
     );
     const work = getIssueAsWork(database, link.issue_id);
     if (!work) throw new Error(`automation execution Work ${link.work_id} is missing`);
@@ -86,6 +87,7 @@ export function createAutomationWorkRunExecutor(options: AutomationWorkRunExecut
         context: preparation.context,
         run_id: link.run_id as RunID,
         work,
+        taskGoal: input.trigger.type === "cron" ? input.trigger.config.task_goal : undefined,
         workflow: resolved.resolution
       });
       const detail = cleanString(output.detail) || `workflow ${automation.workflow_ref} ${output.outcome}`;
@@ -137,12 +139,14 @@ async function ensureLink(
   automationRunID: string,
   projectID: string,
   now: Date,
-  targetIssueID?: number
+  trigger: VersionedAutomationTrigger
 ): Promise<AutomationExecutionLink> {
   const existing = getAutomationExecutionLink(database, automationRunID);
   if (existing) return existing;
   const timestamp = now.toISOString();
   const correlationID = `automation-run:${automationRunID}`;
+  const targetIssueID = trigger.type === "manual" ? trigger.config.target_issue_id : undefined;
+  const taskGoal = trigger.type === "cron" ? trigger.config.task_goal : undefined;
   const work = targetIssueID ? getIssueAsWork(database, targetIssueID) : createIssueBackedWork(database, {
     audit: {
       actor: { id: "automation-runner", kind: "automation" },
@@ -152,7 +156,7 @@ async function ensureLink(
       occurred_at: timestamp,
       reason: "materialize governed Automation execution"
     },
-    goal: `Automation ${automationID} dispatched ${workflowRef} for run ${automationRunID}.`,
+    goal: taskGoal ?? `Automation ${automationID} dispatched ${workflowRef} for run ${automationRunID}.`,
     project_id: projectID,
     source: {
       authority: "automation_definitions",

@@ -26,7 +26,10 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
         { id: 'discard', label: '丢弃' },
       ];
     case 'todo':
-      return [{ id: 'complete', label: '完成' }, { id: 'dismiss', label: '忽略' }];
+      return [
+        { id: 'create_issue', label: '创建 Issue' }, { id: 'create_cron', label: '创建定时任务' },
+        { id: 'complete', label: '完成' }, { id: 'dismiss', label: '忽略' },
+      ];
     case 'reminder':
     case 'triage_issue':
       return [
@@ -39,6 +42,13 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
     default:
       return [];
   }
+}
+
+export function inboxTodoDraft(inbox) {
+  const contents = [...new Set([inbox.title, inbox.summary, inbox.quote].filter(Boolean))];
+  const source = [`待办 #${inbox.attention_item_id}`, inbox.chat?.source, inbox.chat?.label].filter(Boolean).join(' · ');
+  if (inbox.due_at) contents.push(`原待办到期：${formatDue(inbox.due_at)}`);
+  return { id: `todo-${inbox.attention_item_id}`, title: inbox.title || inbox.summary || '', goal: [...contents, `来源：${source}`].join('\n\n') };
 }
 
 export function inboxCardView(inbox) {

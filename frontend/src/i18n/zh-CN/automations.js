@@ -1,4 +1,9 @@
 export default Object.freeze({
+  'automations.todoIntro': '选择执行项目和工作流，并设置重复周期。保存为草稿后，可在自动化页启用。',
+  'automations.todoWorkflowHint': '按待办内容选择已注册的工作流，例如调查、实现或修复。',
+  'automations.pickProject': '请选择项目',
+  'automations.field.goal': '任务内容',
+  'automations.field.goalHint': '每次触发时交给工作流的任务描述。',
   'automations.kicker': '持续运行控制面',
   'automations.description': '统一管理定时任务、心跳、监视器与长期指令的定义、触发方式、执行历史和审计。',
   'automations.refresh': '刷新',

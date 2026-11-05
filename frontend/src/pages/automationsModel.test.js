@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  automationCreatePayload, automationForm, automationUpdatePayload, filterAutomations,
+  automationCreatePayload, automationForm, automationUpdatePayload, filterAutomations, inboxCronForm,
   triggerChanged, triggerUpdatePayload
 } from './automationsModel.js';
 
@@ -46,4 +46,21 @@ test('top-level Automations page exposes editor, history, run-now, filters, real
   assert.match(page, /automations\.field\.workflowHint/);
   assert.match(app, /currentPage === 'automations'[\s\S]*<Automations/);
   assert.doesNotMatch(app, /currentPage === 'automations'[\s\S]{0,80}<Cron/);
+});
+
+test('todo opens an unscheduled draft until project, workflow and recurrence are chosen', () => {
+  const draft = inboxCronForm({ id: 'todo-12', title: '周报', goal: '整理摘要和证据' });
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.project_id, '');
+  assert.equal(draft.workflow_ref, '');
+  assert.equal(draft.trigger_expression, '');
+  const form = { ...draft, project_id: 'demo', workflow_ref: 'workflow:investigate@1', trigger_expression: '0 17 * * 5' };
+  const saved = automationCreatePayload(form);
+  assert.equal(saved.id, 'todo-12');
+  assert.equal(saved.trigger.config.task_goal, '整理摘要和证据');
+  const detail = { ...DETAIL, trigger: saved.trigger };
+  const editing = automationForm(detail);
+  assert.equal(editing.task_goal, form.task_goal);
+  assert.equal(triggerChanged(editing, detail), false);
+  assert.equal(triggerUpdatePayload({ ...editing, task_goal: '' }, 4).trigger.config.task_goal, '');
 });

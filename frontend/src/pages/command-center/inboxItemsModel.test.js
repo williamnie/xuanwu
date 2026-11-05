@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { inboxActionSuccess, inboxCardActions, inboxCardView, proposalExecutionError, replyDraftError } from './inboxItemsModel.js';
+import { inboxActionSuccess, inboxCardActions, inboxCardView, inboxTodoDraft, proposalExecutionError, replyDraftError } from './inboxItemsModel.js';
 
 // TD-5 第 3 节：Inbox 事项卡的纯函数模型。全部为构造数据。
 const ids = inbox => inboxCardActions(inbox).map(action => action.id);
 
 test('actions per card kind; approve-always only when the action is releasable', () => {
   expect(ids({ kind: 'reply_draft' })).toEqual(['send', 'edit', 'discard']);
-  expect(ids({ kind: 'todo' })).toEqual(['complete', 'dismiss']);
+  expect(ids({ kind: 'todo' })).toEqual(['create_issue', 'create_cron', 'complete', 'dismiss']);
   expect(ids({ kind: 'reminder', releasable: true })).toEqual(['approve', 'approve_always', 'reject']);
   expect(ids({ kind: 'triage_issue', releasable: false })).toEqual(['approve', 'reject']);
   expect(ids({ kind: 'reminder' })).toEqual(['approve', 'reject']);
@@ -45,4 +45,10 @@ test('execution failures after approval are surfaced', () => {
   expect(proposalExecutionError(null)).toBe('');
   expect(inboxActionSuccess('reminder', 'approve')).toBe('已建提醒');
   expect(inboxActionSuccess('triage_issue', 'approve')).toBe('已建 triage issue');
+});
+
+test('issue and cron drafts carry the original todo, deadline and source even with a Chinese title', () => {
+  const draft = inboxTodoDraft({ title: '交周报', summary: '列出发布结果', attention_item_id: 5, due_at: '2026-11-03', chat: { label: '产品群', source: 'ding' } });
+  expect(draft).toMatchObject({ id: 'todo-5', title: '交周报' });
+  for (const text of ['交周报', '列出发布结果', '原待办到期', '待办 #5', 'ding', '产品群']) expect(draft.goal).toContain(text);
 });

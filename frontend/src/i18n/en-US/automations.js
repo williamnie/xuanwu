@@ -1,4 +1,9 @@
 export default Object.freeze({
+  'automations.todoIntro': 'Choose a project, workflow and recurring schedule. You can activate the saved draft on the Automations page.',
+  'automations.todoWorkflowHint': 'Choose a registered workflow that fits the task, such as investigate, implement, or repair.',
+  'automations.pickProject': 'Select a project',
+  'automations.field.goal': 'Task instructions',
+  'automations.field.goalHint': 'Instructions for the workflow each time the schedule fires.',
   'automations.kicker': 'Always-on control plane',
   'automations.description': 'Manage definitions, triggers, execution history, and audit for schedules, heartbeats, watches, and standing orders.',
   'automations.refresh': 'Refresh',

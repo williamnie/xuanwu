@@ -82,6 +82,27 @@ describe("native Automation API", () => {
     }
   });
 
+  test("cron 任务目标能新增、修订和清空；只改时间的旧客户端保留目标", async () => {
+    const root = await mkdtemp(join(tmpdir(), "automation-api-"));
+    roots.push(root);
+    const db = await openDatabase({ stateDir: root }).then(trackDatabase);
+    const router = createDefaultRouter({ database: db });
+    const trigger = (config = {}) => ({ type: "cron", config: { expression: "0 9 * * *", timezone: "UTC", ...config } });
+    const path = "/api/automations/automation%3Acron-goal";
+    const update = (rev: number, config = {}) => jsonRequest(router, path + "/trigger", "PATCH", {
+      expected_revision: rev, trigger: trigger(config)
+    });
+    const goal = "检查任务\n汇总异常";
+    expect((await jsonRequest(router, "/api/automations", "POST", {
+      id: "cron-goal", name: "Daily review", workflow_ref: "workflow:investigate@1", trigger: trigger({ task_goal: goal })
+    })).response.status).toBe(201);
+    expect((await update(0, { expression: "30 12 * * *" })).body.trigger.config.task_goal).toBe(goal);
+    expect((await update(1, { task_goal: 1 })).response.status).toBe(400);
+    expect((await update(1, { task_goal: "a".repeat(16_001) })).response.status).toBe(400);
+    expect((await update(1, { task_goal: "新目标" })).body.trigger.config.task_goal).toBe("新目标");
+    expect((await update(2, { task_goal: "" })).body.trigger.config).not.toHaveProperty("task_goal");
+  });
+
   test("rejects stale and inactive run-now requests", async () => {
     const root = await mkdtemp(join(tmpdir(), "automation-api-"));
     roots.push(root);

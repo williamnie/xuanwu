@@ -15,11 +15,11 @@ import { LAST_TASK_PROJECT_KEY, editorDraft, effectiveProfilePreview, profilePre
 import { workBlockReason } from '../workDetailModel.js';
 import { loadWorkCatalog, workCatalogKey, workCatalogSelection } from './workEditorCatalog.js';
 
-export default function WorkEditorDialog({ initialProject = '', mode, onClose, onSaved, projects, work }) {
+export default function WorkEditorDialog({ initialDraft, initialProject = '', mode, onClose, onSaved, projects, work }) {
   const nodesById = useProjectNodes();
   const { t } = useI18n();
   const editing = mode === 'edit';
-  const [draft, setDraft] = useState(() => editorDraft(work, projects, { initialProject, lastProject: readLastProject() }));
+  const [draft, setDraft] = useState(() => editorDraft(editing ? work : initialDraft, projects, { initialProject, lastProject: readLastProject() }));
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [catalogState, setCatalogState] = useState(null);

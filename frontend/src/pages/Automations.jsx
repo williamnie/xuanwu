@@ -6,6 +6,7 @@ import {
   Activity, AlertTriangle, Bot, CalendarClock, CheckCircle2, ChevronRight, CirclePause, Clock3,
   FileClock, Filter, Pencil, Play, Plus, RefreshCw, Save, Search, X
 } from 'lucide-react';
+import { AUTOMATION_DRAFT_INTENT, clearNavigationIntent, peekNavigationIntent } from './navigationIntent.js';
 import { nativeAutomationsApi } from '../api/nativeAutomations.js';
 import { eventsApi } from '../api/events.js';
 import { useI18n } from '../i18n/context.js';
@@ -13,7 +14,7 @@ import { selectProjects, useDataStore } from '../store/dataStore.js';
 import { message } from '../store/toastStore.js';
 import {
   AUTOMATION_STATUSES, AUTOMATION_TRIGGERS, automationCreatePayload, automationForm,
-  automationUpdatePayload, emptyAutomationForm, filterAutomations, triggerChanged, triggerUpdatePayload
+  automationUpdatePayload, emptyAutomationForm, inboxCronForm, filterAutomations, triggerChanged, triggerUpdatePayload
 } from './automationsModel.js';
 import './Automations.css';
 
@@ -27,7 +28,11 @@ export default function Automations() {
   const [selectedId, setSelectedId] = useState('');
   const [detail, setDetail] = useState(null);
   const [detailState, setDetailState] = useState({ error: '', loading: false });
-  const [editor, setEditor] = useState(null);
+  const [editor, setEditor] = useState(() => {
+    const draft = peekNavigationIntent(AUTOMATION_DRAFT_INTENT);
+    return draft ? { form: inboxCronForm(draft), mode: 'create', fromTodo: true } : null;
+  });
+  useEffect(() => { clearNavigationIntent(AUTOMATION_DRAFT_INTENT); }, []);
   const [submitting, setSubmitting] = useState('');
   const { projectId, status, triggerType } = filters;
 
@@ -180,7 +185,7 @@ function AutomationDetail({ detail, error, loading, onControl, onEdit, onRetry, 
     <header className="automation-detail-header"><div><div className="automation-detail-id">{automation.id}</div><h2>{automation.name}</h2><p>{automation.workflow_ref}</p></div>
       <div className="automation-detail-actions">
         <button className="btn btn-secondary" onClick={onEdit} type="button"><Pencil size={14} />{t('automations.edit')}</button>
-        {automation.status !== 'archived' && automation.status !== 'draft' ? <button className="btn btn-secondary" disabled={Boolean(submitting)} onClick={() => onControl('status')} type="button">{automation.status === 'active' ? <CirclePause size={14} /> : <Play size={14} />}{automation.status === 'active' ? t('automations.pause') : t('automations.activate')}</button> : null}
+        {automation.status !== 'archived' ? <button className="btn btn-secondary" disabled={Boolean(submitting)} onClick={() => onControl('status')} type="button">{automation.status === 'active' ? <CirclePause size={14} /> : <Play size={14} />}{automation.status === 'active' ? t('automations.pause') : t('automations.activate')}</button> : null}
         <button className="btn btn-secondary" disabled={automation.status !== 'active' || Boolean(submitting)} onClick={() => onControl('run')} type="button"><Play size={14} />{submitting === 'run' ? t('automations.queueing') : t('automations.runNow')}</button>
       </div>
     </header>
@@ -220,30 +225,41 @@ function AutomationEditor({ editor, onCancel, onChange, onSave, projects, submit
   }, [onCancel]);
 
   return createPortal(<div className="automation-editor-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onCancel(); }} role="presentation"><section aria-label={t('automations.editorLabel')} aria-modal="true" className="automation-editor" role="dialog">
-    <header><div><span>{editor.mode === 'create' ? t('automations.createDefinition') : t('automations.editDefinition')}</span><h2>{editor.mode === 'create' ? t('automations.create') : form.name}</h2><p>{t('automations.editorIntro')}</p></div><button aria-label={t('automations.closeEditor')} onClick={onCancel} type="button"><X size={16} /></button></header>
+    <header><div><span>{editor.mode === 'create' ? t('automations.createDefinition') : t('automations.editDefinition')}</span><h2>{editor.mode === 'create' ? t('automations.create') : form.name}</h2><p>{t(editor.fromTodo ? 'automations.todoIntro' : 'automations.editorIntro')}</p></div><button aria-label={t('automations.closeEditor')} onClick={onCancel} type="button"><X size={16} /></button></header>
     <div className="automation-editor-body">
       <FormSection description={t('automations.basicDescription')} index="01" title={t('automations.basicTitle')}>
         <FormField hint={t('automations.field.nameHint')} label={t('automations.field.name')}><input autoFocus onChange={event => update('name', event.target.value)} placeholder={t('automations.field.namePlaceholder')} value={form.name} /></FormField>
         <FormField hint={t('automations.field.idHint')} label={t('automations.field.id')}><input disabled={editor.mode === 'edit'} onChange={event => update('id', event.target.value)} placeholder="daily-review" value={form.id} /></FormField>
-        <FormField hint={t('automations.field.projectHint')} label={t('automations.field.project')}><select disabled={editor.mode === 'edit'} onChange={event => { const id = event.target.value; onChange({ ...form, project_id: id, permission_policy_ref: id ? `project-policy:${id}` : 'control-plane-policy:local' }); }} value={form.project_id}><option value="">{t('automations.controlPlane')}</option>{projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}</select></FormField>
+        <FormField hint={t('automations.field.projectHint')} label={t('automations.field.project')}><select disabled={editor.mode === 'edit'} onChange={event => { const id = event.target.value; onChange({ ...form, project_id: id, permission_policy_ref: id ? `project-policy:${id}` : 'control-plane-policy:local' }); }} value={form.project_id}><option value="">{t(editor.fromTodo ? 'automations.pickProject' : 'automations.controlPlane')}</option>{projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}</select></FormField>
         <FormField hint={t('automations.field.statusHint')} label={t('automations.field.status')}><select disabled={editor.mode === 'edit'} onChange={event => update('status', event.target.value)} value={form.status}>{AUTOMATION_STATUSES.map(item => <option key={item} value={item}>{t(`automations.status.${item}`)}</option>)}</select></FormField>
       </FormSection>
 
       <FormSection description={t('automations.executionDescription')} index="02" title={t('automations.executionTitle')}>
-        <FormField hint={t('automations.field.workflowHint')} label={t('automations.field.workflow')} wide><input onChange={event => update('workflow_ref', event.target.value)} placeholder="workflow:investigate@1" value={form.workflow_ref} /></FormField>
+        {form.trigger_type === 'cron' ? <FormField hint={t('automations.field.goalHint')} label={t('automations.field.goal')} wide>
+          <textarea maxLength={16000} rows={4} onChange={event => update('task_goal', event.target.value)} value={form.task_goal} />
+        </FormField> : null}
+        <FormField hint={editor.fromTodo ? t('automations.todoWorkflowHint') : t('automations.field.workflowHint')} label={t('automations.field.workflow')} wide>
+          <input list="automation-workflow-suggestions" onChange={event => update('workflow_ref', event.target.value)} placeholder="workflow:investigate@1" value={form.workflow_ref} />
+          <datalist id="automation-workflow-suggestions">
+            <option value="workflow:investigate@1" /><option value="workflow:implement@1" /><option value="workflow:repair@1" />
+          </datalist>
+        </FormField>
         <FormField hint={t('automations.field.modeHint')} label={t('automations.field.mode')}><select onChange={event => update('mode', event.target.value)} value={form.mode}><option value="observe">{t('automations.modeOption.observe')}</option><option value="propose">{t('automations.modeOption.propose')}</option><option value="execute_allowed">{t('automations.modeOption.execute_allowed')}</option></select></FormField>
         <FormField hint={t('automations.field.policyHint')} label={t('automations.field.policy')}><input onChange={event => update('permission_policy_ref', event.target.value)} value={form.permission_policy_ref} /></FormField>
       </FormSection>
 
       <FormSection description={t('automations.triggerDescription')} index="03" title={t('automations.triggerTitle')}>
-        <FormField hint={t('automations.field.triggerHint')} label={t('automations.field.trigger')} wide><select onChange={event => update('trigger_type', event.target.value)} value={form.trigger_type}>{AUTOMATION_TRIGGERS.map(item => <option key={item} value={item}>{t(`automations.triggerOption.${item}`)}</option>)}</select></FormField>
+        <FormField hint={t('automations.field.triggerHint')} label={t('automations.field.trigger')} wide><select disabled={editor.fromTodo} onChange={event => update('trigger_type', event.target.value)} value={form.trigger_type}>{AUTOMATION_TRIGGERS.map(item => <option key={item} value={item}>{t(`automations.triggerOption.${item}`)}</option>)}</select></FormField>
         {form.trigger_type === 'cron' ? <><FormField hint={t('automations.field.cronHint')} label={t('automations.field.cron')}><input onChange={event => update('trigger_expression', event.target.value)} placeholder="0 9 * * 1-5" value={form.trigger_expression} /></FormField><FormField hint={t('automations.field.timezoneHint')} label={t('automations.field.timezone')}><input onChange={event => update('trigger_timezone', event.target.value)} placeholder="Asia/Shanghai" value={form.trigger_timezone} /></FormField></> : null}
         {form.trigger_type === 'continuous' ? <FormField hint={t('automations.field.intervalHint')} label={t('automations.field.interval')} wide><input min="1" onChange={event => update('trigger_interval', event.target.value)} type="number" value={form.trigger_interval} /></FormField> : null}
         {form.trigger_type === 'webhook' ? <FormField hint={t('automations.field.eventTypeHint')} label={t('automations.field.eventType')} wide><input onChange={event => update('trigger_event_type', event.target.value)} placeholder="issue.updated" value={form.trigger_event_type} /></FormField> : null}
       </FormSection>
       <div className="automation-editor-note"><AlertTriangle size={14} /><span>{t('automations.auditNote')}</span></div>
     </div>
-    <footer><button className="btn btn-secondary" onClick={onCancel} type="button">{t('automations.cancel')}</button><button className="btn btn-primary" disabled={submitting || !form.name.trim() || !form.workflow_ref.trim()} onClick={onSave} type="button"><Save size={14} />{submitting ? t('automations.saving') : t('automations.save')}</button></footer>
+    <footer><button className="btn btn-secondary" onClick={onCancel} type="button">{t('automations.cancel')}</button><button className="btn btn-primary" disabled={submitting || !form.name.trim() || !form.workflow_ref.trim()
+        || (form.trigger_type === 'cron' && (!form.trigger_expression.trim() || !form.trigger_timezone.trim()))
+        || (form.trigger_type === 'cron' && form.task_goal.trim() && (!form.project_id || form.task_goal.trim().length > 16000))
+        || (editor.fromTodo && !form.task_goal.trim())} onClick={onSave} type="button"><Save size={14} />{submitting ? t('automations.saving') : t('automations.save')}</button></footer>
   </section></div>, document.body);
 }
 

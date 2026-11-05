@@ -4,6 +4,8 @@ import RuntimeHealthStrip from '../components/RuntimeHealthStrip';
 import ActiveWorkSection from './command-center/ActiveWorkSection.jsx';
 import AttentionSection from './command-center/AttentionSection.jsx';
 import RecentDeliveriesSection from './command-center/RecentDeliveriesSection.jsx';
+import { AUTOMATION_DRAFT_INTENT, setNavigationIntent } from './navigationIntent.js';
+import { inboxTodoDraft } from './command-center/inboxItemsModel.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
@@ -17,7 +19,7 @@ export default function Dashboard({ navigateTo }) {
   const backendOnline = useDataStore(selectBackendOnline);
   const refreshData = useDataStore(selectRefreshData);
   const workSummary = useDataStore(selectWorkSummary);
-  const [creating, setCreating] = useState(false);
+  const [taskDraft, setTaskDraft] = useState(null);
   const [inboxSummary, setInboxSummary] = useState(null);
 
   const counts = workSummary?.counts || {};
@@ -38,7 +40,7 @@ export default function Dashboard({ navigateTo }) {
           <h1>{t('nav.commandCenter')}</h1>
           <p className="dashboard-subline font-mono">E2B-INSPIRED CODE SANDBOX &amp; AGENT WORKBENCH</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setCreating(true)} type="button">
+        <button className="btn btn-primary" onClick={() => setTaskDraft({})} type="button">
           <Plus size={14} /> {t('board.newWork')}
         </button>
       </header>
@@ -105,19 +107,28 @@ export default function Dashboard({ navigateTo }) {
         </div>
       </div>
 
-      <TaskRequestsSection onSummaryChange={setInboxSummary} navigateTo={navigateTo} onCreate={() => setCreating(true)} />
+      <TaskRequestsSection
+        onSummaryChange={setInboxSummary}
+        navigateTo={navigateTo}
+        onCreate={inbox => setTaskDraft(inbox ? inboxTodoDraft(inbox) : {})}
+        onCreateCron={inbox => {
+          setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(inbox));
+          navigateTo('automations');
+        }}
+      />
       <AttentionSection />
       <div className="dashboard-work-grid">
         <ActiveWorkSection limit={5} navigateTo={navigateTo} projects={projects} />
         <RecentDeliveriesSection limit={5} navigateTo={navigateTo} projects={projects} />
       </div>
 
-      {creating ? (
+      {taskDraft ? (
         <WorkEditorDialog
           mode="create"
-          onClose={() => setCreating(false)}
+          initialDraft={taskDraft}
+          onClose={() => setTaskDraft(null)}
           onSaved={(work) => {
-            setCreating(false);
+            setTaskDraft(null);
             refreshData(['workSummary']);
             if (work?.id) navigateTo('tasks', work.id);
           }}

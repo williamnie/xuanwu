@@ -114,7 +114,8 @@ async function triggerResponse(context: AutomationApiContext, request: Request):
   const current = getAutomation(context.database, id);
   if (!current) throw new HttpError(404, "automation 不存在");
   if (current.revision !== expectedRevision) throw new HttpError(409, "automation revision conflict");
-  const trigger = triggerInput(body.trigger);
+  const previous = getAutomationTrigger(context.database, id);
+  const trigger = triggerInput(body.trigger, previous?.type === "cron" ? previous.config.task_goal : undefined);
   const now = new Date();
   const nextRunAt = cleanString(body.next_run_at) || initialNextRun(trigger, now);
   return writeResponse(() => {
@@ -176,11 +177,19 @@ function definitionPatch(body: JsonObject): AutomationDefinitionPatch {
   return patch;
 }
 
-function triggerInput(value: unknown): AutomationTriggerConfig {
+function triggerInput(value: unknown, previousCronGoal?: string): AutomationTriggerConfig {
   const input = objectValue(value, "trigger");
   const type = triggerType(input.type);
   const config = objectValue(input.config ?? {}, "trigger.config");
-  if (type === "cron") return { type, config: { expression: requiredText(config.expression, "cron expression"), timezone: requiredText(config.timezone, "cron timezone") } };
+  if (type === "cron") {
+    const goal = config.task_goal === undefined ? previousCronGoal : config.task_goal;
+    if (goal !== undefined && typeof goal !== "string") throw new HttpError(400, "task_goal 必须是文本");
+    return { type, config: {
+      expression: requiredText(config.expression, "cron expression"),
+      timezone: requiredText(config.timezone, "cron timezone"),
+      ...(goal?.trim() ? { task_goal: goal.trim() } : {})
+    } };
+  }
   if (type === "continuous") return { type, config: { poll_interval_seconds: positiveInteger(config.poll_interval_seconds, "poll_interval_seconds") } };
   if (type === "webhook") return { type, config: { event_type: requiredText(config.event_type, "event_type"), ...(cleanString(config.secret_ref) ? { secret_ref: cleanString(config.secret_ref) } : {}) } };
   const targetIssueID = Number(config.target_issue_id);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
@@ -8,13 +8,13 @@ import {
 import './InboxItemCard.css';
 
 const ACTION_ICONS = {
-  send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
+  create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
   approve: Check, approve_always: ShieldCheck, reject: X, accept: ShieldCheck, decline: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
 // 卡片操作统一 secondary；"发送"二次确认；锁定为问的动作不显示"批准，以后同类自动"。
-export default function InboxItemCard({ inbox, onHandled, failure }) {
+export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHandled, failure }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(inbox?.draft || '');
   const [confirming, setConfirming] = useState(false);
@@ -44,6 +44,14 @@ export default function InboxItemCard({ inbox, onHandled, failure }) {
   };
 
   const select = action => {
+    if (action.id === 'create_issue') {
+      onCreateIssue(inbox);
+      return;
+    }
+    if (action.id === 'create_cron') {
+      onCreateCron(inbox);
+      return;
+    }
     if (action.id === 'edit') {
       if (editing) setText(inbox.draft || '');
       setEditing(value => !value);

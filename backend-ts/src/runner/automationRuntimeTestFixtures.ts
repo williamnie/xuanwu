@@ -11,6 +11,7 @@ import { createIssue } from "../db/repositories/issueCreate.ts";
 import { createPiConversation } from "../db/repositories/pi.ts";
 
 import { createSupervisorCommitment } from "../pi/supervisor/supervisorCommitments.ts";
+import type { AutomationMode, AutomationTriggerConfig } from "../domain/automation/contracts.ts";
 import type { ExecutorProvider, ProviderRunInput, ProviderRunResult } from "../providers/types.ts";
 import { INVESTIGATE_WORKFLOW_REF } from "../workflows/investigate.ts";
 import { runScheduleLayerCycle } from "./piAutoManageScheduler.ts";
@@ -85,8 +86,8 @@ export async function fixture(): Promise<RunnerDatabase> {
 export function createFixture(
   db: RunnerDatabase,
   suffix: string,
-  mode: "execute_allowed" | "observe",
-  options: { commitment?: boolean; projectID?: string } = {}
+  mode: AutomationMode,
+  options: { commitment?: boolean; projectID?: string; trigger?: AutomationTriggerConfig } = {}
 ) {
   const projectID = options.projectID ?? "demo";
   if (options.commitment !== false) createCommitmentFixture(db, projectID, suffix);
@@ -101,7 +102,7 @@ export function createFixture(
     status: "active",
     workflow_ref: INVESTIGATE_WORKFLOW_REF,
     trigger_created_by: "system",
-    trigger: { type: "continuous", config: { poll_interval_seconds: 60 } }
+    trigger: options.trigger ?? { type: "continuous", config: { poll_interval_seconds: 60 } }
   }, "2026-07-18T09:00:00.000Z");
 }
 

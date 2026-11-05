@@ -12,7 +12,7 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v2";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v3";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -39,8 +39,8 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
    要用户本人拿主意的（表态、承诺、涉及钱和人事），草稿写成征询或待定的口吻，risk 填 high。
 4. todo：需要用户本人去做、但不必回消息的事（看文档、交材料、线下处理）。todo.title 写清要做什么，有期限的给 due_at。
 5. reminder：对方约了具体时间、需要到点提醒用户的事。reminder.text 写提醒内容，reminder.due_at 写提醒时间（带时区的 ISO 时间）。
-6. triage_issue：需要写代码、查问题、跑测试的工程活。issue.title 和 issue.body 写清问题与来源；
-   会话已绑定项目时不用选项目；未绑定时从项目列表里选 project_id，并给 project_confidence（0~1），拿不准就给低分，不要编造列表外的项目。
+6. triage_issue：需要写代码、查问题、跑测试，或将指定分支或提交部署到某环境的工程活。要求执行部署归入 triage_issue；仅通知部署结果按 ignore，需要用户本人决定是否批准则按具体请求判断。issue.title 和 issue.body 写清问题与来源；
+   先判断请求是否为工程任务，再判断归属项目。会话已绑定项目时不用选项目；未绑定时只选能在项目列表里确认的 project_id，并给 project_confidence（0~1）。无法匹配时省略 project_id，留给用户确认，仍输出 triage_issue。
 
 一个结论可以顺带记住事实：在 reply_draft、todo、reminder、triage_issue 上也可以带 memories。主结论只有一个。
 

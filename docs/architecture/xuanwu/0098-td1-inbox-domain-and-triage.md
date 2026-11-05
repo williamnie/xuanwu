@@ -395,7 +395,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - `needs_review` 落为 `attention_inbox_items`（`primary_intent=inbox_needs_review`）。`attention_inbox_items.intake_run_id` 有外键，所以 todo / needs_review 需要时每个 run 建一条 `intake_runs`（`skill_id=inbox.triage.v1`）作为载体。
 - 回复草稿的 `evidence_refs` 把最后一条被覆盖的消息放在最前，`external_event_id` 也取它；`reply_target` 原样取会话的 `reply_target_json`。issue 提案正文附「来源」节（会话与每条原消息的 `external_event:<id>` 及插件给的链接），payload 带 `source_links`。
 - 7.4 第 2 条中"项目设置了 require_project_confirmation"：项目表没有此字段，由调用方经 `projectsRequiringConfirmation` 传入；模型给的项目不在项目列表里时不采用，并标记需确认。
-- 分拣规则作为用户消息里的规则块给模型（S4 的 `triageContext`），不拼进系统提示词；`prompt_version = inbox.triage.prompt.v1[+rules.<编译后规则 sha256 前 8 位>]`。
+- 分拣规则作为用户消息里的规则块给模型（S4 的 `triageContext`），不拼进系统提示词；`prompt_version = <系统提示词版本>[+rules.<编译后规则 sha256 前 8 位>]`。
 - 分拣模型：运行时适配器（`triageModel.ts`）优先取 triage 用途模型，缺省回落到对话模型，可传覆盖；未配置时报模型不可用，调度器进 `waiting_model`。测试与回放注入假模型。
 - run 的 `output_json` 记模型输出、校验修正说明（notes），schema 两次失败时附原始输出预览，均经脱敏。
 - Core 运行时使用 `createInboxTriageHandler` 调用分拣模型并写入结论。模型按 `pi.model_policy` 的 triage 用途解析，缺省回落到对话模型。

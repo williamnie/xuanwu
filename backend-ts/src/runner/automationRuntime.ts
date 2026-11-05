@@ -74,7 +74,7 @@ function createNativeWorkflowRegistry(database: RunnerDatabase): WorkflowRegistr
 function createNativeWorkflowDispatcher(
   options: NativeAutomationRuntimeOptions
 ): AutomationWorkflowDispatcher {
-  return async ({ automation, automation_run_id, context, run_id, work, workflow }) => {
+  return async ({ automation, automation_run_id, context, run_id, taskGoal, work, workflow }) => {
     if (automation.mode === "observe") {
       return { detail: `observe mode recorded ${workflow.manifest_ref} without execution`, outcome: "skipped" };
     }
@@ -107,7 +107,7 @@ function createNativeWorkflowDispatcher(
       issueRunId: String(run_id).replace(/^xw:run:issue_runs:/, ''),
       model: selection.model,
       projectId: project.id,
-      prompt: workflowPrompt(automation, automation_run_id, workflow, context),
+      prompt: workflowPrompt(automation, automation_run_id, workflow, context, taskGoal),
       reasoningEffort: selection.reasoning_effort,
       sandbox: selection.sandbox || project.sandbox,
       selectionReason: `native Automation ${automation.id} resolved ${workflow.manifest_ref}`,
@@ -131,11 +131,13 @@ function workflowPrompt(
   automation: Parameters<AutomationWorkflowDispatcher>[0]["automation"],
   automationRunID: string,
   workflow: Parameters<AutomationWorkflowDispatcher>[0]["workflow"],
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>,
+  taskGoal?: string
 ): string {
   return [
     `Execute registered Workflow ${workflow.manifest_ref} for Automation run ${automationRunID}.`,
     `Automation mode: ${automation.mode}; permission policy: ${automation.permission_policy_ref}.`,
+    ...(taskGoal ? [`Task goal:\n${taskGoal}`] : []),
     "The linked Issue is the authoritative Work and its open issue_run is the authoritative Run.",
     "Follow every stage permission and approval declaration. Do not perform an external or destructive action without its deterministic approval gate.",
     "Do not create another Work/Run and do not write the linked Work terminal status; the Automation executor maps the provider result to Evidence and Handoff.",

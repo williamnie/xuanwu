@@ -54,7 +54,7 @@ test('releasable reminder and triage issue show approve-always with a scope sele
 
 test('todo shows title and due date with complete / ignore; suggestion shows accept / decline', () => {
   const todo = render(CARDS.todo);
-  for (const text of ['TODO · demo-im · 演示会话', '交周报', '到期', '完成', '忽略']) expect(todo).toContain(text);
+  for (const text of ['TODO · demo-im · 演示会话', '交周报', '到期', '创建 Issue', '创建定时任务', '完成', '忽略']) expect(todo).toContain(text);
   const suggestion = render(CARDS.autonomy_suggestion);
   for (const text of ['AUTONOMY', '以后同类自动？演示会话', '你已经连续批准了 5 次。', '以后自动', '不用了']) expect(suggestion).toContain(text);
   expect(suggestion).toContain('data-tone="idle"');
