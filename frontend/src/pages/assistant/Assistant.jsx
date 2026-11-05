@@ -1,17 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import PiMemoryPanel from '../PiMemoryPanel';
-import MemoryImportPanel from '../memory/MemoryImportPanel.jsx';
-import TriageDebugPanel from '../triage-debug/TriageDebugPanel.jsx';
-import SoulSettingsPanel from '../soul/SoulSettingsPanel.jsx';
-import AutonomyRulesPanel from '../autonomy/AutonomyRulesPanel.jsx';
 import CirclePeoplePanel from '../circle/CirclePeoplePanel.jsx';
 import CircleProjectsPanel from '../circle/CircleProjectsPanel.jsx';
 import { useI18n } from '../../i18n/context.js';
-import { ASSISTANT_GROUPS, ASSISTANT_SECTIONS, assistantSectionCopy, resolveAssistantSection } from './assistantNavigation.js';
+import { ASSISTANT_SECTIONS, assistantSectionCopy, resolveAssistantSection } from './assistantNavigation.js';
 import '../Settings.css';
 
-// 版式沿用设置页（左侧目录 + 右侧分区），不新增样式；每个分区独立挂载，切换即卸载。
-export default function Assistant({ initialSection = 'projects', navigateTo, onSectionChange }) {
+// 版式沿用设置页（左侧目录 + 右侧分区）；圈子只有项目和人两个分区，切换即卸载。
+export default function Assistant({ initialSection = 'projects', onSectionChange }) {
   const { language } = useI18n();
   const locale = language === 'en-US' ? 'en-US' : 'zh-CN';
   const [section, setSection] = useState(() => resolveAssistantSection(initialSection));
@@ -41,26 +36,24 @@ export default function Assistant({ initialSection = 'projects', navigateTo, onS
       </header>
       <div className="settings-workspace">
         <nav className="settings-directory" aria-label={label}>
-          {ASSISTANT_GROUPS.map(group => (
-            <div className="settings-directory-group" key={group.id}>
-              <h2>{group.label[locale]}</h2>
-              {ASSISTANT_SECTIONS.filter(item => item.group === group.id).map(({ id }) => {
-                const item = assistantSectionCopy(id, locale);
-                return (
-                  <button
-                    aria-current={section === id ? 'page' : undefined}
-                    className={`settings-directory-link${section === id ? ' active' : ''}`}
-                    key={id}
-                    onClick={() => change(id)}
-                    type="button"
-                  >
-                    <span>{item.title}</span>
-                    <small>{item.hint}</small>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+          <div className="settings-directory-group">
+            {ASSISTANT_SECTIONS.map(({ id }) => {
+              const item = assistantSectionCopy(id, locale);
+              return (
+                <button
+                  aria-current={section === id ? 'page' : undefined}
+                  className={`settings-directory-link${section === id ? ' active' : ''}`}
+                  key={id}
+                  onClick={() => change(id)}
+                  type="button"
+                >
+                  <span>{item.title}</span>
+                  <small>{item.hint}</small>
+                </button>
+              );
+            })}
+          </div>
+          <p className="settings-directory-note">{locale === 'en-US' ? 'Raw memory, import, triage review, Soul and autonomy rules are in Settings.' : '原始记忆、导入、分拣排查、Soul 与放权规则在 设置 里。'}</p>
         </nav>
         <label className="settings-mobile-directory">
           <span className="ds-mono-label">{label}</span>
@@ -73,13 +66,8 @@ export default function Assistant({ initialSection = 'projects', navigateTo, onS
             <h2 id="assistant-section-title">{copy.title}</h2>
             <p>{copy.description}</p>
           </header>
-          {section === 'memory' && <PiMemoryPanel navigateTo={navigateTo} onOpenImport={() => change('import')} />}
-          {section === 'import' && <MemoryImportPanel />}
           {section === 'projects' && <CircleProjectsPanel />}
           {section === 'people' && <CirclePeoplePanel />}
-          {section === 'triage' && <TriageDebugPanel />}
-          {section === 'soul' && <SoulSettingsPanel />}
-          {section === 'autonomy' && <AutonomyRulesPanel />}
         </section>
       </div>
     </div>

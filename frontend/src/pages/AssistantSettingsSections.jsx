@@ -14,6 +14,11 @@ import RemoteNodesPanel from './RemoteNodesPanel';
 import PiAgentSettingsPanel from './PiAgentSettingsPanel';
 import ChatLanguageModeCard from './ChatLanguageModeCard.jsx';
 import TimeZoneCard from './TimeZoneCard.jsx';
+import PiMemoryPanel from './PiMemoryPanel';
+import MemoryImportPanel from './memory/MemoryImportPanel.jsx';
+import TriageDebugPanel from './triage-debug/TriageDebugPanel.jsx';
+import SoulSettingsPanel from './soul/SoulSettingsPanel.jsx';
+import AutonomyRulesPanel from './autonomy/AutonomyRulesPanel.jsx';
 import PiMcpManagementPanel from './PiMcpManagementPanel';
 import CodeAgentsPanel from './CodeAgentsPanel';
 import ConnectorDiagnosticsPanel from './ConnectorDiagnosticsPanel';
@@ -54,7 +59,7 @@ export default function SettingsTabContent({ activeTab, advancedSection, navigat
   );
 }
 
-// 编程工具与玄武助手的连接。Soul、记忆、分拣排查与放权规则在主导航「助理」页。
+// 编程工具与玄武助手的连接。Soul 在「你与 Pi」；原始记忆、导入、分拣排查与放权规则在 高级。
 function AiConnectionsTab() {
   return (
     <div className="settings-ai-page">
@@ -126,6 +131,7 @@ function IntegrationsSettingsTab() {
 function PreferencesTab({ theme, toggleTheme }) {
   return (
     <div className="settings-preferences">
+      <SoulSettingsPanel />
       <LanguageCard />
       <ChatLanguageModeCard />
       <TimeZoneCard />
@@ -225,6 +231,10 @@ function AdvancedSettingsTab({ navigateTo, onSectionChange, RuntimeStatusPanel, 
     skills: <><SkillsRuntimePanel /><PiMcpManagementPanel embedded /></>,
     presets: <ExecutionPresetsPanel />,
     activity: <ActivityTimelinePanel navigateTo={navigateTo} />,
+    memory: <PiMemoryPanel navigateTo={navigateTo} onOpenImport={() => onSectionChange?.('memory-import')} />,
+    'memory-import': <MemoryImportPanel />,
+    triage: <TriageDebugPanel />,
+    autonomy: <AutonomyRulesPanel />,
   };
 
   return (

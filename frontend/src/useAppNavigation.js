@@ -6,7 +6,7 @@ import { systemApi } from './api/system.js';
 import { getAuthToken } from './api/authToken';
 import { compatibilityApi } from './api/compatibility.js';
 import { resolveProductPage } from './pages/assistantModules';
-import { assistantSectionForSettings } from './pages/assistant/assistantNavigation.js';
+import { settingsRouteForAssistant } from './pages/settingsNavigation.js';
 
 import { message as toast } from './store/toastStore';
 
@@ -110,10 +110,10 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
   }, [updateAppState]);
 
   const navigateTo = useCallback((page, entityId = null, sessionId = '', handoffId = '', navigationOptions = {}) => {
-    // 记忆、Soul、放权规则等已从设置移到「助理」：旧调用直接落到助理对应分区。
-    const movedSection = page === 'settings' ? assistantSectionForSettings(navigationOptions?.settingsSection) : '';
+    // 原始记忆、导入、分拣排查、Soul、放权规则已从圈子挪进设置：旧调用直接落到设置里对应的位置。
+    const movedSection = page === 'assistant' ? settingsRouteForAssistant(navigationOptions?.settingsSection) : '';
     if (movedSection) {
-      page = 'assistant';
+      page = 'settings';
       navigationOptions = { ...navigationOptions, settingsSection: movedSection };
     }
     const resolvedPage = resolveProductPage(page);

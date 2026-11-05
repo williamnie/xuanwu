@@ -97,7 +97,7 @@ function AuditBoundary({ navigateTo }) {
       <div className="settings-authority-actions">
         <button className="btn btn-secondary" onClick={() => navigateTo?.('inbox')} type="button">查看待处理审批</button>
         <button className="btn btn-secondary" onClick={() => navigateTo?.('pi-activity')} type="button">查看活动记录</button>
-        <button className="btn btn-secondary" onClick={() => navigateTo?.('assistant', null, '', '', { settingsSection: 'autonomy' })} type="button">放权规则</button>
+        <button className="btn btn-secondary" onClick={() => navigateTo?.('settings', null, '', '', { settingsSection: 'advanced:autonomy' })} type="button">放权规则</button>
       </div>
     </div>
   );

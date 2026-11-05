@@ -57,5 +57,3 @@
 .inbox-approval-overlay { padding: var(--space-4); }
 .inbox-approval-overlay .approval-detail { width: 100%; max-width: var(--content-max-width); max-height: 90vh; overflow-y: auto; background: var(--surface-raised); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
 
-/* TD-5 第 3 节：待确认记忆的一行计数链接，沿用 .task-requests-more。 */
-.pending-memory-slot { padding-top: var(--space-3); }

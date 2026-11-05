@@ -8,11 +8,10 @@ const formSource = readFileSync(new URL('./memory/MemoryCreateForm.jsx', import.
 const sectionsSource = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
 const assistantSource = readFileSync(new URL('./assistant/Assistant.jsx', import.meta.url), 'utf8');
 
-test('memory lives on the assistant page (not settings), with import as its own section', () => {
-  assert.match(assistantSource, /import PiMemoryPanel from '\.\.\/PiMemoryPanel'/);
-  assert.match(assistantSource, /<PiMemoryPanel navigateTo=\{navigateTo\} onOpenImport=\{\(\) => change\('import'\)\} \/>/);
-  assert.match(assistantSource, /section === 'import' && <MemoryImportPanel \/>/);
-  assert.doesNotMatch(sectionsSource, /PiMemoryPanel|MemoryImportPanel/);
+test('raw memory and import live in settings · advanced (personal-agent-experience 3), not on the circle page', () => {
+  assert.match(sectionsSource, /memory: <PiMemoryPanel navigateTo=\{navigateTo\} onOpenImport=\{\(\) => onSectionChange\?\.\('memory-import'\)\} \/>/);
+  assert.match(sectionsSource, /'memory-import': <MemoryImportPanel \/>/);
+  assert.doesNotMatch(assistantSource, /PiMemoryPanel|MemoryImportPanel/);
   assert.doesNotMatch(panelSource, /MemoryImportPanel/);
 });
 

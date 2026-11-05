@@ -11,7 +11,7 @@ import {
 
 test('Settings has six sections and Advanced is one page of collapsible parts', () => {
   assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['preferences', 'general', 'ai', 'plugins', 'notifications', 'advanced']);
-  assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'presets', 'activity']);
+  assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'presets', 'activity', 'memory', 'memory-import', 'triage', 'autonomy']);
 });
 
 test('Every section and advanced part has a visible purpose in both languages', () => {

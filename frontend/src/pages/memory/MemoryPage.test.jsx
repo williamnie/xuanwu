@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { PendingMemoryLineView } from '../command-center/PendingMemoryLine.jsx';
+import { BriefMemoriesView } from '../command-center/BriefMemories.jsx';
 import { MemoryCard } from './MemoryCard.jsx';
 import { MemoryImportView } from './MemoryImportPanel.jsx';
 import { MemoryBulkBar, MemoryFilters } from './MemoryToolbar.jsx';
@@ -135,9 +135,10 @@ test('import: candidates are accepted or ignored one by one; blocked ones cannot
   expect(importEdits(candidate, { content: ' 用中文回复，简短。 ', kind: 'workflow' })).toEqual({ content: '用中文回复，简短。', kind: 'workflow' });
 });
 
-test('inbox shows one pending-memory count line linking to the memory page', () => {
-  expect(renderToStaticMarkup(<PendingMemoryLineView count={0} onOpen={() => {}} />)).toBe('');
-  expect(renderToStaticMarkup(<PendingMemoryLineView count={2} onOpen={() => {}} />)).toContain('待确认记忆 2 条');
+test('new memories live in the brief: one "都对" and a "不对" per line (personal-agent-experience 5.2)', () => {
+  expect(renderToStaticMarkup(<BriefMemoriesView items={[]} />)).toBe('');
+  const html = renderToStaticMarkup(<BriefMemoriesView items={[{ id: 'm1', content: '甲负责落地页开发', about: '甲' }]} onConfirmAll={() => {}} onReject={() => {}} />);
+  for (const text of ['这段时间我新记住的', '甲：甲负责落地页开发', '不对', '都对']) expect(html).toContain(text);
 });
 
 test('import filters: preferences first, history tasks separate, by project and keyword; long text folds', () => {

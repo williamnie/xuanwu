@@ -29,7 +29,7 @@ test('circle project reads like an intro: guessed parts are marked, one ask at t
   expect(html.match(/btn-primary/g)).toHaveLength(1);
   expect(introOf(project).rows.map(row => row.id)).toEqual(['aliases', 'environments', 'people', 'repo_url']);
   expect(batchLine({ running: true, done: 1, total: 3 }, 0)).toBe('正在给项目写介绍（1 / 3）…');
-  expect(ASSISTANT_SECTIONS.map(section => section.id)).toEqual(['projects', 'people', 'memory', 'import', 'triage', 'soul', 'autonomy']);
+  expect(ASSISTANT_SECTIONS.map(section => section.id)).toEqual(['projects', 'people']);
 });
 
 test('circle people: what Pi remembers, guesses can be confirmed', () => {

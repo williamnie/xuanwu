@@ -195,3 +195,6 @@
   .settings-connection-drawer-body { padding: var(--space-3); }
 }
 
+
+/* 圈子页目录下的一句说明：底层数据在设置里（personal-agent-experience 第 3 节） */
+.settings-directory-note { color: var(--text-muted); font-size: var(--text-xs); line-height: 1.5; margin: var(--space-3) 0 0; padding: 0 var(--space-2); }

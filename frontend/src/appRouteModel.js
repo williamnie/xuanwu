@@ -5,7 +5,7 @@ import {
   PRODUCT_ROUTE_ALIASES,
   resolveProductPage,
 } from './pages/assistantModules.js';
-import { assistantSectionForSettings } from './pages/assistant/assistantNavigation.js';
+import { settingsRouteForAssistant } from './pages/settingsNavigation.js';
 import { handoffHref, handoffRouteFromHash } from './pages/handoffPageModel.js';
 
 const TASK_SOURCES = new Set(['github', 'manual']);
@@ -90,17 +90,17 @@ export function appRouteFromHash(hash) {
   }
   if (currentPage === 'settings') {
     route.settingsSection = routeParam(params, 'section');
-    // 记忆等曾在 设置 · 高级 里，旧链接改落到「助理」对应分区。
-    const assistantSection = assistantSectionForSettings(route.settingsSection);
-    if (assistantSection) {
-      route.currentPage = 'assistant';
-      route.settingsSection = assistantSection;
-    }
   }
   if (currentPage === 'assistant') {
     route.settingsSection = routeParam(params, 'section');
   }
   if (requestedPage === 'pi-memory') route.settingsSection = 'memory';
+  // 圈子旧的"更多"分区（原始记忆、导入、排查、Soul、放权）已挪进设置。
+  const movedSection = route.currentPage === 'assistant' ? settingsRouteForAssistant(route.settingsSection) : '';
+  if (movedSection) {
+    route.currentPage = 'settings';
+    route.settingsSection = movedSection;
+  }
 
   return route;
 }

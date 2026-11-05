@@ -17,6 +17,7 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { readUserSchedule, todayAt } from "../contact/userSchedule.ts";
 import { parseDecisionRef } from "../contact/pendingDecisions.ts";
+import { newMemoryFacts, type BriefMemory } from "./briefMemories.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
 export const BRIEF_KINDS: readonly BriefKind[] = ["morning", "evening", "manual"];
@@ -53,7 +54,8 @@ export type BriefFacts = {
     unhealthy_plugins: Array<{ id: string; state: string; reason: string }>;
     open_gaps: number;
   };
-  memory: { pending_inferred: number };
+  /** pending_inferred：所有待确认的推断记忆；recent：窗口内新记住的（5.2"新记住的"） */
+  memory: { pending_inferred: number; recent?: BriefMemory[] };
 };
 
 export function briefWindowStart(db: RunnerDatabase, now: Date): string {
@@ -79,7 +81,10 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     inbox: inboxFacts(db, windowStart, windowEnd, input.now),
     engineering: engineeringFacts(db, windowStart, windowEnd),
     health: healthFacts(db),
-    memory: { pending_inferred: count(db, "select count(*) as n from pi_memory_items where authority='source_inferred' and disabled=0 and authorized_by=''") }
+    memory: {
+      pending_inferred: count(db, "select count(*) as n from pi_memory_items where authority='source_inferred' and disabled=0 and authorized_by=''"),
+      recent: newMemoryFacts(db, windowStart, windowEnd)
+    }
   };
 }
 
@@ -251,6 +256,9 @@ export function formatFacts(facts: BriefFacts): string {
   const health: string[] = facts.health.unhealthy_plugins.map((item) => `- 插件 ${item.id}：${item.state}${item.reason ? `（${item.reason}）` : ""}`);
   if (facts.health.open_gaps > 0) health.push(`- 可能漏收的断档 ${facts.health.open_gaps} 段`);
   if (health.length > 0) sections.push(["健康：", ...health].join("\n"));
+  if (facts.memory.recent?.length) {
+    sections.push(`新记住的（请用户回"都对"或指出哪条不对）：\n${facts.memory.recent.map((item) => `- ${item.about ? `${item.about}：` : ""}${item.content}`).join("\n")}`);
+  }
   if (facts.memory.pending_inferred > 0) sections.push(`记忆：${facts.memory.pending_inferred} 条推断记忆待确认`);
   return sections.join("\n\n");
 }
