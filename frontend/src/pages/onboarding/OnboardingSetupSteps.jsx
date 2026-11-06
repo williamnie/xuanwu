@@ -3,11 +3,12 @@ import { contactApi } from '../../api/contact.js';
 import { onboardingApi } from '../../api/onboarding.js';
 import { useI18n } from '../../i18n/context.js';
 import { Actions, ErrorLine, PiCard, PiSay, Working } from './onboardingParts.jsx';
+import OnboardingContactBind from './OnboardingContactBind.jsx';
 import { browserTimeZone, reportSentence, scheduleLine } from './onboardingModel.js';
 
 const CHANNEL_LABELS = { feishu: '飞书机器人', telegram: 'Telegram' };
 
-// 第 3 步：联系渠道（绑定要在飞书 / Telegram 里发口令，带去设置页做）；时区和作息按这台电脑猜好，用户点头。
+// 第 3 步：联系渠道（机器人配好了就在这里选会话、发口令；没配才去设置页）；时区和作息按这台电脑猜好，用户点头。
 export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
   const { changeTimeZone, timeZone } = useI18n();
   const [contact, setContact] = useState(null);
@@ -33,19 +34,11 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
   };
   if (done) return <PiSay><p className="onboarding-say">怎么找你定好了：{CHANNEL_LABELS[contact?.channel] || '只在网页里'}，时区 {timeZone.time_zone}。</p></PiSay>;
   if (!contact) return <PiSay><Working>正在看联系渠道…</Working></PiSay>;
-  const bound = Boolean(contact.channel && contact.chat_id);
   return (
     <PiSay>
       <p className="onboarding-say">有要你拍板的事，我怎么找你？</p>
       <PiCard>
-        {bound ? (
-          <p className="onboarding-line"><strong>{CHANNEL_LABELS[contact.channel]}</strong> 已连接，我会在那里找你。</p>
-        ) : (
-          <>
-            <p className="onboarding-line">现在只在网页里。想在手机上收到，就绑一个飞书机器人或 Telegram（要在那边发一句口令，我带你去设置页）。</p>
-            <Actions><button className="btn btn-secondary" onClick={() => onOpenSettings('notifications')} type="button">去绑定</button></Actions>
-          </>
-        )}
+        <OnboardingContactBind contact={contact} onChange={setContact} onOpenSettings={() => onOpenSettings('notifications')} />
         <p className="onboarding-line">按这台电脑猜的：时区 <strong>{guessed || '未知'}</strong>{schedule ? `，${scheduleLine(schedule)}` : '。'}</p>
         <Actions>
           <button className="btn btn-primary" disabled={busy} onClick={confirm} type="button">就这样</button>

@@ -2,7 +2,7 @@ import { useAppNavigation } from './useAppNavigation.js';
 import { useMobileSidebar } from './useMobileSidebar.js';
 import { useAppReconciliation } from './useAppReconciliation.js';
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 
 import { assistantModuleForPage, isAssistantModulePage, productNavPageForRoute } from './pages/assistantModules';
 import AppSidebar from './components/AppSidebar';
@@ -12,6 +12,8 @@ import TurtleLoader from './components/TurtleLoader';
 import { selectBackendOnline, selectLoading, useDataStore } from './store/dataStore';
 
 import { useOnboardingGate } from './pages/onboarding/useOnboardingGate.js';
+import OnboardingReturnBar from './pages/onboarding/OnboardingReturnBar.jsx';
+import { clearOnboardingReturn, readOnboardingReturn, rememberOnboardingReturn, returnStepForSection } from './pages/onboarding/onboardingReturn.js';
 import { assistantApi } from './api/assistant.js';
 import { createFirstDeliveryConnectionCheck } from './pages/command-center/firstDeliverySetup.js';
 import { Menu } from 'lucide-react';
@@ -110,9 +112,25 @@ export default function App() {
 
   const exitOnboarding = (page = 'inbox', section = '') => {
     onboarding.close();
-    if (page === 'settings') navigateTo('settings', null, '', '', { settingsSection: section || 'preferences' });
-    else navigateTo(page);
+    if (page === 'settings') {
+      // 临时去设置：设置页挂回程条，回到待我处理时接着打开上手（personal-agent-experience 10.2）。
+      rememberOnboardingReturn(returnStepForSection(section));
+      navigateTo('settings', null, '', '', { settingsSection: section || 'preferences' });
+    } else {
+      clearOnboardingReturn();
+      navigateTo(page);
+    }
   };
+  const refreshOnboarding = onboarding.refresh;
+  const resumeOnboarding = useCallback(() => {
+    clearOnboardingReturn();
+    void refreshOnboarding().then(() => navigateTo('onboarding'));
+  }, [navigateTo, refreshOnboarding]);
+
+  // 从上手临时去了设置、又回到待我处理：自动接着打开上手，不再只靠一行提示。
+  useEffect(() => {
+    if (currentPage === 'inbox' && readOnboardingReturn()) resumeOnboarding();
+  }, [currentPage, resumeOnboarding]);
 
   const assistantModule = assistantModuleForPage(currentPage);
   const mobileNavPage = productNavPageForRoute(currentPage);
@@ -246,7 +264,10 @@ export default function App() {
                 <Automations />
               </div>
             ) : currentPage === 'settings' ? (
-              <Settings initialTab={settingsSection || 'preferences'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
+              <>
+                <OnboardingReturnBar onReturn={resumeOnboarding} />
+                <Settings initialTab={settingsSection || 'preferences'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
+              </>
             ) : (
               <Dashboard navigateTo={navigateTo} />
             )}
