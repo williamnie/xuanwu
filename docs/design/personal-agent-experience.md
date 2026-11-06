@@ -192,7 +192,7 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
 - **你回过之后关掉已经办完的事**：本人消息不进分拣，所以单独看。开着"自动分拣"、接着模型时，每 30 秒看一次：会话里最近一条本人消息过了一分钟，就把你在这些事建好之后说的话交给模型，让它挑出你的回复已经说明办完或不用做的待办、以及还没开始的工程活。"好的""晚点弄"这种答应不算，拿不准的不关。同一条回复只看一次。关掉的在"我替你处理了"里列出，可以撤销。"告诉 Pi"也能说"这个已经做完了"（`mark_done`）。（`pi/inbox/selfReplyReview.ts`、`pi/inbox/replyClose.ts`）
 - **项目介绍在后台更新**：每 3 小时看一次本机项目的指纹（最近一次提交、README 修改时间、项目记忆数、项目会话的结论数）。指纹变了、且上次起草已超过 12 小时，就重新起草，每轮最多 2 个。你确认或改过的字段只会多一条建议。第一次见到某个项目只记下指纹，不起草。（`pi/projectProfile/profileRefresh.ts`）
 - **在联系我渠道回复早报**：简报里的"新记住的"带编号"记 N"。在飞书或 Telegram 的联系我会话里回「都对」会确认仍待确认的那几条，回「记 2 不对」或「第 2 条不对」会否决那一条；网页简报卡也显示同样的编号。（`pi/contact/memoryReplyCommand.ts`）
-- **旧的首次交付引导**已删除；后端 `POST /api/onboarding/works/:id/delivery-check` 还在，前端不再调用。
+- **旧的首次交付引导**已删除；后端 `POST /api/onboarding/works/:id/delivery-check` 也已在 2026-11-06 删除。
 
 ## 10. 内页改版（2026-11-06 起）
 
@@ -222,7 +222,7 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
 
 - 消息进来只记附件元数据（类型、名字、大小、消息 id、会话 id），不下载。钉钉事件正文里的"[图片消息](mediaId=…)""[文件]"等占位解析成结构化附件。
 - 消息页显示附件卡片；点开时由中心调用插件的 `media` 命令下载（钉钉：`dws chat +messages-mget --msg-ids <id> --download-resources --output-dir <dir>`），缓存在数据目录。
-- Pi 建 issue 时写一份附件清单（默认勾和这件事相关、20 MB 以内的）。开工时由中心把勾选的取进工作区 `.xuanwu/attachments/`，并写 `INDEX.md`；没勾的或太大的，agent 用 `xuanwu attachment get <ref>` 让中心代取。
+- Pi 建 issue 时写一份附件清单，默认全部勾选（不按大小设限：视频、压缩包常常就是要处理的东西）。开工时由中心把勾选的先取好；agent 用 `xuanwu attachment get <ref>` 从中心取进工作区 `.xuanwu/attachments/`。
 - 只有中心碰钉钉，agent 所在节点不需要 dws 登录。
 
 ### 10.5 圈子 · 人：三个来源合起来
@@ -258,7 +258,7 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
   - 插件新增 `media` 命令（`source.media`）：stdin `{ref, out_dir}`，先 `dws chat +messages-mget --msg-ids --download-resources --output-dir`，取不到且有 mediaId 时再 `+messages-resource-download`；每个文件回一行 `{type:"file", path}`。宿主只认落在 out_dir 里的普通文件（`integrations/sourcePlugins/pluginMedia.ts`）。
   - 中心缓存在 `<数据目录>/attachments/<事件 id>/<序号>/`，取到后记回 `local_ref`，同一个附件同时只取一次（`pi/inbox/attachments.ts`）。`GET /api/pi/inbox/attachments/<事件 id>:<序号>` 返回文件（`download=1` 时作为下载），带 sandbox CSP。
   - 消息页每条消息下列附件：图片点开时才取并显示缩略图，其它点了下载。
-  - Pi 建 issue 时，如果来源消息有附件，描述末尾附"## 附件"清单，每行带 `xuanwu attachment get <事件 id>:<序号>`；图片、文件、语音默认勾选，视频不勾。issue 进入执行队列或开始执行后，中心每分钟把勾选的先取进缓存（`pi/inbox/attachmentPrefetch.ts`）。
+  - Pi 建 issue 时，如果来源消息有附件，描述末尾附"## 附件"清单，每行带 `xuanwu attachment get <事件 id>:<序号>`；默认全部勾选，不按大小设限。issue 进入执行队列或开始执行后，中心每分钟把勾选的先取进缓存（`pi/inbox/attachmentPrefetch.ts`）。
   - `xuanwu attachment get <ref> [--out 目录]` 从中心取文件，默认存进 `.xuanwu/attachments/`；运行它的机器不需要钉钉登录。
   - 待实测：dws 下载目录的结构、文件消息正文里文件名的写法。
 - **圈子 · 人（10.5）**：

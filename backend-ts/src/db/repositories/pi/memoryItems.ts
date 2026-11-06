@@ -33,6 +33,7 @@ import {
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
 import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
+import { assertInferredMemoryWrite, assertInferredAuthorityStable, assertManagedMemoryWrite, assertManagedMemoryShape, mustGetPiMemoryItem } from "./memoryItemGuards.ts";
 
 export { listPiMemoryHistory } from "./memoryHistory.ts";
 
@@ -242,26 +243,6 @@ export function deletePiMemoryItem(db: RunnerDatabase, id: string, options: Pick
   }).immediate();
 }
 
-// TD-4 3.2：source_inferred 只能由 inbox_triage 写入，且只能用推断 kind。
-function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority" | "source_type" | "kind">): void {
-  if (record.authority !== "source_inferred") return;
-  if (record.source_type !== INBOX_TRIAGE_SOURCE) throw new PiMemoryWriteError("source_inferred memory may only be written by inbox_triage");
-  if (!isInboxInferredKind(record.kind)) throw new PiMemoryWriteError("source_inferred memory kind must be person_fact, project_fact, commitment or episode");
-}
-
-// TD-4 3.2 第 3、4 条：推断不能覆盖其他权威；已有推断的 authority 不能被任何自动流程改写，
-// 升级为 user_explicit 只走用户确认接口 confirmInferredMemory。
-function assertInferredAuthorityStable(current: PiMemoryItem, input: PiMemoryItemInput): void {
-  const incoming = cleanString(input.authority);
-  if (incoming === "source_inferred" && current.authority !== "source_inferred") {
-    throw new PiMemoryWriteError(`inferred memory cannot overwrite ${current.authority} memory`);
-  }
-  if (current.authority === "source_inferred" && incoming !== "" && incoming !== "source_inferred") {
-    throw new PiMemoryWriteError("source_inferred authority changes only through explicit user confirmation");
-  }
-  if (incoming === "source_inferred") assertInferredMemoryWrite({ ...current, ...normalizeUpdate(input) } as PiMemoryItem);
-}
-
 export type ConfirmInferredMemoryInput = {
   // 用户在记忆页编辑后的正文；不给则沿用当前正文。
   content?: string;
@@ -300,39 +281,4 @@ export function rejectInferredMemory(db: RunnerDatabase, id: string, options: { 
     }
     return writeMemoryUpdate(db, current, { disabled: 1 }, "reject", {});
   }).immediate();
-}
-
-// TD-4 第 9 节：受管记忆只能由其所有者（规则同步）改动；Pi 工具、反思、整理、导入、普通接口一律拒绝。
-function assertManagedMemoryWrite(current: PiMemoryItem, input: PiMemoryItemInput, options: Pick<PiMemoryWriteOptions, "managedBy">): void {
-  const owner = cleanString(options.managedBy);
-  if (current.managed_by !== "" && owner !== current.managed_by) {
-    throw new PiMemoryWriteError(`memory is managed by ${current.managed_by}; change the rule instead of the memory`);
-  }
-  if (hasPatchValue(input, "managed_by") && cleanString(input.managed_by) !== current.managed_by) {
-    throw new PiMemoryWriteError("managed_by is stable; only the rule owner creates managed memory");
-  }
-  if (current.managed_by !== "") assertManagedMemoryShape({ ...current, ...normalizeUpdate(input) } as PiMemoryItem, options);
-}
-
-function assertManagedMemoryShape(
-  record: Pick<PiMemoryItem, "managed_by" | "authority" | "kind" | "scope" | "source_type" | "source_id">,
-  options: Pick<PiMemoryWriteOptions, "managedBy">
-): void {
-  if (record.managed_by === "") return;
-  if (!(MANAGED_MEMORY_OWNERS as readonly string[]).includes(record.managed_by)) {
-    throw new PiMemoryWriteError(`managed_by must be one of ${MANAGED_MEMORY_OWNERS.join(", ")}`);
-  }
-  if (cleanString(options.managedBy) !== record.managed_by) {
-    throw new PiMemoryWriteError(`only ${record.managed_by} can write managed memory`);
-  }
-  if (record.authority !== "user_explicit" || record.kind !== "workflow" || record.scope !== "global" ||
-    record.source_type !== record.managed_by || record.source_id === "") {
-    throw new PiMemoryWriteError("managed memory must be global user_explicit workflow sourced from its rule");
-  }
-}
-
-function mustGetPiMemoryItem(db: RunnerDatabase, id: string): PiMemoryItem {
-  const record = getPiMemoryItem(db, id);
-  if (!record) throw new Error("PI memory item missing after write");
-  return record;
 }

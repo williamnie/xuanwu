@@ -79,7 +79,9 @@ export function registerKeepsConfirmedProjectGlobalMemoryCases(testScope: TestFi
   
   test("keeps the static and assembled prompt inside the token-size baseline", async () => {
       const role = xuanwuPiRoleContractPrompt();
-      await withRuntimePrompt("token-size", (prompt) => {
+      await withRuntimePrompt("token-size", (raw) => {
+        // 提示词里带"timezone=<服务器时区>"，长度随机器时区变（Intl 在进程里只认第一次的时区）；按快照录制时的 UTC 计。
+        const prompt = raw.replace(/timezone=[^\s.]+(?:\/[^\s.]+)*\./, "timezone=UTC.");
         const benchmark = {
           assembled_chars: prompt.length,
           assembled_estimated_tokens: estimatedTokens(prompt),

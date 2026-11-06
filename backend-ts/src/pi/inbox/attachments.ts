@@ -53,8 +53,6 @@ export function eventAttachmentViews(db: RunnerDatabase, eventIds: number[]): Ma
 }
 
 export const ISSUE_ATTACHMENT_HEADING = "## 附件";
-/** 默认勾选（开工前预取）的上限：20 MB 以内的图片和文件。大小在取到之前不知道，所以视频默认不勾。 */
-const PREFETCH_KINDS = new Set(["image", "file", "audio"]);
 
 /**
  * Pi 建 issue 时写进描述的附件清单（personal-agent-experience 10.4）。evidence_refs 里的 `external_event:<id>` 有附件时才有内容。
@@ -66,7 +64,8 @@ export function issueAttachmentSection(db: RunnerDatabase, evidenceRefs: string[
   for (const [eventId, views] of eventAttachmentViews(db, ids)) {
     const who = db.sqlite.query<{ actor: string; occurred_at: string }, [number]>("select actor, occurred_at from external_events where id=?").get(eventId);
     for (const view of views) {
-      const mark = PREFETCH_KINDS.has(view.kind) ? "x" : " ";
+      // 不按大小设限：视频、压缩包也可能就是要处理的东西，全部默认勾选；不需要的在开始前取消勾选。
+      const mark = "x";
       lines.push(`- [${mark}] ${view.name}（${who?.actor || "未知"} · ${(who?.occurred_at || "").slice(0, 16).replace("T", " ")}） \`xuanwu attachment get ${view.ref}\``);
     }
   }

@@ -5,30 +5,25 @@
  * stream：常驻；游标行在它之前的事件落库后立即保存；退出后按 5s → 15s → 1min → 5min 退避重启，
  *   连续稳定运行 10 分钟后退避清零；1 小时内重启 ≥ 10 次熔断为 failed；auth_required 停止重启。
  * history / send（TD-2 第 6 节）：一次性进程，与常驻进程互不影响；失败记 degraded。
- * 断档（TD-2 7.4）：stream 且 catch_up ≠ cursor 时，进程退出开区间、重新起进程闭区间；
- *   catch_up = history 时闭区间后延迟 catchUpDelayMs（等插件连上）再补拉。
+ * 断档与补拉（TD-2 7.4）见 pluginGapTracker.ts。
  */
-import { MEDIA_TIMEOUT_DEFAULT_MS, runMedia, type MediaResult } from "./pluginMedia.ts";
-import { DIRECTORY_TIMEOUT_DEFAULT_MS, runDirectory, type DirectoryResult } from "./pluginDirectory.ts";
-import type { RunnerDatabase } from "../../db/database.ts";
+import { runMedia, type MediaResult } from "./pluginMedia.ts";
+import { runDirectory, type DirectoryResult } from "./pluginDirectory.ts";
 import { resolveSourceRuntime, type SourceRuntimeSettings } from "../../pi/intake/connectorManifestV1Source.ts";
 import type { PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
-import type { CatalogPlugin } from "./pluginCatalog.ts";
-import { hostBaseEnv, missingRequirements, runPluginCommand, settingsEnv } from "./pluginEnv.ts";
+import { hostBaseEnv, missingRequirements, runPluginCommand } from "./pluginEnv.ts";
 import { PluginHealthTracker, type PluginFailReason, type PluginHealthSnapshot } from "./pluginHealth.ts";
 import { LineRateLimiter } from "./pluginLines.ts";
-import type { PluginRegistry } from "./pluginRegistry.ts";
 import { PluginRun, type PluginRunResult } from "./pluginRun.ts";
-import type { PluginHost } from "./localPluginHost.ts";
+import type { PluginSupervisorOptions } from "./pluginSupervisorOptions.ts";
 import { SourceEventSink, type SinkIngestMode } from "./sourceEventSink.ts";
 import {
-  HISTORY_TIMEOUT_DEFAULT_MS, SEND_TIMEOUT_DEFAULT_MS, SendNotStarted, runHistory, runSend,
+  SendNotStarted, runHistory, runSend,
   type ActionCommand, type HistoryCounts, type HistoryRequest, type HistoryResult, type SendOutcome, type SendRequest
 } from "./pluginActions.ts";
-import {
-  applyGapOutcomes, catchUpGaps, closeGap, openGap, parseGaps, pendingGaps,
-  type CatchUpOptions, type CatchUpReport, type PluginGap
-} from "./pluginGaps.ts";
+import type { CatchUpReport, PluginGap } from "./pluginGaps.ts";
+import { PluginGapTracker } from "./pluginGapTracker.ts";
+import { pluginActionCommand, pluginEnv, type ActionKind } from "./pluginActionCommand.ts";
 
 export const STREAM_BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
 export const STREAM_STABLE_MS = 10 * 60_000;
@@ -37,37 +32,9 @@ export const POLL_TIMEOUT_DEFAULT_MS = 10 * 60_000;
 export const POLL_STOP_GRACE_MS = 5_000;
 export const AUTH_CHECK_TIMEOUT_MS = 30_000;
 /** 重新起进程后等多久再补拉（给插件连上渠道的时间，连接期间的消息也落在补拉窗口内） */
-export const CATCH_UP_DELAY_MS = 30_000;
+export { CATCH_UP_DELAY_MS } from "./pluginGapTracker.ts";
 
-export type PluginSupervisorOptions = {
-  db: RunnerDatabase;
-  registry: PluginRegistry;
-  instanceId: string;
-  plugin: CatalogPlugin;
-  host: PluginHost;
-  resolveSecret?: (ref: string) => string;
-  /** Inbox 会话因新消息变化时通知（SSE 推送） */
-  onInboxChatChanged?: (inboxChatId: number) => void;
-  backoffMs?: number[];
-  stableMs?: number;
-  circuit?: { maxRestarts: number; windowMs: number };
-  linesPerSecond?: number;
-  pollTimeoutMs?: number;
-  /** 测试用：覆盖 manifest 的 poll 间隔（manifest 下限 10s） */
-  pollIntervalMs?: number;
-  clock?: () => number;
-  /** 入库时钟上限；回放可传虚拟时钟 */
-  ingestNow?: () => Date;
-  /** 进入 failed 时调用（宿主据此进 Attention） */
-  onFailed?: (snapshot: PluginHealthSnapshot) => void;
-  /** 测试用：覆盖 manifest 的 history / send 超时 */
-  historyTimeoutMs?: number;
-  sendTimeoutMs?: number;
-  catchUpDelayMs?: number;
-  catchUp?: Partial<CatchUpOptions>;
-  /** 每次补拉结束时调用（日志 / 测试） */
-  onCatchUp?: (report: CatchUpReport) => void;
-};
+export type { PluginSupervisorOptions } from "./pluginSupervisorOptions.ts";
 
 const EMPTY_COUNTS: HistoryCounts = { stored: 0, pending: 0, duplicates: 0, excluded: 0, invalid: 0, errors: 0 };
 
@@ -82,8 +49,7 @@ export class PluginSupervisor {
   private stopped = true;
   private attempt = 0;
   private restartTimes: number[] = [];
-  private catchUpTimer: ReturnType<typeof setTimeout> | null = null;
-  private catchUpRunning: Promise<CatchUpReport | null> | null = null;
+  private readonly gapTracker: PluginGapTracker;
 
   constructor(private readonly options: PluginSupervisorOptions) {
     this.clock = options.clock ?? Date.now;
@@ -97,6 +63,12 @@ export class PluginSupervisor {
       defaultTiers: options.plugin.manifest.source.default_tier as PluginDefaultTiers | undefined,
       now: options.ingestNow,
       onChatChanged: options.onInboxChatChanged
+    });
+    this.gapTracker = new PluginGapTracker({
+      db: options.db, registry: options.registry, instanceId: options.instanceId, runtime: this.runtime, clock: this.clock,
+      stopped: () => this.stopped, history: (request, mode) => this.history(request, mode),
+      onIssue: (error) => { this.health.issue("catch_up_failed", error); this.persist(); },
+      catchUp: options.catchUp, catchUpDelayMs: options.catchUpDelayMs, onCatchUp: options.onCatchUp
     });
   }
 
@@ -123,7 +95,7 @@ export class PluginSupervisor {
     }
     if (this.stopped) return;
     if (this.runtime.mode === "stream") {
-      this.recoverHostCrashGap();
+      this.gapTracker.recoverHostCrash();
       this.launchStream();
     }
     else void this.pollLoop();
@@ -132,8 +104,7 @@ export class PluginSupervisor {
   async stop(): Promise<void> {
     this.stopped = true;
     this.clearTimer();
-    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
-    this.catchUpTimer = null;
+    this.gapTracker.cancel();
     const run = this.current;
     if (run) await this.stopRun(run);
     this.health.setEnabled(false);
@@ -169,13 +140,13 @@ export class PluginSupervisor {
     const run = this.launch(true);
     if (!run) return;
     const startedAt = this.clock();
-    this.onReconnected(startedAt);
+    this.gapTracker.reconnected(startedAt);
     void run.done.then((result) => this.onStreamExit(run, result, startedAt));
   }
 
   private onStreamExit(run: PluginRun, result: PluginRunResult, startedAt: number): void {
     if (this.current === run) this.current = null;
-    this.recordDisconnect(this.clock());
+    this.gapTracker.disconnected(this.clock());
     if (this.stopped || this.health.isFailed()) return this.persist();
     const now = this.clock();
     if (now - startedAt >= (this.options.stableMs ?? STREAM_STABLE_MS)) {
@@ -205,7 +176,7 @@ export class PluginSupervisor {
     }
     let env: Record<string, string>;
     try {
-      env = this.buildEnv(record.settings, record.secret_refs, record.cursor);
+      env = pluginEnv(this.options, record.settings, record.secret_refs, record.cursor);
     } catch (error) {
       this.fail("start_failed", error instanceof Error ? error.message : String(error));
       return null;
@@ -262,68 +233,12 @@ export class PluginSupervisor {
 
   /** 当前未补齐的断档区间（Inbox 页面提示用）。 */
   gaps(): PluginGap[] {
-    return parseGaps(this.options.registry.get(this.options.instanceId)?.gaps ?? []);
+    return this.gapTracker.gaps();
   }
 
   /** TD-2 7.4：立即对已闭合的断档补拉。同一时间只跑一次；返回报告（没有可补的区间时为 null）。 */
   catchUpNow(): Promise<CatchUpReport | null> {
-    if (this.catchUpRunning) return this.catchUpRunning;
-    if (this.runtime.catch_up !== "history" || pendingGaps(this.gaps()).length === 0) return Promise.resolve(null);
-    this.catchUpRunning = this.runCatchUp().finally(() => { this.catchUpRunning = null; });
-    return this.catchUpRunning;
-  }
-
-  private async runCatchUp(): Promise<CatchUpReport> {
-    const { outcomes, report } = await catchUpGaps({
-      db: this.options.db,
-      source: this.options.instanceId,
-      gaps: this.gaps(),
-      now: this.clock,
-      options: this.options.catchUp,
-      history: (request, window) => this.stopped
-        ? Promise.resolve({ ok: false as const, error: "supervisor stopped", ...EMPTY_COUNTS })
-        : this.history(request, { allowPending: true, pendingWindow: window })
-    });
-    this.saveGaps(applyGapOutcomes(this.gaps(), outcomes, this.options.catchUp?.maxAttempts));
-    if (report.failures > 0) this.health.issue("catch_up_failed", report.errors[0] ?? "");
-    this.persist();
-    this.options.onCatchUp?.(report);
-    return report;
-  }
-
-  private tracksGaps(): boolean {
-    return this.runtime.mode === "stream" && this.runtime.catch_up !== "cursor";
-  }
-
-  private recordDisconnect(at: number): void {
-    if (!this.tracksGaps()) return;
-    this.saveGaps(openGap(this.gaps(), new Date(at).toISOString()));
-  }
-
-  private onReconnected(at: number): void {
-    if (!this.tracksGaps()) return;
-    const { gaps, closed } = closeGap(this.gaps(), new Date(at).toISOString());
-    if (closed) this.saveGaps(gaps);
-    if (this.runtime.catch_up !== "history" || pendingGaps(gaps).length === 0) return;
-    if (this.catchUpTimer) clearTimeout(this.catchUpTimer);
-    this.catchUpTimer = setTimeout(() => {
-      this.catchUpTimer = null;
-      if (!this.stopped) void this.catchUpNow();
-    }, this.options.catchUpDelayMs ?? CATCH_UP_DELAY_MS);
-  }
-
-  /** 宿主上次异常退出（没走 stop）：持久化健康仍是"在运行"，以那次快照时间为断开时间。 */
-  private recoverHostCrashGap(): void {
-    if (!this.tracksGaps()) return;
-    const health = this.options.registry.get(this.options.instanceId)?.health ?? {};
-    const at = typeof health.checked_at === "string" ? Date.parse(health.checked_at) : NaN;
-    if (health.running === true && !Number.isNaN(at)) this.recordDisconnect(at);
-  }
-
-  private saveGaps(gaps: PluginGap[]): void {
-    try {
-      this.options.registry.saveGaps(this.options.instanceId, gaps);
-    } catch { /* 实例可能已被卸载 */ }
+    return this.gapTracker.catchUpNow();
   }
 
   /** 按附件 ref 取文件、查通讯录（personal-agent-experience 10.4 / 10.5）。 */
@@ -339,32 +254,8 @@ export class PluginSupervisor {
     try { return run(this.actionCommand(kind)); } catch (error) { return Promise.resolve({ ok: false, error: errorText(error) }); }
   }
 
-  private actionCommand(kind: "history" | "send" | "media" | "directory"): ActionCommand {
-    const spec = this.options.plugin.manifest.source[kind];
-    if (!spec) throw new Error(`plugin ${this.options.plugin.id} does not support ${kind}`);
-    const record = this.options.registry.get(this.options.instanceId);
-    if (!record) throw new Error(`plugin instance ${this.options.instanceId} is not installed`);
-    const override = kind === "history" ? this.options.historyTimeoutMs : kind === "send" ? this.options.sendTimeoutMs : undefined;
-    return {
-      cwd: this.options.plugin.dir,
-      command: spec.command,
-      env: this.buildEnv(record.settings, record.secret_refs, ""),
-      timeoutMs: override ?? spec.timeout_ms ?? (kind === "history" ? HISTORY_TIMEOUT_DEFAULT_MS : kind === "send" ? SEND_TIMEOUT_DEFAULT_MS : kind === "media" ? MEDIA_TIMEOUT_DEFAULT_MS : DIRECTORY_TIMEOUT_DEFAULT_MS)
-    };
-  }
-
-  private buildEnv(settings: Parameters<typeof settingsEnv>[1], secretRefs: Record<string, string>, cursor: string): Record<string, string> {
-    const secrets: Record<string, string> = {};
-    for (const [key, ref] of Object.entries(secretRefs)) {
-      if (!this.options.resolveSecret) throw new Error(`secret setting ${key} requires a secret store`);
-      secrets[key] = this.options.resolveSecret(ref);
-    }
-    return {
-      ...hostBaseEnv(),
-      ...settingsEnv(this.options.plugin.manifest.settings ?? [], settings, secrets),
-      XUANWU_CURSOR: cursor,
-      XUANWU_SOURCE: this.options.instanceId
-    };
+  private actionCommand(kind: ActionKind): ActionCommand {
+    return pluginActionCommand(this.options, kind);
   }
 
   private stopRun(run: PluginRun): Promise<unknown> {

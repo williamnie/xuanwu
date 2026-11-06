@@ -86,8 +86,7 @@ export const GOLDEN_JOURNEY_SCENARIOS: readonly GoldenJourneyScenario[] = [
     api_paths: ["/api/evidence", "/api/handoffs", "/api/notifications"],
     backend_tests: [
       "backend-ts/src/cli/issue.test.ts",
-      "backend-ts/src/http/work/handoffApi.test.ts",
-      "backend-ts/src/domain/handoff/firstDelivery.test.ts"
+      "backend-ts/src/http/work/handoffApi.test.ts"
     ],
     fixture_projects: 1,
     frontend_route: "#/work/:work_id/delivery/:handoff_id",

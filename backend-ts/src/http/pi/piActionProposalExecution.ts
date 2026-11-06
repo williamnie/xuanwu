@@ -18,8 +18,9 @@ import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString, stringList } from "../../util/values.ts";
+import { markSourceItems, firstExternalEvent, projectID, replyText, positiveID, objectValue, parseJson, firstString } from "./piActionProposalValues.ts";
 
-type JsonObject = Record<string, unknown>;
+export type JsonObject = Record<string, unknown>;
 type ActionEditMap = Record<string, { payload?: JsonObject }>;
 type ProposalExecutionContext = PiActionDecisionContext & { database: RunnerDatabase };
 
@@ -38,7 +39,7 @@ export const INBOX_IGNORED_AUTHORIZATION_FIELDS = [
   "source_policy", "reply_policy", "issue_policy", "auto_reply_enabled", "project_confirmed", "policy"
 ] as const;
 
-type ExecutionSummary = {
+export type ExecutionSummary = {
   error?: string;
   execution_status: string;
   pi_action_id: string;
@@ -305,68 +306,4 @@ function summaryFromAction(action: PiAction): ExecutionSummary {
 
 function withExecution(actions: ActionProposalAction[], executions: ExecutionSummary[]): ActionProposalAction[] {
   return actions.map((action, index) => ({ ...action, ...executions[index] }));
-}
-
-function markSourceItems(db: RunnerDatabase, proposal: ActionProposalRecord, executions: ExecutionSummary[]): void {
-  const status = sourceItemStatus(proposal.actions, executions);
-  for (const id of proposal.source_item_ids.map(attentionItemID).filter(Boolean)) {
-    if (getAttentionInboxItem(db, id)) updateAttentionInboxItemStatus(db, id, status);
-  }
-}
-
-function sourceItemStatus(
-  actions: ActionProposalAction[],
-  executions: ExecutionSummary[]
-): "actioned" | "failed" | "ignored" {
-  if (executions.some((item) => item.execution_status === "failed")) return "failed";
-  if (actions.length > 0 && actions.every((action) => action.type === "no_action")) {
-    return executions.every((item) => item.execution_status === "completed") ? "ignored" : "failed";
-  }
-  return executions.some((item) => item.execution_status === "completed") ? "actioned" : "failed";
-}
-
-function firstExternalEvent(db: RunnerDatabase, refs: string[]) {
-  for (const id of refs.map(externalEventID).filter(Boolean)) {
-    const event = getExternalEvent(db, id);
-    if (event) return event;
-  }
-  return null;
-}
-
-function projectID(action: ActionProposalAction, payload: JsonObject): string {
-  return cleanString(payload.project_id) || cleanString(action.target_hints.find((hint) => hint.kind === "project")?.id);
-}
-
-function replyText(payload: JsonObject): string {
-  return cleanString(payload.content) || cleanString(payload.draft) || cleanString(payload.text) || cleanString(payload.message);
-}
-
-function attentionItemID(value: string): number {
-  return refID(value, /^attention_inbox_item:(\d+)$/);
-}
-
-function externalEventID(value: string): number {
-  return refID(value, /^external_event:(\d+)$/);
-}
-
-function refID(value: string, pattern: RegExp): number {
-  const match = pattern.exec(value);
-  return match ? positiveID(match[1]) : 0;
-}
-
-function positiveID(value: unknown): number {
-  const parsed = typeof value === "number" ? value : Number.parseInt(cleanString(value), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}
-
-function parseJson(value: string): unknown {
-  try { return JSON.parse(value || "{}"); } catch { return {}; }
-}
-
-function firstString(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) || "";
 }

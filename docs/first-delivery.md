@@ -1,5 +1,7 @@
 # 10 分钟首次交付
 
+> **已退役（2026-11-06）**：首次交付引导已由上手对话（docs/design/personal-agent-experience.md 第 4 节）取代，页面组件与 `POST /api/onboarding/works/:id/delivery-check` 都已删除。下文只作历史记录。
+
 这是玄武首次使用的 canonical 路径：安装并启动 Runner，选择 Code Agent，连接 Supervisor Provider，添加一个本地项目，然后完成一个有 passed Evidence 和同 Work Handoff 的 Work。整个路径不需要进入 Advanced。
 
 ## 开始前

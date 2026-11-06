@@ -45,6 +45,8 @@ import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
+import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
+import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, projectValue, recentValue, requireChat, requireChatById, dataDir, clock, objectBody, optionalObjectBody, pathID, positiveInt, cleanParam } from "./piInboxRequest.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -56,7 +58,7 @@ export type PiInboxApiContext = {
   now?: () => Date;
 };
 
-type JsonObject = Record<string, unknown>;
+export type JsonObject = Record<string, unknown>;
 
 export const INBOX_CHAT_UPDATED_EVENT = "inbox.chat_updated";
 const DEFAULT_MESSAGE_LIMIT = 100;
@@ -273,196 +275,4 @@ async function appendChitchatRule(context: PiInboxApiContext, request: Request):
 
 // ---- 视图 ----
 
-function chatView(context: PiInboxApiContext, chat: InboxChatSummary): JsonObject {
-  const counterpart = chat.chat_type === "direct" ? latestCounterpartSenderKey(context.database, chat.id) : "";
-  const person = counterpart ? findInboxPerson(context.database, chat.source, counterpart) : null;
-  const resolved = resolveInboxTier({
-    chatType: chat.chat_type, chatOverride: chat.tier_override, personOverride: person?.tier_override ?? "",
-    systemAccount: isSystemAccountChat(chat.chat_type, chat.label, person?.display_name),
-    pluginDefaults: context.inboxDefaultTiers?.(chat.source)
-  });
-  return {
-    id: chat.id,
-    source: chat.source,
-    chat_key: chat.chat_key,
-    thread_key: chat.thread_key,
-    chat_type: chat.chat_type,
-    label: chat.label,
-    tier: { effective: resolved.tier, from: resolved.from, override: chat.tier_override },
-    project_id: chat.project_id,
-    project_binding: chat.project_binding,
-    state: chat.state,
-    manual_queued: Boolean(chat.manual_queued),
-    pending_count: chat.pending_count,
-    // 真正要你处理的事（待办、还没开始的工程活），列表角标只数这个（personal-agent-experience 10.3）
-    open_items: openChatItems(context.database, chat.id).length,
-    last_message: chat.last_message ? { ...chat.last_message, content: preview(chat.last_message.content) } : null,
-    pending_since: chat.pending_since,
-    last_event_at: chat.last_event_at,
-    last_self_at: chat.last_self_at,
-    due_at: chat.due_at,
-    attempts: chat.attempts,
-    last_error: redactAuditText(chat.last_error),
-    created_at: chat.created_at,
-    updated_at: chat.updated_at
-  };
-}
-
-function messageView(message: InboxMessageRow, decision: InboxDecisionRecord | undefined): JsonObject {
-  return {
-    id: message.id,
-    sender_key: message.sender_key,
-    actor: message.actor,
-    is_self: message.is_self,
-    origin: message.origin,
-    inbox_status: message.inbox_status,
-    occurred_at: message.occurred_at,
-    content: message.content,
-    decision: decision ? { id: decision.id, conclusion: decision.conclusion, reason: decision.reason, status: decision.status } : null
-  };
-}
-
-function decisionView(decision: InboxDecisionRecord): JsonObject {
-  return {
-    ...decision,
-    links: {
-      proposal: decision.proposal_id ? `/api/pi/action-proposals/${encodeURIComponent(decision.proposal_id)}` : null,
-      attention_item: decision.attention_item_id > 0 ? `/api/pi/attention-inbox/items/${decision.attention_item_id}` : null,
-      memories: decision.memory_ids.map((id) => `/api/pi/memory/${encodeURIComponent(id)}/history`),
-      chitchat_rule: `/api/pi/inbox/decisions/${decision.id}/chitchat-rule`
-    }
-  };
-}
-
-function personView(person: InboxPersonRecord): JsonObject {
-  return { id: person.id, source: person.source, person_key: person.person_key, display_name: person.display_name, tier_override: person.tier_override, updated_at: person.updated_at };
-}
-
-function runView(run: InboxTriageRunRecord): JsonObject {
-  return {
-    id: run.id, trigger: run.trigger, status: run.status, model: run.model, prompt_version: run.prompt_version,
-    first_event_id: run.first_event_id, last_event_id: run.last_event_id, bundle_id: run.bundle_id,
-    input_tokens: run.input_tokens, output_tokens: run.output_tokens, error: redactAuditText(run.error),
-    created_at: run.created_at, updated_at: run.updated_at
-  };
-}
-
-function rulesView(doc: TriageRulesDocument): JsonObject {
-  return { content: doc.content, is_default: doc.isDefault, compiled: doc.compiled, hash: doc.hash, max_chars: TRIAGE_RULES_MAX_CHARS };
-}
-
-function rulesAudit(doc: TriageRulesDocument): JsonObject {
-  return { is_default: doc.isDefault, length: doc.content.length, hash: doc.hash };
-}
-
 // ---- 工具 ----
-
-/** 写操作只接受用户；托管执行者（模型驱动的 runner）不能改档位、绑项目、写规则。 */
-function requireUser(request: Request): string {
-  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") {
-    throw new HttpError(403, "托管执行者不能修改 Inbox 设置");
-  }
-  return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
-}
-
-function audit(db: RunnerDatabase, actor: string, eventType: string, subject: string, payload: JsonObject, request: Request): void {
-  createPiActionEvent(db, {
-    action_id: `${subject}:${crypto.randomUUID()}`,
-    actor,
-    event_type: eventType,
-    reason: (cleanString(request.headers.get("x-change-reason")) || eventType).slice(0, 200),
-    payload_json: JSON.stringify({ schema_version: "xw.inbox-audit.v1", source: "inbox_http", ...payload }),
-    result_json: JSON.stringify({ status: "applied" })
-  });
-}
-
-function decisionSender(db: RunnerDatabase, decision: InboxDecisionRecord, requested: string): string {
-  const placeholders = decision.event_ids.map(() => "?").join(", ");
-  const senders = decision.event_ids.length === 0 ? [] : db.sqlite.query<{ sender_key: string }, number[]>(
-    `select distinct sender_key from external_events where id in (${placeholders}) and is_self=0 and sender_key<>''`
-  ).all(...decision.event_ids).map((row) => row.sender_key);
-  if (requested !== "") {
-    if (!senders.includes(requested)) throw new HttpError(400, "sender_key 不在该结论覆盖的消息里");
-    return requested;
-  }
-  if (senders.length === 1) return senders[0]!;
-  if (senders.length === 0) throw new HttpError(400, "该结论没有可用的发送方");
-  throw new HttpError(400, "该结论覆盖多个发送方，需要 sender_key");
-}
-
-function tierValue(value: unknown): InboxTierOverride {
-  try { return inboxTierOverride(value === null ? "" : value); } catch (error) {
-    throw new HttpError(400, error instanceof Error ? error.message : "tier 不合法");
-  }
-}
-
-function projectValue(db: RunnerDatabase, value: unknown): string {
-  if (value === null || value === "") return "";
-  if (typeof value !== "string") throw new HttpError(400, "project_id 必须是字符串或 null");
-  const id = value.trim();
-  if (id === "") return "";
-  if (!getProject(db, id)) throw new HttpError(400, `project "${id}" 不存在`);
-  return id;
-}
-
-function recentValue(value: unknown): number {
-  if (value === undefined || value === null) return 0;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) throw new HttpError(400, "recent 必须是非负整数");
-  if (value > SEGMENT_MAX_MESSAGES) throw new HttpError(400, `recent 不能超过 ${SEGMENT_MAX_MESSAGES}`);
-  return value;
-}
-
-function requireChat(context: PiInboxApiContext, request: Request): InboxChatRecord {
-  return requireChatById(context, pathID(request, "chats"));
-}
-
-function requireChatById(context: PiInboxApiContext, id: number): InboxChatRecord {
-  const chat = getInboxChat(context.database, id);
-  if (!chat) throw new HttpError(404, "inbox chat not found");
-  return chat;
-}
-
-function dataDir(context: PiInboxApiContext): string {
-  return context.inboxDataDir ?? dirname(context.database.path);
-}
-
-function clock(context: PiInboxApiContext): Date {
-  return context.now?.() ?? new Date();
-}
-
-async function objectBody(request: Request): Promise<JsonObject> {
-  const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须是 JSON 对象");
-  return body as JsonObject;
-}
-
-async function optionalObjectBody(request: Request): Promise<JsonObject> {
-  const text = await request.text();
-  if (text.trim() === "") return {};
-  let body: unknown;
-  try { body = JSON.parse(text); } catch { throw new HttpError(400, "invalid json body"); }
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须是 JSON 对象");
-  return body as JsonObject;
-}
-
-function pathID(request: Request, segment: string): number {
-  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
-  const raw = parts[parts.indexOf(segment) + 1] ?? "";
-  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) throw new HttpError(400, `${segment} id 不合法`);
-  return Number(raw);
-}
-
-function positiveInt(value: string | null): number | undefined {
-  const text = cleanParam(value);
-  if (!/^\d+$/.test(text)) return undefined;
-  const number = Number(text);
-  return Number.isSafeInteger(number) && number > 0 ? number : undefined;
-}
-
-function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
-}
-
-function preview(content: string): string {
-  return content.length > 200 ? `${content.slice(0, 200)}…` : content;
-}
