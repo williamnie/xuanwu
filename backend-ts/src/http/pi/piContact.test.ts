@@ -144,7 +144,7 @@ describe("pending digest and short numbers (3.2, 3.4)", () => {
     expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 10_000) }).status).toBe("debounced");
     expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 31_000) })).toEqual({ status: "queued", items: 1 });
     expect(outbox(f).map((row) => row.content)).toEqual([
-      "有 1 件事等你决定：\n\n#1 建提醒：交周报提醒\n\n回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"
+      "有 1 件事等你决定：\n\n#1 建提醒：交周报提醒\n\n回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。"
     ]);
     expect(runPendingDigestOnce(f.db, { now: new Date(createdAt + 60_000) }).status).toBe("skipped");
   });

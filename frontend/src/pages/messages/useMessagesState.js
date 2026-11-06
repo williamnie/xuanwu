@@ -47,7 +47,9 @@ export function useMessagesState(narrow) {
     ++settingsVersion.current;
     setSavingAuto(true);
     try {
-      await inboxApi.setTriageSettings(enabled);
+      const saved = await inboxApi.setTriageSettings(enabled);
+      if (saved?.archived_chats > 0) toast.info(`已开启自动分拣；${saved.archived_chats} 个会话里今天之前的消息只当历史，不再分拣`);
+      else if (saved?.archived_chats === 0) toast.success('已开启自动分拣');
     } catch (err) {
       toast.error(err.message || '保存自动分拣设置失败');
     } finally {

@@ -93,3 +93,40 @@ export function requestInboxTriageNow(db: RunnerDatabase, id: number, now = new 
     return "scheduled";
   }).immediate();
 }
+
+/**
+ * 手动分拣切到自动时调用：`before` 之前积压的他人消息不再分拣，改记为 context（以后分拣同会话时当历史读）。
+ * 用户已点过"分拣"的会话（manual_queued）和正在分拣的会话不动。没有剩余待分拣消息的会话回到 idle。
+ * 返回被归档消息涉及的会话数。
+ */
+export function archiveInboxBacklogBefore(db: RunnerDatabase, before: string, now = new Date()): number {
+  return db.transaction(() => {
+    const backlogChats = "select id from inbox_chats where manual_queued=0 and state in ('collecting', 'waiting_model', 'failed')";
+    const chatIds = db.sqlite.query<{ id: number }, [string]>(
+      `select distinct inbox_chat_id as id from external_events
+       where inbox_status='pending' and occurred_at<? and inbox_chat_id in (${backlogChats})`
+    ).all(before).map((row) => row.id);
+    if (chatIds.length === 0) return 0;
+    const marks = chatIds.map(() => "?").join(",");
+    db.sqlite.run(
+      `update external_events set inbox_status='context' where inbox_status='pending' and occurred_at<? and inbox_chat_id in (${marks})`,
+      [before, ...chatIds]
+    );
+    const iso = now.toISOString();
+    db.sqlite.run(
+      `update inbox_chats set state='idle', due_at='', pending_since='', attempts=0, last_error='', updated_at=?
+       where id in (${marks}) and not exists (
+         select 1 from external_events e where e.inbox_chat_id=inbox_chats.id and e.inbox_status='pending' and e.is_self=0
+       )`,
+      [iso, ...chatIds]
+    );
+    // 还剩今天消息的会话：等待起点挪到最早一条剩余消息，免得按几天前的 pending_since 立即触发 max_wait。
+    db.sqlite.run(
+      `update inbox_chats set pending_since=coalesce((
+         select min(e.occurred_at) from external_events e where e.inbox_chat_id=inbox_chats.id and e.inbox_status='pending'
+       ), pending_since), updated_at=? where id in (${marks}) and state<>'idle'`,
+      [iso, ...chatIds]
+    );
+    return chatIds.length;
+  }).immediate();
+}

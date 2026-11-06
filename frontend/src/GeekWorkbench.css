@@ -146,6 +146,16 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   border-color: color-mix(in srgb, var(--button-border) 58%, var(--text-primary));
   color: var(--text-primary);
 }
+/* spec 5.1 danger：error 色文字 + error 边框（与 docs/design-system/components.css 的 .ds-btn--danger 一致），放在 secondary 之后以覆盖其颜色 */
+.btn-danger {
+  border-color: color-mix(in srgb, var(--error) 45%, transparent);
+  color: var(--error);
+}
+.btn-danger:hover:not(:disabled) {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: var(--error);
+}
 .btn:disabled { cursor: not-allowed; opacity: 0.48; }
 .form-control { background: var(--control-bg); border-color: var(--border-color); border-radius: var(--radius-xs); min-height: var(--button-height); }
 .form-control:focus { background: var(--surface-raised); }

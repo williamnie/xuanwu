@@ -67,6 +67,11 @@ describe("contact command parsing", () => {
     }
     expect(parseContactCommand("批准 12 以后自动")).toEqual({ approve: true, shortNo: 12, always: true });
     expect(parseContactCommand("批准 12 以后同类自动")).toEqual({ approve: true, shortNo: 12, always: true });
+    for (const text of ["已处理 12", "处理了 #12", "做完了12", "已完成 12", "搞定 12", "搞定了 12"]) {
+      expect(parseContactCommand(text)).toEqual({ approve: false, shortNo: 12, always: false, handled: true });
+    }
+    expect(parseContactCommand("已处理 0")).toBeNull();
+    expect(parseContactCommand("已处理 12 吧")).toBeNull();
   });
 
   test("the whole message must match, otherwise it is ordinary chat for Pi", () => {

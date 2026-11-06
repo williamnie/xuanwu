@@ -15,6 +15,7 @@ import { executeApprovedPiAction, resolvePiActionDecision } from "../pi/piAction
 import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
+import { closeDecisionReason, isNeutralClose, parseProposalClose, recordProposalClose, type ProposalClose } from "../../pi/inbox/proposalCloseReason.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString } from "../../util/values.ts";
@@ -87,14 +88,20 @@ export async function resolveProposalDecision(
   }
   if (action !== "reject") throw new HttpError(400, "unsupported proposal decision");
   const wasOpen = proposal.status === "proposed";
-  const rejected = rejectActionProposal(context.database, proposalID, actor, cleanString(body.reason));
+  let close: ProposalClose | null;
+  try { close = parseProposalClose(body); } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : String(error)); }
+  // 「我已经处理了」「改了再建」不是驳回：不进放权统计，待办记为已办。
+  const neutral = isNeutralClose(close);
+  const reason = close ? closeDecisionReason(close) : cleanString(body.reason);
+  const rejected = rejectActionProposal(context.database, proposalID, actor, reason);
   // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
-  if (wasOpen) applyInboxProposalRejection(context.database, rejected, actor, cleanString(body.reason));
+  if (wasOpen && !neutral) applyInboxProposalRejection(context.database, rejected, actor, reason);
+  if (wasOpen && close && isInboxProposal(rejected)) recordProposalClose(context.database, rejected, close, actor);
   for (const source of rejected.source_item_ids) {
     const id = inboxItemID(source);
-    if (id > 0) updateAttentionInboxItemStatus(context.database, id, "ignored");
+    if (id > 0) updateAttentionInboxItemStatus(context.database, id, neutral ? "actioned" : "ignored");
   }
-  recordProposalAudit(context.database, rejected, "action_proposal.rejected", actor, cleanString(body.reason));
+  recordProposalAudit(context.database, rejected, neutral ? "action_proposal.closed_by_user" : "action_proposal.rejected", actor, reason);
   return rejected;
 }
 

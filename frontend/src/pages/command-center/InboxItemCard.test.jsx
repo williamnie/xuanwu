@@ -21,7 +21,8 @@ test('every card action is a secondary button; no primary solid button on any ca
     const html = render(inbox);
     const list = buttons(html);
     expect(list.length).toBeGreaterThan(0);
-    for (const button of list) expect(button).toContain('class="btn btn-secondary"');
+    // 驳回是 secondary + danger（error 色边框与文字），仍不是实底。
+    for (const button of list) expect(button).toMatch(/class="btn btn-secondary( btn-danger)?"/);
     expect(html).not.toContain('btn-primary');
   }
 });
@@ -35,21 +36,30 @@ test('reply draft: quote, read-only draft textarea, purpose, and send / edit / d
   expect(html).not.toContain('确认发送');
 });
 
-test('locked-to-ask actions never offer "批准，以后同类自动"', () => {
-  expect(render(CARDS.reply_draft)).not.toContain('以后同类自动');
-  const locked = render({ ...CARDS.triage_issue, releasable: false });
-  expect(locked).not.toContain('以后同类自动');
-  expect(locked).not.toContain('SCOPE');
-  for (const text of ['批准', '驳回']) expect(locked).toContain(text);
+test('cards never carry an approve-always button or scope select; that comes from the autonomy suggestion card', () => {
+  for (const inbox of [CARDS.reply_draft, CARDS.reminder, CARDS.triage_issue]) {
+    const html = render(inbox);
+    expect(html).not.toContain('以后同类自动');
+    expect(html).not.toContain('SCOPE');
+  }
 });
 
-test('releasable reminder and triage issue show approve-always with a scope select (default chat)', () => {
-  for (const inbox of [CARDS.reminder, CARDS.triage_issue]) {
+test('reminder and triage issue: approve / handled / danger reject; reject reasons stay hidden until asked', () => {
+  const reminder = render(CARDS.reminder);
+  for (const text of ['批准', '已处理', '驳回']) expect(reminder).toContain(text);
+  expect(reminder).toMatch(/<button[^>]*class="btn btn-secondary btn-danger"[^>]*data-action="reject"/);
+  expect(reminder).not.toContain('REJECT REASON');
+  const issue = render(CARDS.triage_issue);
+  for (const text of ['批准', '编辑', '已处理', '驳回', '建为 triage，不入队']) expect(issue).toContain(text);
+  expect(issue).not.toContain('选项目并创建');
+});
+
+test('a triage issue without a confirmed project cannot be approved as-is: pick a project and create instead', () => {
+  for (const inbox of [{ ...CARDS.triage_issue, project_id: '' }, { ...CARDS.triage_issue, project_confirmation_required: true }]) {
     const html = render(inbox);
-    for (const text of ['批准', '批准，以后同类自动', '驳回', 'SCOPE', '本会话', '这个人', '整个来源']) expect(html).toContain(text);
-    expect(html).toMatch(/<option value="chat" selected="">本会话<\/option>/);
+    expect(html).toContain('选项目并创建');
+    expect(html).not.toContain('data-action="approve"');
   }
-  expect(render(CARDS.triage_issue)).toContain('建为 triage，不入队');
 });
 
 test('todo shows title and due date with complete / ignore; suggestion shows accept / decline', () => {

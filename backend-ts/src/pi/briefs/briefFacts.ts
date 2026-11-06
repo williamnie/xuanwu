@@ -235,7 +235,7 @@ export function formatFacts(facts: BriefFacts): string {
   const sections: string[] = [`${title}（事实清单）`];
   if (facts.pending.length > 0) {
     sections.push([`等你决定（${facts.pending.length}）：`, ...facts.pending.map((item) => `#${item.short_no} ${item.summary}`),
-      facts.commands_enabled === false ? "请到玄武网页的待你处理查看和决定。" : "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。"].join("\n"));
+      facts.commands_enabled === false ? "请到玄武网页的待你处理查看和决定。" : "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。"].join("\n"));
   }
   if (facts.notices.length > 0) sections.push([`Pi 找过你（${facts.notices.length}）：`, ...facts.notices.map((item) => `- ${item.urgent ? "[紧急] " : ""}${item.text}`)].join("\n"));
   if (facts.auto_done.length > 0) sections.push([`自动做了（${facts.auto_done.length}）：`, ...facts.auto_done.map((item) => `- ${item.summary}`)].join("\n"));

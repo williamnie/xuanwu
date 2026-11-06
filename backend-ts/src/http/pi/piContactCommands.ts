@@ -64,6 +64,10 @@ export async function handleContactCommand(context: ContactCommandContext, input
     return finish(db, actor, command, ref, "already_resolved", `#${command.shortNo} 已处理${summary ? `：${summary}` : ""}。`);
   }
   try {
+    if (command.handled) {
+      await decide(context, pending, "handled", actor);
+      return finish(db, actor, command, ref, "handled", `好的，#${command.shortNo} 记为你已处理：${pending.summary}`);
+    }
     if (!command.approve) {
       await decide(context, pending, "reject", actor);
       return finish(db, actor, command, ref, "rejected", `已驳回 #${command.shortNo}：${pending.summary}`);
@@ -104,8 +108,15 @@ function releasable(type: string, status: unknown): boolean {
   return type !== "issue.create" || (cleanString(status) || "triage") === "triage";
 }
 
-async function decide(context: ContactCommandContext, pending: PendingDecision, action: "approve" | "approve_always" | "reject", actor: string): Promise<unknown> {
+async function decide(
+  context: ContactCommandContext, pending: PendingDecision, action: "approve" | "approve_always" | "reject" | "handled", actor: string
+): Promise<unknown> {
   const body = { actor, reason: `联系我渠道指令：${action}` };
+  // 「已处理」只对提案有意义（PI 动作没有"已办"）：PI 动作按驳回处理以免误执行。
+  if (action === "handled") {
+    if (pending.kind === "proposal") return await resolveProposalDecision(context, pending.id, "reject", { ...body, reason_code: "handled" });
+    return await resolveInternalActionDecision(context, pending.id, "reject", body);
+  }
   if (pending.kind === "proposal") {
     return await resolveProposalDecision(context, pending.id, action === "reject" ? "reject" : "approve", {
       ...body, ...(action === "approve_always" ? { decision: "approve_always", scope_kind: "chat" } : {})
@@ -129,7 +140,7 @@ function finish(
     action_id: ref ? `contact_command:${ref}` : `contact_command:#${command.shortNo}`,
     actor,
     event_type: "contact.command",
-    decision: command.approve ? (command.always ? "approve_always" : "approve") : "reject",
+    decision: command.handled ? "handled" : command.approve ? (command.always ? "approve_always" : "approve") : "reject",
     reason: outcome,
     payload_json: JSON.stringify({
       schema_version: "xw.contact.v1", short_no: command.shortNo, action_ref: ref, outcome, always_requested: command.always

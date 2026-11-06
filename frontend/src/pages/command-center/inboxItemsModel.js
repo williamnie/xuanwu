@@ -2,12 +2,25 @@ import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 // TD-5 第 3 节：待我处理里的 Inbox 事项（回复草稿、待办、提醒、triage issue、放开提示）。
 // 纯函数：卡片文案、状态点、操作列表与提交结果判定；组件只做渲染。
 
-/** "批准，以后同类自动"的范围（TD-3 第 6 节，默认会话级）。 */
-export const AUTONOMY_SCOPE_OPTIONS = [
-  ['chat', '本会话'],
-  ['person', '这个人'],
-  ['source', '整个来源'],
+/**
+ * 驳回要说原因：原因会写成分拣标注（以后评测 / 微调用），并让 Pi 少提这一类。
+ * 「已处理」「编辑后创建」不是驳回，不在这里。
+ */
+export const REJECT_REASONS = [
+  { code: 'ignore', label: '这类消息不用管' },
+  { code: 'todo', label: '记成待办就行，不用建任务' },
+  { code: 'other', label: '其他原因' },
 ];
+export const REJECT_NOTE_MAX_LENGTH = 200;
+
+/** 驳回原因校验：必须选一项；选「其他」时要写一句。返回错误文案或空串。 */
+export function rejectReasonError(code, note) {
+  if (!REJECT_REASONS.some(reason => reason.code === code)) return '请选一个驳回原因';
+  const text = String(note ?? '').trim();
+  if (code === 'other' && text === '') return '选「其他原因」时请写一句';
+  if (text.length > REJECT_NOTE_MAX_LENGTH) return `原因不能超过 ${REJECT_NOTE_MAX_LENGTH} 字`;
+  return '';
+}
 
 const KIND_VIEWS = {
   reply_draft: { label: 'REPLY DRAFT', tone: 'warning' },
@@ -31,18 +44,48 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
         { id: 'create_issue', label: '创建 Issue' }, { id: 'create_cron', label: '创建定时任务' },
         { id: 'complete', label: '完成' }, { id: 'dismiss', label: '忽略' },
       ];
+    // 提醒 / triage issue：批准、已处理（你自己办了，不算驳回）、驳回（要选原因）。
+    // "以后同类自动"不放在卡上：连续批准后会单独出一张放开提示。
     case 'reminder':
+      return [{ id: 'approve', label: '批准' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
     case 'triage_issue':
-      return [
-        { id: 'approve', label: '批准' },
-        ...(inbox.releasable === true ? [{ id: 'approve_always', label: '批准，以后同类自动' }] : []),
-        { id: 'reject', label: '驳回' },
-      ];
+      return issueProjectReady(inbox)
+        ? [
+          { id: 'approve', label: '批准' }, { id: 'edit_issue', label: '编辑' },
+          { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true },
+        ]
+        : [{ id: 'edit_issue', label: '选项目并创建' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
     case 'autonomy_suggestion':
       return [{ id: 'accept', label: '以后自动' }, { id: 'decline', label: '不用了' }];
     default:
       return [];
   }
+}
+
+/** 项目已定且不需要确认时，才能直接批准；否则先选项目。 */
+export function issueProjectReady(inbox) {
+  return Boolean(inbox?.project_id) && inbox?.project_confirmation_required !== true;
+}
+
+/**
+ * 从 triage issue 卡片"编辑 / 选项目并创建"打开新建任务：预填标题、正文、项目，默认勾上"创建后入队"（直接开始）。
+ * `source` 让保存后关掉原提案（记为改了再建，不算驳回）。
+ */
+export function inboxIssueDraft(inbox) {
+  const origin = [inbox.chat?.source, inbox.chat?.label].filter(Boolean).join(' · ');
+  const body = [...new Set([inbox.body, inbox.summary !== inbox.title ? inbox.summary : ''].filter(Boolean))];
+  return {
+    id: `proposal-${inbox.proposal_id}`,
+    title: inbox.title || inbox.summary || '',
+    goal: [...body, origin ? `来源：${origin}` : ''].filter(Boolean).join('\n\n') || inbox.title || '',
+    project_id: inbox.project_id || '',
+    status: 'todo',
+  };
+}
+
+/** 新建任务弹窗的预填：triage issue 走 inboxIssueDraft，待办走 inboxTodoDraft。 */
+export function inboxCreateDraft(inbox) {
+  return inbox?.kind === 'triage_issue' ? inboxIssueDraft(inbox) : inboxTodoDraft(inbox);
 }
 
 export function inboxTodoDraft(inbox) {
@@ -115,8 +158,8 @@ export function inboxActionSuccess(kind, action) {
     complete: '已完成',
     dismiss: '已忽略',
     approve: kind === 'reminder' ? '已建提醒' : '已建 triage issue',
-    approve_always: '已批准，以后同类自动',
-    reject: '已驳回',
+    handled: '好的，记为你已处理',
+    reject: '已驳回，原因已记下',
     accept: '以后同类自动执行',
     decline: '好的，继续问你',
   })[action] || '已处理';

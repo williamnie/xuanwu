@@ -46,6 +46,15 @@ export function getInboxDecision(db: RunnerDatabase, id: number): InboxDecisionR
   return row ? mapInboxDecision(row) : null;
 }
 
+/** 产生某个提案的结论（最新一条）。 */
+export function getInboxDecisionByProposal(db: RunnerDatabase, proposalId: string): InboxDecisionRecord | null {
+  if (proposalId === "") return null;
+  const row = db.sqlite.query<Record<string, unknown>, [string]>(
+    "select * from inbox_decisions where proposal_id=? order by id desc limit 1"
+  ).get(proposalId);
+  return row ? mapInboxDecision(row) : null;
+}
+
 /** 按会话新到旧列出结论（走 idx_inbox_decisions_chat）。 */
 export function listInboxDecisions(db: RunnerDatabase, inboxChatId: number, limit = 100): InboxDecisionRecord[] {
   return db.sqlite.query<Record<string, unknown>, [number, number]>(

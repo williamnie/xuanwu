@@ -134,7 +134,7 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
     const f = await setup();
     const path = "/api/pi/inbox/triage-settings";
     for (const enabled of [true, false]) {
-      expect((await call(f, path, { method: "PUT", body: JSON.stringify({ enabled }) })).body).toEqual({ enabled });
+      expect((await call(f, path, { method: "PUT", body: JSON.stringify({ enabled }) })).body).toMatchObject({ enabled });
       expect((await call(f, path)).body).toEqual({ enabled });
     }
     expect((await call(f, path, { method: "PUT", body: '{"enabled":"true"}' })).status).toBe(400);

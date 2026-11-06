@@ -31,6 +31,8 @@ export type BriefRecord = {
   body: string;
   generated_by: "model" | "facts_only";
   delivery_status: string;
+  /** 用户在待我处理点了"已读"的时间，空串为未读 */
+  read_at: string;
   created_at: string;
 };
 
@@ -138,7 +140,7 @@ export function buildBriefPrompt(facts: BriefFacts): string {
     "要求：几段自然的人话，适合手机阅读；最重要的事放前面；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
     facts.commands_enabled === false
       ? "「等你决定」里的每一项必须原样保留 #编号；用户尚未绑定文本审批身份，末尾只提示到玄武网页待你处理，不得提示回复批准。"
-      : "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。",
+      : "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。",
     "清单为空时直接说这段时间没有新的事。只输出正文，不要标题以外的格式说明。",
     formatUntrustedContent(facts, "tool_output")
   ].join("\n\n");
@@ -228,6 +230,12 @@ export function getBrief(db: RunnerDatabase, id: number): BriefRecord | null {
   return row ? mapBrief(row) : null;
 }
 
+/** 标记已读；已读过的保留第一次的时间。 */
+export function markBriefRead(db: RunnerDatabase, id: number, now = new Date()): BriefRecord | null {
+  db.sqlite.run("update pi_briefs set read_at=? where id=? and read_at=''", [now.toISOString(), id]);
+  return getBrief(db, id);
+}
+
 export function lastBrief(db: RunnerDatabase, kind: BriefKind): BriefRecord | null {
   const row = db.sqlite.query<Record<string, unknown>, [string]>(
     "select * from pi_briefs where kind=? order by created_at desc, id desc limit 1"
@@ -261,6 +269,7 @@ function mapBrief(row: Record<string, unknown>): BriefRecord {
     body: String(row.body ?? ""),
     generated_by: String(row.generated_by) === "model" ? "model" : "facts_only",
     delivery_status: String(row.delivery_status ?? ""),
+    read_at: String(row.read_at ?? ""),
     created_at: String(row.created_at ?? "")
   };
 }

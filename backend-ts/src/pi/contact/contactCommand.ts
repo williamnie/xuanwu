@@ -3,13 +3,20 @@
  * 否则当普通对话交给 Pi。指令只在联系我会话里、只对已认证的用户本人生效（执行见 http/pi/piContactCommands.ts）。
  */
 
-export type ContactCommand = { approve: boolean; shortNo: number; always: boolean };
+/** `handled`：「已处理 12」——你自己办完了，关掉这件，不算驳回。 */
+export type ContactCommand = { approve: boolean; shortNo: number; always: boolean; handled?: true };
 
 const COMMAND = /^\s*(批准|同意|通过|可以|ok|驳回|拒绝|不行|不要)\s*#?(\d+)\s*(以后(同类)?(都)?自动)?\s*$/i;
 const REJECT_WORDS = ["驳回", "拒绝", "不行", "不要"];
+const HANDLED = /^\s*(已处理|处理了|做完了|已完成|搞定了?)\s*#?(\d+)\s*$/;
 
-/** 「批准 12」「同意 #12 以后自动」「驳回 12」「ok 12」。认不出返回 null。 */
+/** 「批准 12」「同意 #12 以后自动」「驳回 12」「ok 12」「已处理 12」。认不出返回 null。 */
 export function parseContactCommand(text: string): ContactCommand | null {
+  const handled = HANDLED.exec(text);
+  if (handled !== null) {
+    const shortNo = Number(handled[2]);
+    return Number.isSafeInteger(shortNo) && shortNo > 0 ? { approve: false, shortNo, always: false, handled: true } : null;
+  }
   const match = COMMAND.exec(text);
   if (match === null) return null;
   const shortNo = Number(match[2]);

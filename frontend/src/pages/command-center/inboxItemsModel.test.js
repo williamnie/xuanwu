@@ -1,21 +1,44 @@
 import { expect, test } from 'bun:test';
-import { inboxActionSuccess, inboxCardActions, inboxCardView, inboxTodoDraft, proposalExecutionError, replyDraftError } from './inboxItemsModel.js';
+import {
+  inboxActionSuccess, inboxCardActions, inboxCardView, inboxCreateDraft, inboxIssueDraft, inboxTodoDraft, proposalExecutionError,
+  rejectReasonError, replyDraftError,
+} from './inboxItemsModel.js';
 
 // TD-5 第 3 节：Inbox 事项卡的纯函数模型。全部为构造数据。
 const ids = inbox => inboxCardActions(inbox).map(action => action.id);
 
-test('actions per card kind; approve-always only when the action is releasable', () => {
+test('actions per card kind; no approve-always on cards', () => {
   expect(ids({ kind: 'reply_draft' })).toEqual(['send', 'edit', 'discard']);
   expect(ids({ kind: 'todo' })).toEqual(['create_issue', 'create_cron', 'complete', 'dismiss']);
-  expect(ids({ kind: 'reminder', releasable: true })).toEqual(['approve', 'approve_always', 'reject']);
-  expect(ids({ kind: 'triage_issue', releasable: false })).toEqual(['approve', 'reject']);
-  expect(ids({ kind: 'reminder' })).toEqual(['approve', 'reject']);
+  expect(ids({ kind: 'reminder', releasable: true })).toEqual(['approve', 'handled', 'reject']);
+  expect(ids({ kind: 'triage_issue', project_id: 'demo', releasable: true })).toEqual(['approve', 'edit_issue', 'handled', 'reject']);
+  expect(ids({ kind: 'triage_issue', project_id: '' })).toEqual(['edit_issue', 'handled', 'reject']);
+  expect(ids({ kind: 'triage_issue', project_id: 'demo', project_confirmation_required: true })).toEqual(['edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'autonomy_suggestion' })).toEqual(['accept', 'decline']);
   expect(ids({ kind: 'unknown' })).toEqual([]);
+  expect(inboxCardActions({ kind: 'triage_issue' }).find(action => action.id === 'edit_issue').label).toBe('选项目并创建');
+  expect(inboxCardActions({ kind: 'reminder' }).find(action => action.id === 'reject').danger).toBe(true);
 });
 
-test('reply drafts never offer approve-always even if a payload claims releasable', () => {
-  expect(ids({ kind: 'reply_draft', releasable: true })).not.toContain('approve_always');
+test('reject needs a reason; other needs a sentence', () => {
+  expect(rejectReasonError('', '')).toBe('请选一个驳回原因');
+  expect(rejectReasonError('handled', '')).toBe('请选一个驳回原因');
+  expect(rejectReasonError('ignore', '')).toBe('');
+  expect(rejectReasonError('other', '  ')).toBe('选「其他原因」时请写一句');
+  expect(rejectReasonError('other', '在开玩笑')).toBe('');
+  expect(rejectReasonError('todo', '字'.repeat(201))).toBe('原因不能超过 200 字');
+});
+
+test('editing a triage issue prefills title, body, project and enqueues by default', () => {
+  const inbox = {
+    kind: 'triage_issue', proposal_id: 'p-3', title: '导出按钮没反应', summary: '导出按钮没反应', body: '用户说点了没反应',
+    project_id: 'demo', chat: { source: 'demo-im', label: '演示会话' },
+  };
+  expect(inboxIssueDraft(inbox)).toEqual({
+    id: 'proposal-p-3', title: '导出按钮没反应', goal: '用户说点了没反应\n\n来源：demo-im · 演示会话', project_id: 'demo', status: 'todo',
+  });
+  expect(inboxCreateDraft(inbox)).toEqual(inboxIssueDraft(inbox));
+  expect(inboxCreateDraft({ kind: 'todo', attention_item_id: 1, title: '交周报' }).id).toBe('todo-1');
 });
 
 test('send is the only action that asks for confirmation; edit toggles its label', () => {

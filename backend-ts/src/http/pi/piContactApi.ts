@@ -6,12 +6,13 @@
  * | GET/PUT | /api/pi/schedule         | 用户作息 |
  * | GET     | /api/pi/briefs           | 简报列表（最近在前，`?limit=`） |
  * | POST    | /api/pi/briefs           | 手动生成并发送一份简报（kind = manual） |
+ * | POST    | /api/pi/briefs/:id/read  | 标记已读（待我处理里收成一行） |
  *
  * 写操作只接受用户（托管执行者 403），并记审计。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { createBrief, listBriefs, type BriefWriter } from "../../pi/briefs/briefs.ts";
+import { createBrief, listBriefs, markBriefRead, type BriefWriter } from "../../pi/briefs/briefs.ts";
 import { sendContactMessage } from "../../pi/contact/contactDelivery.ts";
 import { beginContactBinding } from "../../pi/contact/contactBinding.ts";
 import { ContactSettingsError, readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
@@ -32,6 +33,17 @@ export function registerPiContactRoutes(router: Router, context: PiContactRouteC
   router.put("/api/pi/schedule", (request) => putSchedule(context.database, request));
   router.get("/api/pi/briefs", (request) => json({ briefs: listBriefs(context.database, Number(new URL(request.url).searchParams.get("limit") ?? 20)) }));
   router.post("/api/pi/briefs", (request) => postBrief(context, request));
+  router.post("/api/pi/briefs/:id/read", (request) => postBriefRead(context.database, request));
+}
+
+function postBriefRead(db: RunnerDatabase, request: Request): Response {
+  requireAutonomyUser(request);
+  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
+  const id = Number(parts[parts.indexOf("briefs") + 1]);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "brief id 无效");
+  const brief = markBriefRead(db, id);
+  if (!brief) throw new HttpError(404, "brief not found");
+  return json({ brief });
 }
 
 async function putContactSettings(db: RunnerDatabase, request: Request): Promise<Response> {

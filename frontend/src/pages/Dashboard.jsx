@@ -3,7 +3,8 @@ import { AlertTriangle, Plus } from 'lucide-react';
 import RuntimeHealthStrip from '../components/RuntimeHealthStrip';
 import HomeProgress from './command-center/HomeProgress.jsx';
 import { AUTOMATION_DRAFT_INTENT, setNavigationIntent } from './navigationIntent.js';
-import { inboxTodoDraft } from './command-center/inboxItemsModel.js';
+import { inboxCreateDraft, inboxTodoDraft } from './command-center/inboxItemsModel.js';
+import { closeInboxSourceAfterCreate } from './command-center/inboxCreateSource.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
 import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
@@ -25,6 +26,8 @@ export default function Dashboard({ navigateTo }) {
   const refreshData = useDataStore(selectRefreshData);
   const workSummary = useDataStore(selectWorkSummary);
   const [taskDraft, setTaskDraft] = useState(null);
+  // 从待我处理的卡片打开新建任务时记下来源，保存后把原卡关掉（待办记完成，triage issue 记为改了再建）。
+  const [taskSource, setTaskSource] = useState(null);
 
   const counts = workSummary?.counts || {};
   const activeLoops = projects.filter(p => p.loop_status === 'running' || p.auto_run === 1).length;
@@ -55,7 +58,7 @@ export default function Dashboard({ navigateTo }) {
 
         <TaskRequestsSection
           navigateTo={navigateTo}
-          onCreate={inbox => setTaskDraft(inbox ? inboxTodoDraft(inbox) : {})}
+          onCreate={inbox => { setTaskSource(inbox || null); setTaskDraft(inbox ? inboxCreateDraft(inbox) : {}); }}
           onCreateCron={inbox => {
             setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(inbox));
             navigateTo('automations');
@@ -68,9 +71,11 @@ export default function Dashboard({ navigateTo }) {
         <WorkEditorDialog
           mode="create"
           initialDraft={taskDraft}
-          onClose={() => setTaskDraft(null)}
-          onSaved={(work) => {
+          onClose={() => { setTaskDraft(null); setTaskSource(null); }}
+          onSaved={async (work) => {
             setTaskDraft(null);
+            setTaskSource(null);
+            await closeInboxSourceAfterCreate(taskSource, work);
             refreshData(['workSummary']);
             if (work?.id) navigateTo('tasks', work.id);
           }}

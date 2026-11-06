@@ -51,6 +51,11 @@ test('new task project comes from context, then last used, then the first projec
   assert.equal(editorDraft(null, projects, { initialProject: 'gone', lastProject: 'gone' }).project_id, 'a');
   assert.equal(editorDraft({ owner: { project_id: 'b' } }, projects, { initialProject: 'c' }).project_id, 'b');
   assert.equal(editorDraft(null, projects).status, 'triage');
+  // 来自 Inbox 的预填：带项目与"创建后入队"；项目不存在时回落到上次 / 第一个。
+  assert.deepEqual(
+    [editorDraft({ project_id: 'b', status: 'todo' }, projects, { lastProject: 'c' })].map(d => [d.project_id, d.status])[0], ['b', 'todo'],
+  );
+  assert.equal(editorDraft({ project_id: 'gone' }, projects, { lastProject: 'c' }).project_id, 'c');
 });
 
 test('execution preview is one plain sentence instead of internal routing labels', () => {

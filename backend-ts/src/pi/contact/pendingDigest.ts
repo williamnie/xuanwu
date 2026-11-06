@@ -13,7 +13,7 @@ import { claimedNotificationSubjects, failedNotificationGeneration } from "../..
 
 export const PENDING_DIGEST_DEBOUNCE_MS = 30_000;
 export const PENDING_DIGEST_MAX_ITEMS = 10;
-export const COMMAND_HINT = "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。";
+export const COMMAND_HINT = "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。";
 
 export type PendingDigestResult = {
   status: "skipped" | "debounced" | ContactMessageResult["status"];

@@ -8,12 +8,17 @@ export const inboxItemsApi = {
   // 回复草稿：发送 / 改了再发（content 为最终正文）；丢弃 = 驳回提案。
   sendReply: (proposalId, content) => post(`/api/pi/inbox/proposals/${encodeURIComponent(proposalId)}/send`, { content }),
   discard: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason: 'user discarded inbox reply draft' }),
-  // 提醒 / triage issue：批准一次、批准且以后同类自动（scope_kind：chat / person / source）、驳回。
+  // 提醒 / triage issue：批准一次；批准且以后同类自动（scope_kind：chat / person / source）留给放开提示与指令用。
   approve: (proposalId, { always = false, scopeKind = 'chat' } = {}) => post(
     `${proposalPath(proposalId)}/approve`,
     always ? { decision: 'approve_always', scope_kind: scopeKind } : {},
   ),
-  reject: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason: 'user rejected inbox proposal' }),
+  // 驳回 / 已处理 / 改了再建都走 reject，靠 reason_code 区分：handled、edited 不算驳回；ignore、todo、other 写成分拣标注。
+  reject: (proposalId, { reasonCode, note = '' }) => post(`${proposalPath(proposalId)}/reject`, { reason_code: reasonCode, note }),
+  markHandled: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason_code: 'handled' }),
+  closeAsEdited: (proposalId, { projectId, workId }) => post(
+    `${proposalPath(proposalId)}/reject`, { reason_code: 'edited', project_id: projectId, work_id: workId },
+  ),
   completeTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/complete`),
   dismissTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/dismiss`),
   // 放开提示：以后自动 / 不用了。

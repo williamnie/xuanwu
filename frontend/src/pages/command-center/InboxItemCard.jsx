@@ -1,38 +1,43 @@
 import { useState } from 'react';
-import { CalendarClock, Check, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCheck, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
-  AUTONOMY_SCOPE_OPTIONS, inboxActionSuccess, inboxCardActions, inboxCardView, proposalExecutionError, replyDraftError,
+  inboxActionSuccess, inboxCardActions, inboxCardView, proposalExecutionError, REJECT_NOTE_MAX_LENGTH, REJECT_REASONS,
+  rejectReasonError, replyDraftError,
 } from './inboxItemsModel.js';
 import './InboxItemCard.css';
 
 const ACTION_ICONS = {
   create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
-  approve: Check, approve_always: ShieldCheck, reject: X, accept: ShieldCheck, decline: X,
+  approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
-// 卡片操作统一 secondary；"发送"二次确认；锁定为问的动作不显示"批准，以后同类自动"。
+// 卡片操作统一 secondary；"发送"二次确认；"驳回"用 danger 并要选原因（会写成分拣标注、让 Pi 少提这一类）。
 export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHandled, failure }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(inbox?.draft || '');
   const [confirming, setConfirming] = useState(false);
-  const [scopeKind, setScopeKind] = useState('chat');
+  const [rejecting, setRejecting] = useState(false);
+  const [rejectCode, setRejectCode] = useState('');
+  const [rejectNote, setRejectNote] = useState('');
   const [busy, setBusy] = useState('');
   const view = inboxCardView(inbox);
   const actions = inboxCardActions(inbox, { editing });
   const draftError = inbox?.kind === 'reply_draft' ? replyDraftError(text) : '';
+  const rejectError = rejecting ? rejectReasonError(rejectCode, rejectNote) : '';
 
   const run = async action => {
     if (busy) return;
     setBusy(action);
     try {
-      const result = await submit(inbox, action, { text, scopeKind });
+      const result = await submit(inbox, action, { text, rejectCode, rejectNote: rejectNote.trim() });
       const executionError = proposalExecutionError(result);
       if (executionError) message.error(executionError);
       else message.success(inboxActionSuccess(inbox.kind, action));
       setConfirming(false);
+      setRejecting(false);
       await onHandled?.();
     } catch (error) {
       const handled = failure ? failure(error) : { message: error?.message || '操作失败', invalidated: false };
@@ -44,7 +49,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
   };
 
   const select = action => {
-    if (action.id === 'create_issue') {
+    if (action.id === 'create_issue' || action.id === 'edit_issue') {
       onCreateIssue(inbox);
       return;
     }
@@ -57,6 +62,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
       setEditing(value => !value);
       return;
     }
+    if (action.id === 'reject') { setRejecting(value => !value); return; }
     if (action.confirm) { setConfirming(true); return; }
     void run(action.id);
   };
@@ -84,13 +90,40 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
           </label>
         ) : null}
         {view.detail ? <div className="detail">{view.detail}</div> : null}
-        {actions.some(action => action.id === 'approve_always') ? (
-          <label className="inbox-item-scope">
-            <span className="ds-mono-label">SCOPE</span>
-            <select aria-label="以后同类自动的范围" className="form-control" disabled={Boolean(busy)} onChange={event => setScopeKind(event.target.value)} value={scopeKind}>
-              {AUTONOMY_SCOPE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
+        {rejecting ? (
+          <fieldset className="inbox-item-reject" aria-describedby={`inbox-reject-hint-${inbox.proposal_id}`}>
+            <legend className="ds-mono-label">REJECT REASON</legend>
+            <small className="inbox-item-reject-hint" id={`inbox-reject-hint-${inbox.proposal_id}`}>驳回会让 Pi 少提这一类；原因会记下来，用来改进判断。只是你已经做完了，请点「已处理」。</small>
+            {REJECT_REASONS.map(reason => (
+              <label className="inbox-item-reject-option" key={reason.code}>
+                <input
+                  checked={rejectCode === reason.code}
+                  disabled={Boolean(busy)}
+                  name={`inbox-reject-${inbox.proposal_id}`}
+                  onChange={() => setRejectCode(reason.code)}
+                  type="radio"
+                  value={reason.code}
+                />
+                <span>{reason.label}</span>
+              </label>
+            ))}
+            <input
+              aria-label="驳回原因补充"
+              className="form-control"
+              disabled={Boolean(busy)}
+              maxLength={REJECT_NOTE_MAX_LENGTH}
+              onChange={event => setRejectNote(event.target.value)}
+              placeholder={rejectCode === 'other' ? '写一句原因（必填）' : '补充一句（可选）'}
+              value={rejectNote}
+            />
+            {rejectCode && rejectError ? <small className="inbox-item-error">{rejectError}</small> : null}
+            <div>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setRejecting(false)} type="button">取消</button>
+              <button className="btn btn-secondary btn-danger" disabled={Boolean(busy) || Boolean(rejectError)} onClick={() => run('reject')} type="button">
+                <X size={13} />{busy === 'reject' ? '处理中…' : '确认驳回'}
+              </button>
+            </div>
+          </fieldset>
         ) : null}
         {confirming ? (
           <div aria-labelledby={`inbox-send-confirm-${inbox.proposal_id}`} className="inbox-item-confirm" role="alertdialog">
@@ -109,14 +142,15 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
           const Icon = ACTION_ICONS[action.id];
           return (
             <button
-              className="btn btn-secondary"
+              aria-expanded={action.id === 'reject' ? rejecting : undefined}
+              className={action.danger ? 'btn btn-secondary btn-danger' : 'btn btn-secondary'}
               data-action={action.id}
               disabled={Boolean(busy) || (action.id === 'send' && Boolean(draftError))}
               key={action.id}
               onClick={() => select(action)}
               type="button"
             >
-              {Icon ? <Icon size={13} /> : null}{busy === action.id ? '处理中…' : action.label}
+              {Icon ? <Icon size={13} /> : null}{busy === action.id && action.id !== 'reject' ? '处理中…' : action.label}
             </button>
           );
         })}
@@ -125,13 +159,13 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
   );
 }
 
-function submit(inbox, action, { text, scopeKind }) {
+function submit(inbox, action, { text, rejectCode, rejectNote }) {
   switch (action) {
     case 'send': return inboxItemsApi.sendReply(inbox.proposal_id, text.trim());
     case 'discard': return inboxItemsApi.discard(inbox.proposal_id);
     case 'approve': return inboxItemsApi.approve(inbox.proposal_id);
-    case 'approve_always': return inboxItemsApi.approve(inbox.proposal_id, { always: true, scopeKind });
-    case 'reject': return inboxItemsApi.reject(inbox.proposal_id);
+    case 'handled': return inboxItemsApi.markHandled(inbox.proposal_id);
+    case 'reject': return inboxItemsApi.reject(inbox.proposal_id, { reasonCode: rejectCode, note: rejectNote });
     case 'complete': return inboxItemsApi.completeTodo(inbox.attention_item_id);
     case 'dismiss': return inboxItemsApi.dismissTodo(inbox.attention_item_id);
     case 'accept': return inboxItemsApi.respondSuggestion(inbox.rule_id, true);

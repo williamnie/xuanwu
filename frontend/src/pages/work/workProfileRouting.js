@@ -3,13 +3,15 @@ export const LAST_TASK_PROJECT_KEY = 'xuanwu-last-task-project';
 // 新建时项目取：打开时的上下文项目 → 上次使用的项目 → 第一个项目；编辑时始终沿用任务原项目。
 export function editorDraft(work, projects, { initialProject = '', lastProject = '' } = {}) {
   const known = id => Boolean(id) && projects.some(project => project.id === id);
+  // 新建时的预填（如来自 Inbox 的 triage issue）可以带 project_id 与 status: 'todo'（创建后入队）。
   const projectId = work?.owner?.project_id
+    || (known(work?.project_id) ? work.project_id : '')
     || (known(initialProject) ? initialProject : known(lastProject) ? lastProject : projects[0]?.id || '');
   return {
     agent_profile_id: work?.agent_profile_id || '',
     goal: work?.goal || '',
     project_id: projectId,
-    status: 'triage',
+    status: work?.status === 'todo' ? 'todo' : 'triage',
     title: work?.title || '',
   };
 }

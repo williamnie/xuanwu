@@ -118,6 +118,6 @@ export function heldSummary(db: RunnerDatabase, intents: PiNotificationIntent[],
   const sections: string[] = [];
   if (notices.length) sections.push([`下班期间 Pi 找过你 ${notices.length} 次：`, ...notices.map(intent => `- ${cleanString(payloadOf(intent).content)}`)].join("\n"));
   if (pending.length) sections.push([`有 ${pending.length} 件事等你决定：`, "", ...pending.flatMap(item => [item.line, ""]),
-    readContactSettings(db).user_id ? "回复「批准 编号」「驳回 编号」，或「批准 编号 以后自动」。" : "请到网页待我处理确认；绑定本人后可在这里回复批准编号。"].join("\n").trim());
+    readContactSettings(db).user_id ? "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。" : "请到网页待我处理确认；绑定本人后可在这里回复批准编号。"].join("\n").trim());
   return { text: sections.length ? [`下班期间攒下的：`, ...sections].join("\n\n") : "", covered, subjects };
 }

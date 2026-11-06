@@ -68,6 +68,17 @@ describe("text commands (3.4)", () => {
     ]);
   });
 
+  test("已处理 closes the proposal without counting a rejection", async () => {
+    const f = await setup();
+    configure(f);
+    const { shortNo, proposal } = await numbered(f, { summary: "交周报提醒" });
+    expect(await handleContactCommand(context(f), fromOwner(`已处理 ${shortNo}`)))
+      .toEqual({ handled: true, reply: `好的，#${shortNo} 记为你已处理：建提醒：交周报提醒` });
+    expect(getActionProposal(f.db, proposal.id)).toMatchObject({ status: "rejected", decision_reason: "user_handled" });
+    expect(audits(f.db, "inbox.autonomy_rule_changed")).toHaveLength(0);
+    expect(audits(f.db, "contact.command").map((event) => [event.decision, event.reason])).toEqual([["handled", "handled"]]);
+  });
+
   test("以后自动 writes a chat-scoped auto rule through TD-3 approve_always", async () => {
     const f = await setup();
     configure(f);
@@ -219,5 +230,13 @@ describe("HTTP (7)", () => {
     expect(brief.body.brief).toMatchObject({ kind: "manual", generated_by: "facts_only", delivery_status: "queued" });
     const list = await f.call("/api/pi/briefs");
     expect(list.body.briefs.map((item: { id: number }) => item.id)).toEqual([brief.body.brief.id]);
+    expect(list.body.briefs[0].read_at).toBe("");
+    const read = await f.call(`/api/pi/briefs/${brief.body.brief.id}/read`, { method: "POST" });
+    expect(read.status).toBe(200);
+    expect(read.body.brief.read_at).not.toBe("");
+    // 再点一次保留第一次的时间。
+    expect((await f.call(`/api/pi/briefs/${brief.body.brief.id}/read`, { method: "POST" })).body.brief.read_at).toBe(read.body.brief.read_at);
+    expect((await f.call("/api/pi/briefs/999/read", { method: "POST" })).status).toBe(404);
+    expect((await f.call(`/api/pi/briefs/${brief.body.brief.id}/read`, { method: "POST", headers: MANAGED })).status).toBe(403);
   });
 });

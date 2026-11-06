@@ -13,7 +13,9 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
+import { archiveInboxBacklogBefore, requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
+import { zonedDayStart } from "../../pi/actions/inboxAutonomySettings.ts";
+import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
 import {
   getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatProjectBinding, setInboxChatTier,
   type InboxChatRecord, type InboxChatSummary
@@ -167,14 +169,19 @@ async function putTriageSettings(context: PiInboxApiContext, request: Request): 
   const actor = requireUser(request);
   const { enabled } = await objectBody(request);
   if (typeof enabled !== "boolean") throw new HttpError(400, "enabled 必须是布尔值");
-  const changed = context.database.transaction(() => {
-    if (autoTriageEnabled(context.database) === enabled) return false;
-    setAutoTriageEnabled(context.database, enabled, clock(context));
-    audit(context.database, actor, "inbox.triage_settings_updated", "inbox.enabled", { enabled }, request);
-    return true;
+  const now = clock(context);
+  const result = context.database.transaction(() => {
+    if (autoTriageEnabled(context.database) === enabled) return { changed: false, archived: 0 };
+    setAutoTriageEnabled(context.database, enabled, now);
+    // 手动切到自动：今天之前积压的消息只当历史，不再补分拣。
+    const archived = enabled
+      ? archiveInboxBacklogBefore(context.database, zonedDayStart(now, readUserTimeZone(context.database).time_zone).toISOString(), now)
+      : 0;
+    audit(context.database, actor, "inbox.triage_settings_updated", "inbox.enabled", { enabled, archived_chats: archived }, request);
+    return { changed: true, archived };
   }).immediate();
-  if (changed) context.bus?.publish({ type: "inbox.triage_settings_updated", payload: JSON.stringify({ enabled }) });
-  return json({ enabled });
+  if (result.changed) context.bus?.publish({ type: "inbox.triage_settings_updated", payload: JSON.stringify({ enabled }) });
+  return json(enabled && result.changed ? { enabled, archived_chats: result.archived } : { enabled });
 }
 
 async function triageNow(context: PiInboxApiContext, request: Request): Promise<Response> {
