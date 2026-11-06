@@ -204,6 +204,9 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 - **只面向海外 Android（有 Google 服务的设备）**，不适配国内无 GMS 机型、不接厂商推送通道。
 - 推送两条路：App 在前台时走 SSE 应用内实时更新；不在前台时走 FCM 系统推送，载荷只有"有 N 件等你"和卡片 id（2.5、第 4 节）。飞书 / Telegram 渠道保留为用户自选的额外提醒，不是 App 的依赖。
 
+- **连接方式（2026-11-06 定）**：先在局域网用 http 直连 hub；在外时走用户自己的 WireGuard，传输由隧道加密。需要直接暴露到外网时再由用户配置 https 证书。App 只连配对码指定的那一个 hub 地址、不跟随重定向（M1 已实现）。
+- **分发（2026-11-06 定）**：暂不上架 Google Play，先本地安装自用（用户尚未注册开发者账号）。applicationId 暂保持 `dev.xuanwu.xuanwu_mobile`，上架前再定。
+
 ### 6.2 开发阶段
 
 | 阶段 | 内容 | 验收 |
