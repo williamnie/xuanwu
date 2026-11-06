@@ -51,16 +51,17 @@ class HubClient {
       connection.baseUrl.replace(path: '${connection.baseUrl.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
 
   Future<Json> getJson(String path, {Map<String, String>? query}) async {
-    final response = await _client.get(_uri(path, query), headers: _headers);
+    final request = http.Request('GET', _uri(path, query))..headers.addAll(_headers)..followRedirects = false;
+    final response = await http.Response.fromStream(await _client.send(request));
     return _decode(response);
   }
 
   Future<Json> postJson(String path, Json body) async {
-    final response = await _client.post(
-      _uri(path),
-      headers: {..._headers, 'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    );
+    final request = http.Request('POST', _uri(path))
+      ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
+      ..followRedirects = false
+      ..body = jsonEncode(body);
+    final response = await http.Response.fromStream(await _client.send(request));
     return _decode(response);
   }
 
@@ -74,6 +75,7 @@ class HubClient {
   /// 订阅 SSE，返回每条事件的 data 文本。断线由调用方决定是否重连。
   Stream<String> openEventStream(String path) async* {
     final request = http.Request('GET', _uri(path))
+      ..followRedirects = false
       ..headers.addAll({..._headers, 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache'});
     final response = await _client.send(request);
     if (response.statusCode == 401) throw const HubUnauthorized();

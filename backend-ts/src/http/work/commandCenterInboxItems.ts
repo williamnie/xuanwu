@@ -19,6 +19,7 @@ import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomy
 import { cleanString } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
+import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
 
 export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering";
 
@@ -36,8 +37,12 @@ type AttentionRow = {
   schema_item_json: string; status: string; created_at: string; updated_at: string; source: string;
 };
 
-export function readInboxPersonalItems(db: RunnerDatabase): InboxItem[] {
-  return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)];
+export function readInboxPersonalItems(db: RunnerDatabase, now = new Date()): InboxItem[] {
+  return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)].filter(item => {
+    const proposalId = cleanString(item.inbox?.proposal_id);
+    const id = proposalId ? proposalCardId(db, proposalId) : `todo:${item.inbox?.attention_item_id}`;
+    return !cardSnoozed(db, id, now);
+  });
 }
 
 /** 已由 `inbox` 来源呈现的 Attention 条目（待办、放开提示），Attention 来源不再重复列出。 */

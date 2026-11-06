@@ -1,15 +1,91 @@
-/**
- * ADR-XW-0099：手机 App 的 HTTP 入口，统一挂在 `/api/app/*` 下，走与其它 `/api/*` 相同的 bearer 鉴权。
- *
- * 当前只有 `GET /api/app/meta`（合同版本握手）。卡片投影 `GET /api/app/feed`、实时流 `GET /api/app/events`、
- * 决定 `POST /api/app/cards/:id/decision` 与设备配对在 M1 实现，形状以 `app/appContract.ts` 为准。
- */
-import { appMeta } from "../../app/appContract.ts";
-import { json } from "../errors.ts";
+import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppStreamEvent } from "../../app/appContract.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
+import { EventBus } from "../../events/bus.ts";
+import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { createBoundedEventStream } from "../boundedEventStream.ts";
+import { runPiConversationPrompt, type PiConversationContext } from "../pi/piConversationApi.ts";
+import { decideAppCard } from "./appDecisions.ts";
+import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
+import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
+import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 
-type AppRoutesContext = { now?: () => Date };
+export type AppContext = PiConversationContext & {
+  now?: () => Date;
+  revisionModel?: TriageModel;
+  conversationPrompt?: typeof runPiConversationPrompt;
+};
 
-export function registerAppRoutes(router: Router, context: AppRoutesContext = {}): void {
-  router.get("/api/app/meta", () => json(appMeta(context.now?.() ?? new Date())));
+export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): void {
+  router.get("/api/app/meta", () => json(appMeta(context?.now?.() ?? new Date())));
+  if (!context || !("database" in context)) return;
+  const active = context as AppContext;
+  const bus = active.bus ?? new EventBus();
+  const runtime = { ...active, bus };
+  router.get("/api/app/feed", () => json(projectAppFeed(active.database, active.now?.()).page, { headers: { "cache-control": "no-store" } }));
+  router.get("/api/app/events", request => appEvents(runtime, request));
+  router.post("/api/app/cards/:id/decision", async request => {
+    requireAutonomyUser(request);
+    const body = await parseJsonBody(request);
+    if (checkAppContract("app.card_decision.v1", body).length) throw new HttpError(400, "invalid card decision");
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    await decideAppCard(runtime, id, body as AppCardDecisionRequest);
+    bus.publish({ type: "app.feed_changed" });
+    return json({ ok: true });
+  });
+  router.post("/api/app/messages", async request => {
+    requireAutonomyUser(request);
+    const body = await parseJsonBody(request);
+    if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
+    const text = (body as { text: string }).text.trim();
+    if (!text) throw new HttpError(400, "empty message");
+    const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+      conversationId: "xuanwu-mobile", title: "手机上的玄武", prompt: text
+    });
+    const at = new Date().toISOString();
+    const turn = crypto.randomUUID();
+    active.database.transaction(() => {
+      active.database.sqlite.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, at]);
+      if (result.text) active.database.sqlite.run("insert into app_messages values(?,?,?,?)", [`${turn}:1`, "xuanwu", result.text, new Date().toISOString()]);
+    }).immediate();
+    bus.publish({ type: "app.feed_changed" });
+    return json({ ok: true, conversation_id: result.conversation_id });
+  });
+}
+
+function appEvents(context: AppContext & { bus: EventBus }, request: Request): Response {
+  const subscription = context.bus.subscribe();
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let previous = new Map<string, AppFeedItem>(projectAppFeed(context.database, context.now?.()).page.items.map(item => [item.id, item]));
+  let status = "";
+  const output = createBoundedEventStream({ signal: request.signal, onClose() {
+    if (heartbeat) clearInterval(heartbeat);
+    subscription.close();
+  } });
+  const write = (event: AppStreamEvent) => output.write(`data: ${JSON.stringify(event)}\n\n`);
+  const refresh = () => {
+    if (output.closed) return;
+    try {
+      const token = deviceToken(request);
+      if (token && !validDeviceToken(context.database, token)) { output.abort(); return; }
+      const page = projectAppFeed(context.database, context.now?.()).page;
+      const current = new Map(page.items.map(item => [item.id, item]));
+      for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });
+      for (const item of page.items) if (JSON.stringify(item) !== JSON.stringify(previous.get(item.id))) write({ type: "feed.upsert", item });
+      const next = JSON.stringify(page.status);
+      if (next !== status) write({ type: "status", status: page.status });
+      previous = current; status = next;
+    } catch { output.abort(); }
+  };
+  output.write("retry: 2000\n\n: connected\n\n");
+  refresh();
+  if (!output.closed) {
+    heartbeat = setInterval(() => { refresh(); output.write(": heartbeat\n\n"); }, 5000);
+    void (async () => {
+      while (!output.closed && await subscription.next()) refresh();
+    })().catch(() => output.abort());
+  }
+  return new Response(output.stream, { headers: {
+    "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no"
+  } });
 }

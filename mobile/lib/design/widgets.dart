@@ -1,6 +1,7 @@
 /// 玄夜 · 萤火的基础组件。设计依据：docs/design/mobile-app/（README 的「实现时要守的规则」）。
 library;
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../contract/app_contract.dart';
@@ -204,10 +205,12 @@ class XwFilterBar extends StatelessWidget {
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.focusNode, this.revising = false});
 
   final String hint;
-  final ValueChanged<String> onSubmit;
+  final FutureOr<void> Function(String) onSubmit;
+  final FocusNode? focusNode;
+  final bool revising;
   final bool run;
 
   /// 按住说话（M3）；为空时右侧按钮只负责发送。
@@ -219,6 +222,7 @@ class XwComposer extends StatefulWidget {
 
 class _XwComposerState extends State<XwComposer> {
   final _controller = TextEditingController();
+  bool _sending = false;
 
   @override
   void dispose() {
@@ -226,11 +230,16 @@ class _XwComposerState extends State<XwComposer> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    widget.onSubmit(text);
-    _controller.clear();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSubmit(text);
+      if (mounted) _controller.clear();
+    } on Object {
+      // Keep the draft on failure; the owning controller displays the error.
+    } finally { if (mounted) setState(() => _sending = false); }
   }
 
   @override
@@ -243,13 +252,15 @@ class _XwComposerState extends State<XwComposer> {
       decoration: BoxDecoration(
         color: p.s1,
         borderRadius: BorderRadius.circular(XwRadius.pill),
-        border: widget.run ? Border.all(color: p.run, width: 2) : null,
+        border: widget.run || widget.revising ? Border.all(color: widget.run ? p.run : p.spark, width: 2) : null,
         boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, XwShadow.y), blurRadius: XwShadow.blur)],
       ),
       child: Row(children: [
         Expanded(
           child: TextField(
             controller: _controller,
+            focusNode: widget.focusNode,
+            enabled: !_sending,
             onSubmitted: (_) => _submit(),
             textInputAction: TextInputAction.send,
             style: xwText(XwText.body, color: p.tx),
@@ -266,7 +277,7 @@ class _XwComposerState extends State<XwComposer> {
         SizedBox.square(
           dimension: XwSize.control,
           child: IconButton(
-            onPressed: widget.onVoice ?? _submit,
+            onPressed: _sending ? null : widget.onVoice ?? _submit,
             tooltip: widget.onVoice == null ? '发送' : '按住说话',
             style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, shape: const CircleBorder()),
             icon: Icon(widget.onVoice == null ? Icons.arrow_upward_rounded : Icons.mic_none_rounded, size: 22),

@@ -10,6 +10,7 @@ import { registerAuthTokenRoutes } from "./authTokenApi.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { registerEventRoutes } from "./events.ts";
 import { registerAppRoutes } from "./app/appApi.ts";
+import { deviceToken, validDeviceToken, registerDeviceTokenRoutes } from "./app/deviceTokens.ts";
 import { buildFeishuConnectorConfig } from "../integrations/feishu/feishu.ts";
 import { attachFeishuNotificationObservers } from "../integrations/feishu/feishuNotifications.ts";
 import { json, jsonError } from "./errors.ts";
@@ -129,7 +130,8 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     for (const module of runtime.imChannels.list()) void module.notifications?.start();
   }
   registerEventRoutes(router, { bus });
-  registerAppRoutes(router);
+  registerAppRoutes(router, runtime.database ? { ...runtime, database: runtime.database, bus } : undefined);
+  if (runtime.database) registerDeviceTokenRoutes(router, runtime.database);
   if (!runtime.imChannels?.list().some((module) => module.callback?.path === "/api/integrations/feishu/events")) {
     registerFeishuEventRoutes(router, {
       agentBridge: runtime.feishuAgentBridge,
@@ -306,7 +308,12 @@ export function createRequestHandler(
     } catch {
       return withCors(request, jsonError(503, "remote access authentication is unavailable"));
     }
-    const response = requireBearerAuth(request, configuredToken) ?? await routeOrStatic(router, request, options);
+    const token = deviceToken(request);
+    const deviceAuth = token === null ? undefined
+      : !options.database || !validDeviceToken(options.database, token) ? jsonError(401, "device pairing expired")
+      : !new URL(request.url).pathname.startsWith("/api/app/") ? jsonError(403, "device token is restricted to app API")
+      : null;
+    const response = (token === null ? requireBearerAuth(request, configuredToken) : deviceAuth) ?? await routeOrStatic(router, request, options);
     return withCors(request, instrumentLegacyCompatibilityResponse(request, response, options.database));
   };
 }

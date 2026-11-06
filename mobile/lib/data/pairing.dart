@@ -11,6 +11,8 @@ HubConnection? parsePairingUri(String raw) {
   final hub = Uri.tryParse(uri.queryParameters['hub'] ?? '');
   final token = (uri.queryParameters['token'] ?? '').trim();
   if (hub == null || !(hub.scheme == 'https' || hub.scheme == 'http') || hub.host.isEmpty || token.isEmpty) return null;
+  if (hub.userInfo.isNotEmpty || hub.hasQuery || hub.hasFragment || (hub.path.isNotEmpty && hub.path != '/')) return null;
+  if (uri.queryParametersAll['hub']?.length != 1 || uri.queryParametersAll['token']?.length != 1) return null;
   return HubConnection(baseUrl: hub, token: token);
 }
 

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../data/feed_repository.dart';
+import '../data/hub_client.dart';
 import '../design/widgets.dart' show FeedFilter;
 
 /// 对话流状态：按时间从早到晚排列；同一 id 只有一项（卡片原地更新，ADR 2.2）。
@@ -58,33 +59,47 @@ FeedState applyStreamEvent(FeedState state, StreamEvent event) {
 
 class FeedController extends Notifier<FeedState> {
   StreamSubscription<StreamEvent>? _subscription;
+  int _generation = 0;
 
   FeedRepository get _repo => ref.read(feedRepositoryProvider);
 
   @override
   FeedState build() {
-    ref.onDispose(() => _subscription?.cancel());
-    unawaited(_start());
+    final repo = ref.watch(feedRepositoryProvider);
+    final generation = ++_generation;
+    final old = _subscription;
+    _subscription = null;
+    unawaited(old?.cancel());
+    ref.onDispose(() { _generation++; unawaited(_subscription?.cancel()); });
+    unawaited(_start(repo, generation));
     return const FeedState();
   }
 
-  Future<void> _start() async {
+  Future<void> _start(FeedRepository repo, int generation) async {
     try {
-      final page = await _repo.load();
+      final page = await repo.load();
+      if (!ref.mounted || generation != _generation) return;
       final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
       state = state.copyWith(items: items, status: page.status, loading: false);
-      _subscription = _repo.events().listen(
-        (event) => state = applyStreamEvent(state, event),
-        onError: (Object error) => state = state.copyWith(error: error),
+      _subscription = repo.events().listen(
+        (event) { if (ref.mounted && generation == _generation) state = applyStreamEvent(state, event); },
+        onError: (Object error) { if (generation == _generation) _handleError(error); },
       );
     } on Object catch (error) {
-      state = state.copyWith(loading: false, error: error);
+      if (generation == _generation) _handleError(error);
     }
+  }
+
+  void _handleError(Object error) {
+    if (!ref.mounted) return;
+    state = state.copyWith(loading: false, error: error);
+    if (error is HubUnauthorized) unawaited(ref.read(hubConnectionProvider.notifier).disconnect());
   }
 
   void setFilter(FeedFilter filter) => state = state.copyWith(filter: filter, error: state.error);
 
-  Future<void> decide(AppCard card, Decision decision, {String? instruction, String? reason, String? choiceId}) => _repo.decide(
+  Future<void> decide(AppCard card, Decision decision, {String? instruction, String? reason, String? choiceId}) async {
+    try { await _repo.decide(
         card,
         CardDecisionRequest(
           decision: decision,
@@ -93,9 +108,12 @@ class FeedController extends Notifier<FeedState> {
           reason: reason,
           choiceId: choiceId,
         ),
-      );
+      ); } on Object catch (error) { _handleError(error); rethrow; }
+  }
 
-  Future<void> say(String text) => _repo.say(text);
+  Future<void> say(String text) async {
+    try { await _repo.say(text); } on Object catch (error) { _handleError(error); rethrow; }
+  }
 }
 
 final feedControllerProvider = NotifierProvider<FeedController, FeedState>(FeedController.new);

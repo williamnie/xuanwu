@@ -23,7 +23,7 @@ abstract interface class FeedRepository {
 
 /// 连接真实 hub。
 ///
-/// M1 待 hub 实现的接口（形状见 backend-ts/src/app/appContract.ts）：
+/// M1 hub 接口（形状见 backend-ts/src/app/appContract.ts）：
 ///   GET  /api/app/feed                    → app.feed_page.v1
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
@@ -33,21 +33,40 @@ class HubFeedRepository implements FeedRepository {
 
   final HubClient client;
   final Duration reconnectDelay;
+  final Set<String> _knownIds = {};
 
   @override
-  Future<FeedPage> load() async => FeedPage.fromJson(await client.getJson('/api/app/feed'));
+  Future<FeedPage> load() async {
+    final page = FeedPage.fromJson(await client.getJson('/api/app/feed'));
+    _knownIds..clear()..addAll(page.items.map((item) => item.id));
+    return page;
+  }
 
   @override
   Stream<StreamEvent> events() async* {
     while (true) {
       try {
+        var connected = false;
         await for (final data in client.openEventStream('/api/app/events')) {
-          yield StreamEvent.fromJson(jsonDecode(data) as Json);
+          if (!connected) {
+            connected = true;
+            final previous = {..._knownIds};
+            final page = await load();
+            for (final id in previous.difference(_knownIds)) { yield FeedRemove(id); }
+            for (final item in page.items) { yield FeedUpsert(item); }
+            yield StatusUpdate(page.status);
+            // The server's first event is the connection status, preceding this snapshot.
+            continue;
+          }
+          final event = StreamEvent.fromJson(jsonDecode(data) as Json);
+          if (event is FeedUpsert) _knownIds.add(event.item.id);
+          if (event is FeedRemove) _knownIds.remove(event.id);
+          yield event;
         }
       } on HubUnauthorized {
         rethrow;
       } on Object {
-        // 断线或解析失败：稍后重连。重连后由调用方重新 load() 补齐漏掉的内容。
+        // 断线或解析失败：稍后重连。每次重连收到握手事件后重新 load()，补齐断线期间的变化。
       }
       await Future<void>.delayed(reconnectDelay);
     }

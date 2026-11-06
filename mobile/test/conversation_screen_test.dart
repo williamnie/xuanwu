@@ -40,6 +40,33 @@ void main() {
     expect(find.textContaining('我没打扰你'), findsNothing);
     expect(find.text('孟浩问周三下午能不能一起评审落地页改版'), findsOneWidget);
     expect(find.text('修复 movo-web 登录超时'), findsNothing);
+    expect(find.textContaining('第 1 件，共'), findsOneWidget);
+    expect(find.text('跳过'), findsOneWidget);
+  });
+
+  testWidgets('改一下 focuses the composer with a card reference instead of a dialog', (tester) async {
+    await _pump(tester);
+    await tester.ensureVisible(find.text('改一下'));
+    await tester.tap(find.text('改一下'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.textContaining('正在改：'), findsOneWidget);
+    expect(find.text('哪里要改？说一句就行'), findsOneWidget);
+    await tester.tap(find.byTooltip('不改了'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('正在改：'), findsNothing);
+  });
+
+  testWidgets('不用 asks for a desktop reason before submitting', (tester) async {
+    await _pump(tester);
+    await tester.ensureVisible(find.text('不回'));
+    await tester.tap(find.text('不回'));
+    await tester.pumpAndSettle();
+    expect(find.text('我已经处理了'), findsOneWidget);
+    expect(find.text('不用管'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('孟浩问周三下午能不能一起评审落地页改版'), findsOneWidget);
   });
 
   testWidgets('approving a card removes it and xuanwu acknowledges', (tester) async {

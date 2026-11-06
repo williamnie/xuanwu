@@ -2,6 +2,7 @@
     <!-- 连接 hub（ADR-XW-0099 第 4 节）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application
+        android:usesCleartextTraffic="false"
         android:label="玄武"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

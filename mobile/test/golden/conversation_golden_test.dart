@@ -12,7 +12,9 @@ import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
+import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
 
 /// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
 ///
@@ -40,6 +42,18 @@ Future<void> _loadFont(String family, String path) async {
 
 FeedPage _fixture() =>
     FeedPage.fromJson(jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, Object?>);
+
+FeedPage _queueFixture() {
+  final json = jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, dynamic>;
+  final original = (json['items'] as List).firstWhere((item) => item['type'] == 'card' && item['card']['kind'] == 'decide');
+  json['items'] = [for (var i = 0; i < 3; i++) {
+    ...original as Map<String, dynamic>, 'id': 'queue-$i',
+    'card': {...original['card'] as Map<String, dynamic>, 'id': 'queue-$i',
+      'secondary': [...original['card']['secondary'] as List, {'label': '稍后', 'decision': 'snooze'}]},
+  }];
+  json['status']['running'] = 0;
+  return FeedPage.fromJson(json);
+}
 
 Future<void> _pumpConversation(WidgetTester tester, Brightness brightness, DemoFeedRepository repo) async {
   tester.view
@@ -76,6 +90,23 @@ void main() {
     testWidgets('01 conversation ($name)', (tester) async {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('02 queue and 03 revision ($name)', (tester) async {
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: _queueFixture()));
+      await tester.tap(find.text('等你 3'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/02-queue-$name.png'));
+      await tester.tap(find.text('改一下'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-revise-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('07 pairing ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: buildXwTheme(brightness),
+        debugShowCheckedModeBanner: false, home: PairPage(scannerBuilder: (_) => Center(child: Text('相机预览', style: xwText(XwText.sub)))))));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(PairPage), matchesGoldenFile('goldens/07-pair-$name.png'));
     }, skip: cjk == null);
   }
 }

@@ -1,0 +1,102 @@
+import { createReadApiDomainHandlers } from "../readApiDomain.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
+import { reviseProposal } from "../../app/reviseProposal.ts";
+import type { AppCardDecisionRequest } from "../../app/appContract.ts";
+import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { getInboxDecisionByProposal } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { upsertInboxTriageAnnotation, ANNOTATION_CONCLUSIONS, type AnnotationConclusion } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
+import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
+import { evaluateInboxAutonomy } from "../../pi/actions/inboxAutonomy.ts";
+import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
+import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
+import { registerPiInboxItemRoutes } from "../pi/piInboxItemsApi.ts";
+import { createRouter } from "../router.ts";
+import { HttpError } from "../errors.ts";
+import type { AppContext } from "./appApi.ts";
+import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
+import { resolveInternalActionDecision } from "../work/attentionDecisionService.ts";
+
+const inFlight = new WeakMap<object, Set<string>>();
+export async function decideAppCard(context: AppContext, id: string, body: AppCardDecisionRequest): Promise<void> {
+  const db = context.database;
+  let locks = inFlight.get(db);
+  if (!locks) { locks = new Set(); inFlight.set(db, locks); }
+  if (locks.has(id)) throw new HttpError(409, "卡片正在处理");
+  locks.add(id);
+  try {
+    const projected = projectAppFeed(db, context.now?.());
+    const item = projected.page.items.find(item => item.type === "card" && item.card.id === id);
+    const target = projected.targets.get(id);
+    if (!item || item.type !== "card" || !target) throw new HttpError(409, "卡片已处理，请刷新");
+    const card = item.card;
+    if (card.updated_at !== body.expected_updated_at) throw new HttpError(409, "卡片已更新，请重新查看");
+    if (![card.primary, ...card.secondary].some(action => action?.decision === body.decision)) throw new HttpError(400, "unsupported card decision");
+    if (body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
+    const actor = "user:mobile";
+    const now = new Date().toISOString();
+    const internal = (path: string, value: unknown) => new Request(`http://internal${path}`, {
+      method: "POST", headers: { "content-type": "application/json", "x-runner-actor": actor }, body: JSON.stringify(value)
+    });
+    if (target.kind === "attention") {
+      await resolveInternalActionDecision(context, card.subject_ref.id, body.decision, {
+        actor, reason: body.reason, comment: body.instruction,
+        until: new Date(Date.now() + 60 * 60_000).toISOString()
+      });
+    } else if (body.decision === "snooze") {
+      db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
+        on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
+      [id, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
+      if (target.kind === "review") db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
+        on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
+        [`review:${target.id}`, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
+    } else if (target.kind === "engineering") {
+      const handlers = createReadApiDomainHandlers(context);
+      const mobileActor = { kind: "operator" as const, source: actor, threadID: "" };
+      if (body.decision === "approve") await handlers.issues.enqueue(Number(target.id), {}, mobileActor);
+      else await handlers.issues.cancel(Number(target.id), mobileActor);
+    } else if (target.kind === "review") {
+      try {
+        await reviewHumanIssue(db, target.issueId!, {
+          action: body.decision === "approve" ? "accept" : body.decision,
+          review_request_id: target.id, review_revision: target.revision, comment: body.instruction ?? body.reason ?? ""
+        }, context);
+      } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "验收失败"); }
+    } else if (target.kind === "todo") {
+      const router = createRouter(); registerPiInboxItemRoutes(router, context);
+      const response = await router.handle(internal(`/api/pi/inbox/todos/${target.id}/${body.decision === "approve" ? "complete" : "dismiss"}`, {}));
+      if (!response.ok) throw new HttpError(response.status, "待办处理失败");
+    } else if (target.kind === "proposal") {
+      const proposal = getActionProposal(db, target.id)!;
+      if (body.decision === "request_changes") {
+        const revised = await reviseProposal(db, target.id, body.instruction!, context.revisionModel);
+        db.sqlite.run(`insert into app_card_state(id,previous_body,revised_by_user,updated_at) values(?,?,1,?)
+          on conflict(id) do update set previous_body=excluded.previous_body,revised_by_user=1,updated_at=excluded.updated_at`, [id, card.body ?? "", new Date().toISOString()]);
+        if (card.risk === "low") {
+          const evaluated = evaluateInboxAutonomy(db, revised, revised.actions[0]);
+          if (evaluated.decision.result === "auto" && evaluated.category) await approveAndExecuteActionProposal(context, {
+            proposalID: revised.id, actor, autonomy: { ruleId: evaluated.decision.rule_id, category: evaluated.category }
+          });
+        }
+      } else if (body.decision === "approve" && proposal.actions.length === 1 && proposal.actions[0].type === "message.reply_draft") {
+        const router = createRouter(); registerPiInboxItemRoutes(router, context);
+        const response = await router.handle(internal(`/api/pi/inbox/proposals/${encodeURIComponent(target.id)}/send`, {}));
+        if (!response.ok) throw new HttpError(response.status, "回复未发送，请重新查看卡片");
+      } else {
+        await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
+      }
+      const decision = getInboxDecisionByProposal(db, target.id);
+      if (decision && (ANNOTATION_CONCLUSIONS as readonly string[]).includes(decision.conclusion)) upsertInboxTriageAnnotation(db, {
+        triage_run_id: decision.triage_run_id, inbox_chat_id: decision.inbox_chat_id,
+        expected_conclusion: (body.reason === "ignore" ? "ignore" : body.reason === "todo" ? "todo" : decision.conclusion) as AnnotationConclusion,
+        expected_project: decision.project_id, note: (body.instruction ?? body.reason ?? body.decision).slice(0, 200),
+        predicted_conclusion: decision.conclusion, event_ids: decision.event_ids, actor
+      });
+    } else throw new HttpError(400, "card is read-only");
+    // Preserve a strictly newer optimistic version even when two lifecycle transitions share a millisecond.
+    db.sqlite.run(`insert into app_card_state(id,updated_at) values(?,?)
+      on conflict(id) do update set updated_at=excluded.updated_at`,
+      [id, new Date(Math.max(Date.now(), Date.parse(card.updated_at) + 1)).toISOString()]);
+    createPiActionEvent(db, { action_id: id, actor, event_type: "app.card_decision", decision: body.decision, reason: body.reason ?? "" });
+  } finally { locks.delete(id); }
+}

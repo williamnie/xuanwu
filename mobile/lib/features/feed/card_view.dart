@@ -84,7 +84,11 @@ class _CardViewState extends State<CardView> {
         _Choices(choices: card.choices!, selected: _choice, onSelect: (id) => setState(() => _choice = id)),
       if (card.evidence != null && card.evidence!.isNotEmpty)
         XwLink(label: '原消息和我的理由', onTap: () => showEvidenceSheet(context, card)),
-      if (_actions(card).isNotEmpty) Row(children: _actions(card)),
+      if (card.primary != null && card.secondary.length > 2) ...[
+        Row(children: [XwButton(label: card.primary!.label, variant: XwButtonVariant.primary,
+          onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice))]),
+        Row(children: _actions(card, includePrimary: false)),
+      ] else if (_actions(card).isNotEmpty) Row(children: _actions(card)),
       if (card.runRef != null)
         XwLink(
           run: true,
@@ -97,9 +101,9 @@ class _CardViewState extends State<CardView> {
     );
   }
 
-  List<Widget> _actions(AppCard card) {
+  List<Widget> _actions(AppCard card, {bool includePrimary = true}) {
     final actions = <Widget>[];
-    if (card.primary != null) {
+    if (includePrimary && card.primary != null) {
       actions.add(XwButton(
         label: card.primary!.label,
         variant: XwButtonVariant.primary,

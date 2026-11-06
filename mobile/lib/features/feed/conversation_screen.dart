@@ -10,25 +10,48 @@ import '../../state/feed_state.dart';
 import 'card_view.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
-class ConversationScreen extends ConsumerWidget {
+class ConversationScreen extends ConsumerStatefulWidget {
   const ConversationScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ConversationScreen> createState() => _ConversationScreenState();
+}
+
+class _ConversationScreenState extends ConsumerState<ConversationScreen> {
+  final _focus = FocusNode();
+  AppCard? _revision;
+  int _queueIndex = 0;
+  bool _busy = false;
+
+  @override
+  void dispose() { _focus.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.xw;
     final state = ref.watch(feedControllerProvider);
     final controller = ref.read(feedControllerProvider.notifier);
-    final visible = state.visible;
+    final waiting = state.filter == FeedFilter.waiting;
+    final allVisible = state.visible;
+    final index = allVisible.isEmpty ? 0 : _queueIndex % allVisible.length;
+    final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]] : allVisible;
 
-    void onDecision(AppCard card, CardAction action, {String? choiceId}) {
+    Future<void> onDecision(AppCard card, CardAction action, {String? choiceId}) async {
+      if (_busy) return;
       if (action.decision == Decision.requestChanges) {
-        // M1：输入框进入「正在改」并带上卡片引用（设计稿 03）。骨架先用对话框收一句话。
-        _askRevision(context).then((text) {
-          if (text != null && text.isNotEmpty) controller.decide(card, action.decision, instruction: text);
-        });
+        setState(() => _revision = card);
+        _focus.requestFocus();
         return;
       }
-      controller.decide(card, action.decision, choiceId: choiceId);
+      String? reason;
+      if (action.decision == Decision.reject) {
+        reason = await _rejectReason(context);
+        if (reason == null || !mounted) return;
+      }
+      setState(() => _busy = true);
+      try { await controller.decide(card, action.decision, choiceId: choiceId, reason: reason); }
+      on Object { /* The controller displays the error and handles expired pairing. */ }
+      finally { if (mounted) setState(() => _busy = false); }
     }
 
     return Scaffold(
@@ -43,7 +66,7 @@ class ConversationScreen extends ConsumerWidget {
                 Text('玄武', style: xwText(18, weight: FontWeight.w800, color: p.tx, height: 1.2)),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
+                  child: Text(waiting && allVisible.isNotEmpty ? '第 ${index + 1} 件，共 ${allVisible.length} 件' : state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
                 ),
                 SizedBox.square(
                   dimension: XwSize.touch,
@@ -56,7 +79,7 @@ class ConversationScreen extends ConsumerWidget {
                 ),
               ]),
               const SizedBox(height: 12),
-              XwFilterBar(selected: state.filter, status: state.status, onChanged: controller.setFilter),
+              XwFilterBar(selected: state.filter, status: state.status, onChanged: (filter) { setState(() => _queueIndex = 0); controller.setFilter(filter); }),
             ]),
           ),
           Expanded(
@@ -70,10 +93,32 @@ class ConversationScreen extends ConsumerWidget {
                         separatorBuilder: (_, _) => const SizedBox(height: 16),
                         itemBuilder: (context, index) => switch (visible[index]) {
                           MessageItem() && final m => _MessageView(item: m),
-                          CardItem(:final card) => CardView(card: card, onDecision: onDecision, large: state.filter == FeedFilter.waiting),
+                          CardItem(:final card) => GestureDetector(
+                            onHorizontalDragEnd: waiting ? (details) {
+                              if ((details.primaryVelocity ?? 0).abs() < 300) return;
+                              if (details.primaryVelocity! > 0 && card.primary != null) {
+                                onDecision(card, card.primary!);
+                              } else if (details.primaryVelocity! < 0 && card.secondary.any((a) => a.decision == Decision.reject)) {
+                                onDecision(card, const CardAction(label: '不用', decision: Decision.reject));
+                              }
+                            } : null,
+                            child: AbsorbPointer(absorbing: _busy, child: CardView(key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting)),
+                          ),
                         },
                       ),
           ),
+          if (waiting && allVisible.isNotEmpty && _revision == null) ...[
+            Text('左滑不用 · 右滑同意', style: xwText(XwText.cap, color: p.tx3)),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              TextButton(onPressed: () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: () => setState(() => _queueIndex = index + 1), child: Text('跳过', style: xwText(XwText.sub, color: p.tx2))),
+            ]),
+          ],
+          if (_revision != null)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter), child: Row(children: [
+              Expanded(child: Text('正在改：${_revision!.headline}', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
+              IconButton(tooltip: '不改了', onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
+            ])),
           if (state.error != null)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -81,27 +126,35 @@ class ConversationScreen extends ConsumerWidget {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-            child: XwComposer(hint: '对玄武说点什么', onSubmit: controller.say),
+            child: XwComposer(
+              focusNode: _focus, revising: _revision != null,
+              hint: _revision == null ? '对玄武说点什么' : '哪里要改？说一句就行',
+              onSubmit: (text) async {
+                final card = _revision;
+                if (card == null) { await controller.say(text); }
+                else {
+                  await controller.decide(card, Decision.requestChanges, instruction: text);
+                  if (mounted) setState(() => _revision = null);
+                }
+              },
+            ),
           ),
         ]),
       ),
     );
   }
 
-  Future<String?> _askRevision(BuildContext context) {
-    final text = TextEditingController();
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('哪里要改？'),
-        content: TextField(controller: text, autofocus: true, decoration: const InputDecoration(hintText: '说一句就行')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          TextButton(onPressed: () => Navigator.pop(context, text.text.trim()), child: const Text('改')),
-        ],
-      ),
-    );
-  }
+  Future<String?> _rejectReason(BuildContext context) => showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: context.xw.s1,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.sheet))),
+    builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final reason in const {'handled': '我已经处理了', 'ignore': '不用管', 'todo': '该当待办'}.entries)
+        ListTile(title: Text(reason.value, style: xwText(XwText.body, color: context.xw.tx)), onTap: () => Navigator.pop(context, reason.key)),
+      TextButton(onPressed: () => Navigator.pop(context), child: Text('取消', style: xwText(XwText.sub, color: context.xw.tx2))),
+    ])),
+  );
+
 }
 
 class _MessageView extends StatelessWidget {
