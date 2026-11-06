@@ -1,0 +1,69 @@
+{
+  "contract": "app.v1",
+  "status": { "waiting": 3, "running": 2, "state_text": "刚汇报完" },
+  "items": [
+    {
+      "type": "message",
+      "id": "m-001",
+      "role": "xuanwu",
+      "text": "早，小北。夜里 41 条消息，38 条是通知和闲聊，我没打扰你。有 3 件要你定，先看最急的。",
+      "links": [{ "label": "看看忽略了哪些", "href": "xuanwu://ignored?since=2026-11-05T22:00:00+08:00" }],
+      "at": "2026-11-06T08:45:00+08:00"
+    },
+    {
+      "type": "card",
+      "id": "f-002",
+      "at": "2026-11-06T08:45:01+08:00",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "card-inbox-1201",
+        "kind": "decide",
+        "tone": "wait",
+        "label": "要你定 · 回复",
+        "subject_ref": { "type": "inbox_decision", "id": "1201" },
+        "headline": "孟浩问周三下午能不能一起评审落地页改版",
+        "source": "孟浩 · 钉钉",
+        "body": "周三下午可以，三点？我先看下设计稿。",
+        "evidence": [
+          { "label": "原消息", "text": "周三下午有空一起过一下吗？", "source_ref": "event:88231" },
+          { "label": "我参考了", "text": "你最近 4 次评审都约在下午三点左右" }
+        ],
+        "risk": "high",
+        "primary": { "label": "发送", "decision": "approve" },
+        "secondary": [
+          { "label": "改一下", "decision": "request_changes" },
+          { "label": "不回", "decision": "reject" }
+        ],
+        "person": { "key": "dingtalk:menghao", "name": "孟浩", "note": "落地页负责人" },
+        "updated_at": "2026-11-06T08:45:01+08:00"
+      }
+    },
+    {
+      "type": "card",
+      "id": "f-003",
+      "at": "2026-11-06T08:45:02+08:00",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "card-work-77",
+        "kind": "running",
+        "tone": "run",
+        "label": "在跑 · codex",
+        "subject_ref": { "type": "work", "id": "77" },
+        "headline": "修复 movo-web 登录超时",
+        "risk": "low",
+        "secondary": [],
+        "progress": {
+          "stage": "在跑测试",
+          "done": 4,
+          "total": 6,
+          "steps": [
+            { "text": "定位到 token 刷新没设超时", "state": "done" },
+            { "text": "在跑测试 4 / 6", "state": "active" }
+          ]
+        },
+        "run_ref": { "run_id": "run-3051", "agent": "codex" },
+        "updated_at": "2026-11-06T08:44:30+08:00"
+      }
+    }
+  ]
+}

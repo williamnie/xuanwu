@@ -208,7 +208,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| M0 骨架 | `mobile/` Flutter 工程；`tokens.json` → Dart `ThemeExtension` 与 CSS；夜 / 晨主题；golden 测试对照 `docs/design/mobile-app/png/` | `flutter test` 通过；Android debug 包能装到真机 |
+| M0 骨架 | `mobile/` Flutter 工程；`tokens.json` → Dart `ThemeExtension` 与 CSS；夜 / 晨主题；golden 测试对照 `docs/design/mobile-app/png/`；Android SDK 与真机调试 | `flutter test` 通过；Android debug 包能装到真机 |
 | M1 配对与对话流 | hub：设备配对令牌（桌面端出二维码）、卡片投影接口 `app.card.v1` + SSE；App：扫码配对、对话流、三种卡片、状态条筛选、逐张模式、四个决定动作、"改一下" | 在真机上处理一张回复草稿和一张建 issue 卡，桌面端看到同样结果 |
 | M2 派活与 run | 对话里派任务 → 计划卡 → 在跑 → 交付；run 视图（transcript、停止、打断后说话、等这一步做完再说） | 从手机派一个任务给 codex，中途打断并改方向，最后在手机上验收 |
 | M3 推送与语音 | hub 登记设备的 FCM token 并发送不带正文的推送（遵守 2.5 的合并与作息规则）；点推送直达对应卡片；按住说话（端上转写优先） | 关掉 App 后有 `decide` 卡能收到推送，点开直接到那张卡；推送载荷里没有消息内容；语音交代一件事成功 |
@@ -237,4 +237,10 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 
 ## 10. 实现记录
 
-（待补）
+### 2026-11-06 架构骨架
+
+- 合同：`backend-ts/src/app/appContract.ts`（`app.v1`：卡片、对话流项、状态条、实时事件、决定、说话、握手），导出 `mobile/contract/app.v1.schema.json`；`mobile/contract/fixtures/` 前后端共用。
+- hub：`GET /api/app/meta`（`backend-ts/src/http/app/appApi.ts`），其余 `/api/app/*` 在 M1。
+- 令牌：`docs/design/mobile-app/tokens.json` → `scripts/mobile-tokens.mjs` → CSS 与 `mobile/lib/design/tokens.g.dart`。
+- App：Flutter + Riverpod 3 + go_router；分层 contract / design / data / state / features，演示模式 `--dart-define=XUANWU_DEMO=true`；对话页、卡片、配对页、我、run 占位；17 个测试含夜 / 晨截图测试。架构说明见 `mobile/README.md`，开发规则见 `mobile/AGENTS.md`。
+- M0 剩余：Android SDK、真机 debug 包。

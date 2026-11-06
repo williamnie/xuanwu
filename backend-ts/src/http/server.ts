@@ -9,6 +9,7 @@ import { createAuthTokenManager, requireBearerAuth, type AuthTokenManager } from
 import { registerAuthTokenRoutes } from "./authTokenApi.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { registerEventRoutes } from "./events.ts";
+import { registerAppRoutes } from "./app/appApi.ts";
 import { buildFeishuConnectorConfig } from "../integrations/feishu/feishu.ts";
 import { attachFeishuNotificationObservers } from "../integrations/feishu/feishuNotifications.ts";
 import { json, jsonError } from "./errors.ts";
@@ -128,6 +129,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     for (const module of runtime.imChannels.list()) void module.notifications?.start();
   }
   registerEventRoutes(router, { bus });
+  registerAppRoutes(router);
   if (!runtime.imChannels?.list().some((module) => module.callback?.path === "/api/integrations/feishu/events")) {
     registerFeishuEventRoutes(router, {
       agentBridge: runtime.feishuAgentBridge,

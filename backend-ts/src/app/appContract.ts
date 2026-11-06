@@ -1,0 +1,186 @@
+/**
+ * ADR-XW-0099 第 3 节：手机 App 与 hub 之间的合同 `app.v1`。
+ *
+ * 这里是唯一定义；`backend-ts/scripts/export-app-contract.ts` 把它导出为
+ * `mobile/contract/app.v1.schema.json`，Dart 模型照此实现，并用 `mobile/contract/fixtures/` 双向校验。
+ * 改动任何字段：改这里 → 重新导出 → 更新 fixtures → 改 Dart 模型，同一个 PR 完成。
+ */
+import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
+import { Value } from "@sinclair/typebox/value";
+
+/** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
+const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+if (!FormatRegistry.Has("date-time")) {
+  FormatRegistry.Set("date-time", (value) => RFC3339.test(value) && !Number.isNaN(Date.parse(value)));
+}
+
+/** 合同版本。只增不改：破坏性变化必须升到 app.v2，并在 `APP_SUPPORTED_CONTRACTS` 里并存一段时间。 */
+export const APP_CONTRACT = "app.v1";
+export const APP_SUPPORTED_CONTRACTS = [APP_CONTRACT] as const;
+
+const literals = <const T extends readonly string[]>(values: T) => Type.Union(values.map((value) => Type.Literal(value)));
+const text = Type.String({ minLength: 1 });
+const isoTime = Type.String({ format: "date-time" });
+
+export const APP_CARD_KINDS = ["decide", "running", "delivered"] as const;
+export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion"] as const;
+/** 与 Action Gate 的决策一一对应（ADR 2.6）。 */
+export const APP_DECISIONS = ["approve", "request_changes", "reject", "snooze", "approve_always"] as const;
+export const APP_CARD_TONES = ["wait", "run", "problem", "done", "xuanwu"] as const;
+
+export const AppCardActionSchema = Type.Object({
+  label: text,
+  decision: literals(APP_DECISIONS)
+}, { additionalProperties: false });
+
+export const AppCardChoiceSchema = Type.Object({
+  id: text,
+  label: text,
+  detail: Type.Optional(Type.String()),
+  risk: Type.Optional(literals(["low", "high"] as const))
+}, { additionalProperties: false });
+
+export const AppCardSchema = Type.Object({
+  schema: Type.Literal("app.card.v1"),
+  /** 稳定 id：同一件事在计划 → 在跑 → 交付的生命周期里不变（ADR 2.2 原地更新）。 */
+  id: text,
+  kind: literals(APP_CARD_KINDS),
+  /** 卡片顶部状态标签的颜色语义；卡住的在跑卡是 kind=decide + tone=problem。 */
+  tone: literals(APP_CARD_TONES),
+  /** 状态标签文案，如「要你定 · 回复」。 */
+  label: text,
+  subject_ref: Type.Object({ type: literals(APP_SUBJECT_TYPES), id: text }, { additionalProperties: false }),
+  headline: text,
+  /** 来源一行，如「孟浩 · 钉钉」。 */
+  source: Type.Optional(Type.String()),
+  /** 草稿正文、交付摘要等。 */
+  body: Type.Optional(Type.String()),
+  /** 被用户改过之前的正文（「改一下」后划线显示）。 */
+  previous_body: Type.Optional(Type.String()),
+  evidence: Type.Optional(Type.Array(Type.Object({
+    label: text,
+    text: text,
+    source_ref: Type.Optional(Type.String())
+  }, { additionalProperties: false }))),
+  /** 计划卡的键值行（项目 / 做什么 / 验收 / 谁来做）。 */
+  facts: Type.Optional(Type.Array(Type.Object({ label: text, value: text }, { additionalProperties: false }))),
+  /** 卡住时给出的选项（单选），用户选中后随 primary 一起提交。 */
+  choices: Type.Optional(Type.Array(AppCardChoiceSchema)),
+  default_choice: Type.Optional(Type.String()),
+  risk: literals(["low", "high"] as const),
+  primary: Type.Optional(AppCardActionSchema),
+  secondary: Type.Array(AppCardActionSchema),
+  progress: Type.Optional(Type.Object({
+    stage: text,
+    done: Type.Optional(Type.Integer({ minimum: 0 })),
+    total: Type.Optional(Type.Integer({ minimum: 0 })),
+    steps: Type.Optional(Type.Array(Type.Object({
+      text: text,
+      state: literals(["done", "active", "pending", "failed"] as const)
+    }, { additionalProperties: false })))
+  }, { additionalProperties: false })),
+  /** 有对应 run 时给出，App 据此提供「进去看看 / 直接跟 agent 说」（ADR 2.8）。 */
+  run_ref: Type.Optional(Type.Object({ run_id: text, agent: text }, { additionalProperties: false })),
+  person: Type.Optional(Type.Object({ key: text, name: text, note: Type.Optional(Type.String()) }, { additionalProperties: false })),
+  revised_by_user: Type.Optional(Type.Boolean()),
+  undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
+  updated_at: isoTime
+}, { $id: "app.card.v1", additionalProperties: false });
+
+/** 对话流里的一项：玄武或用户说的一句话，或一张卡片（ADR 2.1）。 */
+export const AppFeedItemSchema = Type.Union([
+  Type.Object({
+    type: Type.Literal("message"),
+    id: text,
+    role: literals(["xuanwu", "user"] as const),
+    text: text,
+    /** 消息里可点的链接，如「看看忽略了哪些」「撤销」。 */
+    links: Type.Optional(Type.Array(Type.Object({ label: text, href: text }, { additionalProperties: false }))),
+    at: isoTime
+  }, { additionalProperties: false }),
+  Type.Object({
+    type: Type.Literal("card"),
+    id: text,
+    card: AppCardSchema,
+    at: isoTime
+  }, { additionalProperties: false })
+], { $id: "app.feed_item.v1" });
+
+/** 顶部状态条（ADR 2.1）。 */
+export const AppStatusSchema = Type.Object({
+  waiting: Type.Integer({ minimum: 0 }),
+  running: Type.Integer({ minimum: 0 }),
+  /** 玄武名字旁的一句状态，如「刚汇报完」。 */
+  state_text: Type.Optional(Type.String())
+}, { $id: "app.status.v1", additionalProperties: false });
+
+/** `GET /api/app/feed` 的响应。 */
+export const AppFeedPageSchema = Type.Object({
+  contract: Type.Literal(APP_CONTRACT),
+  items: Type.Array(AppFeedItemSchema),
+  status: AppStatusSchema,
+  /** 下一页游标（更早的内容）；没有更多时省略。 */
+  before: Type.Optional(Type.String())
+}, { $id: "app.feed_page.v1", additionalProperties: false });
+
+/** `GET /api/app/events` SSE 的每条 data。 */
+export const AppStreamEventSchema = Type.Union([
+  Type.Object({ type: Type.Literal("feed.upsert"), item: AppFeedItemSchema }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal("feed.remove"), id: text }, { additionalProperties: false }),
+  Type.Object({ type: Type.Literal("status"), status: AppStatusSchema }, { additionalProperties: false })
+], { $id: "app.stream_event.v1" });
+
+/** `POST /api/app/cards/:id/decision` 的请求体。 */
+export const AppCardDecisionRequestSchema = Type.Object({
+  decision: literals(APP_DECISIONS),
+  /** 「改一下」时用户说的话；`request_changes` 必填。 */
+  instruction: Type.Optional(Type.String()),
+  /** 「不用」时选的原因。 */
+  reason: Type.Optional(Type.String()),
+  choice_id: Type.Optional(Type.String()),
+  /** 卡片 updated_at，用于拒绝基于旧版本的决定。 */
+  expected_updated_at: isoTime
+}, { $id: "app.card_decision.v1", additionalProperties: false });
+
+/** `POST /api/app/messages`：用户在对话框里对玄武说的一句话。 */
+export const AppSayRequestSchema = Type.Object({
+  text: Type.String({ minLength: 1, maxLength: 4000 })
+}, { $id: "app.say.v1", additionalProperties: false });
+
+/** `GET /api/app/meta`：App 连接后先调，判断合同是否兼容（ADR 第 5 节）。 */
+export const AppMetaSchema = Type.Object({
+  contract: Type.Literal(APP_CONTRACT),
+  supported_contracts: Type.Array(text),
+  server_time: isoTime
+}, { $id: "app.meta.v1", additionalProperties: false });
+
+export type AppCard = Static<typeof AppCardSchema>;
+export type AppFeedItem = Static<typeof AppFeedItemSchema>;
+export type AppStatus = Static<typeof AppStatusSchema>;
+export type AppFeedPage = Static<typeof AppFeedPageSchema>;
+export type AppStreamEvent = Static<typeof AppStreamEventSchema>;
+export type AppCardDecisionRequest = Static<typeof AppCardDecisionRequestSchema>;
+export type AppSayRequest = Static<typeof AppSayRequestSchema>;
+export type AppMeta = Static<typeof AppMetaSchema>;
+
+/** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
+export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
+  "app.card.v1": AppCardSchema,
+  "app.feed_item.v1": AppFeedItemSchema,
+  "app.status.v1": AppStatusSchema,
+  "app.feed_page.v1": AppFeedPageSchema,
+  "app.stream_event.v1": AppStreamEventSchema,
+  "app.card_decision.v1": AppCardDecisionRequestSchema,
+  "app.say.v1": AppSayRequestSchema,
+  "app.meta.v1": AppMetaSchema
+};
+
+export function appMeta(now: Date = new Date()): AppMeta {
+  return { contract: APP_CONTRACT, supported_contracts: [...APP_SUPPORTED_CONTRACTS], server_time: now.toISOString() };
+}
+
+export function checkAppContract(schemaId: string, value: unknown): string[] {
+  const schema = APP_CONTRACT_SCHEMAS[schemaId];
+  if (!schema) return [`unknown schema ${schemaId}`];
+  return [...Value.Errors(schema, value)].slice(0, 10).map((error) => `${error.path || "/"}: ${error.message}`);
+}

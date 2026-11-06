@@ -1,0 +1,244 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../contract/app_contract.dart';
+import '../../design/theme.dart';
+import '../../design/tokens.g.dart';
+import '../../design/widgets.dart';
+
+typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {String? choiceId});
+
+/// 一张卡片（ADR 2.2）：一句话结论 → 可展开的依据 → 一个默认动作。
+/// 设计稿：docs/design/mobile-app/screens/01、03、04、05、10。
+class CardView extends StatefulWidget {
+  const CardView({super.key, required this.card, required this.onDecision, this.large = false});
+
+  final AppCard card;
+  final CardDecisionCallback onDecision;
+
+  /// 「等你」逐张模式里标题用 21px。
+  final bool large;
+
+  @override
+  State<CardView> createState() => _CardViewState();
+}
+
+class _CardViewState extends State<CardView> {
+  String? _choice;
+
+  @override
+  void initState() {
+    super.initState();
+    _choice = widget.card.defaultChoice;
+  }
+
+  @override
+  void didUpdateWidget(CardView old) {
+    super.didUpdateWidget(old);
+    if (old.card.updatedAt != widget.card.updatedAt) _choice = widget.card.defaultChoice;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final card = widget.card;
+    final children = <Widget>[
+      Row(children: [
+        XwStatusPill(tone: card.tone, label: card.label),
+        const Spacer(),
+        if (card.revisedByUser == true)
+          const XwStatusPill(tone: CardTone.xuanwu, label: '已按你说的改')
+        else if (card.source != null)
+          Flexible(child: Text(card.source!, overflow: TextOverflow.ellipsis, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3))),
+      ]),
+      Text(card.headline, style: xwText(widget.large ? XwText.hQueue : XwText.h, weight: widget.large ? FontWeight.w800 : FontWeight.w700, color: p.tx, height: 1.4)),
+      if (card.previousBody != null)
+        Text(card.previousBody!, style: xwText(XwText.sub, color: p.tx3, decoration: TextDecoration.lineThrough)),
+      if (card.body != null) _Draft(text: card.body!),
+      if (card.facts != null) _Facts(facts: card.facts!),
+      if (card.progress != null) _ProgressView(progress: card.progress!),
+      if (card.choices != null)
+        _Choices(choices: card.choices!, selected: _choice, onSelect: (id) => setState(() => _choice = id)),
+      if (card.evidence != null && card.evidence!.isNotEmpty)
+        XwLink(label: '原消息和我的理由', onTap: () => showEvidenceSheet(context, card)),
+      if (_actions(card).isNotEmpty) Row(children: _actions(card)),
+      if (card.runRef != null)
+        XwLink(
+          run: true,
+          label: card.kind == CardKind.decide ? '都不对，我直接跟 ${card.runRef!.agent} 说' : '进去看 ${card.runRef!.agent} 在干嘛',
+          onTap: () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
+        ),
+    ];
+    return XwCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _gap(children, 12)),
+    );
+  }
+
+  List<Widget> _actions(AppCard card) {
+    final actions = <Widget>[];
+    if (card.primary != null) {
+      actions.add(XwButton(
+        label: card.primary!.label,
+        variant: XwButtonVariant.primary,
+        onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice),
+      ));
+    }
+    for (final action in card.secondary) {
+      if (actions.isNotEmpty) actions.add(const SizedBox(width: 8));
+      actions.add(XwButton(label: action.label, onPressed: () => widget.onDecision(card, action)));
+    }
+    return actions;
+  }
+}
+
+List<Widget> _gap(List<Widget> children, double gap) =>
+    [for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: gap), children[i]]];
+
+class _Draft extends StatelessWidget {
+  const _Draft({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.inner)),
+      child: Text(text, style: xwText(XwText.body, color: p.tx, height: 1.55)),
+    );
+  }
+}
+
+class _Facts extends StatelessWidget {
+  const _Facts({required this.facts});
+  final List<Fact> facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Column(children: [
+      for (final fact in facts)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 56, child: Text(fact.label, style: xwText(13, weight: FontWeight.w700, color: p.tx3))),
+            const SizedBox(width: 12),
+            Expanded(child: Text(fact.value, style: xwText(15, color: p.tx))),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _ProgressView extends StatelessWidget {
+  const _ProgressView({required this.progress});
+  final Progress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    Color dot(ProgressStepState s) => switch (s) {
+          ProgressStepState.done => p.good,
+          ProgressStepState.active => p.run,
+          ProgressStepState.pending => p.s2,
+          ProgressStepState.failed => p.bad,
+        };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(XwRadius.pill),
+        child: LinearProgressIndicator(value: progress.fraction, minHeight: 6, backgroundColor: p.s2, color: p.run),
+      ),
+      const SizedBox(height: 10),
+      for (final step in progress.steps ?? [ProgressStep(text: progress.stage, state: ProgressStepState.active)])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: dot(step.state), shape: BoxShape.circle)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(step.text,
+                  style: xwText(XwText.sub,
+                      weight: step.state == ProgressStepState.active ? FontWeight.w700 : FontWeight.w400,
+                      color: step.state == ProgressStepState.active ? p.tx : p.tx2)),
+            ),
+          ]),
+        ),
+    ]);
+  }
+}
+
+class _Choices extends StatelessWidget {
+  const _Choices({required this.choices, required this.selected, required this.onSelect});
+  final List<CardChoice> choices;
+  final String? selected;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Column(children: [
+      for (final choice in choices)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: p.s2,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => onSelect(choice.id),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: choice.id == selected ? p.spark : p.tx3, width: choice.id == selected ? 7 : 2),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(choice.label, style: xwText(15, weight: FontWeight.w700, color: p.tx, height: 1.4)),
+                      if (choice.detail != null) Text(choice.detail!, style: xwText(13, color: p.tx2, height: 1.45)),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// 展开依据的底部面板（设计稿 09）。
+Future<void> showEvidenceSheet(BuildContext context, AppCard card) {
+  final p = context.xw;
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: p.s1,
+    barrierColor: p.scrim,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.sheet))),
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(card.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.wait)),
+          const SizedBox(height: 4),
+          Text('我为什么这么判断', style: xwText(22, weight: FontWeight.w800, color: p.tx, height: 1.35)),
+          const SizedBox(height: 16),
+          for (final e in card.evidence ?? const <Evidence>[]) ...[
+            Text(e.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            const SizedBox(height: 4),
+            Text(e.text, style: xwText(15, color: p.tx)),
+            const SizedBox(height: 14),
+          ],
+        ]),
+      ),
+    ),
+  );
+}

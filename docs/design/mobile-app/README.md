@@ -12,7 +12,8 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 | `screens/*.html` | 每屏一个独立页面（390×844），浏览器直接打开；`?theme=day` / `?theme=night` |
 | `png/*-night.png`、`png/*-day.png` | 每屏两套主题的 2x 截图，可直接附给 coding agent（`codex -i png/01-conversation-night.png`） |
 | `png/00-visual-language.png` | 视觉语言板 |
-| `mobile-tokens.css` | App 的颜色、字号、圆角、间距令牌；实现时只引用这些变量 |
+| `tokens.json` | App 令牌的唯一来源；`node scripts/mobile-tokens.mjs` 生成 `mobile-tokens.css` 与 `mobile/lib/design/tokens.g.dart` |
+| `mobile-tokens.css` | 生成文件：颜色、字号、圆角、间距（变量以 `--m-` 开头） |
 
 ## 屏幕清单
 

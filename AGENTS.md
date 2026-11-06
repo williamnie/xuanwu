@@ -9,3 +9,7 @@
 - 设计规范、`docs/design-system/tokens.css`、运行时令牌和样式测试必须保持一致；发现冲突时在同一改动中对齐，不得静默选择其中一套。
 - 完成 UI 修改后，必须检查浅色、深色及相关响应式断点，并运行对应前端样式测试。
 - 只有用户显式调用 `$xuanwu-ui` 或明确要求启用玄武 UI 风格时才使用全局 `xuanwu-ui` skill；不得把该风格自动套用到其他项目。
+
+## 手机 App
+
+- `mobile/` 是玄武 App（Flutter），规则见 `mobile/AGENTS.md`；视觉以 `docs/design/mobile-app/` 为准，令牌与桌面端 `docs/design-system/` 相互独立，上面「前端设计系统」一节不适用于 `mobile/`。

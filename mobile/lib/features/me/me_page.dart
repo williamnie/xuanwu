@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/providers.dart';
+import '../../design/theme.dart';
+import '../../design/tokens.g.dart';
+import '../../design/widgets.dart';
+
+/// 我：连着哪台、玄武学会的规则、断开（ADR 2.7，设计稿 13）。规则列表在第二版接入。
+class MePage extends ConsumerWidget {
+  const MePage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.xw;
+    final connection = ref.watch(hubConnectionProvider);
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => context.canPop() ? context.pop() : context.go('/'),
+                icon: Icon(Icons.chevron_left_rounded, color: p.tx),
+                label: Text('回到对话', style: xwText(15, weight: FontWeight.w700, color: p.tx)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text('连着', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            const SizedBox(height: 8),
+            XwCard(
+              child: Row(children: [
+                Container(width: 8, height: 8, decoration: BoxDecoration(color: connection == null && !demoMode ? p.tx3 : p.good, shape: BoxShape.circle)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    demoMode ? '演示模式（未连接 hub）' : connection?.baseUrl.host ?? '未连接',
+                    style: xwText(15, weight: FontWeight.w700, color: p.tx),
+                  ),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 18),
+            Text('想改什么，回到对话里跟玄武说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            const Spacer(),
+            if (!demoMode)
+              SizedBox(
+                height: XwSize.control,
+                child: TextButton(
+                  style: TextButton.styleFrom(backgroundColor: p.s1, foregroundColor: p.bad, shape: const StadiumBorder()),
+                  onPressed: () async {
+                    await ref.read(hubConnectionProvider.notifier).disconnect();
+                    if (context.mounted) context.go('/pair');
+                  },
+                  child: Text('断开这台手机', style: xwText(XwText.body, weight: FontWeight.w700, color: p.bad)),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,33 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { APP_CONTRACT_EXPORT_PATH, renderAppContract } from "../../scripts/export-app-contract.ts";
+import { appMeta, checkAppContract } from "./appContract.ts";
+
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../../../mobile/contract/fixtures/${name}`, import.meta.url)), "utf8"));
+
+describe("app.v1 contract", () => {
+  test("exported JSON Schema for the mobile app is up to date", () => {
+    expect(readFileSync(APP_CONTRACT_EXPORT_PATH, "utf8")).toBe(renderAppContract());
+  });
+
+  test("shared fixtures satisfy the contract", () => {
+    expect(checkAppContract("app.feed_page.v1", fixture("feed_page.json"))).toEqual([]);
+    const events = fixture("stream_events.json") as unknown[];
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect(checkAppContract("app.stream_event.v1", event)).toEqual([]);
+  });
+
+  test("rejects cards with fields outside the contract", () => {
+    const page = fixture("feed_page.json") as { items: Array<{ card?: Record<string, unknown> }> };
+    const card = { ...page.items[1]?.card, auto_reply_enabled: true };
+    expect(checkAppContract("app.card.v1", card)).not.toEqual([]);
+  });
+
+  test("meta advertises the contract it speaks", () => {
+    const meta = appMeta(new Date("2026-11-06T00:00:00Z"));
+    expect(meta).toEqual({ contract: "app.v1", supported_contracts: ["app.v1"], server_time: "2026-11-06T00:00:00.000Z" });
+    expect(checkAppContract("app.meta.v1", meta)).toEqual([]);
+  });
+});

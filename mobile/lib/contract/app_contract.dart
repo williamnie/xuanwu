@@ -1,0 +1,486 @@
+/// 与 `backend-ts/src/app/appContract.ts`（合同 `app.v1`）一一对应的 Dart 模型。
+///
+/// 规则：
+/// - 后端是唯一定义；导出的 JSON Schema 在 `mobile/contract/app.v1.schema.json`。
+/// - 改字段时后端、schema、`mobile/contract/fixtures/`、本文件在同一个 PR 修改；
+///   `test/contract_fixtures_test.dart` 会对 fixtures 做 fromJson → toJson 往返比较，拦住漂移。
+/// - 时间字段保留原始 RFC 3339 字符串，避免往返时丢失时区写法；需要比较时用 `*Time` getter。
+library;
+
+const String appContract = 'app.v1';
+
+// ---------------------------------------------------------------------------
+// 枚举：线上的值是 snake_case
+
+enum CardKind { decide, running, delivered }
+
+enum CardTone { wait, run, problem, done, xuanwu }
+
+enum Decision { approve, requestChanges, reject, snooze, approveAlways }
+
+enum Risk { low, high }
+
+enum ProgressStepState { done, active, pending, failed }
+
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion }
+
+enum Speaker { xuanwu, user }
+
+String wireName(Enum value) =>
+    value.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
+
+T _enum<T extends Enum>(List<T> values, Object? wire) {
+  for (final value in values) {
+    if (wireName(value) == wire) return value;
+  }
+  throw FormatException('unknown ${T.toString()} value: $wire');
+}
+
+// ---------------------------------------------------------------------------
+// 小工具
+
+typedef Json = Map<String, Object?>;
+
+Json _map(Object? value) {
+  if (value is Map) return value.cast<String, Object?>();
+  throw FormatException('expected object, got $value');
+}
+
+List<T> _list<T>(Object? value, T Function(Json) parse) {
+  if (value == null) return const [];
+  if (value is List) return value.map((e) => parse(_map(e))).toList(growable: false);
+  throw FormatException('expected array, got $value');
+}
+
+List<T>? _optList<T>(Object? value, T Function(Json) parse) => value == null ? null : _list(value, parse);
+
+String _str(Json json, String key) {
+  final value = json[key];
+  if (value is String) return value;
+  throw FormatException('expected string at $key, got $value');
+}
+
+String? _optStr(Json json, String key) => json[key] as String?;
+
+int? _optInt(Json json, String key) => (json[key] as num?)?.toInt();
+
+/// 只写非空字段，和后端的可选字段一致。
+Json _compact(Map<String, Object?> fields) =>
+    {for (final e in fields.entries) if (e.value != null) e.key: e.value};
+
+// ---------------------------------------------------------------------------
+// 卡片 app.card.v1
+
+class CardAction {
+  const CardAction({required this.label, required this.decision});
+  factory CardAction.fromJson(Json json) =>
+      CardAction(label: _str(json, 'label'), decision: _enum(Decision.values, json['decision']));
+
+  final String label;
+  final Decision decision;
+
+  Json toJson() => {'label': label, 'decision': wireName(decision)};
+}
+
+class CardChoice {
+  const CardChoice({required this.id, required this.label, this.detail, this.risk});
+  factory CardChoice.fromJson(Json json) => CardChoice(
+        id: _str(json, 'id'),
+        label: _str(json, 'label'),
+        detail: _optStr(json, 'detail'),
+        risk: json['risk'] == null ? null : _enum(Risk.values, json['risk']),
+      );
+
+  final String id;
+  final String label;
+  final String? detail;
+  final Risk? risk;
+
+  Json toJson() => _compact({'id': id, 'label': label, 'detail': detail, 'risk': risk == null ? null : wireName(risk!)});
+}
+
+class Evidence {
+  const Evidence({required this.label, required this.text, this.sourceRef});
+  factory Evidence.fromJson(Json json) =>
+      Evidence(label: _str(json, 'label'), text: _str(json, 'text'), sourceRef: _optStr(json, 'source_ref'));
+
+  final String label;
+  final String text;
+  final String? sourceRef;
+
+  Json toJson() => _compact({'label': label, 'text': text, 'source_ref': sourceRef});
+}
+
+class Fact {
+  const Fact({required this.label, required this.value});
+  factory Fact.fromJson(Json json) => Fact(label: _str(json, 'label'), value: _str(json, 'value'));
+
+  final String label;
+  final String value;
+
+  Json toJson() => {'label': label, 'value': value};
+}
+
+class ProgressStep {
+  const ProgressStep({required this.text, required this.state});
+  factory ProgressStep.fromJson(Json json) =>
+      ProgressStep(text: _str(json, 'text'), state: _enum(ProgressStepState.values, json['state']));
+
+  final String text;
+  final ProgressStepState state;
+
+  Json toJson() => {'text': text, 'state': wireName(state)};
+}
+
+class Progress {
+  const Progress({required this.stage, this.done, this.total, this.steps});
+  factory Progress.fromJson(Json json) => Progress(
+        stage: _str(json, 'stage'),
+        done: _optInt(json, 'done'),
+        total: _optInt(json, 'total'),
+        steps: _optList(json['steps'], ProgressStep.fromJson),
+      );
+
+  final String stage;
+  final int? done;
+  final int? total;
+  final List<ProgressStep>? steps;
+
+  /// 0–1；没有 done/total 时为 null（画不定进度）。
+  double? get fraction => (done != null && total != null && total! > 0) ? done! / total! : null;
+
+  Json toJson() => _compact({'stage': stage, 'done': done, 'total': total, 'steps': steps?.map((s) => s.toJson()).toList()});
+}
+
+class SubjectRef {
+  const SubjectRef({required this.type, required this.id});
+  factory SubjectRef.fromJson(Json json) => SubjectRef(type: _enum(SubjectType.values, json['type']), id: _str(json, 'id'));
+
+  final SubjectType type;
+  final String id;
+
+  Json toJson() => {'type': wireName(type), 'id': id};
+}
+
+class RunRef {
+  const RunRef({required this.runId, required this.agent});
+  factory RunRef.fromJson(Json json) => RunRef(runId: _str(json, 'run_id'), agent: _str(json, 'agent'));
+
+  final String runId;
+  final String agent;
+
+  Json toJson() => {'run_id': runId, 'agent': agent};
+}
+
+class PersonRef {
+  const PersonRef({required this.key, required this.name, this.note});
+  factory PersonRef.fromJson(Json json) => PersonRef(key: _str(json, 'key'), name: _str(json, 'name'), note: _optStr(json, 'note'));
+
+  final String key;
+  final String name;
+  final String? note;
+
+  Json toJson() => _compact({'key': key, 'name': name, 'note': note});
+}
+
+class UndoRef {
+  const UndoRef({required this.token, required this.expiresAt});
+  factory UndoRef.fromJson(Json json) => UndoRef(token: _str(json, 'token'), expiresAt: _str(json, 'expires_at'));
+
+  final String token;
+  final String expiresAt;
+
+  Json toJson() => {'token': token, 'expires_at': expiresAt};
+}
+
+class AppCard {
+  const AppCard({
+    required this.id,
+    required this.kind,
+    required this.tone,
+    required this.label,
+    required this.subject,
+    required this.headline,
+    required this.risk,
+    required this.secondary,
+    required this.updatedAt,
+    this.source,
+    this.body,
+    this.previousBody,
+    this.evidence,
+    this.facts,
+    this.choices,
+    this.defaultChoice,
+    this.primary,
+    this.progress,
+    this.runRef,
+    this.person,
+    this.revisedByUser,
+    this.undo,
+  });
+
+  factory AppCard.fromJson(Json json) {
+    if (json['schema'] != 'app.card.v1') throw FormatException('unsupported card schema ${json['schema']}');
+    return AppCard(
+      id: _str(json, 'id'),
+      kind: _enum(CardKind.values, json['kind']),
+      tone: _enum(CardTone.values, json['tone']),
+      label: _str(json, 'label'),
+      subject: SubjectRef.fromJson(_map(json['subject_ref'])),
+      headline: _str(json, 'headline'),
+      source: _optStr(json, 'source'),
+      body: _optStr(json, 'body'),
+      previousBody: _optStr(json, 'previous_body'),
+      evidence: _optList(json['evidence'], Evidence.fromJson),
+      facts: _optList(json['facts'], Fact.fromJson),
+      choices: _optList(json['choices'], CardChoice.fromJson),
+      defaultChoice: _optStr(json, 'default_choice'),
+      risk: _enum(Risk.values, json['risk']),
+      primary: json['primary'] == null ? null : CardAction.fromJson(_map(json['primary'])),
+      secondary: _list(json['secondary'], CardAction.fromJson),
+      progress: json['progress'] == null ? null : Progress.fromJson(_map(json['progress'])),
+      runRef: json['run_ref'] == null ? null : RunRef.fromJson(_map(json['run_ref'])),
+      person: json['person'] == null ? null : PersonRef.fromJson(_map(json['person'])),
+      revisedByUser: json['revised_by_user'] as bool?,
+      undo: json['undo'] == null ? null : UndoRef.fromJson(_map(json['undo'])),
+      updatedAt: _str(json, 'updated_at'),
+    );
+  }
+
+  final String id;
+  final CardKind kind;
+  final CardTone tone;
+  final String label;
+  final SubjectRef subject;
+  final String headline;
+  final String? source;
+  final String? body;
+  final String? previousBody;
+  final List<Evidence>? evidence;
+  final List<Fact>? facts;
+  final List<CardChoice>? choices;
+  final String? defaultChoice;
+  final Risk risk;
+  final CardAction? primary;
+  final List<CardAction> secondary;
+  final Progress? progress;
+  final RunRef? runRef;
+  final PersonRef? person;
+  final bool? revisedByUser;
+  final UndoRef? undo;
+  final String updatedAt;
+
+  DateTime get updatedAtTime => DateTime.parse(updatedAt);
+
+  /// 「等你」筛选：所有 decide 卡，以及等你验收的交付卡（tone=wait）。
+  bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
+
+  Json toJson() => _compact({
+        'schema': 'app.card.v1',
+        'id': id,
+        'kind': wireName(kind),
+        'tone': wireName(tone),
+        'label': label,
+        'subject_ref': subject.toJson(),
+        'headline': headline,
+        'source': source,
+        'body': body,
+        'previous_body': previousBody,
+        'evidence': evidence?.map((e) => e.toJson()).toList(),
+        'facts': facts?.map((e) => e.toJson()).toList(),
+        'choices': choices?.map((e) => e.toJson()).toList(),
+        'default_choice': defaultChoice,
+        'risk': wireName(risk),
+        'primary': primary?.toJson(),
+        'secondary': secondary.map((e) => e.toJson()).toList(),
+        'progress': progress?.toJson(),
+        'run_ref': runRef?.toJson(),
+        'person': person?.toJson(),
+        'revised_by_user': revisedByUser,
+        'undo': undo?.toJson(),
+        'updated_at': updatedAt,
+      });
+}
+
+// ---------------------------------------------------------------------------
+// 对话流 app.feed_item.v1 / app.status.v1 / app.feed_page.v1
+
+class FeedLink {
+  const FeedLink({required this.label, required this.href});
+  factory FeedLink.fromJson(Json json) => FeedLink(label: _str(json, 'label'), href: _str(json, 'href'));
+
+  final String label;
+  final String href;
+
+  Json toJson() => {'label': label, 'href': href};
+}
+
+sealed class FeedItem {
+  const FeedItem({required this.id, required this.at});
+
+  factory FeedItem.fromJson(Json json) => switch (json['type']) {
+        'message' => MessageItem(
+            id: _str(json, 'id'),
+            at: _str(json, 'at'),
+            speaker: _enum(Speaker.values, json['role']),
+            text: _str(json, 'text'),
+            links: _optList(json['links'], FeedLink.fromJson),
+          ),
+        'card' => CardItem(id: _str(json, 'id'), at: _str(json, 'at'), card: AppCard.fromJson(_map(json['card']))),
+        final other => throw FormatException('unknown feed item type $other'),
+      };
+
+  final String id;
+  final String at;
+
+  DateTime get atTime => DateTime.parse(at);
+
+  Json toJson();
+}
+
+final class MessageItem extends FeedItem {
+  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links});
+
+  final Speaker speaker;
+  final String text;
+  final List<FeedLink>? links;
+
+  @override
+  Json toJson() => _compact({
+        'type': 'message',
+        'id': id,
+        'role': wireName(speaker),
+        'text': text,
+        'links': links?.map((l) => l.toJson()).toList(),
+        'at': at,
+      });
+}
+
+final class CardItem extends FeedItem {
+  const CardItem({required super.id, required super.at, required this.card});
+
+  final AppCard card;
+
+  @override
+  Json toJson() => {'type': 'card', 'id': id, 'card': card.toJson(), 'at': at};
+}
+
+class AppStatus {
+  const AppStatus({required this.waiting, required this.running, this.stateText});
+  factory AppStatus.fromJson(Json json) => AppStatus(
+        waiting: (json['waiting'] as num).toInt(),
+        running: (json['running'] as num).toInt(),
+        stateText: _optStr(json, 'state_text'),
+      );
+
+  static const empty = AppStatus(waiting: 0, running: 0);
+
+  final int waiting;
+  final int running;
+  final String? stateText;
+
+  Json toJson() => _compact({'waiting': waiting, 'running': running, 'state_text': stateText});
+}
+
+class FeedPage {
+  const FeedPage({required this.items, required this.status, this.before});
+  factory FeedPage.fromJson(Json json) {
+    if (json['contract'] != appContract) throw FormatException('unsupported contract ${json['contract']}');
+    return FeedPage(
+      items: _list(json['items'], FeedItem.fromJson),
+      status: AppStatus.fromJson(_map(json['status'])),
+      before: _optStr(json, 'before'),
+    );
+  }
+
+  final List<FeedItem> items;
+  final AppStatus status;
+  final String? before;
+
+  Json toJson() => _compact({
+        'contract': appContract,
+        'status': status.toJson(),
+        'items': items.map((i) => i.toJson()).toList(),
+        'before': before,
+      });
+}
+
+// ---------------------------------------------------------------------------
+// 实时流 app.stream_event.v1
+
+sealed class StreamEvent {
+  const StreamEvent();
+
+  factory StreamEvent.fromJson(Json json) => switch (json['type']) {
+        'feed.upsert' => FeedUpsert(FeedItem.fromJson(_map(json['item']))),
+        'feed.remove' => FeedRemove(_str(json, 'id')),
+        'status' => StatusUpdate(AppStatus.fromJson(_map(json['status']))),
+        final other => throw FormatException('unknown stream event $other'),
+      };
+
+  Json toJson();
+}
+
+final class FeedUpsert extends StreamEvent {
+  const FeedUpsert(this.item);
+  final FeedItem item;
+  @override
+  Json toJson() => {'type': 'feed.upsert', 'item': item.toJson()};
+}
+
+final class FeedRemove extends StreamEvent {
+  const FeedRemove(this.id);
+  final String id;
+  @override
+  Json toJson() => {'type': 'feed.remove', 'id': id};
+}
+
+final class StatusUpdate extends StreamEvent {
+  const StatusUpdate(this.status);
+  final AppStatus status;
+  @override
+  Json toJson() => {'type': 'status', 'status': status.toJson()};
+}
+
+// ---------------------------------------------------------------------------
+// 决定 app.card_decision.v1 与握手 app.meta.v1
+
+class CardDecisionRequest {
+  const CardDecisionRequest({
+    required this.decision,
+    required this.expectedUpdatedAt,
+    this.instruction,
+    this.reason,
+    this.choiceId,
+  });
+
+  final Decision decision;
+  final String expectedUpdatedAt;
+  final String? instruction;
+  final String? reason;
+  final String? choiceId;
+
+  Json toJson() => _compact({
+        'decision': wireName(decision),
+        'instruction': instruction,
+        'reason': reason,
+        'choice_id': choiceId,
+        'expected_updated_at': expectedUpdatedAt,
+      });
+}
+
+class AppMeta {
+  const AppMeta({required this.contract, required this.supportedContracts, required this.serverTime});
+  factory AppMeta.fromJson(Json json) => AppMeta(
+        contract: _str(json, 'contract'),
+        supportedContracts: (json['supported_contracts'] as List).cast<String>(),
+        serverTime: _str(json, 'server_time'),
+      );
+
+  final String contract;
+  final List<String> supportedContracts;
+  final String serverTime;
+
+  /// App 只说 app.v1；hub 不支持时提示升级 hub。
+  bool get compatible => supportedContracts.contains(appContract);
+}
