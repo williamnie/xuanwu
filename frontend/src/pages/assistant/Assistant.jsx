@@ -6,7 +6,7 @@ import { ASSISTANT_SECTIONS, assistantSectionCopy, resolveAssistantSection } fro
 import '../Settings.css';
 
 // 版式沿用设置页（左侧目录 + 右侧分区）；圈子只有项目和人两个分区，切换即卸载。
-export default function Assistant({ initialSection = 'projects', onSectionChange }) {
+export default function Assistant({ initialSection = 'projects', navigateTo, onSectionChange }) {
   const { language } = useI18n();
   const locale = language === 'en-US' ? 'en-US' : 'zh-CN';
   const [section, setSection] = useState(() => resolveAssistantSection(initialSection));
@@ -67,7 +67,7 @@ export default function Assistant({ initialSection = 'projects', onSectionChange
             <p>{copy.description}</p>
           </header>
           {section === 'projects' && <CircleProjectsPanel />}
-          {section === 'people' && <CirclePeoplePanel />}
+          {section === 'people' && <CirclePeoplePanel navigateTo={navigateTo} />}
         </section>
       </div>
     </div>

@@ -261,3 +261,10 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
   - Pi 建 issue 时，如果来源消息有附件，描述末尾附"## 附件"清单，每行带 `xuanwu attachment get <事件 id>:<序号>`；图片、文件、语音默认勾选，视频不勾。issue 进入执行队列或开始执行后，中心每分钟把勾选的先取进缓存（`pi/inbox/attachmentPrefetch.ts`）。
   - `xuanwu attachment get <ref> [--out 目录]` 从中心取文件，默认存进 `.xuanwu/attachments/`；运行它的机器不需要钉钉登录。
   - 待实测：dws 下载目录的结构、文件消息正文里文件名的写法。
+- **圈子 · 人（10.5）**：
+  - 钉钉插件新增 `directory` 命令（`source.directory`）：stdin `{keys}`，先 `dws contact user get-self` 取本人，再逐个 `get-by-open-dingtalk-id` 换 userId，最后 `contact user get --ids` 批量取职位、部门和主管。字段按常见键名在整棵 JSON 里找，找不到就留空（`plugins/dingtalk/directoryMap.ts`）。
+  - 中心每 6 小时查一批最近 30 天发过消息的人，每轮每个来源最多 20 个；查到的 7 天后再刷新，查不到的一天后再试；失败不覆盖已有结果。存在 `inbox_person_directory`（迁移 110），本人记作 `__self__`（`pi/circle/personDirectory.ts`）。
+  - 和本人比得出关系：他的主管是你 → 汇报给你；你的主管是他 → 你的主管；部门有重叠 → 同部门；否则跨部门。
+  - "最近在聊"：项目介绍后台更新那一轮（每 3 小时）顺带给最近 7 天常联系的人写三四条，每轮最多 5 人，有新消息且超过一天才重写；只用他说的话和你在和他的单聊里说的话；每条带会话编号，模型编的编号丢掉（`pi/circle/personTopics.ts`，存 `inbox_person_topics`）。
+  - 圈子页左栏按"本周常找你（本周 3 条以上）/ 同部门 / 跨部门 / 其他"分组，右栏显示职位部门和关系、最近联系 / 本周消息 / 开着的事、最近在聊（点出处打开那个会话）、Pi 记住的，以及"打开单聊"。系统号不出现在人里。
+  - 待实测：dws 通讯录各命令的真实输出字段（尤其主管字段的键名）。

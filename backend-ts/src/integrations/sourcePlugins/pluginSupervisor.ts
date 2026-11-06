@@ -9,6 +9,7 @@
  *   catch_up = history 时闭区间后延迟 catchUpDelayMs（等插件连上）再补拉。
  */
 import { MEDIA_TIMEOUT_DEFAULT_MS, runMedia, type MediaResult } from "./pluginMedia.ts";
+import { DIRECTORY_TIMEOUT_DEFAULT_MS, runDirectory, type DirectoryResult } from "./pluginDirectory.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { resolveSourceRuntime, type SourceRuntimeSettings } from "../../pi/intake/connectorManifestV1Source.ts";
 import type { PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
@@ -325,14 +326,20 @@ export class PluginSupervisor {
     } catch { /* 实例可能已被卸载 */ }
   }
 
-  /** 按附件 ref 取文件（personal-agent-experience 10.4）。 */
+  /** 按附件 ref 取文件、查通讯录（personal-agent-experience 10.4 / 10.5）。 */
   media(ref: string, outDir: string): Promise<MediaResult> {
-    let spec: ActionCommand;
-    try { spec = this.actionCommand("media"); } catch (error) { return Promise.resolve({ ok: false, error: errorText(error) }); }
-    return runMedia(this.options.host, spec, ref, outDir);
+    return this.oneShot("media", (spec) => runMedia(this.options.host, spec, ref, outDir));
   }
 
-  private actionCommand(kind: "history" | "send" | "media"): ActionCommand {
+  directory(keys: string[]): Promise<DirectoryResult> {
+    return this.oneShot("directory", (spec) => runDirectory(this.options.host, spec, keys));
+  }
+
+  private oneShot<T>(kind: "media" | "directory", run: (spec: ActionCommand) => Promise<T | { ok: false; error: string }>): Promise<T | { ok: false; error: string }> {
+    try { return run(this.actionCommand(kind)); } catch (error) { return Promise.resolve({ ok: false, error: errorText(error) }); }
+  }
+
+  private actionCommand(kind: "history" | "send" | "media" | "directory"): ActionCommand {
     const spec = this.options.plugin.manifest.source[kind];
     if (!spec) throw new Error(`plugin ${this.options.plugin.id} does not support ${kind}`);
     const record = this.options.registry.get(this.options.instanceId);
@@ -342,7 +349,7 @@ export class PluginSupervisor {
       cwd: this.options.plugin.dir,
       command: spec.command,
       env: this.buildEnv(record.settings, record.secret_refs, ""),
-      timeoutMs: override ?? spec.timeout_ms ?? (kind === "history" ? HISTORY_TIMEOUT_DEFAULT_MS : kind === "send" ? SEND_TIMEOUT_DEFAULT_MS : MEDIA_TIMEOUT_DEFAULT_MS)
+      timeoutMs: override ?? spec.timeout_ms ?? (kind === "history" ? HISTORY_TIMEOUT_DEFAULT_MS : kind === "send" ? SEND_TIMEOUT_DEFAULT_MS : kind === "media" ? MEDIA_TIMEOUT_DEFAULT_MS : DIRECTORY_TIMEOUT_DEFAULT_MS)
     };
   }
 

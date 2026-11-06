@@ -697,6 +697,27 @@
   ],
   "microSpacing": [
     {
+      "file": "pages/circle/Circle.css",
+      "selector": ".circle-people-list ul",
+      "property": "gap",
+      "context": "compact-list",
+      "reason": "Spec 4.0.1: compact list of people in 圈子."
+    },
+    {
+      "file": "pages/circle/Circle.css",
+      "selector": ".circle-people-item",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
+    },
+    {
+      "file": "pages/circle/Circle.css",
+      "selector": ".circle-facts > div",
+      "property": "gap",
+      "context": "stacked-text",
+      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
+    },
+    {
       "file": "pages/messages/Messages.css",
       "selector": ".messages-views",
       "property": "gap",

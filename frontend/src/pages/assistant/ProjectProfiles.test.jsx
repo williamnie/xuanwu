@@ -36,8 +36,14 @@ test('circle people: what Pi remembers, guesses can be confirmed', () => {
   const html = renderToStaticMarkup(<CirclePeopleView state={{ loading: false, error: '', people: [{
     source: 'dingtalk', person_key: 'u1', name: '甲', tier_override: 'context_only', chats: 2, messages: 5, last_at: '',
     memories: [{ id: 'm1', content: '甲负责落地页', confirmed: false }], projects: [{ project_id: 'web', name: 'web', role: '落地页' }],
-  }] }} />);
-  for (const text of ['甲', 'dingtalk · 2 个会话 · 5 条消息', '在 web（落地页）', '你定的规则：只当背景看', '甲负责落地页', '对', '不对']) expect(html).toContain(text);
+    title: '前端开发', departments: ['Web 组'], relation: 'reports_to_you', relation_label: '汇报给你', week_messages: 6, direct_chat_id: 3, open_items: 1,
+    topics: [{ date: '11-06', text: '工具页推正式', chat_id: 3, chat_label: '甲' }], topics_at: '', group: 'frequent',
+  }, {
+    source: 'dingtalk', person_key: 'u2', name: '乙', tier_override: '', chats: 1, messages: 1, last_at: '', memories: [], projects: [],
+    title: '', departments: [], relation: 'other_department', relation_label: '跨部门', week_messages: 0, direct_chat_id: 0, open_items: 0, topics: [], topics_at: '', group: 'other_department',
+  }] }} onOpenChat={() => {}} />);
+  for (const text of ['本周常找你 · 1', '跨部门 · 1', '甲', '前端开发 · Web 组 · 汇报给你', '1 件', '本周消息', '工具页推正式', '打开单聊',
+    'dingtalk · 2 个会话 · 5 条消息', '在 web（落地页）', '你定的规则：只当背景看', '甲负责落地页', '对', '不对']) expect(html).toContain(text);
   expect(personLine({ source: 'feishu', chats: 0, messages: 0 })).toBe('feishu');
 });
 

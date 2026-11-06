@@ -8,6 +8,7 @@ import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRu
 import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
+import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
@@ -37,7 +38,9 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   let refreshing: Promise<unknown> | null = null;
   const refreshTimer = setInterval(() => {
     if (refreshing || !available()) return;
+    // 顺带给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
     refreshing = refreshStaleProfiles(db, { model, signal: reviewAbort.signal })
+      .then(() => refreshPersonTopics(db, model, new Date(), reviewAbort.signal))
       .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
   }, PROFILE_REFRESH_INTERVAL_MS);

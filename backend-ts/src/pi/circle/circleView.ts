@@ -3,6 +3,8 @@
  * - 项目：名片字段（猜的标出来）、最近的事（该项目最近的 issue）、绑定到该项目的会话数；
  * - 人：消息来源里认识的人，Pi 记住的关于他的事（person 作用域记忆）、出现在哪些项目的名片里、最近一次来消息。
  */
+import { personOrg, type PersonOrg } from "./circlePersonOrg.ts";
+import { isSystemAccountName } from "../inbox/systemAccounts.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPiMemoryItems } from "../../db/repositories/pi/memoryItems.ts";
 import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
@@ -60,7 +62,7 @@ export type CirclePerson = {
   last_at: string;
   memories: Array<{ id: string; content: string; confirmed: boolean }>;
   projects: Array<{ project_id: string; name: string; role: string }>;
-};
+} & PersonOrg;
 
 type PersonRow = { source: string; person_key: string; display_name: string; tier_override: string; chats: number; messages: number; last_at: string | null };
 
@@ -71,7 +73,9 @@ const PERSON_SQL = `
   left join external_events e on e.source=p.source and e.sender_key=p.person_key and e.is_self=0 and e.inbox_chat_id>0`;
 
 export function circlePeople(db: RunnerDatabase): CirclePerson[] {
-  const rows = db.sqlite.query<PersonRow, []>(`${PERSON_SQL} group by p.id order by last_at desc limit ${PEOPLE_LIMIT}`).all();
+  // 钉钉电话这类系统号不是人（personal-agent-experience 10.3）
+  const rows = db.sqlite.query<PersonRow, []>(`${PERSON_SQL} group by p.id order by last_at desc limit ${PEOPLE_LIMIT}`).all()
+    .filter((row) => !isSystemAccountName(row.display_name));
   const roster = projectRoster(db);
   return rows.map((row) => personView(db, row, roster));
 }
@@ -84,6 +88,7 @@ export function circlePerson(db: RunnerDatabase, source: string, personKey: stri
 function personView(db: RunnerDatabase, row: PersonRow, roster: ReturnType<typeof projectRoster>): CirclePerson {
   const name = row.display_name || row.person_key;
   return {
+    ...personOrg(db, row.source, row.person_key),
     source: row.source, person_key: row.person_key, name, tier_override: row.tier_override,
     chats: Number(row.chats), messages: Number(row.messages), last_at: row.last_at ?? "",
     memories: listPiMemoryItems(db, { scope: "person", scopeId: `${row.source}:${row.person_key}`, disabled: 0 }).map((memory) => ({

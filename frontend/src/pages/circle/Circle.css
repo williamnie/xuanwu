@@ -58,11 +58,35 @@
 .circle-link { background: transparent; border: 0; color: var(--primary); cursor: pointer; font-family: var(--font-display); font-size: inherit; padding: 0; }
 .circle-link:hover { color: var(--primary-hover); }
 
-.circle-people { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
-.circle-person { border-bottom: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1-5); padding: var(--space-3) 0; }
-.circle-person-head { align-items: baseline; display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.circle-person-head strong { font-size: var(--text-base); }
-.circle-person-head small { color: var(--text-faint); font-size: var(--text-xs); margin-left: auto; }
+/* 圈子 · 人（personal-agent-experience 10.5）：左栏分组列表，右栏这个人。 */
+.circle-people-layout { display: flex; gap: var(--space-5); min-width: 0; }
+.circle-people-list { border-right: 1px solid var(--border-light); display: flex; flex: 0 0 260px; flex-direction: column; gap: var(--space-3); padding-right: var(--space-4); }
+.circle-people-list ul { display: flex; flex-direction: column; gap: var(--space-0-5); list-style: none; margin: var(--space-1-5) 0 0; padding: 0; }
+.circle-people-item { background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-primary); cursor: pointer; display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-2) var(--space-2-5); position: relative; text-align: left; transition: background-color 140ms ease; width: 100%; }
+.circle-people-item:hover { background: var(--nav-hover); }
+.circle-people-item.active { background: var(--nav-active); }
+.circle-people-item.active::before { background: var(--primary); bottom: var(--space-1-5); content: ''; left: 0; position: absolute; top: var(--space-1-5); width: 3px; }
+.circle-people-name { align-items: baseline; display: flex; font-size: var(--text-md); font-weight: 600; gap: var(--space-2); }
+.circle-people-name small { color: var(--warning); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.circle-people-meta { color: var(--text-muted); font-size: var(--text-xs); }
+.circle-people-hint { color: var(--text-secondary); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.circle-person { display: flex; flex: 1 1 auto; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.circle-person-head { align-items: flex-start; display: flex; flex-wrap: wrap; gap: var(--space-3); justify-content: space-between; }
+.circle-person-head strong { color: var(--text-primary); font-size: var(--text-2xl); font-weight: 650; }
+.circle-facts { border: 1px solid var(--border-color); border-radius: var(--radius-sm); display: flex; flex-wrap: wrap; margin: 0; }
+.circle-facts > div { border-right: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-0-5); padding: var(--space-2-5) var(--space-4); }
+.circle-facts > div:last-child { border-right: 0; }
+.circle-facts dt { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.circle-facts dd { color: var(--text-primary); font-family: var(--font-mono); font-size: var(--text-md); margin: 0; }
+.circle-facts dd[data-tone='warning'] { color: var(--warning); }
+.circle-person-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.circle-person-section h4 { margin: 0; }
+.circle-topics { border: 1px solid var(--border-color); border-radius: var(--radius-sm); display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.circle-topics li { align-items: baseline; border-bottom: 1px solid var(--border-light); display: flex; flex-wrap: wrap; font-size: var(--text-md); gap: var(--space-3); padding: var(--space-2-5) var(--space-3); }
+.circle-topics li:last-child { border-bottom: 0; }
+.circle-topics time { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+.circle-topics span { color: var(--text-secondary); flex: 1 1 240px; min-width: 0; }
+.circle-topic-link { background: transparent; border: 0; color: var(--primary); cursor: pointer; font-size: var(--text-xs); padding: 0; }
 .circle-line { color: var(--text-secondary); font-size: var(--text-md); line-height: 1.55; margin: 0; }
 .circle-person-memory { align-items: center; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: var(--text-md); gap: var(--space-2); justify-content: space-between; }
 
@@ -71,5 +95,6 @@
   .circle-list { border-bottom: 1px solid var(--border-light); border-right: 0; flex: 0 0 auto; padding: 0 0 var(--space-3); width: 100%; }
   .circle-intro-rows > div { flex-direction: column; gap: var(--space-1); }
   .circle-intro-rows dt { flex: 0 0 auto; }
-  .circle-person-head small { margin-left: 0; }
+  .circle-people-layout { flex-direction: column; }
+  .circle-people-list { border-bottom: 1px solid var(--border-light); border-right: 0; flex: 0 0 auto; padding: 0 0 var(--space-3); }
 }

@@ -12,7 +12,7 @@ export const TABLES = words(`
   event_summary_projection_switch event_summary_projection_types external_events external_links
   feishu_conversation_state feishu_project_selections git_repo_mapping_events git_repo_mappings github_issue_cases
   im_context_cursors im_context_event_bindings im_context_rollovers im_conversation_state im_interaction_bindings
-  im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_reply_shadow inbox_triage_annotations inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
+  im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_person_directory inbox_person_topics inbox_reply_shadow inbox_triage_annotations inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
   nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations pi_autonomy_rules
   pi_briefs pi_contact_refs pi_conversations pi_delegations pi_guardian_alerts pi_guardian_decisions pi_guardian_event_inbox
   pi_guardian_watchdog_status pi_heartbeat_controls pi_heartbeat_events pi_heartbeat_runs
@@ -55,7 +55,7 @@ export const MIGRATIONS = words(`
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
   098_source_plugin_delivery 099_inbox_reply_shadow 100_inbox_autonomy_rules 101_pi_reminders 102_pi_soul 103_pi_contact_briefs
   104_pi_memory_import_candidates 105_inbox_triage_annotations 106_inbox_manual_queue 107_inbox_direct_chat_labels 108_project_profiles
-  109_inbox_own_line_and_system_accounts
+  109_inbox_own_line_and_system_accounts 110_inbox_person_directory
 `);
 
 export const COLUMNS: Record<string, string[]> = {

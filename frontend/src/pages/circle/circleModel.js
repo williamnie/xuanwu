@@ -63,3 +63,32 @@ const TIER_LABELS = { triage: '他的消息我都会过一遍', context_only: '�
 export function tierLine(tier) {
   return TIER_LABELS[tier] || '';
 }
+
+/** 圈子 · 人的左栏分组（personal-agent-experience 10.5），按这个顺序。 */
+export const PERSON_GROUPS = [
+  ['frequent', '本周常找你'],
+  ['team', '同部门'],
+  ['other_department', '跨部门'],
+  ['other', '其他'],
+];
+
+export function groupPeople(people) {
+  return PERSON_GROUPS
+    .map(([id, label]) => ({ id, label, people: (people || []).filter(person => (person.group || 'other') === id) }))
+    .filter(group => group.people.length > 0);
+}
+
+export function personKey(person) {
+  return `${person.source}:${person.person_key}`;
+}
+
+/** 名字下面一行：职位 · 部门 · 和你的关系；通讯录还没查到时只写来源。 */
+export function orgLine(person) {
+  const parts = [person.title, ...(person.departments || []).slice(0, 2), person.relation_label].filter(Boolean);
+  return parts.length ? parts.join(' · ') : personLine(person);
+}
+
+/** 左栏每人下面的一句：最近在聊的第一件事，或者最近联系时间。 */
+export function personHint(person) {
+  return person.topics?.[0]?.text || '';
+}

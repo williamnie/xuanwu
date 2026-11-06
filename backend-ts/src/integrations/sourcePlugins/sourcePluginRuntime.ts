@@ -5,6 +5,7 @@
  * 另负责 TD-2 第 6 节：history 读取入口，以及插件代发 outbox 的投递循环（结果未知绝不重发）。
  */
 import type { MediaResult } from "./pluginMedia.ts";
+import type { DirectoryResult } from "./pluginDirectory.ts";
 import { join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { upsertPiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
@@ -158,6 +159,21 @@ export class SourcePluginRuntime {
     const supervisor = this.supervisors.get(id);
     if (!supervisor) return Promise.resolve({ ok: false, error: `source plugin ${id} is not running` });
     return supervisor.media(ref, outDir);
+  }
+
+  /** 查通讯录（personal-agent-experience 10.5）。 */
+  directory(id: string, keys: string[]): Promise<DirectoryResult> {
+    const supervisor = this.supervisors.get(id);
+    if (!supervisor) return Promise.resolve({ ok: false, error: `source plugin ${id} is not running` });
+    return supervisor.directory(keys);
+  }
+
+  /** 正在运行、声明了某个能力的来源（附件 / 通讯录用）。 */
+  sourcesWith(capability: "media" | "directory"): string[] {
+    return [...this.supervisors.keys()].filter((id) => {
+      const record = this.registry.get(id);
+      return Boolean(this.catalog.get(record?.plugin_id ?? id)?.manifest.source[capability]);
+    });
   }
 
   /** 投递一轮代发 outbox。同一时间只跑一轮（认领 CAS 之外的进程内保护）。 */

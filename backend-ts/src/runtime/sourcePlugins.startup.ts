@@ -1,4 +1,5 @@
 import { attachAttachmentPrefetch } from "../pi/inbox/attachmentPrefetch.ts";
+import { attachDirectoryRefresh } from "../pi/circle/personDirectory.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { EventBus } from "../events/bus.ts";
 import { publishInboxChatUpdated } from "../http/pi/piInboxApi.ts";
@@ -24,6 +25,8 @@ export function createSourcePluginRuntime(database: RunnerDatabase, stateDir: st
   });
   // issue 开工时把附件清单里勾选的先取进中心缓存（personal-agent-experience 10.4）。
   attachAttachmentPrefetch({ database, stateDir, fetch: (source, ref, outDir) => runtime.media(source, ref, outDir) });
+  // 圈子里的组织关系：每 6 小时查一批最近联系过、还没查或已过期的人（personal-agent-experience 10.5）。
+  attachDirectoryRefresh(database, () => runtime.sourcesWith("directory"), (source, keys) => runtime.directory(source, keys));
   return { runtime, secrets: secretService };
 }
 
