@@ -281,7 +281,13 @@ hub 的变量是 `XUANWU_FCM_SERVICE_ACCOUNT_FILE`，**不是** App 构建变量
 权限弹窗期间松手、切到后台、离开页面均取消。发送失败保留转写文字，可用键盘修改后重试。
 识别失败或麦克风未授权时显示原因并聚焦键盘。最多录入一分钟，不保存音频文件。
 
-使用 `speech_to_text` 7.x 的 Dart 状态及转写模型，但 Android channel 由 `OnDeviceSpeech.kt` 提供严格实现：
+`speech_to_text` 精确锁定为 **7.5.0**，不得改为 `^` 或直接升级。隐私保证还依赖我们的 handler 在
+`super.configureFlutterEngine` 完成插件注册之后覆盖同名 channel。`test/voice_plugin_contract_test.dart`
+通过 `.dart_tool/package_config.json` 找到实际 pub 缓存，检查已解析插件版本、上游 Android/Dart channel 名及
+原生覆盖顺序；依赖缺失或约定变化会直接失败，不跳过。升级前必须人工复核插件 channel 和注册生命周期，
+确认仍无法回退联网识别后，才可同时更新精确版本与测试中的已审计版本。
+
+使用该版本的 Dart 状态及转写模型，但 Android channel 由 `OnDeviceSpeech.kt` 提供严格实现：
 只在 Android 12/API 31 及以上、`isOnDeviceRecognitionAvailable` 为 true 时调用
 `createOnDeviceSpeechRecognizer`；缺少服务、语言包或权限均失败关闭，**不调用**普通 `createSpeechRecognizer`。
 这样避免上游插件在端上服务不可用时回退普通识别器；`EXTRA_PREFER_OFFLINE` 单独使用并不能保证不联网。
