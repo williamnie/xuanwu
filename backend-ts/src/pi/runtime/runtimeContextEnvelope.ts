@@ -78,7 +78,7 @@ export function buildPiRuntimeContextEnvelope(db: RunnerDatabase, input: Runtime
 
 function runtimeTargetBinding(input: RuntimeSessionInput, hasProject: boolean): string {
   const binding = input.supervisorContext?.provenance.target_binding;
-  const hasIssue = positiveInteger(input.issueID) > 0 || (input.supervisorContext?.target.issue_ids.length ?? 0) > 0;
+  const hasIssue = positiveInteger(input.issueID) > 0;
   if (binding === "one_shot") return hasIssue ? "one_shot_issue" : "one_shot_project";
   if (binding === "conversation") return hasIssue ? "conversation_issue" : "conversation_project";
   if (binding === "explicit" || positiveInteger(input.issueID) > 0) return hasIssue ? "explicit_issue" : "explicit_project";

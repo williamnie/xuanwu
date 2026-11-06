@@ -86,13 +86,23 @@ export function listIssueCompletionAutomations(
   db: RunnerDatabase,
   filter: { limit?: number; projectId?: string; status?: string } = {}
 ): PiIssueCompletionWatch[] {
+  return listIssueCompletionAutomationCandidates(db, filter).slice(0, boundedLimit(filter.limit));
+}
+
+// 内部上下文调用先完成作用域和有效性筛选，再应用自己的数量限制。
+export function listIssueCompletionAutomationCandidates(
+  db: RunnerDatabase,
+  filter: { projectId?: string; status?: string } = {}
+): PiIssueCompletionWatch[] {
   const projectID = cleanString(filter.projectId);
   const status = cleanString(filter.status);
+  const projectIDs = projectID ? new Set(db.sqlite.query<{ id: string }, [string]>(
+    "select id from automation_definitions where scope_id=?"
+  ).all(projectID).map((row) => row.id)) : null;
   return listAutomationIssueWatches(db)
-    .map((watch) => projectIssueCompletionAutomation(db, watch))
-    .filter((watch) => !projectID || watch.project_id === projectID)
-    .filter((watch) => !status || watch.status === status)
-    .slice(0, boundedLimit(filter.limit));
+    .filter((watch) => !projectIDs || projectIDs.has(watch.automation_id))
+    .filter((watch) => !status || legacyStatus(watch) === status)
+    .map((watch) => projectIssueCompletionAutomation(db, watch));
 }
 
 export function cancelIssueCompletionAutomation(

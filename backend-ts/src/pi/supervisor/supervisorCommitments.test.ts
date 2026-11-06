@@ -196,6 +196,35 @@ describe("Supervisor Goal, Commitment and conversation continuity", () => {
     ]));
   });
 
+  test("isolates deleted Work and scopes context before projection", async () => {
+    const { db } = await openFixture("commitment-orphan-");
+    const orphan = createIssue(db, { project_id: "demo", title: "Deleted", status: "todo" });
+    const created = createSupervisorCommitment(db, commitmentInput(orphan.id, "conv-a"));
+    db.sqlite.run("delete from issues where id=?", [orphan.id]);
+    const healthy = createIssue(db, { project_id: "demo", title: "Healthy", status: "todo" });
+    createSupervisorCommitment(db, commitmentInput(healthy.id, "conv-b"));
+    expect(buildSupervisorCommitmentPromptContext(db, { conversationID: "conv-a" })).toContain("No active commitments");
+    expect(buildSupervisorCommitmentPromptContext(db, { conversationID: "conv-b", projectID: "demo" })).toContain(`xw:work:issues:${healthy.id}`);
+    expect(listSupervisorCommitments(db, { conversationID: "conv-a", projectID: "demo" })).toEqual([]);
+    expect(listPiActionEvents(db, { actionId: `supervisor-commitment:${created.watch.id}`, eventType: "supervisor_commitment_missing_work" })).toHaveLength(1);
+    // 已取消历史记录同样不能使无项目消息初始化失败。
+    db.sqlite.run("update automation_watches set status='cancelled' where automation_id=?", [created.watch.id]);
+    expect(() => buildSupervisorCommitmentPromptContext(db, { conversationID: "conv-a" })).not.toThrow();
+  });
+
+  test("does not let a hundred cancelled watches hide an active commitment", async () => {
+    const { db } = await openFixture("commitment-window-");
+    const issue = createIssue(db, { project_id: "demo", title: "Old active", status: "todo" });
+    const active = createSupervisorCommitment(db, commitmentInput(issue.id, "conv-a"));
+    db.sqlite.run("update automation_watches set created_at='2000-01-01T00:00:00Z' where automation_id=?", [active.watch.id]);
+    for (let i = 0; i < 101; i += 1) {
+      const item = createIssue(db, { project_id: "demo", title: `Historical ${i}`, status: "todo" });
+      const watch = createSupervisorCommitment(db, commitmentInput(item.id, "conv-b"));
+      cancelSupervisorCommitment(db, watch.watch.id, { actor: "test", conversationID: "conv-b", reason: "cancel" });
+    }
+    expect(listSupervisorCommitments(db, { projectID: "demo", statuses: ["active"] }).map((item) => item.watch_id)).toEqual([active.watch.id]);
+  });
+
   test("locks authority, compatibility, rollback and deletion gates in the canonical ADR", () => {
     const adr = readFileSync(ADR, "utf8");
     for (const phrase of [

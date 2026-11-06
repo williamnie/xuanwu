@@ -1,10 +1,10 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiConversation } from "../../db/repositories/pi/conversations.ts";
 import { type PiIssueCompletionWatchInput } from "../../db/repositories/pi/issueCompletionWatches.ts";
-import { cancelIssueCompletionAutomation as cancelPiIssueCompletionWatch, createIssueCompletionAutomation as createPiIssueCompletionWatch, getIssueCompletionAutomation as getPiIssueCompletionWatch, listIssueCompletionAutomations as listPiIssueCompletionWatches } from "../issues/issueCompletionAutomation.ts";
+import { cancelIssueCompletionAutomation as cancelPiIssueCompletionWatch, createIssueCompletionAutomation as createPiIssueCompletionWatch, getIssueCompletionAutomation as getPiIssueCompletionWatch, listIssueCompletionAutomationCandidates as listPiIssueCompletionWatches } from "../issues/issueCompletionAutomation.ts";
 import { cleanString } from "../../util/values.ts";
 import { SupervisorCommitmentMutationResult, isSupervisorCommitmentWatch, FORGET_REASON, CANCEL_REASON, SupervisorCommitment, EXPIRE_REASON } from "./supervisorCommitmentModel.ts";
-import { canonicalCommitmentCondition, projectSupervisorCommitment, listSupervisorCommitments, commitmentMetadata } from "./supervisorCommitmentProjection.ts";
+import { canonicalCommitmentCondition, projectSupervisorCommitment, listSupervisorCommitments, commitmentMetadata, hasAuthoritativeCommitmentWorks } from "./supervisorCommitmentProjection.ts";
 import { recordCommitmentEventOnce, mutationResult, requireCommitmentWatch, createCommitmentCompletionNotification } from "./supervisorCommitmentEvents.ts";
 import { requiredText, assertUnfinishedAuthoritativeWork } from "./supervisorCommitmentValues.ts";
 
@@ -132,10 +132,11 @@ export function sweepExpiredSupervisorCommitments(
   db: RunnerDatabase,
   currentTime = new Date()
 ): { expired: number; scanned: number } {
-  const watches = listPiIssueCompletionWatches(db, { limit: 100, status: "active" })
+  const watches = listPiIssueCompletionWatches(db, { status: "active" })
     .filter(isSupervisorCommitmentWatch);
   let expired = 0;
   for (const watch of watches) {
+    if (!hasAuthoritativeCommitmentWorks(db, watch)) continue;
     if (expireSupervisorCommitmentIfDue(db, watch.id, currentTime)) expired += 1;
   }
   return { expired, scanned: watches.length };

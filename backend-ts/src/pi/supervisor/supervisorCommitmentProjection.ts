@@ -1,12 +1,12 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { type PiIssueCompletionWatch } from "../../db/repositories/pi/issueCompletionWatches.ts";
-import { listIssueCompletionAutomationNotifications as listPiIssueCompletionWatchNotifications, listIssueCompletionAutomations as listPiIssueCompletionWatches } from "../issues/issueCompletionAutomation.ts";
+import { listIssueCompletionAutomationNotifications as listPiIssueCompletionWatchNotifications, listIssueCompletionAutomationCandidates as listPiIssueCompletionWatches } from "../issues/issueCompletionAutomation.ts";
 import { getIssueAsWork } from "../../domain/work/issueAdapter.ts";
 import { cleanString, unique } from "../../util/values.ts";
 import { SupervisorCommitmentListInput, SupervisorCommitment, isSupervisorCommitmentWatch, SUPERVISOR_COMMITMENT_RETENTION, SUPERVISOR_COMMITMENT_SCHEMA_VERSION, CommitmentMetadata } from "./supervisorCommitmentModel.ts";
 import { sweepExpiredSupervisorCommitments } from "./supervisorCommitments.ts";
-import { completionNotificationState, commitmentStatus, commitmentActionID } from "./supervisorCommitmentEvents.ts";
+import { completionNotificationState, commitmentStatus, commitmentActionID, recordCommitmentEventOnce } from "./supervisorCommitmentEvents.ts";
 import { boundedLimit, objectValue, optionalTimestamp } from "./supervisorCommitmentValues.ts";
 
 export function listSupervisorCommitments(
@@ -17,13 +17,29 @@ export function listSupervisorCommitments(
   const conversationID = cleanString(input.conversationID);
   const statuses = new Set(input.statuses ?? []);
   const limit = boundedLimit(input.limit);
-  return listPiIssueCompletionWatches(db, { limit: 100, projectId: projectID })
+  return listPiIssueCompletionWatches(db, { projectId: projectID })
     .filter(isSupervisorCommitmentWatch)
+    .filter((watch) => conversationID === "" || linkedConversationIDs(db, watch).includes(conversationID))
+    .filter((watch) => statuses.size === 0 || statuses.has(commitmentStatus(
+      watch, watch.items.map((item) => item.last_status), commitmentMetadata(watch.condition)?.due_at ?? ""
+    )))
+    .filter((watch) => hasAuthoritativeCommitmentWorks(db, watch))
     .map((watch) => projectSupervisorCommitment(db, watch))
-    .filter((commitment) => projectID !== "" || conversationID === "" ||
-      commitment.conversation.linked_ids.includes(conversationID))
     .filter((commitment) => statuses.size === 0 || statuses.has(commitment.status))
     .slice(0, limit);
+}
+
+export function hasAuthoritativeCommitmentWorks(db: RunnerDatabase, watch: PiIssueCompletionWatch): boolean {
+  if (watch.items.length > 0 && watch.items.every((item) => getIssueAsWork(db, item.issue_id))) return true;
+  // 保留历史审计，但孤立记录不能阻断其他 Work 或整个对话。
+  recordCommitmentEventOnce(db, watch, {
+    actor: "supervisor_commitment_projection",
+    conversationID: watch.origin_conversation_id,
+    decision: "skip_missing_work",
+    eventType: "supervisor_commitment_missing_work",
+    reason: "Commitment references missing authoritative Work; excluded from operational context"
+  });
+  return false;
 }
 
 export function projectSupervisorCommitment(

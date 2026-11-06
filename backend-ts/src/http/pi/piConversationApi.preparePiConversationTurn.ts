@@ -207,6 +207,7 @@ export async function openConversationRuntime(
       providers: context.providers
     }, projectID, { forceOnce: true }),
     notificationTarget,
+    issueID: supervisorContext.target.issue_ids.length === 1 ? supervisorContext.target.issue_ids[0] : undefined,
     outputLanguage,
     project,
     promptProfile: "chat",
