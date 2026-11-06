@@ -3,9 +3,9 @@ import { readFile, stat } from "node:fs/promises";
 
 export type PushResult = "OK" | "UNREGISTERED" | "INVALID_ARGUMENT" | "UNAVAILABLE" | "AUTH_ERROR" | "UNKNOWN";
 /** Construct from identifiers only. Never pass a card, text, person or project to FCM. */
-export function pushMessage(token: string, cardId: string, count: number, group: string) {
+export function pushMessage(token: string, cardId: string, count: number, group: string, body?: string) {
   return { message: { token,
-    notification: { title: "玄武", body: `有 ${count} 件等你` },
+    notification: { title: "玄武", body: body ?? `有 ${count} 件等你` },
     data: { card_id: cardId, count: String(count) },
     android: { priority: "high", collapse_key: group, notification: { channel_id: "decide", tag: group } }
   } };
@@ -61,14 +61,14 @@ export class FcmClient {
     if (!body.access_token || !Number.isFinite(body.expires_in)) throw new Error("invalid FCM authorization");
     return { token: body.access_token, expires: this.now() + body.expires_in * 1000, project: account.project_id };
   }
-  async send(token: string, cardId: string, count: number, group: string): Promise<PushResult> {
+  async send(token: string, cardId: string, count: number, group: string, line?: string): Promise<PushResult> {
     let auth;
     try { auth = await this.credentials(); } catch { return "AUTH_ERROR"; }
     try {
       const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
         headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
-        body: JSON.stringify(pushMessage(token, cardId, count, group))
+        body: JSON.stringify(pushMessage(token, cardId, count, group, line))
       });
       if (response.ok) { this.failures = 0; this.retryAt = 0; this.health.status = "ready"; this.health.next_attempt_at = null; return "OK"; }
       if (response.status === 401 || response.status === 403) { this.recordFailure("auth_error"); return "AUTH_ERROR"; }

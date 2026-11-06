@@ -16,6 +16,7 @@ import { HttpError } from "../errors.ts";
 import type { AppContext } from "./appApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { resolveInternalActionDecision, resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
+import { markAgentSessionSeen } from "../../app/externalAgentSessions.ts";
 
 const inFlight = new WeakMap<object, Set<string>>();
 export async function decideAppCard(context: AppContext, id: string, body: AppCardDecisionRequest): Promise<void> {
@@ -41,6 +42,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       }
     }
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
+    if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
     if (!["review", "approval"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
@@ -48,7 +50,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     const internal = (path: string, value: unknown) => new Request(`http://internal${path}`, {
       method: "POST", headers: { "content-type": "application/json", "x-runner-actor": actor }, body: JSON.stringify(value)
     });
-    if (target.kind === "approval") {
+    if (target.kind === "agent_session") {
+      // 「知道了」 only marks the finished turn as seen; the session itself lives on the desktop.
+      markAgentSessionSeen(db, target.id, context.now?.());
+    } else if (target.kind === "approval") {
       // Same resolver as the run view: one turn only, the agent's own sandbox policy stays in force.
       await resolveProviderApprovalDecision(context, target.id, body.decision, { scope: "turn" });
     } else if (target.kind === "attention") {

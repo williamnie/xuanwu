@@ -13,14 +13,22 @@ export function deviceToken(request: Request): string | null {
 }
 
 export function validDeviceToken(db: RunnerDatabase, token: string): boolean {
-  return !!db.sqlite.query("select id from app_devices where token_hash=? and revoked_at=''").get(hashDeviceToken(token));
+  return !!scopedDevice(db, token);
 }
 
-export function createDeviceToken(db: RunnerDatabase, name: string) {
+/** `app` is a paired phone; `agent_report` is a dev-machine hook that may only post session reports (ADR 2.11). */
+export type DeviceScope = "app" | "agent_report";
+export function scopedDevice(db: RunnerDatabase, token: string): { id: string; scope: DeviceScope } | null {
+  return db.sqlite.query<{ id: string; scope: DeviceScope }, [string]>(
+    "select id,scope from app_devices where token_hash=? and revoked_at=''"
+  ).get(hashDeviceToken(token));
+}
+
+export function createDeviceToken(db: RunnerDatabase, name: string, scope: DeviceScope = "app") {
   const token = `${PREFIX}${randomBytes(32).toString("base64url")}`;
   const device = { id: randomUUID(), name, created_at: new Date().toISOString(), revoked_at: "" };
-  db.sqlite.run("insert into app_devices(id,name,token_hash,created_at) values(?,?,?,?)",
-    [device.id, device.name, hashDeviceToken(token), device.created_at]);
+  db.sqlite.run("insert into app_devices(id,name,token_hash,created_at,scope) values(?,?,?,?,?)",
+    [device.id, device.name, hashDeviceToken(token), device.created_at, scope]);
   return { device, token };
 }
 

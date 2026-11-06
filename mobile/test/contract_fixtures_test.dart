@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
+import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 
 /// 与后端 `backend-ts/src/app/appContract.test.ts` 共用 `contract/fixtures/`：
 /// 后端校验 fixtures 符合 JSON Schema，这里校验 Dart 模型能无损往返。任何一边漂移都会失败。
@@ -40,6 +41,17 @@ void main() {
     for (final json in events) {
       expect(StreamEvent.fromJson(json).toJson(), equals(json));
     }
+  });
+
+  test('desktop agent session card and view round-trip (ADR 2.11)', () {
+    final card = fixture('agent_session_card.json')! as Json;
+    final parsed = AppCard.fromJson(card);
+    expect(parsed.toJson(), equals(card));
+    expect(parsed.isAgentSession, isTrue);
+    expect(parsed.isAgentPermission, isFalse);
+    expect(parsed.id.startsWith(agentSessionCardPrefix), isTrue);
+    final session = fixture('agent_session.json')! as Json;
+    expect(AgentSession.fromJson(session).toJson(), equals(session));
   });
 
   test('review kind fixtures round-trip through Dart models', () {

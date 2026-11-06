@@ -11,7 +11,8 @@ import { registerAuthTokenRoutes } from "./authTokenApi.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { registerEventRoutes } from "./events.ts";
 import { registerAppRoutes } from "./app/appApi.ts";
-import { deviceToken, validDeviceToken, registerDeviceTokenRoutes } from "./app/deviceTokens.ts";
+import { deviceToken, scopedDevice, registerDeviceTokenRoutes } from "./app/deviceTokens.ts";
+import { AGENT_REPORT_PATH } from "./app/agentSessionApi.ts";
 import { buildFeishuConnectorConfig } from "../integrations/feishu/feishu.ts";
 import { attachFeishuNotificationObservers } from "../integrations/feishu/feishuNotifications.ts";
 import { json, jsonError } from "./errors.ts";
@@ -310,9 +311,13 @@ export function createRequestHandler(
       return withCors(request, jsonError(503, "remote access authentication is unavailable"));
     }
     const token = deviceToken(request);
+    const device = token === null || !options.database ? null : scopedDevice(options.database, token);
+    const path = new URL(request.url).pathname;
     const deviceAuth = token === null ? undefined
-      : !options.database || !validDeviceToken(options.database, token) ? jsonError(401, "device pairing expired")
-      : !new URL(request.url).pathname.startsWith("/api/app/") ? jsonError(403, "device token is restricted to app API")
+      : !device ? jsonError(401, "device pairing expired")
+      // A dev-machine hook token may only post session reports; a phone token only reaches the app API.
+      : device.scope === "agent_report" ? (path === AGENT_REPORT_PATH && request.method === "POST" ? null : jsonError(403, "agent report token is restricted to session reports"))
+      : !path.startsWith("/api/app/") ? jsonError(403, "device token is restricted to app API")
       : null;
     const response = (token === null ? requireBearerAuth(request, configuredToken) : deviceAuth) ?? await routeOrStatic(router, request, options);
     return withCors(request, instrumentLegacyCompatibilityResponse(request, response, options.database));

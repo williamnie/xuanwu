@@ -49,6 +49,7 @@ lib/
     pairing/                PairPage（设计稿 07）
     run/                    RunPage（设计稿 15/16，M2）
     approval/               ApprovalGate + ApprovalSheet：agent 权限请求主动弹出（设计稿 17，ADR 2.10）
+    session/                AgentSessionPage：桌面直接开的 claude / codex 会话，只读（ADR 2.11）
     me/                     MePage（设计稿 13）
 contract/
   app.v1.schema.json        生成文件：后端合同导出的 JSON Schema
@@ -320,3 +321,16 @@ run 视图顶部仍是同一张卡。`ApprovalGate` 包在 `MaterialApp.router` 
 run 已结束的遗留请求不出卡；run 视图的授权列表同样只在 run 活着时显示。
 
 与设计稿 17 的差异：面板直接复用 `CardView`，标签行与标题间距沿用卡片的 12px；其余一致（夜/晨 golden `17-approval-*`）。
+
+## 桌面会话提醒（ADR 2.11）
+
+在终端里直接开的 claude / codex 会话跑完一轮、2 分钟内没人在电脑上接着说，对话流里会出一张「会话」卡并推送；点「看会话」或推送进 `/session/:id` 只读页。没有单独的设计稿，版式沿用 run 视图：顶部 agent 与 项目 · 分支 · 机器，中间按轮显示你说的和 agent 的回复（``` 代码块等宽），底部只有「回到电脑上继续」和可复制的恢复命令，不放输入框。
+
+开发机上装 hook（hub 地址按实际填）：
+
+```bash
+XUANWU_AUTH_TOKEN=<桌面令牌> node scripts/agent-hooks/install.mjs --hub http://192.168.50.243:3008
+node scripts/agent-hooks/install.mjs --uninstall
+```
+
+已经开着的会话要重开才生效；codex 首次会要求在 TUI 里信任新 hook。上报令牌出现在桌面端「连接玄武手机 App」的设备列表里，可单独吊销。

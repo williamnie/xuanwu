@@ -4,6 +4,7 @@ import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { planMobileMessage } from "../../app/appPlans.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
+import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
 import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppStreamEvent } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -31,6 +32,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const runtime = { ...active, bus };
   registerAppRunRoutes(router,runtime);
   registerAppPushRoutes(router, active.database);
+  registerAgentSessionRoutes(router, active.database, bus, active.now);
   startAppPush(active.database, bus);
   router.get("/api/app/feed", () => json(projectAppFeed(active.database, active.now?.()).page, { headers: { "cache-control": "no-store" } }));
   router.get("/api/app/events", request => appEvents(runtime, request));

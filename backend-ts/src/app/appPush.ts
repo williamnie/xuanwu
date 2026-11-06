@@ -13,6 +13,7 @@ type Sender = Pick<FcmClient, "send">;
 /** Only typed source hints count, never an @ substring in message text. */
 export function pushOrigin(db: RunnerDatabase, card: AppCard) {
   // Several prompts from one blocked run share a notification; quiet hours still apply (ADR 2.5).
+  if (card.subject_ref.type === "agent_session") return { group: `session:${card.subject_ref.id}`, urgent: false };
   if (card.subject_ref.type === "run") return { group: `run:${card.subject_ref.id}`, urgent: false };
   const decision = card.subject_ref.type === "inbox_decision" ? getInboxDecision(db, Number(card.subject_ref.id)) : card.subject_ref.type === "action_proposal" ? getInboxDecisionByProposal(db, card.subject_ref.id) : null;
   if (!decision && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(card.subject_ref.id)) return { group: "xuanwu-mobile", urgent: false };
@@ -25,6 +26,11 @@ export function pushOrigin(db: RunnerDatabase, card: AppCard) {
     try { return JSON.parse(event?.raw_json ?? "{}").hints?.mentions_self === true; } catch { return false; }
   });
   return { group, urgent };
+}
+const pushes = (card: AppCard) => card.kind === "decide" || card.subject_ref.type === "agent_session";
+/** Notification line without any message body: only the agent name (ADR 4). */
+function pushText(card: AppCard): string | undefined {
+  return card.subject_ref.type === "agent_session" ? `${card.subject_ref.id.split(":")[0]} 跑完了，等你看看` : undefined;
 }
 /** Durable edge detection: edits to an existing decide card do not alert again. */
 export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new Date()) {
@@ -40,7 +46,8 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       const old = db.sqlite.query<{ kind: string; pending: number }, [string]>("select kind,pending from app_push_cards where id=?").get(card.id);
       if (old?.kind !== card.kind) db.sqlite.run("delete from app_push_deliveries where card_id=?", [card.id]);
       const origin = pushOrigin(db, card);
-      const pending = !online && card.kind === "decide" && (old?.kind !== "decide" || old.pending === 1);
+      // Decide cards alert; so does a desktop session that finished unseen (ADR 2.11), once per appearance.
+      const pending = !online && pushes(card) && (old?.kind !== card.kind || old.pending === 1);
       db.sqlite.run(`insert into app_push_cards(id,kind,revision,pending,group_key,urgent) values(?,?,?,?,?,?)
         on conflict(id) do update set kind=excluded.kind,revision=excluded.revision,pending=excluded.pending,group_key=excluded.group_key,urgent=excluded.urgent`,
       [card.id, card.kind, card.updated_at, pending ? 1 : 0, origin.group, origin.urgent ? 1 : 0]);
@@ -69,15 +76,16 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       // Recheck after every awaited request: revocation or foregrounding wins over a queued send.
       if (appIsOnline(db) || !db.sqlite.query("select 1 from app_devices where id=? and push_token=? and revoked_at=''").get(device.id, device.push_token)) continue;
       if (rows.every(row => db.sqlite.query("select 1 from app_push_deliveries where card_id=? and device_id=?").get(row.id, device.id))) continue;
+      const last = cards.find(card => card.id === rows.at(-1)!.id);
       const result: PushResult = await sender.send(device.push_token, rows.at(-1)!.id, page.status.waiting,
-        createHash("sha256").update(group).digest("hex").slice(0, 24));
+        createHash("sha256").update(group).digest("hex").slice(0, 24), last ? pushText(last) : undefined);
       for (const row of rows) {
         db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", [row.id, device.id, result, now.toISOString()]);
         if (result !== "AUTH_ERROR" && result !== "UNAVAILABLE") db.sqlite.run("insert or ignore into app_push_deliveries values(?,?)", [row.id, device.id]);
       }
       if (result === "UNREGISTERED" || result === "INVALID_ARGUMENT") db.sqlite.run("update app_devices set push_token='' where id=? and push_token=?", [device.id, device.push_token]);
       // Unknown delivery is deliberately not retried (could have reached FCM).
-      if (result === "AUTH_ERROR" || result === "UNAVAILABLE") for (const row of rows) db.sqlite.run("update app_push_cards set pending=1 where id=? and kind='decide'", [row.id]);
+      if (result === "AUTH_ERROR" || result === "UNAVAILABLE") for (const row of rows) db.sqlite.run("update app_push_cards set pending=1 where id=? and (kind='decide' or id like 'agent_session:%')", [row.id]);
     }
   }
 }

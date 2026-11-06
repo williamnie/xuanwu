@@ -18,6 +18,8 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.feed_page.v1", fixture("feed_page.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("approval_card.json"))).toEqual([]);
+    expect(checkAppContract("app.card.v1", fixture("agent_session_card.json"))).toEqual([]);
+    expect(checkAppContract("app.agent_session.v1", fixture("agent_session.json"))).toEqual([]);
     expect(checkAppContract("app.run_timeline.v1", fixture("run_timeline.json"))).toEqual([]);
     for(const event of fixture("run_events.json") as unknown[])expect(checkAppContract("app.run_event.v1",event)).toEqual([]);
     const events = fixture("stream_events.json") as unknown[];

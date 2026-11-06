@@ -22,7 +22,7 @@ enum Risk { low, high }
 
 enum ProgressStepState { done, active, pending, failed }
 
-enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion }
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession }
 
 enum Speaker { xuanwu, user }
 
@@ -40,6 +40,9 @@ T _enum<T extends Enum>(List<T> values, Object? wire) {
 // 小工具
 
 typedef Json = Map<String, Object?>;
+
+/// 桌面会话卡的 id 前缀（`agent_session:<agent>:<session_id>`，ADR 2.11）。
+const agentSessionCardPrefix = 'agent_session:';
 
 Json _map(Object? value) {
   if (value is Map) return value.cast<String, Object?>();
@@ -281,6 +284,9 @@ class AppCard {
   /// 「等你」筛选：所有 decide 卡，以及等你验收的交付卡（tone=wait）。
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
   bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
+
+  /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
+  bool get isAgentSession => subject.type == SubjectType.agentSession;
   bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
 
   Json toJson() => _compact({

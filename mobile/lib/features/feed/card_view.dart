@@ -95,6 +95,12 @@ class _CardViewState extends State<CardView> {
       ] else if (_actions(card).isNotEmpty) Row(children: _actions(card)),
       if (card.followupAvailable == true && widget.onFollowup != null)
         XwLink(label: card.reviewKind == 'acceptance' ? '接受，合并部署到 dev' : '合并部署到 dev', onTap: widget.onFollowup!),
+      if (card.isAgentSession)
+        XwLink(
+          run: true,
+          label: '看会话',
+          onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}'),
+        ),
       if (card.runRef != null)
         XwLink(
           run: true,

@@ -1,4 +1,5 @@
 import { appPushMigration } from "./114_app_push.ts";
+import { externalAgentSessionsMigration } from "./115_external_agent_sessions.ts";
 import { appRunsMigration } from "./113_app_runs.ts";
 import { appDevicesMigration } from "./112_app_devices.ts";
 import { guardianInboxActiveIndexMigration } from "./094_guardian_inbox_active_index.ts";
@@ -232,4 +233,5 @@ export const migrations = [
   appDevicesMigration,
   appRunsMigration,
   appPushMigration,
+  externalAgentSessionsMigration,
 ];

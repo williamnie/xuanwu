@@ -25,6 +25,10 @@ import 'package:xuanwu_mobile/state/run_state.dart';
 import 'package:go_router/go_router.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/features/approval/approval_sheet.dart';
+import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
+import 'package:xuanwu_mobile/state/agent_session_state.dart';
+import 'package:xuanwu_mobile/data/agent_session_repository.dart';
+import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 
 /// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
 ///
@@ -181,6 +185,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ApprovalSheet), findsOneWidget);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/17-approval-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('18 desktop agent session ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = AgentSession.fromJson(jsonDecode(File('contract/fixtures/agent_session.json').readAsStringSync()) as Json);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [agentSessionRepositoryProvider.overrideWithValue(DemoAgentSessionRepository(session: session))],
+        child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: AgentSessionPage(sessionId: session.id)),
+      ));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(AgentSessionPage), matchesGoldenFile('goldens/18-session-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('18 desktop agent session card ($name)', (tester) async {
+      final card = jsonDecode(File('contract/fixtures/agent_session_card.json').readAsStringSync()) as Json;
+      final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 0, 'running': 0},
+        'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}]});
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/18-session-card-$name.png'));
     }, skip: cjk == null);
     testWidgets('07 pairing ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;

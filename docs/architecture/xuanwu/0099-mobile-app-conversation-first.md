@@ -126,6 +126,25 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **推送**：App 不在前台时按 2.5 推送「有 N 件等你」，同一个 run 的多次请求合并成一条；作息与免打扰照常生效，不当作紧急。
 - **只看活着的 run**：run 已结束或中断时，遗留的未决请求不再出卡。
 
+### 2.11 桌面上直接开的 claude / codex 会话：跑完提醒 + 只读查看（2026-11-06 定）
+
+用户日常也会在终端里直接用 claude、codex，这些会话不经过玄武。它们跑完一轮只有桌面通知，人不在电脑前就错过了，agent 一直空等。第一版只做两件事：**没看到时推到手机**、**点进去能看这段会话**。不能从手机继续对话，也不能在手机上替这些会话批权限（第 9 节第 4 条）。
+
+- **来源是本机 hook，不是 hub 去读文件**：会话的 transcript 在开发机上，hub 在 Mac mini 上读不到。由开发机上的 hook 把要看的内容整理好发给 hub：
+  - claude：`Stop`（一轮结束，载荷含 `session_id`、`transcript_path`、`cwd`、`last_assistant_message`）、`UserPromptSubmit`（用户在桌面上接着说了，说明看到了）、`SessionEnd`（会话关掉）。
+  - codex：`~/.codex/hooks.json` 的 `Stop`（同样带 `session_id`、`turn_id`、`transcript_path`、`last_assistant_message`）与 `UserPromptSubmit`。
+  - 安装用一条命令把 hook 追加进 `~/.claude/settings.json` 与 `~/.codex/hooks.json`，带标记，卸载只删自己那一项；不改动用户已有的 hook（如 Orca 的）。codex 对新 hook 要先在 TUI 里信任一次才会执行。
+- **跳过玄武自己派的 run**：环境变量 `XUANWU_MANAGED_EXECUTION=1` 时 hook 直接退出，这些 run 已经有 2.8 的 run 视图，不重复出卡。
+- **hook 不能拖慢 agent**：hook 只读 stdin 和本地 transcript、后台发送、超时 3 秒，任何失败都静默退出、不输出到 agent；hub 不可达（例如在外面没开 WireGuard）时写进本地 spool 文件，下次触发时补发，超过 24 小时的丢弃。
+- **上报的内容**：每轮一条，`agent`、`session_id`、`turn_id`、机器名、`cwd`、git 分支、这一轮用户说的话、agent 最后的回复。只取对话文字，不带工具调用、命令输出和文件内容。hub 收到后先按现有脱敏规则去掉密钥、单条回复截断到固定长度再入库（开发机到 hub 走局域网或用户自己的 WireGuard，见 6.1）。
+- **鉴权**：hub 给每台开发机发一个单独的上报令牌，只能写 `POST /api/agent-sessions/report`，不能读对话流或别的接口。令牌和手机一样记在设备表里（`scope = agent_report`），在桌面端「连接玄武手机 App」的设备列表里显示为「开发机 hook · 机器名」，可以单独吊销。
+- **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
+- **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
+- **卡片**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`（合同新增）。`kind: delivered`，标签「会话」，标题一句话说「codex 在 xuanwu 跑完了」，正文是最后回复的开头几行，来源一行是 项目 · 分支 · 机器名。主动作「知道了」（`approve`，只标已看，卡消失），外加链接「看会话」进只读页。会话关掉（`SessionEnd`）且已看过的不再出卡。
+- **推送**：这是 2.5「只有 `decide` 卡推送」的例外：`agent_session` 卡在出卡时推一次，同一会话合并（`session:<id>`），作息与免打扰照常生效，不当作紧急，App 在前台时不推。载荷仍只有卡片 id。
+- **只读会话页**（不另画设计稿，沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部不放输入框，只有一行「回到电脑上继续」和可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
+- **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。
+
 ### 2.9 App 不做的
 
 执行记录列表与原始日志下载、终端、自动化编辑、统计、Skills / MCP / 模型策略、连接器配置、runner 与远程节点、Policies、分拣排查、项目设置、圈子的完整页面。人和项目的认识只在卡片里以"玄武认识的 TA"小块出现，点开是一张只读名片。
@@ -163,6 +182,8 @@ type AppCard = {
 | 运行中的 work / run | `running` |
 | `handoffs` | `delivered`；需要人工验收时是 `decide` |
 | 放权建议（TD-3 `suggested_at`） | `decide`，`subject_ref.type = autonomy_suggestion` |
+| 运行中 run 的未决权限请求（2.10） | `decide`，`subject_ref.type = run` |
+| 桌面直接开的 claude / codex 会话跑完且没看到（2.11） | `delivered`，`subject_ref.type = agent_session` |
 
 桌面端"待我处理"现在的聚合接口（`/api/command-center/attention`、`/api/pi/inbox/*`、`/api/handoffs`）是这个投影的数据来源；投影逻辑放在 hub 一处，桌面端以后也可以改用它。
 
@@ -250,6 +271,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 1. ~~群聊里 @ 用户的消息是否绕过打扰额度~~ 已定（2026-11-06）：绕过，见 2.5。
 2. ~~交付卡在手机上能否直接"合并 / 部署"~~ 已定（2026-11-06）：**派给 coding agent 做**。交付卡上"接受"只写验收结论；玄武随后提议"让 codex 合并并部署到 dev？"，生成一张新的计划卡（`decide`，`risk: high`），用户点"开始"后由 codex 在自己的工作区里执行。玄武和 hub 不新增 GitHub 合并或部署权限；这类计划卡不能被放权规则调成 `auto`。
 3. GitHub 的定位（另立 ADR）：GitHub 的 issue、评论、review 请求改为来源插件产出的消息，走分拣 → 计划卡 → 派活，而不是写死在核心里的同步流程。本 ADR 不依赖现有 GitHub 集成。
+4. 桌面直接开的 claude / codex 会话（2.11）能否从手机继续对话、在手机上批权限：第一版不做，之后再讨论。
 
 ## 10. 实现记录
 
@@ -265,3 +287,10 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 
 - hub：`providerApprovalCard` / `pendingProviderApprovals`（`backend-ts/src/app/appRunAccess.ts`）把运行中 run 的未决 `pi_approval_requests` 投影成卡片，`feedProjection.ts` 放进对话流；`POST /api/app/cards/approval:<id>/decision` 与 run 视图共用 `resolveProviderApprovalDecision`（scope `turn`）；推送按 `run:<id>` 合并。
 - App：`mobile/lib/features/approval/approval_sheet.dart` 的 `ApprovalGate` 包在 `MaterialApp.router` 的 builder 上，监听对话流状态弹出 `ApprovalSheet`；合同不变（复用 `subject_ref.type = run`），共用样例 `mobile/contract/fixtures/approval_card.json`。
+
+### 2026-11-06 桌面会话提醒与只读查看（2.11）
+
+- 开发机：`scripts/agent-hooks/session-hook.mjs`（hook 入口只写本地 spool 并起一个分离的子进程发送，自身不输出、总是退出 0）；`scripts/agent-hooks/install.mjs --hub <地址>` 安装 / `--uninstall` 卸载，不带 `--token` 时用桌面令牌（`XUANWU_AUTH_TOKEN`）向 hub 申请上报令牌。测试 `node --test scripts/agent-hooks/session-hook.test.mjs`。claude 的 `UserPromptSubmit` / `Stop` 载荷已用真实会话核对；codex 的字段按同名处理，缺 `last_assistant_message` 时从 transcript 尾部取最后一条回复。
+- hub：迁移 `115_external_agent_sessions`（`external_agent_sessions`、`external_agent_turns`，`app_devices.scope`）；`backend-ts/src/app/externalAgentSessions.ts`（入库、2 分钟没人接才出卡、读会话）；`backend-ts/src/http/app/agentSessionApi.ts`（`POST /api/agent-sessions/tokens`、`POST /api/agent-sessions/report`、`GET /api/app/agent-sessions/:id`）；`server.ts` 限制上报令牌只能调上报接口；推送对这类卡用「<agent> 跑完了，等你看看」，按 `session:<id>` 合并。
+- 合同：`subject_ref.type` 新增 `agent_session`，新增 `app.agent_session.v1`；共用样例 `mobile/contract/fixtures/agent_session_card.json`、`agent_session.json`。
+- App：`mobile/lib/features/session/agent_session_page.dart`（路由 `/session/:id`）；卡片上「看会话」；点推送直接进会话页。截图基线 `goldens/18-session-*.png`、`18-session-card-*.png`。

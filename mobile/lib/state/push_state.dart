@@ -55,7 +55,14 @@ class PushController extends Notifier<String> {
   void _open(RemoteMessage message) {
     final id = message.data['card_id'];
     if (id is! String || id.isEmpty || id.length > 512) return;
-    ref.read(routerProvider).go(Uri(path: '/', queryParameters: {'card': id}).toString());
+    final router = ref.read(routerProvider);
+    // 桌面会话跑完的提醒直接进只读会话页（ADR 2.11），返回时回到对话。
+    if (id.startsWith(agentSessionCardPrefix)) {
+      router.go('/');
+      router.push('/session/${Uri.encodeComponent(id.substring(agentSessionCardPrefix.length))}');
+      return;
+    }
+    router.go(Uri(path: '/', queryParameters: {'card': id}).toString());
   }
   Future<void> enable() async {
     if (!ref.read(pushAvailableProvider)) return;

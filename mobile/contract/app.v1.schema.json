@@ -326,6 +326,10 @@
                       {
                         "const": "autonomy_suggestion",
                         "type": "string"
+                      },
+                      {
+                        "const": "agent_session",
+                        "type": "string"
                       }
                     ]
                   },
@@ -669,6 +673,96 @@
         }
       }
     },
+    "app.agent_session.v1": {
+      "$id": "app.agent_session.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "contract",
+        "id",
+        "agent",
+        "project",
+        "branch",
+        "machine",
+        "title",
+        "open",
+        "last_active_at",
+        "resume_command",
+        "turns"
+      ],
+      "properties": {
+        "contract": {
+          "const": "app.agent_session.v1",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "const": "claude",
+              "type": "string"
+            },
+            {
+              "const": "codex",
+              "type": "string"
+            }
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "last_active_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "resume_command": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "turns": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "seq",
+              "at"
+            ],
+            "properties": {
+              "seq": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "user": {
+                "type": "string"
+              },
+              "assistant": {
+                "type": "string"
+              },
+              "at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "app.run_event.v1": {
       "$id": "app.run_event.v1",
       "anyOf": [
@@ -895,6 +989,10 @@
                           },
                           {
                             "const": "autonomy_suggestion",
+                            "type": "string"
+                          },
+                          {
+                            "const": "agent_session",
                             "type": "string"
                           }
                         ]
@@ -1342,6 +1440,10 @@
                 },
                 {
                   "const": "autonomy_suggestion",
+                  "type": "string"
+                },
+                {
+                  "const": "agent_session",
                   "type": "string"
                 }
               ]
@@ -1867,6 +1969,10 @@
                         },
                         {
                           "const": "autonomy_suggestion",
+                          "type": "string"
+                        },
+                        {
+                          "const": "agent_session",
                           "type": "string"
                         }
                       ]
@@ -2438,6 +2544,10 @@
                               },
                               {
                                 "const": "autonomy_suggestion",
+                                "type": "string"
+                              },
+                              {
+                                "const": "agent_session",
                                 "type": "string"
                               }
                             ]
@@ -3014,6 +3124,10 @@
                                 },
                                 {
                                   "const": "autonomy_suggestion",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "agent_session",
                                   "type": "string"
                                 }
                               ]

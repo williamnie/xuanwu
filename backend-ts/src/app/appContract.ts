@@ -26,8 +26,10 @@ export const APP_CARD_KINDS = ["decide", "running", "delivered"] as const;
 /**
  * `run` 只用于 coding agent 的权限请求卡（ADR 2.10）：id 为 `approval:<id>`，只有 approve / reject，
  * 同时出现在对话流与 run 视图顶部；App 据此主动弹出授权面板。
+ * `agent_session` 是桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）：`delivered` 卡，只有「知道了」，
+ * id 为 `agent_session:<agent>:<session_id>`，点开是只读会话页。
  */
-export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion"] as const;
+export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion", "agent_session"] as const;
 /** 与 Action Gate 的决策一一对应（ADR 2.6）。 */
 export const APP_DECISIONS = ["approve", "request_changes", "reject", "snooze", "approve_always"] as const;
 export const APP_CARD_TONES = ["wait", "run", "problem", "done", "xuanwu"] as const;
@@ -175,6 +177,30 @@ export const AppRunEventSchema = Type.Union([
   Type.Object({type:Type.Literal("run.upsert"),entry:AppRunEntrySchema},{additionalProperties:false}),
   Type.Object({type:Type.Literal("run.state"),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
 ],{$id:"app.run_event.v1"});
+/** `GET /api/app/agent-sessions/:id`：桌面直接开的会话，只读（ADR 2.11）。 */
+export const AppAgentSessionSchema = Type.Object({
+  contract: Type.Literal("app.agent_session.v1"),
+  id: text,
+  agent: literals(["claude", "codex"] as const),
+  /** 工作目录最后一段。 */
+  project: Type.String(),
+  branch: Type.String(),
+  machine: Type.String(),
+  /** 会话第一句话（截断）。 */
+  title: Type.String(),
+  /** 会话还开着（没收到 SessionEnd）。 */
+  open: Type.Boolean(),
+  last_active_at: isoTime,
+  /** 回到电脑上继续的命令。 */
+  resume_command: text,
+  turns: Type.Array(Type.Object({
+    seq: Type.Integer({ minimum: 1 }),
+    user: Type.Optional(Type.String()),
+    assistant: Type.Optional(Type.String()),
+    at: isoTime
+  }, { additionalProperties: false }))
+}, { $id: "app.agent_session.v1", additionalProperties: false });
+export type AppAgentSession = Static<typeof AppAgentSessionSchema>;
 export type AppRunEntry = Static<typeof AppRunEntrySchema>;
 export type AppRunTimeline = Static<typeof AppRunTimelineSchema>;
 
@@ -197,6 +223,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.push_token.v1": AppPushTokenSchema,
   "app.presence.v1": AppPresenceSchema,
   "app.run_timeline.v1": AppRunTimelineSchema,
+  "app.agent_session.v1": AppAgentSessionSchema,
   "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,
   "app.feed_item.v1": AppFeedItemSchema,
