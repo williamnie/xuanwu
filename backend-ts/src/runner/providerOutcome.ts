@@ -44,6 +44,20 @@ export async function reconcileProviderOutcome(
   const reported = input.reportedOutcome ?? providerReportedOutcome(input.database, current.id, input.issueRunID);
   const now = input.now ?? new Date();
   if (reported.outcome === "unknown") return current;
+  // An explicitly queued mobile message owns the next turn of this same Run.
+  // Keep the terminal observation durable until it is consumed or retracted.
+  const canonicalRunID = `xw:run:issue_runs:${currentRun.id}`;
+  if (reported.outcome === "completed" && input.database.sqlite.query(
+    "select 1 from app_run_messages where run_id=? and state in ('queued','sending') limit 1"
+  ).get(canonicalRunID)) {
+    input.database.transaction(() => {
+      closeReportedTerminalAttempt(input.database, input.issueRunID, reported, now.toISOString());
+      input.database.sqlite.run(`insert into app_run_deferred_outcomes values(?,?,?,?)
+        on conflict(run_id) do update set provider=excluded.provider,turn_id=excluded.turn_id,outcome=excluded.outcome`,
+      [canonicalRunID, input.providerID, input.providerTurnID ?? currentRun.provider_turn_id, JSON.stringify(reported)]);
+    }).immediate();
+    return current;
+  }
   const applied = input.database.transaction(() => {
     const latest = listIssueRuns(input.database, current.id).at(-1);
     if (getIssue(input.database, current.id)?.status !== "in_progress" || latest?.id !== input.issueRunID ||
@@ -93,6 +107,12 @@ function closeReportedTerminalRun(
       error=case when error='' then ? else error end where id=?`,
     [status, endedAt, `provider_reported_${reported.outcome}`, reported.reason, issueRunID]
   );
+  closeReportedTerminalAttempt(db, issueRunID, reported, endedAt);
+}
+function closeReportedTerminalAttempt(
+  db: RunnerDatabase, issueRunID: string, reported: ProviderReportedOutcome, endedAt: string
+): void {
+  const status = reported.outcome === "completed" ? "succeeded" : "failed";
   // legacy trigger 只更新首个 Attempt；续跑的终态必须落到当前 Attempt。
   db.sqlite.run(`update run_attempts set status=?, ended_at=?, terminal_reason=?,
     terminal_source_ref=?, revision=revision+1, updated_at=?

@@ -136,6 +136,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
     const threadID = input.sessionId.trim();
     const lease = this.acquire(`session:${threadID}:message`);
     lease.bind(threadID, input.turnId);
+    let stopForwarding = () => {};
     try {
       await this.adapter.initialize();
       if (input.mode?.trim() === "steer") {
@@ -148,11 +149,13 @@ export class CodexExecutorProvider implements ExecutorProvider {
       const session = await this.adapter.resumeThread(threadID);
       const resumedThreadID = session.provider_session_id || threadID;
       lease.bind(resumedThreadID);
+      if (input.onEvent) stopForwarding = this.forwardRunEvents(input, session, () => lease.release());
       const turn = await this.adapter.startTurn(resumedThreadID, codexUserInputs(input), turnOptions(input));
       lease.bind(turn.provider_session_id, turn.turn_id);
       if (!session.name) this.threadNaming.schedule({ ...input, prompt: input.prompt ?? "", thread: session });
       return turn;
     } catch (error) {
+      stopForwarding();
       lease.release();
       throw error;
     }
@@ -225,7 +228,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
     await this.adapter.setThreadName(threadID, `Issue #${issueID}`);
   }
 
-  private forwardRunEvents(input: ProviderRunInput, thread: ThreadSummary, release: () => void): () => void {
+  private forwardRunEvents(input: Pick<ProviderRunInput, "onEvent">, thread: ThreadSummary, release: () => void): () => void {
     if (!this.eventSource) return () => {};
     const threadID = thread.provider_session_id;
     let stop = () => {};

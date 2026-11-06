@@ -22,10 +22,18 @@ export function reattachProviderEventSink(input: {
   issueId: number;
   issueRunId: string;
   projectId: string;
+  cwd?: string;
+  policy?: RunnerIssueExecutionInput["policy"];
+  model?: string;
+  approvalPolicy?: string;
+  sandbox?: string;
+  reasoningEffort?: string;
+  serviceTier?: string;
 }): { flush(): Promise<void>; push(event: ProviderEvent): void } {
   const runtimeInput: RunnerIssueExecutionInput = {
+    ...input,
     bus: input.bus,
-    cwd: "",
+    cwd: input.cwd ?? "",
     database: input.database,
     issueId: input.issueId,
     issueRunId: input.issueRunId,

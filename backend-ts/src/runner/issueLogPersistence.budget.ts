@@ -15,6 +15,7 @@ export function normalModeEvent(event: ProviderEvent): boolean {
   const method = event.raw?.method ?? "";
   if (event.type === "error" || event.type === "done") return true;
   if (method === "item/completed") return normalCompletedItem(event);
+  if (method === "item/started") return ["commandExecution", "fileChange"].includes(stringValue(objectValue(rawObject(event.raw?.payload).item).type));
   if (method === "turn/completed" || method === "error" || method === "protocol/error") return true;
   return method === "thread/status/changed" &&
     ["error", "failed", "systemerror"].includes((event.status ?? "").trim().toLowerCase());
@@ -28,7 +29,7 @@ export function normalCompletedItem(event: ProviderEvent): boolean {
   // Every terminal command is a current-Run fact. Whether it verifies the
   // Issue is a semantic PI decision made from the completion card; persistence
   // must not silently discard successful commands based on shell-text regexes.
-  return itemType === "commandExecution" || Boolean(dynamicExec);
+  return itemType === "commandExecution" || itemType === "fileChange" || Boolean(dynamicExec);
 }
 
 export function writeBoundedChunk(

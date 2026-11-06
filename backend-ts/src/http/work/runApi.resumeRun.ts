@@ -1,3 +1,8 @@
+import { sessionMessageInput } from "./sessionApi.readSession.ts";
+import { withSessionPolicy } from "./sessionApi.capableProvider.ts";
+import { reattachProviderEventSink } from "../../runner/providerRuntime.events.ts";
+import { findLifecycleEvents, RUN_LIFECYCLE_EVENT_TYPES } from "../../domain/run/lifecycleStore.ts";
+import type { ProviderEvent } from "../../providers/types.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { type RunAttemptView, type RunDetail } from "../../db/repositories/runs.ts";
@@ -64,7 +69,8 @@ export async function interruptRun(
 export async function resumeRun(
   context: ReadApiContext,
   run: RunDetail,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  options: { observe?: boolean } = {}
 ): Promise<Response | Record<string, unknown>> {
   assertKeys(body, ["audit", "expected_attempt_revision", "expected_revision", "prompt"]);
   const attempt = latestAttempt(run);
@@ -74,25 +80,41 @@ export async function resumeRun(
   const audit = auditInput(body.audit);
   const provider = controlProvider(context, attempt, "resume_session", run.project_id);
   const sessionID = requiredControlRef(attempt.provider_ref.session_ref, "resume requires provider session ref");
+  const original = findLifecycleEvents(context.database,audit.event_id,RUN_LIFECYCLE_EVENT_TYPES.intent)[0];
+  const recovery = original ? original.payload.operation === "recovery" : attempt.status === "interrupted";
   const prepared = prepareRunAttempt(context.database, {
     audit,
     expected_attempt_revision: expectedAttemptRevision,
     expected_revision: expectedRevision,
     issue_run_id: run.legacy.id,
-    kind: "resume",
+    kind: recovery ? "recovery" : "resume",
     previous_attempt_terminal: {
-      reason: "previous provider turn completed before authenticated Run resume",
+      reason: recovery ? "user continues interrupted provider session" : "previous provider turn completed before authenticated Run resume",
       source_ref: `run-http:${audit.event_id}:precondition`,
-      status: "succeeded"
+      status: recovery ? "interrupted" : "succeeded"
     },
     provider_ref: { provider: provider.id, session_ref: sessionID },
     run_id: run.id
   });
   if (!prepared.should_invoke) return replayResponse(context, run.id, "resume", audit.event_id, prepared);
+  let sink: ReturnType<typeof reattachProviderEventSink> | undefined;
+  const buffered: ProviderEvent[] = [];
+  const onEvent = (event:ProviderEvent) => {
+    if (sink) {
+      sink.push(event);
+      void sink.flush().catch(error => context.bus?.publish({
+        type: "app.run_observation_failed", payload: JSON.stringify({run_id: run.id, error: sanitizedError(error).message})
+      }));
+    } else {
+      if (buffered.length >= 2000) buffered.shift();
+      buffered.push(event);
+    }
+  };
+  const providerInput = options.observe ? withSessionPolicy(provider,sessionMessageInput(context,{key:`${provider.id}:${sessionID}`,provider:provider.id,sessionId:sessionID},{prompt}),"recovery") : {prompt,sessionId:sessionID};
   let providerSessionID: string;
   let turnID: string;
   try {
-    const result = await provider.sendSessionMessage?.({ prompt, sessionId: sessionID }) as SessionMessageResult;
+    const result = await provider.sendSessionMessage?.({ ...providerInput, ...(options.observe ? {onEvent} : {}) }) as SessionMessageResult;
     providerSessionID = cleanString(result.provider_session_id) || cleanString(result.sessionId) || sessionID;
     turnID = requiredString(result.turn_id, "provider turn id");
   } catch (error) {
@@ -105,6 +127,11 @@ export async function resumeRun(
     provider_turn_id: turnID
   });
   persistResumeRuntime(context, run, audit.event_id, provider.id, providerSessionID, turnID);
+  if(options.observe){
+    sink=reattachProviderEventSink({database:context.database,bus:context.bus,issueId:issueIDFromWorkID(run.work_id),issueRunId:run.legacy.id,...providerInput,projectId:run.project_id});
+    for(const event of buffered)sink.push(event);
+    await sink.flush();
+  }
   return mutationResponse(context, run.id, {
     action: "resume",
     audit_event_id: audit.event_id,

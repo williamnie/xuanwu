@@ -1,3 +1,6 @@
+import { rememberAppRun } from "./appRunAccess.ts";
+import { getRun, listLatestRunsForWorkIDs } from "../db/repositories/runs.ts";
+import type { RunID, WorkID } from "../domain/run/contracts.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { getActionProposal, listActionProposals } from "../db/repositories/pi/actionProposals.ts";
 import { getAttentionInboxItem } from "../db/repositories/intakeRuns.ts";
@@ -38,6 +41,14 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (state && state.snoozed_until > now.toISOString()) return;
     if (state?.revised_by_user && target.kind === "proposal") { card.revised_by_user = true; card.previous_body = state.previous_body ?? undefined; }
     if (state && state.updated_at > card.updated_at) card.updated_at = state.updated_at;
+    if(card.run_ref) {
+      const canonical = card.run_ref.run_id.startsWith("xw:run:") ? card.run_ref.run_id : `xw:run:issue_runs:${card.run_ref.run_id}`;
+      const run=getRun(db,canonical as RunID);
+      if(run)card.run_ref={run_id:run.id,agent:run.provider};
+      rememberAppRun(db,card.run_ref.run_id,now);
+      const notes=db.sqlite.query<{text:string},[string]>("select text from app_run_messages where run_id=? and noted_at<>'' and undone_at='' order by created_at desc limit 3").all(card.run_ref.run_id);
+      if(notes.length)card.facts=[...(card.facts??[]),...notes.map(n=>({label:"你的约定",value:n.text}))];
+    }
     cards.set(card.id, card); targets.set(card.id, target);
   };
   const seen = new Set<string>();
@@ -85,10 +96,15 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   }
   for (const proposal of listActionProposals(db, { status: "proposed" })) {
     if (seen.has(proposal.id)) continue;
+    const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
+    const payload=proposal.actions[0]?.payload;
+
     add({ schema: "app.card.v1", id: proposalCardId(db, proposal.id), kind: "decide", tone: "wait", label: "要你定 · 计划",
       subject_ref: { type: "action_proposal", id: proposal.id }, headline: proposal.summary || "请确认计划",
       risk: proposal.actions.every(action => action.risk === "low") ? "low" : "high",
-      primary: { label: "同意", decision: "approve" }, secondary: secondary.filter(action => action.decision !== "request_changes"),
+      primary: { label: plan ? "开始" : "同意", decision: "approve" },
+      facts: plan ? [{label:"项目",value:String(payload?.project_id)},{label:"做什么",value:String(payload?.body).split("\n\n验收：")[0]!.split("\n\n上次 Run：")[0]!},{label:"验收",value:plan.acceptance},{label:"谁来做",value:plan.provider},...(plan.parent_run_id ? [{label:"上次 Run",value:plan.parent_run_id},{label:"上次交付",value:plan.parent_summary.slice(0,400)}] : [])] : undefined,
+      secondary: plan ? secondary : secondary.filter(action => action.decision !== "request_changes"),
       evidence: proposal.actions.map(action => ({ label: action.type, text: action.summary || action.rationale || action.type })),
       updated_at: proposal.updated_at
     }, { kind: "proposal", id: proposal.id });
@@ -112,10 +128,15 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   const input = { limit: 100, now };
   for (const raw of readers.active_work(input).items ?? []) {
     const item = object(raw), run = object(item.latest_run);
-    if (!["running", "recovering"].includes(str(run.status)) && item.status !== "todo") continue;
+    const detail = str(run.id) ? getRun(db,str(run.id) as RunID) : null;
+    const interrupted = detail?.attempts.at(-1)?.status === "interrupted";
+    if (!["running", "recovering"].includes(str(run.status)) && item.status !== "todo" && !interrupted) continue;
     const id = workCardId(str(item.id));
-    add({ schema: "app.card.v1", id, kind: "running", tone: "run", label: "在跑",
-      subject_ref: { type: "work", id: str(item.id) }, headline: str(item.title), risk: "low", secondary: [],
+    add({ schema: "app.card.v1", id, kind: interrupted ? "decide" : "running", tone: interrupted ? "problem" : "run", label: interrupted ? "已停下 · 跟 agent 说一句继续" : "在跑",
+      subject_ref: { type: "work", id: str(item.id) }, headline: str(item.title), risk: "low", secondary: interrupted ? [{label:"稍后",decision:"snooze"}] : [],
+      primary: interrupted ? {label:"就这样",decision:"approve"} : undefined,
+      choices: interrupted ? [{id:"continue",label:"继续当前任务",detail:"保留已有要求，接着做"},{id:"stay_stopped",label:"先停在这里"}] : undefined,
+      default_choice: interrupted ? "stay_stopped" : undefined,
       progress: { stage: item.status === "todo" ? "已排队，等待执行" : str(run.phase) || "正在执行" },
       run_ref: str(run.id) ? { run_id: str(run.id), agent: str(run.provider) || "agent" } : undefined, updated_at: str(run.updated_at) || str(item.updated_at)
     }, { kind: "work", id: str(item.id) });
@@ -123,10 +144,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   for (const raw of readers.recent_deliveries(input).items ?? []) {
     const item = object(raw), issue = object(item.issue);
     const id = workCardId(str(item.work_id));
+    const latest = listLatestRunsForWorkIDs(db,[str(item.work_id) as WorkID])[0];
     if (cards.has(id)) continue;
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: "已交付",
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || "任务已交付",
-      body: str(item.summary), risk: "low", secondary: [], updated_at: str(item.updated_at)
+      body: str(item.summary), risk: "low", secondary: [], updated_at: str(item.updated_at),
+      run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
   }
   for (const row of commandCenterInboxReaders(db, () => []).human_review()) {
@@ -134,7 +157,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (!review || !row.work_id) continue;
     add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: "要你定 · 验收",
       subject_ref: { type: "work", id: row.work_id }, headline: review.question,
-      body: review.recommendation || undefined, risk: "high", review_kind: review.kind,
+      body: review.recommendation || undefined, risk: "high", review_kind: review.kind, followup_available: review.kind === "acceptance",
       primary: { label: "接受", decision: "approve" },
       secondary: [
         ...(review.kind !== "risk_acceptance" ? [{ label: "改一下", decision: "request_changes" as const }] : []),
@@ -150,7 +173,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   }
   for (const message of db.sqlite.query<{ id: string; role: "user" | "xuanwu"; text: string; created_at: string }, []>(
     "select * from app_messages order by created_at desc limit 100"
-  ).all()) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at });
+  ).all()) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
+    ...(message.id.startsWith("run-note:") ? {links:[{label:"撤销",href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   return { page: { contract: "app.v1", items, status: {
     waiting: [...cards.values()].filter(card => card.kind === "decide").length,

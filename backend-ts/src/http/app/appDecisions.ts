@@ -1,3 +1,4 @@
+import { sayToAppRun } from "./appRunService.ts";
 import { createReadApiDomainHandlers } from "../readApiDomain.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { reviseProposal } from "../../app/reviseProposal.ts";
@@ -55,6 +56,9 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
         on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
       [id, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
+    } else if (target.kind === "work" && card.run_ref && body.decision === "approve") {
+      if(!["continue","stay_stopped"].includes(body.choice_id??""))throw new HttpError(400,"请选择如何继续");
+      if(body.choice_id==="continue")await sayToAppRun(context,card.run_ref.run_id,"继续当前任务，保留用户已有要求。","after_step");
     } else if (target.kind === "engineering") {
       const handlers = createReadApiDomainHandlers(context);
       const mobileActor = { kind: "operator" as const, source: actor, threadID: "" };
@@ -89,6 +93,12 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         if (!response.ok) throw new HttpError(response.status, "回复未发送，请重新查看卡片");
       } else {
         await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
+      }
+      if(body.decision === "approve" && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(target.id)) {
+        const approved=getActionProposal(db,target.id);
+        const issueID=approved?.actions[0]?.result?.id;
+        if(typeof issueID !== "number")throw new HttpError(409,"任务未创建，请在桌面检查执行结果");
+        await createReadApiDomainHandlers(context).issues.enqueue(issueID,{}, {kind:"operator",source:actor,threadID:""});
       }
       const decision = getInboxDecisionByProposal(db, target.id);
       if (decision && (ANNOTATION_CONCLUSIONS as readonly string[]).includes(decision.conclusion)) upsertInboxTriageAnnotation(db, {

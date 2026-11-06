@@ -93,7 +93,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                         itemCount: visible.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 16),
                         itemBuilder: (context, index) => switch (visible[index]) {
-                          MessageItem() && final m => _MessageView(item: m),
+                          MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
                           CardItem(:final card) => GestureDetector(
                             onHorizontalDragEnd: waiting ? (details) {
                               if ((details.primaryVelocity ?? 0).abs() < 300) return;
@@ -103,7 +103,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                                 onDecision(card, const CardAction(label: '不用', decision: Decision.reject));
                               }
                             } : null,
-                            child: AbsorbPointer(absorbing: _busy, child: CardView(key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting)),
+                            child: AbsorbPointer(absorbing: _busy, child: CardView(key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting, onFollowup: () async {
+                              if (_busy) return;
+                              setState(() => _busy = true);
+                              try { await controller.followup(card); } catch (_) {}
+                              finally { if (mounted) setState(() => _busy = false); }
+                            })),
                           ),
                         },
                       ),
@@ -159,7 +164,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 }
 
 class _MessageView extends StatelessWidget {
-  const _MessageView({required this.item});
+  const _MessageView({required this.item, required this.onLink});
+  final ValueChanged<String> onLink;
   final MessageItem item;
 
   @override
@@ -188,7 +194,7 @@ class _MessageView extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(item.text, style: xwText(XwText.say, color: p.tx, height: 1.55)),
       for (final link in item.links ?? const <FeedLink>[])
-        XwLink(label: link.label, onTap: () {/* M1：xuanwu:// 内部链接路由 */}),
+        XwLink(label: link.label, onTap: () => onLink(link.href)),
     ]);
   }
 }

@@ -3,12 +3,23 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
+import 'package:xuanwu_mobile/contract/run_contract.dart';
 
 /// 与后端 `backend-ts/src/app/appContract.test.ts` 共用 `contract/fixtures/`：
 /// 后端校验 fixtures 符合 JSON Schema，这里校验 Dart 模型能无损往返。任何一边漂移都会失败。
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('run contract round-trips and events update existing entries', () {
+    final json = fixture('run_timeline.json')! as Json;
+    var run = RunTimeline.fromJson(json);
+    expect(run.toJson(), json);
+    final events = (fixture('run_events.json')! as List).cast<Json>();
+    run = run.apply(events.first).apply(events.first).apply(events.last);
+    expect(run.entries.where((e) => e.id == 'e'), hasLength(1));
+    expect(run.entries.last.retractable, true);
+    expect(run.active, false);
+  });
   test('feed page fixture round-trips through Dart models', () {
     final json = fixture('feed_page.json')! as Map<String, Object?>;
     final page = FeedPage.fromJson(json);

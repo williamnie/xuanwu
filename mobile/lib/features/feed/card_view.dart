@@ -11,10 +11,11 @@ typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {S
 /// 一张卡片（ADR 2.2）：一句话结论 → 可展开的依据 → 一个默认动作。
 /// 设计稿：docs/design/mobile-app/screens/01、03、04、05、10。
 class CardView extends StatefulWidget {
-  const CardView({super.key, required this.card, required this.onDecision, this.large = false});
+  const CardView({super.key, required this.card, required this.onDecision, this.large = false, this.onFollowup});
 
   final AppCard card;
   final CardDecisionCallback onDecision;
+  final VoidCallback? onFollowup;
 
   /// 「等你」逐张模式里标题用 21px。
   final bool large;
@@ -89,6 +90,8 @@ class _CardViewState extends State<CardView> {
           onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice))]),
         Row(children: _actions(card, includePrimary: false)),
       ] else if (_actions(card).isNotEmpty) Row(children: _actions(card)),
+      if (card.followupAvailable == true && widget.onFollowup != null)
+        XwLink(label: card.reviewKind == 'acceptance' ? '接受，合并部署到 dev' : '合并部署到 dev', onTap: widget.onFollowup!),
       if (card.runRef != null)
         XwLink(
           run: true,

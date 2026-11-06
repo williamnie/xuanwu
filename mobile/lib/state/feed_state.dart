@@ -111,6 +111,12 @@ class FeedController extends Notifier<FeedState> {
       ); } on Object catch (error) { _handleError(error); rethrow; }
   }
 
+  Future<void> followup(AppCard card) async {
+    try { await _repo.followup(card); } on Object catch (error) { _handleError(error); rethrow; }
+  }
+  Future<void> undoNote(String href) async {
+    try { await _repo.undoNote(href); } on Object catch (error) { _handleError(error); rethrow; }
+  }
   Future<void> say(String text) async {
     try { await _repo.say(text); } on Object catch (error) { _handleError(error); rethrow; }
   }

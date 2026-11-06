@@ -15,6 +15,10 @@ import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
+import 'package:xuanwu_mobile/features/run/run_page.dart';
+import 'package:xuanwu_mobile/contract/run_contract.dart';
+import 'package:xuanwu_mobile/data/run_repository.dart';
+import 'package:xuanwu_mobile/state/run_state.dart';
 
 /// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
 ///
@@ -87,6 +91,17 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final name = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('15 run and 16 run conversation ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final run = RunTimeline.fromJson(jsonDecode(File('contract/fixtures/run_timeline.json').readAsStringSync()) as Json);
+      await tester.pumpWidget(ProviderScope(overrides: [runRepositoryProvider.overrideWithValue(DemoRunRepository(timeline: run))], child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const RunPage(runId: 'demo'))));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(RunPage), matchesGoldenFile('goldens/15-run-$name.png'));
+      await tester.enterText(find.byType(TextField), '先别改样式，把测试补上');
+      await tester.tap(find.byTooltip('发送'));await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/16-run-talk-$name.png'));
+    }, skip: cjk == null);
     testWidgets('01 conversation ($name)', (tester) async {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));

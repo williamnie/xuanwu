@@ -64,7 +64,7 @@ export class ClaudeSdkExecutorProvider implements ExecutorProvider {
     const discovered = cleanString(input.cwd) ? undefined : await this.sessionFunctions().getSessionInfo(sessionId);
     const cwd = cleanString(input.cwd) || cleanString(discovered?.cwd) || cleanString(this.config.cwd);
     assertUsableCwd(cwd);
-    const submission = this.submit(prompt, sdkInput({ ...input, cwd }, this.config, sessionId), undefined, sessionId, { ...input, cwd });
+    const submission = this.submit(prompt, sdkInput({ ...input, cwd }, this.config, sessionId), input.onEvent, sessionId, { ...input, cwd });
     await submission.accepted;
     return sessionMessageResult(sessionId, submission.turnId);
   }

@@ -1,3 +1,6 @@
+import { followupAppDelivery } from "./appFollowup.ts";
+import { planMobileMessage } from "../../app/appPlans.ts";
+import { registerAppRunRoutes } from "./appRunApi.ts";
 import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppStreamEvent } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -13,6 +16,7 @@ import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 export type AppContext = PiConversationContext & {
   now?: () => Date;
   revisionModel?: TriageModel;
+  planModel?: TriageModel;
   conversationPrompt?: typeof runPiConversationPrompt;
 };
 
@@ -22,6 +26,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const active = context as AppContext;
   const bus = active.bus ?? new EventBus();
   const runtime = { ...active, bus };
+  registerAppRunRoutes(router,runtime);
   router.get("/api/app/feed", () => json(projectAppFeed(active.database, active.now?.()).page, { headers: { "cache-control": "no-store" } }));
   router.get("/api/app/events", request => appEvents(runtime, request));
   router.post("/api/app/cards/:id/decision", async request => {
@@ -33,13 +38,22 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     bus.publish({ type: "app.feed_changed" });
     return json({ ok: true });
   });
+  router.post("/api/app/cards/:id/followup", async request => {
+    requireAutonomyUser(request);
+    const body=await parseJsonBody(request) as {expected_updated_at?:string};
+    if(!body||typeof body.expected_updated_at!=="string")throw new HttpError(400,"expected_updated_at required");
+    const id=decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    const plan=await followupAppDelivery(runtime,id,body.expected_updated_at);
+    bus.publish({type:"app.feed_changed"});return json({ok:true,proposal_id:plan.id});
+  });
   router.post("/api/app/messages", async request => {
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);
     if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
     const text = (body as { text: string }).text.trim();
     if (!text) throw new HttpError(400, "empty message");
-    const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+    const planReply = await planMobileMessage(runtime,text);
+    const result = planReply !== null ? {text:planReply,conversation_id:"xuanwu-mobile"} : await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
       conversationId: "xuanwu-mobile", title: "手机上的玄武", prompt: text
     });
     const at = new Date().toISOString();

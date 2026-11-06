@@ -84,6 +84,7 @@ export const AppCardSchema = Type.Object({
   person: Type.Optional(Type.Object({ key: text, name: text, note: Type.Optional(Type.String()) }, { additionalProperties: false })),
   revised_by_user: Type.Optional(Type.Boolean()),
   /** 人工审核拒绝收集书面意见；不能套用 Inbox 的驳回原因码。 */
+  followup_available: Type.Optional(Type.Boolean()),
   review_kind: Type.Optional(literals(["acceptance", "decision", "risk_acceptance"] as const)),
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
   updated_at: isoTime
@@ -156,6 +157,23 @@ export const AppMetaSchema = Type.Object({
   server_time: isoTime
 }, { $id: "app.meta.v1", additionalProperties: false });
 
+export const AppRunEntrySchema = Type.Object({
+  id: text, at: isoTime, kind: literals(["agent", "user", "system", "command", "file"] as const),
+  text: Type.String(), detail: Type.Optional(Type.String()), summary: Type.Optional(Type.String()),
+  state: literals(["running", "completed", "failed", "queued", "cancelled"] as const),
+  retractable: Type.Optional(Type.Boolean())
+}, { additionalProperties: false });
+export const AppRunTimelineSchema = Type.Object({
+  contract: Type.Literal("app.run_timeline.v1"), run_id: text, title: text, provider: text,
+  status: text, active: Type.Boolean(), closed: Type.Boolean(), entries: Type.Array(AppRunEntrySchema), approvals: Type.Array(AppCardSchema)
+}, { $id: "app.run_timeline.v1", additionalProperties: false });
+export const AppRunEventSchema = Type.Union([
+  Type.Object({type:Type.Literal("run.upsert"),entry:AppRunEntrySchema},{additionalProperties:false}),
+  Type.Object({type:Type.Literal("run.state"),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
+],{$id:"app.run_event.v1"});
+export type AppRunEntry = Static<typeof AppRunEntrySchema>;
+export type AppRunTimeline = Static<typeof AppRunTimelineSchema>;
+
 export type AppCard = Static<typeof AppCardSchema>;
 export type AppFeedItem = Static<typeof AppFeedItemSchema>;
 export type AppStatus = Static<typeof AppStatusSchema>;
@@ -167,6 +185,8 @@ export type AppMeta = Static<typeof AppMetaSchema>;
 
 /** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
+  "app.run_timeline.v1": AppRunTimelineSchema,
+  "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,
   "app.feed_item.v1": AppFeedItemSchema,
   "app.status.v1": AppStatusSchema,

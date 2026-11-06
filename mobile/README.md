@@ -94,12 +94,12 @@ test/
 | `GET /api/app/meta` | 已实现（`backend-ts/src/http/app/appApi.ts`） |
 | `GET /api/app/feed`、`GET /api/app/events`、`POST /api/app/cards/:id/decision`、`POST /api/app/messages` | 已实现 |
 | 设备配对令牌（桌面端出二维码、可单独吊销） | 已实现：`/api/auth/devices` |
-| run 视图：`/api/runs/:id/transcript`、`actions/interrupt`、`actions/resume` | 已有，M2 接入 |
+| run 时间线与接管：`/api/app/runs/:id`、`events`、`interrupt`、`say` | M2 已实现；内部复用 canonical Run 控制服务 |
 | FCM 设备登记与不带正文的推送 | M3 |
 
-## 待定
+## 分发
 
-- **Android applicationId**：现在是 `dev.xuanwu.xuanwu_mobile`。首次上传 Play 前定下来，之后不能改。
+本地安装自用，暂不上 Google Play。applicationId 固定为 `dev.xuanwu.xuanwu_mobile`（ADR 6.1）。
 
 ## M1 配对与网络
 
@@ -109,7 +109,8 @@ test/
 SHA-256 hash，桌面列表不返回令牌，支持逐台吊销。已连接的设备最迟在 5 秒心跳检查后断流，
 下一次请求 401 时清除配对并返回扫码页。
 
-推荐 Tailscale HTTPS。局域网 HTTP 由 Dart HTTP 客户端仅向已配对的 origin 发请求，所有请求
+局域网 HTTP 直连；在外使用用户自己的 WireGuard，外网 HTTPS 证书以后由用户自行配置。
+Dart HTTP 客户端仅向已配对的 origin 发请求，所有请求
 （含 SSE）禁止重定向，防止 bearer 被带到其他地址。Android manifest 保持
 `usesCleartextTraffic="false"`，未加入全局 network-security 明文白名单。
 Flutter 官方说明：[平台网络策略只限制平台原生 socket，不限制 Dart 拥有的 socket](https://docs.flutter.dev/release/breaking-changes/network-policy-ios-android)。
@@ -129,7 +130,7 @@ HTTP 没有传输加密，只应在受信任局域网使用。
 - SSE 使用 EventBus 和有界输出流。连接/重连先获取完整快照，清除断线期间消失的卡片；
   后续接收 upsert/remove/status。用户消息交给现有玄武主管会话执行。
 - 当前首屏包含全部待处理提案及最近 100 项活跃工作/交付、20 条汇报、100 条手机消息；历史翻页待后续迭代。
-  run 详情与接管仍属于 M2，FCM 属于 M3。
+  run 详情与接管见下面 M2；FCM 属于 M3。
 
 ## 本机验收记录
 
@@ -149,3 +150,79 @@ mobile_scanner，扫码回调有 widget 测试，真实光学扫码留待真机�
 验证：Flutter analyze、Flutter tests（含 golden）、后端 `bun test src/app src/http`、前端 build/lint
 及样式检查通过。仓库已有全量 tsc 177 项错误，以及 scripts 的 macOS 原子升级夹具失败
 （缺失插件构建源）；本次未增加这两类问题。
+
+
+## M2 运行视图与派工
+
+- 设备令牌仍仅允许 `/api/app/*`。run 必须出现在当前卡片或最近 24 小时的卡片 `run_ref` 中；
+  任意其他 run 返回 404。没有 retry 接口。`GET /api/app/runs/:id` 返回 `app.run_timeline.v1`，
+  `events` SSE 返回 upsert/state，断线后重读快照；设备吊销会断流并清除手机配对。
+- agent 文本原样显示；命令有结果、耗时与搜索匹配行数，文件修改可展开 diff。
+  数据来自既有 transcript 与持久化 provider 日志，保留最近 2000 条日志及最近 200 条 agent 消息；
+  大日志通过现有 artifact 校验读取。normal 日志也保留有界的命令开始快照和文件修改，供运行视图使用。
+- `say` 支持 `after_step` / `interrupt`。等待消息持久化，可在交付前撤回；turn 结束先保留终态事实，
+  消费排队消息后再收口，续跑沿用 provider session。服务重启遇到发送结果不明时标为待确认，不自动重发。
+  Codex 排队恢复复用当前 turn 的补采服务；其他 provider 的重连依赖其既有运行事件恢复能力。
+- 非终态 Run 的空闲输入直接续跑，停止后出现选择卡。权限请求位于运行页顶部，只允许本轮批准或拒绝，
+  续跑继承既有执行策略。已收口 Run 只读；底部「接着做」生成一张高风险计划，带上次 Run 和交付摘要，
+  用户点开始后才派工。交付验收的「改一下」仍走 human review 同 Session 返工服务。
+- 对玄武说「让 codex / claude 修……」时先生成计划；缺项目先追问。计划 facts 包含项目、工作、验收、provider。
+  单独确认开始后复用 proposal / enqueue，计划、在跑和交付沿用卡片 ID。
+  「接受，合并部署到 dev」会另建高风险计划，确认后交 coding agent 执行；不会自动部署或放宽规则。
+- **旁听的 M2 最小实现**：用户发给 agent 的原话持久化；退出或回合结束后在卡片 facts 显示，玄武回一句可撤销的记录。
+  只有以「记住：」「请记住：」「约定：」开头的明确要求才尝试走现有 memory Gate 写 `user_explicit` 项目约定；
+  Gate 拒绝时只保留本次任务记录。撤销同时禁用长期记忆。未启用模型自动改写计划/验收标准，也不把 agent 输出推断为用户授权。
+
+## 本地签名 release APK
+
+密钥在仓库外，默认 `~/.xuanwu/android/signing.properties`；可用 `XUANWU_ANDROID_SIGNING` 指定其他绝对路径。
+没有签名配置时 release 构建失败，不回落到 debug key。
+
+首次生成（已有密钥请复用，更新 APK 必须保持相同签名）：
+
+```bash
+install -d -m 700 ~/.xuanwu/android
+keytool -genkeypair -keystore ~/.xuanwu/android/xuanwu-release.jks \
+  -alias xuanwu-local -keyalg RSA -keysize 3072 -validity 10000
+chmod 600 ~/.xuanwu/android/xuanwu-release.jks
+```
+
+在该目录创建 `signing.properties`，权限设为 600；密码由 keytool 交互输入，勿写进仓库：
+
+```properties
+storeFile=/绝对路径/.xuanwu/android/xuanwu-release.jks
+storePassword=你的密码
+keyAlias=xuanwu-local
+keyPassword=你的密码
+```
+
+构建与安装：
+
+```bash
+cd mobile
+flutter build apk --release
+apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+本地构建使用 JDK 21 和 Android SDK（通过 `JAVA_HOME` / `ANDROID_HOME` 指定）。如模拟器曾装 debug 包，
+签名不同，需要先 `adb uninstall dev.xuanwu.xuanwu_mobile` 再安装；这会清除旧配对。
+妥善备份仓库外的密钥与密码，APK 本身不含签名私钥。
+
+## M2 验收记录
+
+Android 33 模拟器安装签名 release APK，连接 `/tmp/xuanwu-mobile-m2/` 的隔离 Bun hub 和临时 git 仓库。
+真实 Codex app-server：手机确认计划开始 → 进入运行页 → 打断并改变要求 → 原 Session 继续；
+另一次运行在手机选择「等这一步做完」，消息先排队，原 turn 结束后同 Session 新 turn 消费，补负数测试并通过 `node --test`。
+手机点击验收「接受」后记录 human_review accept，并交给既有 Pi acceptance 流程；终态运行页已核对夜/晨显示。
+计划生成模型仍用注入模型做自动测试，实际 smoke 计划预置；验收请求和 Handoff 由隔离夹具发出，测试结果来自真实 Codex。
+未运行完整 Pi 最终验收模型，不把该隔离 smoke 视为自动验收完成。
+没有向真实联系人发送消息，没有执行真实合并或部署。截图、日志和时间线在上述临时目录。
+
+夜/晨 golden 增加 15-run、16-run-talk，配对文案同步 WireGuard 决策。
+与静态设计稿的差异：发送时机用底部弹层，保留 Android 安全区；工具行采用现有 14px 字阶；
+尚无耗时秒表和顶栏文件总计；终态输入框按 ADR 新增「接着做」。FCM、语音和 iOS 验收不在 M2。
+
+本次验证：Flutter analyze 无问题，38 项测试通过；Bun app/http 744 项、provider/recovery/log 195 项通过。
+仓库既有 TypeScript 检查仍有 177 项错误；scripts 测试 35 过、1 项 macOS 升级夹具失败；hygiene 仍报告既有前端 CSS 孤立文件。
+签名 APK：`build/app/outputs/flutter-apk/app-release.apk`（SHA-256 `e24f358f395305bff7733403d2aae7f4671ab6e403bcc064685938408cfb0d54`）。

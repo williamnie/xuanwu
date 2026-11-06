@@ -1,0 +1,46 @@
+{
+  "contract": "app.run_timeline.v1",
+  "run_id": "xw:run:issue_runs:mobile-demo",
+  "title": "修复移动端首页错位",
+  "provider": "codex",
+  "status": "running",
+  "active": true,
+  "approvals": [],
+  "entries": [
+    {
+      "id": "a",
+      "at": "2026-11-06T00:00:00.000Z",
+      "kind": "agent",
+      "state": "completed",
+      "text": "找到原因了。卡片宽度用了固定值，窄屏会溢出。我先改布局，再跑测试。"
+    },
+    {
+      "id": "b",
+      "at": "2026-11-06T00:00:00.000Z",
+      "kind": "command",
+      "state": "completed",
+      "text": "rg \"width\" lib/features/feed",
+      "summary": "通过 · 0.2s · 3 行匹配",
+      "detail": "card_view.dart: constraints: BoxConstraints(maxWidth: 300)"
+    },
+    {
+      "id": "c",
+      "at": "2026-11-06T00:00:00.000Z",
+      "kind": "file",
+      "state": "completed",
+      "text": "lib/features/feed/card_view.dart",
+      "summary": "+8 −3",
+      "detail": "- width: 390\n+ constraints: BoxConstraints(maxWidth: 390)"
+    },
+    {
+      "id": "d",
+      "at": "2026-11-06T00:00:00.000Z",
+      "kind": "command",
+      "state": "running",
+      "text": "flutter test",
+      "summary": "正在跑",
+      "detail": "正在检查布局和回归测试…"
+    }
+  ],
+  "closed": false
+}

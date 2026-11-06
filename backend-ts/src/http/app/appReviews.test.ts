@@ -45,3 +45,19 @@ for (const kind of ["acceptance", "decision", "risk_acceptance"] as const) {
     expect(JSON.stringify(comments)).not.toContain('"body":"ignore"');
   });
 }
+
+test("mobile request_changes uses human review to continue the same provider session", async () => {
+  const f=await setup();
+  const issue=createIssue(f.db,{project_id:"demo-project",title:"验收返工",status:"needs_user"});
+  const run=createIssueRun(f.db,issue.id);
+  f.db.sqlite.run("update issue_runs set provider='codex',status='succeeded',ended_at=?,provider_session_id='original-session' where id=?",[new Date().toISOString(),run.id]);
+  createHumanReviewRequest(f.db,issue.id,{kind:"acceptance",question:"接受？"});
+  const item=projectAppFeed(f.db).page.items.find(i=>i.type==="card"&&i.card.review_kind==="acceptance");
+  if(!item||item.type!=="card")throw Error("review missing");
+  const calls:Array<{sessionId:string;prompt?:string}>=[];
+  const {decideAppCard}=await import("./appDecisions.ts");
+  await decideAppCard({...f.context,providers:{codex:{id:"codex",capabilities:["resume_session"],run:async()=>{throw Error("must not start fresh session");},sendSessionMessage:async input=>{calls.push(input);return {provider:"codex",sessionId:input.sessionId,provider_session_id:input.sessionId,turn_id:"revision-turn"};}}}},item.id,{decision:"request_changes",expected_updated_at:item.card.updated_at,instruction:"补上负数测试"});
+  expect(calls).toHaveLength(1);expect(calls[0]?.sessionId).toBe("original-session");expect(calls[0]?.prompt).toContain("补上负数测试");
+  expect(getIssue(f.db,issue.id)?.status).toBe("in_progress");
+  expect(f.db.sqlite.query("select * from issue_runs where issue_id=?").all(issue.id)).toHaveLength(2);
+});

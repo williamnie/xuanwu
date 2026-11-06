@@ -1,53 +1,386 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../contract/run_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../state/run_state.dart';
+import '../feed/card_view.dart';
 
-/// run 视图：看 code agent 每一步、直接跟它说话（ADR 2.8，设计稿 15、16）。
-///
-/// M2 实现：
-/// - 时间线：GET /api/runs/:id/transcript + SSE 追加；agent 的话原样显示，命令 / 改文件折成一行（等宽字体），点开看输出或 diff；
-/// - 停下：POST /api/runs/:id/actions/interrupt；
-/// - 发话：运行中先选「等这一步做完 / 打断，现在说」；打断 = interrupt 后 resume(prompt)，空闲时直接 resume(prompt)；
-/// - 输入框与发送键用水蓝（XwComposer(run: true)），和跟玄武说话区分。
-class RunPage extends StatelessWidget {
+class RunPage extends ConsumerStatefulWidget {
   const RunPage({super.key, required this.runId});
-
   final String runId;
+  @override
+  ConsumerState<RunPage> createState() => _RunPageState();
+}
+
+class _RunPageState extends ConsumerState<RunPage> {
+  String? _error;
+  bool _busy = false;
+  bool _leaving = false;
+  final Set<String> _expanded = {};
+  Future<void> _do(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+      rethrow;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _leave() async {
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      await ref.read(runActionsProvider(widget.runId)).leave();
+    } catch (_) {
+      /* Navigation must remain available offline. */
+    }
+    if (mounted) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/');
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
-    return Scaffold(
-      body: SafeArea(
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
-            child: Row(children: [
-              TextButton.icon(
-                onPressed: () => context.canPop() ? context.pop() : context.go('/'),
-                icon: Icon(Icons.chevron_left_rounded, color: p.tx),
-                label: Text('玄武', style: xwText(15, weight: FontWeight.w700, color: p.tx)),
+    final value = ref.watch(runTimelineProvider(widget.runId));
+    final timeline = value.asData?.value;
+    final actions = ref.watch(runActionsProvider(widget.runId));
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && !_leaving) {
+          ref
+              .read(runActionsProvider(widget.runId))
+              .leave()
+              .catchError((Object _) {});
+        }
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(XwSpace.gap),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: _leave,
+                      icon: Icon(Icons.chevron_left, color: p.tx),
+                      label: Text('玄武', style: xwText(XwText.sub, color: p.tx)),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            timeline?.provider ?? 'agent',
+                            style: xwText(
+                              XwText.body,
+                              weight: FontWeight.w800,
+                              color: p.tx,
+                            ),
+                          ),
+                          Text(
+                            timeline?.title ?? '正在连接…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: xwText(XwText.cap, color: p.tx3),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '停下',
+                      onPressed: _busy || timeline?.active != true
+                          ? null
+                          : () async {
+                              try {
+                                await _do(actions.stop);
+                              } catch (_) {}
+                            },
+                      icon: Icon(Icons.stop_rounded, color: p.tx),
+                    ),
+                  ],
+                ),
               ),
-              const Spacer(),
-              Text(runId, style: xwText(XwText.cap, color: p.tx3, mono: true)),
-            ]),
+              if (timeline != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: XwSpace.gutter,
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        timeline.closed
+                            ? '● 已结束 · 接着做会另起一件事'
+                            : timeline.active
+                            ? '● 在跑'
+                            : '● 已停下 · 可以直接说话',
+                        style: xwText(XwText.cap, color: p.run),
+                      ),
+                    ],
+                  ),
+                ),
+              Expanded(
+                child: value.when(
+                  loading: () => const Center(child: XwOrb()),
+                  error: (error, _) => Center(
+                    child: Text(
+                      '$error',
+                      style: xwText(XwText.sub, color: p.bad),
+                    ),
+                  ),
+                  data: (run) => ListView(
+                    padding: const EdgeInsets.all(XwSpace.gutter),
+                    children: [
+                      for (final card in run.approvals)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: XwSpace.gap),
+                          child: AbsorbPointer(
+                            absorbing: _busy,
+                            child: CardView(
+                              card: card,
+                              onDecision: (card, action, {choiceId}) async {
+                                try {
+                                  await _do(
+                                    () =>
+                                        actions.approve(card, action.decision),
+                                  );
+                                } catch (_) {}
+                              },
+                            ),
+                          ),
+                        ),
+                      for (final entry in run.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: XwSpace.gap),
+                          child: _entry(entry, actions),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: XwSpace.gutter,
+                  ),
+                  child: Text(_error!, style: xwText(XwText.cap, color: p.bad)),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  XwSpace.gutter,
+                  XwSpace.gap,
+                  XwSpace.gutter,
+                  XwSpace.cardPad,
+                ),
+                child: Column(
+                  children: [
+                    XwComposer(
+                      run: true,
+                      hint: timeline?.closed == true
+                          ? '接着做：说说下一件事'
+                          : '直接对 ${timeline?.provider ?? 'agent'} 说',
+                      onSubmit: (text) async {
+                        if (timeline?.closed == true) {
+                          await _do(() => actions.continueWork(text));
+                          await _leave();
+                          return;
+                        }
+                        var mode = 'after_step';
+                        if (timeline?.active == true) {
+                          final choice = await showModalBottomSheet<String>(
+                            context: context,
+                            backgroundColor: p.s1,
+                            builder: (context) => SafeArea(
+                              child: Padding(
+                                padding: const EdgeInsets.all(XwSpace.cardPad),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '它正在跑，你这句话要怎么给它？',
+                                      style: xwText(XwText.sub, color: p.tx2),
+                                    ),
+                                    const SizedBox(height: XwSpace.gap),
+                                    Row(
+                                      children: [
+                                        XwButton(
+                                          label: '等这一步做完',
+                                          onPressed: () => Navigator.pop(
+                                            context,
+                                            'after_step',
+                                          ),
+                                        ),
+                                        const SizedBox(width: XwSpace.gap),
+                                        XwButton(
+                                          label: '打断，现在说',
+                                          variant: XwButtonVariant.run,
+                                          onPressed: () => Navigator.pop(
+                                            context,
+                                            'interrupt',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                          if (choice == null) throw StateError('cancelled');
+                          mode = choice;
+                        }
+                        await _do(() => actions.say(text, mode));
+                      },
+                    ),
+                    const SizedBox(height: XwSpace.gap),
+                    Text(
+                      timeline?.closed == true
+                          ? '玄武会生成新计划，点开始后才执行'
+                          : '你在直接跟 ${timeline?.provider ?? 'agent'} 说话，玄武在旁边听着',
+                      style: xwText(XwText.cap, color: p.tx3),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text('run 视图在 M2 实现', style: xwText(XwText.body, color: p.tx2)),
-              ),
+        ),
+      ),
+    );
+  }
+
+  Widget _entry(RunEntry entry, RunActions actions) {
+    final p = context.xw;
+    if (entry.kind == 'agent') {
+      return Text(
+        entry.text,
+        style: xwText(XwText.say, color: p.tx, height: 1.55),
+      );
+    }
+    if (entry.kind == 'system') {
+      return Center(
+        child: Text(
+          entry.text,
+          style: xwText(
+            XwText.cap,
+            color: entry.state == 'failed' ? p.bad : p.tx3,
+          ),
+        ),
+      );
+    }
+    if (entry.kind == 'user') {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: XwCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(entry.text, style: xwText(XwText.body, color: p.tx)),
+              if (entry.retractable)
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          try {
+                            await _do(() => actions.retract(entry.id));
+                          } catch (_) {}
+                        },
+                  child: Text('撤回', style: xwText(XwText.sub, color: p.run)),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+    final open = _expanded.contains(entry.id);
+    return InkWell(
+      onTap: () => setState(() {
+        if (open) {
+          _expanded.remove(entry.id);
+        } else {
+          _expanded.add(entry.id);
+        }
+      }),
+      borderRadius: BorderRadius.circular(XwRadius.card),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: XwSize.touch),
+        padding: const EdgeInsets.symmetric(
+          horizontal: XwSpace.gap,
+          vertical: XwSpace.gap / 2,
+        ),
+        decoration: BoxDecoration(
+          color: p.s1,
+          borderRadius: BorderRadius.circular(XwRadius.tool),
+          border: entry.state == 'running' ? Border.all(color: p.run) : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  entry.kind == 'file'
+                      ? Icons.description_outlined
+                      : Icons.terminal,
+                  color: p.tx3,
+                  size: XwSpace.gutter,
+                ),
+                const SizedBox(width: XwSpace.gap),
+                Expanded(
+                  child: Text(
+                    entry.kind == 'file'
+                        ? entry.text.split('/').last
+                        : entry.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: xwText(XwText.sub, color: p.tx, mono: true),
+                  ),
+                ),
+                const SizedBox(width: XwSpace.gap),
+                Flexible(
+                  child: Text(
+                    entry.summary ?? (entry.state == 'running' ? '正在跑' : '已完成'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: xwText(
+                      XwText.cap,
+                      mono: true,
+                      color: entry.state == 'running'
+                          ? p.run
+                          : entry.state == 'failed'
+                          ? p.bad
+                          : p.good,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-            child: XwComposer(hint: '直接对 code agent 说', run: true, onSubmit: (_) {}),
-          ),
-        ]),
+            if (open) ...[
+              const SizedBox(height: XwSpace.gap),
+              SelectableText(
+                '${entry.text}\n${entry.summary ?? ''}\n\n${entry.detail ?? ''}',
+                style: xwText(XwText.cap, mono: true, color: p.tx2),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

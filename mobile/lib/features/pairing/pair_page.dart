@@ -74,7 +74,7 @@ class _PairPageState extends ConsumerState<PairPage> {
         )),
         if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: XwSpace.gap), child: Text(_error!, style: xwText(XwText.sub, color: p.bad))),
         const SizedBox(height: XwSpace.cardPad),
-        Text('消息和模型都留在你的电脑上。推荐使用 Tailscale HTTPS；局域网 HTTP 仅连接配对码指定的这台 hub。', style: xwText(XwText.sub, color: p.tx2)),
+        Text('消息和模型都留在你的电脑上。局域网直接连接；在外使用你自己的 WireGuard。只连接配对码指定的这台 hub。', style: xwText(XwText.sub, color: p.tx2)),
         const SizedBox(height: XwSpace.gutter),
         Row(children: [XwButton(label: _manual ? '返回扫码' : '粘贴配对串', onPressed: _busy ? null : () => setState(() => _manual = !_manual))]),
         if (_manual) ...[

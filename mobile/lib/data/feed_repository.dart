@@ -19,6 +19,8 @@ abstract interface class FeedRepository {
 
   /// 对玄武说一句话。
   Future<void> say(String text);
+  Future<void> followup(AppCard card);
+  Future<void> undoNote(String href);
 }
 
 /// 连接真实 hub。
@@ -31,6 +33,13 @@ abstract interface class FeedRepository {
 class HubFeedRepository implements FeedRepository {
   HubFeedRepository(this.client, {this.reconnectDelay = const Duration(seconds: 2)});
 
+  @override
+  Future<void> followup(AppCard card) => client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/followup', {'expected_updated_at': card.updatedAt});
+  @override
+  Future<void> undoNote(String href) {
+    if (!RegExp(r'^/api/app/notes/[a-zA-Z0-9-]+/undo$').hasMatch(href)) throw const FormatException('unsupported note link');
+    return client.postJson(href, {});
+  }
   final HubClient client;
   final Duration reconnectDelay;
   final Set<String> _knownIds = {};
@@ -86,6 +95,10 @@ class DemoFeedRepository implements FeedRepository {
   /// [page] 供测试直接注入；为空时从 assets 读取。
   DemoFeedRepository({FeedPage? page, this.script = const []}) : _page = page; // ignore: prefer_initializing_formals
 
+  @override
+  Future<void> followup(AppCard card) async {}
+  @override
+  Future<void> undoNote(String href) async {}
   FeedPage? _page;
 
   /// 演示时依次播放的实时事件。

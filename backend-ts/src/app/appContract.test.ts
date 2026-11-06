@@ -15,6 +15,8 @@ describe("app.v1 contract", () => {
   test("shared fixtures satisfy the contract", () => {
     expect(checkAppContract("app.feed_page.v1", fixture("feed_page.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
+    expect(checkAppContract("app.run_timeline.v1", fixture("run_timeline.json"))).toEqual([]);
+    for(const event of fixture("run_events.json") as unknown[])expect(checkAppContract("app.run_event.v1",event)).toEqual([]);
     const events = fixture("stream_events.json") as unknown[];
     expect(events.length).toBeGreaterThan(0);
     for (const event of events) expect(checkAppContract("app.stream_event.v1", event)).toEqual([]);

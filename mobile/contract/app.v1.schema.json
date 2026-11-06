@@ -2,6 +2,1151 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.run_timeline.v1": {
+      "$id": "app.run_timeline.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "contract",
+        "run_id",
+        "title",
+        "provider",
+        "status",
+        "active",
+        "closed",
+        "entries",
+        "approvals"
+      ],
+      "properties": {
+        "contract": {
+          "const": "app.run_timeline.v1",
+          "type": "string"
+        },
+        "run_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "provider": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "closed": {
+          "type": "boolean"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "at",
+              "kind",
+              "text",
+              "state"
+            ],
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "const": "agent",
+                    "type": "string"
+                  },
+                  {
+                    "const": "user",
+                    "type": "string"
+                  },
+                  {
+                    "const": "system",
+                    "type": "string"
+                  },
+                  {
+                    "const": "command",
+                    "type": "string"
+                  },
+                  {
+                    "const": "file",
+                    "type": "string"
+                  }
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "const": "running",
+                    "type": "string"
+                  },
+                  {
+                    "const": "completed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "failed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "queued",
+                    "type": "string"
+                  },
+                  {
+                    "const": "cancelled",
+                    "type": "string"
+                  }
+                ]
+              },
+              "retractable": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$id": "app.card.v1",
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "schema",
+              "id",
+              "kind",
+              "tone",
+              "label",
+              "subject_ref",
+              "headline",
+              "risk",
+              "secondary",
+              "updated_at"
+            ],
+            "properties": {
+              "schema": {
+                "const": "app.card.v1",
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "const": "decide",
+                    "type": "string"
+                  },
+                  {
+                    "const": "running",
+                    "type": "string"
+                  },
+                  {
+                    "const": "delivered",
+                    "type": "string"
+                  }
+                ]
+              },
+              "tone": {
+                "anyOf": [
+                  {
+                    "const": "wait",
+                    "type": "string"
+                  },
+                  {
+                    "const": "run",
+                    "type": "string"
+                  },
+                  {
+                    "const": "problem",
+                    "type": "string"
+                  },
+                  {
+                    "const": "done",
+                    "type": "string"
+                  },
+                  {
+                    "const": "xuanwu",
+                    "type": "string"
+                  }
+                ]
+              },
+              "label": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "subject_ref": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "properties": {
+                  "type": {
+                    "anyOf": [
+                      {
+                        "const": "inbox_decision",
+                        "type": "string"
+                      },
+                      {
+                        "const": "action_proposal",
+                        "type": "string"
+                      },
+                      {
+                        "const": "handoff",
+                        "type": "string"
+                      },
+                      {
+                        "const": "work",
+                        "type": "string"
+                      },
+                      {
+                        "const": "run",
+                        "type": "string"
+                      },
+                      {
+                        "const": "autonomy_suggestion",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              },
+              "headline": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              },
+              "previous_body": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "text"
+                  ],
+                  "properties": {
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "source_ref": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "facts": {
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "value"
+                  ],
+                  "properties": {
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "value": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "choices": {
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "properties": {
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "risk": {
+                      "anyOf": [
+                        {
+                          "const": "low",
+                          "type": "string"
+                        },
+                        {
+                          "const": "high",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "default_choice": {
+                "type": "string"
+              },
+              "risk": {
+                "anyOf": [
+                  {
+                    "const": "low",
+                    "type": "string"
+                  },
+                  {
+                    "const": "high",
+                    "type": "string"
+                  }
+                ]
+              },
+              "primary": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "label",
+                  "decision"
+                ],
+                "properties": {
+                  "label": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "decision": {
+                    "anyOf": [
+                      {
+                        "const": "approve",
+                        "type": "string"
+                      },
+                      {
+                        "const": "request_changes",
+                        "type": "string"
+                      },
+                      {
+                        "const": "reject",
+                        "type": "string"
+                      },
+                      {
+                        "const": "snooze",
+                        "type": "string"
+                      },
+                      {
+                        "const": "approve_always",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                }
+              },
+              "secondary": {
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "decision"
+                  ],
+                  "properties": {
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "decision": {
+                      "anyOf": [
+                        {
+                          "const": "approve",
+                          "type": "string"
+                        },
+                        {
+                          "const": "request_changes",
+                          "type": "string"
+                        },
+                        {
+                          "const": "reject",
+                          "type": "string"
+                        },
+                        {
+                          "const": "snooze",
+                          "type": "string"
+                        },
+                        {
+                          "const": "approve_always",
+                          "type": "string"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "progress": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "stage"
+                ],
+                "properties": {
+                  "stage": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "done": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "total": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "text",
+                        "state"
+                      ],
+                      "properties": {
+                        "text": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "state": {
+                          "anyOf": [
+                            {
+                              "const": "done",
+                              "type": "string"
+                            },
+                            {
+                              "const": "active",
+                              "type": "string"
+                            },
+                            {
+                              "const": "pending",
+                              "type": "string"
+                            },
+                            {
+                              "const": "failed",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "run_ref": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "run_id",
+                  "agent"
+                ],
+                "properties": {
+                  "run_id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "agent": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                }
+              },
+              "person": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "key",
+                  "name"
+                ],
+                "properties": {
+                  "key": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              },
+              "revised_by_user": {
+                "type": "boolean"
+              },
+              "followup_available": {
+                "type": "boolean"
+              },
+              "review_kind": {
+                "anyOf": [
+                  {
+                    "const": "acceptance",
+                    "type": "string"
+                  },
+                  {
+                    "const": "decision",
+                    "type": "string"
+                  },
+                  {
+                    "const": "risk_acceptance",
+                    "type": "string"
+                  }
+                ]
+              },
+              "undo": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "token",
+                  "expires_at"
+                ],
+                "properties": {
+                  "token": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "expires_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                }
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.run_event.v1": {
+      "$id": "app.run_event.v1",
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "type",
+            "entry"
+          ],
+          "properties": {
+            "type": {
+              "const": "run.upsert",
+              "type": "string"
+            },
+            "entry": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "id",
+                "at",
+                "kind",
+                "text",
+                "state"
+              ],
+              "properties": {
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "kind": {
+                  "anyOf": [
+                    {
+                      "const": "agent",
+                      "type": "string"
+                    },
+                    {
+                      "const": "user",
+                      "type": "string"
+                    },
+                    {
+                      "const": "system",
+                      "type": "string"
+                    },
+                    {
+                      "const": "command",
+                      "type": "string"
+                    },
+                    {
+                      "const": "file",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "const": "running",
+                      "type": "string"
+                    },
+                    {
+                      "const": "completed",
+                      "type": "string"
+                    },
+                    {
+                      "const": "failed",
+                      "type": "string"
+                    },
+                    {
+                      "const": "queued",
+                      "type": "string"
+                    },
+                    {
+                      "const": "cancelled",
+                      "type": "string"
+                    }
+                  ]
+                },
+                "retractable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "type",
+            "status",
+            "active",
+            "closed",
+            "approvals"
+          ],
+          "properties": {
+            "type": {
+              "const": "run.state",
+              "type": "string"
+            },
+            "status": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "approvals": {
+              "type": "array",
+              "items": {
+                "$id": "app.card.v1",
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "schema",
+                  "id",
+                  "kind",
+                  "tone",
+                  "label",
+                  "subject_ref",
+                  "headline",
+                  "risk",
+                  "secondary",
+                  "updated_at"
+                ],
+                "properties": {
+                  "schema": {
+                    "const": "app.card.v1",
+                    "type": "string"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "const": "decide",
+                        "type": "string"
+                      },
+                      {
+                        "const": "running",
+                        "type": "string"
+                      },
+                      {
+                        "const": "delivered",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "tone": {
+                    "anyOf": [
+                      {
+                        "const": "wait",
+                        "type": "string"
+                      },
+                      {
+                        "const": "run",
+                        "type": "string"
+                      },
+                      {
+                        "const": "problem",
+                        "type": "string"
+                      },
+                      {
+                        "const": "done",
+                        "type": "string"
+                      },
+                      {
+                        "const": "xuanwu",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "subject_ref": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "type",
+                      "id"
+                    ],
+                    "properties": {
+                      "type": {
+                        "anyOf": [
+                          {
+                            "const": "inbox_decision",
+                            "type": "string"
+                          },
+                          {
+                            "const": "action_proposal",
+                            "type": "string"
+                          },
+                          {
+                            "const": "handoff",
+                            "type": "string"
+                          },
+                          {
+                            "const": "work",
+                            "type": "string"
+                          },
+                          {
+                            "const": "run",
+                            "type": "string"
+                          },
+                          {
+                            "const": "autonomy_suggestion",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "headline": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "previous_body": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "text"
+                      ],
+                      "properties": {
+                        "label": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "text": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "source_ref": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "facts": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "value"
+                      ],
+                      "properties": {
+                        "label": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "choices": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "label": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "risk": {
+                          "anyOf": [
+                            {
+                              "const": "low",
+                              "type": "string"
+                            },
+                            {
+                              "const": "high",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "default_choice": {
+                    "type": "string"
+                  },
+                  "risk": {
+                    "anyOf": [
+                      {
+                        "const": "low",
+                        "type": "string"
+                      },
+                      {
+                        "const": "high",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "primary": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "label",
+                      "decision"
+                    ],
+                    "properties": {
+                      "label": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "decision": {
+                        "anyOf": [
+                          {
+                            "const": "approve",
+                            "type": "string"
+                          },
+                          {
+                            "const": "request_changes",
+                            "type": "string"
+                          },
+                          {
+                            "const": "reject",
+                            "type": "string"
+                          },
+                          {
+                            "const": "snooze",
+                            "type": "string"
+                          },
+                          {
+                            "const": "approve_always",
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "secondary": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "label",
+                        "decision"
+                      ],
+                      "properties": {
+                        "label": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "decision": {
+                          "anyOf": [
+                            {
+                              "const": "approve",
+                              "type": "string"
+                            },
+                            {
+                              "const": "request_changes",
+                              "type": "string"
+                            },
+                            {
+                              "const": "reject",
+                              "type": "string"
+                            },
+                            {
+                              "const": "snooze",
+                              "type": "string"
+                            },
+                            {
+                              "const": "approve_always",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "progress": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "stage"
+                    ],
+                    "properties": {
+                      "stage": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "done": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "total": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "steps": {
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "text",
+                            "state"
+                          ],
+                          "properties": {
+                            "text": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "state": {
+                              "anyOf": [
+                                {
+                                  "const": "done",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "active",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "pending",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "failed",
+                                  "type": "string"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "run_ref": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "run_id",
+                      "agent"
+                    ],
+                    "properties": {
+                      "run_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "agent": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "person": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "name"
+                    ],
+                    "properties": {
+                      "key": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "revised_by_user": {
+                    "type": "boolean"
+                  },
+                  "followup_available": {
+                    "type": "boolean"
+                  },
+                  "review_kind": {
+                    "anyOf": [
+                      {
+                        "const": "acceptance",
+                        "type": "string"
+                      },
+                      {
+                        "const": "decision",
+                        "type": "string"
+                      },
+                      {
+                        "const": "risk_acceptance",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "undo": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "token",
+                      "expires_at"
+                    ],
+                    "properties": {
+                      "token": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "expires_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "updated_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "app.card.v1": {
       "$id": "app.card.v1",
       "additionalProperties": false,
@@ -399,6 +1544,9 @@
           }
         },
         "revised_by_user": {
+          "type": "boolean"
+        },
+        "followup_available": {
           "type": "boolean"
         },
         "review_kind": {
@@ -921,6 +2069,9 @@
                   }
                 },
                 "revised_by_user": {
+                  "type": "boolean"
+                },
+                "followup_available": {
                   "type": "boolean"
                 },
                 "review_kind": {
@@ -1489,6 +2640,9 @@
                         }
                       },
                       "revised_by_user": {
+                        "type": "boolean"
+                      },
+                      "followup_available": {
                         "type": "boolean"
                       },
                       "review_kind": {
@@ -2062,6 +3216,9 @@
                           }
                         },
                         "revised_by_user": {
+                          "type": "boolean"
+                        },
+                        "followup_available": {
                           "type": "boolean"
                         },
                         "review_kind": {

@@ -108,7 +108,9 @@ App 没有设置页。只保留一个"我"抽屉，里面有：
 - **看过程**：复用 `GET /api/runs/:id/transcript` 加 SSE 实时追加。按手机阅读整理成一条时间线：agent 说的话原样显示；命令、读文件、改文件折叠成一行（命令 + 结果摘要、文件名 + 增删行数），点开看完整输出或 diff；正在执行的那一步置底并标"正在跑"。
 - **直接说话**：底部输入框标明"直接对 codex 说"，和玄武的输入框在样式上区分开。
   - agent 正在执行时发送：先问"等这一步做完再说 / 打断它，现在就说"。打断走 `POST /api/runs/:id/actions/interrupt`，随后 `resume`（带 `prompt`）把用户的话交给同一个 provider session；等这一步做完则排队到当前 turn 结束后再 `resume`。
-  - agent 空闲或已结束时：直接 `resume`。
+  - agent 空闲时：只有仍未收口的 Run 可以直接 `resume`；打断后的继续走同一 provider session 的 recovery，不新建 Run。
+  - 已收口（`succeeded` / `failed` / `cancelled`）的 Run 只读，不可 resume 或重开，canonical Run 生命周期合同不变。底部保留输入框，改为「接着做」，说明会另起一件事；发送后由玄武生成新的计划卡，facts 带上一次 Run 引用与交付摘要，用户点「开始」后才派新 Run，不从手机直接创建 Run。
+  - 交付验收阶段的「改一下 / 再改」走现有 human review `request_changes` → `resumeRevisionInSameSession`，这是在原 provider session 内返工的正规路径，与终态 Run 不可重开不冲突。
 - **停下**：右上角一个停止按钮（`interrupt`），停止后卡片回到 `decide`。
 - **玄武旁听，不插嘴**：用户在 run 里说的话和 agent 的回应都记在这次 run 上；退出 run 视图后，玄武根据新的进展更新卡片（计划、验收标准），并把用户给出的明确约定写成记忆，回一句"我记下了"（可撤销）。
 - **权限**：直接对话等同用户本人在桌面端操作这个 run，不经过玄武，也不受放权规则约束；coding agent 自身的 sandbox 与审批策略不变，agent 在执行中发起的权限请求仍以 `decide` 卡出现在这个视图顶部。

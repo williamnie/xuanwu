@@ -1,3 +1,4 @@
+import { appRunsMigration } from "./113_app_runs.ts";
 import { appDevicesMigration } from "./112_app_devices.ts";
 import { guardianInboxActiveIndexMigration } from "./094_guardian_inbox_active_index.ts";
 import { piMemoryInferredMigration } from "./095_pi_memory_inferred.ts";
@@ -228,4 +229,5 @@ export const migrations = [
   inboxPersonDirectoryMigration,
   piBriefReadMigration,
   appDevicesMigration,
+  appRunsMigration,
 ];
