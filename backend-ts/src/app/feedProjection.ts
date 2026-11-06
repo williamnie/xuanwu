@@ -11,7 +11,7 @@ import type { AppCard, AppFeedItem, AppFeedPage } from "./appContract.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 
-export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering"; id: string; issueId?: number; revision?: number };
+export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -134,10 +134,15 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (!review || !row.work_id) continue;
     add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: "要你定 · 验收",
       subject_ref: { type: "work", id: row.work_id }, headline: review.question,
-      body: review.recommendation || undefined, risk: "high", primary: { label: "接受", decision: "approve" }, secondary,
+      body: review.recommendation || undefined, risk: "high", review_kind: review.kind,
+      primary: { label: "接受", decision: "approve" },
+      secondary: [
+        ...(review.kind !== "risk_acceptance" ? [{ label: "改一下", decision: "request_changes" as const }] : []),
+        ...(review.kind !== "acceptance" ? [{ label: "拒绝", decision: "reject" as const }] : [])
+      ],
       evidence: review.acceptance_summary.map(text => ({ label: "验收结果", text })), updated_at: review.created_at,
       run_ref: review.origin_run_id ? { run_id: review.origin_run_id, agent: "agent" } : undefined
-    }, { kind: "review", id: review.id, issueId: review.issue_id, revision: review.revision });
+    }, { kind: "review", id: review.id, issueId: review.issue_id, revision: review.revision, reviewKind: review.kind });
   }
   const items: AppFeedItem[] = [...cards.values()].map(card => ({ type: "card", id: card.id, at: card.updated_at, card }));
   for (const brief of listBriefs(db, 20)) {

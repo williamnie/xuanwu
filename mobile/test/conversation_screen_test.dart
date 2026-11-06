@@ -13,19 +13,58 @@ import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 FeedPage _fixture() =>
     FeedPage.fromJson(jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, Object?>);
 
-Future<void> _pump(WidgetTester tester) async {
+class _RecordingRepository extends DemoFeedRepository {
+  _RecordingRepository(FeedPage page) : super(page: page);
+  CardDecisionRequest? submitted;
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) async { submitted = request; }
+}
+
+Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
   tester.view
     ..physicalSize = const Size(390, 844)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
-    overrides: [feedRepositoryProvider.overrideWithValue(DemoFeedRepository(page: _fixture()))],
+    overrides: [feedRepositoryProvider.overrideWithValue(repo ?? DemoFeedRepository(page: _fixture()))],
     child: MaterialApp(theme: buildXwTheme(Brightness.dark), home: const ConversationScreen()),
   ));
   await tester.pumpAndSettle();
 }
 
 void main() {
+  for (final kind in ['decision', 'risk_acceptance']) {
+    testWidgets('$kind rejection collects written feedback, never Inbox reasons', (tester) async {
+      final fixtures = (jsonDecode(File('contract/fixtures/review_cards.json').readAsStringSync()) as List).cast<Map<String, Object?>>();
+      final card = AppCard.fromJson(fixtures.firstWhere((json) => json['review_kind'] == kind));
+      final repo = _RecordingRepository(FeedPage.fromJson({
+        'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
+        'items': [{'type': 'card', 'id': card.id, 'at': card.updatedAt, 'card': card.toJson()}],
+      }));
+      await _pump(tester, repo: repo);
+      await tester.tap(find.text('拒绝'));
+      await tester.pumpAndSettle();
+      expect(find.text('我已经处理了'), findsNothing);
+      expect(find.text('不用管'), findsNothing);
+      expect(find.textContaining('拒绝意见：'), findsOneWidget);
+      expect(find.text('为什么拒绝？写一句意见'), findsOneWidget);
+      expect(repo.submitted, isNull);
+      await tester.tap(find.byTooltip('取消拒绝'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('拒绝意见：'), findsNothing);
+      expect(repo.submitted, isNull);
+      await tester.tap(find.text('拒绝'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '缺少验证证据，请先补齐');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(repo.submitted?.decision, Decision.reject);
+      expect(repo.submitted?.instruction, '缺少验证证据，请先补齐');
+      expect(repo.submitted?.reason, isNull);
+      expect(find.textContaining('拒绝意见：'), findsNothing);
+    });
+  }
+
   testWidgets('shows xuanwu speaking first, then the cards', (tester) async {
     await _pump(tester);
     expect(find.textContaining('我没打扰你'), findsOneWidget);

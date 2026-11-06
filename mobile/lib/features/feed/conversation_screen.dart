@@ -20,6 +20,7 @@ class ConversationScreen extends ConsumerStatefulWidget {
 class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   final _focus = FocusNode();
   AppCard? _revision;
+  Decision _composerDecision = Decision.requestChanges;
   int _queueIndex = 0;
   bool _busy = false;
 
@@ -38,8 +39,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
 
     Future<void> onDecision(AppCard card, CardAction action, {String? choiceId}) async {
       if (_busy) return;
-      if (action.decision == Decision.requestChanges) {
-        setState(() => _revision = card);
+      if (action.decision == Decision.requestChanges || (action.decision == Decision.reject && card.reviewKind != null)) {
+        setState(() { _revision = card; _composerDecision = action.decision; });
         _focus.requestFocus();
         return;
       }
@@ -116,8 +117,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ],
           if (_revision != null)
             Padding(padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter), child: Row(children: [
-              Expanded(child: Text('正在改：${_revision!.headline}', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
-              IconButton(tooltip: '不改了', onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
+              Expanded(child: Text('${_composerDecision == Decision.reject ? '拒绝意见' : '正在改'}：${_revision!.headline}', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
+              IconButton(tooltip: _composerDecision == Decision.reject ? '取消拒绝' : '不改了', onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
             ])),
           if (state.error != null)
             Padding(
@@ -128,12 +129,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
             child: XwComposer(
               focusNode: _focus, revising: _revision != null,
-              hint: _revision == null ? '对玄武说点什么' : '哪里要改？说一句就行',
+              hint: _revision == null ? '对玄武说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
               onSubmit: (text) async {
                 final card = _revision;
                 if (card == null) { await controller.say(text); }
                 else {
-                  await controller.decide(card, Decision.requestChanges, instruction: text);
+                  await controller.decide(card, _composerDecision, instruction: text);
                   if (mounted) setState(() => _revision = null);
                 }
               },

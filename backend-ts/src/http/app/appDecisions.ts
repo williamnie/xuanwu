@@ -31,7 +31,15 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     const card = item.card;
     if (card.updated_at !== body.expected_updated_at) throw new HttpError(409, "卡片已更新，请重新查看");
     if (![card.primary, ...card.secondary].some(action => action?.decision === body.decision)) throw new HttpError(400, "unsupported card decision");
-    if (body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    if (target.kind === "review") {
+      const allowed = target.reviewKind === "risk_acceptance" ? ["approve", "reject"]
+        : target.reviewKind === "decision" ? ["approve", "request_changes", "reject"] : ["approve", "request_changes"];
+      if (!allowed.includes(body.decision)) throw new HttpError(400, "unsupported review decision");
+      if (body.decision === "reject" && (!body.instruction?.trim() || body.instruction.length > 4000)) {
+        throw new HttpError(400, "请写一句拒绝意见");
+      }
+    }
+    if (target.kind !== "review" && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
     const now = new Date().toISOString();
@@ -47,9 +55,6 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
         on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
       [id, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
-      if (target.kind === "review") db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
-        on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
-        [`review:${target.id}`, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
     } else if (target.kind === "engineering") {
       const handlers = createReadApiDomainHandlers(context);
       const mobileActor = { kind: "operator" as const, source: actor, threadID: "" };
@@ -59,7 +64,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       try {
         await reviewHumanIssue(db, target.issueId!, {
           action: body.decision === "approve" ? "accept" : body.decision,
-          review_request_id: target.id, review_revision: target.revision, comment: body.instruction ?? body.reason ?? ""
+          review_request_id: target.id, review_revision: target.revision, comment: body.instruction?.trim() ?? ""
         }, context);
       } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "验收失败"); }
     } else if (target.kind === "todo") {

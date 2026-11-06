@@ -100,6 +100,18 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-revise-$name.png'));
     }, skip: cjk == null);
+    testWidgets('03 review rejection ($name)', (tester) async {
+      final cards = jsonDecode(File('contract/fixtures/review_cards.json').readAsStringSync()) as List;
+      final card = cards.last as Map<String, Object?>;
+      final page = FeedPage.fromJson({
+        'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
+        'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}],
+      });
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await tester.tap(find.text('拒绝'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-review-reject-$name.png'));
+    }, skip: cjk == null);
     testWidgets('07 pairing ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
       addTearDown(tester.view.reset);

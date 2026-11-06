@@ -24,6 +24,12 @@ void main() {
     }
   });
 
+  test('review kind fixtures round-trip through Dart models', () {
+    for (final json in (fixture('review_cards.json')! as List).cast<Map<String, Object?>>()) {
+      expect(AppCard.fromJson(json).toJson(), equals(json));
+    }
+  });
+
   test('schema export lists every contract the app models', () {
     final schema = fixtureSchema();
     expect(schema['contract'], appContract);

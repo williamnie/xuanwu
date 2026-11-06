@@ -1,0 +1,81 @@
+[
+  {
+    "schema": "app.card.v1",
+    "id": "review-acceptance",
+    "kind": "decide",
+    "tone": "wait",
+    "label": "要你定 · 验收",
+    "subject_ref": {
+      "type": "work",
+      "id": "xw:work:issues:1"
+    },
+    "headline": "是否继续？",
+    "risk": "high",
+    "review_kind": "acceptance",
+    "primary": {
+      "label": "接受",
+      "decision": "approve"
+    },
+    "secondary": [
+      {
+        "label": "改一下",
+        "decision": "request_changes"
+      }
+    ],
+    "updated_at": "2026-11-06T00:00:00.000Z"
+  },
+  {
+    "schema": "app.card.v1",
+    "id": "review-decision",
+    "kind": "decide",
+    "tone": "wait",
+    "label": "要你定 · 验收",
+    "subject_ref": {
+      "type": "work",
+      "id": "xw:work:issues:1"
+    },
+    "headline": "是否继续？",
+    "risk": "high",
+    "review_kind": "decision",
+    "primary": {
+      "label": "接受",
+      "decision": "approve"
+    },
+    "secondary": [
+      {
+        "label": "改一下",
+        "decision": "request_changes"
+      },
+      {
+        "label": "拒绝",
+        "decision": "reject"
+      }
+    ],
+    "updated_at": "2026-11-06T00:00:00.000Z"
+  },
+  {
+    "schema": "app.card.v1",
+    "id": "review-risk_acceptance",
+    "kind": "decide",
+    "tone": "wait",
+    "label": "要你定 · 验收",
+    "subject_ref": {
+      "type": "work",
+      "id": "xw:work:issues:1"
+    },
+    "headline": "是否继续？",
+    "risk": "high",
+    "review_kind": "risk_acceptance",
+    "primary": {
+      "label": "接受",
+      "decision": "approve"
+    },
+    "secondary": [
+      {
+        "label": "拒绝",
+        "decision": "reject"
+      }
+    ],
+    "updated_at": "2026-11-06T00:00:00.000Z"
+  }
+]

@@ -401,6 +401,22 @@
         "revised_by_user": {
           "type": "boolean"
         },
+        "review_kind": {
+          "anyOf": [
+            {
+              "const": "acceptance",
+              "type": "string"
+            },
+            {
+              "const": "decision",
+              "type": "string"
+            },
+            {
+              "const": "risk_acceptance",
+              "type": "string"
+            }
+          ]
+        },
         "undo": {
           "additionalProperties": false,
           "type": "object",
@@ -906,6 +922,22 @@
                 },
                 "revised_by_user": {
                   "type": "boolean"
+                },
+                "review_kind": {
+                  "anyOf": [
+                    {
+                      "const": "acceptance",
+                      "type": "string"
+                    },
+                    {
+                      "const": "decision",
+                      "type": "string"
+                    },
+                    {
+                      "const": "risk_acceptance",
+                      "type": "string"
+                    }
+                  ]
                 },
                 "undo": {
                   "additionalProperties": false,
@@ -1458,6 +1490,22 @@
                       },
                       "revised_by_user": {
                         "type": "boolean"
+                      },
+                      "review_kind": {
+                        "anyOf": [
+                          {
+                            "const": "acceptance",
+                            "type": "string"
+                          },
+                          {
+                            "const": "decision",
+                            "type": "string"
+                          },
+                          {
+                            "const": "risk_acceptance",
+                            "type": "string"
+                          }
+                        ]
                       },
                       "undo": {
                         "additionalProperties": false,
@@ -2015,6 +2063,22 @@
                         },
                         "revised_by_user": {
                           "type": "boolean"
+                        },
+                        "review_kind": {
+                          "anyOf": [
+                            {
+                              "const": "acceptance",
+                              "type": "string"
+                            },
+                            {
+                              "const": "decision",
+                              "type": "string"
+                            },
+                            {
+                              "const": "risk_acceptance",
+                              "type": "string"
+                            }
+                          ]
                         },
                         "undo": {
                           "additionalProperties": false,

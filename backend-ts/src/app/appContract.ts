@@ -83,6 +83,8 @@ export const AppCardSchema = Type.Object({
   run_ref: Type.Optional(Type.Object({ run_id: text, agent: text }, { additionalProperties: false })),
   person: Type.Optional(Type.Object({ key: text, name: text, note: Type.Optional(Type.String()) }, { additionalProperties: false })),
   revised_by_user: Type.Optional(Type.Boolean()),
+  /** 人工审核拒绝收集书面意见；不能套用 Inbox 的驳回原因码。 */
+  review_kind: Type.Optional(literals(["acceptance", "decision", "risk_acceptance"] as const)),
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
   updated_at: isoTime
 }, { $id: "app.card.v1", additionalProperties: false });

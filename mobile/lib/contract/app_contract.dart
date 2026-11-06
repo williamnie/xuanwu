@@ -216,6 +216,7 @@ class AppCard {
     this.runRef,
     this.person,
     this.revisedByUser,
+    this.reviewKind,
     this.undo,
   });
 
@@ -242,6 +243,7 @@ class AppCard {
       runRef: json['run_ref'] == null ? null : RunRef.fromJson(_map(json['run_ref'])),
       person: json['person'] == null ? null : PersonRef.fromJson(_map(json['person'])),
       revisedByUser: json['revised_by_user'] as bool?,
+      reviewKind: json['review_kind'] as String?,
       undo: json['undo'] == null ? null : UndoRef.fromJson(_map(json['undo'])),
       updatedAt: _str(json, 'updated_at'),
     );
@@ -267,6 +269,7 @@ class AppCard {
   final RunRef? runRef;
   final PersonRef? person;
   final bool? revisedByUser;
+  final String? reviewKind;
   final UndoRef? undo;
   final String updatedAt;
 
@@ -297,6 +300,7 @@ class AppCard {
         'run_ref': runRef?.toJson(),
         'person': person?.toJson(),
         'revised_by_user': revisedByUser,
+        'review_kind': reviewKind,
         'undo': undo?.toJson(),
         'updated_at': updatedAt,
       });
