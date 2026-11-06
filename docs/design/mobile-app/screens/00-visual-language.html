@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视觉语言：玄夜 · 萤火</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--wait:#FFB547;--wait-soft:rgba(255,181,71,.15);--run:#93A6FF;--run-soft:rgba(147,166,255,.16);--good:#7EE0B5;--bad:#FF8270}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--wait:#965700;--wait-soft:rgba(214,138,0,.14);--run:#3346C4;--run-soft:rgba(51,70,196,.10);--good:#11744F;--bad:#B93A28}
+.tile{background:var(--bg);color:var(--tx);border-radius:32px;padding:32px;display:flex;flex-direction:column;gap:22px}
+.cap{font-size:12px;font-weight:700;color:var(--tx3)}
+.sw{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.chip{width:56px;height:56px;border-radius:50%}
+.swname{font-size:13px;font-weight:700}
+.swhex{font-size:12px;color:var(--tx2)}
+.card{background:var(--s1);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.pill{align-self:flex-start;height:28px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.btn{height:52px;border:0;border-radius:999px;padding:0 20px;font:700 16px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto}
+.btn-p{background:var(--accent);color:var(--on-accent)}
+.btn-g{background:var(--s2);color:var(--tx)}
+.orb{width:14px;height:14px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 6px var(--accent-soft),0 0 22px var(--accent-soft)}
+.p{font-size:15px;line-height:1.65;color:#3A3F4B;margin:0}
+.ph{font-size:16px;font-weight:800;margin:0;color:#101218}
+</style>
+</head>
+<body>
+<div style="width: 1330px; height: 820px; box-sizing: border-box; background: #E4E6EA; padding: 48px; font-family: 'Plus Jakarta Sans', 'PingFang SC', sans-serif; display: grid; grid-template-columns: 360px minmax(0, 1fr) minmax(0, 1fr); gap: 32px;">
+
+  <div style="display: flex; flex-direction: column; gap: 20px; padding-top: 8px;">
+    <span style="font-size: 13px; font-weight: 800; letter-spacing: .08em; color: #4A6500;">XUANWU MOBILE</span>
+    <h1 style="margin: 0; font-size: 44px; line-height: 1.1; font-weight: 800; color: #101218;">玄夜 · 萤火</h1>
+    <p class="p">手机上的玄武，是夜里也会看的一条对话。底色用偏蓝的墨黑（玄），玄武是黑暗里一点萤火：<strong>看到绿色，就是玄武准备好了，点这里。</strong></p>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <p class="ph">一种动作色</p>
+      <p class="p">萤火绿只用在玄武和主按钮上，不做装饰。</p>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <p class="ph">状态用光的冷暖</p>
+      <p class="p">等你是灯黄，在跑是水蓝，出问题是珊瑚红。</p>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <p class="ph">形状为拇指服务</p>
+      <p class="p">卡片圆角 22，按钮和输入框是胶囊形，高 52；正文 16–17，标题 19–21。</p>
+    </div>
+  </div>
+
+  <div class="tile t-night">
+    <div style="display: flex; align-items: center; gap: 12px;"><span class="orb"></span><span style="font-size: 20px; font-weight: 800;">夜 · 默认</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;">
+      <div class="sw"><span class="chip" style="background: var(--bg); box-shadow: inset 0 0 0 1px var(--s2);"></span><span class="swname">玄 · 底</span><span class="swhex">#0B0C10</span></div>
+      <div class="sw"><span class="chip" style="background: var(--s1);"></span><span class="swname">卡片</span><span class="swhex">#15171D</span></div>
+      <div class="sw"><span class="chip" style="background: var(--accent);"></span><span class="swname">萤火</span><span class="swhex">#D4F25A</span></div>
+      <div class="sw"><span class="chip" style="background: var(--tx);"></span><span class="swname">月白 · 字</span><span class="swhex">#F3F1EA</span></div>
+      <div class="sw"><span class="chip" style="background: var(--wait);"></span><span class="swname">灯黄 · 等你</span><span class="swhex">#FFB547</span></div>
+      <div class="sw"><span class="chip" style="background: var(--run);"></span><span class="swname">水蓝 · 在跑</span><span class="swhex">#93A6FF</span></div>
+      <div class="sw"><span class="chip" style="background: var(--good);"></span><span class="swname">完成</span><span class="swhex">#7EE0B5</span></div>
+      <div class="sw"><span class="chip" style="background: var(--bad);"></span><span class="swname">珊瑚 · 问题</span><span class="swhex">#FF8270</span></div>
+    </div>
+    <div class="card">
+      <div style="display: flex; gap: 8px;"><span class="pill" style="background: var(--wait-soft); color: var(--wait);"><span class="dot" style="background: var(--wait);"></span>要你定</span><span class="pill" style="background: var(--run-soft); color: var(--run);"><span class="dot" style="background: var(--run);"></span>在跑</span></div>
+      <div style="display: flex; gap: 8px;"><button class="btn btn-p" type="button">发送</button><button class="btn btn-g" type="button">改一下</button></div>
+    </div>
+  </div>
+
+  <div class="tile t-day">
+    <div style="display: flex; align-items: center; gap: 12px;"><span class="orb"></span><span style="font-size: 20px; font-weight: 800;">晨 · 浅色</span></div>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;">
+      <div class="sw"><span class="chip" style="background: var(--bg); box-shadow: inset 0 0 0 1px var(--s2);"></span><span class="swname">雾 · 底</span><span class="swhex">#EEF0F3</span></div>
+      <div class="sw"><span class="chip" style="background: var(--s1); box-shadow: inset 0 0 0 1px var(--s2);"></span><span class="swname">卡片</span><span class="swhex">#FFFFFF</span></div>
+      <div class="sw"><span class="chip" style="background: var(--accent); box-shadow: inset 0 0 0 10px var(--accent), inset 0 0 0 28px #D4F25A;"></span><span class="swname">墨底萤字</span><span class="swhex">#101218</span></div>
+      <div class="sw"><span class="chip" style="background: var(--accent-ink);"></span><span class="swname">萤火 · 字</span><span class="swhex">#4A6500</span></div>
+      <div class="sw"><span class="chip" style="background: var(--wait);"></span><span class="swname">等你</span><span class="swhex">#965700</span></div>
+      <div class="sw"><span class="chip" style="background: var(--run);"></span><span class="swname">在跑</span><span class="swhex">#3346C4</span></div>
+      <div class="sw"><span class="chip" style="background: var(--good);"></span><span class="swname">完成</span><span class="swhex">#11744F</span></div>
+      <div class="sw"><span class="chip" style="background: var(--bad);"></span><span class="swname">问题</span><span class="swhex">#B93A28</span></div>
+    </div>
+    <div class="card">
+      <div style="display: flex; gap: 8px;"><span class="pill" style="background: var(--wait-soft); color: var(--wait);"><span class="dot" style="background: var(--wait);"></span>要你定</span><span class="pill" style="background: var(--run-soft); color: var(--run);"><span class="dot" style="background: var(--run);"></span>在跑</span></div>
+      <div style="display: flex; gap: 8px;"><button class="btn btn-p" type="button">发送</button><button class="btn btn-g" type="button">改一下</button></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

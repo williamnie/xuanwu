@@ -1,0 +1,92 @@
+/* ============================================================
+   XUANWU MOBILE — 玄夜 · 萤火
+   手机 App 的唯一令牌来源（ADR-XW-0099 第 5 节）。与桌面端 docs/design-system/tokens.css 相互独立。
+   夜（默认）为 :root；晨为 [data-theme="day"]。组件只引用这里的变量。
+   ============================================================ */
+
+:root {
+  color-scheme: dark;
+
+  /* 字体 */
+  --m-font: 'Plus Jakarta Sans', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --m-font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace; /* 只用于 run 视图里的命令和文件名 */
+
+  /* 字阶（px） */
+  --m-text-cap: 12px;     /* 小标签、时间、来源 */
+  --m-text-sub: 14px;     /* 次要说明 */
+  --m-text-body: 16px;    /* 草稿、气泡、agent 的话 */
+  --m-text-say: 17px;     /* 玄武说的话（不加气泡） */
+  --m-text-h: 19px;       /* 卡片标题；逐张模式用 21px */
+  --m-text-title: 30px;   /* 首次打开、清空页大标题 */
+
+  /* 形状 */
+  --m-radius-card: 22px;
+  --m-radius-sheet: 28px;
+  --m-radius-bubble: 20px;      /* 我的气泡右下角 6px */
+  --m-radius-inner: 16px;       /* 卡片里的草稿、引用 */
+  --m-radius-tool: 14px;        /* run 视图里的命令行 */
+  --m-radius-pill: 999px;       /* 按钮、输入框、分段控件、状态标签 */
+  --m-control-h: 52px;          /* 主按钮、语音键 */
+  --m-touch: 44px;              /* 最小点击区域 */
+
+  /* 间距 */
+  --m-gutter: 16px;
+  --m-card-pad: 18px;
+  --m-gap: 14px;
+
+  /* 颜色 · 夜 */
+  --m-bg: #0B0C10;          /* 玄 */
+  --m-s1: #15171D;          /* 卡片、输入框 */
+  --m-s2: #1F222B;          /* 卡片内的块、次按钮 */
+  --m-s3: #262A35;          /* 头像底、把手 */
+  --m-tx: #F3F1EA;          /* 月白 */
+  --m-tx2: #B3B7C2;
+  --m-tx3: #868B99;
+  --m-accent: #D4F25A;      /* 萤火：只用于玄武标识和主按钮 */
+  --m-on-accent: #0B0C10;
+  --m-accent-ink: #D4F25A;  /* 萤火色文字链接 */
+  --m-spark: #D4F25A;       /* 玄武光点 */
+  --m-accent-soft: rgba(212, 242, 90, .16);
+  --m-wait: #FFB547;        /* 灯黄：等你 */
+  --m-wait-soft: rgba(255, 181, 71, .15);
+  --m-run: #93A6FF;         /* 水蓝：在跑；也是"直接跟 code agent 说"的颜色 */
+  --m-run-soft: rgba(147, 166, 255, .16);
+  --m-on-run: #0B0C10;
+  --m-good: #7EE0B5;
+  --m-bad: #FF8270;         /* 珊瑚：出问题 */
+  --m-bad-soft: rgba(255, 130, 112, .15);
+  --m-me: #262A35;          /* 我的气泡 */
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(0, 0, 0, .6);
+  --m-shadow: 0 12px 32px rgba(0, 0, 0, .5);
+}
+
+[data-theme="day"] {
+  color-scheme: light;
+  --m-bg: #EEF0F3;
+  --m-s1: #FFFFFF;
+  --m-s2: #E6E9EE;
+  --m-s3: #DDE1E7;
+  --m-tx: #101218;
+  --m-tx2: #454B59;
+  --m-tx3: #646A7A;
+  --m-accent: #101218;      /* 晨：主按钮墨底萤字 */
+  --m-on-accent: #D4F25A;
+  --m-accent-ink: #4A6500;
+  --m-spark: #8DB600;
+  --m-accent-soft: rgba(141, 182, 0, .18);
+  --m-wait: #965700;
+  --m-wait-soft: rgba(214, 138, 0, .14);
+  --m-run: #3346C4;
+  --m-run-soft: rgba(51, 70, 196, .10);
+  --m-on-run: #FFFFFF;
+  --m-good: #11744F;
+  --m-bad: #B93A28;
+  --m-bad-soft: rgba(185, 58, 40, .10);
+  --m-me: #101218;
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(16, 18, 24, .35);
+  --m-shadow: 0 12px 32px rgba(16, 18, 24, .12);
+}
+
+/* 跟随系统：App 启动时按系统外观在根元素写 data-theme="day"；用户在对话里指定主题后以用户为准。 */

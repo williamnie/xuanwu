@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第一次打开：扫码连上 hub</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--shadow:0 12px 32px rgba(0,0,0,.5)}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--shadow:0 12px 32px rgba(16,18,24,.12)}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.orb{width:18px;height:18px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 8px var(--accent-soft),0 0 30px var(--accent-soft)}
+.say{font-size:17px;line-height:1.55;margin:0;color:var(--tx)}
+.sub{font-size:14px;line-height:1.5;margin:0;color:var(--tx2)}
+.btn{height:52px;border:0;border-radius:999px;padding:0 18px;font:700 16px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn-g{background:var(--s2);color:var(--tx)}
+.corner{position:absolute;width:34px;height:34px;border-color:var(--spark);border-style:solid;border-width:0}
+</style>
+</head>
+<body>
+<div class="app t-day" data-themed>
+  <div style="padding: 56px 28px 0; display: flex; flex-direction: column; gap: 16px;">
+    <span class="orb" aria-hidden="true"></span>
+    <h1 style="margin: 12px 0 0; font-size: 30px; line-height: 1.25; font-weight: 800;">你好，我是玄武</h1>
+    <p class="say">我住在你的 Mac mini 上。扫一下桌面端「设置 · 远程访问」里的二维码，把这台手机连上。</p>
+  </div>
+
+  <div style="margin: 28px 28px 0; height: 300px; border-radius: 28px; background: var(--s1); position: relative; display: flex; align-items: center; justify-content: center;">
+    <span class="corner" style="top: 40px; left: 52px; border-top-width: 4px; border-left-width: 4px; border-top-left-radius: 14px;"></span>
+    <span class="corner" style="top: 40px; right: 52px; border-top-width: 4px; border-right-width: 4px; border-top-right-radius: 14px;"></span>
+    <span class="corner" style="bottom: 40px; left: 52px; border-bottom-width: 4px; border-left-width: 4px; border-bottom-left-radius: 14px;"></span>
+    <span class="corner" style="bottom: 40px; right: 52px; border-bottom-width: 4px; border-right-width: 4px; border-bottom-right-radius: 14px;"></span>
+    <p class="sub">对准二维码</p>
+  </div>
+
+  <div style="flex: 1; padding: 24px 28px 32px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px;">
+    <div style="display: flex; gap: 10px; align-items: flex-start;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: 0 0 20px; color: var(--accent-ink); margin-top: 1px;"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+      <p class="sub">消息和模型都留在你的电脑上。手机只是遥控器，推送里也不带内容。</p>
+    </div>
+    <button class="btn btn-g" type="button">手动输入地址</button>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>

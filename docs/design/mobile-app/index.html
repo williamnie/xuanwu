@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>玄武 App 设计稿</title>
+<style>
+:root{color-scheme:light dark;--bg:#E4E6EA;--tx:#101218;--tx2:#454B59;--card:#FFFFFF}
+@media (prefers-color-scheme: dark){:root{--bg:#0B0C10;--tx:#F3F1EA;--tx2:#B3B7C2;--card:#15171D}}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC',sans-serif}
+main{max-width:1440px;margin:0 auto;padding:32px 16px 64px}
+h1{margin:0 0 6px;font-size:28px}
+p{margin:0 0 24px;color:var(--tx2);line-height:1.6}
+.bar{display:flex;gap:8px;margin-bottom:24px}
+.bar a{height:40px;padding:0 16px;border-radius:999px;background:var(--card);color:var(--tx);text-decoration:none;display:inline-flex;align-items:center;font-weight:700;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:28px}
+figure{margin:0;display:flex;flex-direction:column;gap:10px}
+figcaption{font-size:14px;font-weight:700}
+figcaption a{color:inherit}
+.frame{width:310px;height:671px;overflow:hidden;border-radius:28px;background:var(--card)}
+iframe{width:390px;height:844px;border:0;transform:scale(.795);transform-origin:0 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>玄武 App 设计稿</h1>
+  <p>ADR-XW-0099 的 16 屏原型。每屏都可以单独打开；加 <code>?theme=day</code> 看浅色。截图在 <code>png/</code>。</p>
+  <div class="bar"><a href="?theme=night">夜</a><a href="?theme=day">晨</a><a href="screens/00-visual-language.html">视觉语言</a></div>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+var screens = [
+  ['01-conversation', '01 打开就是对话'], ['02-queue', '02 等你：一次一张'], ['03-revise', '03 改一下'],
+  ['04-dispatch', '04 派任务'], ['05-running-delivered', '05 在跑 → 交付'], ['06-trust', '06 放权与推送'],
+  ['07-pair', '07 扫码连接'], ['08-voice', '08 按住说话'], ['09-why', '09 展开依据'],
+  ['10-stuck', '10 卡住了'], ['11-ask', '11 问玄武'], ['12-ignored', '12 忽略了哪些'],
+  ['13-me', '13 我'], ['14-clear', '14 都处理完了'], ['15-run', '15 进到 run 里'], ['16-run-talk', '16 直接跟 codex 说']
+];
+var theme = new URLSearchParams(location.search).get('theme') === 'day' ? 'day' : 'night';
+var grid = document.getElementById('grid');
+screens.forEach(function (s) {
+  var url = 'screens/' + s[0] + '.html?theme=' + theme;
+  var fig = document.createElement('figure');
+  var frame = document.createElement('div');
+  frame.className = 'frame';
+  var iframe = document.createElement('iframe');
+  iframe.src = url;
+  iframe.title = s[1];
+  iframe.loading = 'lazy';
+  frame.appendChild(iframe);
+  var cap = document.createElement('figcaption');
+  var a = document.createElement('a');
+  a.href = url;
+  a.textContent = s[1];
+  cap.appendChild(a);
+  fig.appendChild(frame);
+  fig.appendChild(cap);
+  grid.appendChild(fig);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>越用越少问：放权与推送</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--wait:#FFB547;--wait-soft:rgba(255,181,71,.15);--run:#93A6FF;--run-soft:rgba(147,166,255,.16);--good:#7EE0B5;--me:#262A35;--me-tx:#F3F1EA;--shadow:0 12px 32px rgba(0,0,0,.5);--glass:rgba(31,34,43,.92)}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--wait:#965700;--wait-soft:rgba(214,138,0,.14);--run:#3346C4;--run-soft:rgba(51,70,196,.10);--good:#11744F;--me:#101218;--me-tx:#F3F1EA;--shadow:0 12px 32px rgba(16,18,24,.12);--glass:rgba(255,255,255,.94)}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.top{padding:92px 16px 10px;display:flex;flex-direction:column;gap:12px}
+.id{display:flex;align-items:center;gap:10px}
+.orb{width:12px;height:12px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 5px var(--accent-soft),0 0 18px var(--accent-soft)}
+.name{font-weight:800;font-size:18px}
+.state{font-size:13px;color:var(--tx3)}
+.me-av{margin-left:auto;width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);font:700 15px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 8px}
+.feed{flex:1;overflow:hidden;padding:4px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.say{font-size:17px;line-height:1.55;margin:0;color:var(--tx)}
+.sub{font-size:14px;line-height:1.5;margin:0;color:var(--tx2)}
+.cap{font-size:12px;font-weight:700;color:var(--tx3)}
+.me{align-self:flex-end;background:var(--me);color:var(--me-tx);border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:16px;line-height:1.5;max-width:80%;margin:0}
+.card{background:var(--s1);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.pill{align-self:flex-start;height:28px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.p-pi{background:var(--accent-soft);color:var(--accent-ink)}
+.h{font-size:18px;line-height:1.4;font-weight:700;margin:0}
+.row{display:flex;gap:8px;align-items:center}
+.btn{height:52px;border:0;border-radius:999px;padding:0 18px;font:700 16px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1 1 auto}
+.btn-p{background:var(--accent);color:var(--on-accent)}
+.btn-g{background:var(--s2);color:var(--tx)}
+.undo{height:44px;border:0;background:transparent;padding:0;color:var(--accent-ink);font:600 14px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;gap:6px;align-self:flex-start}
+.rule{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--tx)}
+</style>
+</head>
+<body>
+<div class="app t-night" data-themed>
+  <div style="position: absolute; top: 12px; left: 10px; right: 10px; background: var(--glass); border-radius: 24px; padding: 14px 16px; display: flex; gap: 12px; align-items: center; box-shadow: var(--shadow); z-index: 2;">
+    <span class="orb" aria-hidden="true"></span>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 2px;">
+      <span class="cap">玄武</span>
+      <span style="font-size: 15px; font-weight: 700;">有 2 件等你</span>
+    </div>
+    <span class="cap">现在</span>
+  </div>
+
+  <div class="top">
+    <div class="id"><span class="orb" aria-hidden="true"></span><span class="name">玄武</span><span class="state">在学你的习惯</span><button class="me-av" type="button" aria-label="我">北</button></div>
+  </div>
+
+  <div class="feed">
+    <div style="display: flex; flex-direction: column;">
+      <p class="say">刚才 5 条部署通知，我按你以前的做法都忽略了。</p>
+      <button class="undo" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 14L4 9l5-5"></path><path d="M4 9h10a6 6 0 0 1 0 12h-3"></path></svg>撤销</button>
+    </div>
+
+    <div class="card">
+      <span class="pill p-pi"><span class="dot" style="background: var(--spark);"></span>以后怎么做</span>
+      <p class="h">王倩在产品群报的 bug，最近 5 次你都让我建 issue 放进 movo-mobile</p>
+      <p class="sub">以后这类我直接建（只建不派），建完告诉你一声？随时能收回。</p>
+      <div class="row"><button class="btn btn-p" type="button">以后直接建</button><button class="btn btn-g" type="button">还是问我</button></div>
+    </div>
+
+    <p class="me">晚上 10 点以后别找我，群里 @我 的除外</p>
+
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <p class="say">记下了。现在我学会的：</p>
+      <div class="card" style="gap: 10px; padding: 16px 18px;">
+        <div class="rule"><span class="dot" style="background: var(--spark);"></span>部署通知直接忽略</div>
+        <div class="rule"><span class="dot" style="background: var(--spark);"></span>22:00 以后只推群里 @你 的</div>
+        <div class="rule"><span class="dot" style="background: var(--tx3);"></span>替你回消息，每次都先问你</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>
