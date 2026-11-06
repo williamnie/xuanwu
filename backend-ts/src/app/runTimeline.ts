@@ -1,6 +1,16 @@
 import type { AppRunEntry } from "./appContract.ts";
 const obj = (v: unknown): Record<string, any> => (v && typeof v === "object" ? (v as Record<string, any>) : {});
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+/** Display only: never rewrite persisted provider output. */
+export function displayAgentText(text: string): string {
+  const cleaned = text.replace(/^[ \t]*RUNNER_OUTCOME:[^\r\n]*(?:\r?\n|$)/gm, "");
+  return cleaned === text ? text : cleaned.trimEnd();
+}
+export function displayCommand(command: string): string {
+  const match = command.match(/^(?:\/[^\s]+\/)?(?:zsh|bash|sh)\s+-(?:lc|cl|c)\s+(["'])([\s\S]*)\1$/);
+  if (!match) return command;
+  return match[1] === "'" ? match[2]!.replace(/'"'"'/g, "'") : match[2]!.replace(/\\(["\\$`])/g, "$1");
+}
 /** Project persisted normalized Codex observations and Claude SDK/hook messages, not reasoning. */
 export function projectRunLog(id: number, at: string, value: unknown): AppRunEntry[] {
   const body = obj(value),
@@ -25,7 +35,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
   const type = str(p.item_type ?? item.type ?? body.type);
   if (type === "reasoning") return [];
   if (type === "agentMessage" || (type === "message" && body.text)) {
-    const text = str(body.text ?? item.text);
+    const text = displayAgentText(str(body.text ?? item.text));
     return text ? [{ ...base, kind: "agent", text }] : [];
   }
   if (type === "commandExecution" || (body.command && !blocks.length)) {
@@ -42,8 +52,9 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
             : state === "failed"
               ? "失败"
               : "已完成",
-      typeof duration === "number" ? `${(duration / 1000).toFixed(1)}s` : "",
-      str(body.command ?? item.command).startsWith("rg ") && output ? `${output.trim().split("\n").length} 行匹配` : "",
+      typeof duration === "number" && Number.isFinite(duration) && duration > 0
+        ? (duration < 100 ? "<0.1s" : `${(duration / 1000).toFixed(1)}s`) : "",
+      displayCommand(str(body.command ?? item.command)).startsWith("rg ") && output ? `${output.trim().split("\n").length} 行匹配` : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -52,7 +63,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
         ...base,
         state: code != null && code !== 0 ? "failed" : state,
         kind: "command",
-        text: str(body.command ?? item.command) || "命令",
+        text: displayCommand(str(body.command ?? item.command)) || "命令",
         summary,
         detail: output,
       },
@@ -85,7 +96,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
   }
   return blocks.flatMap((block: any, index: number): AppRunEntry[] => {
     if (block.type === "text" && (body.type === "assistant" || p.type === "assistant" || raw.type === "assistant"))
-      return [{ ...base, id: `${key}:${index}`, kind: "agent", text: str(block.text) }];
+      return [{ ...base, id: `${key}:${index}`, kind: "agent", text: displayAgentText(str(block.text)) }];
     if (block.type === "tool_use") {
       const input = obj(block.input);
       const file = /Read|Write|Edit/.test(str(block.name));
@@ -97,7 +108,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
           id: str(block.id) || `${key}:${index}`,
           kind: file ? "file" : "command",
           state: "running",
-          text: str(input.file_path ?? input.command) || str(block.name),
+          text: file ? str(input.file_path) || str(block.name) : displayCommand(str(input.command)) || str(block.name),
           summary: "正在跑",
           detail: file ? `${before ? "-" + before : ""}\n${after ? "+" + after : ""}` : JSON.stringify(input),
         },
@@ -120,7 +131,9 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
 }
 export function mergeRunEntries(entries: AppRunEntry[]): AppRunEntry[] {
   const map = new Map<string, AppRunEntry>();
-  for (const entry of entries) {
+  for (const original of entries) {
+    const entry = original.kind === "agent" ? { ...original, text: displayAgentText(original.text) } : original;
+    if (entry.kind === "agent" && !entry.text) continue;
     const before = map.get(entry.id);
     map.set(entry.id, {
       ...before,

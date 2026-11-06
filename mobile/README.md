@@ -225,4 +225,7 @@ Android 33 模拟器安装签名 release APK，连接 `/tmp/xuanwu-mobile-m2/` �
 
 本次验证：Flutter analyze 无问题，38 项测试通过；Bun app/http 744 项、provider/recovery/log 195 项通过。
 仓库既有 TypeScript 检查仍有 177 项错误；scripts 测试 35 过、1 项 macOS 升级夹具失败；hygiene 仍报告既有前端 CSS 孤立文件。
-签名 APK：`build/app/outputs/flutter-apk/app-release.apk`（SHA-256 `e24f358f395305bff7733403d2aae7f4671ab6e403bcc064685938408cfb0d54`）。
+签名 APK：`build/app/outputs/flutter-apk/app-release.apk`（SHA-256 `667171f0afebb893562c15d81a5d416666444f2848a77a0a37677730dd4cb268`）。
+
+M2 显示收尾：剥离 shell 包装和 RUNNER_OUTCOME 展示标记（保留原日志），未知/零耗时不显示；
+终态隐藏停止按钮，发送弹层使用 scrim 令牌。新增终态夜/晨 golden；Flutter 40 项、相关后端 13 项测试通过。

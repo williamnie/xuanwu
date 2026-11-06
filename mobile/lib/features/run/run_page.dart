@@ -104,17 +104,18 @@ class _RunPageState extends ConsumerState<RunPage> {
                         ],
                       ),
                     ),
-                    IconButton(
-                      tooltip: '停下',
-                      onPressed: _busy || timeline?.active != true
-                          ? null
-                          : () async {
-                              try {
-                                await _do(actions.stop);
-                              } catch (_) {}
-                            },
-                      icon: Icon(Icons.stop_rounded, color: p.tx),
-                    ),
+                    if (timeline?.closed != true)
+                      IconButton(
+                        tooltip: '停下',
+                        onPressed: _busy || timeline?.active != true
+                            ? null
+                            : () async {
+                                try {
+                                  await _do(actions.stop);
+                                } catch (_) {}
+                              },
+                        icon: Icon(Icons.stop_rounded, color: p.tx),
+                      ),
                   ],
                 ),
               ),
@@ -207,6 +208,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                           final choice = await showModalBottomSheet<String>(
                             context: context,
                             backgroundColor: p.s1,
+                            barrierColor: p.scrim,
                             builder: (context) => SafeArea(
                               child: Padding(
                                 padding: const EdgeInsets.all(XwSpace.cardPad),

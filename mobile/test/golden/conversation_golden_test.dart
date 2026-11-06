@@ -102,6 +102,20 @@ void main() {
       await tester.tap(find.byTooltip('发送'));await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/16-run-talk-$name.png'));
     }, skip: cjk == null);
+    testWidgets('15 closed run ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final json = jsonDecode(File('contract/fixtures/run_timeline.json').readAsStringSync()) as Json;
+      json['closed'] = true; json['active'] = false;
+      for (final entry in json['entries'] as List) {
+        if (entry['state'] == 'running') { entry['state'] = 'completed'; entry['summary'] = '已完成'; }
+      }
+      final run = RunTimeline.fromJson(json);
+      await tester.pumpWidget(ProviderScope(overrides: [runRepositoryProvider.overrideWithValue(DemoRunRepository(timeline: run))], child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const RunPage(runId: 'demo'))));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('停下'), findsNothing);
+      await expectLater(find.byType(RunPage), matchesGoldenFile('goldens/15-run-closed-$name.png'));
+    }, skip: cjk == null);
     testWidgets('01 conversation ($name)', (tester) async {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));

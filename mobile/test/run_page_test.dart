@@ -89,6 +89,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('接着做：说说下一件事'), findsOneWidget);
+      expect(find.byTooltip('停下'), findsNothing);
       await tester.enterText(find.byType(TextField), '加一个新功能');
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();

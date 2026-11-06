@@ -117,3 +117,29 @@ test("normal persistence keeps the current command and completed file diff for m
   expect(saved[0]?.command).toBe("sleep 120");
   expect(saved[1]?.raw?.payload).toContain('"diff"');
 });
+
+test("mobile display strips shell wrappers for Codex and Claude, without altering source logs", () => {
+  for (const command of ["/usr/bin/zsh -lc 'node --test'", 'bash -lc "node --test"', "sh -c 'node --test'"]) {
+    const codex = {command, payload: {item_type: 'commandExecution', exit_code: 0}};
+    const claude = {type: 'assistant', message: {content: [{type: 'tool_use', id: 'c', name: 'Bash', input: {command}}]}};
+    expect(projectRunLog(1, at, codex)[0]?.text).toBe('node --test');
+    expect(projectRunLog(2, at, claude)[0]?.text).toBe('node --test');
+    expect(codex.command).toBe(command);
+  }
+  expect(projectRunLog(1, at, {command: 'bash script.sh'})[0]?.text).toBe('bash script.sh');
+});
+test("protocol outcome lines are hidden in both provider formats and transcript merge", () => {
+  const text = '测试通过\n\nRUNNER_OUTCOME: success';
+  const source = {payload: {item_type: 'agentMessage'}, text};
+  expect(projectRunLog(1, at, source)[0]?.text).toBe('测试通过');
+  expect(source.text).toBe(text);
+  expect(projectRunLog(2, at, {type: 'assistant', message: {content: [{type: 'text', text}]}})[0]?.text).toBe('测试通过');
+  expect(mergeRunEntries([{id:'a',at,kind:'agent',state:'completed',text:'RUNNER_OUTCOME: failed | reason'}])).toEqual([]);
+  expect(mergeRunEntries([{id:'a',at,kind:'agent',state:'completed',text}])[0]?.text).toBe('测试通过');
+});
+test("unknown or zero command durations are omitted; measured subsecond durations remain honest", () => {
+  for (const duration_ms of [undefined, null, 0, -1, NaN]) {
+    expect(projectRunLog(1, at, {command:'node --test',payload:{exit_code:0,duration_ms}})[0]?.summary).toBe('通过');
+  }
+  expect(projectRunLog(1, at, {command:'node --test',payload:{exit_code:0,duration_ms:12}})[0]?.summary).toBe('通过 · <0.1s');
+});
