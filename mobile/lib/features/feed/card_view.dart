@@ -42,6 +42,29 @@ class _CardViewState extends State<CardView> {
   Widget build(BuildContext context) {
     final p = context.xw;
     final card = widget.card;
+    if (card.kind == CardKind.running && !widget.large) {
+      final progress = card.progress;
+      final count = progress?.total == null ? '' : ' ${progress?.done ?? 0} / ${progress!.total}';
+      return Semantics(
+        button: card.runRef != null,
+        label: '进去看看',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(XwRadius.card),
+          onTap: card.runRef == null ? null : () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
+          child: XwCard(child: Row(children: [
+            SizedBox.square(
+              dimension: XwSize.touch,
+              child: CircularProgressIndicator(value: progress?.fraction, color: p.run, backgroundColor: p.s2),
+            ),
+            const SizedBox(width: XwSpace.gap),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(card.headline, style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+              Text('${card.runRef?.agent ?? ''} · ${progress?.stage ?? '在跑'}$count', style: xwText(XwText.sub, color: p.tx2)),
+            ])),
+          ])),
+        ),
+      );
+    }
     final children = <Widget>[
       Row(children: [
         XwStatusPill(tone: card.tone, label: card.label),

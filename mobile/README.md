@@ -14,6 +14,14 @@ flutter run                                         # 连真实 hub：先在配�
 flutter analyze && flutter test                     # 提交前必须通过
 ```
 
+Android 本机工具链使用 `$HOME/Android/Sdk`（`flutter config --android-sdk "$HOME/Android/Sdk"`）。
+首次构建会按 Flutter/插件的要求下载缺少的 NDK 与 platform；Java 使用 OpenJDK 21。
+演示包通过 `flutter build apk --debug --dart-define=XUANWU_DEMO=true` 构建，输出
+`build/app/outputs/flutter-apk/app-debug.apk`。真实连接包去掉 `--dart-define` 后重新构建。
+
+在无真机环境可用 Android 33 Google APIs x86_64 模拟器及 KVM 验证。
+演示首屏的在跑卡保持紧凑布局，点击进入 run；输入框使用发送图标，语音待 M3 接入。
+
 ## 架构
 
 ```
