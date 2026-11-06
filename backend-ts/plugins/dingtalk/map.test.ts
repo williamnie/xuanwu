@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseConnectorManifest } from "../../src/pi/intake/connectorManifest.ts";
 import { validateSourceEventLine } from "../../src/pi/inbox/sourceEvent.ts";
 import {
-  cleanMediaPlaceholders, dwsErrorSummary, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
+  cleanMediaPlaceholders, dwsErrorSummary, groupInfoArgs, groupTitleFromInfo, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
   type EventLine, type HistoryRequest, type MapResult
 } from "./map.ts";
 
@@ -239,5 +239,17 @@ describe("send", () => {
     expect(sendReceiptRef('{"result":{"messageId":"msg-1"}}')).toBe("msg-1");
     expect(sendReceiptRef('progress\n{"data":{"openMessageId":"msg-2"}}\n')).toBe("msg-2");
     expect(sendReceiptRef("ok")).toBe("");
+  });
+});
+
+describe("群名查询（personal-agent-experience 10.3）", () => {
+  test("finds the title under the usual keys and refuses unsafe conversation ids", () => {
+    expect(groupTitleFromInfo({ title: "官网项目群" })).toBe("官网项目群");
+    expect(groupTitleFromInfo({ data: { conversation: { conversationTitle: "安卓需求" } } })).toBe("安卓需求");
+    expect(groupTitleFromInfo({ result: { name: "黑五活动" } })).toBe("黑五活动");
+    expect(groupTitleFromInfo({ data: {} })).toBe("");
+    expect(groupTitleFromInfo(null)).toBe("");
+    expect(groupInfoArgs("cid-abc==")).toEqual(["chat", "+conversation-info", "--group=cid-abc==", "--format", "json"]);
+    expect(() => groupInfoArgs("a b")).toThrow();
   });
 });

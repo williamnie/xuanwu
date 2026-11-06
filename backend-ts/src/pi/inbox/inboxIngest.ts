@@ -9,6 +9,7 @@ import { latestCounterpartSenderKey, setExternalEventInboxFields } from "../../d
 import { findInboxPerson, upsertInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
 import type { InboxEventOrigin, InboxEventStatus, InboxTier } from "../../db/repositories/inbox/inboxTypes.ts";
 import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResolution } from "./inboxTier.ts";
+import { isSystemAccountChat } from "./systemAccounts.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
@@ -64,22 +65,26 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     return { status: "duplicate", eventId: existing.id, inboxChatId: row?.inbox_chat_id ?? 0 };
   }
 
+  const self = verifyIsSelf(event.is_self, event.sender.key, options.selfIds ?? []);
+  // 单聊的名字和回复目标都是对方：插件没认出本人时会拿本人的名字和 ID 填进去，宿主校正后都不用（personal-agent-experience 10.3）。
+  const ownLine = self.corrected && event.chat.type === "direct";
+  const label = ownLine ? "" : event.chat.label;
   const chat = upsertInboxChat(db, {
     source: options.source,
     chat_key: event.chat.key,
     thread_key: event.thread_key,
     chat_type: event.chat.type,
-    label: event.chat.label,
-    reply_target: event.reply_target
+    label,
+    reply_target: ownLine ? undefined : event.reply_target
   }, now);
 
-  const self = verifyIsSelf(event.is_self, event.sender.key, options.selfIds ?? []);
   if (!self.isSelf) upsertInboxPerson(db, { source: options.source, person_key: event.sender.key, display_name: event.sender.name }, now);
 
   const tier = resolveInboxTier({
     chatType: chat.chat_type,
     chatOverride: chat.tier_override,
     personOverride: personOverride(db, options.source, chat, event.sender.key, self.isSelf),
+    systemAccount: isSystemAccountChat(chat.chat_type, chat.label, self.isSelf ? "" : event.sender.name),
     pluginDefaults: options.pluginDefaultTiers
   });
   if (tier.tier === "excluded") return { status: "excluded", inboxChatId: chat.id, tier };

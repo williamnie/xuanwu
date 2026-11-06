@@ -55,6 +55,7 @@ export const MIGRATIONS = words(`
   094_guardian_inbox_active_index 095_pi_memory_inferred 096_inbox_domain 097_source_plugins
   098_source_plugin_delivery 099_inbox_reply_shadow 100_inbox_autonomy_rules 101_pi_reminders 102_pi_soul 103_pi_contact_briefs
   104_pi_memory_import_candidates 105_inbox_triage_annotations 106_inbox_manual_queue 107_inbox_direct_chat_labels 108_project_profiles
+  109_inbox_own_line_and_system_accounts
 `);
 
 export const COLUMNS: Record<string, string[]> = {

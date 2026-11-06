@@ -4,15 +4,23 @@ import { zonedParts } from '../../utils/appTime.js';
 export const NARROW_QUERY = '(max-width: 760px)';
 export const RECENT_TRIAGE_COUNT = 20;
 
-/** 档位选择：'' 表示不在会话上覆盖，按人 / 插件 / 系统默认解析（TD-1 3.2）。 */
+/**
+ * Pi 对这个会话的态度（档位，TD-1 3.2；人话见 personal-agent-experience 10.3）。
+ * '' 表示不在会话上设，按人 / 系统号 / 插件 / 系统默认解析。
+ */
 export const TIER_OPTIONS = [
   ['', '跟随默认'],
-  ['triage', '分拣'],
-  ['context_only', '只作上下文'],
-  ['excluded', '排除'],
+  ['triage', '帮你盯着'],
+  ['context_only', '只当背景'],
+  ['excluded', '不看'],
 ];
-export const TIER_LABELS = { triage: 'TRIAGE', context_only: 'CONTEXT', excluded: 'EXCLUDED' };
-const TIER_FROM_LABELS = { chat: '会话设置', person: '按人设置', plugin: '插件默认', system: '系统默认' };
+export const TIER_LABELS = { triage: '帮你盯着', context_only: '只当背景', excluded: '不看' };
+export const TIER_HINTS = {
+  triage: '要你做的、要你回的提出来；闲聊不管',
+  context_only: '不提醒你，但判断别处的事时会参考',
+  excluded: '不读、不记，像没接进来',
+};
+const TIER_FROM_LABELS = { chat: '你在这个会话上设的', person: '你对这个人设的', system_account: '系统号，默认不看', plugin: '来源默认', system: '默认' };
 
 /** 会话状态 → status-dot（TD-5 2.2）。tone 对应 spec 5.5 的状态色。 */
 const STATE_VIEWS = {
@@ -58,19 +66,25 @@ export function chatTypeLabel(chat) {
 }
 
 export function tierLabel(tier) {
-  return TIER_LABELS[tier?.effective] || String(tier?.effective || '').toUpperCase();
+  return TIER_LABELS[tier?.effective] || String(tier?.effective || '');
 }
 
 export function tierHint(tier) {
   if (!tier) return '';
-  return tier.override ? '会话设置' : `${TIER_FROM_LABELS[tier.from] || '默认'}`;
+  return tier.override ? TIER_FROM_LABELS.chat : (TIER_FROM_LABELS[tier.from] || '默认');
 }
 
-/** 列表元数据行右侧：有待处理就显示数量，否则显示档位（TD-5 2.1 草图）。 */
+/** 列表元数据行右侧：只数真正要你处理的事（待办、工程活）；没有时只在不是"帮你盯着"的会话上标一下态度。 */
 export function chatBadge(chat) {
-  const pending = Number(chat?.pending_count) || 0;
-  if (pending > 0) return { text: `${pending} 待处理`, tone: 'warning' };
-  return { text: tierLabel(chat?.tier), tone: 'muted' };
+  const open = Number(chat?.open_items) || 0;
+  if (open > 0) return { text: `${open} 件`, tone: 'warning' };
+  if (chat?.tier?.effective && chat.tier.effective !== 'triage') return { text: tierLabel(chat.tier), tone: 'muted' };
+  return { text: '', tone: 'muted' };
+}
+
+/** 系统号会话（钉钉电话等）单独放在"系统通知"里。 */
+export function isSystemChat(chat) {
+  return chat?.tier?.from === 'system_account';
 }
 
 export function chatPreview(chat) {
@@ -81,22 +95,30 @@ export function chatPreview(chat) {
   return who ? `${who}：${text}` : text;
 }
 
-export const DEFAULT_FILTERS = Object.freeze({ source: '', tier: '', pendingOnly: false });
+/** 列表上方三个页签：需要你（有待办 / 工程活）· 全部 · 系统通知。 */
+export const CHAT_VIEWS = [['needs', '需要你'], ['all', '全部'], ['system', '系统通知']];
+export const DEFAULT_FILTERS = Object.freeze({ view: 'all' });
 
 export function sourceOptions(chats) {
   return [...new Set((chats || []).map(chat => chat.source).filter(Boolean))].sort();
 }
 
 export function filterChats(chats, filters = DEFAULT_FILTERS) {
-  return (chats || []).filter(chat => (
-    (!filters.source || chat.source === filters.source)
-    && (!filters.tier || chat.tier?.effective === filters.tier)
-    && (!filters.pendingOnly || (Number(chat.pending_count) || 0) > 0)
-  ));
+  const view = filters?.view || 'all';
+  return (chats || []).filter(chat => {
+    if (view === 'system') return isSystemChat(chat);
+    if (isSystemChat(chat)) return false;
+    return view !== 'needs' || (Number(chat.open_items) || 0) > 0;
+  });
 }
 
-export function hasActiveFilters(filters) {
-  return Boolean(filters?.source || filters?.tier || filters?.pendingOnly);
+export function chatCounts(chats) {
+  const list = chats || [];
+  return {
+    needs: list.filter(chat => !isSystemChat(chat) && (Number(chat.open_items) || 0) > 0).length,
+    all: list.filter(chat => !isSystemChat(chat)).length,
+    system: list.filter(isSystemChat).length,
+  };
 }
 
 /**
@@ -223,12 +245,6 @@ export function triageResultText(response) {
   }
   if (response?.result === 'nothing_pending') return '没有待分拣的消息';
   return '';
-}
-
-export function projectOptions(projects, currentId = '') {
-  const list = (projects || []).map(project => [project.id, project.name || project.id]);
-  if (currentId && !list.some(([id]) => id === currentId)) list.push([currentId, currentId]);
-  return [['', '不绑定项目'], ...list];
 }
 
 /** SSE：只关心 inbox.chat_updated；返回需要刷新的会话 id（0 表示事件无关）。 */

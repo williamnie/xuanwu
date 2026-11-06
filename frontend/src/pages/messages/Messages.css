@@ -62,7 +62,13 @@
 .messages-icon-btn:hover:not(:disabled) { background: var(--nav-hover); border-color: var(--border-color-hover); color: var(--text-primary); }
 .messages-icon-btn:disabled { cursor: not-allowed; opacity: 0.48; }
 
-.messages-filters { border-bottom: 1px solid var(--border-color); display: grid; gap: var(--space-2); padding-bottom: var(--space-3); }
+.messages-views { border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-0-5); }
+.messages-view { background: transparent; border: 0; border-radius: var(--radius-xs); color: var(--text-muted); cursor: pointer; display: inline-flex; font-size: var(--text-xs); font-weight: 600; gap: var(--space-1-5); letter-spacing: .045em; padding: var(--space-2) var(--space-2-5); position: relative; transition: background-color 140ms ease, color 140ms ease; }
+.messages-view:hover { background: var(--nav-hover); color: var(--text-primary); }
+.messages-view.active { background: var(--bg-card); color: var(--text-primary); }
+.messages-view.active::after { background: var(--primary); bottom: -1px; content: ''; height: 2px; left: var(--space-1); position: absolute; right: var(--space-1); }
+.messages-view small { color: var(--warning); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.messages-list-note { color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; margin: 0; }
 .messages-filter { display: grid; gap: var(--space-1); min-width: 0; }
 .messages-filter small { color: var(--text-muted); font-size: var(--text-xs); }
 .messages-filter-check { align-items: center; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-md); gap: var(--space-2); }
@@ -100,6 +106,7 @@
   text-transform: uppercase;
 }
 .messages-chat-item-badge[data-tone='warning'] { color: var(--warning); }
+.messages-decision-project { border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: .06em; padding: var(--space-0-5) var(--space-1-5); text-transform: uppercase; }
 .messages-chat-item-meta time { margin-left: auto; }
 .messages-chat-item-preview { color: var(--text-muted); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .messages-list-empty { color: var(--text-muted); font-size: var(--text-sm); margin: 0; padding: var(--space-4); text-align: center; }

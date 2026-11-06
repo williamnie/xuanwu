@@ -93,7 +93,7 @@ test('settings: restart hint with secondary restart after saving a running plugi
 
 test('chats tab: per-chat tiers, batch change and people tiers', () => {
   const html = renderToStaticMarkup(<ChatsTab {...chatsProps} />);
-  for (const text of ['CHATS · 2', '全选', '已选 1', '批量改档位', '甲', '项目群', 'TRIAGE', 'CONTEXT', 'PEOPLE · 1', '乙', 'u-9', '乙 档位']) {
+  for (const text of ['CHATS · 2', '全选', '已选 1', '批量改档位', '甲', '项目群', '帮你盯着', '只当背景', 'PEOPLE · 1', '乙', 'u-9', '乙 档位']) {
     expect(html).toContain(text);
   }
   expect(renderToStaticMarkup(<ChatsTab {...chatsProps} chats={[]} people={[]} />)).toContain('这个来源还没有送来会话');

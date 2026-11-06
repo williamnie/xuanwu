@@ -28,8 +28,8 @@ const DETAIL = {
   next_before: 1,
 };
 const detailProps = {
-  detail: DETAIL, onDecisionAction: noop, onLoadEarlier: noop, onNoticeAction: noop, onProjectChange: noop,
-  onTierChange: noop, onTriageNow: noop, projects: [{ id: 'proj-a', name: 'Project A' }],
+  detail: DETAIL, onDecisionAction: noop, onLoadEarlier: noop, onNoticeAction: noop,
+  onTierChange: noop, onTriageNow: noop,
 };
 
 test('single column renders only the active pane; desktop renders both', () => {
@@ -54,7 +54,10 @@ test('detail header has a back button only when a handler is given (narrow detai
 
 test('detail shows header controls, facts, timeline with conclusion row, and a secondary triage button', () => {
   const html = renderToStaticMarkup(<MessagesChatDetail {...detailProps} />);
-  for (const text of ['ALPHA', '单聊', 'CONTEXT', '跟随默认（CONTEXT）', '不绑定项目', 'Project A', 'MESSAGES', '2+', 'PENDING',
+  // 档位是人话；会话不再绑定项目（personal-agent-experience 10.3）。
+  expect(html).not.toContain('不绑定项目');
+  expect(html).not.toContain('PROJECT');
+  for (const text of ['ALPHA', '单聊', '只当背景', '跟随默认（只当背景）', 'Pi 对这个会话', '判断别处的事时会参考', 'MESSAGES', '2+', 'PENDING',
     'LAST TRIAGE', 'TRIAGING', '加载更早的消息', '周五能交吗', 'XUANWU SENT', 'REPLY DRAFT', '确认交付时间', '去处理草稿', '立即分拣']) {
     expect(html).toContain(text);
   }
@@ -91,22 +94,24 @@ test('ignore conclusions offer the chitchat rule; tones follow TD-5 2.2', () => 
   expect(review).toContain('data-tone="error"');
 });
 
-test('chat list: filters, active item indicator, pending badge, triaging pulse dot', () => {
+test('chat list: needs-you / all / system tabs, active item indicator, real-item badge, triaging pulse dot', () => {
   const html = renderToStaticMarkup(
-    <MessagesChatList chats={[CHAT]} filters={DEFAULT_FILTERS} onFiltersChange={noop} onRefresh={noop} onSelect={noop}
-      selectedId={7} sources={['alpha']} totalCount={1} />,
+    <MessagesChatList chats={[{ ...CHAT, open_items: 1 }]} counts={{ needs: 1, all: 1, system: 2 }} filters={DEFAULT_FILTERS} onFiltersChange={noop} onRefresh={noop} onSelect={noop}
+      selectedId={7} totalCount={1} />,
   );
-  for (const text of ['05 MESSAGES', 'SOURCE', 'TIER', '有待处理', '全部来源', 'ALPHA', 'aria-current="true"', '2 待处理', '甲：周五能交吗']) {
+  for (const text of ['05 MESSAGES', '需要你', '全部', '系统通知', 'ALPHA', 'aria-current="true"', '1 件', '甲：周五能交吗']) {
     expect(html).toContain(text);
   }
+  // 未分拣的消息数不再当角标（"52 待处理"）。
+  expect(html).not.toContain('2 待处理');
   expect(html).toContain('data-tone="running"');
-  const filteredOut = renderToStaticMarkup(
-    <MessagesChatList chats={[]} filters={{ ...DEFAULT_FILTERS, pendingOnly: true }} onFiltersChange={noop} onRefresh={noop}
-      onSelect={noop} selectedId={0} sources={[]} totalCount={3} />,
+  const none = renderToStaticMarkup(
+    <MessagesChatList chats={[]} filters={{ view: 'needs' }} onFiltersChange={noop} onRefresh={noop}
+      onSelect={noop} selectedId={0} totalCount={3} />,
   );
-  expect(filteredOut).toContain('没有符合筛选的会话');
+  expect(none).toContain('没有要你处理的会话');
   const item = renderToStaticMarkup(<MessagesChatItem active={false} chat={{ ...CHAT, pending_count: 0 }} onSelect={noop} />);
-  expect(item).toContain('CONTEXT');
+  expect(item).toContain('只当背景');
   expect(item).not.toContain('aria-current');
 });
 

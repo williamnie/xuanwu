@@ -153,6 +153,29 @@ function messageText(content: string, event: Json): { text: string; quoted: bool
   return { text, quoted: hasQuote, forwarded: forwards.length };
 }
 
+/** 事件里没带群名时的占位名（"群聊 …末 6 位"）；带这个前缀的会话名由 run.ts 用 dws 查一次群名替换。 */
+export const GROUP_FALLBACK_PREFIX = "群聊 …";
+
+/**
+ * `dws chat +conversation-info --group <openConversationId> -f json` 的输出 → 群名（personal-agent-experience 10.3）。
+ * 字段名没有公开约定，按常见的几个键在顶层、data、result 里找第一个非空字符串；找不到返回空串。
+ */
+export function groupTitleFromInfo(output: unknown): string {
+  const root = obj(output);
+  for (const candidate of [root, obj(root.data), obj(root.result), obj(obj(root.data).conversation), obj(root.conversation)]) {
+    for (const key of ["title", "name", "groupName", "group_name", "conversationTitle", "conversation_title", "chatName"]) {
+      const value = str(candidate[key]);
+      if (value !== "") return value.slice(0, 80);
+    }
+  }
+  return "";
+}
+
+/** dws 查群名的参数；会话 ID 只允许安全字符。 */
+export function groupInfoArgs(conversationId: string): string[] {
+  return ["chat", "+conversation-info", `--group=${safe(conversationId, "conversationId")}`, "--format", "json"];
+}
+
 /** `dws event +listen-im` 的一行扁平 NDJSON → 5.1 事件行。 */
 export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | "mentionsSelf">, selfIds: readonly string[], peers: PeerBook): MapResult {
   const nonMessage = nonMessageReason(event);
@@ -177,7 +200,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   let label: string;
   let replyTarget: ReplyTarget | null = null;
   if (subscription.chat === "group") {
-    label = str(event.conversation_title) || str(event.conversation_name) || `群聊 …${conversationId.slice(-6)}`;
+    label = str(event.conversation_title) || str(event.conversation_name) || `${GROUP_FALLBACK_PREFIX}${conversationId.slice(-6)}`;
     replyTarget = { chat: "group", conversationId };
   } else if (!isSelf) {
     if (senderId !== "") {

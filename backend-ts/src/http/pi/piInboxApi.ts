@@ -32,6 +32,8 @@ import {
 } from "../../db/repositories/inbox/inboxTypes.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
+import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
+import { openChatItems } from "../../pi/inbox/replyClose.ts";
 import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
 import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
 import {
@@ -271,9 +273,10 @@ async function appendChitchatRule(context: PiInboxApiContext, request: Request):
 
 function chatView(context: PiInboxApiContext, chat: InboxChatSummary): JsonObject {
   const counterpart = chat.chat_type === "direct" ? latestCounterpartSenderKey(context.database, chat.id) : "";
-  const personTier = counterpart ? findInboxPerson(context.database, chat.source, counterpart)?.tier_override ?? "" : "";
+  const person = counterpart ? findInboxPerson(context.database, chat.source, counterpart) : null;
   const resolved = resolveInboxTier({
-    chatType: chat.chat_type, chatOverride: chat.tier_override, personOverride: personTier,
+    chatType: chat.chat_type, chatOverride: chat.tier_override, personOverride: person?.tier_override ?? "",
+    systemAccount: isSystemAccountChat(chat.chat_type, chat.label, person?.display_name),
     pluginDefaults: context.inboxDefaultTiers?.(chat.source)
   });
   return {
@@ -289,6 +292,8 @@ function chatView(context: PiInboxApiContext, chat: InboxChatSummary): JsonObjec
     state: chat.state,
     manual_queued: Boolean(chat.manual_queued),
     pending_count: chat.pending_count,
+    // 真正要你处理的事（待办、还没开始的工程活），列表角标只数这个（personal-agent-experience 10.3）
+    open_items: openChatItems(context.database, chat.id).length,
     last_message: chat.last_message ? { ...chat.last_message, content: preview(chat.last_message.content) } : null,
     pending_since: chat.pending_since,
     last_event_at: chat.last_event_at,

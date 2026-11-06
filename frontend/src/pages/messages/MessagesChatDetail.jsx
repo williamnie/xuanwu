@@ -1,20 +1,23 @@
 import { ArrowLeft, ListFilter } from 'lucide-react';
 import {
-  TIER_OPTIONS, buildTimeline, chatTitle, chatTypeLabel, conclusionView, decisionActions, detailFacts, formatFactTime,
-  formatMessageTime, projectOptions, senderLabel, sourceLabel, stateView, tierHint, tierLabel, triageProgress,
+  TIER_HINTS, TIER_OPTIONS, buildTimeline, chatTitle, chatTypeLabel, conclusionView, decisionActions, detailFacts, formatFactTime,
+  formatMessageTime, senderLabel, sourceLabel, stateView, tierHint, tierLabel, triageProgress,
 } from './messagesModel.js';
 import { outcomeMap, outcomeText } from './messagesPiModel.js';
 import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
 import { useChatCircle } from './useChatCircle.js';
+import { selectProjects, useDataStore } from '../../store/dataStore';
 
-// TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · 档位 · 项目）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
+// TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · Pi 对这个会话的态度）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
 // + 右侧"Pi 认识的"（personal-agent-experience 5.4）→ "告诉 Pi" → 底部"立即分拣"。
 // 本页不放主色实底按钮（spec 0.3）：所有操作 secondary。
 export function MessagesChatDetail({
-  autoEnabled = false, busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction, onProjectChange,
-  onTierChange, onTriageNow, projects,
+  autoEnabled = false, busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction,
+  onTierChange, onTriageNow,
 }) {
   const chat = detail.chat;
+  const projects = useDataStore(selectProjects);
+  const projectName = id => projects.find(project => project.id === id)?.name || id;
   const { circle, reload } = useChatCircle(chat.id, detail.decisions);
   const outcomes = outcomeMap(circle);
   const timeline = buildTimeline(detail.messages, detail.decisions);
@@ -34,9 +37,10 @@ export function MessagesChatDetail({
           </span>
           <h3>{chatTitle(chat)}</h3>
         </div>
+        {/* 会话不绑定项目：一个会话可以聊好几个项目，项目跟着每件事走（personal-agent-experience 10.3）。 */}
         <div className="messages-detail-controls">
           <label className="messages-filter">
-            <span className="ds-mono-label">TIER</span>
+            <span className="ds-mono-label">Pi 对这个会话</span>
             <select
               aria-describedby={`messages-tier-hint-${chat.id}`}
               className="form-control"
@@ -48,20 +52,7 @@ export function MessagesChatDetail({
                 <option key={value} value={value}>{value ? label : `${label}（${tierLabel(chat.tier)}）`}</option>
               ))}
             </select>
-            <small id={`messages-tier-hint-${chat.id}`}>{tierHint(chat.tier)}</small>
-          </label>
-          <label className="messages-filter">
-            <span className="ds-mono-label">PROJECT</span>
-            <select
-              className="form-control"
-              disabled={busy === 'project'}
-              onChange={event => onProjectChange(event.target.value)}
-              value={chat.project_binding === 'user_bound' ? chat.project_id : ''}
-            >
-              {projectOptions(projects, chat.project_binding === 'user_bound' ? chat.project_id : '').map(([value, label]) => (
-                <option key={value || 'none'} value={value}>{label}</option>
-              ))}
-            </select>
+            <small id={`messages-tier-hint-${chat.id}`}>{TIER_HINTS[chat.tier?.effective] || ''} · {tierHint(chat.tier)}</small>
           </label>
         </div>
       </header>
@@ -100,7 +91,7 @@ export function MessagesChatDetail({
           {timeline.length === 0 ? <p className="messages-list-empty">这个会话还没有消息</p> : null}
           {timeline.map(item => (item.kind === 'message'
             ? <MessageRow key={item.key} message={item.message} people={detail.people} />
-            : <DecisionRow busy={busy} decision={item.decision} key={item.key} onAction={onDecisionAction} outcome={outcomes.get(item.decision.id)} />))}
+            : <DecisionRow busy={busy} decision={item.decision} key={item.key} onAction={onDecisionAction} outcome={outcomes.get(item.decision.id)} projectName={projectName} />))}
         </div>
         <PiKnowsPanel circle={circle} />
       </div>
@@ -135,12 +126,13 @@ const REASON_TEXT = new Map(Object.entries({
   invalid_output: '模型输出无法解析', not_covered: '模型未给出这条消息的结论',
 }));
 
-export function DecisionRow({ busy = '', decision, localized = false, onAction, outcome = null }) {
+export function DecisionRow({ busy = '', decision, localized = false, onAction, outcome = null, projectName = id => id }) {
   const view = conclusionView(decision.conclusion);
   const reason = decision.purpose || REASON_TEXT.get(decision.reason) || decision.reason || view.text;
   return (
     <div className="messages-decision" data-conclusion={decision.conclusion}>
       <span className="messages-pill" data-tone={view.tone}>{localized ? view.text : view.label}</span>
+      {decision.project_id ? <span className="messages-decision-project" title="Pi 按内容判断这件事属于哪个项目">{projectName(decision.project_id)}</span> : null}
       <span className="messages-decision-reason">{reason}{outcomeText(outcome, decision.conclusion) ? <span className="messages-decision-outcome"> · {outcomeText(outcome, decision.conclusion)}</span> : null}</span>
       {localized && decision.created_at ? <time dateTime={decision.created_at}>{formatFactTime(decision.created_at)}</time> : null}
       <span className="messages-decision-actions">

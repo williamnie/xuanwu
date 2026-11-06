@@ -43,15 +43,14 @@
     "pages/ProjectHoldNotice.css",
     "pages/WorkBoard.css",
     "pages/WorkDetail.css",
-    "pages/command-center/ActiveWorkSection.css",
     "pages/command-center/AttentionSection.css",
     "pages/command-center/DeliveryEffectivenessSection.css",
-    "pages/command-center/RecentDeliveriesSection.css",
     "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
     "pages/messages/Messages.css",
     "pages/source-plugins/SourcePlugins.css",
     "pages/command-center/InboxItemCard.css",
+    "pages/command-center/HomeProgress.css",
     "pages/autonomy/AutonomyRules.css",
     "pages/triage-debug/TriageDebug.css",
     "pages/runs/Runs.css",
@@ -87,6 +86,30 @@
     "pages/command-center/OnboardingSupervisorConnection.css"
   ],
   "panelPadding": [
+    {
+      "file": "pages/command-center/HomeProgress.css",
+      "selector": ".home-progress-head",
+      "property": "padding",
+      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
+    },
+    {
+      "file": "pages/command-center/HomeProgress.css",
+      "selector": ".home-progress-row",
+      "property": "padding",
+      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
+    },
+    {
+      "file": "pages/command-center/HomeProgress.css",
+      "selector": ".home-progress-empty",
+      "property": "padding",
+      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
+    },
+    {
+      "file": "pages/command-center/HomeProgress.css",
+      "selector": ".home-progress-line",
+      "property": "padding",
+      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
+    },
     {
       "file": "GeekWorkbench.css",
       "selector": ".sidebar-brand-row",
@@ -382,12 +405,6 @@
       "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
     },
     {
-      "file": "pages/Dashboard.css",
-      "selector": ".dashboard-hud-card",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
       "file": "pages/Handoffs.css",
       "selector": ".handoff-page",
       "property": "padding",
@@ -466,24 +483,6 @@
       "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
     },
     {
-      "file": "pages/command-center/ActiveWorkSection.css",
-      "selector": ".active-work-section.e2b-terminal-window .active-work-header",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
-      "file": "pages/command-center/ActiveWorkSection.css",
-      "selector": ".active-work-section.e2b-terminal-window .active-work-list",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
-      "file": "pages/command-center/ActiveWorkSection.css",
-      "selector": ".active-work-card",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
       "file": "pages/command-center/AttentionSection.css",
       "selector": ".attention-section.e2b-terminal-window .attention-section-header",
       "property": "padding",
@@ -492,18 +491,6 @@
     {
       "file": "pages/command-center/AttentionSection.css",
       "selector": ".approval-detail",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
-      "file": "pages/command-center/RecentDeliveriesSection.css",
-      "selector": ".recent-deliveries-section.e2b-terminal-window > .recent-deliveries-header",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
-      "file": "pages/command-center/RecentDeliveriesSection.css",
-      "selector": ".recent-delivery-card",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
     },
@@ -709,6 +696,20 @@
     }
   ],
   "microSpacing": [
+    {
+      "file": "pages/messages/Messages.css",
+      "selector": ".messages-views",
+      "property": "gap",
+      "context": "compact-list",
+      "reason": "Spec 4.0.1: compact tab row of the message list (需要你 / 全部 / 系统通知)."
+    },
+    {
+      "file": "pages/messages/Messages.css",
+      "selector": ".messages-decision-project",
+      "property": "padding",
+      "reason": "Spec 4.0.1: 2px inset of this badge / status label / chip.",
+      "context": "badge-inset"
+    },
     {
       "file": "components/AppSidebar.css",
       "selector": ".nav-badge",
@@ -1011,13 +1012,6 @@
       "reason": "Spec 4.0.1 / approved micro-spacing correction: vertical inline-code inset."
     },
     {
-      "file": "pages/Dashboard.css",
-      "selector": ".dashboard-env-tag",
-      "property": "padding",
-      "reason": "Spec 4.0.1: 2px inset of this badge / status label / chip.",
-      "context": "badge-inset"
-    },
-    {
       "file": "pages/Handoffs.css",
       "selector": ".handoff-status",
       "property": "padding",
@@ -1144,13 +1138,6 @@
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
-      "file": "pages/command-center/ActiveWorkSection.css",
-      "selector": ".active-work-state > div",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
       "file": "pages/command-center/AttentionSection.css",
       "selector": ".approval-detail-grid strong",
       "property": "margin-top",
@@ -1163,20 +1150,6 @@
       "property": "gap",
       "context": "compact-list",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between compact menu / list items."
-    },
-    {
-      "file": "pages/command-center/RecentDeliveriesSection.css",
-      "selector": ".recent-delivery-summary",
-      "property": "margin",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/command-center/RecentDeliveriesSection.css",
-      "selector": ".recent-deliveries-state > div",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
       "file": "pages/runs/Runs.css",

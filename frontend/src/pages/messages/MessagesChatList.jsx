@@ -1,10 +1,10 @@
 import { Inbox, RefreshCw } from 'lucide-react';
 import {
-  TIER_LABELS, chatBadge, chatPreview, chatTitle, chatTypeLabel, formatMessageTime, sourceLabel, stateView,
+  CHAT_VIEWS, chatBadge, chatPreview, chatTitle, chatTypeLabel, formatMessageTime, sourceLabel, stateView,
 } from './messagesModel.js';
 
-// TD-5 2.1 / 2.2：左栏。筛选（来源 · 档位 · 有待处理）+ 会话列表项（spec 5.4）。
-export function MessagesChatList({ chats, filters, loading, onFiltersChange, onRefresh, onSelect, selectedId, sources, totalCount }) {
+// 左栏（personal-agent-experience 10.3）：页签 需要你 · 全部 · 系统通知 + 会话列表项（spec 5.4）。
+export function MessagesChatList({ chats, counts = {}, filters, loading, onFiltersChange, onRefresh, onSelect, selectedId, totalCount }) {
   return (
     <div className="messages-list">
       <header className="messages-list-header">
@@ -16,9 +16,10 @@ export function MessagesChatList({ chats, filters, loading, onFiltersChange, onR
           <RefreshCw className={loading ? 'spin-animation' : ''} size={14} />
         </button>
       </header>
-      <MessagesFilters filters={filters} onChange={onFiltersChange} sources={sources} />
+      <MessagesViews counts={counts} filters={filters} onChange={onFiltersChange} />
+      {filters?.view === 'system' && chats.length ? <p className="messages-list-note">钉钉电话、AI听记助手这类系统号默认不看。不是系统号？点进去把"Pi 对这个会话"改成"帮你盯着"。</p> : null}
       {chats.length === 0 ? (
-        <p className="messages-list-empty">{totalCount > 0 ? '没有符合筛选的会话' : '还没有会话'}</p>
+        <p className="messages-list-empty">{totalCount === 0 ? '还没有会话' : filters?.view === 'needs' ? '没有要你处理的会话' : '这里还没有会话'}</p>
       ) : (
         <ul aria-label="会话" className="messages-chat-items">
           {chats.map(chat => (
@@ -32,28 +33,16 @@ export function MessagesChatList({ chats, filters, loading, onFiltersChange, onR
   );
 }
 
-export function MessagesFilters({ filters, onChange, sources }) {
-  const update = (key, value) => onChange({ ...filters, [key]: value });
+export function MessagesViews({ counts = {}, filters, onChange }) {
+  const current = filters?.view || 'all';
   return (
-    <div className="messages-filters" role="group" aria-label="筛选">
-      <label className="messages-filter">
-        <span className="ds-mono-label">SOURCE</span>
-        <select className="form-control" onChange={event => update('source', event.target.value)} value={filters.source}>
-          <option value="">全部来源</option>
-          {sources.map(source => <option key={source} value={source}>{sourceLabel(source)}</option>)}
-        </select>
-      </label>
-      <label className="messages-filter">
-        <span className="ds-mono-label">TIER</span>
-        <select className="form-control" onChange={event => update('tier', event.target.value)} value={filters.tier}>
-          <option value="">全部档位</option>
-          {Object.entries(TIER_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </label>
-      <label className="messages-filter-check">
-        <input checked={filters.pendingOnly} onChange={event => update('pendingOnly', event.target.checked)} type="checkbox" />
-        <span>有待处理</span>
-      </label>
+    <div className="messages-views" role="tablist" aria-label="会话分组">
+      {CHAT_VIEWS.map(([value, label]) => (
+        <button aria-selected={current === value} className={`messages-view${current === value ? ' active' : ''}`} key={value}
+          onClick={() => onChange({ ...filters, view: value })} role="tab" type="button">
+          {label}{value !== 'all' && counts[value] ? <small>{counts[value]}</small> : null}
+        </button>
+      ))}
     </div>
   );
 }
@@ -75,7 +64,7 @@ export function MessagesChatItem({ active, chat, onSelect }) {
       </span>
       <span className="messages-chat-item-meta">
         <span>{sourceLabel(chat.source)}</span>
-        <span className="messages-chat-item-badge" data-tone={badge.tone}>{badge.text}</span>
+        {badge.text ? <span className="messages-chat-item-badge" data-tone={badge.tone}>{badge.text}</span> : null}
         <time dateTime={chat.last_message?.occurred_at || chat.last_event_at || undefined}>
           {formatMessageTime(chat.last_message?.occurred_at || chat.last_event_at)}
         </time>

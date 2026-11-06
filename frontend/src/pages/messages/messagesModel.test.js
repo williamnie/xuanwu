@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildTimeline, chatBadge, chatPreview, chatUpdateFromEvent, conclusionView, decisionActions, detailFacts, filterChats,
-  hasActiveFilters, paneMode, projectOptions, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
+  chatCounts, isSystemChat, paneMode, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
   triageProgress, triageResultText,
 } from './messagesModel.js';
 
@@ -32,18 +32,20 @@ test('selection: desktop picks the first chat, narrow never auto-opens detail, s
   assert.equal(resolveSelection({ chats: [], selectedId: 0, narrow: false }), 0);
 });
 
-test('filters: source, effective tier and pending-only combine', () => {
+test('tabs: needs-you counts real open items, system accounts live in their own tab', () => {
   assert.deepEqual(sourceOptions(CHATS), ['alpha', 'beta']);
-  assert.deepEqual(filterChats(CHATS, { source: 'alpha', tier: '', pendingOnly: false }).map(chat => chat.id), [1, 3]);
-  assert.deepEqual(filterChats(CHATS, { source: '', tier: 'context_only', pendingOnly: false }).map(chat => chat.id), [2]);
-  assert.deepEqual(filterChats(CHATS, { source: 'alpha', tier: 'triage', pendingOnly: true }).map(chat => chat.id), [1]);
-  assert.equal(hasActiveFilters({ source: '', tier: '', pendingOnly: false }), false);
-  assert.equal(hasActiveFilters({ source: '', tier: '', pendingOnly: true }), true);
+  const chats = [{ ...CHATS[0], open_items: 2 }, CHATS[1], { ...CHATS[2], tier: tier('excluded', 'system_account') }];
+  assert.deepEqual(filterChats(chats, { view: 'needs' }).map(chat => chat.id), [1]);
+  assert.deepEqual(filterChats(chats, { view: 'all' }).map(chat => chat.id), [1, 2]);
+  assert.deepEqual(filterChats(chats, { view: 'system' }).map(chat => chat.id), [3]);
+  assert.deepEqual(chatCounts(chats), { needs: 1, all: 2, system: 1 });
+  assert.equal(isSystemChat(chats[2]), true);
 });
 
-test('list item: pending count wins over tier label; preview names the sender', () => {
-  assert.deepEqual(chatBadge(CHATS[0]), { text: '2 待处理', tone: 'warning' });
-  assert.deepEqual(chatBadge(CHATS[1]), { text: 'CONTEXT', tone: 'muted' });
+test('list item: open items win over the attitude label; untriaged counts are not a badge; preview names the sender', () => {
+  assert.deepEqual(chatBadge({ ...CHATS[0], open_items: 3 }), { text: '3 件', tone: 'warning' });
+  assert.deepEqual(chatBadge(CHATS[0]), { text: '', tone: 'muted' });
+  assert.deepEqual(chatBadge(CHATS[1]), { text: '只当背景', tone: 'muted' });
   assert.equal(chatPreview(CHATS[0]), '甲：明天 开会吗');
   assert.equal(chatPreview(CHATS[1]), '还没有消息');
   assert.equal(chatPreview(CHATS[2]), '我：收到');
@@ -98,8 +100,7 @@ test('tier change to triage offers "triage recent 20"; triage results read in Ch
   assert.equal(triageResultText({ result: 'nothing_pending' }), '没有待分拣的消息');
 });
 
-test('project options keep an unknown bound project selectable; replaceChat keeps order', () => {
-  assert.deepEqual(projectOptions([{ id: 'p1', name: 'One' }], 'gone'), [['', '不绑定项目'], ['p1', 'One'], ['gone', 'gone']]);
+test('replaceChat keeps order', () => {
   assert.deepEqual(replaceChat(CHATS, { ...CHATS[1], label: 'x' }).map(chat => chat.label), ['甲', 'x', '']);
 });
 

@@ -7,7 +7,7 @@
  * "subscription already exists"、重复推送）。所以收到 SIGTERM / stdin 关闭时，关掉每个 dws 的 stdin、
  * 发 SIGTERM，等它们都退出了自己再退。任何一个 dws 意外退出，就整体退出，交给宿主退避重启。
  */
-import { listenSubscriptions, mapEvent, PeerBook, settingList, type Subscription } from "./map.ts";
+import { GROUP_FALLBACK_PREFIX, groupInfoArgs, groupTitleFromInfo, listenSubscriptions, mapEvent, PeerBook, settingList, type Subscription } from "./map.ts";
 
 function fail(message: string): never {
   process.stderr.write(`dingtalk: ${message}\n`);
@@ -26,6 +26,27 @@ if (selfId === "") process.stderr.write("dingtalk: DWS_SELF_ID 未设置，本�
 const selfIds = selfId === "" ? [] : [selfId];
 const peers = new PeerBook();
 
+// 事件里常常不带群名：每个群第一次出现时用 dws 查一次，查到后后续消息用真名（personal-agent-experience 10.3）。
+// 查询不阻塞事件输出；失败的群不再重试，免得每条消息都起一次 dws。
+const groupTitles = new Map<string, string>();
+function lookupGroupTitle(conversationId: string): void {
+  if (groupTitles.has(conversationId)) return;
+  groupTitles.set(conversationId, "");
+  let args: string[];
+  try { args = groupInfoArgs(conversationId); } catch { return; }
+  void (async () => {
+    try {
+      const proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      const timer = setTimeout(() => proc.kill(), 15_000);
+      const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+      clearTimeout(timer);
+      if (code === 0) groupTitles.set(conversationId, groupTitleFromInfo(JSON.parse(stdout)));
+    } catch {
+      // 查不到就继续用占位名
+    }
+  })();
+}
+
 let shuttingDown = false;
 const children = subscriptions.map((subscription) =>
   // 不加 -f：+listen-im 默认就是扁平 NDJSON。stdin 保持打开，dws 把 stdin EOF 当成退出信号。
@@ -42,7 +63,15 @@ function handleLine(line: string, subscription: Subscription): void {
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
   const result = mapEvent(parsed as Record<string, unknown>, subscription, selfIds, peers);
-  if (result.kind === "event") process.stdout.write(`${JSON.stringify(result.line)}\n`);
+  if (result.kind === "event") {
+    const chat = result.line.chat;
+    if (chat.type === "group" && chat.label.startsWith(GROUP_FALLBACK_PREFIX)) {
+      const title = groupTitles.get(chat.key);
+      if (title) chat.label = title;
+      else lookupGroupTitle(chat.key);
+    }
+    process.stdout.write(`${JSON.stringify(result.line)}\n`);
+  }
   else if (result.reason === "missing_conversation_id" || result.reason === "missing_sender" || result.reason === "invalid_time") {
     process.stderr.write(`dingtalk: 丢弃一条消息（${result.reason}）\n`);
   }
