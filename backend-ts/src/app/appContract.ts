@@ -184,7 +184,12 @@ export type AppSayRequest = Static<typeof AppSayRequestSchema>;
 export type AppMeta = Static<typeof AppMetaSchema>;
 
 /** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
+export const AppPushTokenSchema = Type.Object({ token: Type.Union([Type.String({minLength: 1, maxLength: 4096, pattern: "^[A-Za-z0-9_:.-]+$"}), Type.Null()]) }, {$id: "app.push_token.v1", additionalProperties: false});
+export const AppPresenceSchema = Type.Object({ online: Type.Boolean() }, {$id: "app.presence.v1", additionalProperties: false});
+
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
+  "app.push_token.v1": AppPushTokenSchema,
+  "app.presence.v1": AppPresenceSchema,
   "app.run_timeline.v1": AppRunTimelineSchema,
   "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,

@@ -492,3 +492,16 @@ class AppMeta {
   /// App 只说 app.v1；hub 不支持时提示升级 hub。
   bool get compatible => supportedContracts.contains(appContract);
 }
+
+class PushTokenRequest {
+  const PushTokenRequest(this.token);
+  final String? token;
+  factory PushTokenRequest.fromJson(Json json) => PushTokenRequest(json['token'] as String?);
+  Json toJson() => {'token': token};
+}
+class PresenceRequest {
+  const PresenceRequest(this.online);
+  final bool online;
+  factory PresenceRequest.fromJson(Json json) => PresenceRequest(json['online']! as bool);
+  Json toJson() => {'online': online};
+}

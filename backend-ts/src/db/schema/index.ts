@@ -1,3 +1,4 @@
+import { appPushMigration } from "./114_app_push.ts";
 import { appRunsMigration } from "./113_app_runs.ts";
 import { appDevicesMigration } from "./112_app_devices.ts";
 import { guardianInboxActiveIndexMigration } from "./094_guardian_inbox_active_index.ts";
@@ -230,4 +231,5 @@ export const migrations = [
   piBriefReadMigration,
   appDevicesMigration,
   appRunsMigration,
+  appPushMigration,
 ];

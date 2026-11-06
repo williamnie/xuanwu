@@ -20,7 +20,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const ConversationScreen()),
+      GoRoute(path: '/', builder: (context, state) => ConversationScreen(targetCardId: state.uri.queryParameters['card'])),
       GoRoute(path: '/pair', builder: (context, state) => const PairPage()),
       GoRoute(path: '/me', builder: (context, state) => const MePage()),
       GoRoute(path: '/run/:id', builder: (context, state) => RunPage(runId: state.pathParameters['id']!)),

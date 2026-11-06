@@ -1,3 +1,4 @@
+import { appIsOnline } from "../app/appPresence.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { createHash } from "node:crypto";
 import { createExternalLink } from "../db/repositories/externalLinks.ts";
@@ -127,13 +128,14 @@ function routeOneLocked(db: RunnerDatabase, input: ReturnType<typeof normalizeIn
   // 本人作息由 ownerNotificationHold 按消息类型及开关统一决定，项目静默仍独立保留。
   const quietUntil = quietResumeAt(db, input.projectID, input.now);
   const ownerHold = ownerNotificationHold(db, { ...route, kind: input.kind, severity: input.severity, now: input.now });
-  const decision = channelFiltered
+  const appCovered = subjects.length > 0 && appIsOnline(db, input.now.getTime());
+  const decision = appCovered || channelFiltered
     ? "suppress"
     : ownerHold ? "aggregate" : bypassOwnerPolicy(input.kind, input.severity) ? "send_now" : notificationDecision(input, preference.effective.mode, quietUntil);
   const intent = createPiNotificationIntent(db, {
     conversation_id: input.conversationID,
     decision,
-    error: channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason || "",
+    error: appCovered ? "app_online" : channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason || "",
     flush_after_at: decision === "aggregate" ? ownerHold ? ownerHold.until : quietUntil : "",
     idempotency_key: key,
     issue_id: input.issueID,

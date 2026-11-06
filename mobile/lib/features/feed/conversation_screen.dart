@@ -11,7 +11,8 @@ import 'card_view.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
-  const ConversationScreen({super.key});
+  const ConversationScreen({super.key, this.targetCardId});
+  final String? targetCardId;
 
   @override
   ConsumerState<ConversationScreen> createState() => _ConversationScreenState();
@@ -32,8 +33,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final p = context.xw;
     final state = ref.watch(feedControllerProvider);
     final controller = ref.read(feedControllerProvider.notifier);
-    final waiting = state.filter == FeedFilter.waiting;
-    final allVisible = state.visible;
+    final target = widget.targetCardId;
+    final targeted = target != null && state.items.any((i) => i is CardItem && i.card.id == target);
+    final waiting = !targeted && state.filter == FeedFilter.waiting;
+    final allVisible = targeted ? state.items.where((i) => i is CardItem && i.card.id == target).toList() : state.visible;
     final index = allVisible.isEmpty ? 0 : _queueIndex % allVisible.length;
     final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]] : allVisible;
 
@@ -80,6 +83,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 ),
               ]),
               const SizedBox(height: 12),
+              if (target != null) TextButton(onPressed: () => context.go('/'), child: Text(targeted ? '查看全部对话' : '这件事已处理，查看全部对话', style: xwText(XwText.sub, color: p.tx))),
               XwFilterBar(selected: state.filter, status: state.status, onChanged: (filter) { setState(() => _queueIndex = 0); controller.setFilter(filter); }),
             ]),
           ),

@@ -33,6 +33,20 @@ Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
 }
 
 void main() {
+  testWidgets('notification target opens only its card after loading', (tester) async {
+    final page = _fixture();
+    final cards = page.items.whereType<CardItem>().toList();
+    tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [feedRepositoryProvider.overrideWithValue(DemoFeedRepository(page: page))],
+      child: MaterialApp(theme: buildXwTheme(Brightness.dark), home: ConversationScreen(targetCardId: cards.last.card.id)),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text(cards.last.card.headline), findsOneWidget);
+    expect(find.text(cards.first.card.headline), findsNothing);
+    expect(find.text('查看全部对话'), findsOneWidget);
+  });
   for (final kind in ['decision', 'risk_acceptance']) {
     testWidgets('$kind rejection collects written feedback, never Inbox reasons', (tester) async {
       final fixtures = (jsonDecode(File('contract/fixtures/review_cards.json').readAsStringSync()) as List).cast<Map<String, Object?>>();

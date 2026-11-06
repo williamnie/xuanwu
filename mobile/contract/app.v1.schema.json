@@ -2,6 +2,42 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.push_token.v1": {
+      "$id": "app.push_token.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "maxLength": 4096,
+              "pattern": "^[A-Za-z0-9_:.-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "app.presence.v1": {
+      "$id": "app.presence.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "online"
+      ],
+      "properties": {
+        "online": {
+          "type": "boolean"
+        }
+      }
+    },
     "app.run_timeline.v1": {
       "$id": "app.run_timeline.v1",
       "additionalProperties": false,

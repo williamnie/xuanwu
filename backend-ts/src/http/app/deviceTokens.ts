@@ -5,7 +5,7 @@ import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 
 const PREFIX = "xw_device_";
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+export const hashDeviceToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export function deviceToken(request: Request): string | null {
   const value = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
@@ -13,14 +13,14 @@ export function deviceToken(request: Request): string | null {
 }
 
 export function validDeviceToken(db: RunnerDatabase, token: string): boolean {
-  return !!db.sqlite.query("select id from app_devices where token_hash=? and revoked_at=''").get(hash(token));
+  return !!db.sqlite.query("select id from app_devices where token_hash=? and revoked_at=''").get(hashDeviceToken(token));
 }
 
 export function createDeviceToken(db: RunnerDatabase, name: string) {
   const token = `${PREFIX}${randomBytes(32).toString("base64url")}`;
   const device = { id: randomUUID(), name, created_at: new Date().toISOString(), revoked_at: "" };
   db.sqlite.run("insert into app_devices(id,name,token_hash,created_at) values(?,?,?,?)",
-    [device.id, device.name, hash(token), device.created_at]);
+    [device.id, device.name, hashDeviceToken(token), device.created_at]);
   return { device, token };
 }
 
@@ -45,7 +45,7 @@ export function registerDeviceTokenRoutes(router: Router, db: RunnerDatabase): v
   router.delete("/api/auth/devices/:id", request => {
     requireAutonomyUser(request);
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
-    const result = db.sqlite.run("update app_devices set revoked_at=? where id=? and revoked_at=''", [new Date().toISOString(), id]);
+    const result = db.sqlite.run("update app_devices set revoked_at=?,push_token='',online_until=0 where id=? and revoked_at=''", [new Date().toISOString(), id]);
     if (result.changes === 0) throw new HttpError(404, "active device not found");
     return noStore({ ok: true });
   });

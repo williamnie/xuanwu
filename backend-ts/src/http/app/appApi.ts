@@ -1,3 +1,6 @@
+import { registerAppPushRoutes } from "./appPushApi.ts";
+import { startAppPush } from "../../app/appPush.ts";
+import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { planMobileMessage } from "../../app/appPlans.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
@@ -27,6 +30,8 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const bus = active.bus ?? new EventBus();
   const runtime = { ...active, bus };
   registerAppRunRoutes(router,runtime);
+  registerAppPushRoutes(router, active.database);
+  startAppPush(active.database, bus);
   router.get("/api/app/feed", () => json(projectAppFeed(active.database, active.now?.()).page, { headers: { "cache-control": "no-store" } }));
   router.get("/api/app/events", request => appEvents(runtime, request));
   router.post("/api/app/cards/:id/decision", async request => {
@@ -82,6 +87,7 @@ function appEvents(context: AppContext & { bus: EventBus }, request: Request): R
     try {
       const token = deviceToken(request);
       if (token && !validDeviceToken(context.database, token)) { output.abort(); return; }
+      markAppPresence(context.database, request, true);
       const page = projectAppFeed(context.database, context.now?.()).page;
       const current = new Map(page.items.map(item => [item.id, item]));
       for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });

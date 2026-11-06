@@ -229,3 +229,34 @@ Android 33 模拟器安装签名 release APK，连接 `/tmp/xuanwu-mobile-m2/` �
 
 M2 显示收尾：剥离 shell 包装和 RUNNER_OUTCOME 展示标记（保留原日志），未知/零耗时不显示；
 终态隐藏停止按钮，发送弹层使用 scrim 令牌。新增终态夜/晨 golden；Flutter 40 项、相关后端 13 项测试通过。
+
+## M3-A 推送
+
+Android 构建从 `XUANWU_GOOGLE_SERVICES`（默认 `~/.xuanwu/android/google-services.json`）直接读取 Firebase Android 配置，
+不复制到源代码目录。只使用 Firebase Core / Messaging，无 Analytics / Crashlytics。hub 设置
+`XUANWU_FCM_SERVICE_ACCOUNT_FILE=/绝对路径/fcm-service-account.json` 后启用 HTTP v1 推送；私钥只在换取 OAuth token 时读取，
+不会写日志或复制。不要将上述配置或密钥提交到 Git。Google 配置与服务账号必须属于同一个 Firebase 项目。
+
+- `/api/app/push-token` 的 `{token: string | null}` 只接受当前设备 bearer；null 注销。设备吊销同时清除 token。
+  FCM 明确返回 UNREGISTERED / INVALID_ARGUMENT 时清理对应 token；OAuth 缓存提前一分钟刷新。
+- `/api/app/presence` 的 `{online: boolean}`、SSE 与 30 秒前台心跳维护 90 秒在线租约。
+  App 切后台关闭订阅并发离线心跳；异常杀进程最迟 90 秒过期。在线时不推系统通知，并抑制同事项的 IM 通知与待决汇总。
+- 每张新 `decide`（包括从 running 转回 decide）触发；同一 decide 的正文更新不重复触发。
+  首张立即推，60 秒内新增的同会话卡在窗口末合并，Android 使用同一 tag 替换通知。
+  未处理的静默期卡持久化等待；群聊源事件 `hints.mentions_self=true` 绕过作息，但不绕过合并或前台抑制。
+  每 5 秒补查一次投影，事件到达时即时查；普通事后汇报不推。不使用飞书 daily_limit。
+- notification 固定为「玄武 / 有 N 件等你」，data 只有 card_id 和 count；会话 collapse/tag 为摘要值。
+  审计在 `app_push_audit`，仅卡片 id、设备 id、结果码及时间；网络结果不明不自动重发。
+  明确暂时不可用/授权错误隔一分钟重试；多设备成功记录防止重复发送。
+- 初次申请通知权限，被拒后在「我 → 开启通知」重试或打开系统设置。点通知定位到该卡；卡已处理时显示说明及全部对话。
+  前台仅 SSE。断开时注销 hub token 和 FCM token；离线无法完成注销时仍应在桌面吊销设备。
+
+Firebase Messaging 固定在 16.x 的 FCM token API 系列；17.x 改为 FID 注册接口，不在此合同中混用。
+
+M3-A 验收：Android 33 Google APIs 模拟器，签名 release，隔离 hub 3198。
+后台实际收到 FCM「有 1 件等你」，杀掉后台进程后点通知冷启动直达该卡；通知权限由系统弹窗授予。
+截图与不含 token 的审计在 `/tmp/xuanwu-mobile-m3/`。载荷字段白名单与 JWT 签名/缓存由独立测试验证。
+「我」增加推送权限说明和开启入口（设计稿 13 的连接信息下方，夜/晨 golden）；没有添加规则编辑或其它设置页。
+后台再次收到「有 2 件等你」并直接定位新卡；随后吊销设备再造卡，token 已清空，发送审计保持两条，无新通知。
+验证：Flutter analyze、44 项 Flutter 测试（含夜/晨 golden）、834 项后端 app/http/contact/notifications 测试通过；
+补充推送持久化收件人去重后 37 项 app/app-http 测试复验通过。令牌测试通过，tsc 仍为既有 177 项错误。

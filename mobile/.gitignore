@@ -54,3 +54,8 @@ app.*.map.json
 **/key.properties
 
 /android/.kotlin/
+
+**/google-services.json
+**/GoogleService-Info.plist
+
+/android/build/

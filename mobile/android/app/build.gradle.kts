@@ -2,8 +2,17 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    id("com.google.gms.google-services")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// External config is consumed in place; never copy Firebase credentials into source control.
+val firebaseConfig = file(System.getenv("XUANWU_GOOGLE_SERVICES") ?: "${System.getProperty("user.home")}/.xuanwu/android/google-services.json")
+gradle.projectsEvaluated {
+    tasks.withType<com.google.gms.googleservices.GoogleServicesTask>().configureEach {
+        googleServicesJsonFiles.set(listOf(firebaseConfig))
+    }
 }
 
 val signingFile = file(System.getenv("XUANWU_ANDROID_SIGNING") ?: "${System.getProperty("user.home")}/.xuanwu/android/signing.properties")

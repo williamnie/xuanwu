@@ -71,7 +71,7 @@ class FeedController extends Notifier<FeedState> {
     _subscription = null;
     unawaited(old?.cancel());
     ref.onDispose(() { _generation++; unawaited(_subscription?.cancel()); });
-    unawaited(_start(repo, generation));
+    if (ref.watch(appForegroundProvider)) unawaited(_start(repo, generation));
     return const FeedState();
   }
 

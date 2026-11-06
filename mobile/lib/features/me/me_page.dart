@@ -1,3 +1,4 @@
+import '../../state/push_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,6 +46,12 @@ class MePage extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
             Text('想改什么，回到对话里跟玄武说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            const SizedBox(height: XwSpace.gutter),
+            XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('要你定的提醒', style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+              Text(ref.watch(pushControllerProvider), style: xwText(XwText.sub, color: p.tx2)),
+              TextButton(onPressed: () => ref.read(pushControllerProvider.notifier).enable(), child: Text('开启通知', style: xwText(XwText.sub, color: p.tx))),
+            ])),
             const Spacer(),
             if (!demoMode)
               SizedBox(

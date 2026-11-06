@@ -1,3 +1,7 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'dart:async';
+import '../contract/app_contract.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/feed_repository.dart';
@@ -26,9 +30,24 @@ class HubConnectionNotifier extends Notifier<HubConnection?> {
     }
     await ref.read(pairingStoreProvider).save(connection);
     state = connection;
+    if (Firebase.apps.isNotEmpty) {
+      try { await FirebaseMessaging.instance.requestPermission(); } catch (_) {}
+    }
   }
 
   Future<void> disconnect() async {
+    final connection = state;
+    if (connection != null) {
+      final client = HubClient(connection);
+      try {
+        await client.postJson('/api/app/push-token', const PushTokenRequest(null).toJson()).timeout(const Duration(seconds: 3));
+        await client.postJson('/api/app/presence', const PresenceRequest(false).toJson()).timeout(const Duration(seconds: 3));
+      } catch (_) { /* Server revocation also clears tokens; offline unpair stops local delivery below. */ }
+      finally { client.close(); }
+    }
+    if (Firebase.apps.isNotEmpty) {
+      try { await FirebaseMessaging.instance.deleteToken().timeout(const Duration(seconds: 3)); } catch (_) {}
+    }
     await ref.read(pairingStoreProvider).clear();
     state = null;
   }
@@ -36,7 +55,15 @@ class HubConnectionNotifier extends Notifier<HubConnection?> {
 
 final hubConnectionProvider = NotifierProvider<HubConnectionNotifier, HubConnection?>(HubConnectionNotifier.new);
 
+class AppForeground extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void set(bool value) => state = value;
+}
+final appForegroundProvider = NotifierProvider<AppForeground, bool>(AppForeground.new);
+
 final feedRepositoryProvider = Provider<FeedRepository>((ref) {
+  ref.watch(appForegroundProvider);
   if (demoMode) return DemoFeedRepository();
   final connection = ref.watch(hubConnectionProvider);
   if (connection == null) throw StateError('not paired');

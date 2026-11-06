@@ -15,6 +15,7 @@ import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
+import 'package:xuanwu_mobile/features/me/me_page.dart';
 import 'package:xuanwu_mobile/features/run/run_page.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/data/run_repository.dart';
@@ -91,6 +92,13 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final name = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('13 notification permission ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: buildXwTheme(brightness), home: const MePage())));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MePage), matchesGoldenFile('goldens/13-me-$name.png'));
+    }, skip: cjk == null);
     testWidgets('15 run and 16 run conversation ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
       addTearDown(tester.view.reset);

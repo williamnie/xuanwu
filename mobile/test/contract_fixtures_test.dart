@@ -10,6 +10,11 @@ import 'package:xuanwu_mobile/contract/run_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('push registration and presence round-trip', () {
+    for (final value in (fixture('push_requests.json')! as List).cast<Json>()) {
+      expect(value.containsKey('token') ? PushTokenRequest.fromJson(value).toJson() : PresenceRequest.fromJson(value).toJson(), value);
+    }
+  });
   test('run contract round-trips and events update existing entries', () {
     final json = fixture('run_timeline.json')! as Json;
     var run = RunTimeline.fromJson(json);

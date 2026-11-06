@@ -1,3 +1,4 @@
+import 'state/push_state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,9 +8,10 @@ import 'data/pairing.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final pushAvailable = await initializePush();
   final connection = demoMode ? null : await PairingStore().read();
   runApp(ProviderScope(
-    overrides: [initialConnectionProvider.overrideWithValue(connection)],
+    overrides: [pushAvailableProvider.overrideWithValue(pushAvailable), initialConnectionProvider.overrideWithValue(connection)],
     child: const XuanwuApp(),
   ));
 }
