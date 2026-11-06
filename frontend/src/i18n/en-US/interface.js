@@ -18,7 +18,7 @@ export default Object.freeze({
   'inbox.details': 'Show details',
   'inbox.sourceFacts': 'View source facts',
   'inbox.sent': 'Notification sent; you can also respond here.',
-  'inbox.title': "Needs your attention",
+  'inbox.title': "Needs your call",
   'inbox.total': "{count} items",
   'inbox.partialTotal': "{count} items loaded",
   'inbox.partial': "Sources unavailable: {sources}. Retry to load the complete list.",

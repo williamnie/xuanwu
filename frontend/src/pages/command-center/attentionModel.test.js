@@ -30,13 +30,14 @@ test('Attention commands carry a human allow gate, revision, audit identifiers, 
   assert.equal(attentionActionPayload(ITEM, 'snooze', input).snoozed_until, '2026-07-17T09:00:00.000Z');
 });
 
-test('Dashboard separates E1 inbox commands from automatic operations without duplicate user counts', () => {
+test('inbox commands stay on the home page and automatic operations live on Analytics', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
   const page = read('./AttentionSection.jsx');
   const inbox = read('./TaskRequestsSection.jsx');
   const commands = read('./useAttentionActions.js');
   const refresh = read('./useInbox.js');
   const dashboard = read('../Dashboard.jsx');
+  const analytics = read('../Analytics.jsx');
   const api = read('../../api/commandCenter.js');
   assert.match(page, /sections: \['attention'\]/);
   const operations = page.slice(0, page.indexOf('export function AttentionCard'));
@@ -78,7 +79,7 @@ test('Dashboard separates E1 inbox commands from automatic operations without du
   assert.match(api, /\/api\/command-center\/inbox/);
   assert.match(api, /\/api\/command-center\/attention\/\$\{encodeURIComponent\(id\)\}\/actions/);
   assert.doesNotMatch(api, /\/api\/pi\/approval-requests/);
-  assert.match(dashboard, /<AttentionSection \/>/);
-  assert.match(dashboard, /inboxSummary\?\.total/);
+  assert.match(analytics, /<AttentionSection \/>/);
+  assert.doesNotMatch(dashboard, /AttentionSection/);
   assert.doesNotMatch(dashboard, /counts\.needs_user|counts\.failed/);
 });

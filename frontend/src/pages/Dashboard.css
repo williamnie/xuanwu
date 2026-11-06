@@ -1,128 +1,13 @@
 .dashboard-page { display: flex; flex-direction: column; min-width: 0; gap: var(--space-5); }
-.dashboard-intro { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-6) 0 0; }
+.dashboard-intro { display: flex; align-items: flex-end; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4); padding: var(--space-6) 0 0; }
 .dashboard-intro-titlegroup { display: flex; flex-direction: column; gap: var(--space-0-5); }
-.dashboard-eyebrow-row { align-items: center; display: flex; gap: var(--space-2); }
-.dashboard-eyebrow { color: var(--text-muted); font-size: var(--text-2xs); font-weight: 800; }
-.dashboard-env-tag { background: var(--success-bg); border: 1px solid color-mix(in srgb, var(--success) 28%, transparent); color: var(--success); font-size: var(--text-2xs); font-weight: 700; padding: var(--space-0-5) var(--space-1-5); border-radius: var(--radius-xs); }
 .dashboard-intro h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -.02em; margin: var(--space-1) 0 var(--space-0-5); color: var(--text-primary); }
-.dashboard-subline { color: var(--text-muted); font-size: var(--text-2xs); letter-spacing: .08em; margin: 0; text-transform: uppercase; }
-
-/* E2B HUD 数据监测条 (HUD Telemetry Strip) */
-.dashboard-hud-strip {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-2-5);
-  margin: 0;
-  padding: 0;
-}
-
-.dashboard-hud-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-xs);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-2-5) var(--space-3-5);
-  position: relative;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.dashboard-hud-card:hover {
-  border-color: var(--border-color-hover);
-  background: var(--bg-card-hover);
-}
-
-.dashboard-hud-header {
-  align-items: center;
-  display: flex;
-  justify-content: space-between;
-}
-
-.dashboard-hud-label {
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-  font-weight: 750;
-}
-
-.dashboard-hud-status {
-  border-radius: 50%;
-  height: 6px;
-  width: 6px;
-}
-
-.dashboard-hud-status.status-amber {
-  background: var(--warning);
-  box-shadow: none;
-}
-
-.dashboard-hud-status.status-accent {
-  background: var(--info);
-  box-shadow: none;
-}
-
-.dashboard-hud-status.status-success {
-  background: var(--success);
-  box-shadow: none;
-}
-
-.dashboard-hud-status.status-muted {
-  background: var(--text-faint);
-}
-
-.dashboard-hud-value {
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-3xl);
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.1;
-}
-
-.dashboard-hud-unit {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  margin-left: var(--space-1);
-}
-
-.dashboard-hud-bar {
-  background: var(--control-bg);
-  border-radius: var(--radius-xs);
-  height: 2px;
-  margin-top: var(--space-1);
-  overflow: hidden;
-  position: relative;
-  width: 100%;
-}
-
-.dashboard-hud-progress {
-  border-radius: var(--radius-xs);
-  height: 100%;
-  transition: none;
-}
-
-.dashboard-hud-card.hud-warning .dashboard-hud-progress { background: var(--warning); width: 75%; }
-.dashboard-hud-card.hud-accent .dashboard-hud-progress { background: var(--info); width: 60%; }
-.dashboard-hud-card.hud-success .dashboard-hud-progress { background: var(--success); width: 90%; }
-.dashboard-hud-card.hud-neutral .dashboard-hud-progress { background: var(--border-color-hover); width: 45%; }
-.dashboard-hud-card.hud-muted .dashboard-hud-progress { background: var(--border-color-hover); width: 15%; }
-.dashboard-work-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6); border-top: 1px solid var(--border-color); padding-top: var(--space-6); }
 .dashboard-connection-error { align-items: center; display: flex; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--error); color: var(--error); }
 .dashboard-connection-error > div { flex: 1; }
 .dashboard-connection-error strong { font-size: var(--text-base); }
 .dashboard-connection-error p { font-size: var(--text-md); margin: var(--space-1) 0 0; }
-.dashboard-page .attention-section-kicker, .dashboard-page .active-work-kicker, .dashboard-page .recent-deliveries-kicker { color: var(--text-muted); font-size: var(--text-2xs); font-weight: 800; letter-spacing: .12em; }
-.dashboard-page .attention-state, .dashboard-page .active-work-state, .dashboard-page .recent-deliveries-state { background: transparent; border-style: solid; border-color: var(--border-light); }
-@media (max-width: 980px) {
-  .dashboard-work-grid { grid-template-columns: minmax(0, 1fr); }
-  .dashboard-hud-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
 @media (max-width: 760px) {
   .dashboard-intro { align-items: flex-start; flex-direction: column; padding-top: var(--space-4); }
-  .dashboard-hud-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-connection-error { flex-wrap: wrap; }
 }
-@media (max-width: 480px) {
-  .dashboard-hud-strip { grid-template-columns: 1fr; }
-}
+.dashboard-column { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-5); margin: 0 auto; max-width: var(--content-max-width); min-width: 0; width: 100%; }

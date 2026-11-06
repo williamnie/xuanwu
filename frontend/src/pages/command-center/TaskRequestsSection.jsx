@@ -46,7 +46,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron
 
   return <section className="task-requests e2b-terminal-window" aria-busy={state.loading || state.loadingMore}>
     <header className="task-requests-header e2b-window-header">
-      <div className="e2b-window-title"><span className="e2b-window-tag">01 INBOX</span><h2>{t('inbox.title')}</h2></div>
+      <div className="e2b-window-title"><h2>{t('inbox.title')}</h2></div>
       <div className="e2b-window-meta">
         <span className="e2b-meta-code font-mono">{state.total === null ? '—' : t(state.complete && !state.error ? 'inbox.total' : 'inbox.partialTotal', { count: state.total })}</span>
         <button aria-label={t('inbox.refresh')} className="task-requests-refresh" disabled={state.loading} onClick={refresh} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
@@ -57,7 +57,7 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron
     <InboxDigestLine needsYou={state.total} refreshKey={state.items} />
     <div className="brief-card-slot"><BriefCard /></div>
     {state.loading && cards.length === 0 ? <div className="task-requests-state"><RefreshCw className="is-spinning" size={14} />{t('inbox.loading')}</div> : null}
-    {inboxIsEmpty(state) ? <div className="task-requests-empty"><CheckCircle2 size={34} /><p>{t('inbox.empty')}</p><button className="btn btn-secondary" onClick={() => onCreate()} type="button">{t('board.newWork')}</button></div> : null}
+    {inboxIsEmpty(state) ? <div className="task-requests-empty"><CheckCircle2 size={14} /><p>{t('inbox.empty')}</p></div> : null}
     {cards.length > 0 ? <ul className="task-requests-list">
       {cards.map(card => <li key={card.key}>
         {card.kind === 'review' ? <div className="task-request-review">

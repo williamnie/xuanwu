@@ -9,7 +9,6 @@ import {
 
 const HANDOFF_ID = 'xw:handoff:derived:697%40abc123';
 const WORK_ID = 'xw:work:issues:697';
-const styles = readFileSync(new URL('./RecentDeliveriesSection.css', import.meta.url), 'utf8');
 
 test('Recent Deliveries presents every Handoff mode with its authoritative refs', () => {
   const modes = [
@@ -57,30 +56,10 @@ test('open actions accept only the returned matching Handoff link and HTTP(S) UR
   })).externalHref, '');
 });
 
-test('Dashboard trusts the aggregate Handoff status without per-card hydration or a write path', () => {
-  const page = readFileSync(new URL('./RecentDeliveriesSection.jsx', import.meta.url), 'utf8');
-  const dashboard = readFileSync(new URL('../Dashboard.jsx', import.meta.url), 'utf8');
-  assert.match(page, /sections: \['recent_deliveries'\]/);
-  assert.doesNotMatch(page, /handoffsApi\.getHandoff\(item\.id\)/);
-  assert.match(page, /event\.type !== 'handoff\.notification'/);
-  assert.match(page, /REFRESH_INTERVAL_MS = 30_000/);
-  assert.match(page, /navigator\.clipboard\.writeText/);
-  assert.doesNotMatch(page, /history\?\.replaceState/);
-  assert.match(page, /navigateTo\?\.\(route\.page, route\.workId \|\| item\.work_id, '', route\.handoffId\)/);
-  assert.doesNotMatch(page, /createHandoff|updateHandoff|controlWork|controlRun/);
-  assert.match(dashboard, /<RecentDeliveriesSection limit=\{5\} navigateTo=\{navigateTo\} projects=\{projects\} \/>/);
-  assert.doesNotMatch(page, /source of truth|最终删除门禁/);
-});
-
-test('Recent Deliveries keeps expanded cards inside a keyboard-scrollable region', () => {
-  const page = readFileSync(new URL('./RecentDeliveriesSection.jsx', import.meta.url), 'utf8');
-  const listRule = styles.match(/\.recent-deliveries-list\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(page, /aria-label="最近交付列表"/);
-  assert.match(page, /role="region"/);
-  assert.match(page, /tabIndex=\{0\}/);
-  assert.match(listRule, /max-height:\s*min\(68vh, 640px\)/);
-  assert.match(listRule, /overflow-y:\s*auto/);
-  assert.match(listRule, /overscroll-behavior:\s*contain/);
+test('home shows recent deliveries as one line of links into the delivery detail', () => {
+  const page = readFileSync(new URL('./HomeProgress.jsx', import.meta.url), 'utf8');
+  assert.match(page, /navigateTo\(item\.route\.page, item\.route\.workId \|\| item\.workId, '', item\.route\.handoffId\)/);
+  assert.doesNotMatch(page, /handoffsApi|createHandoff|updateHandoff/);
 });
 
 function item(overrides = {}) {

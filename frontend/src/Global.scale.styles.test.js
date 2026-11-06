@@ -111,7 +111,6 @@ test('repeated cards and expanded panels use secondary actions within their inte
     'pages/sessions/ApprovalDialog.css': '.approval-btn.secondary',
     'pages/sessions/SessionCommandPanel.css': '.session-command-actions .session-command-execute',
     'pages/command-center/AttentionSection.css': '.approval-decision-target>footer button.approve',
-    'pages/command-center/ActiveWorkSection.css': '.active-work-confirm .confirm',
     'pages/Settings.css': '.settings-advanced-sections .btn-primary',
   };
   for (const [file, selector] of Object.entries(secondaryTargets)) {

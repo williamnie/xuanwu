@@ -10,9 +10,8 @@ const projectsSource = [
   './projects/useProjectsActions.js',
 ].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const runsSource = readFileSync(new URL('./Runs.jsx', import.meta.url), 'utf8');
-const activeWorkSource = readFileSync(new URL('./command-center/ActiveWorkSection.jsx', import.meta.url), 'utf8');
+const homeProgressSource = readFileSync(new URL('./command-center/HomeProgress.jsx', import.meta.url), 'utf8');
 const attentionSource = readFileSync(new URL('./command-center/AttentionSection.jsx', import.meta.url), 'utf8');
-const recentDeliveriesSource = readFileSync(new URL('./command-center/RecentDeliveriesSection.jsx', import.meta.url), 'utf8');
 const usageSource = readFileSync(new URL('../components/CodexUsagePanel.jsx', import.meta.url), 'utf8');
 
 test('sessions page initial store refresh does not fetch global issue list or capabilities', () => {
@@ -48,11 +47,10 @@ test('Runs coalesces lifecycle refreshes, aborts stale reads, and loads detail o
 });
 
 test('Dashboard trusts bounded summaries instead of hydrating every card detail', () => {
-  assert.doesNotMatch(activeWorkSource, /hydrateRunDetails/);
-  assert.doesNotMatch(recentDeliveriesSource, /hydrateDeliveryStatuses|handoffsApi\.getHandoff/);
-  assert.match(recentDeliveriesSource, /const RECENT_DELIVERY_LIMIT = 5/);
-  assert.match(recentDeliveriesSource, /useEffect\(\(\) => \{\s*load\(\)/);
-  assert.doesNotMatch(recentDeliveriesSource, /setVisible|加载最近交付/);
+  // 首页进展只发一个有界的 summary 请求（active_work + recent_deliveries + system_health），不逐条补详情。
+  assert.doesNotMatch(homeProgressSource, /hydrateRunDetails|hydrateDeliveryStatuses|handoffsApi\.getHandoff|runsApi\.getRun/);
+  assert.match(homeProgressSource, /getSummary\(\s*\{ limit: 5, sections: \['active_work', 'recent_deliveries', 'system_health'\] \}/);
+  assert.match(homeProgressSource, /useEffect\(\(\) => \{\s*load\(\)/);
   assert.match(usageSource, /getProviderUsage\(\{ compact: true, refresh: true \}\)/);
   assert.match(usageSource, /Promise\.all\(/);
   assert.match(usageSource, /useEffect/);
@@ -60,7 +58,7 @@ test('Dashboard trusts bounded summaries instead of hydrating every card detail'
 });
 
 test('Dashboard request cleanup releases the active request before aborting it', () => {
-  for (const source of [activeWorkSource, attentionSource, recentDeliveriesSource]) {
+  for (const source of [homeProgressSource, attentionSource]) {
     assert.match(
       source,
       /const activeRequest = requestRef\.current;\s*requestRef\.current = null;\s*activeRequest\?\.controller\.abort\(\);/,

@@ -71,7 +71,9 @@ test('product navigation has one ordered Xuanwu identity and centralized labels'
   const automationsSource = readFileSync(new URL('./Automations.jsx', import.meta.url), 'utf8');
   const analyticsSource = readFileSync(new URL('./Analytics.jsx', import.meta.url), 'utf8');
 
-  assert.match(dashboardSource, /01 COMMAND_CENTER/);
+  // 待我处理不再挂工程控制台的页码标签，只显示日期（personal-agent-experience 10.1）。
+  assert.doesNotMatch(dashboardSource, /COMMAND_CENTER/);
+  assert.match(dashboardSource, /todayLine\(\)/);
   assert.match(workBoardSource, /02 WORK_LEDGER/);
   assert.match(runSidebarSource, />执行记录</);
   assert.doesNotMatch(runSidebarSource, /RUN_INSPECTOR|TELEMETRY: RUNTIME/);

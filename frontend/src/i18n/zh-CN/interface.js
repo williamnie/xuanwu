@@ -18,7 +18,7 @@ export default Object.freeze({
   'inbox.details': '查看详情',
   'inbox.sourceFacts': '查看来源事实',
   'inbox.sent': '已推送通知，也可在这里处理。',
-  'inbox.title': "待你处理",
+  'inbox.title': "要你拍板",
   'inbox.total': "共 {count} 项",
   'inbox.partialTotal': "已读取 {count} 项",
   'inbox.partial': "部分来源暂未读取：{sources}。请重试，当前列表不完整。",

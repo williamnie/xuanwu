@@ -95,22 +95,13 @@ test('pause uses controllable Run detail while stop uses audited Work revision',
   });
 });
 
-test('Dashboard reads aggregate facts and writes only through Work and Run controls', () => {
+test('home progress reads the aggregate summary and leaves run controls to the Runs page', () => {
   const apiSource = readFileSync(new URL('../../api/commandCenter.js', import.meta.url), 'utf8');
-  const clientSource = readFileSync(new URL('../../api/work.js', import.meta.url), 'utf8');
-  const pageSource = readFileSync(new URL('./ActiveWorkSection.jsx', import.meta.url), 'utf8');
+  const pageSource = readFileSync(new URL('./HomeProgress.jsx', import.meta.url), 'utf8');
   assert.match(apiSource, /\/api\/command-center\/summary/);
-  assert.match(pageSource, /sections: \['active_work'\]/);
-  assert.match(pageSource, /navigateTo\?\.\('tasks', item\.id, '', '', item\.latest_run\?\.id \? \{ runId: item\.latest_run\.id \} : \{\}\)/);
-  assert.doesNotMatch(pageSource, /navigateTo\?\.\('runs'/);
-  assert.doesNotMatch(pageSource, /source of truth|最终删除门禁/);
-  assert.match(pageSource, /runsApi\.getRun/);
-  assert.match(pageSource, /runsApi\.controlRun/);
-  assert.match(pageSource, /freshness\?\.is_stale/);
-  assert.match(pageSource, /item\.readiness\?\.current_stage/);
-  assert.match(pageSource, /item\.readiness\?\.missing_evidence/);
-  assert.match(clientSource, /\/api\/works\/\$\{encodeURIComponent\(id\)\}\/actions\/\$\{action\}/);
-  assert.doesNotMatch(pageSource, /updateIssue|cancelIssue|interruptSession/);
+  assert.match(pageSource, /sections: \['active_work', 'recent_deliveries', 'system_health'\]/);
+  assert.match(pageSource, /navigateTo\('runs', null, row\.runId\)/);
+  assert.doesNotMatch(pageSource, /runsApi|workApi|controlRun|controlWork|updateIssue|cancelIssue|interruptSession/);
 });
 
 function work(overrides = {}) {
