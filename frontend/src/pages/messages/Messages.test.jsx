@@ -150,3 +150,12 @@ test('stylesheet collapses to one column at 760px', () => {
   expect(narrow).toContain('.messages-page { grid-template-columns: minmax(0, 1fr);');
   expect(css).toContain('grid-template-columns: var(--sidebar-width) minmax(0, 1fr);');
 });
+
+test('message attachments show names: images load on click, files download', () => {
+  const html = renderToStaticMarkup(<MessageRow message={{ ...DETAIL.messages[0], attachments: [
+    { index: 0, kind: 'image', name: '图片 1', ref: '5:0', cached: false },
+    { index: 1, kind: 'file', name: '排期.xlsx', ref: '5:1', cached: false },
+  ] }} people={DETAIL.people} />);
+  for (const text of ['图片 1', '点开加载', '排期.xlsx', '下载']) expect(html).toContain(text);
+  expect(html).not.toContain('<img');
+});

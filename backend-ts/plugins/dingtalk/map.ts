@@ -40,6 +40,7 @@ export type EventLine = {
   reply_target: ReplyTarget | Json | null;
   hints: Json;
   url: null;
+  attachments?: Attachment[];
 };
 
 /** 一个 `dws event +listen-im` 进程：参数、收到的消息属于哪种会话、是否就是 @我 的订阅。 */
@@ -153,6 +154,70 @@ function messageText(content: string, event: Json): { text: string; quoted: bool
   return { text, quoted: hasQuote, forwarded: forwards.length };
 }
 
+/** 消息正文里的媒体占位 → 附件元数据（personal-agent-experience 10.4）。下载时 media.ts 按消息 id 让 dws 取。 */
+export type Attachment = { kind: "image" | "video" | "audio" | "file" | "other"; name: string; ref: string };
+
+const MEDIA_KINDS: Array<[RegExp, Attachment["kind"]]> = [
+  [/^图片/, "image"], [/^(视频|短视频)/, "video"], [/^语音/, "audio"], [/^文件/, "file"], [/^表情/, "other"]
+];
+const MEDIA_PLACEHOLDER = /\[([^\[\]\n]{1,16})\](?:\(([^)\s]*)\))?(?:[ \t]*([^\s\[\]]{1,120}\.[A-Za-z0-9]{1,8}))?/g;
+
+export function extractAttachments(content: string, messageId: string, conversationId: string): Attachment[] {
+  const attachments: Attachment[] = [];
+  // 引用里的图片属于被引用的那条消息，按这条消息的 id 取不到，不算。
+  const own = content.split(/\s*>\s*引用/)[0] ?? "";
+  for (const match of own.matchAll(MEDIA_PLACEHOLDER)) {
+    const label = match[1] ?? "";
+    const kind = MEDIA_KINDS.find(([pattern]) => pattern.test(label))?.[1];
+    if (!kind || kind === "other") continue;
+    const params = new URLSearchParams((match[2] ?? "").replace(/,/g, "&"));
+    const mediaId = params.get("mediaId") ?? "";
+    const name = params.get("fileName") ?? params.get("name") ?? match[3] ?? "";
+    const ref = JSON.stringify({ message_id: messageId, conversation_id: conversationId, ...(mediaId ? { media_id: mediaId } : {}), index: attachments.length });
+    attachments.push({ kind, name: name.slice(0, 200), ref });
+    if (attachments.length >= 10) break;
+  }
+  return attachments;
+}
+
+/** dws 在媒体消息正文后附的下载提示（"注意：如需下载使用dws chat message download-media命令下载"）对人和模型都没用。 */
+export function cleanDownloadHints(text: string): string {
+  return text.replace(/\s*注意：如需下载使用\s*dws[^\n]*命令下载/g, "");
+}
+
+/** media 命令的输入：附件 ref（extractAttachments 生成）+ 宿主给的输出目录（绝对路径）。 */
+export type MediaRequest = { messageId: string; conversationId: string; mediaId: string; outDir: string };
+
+export function parseMediaRequest(line: string): MediaRequest {
+  const parsed = obj(JSON.parse(line));
+  const ref = obj(typeof parsed.ref === "string" ? JSON.parse(parsed.ref) : parsed.ref);
+  const outDir = str(parsed.out_dir);
+  if (!outDir.startsWith("/")) throw new Error("out_dir must be an absolute path");
+  return {
+    messageId: safe(str(ref.message_id), "message_id"),
+    conversationId: str(ref.conversation_id) === "" ? "" : safe(str(ref.conversation_id), "conversation_id"),
+    mediaId: mediaIdValue(str(ref.media_id)),
+    outDir
+  };
+}
+
+/** 钉钉 mediaId 形如 "@lQLP…" 或 "$iwEc…"；只允许这些字符，参数里一律用 --flag=value。 */
+function mediaIdValue(value: string): string {
+  if (value === "") return "";
+  if (value.length > 512 || !/^[@$A-Za-z0-9][A-Za-z0-9_:+=/.$@-]*$/.test(value)) throw new Error("invalid media_id");
+  return value;
+}
+
+/** 依次尝试的 dws 参数：先按消息取全部附件，有 mediaId 时再直接取那一个。 */
+export function mediaArgs(request: MediaRequest): string[][] {
+  const attempts = [["chat", "+messages-mget", `--msg-ids=${request.messageId}`, "--download-resources", `--output-dir=${request.outDir}`, "--format", "json"]];
+  if (request.mediaId !== "" && request.conversationId !== "") {
+    attempts.push(["chat", "+messages-resource-download", "--type", "mediaId", `--resource-id=${request.mediaId}`,
+      `--message-id=${request.messageId}`, `--open-conversation-id=${request.conversationId}`, `--output=${request.outDir}/`]);
+  }
+  return attempts;
+}
+
 /** 事件里没带群名时的占位名（"群聊 …末 6 位"）；带这个前缀的会话名由 run.ts 用 dws 查一次群名替换。 */
 export const GROUP_FALLBACK_PREFIX = "群聊 …";
 
@@ -216,7 +281,8 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
     label = peer?.name ?? "";
   }
 
-  const body = messageText(cleanMediaPlaceholders(content), event);
+  const body = messageText(cleanDownloadHints(cleanMediaPlaceholders(content)), event);
+  const attachments = extractAttachments(content, id, conversationId);
   const hints: Json = { mentions_self: subscription.mentionsSelf };
   if (body.quoted) hints.quoted = true;
   if (body.forwarded > 0) hints.forwarded_count = body.forwarded;
@@ -233,7 +299,8 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
       text: body.text,
       reply_target: replyTarget,
       hints,
-      url: null
+      url: null,
+      ...(attachments.length ? { attachments } : {})
     }
   };
 }
@@ -321,7 +388,8 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
     const senderId = str(item.senderId) || (typeof who === "object" && who !== null ? str(obj(who).openDingtalkId) : "");
     const senderKey = senderId || (senderName === "" ? "" : `name:${senderName}`);
     if (senderKey === "" || SYSTEM_SENDER_NAMES.has(senderName)) continue;
-    let body = cleanMediaPlaceholders(text);
+    let body = cleanDownloadHints(cleanMediaPlaceholders(text));
+    const attachments = extractAttachments(text, id, request.chat.key);
     const quoted = obj(item.quotedMessage);
     const hints: Json = {};
     if (str(quoted.text) !== "") {
@@ -339,7 +407,8 @@ export function mapHistory(output: unknown, request: HistoryRequest, selfIds: re
       text: body,
       reply_target: target,
       hints,
-      url: null
+      url: null,
+      ...(attachments.length ? { attachments } : {})
     });
   }
   return lines;

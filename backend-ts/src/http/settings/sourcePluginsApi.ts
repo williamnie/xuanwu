@@ -14,6 +14,7 @@
  * 响应里永远不出现 secret 的值或引用，只有 `secrets.<KEY>.configured`。
  * 写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403。审计由 PluginRegistry 写 `pi_action_events`。
  */
+import { registerInboxAttachmentRoutes } from "../pi/inboxAttachmentsApi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { SourcePluginRecord } from "../../db/repositories/sourcePlugins.ts";
 import type { CatalogPlugin } from "../../integrations/sourcePlugins/pluginCatalog.ts";
@@ -39,6 +40,11 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
   let secrets: SecretService | undefined;
   const active = { ...context, secrets: context.secrets ?? (() => (secrets ??= createDatabaseSecretService(context.database))) };
   router.get("/api/source-plugins", () => json(listView(active.runtime)));
+  // 消息附件由来源插件取（personal-agent-experience 10.4），和插件接口一起注册。
+  registerInboxAttachmentRoutes(router, {
+    database: context.database, stateDir: context.runtime.stateDir,
+    fetch: (source, ref, outDir) => context.runtime.media(source, ref, outDir)
+  });
   router.get("/api/source-plugins/:id/checks", async (request) => json(await active.runtime.checks(requireKnown(active.runtime, request))));
   router.post("/api/source-plugins/:id/install", (request) => install(active, request));
   router.post("/api/source-plugins/:id/enable", (request) => setEnabled(active, request, true));

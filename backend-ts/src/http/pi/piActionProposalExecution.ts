@@ -1,3 +1,4 @@
+import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
 import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
@@ -156,7 +157,7 @@ function executablePayload(
   action: ActionProposalAction
 ): JsonObject {
   const payload = { ...action.payload };
-  if (action.type === "issue.create") return issueCreatePayload(proposal, action, payload);
+  if (action.type === "issue.create") return withIssueAttachmentList(db, issueCreatePayload(proposal, action, payload), [...action.evidence_refs, ...proposal.evidence_refs]);
   if (action.type === "message.reply_draft" || action.type === "message.reply_send") {
     return replyPayload(db, proposal, action, payload);
   }

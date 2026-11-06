@@ -6,6 +6,7 @@ import {
 import { outcomeMap, outcomeText } from './messagesPiModel.js';
 import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
 import { useChatCircle } from './useChatCircle.js';
+import MessageAttachments from './MessageAttachments.jsx';
 import { selectProjects, useDataStore } from '../../store/dataStore';
 
 // TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · Pi 对这个会话的态度）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
@@ -117,6 +118,7 @@ export function MessageRow({ message, people }) {
         <time dateTime={message.occurred_at || undefined}>{formatMessageTime(message.occurred_at)}</time>
       </header>
       <p>{message.content}</p>
+      <MessageAttachments attachments={message.attachments} />
     </article>
   );
 }

@@ -8,6 +8,7 @@
  * 断档（TD-2 7.4）：stream 且 catch_up ≠ cursor 时，进程退出开区间、重新起进程闭区间；
  *   catch_up = history 时闭区间后延迟 catchUpDelayMs（等插件连上）再补拉。
  */
+import { MEDIA_TIMEOUT_DEFAULT_MS, runMedia, type MediaResult } from "./pluginMedia.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { resolveSourceRuntime, type SourceRuntimeSettings } from "../../pi/intake/connectorManifestV1Source.ts";
 import type { PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
@@ -324,17 +325,24 @@ export class PluginSupervisor {
     } catch { /* 实例可能已被卸载 */ }
   }
 
-  private actionCommand(kind: "history" | "send"): ActionCommand {
+  /** 按附件 ref 取文件（personal-agent-experience 10.4）。 */
+  media(ref: string, outDir: string): Promise<MediaResult> {
+    let spec: ActionCommand;
+    try { spec = this.actionCommand("media"); } catch (error) { return Promise.resolve({ ok: false, error: errorText(error) }); }
+    return runMedia(this.options.host, spec, ref, outDir);
+  }
+
+  private actionCommand(kind: "history" | "send" | "media"): ActionCommand {
     const spec = this.options.plugin.manifest.source[kind];
     if (!spec) throw new Error(`plugin ${this.options.plugin.id} does not support ${kind}`);
     const record = this.options.registry.get(this.options.instanceId);
     if (!record) throw new Error(`plugin instance ${this.options.instanceId} is not installed`);
-    const override = kind === "history" ? this.options.historyTimeoutMs : this.options.sendTimeoutMs;
+    const override = kind === "history" ? this.options.historyTimeoutMs : kind === "send" ? this.options.sendTimeoutMs : undefined;
     return {
       cwd: this.options.plugin.dir,
       command: spec.command,
       env: this.buildEnv(record.settings, record.secret_refs, ""),
-      timeoutMs: override ?? spec.timeout_ms ?? (kind === "history" ? HISTORY_TIMEOUT_DEFAULT_MS : SEND_TIMEOUT_DEFAULT_MS)
+      timeoutMs: override ?? spec.timeout_ms ?? (kind === "history" ? HISTORY_TIMEOUT_DEFAULT_MS : kind === "send" ? SEND_TIMEOUT_DEFAULT_MS : MEDIA_TIMEOUT_DEFAULT_MS)
     };
   }
 

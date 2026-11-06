@@ -33,6 +33,7 @@
     "history": { "command": { "executable": "bun", "args": ["history.ts"] }, "timeout_ms": 30000 },
     "send": { "command": { "executable": "bun", "args": ["send.ts"] }, "timeout_ms": 30000,
               "idempotent": true },
+    "media": { "command": { "executable": "bun", "args": ["media.ts"] }, "timeout_ms": 120000 },
     "catch_up": "history"
   }
 }

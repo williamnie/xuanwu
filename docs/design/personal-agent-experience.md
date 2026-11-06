@@ -252,3 +252,12 @@ Pi 要说话得先有模型，这一步没法对话完成。一屏：
   - 系统号：单聊对方是钉钉电话、AI听记助手等时，档位解析为"不看"（`from: system_account`），用户在会话或人上设过的优先（`pi/inbox/systemAccounts.ts`）。
   - 插件没认出本人时，单聊的名字和回复目标会被写成本人：宿主校正本人后不再用这条消息的名字和回复目标。迁移 109 修正已有会话，并把系统号会话里还在排队分拣的消息改为背景。
   - 钉钉插件 0.5.0：事件没带群名时，每个群第一次出现用 `dws chat +conversation-info --group` 查一次群名，后续消息用真名。
+- **附件（10.4）**：
+  - 事件行新增可选 `attachments: [{kind, name, ref}]`：只有元数据，`ref` 是插件自己认得的取法。宿主存进 `external_events.attachments_json`。
+  - 钉钉插件把正文里的"[图片消息](mediaId=…)""[文件] 名字.xlsx""[视频]"等占位解析成附件，ref 记消息 id、会话 id 和 mediaId。引用里的图片不算这条消息的附件。正文里 dws 附的"如需下载使用…"提示去掉。
+  - 插件新增 `media` 命令（`source.media`）：stdin `{ref, out_dir}`，先 `dws chat +messages-mget --msg-ids --download-resources --output-dir`，取不到且有 mediaId 时再 `+messages-resource-download`；每个文件回一行 `{type:"file", path}`。宿主只认落在 out_dir 里的普通文件（`integrations/sourcePlugins/pluginMedia.ts`）。
+  - 中心缓存在 `<数据目录>/attachments/<事件 id>/<序号>/`，取到后记回 `local_ref`，同一个附件同时只取一次（`pi/inbox/attachments.ts`）。`GET /api/pi/inbox/attachments/<事件 id>:<序号>` 返回文件（`download=1` 时作为下载），带 sandbox CSP。
+  - 消息页每条消息下列附件：图片点开时才取并显示缩略图，其它点了下载。
+  - Pi 建 issue 时，如果来源消息有附件，描述末尾附"## 附件"清单，每行带 `xuanwu attachment get <事件 id>:<序号>`；图片、文件、语音默认勾选，视频不勾。issue 进入执行队列或开始执行后，中心每分钟把勾选的先取进缓存（`pi/inbox/attachmentPrefetch.ts`）。
+  - `xuanwu attachment get <ref> [--out 目录]` 从中心取文件，默认存进 `.xuanwu/attachments/`；运行它的机器不需要钉钉登录。
+  - 待实测：dws 下载目录的结构、文件消息正文里文件名的写法。

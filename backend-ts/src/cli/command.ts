@@ -1,3 +1,4 @@
+import { runAttachment } from "./attachment.ts";
 import { sanitizeError } from "./common.ts";
 import { runBackup } from "./backup.ts";
 import { runIssue } from "./issue.ts";
@@ -28,6 +29,7 @@ export async function runCli(
 async function dispatch(args: string[], env: EnvReader, fetcher: Fetcher): Promise<string> {
   const command = args[0]?.trim();
   if (!command) throw new Error("missing command");
+  if (command === "attachment") return await runAttachment(args.slice(1), env, fetcher);
   if (command === "backup") return await runBackup(args.slice(1), env);
   if (command === "issue") return await runIssue(args.slice(1), env, fetcher);
   if (command === "maintenance") return runMaintenance(args.slice(1));

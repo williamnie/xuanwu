@@ -4,6 +4,7 @@
  * host = node:<id> 的实例要等 NodePluginHost（TD-2 P6），此处跳过并记诊断。
  * 另负责 TD-2 第 6 节：history 读取入口，以及插件代发 outbox 的投递循环（结果未知绝不重发）。
  */
+import type { MediaResult } from "./pluginMedia.ts";
 import { join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { upsertPiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
@@ -145,6 +146,18 @@ export class SourcePluginRuntime {
       return { ok: false, error: `source plugin ${id} is not running`, stored: 0, pending: 0, duplicates: 0, excluded: 0, invalid: 0, errors: 0 };
     }
     return supervisor.history(request);
+  }
+
+  /** 数据目录（附件缓存放在 `<stateDir>/attachments/`）。 */
+  get stateDir(): string | undefined {
+    return this.options.stateDir;
+  }
+
+  /** 附件下载（personal-agent-experience 10.4）：插件没在运行或不支持时返回失败。 */
+  media(id: string, ref: string, outDir: string): Promise<MediaResult> {
+    const supervisor = this.supervisors.get(id);
+    if (!supervisor) return Promise.resolve({ ok: false, error: `source plugin ${id} is not running` });
+    return supervisor.media(ref, outDir);
   }
 
   /** 投递一轮代发 outbox。同一时间只跑一轮（认领 CAS 之外的进程内保护）。 */

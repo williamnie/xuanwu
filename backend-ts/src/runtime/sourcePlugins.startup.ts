@@ -1,3 +1,4 @@
+import { attachAttachmentPrefetch } from "../pi/inbox/attachmentPrefetch.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { EventBus } from "../events/bus.ts";
 import { publishInboxChatUpdated } from "../http/pi/piInboxApi.ts";
@@ -21,6 +22,8 @@ export function createSourcePluginRuntime(database: RunnerDatabase, stateDir: st
     supervisor: bus ? { onInboxChatChanged: (chatId) => publishInboxChatUpdated(bus, chatId, "message") } : undefined,
     resolveSecret: (ref) => secretService().resolve(ref)
   });
+  // issue 开工时把附件清单里勾选的先取进中心缓存（personal-agent-experience 10.4）。
+  attachAttachmentPrefetch({ database, stateDir, fetch: (source, ref, outDir) => runtime.media(source, ref, outDir) });
   return { runtime, secrets: secretService };
 }
 

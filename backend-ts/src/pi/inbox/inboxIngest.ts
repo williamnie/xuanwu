@@ -99,6 +99,8 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     actor: event.sender.name,
     content: event.text.trim() === "" ? "[空消息]" : event.text,
     trust_level: "untrusted",
+    // 附件只记元数据和插件的取法 ref，文件在用到时才取（personal-agent-experience 10.4）
+    attachments: (event.attachments ?? []).map((item) => ({ kind: item.kind, name: item.name, remote_ref: item.ref })),
     raw_json: event,
     normalized_message: {
       chat: event.chat,

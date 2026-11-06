@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { parseConnectorManifest } from "../../src/pi/intake/connectorManifest.ts";
 import { validateSourceEventLine } from "../../src/pi/inbox/sourceEvent.ts";
 import {
-  cleanMediaPlaceholders, dwsErrorSummary, groupInfoArgs, groupTitleFromInfo, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
+  cleanDownloadHints, cleanMediaPlaceholders, dwsErrorSummary, extractAttachments, groupInfoArgs, mediaArgs, parseMediaRequest, groupTitleFromInfo, historyArgs, listenSubscriptions, mapEvent, mapHistory, PeerBook, sendArgs, sendReceiptRef, settingList, toIso,
   type EventLine, type HistoryRequest, type MapResult
 } from "./map.ts";
 
@@ -251,5 +251,27 @@ describe("群名查询（personal-agent-experience 10.3）", () => {
     expect(groupTitleFromInfo(null)).toBe("");
     expect(groupInfoArgs("cid-abc==")).toEqual(["chat", "+conversation-info", "--group=cid-abc==", "--format", "json"]);
     expect(() => groupInfoArgs("a b")).toThrow();
+  });
+});
+
+describe("附件（personal-agent-experience 10.4）", () => {
+  test("media placeholders become attachments that remember the message; quoted media is not ours", () => {
+    const found = extractAttachments("[图片消息](mediaId=@lQLPabc) 看下 [文件] 排期.xlsx", "msg-1", "cid-1");
+    expect(found.map((item) => [item.kind, item.name])).toEqual([["image", ""], ["file", "排期.xlsx"]]);
+    expect(JSON.parse(found[0]!.ref)).toEqual({ message_id: "msg-1", conversation_id: "cid-1", media_id: "@lQLPabc", index: 0 });
+    expect(extractAttachments("好的 > 引用 琳：[图片消息](mediaId=$x)", "m", "c")).toEqual([]);
+    expect(extractAttachments("[分享] 链接", "m", "c")).toEqual([]);
+    expect(cleanDownloadHints("[图片消息] 注意：如需下载使用dws chat message download-media命令下载")).toBe("[图片消息]");
+  });
+
+  test("the media command downloads by message id first, then by media id", () => {
+    const ref = JSON.stringify({ message_id: "msg-1", conversation_id: "cid-1", media_id: "@lQLPabc", index: 0 });
+    const request = parseMediaRequest(JSON.stringify({ ref, out_dir: "/data/attachments/7/0" }));
+    const [first, second] = mediaArgs(request);
+    expect(first).toEqual(["chat", "+messages-mget", "--msg-ids=msg-1", "--download-resources", "--output-dir=/data/attachments/7/0", "--format", "json"]);
+    expect(second).toContain("--resource-id=@lQLPabc");
+    expect(mediaArgs({ ...request, mediaId: "" })).toHaveLength(1);
+    expect(() => parseMediaRequest(JSON.stringify({ ref, out_dir: "relative" }))).toThrow("absolute");
+    expect(() => parseMediaRequest(JSON.stringify({ ref: JSON.stringify({ message_id: "a b" }), out_dir: "/x" }))).toThrow();
   });
 });

@@ -19,7 +19,17 @@ export type SourceEventLine = {
   reply_target: Record<string, unknown> | null;
   hints: Record<string, unknown>;
   url: string | null;
+  /**
+   * 附件元数据（personal-agent-experience 10.4）：只记类型、名字和插件自己认得的取法 ref，不含文件内容。
+   * 取文件时宿主把 ref 原样交给插件的 media 命令。
+   */
+  attachments?: SourceAttachment[];
 };
+
+export const SOURCE_ATTACHMENT_KINDS = ["image", "video", "audio", "file", "other"] as const;
+export type SourceAttachment = { kind: typeof SOURCE_ATTACHMENT_KINDS[number]; name: string; ref: string };
+export const SOURCE_ATTACHMENTS_MAX = 10;
+export const SOURCE_ATTACHMENT_REF_MAX = 1024;
 
 export type SourceEventValidation =
   | { ok: true; event: SourceEventLine }
@@ -64,9 +74,23 @@ export function validateSourceEventLine(value: unknown): SourceEventValidation {
       truncated,
       reply_target: replyTarget,
       hints: objectValue(line.hints),
-      url: text(line.url) || null
+      url: text(line.url) || null,
+      attachments: attachmentsValue(line.attachments)
     }
   };
+}
+
+/** 不合格的附件条目直接丢掉（不让整条消息失败）；最多 10 个。 */
+function attachmentsValue(value: unknown): SourceAttachment[] {
+  if (!Array.isArray(value)) return [];
+  const kinds = new Set<string>(SOURCE_ATTACHMENT_KINDS);
+  return value.flatMap((raw) => {
+    const item = objectValue(raw);
+    const ref = text(item.ref);
+    if (ref === "" || ref.length > SOURCE_ATTACHMENT_REF_MAX) return [];
+    const kind = text(item.kind);
+    return [{ kind: (kinds.has(kind) ? kind : "other") as SourceAttachment["kind"], name: text(item.name).slice(0, 200), ref }];
+  }).slice(0, SOURCE_ATTACHMENTS_MAX);
 }
 
 /** Accepts ISO strings and second / millisecond epoch values (as numbers or digit strings). */

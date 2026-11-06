@@ -15,6 +15,8 @@ export type ConnectorSourceSpec = {
   interval_ms?: number; timeout_ms?: number; stop_grace_ms?: number;
   default_tier?: Partial<Record<SourceChatType, SourceTier>>;
   history?: SourceCommandSpec; send?: SourceCommandSpec & { idempotent?: boolean };
+  /** 按附件 ref 取文件（personal-agent-experience 10.4）：stdin `{ref, out_dir}`，stdout 每个文件一行 `{type:"file", path}` */
+  media?: SourceCommandSpec;
   catch_up?: SourceCatchUp;
 };
 export type SourceRuntimeSettings = {
@@ -54,6 +56,7 @@ export function validateSource(issues: Issues, value: unknown, maxMs?: number): 
   validateDefaultTier(issues, value.default_tier);
   validateCommandSpec(issues, value.history, "source.history", maxMs);
   validateCommandSpec(issues, value.send, "source.send", maxMs);
+  validateCommandSpec(issues, value.media, "source.media", maxMs);
   if (isRecord(value.send)) optionalBoolean(issues, value.send.idempotent, "source.send.idempotent");
   validateCatchUp(issues, value.catch_up, value.history !== undefined);
 }

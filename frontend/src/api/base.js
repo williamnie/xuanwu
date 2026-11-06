@@ -60,6 +60,13 @@ export async function uploadImage(file) {
   return response.json();
 }
 
+/** 带登录头取一个文件（附件预览 / 下载用；<img> 自己带不上 Bearer 头）。 */
+export async function fetchBlob(path) {
+  const response = await fetch(`${API_BASE}${path}`, { headers: { ...authHeader(), 'Accept-Language': storedLanguage() } });
+  if (!response.ok) throw await responseError(response);
+  return response.blob();
+}
+
 export function apiUrl(path) {
   return `${API_BASE}${path}`;
 }

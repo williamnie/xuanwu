@@ -278,3 +278,12 @@
   .messages-timeline { padding: var(--space-3); }
   .messages-detail-footer { padding: var(--space-2-5) var(--space-3); }
 }
+
+/* 消息附件（personal-agent-experience 10.4）：名字 + 动作，图片点开后显示缩略图。 */
+.messages-attachments { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-1-5); }
+.messages-attachment { align-items: center; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-md); color: var(--text-primary); cursor: pointer; display: inline-flex; font-size: var(--text-sm); gap: var(--space-2); max-width: 100%; padding: var(--space-1-5) var(--space-2-5); transition: background-color 140ms ease, border-color 140ms ease; }
+.messages-attachment:hover { background: var(--nav-hover); border-color: var(--border-color-hover); }
+.messages-attachment span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.messages-attachment small { align-items: center; color: var(--text-muted); display: inline-flex; font-size: var(--text-xs); gap: var(--space-1); }
+.messages-attachment-image { border: 1px solid var(--border-color); border-radius: var(--radius-md); display: block; overflow: hidden; }
+.messages-attachment-image img { display: block; max-height: 180px; max-width: min(320px, 100%); object-fit: contain; }

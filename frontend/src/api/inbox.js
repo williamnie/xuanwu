@@ -1,9 +1,11 @@
-import { request } from './base.js';
+import { fetchBlob, request } from './base.js';
 
 // TD-1 11.3 / TD-5 第 2、4 节：消息页（会话列表、详情、档位、项目绑定、立即分拣、闲聊规则）与插件详情的人的档位。
 const chatPath = id => `/api/pi/inbox/chats/${encodeURIComponent(id)}`;
 
 export const inboxApi = {
+  // 消息附件（personal-agent-experience 10.4）：没缓存时由中心经来源插件取一次。
+  attachment: (ref, { download = false } = {}) => fetchBlob(`/api/pi/inbox/attachments/${encodeURIComponent(ref)}${download ? '?download=1' : ''}`),
   getTriageSettings: () => request('/api/pi/inbox/triage-settings'),
   setTriageSettings: enabled => request('/api/pi/inbox/triage-settings', {
     method: 'PUT', body: JSON.stringify({ enabled }),

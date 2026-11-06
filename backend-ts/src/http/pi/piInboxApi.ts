@@ -34,6 +34,7 @@ import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
 import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
 import { openChatItems } from "../../pi/inbox/replyClose.ts";
+import { eventAttachmentViews } from "../../pi/inbox/attachments.ts";
 import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
 import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
 import {
@@ -105,12 +106,13 @@ function chatDetail(context: PiInboxApiContext, request: Request): JsonObject {
   const page = hasMore ? messages.slice(1) : messages;
   const decisions = listInboxDecisions(context.database, chat.id, 200);
   const byId = new Map(decisions.map((decision) => [decision.id, decision]));
+  const attachments = eventAttachmentViews(context.database, page.map((message) => message.id));
   const summary = getInboxChatSummary(context.database, chat.id);
   const people = listInboxPeopleByKeys(context.database, chat.source, listInboxChatSenderKeys(context.database, chat.id));
   return {
     chat: chatView(context, summary ?? { ...chat, pending_count: 0, last_message: null }),
     people: people.map(personView),
-    messages: page.map((message) => messageView(message, byId.get(message.inbox_decision_id))),
+    messages: page.map((message) => ({ ...messageView(message, byId.get(message.inbox_decision_id)), attachments: attachments.get(message.id) ?? [] })),
     has_more: hasMore,
     next_before: hasMore ? page[0]?.id ?? null : null,
     decisions: decisions.map(decisionView),
