@@ -212,6 +212,21 @@ describe("Supervisor Goal, Commitment and conversation continuity", () => {
     expect(() => buildSupervisorCommitmentPromptContext(db, { conversationID: "conv-a" })).not.toThrow();
   });
 
+  test("project chat only includes linked commitments while project listing stays global", async () => {
+    const { db } = await openFixture("commitment-scope-");
+    const first = createIssue(db, { project_id: "demo", title: "Local", status: "todo" });
+    const second = createIssue(db, { project_id: "demo", title: "Other conversation", status: "todo" });
+    createSupervisorCommitment(db, commitmentInput(first.id, "conv-a"));
+    createSupervisorCommitment(db, commitmentInput(second.id, "conv-b"));
+    expect(listSupervisorCommitments(db, { projectID: "demo" })).toHaveLength(2);
+    expect(listSupervisorCommitments(db, { projectID: "demo", conversationID: "conv-a" })
+      .flatMap((item) => item.goal.work_ids)).toEqual([`xw:work:issues:${first.id}`]);
+    linkSupervisorCommitmentsForConversation(db, {
+      projectID: "demo", conversationID: "conv-a", workIDs: [`xw:work:issues:${second.id}`]
+    });
+    expect(listSupervisorCommitments(db, { projectID: "demo", conversationID: "conv-a" })).toHaveLength(2);
+  });
+
   test("does not let a hundred cancelled watches hide an active commitment", async () => {
     const { db } = await openFixture("commitment-window-");
     const issue = createIssue(db, { project_id: "demo", title: "Old active", status: "todo" });

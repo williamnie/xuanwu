@@ -62,7 +62,8 @@ describe("conversation runtime target identity", () => {
       const audit = listPiActionEvents(database, {
         conversationId: turn.conversation.id, eventType: "runtime_context_projected"
       }).at(-1)!;
-      expect(audit.issue_id).toBe(issue.id);
+      // 目标进入信封，但不会扩大工具审计、通知和记忆的默认归属。
+      expect(audit.issue_id).toBe(0);
       expect(JSON.parse(audit.payload_json).target).toEqual({
         binding: "one_shot_issue", issue_id: issue.id, project_id: "demo"
       });

@@ -38,7 +38,7 @@ export function buildPiRuntimeContextEnvelope(db: RunnerDatabase, input: Runtime
     },
     target: {
       binding: runtimeTargetBinding(input, Boolean(project?.id)),
-      issue_id: positiveInteger(input.issueID),
+      issue_id: envelopeIssueID(input),
       project_id: cleanString(project?.id)
     },
     durable_context: {
@@ -76,9 +76,16 @@ export function buildPiRuntimeContextEnvelope(db: RunnerDatabase, input: Runtime
   };
 }
 
+// 对话目标仅用于提示词；不改变工具、通知与记忆的运行归属。
+function envelopeIssueID(input: RuntimeSessionInput): number {
+  if (positiveInteger(input.issueID) > 0) return positiveInteger(input.issueID);
+  const targets = input.supervisorContext?.target.issue_ids ?? [];
+  return targets.length === 1 ? positiveInteger(targets[0]) : 0;
+}
+
 function runtimeTargetBinding(input: RuntimeSessionInput, hasProject: boolean): string {
   const binding = input.supervisorContext?.provenance.target_binding;
-  const hasIssue = positiveInteger(input.issueID) > 0;
+  const hasIssue = envelopeIssueID(input) > 0;
   if (binding === "one_shot") return hasIssue ? "one_shot_issue" : "one_shot_project";
   if (binding === "conversation") return hasIssue ? "conversation_issue" : "conversation_project";
   if (binding === "explicit" || positiveInteger(input.issueID) > 0) return hasIssue ? "explicit_issue" : "explicit_project";
