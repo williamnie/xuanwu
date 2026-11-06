@@ -1,4 +1,4 @@
-import { rememberAppRun } from "./appRunAccess.ts";
+import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
 import { getRun, listLatestRunsForWorkIDs } from "../db/repositories/runs.ts";
 import type { RunID, WorkID } from "../domain/run/contracts.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -14,7 +14,7 @@ import type { AppCard, AppFeedItem, AppFeedPage } from "./appContract.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 
-export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -167,6 +167,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       run_ref: review.origin_run_id ? { run_id: review.origin_run_id, agent: "agent" } : undefined
     }, { kind: "review", id: review.id, issueId: review.issue_id, revision: review.revision, reviewKind: review.kind });
   }
+  // Coding agents blocked on a permission prompt (ADR 2.10): every live run, not only runs opened on the phone.
+  for (const { approval, card } of pendingProviderApprovals(db)) add(card, { kind: "approval", id: approval.approval_id });
   const items: AppFeedItem[] = [...cards.values()].map(card => ({ type: "card", id: card.id, at: card.updated_at, card }));
   for (const brief of listBriefs(db, 20)) {
     if (brief.body) items.push({ type: "message", id: `brief:${brief.id}`, role: "xuanwu", text: brief.body, at: brief.created_at });

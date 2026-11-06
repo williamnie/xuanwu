@@ -49,7 +49,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         return;
       }
       String? reason;
-      if (action.decision == Decision.reject) {
+      // 权限请求的「拒绝」只是不让 agent 做这一步，不是 Inbox 分拣，不问原因。
+      if (action.decision == Decision.reject && !card.isAgentPermission) {
         reason = await _rejectReason(context);
         if (reason == null || !mounted) return;
       }

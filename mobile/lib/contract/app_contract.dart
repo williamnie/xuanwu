@@ -279,6 +279,8 @@ class AppCard {
   DateTime get updatedAtTime => DateTime.parse(updatedAt);
 
   /// 「等你」筛选：所有 decide 卡，以及等你验收的交付卡（tone=wait）。
+  /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
+  bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
   bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
 
   Json toJson() => _compact({

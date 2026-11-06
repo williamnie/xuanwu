@@ -22,6 +22,7 @@ import {
 import { readAppRun } from "./appRunApi.ts";
 import { noteRunMessages, undoRunNote } from "../../app/appRunNotes.ts";
 import { checkAppContract } from "../../app/appContract.ts";
+import { pushOrigin } from "../../app/appPush.ts";
 const fixture = createTestFixture();
 async function setup() {
   const db = await fixture.openFixtureDatabase();
@@ -202,6 +203,43 @@ test("run approvals are scoped to this run and only allow one turn", async () =>
   expect(
     (await f.request(base + "/approvals/approval%3Aown", { decision: "approve", expected_updated_at: "old" })).status,
   ).toBe(409);
+});
+test("pending permission requests of live runs surface as feed cards and resolve for one turn", async () => {
+  const f = await setup();
+  const resolved: Array<{ id: string; decision: string; scope?: string }> = [];
+  Object.assign(f.provider, {
+    async resolveApproval(id: string, decision: { decision: string; scope?: string }) { resolved.push({ id, ...decision }); },
+  });
+  createPiApprovalRequest(f.db, {
+    approval_id: "live", issue_id: f.issue, run_id: f.id, provider: "codex", status: "pending", request_type: "command",
+    raw_payload_json: { method: "item/commandExecution/requestApproval", params: { command: "git push origin main", reason: "需要推送分支" } },
+  });
+  const doneIssue = fixture.insertIssue(f.db, "mobile", "旧任务", "done");
+  const doneRun = fixture.insertRun(f.db, doneIssue, "succeeded", { startedAt: fixture.timestamp(0), endedAt: fixture.timestamp(1) });
+  createPiApprovalRequest(f.db, { approval_id: "stale", issue_id: doneIssue, run_id: doneRun, provider: "codex", status: "pending" });
+  const page = (await (await f.request("/api/app/feed")).json()) as import("../../app/appContract.ts").AppFeedPage;
+  expect(checkAppContract("app.feed_page.v1", page)).toEqual([]);
+  const cards = page.items.flatMap((item) => (item.type === "card" ? [item.card] : []));
+  expect(cards.filter((c) => c.id.startsWith("approval:")).map((c) => c.id)).toEqual(["approval:live"]);
+  const card = cards.find((c) => c.id === "approval:live")!;
+  expect(card).toMatchObject({
+    kind: "decide", tone: "problem", subject_ref: { type: "run" }, headline: "codex 想执行一条命令",
+    body: "git push origin main", source: "修导出按钮", facts: [{ label: "原因", value: "需要推送分支" }],
+    primary: { decision: "approve" }, secondary: [{ decision: "reject" }],
+  });
+  expect(page.status.waiting).toBeGreaterThanOrEqual(1);
+  expect(pushOrigin(f.db, card)).toEqual({ group: `run:${card.subject_ref.id}`, urgent: false });
+  const decide = (decision: string) =>
+    f.request("/api/app/cards/approval%3Alive/decision", { decision, expected_updated_at: card.updated_at });
+  expect((await decide("snooze")).status).toBe(400);
+  expect((await decide("reject")).status).toBe(200);
+  expect(resolved).toHaveLength(1);
+  expect(resolved[0].id).toBe("live");
+  const after = (await (await f.request("/api/app/feed")).json()) as import("../../app/appContract.ts").AppFeedPage;
+  expect(after.items.some((item) => item.id === "approval:live")).toBe(false);
+  // The run view no longer offers it either: one card, two surfaces.
+  const timeline = (await (await f.request(`/api/app/runs/${encodeURIComponent(card.subject_ref.id)}`)).json()) as { approvals: unknown[] };
+  expect(timeline.approvals).toEqual([]);
 });
 test("closed run only creates a new high-risk plan with parent facts, never resumes or retries", async () => {
   const f = await setup();

@@ -22,6 +22,9 @@ import 'package:xuanwu_mobile/features/run/run_page.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/data/run_repository.dart';
 import 'package:xuanwu_mobile/state/run_state.dart';
+import 'package:go_router/go_router.dart';
+import 'package:xuanwu_mobile/data/hub_client.dart';
+import 'package:xuanwu_mobile/features/approval/approval_sheet.dart';
 
 /// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
 ///
@@ -157,6 +160,27 @@ void main() {
       await tester.tap(find.text('拒绝'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-review-reject-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('17 agent permission sheet ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final card = jsonDecode(File('contract/fixtures/approval_card.json').readAsStringSync()) as Json;
+      final repo = DemoFeedRepository(page: _fixture(), script: [
+        FeedUpsert(CardItem(id: card['id'] as String, at: card['updated_at'] as String, card: AppCard.fromJson(card))),
+      ]);
+      final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const ConversationScreen())]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          initialConnectionProvider.overrideWithValue(HubConnection(baseUrl: Uri.parse('http://hub.test'), token: 't')),
+          feedRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp.router(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, routerConfig: router,
+          builder: (context, child) => ApprovalGate(router: router, child: child!)),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(ApprovalSheet), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/17-approval-$name.png'));
     }, skip: cjk == null);
     testWidgets('07 pairing ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;

@@ -12,6 +12,8 @@ type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
 /** Only typed source hints count, never an @ substring in message text. */
 export function pushOrigin(db: RunnerDatabase, card: AppCard) {
+  // Several prompts from one blocked run share a notification; quiet hours still apply (ADR 2.5).
+  if (card.subject_ref.type === "run") return { group: `run:${card.subject_ref.id}`, urgent: false };
   const decision = card.subject_ref.type === "inbox_decision" ? getInboxDecision(db, Number(card.subject_ref.id)) : card.subject_ref.type === "action_proposal" ? getInboxDecisionByProposal(db, card.subject_ref.id) : null;
   if (!decision && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(card.subject_ref.id)) return { group: "xuanwu-mobile", urgent: false };
   if (!decision) return { group: card.id, urgent: false };

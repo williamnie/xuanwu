@@ -23,6 +23,10 @@ const text = Type.String({ minLength: 1 });
 const isoTime = Type.String({ format: "date-time" });
 
 export const APP_CARD_KINDS = ["decide", "running", "delivered"] as const;
+/**
+ * `run` 只用于 coding agent 的权限请求卡（ADR 2.10）：id 为 `approval:<id>`，只有 approve / reject，
+ * 同时出现在对话流与 run 视图顶部；App 据此主动弹出授权面板。
+ */
 export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion"] as const;
 /** 与 Action Gate 的决策一一对应（ADR 2.6）。 */
 export const APP_DECISIONS = ["approve", "request_changes", "reject", "snooze", "approve_always"] as const;

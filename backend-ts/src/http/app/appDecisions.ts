@@ -15,7 +15,7 @@ import { createRouter } from "../router.ts";
 import { HttpError } from "../errors.ts";
 import type { AppContext } from "./appApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
-import { resolveInternalActionDecision } from "../work/attentionDecisionService.ts";
+import { resolveInternalActionDecision, resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
 
 const inFlight = new WeakMap<object, Set<string>>();
 export async function decideAppCard(context: AppContext, id: string, body: AppCardDecisionRequest): Promise<void> {
@@ -40,14 +40,18 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         throw new HttpError(400, "请写一句拒绝意见");
       }
     }
-    if (target.kind !== "review" && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
+    if (!["review", "approval"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
     const now = new Date().toISOString();
     const internal = (path: string, value: unknown) => new Request(`http://internal${path}`, {
       method: "POST", headers: { "content-type": "application/json", "x-runner-actor": actor }, body: JSON.stringify(value)
     });
-    if (target.kind === "attention") {
+    if (target.kind === "approval") {
+      // Same resolver as the run view: one turn only, the agent's own sandbox policy stays in force.
+      await resolveProviderApprovalDecision(context, target.id, body.decision, { scope: "turn" });
+    } else if (target.kind === "attention") {
       await resolveInternalActionDecision(context, card.subject_ref.id, body.decision, {
         actor, reason: body.reason, comment: body.instruction,
         until: new Date(Date.now() + 60 * 60_000).toISOString()

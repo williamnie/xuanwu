@@ -113,7 +113,18 @@ App 没有设置页。只保留一个"我"抽屉，里面有：
   - 交付验收阶段的「改一下 / 再改」走现有 human review `request_changes` → `resumeRevisionInSameSession`，这是在原 provider session 内返工的正规路径，与终态 Run 不可重开不冲突。
 - **停下**：右上角一个停止按钮（`interrupt`），停止后卡片回到 `decide`。
 - **玄武旁听，不插嘴**：用户在 run 里说的话和 agent 的回应都记在这次 run 上；退出 run 视图后，玄武根据新的进展更新卡片（计划、验收标准），并把用户给出的明确约定写成记忆，回一句"我记下了"（可撤销）。
-- **权限**：直接对话等同用户本人在桌面端操作这个 run，不经过玄武，也不受放权规则约束；coding agent 自身的 sandbox 与审批策略不变，agent 在执行中发起的权限请求仍以 `decide` 卡出现在这个视图顶部。
+- **权限**：直接对话等同用户本人在桌面端操作这个 run，不经过玄武，也不受放权规则约束；coding agent 自身的 sandbox 与审批策略不变，agent 在执行中发起的权限请求以 `decide` 卡出现在这个视图顶部，同时进入对话流并主动弹出（2.10）。
+
+### 2.10 agent 要授权时主动弹出（2026-11-06 定）
+
+coding agent（codex、claude 等）执行中发起权限请求后会停下来等人，等多久就空转多久。这是对话流里唯一一种**主动打断**用户的卡片，是对 2.1「只有一条对话流」的有意例外：
+
+- **一张卡，三处出现**：同一张 `decide` 卡（id `approval:<id>`，`subject_ref.type = run`，`tone: problem`，标签「权限请求」）同时出现在对话流、「等你」计数和 run 视图顶部；任一处处理后其余地方同时消失。桌面、飞书里处理掉的也一样。
+- **主动弹出**：App 在前台时，每来一张新的权限卡就在当前页面弹出底部面板（设计稿 17），内容就是这张卡。正在看同一个 run 时不弹（顶部已有）。点「稍后再说」或下滑关掉后不再弹这一张，卡留在对话流里。
+- **内容**：一句话说 agent 想做什么（执行命令 / 改文件 / 用某个工具 / 要更多权限），正文是命令或路径（已脱敏，等宽字），facts 里带 agent 给的原因；来源一行是任务标题。
+- **动作只有两个**：「仅这一次允许」（`approve`，scope 固定为本轮）和「拒绝」（`reject`，不问 Inbox 原因）。手机上不提供「以后都允许」，也不能被放权规则自动批准；agent 自身的 sandbox 与审批策略不变。
+- **推送**：App 不在前台时按 2.5 推送「有 N 件等你」，同一个 run 的多次请求合并成一条；作息与免打扰照常生效，不当作紧急。
+- **只看活着的 run**：run 已结束或中断时，遗留的未决请求不再出卡。
 
 ### 2.9 App 不做的
 
@@ -249,3 +260,8 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 - 令牌：`docs/design/mobile-app/tokens.json` → `scripts/mobile-tokens.mjs` → CSS 与 `mobile/lib/design/tokens.g.dart`。
 - App：Flutter + Riverpod 3 + go_router；分层 contract / design / data / state / features，演示模式 `--dart-define=XUANWU_DEMO=true`；对话页、卡片、配对页、我、run 占位；17 个测试含夜 / 晨截图测试。架构说明见 `mobile/README.md`，开发规则见 `mobile/AGENTS.md`。
 - M0 剩余：Android SDK、真机 debug 包。
+
+### 2026-11-06 agent 授权弹窗（2.10）
+
+- hub：`providerApprovalCard` / `pendingProviderApprovals`（`backend-ts/src/app/appRunAccess.ts`）把运行中 run 的未决 `pi_approval_requests` 投影成卡片，`feedProjection.ts` 放进对话流；`POST /api/app/cards/approval:<id>/decision` 与 run 视图共用 `resolveProviderApprovalDecision`（scope `turn`）；推送按 `run:<id>` 合并。
+- App：`mobile/lib/features/approval/approval_sheet.dart` 的 `ApprovalGate` 包在 `MaterialApp.router` 的 builder 上，监听对话流状态弹出 `ApprovalSheet`；合同不变（复用 `subject_ref.type = run`），共用样例 `mobile/contract/fixtures/approval_card.json`。

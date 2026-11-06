@@ -48,6 +48,7 @@ lib/
     feed/                   ConversationScreen（设计稿 01/02/03）、CardView（三种卡片、选项、进度、依据面板）
     pairing/                PairPage（设计稿 07）
     run/                    RunPage（设计稿 15/16，M2）
+    approval/               ApprovalGate + ApprovalSheet：agent 权限请求主动弹出（设计稿 17，ADR 2.10）
     me/                     MePage（设计稿 13）
 contract/
   app.v1.schema.json        生成文件：后端合同导出的 JSON Schema
@@ -309,3 +310,13 @@ M3 最终验证：Flutter analyze 无问题、55 项 Flutter 测试（含夜/晨
 最终同密钥签名 APK SHA-256：`9d560e9ff73e25fc494c928d65d288438b888153d69f4c53743a8b9d4a74d9a3`。
 本机保留 `/tmp/xuanwu-mobile-m3/m3-a-release.apk` 与 `m3-b-release.apk`，当前构建产物位于
 `mobile/build/app/outputs/flutter-apk/app-release.apk`。
+
+## agent 授权弹窗（ADR 2.10）
+
+运行中 run 的未决权限请求（codex / claude 等）由 hub 投影成 `approval:<id>` 卡：进对话流、计入「等你」、按 `run:<id>` 合并推送，
+run 视图顶部仍是同一张卡。`ApprovalGate` 包在 `MaterialApp.router` 的 builder 上，App 在前台时每来一张新卡就在当前页面弹出
+`ApprovalSheet`；正在看该 run 时不弹，关掉后同一张不再弹，被别处处理掉时面板自动收起。动作只有「仅这一次允许」（scope turn）
+和「拒绝」（不问 Inbox 原因）；不提供 `approve_always`，不受放权规则影响。命令与路径来自已脱敏的 provider 载荷，推送不带内容。
+run 已结束的遗留请求不出卡；run 视图的授权列表同样只在 run 活着时显示。
+
+与设计稿 17 的差异：面板直接复用 `CardView`，标签行与标题间距沿用卡片的 12px；其余一致（夜/晨 golden `17-approval-*`）。

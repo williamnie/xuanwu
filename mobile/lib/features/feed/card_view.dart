@@ -11,11 +11,14 @@ typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {S
 /// 一张卡片（ADR 2.2）：一句话结论 → 可展开的依据 → 一个默认动作。
 /// 设计稿：docs/design/mobile-app/screens/01、03、04、05、10。
 class CardView extends StatefulWidget {
-  const CardView({super.key, required this.card, required this.onDecision, this.large = false, this.onFollowup});
+  const CardView({super.key, required this.card, required this.onDecision, this.large = false, this.onFollowup, this.onOpenRun});
 
   final AppCard card;
   final CardDecisionCallback onDecision;
   final VoidCallback? onFollowup;
+
+  /// 进 run 视图；在弹出面板里需要先关面板再跳转。为空时直接 push。
+  final VoidCallback? onOpenRun;
 
   /// 「等你」逐张模式里标题用 21px。
   final bool large;
@@ -78,7 +81,7 @@ class _CardViewState extends State<CardView> {
       Text(card.headline, style: xwText(widget.large ? XwText.hQueue : XwText.h, weight: widget.large ? FontWeight.w800 : FontWeight.w700, color: p.tx, height: 1.4)),
       if (card.previousBody != null)
         Text(card.previousBody!, style: xwText(XwText.sub, color: p.tx3, decoration: TextDecoration.lineThrough)),
-      if (card.body != null) _Draft(text: card.body!),
+      if (card.body != null) _Draft(text: card.body!, mono: card.isAgentPermission),
       if (card.facts != null) _Facts(facts: card.facts!),
       if (card.progress != null) _ProgressView(progress: card.progress!),
       if (card.choices != null)
@@ -95,8 +98,8 @@ class _CardViewState extends State<CardView> {
       if (card.runRef != null)
         XwLink(
           run: true,
-          label: card.kind == CardKind.decide ? '都不对，我直接跟 ${card.runRef!.agent} 说' : '进去看 ${card.runRef!.agent} 在干嘛',
-          onTap: () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
+          label: card.kind == CardKind.decide && !card.isAgentPermission ? '都不对，我直接跟 ${card.runRef!.agent} 说' : '进去看 ${card.runRef!.agent} 在干嘛',
+          onTap: widget.onOpenRun ?? () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
         ),
     ];
     return XwCard(
@@ -125,8 +128,11 @@ List<Widget> _gap(List<Widget> children, double gap) =>
     [for (var i = 0; i < children.length; i++) ...[if (i > 0) SizedBox(height: gap), children[i]]];
 
 class _Draft extends StatelessWidget {
-  const _Draft({required this.text});
+  const _Draft({required this.text, this.mono = false});
   final String text;
+
+  /// 权限请求里的命令 / 路径用等宽字，与 run 视图一致。
+  final bool mono;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +140,7 @@ class _Draft extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.inner)),
-      child: Text(text, style: xwText(XwText.body, color: p.tx, height: 1.55)),
+      child: Text(text, style: mono ? xwText(XwText.sub, color: p.tx, mono: true) : xwText(XwText.body, color: p.tx, height: 1.55)),
     );
   }
 }

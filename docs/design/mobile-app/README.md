@@ -35,6 +35,7 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 | 14 | `14-clear` | 都处理完了（默认浅色展示） | 2.1 |
 | 15 | `15-run` | run 视图：codex 的时间线、停止、运行中发话先选「等做完 / 打断」 | 2.8 |
 | 16 | `16-run-talk` | 直接跟 codex 说：打断后交给它，玄武旁听并记下约定 | 2.8 |
+| 17 | `17-approval` | agent 要授权：任何页面主动弹出底部面板，仅这一次允许 / 拒绝 / 进去看看 / 稍后再说 | 2.10 |
 
 ## 实现时要守的规则
 
