@@ -43,3 +43,26 @@ test("RS256 service-account assertion, cached OAuth, invalid-token response and 
     expect(exchanges).toBe(2);
   } finally { await rm(dir, {recursive:true,force:true}); }
 });
+
+test("authorization failures back off exponentially, expose safe health, and reset after file replacement", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "xw-fcm-backoff-")), file = join(dir,"fake.json");
+  const keys = generateKeyPairSync("rsa", {modulusLength:2048});
+  const account={project_id:"fake-project",client_email:"fake@example.test",private_key:keys.privateKey.export({type:"pkcs8",format:"pem"})};
+  await writeFile(file,JSON.stringify(account));
+  let now=Date.now(),calls=0;
+  const client=new FcmClient(file,(async()=>{calls++;return new Response('',{status:401});}) as unknown as typeof fetch,()=>now);
+  try {
+    await client.send('fake','card',1,'group');
+    expect(client.health.status).toBe('auth_error');
+    for(let i=0;i<5;i++) { now+=5000; await client.send('fake','card',1,'group'); }
+    expect(calls).toBe(1);
+    now+=5000;await client.send('fake','card',1,'group');expect(calls).toBe(2);
+    expect(Date.parse(client.health.next_attempt_at!)-now).toBe(60_000);
+    now+=30_000;await client.send('fake','card',1,'group');expect(calls).toBe(2);
+    await writeFile(file,JSON.stringify({...account,client_email:'rotated@example.test'}));
+    await client.send('fake','card',1,'group');expect(calls).toBe(3);
+    expect(Date.parse(client.health.next_attempt_at!)-now).toBe(30_000);
+    expect(JSON.stringify(client.health)).not.toContain('fake');
+    expect(JSON.stringify(client.health)).not.toContain('PRIVATE');
+  } finally { await rm(dir,{recursive:true,force:true}); }
+});

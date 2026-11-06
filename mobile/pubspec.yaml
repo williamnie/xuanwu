@@ -17,6 +17,7 @@ dependencies:
   mobile_scanner: ^7.5.0
   firebase_core: ^4.0.0
   firebase_messaging: ^16.0.0
+  speech_to_text: ^7.5.0
   # 按阶段再加（ADR 6.2）：M1 mobile_scanner；M3 firebase_core / firebase_messaging、speech_to_text。
 
 dev_dependencies:

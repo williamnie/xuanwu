@@ -70,6 +70,7 @@ void main() {
       await tester.tap(find.text('拒绝'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '缺少验证证据，请先补齐');
+      await tester.pump();
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(repo.submitted?.decision, Decision.reject);

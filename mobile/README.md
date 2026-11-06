@@ -20,7 +20,7 @@ Android 本机工具链使用 `$HOME/Android/Sdk`（`flutter config --android-sd
 `build/app/outputs/flutter-apk/app-debug.apk`。真实连接包去掉 `--dart-define` 后重新构建。
 
 在无真机环境可用 Android 33 Google APIs x86_64 模拟器及 KVM 验证。
-演示首屏的在跑卡保持紧凑布局，点击进入 run；输入框使用发送图标，语音待 M3 接入。
+演示首屏的在跑卡保持紧凑布局，点击进入 run；输入框有文字时显示发送，空时可按住麦克风说话。
 
 ## 架构
 
@@ -95,7 +95,7 @@ test/
 | `GET /api/app/feed`、`GET /api/app/events`、`POST /api/app/cards/:id/decision`、`POST /api/app/messages` | 已实现 |
 | 设备配对令牌（桌面端出二维码、可单独吊销） | 已实现：`/api/auth/devices` |
 | run 时间线与接管：`/api/app/runs/:id`、`events`、`interrupt`、`say` | M2 已实现；内部复用 canonical Run 控制服务 |
-| FCM 设备登记与不带正文的推送 | M3 |
+| FCM 设备登记与不带正文的推送 | M3 已实现，见下方配置与验收 |
 
 ## 分发
 
@@ -260,3 +260,46 @@ M3-A 验收：Android 33 Google APIs 模拟器，签名 release，隔离 hub 319
 后台再次收到「有 2 件等你」并直接定位新卡；随后吊销设备再造卡，token 已清空，发送审计保持两条，无新通知。
 验证：Flutter analyze、44 项 Flutter 测试（含夜/晨 golden）、834 项后端 app/http/contact/notifications 测试通过；
 补充推送持久化收件人去重后 37 项 app/app-http 测试复验通过。令牌测试通过，tsc 仍为既有 177 项错误。
+
+## M3 推送诊断与 Mac mini 部署
+
+hub 的变量是 `XUANWU_FCM_SERVICE_ACCOUNT_FILE`，**不是** App 构建变量 `XUANWU_GOOGLE_SERVICES`。
+在 Mac mini 上将服务账号文件通过受信任方式放到仓库外（例如 `~/.xuanwu/fcm-service-account.json`），
+目录权限 `chmod 700 ~/.xuanwu`，文件权限 `chmod 600 ~/.xuanwu/fcm-service-account.json`。
+在启动 hub 的 shell / launchd 服务环境中设置 `XUANWU_FCM_SERVICE_ACCOUNT_FILE` 为该文件的**绝对路径**，再重启 hub。
+不把服务账号放进 App 或 Android 工程。Android 构建机独立保留 `google-services.json`，通过 `XUANWU_GOOGLE_SERVICES` 指定。
+
+缺失/无效密钥、OAuth 失败及 FCM 401/403 使用从 30 秒开始、上限 30 分钟的指数退避；
+配置文件元数据变化、发送成功或进程重启会复位退避，不会每 5 秒重复请求 OAuth。
+现有 `/api/health` 的 `app_push` 及 `/api/system/app-push` 提供状态、最近失败和下一次重试时间；
+手机经 `/api/app/push-health` 读取同一状态，在「我」中显示。尚未发送过时为待验证，不能视为已验证可送达。
+这些接口不返回配置路径、密钥、token、载荷或 Google 的原始错误响应。
+
+## M3-B 按住说话
+
+对话输入为空时右侧显示麦克风，有文字时显示发送。长按后实时转写，松开发送，上滑一个控件高度取消；
+权限弹窗期间松手、切到后台、离开页面均取消。发送失败保留转写文字，可用键盘修改后重试。
+识别失败或麦克风未授权时显示原因并聚焦键盘。最多录入一分钟，不保存音频文件。
+
+使用 `speech_to_text` 7.x 的 Dart 状态及转写模型，但 Android channel 由 `OnDeviceSpeech.kt` 提供严格实现：
+只在 Android 12/API 31 及以上、`isOnDeviceRecognitionAvailable` 为 true 时调用
+`createOnDeviceSpeechRecognizer`；缺少服务、语言包或权限均失败关闭，**不调用**普通 `createSpeechRecognizer`。
+这样避免上游插件在端上服务不可用时回退普通识别器；`EXTRA_PREFER_OFFLINE` 单独使用并不能保证不联网。
+只有识别后的文字通过已配对的 hub 请求发送，录音不上传第三方。当前 iOS 入口降级键盘，正式验收留给 M4。
+依据：[Android SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer#createOnDeviceSpeechRecognizer(android.content.Context))、
+[EXTRA_PREFER_OFFLINE 限制](https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_PREFER_OFFLINE)。
+
+设计稿 08：新增 24px 转写字阶令牌（源 JSON、CSS、Dart 同步）；88px 主按钮、夜/晨遮罩复用现有令牌。
+波形采用中性色静态图标，避免把萤火绿用于主按钮和玄武光点以外的装饰；未增加光晕动画。
+
+M3-B 设备验收限制：Android 33 模拟器实际调用 AiAi 端上服务（日志 `Offline recognizer - start listening`），
+通过 emulator gRPC 注入本地合成 PCM，系统报告 en-US 语言包缺失（error 13，`No sysimg language pack for backup`）。
+App 正确退出识别并显示键盘降级；没有尝试联网识别。日志和截图在 `/tmp/xuanwu-mobile-m3/on-device-evidence.log`、
+`04-voice-unavailable.png`。**未把这次失败当作语音转写成功验收**；仍需装有相应端上语言包的 Android 12+ 真机
+完成「按住说一句 → 转写 → 松手进入对话流」。手势、最终结果等待、重复发送防护、取消及网络失败保留草稿由自动测试验证。
+
+M3 最终验证：Flutter analyze 无问题、55 项 Flutter 测试（含夜/晨 golden）通过；后端 app/http/contact/notifications
+835 项通过，新增诊断接口与鉴权退避的 7 项定向复验通过；令牌测试通过，tsc 保持既有 177 项错误。
+最终同密钥签名 APK SHA-256：`9d560e9ff73e25fc494c928d65d288438b888153d69f4c53743a8b9d4a74d9a3`。
+本机保留 `/tmp/xuanwu-mobile-m3/m3-a-release.apk` 与 `m3-b-release.apk`，当前构建产物位于
+`mobile/build/app/outputs/flutter-apk/app-release.apk`。

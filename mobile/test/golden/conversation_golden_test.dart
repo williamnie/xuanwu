@@ -16,6 +16,8 @@ import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
 import 'package:xuanwu_mobile/features/me/me_page.dart';
+import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
+import 'package:xuanwu_mobile/state/voice_state.dart';
 import 'package:xuanwu_mobile/features/run/run_page.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/data/run_repository.dart';
@@ -92,6 +94,13 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final name = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('08 on-device voice ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(theme: buildXwTheme(brightness), home: Scaffold(backgroundColor: buildXwTheme(brightness).scaffoldBackgroundColor,
+        body: const VoiceOverlay(state: VoiceState(active: true, text: '帮我跟孟浩说周四下午再评审，顺便问问他设计稿发了没')))));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/08-voice-$name.png'));
+    }, skip: cjk == null);
     testWidgets('13 notification permission ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
       addTearDown(tester.view.reset);

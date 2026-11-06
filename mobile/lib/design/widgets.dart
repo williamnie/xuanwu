@@ -205,7 +205,7 @@ class XwFilterBar extends StatelessWidget {
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.focusNode, this.revising = false});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false});
 
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
@@ -215,18 +215,26 @@ class XwComposer extends StatefulWidget {
 
   /// 按住说话（M3）；为空时右侧按钮只负责发送。
   final VoidCallback? onVoice;
+  final ValueChanged<double>? onVoiceMove;
+  final VoidCallback? onVoiceEnd;
+  final VoidCallback? onVoiceCancel;
+  final TextEditingController? textController;
 
   @override
   State<XwComposer> createState() => _XwComposerState();
 }
 
 class _XwComposerState extends State<XwComposer> {
-  final _controller = TextEditingController();
+  late final _controller = widget.textController ?? TextEditingController();
+  @override
+  void initState() { super.initState(); _controller.addListener(_changed); }
+  void _changed() { if (mounted) setState(() {}); }
   bool _sending = false;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller.removeListener(_changed);
+    if (widget.textController == null) _controller.dispose();
     super.dispose();
   }
 
@@ -247,6 +255,7 @@ class _XwComposerState extends State<XwComposer> {
     final p = context.xw;
     final actionBg = widget.run ? p.run : p.accent;
     final actionFg = widget.run ? p.onRun : p.onAccent;
+    final voice = widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
       decoration: BoxDecoration(
@@ -276,12 +285,18 @@ class _XwComposerState extends State<XwComposer> {
         const SizedBox(width: 8),
         SizedBox.square(
           dimension: XwSize.control,
-          child: IconButton(
-            onPressed: _sending ? null : widget.onVoice ?? _submit,
-            tooltip: widget.onVoice == null ? '发送' : '按住说话',
-            style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, shape: const CircleBorder()),
-            icon: Icon(widget.onVoice == null ? Icons.arrow_upward_rounded : Icons.mic_none_rounded, size: 22),
-          ),
+          child: Tooltip(message: voice ? '按住说话' : '', triggerMode: TooltipTriggerMode.manual, child: GestureDetector(
+            onLongPressStart: voice ? (_) => widget.onVoice!() : null,
+            onLongPressMoveUpdate: voice ? (event) => widget.onVoiceMove?.call(event.offsetFromOrigin.dy) : null,
+            onLongPressEnd: voice ? (_) => widget.onVoiceEnd?.call() : null,
+            onLongPressCancel: voice ? widget.onVoiceCancel : null,
+            child: IconButton(
+              onPressed: _sending ? null : voice ? () {} : _submit,
+              tooltip: voice ? null : '发送',
+              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, shape: const CircleBorder()),
+              icon: Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
+            ),
+          )),
         ),
       ]),
     );

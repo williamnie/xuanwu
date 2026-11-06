@@ -11,6 +11,8 @@ Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readA
 
 void main() {
   test('push registration and presence round-trip', () {
+    final health = fixture('push_health.json')! as Json;
+    expect(PushHealth.fromJson(health).toJson(), health);
     for (final value in (fixture('push_requests.json')! as List).cast<Json>()) {
       expect(value.containsKey('token') ? PushTokenRequest.fromJson(value).toJson() : PresenceRequest.fromJson(value).toJson(), value);
     }

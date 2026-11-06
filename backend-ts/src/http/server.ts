@@ -1,3 +1,4 @@
+import { appPushHealth } from "../app/appPush.ts";
 import type { RunnerConfig } from "../config/env.ts";
 import type { AgenticWorkerClient } from "../agentic/protocol.ts";
 import { parseListenAddress } from "../config/listenAddress.ts";
@@ -102,7 +103,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
   const bus = runtime.bus ?? new EventBus();
   const nodeHub = runtime.nodeHub ?? new NodeHub();
   router.get("/health", () => json({ status: "ok" }));
-  router.get("/api/health", () => json({ role: "core", status: "ok" }));
+  router.get("/api/health", () => json({ role: "core", status: "ok", ...(runtime.database ? { app_push: appPushHealth(runtime.database) } : {}) }));
   if (runtime.authTokenManager) registerAuthTokenRoutes(router, { manager: runtime.authTokenManager });
   if (runtime.agenticClient) {
     router.get("/api/system/agentic-health", async () => {

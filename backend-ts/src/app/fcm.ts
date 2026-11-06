@@ -1,5 +1,5 @@
 import { createSign } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 
 export type PushResult = "OK" | "UNREGISTERED" | "INVALID_ARGUMENT" | "UNAVAILABLE" | "AUTH_ERROR" | "UNKNOWN";
 /** Construct from identifiers only. Never pass a card, text, person or project to FCM. */
@@ -10,13 +10,39 @@ export function pushMessage(token: string, cardId: string, count: number, group:
     android: { priority: "high", collapse_key: group, notification: { channel_id: "decide", tag: group } }
   } };
 }
+export type PushHealth = { status: "not_configured" | "pending" | "ready" | "auth_error" | "delivery_error"; last_failure_at: string | null; next_attempt_at: string | null };
 export class FcmClient {
+  readonly health: PushHealth = { status: "pending", last_failure_at: null, next_attempt_at: null };
+  private fingerprint = "";
+  private failures = 0;
+  private retryAt = 0;
+  recordFailure(status: "auth_error" | "delivery_error") {
+    this.health.status = status;
+    this.health.last_failure_at = new Date(this.now()).toISOString();
+    if (status === "auth_error") {
+      this.cached = undefined;
+      this.retryAt = this.now() + Math.min(30 * 60_000, 30_000 * 2 ** Math.min(this.failures++, 6));
+      this.health.next_attempt_at = new Date(this.retryAt).toISOString();
+    }
+  }
+  private async refreshConfiguration() {
+    const info = await stat(this.file).catch(() => null);
+    const fingerprint = info ? `${info.mtimeMs}:${info.size}:${info.ino}` : "missing";
+    if (fingerprint !== this.fingerprint) {
+      this.fingerprint = fingerprint; this.cached = undefined; this.failures = 0; this.retryAt = 0;
+      this.health.status = "pending"; this.health.next_attempt_at = null;
+    }
+  }
   private cached?: { token: string; expires: number; project: string };
   private refreshing?: Promise<{ token: string; expires: number; project: string }>;
   constructor(private readonly file: string, private readonly fetcher: typeof fetch = fetch, private readonly now = Date.now) {}
   private async credentials() {
+    await this.refreshConfiguration();
+    if (this.now() < this.retryAt) throw new Error("FCM authorization backoff");
     if (this.cached && this.cached.expires > this.now() + 60_000) return this.cached;
-    if (!this.refreshing) this.refreshing = this.exchange().finally(() => { this.refreshing = undefined; });
+    if (!this.refreshing) this.refreshing = this.exchange().then(value => {
+      this.retryAt = 0; this.health.status = "ready"; this.health.next_attempt_at = null; return value;
+    }).catch(error => { this.recordFailure("auth_error"); throw error; }).finally(() => { this.refreshing = undefined; });
     return this.cached = await this.refreshing;
   }
   private async exchange() {
@@ -44,12 +70,13 @@ export class FcmClient {
         headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
         body: JSON.stringify(pushMessage(token, cardId, count, group))
       });
-      if (response.ok) return "OK";
-      if (response.status === 401) { this.cached = undefined; return "AUTH_ERROR"; }
+      if (response.ok) { this.failures = 0; this.retryAt = 0; this.health.status = "ready"; this.health.next_attempt_at = null; return "OK"; }
+      if (response.status === 401 || response.status === 403) { this.recordFailure("auth_error"); return "AUTH_ERROR"; }
+      this.recordFailure("delivery_error");
       const body = await response.json() as { error?: { details?: Array<{ "@type"?: string; errorCode?: string }> } };
       const code = body.error?.details?.find(d => d["@type"] === "type.googleapis.com/google.firebase.fcm.v1.FcmError")?.errorCode;
       if (code === "UNREGISTERED" || code === "INVALID_ARGUMENT") return code;
       return response.status >= 500 || response.status === 429 ? "UNAVAILABLE" : "UNKNOWN";
-    } catch { return "UNKNOWN"; }
+    } catch { this.recordFailure("delivery_error"); return "UNKNOWN"; }
   }
 }

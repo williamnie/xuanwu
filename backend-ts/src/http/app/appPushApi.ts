@@ -1,3 +1,4 @@
+import { appPushHealth } from "../../app/appPush.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { markAppPresence } from "../../app/appPresence.ts";
 import { checkAppContract } from "../../app/appContract.ts";
@@ -5,6 +6,8 @@ import { deviceToken, hashDeviceToken } from "./deviceTokens.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 export function registerAppPushRoutes(router: Router, db: RunnerDatabase) {
+  router.get("/api/app/push-health", () => json(appPushHealth(db), { headers: { "cache-control": "no-store" } }));
+  router.get("/api/system/app-push", () => json(appPushHealth(db), { headers: { "cache-control": "no-store" } }));
   const requireDevice = (request: Request) => {
     const token = deviceToken(request);
     const row = token ? db.sqlite.query<{ id: string }, [string]>("select id from app_devices where token_hash=? and revoked_at=''").get(hashDeviceToken(token)) : null;

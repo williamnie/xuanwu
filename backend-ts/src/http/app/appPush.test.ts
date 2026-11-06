@@ -54,3 +54,12 @@ test("group mention bypasses quiet hours; one-minute coalescing uses stable chat
   add(); add(); await flushAppPush(f.db,sender,new Date(+now+30_000)); expect(sent).toHaveLength(1);
   await flushAppPush(f.db,sender,new Date(+now+61_000)); expect(sent).toHaveLength(2);
 });
+
+test("system and mobile push diagnostics expose only safe health fields", async () => {
+  const f = await setup();
+  for (const path of ['/api/system/app-push','/api/app/push-health']) {
+    const result = await f.call(path);
+    expect(result.body).toEqual({status:'not_configured',last_failure_at:null,next_attempt_at:null});
+  }
+  expect((await f.call('/api/health')).body.app_push.status).toBe('not_configured');
+});

@@ -37,6 +37,8 @@ class PushController extends Notifier<String> {
         state = granted ? '已开启 · 通知不含消息正文' : '通知未开启，后台有事时无法提醒你';
         final token = granted ? await FirebaseMessaging.instance.getToken() : null;
         if (!disposed) await client.postJson('/api/app/push-token', PushTokenRequest(token).toJson());
+        final health = PushHealth.fromJson(await client.getJson('/api/app/push-health'));
+        if (!disposed) state = '${granted ? "已开启 · 通知不含消息正文" : "通知未开启，后台有事时无法提醒你"}\n${health.label}${health.lastFailureAt == null ? "" : "\n最近失败：${health.lastFailureAt}"}';
       } catch (_) { if (!disposed) state = '推送连接暂不可用，回到 App 后会重试'; }
     }
     Future<void> presence() async {

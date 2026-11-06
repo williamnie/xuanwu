@@ -2,6 +2,64 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.push_health.v1": {
+      "$id": "app.push_health.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "status",
+        "last_failure_at",
+        "next_attempt_at"
+      ],
+      "properties": {
+        "status": {
+          "anyOf": [
+            {
+              "const": "not_configured",
+              "type": "string"
+            },
+            {
+              "const": "pending",
+              "type": "string"
+            },
+            {
+              "const": "ready",
+              "type": "string"
+            },
+            {
+              "const": "auth_error",
+              "type": "string"
+            },
+            {
+              "const": "delivery_error",
+              "type": "string"
+            }
+          ]
+        },
+        "last_failure_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_attempt_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
     "app.push_token.v1": {
       "$id": "app.push_token.v1",
       "additionalProperties": false,

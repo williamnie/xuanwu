@@ -17,6 +17,7 @@ abstract final class XwText {
   static const double h = 19.0;
   static const double hQueue = 21.0;
   static const double title = 30.0;
+  static const double voice = 24.0;
 }
 
 /// 圆角

@@ -13,6 +13,7 @@ describe("app.v1 contract", () => {
   });
 
   test("shared fixtures satisfy the contract", () => {
+    expect(checkAppContract("app.push_health.v1", fixture("push_health.json"))).toEqual([]);
     for (const value of fixture("push_requests.json") as Record<string, unknown>[]) expect(checkAppContract("token" in value ? "app.push_token.v1" : "app.presence.v1", value)).toEqual([]);
     expect(checkAppContract("app.feed_page.v1", fixture("feed_page.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);

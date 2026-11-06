@@ -505,3 +505,18 @@ class PresenceRequest {
   factory PresenceRequest.fromJson(Json json) => PresenceRequest(json['online']! as bool);
   Json toJson() => {'online': online};
 }
+
+class PushHealth {
+  const PushHealth(this.status, this.lastFailureAt, this.nextAttemptAt);
+  final String status;
+  final String? lastFailureAt, nextAttemptAt;
+  factory PushHealth.fromJson(Json json) => PushHealth(json['status']! as String, json['last_failure_at'] as String?, json['next_attempt_at'] as String?);
+  Json toJson() => {'status': status, 'last_failure_at': lastFailureAt, 'next_attempt_at': nextAttemptAt};
+  String get label => switch(status) {
+    'not_configured' => 'hub 未配置推送',
+    'pending' => 'hub 推送待验证',
+    'ready' => 'hub 推送正常',
+    'auth_error' => 'hub 推送鉴权失败，请检查电脑上的配置',
+    _ => 'hub 最近推送失败',
+  };
+}

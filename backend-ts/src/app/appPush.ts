@@ -6,7 +6,7 @@ import { isOnDuty, readUserSchedule } from "../pi/contact/userSchedule.ts";
 import { projectAppFeed } from "./feedProjection.ts";
 import type { AppCard } from "./appContract.ts";
 import { appIsOnline } from "./appPresence.ts";
-import { FcmClient, type PushResult } from "./fcm.ts";
+import { FcmClient, type PushResult, type PushHealth } from "./fcm.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
@@ -79,7 +79,10 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
     }
   }
 }
-const workers = new WeakMap<RunnerDatabase, () => void>();
+const workers = new WeakMap<RunnerDatabase, FcmClient>();
+export function appPushHealth(db: RunnerDatabase): PushHealth {
+  return workers.get(db)?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null };
+}
 export function startAppPush(db: RunnerDatabase, bus: EventBus, file = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE): void {
   if (!file || workers.has(db)) return;
   const sender = new FcmClient(file);
@@ -87,13 +90,13 @@ export function startAppPush(db: RunnerDatabase, bus: EventBus, file = process.e
   const tick = async () => {
     if (running || stopped) return;
     running = true;
-    try { await flushAppPush(db, sender); } catch { /* No credential, payload, or provider response is logged. */ }
+    try { await flushAppPush(db, sender); } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
     finally { running = false; }
   };
   const timer = setInterval(() => { void tick(); }, 5000); timer.unref();
   const unobserve = bus.observe(() => { void tick(); });
   const close = db.close.bind(db);
   db.close = () => { stopped = true; clearInterval(timer); unobserve(); workers.delete(db); close(); };
-  workers.set(db, () => { stopped = true; clearInterval(timer); unobserve(); });
+  workers.set(db, sender);
   void tick();
 }

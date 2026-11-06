@@ -185,9 +185,11 @@ export type AppMeta = Static<typeof AppMetaSchema>;
 
 /** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
 export const AppPushTokenSchema = Type.Object({ token: Type.Union([Type.String({minLength: 1, maxLength: 4096, pattern: "^[A-Za-z0-9_:.-]+$"}), Type.Null()]) }, {$id: "app.push_token.v1", additionalProperties: false});
+export const AppPushHealthSchema = Type.Object({ status: literals(["not_configured", "pending", "ready", "auth_error", "delivery_error"] as const), last_failure_at: Type.Union([isoTime, Type.Null()]), next_attempt_at: Type.Union([isoTime, Type.Null()]) }, {$id:"app.push_health.v1",additionalProperties:false});
 export const AppPresenceSchema = Type.Object({ online: Type.Boolean() }, {$id: "app.presence.v1", additionalProperties: false});
 
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
+  "app.push_health.v1": AppPushHealthSchema,
   "app.push_token.v1": AppPushTokenSchema,
   "app.presence.v1": AppPresenceSchema,
   "app.run_timeline.v1": AppRunTimelineSchema,

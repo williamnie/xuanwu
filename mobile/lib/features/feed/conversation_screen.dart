@@ -1,3 +1,4 @@
+import '../voice/voice_composer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -136,7 +137,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
-            child: XwComposer(
+            child: VoiceComposer(
               focusNode: _focus, revising: _revision != null,
               hint: _revision == null ? '对玄武说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
               onSubmit: (text) async {
