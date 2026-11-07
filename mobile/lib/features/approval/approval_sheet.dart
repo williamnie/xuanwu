@@ -9,6 +9,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/feed_state.dart';
 import '../feed/card_view.dart';
+import '../../data/hub_client.dart' show userFacingError;
 
 /// 主动弹出 coding agent 的权限请求（ADR 2.10，设计稿 17）。
 ///
@@ -167,7 +168,7 @@ class _ApprovalSheetState extends ConsumerState<ApprovalSheet> {
       await ref.read(feedControllerProvider.notifier).decide(card, action.decision);
       _close();
     } on Object catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = userFacingError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

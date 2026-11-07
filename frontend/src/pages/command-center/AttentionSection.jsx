@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUpRight, Bot, Check, CheckCircle2, Clock3, History, MapPin, RefreshCw, ShieldCheck, ShieldX, TimerReset, Wrench, X } from 'lucide-react';
 import { commandCenterApi } from '../../api/commandCenter.js';
-import { eventsApi } from '../../api/events.js';
+import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { useI18n } from '../../i18n/context.js';
 import { attentionView } from './attentionModel.js';
 import './AttentionSection.css';
@@ -57,7 +57,7 @@ export default function AttentionSection() {
   useEffect(() => {
     let timer = 0;
     const unsubscribe = eventsApi.subscribeToEvents(event => {
-      if (timer || !(event?.type === 'approval.resolved' || String(event?.type || '').startsWith('issue.'))) return;
+      if (timer || isStreamingEvent(event) || !(event?.type === 'approval.resolved' || String(event?.type || '').startsWith('issue.'))) return;
       timer = window.setTimeout(() => {
         timer = 0;
         load({ silent: true });

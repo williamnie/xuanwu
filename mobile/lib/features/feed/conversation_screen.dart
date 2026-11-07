@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
+import '../../data/hub_client.dart' show userFacingError;
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
@@ -133,8 +134,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             ])),
           if (state.error != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text('${state.error}',style: xwText(XwText.cap, color: p.bad)),
+              padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
+              // 一行短提示，不把原始响应堆在输入框上方；操作失败几秒后自动收起。
+              child: Text(userFacingError(state.error!), key: const ValueKey('feed-error'), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: xwText(XwText.cap, color: p.bad)),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),

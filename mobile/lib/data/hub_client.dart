@@ -33,7 +33,33 @@ final class HubIncompatible extends HubException {
 final class HubRequestFailed extends HubException {
   const HubRequestFailed(this.status, String message) : super(message);
   final int status;
+
+  /// 把 hub 的失败响应变成一句给人看的话：不带状态码之外的原始正文，避免把 JSON 堆到屏幕上。
+  factory HubRequestFailed.fromResponse(int status, String body) => HubRequestFailed(status, hubFailureMessage(status, body));
 }
+
+/// hub 返回的 `{message}` 只在 4xx（请求本身的问题，如「已经处理过了」）时展示；5xx 一律用固定文案。
+String hubFailureMessage(int status, String body) {
+  if (status == 502 || status == 503 || status == 504) return '玄武暂时忙不过来，稍后会自动重试';
+  if (status >= 500) return '玄武出了点问题（$status），稍后再试';
+  String? message;
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['message'] is String) message = (decoded['message'] as String).trim();
+  } on FormatException { /* 不是 JSON：用通用文案。 */ }
+  if (status == 404) return '要找的内容已经不在了';
+  if (status == 409) return '这件事刚刚有了变化，请看最新的卡片';
+  // 只展示面向用户的中文短句；英文多是内部校验信息。
+  if (message != null && message.length <= 60 && RegExp(r'[\u4e00-\u9fff]').hasMatch(message)) return message;
+  return '请求没有成功（$status）';
+}
+
+/// 任意错误 → 一句短提示。网络层异常（断网、超时）不暴露原文。
+String userFacingError(Object error) => switch (error) {
+      HubException(:final message) => message,
+      FormatException() => '玄武返回的数据看不懂，请升级 App 或玄武',
+      _ => '连不上玄武，检查网络后会自动重试',
+    };
 
 /// hub 的 HTTP 客户端：所有请求带 bearer token，路径都在 `/api/app/*` 下（run 视图额外用 `/api/runs/*`）。
 class HubClient {
@@ -79,7 +105,7 @@ class HubClient {
       ..headers.addAll({..._headers, 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache'});
     final response = await _client.send(request);
     if (response.statusCode == 401) throw const HubUnauthorized();
-    if (response.statusCode != 200) throw HubRequestFailed(response.statusCode, 'event stream failed: ${response.statusCode}');
+    if (response.statusCode != 200) throw HubRequestFailed(response.statusCode, hubFailureMessage(response.statusCode, ''));
     yield* decodeSse(response.stream);
   }
 
@@ -88,7 +114,7 @@ class HubClient {
   Json _decode(http.Response response) {
     if (response.statusCode == 401) throw const HubUnauthorized();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HubRequestFailed(response.statusCode, 'hub ${response.statusCode}: ${response.body.length > 200 ? response.body.substring(0, 200) : response.body}');
+      throw HubRequestFailed.fromResponse(response.statusCode, response.body);
     }
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is Map<String, Object?>) return decoded;

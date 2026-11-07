@@ -9,8 +9,8 @@ import {
   settingsRouteId,
 } from './settingsNavigation.js';
 
-test('Settings has six sections and Advanced is one page of collapsible parts', () => {
-  assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['preferences', 'general', 'ai', 'plugins', 'notifications', 'advanced']);
+test('Settings has seven sections, Mobile app is second, and Advanced is one page of collapsible parts', () => {
+  assert.deepEqual(SETTINGS_SECTIONS.map(section => section.id), ['preferences', 'mobile', 'general', 'ai', 'plugins', 'notifications', 'advanced']);
   assert.deepEqual(SETTINGS_ADVANCED_SECTIONS.map(section => section.id), ['diagnostics', 'security', 'skills', 'presets', 'activity', 'memory', 'memory-import', 'triage', 'autonomy']);
 });
 
@@ -34,6 +34,8 @@ test('Every section and advanced part has a visible purpose in both languages', 
 test('Legacy section values, bare or advanced-prefixed, land in the new location', () => {
   const cases = {
     general: { tab: 'general', section: '' },
+    mobile: { tab: 'mobile', section: '' },
+    'mobile-pairing': { tab: 'mobile', section: '' },
     supervisor: { tab: 'ai', section: '' },
     'code-agents': { tab: 'ai', section: '' },
     notifications: { tab: 'notifications', section: '' },

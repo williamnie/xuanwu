@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { commandCenterApi } from '../../api/commandCenter.js';
-import { eventsApi } from '../../api/events.js';
+import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { message as toast } from '../../store/toastStore.js';
 import { deliveryLineItems, progressRows, systemLine } from './homeProgressModel.js';
 import './HomeProgress.css';
@@ -44,7 +44,7 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
   useEffect(() => {
     let timer = 0;
     const unsubscribe = eventsApi.subscribeToEvents(event => {
-      if (timer || !REFRESH_EVENTS.test(String(event?.type || ''))) return;
+      if (timer || isStreamingEvent(event) || !REFRESH_EVENTS.test(String(event?.type || ''))) return;
       timer = window.setTimeout(() => { timer = 0; load(); }, 500);
     });
     return () => { window.clearTimeout(timer); unsubscribe(); };

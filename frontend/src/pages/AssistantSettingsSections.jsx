@@ -10,6 +10,7 @@ import SourcePoliciesPanel from './SourcePoliciesPanel';
 import Projects from './Projects';
 import ExecutionPresetsPanel from './ExecutionPresetsPanel';
 import RemoteAccessTokenPanel from './RemoteAccessTokenPanel';
+import MobilePairingPanel from './MobilePairingPanel.jsx';
 import RemoteNodesPanel from './RemoteNodesPanel';
 import PiAgentSettingsPanel from './PiAgentSettingsPanel';
 import ChatLanguageModeCard from './ChatLanguageModeCard.jsx';
@@ -41,6 +42,7 @@ import { APP_VERSION } from '../version.js';
 export default function SettingsTabContent({ activeTab, advancedSection, navigateTo, onAdvancedSectionChange, RuntimeStatusPanel, theme, toggleTheme }) {
   return (
     <>
+      {activeTab === 'mobile' && <MobilePairingPanel />}
       {activeTab === 'general' && <Projects />}
       {activeTab === 'general' && <RemoteNodesPanel />}
       {activeTab === 'ai' && <AiConnectionsTab />}

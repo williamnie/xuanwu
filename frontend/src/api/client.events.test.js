@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { eventsApi } from './events.js';
+import { eventsApi, isStreamingEvent } from './events.js';
 import { createBackendConnectionMonitor } from './backendConnectionMonitor.js';
 
 const assistantSource = readFileSync(new URL('./assistant.js', import.meta.url), 'utf8');
@@ -219,3 +219,12 @@ function installFakeTimers() {
     },
   };
 }
+
+test('run log lines are streaming events that summary views must not refetch on', () => {
+  assert.equal(isStreamingEvent({ type: 'issue.log', issueId: 1 }), true);
+  assert.equal(isStreamingEvent({ type: 'issue.status_changed' }), false);
+  assert.equal(isStreamingEvent(null), false);
+  for (const path of ['../pages/command-center/AttentionSection.jsx', '../pages/command-center/HomeProgress.jsx']) {
+    assert.match(readFileSync(new URL(path, import.meta.url), 'utf8'), /isStreamingEvent\(event\)/, path);
+  }
+});

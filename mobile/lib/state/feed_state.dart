@@ -70,30 +70,53 @@ class FeedController extends Notifier<FeedState> {
     final old = _subscription;
     _subscription = null;
     unawaited(old?.cancel());
-    ref.onDispose(() { _generation++; unawaited(_subscription?.cancel()); });
+    ref.onDispose(() { _generation++; _errorTimer?.cancel(); unawaited(_subscription?.cancel()); });
     if (ref.watch(appForegroundProvider)) unawaited(_start(repo, generation));
     return const FeedState();
   }
 
   Future<void> _start(FeedRepository repo, int generation) async {
-    try {
-      final page = await repo.load();
+    // 首屏失败（hub 忙、网络抖动）时按退避重试，不让对话页停在一条错误上。
+    var delay = const Duration(seconds: 2);
+    while (true) {
+      try {
+        final page = await repo.load();
+        if (!ref.mounted || generation != _generation) return;
+        final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
+        state = state.copyWith(items: items, status: page.status, loading: false);
+        _subscription = repo.events().listen(
+          (event) { if (ref.mounted && generation == _generation) state = applyStreamEvent(state, event); },
+          onError: (Object error) { if (generation == _generation) _handleError(error); },
+        );
+        return;
+      } on Object catch (error) {
+        if (!ref.mounted || generation != _generation) return;
+        _handleError(error, transient: false);
+        if (error is HubUnauthorized || error is HubIncompatible) return;
+      }
+      await Future<void>.delayed(delay);
       if (!ref.mounted || generation != _generation) return;
-      final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
-      state = state.copyWith(items: items, status: page.status, loading: false);
-      _subscription = repo.events().listen(
-        (event) { if (ref.mounted && generation == _generation) state = applyStreamEvent(state, event); },
-        onError: (Object error) { if (generation == _generation) _handleError(error); },
-      );
-    } on Object catch (error) {
-      if (generation == _generation) _handleError(error);
+      final next = delay * 2;
+      delay = next > _maxRetryDelay ? _maxRetryDelay : next;
     }
   }
 
-  void _handleError(Object error) {
+  static const _maxRetryDelay = Duration(seconds: 30);
+  /// 操作失败的提示显示这么久后自动收起；首屏连接问题会一直显示到恢复。
+  static const errorDisplay = Duration(seconds: 6);
+  Timer? _errorTimer;
+
+  void _handleError(Object error, {bool transient = true}) {
     if (!ref.mounted) return;
+    _errorTimer?.cancel();
     state = state.copyWith(loading: false, error: error);
     if (error is HubUnauthorized) unawaited(ref.read(hubConnectionProvider.notifier).disconnect());
+    if (transient) {
+      final generation = _generation;
+      _errorTimer = Timer(errorDisplay, () {
+        if (ref.mounted && generation == _generation && identical(state.error, error)) state = state.copyWith();
+      });
+    }
   }
 
   void setFilter(FeedFilter filter) => state = state.copyWith(filter: filter, error: state.error);

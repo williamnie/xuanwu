@@ -96,8 +96,9 @@ export function startAppPush(db: RunnerDatabase, updates: AppFeedUpdates, file =
   if (!file || workers.has(db)) return;
   const sender = new FcmClient(file);
   let running = false, stopped = false;
-  const tick = async (readPage: AppFeedUpdates["readPage"]) => {
-    if (running || stopped) return;
+  const tick = async (readPage: AppFeedUpdates["readPage"], notice = { changed: true }) => {
+    // 只在信息流有变化（或兜底周期到期）时检查推送；心跳不读库。
+    if (running || stopped || !notice.changed) return;
     running = true;
     try { await flushAppPush(db, sender, new Date(), readPage()); } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
     finally { running = false; }

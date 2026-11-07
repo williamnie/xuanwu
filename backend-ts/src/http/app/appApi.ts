@@ -5,9 +5,9 @@ import { followupAppDelivery } from "./appFollowup.ts";
 import { planMobileMessage } from "../../app/appPlans.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
-import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppStreamEvent } from "../../app/appContract.ts";
+import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
-import { createAppFeedUpdates, type AppFeedUpdates } from "../../app/appFeedUpdates.ts";
+import { createAppFeedUpdates, type AppFeedUpdates, type FeedNotice } from "../../app/appFeedUpdates.ts";
 import { EventBus } from "../../events/bus.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -36,7 +36,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppPushRoutes(router, active.database);
   registerAgentSessionRoutes(router, active.database, bus, active.now);
   startAppPush(active.database, updates);
-  router.get("/api/app/feed", () => json(updates.readPage(), { headers: { "cache-control": "no-store" } }));
+  router.get("/api/app/feed", () => json(updates.readFreshPage(), { headers: { "cache-control": "no-store" } }));
   router.get("/api/app/events", request => appEvents(runtime, request, updates));
   router.post("/api/app/cards/:id/decision", async request => {
     requireAutonomyUser(request);
@@ -82,26 +82,29 @@ function appEvents(context: AppContext, request: Request, updates: AppFeedUpdate
   let status = "";
   const output = createBoundedEventStream({ signal: request.signal, onClose: () => unsubscribe?.() });
   const write = (event: AppStreamEvent) => output.write(`data: ${JSON.stringify(event)}\n\n`);
-  const refresh = (readPage: AppFeedUpdates["readPage"], heartbeat = false) => {
+  const refresh = (readPage: () => AppFeedPage, { changed, heartbeat }: FeedNotice) => {
     if (output.closed) return;
     try {
       const token = deviceToken(request);
       if (token && !validDeviceToken(context.database, token)) { output.abort(); return; }
       markAppPresence(context.database, request, true);
-      const page = readPage();
-      const current = new Map(page.items.map(item => [item.id, item]));
-      if (previous) {
-        for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });
-        for (const item of page.items) if (JSON.stringify(item) !== JSON.stringify(previous.get(item.id))) write({ type: "feed.upsert", item });
+      if (changed) {
+        const page = readPage();
+        const current = new Map(page.items.map(item => [item.id, item]));
+        if (previous) {
+          for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });
+          for (const item of page.items) if (JSON.stringify(item) !== JSON.stringify(previous.get(item.id))) write({ type: "feed.upsert", item });
+        }
+        const next = JSON.stringify(page.status);
+        if (next !== status) write({ type: "status", status: page.status });
+        previous = current; status = next;
       }
-      const next = JSON.stringify(page.status);
-      if (next !== status) write({ type: "status", status: page.status });
-      previous = current; status = next;
+      // 心跳只保活和复核令牌，不触发信息流投影。
       if (heartbeat) output.write(": heartbeat\n\n");
     } catch { output.abort(); }
   };
   output.write("retry: 2000\n\n: connected\n\n");
-  refresh(updates.readPage);
+  refresh(updates.readPage, { changed: true, heartbeat: false });
   if (!output.closed) unsubscribe = updates.subscribe(refresh);
   return new Response(output.stream, { headers: {
     "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no"

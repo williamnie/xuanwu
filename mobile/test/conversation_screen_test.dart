@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
+import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 
@@ -18,6 +19,16 @@ class _RecordingRepository extends DemoFeedRepository {
   CardDecisionRequest? submitted;
   @override
   Future<void> decide(AppCard card, CardDecisionRequest request) async { submitted = request; }
+}
+
+class _FlakyRepository extends DemoFeedRepository {
+  _FlakyRepository(FeedPage page) : super(page: page);
+  int loads = 0;
+  @override
+  Future<FeedPage> load() async {
+    if (++loads == 1) throw HubRequestFailed.fromResponse(503, '{"code":"core_timeout","message":"runner core timed out"}');
+    return super.load();
+  }
 }
 
 Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
@@ -33,6 +44,20 @@ Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
 }
 
 void main() {
+  testWidgets('a busy hub shows one short line, then the feed retries and recovers by itself', (tester) async {
+    final page = _fixture();
+    final repo = _FlakyRepository(page);
+    await _pump(tester, repo: repo);
+    expect(find.byKey(const ValueKey('feed-error')), findsOneWidget);
+    expect(find.text('玄武暂时忙不过来，稍后会自动重试'), findsOneWidget);
+    expect(find.textContaining('core_timeout'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(repo.loads, 2);
+    expect(find.byKey(const ValueKey('feed-error')), findsNothing);
+    expect(find.text(page.items.whereType<CardItem>().first.card.headline), findsOneWidget);
+  });
+
   testWidgets('notification target opens only its card after loading', (tester) async {
     final page = _fixture();
     final cards = page.items.whereType<CardItem>().toList();

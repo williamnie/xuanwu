@@ -8,6 +8,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/run_state.dart';
 import '../feed/card_view.dart';
+import '../../data/hub_client.dart' show userFacingError;
 
 class RunPage extends ConsumerStatefulWidget {
   const RunPage({super.key, required this.runId});
@@ -30,7 +31,7 @@ class _RunPageState extends ConsumerState<RunPage> {
     try {
       await action();
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) setState(() => _error = userFacingError(error));
       rethrow;
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -142,7 +143,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                   loading: () => const Center(child: XwOrb()),
                   error: (error, _) => Center(
                     child: Text(
-                      '$error',
+                      userFacingError(error),
                       style: xwText(XwText.sub, color: p.bad),
                     ),
                   ),
