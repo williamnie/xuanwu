@@ -19,14 +19,7 @@ export function collectArtifacts(payloads: string[], refs: Set<string>, stats: A
 export function removeArtifacts(db: Database, dbPath: string, refs: Set<string>, stats: ArtifactStats): void {
   if (!refs.size) return;
   // One scan after all R1 batches commit, rather than one scan per deleted file.
-  const live = new Set<string>();
-  for (const row of db.query<{ payload: string }, []>(
-    `select payload from issue_events where payload like '%"issue_log_artifact"%'`).iterate()) {
-    try {
-      const ref = JSON.parse(row.payload)?.issue_log_artifact?.ref;
-      if (typeof ref === "string") live.add(ref);
-    } catch { stats.skipped++; }
-  }
+  const live = referencedArtifactRefs(db, () => { stats.skipped++; });
   for (const ref of refs) {
     if (live.has(ref)) { stats.skipped++; continue; }
     try {
@@ -41,4 +34,16 @@ export function removeArtifacts(db: Database, dbPath: string, refs: Set<string>,
       else throw error;
     }
   }
+}
+
+export function referencedArtifactRefs(db: Database, onInvalid?: () => void): Set<string> {
+  const live = new Set<string>();
+  for (const row of db.query<{ payload: string }, []>(
+    `select payload from issue_events where payload like '%"issue_log_artifact"%'`).iterate()) {
+    try {
+      const ref = JSON.parse(row.payload)?.issue_log_artifact?.ref;
+      if (typeof ref === "string") live.add(ref);
+    } catch { onInvalid?.(); }
+  }
+  return live;
 }

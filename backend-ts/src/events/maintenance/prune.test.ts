@@ -18,7 +18,10 @@ function fixture() {
   // Minimal SQLite fixtures follow the existing maintenance.test.ts approach.
   db.run(`create table issues(id integer primary key, status text);
     create table issue_events(id integer primary key, issue_id integer, type text, payload text, created_at text);
-    create table event_summary_projection_compact(source_event_id integer primary key, payload_ref integer);
+    create table event_summary_projection_compact(source_event_id integer primary key, payload_ref integer,
+      issue_id integer default 1, project_ref integer default 1, run_ref integer default 1,
+      event_type_ref integer default 1, source_payload_bytes integer default 0,
+      source_sha256 blob default x'', event_created_at text default '');
     create index idx_event_summary_projection_compact_payload on event_summary_projection_compact(payload_ref);
     create table event_summary_projection_compat_modes(source_event_id integer primary key);
     create table event_summary_projection(source text, source_event_id integer);
@@ -53,7 +56,7 @@ function populate(db: Database) {
   log(db, 1, "item/started"); log(db, 2, "item/commandExecution/outputDelta");
   log(db, 3, "item/completed", { extra: { payload: { item_type: "agentMessage" } } }); log(db, 4, "turn/completed"); log(db, 5, null);
   log(db, 6, "item/started", { date: RECENT }); log(db, 7, "item/started", { issue: 2 });
-  db.run("insert into event_summary_projection_compact values(1,1),(2,2),(3,2)");
+  db.run("insert into event_summary_projection_compact(source_event_id,payload_ref) values(1,1),(2,2),(3,2)");
   db.run("insert into event_summary_projection_compat_modes values(1),(2),(3)");
   db.run("insert into event_summary_projection values('issue_events',1),('other',1)");
   db.run("insert into event_summary_projection_payloads values(1,x'6162'),(2,x'63')");
@@ -77,7 +80,7 @@ test("dry-run reports matches/bytes and leaves all database content and file byt
     const before = snapshot(db), bytes = readFileSync(dbPath);
     const report = await pruneEvents({ dbPath, now: NOW, batchSize: 1 });
     expect(report.dry_run).toBe(true);
-    expect(report.rules.map((r) => r.matched_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 1]);
+    expect(report.rules.map((r) => r.matched_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 0, 1, 0]);
     expect(report.rules[0]!.bytes).toBe(db.query<{ bytes: number }, []>(
       "select sum(length(cast(payload as blob))) bytes from issue_events where id in (1,2,5,8)").get()!.bytes);
     expect(report.rules[1]!.bytes).toBe(Buffer.byteLength(BIG));
@@ -90,9 +93,9 @@ test("apply cleans eligible data, projections and files, preserving protected da
   try {
     populate(db); const a = artifact(root); log(db, 8, "item/completed", { extra: { issue_log_artifact: a.marker, payload: { item_type: "commandExecution" } } });
     const report = await pruneEvents({ dbPath, now: NOW, apply: true, batchSize: 1 });
-    expect(report.rules.map((r) => r.modified_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 1]);
+    expect(report.rules.map((r) => r.modified_rows)).toEqual([4, 1, 1, 3, 1, 3, 1, 0, 1, 0]);
     expect(db.query("select id from issue_events order by id").all()).toEqual([3,4,6,7].map((id) => ({ id })));
-    expect(db.query("select * from event_summary_projection_compact").all()).toEqual([{ source_event_id: 3, payload_ref: 2 }]);
+    expect(db.query("select source_event_id,payload_ref from event_summary_projection_compact").all()).toEqual([{ source_event_id: 3, payload_ref: 2 }]);
     expect(db.query("select * from event_summary_projection_compat_modes").all()).toEqual([{ source_event_id: 3 }]);
     expect(db.query("select * from event_summary_projection").all()).toEqual([{ source: "other", source_event_id: 1 }]);
     expect(db.query("select payload_ref from event_summary_projection_payloads").all()).toEqual([{ payload_ref: 2 }]);

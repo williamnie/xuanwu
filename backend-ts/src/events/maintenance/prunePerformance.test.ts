@@ -25,14 +25,14 @@ test("real schema: indexed FK migration, dry-run file hashes, linear pruning and
   const dry = await pruneEvents({ dbPath, now: NOW });
   const dryMs = performance.now() - start;
   expect(dry.rules[0]!.matched_rows).toBe(12_000);
-  expect(dry.rules.at(-1)!.matched_rows).toBe(12_000);
+  expect(dry.rules.find((r) => r.rule === "orphan_projection_payloads")!.matched_rows).toBe(12_000);
   expect(sha(dbPath)).toBe(before);
   expect(dryMs).toBeLessThan(2000);
   const batchTimes: number[] = [], applyStart = performance.now();
   const applied = await pruneEvents({ dbPath, now: NOW, apply: true, onBatch: (ms) => batchTimes.push(ms) });
   const applyMs = performance.now() - applyStart, maxBatchMs = Math.max(...batchTimes);
   expect(applied.rules[0]!.modified_rows).toBe(12_000);
-  expect(applied.rules.at(-1)!.modified_rows).toBe(12_000);
+  expect(applied.rules.find((r) => r.rule === "orphan_projection_payloads")!.modified_rows).toBe(12_000);
   expect(batchTimes.length).toBe(48);
   expect(applyMs).toBeLessThan(5000); expect(maxBatchMs).toBeLessThan(100);
   console.log(`prune real 20k: dry-run=${dryMs.toFixed(1)}ms apply=${applyMs.toFixed(1)}ms maxBatch=${maxBatchMs.toFixed(1)}ms`);
@@ -86,7 +86,7 @@ test("real schema: rechecks live compact references when Core reuses an orphan b
       }
     });
     expect(reused).toBe(true);
-    expect(report.rules.at(-1)).toMatchObject({ matched_rows: 3, modified_rows: 2 });
+    expect(report.rules.find((r) => r.rule === "orphan_projection_payloads")).toMatchObject({ matched_rows: 3, modified_rows: 2 });
     expect(database.sqlite.query("select payload_ref from event_summary_projection_payloads order by payload_ref").all())
       .toEqual([{ payload_ref: 1 }, { payload_ref: 2 }, { payload_ref: 4 }]);
     expect(database.sqlite.query("pragma foreign_key_check").all()).toEqual([]);

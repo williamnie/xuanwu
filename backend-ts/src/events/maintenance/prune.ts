@@ -5,7 +5,8 @@
 import type { Database } from "bun:sqlite";
 import { collectArtifacts, removeArtifacts } from "./pruneArtifacts.ts";
 import { existingDatabasePath, openReadonly, openWritable } from "./common.ts";
-import { orphanPayloadRule, pruneRules, type PruneRule } from "./pruneRules.ts";
+import { pruneOrphanArtifactFiles, type OrphanFileReport } from "./pruneOrphanArtifacts.ts";
+import { orphanPayloadRule, orphanProjectionRule, pruneRules, type PruneRule } from "./pruneRules.ts";
 
 export type PruneInput = {
   dbPath: string; apply?: boolean; days?: number; debugDays?: number; guardianDays?: number;
@@ -20,6 +21,7 @@ export type PruneReport = Record<string, unknown> & {
   operation: string; dry_run: boolean; rules: RuleReport[];
   artifacts: { deleted: number; missing: number; skipped: number };
   hint: string;
+  orphan_files: OrphanFileReport;
 };
 
 export class PruneError extends Error {
@@ -45,7 +47,7 @@ export async function pruneEvents(input: PruneInput): Promise<PruneReport> {
   const db = input.apply ? openWritable(dbPath) : openReadonly(dbPath);
   const report: PruneReport = {
     operation: "events_prune", dry_run: !input.apply, generated_at: now.toISOString(), rules: [],
-    artifacts: { deleted: 0, missing: 0, skipped: 0 },
+    artifacts: { deleted: 0, missing: 0, skipped: 0 }, orphan_files: { matched: 0, bytes: 0, deleted: 0 },
     hint: `可用 xuanwu maintenance db vacuum --db ${JSON.stringify(dbPath)} 回收空间（需要先停 Core）。附件扫描与删除之间存在极小的并发复用窗口，建议在低峰期执行。`
   };
   try {
@@ -72,6 +74,9 @@ export async function pruneEvents(input: PruneInput): Promise<PruneReport> {
     const stats = measure(db, orphan);
     report.rules.push(stats);
     if (input.apply) await applyRule(db, orphan, stats, size, () => {}, input.onBatch, input.beforeBatch);
+    const files = { rule: "orphan_artifact_files", matched_rows: 0, bytes: 0, modified_rows: 0 };
+    report.rules.push(files);
+    pruneOrphanArtifactFiles(db, dbPath, now, Boolean(input.apply), report.orphan_files, files);
     return report;
   } catch (error) {
     throw new PruneError(report, error);
@@ -104,6 +109,8 @@ function prepareLiveRefs(db: Database, r1Where: string): void {
   db.run("create temp table prune_live_refs(payload_ref integer primary key)");
   db.run("create temp table prune_r1_ids(id integer primary key)");
   db.run(`insert into prune_r1_ids select id from issue_events where ${r1Where}`);
+  db.run(`insert or ignore into prune_r1_ids select source_event_id from event_summary_projection_compact
+    where ${orphanProjectionRule.where}`);
   db.run(`insert or ignore into prune_live_refs select payload_ref from event_summary_projection_compact c
     where not exists (select 1 from prune_r1_ids r where r.id=c.source_event_id)`);
 }
@@ -137,6 +144,9 @@ async function applyRule(db: Database, rule: PruneRule, stats: RuleReport, size:
           db.run(`delete from ${table} where source_event_id in (${marks})`, eligible);
         }
         if (legacy) db.run(`delete from event_summary_projection where source='issue_events' and source_event_id in (${marks})`, eligible);
+      }
+      if (rule.name === "orphan_projection_rows") {
+        db.run(`delete from event_summary_projection_compat_modes where source_event_id in (${marks})`, eligible);
       }
       const result = db.run(`${rule.update ? `update ${rule.table} set ${rule.update}` : `delete from ${rule.table}`}
         where ${rule.key} in (${marks}) and (${rule.where})`, eligible);

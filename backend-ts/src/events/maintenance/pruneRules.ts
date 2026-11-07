@@ -64,7 +64,8 @@ export function pruneRules(cutoff: string, debugCutoff: string, guardianCutoff: 
       bytes: "length(cast(normalized_payload_json as blob))",
       where: `status='consumed' and consumed_at<>'' and ${older("consumed_at", guardianCutoff)} and normalized_payload_json<>'{}'`,
       update: "normalized_payload_json='{}'"
-    }
+    },
+    orphanProjectionRule
   ];
 }
 
@@ -72,4 +73,12 @@ export const orphanPayloadRule: PruneRule = {
   name: "orphan_projection_payloads", table: "event_summary_projection_payloads", key: "payload_ref",
   bytes: "length(cast(summary_payload as blob))",
   where: "not exists (select 1 from event_summary_projection_compact c where c.payload_ref=event_summary_projection_payloads.payload_ref)"
+};
+
+export const orphanProjectionRule: PruneRule = {
+  name: "orphan_projection_rows", table: "event_summary_projection_compact", key: "source_event_id",
+  bytes: ["source_event_id", "issue_id", "project_ref", "run_ref", "event_type_ref", "payload_ref",
+    "source_payload_bytes", "source_sha256", "event_created_at"]
+    .map((column) => `coalesce(length(cast(${column} as blob)),0)`).join("+"),
+  where: "not exists (select 1 from issue_events e where e.id=event_summary_projection_compact.source_event_id)"
 };
