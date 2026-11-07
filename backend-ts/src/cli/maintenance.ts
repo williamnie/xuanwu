@@ -1,1 +1,1 @@
-export { runMaintenance } from "./maintenance.cli.ts";
+export { runMaintenance, runMaintenanceAsync } from "./maintenance.cli.ts";

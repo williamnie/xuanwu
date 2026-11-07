@@ -1,3 +1,4 @@
+import { projectionPayloadRefIndexMigration } from "./116_projection_payload_ref_index.ts";
 import { appPushMigration } from "./114_app_push.ts";
 import { externalAgentSessionsMigration } from "./115_external_agent_sessions.ts";
 import { appRunsMigration } from "./113_app_runs.ts";
@@ -234,4 +235,5 @@ export const migrations = [
   appRunsMigration,
   appPushMigration,
   externalAgentSessionsMigration,
+  projectionPayloadRefIndexMigration,
 ];

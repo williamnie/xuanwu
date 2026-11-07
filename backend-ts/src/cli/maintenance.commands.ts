@@ -8,10 +8,21 @@ import { auditPiDecisionConsolidation } from "../domain/attention/consolidationA
 import { forwardDatabaseMigration, preflightDatabaseMigration, rollbackDatabaseMigration } from "../db/migrationRehearsal.ts";
 import { cleanupLegacyAutomationSchema, verifyLegacyAutomationArchive } from "../db/legacyAutomationCleanup.ts";
 import { runWalMaintenance } from "../db/walMaintenance.ts";
-import type { Command } from "./maintenance.model.ts";
+import { pruneEvents } from "../events/maintenance/prune.ts";
+import type { AsyncCommand, Command } from "./maintenance.model.ts";
 import { required, ATTRIBUTED_FLAGS, BATCH_FLAGS, attributedActor, batch, optionalInteger, GATE_FLAGS, gate, optionalNonNegativeInteger, ACTOR_FLAGS, optionalActor, actor, actorKind, oneOf, enabled, optionalAttribution, migrationInput } from "./maintenance.arguments.ts";
 
-export const COMMANDS: Record<string, Command> = {
+export const COMMANDS: Record<string, Command | AsyncCommand> = {
+  "events prune": {
+    flags: ["db", "days", "debug-days", "guardian-days", "now", "apply", "batch-size"],
+    asyncRun: (f) => pruneEvents({
+      dbPath: required(f, "db"), apply: enabled(f, "apply"), now: f.now,
+      days: optionalInteger(f.days, "--days"),
+      debugDays: optionalInteger(f["debug-days"], "--debug-days"),
+      guardianDays: optionalInteger(f["guardian-days"], "--guardian-days"),
+      batchSize: optionalInteger(f["batch-size"], "--batch-size")
+    })
+  },
   "events report": {
     flags: ["before", "db", "now", "report"],
     run: (f) => previewEventMaintenance({ dbPath: required(f, "db"), before: f.before, now: f.now, reportPath: f.report })

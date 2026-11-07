@@ -2,7 +2,7 @@ import { runAttachment } from "./attachment.ts";
 import { sanitizeError } from "./common.ts";
 import { runBackup } from "./backup.ts";
 import { runIssue } from "./issue.ts";
-import { runMaintenance } from "./maintenance.ts";
+import { runMaintenanceAsync } from "./maintenance.ts";
 import { runNode } from "./node.ts";
 import { runProject } from "./project.ts";
 import { getSystemDoctor, runSystem } from "./system.ts";
@@ -32,7 +32,7 @@ async function dispatch(args: string[], env: EnvReader, fetcher: Fetcher): Promi
   if (command === "attachment") return await runAttachment(args.slice(1), env, fetcher);
   if (command === "backup") return await runBackup(args.slice(1), env);
   if (command === "issue") return await runIssue(args.slice(1), env, fetcher);
-  if (command === "maintenance") return runMaintenance(args.slice(1));
+  if (command === "maintenance") return await runMaintenanceAsync(args.slice(1));
   if (command === "node") return await runNode(args.slice(1), env, fetcher);
   if (command === "project") return await runProject(args.slice(1), env, fetcher);
   if (command === "secrets") return await runSecrets(args.slice(1), env);
