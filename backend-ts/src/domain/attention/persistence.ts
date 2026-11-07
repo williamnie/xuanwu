@@ -1,3 +1,4 @@
+import { jsonArray, stringList } from "../../db/repositories/intakeRunSupport.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   getAttentionInboxItem,
@@ -6,7 +7,6 @@ import {
   listRelatedAttentionInboxItems,
 } from "../../db/repositories/intakeRuns.ts";
 import {
-  listActionProposals,
   listActiveAttentionPiActions,
   listRecentAttentionPiActions,
   listPiApprovalRequests,
@@ -51,7 +51,19 @@ export function listPersistedAttention(
   db: RunnerDatabase,
   options: PersistedAttentionOptions = {}
 ): AttentionRecord[] {
-  return consolidateAttentionCandidates(attentionCandidates(db, options)).map((record) => replayCommands(db, record));
+  const records = consolidateAttentionCandidates(attentionCandidates(db, options));
+  const activeIDs = records.filter((record) => record.status !== "resolved" && record.status !== "dismissed").map((record) => record.id);
+  const grouped = new Map<string, StoredCommandEvent[]>();
+  if (activeIDs.length) {
+    const events = db.sqlite.query<StoredCommandEvent, [string]>(`select event_id, attention_id, revision, action, snoozed_until, audit_json, created_at
+      from attention_command_events where attention_id in (select value from json_each(?))
+      order by attention_id asc,revision asc`).all(JSON.stringify(activeIDs));
+    for (const event of events) {
+      if (!grouped.has(event.attention_id)) grouped.set(event.attention_id, []);
+      grouped.get(event.attention_id)!.push(event);
+    }
+  }
+  return records.map((record) => replayCommands(record, grouped.get(record.id) ?? []));
 }
 
 export function getPersistedAttention(db: RunnerDatabase, id: string): AttentionRecord | null {
@@ -129,8 +141,11 @@ function attentionCandidates(db: RunnerDatabase, options: PersistedAttentionOpti
 
 function proposalRefsByInboxID(db: RunnerDatabase): Map<number, string[]> {
   const refs = new Map<number, string[]>();
-  for (const proposal of listActionProposals(db)) {
-    for (const source of proposal.source_item_ids) {
+  const proposals = db.sqlite.query<{ id: string; source_item_ids_json: string }, []>(
+    "select id,source_item_ids_json from pi_action_proposals order by created_at desc,id desc"
+  ).all();
+  for (const proposal of proposals) {
+    for (const source of stringList(jsonArray(proposal.source_item_ids_json))) {
       const id = inboxItemID(source);
       if (id <= 0) continue;
       refs.set(id, [...new Set([...(refs.get(id) ?? []), `proposal:${proposal.id}`])]);
@@ -164,13 +179,12 @@ function parseObject(value: string): Record<string, unknown> {
   }
 }
 
-function replayCommands(db: RunnerDatabase, initial: AttentionRecord): AttentionRecord {
+type StoredCommandEvent = {
+  action: string; attention_id: string; audit_json: string; created_at: string;
+  event_id: string; revision: number; snoozed_until: string;
+};
+function replayCommands(initial: AttentionRecord, events: StoredCommandEvent[]): AttentionRecord {
   if (initial.status === "resolved" || initial.status === "dismissed") return initial;
-  const events = db.sqlite.query<{
-    action: string; attention_id: string; audit_json: string; created_at: string;
-    event_id: string; revision: number; snoozed_until: string;
-  }, [string]>(`select event_id, attention_id, revision, action, snoozed_until, audit_json, created_at
-      from attention_command_events where attention_id=? order by revision asc`).all(initial.id);
   return events.reduce((record, event) => applyAttentionCommand(record, commandEvent({
     ...event,
     audit: parseAudit(event.audit_json)

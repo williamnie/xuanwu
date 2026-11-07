@@ -1,3 +1,4 @@
+import { readIssueDecisionProjections } from "../domain/review/humanReviewBatch.ts";
 import { enqueueIssue, type IssueActionOptions } from "../db/repositories/issueActions.ts";
 import { type ListIssueEventsOptions } from "../db/repositories/issueEvents.ts";
 import { auditIssueSkillIntents } from "../skills/intentAudit.ts";
@@ -112,10 +113,11 @@ export function publicIssues(context: ReadApiContext, issues: Issue[]): PublicIs
   const dependencies = new Map([...new Set(issues.map((issue) => issue.project_id))].map((projectID) => (
     [projectID, readProjectIssueDependencies(context.database, projectID)]
   )));
+  const decisions = readIssueDecisionProjections(context.database, issues);
   return issues.map((issue) => {
     const dependency = dependencies.get(issue.project_id)?.get(issue.id);
     if (!dependency) throw new ProjectNotFoundError();
-    return publicIssue(context.database, issue, projects.get(issue.project_id) ?? null, dependency);
+    return publicIssueFromDecision(issue, projects.get(issue.project_id) ?? null, dependency, decisions.get(issue.id)!);
   });
 }
 
@@ -125,8 +127,14 @@ export function publicIssue(
   project: Project | null,
   dependency: IssueDependencyDiagnostic
 ): PublicIssue {
+  return publicIssueFromDecision(issue, project, dependency, readIssueDecisionProjection(db, issue.id));
+}
+
+function publicIssueFromDecision(
+  issue: Issue, project: Project | null, dependency: IssueDependencyDiagnostic,
+  decision: ReturnType<typeof readIssueDecisionProjection>
+): PublicIssue {
   const mcp_requirements = issueMcpRequirementSummary(issue, project);
-  const decision = readIssueDecisionProjection(db, issue.id);
   if (!issue.latest_run) return { ...issue, decision, dependency, mcp_requirements } as PublicIssue;
   return { ...issue, decision, dependency, latest_run: publicIssueRun(issue.latest_run), mcp_requirements };
 }

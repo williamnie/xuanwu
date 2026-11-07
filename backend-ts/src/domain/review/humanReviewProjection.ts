@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { recordIssueEvent, listIssueEvents } from "../../db/repositories/issueEvents.ts";
+import { recordIssueEvent, listIssueEvents, type IssueEvent } from "../../db/repositories/issueEvents.ts";
 import { getIssue, listIssueRuns, type Issue } from "../../db/repositories/issues.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { requestIssuePiAcceptance } from "../../runner/piAcceptanceRequest.ts";
@@ -25,8 +25,15 @@ export function readIssueDecisionProjection(
 ): IssueDecisionProjection {
   const issue = mustGetIssue(db, issueID);
   const requests = humanReviewRequests(db, issueID);
+  return projectIssueDecision(issue, requests, readPiAcceptanceActivity(db, issueID));
+}
+
+export function projectIssueDecision(
+  issue: Pick<Issue, "status" | "updated_at">,
+  requests: HumanReviewRequest[],
+  storedActivity: PiAcceptanceActivity | null
+): IssueDecisionProjection {
   const request = requests.at(-1) ?? null;
-  const storedActivity = readPiAcceptanceActivity(db, issueID);
   const activity = activityAppliesToCurrentIssueState(storedActivity, issue.updated_at)
     ? storedActivity
     : null;
@@ -49,6 +56,10 @@ function humanReviewRequests(db: RunnerDatabase, issueID: number): HumanReviewRe
     limit: 500,
     types: Object.values(HUMAN_REVIEW_EVENT_TYPES)
   });
+  return humanReviewRequestsFromEvents(events);
+}
+
+export function humanReviewRequestsFromEvents(events: IssueEvent[]): HumanReviewRequest[] {
   const requests = new Map<string, HumanReviewRequest>();
   for (const event of events) {
     const payload = objectPayload(event.payload);

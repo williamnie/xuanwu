@@ -191,7 +191,7 @@ function normalizePatch(input: PiGuardianAlertInput): PiGuardianAlertInput {
   return patch;
 }
 
-function mapAlert(row: Record<string, unknown>): PiGuardianAlert {
+export function mapAlert(row: Record<string, unknown>): PiGuardianAlert {
   return {
     alert_type: requiredString(row.alert_type, `${TABLE}.alert_type`),
     created_at: requiredString(row.created_at, `${TABLE}.created_at`),

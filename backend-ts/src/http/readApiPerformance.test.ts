@@ -29,13 +29,15 @@ function counted(database: RunnerDatabase) {
 test("read APIs batch SQL across tenfold data growth, including all Actions linked to one Work", async () => {
   const counts: number[][] = [];
   for (const size of [40, 400]) {
-    const db = await seedReadApiDatabase(root(), size);
+    const db = await seedReadApiDatabase(root(), size, 128, size);
     try {
       // Reproduce the Work audit N+1 with many distinct Actions, not just one Action per Work.
       db.sqlite.run("update pi_actions set issue_id=1");
       const counter = counted(db), router = createDefaultRouter({ database: counter.database });
       const paths = ["/api/system/delivery-effectiveness", "/api/works/xw%3Awork%3Aissues%3A1/timeline",
-        "/api/evidence", "/api/pi/activity", "/api/pi/actions", "/api/pi/audit-events", "/api/pi/heartbeat-timeline"];
+        "/api/evidence", "/api/pi/activity", "/api/pi/actions", "/api/pi/audit-events", "/api/pi/heartbeat-timeline",
+        "/api/issues?projectId=read&status=done", "/api/command-center/inbox",
+        "/api/command-center/summary?sections=attention&limit=25", "/api/app/feed"];
       const row: number[] = [];
       for (const path of paths) {
         counter.reset();
@@ -45,12 +47,13 @@ test("read APIs batch SQL across tenfold data growth, including all Actions link
       counts.push(row);
     } finally { db.close(); }
   }
+  console.log(`read SQL 40/400: ${JSON.stringify(counts)}`);
   for (let at = 0; at < counts[0]!.length; at++) {
     expect(counts[1]![at]!).toBeLessThan(70);
-    // Delivery run IDs can cross one 500-ID batch boundary; all seven are independent of N per row.
+    // Delivery run IDs can cross one 500-ID batch boundary; no endpoint queries once per row.
     expect(counts[1]![at]! - counts[0]![at]!).toBeLessThanOrEqual(4);
+    if (at >= 7) expect(counts[1]![at]!).toBe(counts[0]![at]!);
   }
-  console.log(`read SQL 40/400: ${JSON.stringify(counts)}`);
 }, 20_000);
 
 test("PI HTTP pages keep exact record JSON and ascending order, with default/max bounds and before_id cursors", async () => {

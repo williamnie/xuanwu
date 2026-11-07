@@ -1,3 +1,4 @@
+import { readFeedCardStates, type FeedCardState } from "./feedCardStates.ts";
 import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
 import { getRun, listLatestRunsForWorkIDs } from "../db/repositories/runs.ts";
 import type { RunID, WorkID } from "../domain/run/contracts.ts";
@@ -42,6 +43,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }
   }
   const workCardId = (workId: string) => originByWork.get(workId) ?? `work:${workId}`;
+  const attentionStates = new Map<string, FeedCardState | null>();
   const runRefs = new Map<string, { run_id: string; provider: string } | null>();
   const runRefQuery = db.sqlite.query<{ run_id: string; provider: string }, [string]>("select run_id, provider from issue_runs where run_id=?");
   const runRef = (id: string) => {
@@ -49,7 +51,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     return runRefs.get(id)!;
   };
   const add = (card: AppCard, target: CardTarget) => {
-    const state = db.sqlite.query<{ snoozed_until: string; previous_body: string | null; revised_by_user: number; updated_at: string }, [string]>(
+    const state = attentionStates.has(card.id) ? attentionStates.get(card.id) : db.sqlite.query<FeedCardState, [string]>(
       "select * from app_card_state where id=?"
     ).get(card.id);
     if (state && state.snoozed_until > now.toISOString()) return;
@@ -127,7 +129,14 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }, { kind: "proposal", id: proposal.id });
   }
   mark("proposals");
-  for (const row of readInboxAttention(db, now)) {
+  const attentionRows = readInboxAttention(db, now);
+  const attentionCardIDs = attentionRows.flatMap((row) => {
+    const refs = row.attention?.source_refs;
+    const action = Array.isArray(refs) ? refs.map(object).find(ref => ref.authority === "pi_actions") : undefined;
+    return action ? [`action:${str(action.local_id)}`] : [];
+  });
+  for (const [id, state] of readFeedCardStates(db, attentionCardIDs)) attentionStates.set(id, state);
+  for (const row of attentionRows) {
     if (!row.attention || !row.attention_id) continue;
     const item = row.attention;
     const refs = Array.isArray(item.source_refs) ? item.source_refs.map(object) : [];

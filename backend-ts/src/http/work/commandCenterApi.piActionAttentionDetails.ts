@@ -44,13 +44,15 @@ export function attentionIsVisible(item: AttentionRecord, now: Date): boolean {
 }
 
 export function piActionAttentionDetails(
-  db: RunnerDatabase,
-  action: PiAction,
-  item: AttentionRecord,
-  now: Date
+  db: RunnerDatabase, action: PiAction, item: AttentionRecord, now: Date
 ): Record<string, unknown> {
-  const target = piActionTarget(db, action);
-  const notification = piActionNotificationStatus(db, action.id);
+  return piActionAttentionDetailsFromSources(action, item, now, piActionTarget(db, action), piActionNotificationStatus(db, action.id));
+}
+
+export function piActionAttentionDetailsFromSources(
+  action: PiAction, item: AttentionRecord, now: Date,
+  target: ReturnType<typeof piActionTarget>, notification: ReturnType<typeof piActionNotificationStatus>
+): Record<string, unknown> {
   const location = [
     action.project_id ? `项目 ${action.project_id}` : "Runner 系统",
     target.issueID > 0 ? `Issue #${target.issueID}` : "",
@@ -132,10 +134,7 @@ export function piActionNotificationStatus(
   db: RunnerDatabase,
   actionID: string
 ): { delivery: "failed" | "missing" | "queued" | "sent"; error: string; state: string } {
-  const row = db.sqlite.query<{
-    error: string; outbox_error: string | null; outbox_status: string | null;
-    sent_outbox_id: number; state: string;
-  }, [string]>(`
+  const row = db.sqlite.query<ActionNotificationRow, [string]>(`
     select intent.state, intent.error, intent.sent_outbox_id,
       outbox.status as outbox_status, outbox.last_error as outbox_error
     from pi_notification_intents intent
@@ -143,6 +142,14 @@ export function piActionNotificationStatus(
     where intent.kind='pi_action_pending' and intent.source_event_id=?
     order by intent.created_at desc, intent.id desc limit 1
   `).get(actionID);
+  return projectActionNotification(row);
+}
+
+export type ActionNotificationRow = {
+  error: string; outbox_error: string | null; outbox_status: string | null;
+  sent_outbox_id: number; state: string;
+};
+export function projectActionNotification(row: ActionNotificationRow | null): ReturnType<typeof piActionNotificationStatus> {
   if (!row) return { delivery: "missing", error: "notification_intent_missing", state: "missing" };
   if (row.state === "sent" && row.outbox_status === "sent") {
     return { delivery: "sent", error: "", state: row.state };

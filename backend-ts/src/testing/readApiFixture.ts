@@ -1,8 +1,9 @@
+import { seedReadAttention } from "./readAttentionFixture.ts";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
 import { projectPendingEventSummaries } from "../events/eventSummaryProjector.ts";
 
 export const READ_AT = "2026-11-06T00:00:00.000Z";
-export async function seedReadApiDatabase(stateDir: string, count: number, payloadBytes = 128): Promise<RunnerDatabase> {
+export async function seedReadApiDatabase(stateDir: string, count: number, payloadBytes = 128, attentionCount = 0): Promise<RunnerDatabase> {
   const db = await openDatabase({ stateDir });
   db.sqlite.run(`insert into projects(id,name,cwd,created_at,updated_at) values('read','Read fixture','/tmp/read-api-project',?,?)`, [READ_AT, READ_AT]);
   db.transaction(() => {
@@ -32,6 +33,7 @@ export async function seedReadApiDatabase(stateDir: string, count: number, paylo
     }
     db.sqlite.run("update run_attempts set cost_json=?", [JSON.stringify({ money: { currency: "USD", amount_micros: 25 } })]);
   })();
+  seedReadAttention(db, attentionCount);
   projectPendingEventSummaries(db, { maxBatches: 1000, batchSize: 500 });
   return db;
 }

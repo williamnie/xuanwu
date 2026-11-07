@@ -1,8 +1,8 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { listIssueEvents, recordIssueEvent } from "../../db/repositories/issueEvents.ts";
+import { listIssueEvents, recordIssueEvent, type IssueEvent } from "../../db/repositories/issueEvents.ts";
 import { cleanString } from "../../util/values.ts";
 
-const PI_ACCEPTANCE_ACTIVITY_EVENT_TYPES = {
+export const PI_ACCEPTANCE_ACTIVITY_EVENT_TYPES = {
   queued: "issue.pi_acceptance_queued.v1",
   running: "issue.pi_acceptance_started.v1",
   waiting: "issue.pi_acceptance_waiting.v1",
@@ -44,6 +44,10 @@ export function readPiAcceptanceActivity(
     limit: 1,
     types: Object.values(PI_ACCEPTANCE_ACTIVITY_EVENT_TYPES)
   })[0];
+  return piAcceptanceActivityFromEvent(event);
+}
+
+export function piAcceptanceActivityFromEvent(event: IssueEvent | undefined): PiAcceptanceActivity | null {
   const status = event ? EVENT_STATUS.get(event.type) : undefined;
   if (!event || !status) return null;
   const payload = objectPayload(event.payload);

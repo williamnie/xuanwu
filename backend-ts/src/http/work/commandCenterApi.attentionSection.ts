@@ -12,14 +12,15 @@ import { handoffHref } from "../../notifications/handoffNotifier.ts";
 import { guardianOperationsSnapshot, latestGuardianOperationsReport } from "../../pi/guardian/guardianOperationsDailyReport.ts";
 import type { SectionInput, CommandCenterSectionPayload } from "./commandCenterApi.model.ts";
 import { attentionIsVisible, ACTIVE_WORK_STATUSES, RECENT_HANDOFF_STATUSES } from "./commandCenterApi.piActionAttentionDetails.ts";
-import { attentionHandling, freshness, attentionSummary, attentionDetails, boundedText } from "./commandCenterApi.attentionDetails.ts";
+import { batchAttentionDetails, freshness, attentionSummaryFromDetails, attentionDetails, boundedText } from "./commandCenterApi.attentionDetails.ts";
 
 export function attentionSection(db: RunnerDatabase, input: SectionInput): CommandCenterSectionPayload {
   const projected = listPersistedAttention(db, { actionLimit: input.limit, now: input.now })
     .filter((item) => attentionIsVisible(item, input.now));
-  const piHandling = projected.filter((item) => attentionHandling(db, item, input.now) === "pi_handling");
-  const userItems = projected.filter((item) => attentionHandling(db, item, input.now) === "user_action_required");
-  const historical = projected.filter((item) => attentionHandling(db, item, input.now) === "historical");
+  const details = batchAttentionDetails(db, projected, input.now);
+  const piHandling = projected.filter((item) => details.get(item.id)!.handling === "pi_handling");
+  const userItems = projected.filter((item) => details.get(item.id)!.handling === "user_action_required");
+  const historical = projected.filter((item) => details.get(item.id)!.handling === "historical");
   const items = userItems.slice(0, input.limit);
   const operations = guardianOperationsSnapshot(db, { now: input.now });
   return {
@@ -35,16 +36,16 @@ export function attentionSection(db: RunnerDatabase, input: SectionInput): Comma
     // queue is not stale data; transport/read failures are reported by the
     // section error envelope instead.
     freshness: freshness(input.now, [input.now.toISOString()], 60),
-    items: items.map((item) => attentionSummary(db, item, input.now)),
+    items: items.map((item) => attentionSummaryFromDetails(item, details.get(item.id)!)),
     operations: {
-      active: piHandling.slice(0, 5).map((item) => attentionSummary(db, item, input.now)),
+      active: piHandling.slice(0, 5).map((item) => attentionSummaryFromDetails(item, details.get(item.id)!)),
       latest_report: latestGuardianOperationsReport(db),
       summary: operations.summary,
       window: operations.window
     },
     recent_history: [
       ...operations.incidents.filter((item) => item.historical === true),
-      ...historical.map((item) => historicalAttentionSummary(db, item, input.now))
+      ...historical.map((item) => historicalAttentionFromDetails(item, details.get(item.id)!))
     ].sort((left, right) => String(right.last_seen_at).localeCompare(String(left.last_seen_at))).slice(0, 5),
     links: { collection: "/api/command-center/summary?sections=attention" }
   };
@@ -96,7 +97,10 @@ export function historicalAttentionSummary(
   item: AttentionRecord,
   now: Date
 ): Record<string, unknown> {
-  const details = attentionDetails(db, item, now);
+  return historicalAttentionFromDetails(item, attentionDetails(db, item, now));
+}
+
+function historicalAttentionFromDetails(item: AttentionRecord, details: Record<string, unknown>): Record<string, unknown> {
   return {
     alert_id: item.id,
     historical: true,

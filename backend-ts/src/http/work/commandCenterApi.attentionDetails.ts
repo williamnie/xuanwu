@@ -1,3 +1,4 @@
+import { loadAttentionDetailSources, type AttentionDetailSources } from "./attentionDetailSources.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPersistedAttention } from "../../domain/attention/persistence.ts";
 import { getPiAction, getPiGuardianAlert } from "../../db/repositories/pi.ts";
@@ -6,12 +7,14 @@ import { json } from "../errors.ts";
 import { guardianAlertPresentation } from "../../pi/guardian/guardianAlertPresentation.ts";
 import { type InboxItem } from "./commandCenterInbox.ts";
 import { isInboxOwnedAttention } from "./commandCenterInboxItems.ts";
-import { attentionIsVisible, piActionAttentionDetails, DEFAULT_LIMIT, MAX_LIMIT, COMMAND_CENTER_SECTIONS, SUMMARY_TEXT_LIMIT } from "./commandCenterApi.piActionAttentionDetails.ts";
+import { attentionIsVisible, piActionAttentionDetails, piActionAttentionDetailsFromSources, DEFAULT_LIMIT, MAX_LIMIT, COMMAND_CENTER_SECTIONS, SUMMARY_TEXT_LIMIT } from "./commandCenterApi.piActionAttentionDetails.ts";
 import type { CommandCenterSectionName, CommandCenterFreshness } from "./commandCenterApi.model.ts";
 
 export function readInboxAttention(db: RunnerDatabase, now: Date): InboxItem[] {
-  return listPersistedAttention(db, { unbounded: true, visibleInboxOnly: true, now })
-    .filter(item => !isInboxOwnedAttention(item) && attentionIsVisible(item, now) && attentionHandling(db, item, now) === "user_action_required")
+  const items = listPersistedAttention(db, { unbounded: true, visibleInboxOnly: true, now })
+    .filter(item => !isInboxOwnedAttention(item) && attentionIsVisible(item, now));
+  const details = batchAttentionDetails(db, items, now);
+  return items.filter(item => details.get(item.id)!.handling === "user_action_required")
     .map(item => {
       const refs = [...item.related_refs, ...item.source_refs.flatMap(ref => ref.correlation_refs)];
       const issue = refs.map(ref => /^issue:([1-9]\d*)$/.exec(ref)?.[1]).find(Boolean);
@@ -21,12 +24,16 @@ export function readInboxAttention(db: RunnerDatabase, now: Date): InboxItem[] {
         occurred_at: item.updated_at, attention_id: item.id,
         work_id: work?.slice(5) ?? (issue ? `xw:work:issues:${issue}` : null),
         project_id: item.owner.kind === "project" ? item.owner.project_id : null,
-        attention: attentionSummary(db, item, now)
+        attention: attentionSummaryFromDetails(item, details.get(item.id)!)
       };
     });
 }
 
 export function attentionSummary(db: RunnerDatabase, item: AttentionRecord, now = new Date()): Record<string, unknown> {
+  return attentionSummaryFromDetails(item, attentionDetails(db, item, now));
+}
+
+export function attentionSummaryFromDetails(item: AttentionRecord, details: Record<string, unknown>): Record<string, unknown> {
   const primary = item.source_refs[0];
   return {
     created_at: item.created_at,
@@ -36,7 +43,7 @@ export function attentionSummary(db: RunnerDatabase, item: AttentionRecord, now 
       self: attentionSourceLink(primary.authority, primary.local_id),
       view: primary.authority === "attention_inbox_items" ? "#/attention-inbox" : "#/command-center"
     },
-    details: attentionDetails(db, item, now),
+    details,
     next_action: item.next_action,
     priority: item.priority,
     required_actor: item.required_actor,
@@ -56,8 +63,12 @@ export function attentionHandling(db: RunnerDatabase, item: AttentionRecord, now
 }
 
 export function attentionDetails(db: RunnerDatabase, item: AttentionRecord, now: Date): Record<string, unknown> {
+  return attentionDetailsFromSources(db, item, now);
+}
+
+function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, now: Date, sources?: AttentionDetailSources): Record<string, unknown> {
   const guardianRef = item.source_refs.find((ref) => ref.authority === "pi_guardian_alerts");
-  const guardian = guardianRef ? getPiGuardianAlert(db, guardianRef.local_id) : null;
+  const guardian = guardianRef ? (sources ? sources.guardians.get(guardianRef.local_id) ?? null : getPiGuardianAlert(db, guardianRef.local_id)) : null;
   if (guardian) {
     return {
       ...guardianAlertPresentation(guardian, now),
@@ -67,8 +78,10 @@ export function attentionDetails(db: RunnerDatabase, item: AttentionRecord, now:
     };
   }
   const actionRef = item.source_refs.find((ref) => ref.authority === "pi_actions");
-  const action = actionRef ? getPiAction(db, actionRef.local_id) : null;
-  if (action) return piActionAttentionDetails(db, action, item, now);
+  const action = actionRef ? (sources ? sources.actions.get(actionRef.local_id) ?? null : getPiAction(db, actionRef.local_id)) : null;
+  if (action) return sources
+    ? piActionAttentionDetailsFromSources(action, item, now, sources.targets.get(action.id)!, sources.notifications.get(action.id)!)
+    : piActionAttentionDetails(db, action, item, now);
   const projectID = item.owner.kind === "project" ? item.owner.project_id : "";
   return {
     active: item.status !== "resolved" && item.status !== "dismissed",
@@ -200,4 +213,9 @@ export async function commandCenterResponse(read: () => unknown | Promise<unknow
     }
     throw error;
   }
+}
+
+export function batchAttentionDetails(db: RunnerDatabase, items: AttentionRecord[], now: Date): Map<string, Record<string, unknown>> {
+  const sources = loadAttentionDetailSources(db, items);
+  return new Map(items.map((item) => [item.id, attentionDetailsFromSources(db, item, now, sources)]));
 }
