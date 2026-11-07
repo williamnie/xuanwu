@@ -1,0 +1,146 @@
+# ADR-XW-0100：coding agent 运行数据的存储——Core 只存事实与摘要，过程以 agent 原生会话为准
+
+- 状态：Proposed（待讨论）
+- 日期：2026-11-07
+- 决策范围：Core 跑 codex / claude 等 coding agent 时，运行过程写进 Core 数据库的内容、保留期、读取方式，以及与桌面会话 hooks（ADR-XW-0099 §2.11）的关系
+- 相关：ADR-XW-0009（事件摘要投影）、ADR-XW-0099（手机 App，`external_agent_turns`）、`docs/claude-herdr.md`（Claude herdr 原生终端模式）
+- 不涉及：Provider 的控制方式（Codex 仍走 app-server，Claude 仍走 SDK / herdr）；审批、打断、续跑的语义
+
+## 1. 背景与现状数据
+
+### 1.1 线上数据（Mac mini，2026-11-07 清理前）
+
+库 771MB + 磁盘日志附件 124MB，其中与 agent 运行过程相关的约 440MB：
+
+| 内容 | 大小 | 说明 |
+|---|---|---|
+| `issue_events.type='issue.log'` | 187MB / 10.9 万行 | 每条 provider 事件一行；同一事件存 `raw_payload`、`text`、`payload`、`run_event` 四份，其中 `raw_payload` 占 84MB |
+| `event_summary_projection_*` + 索引 | 约 130MB | 从 `issue_events` 派生；96% 的行是旧删除流程遗留的孤儿 |
+| `artifacts/issue-logs/*.json.gz` | 124MB | 超过阈值的大日志外置成 gzip 文件；1.38 万个文件全部无引用 |
+
+按 raw_method 统计 codex 日志：`item/completed` 115MB、`item/started` 37MB、`outputDelta` 27MB、`agentMessage/delta` 5MB、`turn/diff`/`tokenUsage` 8MB，真正的轮次事实（`turn/completed` 等）不到 1MB。同期 claude（herdr，事件来自 hooks）只有 250 行、0.8MB。
+
+时间分布：大头集中在 2026-05～07（当时日志按 debug 全量记录，后来才改为 normal 模式）。10～11 月每月新增约 10MB。
+
+### 1.2 已经做了的（本 ADR 之前）
+
+- `xuanwu maintenance events prune`：按保留期清理（终态且超过 30 天的 Issue 只保留每轮回复与终止事件；孤儿投影与附件；只读 Pi 动作结果；调试快照）。线上执行后库降到 142MB。
+- Core 每天 04:00 自动执行一次 prune（`XUANWU_EVENT_PRUNE=off` 可关闭），库不再随时间无界增长。
+
+这两项是「事后清理」。本 ADR 讨论的是「写入时就不该存这么多」——即日志副本的正确形态。
+
+### 1.3 当前写入路径
+
+```
+provider 事件（codex app-server 通知 / claude SDK 流 / herdr hooks）
+  → providerEventSink.push
+      ├─ 发布到内存总线（网页 / App 实时显示）
+      ├─ createIssueLogPersistence：normal 模式过滤、合并 delta、采样、预算标记（约 1000 行代码）
+      └─ recordIssueLogEventAsync → issue_events（大于阈值的外置为 gzip 附件）
+  → BackgroundProjectionWorker → event_summary_projection_compact / payloads（约 4000 行，含归档、删除、恢复工具）
+```
+
+codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout），并通过 app-server 的 `thread/read`、`thread/turns/list` 提供分页读取；claude 在 `~/.claude/projects/*.jsonl` 保存原生历史。Core 里这份 `issue.log` 本质上是第二份、经过裁剪的副本。
+
+### 1.4 `issue.log` 的读取方（2026-11-07 代码）
+
+| 类别 | 读取方 | 读什么 | 什么时候读 |
+|---|---|---|---|
+| 运行中控制 | `runner/providerOutcome.ts`、`providerTerminalSignals.ts`、`activeRunProgressWatch.ts`、`db/repositories/runProgress*.ts` | 终态事件、run_event、命令和文件变更的计数、进度阶段 | 运行中和刚结束时 |
+| 验收 | `domain/acceptance/completionCard*.ts` | 本次 Run 执行过的命令（命令、退出码、输出摘要）、最后一条回复、会话 items | Run 结束、生成验收卡时，只生成一次 |
+| Supervisor / Pi 工具 | `pi/runnerTools/sessionObserver.ts`、`pi/reports/projectSnapshotErrors.ts` | 近期进度与错误 | 运行中、Supervisor 判断时 |
+| 展示 | `http/work/runApi.transcriptResponse.ts`（对话记录）、`http/app/appRunApi.ts`（手机 Run 时间线）、`domain/work/timelineModel.ts`、事件摘要投影 | agentMessage、命令和文件 item、摘要 | 用户查看历史时 |
+| 维护 | `events/*`（投影、归档、压缩、保留期） | 全部 | 后台 |
+
+关键事实：**运行中和刚结束时**需要的数据较细（进度、终态、命令结果）；**事后**几乎只用于展示，而展示需要的完整过程 agent 自己已经存了一份。
+
+## 2. 问题
+
+1. 存储：过程数据的体积与使用量成正比；保留期清理能控住总量，但每个 Run 在保留期内仍然写入大量迟早要删的数据。
+2. 复杂度：为了「存一份裁剪过的副本」，Core 维护了裁剪、外置附件、投影、归档/恢复几套机制，读取方普遍用 `json_extract` 直接查日志 JSON，读路径分散且慢（本轮性能优化中多个 N+1 和慢查询来自这里）。
+3. 两套模型：Core 自己跑的 Run 走 `issue.log`，桌面会话走 hooks 上报的 `external_agent_turns`；手机上看到的两类「跑完了」卡片背后是两种数据形态。
+
+## 3. 选项
+
+### A. 维持现状 + 保留期清理（已落地）
+
+- 优点：不动读取方，零风险。
+- 缺点：问题 2、3 不变；保留期内仍写入大量过程数据。
+
+### B. 只存事实与每轮摘要，过程按需从 agent 原生会话读（推荐）
+
+- 运行中：provider 事件照常进内存总线，供实时显示和控制判断；**不再逐条落库**。
+- 落库的只有：
+  1. **轮次记录**（每轮一行，见 §4.1）；
+  2. **运行事实事件**：终态、错误、审批请求和结果、中断、计费。数量是每轮常数级，继续写 `issue_events`，但只写规范化字段，不写 raw 副本；
+  3. **命令摘要**：每条命令的命令行、退出码、耗时，以及输出末尾不超过 2KB，作为验收证据。
+- 展示完整过程时，按需读：codex 用 app-server `thread/turns/list`（节点上的 Run 通过节点代理），claude 读原生 jsonl。
+- 删除：日志裁剪（`issueLogPersistence*`）、大日志外置附件、事件摘要投影及其维护工具中只服务于 `issue.log` 的部分。
+
+### C. 完全改用 hooks
+
+- 不可行：codex hooks 目前只有 `UserPromptSubmit`、`Stop`，没有工具前拦截与审批回调；Core 对 codex 的审批、打断、实时进度必须走 app-server。hooks 只适合 Core 不控制的桌面会话（现状即如此）。
+
+## 4. 推荐方案（B）的设计
+
+### 4.1 轮次记录
+
+一张表承载 Core 跑的 Run 的每一轮，以及 hooks 上报的桌面会话轮次（与 `external_agent_turns` 合并或共用结构，见 §6 待定 1）：
+
+| 字段 | 说明 |
+|---|---|
+| `id` | `<provider>:<session_id>:<turn_id>` |
+| `origin` | `core_run` / `desktop_hook` |
+| `run_id`、`attempt_id`、`issue_id` | Core 跑的 Run 才有 |
+| `provider`、`session_id`、`turn_id`、`node_id`、`cwd`、`branch` | 定位原生会话 |
+| `status` | `completed` / `failed` / `interrupted` |
+| `started_at`、`ended_at`、`duration_ms` | |
+| `user_text` | 本轮输入（截断） |
+| `final_message` | 本轮最后回复（截断，脱敏） |
+| `commands_json` | 命令摘要数组：命令、退出码、耗时、输出末尾不超过 2KB |
+| `files_changed_json` | 改动文件与增删行数 |
+| `usage_json` | token 与费用 |
+| `error` | |
+
+单行预计 1～5KB，与 Run 数线性、与过程长短基本无关。
+
+### 4.2 写入
+
+- `providerEventSink` 在内存中按轮累积（命令完成时追加摘要、文件变更计数、最后一条 agentMessage），在 `turn/completed`（claude 为 Stop + idle）时写一行。
+- 运行事实事件保持现有 `run_event` 规范化契约，直接写，不再经过裁剪管线。
+- 进程崩溃时未完成的轮次：恢复流程按会话 id 从原生会话补读最后一轮（rollout 恢复已有类似能力）。
+
+### 4.3 读取方迁移
+
+| 读取方 | 改为 |
+|---|---|
+| 运行中控制（进度、终态） | 内存状态 + 运行事实事件；`runProgress` 从轮次记录与事实事件重建 |
+| 验收卡 | 轮次记录的 `commands_json`、`final_message`、`files_changed_json` |
+| Supervisor / Pi 工具 | 轮次记录 + 事实事件 |
+| 对话记录 / 手机 Run 时间线 | 已结束的轮次：轮次摘要；展开详情时按需读原生会话。进行中的轮次：内存总线 |
+| 事件摘要投影 | 对 `issue.log` 不再需要；其余事件类型是否保留投影另议 |
+
+### 4.4 迁移步骤
+
+1. 新增轮次记录，双写：新 Run 同时写轮次和现有 `issue.log`。
+2. 读取方逐个切换到轮次记录，每切一个用现有快照测试对比结果。
+3. 停止写入 `issue.log` 的过程事件（保留事实事件）；旧数据由保留期清理逐步淘汰。
+4. 删除裁剪管线、外置附件、只服务于 `issue.log` 的投影和维护代码。
+
+每一步都可以单独上线和回滚。
+
+## 5. 代价与风险
+
+- 原生会话成为过程的唯一来源：节点上的 `~/.codex/sessions` 或 `~/.claude/projects` 被删除、迁机后，只剩摘要。
+- 节点离线时看不到远程 Run 的完整过程（摘要仍在中心）。
+- app-server 的 thread API 是 codex 的外部契约，版本变化需要适配（已有 adapter 层与版本握手）。
+- 验收证据从「完整日志」变成「命令摘要 + 输出末尾」，需要确认验收和 Supervisor 的判断不依赖完整输出。
+
+## 6. 待讨论
+
+1. 轮次表与 `external_agent_turns` 合并为一张，还是共用字段结构、各自一张？
+2. 命令输出保留多少：末尾 2KB 是否够验收和排查？是否需要对失败命令多保留一些？
+3. 原生会话不可用（文件被删、节点离线）时的展示策略：只显示摘要，还是在 Run 结束时把关键轮次的完整内容归档一份到中心（体积可控的折中）？
+4. 事件摘要投影（ADR-XW-0009）对 `issue.log` 以外的事件是否还有价值，还是一并简化？
+5. 是否保留 debug 模式（全量过程落库），仅用于排查 provider 问题？
+6. 第一步只做 codex，还是 codex 和 claude 同时做？
