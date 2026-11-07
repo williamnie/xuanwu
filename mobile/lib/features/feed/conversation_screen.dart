@@ -97,9 +97,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                     ? _Empty(filter: state.filter)
                     : ListView.separated(
                         padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 8, XwSpace.gutter, 16),
+                        // 对话流：打开时停在最新一条（底部），往上滑看更早的。
+                        reverse: true,
                         itemCount: visible.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 16),
-                        itemBuilder: (context, index) => switch (visible[index]) {
+                        itemBuilder: (context, index) => switch (visible[visible.length - 1 - index]) {
                           MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
                           CardItem(:final card) => GestureDetector(
                             onHorizontalDragEnd: waiting ? (details) {
