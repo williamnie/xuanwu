@@ -120,3 +120,23 @@ test("installer appends next to existing hooks and uninstall removes only ours",
   assert.deepEqual(JSON.parse(readFileSync(join(home, ".codex", "hooks.json"), "utf8")).hooks, { Stop: [orca] });
   assert.equal(existsSync(join(home, ".xuanwu", "agent-hooks")), false);
 });
+
+test("换中心不能带走尚未上报的会话；重新安装保留同组的第三方 hook", () => {
+  const home = mkdtempSync(join(tmpdir(), "xw-hook-switch-"));
+  const cli = (hub, token) => spawnSync(process.execPath, [INSTALL, "--hub", hub, "--token", token], {
+    env: { ...process.env, XUANWU_INSTALL_HOME: home }, encoding: "utf8"
+  });
+  const old = "http://127.0.0.1:9001", next = "http://127.0.0.1:9002";
+  assert.equal(cli(old, "first").status, 0);
+  const path = join(home, ".claude/settings.json");
+  const config = JSON.parse(readFileSync(path, "utf8"));
+  const thirdParty = { type: "command", command: "other-hook" };
+  config.hooks.Stop[0].hooks.push(thirdParty);
+  writeFileSync(path, JSON.stringify(config));
+  const dir = join(home, ".xuanwu/agent-hooks");
+  writeFileSync(join(dir, "spool.jsonl"), "{}\n");
+  assert.notEqual(cli(next, "second").status, 0);
+  assert.equal(JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).hub, old);
+  assert.equal(cli(old, "first").status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).hooks.Stop[0].hooks, [thirdParty]);
+});

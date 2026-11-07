@@ -74,6 +74,7 @@
     "pages/Projects.css",
     "pages/ReleaseUpdatePanel.css",
     "pages/RunnerSettingsPanel.css",
+    "pages/SessionHooksControl.css",
     "pages/Settings.css",
     "pages/SkillLibraryPanel.css",
     "pages/SkillsRuntimePanel.css",

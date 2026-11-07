@@ -1,3 +1,4 @@
+import { executeSessionHooks } from "./sessionHooks.ts";
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { NodeAgentFatalError } from "./agent.model.ts";
@@ -6,6 +7,14 @@ import type { NodeCommandHandler } from "./agent.model.ts";
 export type NodePathCheckResult = { directory: boolean; exists: boolean; git_repo: boolean; path: string };
 
 export const builtinHandlers: Record<string, NodeCommandHandler> = {
+  "hooks.status": async (_params, agent) => executeSessionHooks(agent.hubUrl, "hooks.status"),
+  "hooks.install": async (params, agent) => {
+    const token = isRecord(params) ? params.token : undefined;
+    if (token !== undefined && (typeof token !== "string" || !/^xw_device_[A-Za-z0-9_-]{43}$/.test(token))) {
+      throw new Error("会话上报令牌无效");
+    }
+    return executeSessionHooks(agent.hubUrl, "hooks.install", token);
+  },
   // 与中心本机的项目路径检查同形；只有越出 allowedRoots 才报错，不存在的路径如实返回 exists=false。
   "path.check": async (params, agent): Promise<NodePathCheckResult> => {
     const path = String((isRecord(params) ? params.path : undefined) ?? "");

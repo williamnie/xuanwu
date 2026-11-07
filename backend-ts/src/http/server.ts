@@ -180,7 +180,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     });
     registerI18nRoutes(router, { database: runtime.database });
     registerPersonalAgentRoutes(router, runtime.database);
-    registerNodesRoutes(router, { database: runtime.database, hub: nodeHub });
+    registerNodesRoutes(router, { database: runtime.database, hub: nodeHub, addr: runtime.config?.addr });
     registerExternalEventRoutes(router, { database: runtime.database });
     registerWebhookEventRoutes(router, {
       database: runtime.database,

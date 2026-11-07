@@ -24,9 +24,9 @@ export function scopedDevice(db: RunnerDatabase, token: string): { id: string; s
   ).get(hashDeviceToken(token));
 }
 
-export function createDeviceToken(db: RunnerDatabase, name: string, scope: DeviceScope = "app") {
+export function createDeviceToken(db: RunnerDatabase, name: string, scope: DeviceScope = "app", id: string = randomUUID()) {
   const token = `${PREFIX}${randomBytes(32).toString("base64url")}`;
-  const device = { id: randomUUID(), name, created_at: new Date().toISOString(), revoked_at: "" };
+  const device = { id, name, created_at: new Date().toISOString(), revoked_at: "" };
   db.sqlite.run("insert into app_devices(id,name,token_hash,created_at,scope) values(?,?,?,?,?)",
     [device.id, device.name, hashDeviceToken(token), device.created_at, scope]);
   return { device, token };

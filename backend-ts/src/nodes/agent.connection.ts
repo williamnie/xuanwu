@@ -14,7 +14,7 @@ export class NodeAgent {
   readonly allowedRoots: string[];
   private readonly fetchImpl: typeof fetch;
   private readonly handlers: Record<string, NodeCommandHandler>;
-  private readonly hubUrl: string;
+  readonly hubUrl: string;
   private readonly log: (event: Record<string, unknown>) => void;
   private readonly responses: NodeResponseMessage[] = [];
   private readonly runEvents = new Map<string, { finished: boolean; nextSeq: number; pending: NodeEventMessage[] }>();

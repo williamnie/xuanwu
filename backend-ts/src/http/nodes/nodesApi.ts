@@ -1,3 +1,4 @@
+import { registerSessionHooksRoutes, revokeNodeHookTokens } from "./sessionHooksApi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   createRemoteNode,
@@ -35,10 +36,12 @@ import { redactSensitiveText } from "../../util/redact.ts";
 type NodesApiContext = {
   database: RunnerDatabase;
   heartbeatMs?: number;
+  addr?: string;
   hub: NodeHub;
 };
 
 export function registerNodesRoutes(router: Router, context: NodesApiContext): void {
+  registerSessionHooksRoutes(router, context);
   // 管理接口：走全局 Bearer 鉴权。
   router.get("/api/nodes", () => json({ nodes: listRemoteNodes(context.database).map((node) => nodeView(context, node)) }));
   router.post("/api/nodes", async (request) => {
@@ -90,7 +93,12 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
   });
   router.delete("/api/nodes/:id", (request) => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
-    if (!revokeRemoteNode(context.database, id)) return jsonError(404, "node not found");
+    const revoked = context.database.transaction(() => {
+      if (!revokeRemoteNode(context.database, id)) return false;
+      revokeNodeHookTokens(context.database, id);
+      return true;
+    }).immediate();
+    if (!revoked) return jsonError(404, "node not found");
     context.hub.disconnect(id);
     return json({ ok: true });
   });

@@ -3,6 +3,7 @@ import { contactApi } from '../../api/contact.js';
 import { onboardingApi } from '../../api/onboarding.js';
 import { useI18n } from '../../i18n/context.js';
 import { Actions, ErrorLine, PiCard, PiSay, Working } from './onboardingParts.jsx';
+import SessionHooksControl from '../SessionHooksControl.jsx';
 import OnboardingContactBind from './OnboardingContactBind.jsx';
 import { browserTimeZone, reportSentence, scheduleLine } from './onboardingModel.js';
 
@@ -39,6 +40,11 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
       <p className="onboarding-say">有要你拍板的事，我怎么找你？</p>
       <PiCard>
         <OnboardingContactBind contact={contact} onChange={setContact} onOpenSettings={() => onOpenSettings('notifications')} />
+        <details>
+          <summary>主节点会话提醒（可选）</summary>
+          <p className="onboarding-line">安装 hooks 后，主节点上的 Codex 和 Claude Code 会将你的提问和最终回复发到玄武。配对手机后，离开电脑也能收到提醒。</p>
+          <SessionHooksControl />
+        </details>
         <p className="onboarding-line">按这台电脑猜的：时区 <strong>{guessed || '未知'}</strong>{schedule ? `，${scheduleLine(schedule)}` : '。'}</p>
         <Actions>
           <button className="btn btn-primary" disabled={busy} onClick={confirm} type="button">就这样</button>

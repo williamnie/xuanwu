@@ -3,6 +3,7 @@ import { Check, Copy, Plus, RefreshCw, Server, ShieldCheck, Trash2, TriangleAler
 import { nodesApi } from '../api/nodes.js';
 import { message } from '../store/toastStore.js';
 import { isPrivateHubHost, nodeProviderSummary, nodeStartCommand, nodeStatus } from './remoteNodesModel.js';
+import SessionHooksControl from './SessionHooksControl.jsx';
 import './RemoteNodesPanel.css';
 
 // 远程节点：装了 Agent 端的其他机器主动连回中心，中心即可调度它们上面的项目与编程工具。
@@ -78,8 +79,8 @@ export default function RemoteNodesPanel() {
     <section className="glass-card remote-nodes-panel" aria-labelledby="remote-nodes-title">
       <div className="remote-nodes-header">
         <div>
-          <div className="settings-entry-eyebrow">Remote nodes</div>
-          <h2 id="remote-nodes-title"><Server size={16} /> 远程节点</h2>
+          <div className="settings-entry-eyebrow">Execution nodes</div>
+          <h2 id="remote-nodes-title"><Server size={16} /> 执行节点</h2>
           <p>在其他机器上运行 Agent 端，玄武就能调度那台机器上的项目和编程工具。建议通过 Tailscale 等内网组网连接。</p>
         </div>
         <div className="remote-nodes-actions">
@@ -90,6 +91,12 @@ export default function RemoteNodesPanel() {
             <Plus size={14} />添加节点
           </button>
         </div>
+      </div>
+
+      <div className="remote-node-main">
+        <strong>主节点 · 会话提醒</strong>
+        <p className="remote-nodes-empty">在运行会话的机器上安装 hooks。Codex 和 Claude Code 会把你的提问和最终回复发到玄武，方便你在配对的手机上查看。</p>
+        <SessionHooksControl />
       </div>
 
       {error && <div className="settings-inline-error" role="alert">{error}</div>}
@@ -146,6 +153,7 @@ export default function RemoteNodesPanel() {
                     <span><span className="ds-mono-label">Tools</span>{nodeProviderSummary(node)}</span>
                     <span><span className="ds-mono-label">Slots</span>{node.info?.max_parallel || 1}</span>
                   </div>
+                  <SessionHooksControl key={`${node.id}-${node.online}`} nodeId={node.id} name={node.name} online={node.online} />
                   {node.version_mismatch && (
                     <p className="remote-nodes-warning-text">节点版本 {node.info?.version} 与中心 {node.hub_version} 不一致，请在节点上升级 xuanwu 后重启节点服务。</p>
                   )}
