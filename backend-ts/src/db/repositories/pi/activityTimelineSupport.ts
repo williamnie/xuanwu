@@ -36,7 +36,7 @@ export function refNodeID(ref: { id: number | string; kind: string }): string {
   return "";
 }
 
-export function node(kind: string, id: string, at: string, status: string, title: string, summary: string, links: Record<string, string>, refs: Record<string, unknown>, parentIds: string[] = [], decision = ""): PiActivityNode {
+export function node(kind: string, id: string, at: string, status: string, title: string, summary: string | (() => string), links: Record<string, string>, refs: Record<string, unknown>, parentIds: string[] = [], decision = ""): PiActivityNode {
   return {
     at,
     decision: decision || undefined,
@@ -47,8 +47,8 @@ export function node(kind: string, id: string, at: string, status: string, title
     refs: cleanRefs(refs),
     stage: stageLabel(kind),
     status: clean(status) || "recorded",
-    summary: textSummary(summary),
-    title: textSummary(title)
+    get summary() { return textSummary(typeof summary === "function" ? summary() : summary); },
+    get title() { return textSummary(title); }
   };
 }
 

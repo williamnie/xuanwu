@@ -1,3 +1,4 @@
+import { loadDeliveryFacts, loadLatestDeliveryRuns } from "./deliveryEffectivenessBatch.ts";
 import type { RunnerDatabase } from '../db/database.ts';
 import { workFacts, sumKnown, FACT_LIMIT, JSON_LIMIT, type Candidate, type WorkFacts } from './deliveryEffectivenessFacts.ts';
 
@@ -20,6 +21,7 @@ export function buildDeliveryEffectiveness(db: RunnerDatabase, now: Date, query:
 export async function buildDeliveryEffectivenessAsync(db: RunnerDatabase, now: Date, query: DeliveryQuery = {}) {
   const steps = deliverySteps(db, now, query);
   let result = steps.next(), yieldedAt = performance.now();
+  if (!result.done) await new Promise(resolve => setTimeout(resolve, 0));
   while (!result.done) {
     if (performance.now() - yieldedAt >= 4) {
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -40,6 +42,15 @@ function* deliverySteps(db: RunnerDatabase, now: Date, query: DeliveryQuery) {
     coalesce(nullif(w.type,''),'engineering_task') as task_type
     from issues i left join works w on w.id='xw:work:issues:'||i.id
     where i.id<? order by i.id desc limit ?`).all(query.before_issue_id ?? Number.MAX_SAFE_INTEGER, CANDIDATE_LIMIT + 1);
+  const eligible = candidates.slice(0, CANDIDATE_LIMIT).filter((candidate) =>
+    ['done', 'failed', 'cancelled'].includes(candidate.status)
+    && (!query.project_id || candidate.project_id === query.project_id)
+    && (!query.task_type || candidate.task_type === query.task_type));
+  const latestRuns = loadLatestDeliveryRuns(db, eligible.map((candidate) => candidate.id));
+  const facts = loadDeliveryFacts(db, eligible.filter((candidate) => {
+    const latest = latestRuns.get(candidate.id);
+    return latest && endedInRange(latest, since, until);
+  }).slice(0, limit).map((candidate) => candidate.id));
   const samples: WorkFacts[] = [];
   let scanned = 0, cursor: number | null = null;
   for (const candidate of candidates.slice(0, CANDIDATE_LIMIT)) {
@@ -50,10 +61,9 @@ function* deliverySteps(db: RunnerDatabase, now: Date, query: DeliveryQuery) {
     if (!['done', 'failed', 'cancelled'].includes(candidate.status)
       || (query.project_id && candidate.project_id !== query.project_id)
       || (query.task_type && candidate.task_type !== query.task_type)) continue;
-    const latest = db.sqlite.query<LatestRun, [number]>(
-      'select id,run_id,started_at,ended_at from issue_runs where issue_id=? order by attempt desc limit 1').get(candidate.id);
+    const latest = latestRuns.get(candidate.id);
     if (!latest || !endedInRange(latest, since, until)) continue;
-    samples.push(workFacts(db, candidate, latest));
+    samples.push(workFacts(db, candidate, latest, facts.get(candidate.id)));
   }
   const hasMore = scanned < candidates.length;
   return {
@@ -91,6 +101,9 @@ function* rangeSteps(db: RunnerDatabase, now: Date, query: DeliveryQuery, since:
     where i.status in ('done','failed','cancelled') and (?='' or i.project_id=?)
       and (?='' or coalesce(nullif(w.type,''),'engineering_task')=?)
     order by i.id desc`).all(query.project_id ?? '', query.project_id ?? '', query.task_type ?? '', query.task_type ?? '');
+  const facts = loadDeliveryFacts(db, candidates.filter((row) => row.run_pk !== null && endedInRange({
+    id: row.run_pk!, run_id: row.run_id ?? '', started_at: row.started_at ?? '', ended_at: row.ended_at ?? ''
+  }, since, until)).slice(0, RANGE_WORK_LIMIT).map((row) => row.id));
   const samples: WorkFacts[] = [];
   let truncated = false;
   for (const { run_pk, run_id, started_at, ended_at, ...candidate } of candidates) {
@@ -99,7 +112,7 @@ function* rangeSteps(db: RunnerDatabase, now: Date, query: DeliveryQuery, since:
     if (!endedInRange(latest, since, until)) continue;
     if (samples.length >= RANGE_WORK_LIMIT) { truncated = true; break; }
     yield;
-    samples.push(workFacts(db, candidate, latest));
+    samples.push(workFacts(db, candidate, latest, facts.get(candidate.id)));
   }
   return {
     contract: 'xw.delivery-effectiveness.v2', generated_at: now.toISOString(), since, until,

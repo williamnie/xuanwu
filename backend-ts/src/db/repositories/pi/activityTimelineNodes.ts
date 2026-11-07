@@ -1,6 +1,5 @@
+import { activityIssueChildren } from "./activityIssueChildren.ts";
 import type { RunnerDatabase } from "../../database.ts";
-import { listEventSummaryProjectionForRead } from "../compactEventSummaryProjection.ts";
-import { listActivityIssueRuns } from "./activityTimelineReads.ts";
 import { listPiActivityActionEvents, type PiAction, type PiActionEvent } from "./actions.ts";
 import type { ActionProposalRecord } from "./actionProposals.ts";
 import type { PiActivityRows } from "./activityTimelineScope.ts";
@@ -19,7 +18,8 @@ export function buildPiActivityNodes(db: RunnerDatabase, rows: PiActivityRows, s
   for (const event of scopedActionEvents(db, scope)) nodes.push(actionEventNode(event));
   for (const proposal of rows.proposals) if (scope.proposalIds.has(proposal.id)) nodes.push(proposalNode(proposal));
   for (const issue of rows.issues) if (issue && scope.issueIds.has(issue.id)) nodes.push(issueNode(issue));
-  for (const issueID of scope.issueIds) nodes.push(...issueChildNodes(db, issueID, scope));
+  const children = activityIssueChildren(db, scope);
+  for (const issueID of scope.issueIds) nodes.push(...issueChildNodes(children, issueID));
   for (const reply of rows.replies) if (replyIncluded(scope, reply)) nodes.push(replyNode(reply));
   for (const outbox of rows.syncOutbox) if (scope.actionIds.has(outbox.approval_action_id)) nodes.push(outboxNode(outbox));
   return dedupeBy(nodes, (item) => item.id);
@@ -38,7 +38,7 @@ function bundleNode(bundle: PiActivityRows["bundles"][number]): PiActivityNode {
 }
 
 function intakeNode(run: PiActivityRows["intakeRuns"][number]): PiActivityNode {
-  return node("intake_run", `intake_run:${run.id}`, run.updated_at, run.status, `Intake run #${run.id}`, run.error || jsonSummary(run.schema_output), {
+  return node("intake_run", `intake_run:${run.id}`, run.updated_at, run.status, `Intake run #${run.id}`, () => run.error || jsonSummary(run.schema_output), {
     detail: `/api/pi/attention-inbox/intake-runs/${run.id}`
   }, { bundle_id: run.bundle_id, intake_run_id: run.id, skill_id: run.skill_id }, [`context_bundle:${run.bundle_id}`]);
 }
@@ -57,7 +57,7 @@ function proposalNode(proposal: ActionProposalRecord): PiActivityNode {
 
 function actionNode(action: PiAction): PiActivityNode {
   const kind = action.action_type === "attention_inbox.domain_skill" ? "domain_skill" : "pi_action";
-  return node(kind, `${kind}:${action.id}`, action.updated_at, action.status, action.action_type, action.rationale || jsonSummary(action.payload_json), {
+  return node(kind, `${kind}:${action.id}`, action.updated_at, action.status, action.action_type, () => action.rationale || jsonSummary(action.payload_json), {
     detail: `/api/pi/actions/${encodeURIComponent(action.id)}`,
     events: `/api/pi/actions/${encodeURIComponent(action.id)}/events`
   }, { action_id: action.id, action_type: action.action_type, gate_decision: action.gate_decision, issue_id: action.issue_id || undefined, risk_level: action.risk_level }, actionParents(action), action.gate_decision);
@@ -65,7 +65,7 @@ function actionNode(action: PiAction): PiActivityNode {
 
 function actionEventNode(event: PiActionEvent): PiActivityNode {
   const kind = actionEventKind(event);
-  return node(kind, `${kind}:${event.id}`, event.created_at, event.decision || event.event_type, event.event_type, eventSummary(event), {
+  return node(kind, `${kind}:${event.id}`, event.created_at, event.decision || event.event_type, event.event_type, () => eventSummary(event), {
     action: `/api/pi/actions/${encodeURIComponent(event.action_id)}`,
     events: `/api/pi/actions/${encodeURIComponent(event.action_id)}/events`
   }, { action_id: event.action_id, event_id: event.id, issue_id: event.issue_id || undefined }, [`pi_action:${event.action_id}`], event.decision);
@@ -99,12 +99,12 @@ function issueNode(issue: NonNullable<PiActivityRows["issues"][number]>): PiActi
   }, { issue_id: issue.id, project_id: issue.project_id, source_turn_id: issue.source_turn_id });
 }
 
-function issueChildNodes(db: RunnerDatabase, issueID: number, scope: PiActivityScope): PiActivityNode[] {
-  const events = safeIssueEvents(db, issueID, scope).map((event) => node("issue_event", `issue_event:${event.id}`, event.created_at, event.type, event.type, event.payload, {
+function issueChildNodes(children: ReturnType<typeof activityIssueChildren>, issueID: number): PiActivityNode[] {
+  const events = (children.events.get(issueID) ?? []).map((event) => node("issue_event", `issue_event:${event.source_event_id}`, event.event_created_at, event.event_type, event.event_type, event.summary_payload, {
     issue: `/api/issues/${issueID}`,
     events: `/api/issues/${issueID}/events`
-  }, { issue_event_id: event.id, issue_id: issueID }, [`issue:${issueID}`]));
-  const runs = listActivityIssueRuns(db, issueID, scope).map((run) => node("session", `issue_run:${run.id}`, run.ended_at || run.started_at, run.status, `Session ${run.provider}:${run.provider_session_id || run.id}`, run.error || run.exit_reason || run.selection_reason, {
+  }, { issue_event_id: event.source_event_id, issue_id: issueID }, [`issue:${issueID}`]));
+  const runs = (children.runs.get(issueID) ?? []).map((run) => node("session", `issue_run:${run.id}`, run.ended_at || run.started_at, run.status, `Session ${run.provider}:${run.provider_session_id || run.id}`, run.error || run.exit_reason || run.selection_reason, {
     issue: `/api/issues/${issueID}`,
     runs: `/api/issues/${issueID}/runs`
   }, { issue_id: issueID, provider: run.provider, run_id: run.id, session_id: run.provider_session_id }, [`issue:${issueID}`]));
@@ -135,17 +135,6 @@ function actionParents(action: PiAction): string[] {
 
 function replyIncluded(scope: PiActivityScope, reply: PiActivityRows["replies"][number]): boolean {
   return scope.actionIds.has(reply.approval_action_id) || scope.rawEventIds.has(reply.external_event_id) || scope.issueIds.has(reply.issue_id);
-}
-
-function safeIssueEvents(db: RunnerDatabase, issueID: number, scope: PiActivityScope) {
-  try {
-    return listEventSummaryProjectionForRead(db, {
-      issueID, limit: 500, since: scope.since, until: scope.until
-    }).map(event => ({
-      id: event.source_event_id, created_at: event.event_created_at,
-      type: event.event_type, payload: event.summary_payload
-    }));
-  } catch { return []; }
 }
 
 function actionList(actions: ActionProposalRecord["actions"]): string {

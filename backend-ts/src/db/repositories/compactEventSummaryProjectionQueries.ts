@@ -99,6 +99,10 @@ function compactListQuery(filter: EventSummaryProjectionFilter) {
     clauses.push("pr.project_id=?");
     args.push(filter.projectID.trim());
   }
+  if (filter.issueIDs) {
+    clauses.push(`c.issue_id in (${filter.issueIDs.map(() => "?").join(",")})`);
+    args.push(...filter.issueIDs);
+  }
   const types = normalizedTypes(filter.types);
   const excluded = normalizedTypes(filter.excludeTypes);
   if (types.length > 0) addTypeFilter(clauses, args, "t.event_type", "in", types);
@@ -111,14 +115,14 @@ function compactListQuery(filter: EventSummaryProjectionFilter) {
   if (filter.until && Number.isFinite(Date.parse(filter.until))) {
     clauses.push("julianday(c.event_created_at)<=julianday(?)"); args.push(filter.until);
   }
-  const limit = normalizedLimit(filter.limit);
+  const limit = normalizedLimit(filter.limit) ?? (filter.issueIDs ? 500 : undefined);
   const reverseResult = limit !== undefined && filter.afterID === undefined;
   const order = reverseResult ? "c.source_event_id desc" : "c.source_event_id asc";
   if (limit !== undefined) args.push(limit);
   return {
     args,
     reverseResult,
-    sql: `select c.source_event_id, c.issue_id, c.payload_ref, pr.project_id, r.run_id,
+    sql: `${filter.issueIDs ? "select * from (" : ""}select ${filter.issueIDs ? "row_number() over(partition by c.issue_id order by c.source_event_id desc) as _rank," : ""}c.source_event_id, c.issue_id, c.payload_ref, pr.project_id, r.run_id,
       t.event_type, p.summary_payload, p.payload_codec, c.source_payload_bytes,
       c.source_sha256, c.event_created_at as created_at
       from event_summary_projection_compact c
@@ -127,7 +131,7 @@ function compactListQuery(filter: EventSummaryProjectionFilter) {
       join event_summary_projection_types t on t.event_type_ref=c.event_type_ref
       join event_summary_projection_payloads p on p.payload_ref=c.payload_ref
       where ${clauses.join(" and ")}
-      order by ${order}${limit === undefined ? "" : " limit ?"}`
+      ${filter.issueIDs ? `) where _rank<=? order by source_event_id desc` : `order by ${order}${limit === undefined ? "" : " limit ?"}`}`
   };
 }
 

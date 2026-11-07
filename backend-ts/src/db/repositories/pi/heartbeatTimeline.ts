@@ -17,6 +17,10 @@ type PiHeartbeatTimelineItem = {
 
 type SqlValue = string | number;
 type TimelineRow = Record<string, unknown>;
+type TimelineCandidate = { row: TimelineRow; created_at: string; row_id: number; map: (row: TimelineRow) => PiHeartbeatTimelineItem };
+function candidate(row: TimelineRow, map: TimelineCandidate["map"]): TimelineCandidate {
+  return { row, map, created_at: optionalString(row.created_at), row_id: integerValue(row.id, "timeline.id") };
+}
 
 const DEFAULT_LIMIT = 80;
 const MAX_LIMIT = 200;
@@ -30,50 +34,53 @@ export function listPiHeartbeatTimeline(
     ...listHeartbeatTimelineRows(db, filter, limit),
     ...listActionTimelineRows(db, filter, limit),
     ...listSupervisorTimelineRows(db, filter, limit)
-  ].sort(compareTimelineItems).slice(0, limit);
+  ].sort(compareTimelineItems).slice(0, limit).map((item) => item.map(item.row));
 }
 
 function listHeartbeatTimelineRows(
   db: RunnerDatabase,
   filter: PiHeartbeatTimelineFilter,
   limit: number
-): PiHeartbeatTimelineItem[] {
+): TimelineCandidate[] {
   const where = heartbeatWhere(filter);
   return db.sqlite.query<TimelineRow, SqlValue[]>(`
     select id, heartbeat_id, project_id, delegation_id, event_type,
       message, payload_json, error, created_at
     from pi_heartbeat_events${where.sql}
     order by created_at desc, id desc limit ?
-  `).all(...where.args, limit).map(mapHeartbeatTimelineItem);
+  `).all(...where.args, limit).map((row) => candidate(row, mapHeartbeatTimelineItem));
 }
 
 function listActionTimelineRows(
   db: RunnerDatabase,
   filter: PiHeartbeatTimelineFilter,
   limit: number
-): PiHeartbeatTimelineItem[] {
+): TimelineCandidate[] {
   const where = actionWhere(filter);
   return db.sqlite.query<TimelineRow, SqlValue[]>(`
     select id, action_id, project_id, issue_id, conversation_id, event_type,
       actor, decision, reason, payload_json, result_json, error,
       delegation_id, heartbeat_id, created_at
-    from pi_action_events${where.sql}
-    order by created_at desc, id desc limit ?
-  `).all(...where.args, limit).map(mapActionTimelineItem);
+    from pi_action_events where id in (
+      select id from pi_action_events${where.sql} order by created_at desc,id desc limit ?
+    ) order by created_at desc,id desc
+  `).all(...where.args, limit).map((row) => candidate(row, mapActionTimelineItem));
 }
 
 function listSupervisorTimelineRows(
   db: RunnerDatabase,
   filter: PiHeartbeatTimelineFilter,
   limit: number
-): PiHeartbeatTimelineItem[] {
+): TimelineCandidate[] {
   const where = supervisorWhere(filter);
   return db.sqlite.query<TimelineRow, SqlValue[]>(`
     select id, issue_id, project_id, event_type, decision, confidence, action_id,
       action_type, payload_json, created_at
-    from issue_supervisor_events${where.sql}
-    order by created_at desc, id desc limit ?
-  `).all(...where.args, limit).map(mapSupervisorTimelineItem);
+    from issue_supervisor_events where id in (
+      select id from issue_supervisor_events${where.sql}
+      order by created_at desc, id desc limit ?
+    ) order by created_at desc, id desc
+  `).all(...where.args, limit).map((row) => candidate(row, mapSupervisorTimelineItem));
 }
 
 function heartbeatWhere(filter: PiHeartbeatTimelineFilter): { args: SqlValue[]; sql: string } {
@@ -254,7 +261,7 @@ function actionStage(eventType: string): PiHeartbeatTimelineStage {
   return "result";
 }
 
-function compareTimelineItems(a: PiHeartbeatTimelineItem, b: PiHeartbeatTimelineItem): number {
+function compareTimelineItems(a: Pick<PiHeartbeatTimelineItem, "created_at" | "row_id">, b: Pick<PiHeartbeatTimelineItem, "created_at" | "row_id">): number {
   const timeDelta = Date.parse(b.created_at || "") - Date.parse(a.created_at || "");
   if (Number.isFinite(timeDelta) && timeDelta !== 0) return timeDelta;
   return b.row_id - a.row_id;

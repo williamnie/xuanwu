@@ -1,3 +1,4 @@
+import { mapActivityAudit } from "./activityAuditRows.ts";
 import type { RunnerDatabase } from "../../database.ts";
 import { integerValue, jsonText, optionalString, requiredString } from "./common.ts";
 import { placeholders } from "../../sql.ts";
@@ -12,8 +13,7 @@ import {
   mapPiActionEvent,
   type RecentAttentionPiActionFilter,
   type PendingPiActionNotification,
-  positiveIssueID,
-  validJson
+  positiveIssueID
 } from "./actionsModel.ts";
 
 /** 仅加载活动窗口内的详情，避免单个 Issue 请求反序列化全部历史 payload。 */
@@ -69,7 +69,7 @@ export function listPiActivityActionEvents(db: RunnerDatabase, scope: {
   return db.sqlite.query<Record<string, unknown>, Array<string | number>>(`
     select ${EVENT_COLUMNS} from ${EVENT_TABLE} where ${conditions.join(" and ")}
     order by id desc limit 500
-  `).all(...args).map(mapPiActionEvent);
+  `).all(...args).map(mapActivityAudit);
 }
 
 export function listRecentAttentionPiActions(
@@ -127,29 +127,46 @@ export function listPendingPiActionNotifications(
  */
 export function listPiActionsReferencingIssue(db: RunnerDatabase, issueID: number): PiAction[] {
   const id = positiveIssueID(issueID);
-  const payload = validJson("payload_json");
-  const result = validJson("result_json");
-  const args = Array.from({ length: 7 }, () => id);
-  return db.sqlite.query<Record<string, unknown>, number[]>(`
-    select ${COLUMNS} from ${TABLE}
-    where issue_id=?
-      or cast(json_extract(${payload}, '$.issue_id') as integer)=?
-      or cast(json_extract(${payload}, '$.target_issue_id') as integer)=?
-      or exists (
-        select 1 from json_each(${payload}, '$.issue_ids')
-        where cast(json_each.value as integer)=?
-      )
-      or exists (
-        select 1 from json_each(${payload}, '$.target_issue_ids')
-        where cast(json_each.value as integer)=?
-      )
-      or (
-        action_type in ('issue.create', 'agent.workflow_request')
-        and (
-          cast(json_extract(${result}, '$.id') as integer)=?
-          or cast(json_extract(${result}, '$.issue_id') as integer)=?
-        )
-      )
-    order by created_at asc, id asc
-  `).all(...args).map(mapPiAction);
+  // Canonical carriers use the issue index. Legacy JSON references require one lightweight scan;
+  // extract their fields once in SQLite (including its duplicate-key semantics), then match in JS.
+  const refs = db.sqlite.query<{ id: string; direct: number; payload_refs: string; result_refs: string }, [number, number]>(`
+    select id,1 as direct,'[]' as payload_refs,'[]' as result_refs from pi_actions where issue_id=?
+    union all
+    select id,0,
+      case when json_valid(payload_json) then json_extract(payload_json,
+        '$.issue_id','$.target_issue_id','$.issue_ids','$.target_issue_ids') else '[]' end,
+      case when action_type in ('issue.create','agent.workflow_request') and json_valid(result_json)
+        then json_extract(result_json,'$.id','$.issue_id') else '[]' end
+    from pi_actions where issue_id<>?
+  `).all(id,id);
+  const integer = (value: unknown): number => {
+    if (typeof value === "boolean") return Number(value);
+    if (typeof value === "number") return Math.trunc(value);
+    if (typeof value !== "string") return 0;
+    return Number(/^[ \t\n\r\v\f]*([+-]?[0-9]+)/.exec(value)?.[1] ?? 0);
+  };
+  const each = (value: unknown): unknown[] => value && typeof value === "object" ? Object.values(value) : [value];
+  const ids = refs.filter((row) => {
+    if (row.direct) return true;
+    const [issue, target, issues, targets] = JSON.parse(row.payload_refs) as unknown[];
+    return integer(issue) === id || integer(target) === id
+      || [...each(issues), ...each(targets)].some((value) => integer(value) === id)
+      || (JSON.parse(row.result_refs) as unknown[]).some((value) => integer(value) === id);
+  }).map((row) => row.id);
+  if (!ids.length) return [];
+  return db.sqlite.query<Record<string, unknown>, [string]>(`select ${COLUMNS} from pi_actions
+    where id in (select value from json_each(?)) order by created_at asc,id asc`).all(JSON.stringify(ids)).map(mapPiAction);
+}
+
+/** Batch audit reads for a Work's related Actions, without changing internal full-history readers. */
+export function listPiActionEventsForIssue(db: RunnerDatabase, issueID: number, actionIDs: string[]): PiActionEvent[] {
+  const found = new Map<number, PiActionEvent>();
+  for (let offset = 0; offset < Math.max(1, actionIDs.length); offset += 500) {
+    const chunk = actionIDs.slice(offset, offset + 500);
+    const rows = db.sqlite.query<Record<string, unknown>, Array<string | number>>(`select ${EVENT_COLUMNS}
+      from pi_action_events where issue_id=? ${chunk.length ? `or action_id in (${placeholders(chunk.length)})` : ""}
+      order by id asc`).all(issueID, ...chunk);
+    for (const row of rows) { const event = mapPiActionEvent(row); found.set(event.id, event); }
+  }
+  return [...found.values()].sort((a,b) => a.id-b.id);
 }

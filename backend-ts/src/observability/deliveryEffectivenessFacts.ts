@@ -10,8 +10,15 @@ const MEMORY_TYPES = ['issue.run_memory_snapshot.v1', 'issue.run_memory_injected
   'issue.run_memory_cited.v1', 'issue.memory_reflection_attempt.v1', 'issue.memory_reflection_trigger.v1'];
 const EVIDENCE_TYPES = ['evidence.recorded.v1', 'issue.verification_human_evidence.v1'];
 type Event = { id: number; type: string; payload: string | null };
-type Run = { id: string; run_id: string; started_at: string; ended_at: string };
+export type Run = { id: string; run_id: string; started_at: string; ended_at: string };
 export type Candidate = { id: number; status: string; project_id: string; task_type: string };
+export const FACT_EVENT_TYPES = [...HANDOFF_RECORD_EVENT_TYPES, ...EVIDENCE_TYPES, ...MEMORY_TYPES];
+export type WorkFactRows = {
+  runs: Run[]; events: Event[];
+  approvals: { approval_id: string; created_at: string; resolved_at: string }[];
+  notifications: { id: string; requires_user: number }[]; recoveries: { id: string; status: string }[];
+  attempts: Map<string, { id: string; cost_json: string | null }[]>;
+};
 type Money = { status: 'known' | 'unknown'; reason: string | null; currency: string | null; amount_micros: number | null };
 export function object(value: unknown): Record<string, unknown> {
   if (typeof value === 'string') { try { return object(JSON.parse(value)); } catch { return {}; } }
@@ -41,17 +48,17 @@ function completeCost(rows: { cost_json: string | null }[], truncated: boolean):
 }
 
 /** 按既有索引逐来源读有限记录，先裁剪 JSON，再做白名单投影。 */
-export function workFacts(db: RunnerDatabase, candidate: Candidate, latest: Run) {
+export function workFacts(db: RunnerDatabase, candidate: Candidate, latest: Run, data?: WorkFactRows) {
   const refs: string[] = [];
   const limited: string[] = [];
-  const runsRaw = db.sqlite.query<Run, [number, number]>(`select id,run_id,started_at,ended_at from issue_runs
+  const runsRaw = data?.runs ?? db.sqlite.query<Run, [number, number]>(`select id,run_id,started_at,ended_at from issue_runs
     where issue_id=? order by attempt desc limit ?`).all(candidate.id, FACT_LIMIT + 1);
   if (runsRaw.length > FACT_LIMIT) limited.push('runs');
   const runs = runsRaw.slice(0, FACT_LIMIT);
   const runIDs = runs.map(r => r.run_id);
   const events: Event[] = [];
-  for (const type of [...HANDOFF_RECORD_EVENT_TYPES, ...EVIDENCE_TYPES, ...MEMORY_TYPES]) {
-    const rows = db.sqlite.query<Event, [number, string, number]>(`select id,type,
+  for (const type of FACT_EVENT_TYPES) {
+    const rows = data ? data.events.filter((event) => event.type === type) : db.sqlite.query<Event, [number, string, number]>(`select id,type,
       case when length(cast(payload as blob))<=${JSON_LIMIT} then payload else null end as payload
       from issue_events where issue_id=? and type=? order by id desc limit ?`).all(candidate.id, type, FACT_LIMIT + 1);
     if (rows.length > FACT_LIMIT) limited.push(type);
@@ -82,12 +89,12 @@ export function workFacts(db: RunnerDatabase, candidate: Candidate, latest: Run)
     && handoff.delivery_actions.every(a => !a.required || a.outcome === 'succeeded')
     && handoff.evidence_ids.every(id => evidence.get(id)?.status === 'passed' && evidence.get(id)?.work_id === workID);
 
-  const approvals = db.sqlite.query<{ approval_id: string; created_at: string; resolved_at: string }, [number, number]>(
+  const approvals = data?.approvals ?? db.sqlite.query<{ approval_id: string; created_at: string; resolved_at: string }, [number, number]>(
     'select approval_id,created_at,resolved_at from pi_approval_requests where issue_id=? limit ?').all(candidate.id, FACT_LIMIT + 1);
-  const notificationRows = db.sqlite.query<{ id: string; requires_user: number }, [number, number]>(
+  const notificationRows = data?.notifications ?? db.sqlite.query<{ id: string; requires_user: number }, [number, number]>(
     'select id,requires_user from pi_notification_intents where issue_id=? limit ?').all(candidate.id, FACT_LIMIT + 1);
   const notifications = notificationRows.slice(0, FACT_LIMIT).filter(n => n.requires_user === 1);
-  const recoveryRows = db.sqlite.query<{ id: string; status: string }, [number, number]>(
+  const recoveryRows = data?.recoveries ?? db.sqlite.query<{ id: string; status: string }, [number, number]>(
     'select id,status from pi_recovery_attempts where issue_id=? limit ?').all(candidate.id, FACT_LIMIT + 1);
   const recoveries = recoveryRows.slice(0, FACT_LIMIT).filter(r => ['progress','no_progress','failed'].includes(r.status));
   for (const [name, rows] of [['approvals', approvals], ['notifications', notificationRows], ['recoveries', recoveryRows]] as const) {
@@ -100,7 +107,7 @@ export function workFacts(db: RunnerDatabase, candidate: Candidate, latest: Run)
   for (const run of runs) {
     const remaining = FACT_LIMIT - costs.length;
     if (remaining <= 0) { limited.push('attempts'); break; }
-    const rows = db.sqlite.query<{ id: string; cost_json: string | null }, [string, number]>(`select attempt_id as id,
+    const rows = data ? (data.attempts.get(run.run_id) ?? []).slice(0, remaining + 1) : db.sqlite.query<{ id: string; cost_json: string | null }, [string, number]>(`select attempt_id as id,
       case when length(cast(cost_json as blob))<=${JSON_LIMIT} then cost_json else null end as cost_json
       from run_attempts where run_id=? order by sequence limit ?`).all(run.run_id, remaining + 1);
     if (rows.length > remaining) limited.push('attempts');

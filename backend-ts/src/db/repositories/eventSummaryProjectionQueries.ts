@@ -56,6 +56,10 @@ function projectionListQuery(filter: EventSummaryProjectionFilter) {
     clauses.push("project_id = ?");
     args.push(filter.projectID.trim());
   }
+  if (filter.issueIDs) {
+    clauses.push(`issue_id in (${filter.issueIDs.map(() => "?").join(",")})`);
+    args.push(...filter.issueIDs);
+  }
   const types = normalizedTypes(filter.types);
   const excluded = normalizedTypes(filter.excludeTypes);
   if (types.length > 0) addTypeFilter(clauses, args, "event_type", "in", types);
@@ -68,17 +72,17 @@ function projectionListQuery(filter: EventSummaryProjectionFilter) {
   if (filter.until && Number.isFinite(Date.parse(filter.until))) {
     clauses.push("julianday(event_created_at)<=julianday(?)"); args.push(filter.until);
   }
-  const limit = normalizedLimit(filter.limit);
+  const limit = normalizedLimit(filter.limit) ?? (filter.issueIDs ? 500 : undefined);
   const reverseResult = limit !== undefined && filter.afterID === undefined;
   const order = reverseResult ? "source_event_id desc" : "source_event_id asc";
   if (limit !== undefined) args.push(limit);
   return {
     args,
     reverseResult,
-    sql: `select source, source_event_id, issue_id, project_id, run_id, event_type, raw_method,
+    sql: `${filter.issueIDs ? "select * from (" : ""}select ${filter.issueIDs ? "row_number() over(partition by issue_id order by source_event_id desc) as _rank," : ""}source, source_event_id, issue_id, project_id, run_id, event_type, raw_method,
       policy_id, retention_tier, summary, summary_payload, source_payload_bytes,
       source_sha256, summary_sha256, event_created_at, projected_at
       from event_summary_projection where ${clauses.join(" and ")}
-      order by ${order}${limit === undefined ? "" : " limit ?"}`
+      ${filter.issueIDs ? `) where _rank<=? order by ${order}` : `order by ${order}${limit === undefined ? "" : " limit ?"}`}`
   };
 }

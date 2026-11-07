@@ -193,7 +193,7 @@ function requireDraft(record: ImReplyDraftRecord): void {
   if (record.target_chat_id === "" && record.target_message_id === "") throw new Error("target chat or message is required");
 }
 
-function mapDraft(row: Record<string, unknown>): ImReplyDraftRecord {
+export function mapDraft(row: Record<string, unknown>): ImReplyDraftRecord {
   return {
     id: integerRow(row.id, "im_reply_drafts.id"), source: requiredString(row.source, "im_reply_drafts.source"),
     external_event_id: integerRow(row.external_event_id, "im_reply_drafts.external_event_id"),
@@ -207,7 +207,7 @@ function mapDraft(row: Record<string, unknown>): ImReplyDraftRecord {
   };
 }
 
-function mapOutbox(row: Record<string, unknown>): SyncOutboxRecord {
+export function mapOutbox(row: Record<string, unknown>): SyncOutboxRecord {
   return {
     id: integerRow(row.id, "sync_outbox.id"), source: requiredString(row.source, "sync_outbox.source"),
     reply_draft_id: integerRow(row.reply_draft_id, "sync_outbox.reply_draft_id"),

@@ -182,7 +182,7 @@ function updateProposalDecision(
   return requireActionProposal(db, current.id);
 }
 
-function mapActionProposal(row: Record<string, unknown>): ActionProposalRecord {
+export function mapActionProposal(row: Record<string, unknown>): ActionProposalRecord {
   const actions = normalizeActionProposalActions(jsonArray(row.actions_json));
   return {
     actions,

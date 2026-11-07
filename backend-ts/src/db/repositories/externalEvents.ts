@@ -158,7 +158,7 @@ function listLimit(value: unknown): number {
   return Math.min(value, MAX_LIST_LIMIT);
 }
 
-function mapExternalEvent(row: Record<string, unknown>): ExternalEventRecord {
+export function mapExternalEvent(row: Record<string, unknown>): ExternalEventRecord {
   return {
     id: integerValue(row.id, "external_events.id"),
     source: requiredString(row.source, "external_events.source"),

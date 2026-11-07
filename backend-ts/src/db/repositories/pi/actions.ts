@@ -137,3 +137,5 @@ export { listRecentAttentionPiActions } from "./actionsActivity.ts";
 export { listActiveAttentionPiActions } from "./actionsActivity.ts";
 export { listPendingPiActionNotifications } from "./actionsActivity.ts";
 export { listPiActionsReferencingIssue } from "./actionsActivity.ts";
+
+export { listPiActionEventsForIssue } from "./actionsActivity.ts";

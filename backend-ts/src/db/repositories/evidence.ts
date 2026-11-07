@@ -204,16 +204,15 @@ function evidenceListQuery(filter: EvidenceListFilter): {
 } {
   const clauses = [
     `(event.type=? or (event.type=? and not exists (
-      select 1 from issue_events structured
-      where structured.type=? and json_valid(structured.payload)
-        and json_extract(structured.payload, '$.evidence.id')=json_extract(event.payload, '$.evidence.id')
+      select 1 from structured_ids structured
+      where structured.evidence_id=json_extract(event.payload, '$.evidence.id')
     )))`,
     "json_valid(event.payload)"
   ];
   const args: Array<number | string> = [
     EVIDENCE_RECORDED_EVENT_TYPE,
-    LEGACY_HUMAN_EVIDENCE_EVENT_TYPE,
-    EVIDENCE_RECORDED_EVENT_TYPE
+    EVIDENCE_RECORDED_EVENT_TYPE,
+    LEGACY_HUMAN_EVIDENCE_EVENT_TYPE
   ];
   if (filter.before_event_id !== undefined) addFilter(clauses, args, "event.id < ?", filter.before_event_id);
   addFilter(clauses, args, "issue.project_id=?", filter.project_id);
@@ -227,7 +226,10 @@ function evidenceListQuery(filter: EvidenceListFilter): {
   return {
     args,
     row_limit: rowLimit,
-    sql: `select event.id as event_id, event.issue_id, event.type, event.payload, issue.project_id
+    sql: `with structured_ids as materialized (
+        select json_extract(payload,'$.evidence.id') as evidence_id from issue_events
+        where type=? and json_valid(payload)
+      ) select event.id as event_id, event.issue_id, event.type, event.payload, issue.project_id
       from issue_events event
       join issues issue on issue.id=event.issue_id
       where ${clauses.join(" and ")}

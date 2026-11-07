@@ -1,3 +1,4 @@
+import { batchActivityEntities, entitySpec } from "./activityEntityRows.ts";
 import type { RunnerDatabase } from "../../database.ts";
 import { getContextBundle } from "../contextBundles.ts";
 import { getExternalEvent } from "../externalEvents.ts";
@@ -8,7 +9,7 @@ import { getActionProposal } from "./actionProposals.ts";
 import type { PiActivityFilter, PiActivityScope } from "./activityTimelineTypes.ts";
 
 type SQLValue = number | string;
-type Clause = { sql: string; args: SQLValue[] };
+type Clause = { sql: string; args: SQLValue[]; refs?: string[] };
 type Window = Pick<PiActivityFilter, "since" | "until">;
 const LIMIT = 500;
 const NONE: Clause = { sql: "0", args: [] };
@@ -83,29 +84,37 @@ function read<ID extends SQLValue, T extends { id: ID }>(
   clause: Clause, window: Window = {}, known: T[] = []
 ): T[] {
   if (clause.sql === "0") return [];
+  if (clause.refs) {
+    const numeric = clause.refs.filter((ref) => !ref.startsWith("proposal:"));
+    const proposals = clause.refs.filter((ref) => ref.startsWith("proposal:"));
+    const escape = (ref: string) => ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const patterns = [numeric.length ? `(?:${numeric.map(escape).join("|")})(?=$|[^0-9])` : "",
+      proposals.length ? `(?:${proposals.map(escape).join("|")})(?=$|[^A-Za-z0-9_.:-])` : ""].filter(Boolean);
+    const pattern = new RegExp(patterns.join("|"));
+    const loaded = new Set(known.map((row) => row.id));
+    const ids = db.sqlite.query<{ id: ID; source_turn_id: string; source_excerpt: string }, []>(
+      "select id,source_turn_id,source_excerpt from issues where source_turn_id<>'' or source_excerpt<>'' order by updated_at desc,id desc"
+    ).all().filter((row) => pattern.test(`${row.source_turn_id}\n${row.source_excerpt}`)).slice(0, LIMIT)
+      .map((row) => row.id).filter((id) => !loaded.has(id));
+    return batchActivityEntities(db, getter, ids);
+  }
   const conditions = clause.sql ? [`(${clause.sql})`] : [];
   const args = [...clause.args];
   const loaded = new Set(known.map(row => row.id));
   if (validDate(window.since)) { conditions.push(`julianday(${time})>=julianday(?)`); args.push(window.since!); }
   if (validDate(window.until)) { conditions.push(`julianday(${time})<=julianday(?)`); args.push(window.until!); }
-  return db.sqlite.query<{ id: ID }, SQLValue[]>(`
-    select id from ${table} ${conditions.length ? `where ${conditions.join(" and ")}` : ""}
+  const spec = entitySpec(getter);
+  return db.sqlite.query<Record<string, unknown>, SQLValue[]>(`
+    select ${spec.columns} from ${table} ${conditions.length ? `where ${conditions.join(" and ")}` : ""}
     order by ${time} desc, id desc limit ${LIMIT}
-  `).all(...args).flatMap(({ id }) => {
-    if (loaded.has(id)) return [];
-    const row = getter(db, id);
-    return row ? [row] : [];
-  });
+  `).all(...args).filter((row) => !loaded.has(row.id as ID)).map((row) => spec.map(row) as T);
 }
 
 function appendExact<ID extends SQLValue, T extends { id: ID }>(
   db: RunnerDatabase, rows: T[], ids: Set<ID>, getter: (db: RunnerDatabase, id: ID) => T | null
 ): void {
   const loaded = new Set(rows.map(row => row.id));
-  for (const id of [...ids].filter(id => !loaded.has(id)).slice(0, LIMIT)) {
-    const row = getter(db, id);
-    if (row) rows.push(row);
-  }
+  rows.push(...batchActivityEntities(db, getter, [...ids].filter((id) => !loaded.has(id)).slice(0, LIMIT)));
 }
 
 function append<T extends { id: SQLValue }>(rows: T[], candidates: T[]): void {
@@ -140,15 +149,7 @@ function sourceReferences(scope: PiActivityScope): Clause {
     ...[...scope.issueIds].map(id => `issue:${id}`)
   ].slice(0, LIMIT);
   if (refs.length === 0) return NONE;
-  const replaced = "replace(source_turn_id || char(10) || source_excerpt, value, char(1))";
-  return {
-    // 替换所有出现位置，避免首个 issue:10 遮住后面的 issue:1；边界与 textRefs 保持一致。
-    sql: `(source_turn_id<>'' or source_excerpt<>'') and exists
-      (select 1 from json_each(?) where instr(source_turn_id || char(10) || source_excerpt, value)>0
-      and (${replaced} glob '*' || char(1) or ${replaced} glob '*' || char(1) ||
-        case when value like 'proposal:%' then '[^A-Za-z0-9_.:-]*' else '[^0-9]*' end))`,
-    args: [JSON.stringify(refs)]
-  };
+  return { sql: "1", args: [], refs };
 }
 
 function validDate(value: string | undefined): boolean { return Boolean(value && Number.isFinite(Date.parse(value))); }

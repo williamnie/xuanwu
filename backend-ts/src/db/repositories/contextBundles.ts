@@ -115,7 +115,7 @@ function normalizeCreate(input: ContextBundleInput, timestamp: Date): ContextBun
   };
 }
 
-function mapContextBundle(row: Record<string, unknown>): ContextBundleRecord {
+export function mapContextBundle(row: Record<string, unknown>): ContextBundleRecord {
   const summary = jsonObject(row.summary_json);
   return {
     id: integerValue(row.id, "context_bundles.id"),

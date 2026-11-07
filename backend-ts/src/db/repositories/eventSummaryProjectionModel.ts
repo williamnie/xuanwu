@@ -50,6 +50,8 @@ export type EventSummaryProjectionFilter = {
   beforeID?: number;
   excludeTypes?: string[];
   issueID?: number;
+  /** Internal batch read: the existing limit applies per Issue. */
+  issueIDs?: number[];
   limit?: number;
   projectID?: string;
   since?: string;

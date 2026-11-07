@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueRuns, type IssueRun } from "../../db/repositories/issues.ts";
 import {
-  listPiActionEvents,
+  listPiActionEventsForIssue,
   listPiActionsReferencingIssue,
   type PiActionEvent
 } from "../../db/repositories/pi/actions.ts";
@@ -96,10 +96,7 @@ export function runNodes(workID: WorkID, issueID: number, run: IssueRun): WorkTi
 
 export function piActionEventNodes(db: RunnerDatabase, workID: WorkID, issueID: number): WorkTimelineNode[] {
   const actionIDs = listPiActionsReferencingIssue(db, issueID).map((action) => action.id);
-  const events = [
-    ...listPiActionEvents(db, { issueId: issueID }),
-    ...actionIDs.flatMap((actionID) => listPiActionEvents(db, { actionId: actionID }))
-  ];
+  const events = listPiActionEventsForIssue(db, issueID, actionIDs);
   return dedupe(events, (event) => String(event.id)).map((event) => piActionEventNode(workID, issueID, event));
 }
 
