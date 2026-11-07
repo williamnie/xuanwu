@@ -1,7 +1,7 @@
 /**
  * 读接口性能剖析：在数据库「副本」上逐个调用所有 GET 接口，统计耗时和每个接口执行的 SQL。
  *
- *   bun scripts/profile-read-api.ts --state <只含 runner.db 副本的目录> [--runs 5] [--top 40] [--json out.json]
+ *   bun scripts/profile-read-api.ts --state <只含 runner.db 副本的目录> [--runs 5] [--top 40] [--read-db 1] [--json out.json]
  *
  * 只装配路由（createDefaultRouter({ database })），不启动 Runner / Supervisor / 连接器 / 推送，
  * 只发送 GET 请求。仍会执行迁移、可能写入少量访问记录，所以绝不要指向线上 state 目录。
@@ -57,7 +57,9 @@ proto.run = function (this: unknown, sql: unknown, ...rest: unknown[]) {
 
 // ---- 装配路由并挑选真实 ID ----
 const database = await openDatabase({ stateDir });
-const router = createDefaultRouter({ database });
+// --read-db 1：像线上 Core 一样另开只读连接给读接口（core.startup.ts 的 readDatabase）。
+const readDatabase = args.get("read-db") === "1" ? await openDatabase({ readonlyImportPath: database.path }) : undefined;
+const router = createDefaultRouter({ database, readDatabase });
 const one = (sql: string) => {
   try { return String(Object.values(database.sqlite.query(sql).get() as Record<string, unknown> ?? {})[0] ?? ""); } catch { return ""; }
 };
