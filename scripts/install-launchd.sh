@@ -445,7 +445,7 @@ cat > "$WEB_PLIST" <<PLIST
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Interactive</string>
   <key>StandardOutPath</key>
   <string>$(xml_escape "$LOG_DIR/launchd.web.out.log")</string>
   <key>StandardErrorPath</key>
@@ -532,7 +532,7 @@ cat > "$CORE_PLIST" <<PLIST
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Interactive</string>
   <key>StandardOutPath</key>
   <string>$(xml_escape "$LOG_DIR/launchd.out.log")</string>
   <key>StandardErrorPath</key>
@@ -581,7 +581,7 @@ cat > "$AGENTIC_PLIST" <<PLIST
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>$(xml_escape "$LOG_DIR/launchd.agentic.out.log")</string>
   <key>StandardErrorPath</key>

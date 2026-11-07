@@ -66,15 +66,20 @@ async function writeExecutable(path, content) {
   await chmod(path, 0o755);
 }
 
-test('release and source launchd installers declare background daemon policy', async () => {
+test('release and source launchd installers keep web/core interactive and only the updater in background', async () => {
   const [release, source, packager] = await Promise.all([
     readFile(join(root, 'scripts', 'install-release.sh'), 'utf8'),
     readFile(join(root, 'scripts', 'install-launchd.sh'), 'utf8'),
     readFile(join(root, 'scripts', 'package-release.sh'), 'utf8')
   ]);
   assert.match(release, /loginctl enable-linger "\$USER"/);
-  assert.match(release, /<key>ProcessType<\/key>\s*\n  <string>Background<\/string>/);
-  assert.match(source, /<key>ProcessType<\/key>\s*\n  <string>Background<\/string>/);
+  // Web/Core 直接服务网页和 App，不能被 macOS 当后台任务降频（Background 会被压到能效核，实测慢 6-8 倍）。
+  // Agentic 也写同一个库，用 Standard，避免持锁过久；只有一次性的 updater 保持 Background。
+  for (const installer of [release, source]) {
+    const policies = [...installer.matchAll(/<key>ProcessType<\/key>\s*\n  <string>(\w+)<\/string>/g)].map(match => match[1]);
+    assert.deepEqual(policies, ['Interactive', 'Interactive', 'Standard']);
+  }
+  assert.match(release, /<key>ProcessType<\/key><string>Background<\/string>\n  <key>StandardOutPath<\/key><string>\$\(xml_escape "\$LOG_DIR\/launchd\.updater\.out\.log"\)/);
   assert.match(release, /\.xuanwu\.stage\.\$\$/);
   assert.match(packager, /cp "\$ROOT_DIR\/scripts\/daemon\.sh" "\$pkg_dir\/daemon\.sh"/);
   assert.match(release, /serve --role core --addr \$CORE_ADDR/);
