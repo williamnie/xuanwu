@@ -74,6 +74,12 @@ CORE_PLIST="$HOME/Library/LaunchAgents/$CORE_LABEL.plist"
 AGENTIC_PLIST="$HOME/Library/LaunchAgents/$AGENTIC_LABEL.plist"
 DOMAIN="gui/$(id -u)"
 
+# 重装时沿用 Core 现有的推送配置；显式传入空值可以关闭推送。
+FCM_SERVICE_ACCOUNT_FILE="${XUANWU_FCM_SERVICE_ACCOUNT_FILE:-}"
+if [ -z "${XUANWU_FCM_SERVICE_ACCOUNT_FILE+x}" ] && [ -f "$CORE_PLIST" ]; then
+  FCM_SERVICE_ACCOUNT_FILE="$(plutil -extract EnvironmentVariables.XUANWU_FCM_SERVICE_ACCOUNT_FILE raw -expect string -o - "$CORE_PLIST" 2>/dev/null)" || FCM_SERVICE_ACCOUNT_FILE=""
+fi
+
 xml_escape() {
   local value="$1"
   value="${value//&/&amp;}"
@@ -486,6 +492,8 @@ cat > "$CORE_PLIST" <<PLIST
     <string>$(xml_escape "$PI_PACKAGE_ASSET_DIR")</string>
     <key>XUANWU_CODEX_SERVER_MODE</key>
     <string>$(xml_escape "$CODEX_SERVER_MODE")</string>
+    <key>XUANWU_FCM_SERVICE_ACCOUNT_FILE</key>
+    <string>$(xml_escape "$FCM_SERVICE_ACCOUNT_FILE")</string>
     <key>XUANWU_CODEX_APP_CMD</key>
     <string>$(xml_escape "$CODEX_APP_CMD")</string>
     <key>XUANWU_CLAUDE_MODE</key>
