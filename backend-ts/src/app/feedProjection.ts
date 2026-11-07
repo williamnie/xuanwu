@@ -39,6 +39,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }
   }
   const workCardId = (workId: string) => originByWork.get(workId) ?? `work:${workId}`;
+  const runRefs = new Map<string, { run_id: string; provider: string } | null>();
+  const runRefQuery = db.sqlite.query<{ run_id: string; provider: string }, [string]>("select run_id, provider from issue_runs where run_id=?");
+  const runRef = (id: string) => {
+    if (!runRefs.has(id)) runRefs.set(id, runRefQuery.get(id) ?? null);
+    return runRefs.get(id)!;
+  };
   const add = (card: AppCard, target: CardTarget) => {
     const state = db.sqlite.query<{ snoozed_until: string; previous_body: string | null; revised_by_user: number; updated_at: string }, [string]>(
       "select * from app_card_state where id=?"
@@ -48,8 +54,9 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (state && state.updated_at > card.updated_at) card.updated_at = state.updated_at;
     if(card.run_ref) {
       const canonical = card.run_ref.run_id.startsWith("xw:run:") ? card.run_ref.run_id : `xw:run:issue_runs:${card.run_ref.run_id}`;
-      const run=getRun(db,canonical as RunID);
-      if(run)card.run_ref={run_id:run.id,agent:run.provider};
+      // 只需要 id 和 provider：完整 getRun 会重建进度投影（扫该 Run 的 issue.log），每张卡一次太贵。
+      const run=runRef(canonical);
+      if(run)card.run_ref={run_id:run.run_id,agent:run.provider};
       rememberAppRun(db,card.run_ref.run_id,now);
       const notes=db.sqlite.query<{text:string},[string]>("select text from app_run_messages where run_id=? and noted_at<>'' and undone_at='' order by created_at desc limit 3").all(card.run_ref.run_id);
       if(notes.length)card.facts=[...(card.facts??[]),...notes.map(n=>({label:"你的约定",value:n.text}))];
@@ -151,10 +158,17 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }, { kind: "work", id: str(item.id) });
   }
   mark("active_work");
-  for (const raw of readers.recent_deliveries(input).items ?? []) {
-    const item = object(raw), issue = object(item.issue);
+  const deliveries = (readers.recent_deliveries(input).items ?? []).map(object);
+  // 一次批量取各 Work 的最新 Run，不再每条交付查一次（接口单次最多 100 个 Work）。
+  const latestByWork = new Map<string, { id: string; provider: string }>();
+  const deliveryWorkIDs = [...new Set(deliveries.map(item => str(item.work_id)).filter(Boolean))];
+  for (let offset = 0; offset < deliveryWorkIDs.length; offset += 100) {
+    for (const run of listLatestRunsForWorkIDs(db, deliveryWorkIDs.slice(offset, offset + 100) as WorkID[])) latestByWork.set(run.work_id, run);
+  }
+  for (const item of deliveries) {
+    const issue = object(item.issue);
     const id = workCardId(str(item.work_id));
-    const latest = listLatestRunsForWorkIDs(db,[str(item.work_id) as WorkID])[0];
+    const latest = latestByWork.get(str(item.work_id));
     if (cards.has(id)) continue;
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: "已交付",
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || "任务已交付",
