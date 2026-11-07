@@ -116,7 +116,7 @@ describe("Bun project PI control API", () => {
     expect(json).not.toContain("/Users/secret");
   });
 
-  test("manager cycle runs PI tools in delegated mode and denies uncovered mutations", async () => {
+  test("manager cycle omits uncovered mutation tools without writing denied actions", async () => {
     const database = await managedDemo();
     fauxPi(database).setResponses([
       fauxAssistantMessage([
@@ -134,17 +134,15 @@ describe("Bun project PI control API", () => {
 
     const response = await runOnce(database);
     const denied = listPiActions(database, { status: "denied" });
-    const audit = listPiActionEvents(database, { actionId: denied[0]?.id ?? "" });
+    const registry = listPiActionEvents(database, { eventType: "runtime_tool_registry_snapshot" }).at(-1)!;
+    const tools = (JSON.parse(registry.payload_json) as { tool_names: string[] }).tool_names;
 
     expect(response.status).toBe(201);
-    expect(denied).toContainEqual(expect.objectContaining({
-      action_type: "issue.comment",
-      delegation_id: expect.stringContaining("demo"),
-      gate_decision: "deny",
-      heartbeat_id: expect.stringContaining("pi-cycle")
-    }));
-    expect(audit.map((event) => event.event_type)).toEqual(["candidate", "gate_decision"]);
-    expect(audit[1]).toMatchObject({ decision: "deny" });
+    expect(denied).toEqual([]);
+    expect(listPiActions(database).filter(action => action.action_type === "issue.comment")).toEqual([]);
+    expect(tools).not.toContain("issue_comment");
+    expect(tools).not.toContain("issue_state_repair_proposal");
+    expect(tools).toContain("issue_state_diagnose");
     expect(database.sqlite.query("select type from issue_events").all()).toEqual([]);
     expect(listPiActions(database, { status: "completed" })).toContainEqual(expect.objectContaining({
       action_type: "memory.remember"

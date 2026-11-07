@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import {
   createPiAction,
   getPiAction,
+  getPiActionByIdempotencyKey,
   updatePiAction,
   type PiAction
 } from "../../db/repositories/pi.ts";
@@ -21,6 +22,8 @@ import { normalizePiActionEnvelope } from "./actionEnvelope.ts";
 import { publishGateEvent, publishPiActionEvent, recordPiActionAuditEvent } from "./actionAudit.ts";
 import { actionRecordMetadata } from "./actionRecordMetadata.ts";
 import { piActionApprovalExpiresAt } from "../mcp/mcpApprovalExpiry.ts";
+import { actionResult, actionResultFromRecord } from "./actionResults.ts";
+import { replayDeniedAction } from "./actionDenials.ts";
 import { cleanString } from "../../util/values.ts";
 
 export type PiActionRequest = {
@@ -54,6 +57,7 @@ type SafeActionInput = PiActionRequest & { execute: () => unknown; resultForAudi
 
 export function executeSafePiAction(db: RunnerDatabase, context: PiActionContext, input: SafeActionInput) {
   const gated = createGatedPiAction(db, context, input);
+  if ("result" in gated) return gated.result;
   if (gated.decision.decision !== "execute" || gated.action.status !== "approved") {
     return actionResultFromRecord(gated.action);
   }
@@ -67,6 +71,7 @@ export function createPendingPiAction(
   execute?: () => unknown
 ) {
   const gated = createGatedPiAction(db, context, input);
+  if ("result" in gated) return gated.result;
   if (gated.decision.decision === "execute" && gated.action.status === "approved" && execute) {
     const execution = executePiActionWithAudit(db, context, gated.action, execute);
     if (isPromiseLike(execution)) {
@@ -82,15 +87,22 @@ function createGatedPiAction(
   db: RunnerDatabase,
   context: PiActionContext,
   input: PiActionRequest
-): { action: PiAction; decision: PiGateDecision } {
+): { action: PiAction; decision: PiGateDecision } | { result: ReturnType<typeof actionResultFromRecord> } {
   const envelope = actionEnvelope(input, context);
-  const candidate = createPiActionRecord(db, context, input, envelope);
-  if (isReplay(candidate)) return replayGateResult(candidate);
-  recordPiActionAuditEvent(db, candidate, "candidate", { actor: "pi", payload: envelope });
+  const key = actionRecordMetadata(input, context, envelope).idempotency_key;
+  const replay = key ? getPiActionByIdempotencyKey(db, key) : null;
+  if (replay && isReplay(replay)) return replayGateResult(replay);
   const preconditionFailure = cleanString(input.preconditionFailure);
   const decision = preconditionFailure === ""
     ? gatePiActionEnvelope(envelope, input.authorization ?? context.authorization)
     : { decision: "deny" as const, reason: `action precondition failed: ${preconditionFailure}` };
+  if (decision.decision === "deny") {
+    const result = replayDeniedAction(db, cleanString(input.conversationID) || cleanString(context.conversationID), envelope);
+    if (result) return { result };
+  }
+  const candidate = createPiActionRecord(db, context, input, envelope);
+  if (isReplay(candidate)) return replayGateResult(candidate);
+  recordPiActionAuditEvent(db, candidate, "candidate", { actor: "pi", payload: envelope });
   return { action: persistGateDecision(db, context, candidate, decision), decision };
 }
 
@@ -270,37 +282,6 @@ function decisionFromAction(action: PiAction): PiActionDecision {
   if (action.status === "snoozed") return "snooze";
   if (action.status === "pending") return "ask";
   return "execute";
-}
-
-function actionResult(id: string, action: Pick<PiAction, "action_type" | "issue_id" | "requires_confirmation" | "risk_level" | "status">) {
-  return {
-    action_id: id,
-    action_type: action.action_type,
-    issue_id: action.issue_id,
-    requires_confirmation: action.requires_confirmation === 1,
-    risk_level: action.risk_level,
-    status: action.status
-  };
-}
-
-function actionResultFromRecord(action: PiAction) {
-  return {
-    ...actionResult(action.id, action),
-    decision: action.gate_decision,
-    gate_reason: action.gate_reason,
-    guardian_decision_id: action.guardian_decision_id,
-    idempotency_key: action.idempotency_key,
-    ...completedResult(action)
-  };
-}
-
-function completedResult(action: PiAction): { result?: unknown } {
-  if (action.status !== "completed") return {};
-  try {
-    return { result: JSON.parse(action.result_json || "null") as unknown };
-  } catch {
-    return {};
-  }
 }
 
 function gateStatus(decision: PiActionDecision): string {

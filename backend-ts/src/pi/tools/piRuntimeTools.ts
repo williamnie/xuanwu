@@ -17,6 +17,7 @@ import {
   type ToolPermission
 } from "./toolProviderEnvelope.ts";
 import { errorMessage } from "../../util/values.ts";
+import { runtimeToolAuthorization } from "./runtimeToolAuthorization.ts";
 
 type ToolContext = NonNullable<Parameters<typeof createPiProjectTools>[2]>;
 type ToolSource = "registry";
@@ -143,7 +144,15 @@ function registryToolKit(
     providers: snapshot.providers,
     tools: snapshot.tools
   });
-  const baseCustomTools = [...customTools, ...readOnlyTools.tools];
+  const authorization = runtimeToolAuthorization(context, new Map(snapshot.tools
+    .filter(tool => tool.metadata?.optional_skill === "jev-assist")
+    .map(tool => [tool.name, ["skill.optional.call"]])));
+  const originalTools = [...customTools, ...readOnlyTools.tools];
+  const baseCustomTools = authorization.definitions(originalTools);
+  const narrowedSchemas = new Map(baseCustomTools.filter(tool => !originalTools.includes(tool))
+    .map(tool => [tool.name, JSON.parse(JSON.stringify(tool.parameters))]));
+  const capabilitySnapshot = { ...snapshot, tools: snapshot.tools.map(tool => narrowedSchemas.has(tool.name)
+    ? { ...tool, input_schema: narrowedSchemas.get(tool.name) } : tool) };
   const allCustomTools = [
     ...baseCustomTools,
     ...createPiCapabilityTools(db, {
@@ -153,7 +162,7 @@ function registryToolKit(
       issueID: context.issueID,
       projectID: project?.id,
       source: context.source
-    }, snapshot, baseCustomTools)
+    }, capabilitySnapshot, baseCustomTools)
   ];
   const customByName = new Map(allCustomTools.map((tool) => [tool.name, tool]));
   const executable = executableToolNames([
@@ -163,8 +172,8 @@ function registryToolKit(
   ], customByName);
   if (executable.names.size === 0) throw new Error("builtin tool provider returned no executable tools");
   const availableTools = [
-    ...PI_ALLOWED_TOOLS.filter((name) => executable.names.has(name)),
-    ...readOnlyTools.tools.map((tool) => tool.name).filter((name) => executable.names.has(name))
+    ...PI_ALLOWED_TOOLS.filter((name) => executable.names.has(name) && authorization.permits(name)),
+    ...readOnlyTools.tools.map((tool) => tool.name).filter((name) => executable.names.has(name) && authorization.permits(name))
   ];
   const availableNames = new Set([
     ...availableTools,

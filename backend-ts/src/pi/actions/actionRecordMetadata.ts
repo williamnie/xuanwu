@@ -80,7 +80,7 @@ function payloadHash(payload: Record<string, unknown>): string {
   return Bun.hash(stableJson(payload), 0).toString(16);
 }
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
     return `{${Object.keys(value as Record<string, unknown>).sort()
