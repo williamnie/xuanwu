@@ -83,6 +83,21 @@ void main() {
       ..['kind'] = 'mystery';
     expect(() => AppCard.fromJson(card), throwsFormatException);
   });
+
+  test('a card with a subject type this app does not know is skipped, the rest of the page still loads', () {
+    final page = FeedPage.fromJson({
+      'contract': 'app.v1',
+      'status': {'waiting': 0, 'running': 0},
+      'items': [
+        {'type': 'message', 'id': 'm1', 'role': 'xuanwu', 'text': '早', 'at': '2026-11-07T00:00:00Z'},
+        {'type': 'card', 'id': 'future:1', 'at': '2026-11-07T00:00:01Z', 'card': {
+          'schema': 'app.card.v1', 'id': 'future:1', 'kind': 'delivered', 'tone': 'done', 'label': '新类型',
+          'subject_ref': {'type': 'some_future_subject', 'id': 'x'}, 'headline': '未来的卡片', 'risk': 'low',
+          'secondary': <Object>[], 'updated_at': '2026-11-07T00:00:01Z'}},
+      ],
+    });
+    expect(page.items.map((item) => item.id), ['m1']);
+  });
 }
 
 Map<String, Object?> fixtureSchema() =>

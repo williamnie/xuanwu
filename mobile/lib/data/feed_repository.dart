@@ -67,7 +67,12 @@ class HubFeedRepository implements FeedRepository {
             // The server's first event is the connection status, preceding this snapshot.
             continue;
           }
-          final event = StreamEvent.fromJson(jsonDecode(data) as Json);
+          final StreamEvent event;
+          try {
+            event = StreamEvent.fromJson(jsonDecode(data) as Json);
+          } on FormatException {
+            continue; // 新版 hub 的未知事件或卡片类型：跳过这一条，不当成断线重连。
+          }
           if (event is FeedUpsert) _knownIds.add(event.item.id);
           if (event is FeedRemove) _knownIds.remove(event.id);
           yield event;

@@ -398,12 +398,27 @@ class AppStatus {
   Json toJson() => _compact({'waiting': waiting, 'running': running, 'state_text': stateText});
 }
 
+/// 逐项解析信息流；新版 hub 增加的卡片类型（旧 App 不认识的枚举值）只跳过那一项，不让整页加载失败。
+List<FeedItem> _knownItems(Object? value) {
+  if (value == null) return const [];
+  if (value is! List) throw FormatException('expected array, got $value');
+  final items = <FeedItem>[];
+  for (final raw in value) {
+    try {
+      items.add(FeedItem.fromJson(_map(raw)));
+    } on FormatException {
+      // 不认识的项跳过；合同与状态条等其它字段仍按严格规则解析。
+    }
+  }
+  return List.unmodifiable(items);
+}
+
 class FeedPage {
   const FeedPage({required this.items, required this.status, this.before});
   factory FeedPage.fromJson(Json json) {
     if (json['contract'] != appContract) throw FormatException('unsupported contract ${json['contract']}');
     return FeedPage(
-      items: _list(json['items'], FeedItem.fromJson),
+      items: _knownItems(json['items']),
       status: AppStatus.fromJson(_map(json['status'])),
       before: _optStr(json, 'before'),
     );
