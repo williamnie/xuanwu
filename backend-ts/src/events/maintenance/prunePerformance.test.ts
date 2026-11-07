@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createPiAction } from "../../db/repositories/pi.ts";
+import { listPiHeartbeatTimeline } from "../../db/repositories/pi/heartbeatTimeline.ts";
 import { collectArtifacts } from "./pruneArtifacts.ts";
 import { pruneEvents } from "./prune.ts";
 import { seedPruneDatabase } from "./pruneRealFixture.ts";
@@ -43,7 +45,7 @@ test("real schema: R1 deletes compact rows, orphan payloads and artifact through
     mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, "fixture");
     const marker = { schema_version: "issue-log-payload-artifact.v1", encoding: "gzip+json", ref,
       sha256: hash, bytes: 100, stored_bytes: 7 };
-    database.sqlite.run("update issue_events set payload=? where id=1", [JSON.stringify({ raw_method: "item/started", issue_log_artifact: marker })]);
+    database.sqlite.run("update issue_events set payload=? where id=1", [JSON.stringify({ raw_method: "item/completed", payload: { item_type: "commandExecution" }, issue_log_artifact: marker })]);
     database.sqlite.run(`insert into event_summary_projection_compat_modes(source_event_id,payload_mode,reason)
       values(1,'stored_reference','fixture')`);
     const alias = join(root(), "state"); symlinkSync(dir, alias, "dir");
@@ -89,5 +91,28 @@ test("real schema: rechecks live compact references when Core reuses an orphan b
       .toEqual([{ payload_ref: 1 }, { payload_ref: 2 }, { payload_ref: 4 }]);
     expect(database.sqlite.query("pragma foreign_key_check").all()).toEqual([]);
     expect(report.hint).toContain("建议在低峰期执行");
+  } finally { database.close(); }
+});
+
+test("R5 keeps the Issue heartbeat relationship through pi_actions after audit deletion", async () => {
+  const database = await seedPruneDatabase(root(), 5);
+  try {
+    const old = "2026-01-01T00:00:00Z";
+    createPiAction(database, { id: "heartbeat-action", project_id: "p", issue_id: 1,
+      heartbeat_id: "retained-heartbeat", action_type: "issue.create", status: "completed" });
+    database.sqlite.run(`insert into pi_action_events(action_id,project_id,issue_id,heartbeat_id,event_type,created_at)
+      values('heartbeat-action','p',1,'retained-heartbeat','execution_result',?)`, [old]);
+    for (const heartbeat of ["retained-heartbeat", "unrelated-heartbeat"]) {
+      database.sqlite.run(`insert into pi_heartbeat_events(heartbeat_id,project_id,event_type,created_at)
+        values(?,'p','completed',?)`, [heartbeat, old]);
+    }
+    const report = await pruneEvents({ dbPath: database.path, now: NOW, apply: true });
+    expect(report.rules.find((r) => r.rule === "pi_audit_history")!.modified_rows).toBe(1);
+    expect(database.sqlite.query("select id from pi_action_events").all()).toEqual([]);
+    expect(database.sqlite.query("select heartbeat_id from pi_actions where id='heartbeat-action'").get())
+      .toEqual({ heartbeat_id: "retained-heartbeat" });
+    const timeline = listPiHeartbeatTimeline(database, { issueId: 1 });
+    expect(timeline.map((item) => ({ source: item.source, heartbeat_id: item.heartbeat_id })))
+      .toEqual([{ source: "heartbeat", heartbeat_id: "retained-heartbeat" }]);
   } finally { database.close(); }
 });

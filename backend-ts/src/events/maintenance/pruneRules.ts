@@ -13,21 +13,20 @@ const readTypes = PI_READ_ONLY_ACTION_TYPES.map((type) => `'${type.replaceAll("'
 const omitted = `json_object('omitted','retention','bytes',length(cast(result_json as blob)),
   'note','只读结果已超过保留期，需要时请重新查询')`;
 const method = "json_extract(case when json_valid(payload) then payload else '{}' end,'$.raw_method')";
-const status = "json_extract(case when json_valid(payload) then payload else '{}' end,'$.status')";
+const itemType = "json_extract(case when json_valid(payload) then payload else '{}' end,'$.payload.item_type')";
+const terminalType = "json_extract(case when json_valid(payload) then payload else '{}' end,'$.type')";
 
 export function pruneRules(cutoff: string, debugCutoff: string, guardianCutoff: string): PruneRule[] {
   // Cutoffs are validated, normalized ISO timestamps, never caller-provided SQL.
   const older = (column: string, date: string) => `julianday(${column}) < julianday('${date}')`;
   return [
     {
-      name: "issue_log_noise", table: "issue_events", key: "id", bytes: "length(cast(payload as blob))",
+      name: "issue_log_history", table: "issue_events", key: "id", bytes: "length(cast(payload as blob))",
       where: `type='issue.log' and ${older("created_at", cutoff)}
         and exists (select 1 from issues where issues.id=issue_events.issue_id and status in ('done','cancelled','failed'))
-        and (${method} in ('item/started','turn/diff/updated','thread/tokenUsage/updated',
-          'mcpServer/startupStatus/updated','turn/moderationMetadata','turn/plan/updated',
-          'thread/name/updated','item/commandExecution/terminalInteraction')
-          or substr(${method},-6)='/delta' or substr(${method},-5)='Delta'
-          or (${method}='thread/status/changed' and lower(coalesce(${status},'')) not in ('error','failed','systemerror')))`
+        and not coalesce((${method}='item/completed' and ${itemType}='agentMessage')
+          or ${method} in ('turn/completed','error','protocol/error')
+          or substr(${method},1,7)='result.' or ${terminalType} in ('done','error'),0)`
     },
     {
       name: "pi_action_results", table: "pi_actions", key: "id", bytes: "length(cast(result_json as blob))",
@@ -52,6 +51,13 @@ export function pruneRules(cutoff: string, debugCutoff: string, guardianCutoff: 
       where: `${older("created_at", debugCutoff)} and event_type='runtime_context_budget_observed'
         and id <> (select max(latest.id) from pi_action_events latest
           where latest.event_type='runtime_context_budget_observed' and latest.conversation_id=pi_action_events.conversation_id)`
+    },
+    {
+      name: "pi_audit_history", table: "pi_action_events", key: "id",
+      bytes: "length(cast(payload_json as blob))+length(cast(result_json as blob))",
+      // compatibility.legacy_used.v1 is retained for compatibility usage reporting.
+      where: `${older("created_at", cutoff)} and event_type in ('tool_call_audit','candidate','gate_decision',
+        'execution_started','execution_result','execution_error','pending_approval')`
     },
     {
       name: "guardian_consumed_payloads", table: "pi_guardian_event_inbox", key: "id",

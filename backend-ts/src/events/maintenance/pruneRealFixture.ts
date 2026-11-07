@@ -18,7 +18,7 @@ export async function seedPruneDatabase(stateDir: string, count: number) {
     const methods = ["item/started", "item/completed", "item/agentMessage/delta", "turn/completed", "item/commandExecution/outputDelta"];
     for (let i = 1; i <= count; i++) {
       const issue = 1 + ((i - 1) % 200);
-      insert.run(issue, JSON.stringify({ raw_method: methods[(i - 1) % 5], text: "x".repeat(1600), status: "ok" }), now);
+      insert.run(issue, JSON.stringify({ raw_method: methods[(i - 1) % 5], text: "x".repeat(1600), status: "ok", payload: { item_type: "agentMessage" } }), now);
       payload.run(i, "y".repeat(400)); compact.run(i, issue, i, now);
     }
   })();
