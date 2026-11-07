@@ -22,25 +22,38 @@ import {
   recoverAppRunMessages,
 } from "./appRunService.ts";
 
+const RUN_LOG_ROW_LIMIT = 2000;
+/** 一条 Run SSE 连接已经读过的日志行。日志行写入后不再变化，只需要读新行。 */
+export type RunLogCursor = { afterId: number; rows: Array<{ id: number; entries: AppRunEntry[] }> };
+export const newRunLogCursor = (): RunLogCursor => ({ afterId: 0, rows: [] });
+
 export function readAppRun(
   context: AppContext,
   id: string,
   readFeed = () => projectAppFeed(context.database).page,
+  cursor: RunLogCursor = newRunLogCursor(),
 ): AppRunTimeline {
   const db = context.database;
   // 信息流投影会登记手机可访问的 Run。复用投影后仍需逐次检查当前 Run 的访问期限。
   readFeed();
   const run = requireAppRun(db, id);
-  const rows = db.sqlite
-    .query<{ id: number; payload: string; created_at: string }, [number, string]>(
+  // 日志正文可能在磁盘附件里（读盘 + 解压 + 校验），每次只读游标之后的新行。
+  const fresh = db.sqlite
+    .query<{ id: number; payload: string; created_at: string }, [number, string, number, number]>(
       `select id,payload,created_at from issue_events where issue_id=? and type='issue.log'
-   and json_valid(payload) and json_extract(payload,'$.runtime_evidence_correlation.run_id')=? order by id desc limit 2000`,
+   and json_valid(payload) and json_extract(payload,'$.runtime_evidence_correlation.run_id')=? and id>? order by id desc limit ?`,
     )
-    .all(Number(run.work_id.split(":").at(-1)), id)
+    .all(Number(run.work_id.split(":").at(-1)), id, cursor.afterId, RUN_LOG_ROW_LIMIT)
     .reverse();
-  const entries = rows.flatMap((row) =>
-    projectRunLog(row.id, row.created_at, JSON.parse(hydrateStoredIssueLogPayload(db, row.payload))),
-  );
+  for (const row of fresh) {
+    cursor.rows.push({
+      id: row.id,
+      entries: projectRunLog(row.id, row.created_at, JSON.parse(hydrateStoredIssueLogPayload(db, row.payload))),
+    });
+    cursor.afterId = row.id;
+  }
+  if (cursor.rows.length > RUN_LOG_ROW_LIMIT) cursor.rows.splice(0, cursor.rows.length - RUN_LOG_ROW_LIMIT);
+  const entries = cursor.rows.flatMap((row) => row.entries);
   const transcript = transcriptResponse(
     context,
     new Request(`http://internal/api/runs/${encodeURIComponent(id)}/transcript?limit=200`),
@@ -104,7 +117,7 @@ export function registerAppRunRoutes(router: Router, context: AppContext, update
     return requireAppRun(context.database, id(r));
   };
   router.get("/api/app/runs/:id", (r) =>
-    json(readAppRun(context, id(r)), { headers: { "cache-control": "no-store" } }),
+    json(readAppRun(context, id(r), updates.readCachedPage), { headers: { "cache-control": "no-store" } }),
   );
   router.get("/api/app/runs/:id/events", (r) => runEvents(context, r, id(r), updates));
   router.post("/api/app/runs/:id/continue", async (r) => {
@@ -211,8 +224,9 @@ export function registerAppRunRoutes(router: Router, context: AppContext, update
     startAppRunWorker(context);
 }
 function runEvents(context: AppContext, r: Request, id: string, updates: AppFeedUpdates): Response {
+  const cursor = newRunLogCursor();
   // 建立 SSE 前完成 Run 范围校验，保留普通 HTTP 错误响应。
-  const initial = readAppRun(context, id, updates.readPage);
+  const initial = readAppRun(context, id, updates.readCachedPage, cursor);
   const previous = new Map<string, string>();
   let previousState = "";
   let unsubscribe: (() => void) | undefined;
@@ -253,9 +267,10 @@ function runEvents(context: AppContext, r: Request, id: string, updates: AppFeed
   output.write("retry: 2000\n\n");
   refresh(() => initial);
   if (!output.closed) {
-    unsubscribe = updates.subscribe((readPage, heartbeat) => {
-      refresh(() => readAppRun(context, id, readPage), heartbeat);
-    }, 2000);
+    // 任意总线事件（含日志）都可能改变时间线；2 秒心跳兜底总线之外的状态变化。读取是增量的。
+    unsubscribe = updates.subscribe((readPage, { heartbeat }) => {
+      refresh(() => readAppRun(context, id, readPage, cursor), heartbeat);
+    }, { heartbeatMs: 2000, events: "all" });
   }
   return new Response(output.stream, {
     headers: {

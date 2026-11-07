@@ -97,6 +97,13 @@ function dispatchEventMessage(event) {
   }
 }
 
+// Run 日志逐行推送，频率远高于状态变化；摘要类视图只看状态事件，避免日志把 Core 拖进连续重查。
+const STREAMING_EVENT_TYPES = new Set(['issue.log']);
+
+export function isStreamingEvent(event) {
+  return STREAMING_EVENT_TYPES.has(String(event?.type || ''));
+}
+
 export function eventSummaryParams({ afterId, beforeId, excludeTypes, limit, projectId = '', types }) {
   const params = new URLSearchParams();
   if (afterId) params.append('after_id', String(afterId));

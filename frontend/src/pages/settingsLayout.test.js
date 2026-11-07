@@ -31,10 +31,10 @@ const piAgentSource = [
 ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
 const runtimeDiagnosticsSource = readFileSync(new URL('../utils/runtimeDiagnostics.js', import.meta.url), 'utf8');
 
-test('Settings renders six sections and keeps internal panels inside Advanced', () => {
+test('Settings renders seven sections and keeps internal panels inside Advanced', () => {
   assert.match(settingsSource, /initialTab = 'preferences'/);
   assert.match(settingsSource, /resolveSettingsRoute\(initialTab\)/);
-  for (const tab of ['general', 'ai', 'plugins', 'notifications', 'preferences', 'advanced']) {
+  for (const tab of ['mobile', 'general', 'ai', 'plugins', 'notifications', 'preferences', 'advanced']) {
     assert.match(sectionsSource, new RegExp(`activeTab === '${tab}'`));
   }
   assert.match(sectionsSource, /SETTINGS_ADVANCED_SECTIONS\.map/);

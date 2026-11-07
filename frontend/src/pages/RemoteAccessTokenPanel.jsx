@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import MobilePairingPanel from './MobilePairingPanel.jsx';
 import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { setAuthToken } from '../api/authToken.js';
 import { systemApi } from '../api/system.js';
@@ -98,7 +97,6 @@ export default function RemoteAccessTokenPanel() {
         </div>
       )}
     </section>
-    <MobilePairingPanel />
     </>
   );
 }

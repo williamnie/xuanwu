@@ -55,4 +55,15 @@ void main() {
       await expectLater(client((_) => http.Response('{"error":"unauthorized"}', 401)).checkMeta(), throwsA(isA<HubUnauthorized>()));
     });
   });
+
+  group('hub failure messages', () {
+    test('never surface raw bodies; busy hubs read as a retrying state', () {
+      expect(hubFailureMessage(503, '{"code":"core_timeout","message":"runner core timed out"}'), '玄武暂时忙不过来，稍后会自动重试');
+      expect(hubFailureMessage(500, '<html>stack</html>'), '玄武出了点问题（500），稍后再试');
+      expect(hubFailureMessage(400, '{"message":"这张卡已经处理过了"}'), '这张卡已经处理过了');
+      expect(hubFailureMessage(400, '{"message":"invalid revision fields"}'), '请求没有成功（400）');
+      expect(userFacingError(const FormatException('x')), contains('看不懂'));
+      expect(userFacingError(Exception('SocketException: Connection refused')), '连不上玄武，检查网络后会自动重试');
+    });
+  });
 }

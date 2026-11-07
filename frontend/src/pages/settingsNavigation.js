@@ -1,9 +1,11 @@
-// 设置 6 个分区（方案 6.3 + TD-5 1.2）：通用 / 项目 / AI 连接 / 来源插件 / 通知与外部连接 / 高级。
+// 设置 7 个分区（方案 6.3 + TD-5 1.2）：你与 Pi / 手机 App / 项目 / AI 连接 / 来源插件 / 通知与外部连接 / 高级。
+// 手机 App 配对是常用入口，单独成区，不藏在高级里。
 // “高级”是一个页面，内部按节折叠；节通过 advanced:<id> 深链展开。
 // personal-agent-experience 第 3 节：全局 Soul 在「你与 Pi」（preferences）；原始记忆、导入、分拣排查、放权规则在 高级。
 // 主导航「圈子」只放 Pi 认识的项目和人；它旧的"更多"深链由路由层转到这里（settingsRouteForAssistant）。
 export const SETTINGS_SECTIONS = Object.freeze([
   { id: 'preferences' },
+  { id: 'mobile' },
   { id: 'general' },
   { id: 'ai' },
   { id: 'plugins' },
@@ -41,10 +43,13 @@ const LEGACY_SECTION_ROUTES = Object.freeze({
   triage: { tab: 'advanced', section: 'triage' },
   'triage-debug': { tab: 'advanced', section: 'triage' },
   soul: { tab: 'preferences', section: '' },
+  'mobile-pairing': { tab: 'mobile', section: '' },
+  pairing: { tab: 'mobile', section: '' },
 });
 
 const SECTION_COPY = {
   'zh-CN': {
+    mobile: { title: '手机 App', hint: '扫码连接与已配对手机', description: '在电脑上生成配对码，用玄武手机 App 扫码连接。每台手机使用独立令牌，可随时断开。' },
     general: { title: '项目', hint: '玄武工作的代码仓库', description: '添加或管理玄武工作的项目，以及每个项目默认使用的编程工具和权限。' },
     ai: { title: 'AI 连接', hint: '编程工具与玄武助手', description: '编程工具负责写代码；玄武助手负责理解任务、验收结果并和你对话。玄武助手未连接时，任务能执行，但无法自动验收。' },
     plugins: { title: '来源插件', hint: '哪些消息进入消息页', description: '启用、登录和配置钉钉、飞书、Gmail 等来源插件，并管理各来源的会话档位与放权规则。本地插件未经审查，启用前先确认来源可信。' },
@@ -53,6 +58,7 @@ const SECTION_COPY = {
     advanced: { title: '高级', hint: '排查、原始记忆、放权与维护', description: '日常使用通常不需要调整这里的内容。展开需要的部分即可。' },
   },
   'en-US': {
+    mobile: { title: 'Mobile app', hint: 'Pair and manage phones', description: 'Generate a pairing code here and scan it with the Xuanwu mobile app. Each phone gets its own token and can be disconnected at any time.' },
     general: { title: 'Projects', hint: 'Repositories Xuanwu works on', description: 'Manage the projects Xuanwu works on and the default coding tool and permissions for each.' },
     ai: { title: 'AI connections', hint: 'Coding tools and the assistant', description: 'Coding tools write code; the Xuanwu assistant understands tasks, verifies results and talks with you. Without the assistant, tasks still run but cannot be verified automatically.' },
     plugins: { title: 'Source plugins', hint: 'What reaches Messages', description: 'Enable, sign in to and configure source plugins such as DingTalk, Feishu or Gmail, and manage chat tiers and autonomy rules per source. Local plugins are unreviewed; only enable ones you trust.' },

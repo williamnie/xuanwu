@@ -8,6 +8,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/agent_session_state.dart';
+import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 
 /// 桌面上直接开的 claude / codex 会话，只读（ADR 2.11）。
 ///
@@ -113,7 +114,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
     );
   }
 
-  String _errorText(Object error) => '$error'.contains('404') ? '这段会话已经不在了（超过 7 天会自动清理）' : '$error';
+  String _errorText(Object error) => error is HubRequestFailed && error.status == 404 ? '这段会话已经不在了（超过 7 天会自动清理）' : userFacingError(error);
 }
 
 String _time(String iso) {

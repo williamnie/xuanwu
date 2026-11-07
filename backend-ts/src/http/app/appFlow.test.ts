@@ -83,7 +83,7 @@ test("SSE delivers contract-shaped changes and closes on cancellation", async ()
   abort.abort(); await reader.cancel();
 });
 
-test("a burst of Run logs shares one fresh feed between push and authorized SSE clients", async () => {
+test("Run logs skip the feed; one change is projected once for push and every SSE client", async () => {
   const originalFile = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE;
   let f: Awaited<ReturnType<typeof setup>>;
   try {
@@ -112,9 +112,12 @@ test("a burst of Run logs shares one fresh feed between push and authorized SSE 
       f.bus.publish({ type: "issue.log", issueId: 1028 });
       await Promise.resolve();
     }
+    // Run 日志不改变信息流：跨过一个合并窗口也不重新投影。
+    await Bun.sleep(700);
     expect(projections).toHaveBeenCalledTimes(0);
     f.db.sqlite.run("update app_devices set revoked_at=? where id=?", [new Date().toISOString(), revoked.id]);
     const proposal = f.inboxProposal();
+    for (let i = 0; i < 5; i++) f.bus.publish({ type: "app.feed_changed" });
     const frame = new TextDecoder().decode((await phone.reader.read()).value);
     expect(frame).toContain('"feed.upsert"');
     expect(frame).toContain(proposal.id);
