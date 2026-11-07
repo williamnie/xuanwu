@@ -1,0 +1,145 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show rootBundle;
+
+import '../contract/app_contract.dart';
+import 'hub_client.dart';
+
+/// 对话流的数据来源。界面和状态只依赖这个接口。
+abstract interface class FeedRepository {
+  /// 首屏：最近一页对话流与状态条。
+  Future<FeedPage> load();
+
+  /// 实时更新；连接断开时内部重连，直到订阅取消。
+  Stream<StreamEvent> events();
+
+  /// 对一张卡做决定（发送 / 改一下 / 不用 / 稍后 / 以后直接做）。
+  Future<void> decide(AppCard card, CardDecisionRequest request);
+
+  /// 对玄武说一句话。
+  Future<void> say(String text);
+  Future<void> followup(AppCard card);
+  Future<void> undoNote(String href);
+}
+
+/// 连接真实 hub。
+///
+/// M1 hub 接口（形状见 backend-ts/src/app/appContract.ts）：
+///   GET  /api/app/feed                    → app.feed_page.v1
+///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
+///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
+///   POST /api/app/messages                ← app.say.v1
+class HubFeedRepository implements FeedRepository {
+  HubFeedRepository(this.client, {this.reconnectDelay = const Duration(seconds: 2)});
+
+  @override
+  Future<void> followup(AppCard card) => client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/followup', {'expected_updated_at': card.updatedAt});
+  @override
+  Future<void> undoNote(String href) {
+    if (!RegExp(r'^/api/app/notes/[a-zA-Z0-9-]+/undo$').hasMatch(href)) throw const FormatException('unsupported note link');
+    return client.postJson(href, {});
+  }
+  final HubClient client;
+  final Duration reconnectDelay;
+  final Set<String> _knownIds = {};
+
+  @override
+  Future<FeedPage> load() async {
+    final page = FeedPage.fromJson(await client.getJson('/api/app/feed'));
+    _knownIds..clear()..addAll(page.items.map((item) => item.id));
+    return page;
+  }
+
+  @override
+  Stream<StreamEvent> events() async* {
+    while (true) {
+      try {
+        var connected = false;
+        await for (final data in client.openEventStream('/api/app/events')) {
+          if (!connected) {
+            connected = true;
+            final previous = {..._knownIds};
+            final page = await load();
+            for (final id in previous.difference(_knownIds)) { yield FeedRemove(id); }
+            for (final item in page.items) { yield FeedUpsert(item); }
+            yield StatusUpdate(page.status);
+            // The server's first event is the connection status, preceding this snapshot.
+            continue;
+          }
+          final event = StreamEvent.fromJson(jsonDecode(data) as Json);
+          if (event is FeedUpsert) _knownIds.add(event.item.id);
+          if (event is FeedRemove) _knownIds.remove(event.id);
+          yield event;
+        }
+      } on HubUnauthorized {
+        rethrow;
+      } on Object {
+        // 断线或解析失败：稍后重连。每次重连收到握手事件后重新 load()，补齐断线期间的变化。
+      }
+      await Future<void>.delayed(reconnectDelay);
+    }
+  }
+
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) =>
+      client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/decision', request.toJson());
+
+  @override
+  Future<void> say(String text) => client.postJson('/api/app/messages', {'text': text});
+}
+
+/// 演示数据：读取 `contract/fixtures/`（与后端合同测试共用），不连网络。
+/// 用 `--dart-define=XUANWU_DEMO=true` 启动，也用于 widget / golden 测试。
+class DemoFeedRepository implements FeedRepository {
+  /// [page] 供测试直接注入；为空时从 assets 读取。
+  DemoFeedRepository({FeedPage? page, this.script = const []}) : _page = page; // ignore: prefer_initializing_formals
+
+  @override
+  Future<void> followup(AppCard card) async {}
+  @override
+  Future<void> undoNote(String href) async {}
+  FeedPage? _page;
+
+  /// 演示时依次播放的实时事件。
+  final List<StreamEvent> script;
+
+  final _events = StreamController<StreamEvent>.broadcast();
+
+  @override
+  Future<FeedPage> load() async =>
+      _page ??= FeedPage.fromJson(jsonDecode(await rootBundle.loadString('contract/fixtures/feed_page.json')) as Json);
+
+  @override
+  Stream<StreamEvent> events() async* {
+    for (final event in script) {
+      yield event;
+    }
+    yield* _events.stream;
+  }
+
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) async {
+    // 演示：做了决定的卡从流里拿掉，并由玄武回一句。
+    _events.add(FeedRemove(_itemIdFor(card)));
+    _events.add(FeedUpsert(MessageItem(
+      id: 'demo-${DateTime.now().microsecondsSinceEpoch}',
+      at: DateTime.now().toUtc().toIso8601String(),
+      speaker: Speaker.xuanwu,
+      text: request.decision == Decision.requestChanges ? '好，我按「${request.instruction}」改一下。' : '好了。',
+    )));
+  }
+
+  @override
+  Future<void> say(String text) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    _events.add(FeedUpsert(MessageItem(id: 'demo-u-$now', at: now, speaker: Speaker.user, text: text)));
+  }
+
+  String _itemIdFor(AppCard card) {
+    for (final item in _page?.items ?? const <FeedItem>[]) {
+      if (item is CardItem && item.card.id == card.id) return item.id;
+    }
+    return card.id;
+  }
+}

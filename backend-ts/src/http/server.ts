@@ -1,3 +1,4 @@
+import { appPushHealth } from "../app/appPush.ts";
 import type { RunnerConfig } from "../config/env.ts";
 import type { AgenticWorkerClient } from "../agentic/protocol.ts";
 import { parseListenAddress } from "../config/listenAddress.ts";
@@ -9,6 +10,9 @@ import { createAuthTokenManager, requireBearerAuth, type AuthTokenManager } from
 import { registerAuthTokenRoutes } from "./authTokenApi.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { registerEventRoutes } from "./events.ts";
+import { registerAppRoutes } from "./app/appApi.ts";
+import { deviceToken, scopedDevice, registerDeviceTokenRoutes } from "./app/deviceTokens.ts";
+import { AGENT_REPORT_PATH } from "./app/agentSessionApi.ts";
 import { buildFeishuConnectorConfig } from "../integrations/feishu/feishu.ts";
 import { attachFeishuNotificationObservers } from "../integrations/feishu/feishuNotifications.ts";
 import { json, jsonError } from "./errors.ts";
@@ -100,7 +104,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
   const bus = runtime.bus ?? new EventBus();
   const nodeHub = runtime.nodeHub ?? new NodeHub();
   router.get("/health", () => json({ status: "ok" }));
-  router.get("/api/health", () => json({ role: "core", status: "ok" }));
+  router.get("/api/health", () => json({ role: "core", status: "ok", ...(runtime.database ? { app_push: appPushHealth(runtime.database) } : {}) }));
   if (runtime.authTokenManager) registerAuthTokenRoutes(router, { manager: runtime.authTokenManager });
   if (runtime.agenticClient) {
     router.get("/api/system/agentic-health", async () => {
@@ -128,6 +132,8 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     for (const module of runtime.imChannels.list()) void module.notifications?.start();
   }
   registerEventRoutes(router, { bus });
+  registerAppRoutes(router, runtime.database ? { ...runtime, database: runtime.database, bus } : undefined);
+  if (runtime.database) registerDeviceTokenRoutes(router, runtime.database);
   if (!runtime.imChannels?.list().some((module) => module.callback?.path === "/api/integrations/feishu/events")) {
     registerFeishuEventRoutes(router, {
       agentBridge: runtime.feishuAgentBridge,
@@ -304,7 +310,16 @@ export function createRequestHandler(
     } catch {
       return withCors(request, jsonError(503, "remote access authentication is unavailable"));
     }
-    const response = requireBearerAuth(request, configuredToken) ?? await routeOrStatic(router, request, options);
+    const token = deviceToken(request);
+    const device = token === null || !options.database ? null : scopedDevice(options.database, token);
+    const path = new URL(request.url).pathname;
+    const deviceAuth = token === null ? undefined
+      : !device ? jsonError(401, "device pairing expired")
+      // A dev-machine hook token may only post session reports; a phone token only reaches the app API.
+      : device.scope === "agent_report" ? (path === AGENT_REPORT_PATH && request.method === "POST" ? null : jsonError(403, "agent report token is restricted to session reports"))
+      : !path.startsWith("/api/app/") ? jsonError(403, "device token is restricted to app API")
+      : null;
+    const response = (token === null ? requireBearerAuth(request, configuredToken) : deviceAuth) ?? await routeOrStatic(router, request, options);
     return withCors(request, instrumentLegacyCompatibilityResponse(request, response, options.database));
   };
 }

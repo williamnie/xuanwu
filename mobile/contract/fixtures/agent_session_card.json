@@ -1,0 +1,15 @@
+{
+  "schema": "app.card.v1",
+  "id": "agent_session:claude:5b1c2d3e-0000-4000-8000-000000000001",
+  "kind": "delivered",
+  "tone": "run",
+  "label": "会话",
+  "subject_ref": { "type": "agent_session", "id": "claude:5b1c2d3e-0000-4000-8000-000000000001" },
+  "headline": "claude 在 xuanwu 跑完了，等你看看",
+  "body": "首页错位修好了：卡片列表的 padding 改成用 gutter 令牌。\n顺手补了一个截图测试，flutter test 全部通过。",
+  "source": "xuanwu · feat/mobile-app · xiaobei-linux",
+  "risk": "low",
+  "primary": { "label": "知道了", "decision": "approve" },
+  "secondary": [],
+  "updated_at": "2026-11-06T09:12:00.000Z"
+}

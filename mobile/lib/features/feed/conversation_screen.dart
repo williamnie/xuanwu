@@ -1,0 +1,228 @@
+import '../voice/voice_composer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../contract/app_contract.dart';
+import '../../design/theme.dart';
+import '../../design/tokens.g.dart';
+import '../../design/widgets.dart';
+import '../../state/feed_state.dart';
+import 'card_view.dart';
+
+/// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
+class ConversationScreen extends ConsumerStatefulWidget {
+  const ConversationScreen({super.key, this.targetCardId});
+  final String? targetCardId;
+
+  @override
+  ConsumerState<ConversationScreen> createState() => _ConversationScreenState();
+}
+
+class _ConversationScreenState extends ConsumerState<ConversationScreen> {
+  final _focus = FocusNode();
+  AppCard? _revision;
+  Decision _composerDecision = Decision.requestChanges;
+  int _queueIndex = 0;
+  bool _busy = false;
+
+  @override
+  void dispose() { _focus.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final state = ref.watch(feedControllerProvider);
+    final controller = ref.read(feedControllerProvider.notifier);
+    final target = widget.targetCardId;
+    final targeted = target != null && state.items.any((i) => i is CardItem && i.card.id == target);
+    final waiting = !targeted && state.filter == FeedFilter.waiting;
+    final allVisible = targeted ? state.items.where((i) => i is CardItem && i.card.id == target).toList() : state.visible;
+    final index = allVisible.isEmpty ? 0 : _queueIndex % allVisible.length;
+    final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]] : allVisible;
+
+    Future<void> onDecision(AppCard card, CardAction action, {String? choiceId}) async {
+      if (_busy) return;
+      if (action.decision == Decision.requestChanges || (action.decision == Decision.reject && card.reviewKind != null)) {
+        setState(() { _revision = card; _composerDecision = action.decision; });
+        _focus.requestFocus();
+        return;
+      }
+      String? reason;
+      // 权限请求的「拒绝」只是不让 agent 做这一步，不是 Inbox 分拣，不问原因。
+      if (action.decision == Decision.reject && !card.isAgentPermission) {
+        reason = await _rejectReason(context);
+        if (reason == null || !mounted) return;
+      }
+      setState(() => _busy = true);
+      try { await controller.decide(card, action.decision, choiceId: choiceId, reason: reason); }
+      on Object { /* The controller displays the error and handles expired pairing. */ }
+      finally { if (mounted) setState(() => _busy = false); }
+    }
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Column(children: [
+              Row(children: [
+                const XwOrb(),
+                const SizedBox(width: 10),
+                Text('玄武', style: xwText(18, weight: FontWeight.w800, color: p.tx, height: 1.2)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(waiting && allVisible.isNotEmpty ? '第 ${index + 1} 件，共 ${allVisible.length} 件' : state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
+                ),
+                SizedBox.square(
+                  dimension: XwSize.touch,
+                  child: IconButton(
+                    tooltip: '我',
+                    onPressed: () => context.push('/me'),
+                    style: IconButton.styleFrom(backgroundColor: p.s2, foregroundColor: p.tx),
+                    icon: const Icon(Icons.person_outline_rounded, size: 20),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 12),
+              if (target != null) TextButton(onPressed: () => context.go('/'), child: Text(targeted ? '查看全部对话' : '这件事已处理，查看全部对话', style: xwText(XwText.sub, color: p.tx))),
+              XwFilterBar(selected: state.filter, status: state.status, onChanged: (filter) { setState(() => _queueIndex = 0); controller.setFilter(filter); }),
+            ]),
+          ),
+          Expanded(
+            child: state.loading
+                ? const Center(child: XwOrb(size: 18))
+                : visible.isEmpty
+                    ? _Empty(filter: state.filter)
+                    : ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 8, XwSpace.gutter, 16),
+                        itemCount: visible.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 16),
+                        itemBuilder: (context, index) => switch (visible[index]) {
+                          MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
+                          CardItem(:final card) => GestureDetector(
+                            onHorizontalDragEnd: waiting ? (details) {
+                              if ((details.primaryVelocity ?? 0).abs() < 300) return;
+                              if (details.primaryVelocity! > 0 && card.primary != null) {
+                                onDecision(card, card.primary!);
+                              } else if (details.primaryVelocity! < 0 && card.secondary.any((a) => a.decision == Decision.reject)) {
+                                onDecision(card, const CardAction(label: '不用', decision: Decision.reject));
+                              }
+                            } : null,
+                            child: AbsorbPointer(absorbing: _busy, child: CardView(key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting, onFollowup: () async {
+                              if (_busy) return;
+                              setState(() => _busy = true);
+                              try { await controller.followup(card); } catch (_) {}
+                              finally { if (mounted) setState(() => _busy = false); }
+                            })),
+                          ),
+                        },
+                      ),
+          ),
+          if (waiting && allVisible.isNotEmpty && _revision == null) ...[
+            Text('左滑不用 · 右滑同意', style: xwText(XwText.cap, color: p.tx3)),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              TextButton(onPressed: () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: () => setState(() => _queueIndex = index + 1), child: Text('跳过', style: xwText(XwText.sub, color: p.tx2))),
+            ]),
+          ],
+          if (_revision != null)
+            Padding(padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter), child: Row(children: [
+              Expanded(child: Text('${_composerDecision == Decision.reject ? '拒绝意见' : '正在改'}：${_revision!.headline}', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
+              IconButton(tooltip: _composerDecision == Decision.reject ? '取消拒绝' : '不改了', onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
+            ])),
+          if (state.error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text('${state.error}',style: xwText(XwText.cap, color: p.bad)),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+            child: VoiceComposer(
+              focusNode: _focus, revising: _revision != null,
+              hint: _revision == null ? '对玄武说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
+              onSubmit: (text) async {
+                final card = _revision;
+                if (card == null) { await controller.say(text); }
+                else {
+                  await controller.decide(card, _composerDecision, instruction: text);
+                  if (mounted) setState(() => _revision = null);
+                }
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Future<String?> _rejectReason(BuildContext context) => showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: context.xw.s1,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.sheet))),
+    builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      for (final reason in const {'handled': '我已经处理了', 'ignore': '不用管', 'todo': '该当待办'}.entries)
+        ListTile(title: Text(reason.value, style: xwText(XwText.body, color: context.xw.tx)), onTap: () => Navigator.pop(context, reason.key)),
+      TextButton(onPressed: () => Navigator.pop(context), child: Text('取消', style: xwText(XwText.sub, color: context.xw.tx2))),
+    ])),
+  );
+
+}
+
+class _MessageView extends StatelessWidget {
+  const _MessageView({required this.item, required this.onLink});
+  final ValueChanged<String> onLink;
+  final MessageItem item;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    if (item.speaker == Speaker.user) {
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: p.me,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(XwRadius.bubble),
+              topRight: Radius.circular(XwRadius.bubble),
+              bottomLeft: Radius.circular(XwRadius.bubble),
+              bottomRight: Radius.circular(XwRadius.bubbleTail),
+            ),
+          ),
+          child: Text(item.text, style: xwText(XwText.body, color: p.meTx)),
+        ),
+      );
+    }
+    // 玄武说的话不加气泡（设计规则）。
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(item.text, style: xwText(XwText.say, color: p.tx, height: 1.55)),
+      for (final link in item.links ?? const <FeedLink>[])
+        XwLink(label: link.label, onTap: () => onLink(link.href)),
+    ]);
+  }
+}
+
+class _Empty extends StatelessWidget {
+  const _Empty({required this.filter});
+  final FeedFilter filter;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final text = switch (filter) {
+      FeedFilter.all => '还没有内容',
+      FeedFilter.waiting => '今天的都处理完了',
+      FeedFilter.running => '现在没有在跑的任务',
+    };
+    return Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const XwOrb(size: 22),
+        const SizedBox(height: 28),
+        Text(text, style: xwText(22, weight: FontWeight.w800, color: p.tx)),
+      ]),
+    );
+  }
+}

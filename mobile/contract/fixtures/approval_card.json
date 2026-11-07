@@ -1,0 +1,36 @@
+{
+  "schema": "app.card.v1",
+  "id": "approval:demo-push",
+  "kind": "decide",
+  "tone": "problem",
+  "label": "权限请求",
+  "subject_ref": {
+    "type": "run",
+    "id": "xw:run:issue_runs:mobile-demo"
+  },
+  "headline": "codex 想执行一条命令",
+  "source": "修复移动端首页错位",
+  "body": "git push origin fix/mobile-layout",
+  "facts": [
+    {
+      "label": "原因",
+      "value": "推送修复分支，准备开 PR"
+    }
+  ],
+  "risk": "high",
+  "primary": {
+    "label": "仅这一次允许",
+    "decision": "approve"
+  },
+  "secondary": [
+    {
+      "label": "拒绝",
+      "decision": "reject"
+    }
+  ],
+  "run_ref": {
+    "run_id": "xw:run:issue_runs:mobile-demo",
+    "agent": "codex"
+  },
+  "updated_at": "2026-11-06T00:00:00.000Z"
+}

@@ -1,0 +1,20 @@
+[
+  {
+    "type": "run.upsert",
+    "entry": {
+      "id": "e",
+      "at": "2026-11-06T00:00:00.000Z",
+      "kind": "user",
+      "state": "queued",
+      "text": "记住：这个项目以后先加测试",
+      "retractable": true
+    }
+  },
+  {
+    "type": "run.state",
+    "status": "interrupted",
+    "active": false,
+    "approvals": [],
+    "closed": false
+  }
+]

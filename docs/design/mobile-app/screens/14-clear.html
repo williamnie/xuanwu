@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>都处理完了</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--shadow:0 12px 32px rgba(0,0,0,.5)}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--shadow:0 12px 32px rgba(16,18,24,.12)}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.top{padding:14px 16px 10px;display:flex;flex-direction:column;gap:12px}
+.id{display:flex;align-items:center;gap:10px}
+.orb{width:12px;height:12px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 5px var(--accent-soft),0 0 18px var(--accent-soft)}
+.name{font-weight:800;font-size:18px}
+.state{font-size:13px;color:var(--tx3)}
+.me-av{margin-left:auto;width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);font:700 15px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--s1);border-radius:999px;padding:4px;gap:4px}
+.seg button{height:44px;border:0;border-radius:999px;background:transparent;color:var(--tx2);font:600 14px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.seg .on{background:var(--tx);color:var(--bg)}
+.sub{font-size:15px;line-height:1.55;margin:0;color:var(--tx2)}
+.stat{display:flex;flex-direction:column;gap:2px;align-items:center;flex:1}
+.sn{font-size:30px;font-weight:800;line-height:1}
+.sl{font-size:13px;color:var(--tx3);font-weight:700}
+.sug{height:48px;border:0;border-radius:999px;background:var(--s1);color:var(--tx);font:600 15px 'Plus Jakarta Sans','PingFang SC',sans-serif;padding:0 18px}
+.composer{margin:0 12px 24px;background:var(--s1);border-radius:999px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 20px;box-shadow:var(--shadow)}
+.composer input{flex:1;min-width:0;height:48px;border:0;outline:0;background:transparent;color:var(--tx);font:16px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.composer input::placeholder{color:var(--tx3)}
+.mic{width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;flex:0 0 52px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="app t-day" data-themed>
+  <div class="top">
+    <div class="id"><span class="orb" aria-hidden="true"></span><span class="name">玄武</span><span class="state">都清空了</span><button class="me-av" type="button" aria-label="我">北</button></div>
+    <div class="seg" role="group" aria-label="筛选">
+      <button class="on" type="button">全部</button>
+      <button type="button">等你 0</button>
+      <button type="button">在跑 0</button>
+    </div>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 0 28px; text-align: center;">
+    <span style="width: 22px; height: 22px; border-radius: 50%; background: var(--spark); box-shadow: 0 0 0 12px var(--accent-soft), 0 0 0 28px var(--accent-soft), 0 0 60px var(--accent-soft);" aria-hidden="true"></span>
+    <h1 style="margin: 18px 0 0; font-size: 30px; font-weight: 800;">今天的都处理完了</h1>
+    <p class="sub">剩下的我盯着，有要你定的再叫你。</p>
+    <div style="display: flex; align-self: stretch; padding: 18px 8px; background: var(--s1); border-radius: 22px;">
+      <div class="stat"><span class="sn">52</span><span class="sl">替你挡掉</span></div>
+      <div class="stat"><span class="sn">4</span><span class="sl">替你回了</span></div>
+      <div class="stat"><span class="sn">2</span><span class="sl">交付了</span></div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;">
+      <button class="sug" type="button">明早简报几点给你？</button>
+      <button class="sug" type="button">这周交付了什么</button>
+    </div>
+  </div>
+
+  <div class="composer">
+    <label class="sr" for="say">对玄武说</label>
+    <input id="say" type="text" placeholder="对玄武说点什么">
+    <button class="mic" type="button" aria-label="按住说话"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>

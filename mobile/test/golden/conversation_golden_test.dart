@@ -1,0 +1,216 @@
+@Tags(['golden'])
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/app/providers.dart';
+import 'package:xuanwu_mobile/contract/app_contract.dart';
+import 'package:xuanwu_mobile/data/feed_repository.dart';
+import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/design/tokens.g.dart';
+import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
+import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
+import 'package:xuanwu_mobile/features/me/me_page.dart';
+import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
+import 'package:xuanwu_mobile/state/voice_state.dart';
+import 'package:xuanwu_mobile/features/run/run_page.dart';
+import 'package:xuanwu_mobile/contract/run_contract.dart';
+import 'package:xuanwu_mobile/data/run_repository.dart';
+import 'package:xuanwu_mobile/state/run_state.dart';
+import 'package:go_router/go_router.dart';
+import 'package:xuanwu_mobile/data/hub_client.dart';
+import 'package:xuanwu_mobile/features/approval/approval_sheet.dart';
+import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
+import 'package:xuanwu_mobile/state/agent_session_state.dart';
+import 'package:xuanwu_mobile/data/agent_session_repository.dart';
+import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
+
+/// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
+///
+/// 基线是本工程自己的截图（test/golden/goldens/），设计稿 PNG 是人工对照的参照物；
+/// 视觉改动后先和设计稿比对，再 `flutter test --update-goldens --tags golden` 更新基线。
+/// 中文字形来自系统 Noto Sans CJK（XUANWU_CJK_FONT 可覆盖路径）；找不到时跳过，避免不同机器出不同图。
+const _cjkCandidates = [
+  '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+  '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
+];
+
+String? _cjkFont() {
+  final override = Platform.environment['XUANWU_CJK_FONT'];
+  if (override != null && File(override).existsSync()) return override;
+  for (final path in _cjkCandidates) {
+    if (File(path).existsSync()) return path;
+  }
+  return null;
+}
+
+Future<void> _loadFont(String family, String path) async {
+  final bytes = await File(path).readAsBytes();
+  await (FontLoader(family)..addFont(Future.value(ByteData.view(bytes.buffer)))).load();
+}
+
+FeedPage _fixture() =>
+    FeedPage.fromJson(jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, Object?>);
+
+FeedPage _queueFixture() {
+  final json = jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, dynamic>;
+  final original = (json['items'] as List).firstWhere((item) => item['type'] == 'card' && item['card']['kind'] == 'decide');
+  json['items'] = [for (var i = 0; i < 3; i++) {
+    ...original as Map<String, dynamic>, 'id': 'queue-$i',
+    'card': {...original['card'] as Map<String, dynamic>, 'id': 'queue-$i',
+      'secondary': [...original['card']['secondary'] as List, {'label': '稍后', 'decision': 'snooze'}]},
+  }];
+  json['status']['running'] = 0;
+  return FeedPage.fromJson(json);
+}
+
+Future<void> _pumpConversation(WidgetTester tester, Brightness brightness, DemoFeedRepository repo) async {
+  tester.view
+    ..physicalSize = const Size(390, 844)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+    child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const ConversationScreen()),
+  ));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  final cjk = _cjkFont();
+
+  setUpAll(() async {
+    await _loadFont('Plus Jakarta Sans', 'assets/fonts/PlusJakartaSans-Variable.ttf');
+    await _loadFont('JetBrains Mono', 'assets/fonts/JetBrainsMono-Variable.ttf');
+    // Material 图标字体随 Flutter SDK 分发；测试默认不加载，图标会画成方块。
+    final sdk = Platform.environment['FLUTTER_ROOT'];
+    final icons = sdk == null ? null : File('$sdk/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (icons != null && icons.existsSync()) await _loadFont('MaterialIcons', icons.path);
+    // 测试环境里未注册的字体名会落到测试默认字体（部分汉字画成方块），所以回落链上的名字全部指向同一个 CJK 字体。
+    if (cjk != null) {
+      for (final family in xwCjkFallback) {
+        await _loadFont(family, cjk);
+      }
+    }
+  });
+
+  for (final brightness in Brightness.values) {
+    final name = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('08 on-device voice ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(theme: buildXwTheme(brightness), home: Scaffold(backgroundColor: buildXwTheme(brightness).scaffoldBackgroundColor,
+        body: const VoiceOverlay(state: VoiceState(active: true, text: '帮我跟孟浩说周四下午再评审，顺便问问他设计稿发了没')))));
+      await expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/08-voice-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('13 notification permission ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: buildXwTheme(brightness), home: const MePage())));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MePage), matchesGoldenFile('goldens/13-me-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('15 run and 16 run conversation ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final run = RunTimeline.fromJson(jsonDecode(File('contract/fixtures/run_timeline.json').readAsStringSync()) as Json);
+      await tester.pumpWidget(ProviderScope(overrides: [runRepositoryProvider.overrideWithValue(DemoRunRepository(timeline: run))], child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const RunPage(runId: 'demo'))));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(RunPage), matchesGoldenFile('goldens/15-run-$name.png'));
+      await tester.enterText(find.byType(TextField), '先别改样式，把测试补上');
+      await tester.tap(find.byTooltip('发送'));await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/16-run-talk-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('15 closed run ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final json = jsonDecode(File('contract/fixtures/run_timeline.json').readAsStringSync()) as Json;
+      json['closed'] = true; json['active'] = false;
+      for (final entry in json['entries'] as List) {
+        if (entry['state'] == 'running') { entry['state'] = 'completed'; entry['summary'] = '已完成'; }
+      }
+      final run = RunTimeline.fromJson(json);
+      await tester.pumpWidget(ProviderScope(overrides: [runRepositoryProvider.overrideWithValue(DemoRunRepository(timeline: run))], child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const RunPage(runId: 'demo'))));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('停下'), findsNothing);
+      await expectLater(find.byType(RunPage), matchesGoldenFile('goldens/15-run-closed-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('01 conversation ($name)', (tester) async {
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('02 queue and 03 revision ($name)', (tester) async {
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: _queueFixture()));
+      await tester.tap(find.text('等你 3'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/02-queue-$name.png'));
+      await tester.tap(find.text('改一下'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-revise-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('03 review rejection ($name)', (tester) async {
+      final cards = jsonDecode(File('contract/fixtures/review_cards.json').readAsStringSync()) as List;
+      final card = cards.last as Map<String, Object?>;
+      final page = FeedPage.fromJson({
+        'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
+        'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}],
+      });
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await tester.tap(find.text('拒绝'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-review-reject-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('17 agent permission sheet ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final card = jsonDecode(File('contract/fixtures/approval_card.json').readAsStringSync()) as Json;
+      final repo = DemoFeedRepository(page: _fixture(), script: [
+        FeedUpsert(CardItem(id: card['id'] as String, at: card['updated_at'] as String, card: AppCard.fromJson(card))),
+      ]);
+      final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const ConversationScreen())]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          initialConnectionProvider.overrideWithValue(HubConnection(baseUrl: Uri.parse('http://hub.test'), token: 't')),
+          feedRepositoryProvider.overrideWithValue(repo),
+        ],
+        child: MaterialApp.router(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, routerConfig: router,
+          builder: (context, child) => ApprovalGate(router: router, child: child!)),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.byType(ApprovalSheet), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/17-approval-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('18 desktop agent session ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = AgentSession.fromJson(jsonDecode(File('contract/fixtures/agent_session.json').readAsStringSync()) as Json);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [agentSessionRepositoryProvider.overrideWithValue(DemoAgentSessionRepository(session: session))],
+        child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: AgentSessionPage(sessionId: session.id)),
+      ));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(AgentSessionPage), matchesGoldenFile('goldens/18-session-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('18 desktop agent session card ($name)', (tester) async {
+      final card = jsonDecode(File('contract/fixtures/agent_session_card.json').readAsStringSync()) as Json;
+      final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 0, 'running': 0},
+        'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}]});
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/18-session-card-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('07 pairing ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: buildXwTheme(brightness),
+        debugShowCheckedModeBanner: false, home: PairPage(scannerBuilder: (_) => Center(child: Text('相机预览', style: xwText(XwText.sub)))))));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(PairPage), matchesGoldenFile('goldens/07-pair-$name.png'));
+    }, skip: cjk == null);
+  }
+}

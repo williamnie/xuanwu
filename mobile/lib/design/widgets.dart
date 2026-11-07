@@ -1,0 +1,304 @@
+/// 玄夜 · 萤火的基础组件。设计依据：docs/design/mobile-app/（README 的「实现时要守的规则」）。
+library;
+
+import 'dart:async';
+import 'package:flutter/material.dart';
+
+import '../contract/app_contract.dart';
+import 'theme.dart';
+import 'tokens.g.dart';
+
+/// 玄武的光点。萤火色只出现在这里和主按钮上。
+class XwOrb extends StatelessWidget {
+  const XwOrb({super.key, this.size = 12});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: p.spark,
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(color: p.accentSoft, spreadRadius: size * 0.42),
+          BoxShadow(color: p.accentSoft, blurRadius: size * 1.5),
+        ],
+      ),
+    );
+  }
+}
+
+enum XwButtonVariant {
+  /// 萤火主按钮：一张卡最多一个。
+  primary,
+
+  /// 次按钮。
+  ghost,
+
+  /// 跟 code agent 说话相关的动作（水蓝）。
+  run,
+}
+
+/// 胶囊按钮，高 52。
+class XwButton extends StatelessWidget {
+  const XwButton({super.key, required this.label, required this.onPressed, this.variant = XwButtonVariant.ghost, this.expand = true});
+
+  final String label;
+  final VoidCallback? onPressed;
+  final XwButtonVariant variant;
+  final bool expand;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final (bg, fg) = switch (variant) {
+      XwButtonVariant.primary => (p.accent, p.onAccent),
+      XwButtonVariant.ghost => (p.s2, p.tx),
+      XwButtonVariant.run => (p.run, p.onRun),
+    };
+    final button = SizedBox(
+      height: XwSize.control,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          backgroundColor: bg,
+          foregroundColor: fg,
+          shape: const StadiumBorder(),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          textStyle: xwText(XwText.body, weight: FontWeight.w700),
+        ),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+    );
+    return expand ? Expanded(child: button) : button;
+  }
+}
+
+/// 文字链接（萤火字或水蓝字），点击区域至少 44。
+class XwLink extends StatelessWidget {
+  const XwLink({super.key, required this.label, required this.onTap, this.run = false});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool run;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: XwSize.touch),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: 1,
+          child: Text(label, style: xwText(XwText.sub, weight: FontWeight.w600, color: run ? p.run : p.accentInk)),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片顶部的状态标签。
+class XwStatusPill extends StatelessWidget {
+  const XwStatusPill({super.key, required this.tone, required this.label});
+
+  final CardTone tone;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final (fg, bg) = switch (tone) {
+      CardTone.wait => (p.wait, p.waitSoft),
+      CardTone.run => (p.run, p.runSoft),
+      CardTone.problem => (p.bad, p.badSoft),
+      CardTone.done => (p.good, p.s2),
+      CardTone.xuanwu => (p.accentInk, p.accentSoft),
+    };
+    return Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(XwRadius.pill)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Text(label, style: xwText(XwText.cap, weight: FontWeight.w700, color: fg, height: 1.2)),
+      ]),
+    );
+  }
+}
+
+/// 卡片容器：圆角 22，卡片底色。
+class XwCard extends StatelessWidget {
+  const XwCard({super.key, required this.child, this.padding = const EdgeInsets.all(XwSpace.cardPad)});
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(color: context.xw.s1, borderRadius: BorderRadius.circular(XwRadius.card)),
+      child: Padding(padding: padding, child: child),
+    );
+  }
+}
+
+enum FeedFilter { all, waiting, running }
+
+/// 顶部「全部 / 等你 / 在跑」分段筛选（ADR 2.1：筛选，不是跳页）。
+class XwFilterBar extends StatelessWidget {
+  const XwFilterBar({super.key, required this.selected, required this.status, required this.onChanged});
+
+  final FeedFilter selected;
+  final AppStatus status;
+  final ValueChanged<FeedFilter> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    Widget segment(FeedFilter filter, String label, Color? dot) {
+      final on = filter == selected;
+      return Expanded(
+        child: Semantics(
+          selected: on,
+          button: true,
+          child: InkWell(
+            onTap: () => onChanged(filter),
+            borderRadius: BorderRadius.circular(XwRadius.pill),
+            child: Container(
+              height: XwSize.touch,
+              decoration: BoxDecoration(color: on ? p.tx : Colors.transparent, borderRadius: BorderRadius.circular(XwRadius.pill)),
+              alignment: Alignment.center,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (dot != null) ...[
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                ],
+                Text(label, style: xwText(XwText.sub, weight: FontWeight.w600, color: on ? p.bg : p.tx2, height: 1.2)),
+              ]),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: p.s1, borderRadius: BorderRadius.circular(XwRadius.pill)),
+      child: Row(children: [
+        segment(FeedFilter.all, '全部', null),
+        const SizedBox(width: 4),
+        segment(FeedFilter.waiting, '等你 ${status.waiting}', status.waiting > 0 ? p.wait : null),
+        const SizedBox(width: 4),
+        segment(FeedFilter.running, '在跑 ${status.running}', status.running > 0 ? p.run : null),
+      ]),
+    );
+  }
+}
+
+/// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
+class XwComposer extends StatefulWidget {
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false});
+
+  final String hint;
+  final FutureOr<void> Function(String) onSubmit;
+  final FocusNode? focusNode;
+  final bool revising;
+  final bool run;
+
+  /// 按住说话（M3）；为空时右侧按钮只负责发送。
+  final VoidCallback? onVoice;
+  final ValueChanged<double>? onVoiceMove;
+  final VoidCallback? onVoiceEnd;
+  final VoidCallback? onVoiceCancel;
+  final TextEditingController? textController;
+
+  @override
+  State<XwComposer> createState() => _XwComposerState();
+}
+
+class _XwComposerState extends State<XwComposer> {
+  late final _controller = widget.textController ?? TextEditingController();
+  @override
+  void initState() { super.initState(); _controller.addListener(_changed); }
+  void _changed() { if (mounted) setState(() {}); }
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _controller.removeListener(_changed);
+    if (widget.textController == null) _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final text = _controller.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSubmit(text);
+      if (mounted) _controller.clear();
+    } on Object {
+      // Keep the draft on failure; the owning controller displays the error.
+    } finally { if (mounted) setState(() => _sending = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final actionBg = widget.run ? p.run : p.accent;
+    final actionFg = widget.run ? p.onRun : p.onAccent;
+    final voice = widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: p.s1,
+        borderRadius: BorderRadius.circular(XwRadius.pill),
+        border: widget.run || widget.revising ? Border.all(color: widget.run ? p.run : p.spark, width: 2) : null,
+        boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, XwShadow.y), blurRadius: XwShadow.blur)],
+      ),
+      child: Row(children: [
+        Expanded(
+          child: TextField(
+            controller: _controller,
+            focusNode: widget.focusNode,
+            enabled: !_sending,
+            onSubmitted: (_) => _submit(),
+            textInputAction: TextInputAction.send,
+            style: xwText(XwText.body, color: p.tx),
+            cursorColor: widget.run ? p.run : p.spark,
+            decoration: InputDecoration(
+              hintText: widget.hint,
+              hintStyle: xwText(XwText.body, color: p.tx3),
+              border: InputBorder.none,
+              isCollapsed: true,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox.square(
+          dimension: XwSize.control,
+          child: Tooltip(message: voice ? '按住说话' : '', triggerMode: TooltipTriggerMode.manual, child: GestureDetector(
+            onLongPressStart: voice ? (_) => widget.onVoice!() : null,
+            onLongPressMoveUpdate: voice ? (event) => widget.onVoiceMove?.call(event.offsetFromOrigin.dy) : null,
+            onLongPressEnd: voice ? (_) => widget.onVoiceEnd?.call() : null,
+            onLongPressCancel: voice ? widget.onVoiceCancel : null,
+            child: IconButton(
+              onPressed: _sending ? null : voice ? () {} : _submit,
+              tooltip: voice ? null : '发送',
+              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, shape: const CircleBorder()),
+              icon: Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
+            ),
+          )),
+        ),
+      ]),
+    );
+  }
+}

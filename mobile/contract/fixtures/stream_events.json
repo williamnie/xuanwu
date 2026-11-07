@@ -1,0 +1,60 @@
+[
+  {
+    "type": "feed.upsert",
+    "item": {
+      "type": "card",
+      "id": "f-010",
+      "at": "2026-11-06T09:40:00+08:00",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "card-work-78",
+        "kind": "decide",
+        "tone": "problem",
+        "label": "卡住了 · 要你定",
+        "subject_ref": { "type": "run", "id": "run-3060" },
+        "headline": "23 张图里有 6 张在 CDN 上，不在仓库里",
+        "source": "codex · 14 分钟",
+        "choices": [
+          { "id": "ship-17", "label": "先交付仓库里这 17 张", "detail": "性能分估计到 78，达不到 85" },
+          { "id": "move-6", "label": "让 codex 把 6 张图搬进仓库", "detail": "多改一处引用，再跑一遍验收" },
+          { "id": "stop", "label": "先停下，我回去看", "detail": "保留现在的改动" }
+        ],
+        "default_choice": "ship-17",
+        "risk": "low",
+        "primary": { "label": "就这样", "decision": "approve" },
+        "secondary": [],
+        "run_ref": { "run_id": "run-3060", "agent": "codex" },
+        "updated_at": "2026-11-06T09:40:00+08:00"
+      }
+    }
+  },
+  {
+    "type": "feed.upsert",
+    "item": {
+      "type": "card",
+      "id": "f-011",
+      "at": "2026-11-06T10:02:00+08:00",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "card-work-77",
+        "kind": "delivered",
+        "tone": "wait",
+        "label": "交付 · 等你验收",
+        "subject_ref": { "type": "handoff", "id": "412" },
+        "headline": "修复 movo-web 登录超时",
+        "body": "token 刷新请求没设超时，后端慢时一直挂着。加了 8 秒超时和一次重试。",
+        "facts": [
+          { "label": "改动", "value": "3 个文件 · +42 −9" },
+          { "label": "测试", "value": "6/6 通过" }
+        ],
+        "risk": "low",
+        "primary": { "label": "接受", "decision": "approve" },
+        "secondary": [{ "label": "再改", "decision": "request_changes" }],
+        "run_ref": { "run_id": "run-3051", "agent": "codex" },
+        "updated_at": "2026-11-06T10:02:00+08:00"
+      }
+    }
+  },
+  { "type": "feed.remove", "id": "f-002" },
+  { "type": "status", "status": { "waiting": 1, "running": 1, "state_text": "盯着 1 个任务" } }
+]

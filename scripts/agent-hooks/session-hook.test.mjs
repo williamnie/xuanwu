@@ -1,0 +1,122 @@
+// node --test scripts/agent-hooks/session-hook.test.mjs
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const HOOK = join(here, "session-hook.mjs");
+const INSTALL = join(here, "install.mjs");
+
+async function fakeHub(status = 200) {
+  const received = [];
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", chunk => { body += chunk; });
+    req.on("end", () => { received.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body) }); res.writeHead(status).end("{}"); });
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${server.address().port}`, received, close: () => server.close() };
+}
+function hookDir(hub) {
+  const dir = mkdtempSync(join(tmpdir(), "xw-hook-"));
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ hub, token: "xw_device_test" }));
+  return dir;
+}
+const run = (dir, agent, payload, env = {}) => spawnSync(process.execPath, [HOOK, agent], {
+  input: JSON.stringify(payload), env: { ...process.env, XUANWU_AGENT_HOOK_DIR: dir, XUANWU_MANAGED_EXECUTION: "", ...env }, encoding: "utf8"
+});
+async function until(check, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (check()) return; await new Promise(r => setTimeout(r, 50)); }
+  throw new Error("timed out");
+}
+
+test("prompt and stop are reported in the background without any stdout", async () => {
+  const hub = await fakeHub();
+  const dir = hookDir(hub.url);
+  const a = run(dir, "claude", { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: here, prompt: "修一下" });
+  assert.equal(a.status, 0); assert.equal(a.stdout, "");
+  await until(() => hub.received.length === 1);
+  const b = run(dir, "claude", { hook_event_name: "Stop", session_id: "s1", cwd: here, last_assistant_message: "好了" });
+  assert.equal(b.stdout, "");
+  await until(() => hub.received.length === 2);
+  hub.close();
+  assert.equal(hub.received[0].path, "/api/agent-sessions/report");
+  assert.equal(hub.received[0].auth, "Bearer xw_device_test");
+  assert.deepEqual(hub.received.map(r => [r.body[0].event, r.body[0].text, r.body[0].agent]), [["prompt", "修一下", "claude"], ["stop", "好了", "claude"]]);
+  assert.ok(hub.received[0].body[0].branch.length > 0, "git branch from cwd");
+});
+
+test("stop without last_assistant_message falls back to the transcript tail", async () => {
+  const hub = await fakeHub();
+  const dir = hookDir(hub.url);
+  const transcript = join(dir, "t.jsonl");
+  writeFileSync(transcript, [
+    { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "旧的" }] } },
+    { type: "response_item", payload: { type: "message", role: "assistant", content: [{ type: "output_text", text: "最新回复" }] } }
+  ].map(r => JSON.stringify(r)).join("\n"));
+  run(dir, "codex", { hook_event_name: "Stop", session_id: "t1", transcript_path: transcript });
+  await until(() => hub.received.length === 1);
+  hub.close();
+  assert.equal(hub.received[0].body[0].text, "最新回复");
+});
+
+test("hub unreachable: reports wait in the spool and go out in order next time", async () => {
+  const dead = await fakeHub(); dead.close();
+  const dir = hookDir(dead.url);
+  run(dir, "codex", { hook_event_name: "UserPromptSubmit", session_id: "s2", prompt: "一" });
+  run(dir, "codex", { hook_event_name: "Stop", session_id: "s2", last_assistant_message: "二" });
+  await until(() => existsSync(join(dir, "spool.jsonl")) && readFileSync(join(dir, "spool.jsonl"), "utf8").trim().split("\n").length === 2);
+  const hub = await fakeHub();
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ hub: hub.url, token: "xw_device_test" }));
+  run(dir, "codex", { hook_event_name: "UserPromptSubmit", session_id: "s2", prompt: "三" });
+  await until(() => hub.received.flatMap(r => r.body).length === 3);
+  hub.close();
+  assert.deepEqual(hub.received.flatMap(r => r.body).map(r => r.text), ["一", "二", "三"]);
+});
+
+test("玄武's own runs and unconfigured machines report nothing", async () => {
+  const hub = await fakeHub();
+  const dir = hookDir(hub.url);
+  run(dir, "claude", { hook_event_name: "Stop", session_id: "s3", last_assistant_message: "x" }, { XUANWU_MANAGED_EXECUTION: "1" });
+  const empty = mkdtempSync(join(tmpdir(), "xw-hook-none-"));
+  assert.equal(run(empty, "claude", { hook_event_name: "Stop", session_id: "s3" }).status, 0);
+  assert.equal(run(dir, "claude", "not json").status, 0);
+  await new Promise(r => setTimeout(r, 400));
+  hub.close();
+  assert.equal(hub.received.length, 0);
+  assert.equal(existsSync(join(dir, "spool.jsonl")), false);
+});
+
+test("installer appends next to existing hooks and uninstall removes only ours", () => {
+  const home = mkdtempSync(join(tmpdir(), "xw-home-"));
+  mkdirSync(join(home, ".claude")); mkdirSync(join(home, ".codex"));
+  const orca = { hooks: [{ type: "command", command: "orca-hook.sh" }] };
+  writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ theme: "dark", hooks: { Stop: [orca] } }));
+  writeFileSync(join(home, ".codex", "hooks.json"), JSON.stringify({ hooks: { Stop: [orca] } }));
+  const env = { ...process.env, XUANWU_INSTALL_HOME: home };
+  for (let i = 0; i < 2; i++) {
+    const r = spawnSync(process.execPath, [INSTALL, "--hub", "http://127.0.0.1:9", "--token", "xw_device_t"], { env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  }
+  const claude = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8"));
+  assert.equal(claude.theme, "dark");
+  assert.equal(claude.hooks.Stop.length, 2, "re-install does not duplicate");
+  assert.deepEqual(claude.hooks.Stop[0], orca);
+  assert.deepEqual(Object.keys(claude.hooks).sort(), ["SessionEnd", "Stop", "UserPromptSubmit"]);
+  const codex = JSON.parse(readFileSync(join(home, ".codex", "hooks.json"), "utf8"));
+  assert.deepEqual(Object.keys(codex.hooks).sort(), ["Stop", "UserPromptSubmit"]);
+  assert.match(codex.hooks.Stop[1].hooks[0].command, / codex # xuanwu-session-hook$/);
+  const config = join(home, ".xuanwu", "agent-hooks", "config.json");
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).hub, "http://127.0.0.1:9");
+  assert.equal(statSync(config).mode & 0o777, 0o600);
+  assert.equal(spawnSync(process.execPath, [INSTALL, "--uninstall"], { env }).status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8")).hooks, { Stop: [orca] });
+  assert.deepEqual(JSON.parse(readFileSync(join(home, ".codex", "hooks.json"), "utf8")).hooks, { Stop: [orca] });
+  assert.equal(existsSync(join(home, ".xuanwu", "agent-hooks")), false);
+});

@@ -3,6 +3,7 @@ import { listIssueBackedWorks, workIDToIssueID } from "../../domain/work/issueAd
 import { readIssueDecisionProjection, type HumanReviewRequest } from "../../domain/review/humanReview.ts";
 import type { WorkLedgerEntry } from "../../domain/work/contracts.ts";
 import { HttpError } from "../errors.ts";
+import { cardSnoozed } from "../../app/cardIdentity.ts";
 import { readInboxPersonalItems } from "./commandCenterInboxItems.ts";
 
 export const COMMAND_CENTER_INBOX_CONTRACT = "xw.command-center.inbox.v1";
@@ -42,7 +43,7 @@ export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () 
     };
   });
   return {
-    human_review: () => taskRequests().filter(item => item.source === "human_review"),
+    human_review: () => taskRequests().filter(item => item.source === "human_review" && !cardSnoozed(db, `review:${item.request?.id}`)),
     preparing: () => taskRequests().filter(item => item.source === "preparing"),
     failed_work: () => listInboxWorks(db, "failed").map(work => workItem(work, "failed_work")),
     attention: readAttention,

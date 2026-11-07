@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>卡住了：在跑卡变成要你定</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--wait:#FFB547;--run:#93A6FF;--good:#7EE0B5;--bad:#FF8270;--bad-soft:rgba(255,130,112,.15);--shadow:0 12px 32px rgba(0,0,0,.5)}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--wait:#965700;--run:#3346C4;--good:#11744F;--bad:#B93A28;--bad-soft:rgba(185,58,40,.10);--shadow:0 12px 32px rgba(16,18,24,.12)}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.top{padding:14px 16px 10px;display:flex;flex-direction:column;gap:12px}
+.id{display:flex;align-items:center;gap:10px}
+.orb{width:12px;height:12px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 5px var(--accent-soft),0 0 18px var(--accent-soft)}
+.name{font-weight:800;font-size:18px}
+.state{font-size:13px;color:var(--tx3)}
+.me-av{margin-left:auto;width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);font:700 15px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--s1);border-radius:999px;padding:4px;gap:4px}
+.seg button{height:44px;border:0;border-radius:999px;background:transparent;color:var(--tx2);font:600 14px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.seg .on{background:var(--tx);color:var(--bg)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 8px}
+.feed{flex:1;overflow:hidden;padding:8px 16px 16px;display:flex;flex-direction:column;gap:14px}
+.say{font-size:17px;line-height:1.55;margin:0;color:var(--tx)}
+.sub{font-size:14px;line-height:1.5;margin:0;color:var(--tx2)}
+.cap{font-size:12px;font-weight:700;color:var(--tx3)}
+.card{background:var(--s1);border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.pill{align-self:flex-start;height:28px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+.h{font-size:19px;line-height:1.4;font-weight:700;margin:0}
+.btn{height:52px;border:0;border-radius:999px;padding:0 18px;font:700 16px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1 1 auto}
+.btn-p{background:var(--accent);color:var(--on-accent)}
+.choice{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:18px;background:var(--s2);border:0;text-align:left;color:var(--tx);font:inherit;width:100%;box-sizing:border-box}
+.radio{width:22px;height:22px;border-radius:50%;flex:0 0 22px;box-sizing:border-box;border:2px solid var(--tx3);margin-top:1px}
+.radio-on{border:7px solid var(--spark)}
+.ct{font-size:15px;font-weight:700;line-height:1.4;display:block}
+.cd{font-size:13px;line-height:1.45;color:var(--tx2);display:block;margin-top:2px}
+.step{display:flex;gap:10px;align-items:center;font-size:14px;color:var(--tx2)}
+</style>
+</head>
+<body>
+<div class="app t-night" data-themed>
+  <div class="top">
+    <div class="id"><span class="orb" aria-hidden="true"></span><span class="name">玄武</span><span class="state">codex 在等你</span><button class="me-av" type="button" aria-label="我">北</button></div>
+    <div class="seg" role="group" aria-label="筛选">
+      <button class="on" type="button">全部</button>
+      <button type="button"><span class="dot" style="background: var(--wait);"></span>等你 1</button>
+      <button type="button"><span class="dot" style="background: var(--run);"></span>在跑 1</button>
+    </div>
+  </div>
+
+  <div class="feed">
+    <p class="say">首页优化那个碰到个问题，得你拍板，codex 先停在这儿了。</p>
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center;"><span class="pill" style="background: var(--bad-soft); color: var(--bad);"><span class="dot" style="background: var(--bad);"></span>卡住了 · 要你定</span><span class="cap">codex · 14 分钟</span></div>
+      <p class="h">23 张图里有 6 张在 CDN 上，不在仓库里</p>
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div class="step"><span class="dot" style="background: var(--good);"></span>仓库里的 17 张已经优化完</div>
+        <div class="step" style="color: var(--tx); font-weight: 700;"><span class="dot" style="background: var(--bad);"></span>首屏大图在 CDN 上，改不了</div>
+      </div>
+      <div role="radiogroup" aria-label="怎么办" style="display: flex; flex-direction: column; gap: 8px;">
+        <button class="choice" type="button" role="radio" aria-checked="true"><span class="radio radio-on"></span><span><span class="ct">先交付仓库里这 17 张</span><span class="cd">性能分估计到 78，达不到 85</span></span></button>
+        <button class="choice" type="button" role="radio" aria-checked="false"><span class="radio"></span><span><span class="ct">让 codex 把 6 张图搬进仓库</span><span class="cd">多改一处引用，再跑一遍验收</span></span></button>
+        <button class="choice" type="button" role="radio" aria-checked="false"><span class="radio"></span><span><span class="ct">先停下，我回去看</span><span class="cd">保留现在的改动</span></span></button>
+      </div>
+      <button class="btn btn-p" type="button">就这样</button>
+      <a href="15-run.html" style="height: 44px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; color: var(--run); text-decoration: none;">都不对，我直接跟 codex 说</a>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>

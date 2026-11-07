@@ -96,6 +96,7 @@
 - [XW P06.11：Release、Research 与 Migrate Workflows](xuanwu/0057-release-research-migrate-workflows.md)
 - [ADR-XW-0058：可执行 Skill Runtime 与权限审计](xuanwu/0058-executable-skill-runtime.md)
 - [ADR-XW-0097：Jev 可选辅助 Skill](xuanwu/0097-optional-jev-skill.md)
+- [ADR-XW-0099：手机 App 以对话为唯一界面](xuanwu/0099-mobile-app-conversation-first.md)
 - [Provider 推荐卡片与连接合同](xuanwu/0059-provider-presets-connections.md)
 
 ### Automation, Attention, Approval

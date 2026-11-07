@@ -1,0 +1,83 @@
+/* 生成文件，勿手改：来源 docs/design/mobile-app/tokens.json，运行 node scripts/mobile-tokens.mjs。
+   玄武 App「玄夜 · 萤火」令牌（ADR-XW-0099 第 5 节），与桌面端 docs/design-system/tokens.css 相互独立。
+   夜（默认）为 :root；晨为 [data-theme="day"]。 */
+
+:root {
+  color-scheme: dark;
+  --m-font: 'Plus Jakarta Sans', 'PingFang SC', 'Noto Sans SC', sans-serif;
+  --m-font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --m-text-cap: 12px;
+  --m-text-sub: 14px;
+  --m-text-body: 16px;
+  --m-text-say: 17px;
+  --m-text-h: 19px;
+  --m-text-h-queue: 21px;
+  --m-text-title: 30px;
+  --m-text-voice: 24px;
+  --m-radius-card: 22px;
+  --m-radius-sheet: 28px;
+  --m-radius-bubble: 20px;
+  --m-radius-bubble-tail: 6px;
+  --m-radius-inner: 16px;
+  --m-radius-tool: 14px;
+  --m-radius-pill: 999px;
+  --m-size-control: 52px;
+  --m-size-touch: 44px;
+  --m-size-voice: 88px;
+  --m-space-gutter: 16px;
+  --m-space-card-pad: 18px;
+  --m-space-gap: 14px;
+  --m-bg: #0B0C10;
+  --m-s1: #15171D;
+  --m-s2: #1F222B;
+  --m-s3: #262A35;
+  --m-tx: #F3F1EA;
+  --m-tx2: #B3B7C2;
+  --m-tx3: #868B99;
+  --m-accent: #D4F25A;
+  --m-on-accent: #0B0C10;
+  --m-accent-ink: #D4F25A;
+  --m-spark: #D4F25A;
+  --m-accent-soft: rgba(212, 242, 90, 0.16);
+  --m-wait: #FFB547;
+  --m-wait-soft: rgba(255, 181, 71, 0.15);
+  --m-run: #93A6FF;
+  --m-run-soft: rgba(147, 166, 255, 0.16);
+  --m-on-run: #0B0C10;
+  --m-good: #7EE0B5;
+  --m-bad: #FF8270;
+  --m-bad-soft: rgba(255, 130, 112, 0.15);
+  --m-me: #262A35;
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(0, 0, 0, 0.6);
+  --m-shadow: rgba(0, 0, 0, 0.5);
+  --m-shadow-card: 0 12px 32px var(--m-shadow);
+}
+
+[data-theme="day"] {
+  color-scheme: light;
+  --m-bg: #EEF0F3;
+  --m-s1: #FFFFFF;
+  --m-s2: #E6E9EE;
+  --m-s3: #DDE1E7;
+  --m-tx: #101218;
+  --m-tx2: #454B59;
+  --m-tx3: #646A7A;
+  --m-accent: #101218;
+  --m-on-accent: #D4F25A;
+  --m-accent-ink: #4A6500;
+  --m-spark: #8DB600;
+  --m-accent-soft: rgba(141, 182, 0, 0.18);
+  --m-wait: #965700;
+  --m-wait-soft: rgba(214, 138, 0, 0.14);
+  --m-run: #3346C4;
+  --m-run-soft: rgba(51, 70, 196, 0.10);
+  --m-on-run: #FFFFFF;
+  --m-good: #11744F;
+  --m-bad: #B93A28;
+  --m-bad-soft: rgba(185, 58, 40, 0.10);
+  --m-me: #101218;
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(16, 18, 24, 0.35);
+  --m-shadow: rgba(16, 18, 24, 0.12);
+}

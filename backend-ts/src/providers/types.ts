@@ -230,6 +230,7 @@ export type SessionCreateResult = {
   turn_id?: string;
 };
 export type SessionMessageInput = Omit<SessionCreateInput, "cwd" | "projectId" | "title"> & {
+  onEvent?: (event: ProviderEvent) => void;
   cwd?: string;
   mode?: string;
   projectId?: string;

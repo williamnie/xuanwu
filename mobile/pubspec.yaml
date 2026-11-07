@@ -1,0 +1,39 @@
+name: xuanwu_mobile
+description: "玄武 App：和玄武的一条对话（ADR-XW-0099）"
+publish_to: 'none'
+# 与 hub 发版无关的独立版本；发版打 tag mobile-v<version>。
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^3.4.3
+  go_router: ^18.1.3
+  http: ^1.6.0
+  flutter_secure_storage: ^11.2.0
+  mobile_scanner: ^7.5.0
+  firebase_core: ^4.0.0
+  firebase_messaging: ^16.0.0
+  speech_to_text: 7.5.0
+  # 按阶段再加（ADR 6.2）：M1 mobile_scanner；M3 firebase_core / firebase_messaging、speech_to_text。
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    # 演示模式的数据，与后端合同测试共用。
+    - contract/fixtures/feed_page.json
+  fonts:
+    - family: Plus Jakarta Sans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Variable.ttf
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Variable.ttf

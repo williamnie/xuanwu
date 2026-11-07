@@ -1,0 +1,89 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/contract/app_contract.dart';
+import 'package:xuanwu_mobile/contract/run_contract.dart';
+import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
+
+/// 与后端 `backend-ts/src/app/appContract.test.ts` 共用 `contract/fixtures/`：
+/// 后端校验 fixtures 符合 JSON Schema，这里校验 Dart 模型能无损往返。任何一边漂移都会失败。
+Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
+
+void main() {
+  test('push registration and presence round-trip', () {
+    final health = fixture('push_health.json')! as Json;
+    expect(PushHealth.fromJson(health).toJson(), health);
+    for (final value in (fixture('push_requests.json')! as List).cast<Json>()) {
+      expect(value.containsKey('token') ? PushTokenRequest.fromJson(value).toJson() : PresenceRequest.fromJson(value).toJson(), value);
+    }
+  });
+  test('run contract round-trips and events update existing entries', () {
+    final json = fixture('run_timeline.json')! as Json;
+    var run = RunTimeline.fromJson(json);
+    expect(run.toJson(), json);
+    final events = (fixture('run_events.json')! as List).cast<Json>();
+    run = run.apply(events.first).apply(events.first).apply(events.last);
+    expect(run.entries.where((e) => e.id == 'e'), hasLength(1));
+    expect(run.entries.last.retractable, true);
+    expect(run.active, false);
+  });
+  test('feed page fixture round-trips through Dart models', () {
+    final json = fixture('feed_page.json')! as Map<String, Object?>;
+    final page = FeedPage.fromJson(json);
+    expect(page.items, hasLength(3));
+    expect(page.status.waiting, 3);
+    expect(page.toJson(), equals(json));
+  });
+
+  test('stream event fixtures round-trip through Dart models', () {
+    final events = (fixture('stream_events.json')! as List<Object?>).cast<Map<String, Object?>>();
+    for (final json in events) {
+      expect(StreamEvent.fromJson(json).toJson(), equals(json));
+    }
+  });
+
+  test('desktop agent session card and view round-trip (ADR 2.11)', () {
+    final card = fixture('agent_session_card.json')! as Json;
+    final parsed = AppCard.fromJson(card);
+    expect(parsed.toJson(), equals(card));
+    expect(parsed.isAgentSession, isTrue);
+    expect(parsed.isAgentPermission, isFalse);
+    expect(parsed.id.startsWith(agentSessionCardPrefix), isTrue);
+    final session = fixture('agent_session.json')! as Json;
+    expect(AgentSession.fromJson(session).toJson(), equals(session));
+  });
+
+  test('review kind fixtures round-trip through Dart models', () {
+    for (final json in (fixture('review_cards.json')! as List).cast<Map<String, Object?>>()) {
+      expect(AppCard.fromJson(json).toJson(), equals(json));
+    }
+  });
+
+  test('schema export lists every contract the app models', () {
+    final schema = fixtureSchema();
+    expect(schema['contract'], appContract);
+    expect((schema['schemas'] as Map).keys, containsAll(<String>[
+      'app.card.v1',
+      'app.feed_item.v1',
+      'app.feed_page.v1',
+      'app.stream_event.v1',
+      'app.card_decision.v1',
+      'app.meta.v1',
+    ]));
+  });
+
+  test('decisions use the Action Gate wire names', () {
+    expect(Decision.values.map(wireName), ['approve', 'request_changes', 'reject', 'snooze', 'approve_always']);
+  });
+
+  test('unknown enum values fail loudly instead of guessing', () {
+    final json = (fixture('feed_page.json')! as Map<String, Object?>);
+    final card = Map<String, Object?>.from(((json['items']! as List<Object?>)[1]! as Map<String, Object?>)['card']! as Map<String, Object?>)
+      ..['kind'] = 'mystery';
+    expect(() => AppCard.fromJson(card), throwsFormatException);
+  });
+}
+
+Map<String, Object?> fixtureSchema() =>
+    jsonDecode(File('contract/app.v1.schema.json').readAsStringSync()) as Map<String, Object?>;

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直接跟 codex 说</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--s3:#262A35;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--wait:#FFB547;--run:#93A6FF;--run-soft:rgba(147,166,255,.16);--on-run:#0B0C10;--good:#7EE0B5;--me:#262A35;--me-tx:#F3F1EA;--shadow:0 12px 32px rgba(0,0,0,.5)}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--s3:#DDE1E7;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--wait:#965700;--run:#3346C4;--run-soft:rgba(51,70,196,.10);--on-run:#FFFFFF;--good:#11744F;--me:#101218;--me-tx:#F3F1EA;--shadow:0 12px 32px rgba(16,18,24,.12)}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.bar{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+.iconbtn{width:44px;height:44px;border-radius:50%;border:0;background:var(--s1);color:var(--tx);display:flex;align-items:center;justify-content:center;flex:0 0 44px}
+.back{height:44px;border:0;background:transparent;color:var(--tx);font:700 15px 'Plus Jakarta Sans','PingFang SC',sans-serif;display:inline-flex;align-items:center;gap:4px;padding:0 6px 0 0}
+.badge{width:28px;height:28px;border-radius:9px;background:var(--run-soft);color:var(--run);display:flex;align-items:center;justify-content:center;font:700 13px 'JetBrains Mono',monospace;flex:0 0 28px}
+.cap{font-size:12px;font-weight:700;color:var(--tx3)}
+.sub{font-size:14px;line-height:1.5;margin:0;color:var(--tx2)}
+.tl{flex:1;overflow:hidden;padding:4px 16px 12px;display:flex;flex-direction:column;gap:10px}
+.agent{font-size:16px;line-height:1.55;margin:0;color:var(--tx)}
+.me{align-self:flex-end;background:var(--me);color:var(--me-tx);border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:16px;line-height:1.5;max-width:82%;margin:0}
+.tool{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;border-radius:14px;background:var(--s1);font:500 13px 'JetBrains Mono',monospace;color:var(--tx)}
+.tool .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tool .r{font-size:12px;color:var(--tx2);white-space:nowrap}
+.ic{width:16px;height:16px;flex:0 0 16px;color:var(--tx3)}
+.live{box-shadow:inset 0 0 0 1.5px var(--run)}
+.pill{height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px;background:var(--run-soft);color:var(--run)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:0 0 7px}
+.sys{align-self:center;display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--tx3)}
+.sys::before,.sys::after{content:"";width:28px;height:1px;background:var(--s3)}
+.note{background:var(--s1);border-radius:22px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start}
+.orb{width:10px;height:10px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 4px var(--accent-soft);flex:0 0 10px;margin-top:6px}
+.undo{height:44px;border:0;background:transparent;padding:0;color:var(--accent-ink);font:600 14px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.composer{background:var(--s1);border-radius:26px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 18px;box-shadow:0 0 0 2px var(--run),var(--shadow)}
+.composer input{flex:1;min-width:0;height:48px;border:0;outline:0;background:transparent;color:var(--tx);font:16px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.composer input::placeholder{color:var(--tx3)}
+.send{width:52px;height:52px;border-radius:50%;border:0;background:var(--run);color:var(--on-run);display:flex;align-items:center;justify-content:center;flex:0 0 52px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div class="app t-night" data-themed>
+  <div class="bar">
+    <button class="back" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>玄武</button>
+    <span class="badge" aria-hidden="true">cx</span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column;"><span style="font-weight: 800; font-size: 16px;">codex</span><span class="cap" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">movo-website · 首页图片优化</span></span>
+    <button class="iconbtn" type="button" aria-label="停下"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"></rect></svg></button>
+  </div>
+  <div style="padding: 0 16px 10px; display: flex; gap: 8px; align-items: center;">
+    <span class="pill"><span class="dot" style="background: var(--run);"></span>在跑 · 按你说的改</span>
+  </div>
+
+  <div class="tl">
+    <p class="agent" style="color: var(--tx3);">……我先把仓库里的 17 张处理完，再跑一次性能分。</p>
+    <p class="me">CDN 的图别搬，在 next.config 里加 remotePatterns，用 next/image 做远程优化</p>
+    <span class="sys">已打断 · 你的话交给了 codex</span>
+    <p class="agent">明白，不搬文件了。CDN 图片改走 next/image 远程优化，首屏那张加 priority。</p>
+    <div class="tool"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg><span class="t">next.config.js</span><span class="r"><span style="color: var(--good);">+6</span> <span style="color: var(--wait);">−0</span></span></div>
+    <div class="tool"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg><span class="t">Hero.tsx</span><span class="r"><span style="color: var(--good);">+9</span> <span style="color: var(--wait);">−7</span></span></div>
+    <div class="tool live"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="color: var(--run);"><path d="M5 7l5 5-5 5M12 18h7"></path></svg><span class="t">npm run build</span><span class="r" style="color: var(--run);">正在跑 0:18</span></div>
+
+    <div class="note">
+      <span class="orb" aria-hidden="true"></span>
+      <div style="flex: 1; display: flex; flex-direction: column;">
+        <p class="sub" style="color: var(--tx);">玄武记下了：movo-website 的 CDN 图片用 next/image 远程优化，不搬进仓库。计划卡上的做法已同步。</p>
+        <button class="undo" type="button" style="align-self: flex-start;">撤销</button>
+      </div>
+    </div>
+  </div>
+
+  <div style="padding: 0 12px 24px;">
+    <div class="composer">
+      <label class="sr" for="say">直接对 codex 说</label>
+      <input id="say" type="text" placeholder="直接对 codex 说">
+      <button class="send" type="button" aria-label="按住说话"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg></button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>

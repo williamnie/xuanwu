@@ -1,3 +1,4 @@
+import { appIsOnline } from "../../app/appPresence.ts";
 /**
  * TD-6 3.2「待决汇总」：有新的待用户决定的事项后防抖 30 秒（最新一件出现满 30 秒才发），
  * 发一条带短号的编号列表 + 指令提示。与卡片共用事项、目标级发送责任；短号不代表已告知。
@@ -26,6 +27,7 @@ export function runPendingDigestOnce(db: RunnerDatabase, options: { now?: Date }
 
 function runPendingDigestLocked(db: RunnerDatabase, options: { now?: Date }): PendingDigestResult {
   const now = options.now ?? new Date();
+  if (appIsOnline(db, now.getTime())) return { status: "skipped", items: 0 };
   const settings = readContactSettings(db);
   const route = contactRoute(settings);
   if (!route || !settings.notify_pending) return { status: "skipped", items: 0 };

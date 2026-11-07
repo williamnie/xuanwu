@@ -58,7 +58,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
 
   async sendSessionMessage(input: SessionMessageInput) {
     await this.adopting;
-    const { terminal, turn } = await this.submit(input);
+    const { terminal, turn } = await this.submit(input, input.onEvent);
     return { provider: this.id, provider_session_id: terminal.id, sessionId: terminal.id, turn_id: turn.id };
   }
 

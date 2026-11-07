@@ -1,0 +1,296 @@
+# ADR-XW-0099：手机 App 以对话为唯一界面
+
+- 状态：Proposed
+- 日期：2026-11-06
+- 决策范围：玄武手机 App 的信息架构、卡片合同、打扰与推送、放权在手机上的呈现、App 与 hub 的连接方式、第一版范围
+- 相关：ADR-XW-0098（Inbox 管理域）及 TD-1（分拣）、TD-3（放权规则）、TD-6（联系我、简报）；`docs/design/personal-agent-experience.md`（玄武先做、你点头）
+- 设计稿：`docs/design/mobile-app/`（以此为准：独立 HTML、夜 / 晨两套截图、`mobile-tokens.css`）；在线画布 https://claude.ai/artifact/1Hyh4Wwb41rUsFQhFj2TnN（16 屏 + 视觉语言板：日常对话、等你逐张、改一下、派任务、在跑与交付、放权与推送、扫码连接、语音、展开依据、任务卡住、问旧消息、忽略核对、我、清空、进到 run 里、直接跟 code agent 说）
+- 命名：面向用户的助手就叫「玄武」，不再叫 Pi。本文中的"玄武"在指助手时即现有的 Pi supervisor；代码里的 `pi` 模块、表名和接口不因本 ADR 改名。
+
+## 1. 背景
+
+桌面 Web 端目前有 9 个一级页面（待我处理、任务、执行记录、自动化、对话、消息、圈子、统计、设置），另有 Skills、Activity、Policies 和十几个设置分区。它是**驾驶舱**：用来配置、排查、看全量。
+
+手机上用户要做的事少得多，归结为四件：
+
+1. 跟玄武说话（问事、交代事）；
+2. 对玄武准备好的东西点头，或者说一句哪里要改；
+3. 把事派出去；
+4. 知道派出去的事做完没有。
+
+把桌面页面裁成几个 Tab（待我处理 / 消息 / 对话 / 任务）的方案被否决（见第 8 节）：它仍然是"按系统对象分页面"，用户要自己知道去哪个页面找东西。personal-agent-experience 的原则是"玄武先做，你点头；纠正都是一句话"。手机上应该把这条原则贯彻到底：**没有页面，只有对话**。
+
+## 2. 决策
+
+### 2.1 App 只有一条对话流
+
+App 打开就是用户和玄武的一条对话，没有底部 Tab，也没有侧边栏。玄武发来的消息、用户说的话、玄武准备好的东西，都按时间排在这一条流里。
+
+顶部只有一行**状态条**：`● 3 件等你 · 2 个在跑`。点"等你"或"在跑"会**筛选**这条流，而不是跳到另一个页面：
+
+| 视图 | 内容 | 对应桌面 |
+| --- | --- | --- |
+| 全部（默认） | 整条对话 | 对话 |
+| 等你 | 只剩 `decide` 卡；进入**逐张模式**，一次一张，处理完自动下一张 | 待我处理 |
+| 在跑 | 只剩 `running` 卡，按最近更新排序 | 任务 / 执行记录摘要 |
+
+### 2.2 卡片只有三种
+
+| 类型 | 何时出现 | 用户动作 |
+| --- | --- | --- |
+| `decide`（要你定） | 回复草稿、待办 / 提醒确认、issue 归属确认、派任务前的计划、高风险动作、需要人工验收的交付 | 主动作 / 改一下 / 不用 |
+| `running`（在跑） | 任务派出之后 | 无；出问题时卡片自己转成 `decide` |
+| `delivered`（交付） | 任务完成 | 接受 / 再改；低风险的交付只给一句结论。合并、部署由玄武提议成新的计划卡派给 coding agent（第 9 节第 2 条） |
+
+所有卡片同一结构：**一句话结论 → 可展开的依据（原消息、改动摘要、为什么这样判断）→ 一个默认动作**。玄武永远先给出默认做法，用户最少一次点击就能处理完一张。
+
+卡片**原地更新**：同一件事只有一张卡，状态变化（计划 → 在跑 → 交付）改的是这张卡本身，流里不追加新消息。只有需要用户注意的状态变化，玄武才额外说一句话。
+
+### 2.3 消息不单独做一块
+
+手机上没有"消息"入口。用户不在手机上读原始 IM，由玄武读完变成卡片带过来；每张卡里可以展开原消息。要找旧消息就直接问："孟浩上周说了什么？"
+
+被分拣成 `ignore` 的消息不出卡，汇总成玄武的一句话："夜里 41 条消息，38 条是通知和闲聊，我没打扰你。[看看是哪些]"。
+
+### 2.4 "改一下"用说的
+
+点"改一下"不弹表单，输入框获得焦点并带上这张卡的引用，用户说"语气别那么正式""改到周四""不是 movo-web，是 movo-website"。玄武改完后**原地更新这张卡**，并在卡上标"已按你说的改"。
+
+- 低风险卡（分拣 `risk: low`、放权模式允许的动作）：改完直接执行，卡上给撤销。
+- 高风险卡（`risk: high`、对外发消息、花钱、删除）：改完回到 `decide`，再确认一次。
+
+### 2.5 打扰由玄武判断，有额度
+
+- 推送就是玄武的一句话，不是系统事件通知。
+- **App 推送不沿用 TD-6 的攒批额度。** `daily_limit`、`urgent_per_day` 是为飞书 / Telegram 机器人的发送限额设计的；App 推送走 APNs / FCM，没有这类限额，因此可以更及时：
+  - 每张 `decide` 卡产生时就推送，不攒到简报；
+  - **群聊里 @ 用户的消息，分拣出 `decide` 卡后立即推送**，绕过作息里的免打扰时段（只要不是 `ignore`）；
+  - 同一会话短时间内的多张卡合并成一条推送（例如 1 分钟内），避免连响；
+  - 用户可以对玄武说"这个群别推了"，变成一条可撤销的规则。
+- 飞书 / Telegram 仍然是兜底渠道，继续按 TD-6 的额度攒批：App 在线（最近 N 分钟有心跳）时不再往 IM 渠道重复发同一张卡。
+- 低风险、已放权的动作先做，事后合并成一条汇报，带撤销："5 条部署通知我都忽略了。[撤销]"。这类汇报不单独推送。
+- `risk: high` 的一律先问。
+- 作息（下班时间、免打扰）沿用上手时定好的设置；手机上改用说的："晚上 10 点后别找我"。
+
+### 2.6 越用越少问：放权在卡片上发生
+
+复用 TD-3 的 `pi_autonomy_rules` 和 Action Gate 的决策动作，不新建一套：
+
+| 卡片按钮 | Action Gate 决策 |
+| --- | --- |
+| 发送 / 开始 / 接受 | `approve` |
+| 改一下 | `request_changes` |
+| 不用 | `reject`（沿用"驳回要选原因"，原因用一排短选项） |
+| 稍后 | `snooze` |
+| "以后这类直接做" | 把对应类别的规则改成 `auto` |
+
+当某个类别的 `streak` 达到 TD-3 的建议阈值时，玄武在流里发一张放权建议卡："最近 5 次部署通知你都让我直接忽略，以后这类我直接处理，不再问你？[以后直接做] [还是问我]"。规则改了之后，玄武回一句"我记下了"，并带撤销。
+
+TD-3 定下的限制在手机上不放宽：`message.reply_send` 第一版固定为问用户；日历写入固定为问用户。
+
+用户在 App 上的每次同意、修改、驳回，同时写进 `inbox_triage_annotations`，作为本地分拣模型的评测和训练数据。
+
+### 2.7 设置用说的
+
+App 没有设置页。只保留一个"我"抽屉，里面有：
+
+- hub 连接（扫码配对、当前连着哪台机器）；
+- 玄武学会的规则列表（每条可撤销，只读展示 + 撤销按钮）；
+- 退出登录。
+
+其余设置都在对话里说，或者回桌面端改。
+
+### 2.8 绕过玄武：直接进到 run 里
+
+玄武会犯傻，或者听不懂。用户必须能跳过它，直接看 coding agent 在干什么、直接跟它说话。
+
+- **入口**：`running` 卡上的"进去看看"、卡住时 `decide` 卡上的"直接跟 codex 说"。进去是一个 run 视图，不是列表页；手机上没有执行记录列表。
+- **看过程**：复用 `GET /api/runs/:id/transcript` 加 SSE 实时追加。按手机阅读整理成一条时间线：agent 说的话原样显示；命令、读文件、改文件折叠成一行（命令 + 结果摘要、文件名 + 增删行数），点开看完整输出或 diff；正在执行的那一步置底并标"正在跑"。
+- **直接说话**：底部输入框标明"直接对 codex 说"，和玄武的输入框在样式上区分开。
+  - agent 正在执行时发送：先问"等这一步做完再说 / 打断它，现在就说"。打断走 `POST /api/runs/:id/actions/interrupt`，随后 `resume`（带 `prompt`）把用户的话交给同一个 provider session；等这一步做完则排队到当前 turn 结束后再 `resume`。
+  - agent 空闲时：只有仍未收口的 Run 可以直接 `resume`；打断后的继续走同一 provider session 的 recovery，不新建 Run。
+  - 已收口（`succeeded` / `failed` / `cancelled`）的 Run 只读，不可 resume 或重开，canonical Run 生命周期合同不变。底部保留输入框，改为「接着做」，说明会另起一件事；发送后由玄武生成新的计划卡，facts 带上一次 Run 引用与交付摘要，用户点「开始」后才派新 Run，不从手机直接创建 Run。
+  - 交付验收阶段的「改一下 / 再改」走现有 human review `request_changes` → `resumeRevisionInSameSession`，这是在原 provider session 内返工的正规路径，与终态 Run 不可重开不冲突。
+- **停下**：右上角一个停止按钮（`interrupt`），停止后卡片回到 `decide`。
+- **玄武旁听，不插嘴**：用户在 run 里说的话和 agent 的回应都记在这次 run 上；退出 run 视图后，玄武根据新的进展更新卡片（计划、验收标准），并把用户给出的明确约定写成记忆，回一句"我记下了"（可撤销）。
+- **权限**：直接对话等同用户本人在桌面端操作这个 run，不经过玄武，也不受放权规则约束；coding agent 自身的 sandbox 与审批策略不变，agent 在执行中发起的权限请求以 `decide` 卡出现在这个视图顶部，同时进入对话流并主动弹出（2.10）。
+
+### 2.10 agent 要授权时主动弹出（2026-11-06 定）
+
+coding agent（codex、claude 等）执行中发起权限请求后会停下来等人，等多久就空转多久。这是对话流里唯一一种**主动打断**用户的卡片，是对 2.1「只有一条对话流」的有意例外：
+
+- **一张卡，三处出现**：同一张 `decide` 卡（id `approval:<id>`，`subject_ref.type = run`，`tone: problem`，标签「权限请求」）同时出现在对话流、「等你」计数和 run 视图顶部；任一处处理后其余地方同时消失。桌面、飞书里处理掉的也一样。
+- **主动弹出**：App 在前台时，每来一张新的权限卡就在当前页面弹出底部面板（设计稿 17），内容就是这张卡。正在看同一个 run 时不弹（顶部已有）。点「稍后再说」或下滑关掉后不再弹这一张，卡留在对话流里。
+- **内容**：一句话说 agent 想做什么（执行命令 / 改文件 / 用某个工具 / 要更多权限），正文是命令或路径（已脱敏，等宽字），facts 里带 agent 给的原因；来源一行是任务标题。
+- **动作只有两个**：「仅这一次允许」（`approve`，scope 固定为本轮）和「拒绝」（`reject`，不问 Inbox 原因）。手机上不提供「以后都允许」，也不能被放权规则自动批准；agent 自身的 sandbox 与审批策略不变。
+- **推送**：App 不在前台时按 2.5 推送「有 N 件等你」，同一个 run 的多次请求合并成一条；作息与免打扰照常生效，不当作紧急。
+- **只看活着的 run**：run 已结束或中断时，遗留的未决请求不再出卡。
+
+### 2.11 桌面上直接开的 claude / codex 会话：跑完提醒 + 只读查看（2026-11-06 定）
+
+用户日常也会在终端里直接用 claude、codex，这些会话不经过玄武。它们跑完一轮只有桌面通知，人不在电脑前就错过了，agent 一直空等。第一版只做两件事：**没看到时推到手机**、**点进去能看这段会话**。不能从手机继续对话，也不能在手机上替这些会话批权限（第 9 节第 4 条）。
+
+- **来源是本机 hook，不是 hub 去读文件**：会话的 transcript 在开发机上，hub 在 Mac mini 上读不到。由开发机上的 hook 把要看的内容整理好发给 hub：
+  - claude：`Stop`（一轮结束，载荷含 `session_id`、`transcript_path`、`cwd`、`last_assistant_message`）、`UserPromptSubmit`（用户在桌面上接着说了，说明看到了）、`SessionEnd`（会话关掉）。
+  - codex：`~/.codex/hooks.json` 的 `Stop`（同样带 `session_id`、`turn_id`、`transcript_path`、`last_assistant_message`）与 `UserPromptSubmit`。
+  - 安装用一条命令把 hook 追加进 `~/.claude/settings.json` 与 `~/.codex/hooks.json`，带标记，卸载只删自己那一项；不改动用户已有的 hook（如 Orca 的）。codex 对新 hook 要先在 TUI 里信任一次才会执行。
+- **跳过玄武自己派的 run**：环境变量 `XUANWU_MANAGED_EXECUTION=1` 时 hook 直接退出，这些 run 已经有 2.8 的 run 视图，不重复出卡。
+- **hook 不能拖慢 agent**：hook 只读 stdin 和本地 transcript、后台发送、超时 3 秒，任何失败都静默退出、不输出到 agent；hub 不可达（例如在外面没开 WireGuard）时写进本地 spool 文件，下次触发时补发，超过 24 小时的丢弃。
+- **上报的内容**：每轮一条，`agent`、`session_id`、`turn_id`、机器名、`cwd`、git 分支、这一轮用户说的话、agent 最后的回复。只取对话文字，不带工具调用、命令输出和文件内容。hub 收到后先按现有脱敏规则去掉密钥、单条回复截断到固定长度再入库（开发机到 hub 走局域网或用户自己的 WireGuard，见 6.1）。
+- **鉴权**：hub 给每台开发机发一个单独的上报令牌，只能写 `POST /api/agent-sessions/report`，不能读对话流或别的接口。令牌和手机一样记在设备表里（`scope = agent_report`），在桌面端「连接玄武手机 App」的设备列表里显示为「开发机 hook · 机器名」，可以单独吊销。
+- **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
+- **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
+- **卡片**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`（合同新增）。`kind: delivered`，标签「会话」，标题一句话说「codex 在 xuanwu 跑完了」，正文是最后回复的开头几行，来源一行是 项目 · 分支 · 机器名。主动作「知道了」（`approve`，只标已看，卡消失），外加链接「看会话」进只读页。会话关掉（`SessionEnd`）且已看过的不再出卡。
+- **推送**：这是 2.5「只有 `decide` 卡推送」的例外：`agent_session` 卡在出卡时推一次，同一会话合并（`session:<id>`），作息与免打扰照常生效，不当作紧急，App 在前台时不推。载荷仍只有卡片 id。
+- **只读会话页**（不另画设计稿，沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部不放输入框，只有一行「回到电脑上继续」和可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
+- **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。
+
+### 2.9 App 不做的
+
+执行记录列表与原始日志下载、终端、自动化编辑、统计、Skills / MCP / 模型策略、连接器配置、runner 与远程节点、Policies、分拣排查、项目设置、圈子的完整页面。人和项目的认识只在卡片里以"玄武认识的 TA"小块出现，点开是一张只读名片。
+
+## 3. 卡片合同 `app.card.v1`
+
+App 不直接读 inbox decision、action proposal、handoff、work 这些表，而是由 hub 投影出统一的卡片：
+
+```ts
+type AppCard = {
+  id: string;                    // 稳定 id：同一件事在生命周期里不变
+  kind: "decide" | "running" | "delivered";
+  subject_ref: { type: "inbox_decision" | "action_proposal" | "handoff" | "work" | "autonomy_suggestion"; id: string };
+  headline: string;              // 一句话结论
+  body?: string;                 // 草稿正文、计划要点等
+  evidence?: Array<{ label: string; text: string; source_ref?: string }>; // 可展开的依据
+  risk: "low" | "high";
+  primary: { label: string; decision: "approve" };
+  secondary: Array<{ label: string; decision: "request_changes" | "reject" | "snooze" | "approve_always" }>;
+  progress?: { stage: string; done?: number; total?: number }; // running 卡
+  person?: { key: string; name: string; note?: string };        // 玄武认识的 TA
+  revised_by_user?: boolean;     // 2.4：已按你说的改
+  undo?: { token: string; expires_at: string };
+  updated_at: string;
+};
+```
+
+来源映射：
+
+| 现有对象 | 卡片 |
+| --- | --- |
+| `reply_draft`、`todo`、`reminder`、`triage_issue` 结论（TD-1） | `decide` |
+| 待批 `action_proposals` | `decide` |
+| 对话里派出的任务的计划 | `decide`（主动作"开始"） |
+| 运行中的 work / run | `running` |
+| `handoffs` | `delivered`；需要人工验收时是 `decide` |
+| 放权建议（TD-3 `suggested_at`） | `decide`，`subject_ref.type = autonomy_suggestion` |
+| 运行中 run 的未决权限请求（2.10） | `decide`，`subject_ref.type = run` |
+| 桌面直接开的 claude / codex 会话跑完且没看到（2.11） | `delivered`，`subject_ref.type = agent_session` |
+
+桌面端"待我处理"现在的聚合接口（`/api/command-center/attention`、`/api/pi/inbox/*`、`/api/handoffs`）是这个投影的数据来源；投影逻辑放在 hub 一处，桌面端以后也可以改用它。
+
+## 4. 连接与隐私
+
+- **App 是 hub 的客户端**，不在手机上跑模型，也不在手机上存消息全文。分拣、草稿、记忆都在 hub（Mac mini）上完成。
+- **配对**：桌面端"远程访问令牌"生成一个二维码，App 扫码拿到 hub 地址和一个设备专用令牌；令牌可以在桌面端单独吊销。
+- **出局域网**：第一版用 Tailscale 等用户自管的组网，不做玄武自己的中继。
+- **推送不带正文**：APNs / FCM 的载荷只有"有 N 件等你"和卡片 id；App 被唤醒后从 hub 拉内容。聊天内容不经过 Apple / Google。
+- **实时更新**：复用现有 SSE 事件流（`http/events.ts`），App 订阅卡片变化。
+- **语音**：优先用系统端上听写；不把录音发给第三方。
+
+## 5. 技术选型
+
+**App 用 Flutter，代码放在本仓库 `mobile/`。**（2026-11-06 定）
+
+- 理由：用户已在维护 Flutter 应用（movo-mobile：Riverpod、go_router、firebase_messaging），签名、推送、上架经验可直接复用；本设计是完全自绘的界面（胶囊控件、卡片堆叠与滑动、发光光点），Flutter 自绘渲染在两个平台一致且手势流畅；从桌面 React 前端能复用的只有很薄的 API 调用层。
+- 放在本仓库：卡片合同 `app.card.v1` 变化时，后端与 App 同一个 PR 修改。仓库已于 2026-11-06 转为私有（App 与玄武一起闭源，以后可能重新开源）。
+- 版本兼容：手机上的 App 与 hub 不会同时升级，hub 提供"支持的合同版本"接口，App 连接后先检查，不兼容时提示升级哪一端。
+- 合同同步：后端用 TypeBox 定义卡片与事件，导出 JSON Schema，生成 Dart 模型；不手写两份。
+- 令牌同步：`docs/design/mobile-app/` 的令牌改为以 `tokens.json` 为源，生成 `mobile-tokens.css`（设计稿）与 Dart `ThemeExtension`（App）。
+- 原生能力：推送 `firebase_messaging`（载荷不带正文）、扫码 `mobile_scanner`、语音 `speech_to_text`（iOS 优先端上识别，Android 视机型）、令牌 `flutter_secure_storage`、实时更新读 SSE。
+- 构建：Linux 开发机可构建 Android、Linux 桌面与 Web，跑 widget / golden 测试；iOS 只能在 macOS + Xcode 上编译和签名（Mac mini 或 macOS CI）。开发顺序见第 6 节。
+- 不选 Capacitor（手势与长列表体验差）、React Native（需要另起一套移动端工具链）、纯 PWA（iOS 推送与后台限制）。
+
+**视觉独立于桌面端。** 桌面端是密集的驾驶舱（直角按钮、6px 卡片、等宽标签）；手机是单手、近距离、常在夜里看的对话界面。App 使用自己的视觉语言「玄夜 · 萤火」：
+
+- 夜间优先：底色是偏蓝的墨黑（玄），适合 OLED 和夜里看；另有「晨」浅色主题。
+- 唯一的动作色是萤火绿：只用在玄武的标识和主按钮上，看到它就是"玄武准备好了，点这里"。
+- 状态用光的冷暖：等你 = 灯黄，在跑 = 水蓝，出问题 = 珊瑚红。
+- 大圆角（卡片 22px、按钮和输入框胶囊形），按钮高 52px，正文 16–17px。
+
+App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `--m-` 开头），落地时由 App 入口直接引用，并补 spec 的移动端章节；桌面端令牌不变。AGENTS.md 的"规范、令牌、测试一致"要求在两套令牌内部各自成立。
+
+## 6. 第一版范围
+
+1. 一条对话流 + 三种卡片 + 状态条筛选（含"等你"的逐张模式）；
+2. "改一下"用说的，低风险改完即执行、高风险再确认；
+3. 对话里派任务：一句话 → 计划卡 → 在跑卡 → 交付卡；
+4. 推送不带正文，遵守打扰额度和作息；
+5. 扫码配对 hub；
+6. 进到 run 里看过程、直接跟 code agent 说话（2.8）；
+7. 记录每一次决定（为第二版放权建议和本地分拣模型攒数据）。
+
+第二版：放权建议卡、"我"抽屉里的规则撤销、玄武认识的 TA 名片、离线时的只读缓存。
+
+### 6.1 平台顺序（2026-11-06 定）
+
+**先做 Android，iOS 等有 Apple 开发者账号后再上。** 用户两种手机都用；在 Linux 开发机上开发并在 Android 真机上日常使用。`ios/` 工程从第一天起保留并保持可编译，但不作为验收项。
+
+- 没有付费开发者账号时，可以用免费 Apple ID 在 Mac 上把调试包装到自己的 iPhone（签名 7 天过期），但**收不到 APNs 推送**、不能上 TestFlight。iOS 正式使用以开通账号为前提。
+- **只面向海外 Android（有 Google 服务的设备）**，不适配国内无 GMS 机型、不接厂商推送通道。
+- 推送两条路：App 在前台时走 SSE 应用内实时更新；不在前台时走 FCM 系统推送，载荷只有"有 N 件等你"和卡片 id（2.5、第 4 节）。飞书 / Telegram 渠道保留为用户自选的额外提醒，不是 App 的依赖。
+
+- **连接方式（2026-11-06 定）**：先在局域网用 http 直连 hub；在外时走用户自己的 WireGuard，传输由隧道加密。需要直接暴露到外网时再由用户配置 https 证书。App 只连配对码指定的那一个 hub 地址、不跟随重定向（M1 已实现）。
+- **分发（2026-11-06 定）**：暂不上架 Google Play，先本地安装自用（用户尚未注册开发者账号）。applicationId 暂保持 `dev.xuanwu.xuanwu_mobile`，上架前再定。
+
+### 6.2 开发阶段
+
+| 阶段 | 内容 | 验收 |
+| --- | --- | --- |
+| M0 骨架 | `mobile/` Flutter 工程；`tokens.json` → Dart `ThemeExtension` 与 CSS；夜 / 晨主题；golden 测试对照 `docs/design/mobile-app/png/`；Android SDK 与真机调试 | `flutter test` 通过；Android debug 包能装到真机 |
+| M1 配对与对话流 | hub：设备配对令牌（桌面端出二维码）、卡片投影接口 `app.card.v1` + SSE；App：扫码配对、对话流、三种卡片、状态条筛选、逐张模式、四个决定动作、"改一下" | 在真机上处理一张回复草稿和一张建 issue 卡，桌面端看到同样结果 |
+| M2 派活与 run | 对话里派任务 → 计划卡 → 在跑 → 交付；run 视图（transcript、停止、打断后说话、等这一步做完再说） | 从手机派一个任务给 codex，中途打断并改方向，最后在手机上验收 |
+| M3 推送与语音 | hub 登记设备的 FCM token 并发送不带正文的推送（遵守 2.5 的合并与作息规则）；点推送直达对应卡片；按住说话（端上转写优先） | 关掉 App 后有 `decide` 卡能收到推送，点开直接到那张卡；推送载荷里没有消息内容；语音交代一件事成功 |
+| M4 iOS | 开通开发者账号后：iOS 构建、APNs、端上语音、权限文案 | TestFlight 包在 iPhone 上跑通 M1–M3 的验收 |
+
+## 7. 后果
+
+- 好处：手机上没有导航成本；所有动作收敛成 approve / request_changes / reject / snooze，和 Action Gate 一一对应；每次点击都是放权和分拣模型的数据。
+- 代价：需要在 hub 上新增卡片投影和"一件事一张卡"的稳定 id；对话流里要同时容纳聊天和卡片，长时间使用后需要按天折叠。
+- 风险：用户找不到"某个任务现在怎样了"——用"在跑"筛选和直接问玄武兜底；如果第一版试用中这类求助频繁，再考虑加任务列表。
+
+## 8. 备选方案
+
+| 方案 | 结论 |
+| --- | --- |
+| 4 个 Tab（待我处理 / 消息 / 对话 / 任务） | 否决：仍然按系统对象分页面，消息 Tab 在手机上没有明确用途 |
+| 桌面 Web 做响应式直接在手机上用 | 否决：页面数量和信息密度都不适合手机；也解决不了推送 |
+| 纯 PWA | 否决：iOS 推送与后台限制 |
+| 在手机上跑本地分拣模型 | 否决：分拣需要整段对话、项目和记忆上下文，这些都在 hub 上 |
+
+## 9. 待定
+
+1. ~~群聊里 @ 用户的消息是否绕过打扰额度~~ 已定（2026-11-06）：绕过，见 2.5。
+2. ~~交付卡在手机上能否直接"合并 / 部署"~~ 已定（2026-11-06）：**派给 coding agent 做**。交付卡上"接受"只写验收结论；玄武随后提议"让 codex 合并并部署到 dev？"，生成一张新的计划卡（`decide`，`risk: high`），用户点"开始"后由 codex 在自己的工作区里执行。玄武和 hub 不新增 GitHub 合并或部署权限；这类计划卡不能被放权规则调成 `auto`。
+3. GitHub 的定位（另立 ADR）：GitHub 的 issue、评论、review 请求改为来源插件产出的消息，走分拣 → 计划卡 → 派活，而不是写死在核心里的同步流程。本 ADR 不依赖现有 GitHub 集成。
+4. 桌面直接开的 claude / codex 会话（2.11）能否从手机继续对话、在手机上批权限：第一版不做，之后再讨论。
+
+## 10. 实现记录
+
+### 2026-11-06 架构骨架
+
+- 合同：`backend-ts/src/app/appContract.ts`（`app.v1`：卡片、对话流项、状态条、实时事件、决定、说话、握手），导出 `mobile/contract/app.v1.schema.json`；`mobile/contract/fixtures/` 前后端共用。
+- hub：`GET /api/app/meta`（`backend-ts/src/http/app/appApi.ts`），其余 `/api/app/*` 在 M1。
+- 令牌：`docs/design/mobile-app/tokens.json` → `scripts/mobile-tokens.mjs` → CSS 与 `mobile/lib/design/tokens.g.dart`。
+- App：Flutter + Riverpod 3 + go_router；分层 contract / design / data / state / features，演示模式 `--dart-define=XUANWU_DEMO=true`；对话页、卡片、配对页、我、run 占位；17 个测试含夜 / 晨截图测试。架构说明见 `mobile/README.md`，开发规则见 `mobile/AGENTS.md`。
+- M0 剩余：Android SDK、真机 debug 包。
+
+### 2026-11-06 agent 授权弹窗（2.10）
+
+- hub：`providerApprovalCard` / `pendingProviderApprovals`（`backend-ts/src/app/appRunAccess.ts`）把运行中 run 的未决 `pi_approval_requests` 投影成卡片，`feedProjection.ts` 放进对话流；`POST /api/app/cards/approval:<id>/decision` 与 run 视图共用 `resolveProviderApprovalDecision`（scope `turn`）；推送按 `run:<id>` 合并。
+- App：`mobile/lib/features/approval/approval_sheet.dart` 的 `ApprovalGate` 包在 `MaterialApp.router` 的 builder 上，监听对话流状态弹出 `ApprovalSheet`；合同不变（复用 `subject_ref.type = run`），共用样例 `mobile/contract/fixtures/approval_card.json`。
+
+### 2026-11-06 桌面会话提醒与只读查看（2.11）
+
+- 开发机：`scripts/agent-hooks/session-hook.mjs`（hook 入口只写本地 spool 并起一个分离的子进程发送，自身不输出、总是退出 0）；`scripts/agent-hooks/install.mjs --hub <地址>` 安装 / `--uninstall` 卸载，不带 `--token` 时用桌面令牌（`XUANWU_AUTH_TOKEN`）向 hub 申请上报令牌。测试 `node --test scripts/agent-hooks/session-hook.test.mjs`。claude 的 `UserPromptSubmit` / `Stop` 载荷已用真实会话核对；codex 的字段按同名处理，缺 `last_assistant_message` 时从 transcript 尾部取最后一条回复。
+- hub：迁移 `115_external_agent_sessions`（`external_agent_sessions`、`external_agent_turns`，`app_devices.scope`）；`backend-ts/src/app/externalAgentSessions.ts`（入库、2 分钟没人接才出卡、读会话）；`backend-ts/src/http/app/agentSessionApi.ts`（`POST /api/agent-sessions/tokens`、`POST /api/agent-sessions/report`、`GET /api/app/agent-sessions/:id`）；`server.ts` 限制上报令牌只能调上报接口；推送对这类卡用「<agent> 跑完了，等你看看」，按 `session:<id>` 合并。
+- 合同：`subject_ref.type` 新增 `agent_session`，新增 `app.agent_session.v1`；共用样例 `mobile/contract/fixtures/agent_session_card.json`、`agent_session.json`。
+- App：`mobile/lib/features/session/agent_session_page.dart`（路由 `/session/:id`）；卡片上「看会话」；点推送直接进会话页。截图基线 `goldens/18-session-*.png`、`18-session-card-*.png`。

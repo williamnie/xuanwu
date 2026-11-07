@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>忽略了哪些</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--accent-ink)}a:hover{color:var(--tx)}
+.t-night{--bg:#0B0C10;--s1:#15171D;--s2:#1F222B;--tx:#F3F1EA;--tx2:#B3B7C2;--tx3:#868B99;--accent:#D4F25A;--on-accent:#0B0C10;--accent-ink:#D4F25A;--spark:#D4F25A;--accent-soft:rgba(212,242,90,.16);--wait:#FFB547;--run:#93A6FF;--good:#7EE0B5;--me:#262A35;--me-tx:#F3F1EA}
+.t-day{--bg:#EEF0F3;--s1:#FFFFFF;--s2:#E6E9EE;--tx:#101218;--tx2:#454B59;--tx3:#646A7A;--accent:#101218;--on-accent:#D4F25A;--accent-ink:#4A6500;--spark:#8DB600;--accent-soft:rgba(141,182,0,.18);--wait:#965700;--run:#3346C4;--good:#11744F;--me:#101218;--me-tx:#F3F1EA}
+.app{width:390px;height:844px;box-sizing:border-box;background:var(--bg);color:var(--tx);font-family:'Plus Jakarta Sans','PingFang SC','Noto Sans SC','Noto Sans CJK SC',sans-serif;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.top{padding:14px 16px 10px;display:flex;flex-direction:column;gap:12px}
+.id{display:flex;align-items:center;gap:10px}
+.orb{width:12px;height:12px;border-radius:50%;background:var(--spark);box-shadow:0 0 0 5px var(--accent-soft),0 0 18px var(--accent-soft)}
+.name{font-weight:800;font-size:18px}
+.state{font-size:13px;color:var(--tx3)}
+.me-av{margin-left:auto;width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--tx);font:700 15px 'Plus Jakarta Sans','PingFang SC',sans-serif}
+.feed{flex:1;overflow:hidden;padding:4px 16px 16px;display:flex;flex-direction:column;gap:12px}
+.say{font-size:17px;line-height:1.55;margin:0;color:var(--tx)}
+.sub{font-size:14px;line-height:1.5;margin:0;color:var(--tx2)}
+.cap{font-size:12px;font-weight:700;color:var(--tx3)}
+.me{align-self:flex-end;background:var(--me);color:var(--me-tx);border-radius:20px 20px 6px 20px;padding:12px 16px;font-size:16px;line-height:1.5;max-width:80%;margin:0}
+.grp{background:var(--s1);border-radius:22px;padding:16px 18px;display:flex;flex-direction:column;gap:8px}
+.gh{display:flex;align-items:baseline;gap:10px}
+.gn{font-size:28px;font-weight:800;line-height:1}
+.gt{font-size:16px;font-weight:700}
+.line{font-size:14px;line-height:1.5;color:var(--tx2);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fix{height:44px;border:0;background:transparent;padding:0;color:var(--accent-ink);font:600 14px 'Plus Jakarta Sans','PingFang SC',sans-serif;align-self:flex-start}
+</style>
+</head>
+<body>
+<div class="app t-night" data-themed>
+  <div class="top">
+    <div class="id"><span class="orb" aria-hidden="true"></span><span class="name">玄武</span><span class="state">夜里挡掉的</span><button class="me-av" type="button" aria-label="我">北</button></div>
+  </div>
+
+  <div class="feed">
+    <p class="me">看看忽略了哪些</p>
+    <p class="say">这 38 条我分了三类。哪条其实要管，点一下我就补上，下次也会注意。</p>
+
+    <div class="grp">
+      <div class="gh"><span class="gn">24</span><span class="gt">通知</span><span class="sub" style="margin-left: auto;">部署 · CI · 系统</span></div>
+      <p class="line">movo-web dev 部署成功 ×9</p>
+      <p class="line">CI：movo-mobile 构建通过 ×12</p>
+      <p class="line">钉钉审批：下周排班已更新</p>
+    </div>
+
+    <div class="grp">
+      <div class="gh"><span class="gn">11</span><span class="gt">闲聊</span><span class="sub" style="margin-left: auto;">3 个群</span></div>
+      <p class="line">产品群：周五团建去哪儿投票</p>
+      <p class="line">王倩：哈哈哈这个表情包</p>
+      <button class="fix" type="button">这里面有要管的</button>
+    </div>
+
+    <div class="grp">
+      <div class="gh"><span class="gn">3</span><span class="gt">你已经回过</span></div>
+      <p class="line">陈工问接口文档 · 你 23:10 回了链接</p>
+      <p class="line">李姐确认周会改时间 · 你回了「好」</p>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var t = new URLSearchParams(location.search).get('theme');
+  var el = document.querySelector('[data-themed]');
+  if (el && t) { el.classList.remove('t-night', 't-day'); el.classList.add(t === 'day' ? 't-day' : 't-night'); }
+})();
+</script>
+</body>
+</html>
