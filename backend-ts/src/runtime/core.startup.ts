@@ -10,6 +10,7 @@ import { installUnhandledRejectionLogger } from "./unhandledRejection.ts";
 import { reconcileReservedImContextBindings } from "../db/repositories/imContextLifecycle.ts";
 import { EventBus } from "../events/bus.ts";
 import { BackgroundProjectionWorker } from "../events/projectionWorker.ts";
+import { startDailyEventPrune } from "../events/maintenance/pruneSchedule.ts";
 import { createAuthTokenManager } from "../http/auth.ts";
 import { startServer } from "../http/server.ts";
 import { primeProviderStatus } from "../http/system/systemStatus.ts";
@@ -248,6 +249,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", component: "im-receiver-runtime", error: safeError(error) }));
   });
   projectionWorker.start();
+  // 每天凌晨按保留期清理历史日志与孤儿投影，库体积不随使用持续增长（定时器 unref，不阻止退出）。
+  startDailyEventPrune(database);
   releaseUpdateMonitor.start();
   githubIssueSync.start();
   // Work-thread maintenance: follow-ups that arrived while their Work was
