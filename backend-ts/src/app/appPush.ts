@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../db/database.ts";
-import type { EventBus } from "../events/bus.ts";
+import type { AppFeedUpdates } from "./appFeedUpdates.ts";
 import { getInboxDecision, getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
 import { isOnDuty, readUserSchedule } from "../pi/contact/userSchedule.ts";
 import { projectAppFeed } from "./feedProjection.ts";
@@ -33,8 +33,7 @@ function pushText(card: AppCard): string | undefined {
   return card.subject_ref.type === "agent_session" ? `${card.subject_ref.id.split(":")[0]} 跑完了，等你看看` : undefined;
 }
 /** Durable edge detection: edits to an existing decide card do not alert again. */
-export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new Date()) {
-  const page = projectAppFeed(db, now).page;
+export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new Date(), page = projectAppFeed(db, now).page) {
   const cards = page.items.flatMap(item => item.type === "card" ? [item.card] : []);
   const online = appIsOnline(db, now.getTime());
   db.transaction(() => {
@@ -93,20 +92,19 @@ const workers = new WeakMap<RunnerDatabase, FcmClient>();
 export function appPushHealth(db: RunnerDatabase): PushHealth {
   return workers.get(db)?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null };
 }
-export function startAppPush(db: RunnerDatabase, bus: EventBus, file = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE): void {
+export function startAppPush(db: RunnerDatabase, updates: AppFeedUpdates, file = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE): void {
   if (!file || workers.has(db)) return;
   const sender = new FcmClient(file);
   let running = false, stopped = false;
-  const tick = async () => {
+  const tick = async (readPage: AppFeedUpdates["readPage"]) => {
     if (running || stopped) return;
     running = true;
-    try { await flushAppPush(db, sender); } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
+    try { await flushAppPush(db, sender, new Date(), readPage()); } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
     finally { running = false; }
   };
-  const timer = setInterval(() => { void tick(); }, 5000); timer.unref();
-  const unobserve = bus.observe(() => { void tick(); });
+  const unsubscribe = updates.subscribe(tick);
   const close = db.close.bind(db);
-  db.close = () => { stopped = true; clearInterval(timer); unobserve(); workers.delete(db); close(); };
+  db.close = () => { stopped = true; unsubscribe(); workers.delete(db); close(); };
   workers.set(db, sender);
-  void tick();
+  void tick(updates.readPage);
 }

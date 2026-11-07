@@ -1,6 +1,7 @@
 import { createAppPlan } from "../../app/appPlans.ts";
 import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
+import type { AppFeedUpdates } from "../../app/appFeedUpdates.ts";
 import { appRunApprovals, requireAppRun, runIsActive } from "../../app/appRunAccess.ts";
 import { projectRunLog, mergeRunEntries } from "../../app/runTimeline.ts";
 import { noteRunMessages, undoRunNote, type RunMessageRow } from "../../app/appRunNotes.ts";
@@ -21,9 +22,14 @@ import {
   recoverAppRunMessages,
 } from "./appRunService.ts";
 
-export function readAppRun(context: AppContext, id: string): AppRunTimeline {
+export function readAppRun(
+  context: AppContext,
+  id: string,
+  readFeed = () => projectAppFeed(context.database).page,
+): AppRunTimeline {
   const db = context.database;
-  projectAppFeed(db);
+  // 信息流投影会登记手机可访问的 Run。复用投影后仍需逐次检查当前 Run 的访问期限。
+  readFeed();
   const run = requireAppRun(db, id);
   const rows = db.sqlite
     .query<{ id: number; payload: string; created_at: string }, [number, string]>(
@@ -91,7 +97,7 @@ export function readAppRun(context: AppContext, id: string): AppRunTimeline {
     approvals: appRunApprovals(db, run),
   };
 }
-export function registerAppRunRoutes(router: Router, context: AppContext) {
+export function registerAppRunRoutes(router: Router, context: AppContext, updates: AppFeedUpdates) {
   const id = (r: Request) => decodeURIComponent(new URL(r.url).pathname.split("/")[4]!);
   const scope = (r: Request) => {
     projectAppFeed(context.database);
@@ -100,10 +106,7 @@ export function registerAppRunRoutes(router: Router, context: AppContext) {
   router.get("/api/app/runs/:id", (r) =>
     json(readAppRun(context, id(r)), { headers: { "cache-control": "no-store" } }),
   );
-  router.get("/api/app/runs/:id/events", (r) => {
-    scope(r);
-    return runEvents(context, r, id(r));
-  });
+  router.get("/api/app/runs/:id/events", (r) => runEvents(context, r, id(r), updates));
   router.post("/api/app/runs/:id/continue", async (r) => {
     requireAutonomyUser(r);
     const run = scope(r),
@@ -207,29 +210,25 @@ export function registerAppRunRoutes(router: Router, context: AppContext) {
   )
     startAppRunWorker(context);
 }
-function runEvents(context: AppContext, r: Request, id: string): Response {
-  let previous = new Map<string, string>(),
-    previousState = "",
-    busy = false;
-  const subscription = context.bus?.subscribe();
-  let timer: ReturnType<typeof setInterval>;
+function runEvents(context: AppContext, r: Request, id: string, updates: AppFeedUpdates): Response {
+  // 建立 SSE 前完成 Run 范围校验，保留普通 HTTP 错误响应。
+  const initial = readAppRun(context, id, updates.readPage);
+  const previous = new Map<string, string>();
+  let previousState = "";
+  let unsubscribe: (() => void) | undefined;
   const output = createBoundedEventStream({
     signal: r.signal,
-    onClose() {
-      clearInterval(timer);
-      subscription?.close();
-    },
+    onClose: () => unsubscribe?.(),
   });
-  const refresh = () => {
-    if (output.closed || busy) return;
-    busy = true;
+  const refresh = (readTimeline: () => AppRunTimeline, heartbeat = false) => {
+    if (output.closed) return;
     try {
       const token = deviceToken(r);
       if (token && !validDeviceToken(context.database, token)) {
         output.abort();
         return;
       }
-      const timeline = readAppRun(context, id);
+      const timeline = readTimeline();
       for (const entry of timeline.entries) {
         const value = JSON.stringify(entry);
         if (previous.get(entry.id) !== value)
@@ -246,23 +245,18 @@ function runEvents(context: AppContext, r: Request, id: string): Response {
       const value = JSON.stringify(state);
       if (value !== previousState) output.write(`data: ${value}\n\n`);
       previousState = value;
+      if (heartbeat) output.write(": heartbeat\n\n");
     } catch {
       output.abort();
-    } finally {
-      busy = false;
     }
   };
   output.write("retry: 2000\n\n");
-  refresh();
-  timer = setInterval(() => {
-    refresh();
-    output.write(": heartbeat\n\n");
-  }, 2000);
-  if (output.closed) clearInterval(timer);
-  if (subscription)
-    void (async () => {
-      while (!output.closed && (await subscription.next())) refresh();
-    })().catch(() => output.abort());
+  refresh(() => initial);
+  if (!output.closed) {
+    unsubscribe = updates.subscribe((readPage, heartbeat) => {
+      refresh(() => readAppRun(context, id, readPage), heartbeat);
+    }, 2000);
+  }
   return new Response(output.stream, {
     headers: {
       "content-type": "text/event-stream",

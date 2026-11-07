@@ -7,6 +7,7 @@ import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
 import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppStreamEvent } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
+import { createAppFeedUpdates, type AppFeedUpdates } from "../../app/appFeedUpdates.ts";
 import { EventBus } from "../../events/bus.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -30,12 +31,13 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const active = context as AppContext;
   const bus = active.bus ?? new EventBus();
   const runtime = { ...active, bus };
-  registerAppRunRoutes(router,runtime);
+  const updates = createAppFeedUpdates(bus, () => projectAppFeed(active.database, active.now?.()).page);
+  registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
   registerAgentSessionRoutes(router, active.database, bus, active.now);
-  startAppPush(active.database, bus);
-  router.get("/api/app/feed", () => json(projectAppFeed(active.database, active.now?.()).page, { headers: { "cache-control": "no-store" } }));
-  router.get("/api/app/events", request => appEvents(runtime, request));
+  startAppPush(active.database, updates);
+  router.get("/api/app/feed", () => json(updates.readPage(), { headers: { "cache-control": "no-store" } }));
+  router.get("/api/app/events", request => appEvents(runtime, request, updates));
   router.post("/api/app/cards/:id/decision", async request => {
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);
@@ -74,39 +76,33 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   });
 }
 
-function appEvents(context: AppContext & { bus: EventBus }, request: Request): Response {
-  const subscription = context.bus.subscribe();
-  let heartbeat: ReturnType<typeof setInterval> | undefined;
-  let previous = new Map<string, AppFeedItem>(projectAppFeed(context.database, context.now?.()).page.items.map(item => [item.id, item]));
+function appEvents(context: AppContext, request: Request, updates: AppFeedUpdates): Response {
+  let unsubscribe: (() => void) | undefined;
+  let previous: Map<string, AppFeedItem> | undefined;
   let status = "";
-  const output = createBoundedEventStream({ signal: request.signal, onClose() {
-    if (heartbeat) clearInterval(heartbeat);
-    subscription.close();
-  } });
+  const output = createBoundedEventStream({ signal: request.signal, onClose: () => unsubscribe?.() });
   const write = (event: AppStreamEvent) => output.write(`data: ${JSON.stringify(event)}\n\n`);
-  const refresh = () => {
+  const refresh = (readPage: AppFeedUpdates["readPage"], heartbeat = false) => {
     if (output.closed) return;
     try {
       const token = deviceToken(request);
       if (token && !validDeviceToken(context.database, token)) { output.abort(); return; }
       markAppPresence(context.database, request, true);
-      const page = projectAppFeed(context.database, context.now?.()).page;
+      const page = readPage();
       const current = new Map(page.items.map(item => [item.id, item]));
-      for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });
-      for (const item of page.items) if (JSON.stringify(item) !== JSON.stringify(previous.get(item.id))) write({ type: "feed.upsert", item });
+      if (previous) {
+        for (const id of previous.keys()) if (!current.has(id)) write({ type: "feed.remove", id });
+        for (const item of page.items) if (JSON.stringify(item) !== JSON.stringify(previous.get(item.id))) write({ type: "feed.upsert", item });
+      }
       const next = JSON.stringify(page.status);
       if (next !== status) write({ type: "status", status: page.status });
       previous = current; status = next;
+      if (heartbeat) output.write(": heartbeat\n\n");
     } catch { output.abort(); }
   };
   output.write("retry: 2000\n\n: connected\n\n");
-  refresh();
-  if (!output.closed) {
-    heartbeat = setInterval(() => { refresh(); output.write(": heartbeat\n\n"); }, 5000);
-    void (async () => {
-      while (!output.closed && await subscription.next()) refresh();
-    })().catch(() => output.abort());
-  }
+  refresh(updates.readPage);
+  if (!output.closed) unsubscribe = updates.subscribe(refresh);
   return new Response(output.stream, { headers: {
     "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", "x-accel-buffering": "no"
   } });

@@ -1,6 +1,6 @@
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { createInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { checkAppContract } from "../../app/appContract.ts";
@@ -10,6 +10,7 @@ import { listPiActions } from "../../db/repositories/pi/actions.ts";
 import { decideAppCard } from "./appDecisions.ts";
 import { createRouter } from "../router.ts";
 import { registerAppRoutes } from "./appApi.ts";
+import { createDeviceToken } from "./deviceTokens.ts";
 
 const setup = autonomyFixture("xuanwu-app-flow-");
 
@@ -80,6 +81,50 @@ test("SSE delivers contract-shaped changes and closes on cancellation", async ()
     expect(checkAppContract("app.stream_event.v1", JSON.parse(line.slice(6)))).toEqual([]);
   }
   abort.abort(); await reader.cancel();
+});
+
+test("a burst of Run logs shares one fresh feed between push and authorized SSE clients", async () => {
+  const originalFile = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE;
+  let f: Awaited<ReturnType<typeof setup>>;
+  try {
+    process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE = "/nonexistent/test-fcm.json";
+    f = await setup();
+  } finally {
+    if (originalFile === undefined) delete process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE;
+    else process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE = originalFile;
+  }
+  const abort = new AbortController();
+  const projections = spyOn(await import("../../app/feedProjection.ts"), "projectAppFeed");
+  async function connect() {
+    const device = createDeviceToken(f.db, "test");
+    const response = await f.router.handle(new Request("http://localhost/api/app/events", {
+      headers: { authorization: `Bearer ${device.token}` }, signal: abort.signal
+    }));
+    const reader = response.body!.getReader();
+    await reader.read(); // 连接帧
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain('"status"');
+    return { reader, id: device.device.id };
+  }
+  try {
+    const phone = await connect(), revoked = await connect();
+    projections.mockClear();
+    for (let i = 0; i < 24; i++) {
+      f.bus.publish({ type: "issue.log", issueId: 1028 });
+      await Promise.resolve();
+    }
+    expect(projections).toHaveBeenCalledTimes(0);
+    f.db.sqlite.run("update app_devices set revoked_at=? where id=?", [new Date().toISOString(), revoked.id]);
+    const proposal = f.inboxProposal();
+    const frame = new TextDecoder().decode((await phone.reader.read()).value);
+    expect(frame).toContain('"feed.upsert"');
+    expect(frame).toContain(proposal.id);
+    expect((await revoked.reader.read()).done).toBe(true);
+    expect(f.db.sqlite.query("select kind from app_push_cards where id=?").get(`proposal:${proposal.id}`)).toEqual({ kind: "decide" });
+    expect(projections).toHaveBeenCalledTimes(1);
+  } finally {
+    abort.abort();
+    projections.mockRestore();
+  }
 });
 
 test("messages use the shared supervisor conversation and become feed messages", async () => {
