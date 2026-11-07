@@ -87,6 +87,8 @@ export function scanMemoryImportCandidates(
   const scannedAt = (options.now ?? new Date()).toISOString();
   db.transaction(() => {
     const seen = new Set<string>();
+    // 本次扫描实际见到的行。按 id 判断，不能按 scanned_at：两次扫描落在同一毫秒时时间戳相同，消失的候选会删不掉。
+    const touched: number[] = [];
     for (const source of sources) {
       for (const item of source.items) {
         const hash = memoryImportContentHash(item.content);
@@ -99,6 +101,7 @@ export function scanMemoryImportCandidates(
         if (existing) {
           db.sqlite.run("update pi_memory_import_candidates set scanned_at=?, suggested_kind=?, project_hint=? where id=?",
             [scannedAt, item.kind, item.project, existing.id]);
+          touched.push(existing.id);
           continue;
         }
         const decided = db.sqlite.query<{ status: string; memory_id: string }, [string, string]>(
@@ -112,10 +115,12 @@ export function scanMemoryImportCandidates(
           values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [source.origin, item.file, item.section, hash, item.content, item.kind, item.project, status, blockReason,
           decided?.memory_id ?? "", scannedAt]);
+        touched.push(Number(db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get()!.id));
       }
     }
     // 源里已经没有的待筛选 / 拦下行删掉；用户的决定（imported / ignored）不删。
-    db.sqlite.run("delete from pi_memory_import_candidates where status in ('new','blocked') and scanned_at<>?", [scannedAt]);
+    db.sqlite.run(`delete from pi_memory_import_candidates where status in ('new','blocked')
+      and id not in (select value from json_each(?))`, [JSON.stringify(touched)]);
   }).immediate();
   return {
     sources: sources.map(({ items, ...source }) => ({ ...source, items: items.length })),

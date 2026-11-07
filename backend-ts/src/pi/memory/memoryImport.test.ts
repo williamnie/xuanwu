@@ -32,6 +32,15 @@ describe("memory import candidates", () => {
     return { db, home, codex, claude, writeSummary };
   }
 
+  test("two scans in the same millisecond still drop the candidate that vanished from the source", async () => {
+    const { db, home, writeSummary } = await setup();
+    const now = new Date("2026-11-07T12:00:00.000Z");
+    await writeSummary(["回答先给结论", "旧的一条"]);
+    expect(scanMemoryImportCandidates(db, { home, now }).candidates.map((item) => item.content)).toEqual(["回答先给结论", "旧的一条"]);
+    await writeSummary(["回答先给结论"]);
+    expect(scanMemoryImportCandidates(db, { home, now }).candidates.map((item) => item.content)).toEqual(["回答先给结论"]);
+  });
+
   test("scan lists new candidates; source update adds a new candidate and drops the vanished one", async () => {
     const { db, home, writeSummary } = await setup();
     await writeSummary(["回答先给结论", "旧的一条"]);
