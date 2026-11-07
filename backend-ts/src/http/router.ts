@@ -15,13 +15,20 @@ export type Router = {
   put(path: string, handler: Handler): void;
 };
 
+const ROUTE_TABLES = new WeakMap<Router, Route[]>();
+
+/** 只读的路由清单，供诊断脚本枚举接口；不参与请求分发。 */
+export function routeTable(router: Router): ReadonlyArray<{ method: HttpMethod; path: string }> {
+  return (ROUTE_TABLES.get(router) ?? []).map(({ method, path }) => ({ method, path }));
+}
+
 export function createRouter(): Router {
   const routes: Route[] = [];
   const add = (method: HttpMethod, path: string, handler: Handler) => {
     routes.push({ method, path: normalizePath(path), handler });
   };
 
-  return {
+  const router: Router = {
     delete: (path, handler) => add("DELETE", path, handler),
     get: (path, handler) => add("GET", path, handler),
     patch: (path, handler) => add("PATCH", path, handler),
@@ -29,6 +36,8 @@ export function createRouter(): Router {
     put: (path, handler) => add("PUT", path, handler),
     handle: (request) => dispatch(routes, request)
   };
+  ROUTE_TABLES.set(router, routes);
+  return router;
 }
 
 async function dispatch(routes: Route[], request: Request): Promise<Response> {

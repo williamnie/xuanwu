@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HttpError, json, parseJsonBody } from "./errors.ts";
-import { createRouter } from "./router.ts";
+import { createRouter, routeTable } from "./router.ts";
 
 async function readJson(response: Response): Promise<Record<string, unknown>> {
   return await response.json() as Record<string, unknown>;
@@ -94,4 +94,11 @@ describe("Bun HTTP router", () => {
     expect(response.headers.get("retry-after")).toBe("1");
     expect(await response.json()).toEqual({ message: "database temporarily busy" });
   });
+});
+
+test("routeTable lists registered routes without exposing handlers", () => {
+  const router = createRouter();
+  router.get("/api/a/:id", () => new Response("a"));
+  router.post("/api/b", () => new Response("b"));
+  expect(routeTable(router)).toEqual([{ method: "GET", path: "/api/a/:id" }, { method: "POST", path: "/api/b" }]);
 });
