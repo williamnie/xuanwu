@@ -31,12 +31,22 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   const active = context as AppContext;
   const bus = active.bus ?? new EventBus();
   const runtime = { ...active, bus };
-  const updates = createAppFeedUpdates(bus, () => projectAppFeed(active.database, active.now?.()).page);
+  let lastTimings: Array<[string, number]> = [];
+  const updates = createAppFeedUpdates(bus, () => {
+    const projected = projectAppFeed(active.database, active.now?.());
+    lastTimings = projected.timings;
+    return projected.page;
+  });
   registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
   registerAgentSessionRoutes(router, active.database, bus, active.now);
   startAppPush(active.database, updates);
-  router.get("/api/app/feed", () => json(updates.readFreshPage(), { headers: { "cache-control": "no-store" } }));
+  router.get("/api/app/feed", () => {
+    const page = updates.readFreshPage();
+    // 投影分段耗时，便于在线上定位慢在哪一段（只含段名和毫秒数）。
+    const timing = lastTimings.map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`).join(", ");
+    return json(page, { headers: { "cache-control": "no-store", "server-timing": timing } });
+  });
   router.get("/api/app/events", request => appEvents(runtime, request, updates));
   router.post("/api/app/cards/:id/decision", async request => {
     requireAutonomyUser(request);

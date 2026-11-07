@@ -16,7 +16,7 @@ import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 
 export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
-export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget> };
+export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
 const secondary: AppCard["secondary"] = [
@@ -25,6 +25,10 @@ const secondary: AppCard["secondary"] = [
 
 /** Reuses desktop read authorities; only presentation and stable card identity live here. */
 export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedFeed {
+  // 分段耗时，经 Server-Timing 响应头暴露，用于线上排查。
+  const timings: Array<[string, number]> = [];
+  let lastMark = performance.now();
+  const mark = (name: string) => { const at = performance.now(); timings.push([name, at - lastMark]); lastMark = at; };
   const cards = new Map<string, AppCard>();
   const targets = new Map<string, CardTarget>();
   const originByWork = new Map<string, string>();
@@ -53,6 +57,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     cards.set(card.id, card); targets.set(card.id, target);
   };
   const seen = new Set<string>();
+  mark("approved_origins");
   for (const row of readInboxPersonalItems(db, now)) {
     const item = row.inbox;
     if (item?.kind === "engineering") {
@@ -95,6 +100,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       updated_at: proposal?.updated_at ?? todo!.updated_at
     }, { kind: proposal ? "proposal" : "todo", id: proposal?.id ?? String(todoId) });
   }
+  mark("personal_items");
   for (const proposal of listActionProposals(db, { status: "proposed" })) {
     if (seen.has(proposal.id)) continue;
     const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
@@ -110,6 +116,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       updated_at: proposal.updated_at
     }, { kind: "proposal", id: proposal.id });
   }
+  mark("proposals");
   for (const row of readInboxAttention(db, now)) {
     if (!row.attention || !row.attention_id) continue;
     const item = row.attention;
@@ -125,6 +132,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       updated_at: str(item.updated_at)
     }, { kind: "attention", id: row.attention_id });
   }
+  mark("attention");
   const readers = commandCenterSectionReaders(db);
   const input = { limit: 100, now };
   for (const raw of readers.active_work(input).items ?? []) {
@@ -142,6 +150,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       run_ref: str(run.id) ? { run_id: str(run.id), agent: str(run.provider) || "agent" } : undefined, updated_at: str(run.updated_at) || str(item.updated_at)
     }, { kind: "work", id: str(item.id) });
   }
+  mark("active_work");
   for (const raw of readers.recent_deliveries(input).items ?? []) {
     const item = object(raw), issue = object(item.issue);
     const id = workCardId(str(item.work_id));
@@ -153,6 +162,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
   }
+  mark("recent_deliveries");
   for (const row of commandCenterInboxReaders(db, () => []).human_review()) {
     const review = row.request;
     if (!review || !row.work_id) continue;
@@ -169,9 +179,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }, { kind: "review", id: review.id, issueId: review.issue_id, revision: review.revision, reviewKind: review.kind });
   }
   // Coding agents blocked on a permission prompt (ADR 2.10): every live run, not only runs opened on the phone.
+  mark("human_review");
   for (const { approval, card } of pendingProviderApprovals(db)) add(card, { kind: "approval", id: approval.approval_id });
   // Desktop claude / codex sessions whose finished turn nobody answered (ADR 2.11).
+  mark("approvals");
   for (const { key, card } of unseenAgentSessionCards(db, now)) add(card, { kind: "agent_session", id: key });
+  mark("agent_sessions");
   const items: AppFeedItem[] = [...cards.values()].map(card => ({ type: "card", id: card.id, at: card.updated_at, card }));
   for (const brief of listBriefs(db, 20)) {
     if (brief.body) items.push({ type: "message", id: `brief:${brief.id}`, role: "xuanwu", text: brief.body, at: brief.created_at });
@@ -181,9 +194,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   ).all()) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
     ...(message.id.startsWith("run-note:") ? {links:[{label:"撤销",href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
+  mark("messages");
   return { page: { contract: "app.v1", items, status: {
     waiting: [...cards.values()].filter(card => card.kind === "decide").length,
     running: [...cards.values()].filter(card => card.kind === "running").length,
     state_text: "已连接"
-  } }, targets };
+  } }, targets, timings };
 }
