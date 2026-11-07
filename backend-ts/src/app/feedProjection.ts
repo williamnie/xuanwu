@@ -23,6 +23,9 @@ const secondary: AppCard["secondary"] = [
   { label: "改一下", decision: "request_changes" }, { label: "不用", decision: "reject" }, { label: "稍后", decision: "snooze" }
 ];
 
+/** 已交付卡在手机信息流里保留的天数。 */
+export const DELIVERED_CARD_DAYS = 3;
+
 /** Reuses desktop read authorities; only presentation and stable card identity live here. */
 export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedFeed {
   // 分段耗时，经 Server-Timing 响应头暴露，用于线上排查。
@@ -158,7 +161,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     }, { kind: "work", id: str(item.id) });
   }
   mark("active_work");
-  const deliveries = (readers.recent_deliveries(input).items ?? []).map(object);
+  // 交付卡只是告知，不需要处理：只放最近几天的，更早的在网页任务列表里看，不在手机首页堆积。
+  const deliveredSince = now.getTime() - DELIVERED_CARD_DAYS * 86_400_000;
+  const deliveries = (readers.recent_deliveries(input).items ?? []).map(object)
+    .filter(item => Date.parse(str(item.updated_at)) >= deliveredSince);
   // 一次批量取各 Work 的最新 Run，不再每条交付查一次（接口单次最多 100 个 Work）。
   const latestByWork = new Map<string, { id: string; provider: string }>();
   const deliveryWorkIDs = [...new Set(deliveries.map(item => str(item.work_id)).filter(Boolean))];

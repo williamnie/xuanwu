@@ -12,6 +12,7 @@ import type { HandoffRecord } from "../../domain/handoff/contracts.ts";
 import { EventBus } from "../../events/bus.ts";
 import { recordHandoffDelivery } from "../../notifications/handoffNotifier.ts";
 import { createDefaultRouter } from "../server.ts";
+import { DELIVERED_CARD_DAYS, projectAppFeed } from "../../app/feedProjection.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();
@@ -148,6 +149,11 @@ describe("Handoff HTTP API and delivery notification", () => {
     expect(liveEvents).toEqual([
       expect.objectContaining({ payload: notifications[0]!.payload, type: "handoff.notification" })
     ]);
+    // 手机信息流只放最近几天的交付卡：当天能看到，超过 DELIVERED_CARD_DAYS 后不再出现。
+    const deliveredCards = (at: string) => projectAppFeed(db, new Date(at)).page.items
+      .filter((item) => item.type === "card" && item.card.subject_ref.id === handoff.id);
+    expect(deliveredCards(NOW)).toHaveLength(1);
+    expect(deliveredCards(new Date(Date.parse(NOW) + (DELIVERED_CARD_DAYS + 1) * 86_400_000).toISOString())).toHaveLength(0);
     stop();
   });
 
