@@ -1,3 +1,4 @@
+import { replaceSessionHookDevice } from "../../app/sessionHookDevices.ts";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ADDR } from "../../config/paths.ts";
@@ -67,11 +68,13 @@ export function registerSessionHooksRoutes(router: Router, context: Context) {
         }
         if (remote && !listRemoteNodes(db).some(it => it.id === id)) throw new HttpError(409, "节点已移除");
         const keepId = issuedId || active!.id;
-        if (!db.sqlite.query("select 1 from app_devices where id=? and revoked_at=''").get(keepId)) {
-          throw new HttpError(409, "上报令牌已吊销，请重新安装 hooks");
-        }
-        revokeNodeHookTokens(db, id, keepId);
-        if (active && !active.id.startsWith("session-hook:") && active.id !== keepId) db.sqlite.run("update app_devices set revoked_at=? where id=? and scope='agent_report'", [new Date().toISOString(), active.id]);
+        db.transaction(() => {
+          if (!db.sqlite.query("select 1 from app_devices where id=? and scope='agent_report' and revoked_at=''").get(keepId)) {
+            throw new HttpError(409, "上报令牌已吊销，请重新安装 hooks");
+          }
+          revokeNodeHookTokens(db, id, keepId);
+          if (active && active.id !== keepId) replaceSessionHookDevice(db, active.id, keepId);
+        }).immediate();
         return noStore({ installed: true, agents: after.agents });
       } catch (error) {
         if (issuedId) db.sqlite.run("update app_devices set revoked_at=? where id=? and revoked_at=''", [new Date().toISOString(), issuedId]);

@@ -1,3 +1,4 @@
+import { resolveSessionHookDevice } from "./sessionHookDevices.ts";
 import { homedir } from "node:os";
 import { readLocalSettingsFile, localSettingsPath } from "../config/localSettings.ts";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { HttpError } from "../http/errors.ts";
 import { NativeSessionContinuationExecutor, resolveContinuationPath } from "./sessionContinuationExecutor.ts";
 import { applyContinuationUpdate, continuationRow, publicContinuation, terminalContinuation, type ContinuationRow } from "./sessionContinuationStore.ts";
-import { SESSION_CONTINUATION_VERSION, sessionOwner, isContinuationUpdate, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
+import { SESSION_CONTINUATION_VERSION, isContinuationUpdate, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 
 type ExternalSessionRow = SessionTarget & { id: string; device_id: string; last_prompt_at: string; last_turn_at: string };
 export type ContinuationContext = {
@@ -40,7 +41,7 @@ export class SessionContinuations {
       const value = event as { type?: string; update?: ContinuationUpdate };
       if (value?.type !== "session.continuation" || !isContinuationUpdate(value.update)) return;
       const row = continuationRow(context.database, value.update.message_id);
-      if (row && sessionOwner(row.device_id) === nodeId) this.update(value.update);
+      if (row && resolveSessionHookDevice(context.database, row.device_id).owner === nodeId) this.update(value.update);
     });
   }
 
@@ -48,7 +49,7 @@ export class SessionContinuations {
     const target = this.target(key);
     if (!target) return { can_reply: false, reason: "会话不存在" };
     const owner = this.owner(target);
-    if (!owner) return { can_reply: false, reason: "重新安装本机 hooks 后可续聊" };
+    if (!owner) return { can_reply: false, reason: resolveSessionHookDevice(this.context.database, target.device_id).reason };
     const pending = this.context.database.sqlite.query("select 1 from external_agent_messages where session_key=? and status not in ('completed','failed') limit 1").get(key);
     if (pending) return { can_reply: false, reason: "上一条消息仍在处理" };
     return this.inspect(target, owner);
@@ -63,7 +64,7 @@ export class SessionContinuations {
     for (const row of rows) {
       // Admission may still be waiting for the current Claude Stop; no write happened yet.
       if (this.operations.has(row.id) && row.status === "sending") continue;
-      const owner = sessionOwner(row.device_id);
+      const owner = resolveSessionHookDevice(this.context.database, row.device_id).owner;
       try {
         const update = owner === "local" ? await this.local.status?.(row.id) : owner && this.context.nodeHub?.isOnline(owner)
           ? (await this.context.nodeHub.request(owner, "sessions.status", { version: SESSION_CONTINUATION_VERSION, message_id: row.id }, 3000) as { update?: ContinuationUpdate }).update : null;
@@ -84,7 +85,7 @@ export class SessionContinuations {
     if (!target) throw new HttpError(404, "会话不存在");
     if (target.agent === "claude" && (text.trim().startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(text))) throw new HttpError(400, "只接受普通文字，请到电脑终端使用斜杠命令");
     const owner = this.owner(target);
-    if (!owner) throw new HttpError(409, "重新安装本机 hooks 后可续聊");
+    if (!owner) throw new HttpError(409, resolveSessionHookDevice(db, target.device_id).reason);
     const capability = await this.capability(key);
     if (!capability.can_reply) throw new HttpError(409, capability.reason ?? "暂时无法续聊");
     const id = crypto.randomUUID();
@@ -107,11 +108,13 @@ export class SessionContinuations {
   }
 
   private target(key: string) {
-    return this.context.database.sqlite.query<ExternalSessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
+    const target = this.context.database.sqlite.query<ExternalSessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
+    if (!target) return target;
+    const resolved = resolveSessionHookDevice(this.context.database, target.device_id);
+    return { ...target, device_id: resolved.deviceId };
   }
   private owner(target: ExternalSessionRow) {
-    const device = this.context.database.sqlite.query<{ scope: string; revoked_at: string }, [string]>("select scope,revoked_at from app_devices where id=?").get(target.device_id);
-    return device?.scope === "agent_report" && !device.revoked_at ? sessionOwner(target.device_id) : null;
+    return resolveSessionHookDevice(this.context.database, target.device_id).owner;
   }
   private async inspect(target: SessionTarget, owner: string): Promise<ContinuationCapability> {
     if (owner === "local") return this.local.inspect(target);

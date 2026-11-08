@@ -167,7 +167,8 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **会话页**（沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部为下述 P2 输入区，并保留可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
 - **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。
 - **续聊归属**：以最近一次 report 的 `device_id` 为准，只接受已激活 `agent_report` 令牌的 `session-hook:<local|nodeId>:…` 前缀。
-  无前缀的历史手动令牌不默认算本机，返回「重新安装本机 hooks 后可续聊」；桌面重新安装会换发有归属的令牌并吊销旧令牌。
+  无前缀的历史手动令牌不默认算本机。未知或未吊销的旧凭据提示「重新安装本机 hooks 后可续聊」；已吊销且没有有效替换关系时提示「这个会话来自已失效的上报凭据，等它在电脑上再跑一轮后可续聊」。
+  本机/节点安装确认成功后，只对本次实际换掉的旧随机上报令牌，在同一事务中记录 app_devices.replaced_by、吊销旧令牌、回填该令牌的历史会话及未终结消息；不按机器名或时间猜其它令牌。解析最多跟随一跳，源/目标均须 scope=agent_report、目标未吊销且有合法归属前缀；替换关系不恢复旧 token 的鉴权能力。migration 119 仅加空字段，不推断已发生的换发，旧会话下一轮用新 token 上报后恢复归属。
   hook 令牌仍只能上报，发话必须使用已配对 App scope；手机不能提供 cwd、agent 参数或 RPC 地址。
 - **续聊合同**：`POST /api/app/agent-sessions/:id/messages {text, client_message_id}`（普通文字最多 4000 字符）；
   `(session_key,client_message_id)` 幂等，返回 message_id、状态及时间。详情新增可选 `continuation: {can_reply,reason?,delivery?:live|resume}`、

@@ -1,3 +1,4 @@
+import { sessionHookReplacementsMigration } from "./119_session_hook_replacements.ts";
 import { sessionContinuationsMigration } from "./118_session_continuations.ts";
 import { appPushOfflineGraceMigration } from "./117_app_push_offline_grace.ts";
 import { projectionPayloadRefIndexMigration } from "./116_projection_payload_ref_index.ts";
@@ -240,4 +241,5 @@ export const migrations = [
   projectionPayloadRefIndexMigration,
   appPushOfflineGraceMigration,
   sessionContinuationsMigration,
+  sessionHookReplacementsMigration,
 ];
