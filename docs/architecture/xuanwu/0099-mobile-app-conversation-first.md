@@ -133,9 +133,9 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **推送**：App 不在前台时按 2.5 推送「有 N 件等你」，同一个 run 的多次请求合并成一条；作息与免打扰照常生效，不当作紧急。
 - **只看活着的 run**：run 已结束或中断时，遗留的未决请求不再出卡。
 
-### 2.11 桌面上直接开的 claude / codex 会话：跑完提醒 + 只读查看（2026-11-06 定）
+### 2.11 桌面上的 claude / codex 会话：提醒、查看与继续对话
 
-用户日常也会在终端里直接用 claude、codex，这些会话不经过玄武。它们跑完一轮只有桌面通知，人不在电脑前就错过了，agent 一直空等。第一版只做两件事：**没看到时推到手机**、**点进去能看这段会话**。不能从手机继续对话，也不能在手机上替这些会话批权限（第 9 节第 4 条）。
+用户日常也会在终端里直接用 claude、codex，这些会话不经过玄武。它们跑完一轮只有桌面通知，人不在电脑前就错过了，agent 一直空等。已有提醒与查看功能。2026-11-07 用户批准继续对话，Codex、Claude 和远程节点都覆盖；分 P1（后端与节点）、P2（App 输入框）、P3（已有网页外部会话入口）交付。外部会话保留原生身份，不派生新 Run。
 
 - **来源是本机 hook，不是 hub 去读文件**：会话的 transcript 在开发机上，hub 在 Mac mini 上读不到。由开发机上的 hook 把要看的内容整理好发给 hub：
   - claude：`Stop`（一轮结束，载荷含 `session_id`、`transcript_path`、`cwd`、`last_assistant_message`）、`UserPromptSubmit`（用户在桌面上接着说了，说明看到了）、`SessionEnd`（会话关掉）。
@@ -164,8 +164,32 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
   App 在线时暂停，离线宽限 60 秒后补推，已看或已消失的卡片不补推。data 仍只有卡片 id/count。
   用户选定的标题例外：notification.title 为「<agent> · <项目>」（无项目只显示 agent），body 为卡片同一标题加
   「— 跑完了 / — 在问你」；只取用户 prompt 的脱敏首行、最多约 40 字，同组 60 秒合并时使用最新一张卡的标题。
-- **只读会话页**（不另画设计稿，沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部不放输入框，只有一行「回到电脑上继续」和可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
+- **会话页**（沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部为下述 P2 输入区，并保留可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
 - **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。
+- **续聊归属**：以最近一次 report 的 `device_id` 为准，只接受已激活 `agent_report` 令牌的 `session-hook:<local|nodeId>:…` 前缀。
+  无前缀的历史手动令牌不默认算本机，返回「重新安装本机 hooks 后可续聊」；桌面重新安装会换发有归属的令牌并吊销旧令牌。
+  hook 令牌仍只能上报，发话必须使用已配对 App scope；手机不能提供 cwd、agent 参数或 RPC 地址。
+- **续聊合同**：`POST /api/app/agent-sessions/:id/messages {text, client_message_id}`（普通文字最多 4000 字符）；
+  `(session_key,client_message_id)` 幂等，返回 message_id、状态及时间。详情新增可选 `continuation: {can_reply,reason?,delivery?:live|resume}`、
+  最近 messages，以及轮次的 message_id。不可用原因包括归属不明、机器离线、agent 未就绪、需升级节点；旧 App 忽略新增字段。
+- **本机与远程共用执行器**：本机默认允许服务用户 HOME 子树与本机项目目录（仍必须在 HOME 内），拒绝根目录及 HOME 外的路径；可通过 runner-settings.local.json 的 runner.sessionContinuationRoots 显式列表收窄，空列表拒绝所有目录。节点仍只允许自身 allowedRoots，目录不符明确提示配置 allowed roots。均做 realpath 校验及原生会话 ID/cwd 二次核对。
+  远程经现有 NodeHub 连接发送 `sessions.inspect/send/status`（版本 1），版本不符或旧节点缺方法时明确提示升级，不回退到中心执行。
+- **Codex**：复用网页 `sendSessionMessage → thread/resume → turn/start` 与现有 app-server adapter；不使用 CLI queue，不启动 headless exec。
+  未传 model/sandbox/approval 等覆盖项，沿用原生会话策略。读取本机 rollout 首部核对 ID/cwd，并读取有界尾部的 task_started/task_complete/turn_aborted；
+  存在未结束任务、文件仍在变化或最近 2 秒刚写入时接收为 sending，reason「电脑上正在运行，结束后自动发送」，与 Claude 一样等空闲后再输入；检查间隔 3/6/12 秒后上限 15 秒，最多等 10 分钟，超时说明未发送的真实原因。原生身份/目录无法核验时拒绝，不盲目 steer 另一 app-server 的 turn。
+  **残余风险**：桌面 Codex App 打开同一空闲 thread 时，手机续聊写入 rollout 不会自动刷新桌面内存态；需在桌面重新打开会话。App 会话页给可关闭的一次性提示。
+- **Claude herdr**：核验本机原生历史，搜索用户的默认/命名 herdr session 的 agent_session ID，活 pane 就向其输入；忙碌时先等已有 hook Stop 与 herdr idle。
+  没有活 pane 才在玄武专用 session 中按原 cwd `claude --resume <id>`，不用用户 session 创建新 pane，避免打乱用户布局；失败不改开新会话。
+  已有原生权限设置继续生效，不传 bypass/acceptEdits/danger 选项；恢复 pane 复用临时 PreToolUse gate，额外要求逐次副作用审批。
+  每台机器同一 `(agent,session_id)` 互斥；等待检查同样从 3 秒指数退避至 15 秒，最多 10 分钟。写入前失败显示归属、目录、未就绪或超时原因；只有可能已输入后的未知结果才用未确认送达文案。herdr 未就绪时明确不可用，不回退 `-p`。
+- **回流与状态**：选择由执行器直接写入绑定 message_id 的轮次。已有受管 app-server/herdr 的 managed 标记保持，避免额外全局 hook 重复；
+  用户活 pane 的普通 prompt/Stop hook 仍会上报，按同一消息、原生 turn ID 和绑定轮次归并，不重复插入。
+  本机 hook 另写无正文的 Stop 证据，用户 pane 的完成需新 Stop 与 idle 同时成立。
+  状态为发送中、已送达、运行中、完成、失败、待电脑授权；队列/RPC ACK 不算完成，节点事件及状态查询补齐断连窗口。
+  Hub 和目标机均在输入前登记消息；重启后不能确定的在途写入显示结果未知，禁止重发。上报与存储继续脱敏，完整回复不上推送。
+- **审批与 App**：原生/provider 审批仍用既有回调；外部会话尚未绑定活着的 Run，P1 不把它伪装成 2.10 的 Run 权限卡，状态显示「待电脑授权」，去电脑/已有网页审批处理。
+  P2 会话页底部复用 run 水蓝 composer/端上语音，按 can_reply 与本地在途状态启用，显示不可用原因并保留复制命令。草稿在 App 本次运行中跨页面保留，断开/更换配对清空；不额外落盘。发送即乐观显示，按 client_message_id/message_id 与原生轮次合并，展示发送中/已送达/运行中/等电脑空闲/待电脑授权/完成/失败及原因；传输失败的重试复用同一 client_message_id，POST 30 秒未返回可手动重试，轮询已确认的状态不被迟到的 HTTP 错误覆盖；后端已确认失败时可重新编辑为新的消息。回复沿用前台轮询与 Markdown；提问卡的回复入口进入会话页并聚焦输入框。
+
 
 ### 2.9 App 不做的
 
@@ -308,7 +332,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 1. ~~群聊里 @ 用户的消息是否绕过打扰额度~~ 已定（2026-11-06）：绕过，见 2.5。
 2. ~~交付卡在手机上能否直接"合并 / 部署"~~ 已定（2026-11-06）：**派给 coding agent 做**。交付卡上"接受"只写验收结论；玄武随后提议"让 codex 合并并部署到 dev？"，生成一张新的计划卡（`decide`，`risk: high`），用户点"开始"后由 codex 在自己的工作区里执行。玄武和 hub 不新增 GitHub 合并或部署权限；这类计划卡不能被放权规则调成 `auto`。
 3. GitHub 的定位（另立 ADR）：GitHub 的 issue、评论、review 请求改为来源插件产出的消息，走分拣 → 计划卡 → 派活，而不是写死在核心里的同步流程。本 ADR 不依赖现有 GitHub 集成。
-4. 桌面直接开的 claude / codex 会话（2.11）能否从手机继续对话、在手机上批权限：第一版不做，之后再讨论。
+4. 外部 claude / codex 会话续聊按 2.11 分阶段交付；外部会话的手机权限卡需补齐 continuation 与审批关联，P1 先提示到电脑授权。
 
 ## 10. 实现记录
 

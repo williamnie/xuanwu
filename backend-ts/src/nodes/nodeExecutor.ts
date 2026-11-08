@@ -1,3 +1,5 @@
+import { NativeSessionContinuationExecutor } from "../app/sessionContinuationExecutor.ts";
+import { SESSION_CONTINUATION_VERSION, type ContinuationInput, type SessionTarget } from "../app/sessionContinuationTypes.ts";
 import { NODE_PROVIDER_READ_METHODS, NODE_PROVIDER_SESSION_METHODS, type NodeProviderInfo } from "../db/repositories/nodes.ts";
 import {
   isProviderInterruptedError,
@@ -32,7 +34,27 @@ export function nodeExecutionHandlers(
 ): Record<string, NodeCommandHandler> {
   const workDir = options.workDir ?? join(tmpdir(), "xuanwu-node");
   const activeRuns = new Set<string>();
+  let continuations: NativeSessionContinuationExecutor | undefined;
+  const continuation = (agent: Parameters<NodeCommandHandler>[1]) => continuations ??= new NativeSessionContinuationExecutor({ providers, stateDir: join(workDir, "session-continuations"), pathFailureReason: "该目录不在节点允许范围，可在节点配置 allowed roots", resolveAllowedPath: path => agent.resolveAllowedPath(path) });
+  const version = (params: unknown) => {
+    if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error("需升级节点后才能续聊");
+  };
   return {
+    "sessions.status": async (params, agent) => {
+      version(params);
+      return { version: SESSION_CONTINUATION_VERSION, update: await continuation(agent).status((params as { message_id: string }).message_id) };
+    },
+    "sessions.inspect": async (params, agent) => {
+      version(params);
+      const { target } = params as { target: SessionTarget };
+      return { version: SESSION_CONTINUATION_VERSION, capability: await continuation(agent).inspect(target) };
+    },
+    "sessions.send": async (params, agent) => {
+      version(params);
+      const { input } = params as { input: ContinuationInput };
+      const update = await continuation(agent).send(input, update => agent.emitAppEvent({ type: "session.continuation", update }));
+      return { version: SESSION_CONTINUATION_VERSION, update };
+    },
     "run.start": async (params, agent) => {
       const { images, input, mode, providerId, runRef, session, skillPackages } = parseRunStart(params);
       // 中心可能因超时重发同一指令；运行已在进行时直接确认，不重复启动。

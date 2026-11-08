@@ -50,7 +50,7 @@ export async function updateRunnerSettings(
   await updateLocalSettingsFile(path, (settings) => ({
     ...settings,
     providers: { ...settings.providers, codex: localCodexSettings(next.codexServer) },
-    runner: { maxParallelProjects: next.maxParallelProjects }
+    runner: { ...settings.runner, maxParallelProjects: next.maxParallelProjects }
   }));
   const applyResult = await applyRuntimeSettings(context, current, next);
   kickAutoRunProjects(context);

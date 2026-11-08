@@ -1,3 +1,4 @@
+import { asProviderId } from "../types.ts";
 import { statSync } from "node:fs";
 import { getSessionInfo, getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
@@ -7,6 +8,10 @@ import { publicClaudeSessionDetail, publicClaudeSessionSummary, readBoundedClaud
 import { HerdrHooks } from "./herdrHooks.ts";
 import { HerdrTerminalRuntime, type HerdrProviderOptions, type Terminal } from "./herdrTerminals.ts";
 import { HerdrRequestError, inspectHerdr, shellQuote } from "./herdrTransport.ts";
+import { herdrRequest } from "./herdrTransport.ts";
+import { findExternalHerdrPane, herdrSessionSockets, nativeClaudeStop, type ExternalHerdrPane } from "./herdrExternalSessions.ts";
+import { claudeExecutionPolicyAdapter } from "./executionPolicy.ts";
+import type { ContinuationCapability, SessionTarget } from "../../app/sessionContinuationTypes.ts";
 
 /** Claude 进程在 SessionStart 之前就退出或卡住：任务未发送，可安全改开新会话。 */
 class ClaudeStartupError extends Error {}
@@ -60,6 +65,72 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     await this.adopting;
     const { terminal, turn } = await this.submit(input, input.onEvent);
     return { provider: this.id, provider_session_id: terminal.id, sessionId: terminal.id, turn_id: turn.id };
+  }
+
+  async inspectExternalSession(target: SessionTarget): Promise<ContinuationCapability> {
+    await this.adopting;
+    if (!this.probe.ready || this.stopped) return { can_reply: false, reason: "此机器未安装 herdr 0.9.5+ 或 Claude 未就绪" };
+    const owned = this.terminals.get(target.session_id);
+    if (owned) return { can_reply: true, delivery: "live", busy: !!owned.turn };
+    const pane = await this.externalPane(target.session_id);
+    return { can_reply: true, delivery: pane ? "live" : "resume", busy: pane?.busy ?? false };
+  }
+
+  /** External history stays the same ID; never falls back to a fresh conversation. */
+  async sendExternalSessionMessage(input: SessionMessageInput) {
+    const prompt = cleanString(input.prompt);
+    if (!prompt || prompt.startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(prompt) || Buffer.byteLength(prompt) > 128 * 1024) throw new Error("只接受普通文字，不接受终端控制字符或斜杠命令");
+    await this.adopting;
+    const owned = this.terminals.get(input.sessionId);
+    if (owned?.turn) await owned.turn.done;
+    const pane = owned ? undefined : await this.externalPane(input.sessionId);
+    if (pane) {
+      if (pane.busy) throw new Error("电脑上正在运行，等待 Stop 后再发");
+      const rpc = this.externalRpc(pane.socket);
+      const agent = (await rpc("agent.get", { target: pane.pane })).agent;
+      if (agent?.agent_session?.value !== input.sessionId || !["idle", "done"].includes(agent.agent_status)) throw new Error("Claude pane 已变化，未发送");
+      const baseline = await (this.options.external?.stop ?? nativeClaudeStop)(input.sessionId);
+      await rpc("agent.prompt", { target: pane.pane, text: input.prompt });
+      void this.observeExternal(input, pane, baseline.stop_at ?? "");
+      return { provider: this.id, provider_session_id: input.sessionId, turn_id: "" };
+    }
+    const policy = owned?.policy ?? claudeExecutionPolicyAdapter.resolvePolicy({ contract: "xw.execution-policy.v1", access: "provider-native-development", approval: "ask-every-side-effect" }, {
+      cwd: input.cwd!, invocationRef: `external:${input.sessionId}`, projectId: "", providerId: asProviderId("claude"), providerVersion: this.probe.version, source: "local-user", transport: "herdr"
+    });
+    // Original native settings/mode remain in force; the temporary gate only adds checks.
+    const { terminal, turn } = owned ? await this.submit({ ...input, policy }, input.onEvent) : await this.launch({ ...input, cwd: input.cwd!, policy }, input.sessionId, input.onEvent);
+    return { provider: this.id, provider_session_id: terminal.id, turn_id: turn.id };
+  }
+
+  private externalRpc(socket: string) {
+    return this.options.external?.rpc?.(socket) ?? ((method: string, params: Record<string, unknown>) => herdrRequest(socket, method, params));
+  }
+  private async externalPane(id: string): Promise<ExternalHerdrPane | undefined> {
+    const sockets = await (this.options.external?.sockets?.() ?? herdrSessionSockets(this.probe.socket));
+    return findExternalHerdrPane(id, sockets, (socket, method, params) => this.externalRpc(socket)(method, params));
+  }
+  private async observeExternal(input: SessionMessageInput, pane: ExternalHerdrPane, previousStop: string) {
+    const deadline = Date.now() + this.config.timeoutMs;
+    try {
+      while (!this.stopped && Date.now() < deadline) {
+        const agent = (await this.externalRpc(pane.socket)("agent.get", { target: pane.pane })).agent;
+        if (agent?.agent_session?.value !== input.sessionId) throw new Error("Claude pane 归属已变化");
+        if (agent.agent_status === "blocked") input.onEvent?.({ provider: this.id, type: "text", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "herdr/permission_request" }, text: "待电脑授权" });
+        const stop = await (this.options.external?.stop ?? nativeClaudeStop)(input.sessionId);
+        if (stop.stop_at && stop.stop_at > previousStop && (!stop.prompt_at || stop.stop_at >= stop.prompt_at) && ["idle", "done"].includes(agent.agent_status)) {
+          const detail = await this.readSession(input.sessionId);
+          const turns = detail.turns as Array<{ items: Array<Record<string, any>> }>;
+          const reply = turns.at(-1)?.items.filter(item => item.type === "agentMessage").map(item => item.text ?? (item.content ?? []).map((block: any) => block.text ?? "").join("\n")).join("\n") ?? "";
+          if (reply) input.onEvent?.({ provider: this.id, type: "text", text: reply });
+          input.onEvent?.({ provider: this.id, type: "done", session: { provider: this.id, sessionId: input.sessionId } });
+          return;
+        }
+        await Bun.sleep(this.options.pollMs ?? 1000);
+      }
+      throw new Error("Claude 续聊未收到 Stop，请查看电脑终端并检查 hooks");
+    } catch {
+      input.onEvent?.({ provider: this.id, type: "error", error: "Claude 续聊未确认完成，请查看电脑终端" });
+    }
   }
 
   async listSessions(input: SessionListInput = {}) {

@@ -21,6 +21,8 @@ class _Repo implements AgentSessionRepository {
   final requested = <String>[];
   AgentSession session = AgentSession.fromJson(_fixture('agent_session.json'));
   @override
+  Future<SessionMessage> send(String id, {required String text, required String clientMessageId}) async => SessionMessage(messageId: 'message-$clientMessageId', clientMessageId: clientMessageId, status: 'running', createdAt: '2026-11-07T00:00:00Z', updatedAt: '2026-11-07T00:00:00Z');
+  @override
   Stream<AgentSession> watch(String id) async* {
     requested.add(id);
     yield session;
@@ -61,7 +63,7 @@ Future<(GoRouter, _Repo)> _pump(
       GoRoute(
         path: '/session/:id',
         builder: (_, state) =>
-            AgentSessionPage(sessionId: state.pathParameters['id']!),
+            AgentSessionPage(sessionId: state.pathParameters['id']!, focusReply: state.uri.queryParameters['reply'] == '1'),
       ),
     ],
   );
@@ -85,6 +87,12 @@ Future<(GoRouter, _Repo)> _pump(
 }
 
 void main() {
+  testWidgets('question card reply enters session and focuses composer', (tester) async {
+    await _pump(tester, fixture: 'agent_session_question_card.json');
+    await tester.tap(find.text('回复')); await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+  });
+
   testWidgets('long session history only builds visible turns', (tester) async {
     final session = AgentSession.fromJson({
       ..._fixture('agent_session.json'),
@@ -106,7 +114,7 @@ void main() {
   });
 
   testWidgets(
-    'session card shows the summary and opens the read-only session',
+    'session card shows the summary and opens the session',
     (tester) async {
       var decisions = 0;
       final (_, repo) = await _pump(
@@ -179,7 +187,7 @@ void main() {
   );
 
   testWidgets(
-    'session page shows turns, code in mono, no composer, and copies the resume command',
+    'session page shows turns, code in mono, composer, and copies the resume command',
     (tester) async {
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -206,9 +214,9 @@ void main() {
         find.text('padding: const EdgeInsets.all(XwSpace.gutter),'),
       );
       expect(code.style?.fontFamily, 'JetBrains Mono');
-      expect(find.byType(TextField), findsNothing);
-      expect(find.text('回到电脑上继续'), findsOneWidget);
-      await tester.tap(find.byTooltip('复制'));
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byTooltip('复制继续命令'), findsOneWidget);
+      await tester.tap(find.byTooltip('复制继续命令'));
       await tester.pumpAndSettle();
       expect(copied, 'claude --resume 5b1c2d3e-0000-4000-8000-000000000001');
       expect(find.byTooltip('已复制'), findsOneWidget);

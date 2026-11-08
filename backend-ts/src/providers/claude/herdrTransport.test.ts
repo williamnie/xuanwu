@@ -19,6 +19,7 @@ describe("herdr readiness", () => {
   };
   test("checks missing executable, service, version, protocol, and login separately", () => {
     expect(inspectHerdr(config, deps).ready).toBe(true);
+    expect(inspectHerdr(config, { ...deps, run: (argv) => argv[0] === "/bin/curl" ? { exitCode: 1, stdout: "" } : deps.run(argv) }).reason).toContain("curl 无法运行");
     expect(inspectHerdr(config, { ...deps, which: () => null }).reason).toContain("未检测到 herdr");
     expect(inspectHerdr(config, { ...deps, command: () => ({ installed: false }) }).reason).toContain("Claude Code CLI");
     expect(inspectHerdr(config, { ...deps, isSocket: () => false }).reason).toContain("服务无响应");

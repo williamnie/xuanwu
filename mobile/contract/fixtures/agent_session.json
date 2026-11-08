@@ -20,7 +20,22 @@
       "seq": 2,
       "user": "好，顺便补个截图测试",
       "assistant": "首页错位修好了：卡片列表的 padding 改成用 gutter 令牌。\n顺手补了一个截图测试，flutter test 全部通过。",
-      "at": "2026-11-06T09:12:00.000Z"
+      "at": "2026-11-06T09:12:00.000Z",
+      "message_id": "8918f432-7549-48ba-8756-f3986571b501"
+    }
+  ],
+  "continuation": {
+    "can_reply": true,
+    "delivery": "resume"
+  },
+  "messages": [
+    {
+      "message_id": "8918f432-7549-48ba-8756-f3986571b501",
+      "client_message_id": "phone-example-1",
+      "status": "completed",
+      "turn_seq": 2,
+      "created_at": "2026-11-06T09:12:00.000Z",
+      "updated_at": "2026-11-06T09:12:00.000Z"
     }
   ]
 }

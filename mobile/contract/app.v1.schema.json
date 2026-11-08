@@ -798,6 +798,104 @@
           "minLength": 1,
           "type": "string"
         },
+        "continuation": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "can_reply"
+          ],
+          "properties": {
+            "can_reply": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "delivery": {
+              "anyOf": [
+                {
+                  "const": "live",
+                  "type": "string"
+                },
+                {
+                  "const": "resume",
+                  "type": "string"
+                }
+              ]
+            },
+            "busy": {
+              "type": "boolean"
+            }
+          }
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$id": "app.session_message.v1",
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "message_id",
+              "client_message_id",
+              "status",
+              "created_at",
+              "updated_at"
+            ],
+            "properties": {
+              "message_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "client_message_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "sending",
+                    "type": "string"
+                  },
+                  {
+                    "const": "delivered",
+                    "type": "string"
+                  },
+                  {
+                    "const": "running",
+                    "type": "string"
+                  },
+                  {
+                    "const": "completed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "failed",
+                    "type": "string"
+                  },
+                  {
+                    "const": "waiting_approval",
+                    "type": "string"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "turn_seq": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            }
+          }
+        },
         "turns": {
           "type": "array",
           "items": {
@@ -808,6 +906,10 @@
               "at"
             ],
             "properties": {
+              "message_id": {
+                "minLength": 1,
+                "type": "string"
+              },
               "seq": {
                 "minimum": 1,
                 "type": "integer"
@@ -824,6 +926,93 @@
               }
             }
           }
+        }
+      }
+    },
+    "app.session_message.v1": {
+      "$id": "app.session_message.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "message_id",
+        "client_message_id",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "message_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "client_message_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "const": "sending",
+              "type": "string"
+            },
+            {
+              "const": "delivered",
+              "type": "string"
+            },
+            {
+              "const": "running",
+              "type": "string"
+            },
+            {
+              "const": "completed",
+              "type": "string"
+            },
+            {
+              "const": "failed",
+              "type": "string"
+            },
+            {
+              "const": "waiting_approval",
+              "type": "string"
+            }
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "turn_seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      }
+    },
+    "app.session_say.v1": {
+      "$id": "app.session_say.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "text",
+        "client_message_id"
+      ],
+      "properties": {
+        "text": {
+          "minLength": 1,
+          "maxLength": 4000,
+          "type": "string"
+        },
+        "client_message_id": {
+          "minLength": 8,
+          "maxLength": 100,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "type": "string"
         }
       }
     },

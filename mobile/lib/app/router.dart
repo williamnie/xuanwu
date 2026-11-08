@@ -25,7 +25,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/pair', builder: (context, state) => const PairPage()),
       GoRoute(path: '/me', builder: (context, state) => const MePage()),
       GoRoute(path: '/run/:id', builder: (context, state) => RunPage(runId: state.pathParameters['id']!)),
-      GoRoute(path: '/session/:id', builder: (context, state) => AgentSessionPage(sessionId: state.pathParameters['id']!)),
+      GoRoute(path: '/session/:id', builder: (context, state) => AgentSessionPage(sessionId: state.pathParameters['id']!, focusReply: state.uri.queryParameters['reply'] == '1')),
     ],
   );
   ref.listen(hubConnectionProvider, (_, _) => router.refresh());

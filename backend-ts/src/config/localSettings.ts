@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanString, objectValue } from "../util/values.ts";
 
 const LOCAL_SETTINGS_FILENAME = "runner-settings.local.json";
@@ -46,7 +46,7 @@ export type RunnerLocalSettings = {
     /** 早期 feature/provider 工作树兼容读取；规范化后只输出 pi-coding-agent。 */
     pi?: PiLocalSettings;
   };
-  runner?: { maxParallelProjects?: number };
+  runner?: { maxParallelProjects?: number; sessionContinuationRoots?: string[] };
 };
 
 export function localSettingsPath(stateDir: string): string {
@@ -125,8 +125,9 @@ function normalizeLocalSettings(value: unknown): RunnerLocalSettings {
 function normalizedRunnerSettings(value: unknown): Pick<RunnerLocalSettings, "runner"> {
   const raw = objectValue(value);
   const maxParallelProjects = Number(raw.maxParallelProjects);
-  if (!Number.isInteger(maxParallelProjects) || maxParallelProjects <= 0) return {};
-  return { runner: { maxParallelProjects } };
+  const parallel = Number.isInteger(maxParallelProjects) && maxParallelProjects > 0 ? { maxParallelProjects } : {};
+  const roots = "sessionContinuationRoots" in raw ? { sessionContinuationRoots: Array.isArray(raw.sessionContinuationRoots) ? raw.sessionContinuationRoots.filter((root): root is string => typeof root === "string" && isAbsolute(root) && resolve(root) !== "/") : [] } : {};
+  return Object.keys(parallel).length || Object.keys(roots).length ? { runner: { ...parallel, ...roots } } : {};
 }
 
 function normalizedProviderSettings(value: unknown): Pick<RunnerLocalSettings, "providers"> {

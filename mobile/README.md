@@ -49,7 +49,7 @@ lib/
     pairing/                PairPage（设计稿 07）
     run/                    RunPage（设计稿 15/16，M2）
     approval/               ApprovalGate + ApprovalSheet：agent 权限请求主动弹出（设计稿 17，ADR 2.10）
-    session/                AgentSessionPage：桌面直接开的 claude / codex 会话，只读（ADR 2.11）
+    session/                AgentSessionPage：桌面 claude / codex 会话查看与续聊（ADR 2.11）
     me/                     MePage（设计稿 13）
 contract/
   app.v1.schema.json        生成文件：后端合同导出的 JSON Schema
@@ -358,3 +358,16 @@ node scripts/agent-hooks/install.mjs --uninstall
 repository 只随配对连接重建，controller 单独监听前后台状态，Feed/Run/AgentSession 在刷新期间保留已有快照，
 首次进入才显示 loading。presence 优先于 FCM 注册发送；后台离线宽限仍由 hub 原有 60 秒规则处理。
 `test/lifecycle_test.dart` 验证通知栏不重载、后台恢复不清空及 repository 身份不变。
+
+## 继续桌面会话（ADR 2.11 P2）
+
+`AgentSessionPage` 根据可选 `continuation.can_reply` 启用水蓝 `VoiceComposer`，不支持或机器离线时显示 reason 并保留复制命令。
+`SessionReplyController` 管理本次 App 运行内的草稿、乐观消息及重试编号；不保持后台会话订阅，也不额外落盘保存私密草稿。
+换页保留草稿，断开或更换配对清空。`HubAgentSessionRepository.send` 只发送 text 与本地随机生成的 client_message_id。
+网络失败点「重试发送」沿用原编号；已经收到后端失败结果时，「重新编辑」是新的消息意图。
+前台轮询将 message_id 绑定到原生轮次，合并乐观消息、更新状态及 Markdown 回复；HTTP 响应丢失但轮询确认后也会清理对应草稿，迟到的 HTTP 错误不覆盖已确认状态。发送请求 30 秒未返回时保留草稿，可用同一消息编号重试。
+提问卡「回复」使用 `/session/:id?reply=1` 聚焦输入；Codex 桌面需重新打开会话才会刷新，页内有一次性提示。
+
+Hub 本机默认只允许服务用户 HOME 内的目录（含未登记项目）；可在 runner-settings.local.json 中设置
+`{"runner":{"sessionContinuationRoots":["/Users/example/Documents"]}}` 收窄。根目录、HOME 外及符号链接逃逸均拒绝，节点仍执行管理员配置的 allowed roots。
+Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查，10 分钟仍未空闲则返回明确失败原因。

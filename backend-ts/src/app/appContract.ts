@@ -185,6 +185,16 @@ export const AppRunEventSchema = Type.Union([
   Type.Object({type:Type.Literal("run.upsert"),entry:AppRunEntrySchema},{additionalProperties:false}),
   Type.Object({type:Type.Literal("run.state"),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
 ],{$id:"app.run_event.v1"});
+export const AppSessionMessageSchema = Type.Object({
+  message_id: text, client_message_id: text,
+  status: literals(["sending", "delivered", "running", "completed", "failed", "waiting_approval"] as const),
+  reason: Type.Optional(Type.String()), turn_seq: Type.Optional(Type.Integer({ minimum: 1 })),
+  created_at: isoTime, updated_at: isoTime
+}, { $id: "app.session_message.v1", additionalProperties: false });
+export const AppSessionSaySchema = Type.Object({
+  text: Type.String({ minLength: 1, maxLength: 4000 }),
+  client_message_id: Type.String({ minLength: 8, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" })
+}, { $id: "app.session_say.v1", additionalProperties: false });
 /** `GET /api/app/agent-sessions/:id`：桌面直接开的会话，只读（ADR 2.11）。 */
 export const AppAgentSessionSchema = Type.Object({
   contract: Type.Literal("app.agent_session.v1"),
@@ -201,7 +211,12 @@ export const AppAgentSessionSchema = Type.Object({
   last_active_at: isoTime,
   /** 回到电脑上继续的命令。 */
   resume_command: text,
+  continuation: Type.Optional(Type.Object({
+    can_reply: Type.Boolean(), reason: Type.Optional(Type.String()), delivery: Type.Optional(literals(["live", "resume"] as const)), busy: Type.Optional(Type.Boolean())
+  }, { additionalProperties: false })),
+  messages: Type.Optional(Type.Array(AppSessionMessageSchema)),
   turns: Type.Array(Type.Object({
+    message_id: Type.Optional(text),
     seq: Type.Integer({ minimum: 1 }),
     user: Type.Optional(Type.String()),
     assistant: Type.Optional(Type.String()),
@@ -235,6 +250,8 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.presence.v1": AppPresenceSchema,
   "app.run_timeline.v1": AppRunTimelineSchema,
   "app.agent_session.v1": AppAgentSessionSchema,
+  "app.session_message.v1": AppSessionMessageSchema,
+  "app.session_say.v1": AppSessionSaySchema,
   "app.run_event.v1": AppRunEventSchema,
   "app.card.v1": AppCardSchema,
   "app.feed_item.v1": AppFeedItemSchema,

@@ -1,0 +1,191 @@
+import { expect, test } from "bun:test";
+import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { useTempDirs, useTestDatabase } from "../testing/harness.ts";
+import { createDeviceToken } from "../http/app/deviceTokens.ts";
+import { recordAgentSessionReport, readAgentSession } from "./externalAgentSessions.ts";
+import { SessionContinuations } from "./sessionContinuations.ts";
+import { NativeSessionContinuationExecutor, resolveContinuationPath, verifyNativeCodex } from "./sessionContinuationExecutor.ts";
+import { sessionOwner, type ContinuationUpdate } from "./sessionContinuationTypes.ts";
+import { EventBus } from "../events/bus.ts";
+import { NodeHub } from "../nodes/hub.ts";
+import { CodexAdapter } from "../providers/codex/adapter.ts";
+import { CodexExecutorProvider } from "../providers/codex/provider.ts";
+import { FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts";
+import { nodeExecutionHandlers } from "../nodes/nodeExecutor.ts";
+
+const directory = useTempDirs("continuations-");
+const database = useTestDatabase("continuations-db-");
+const id = "019a1111-1111-7111-8111-111111111111";
+const key = `codex:${id}`;
+async function until(check: () => boolean) {
+  for (let i = 0; i < 200 && !check(); i++) await Bun.sleep(5);
+  expect(check()).toBe(true);
+}
+
+test("owner requires provisioned prefix; legacy tokens never default to local", () => {
+  expect(sessionOwner("session-hook:local:1234-abcd")).toBe("local");
+  expect(sessionOwner("session-hook:node_a5b972921a13:1234-abcd")).toBe("node_a5b972921a13");
+  for (const value of ["064d49ff-0000", "", "session-hook:../x:y", "session-hook:local:"]) expect(sessionOwner(value)).toBeNull();
+});
+
+test("cwd validates real paths and rejects symlink escapes", async () => {
+  const root = await directory(), outside = await directory();
+  await symlink(outside, join(root, "escape"));
+  expect(await resolveContinuationPath(root, [root])).toBe(root);
+  await expect(resolveContinuationPath(join(root, "escape"), [root])).rejects.toThrow("允许范围");
+  await expect(resolveContinuationPath("relative", [root])).rejects.toThrow();
+});
+
+test("Codex checks native metadata, last task and recent writes across app-server processes", async () => {
+  const root = await directory(), home = join(root, "codex"), cwd = join(root, "project");
+  await mkdir(join(home, "sessions"), { recursive: true }); await mkdir(cwd);
+  const path = join(home, "sessions", "rollout.jsonl");
+  const target = { agent: "codex" as const, session_id: id, cwd };
+  const meta = JSON.stringify({ type: "session_meta", payload: { id, cwd } });
+  const finished = `${meta}\n${JSON.stringify({ type: "event_msg", payload: { type: "task_complete" } })}\n`;
+  await writeFile(path, finished); await utimes(path, 1, 1);
+  expect(await verifyNativeCodex(target, { path }, home)).toBe(false);
+  await writeFile(path, `${finished}${JSON.stringify({ type: "event_msg", payload: { type: "task_started" } })}\n`); await utimes(path, 1, 1);
+  expect(await verifyNativeCodex(target, { path }, home)).toBe(true);
+  await writeFile(path, finished);
+  expect(await verifyNativeCodex(target, { path }, home)).toBe(true);
+  await expect(verifyNativeCodex({ ...target, session_id: crypto.randomUUID() }, { path }, home)).rejects.toThrow("核验");
+});
+
+test("native executor reuses app-server resume/start without overriding policy, locks and deduplicates delivery", async () => {
+  const cwd = await directory(), stateDir = await directory();
+  const calls: Array<{ method: string; params: unknown }> = [];
+  const rpc = { request: async (method: string, params: unknown) => {
+    calls.push({ method, params });
+    if (method === "initialize") return {};
+    if (method === "turn/start") return { turn: { id: "turn-native" } };
+    return { thread: { id, cwd, name: "test", status: "idle" } };
+  } };
+  const source = new FakeCodexEventSource();
+  const provider = new CodexExecutorProvider(new CodexAdapter(rpc), "", source);
+  const options = { providers: () => ({ codex: provider }), stateDir, resolveAllowedPath: (path: string) => resolveContinuationPath(path, [cwd]), verifyCodex: async () => false };
+  const executor = new NativeSessionContinuationExecutor(options);
+  const input = { agent: "codex" as const, session_id: id, cwd, text: "reply only pong", message_id: crypto.randomUUID() };
+  const events: ContinuationUpdate[] = [];
+  await executor.send(input, value => events.push(value));
+  await executor.send(input, value => events.push(value));
+  expect(calls.filter(call => call.method === "turn/start")).toHaveLength(1);
+  expect(calls.find(call => call.method === "turn/start")?.params).toEqual({ threadId: id, input: [{ type: "text", text: input.text, text_elements: [] }] });
+  expect((await executor.inspect(input)).can_reply).toBe(false);
+  await expect(executor.send({ ...input, message_id: crypto.randomUUID() }, () => {})).rejects.toThrow("仍在处理");
+  expect((await new NativeSessionContinuationExecutor(options).send(input, () => {})).status).toBe("failed");
+  source.emit({ provider: "codex", type: "text", text: "pong", session: { provider: "codex", sessionId: id, turnId: "turn-native" } });
+  source.emit({ provider: "codex", type: "done", session: { provider: "codex", sessionId: id, turnId: "turn-native" } });
+  await until(() => events.some(event => event.status === "completed"));
+  expect(events.at(-1)?.text).toBe("pong");
+  expect((await executor.inspect(input)).can_reply).toBe(true);
+  await provider.stop();
+});
+
+test("hub idempotency binds one turn; native prompt/Stop replay does not duplicate it", async () => {
+  const db = await database(), cwd = await directory();
+  const device = createDeviceToken(db, "local hook", "agent_report", `session-hook:local:${crypto.randomUUID()}`);
+  recordAgentSessionReport(db, device.device.id, { agent: "codex", session_id: id, cwd, event: "stop", text: "previous", at: new Date(Date.now() - 60_000).toISOString() });
+  let sends = 0;
+  let emit!: (event: ContinuationUpdate) => void;
+  const service = new SessionContinuations({ database: db, bus: new EventBus(), local: {
+    inspect: async () => ({ can_reply: true, delivery: "resume" }),
+    send: async (input, next) => { sends++; emit = next; return { message_id: input.message_id, status: "running", turn_id: "turn-1" }; }
+  } });
+  const first = await service.send(key, "hello", "client-0001");
+  const again = await service.send(key, "hello", "client-0001");
+  expect(again.message_id).toBe(first.message_id);
+  await until(() => sends === 1 && readAgentSession(db, key)?.turns.length === 2);
+  const nativePrompt = { agent: "codex" as const, session_id: id, cwd, event: "prompt" as const, text: "hello", at: new Date().toISOString() };
+  recordAgentSessionReport(db, device.device.id, nativePrompt);
+  recordAgentSessionReport(db, device.device.id, nativePrompt);
+  const nativeStop = { ...nativePrompt, event: "stop" as const, text: "world", turn_id: "turn-1" };
+  recordAgentSessionReport(db, device.device.id, nativeStop);
+  recordAgentSessionReport(db, device.device.id, nativeStop);
+  emit({ message_id: first.message_id, status: "completed", text: "world", turn_id: "turn-1" });
+  expect(readAgentSession(db, key)?.turns).toHaveLength(2);
+  expect(readAgentSession(db, key)?.turns.at(-1)).toMatchObject({ user: "hello", assistant: "world", message_id: first.message_id });
+  expect(service.messages(key).at(-1)?.status).toBe("completed");
+  await expect(service.send(key, "changed", "client-0001")).rejects.toThrow("已被使用");
+  recordAgentSessionReport(db, device.device.id, { ...nativePrompt, at: new Date(Date.now() + 1000).toISOString() });
+  expect(readAgentSession(db, key)?.turns).toHaveLength(3); // A new identical human prompt is preserved.
+});
+
+test("busy Claude is queued until the old native Stop and idle, then sent exactly once", async () => {
+  const db = await database(), cwd = await directory();
+  const device = createDeviceToken(db, "local hook", "agent_report", `session-hook:local:${crypto.randomUUID()}`);
+  const sessionId = crypto.randomUUID(), sessionKey = `claude:${sessionId}`;
+  recordAgentSessionReport(db, device.device.id, { agent: "claude", session_id: sessionId, cwd, event: "prompt", text: "current desktop turn", at: new Date(Date.now() - 10_000).toISOString() });
+  let busy = true, sends = 0;
+  const service = new SessionContinuations({ database: db, bus: new EventBus(), pollMs: 5, local: {
+    inspect: async () => ({ can_reply: true, delivery: "live", busy }),
+    send: async input => { sends++; return { message_id: input.message_id, status: "completed", text: "queued reply" }; }
+  } });
+  await service.send(sessionKey, "next native turn", "claude-queued-1");
+  await Bun.sleep(20);
+  expect(sends).toBe(0);
+  busy = false; // Idle alone does not prove the previous turn finished.
+  await Bun.sleep(20);
+  expect(sends).toBe(0);
+  recordAgentSessionReport(db, device.device.id, { agent: "claude", session_id: sessionId, cwd, event: "stop", text: "current done", at: new Date().toISOString() });
+  await until(() => sends === 1);
+  expect(service.messages(sessionKey).at(-1)?.status).toBe("completed");
+});
+
+test("old nodes and unknown owner fail explicitly; RPC version mismatch cannot deliver", async () => {
+  const db = await database();
+  const legacy = createDeviceToken(db, "legacy", "agent_report");
+  recordAgentSessionReport(db, legacy.device.id, { agent: "codex", session_id: id, cwd: "/tmp", event: "stop", text: "old", at: new Date().toISOString() });
+  const hub = new NodeHub();
+  const service = new SessionContinuations({ database: db, bus: new EventBus(), nodeHub: hub });
+  expect((await service.capability(key)).reason).toBe("重新安装本机 hooks 后可续聊");
+  const remote = createDeviceToken(db, "remote", "agent_report", `session-hook:node_test:${crypto.randomUUID()}`);
+  recordAgentSessionReport(db, remote.device.id, { agent: "codex", session_id: id, cwd: "/tmp", event: "end", at: new Date().toISOString() });
+  expect((await service.capability(key)).reason).toContain("离线");
+  hub.attach("node_test", { close() {}, write: frame => {
+    const command = JSON.parse(frame.slice(6));
+    hub.receive("node_test", [{ type: "res", id: command.id, ok: false, error: "unknown method: sessions.inspect" }]);
+    return true;
+  } });
+  expect((await service.capability(key)).reason).toBe("需升级节点后才能续聊");
+  const handlers = nodeExecutionHandlers(() => ({}));
+  await expect(handlers["sessions.send"]!({ version: 0 }, {} as never)).rejects.toThrow("需升级节点");
+});
+
+test("remote owner uses sessions RPC, receives correlated completion, and rejects another node's updates", async () => {
+  const db = await database(), root = await directory(), stateDir = await directory();
+  const home = join(root, "codex"); await mkdir(join(home, "sessions"), { recursive: true });
+  const path = join(home, "sessions", "rollout.jsonl");
+  await writeFile(path, `${JSON.stringify({ type: "session_meta", payload: { id, cwd: root } })}\n${JSON.stringify({ type: "event_msg", payload: { type: "task_complete" } })}\n`);
+  await utimes(path, 1, 1);
+  let onEvent!: (event: any) => void;
+  let sends = 0, seq = 0;
+  const provider = { id: "codex", capabilities: ["sessions", "resume_session"], codexCredentialHome: home,
+    readSession: async () => ({ cwd: root, path, isRunning: false }),
+    sendSessionMessage: async (input: any) => { sends++; onEvent = input.onEvent; return { turn_id: "remote-turn" }; }
+  } as any;
+  const hub = new NodeHub();
+  const handlers = nodeExecutionHandlers(() => ({ codex: provider }), { workDir: stateDir });
+  const agent = { resolveAllowedPath: (value: string) => resolveContinuationPath(value, [root]),
+    emitAppEvent: (event: unknown) => hub.receive("node_owner", [{ type: "event", runRef: "app", seq: ++seq, event }]) } as any;
+  const methods: string[] = [];
+  hub.attach("node_owner", { close() {}, write: frame => {
+    const command = JSON.parse(frame.slice(6)); methods.push(command.method);
+    void handlers[command.method]!(command.params, agent).then(result => hub.receive("node_owner", [{ type: "res", id: command.id, ok: true, result }]), error => hub.receive("node_owner", [{ type: "res", id: command.id, ok: false, error: String(error) }]));
+    return true;
+  } });
+  const device = createDeviceToken(db, "owner", "agent_report", `session-hook:node_owner:${crypto.randomUUID()}`);
+  recordAgentSessionReport(db, device.device.id, { agent: "codex", session_id: id, cwd: root, event: "stop", at: new Date().toISOString(), text: "old" });
+  const service = new SessionContinuations({ database: db, bus: new EventBus(), nodeHub: hub });
+  const message = await service.send(key, "remote hello", "remote-client-1");
+  await until(() => sends === 1 && !!onEvent);
+  hub.receive("node_other", [{ type: "event", runRef: "app", seq: 1, event: { type: "session.continuation", update: { message_id: message.message_id, status: "completed", text: "wrong node" } } }]);
+  expect(service.messages(key).at(-1)?.status).not.toBe("completed");
+  onEvent({ provider: "codex", type: "text", text: "remote reply" });
+  onEvent({ provider: "codex", type: "done" });
+  await until(() => service.messages(key).at(-1)?.status === "completed");
+  expect(readAgentSession(db, key)?.turns.at(-1)?.assistant).toBe("remote reply");
+  expect(methods).toContain("sessions.send");
+  expect(sends).toBe(1);
+});

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFile,  } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildConfig } from "../../config/env.ts";
 import { type RunnerDatabase } from "../../db/database.ts";
@@ -14,6 +14,16 @@ const openFixtureDatabase = useTestDatabase();
 afterEach(() => setProjectLoopMaxParallelProjects(1));
 
 describe("Runner settings API", () => {
+  test("changing concurrency preserves explicit session continuation roots", async () => {
+    const database = await openFixtureDatabase();
+    const config = buildConfig({ dbPath: database.path, stateDir: dirname(database.path) });
+    const roots = [dirname(database.path)];
+    await writeFile(localSettingsPath(database), JSON.stringify({ runner: { sessionContinuationRoots: roots } }));
+    const saved = await request(createDefaultRouter({ config, database }), { max_parallel_projects: 3 });
+    expect(saved.status).toBe(200);
+    expect(JSON.parse(await readFile(localSettingsPath(database), "utf8")).runner).toEqual({ maxParallelProjects: 3, sessionContinuationRoots: roots });
+  });
+
   test("saves and applies the global project concurrency setting", async () => {
     const database = await openFixtureDatabase();
     const config = buildConfig({ dbPath: database.path, stateDir: dirname(database.path) });

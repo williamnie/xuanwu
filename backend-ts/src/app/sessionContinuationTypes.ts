@@ -1,0 +1,26 @@
+export const SESSION_CONTINUATION_VERSION = 1;
+export type ContinuationStatus = "sending" | "delivered" | "running" | "completed" | "failed" | "waiting_approval";
+export type SessionTarget = { agent: "codex" | "claude"; session_id: string; cwd: string };
+export type ContinuationCapability = { can_reply: boolean; reason?: string; delivery?: "live" | "resume"; busy?: boolean };
+export type ContinuationUpdate = { message_id: string; status: ContinuationStatus; turn_id?: string; text?: string; reason?: string };
+export type ContinuationInput = SessionTarget & { message_id: string; text: string };
+export interface SessionContinuationExecutor {
+  inspect(target: SessionTarget): Promise<ContinuationCapability>;
+  send(input: ContinuationInput, emit: (update: ContinuationUpdate) => void): Promise<ContinuationUpdate>;
+  status?(messageId: string): Promise<ContinuationUpdate | null>;
+}
+
+export function sessionOwner(deviceId: string): "local" | string | null {
+  const match = /^session-hook:(local|node_[A-Za-z0-9_-]+):[A-Za-z0-9-]+$/.exec(deviceId);
+  return match?.[1] ?? null;
+}
+
+export function isContinuationUpdate(value: unknown): value is ContinuationUpdate {
+  if (!value || typeof value !== "object") return false;
+  const update = value as Record<string, unknown>;
+  return typeof update.message_id === "string" && /^[0-9a-f-]{36}$/i.test(update.message_id)
+    && ["sending", "delivered", "running", "completed", "failed", "waiting_approval"].includes(String(update.status))
+    && (update.text === undefined || typeof update.text === "string" && update.text.length <= 200_000)
+    && (update.reason === undefined || typeof update.reason === "string" && update.reason.length <= 2000)
+    && (update.turn_id === undefined || typeof update.turn_id === "string" && update.turn_id.length <= 200);
+}

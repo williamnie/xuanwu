@@ -1,3 +1,5 @@
+import { SessionContinuations } from "../../app/sessionContinuations.ts";
+import type { NodeHub } from "../../nodes/hub.ts";
 import { registerAppPushRoutes } from "./appPushApi.ts";
 import { startAppPush } from "../../app/appPush.ts";
 import { markAppPresence } from "../../app/appPresence.ts";
@@ -19,6 +21,7 @@ import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 
 export type AppContext = PiConversationContext & {
+  nodeHub?: NodeHub;
   now?: () => Date;
   revisionModel?: TriageModel;
   planModel?: TriageModel;
@@ -39,7 +42,8 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   });
   registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
-  registerAgentSessionRoutes(router, active.database, bus, active.now);
+  const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
+  registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   startAppPush(active.database, updates);
   router.get("/api/app/feed", () => {
     const page = updates.readFreshPage();

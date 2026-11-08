@@ -1,3 +1,4 @@
+import type { SessionContinuations } from "../../app/sessionContinuations.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { checkAppContract } from "../../app/appContract.ts";
@@ -11,7 +12,7 @@ export const AGENT_REPORT_PATH = "/api/agent-sessions/report";
 const noStore = (value: unknown) => json(value, { headers: { "cache-control": "no-store" } });
 
 /** ADR-XW-0099 2.11: dev-machine hooks report desktop claude / codex sessions; the phone reads them. */
-export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, bus: EventBus, now?: () => Date): void {
+export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, bus: EventBus, now?: () => Date, continuations?: SessionContinuations): void {
   // Desktop-authenticated: mint a token that can only write reports. Revoked like any paired device.
   router.post("/api/agent-sessions/tokens", async request => {
     requireAutonomyUser(request);
@@ -32,10 +33,25 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     bus.publish({ type: "app.feed_changed" });
     return noStore({ ok: true, accepted: reports.length });
   });
-  router.get("/api/app/agent-sessions/:id", request => {
+  router.post("/api/app/agent-sessions/:id/messages", async request => {
+    const token = deviceToken(request);
+    const device = token ? scopedDevice(db, token) : null;
+    if (device?.scope !== "app") throw new HttpError(403, "paired app device required");
+    if (!continuations) throw new HttpError(409, "此 hub 尚不支持续聊");
+    const body = await parseJsonBody(request) as { text?: unknown; client_message_id?: unknown } | null;
+    if (!body || Object.keys(body).some(key => !["text", "client_message_id"].includes(key)) || typeof body.text !== "string" || !body.text.trim() || body.text.length > 4000 || typeof body.client_message_id !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(body.client_message_id)) throw new HttpError(400, "invalid session message");
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    return noStore(await continuations.send(id, body.text, body.client_message_id));
+  });
+  router.get("/api/app/agent-sessions/:id", async request => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
+    await continuations?.refresh(id);
     const session = readAgentSession(db, id);
     if (!session) throw new HttpError(404, "session not found");
+    if (continuations) {
+      session.continuation = await continuations.capability(id);
+      session.messages = continuations.messages(id);
+    }
     const errors = checkAppContract("app.agent_session.v1", session);
     if (errors.length) throw new HttpError(500, `agent session contract: ${errors[0]}`);
     return noStore(session);

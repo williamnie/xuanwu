@@ -6,7 +6,7 @@
 //
 // Never blocks or disturbs the agent: no stdout, always exit 0, sending happens in a detached child.
 import { spawn, execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname, homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -82,6 +82,18 @@ function hookEntry(agent) {
   const report = toReport(agent, input);
   if (!report) return;
   mkdirSync(DIR, { recursive: true, mode: 0o700 });
+  // Local Stop evidence for safe herdr continuation; contains no prompt or reply.
+  try { if (report.event === "prompt" || report.event === "stop") {
+    const stateFile = join(DIR, `state-${agent}-${report.session_id}.json`);
+    let previous = {};
+    try { previous = JSON.parse(readFileSync(stateFile, "utf8")); } catch {}
+    const state = { ...previous, session_id: report.session_id, cwd: report.cwd,
+      [report.event === "prompt" ? "prompt_at" : "stop_at"]: report.at };
+    const pending = `${stateFile}.${process.pid}.tmp`;
+    // Keep the hook entry synchronous and short, like the report spool write.
+    writeFileSync(pending, JSON.stringify(state), { mode: 0o600 });
+    renameSync(pending, stateFile);
+  } } catch { /* Local continuation evidence must not prevent the report spool. */ }
   appendFileSync(SPOOL, `${JSON.stringify(report)}\n`, { mode: 0o600 });
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--flush"], { detached: true, stdio: "ignore" });
   child.unref();

@@ -19,6 +19,21 @@ const admin = "test-admin";
 const auth = { authorization: `Bearer ${admin}` };
 const installed = { installed: true, agents: ["claude", "codex"] };
 
+test("重新安装把旧随机 hook token 换为本机归属前缀并吊销旧 token", async () => {
+  const db = await database(), home = await directory();
+  await mkdir(join(home, ".codex"));
+  const legacy = createDeviceToken(db, "旧手动安装", "agent_report");
+  executeSessionHooks("http://localhost:8001", "hooks.install", legacy.token, home);
+  const router = createRouter();
+  registerSessionHooksRoutes(router, { database: db, hub: new NodeHub(), local: async (method, token) => executeSessionHooks("http://localhost:8001", method, token, home) });
+  const handle = createRequestHandler(router, admin, { database: db });
+  const response = await handle(new Request("http://test/api/system/session-hooks", { method: "POST", headers: auth }));
+  expect(response.status).toBe(200);
+  const config = JSON.parse(await readFile(join(home, ".xuanwu/agent-hooks/config.json"), "utf8"));
+  expect(scopedDevice(db, config.token)?.id).toStartWith("session-hook:local:");
+  expect(scopedDevice(db, legacy.token)).toBeNull();
+});
+
 test("主节点保留已有设置和令牌，吊销后重新安装；手机、托管调用和仅有 cookie 的写请求被拒绝", async () => {
   const db = await database(), home = await directory();
   await mkdir(join(home, ".codex"));

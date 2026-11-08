@@ -4,6 +4,8 @@
  * A local hook reports each prompt and each finished turn; the hub keeps the last turns,
  * surfaces a card only when a finished turn went unanswered for a while, and serves a read-only view.
  */
+import { createHash } from "node:crypto";
+import { reconcileContinuationReport } from "./sessionContinuationStore.ts";
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -52,7 +54,11 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
   const key = `${report.agent}:${report.session_id}`;
   // Spooled reports keep their own time; a skewed clock must not push a card into the future.
   const at = new Date(Math.min(Date.parse(report.at), now.getTime())).toISOString();
+  const receipt = createHash("sha256").update(JSON.stringify([deviceId, report.agent, report.session_id, report.event, report.at, report.turn_id ?? "", report.text ?? "", report.cwd ?? "", report.machine ?? "", report.branch ?? ""])).digest("hex");
   db.transaction(() => {
+    if (db.sqlite.query("select 1 from external_agent_report_receipts where id=?").get(receipt)) return;
+    db.sqlite.run("insert into external_agent_report_receipts(id,received_at) values(?,?)", [receipt, now.toISOString()]);
+    db.sqlite.run("delete from external_agent_report_receipts where received_at<?", [new Date(now.getTime() - 2 * 86_400_000).toISOString()]);
     const existing = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
     if (!existing) {
       db.sqlite.run(`insert into external_agent_sessions(id,agent,session_id,device_id,updated_at) values(?,?,?,?,?)`,
@@ -62,6 +68,7 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
       machine=coalesce(nullif(?,''),machine), cwd=coalesce(nullif(?,''),cwd), branch=coalesce(nullif(?,''),branch),
       updated_at=max(updated_at,?) where id=?`,
     [deviceId, clip(report.machine ?? "", 120), report.cwd ?? "", report.branch ?? "", at, key]);
+    if (reconcileContinuationReport(db, deviceId, report)) return;
     const last = db.sqlite.query<TurnRow, [string]>("select * from external_agent_turns where session_key=? order by seq desc limit 1").get(key);
     const nextSeq = (last?.seq ?? 0) + 1;
     if (report.event === "prompt") {
@@ -87,6 +94,7 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
     const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
     db.sqlite.run("delete from external_agent_turns where session_key in (select id from external_agent_sessions where updated_at < ?)", [cutoff]);
     db.sqlite.run("delete from external_agent_sessions where updated_at < ?", [cutoff]);
+    db.sqlite.run("delete from external_agent_messages where session_key not in (select id from external_agent_sessions)");
   }).immediate();
 }
 
@@ -125,6 +133,8 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return null;
   const turns = db.sqlite.query<TurnRow, [string]>("select * from external_agent_turns where session_key=? order by seq").all(key);
+  const messages = db.sqlite.query<{ id: string; turn_seq: number }, [string]>("select id,turn_seq from external_agent_messages where session_key=? and turn_seq>0").all(key);
+  const messageIds = new Map(messages.map(message => [message.turn_seq, message.id]));
   return {
     contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row.cwd), branch: row.branch,
     machine: row.machine, title: row.title, open: !row.ended_at,
@@ -132,6 +142,7 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
     resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
     turns: turns.map(turn => ({
       seq: turn.seq,
+      ...(messageIds.has(turn.seq) ? { message_id: messageIds.get(turn.seq)! } : {}),
       ...(turn.user_text ? { user: turn.user_text } : {}),
       ...(turn.assistant_text ? { assistant: turn.assistant_text } : {}),
       at: turn.finished_at || turn.prompted_at

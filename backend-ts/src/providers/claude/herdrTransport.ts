@@ -58,6 +58,7 @@ export function inspectHerdr(config: ProviderRuntimeConfig, deps = probeDependen
   result.curl = deps.which("curl") || "";
   if (!result.curl) return fail("缺少 curl（本地 hooks 回调需要）。");
   try {
+    if (deps.run([result.curl, "--version"], env).exitCode !== 0) return fail("curl 无法运行，请检查执行节点环境。");
     result.socket = herdrSocket(env);
     const version = deps.run([herdr, "--version"], env);
     const match = version.stdout.match(/\b(\d+)\.(\d+)\.(\d+)\b/);

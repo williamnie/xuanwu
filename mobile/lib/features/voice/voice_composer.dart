@@ -8,29 +8,34 @@ import '../../design/widgets.dart';
 import '../../state/voice_state.dart';
 
 class VoiceComposer extends ConsumerStatefulWidget {
-  const VoiceComposer({super.key, required this.hint, required this.onSubmit, this.focusNode, this.revising = false});
+  const VoiceComposer({super.key, required this.hint, required this.onSubmit, this.focusNode, this.revising = false, this.run = false, this.enabled = true, this.textController});
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
   final FocusNode? focusNode;
   final bool revising;
+  final bool run, enabled;
+  final TextEditingController? textController;
   @override
   ConsumerState<VoiceComposer> createState() => _VoiceComposerState();
 }
 class _VoiceComposerState extends ConsumerState<VoiceComposer> {
-  final _text = TextEditingController();
+  late final _text = widget.textController ?? TextEditingController();
   final _fallbackFocus = FocusNode();
   OverlayEntry? _overlay;
   VoiceController? _voice;
   bool _sending = false;
+  bool _ownsVoice = false;
   @override
   void dispose() {
-    _overlay?.remove(); _overlay?.dispose();
-    _text.dispose(); _fallbackFocus.dispose(); super.dispose();
+    final owned = _ownsVoice; _ownsVoice = false;
+    _overlay?.remove(); _overlay?.dispose(); _overlay = null;
+    if (owned) unawaited(_voice?.cancel());
+    if (widget.textController == null) _text.dispose(); _fallbackFocus.dispose(); super.dispose();
   }
   void _show(VoiceState state) {
     if (!state.active) { _overlay?.remove(); _overlay?.dispose(); _overlay = null; return; }
     if (_overlay == null) {
-      _overlay = OverlayEntry(builder: (context) => IgnorePointer(child: VoiceOverlay(state: ref.read(voiceControllerProvider))));
+      _overlay = OverlayEntry(builder: (context) => IgnorePointer(child: VoiceOverlay(state: ref.read(voiceControllerProvider), run: widget.run)));
       Overlay.of(context).insert(_overlay!);
     }
     _overlay!.markNeedsBuild();
@@ -40,6 +45,7 @@ class _VoiceComposerState extends ConsumerState<VoiceComposer> {
     if (!mounted || text == null || _sending) return;
     _sending = true;
     _text.text = text;
+    if (!widget.enabled) { _sending = false; return; }
     try { await widget.onSubmit(text); if (mounted) _text.clear(); }
     catch (_) { /* Preserve transcription as an editable draft if the hub is offline. */ }
     finally { _sending = false; }
@@ -49,16 +55,19 @@ class _VoiceComposerState extends ConsumerState<VoiceComposer> {
     final state = ref.watch(voiceControllerProvider);
     _voice = ref.read(voiceControllerProvider.notifier);
     ref.listen(voiceControllerProvider, (_, next) {
-      _show(next);
-      if (next.error != null) (widget.focusNode ?? _fallbackFocus).requestFocus();
+      if (_ownsVoice) {
+        _show(next);
+        if (next.error != null) (widget.focusNode ?? _fallbackFocus).requestFocus();
+        if (!next.active) _ownsVoice = false;
+      }
     });
-    ref.listen(appForegroundProvider, (_, online) { if (!online) unawaited(_voice?.cancel()); });
+    ref.listen(appForegroundProvider, (_, online) { if (!online && _ownsVoice) unawaited(_voice?.cancel()); });
     return Column(mainAxisSize: MainAxisSize.min, children: [
       if (state.error != null) Padding(padding: const EdgeInsets.all(XwSpace.gap),
         child: Text(state.error!, style: xwText(XwText.sub, color: context.xw.tx2))),
-      XwComposer(hint: widget.hint, onSubmit: widget.onSubmit, textController: _text,
+      XwComposer(run: widget.run, enabled: widget.enabled, hint: widget.hint, onSubmit: widget.onSubmit, textController: _text,
         focusNode: widget.focusNode ?? _fallbackFocus, revising: widget.revising,
-        onVoice: () { if (!_sending) { FocusScope.of(context).unfocus(); unawaited(_voice!.start()); } },
+        onVoice: () { if (!_sending && widget.enabled) { _ownsVoice = true; FocusScope.of(context).unfocus(); unawaited(_voice!.start()); } },
         onVoiceMove: (dy) => _voice!.slide(dy < -XwSize.control),
         onVoiceEnd: () => unawaited(_release()), onVoiceCancel: () => unawaited(_voice?.cancel())),
     ]);
@@ -67,8 +76,9 @@ class _VoiceComposerState extends ConsumerState<VoiceComposer> {
 
 /// Design 08; ignores pointer events so the original hold gesture owns release/cancel.
 class VoiceOverlay extends StatelessWidget {
-  const VoiceOverlay({super.key, required this.state});
+  const VoiceOverlay({super.key, required this.state, this.run = false});
   final VoiceState state;
+  final bool run;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -81,8 +91,8 @@ class VoiceOverlay extends StatelessWidget {
         Center(child: Icon(Icons.graphic_eq_rounded, size: XwSize.control, color: p.tx2)),
         const SizedBox(height: XwSpace.cardPad),
         Center(child: Container(width: XwSize.voice, height: XwSize.voice,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: state.cancelled ? p.s2 : p.accent),
-          child: Icon(state.cancelled ? Icons.close_rounded : Icons.mic_none_rounded, size: XwSize.touch, color: state.cancelled ? p.tx : p.onAccent))),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: state.cancelled ? p.s2 : run ? p.run : p.accent),
+          child: Icon(state.cancelled ? Icons.close_rounded : Icons.mic_none_rounded, size: XwSize.touch, color: state.cancelled ? p.tx : run ? p.onRun : p.onAccent))),
         const SizedBox(height: XwSpace.cardPad),
         Text(state.cancelled ? '松开取消' : '松开发送 · 上滑取消', textAlign: TextAlign.center,
           style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),

@@ -208,12 +208,13 @@ class XwFilterBar extends StatelessWidget {
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false, this.enabled = true});
 
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
   final FocusNode? focusNode;
   final bool revising;
+  final bool enabled;
   final bool run;
 
   /// 按住说话（M3）；为空时右侧按钮只负责发送。
@@ -243,7 +244,7 @@ class _XwComposerState extends State<XwComposer> {
 
   Future<void> _submit() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty || _sending || !widget.enabled) return;
     setState(() => _sending = true);
     try {
       await widget.onSubmit(text);
@@ -258,7 +259,7 @@ class _XwComposerState extends State<XwComposer> {
     final p = context.xw;
     final actionBg = widget.run ? p.run : p.accent;
     final actionFg = widget.run ? p.onRun : p.onAccent;
-    final voice = widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
+    final voice = widget.enabled && widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
       decoration: BoxDecoration(
@@ -272,7 +273,7 @@ class _XwComposerState extends State<XwComposer> {
           child: TextField(
             controller: _controller,
             focusNode: widget.focusNode,
-            enabled: !_sending,
+            enabled: widget.enabled && !_sending,
             onSubmitted: (_) => _submit(),
             textInputAction: TextInputAction.send,
             style: xwText(XwText.body, color: p.tx),
@@ -294,9 +295,9 @@ class _XwComposerState extends State<XwComposer> {
             onLongPressEnd: voice ? (_) => widget.onVoiceEnd?.call() : null,
             onLongPressCancel: voice ? widget.onVoiceCancel : null,
             child: IconButton(
-              onPressed: _sending ? null : voice ? () {} : _submit,
+              onPressed: _sending || !widget.enabled ? null : voice ? () {} : _submit,
               tooltip: voice ? null : '发送',
-              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, shape: const CircleBorder()),
+              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
               icon: Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
             ),
           )),

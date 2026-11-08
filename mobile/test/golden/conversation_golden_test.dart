@@ -30,8 +30,16 @@ import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/features/approval/approval_sheet.dart';
 import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
+import 'package:xuanwu_mobile/state/session_reply_state.dart';
 import 'package:xuanwu_mobile/data/agent_session_repository.dart';
 import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
+
+class _ReplyFixture extends SessionReplyController {
+  _ReplyFixture(super.id, this.fixture);
+  final SessionReplyState fixture;
+  @override
+  SessionReplyState build() => fixture;
+}
 
 /// 对照 docs/design/mobile-app/png/01-conversation-{night,day}.png 的截图测试。
 ///
@@ -244,6 +252,28 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(AgentSessionPage), matchesGoldenFile('goldens/18-session-$name.png'));
     }, skip: cjk == null);
+    for (final phase in ['ready', 'queued', 'running', 'approval', 'failed', 'offline']) {
+      testWidgets('22 session reply $phase ($name)', (tester) async {
+        tester.view..physicalSize = const Size(390,844)..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final original = jsonDecode(File('contract/fixtures/agent_session.json').readAsStringSync()) as Json;
+        final session = AgentSession.fromJson({...original, 'id': 'codex:reply-demo', 'agent': 'codex', 'resume_command': 'codex resume reply-demo',
+          'turns': [{'seq': 1, 'at': '2026-11-07T00:00:00Z', 'user': '先修一下会话页', 'assistant': '输入框已经修好，手机上可以接着说了。'}],
+          'messages': [], 'continuation': {'can_reply': ['ready','failed'].contains(phase), 'delivery': 'resume', if (phase == 'offline') 'reason': '会话所在机器离线，请上线后再发', if (!['ready','failed','offline'].contains(phase)) 'reason': '上一条消息仍在处理'},
+        });
+        final status = switch (phase) {'queued' => 'sending', 'approval' => 'waiting_approval', _ => phase};
+        final reason = switch (phase) {'queued' => '电脑上正在运行，结束后自动发送', 'approval' => '请在电脑上处理这次授权', 'failed' => '该目录不在节点允许范围，可在节点配置 allowed roots', _ => null};
+        final state = SessionReplyState(draft: ['ready','offline'].contains(phase) ? '接着补一个边界测试' : '', messages: ['ready','offline'].contains(phase) ? [] : [
+          LocalSessionMessage(clientId: 'app-example', text: '接着补一个边界测试', at: '2026-11-07T00:00:00Z', receipt: SessionMessage(messageId: 'server-example', clientMessageId: 'app-example', status: status, reason: reason, createdAt: '2026-11-07T00:00:00Z', updatedAt: '2026-11-07T00:00:00Z')),
+        ]);
+        await tester.pumpWidget(ProviderScope(overrides: [
+          agentSessionRepositoryProvider.overrideWithValue(DemoAgentSessionRepository(session: session)),
+          sessionReplyProvider(session.id).overrideWith(() => _ReplyFixture(session.id, state)),
+        ], child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: AgentSessionPage(sessionId: session.id))));
+        await tester.pumpAndSettle();
+        await expectLater(find.byType(AgentSessionPage), matchesGoldenFile('goldens/22-session-$phase-$name.png'));
+      }, skip: cjk == null);
+    }
     testWidgets('18 desktop agent session card ($name)', (tester) async {
       final card = jsonDecode(File('contract/fixtures/agent_session_card.json').readAsStringSync()) as Json;
       final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 0, 'running': 0},

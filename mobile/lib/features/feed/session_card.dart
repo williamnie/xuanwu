@@ -87,6 +87,8 @@ class SessionCard extends ConsumerWidget {
             const SizedBox(height: XwSpace.gap),
             Text(source, style: xwText(XwText.cap, color: p.tx3, height: 1.5)),
           ],
+          if (question)
+            Align(alignment: Alignment.centerLeft, child: XwLink(run: true, label: '回复', onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'))),
           const SizedBox(height: XwSpace.gap),
           Row(
             children: [

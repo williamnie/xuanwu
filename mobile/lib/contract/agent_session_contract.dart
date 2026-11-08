@@ -2,22 +2,30 @@ import 'app_contract.dart';
 
 /// `GET /api/app/agent-sessions/:id`（`app.agent_session.v1`，ADR 2.11）：桌面直接开的会话，只读。
 class AgentSessionTurn {
-  const AgentSessionTurn({required this.seq, required this.at, this.user, this.assistant});
+  const AgentSessionTurn({
+    required this.seq,
+    required this.at,
+    this.user,
+    this.assistant,
+    this.messageId,
+  });
   factory AgentSessionTurn.fromJson(Json json) => AgentSessionTurn(
-        seq: json['seq'] as int,
-        at: json['at'] as String,
-        user: json['user'] as String?,
-        assistant: json['assistant'] as String?,
-      );
+    seq: json['seq'] as int,
+    at: json['at'] as String,
+    messageId: json['message_id'] as String?,
+    user: json['user'] as String?,
+    assistant: json['assistant'] as String?,
+  );
   final int seq;
   final String at;
-  final String? user, assistant;
+  final String? user, assistant, messageId;
   Json toJson() => {
-        'seq': seq,
-        if (user != null) 'user': user,
-        if (assistant != null) 'assistant': assistant,
-        'at': at,
-      };
+    'seq': seq,
+    if (messageId != null) 'message_id': messageId,
+    if (user != null) 'user': user,
+    if (assistant != null) 'assistant': assistant,
+    'at': at,
+  };
 }
 
 class AgentSession {
@@ -32,9 +40,13 @@ class AgentSession {
     required this.lastActiveAt,
     required this.resumeCommand,
     required this.turns,
+    this.continuation,
+    this.messages,
   });
   factory AgentSession.fromJson(Json json) {
-    if (json['contract'] != 'app.agent_session.v1') throw FormatException('unknown session contract: ${json['contract']}');
+    if (json['contract'] != 'app.agent_session.v1') {
+      throw FormatException('unknown session contract: ${json['contract']}');
+    }
     return AgentSession(
       id: json['id'] as String,
       agent: json['agent'] as String,
@@ -45,23 +57,104 @@ class AgentSession {
       open: json['open'] as bool,
       lastActiveAt: json['last_active_at'] as String,
       resumeCommand: json['resume_command'] as String,
-      turns: [for (final turn in json['turns'] as List) AgentSessionTurn.fromJson(turn as Json)],
+      continuation: json['continuation'] == null
+          ? null
+          : SessionContinuation.fromJson(json['continuation'] as Json),
+      messages: json['messages'] == null
+          ? null
+          : [
+              for (final message in json['messages'] as List)
+                SessionMessage.fromJson(message as Json),
+            ],
+      turns: [
+        for (final turn in json['turns'] as List)
+          AgentSessionTurn.fromJson(turn as Json),
+      ],
     );
   }
-  final String id, agent, project, branch, machine, title, lastActiveAt, resumeCommand;
+  final String id,
+      agent,
+      project,
+      branch,
+      machine,
+      title,
+      lastActiveAt,
+      resumeCommand;
   final bool open;
   final List<AgentSessionTurn> turns;
+  final SessionContinuation? continuation;
+  final List<SessionMessage>? messages;
   Json toJson() => {
-        'contract': 'app.agent_session.v1',
-        'id': id,
-        'agent': agent,
-        'project': project,
-        'branch': branch,
-        'machine': machine,
-        'title': title,
-        'open': open,
-        'last_active_at': lastActiveAt,
-        'resume_command': resumeCommand,
-        'turns': [for (final turn in turns) turn.toJson()],
-      };
+    'contract': 'app.agent_session.v1',
+    'id': id,
+    'agent': agent,
+    'project': project,
+    'branch': branch,
+    'machine': machine,
+    'title': title,
+    'open': open,
+    'last_active_at': lastActiveAt,
+    'resume_command': resumeCommand,
+    if (continuation != null) 'continuation': continuation!.toJson(),
+    if (messages != null)
+      'messages': [for (final message in messages!) message.toJson()],
+    'turns': [for (final turn in turns) turn.toJson()],
+  };
+}
+
+class SessionContinuation {
+  const SessionContinuation({
+    required this.canReply,
+    this.reason,
+    this.delivery,
+    this.busy,
+  });
+  factory SessionContinuation.fromJson(Json json) => SessionContinuation(
+    canReply: json['can_reply'] as bool,
+    reason: json['reason'] as String?,
+    delivery: json['delivery'] as String?,
+    busy: json['busy'] as bool?,
+  );
+  final bool canReply;
+  final String? reason, delivery;
+  final bool? busy;
+  Json toJson() => {
+    'can_reply': canReply,
+    if (reason != null) 'reason': reason,
+    if (delivery != null) 'delivery': delivery,
+    if (busy != null) 'busy': busy,
+  };
+}
+
+class SessionMessage {
+  const SessionMessage({
+    required this.messageId,
+    required this.clientMessageId,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    this.reason,
+    this.turnSeq,
+  });
+  factory SessionMessage.fromJson(Json json) => SessionMessage(
+    messageId: json['message_id'] as String,
+    clientMessageId: json['client_message_id'] as String,
+    status: json['status'] as String,
+    createdAt: json['created_at'] as String,
+    updatedAt: json['updated_at'] as String,
+    reason: json['reason'] as String?,
+    turnSeq: json['turn_seq'] as int?,
+  );
+  final String messageId, clientMessageId, status, createdAt, updatedAt;
+  final String? reason;
+  final int? turnSeq;
+  Json toJson() => {
+    'message_id': messageId,
+    'client_message_id': clientMessageId,
+    'status': status,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    if (reason != null) 'reason': reason,
+    if (turnSeq != null) 'turn_seq': turnSeq,
+  };
 }
