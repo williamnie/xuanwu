@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="night" data-variant="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会话完成卡：两个方案</title>
+<link rel="stylesheet" href="../mobile-tokens.css">
+<script>
+const query = new URLSearchParams(location.search);
+document.documentElement.dataset.theme = query.get('theme') === 'day' ? 'day' : 'night';
+document.documentElement.dataset.variant = query.get('variant') === 'b' ? 'b' : 'a';
+</script>
+<style>
+@font-face{font-family:'Plus Jakarta Sans';src:url('../../../../mobile/assets/fonts/PlusJakartaSans-Variable.ttf') format('truetype');font-weight:100 900;font-display:block}
+*{box-sizing:border-box}body{margin:0;background:var(--m-bg);color:var(--m-tx);font-family:var(--m-font),'Noto Sans CJK SC';font-size:var(--m-text-body)}
+button{font:inherit;cursor:pointer}button:focus-visible,summary:focus-visible{outline:2px solid var(--m-run);outline-offset:2px}
+.app{width:390px;height:844px;display:flex;flex-direction:column;overflow:hidden;background:var(--m-bg)}
+.top{padding:var(--m-space-gap) var(--m-space-gutter) 10px;display:flex;flex-direction:column;gap:12px}.identity{display:flex;align-items:center;gap:10px;height:var(--m-size-touch)}
+.orb{width:12px;height:12px;border-radius:50%;background:var(--m-spark);box-shadow:0 0 0 5px var(--m-accent-soft)}.name{font-size:var(--m-text-h);font-weight:800}.state{color:var(--m-tx3);font-size:var(--m-text-cap)}
+.me{margin-left:auto;width:var(--m-size-touch);height:var(--m-size-touch);border:0;border-radius:var(--m-radius-pill);background:var(--m-s2);color:var(--m-tx);font-weight:700}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:var(--m-radius-pill);background:var(--m-s1)}.seg button{height:var(--m-size-touch);border:0;border-radius:var(--m-radius-pill);background:transparent;color:var(--m-tx2);font-size:var(--m-text-sub);font-weight:600}.seg .on{background:var(--m-tx);color:var(--m-bg)}.dot{display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--m-wait)}
+.feed{flex:1;min-height:0;overflow:auto;padding:8px var(--m-space-gutter) var(--m-space-gutter)}.variant{display:flex;flex-direction:column;gap:var(--m-space-gap)}[data-variant=a] .variant-b,[data-variant=b] .variant-a{display:none}
+.card{background:var(--m-s1);border-radius:var(--m-radius-card);padding:var(--m-space-card-pad);display:flex;flex-direction:column;gap:12px}.eyebrow{display:flex;align-items:center;justify-content:space-between;gap:8px}.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:var(--m-radius-pill);font-size:var(--m-text-cap);font-weight:700;white-space:nowrap}.done{background:var(--m-s2);color:var(--m-good)}.question{background:var(--m-wait-soft);color:var(--m-wait)}.agent{color:var(--m-run);font-size:var(--m-text-cap);font-weight:700}.time{font-size:var(--m-text-cap);color:var(--m-tx3);white-space:nowrap}
+h1,h2,p{margin:0}h2{font-size:var(--m-text-h);font-weight:700;line-height:1.4}.summary{font-size:var(--m-text-sub);line-height:1.55;color:var(--m-tx2)}.meta{font-size:var(--m-text-cap);line-height:1.5;color:var(--m-tx3);overflow-wrap:anywhere}.meta strong{color:var(--m-tx2);font-weight:600}.actions{display:flex;gap:8px}.actions button{height:var(--m-size-control);border:0;border-radius:var(--m-radius-pill);font-size:var(--m-text-sub);font-weight:700;padding:0 var(--m-space-gutter)}.primary{flex:1;background:var(--m-run);color:var(--m-on-run)}.secondary{background:var(--m-s2);color:var(--m-tx2)}
+.copy{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:var(--m-size-touch);padding:0;background:transparent;border:0;color:var(--m-tx3);font-size:var(--m-text-cap);text-align:left}.copy span:last-child{color:var(--m-run);font-weight:600}.chevron{width:16px;height:16px;vertical-align:middle}.question-text{padding:12px var(--m-space-gap);background:var(--m-s2);border-radius:var(--m-radius-inner);font-size:var(--m-text-sub);line-height:1.5;color:var(--m-tx)}
+.composer{margin:0 12px 16px;background:var(--m-s1);border-radius:var(--m-radius-pill);padding:6px 6px 6px 20px;display:flex;align-items:center;gap:8px;min-height:64px;box-shadow:var(--m-shadow-card)}.placeholder{flex:1;font-size:var(--m-text-body);color:var(--m-tx3)}.mic{width:var(--m-size-control);height:var(--m-size-control);border-radius:var(--m-radius-pill);background:var(--m-accent);color:var(--m-on-accent);border:0}.mic svg{width:22px;height:22px;vertical-align:middle}
+.compact{gap:10px}.compact h2{font-size:var(--m-text-body);line-height:1.45}.timeline{margin-left:4px;border-left:1px solid var(--m-s3);padding-left:var(--m-space-gap);display:flex;flex-direction:column;gap:8px}.turn{position:relative;display:flex;gap:8px;align-items:baseline;font-size:var(--m-text-cap);color:var(--m-tx3);line-height:1.5}.turn:before{content:'';position:absolute;width:6px;height:6px;left:-18px;top:6px;border-radius:50%;background:var(--m-s3)}.turn.latest:before{background:var(--m-run)}.turn.latest{color:var(--m-tx2)}.turn time{white-space:nowrap}.turn span{flex:1}.session-heading{font-size:var(--m-text-cap);color:var(--m-tx3);font-weight:600;padding:0 4px}.compact .actions button{height:var(--m-size-touch)}
+</style>
+</head>
+<body>
+<main class="app" aria-label="玄武对话中的会话完成卡设计">
+  <header class="top">
+    <div class="identity"><span class="orb" aria-hidden="true"></span><h1 class="name">玄武</h1><span class="state">2 个会话有新进展</span><button class="me" aria-label="我">北</button></div>
+    <nav class="seg" aria-label="筛选"><button class="on">全部</button><button><span class="dot"></span>等你 1</button><button>在跑 2</button></nav>
+  </header>
+  <section class="feed" aria-label="会话消息">
+    <div class="variant variant-a">
+      <article class="card">
+        <div class="eyebrow"><span class="pill done">codex · 跑完了</span><span class="time">2 分钟前</span></div>
+        <h2>把等你卡片做成跟手滑动</h2>
+        <p class="summary">滑动、回弹和失败复位已完成，86 项测试通过。</p>
+        <p class="meta"><strong>xuanwu</strong> · fix/swipe-card · 小北的电脑</p>
+        <div class="actions"><button class="primary">看会话 <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button><button class="secondary">先不看</button></div>
+        <button class="copy" data-command="codex resume 019a-demo-session"><span>在电脑上接着做</span><span>复制继续命令</span></button>
+      </article>
+      <article class="card">
+        <div class="eyebrow"><span class="pill question">codex · 在问你</span><span class="time">刚刚</span></div>
+        <h2>检查手机推送为什么一直没响</h2>
+        <p class="question-text">需要我先加一条测试推送，确认手机能收到吗？</p>
+        <p class="meta"><strong>xuanwu</strong> · fix/push · Mac mini</p>
+        <div class="actions"><button class="primary">看会话</button><button class="secondary">先不看</button></div>
+      </article>
+    </div>
+    <div class="variant variant-b">
+      <p class="session-heading">有一个问题等你看</p>
+      <article class="card compact">
+        <div class="eyebrow"><span class="pill question">在问你</span><span class="time">codex · 刚刚</span></div>
+        <h2>检查手机推送为什么一直没响</h2>
+        <p class="summary">需要我先加一条测试推送，确认手机能收到吗？</p>
+        <p class="meta"><strong>xuanwu</strong> · fix/push · Mac mini</p>
+        <div class="actions"><button class="primary">看会话</button><button class="secondary">先不看</button></div>
+      </article>
+      <article class="card compact">
+        <div class="eyebrow"><span class="pill done">跑完了</span><span class="time">codex · 2 分钟前</span></div>
+        <h2>把等你卡片做成跟手滑动</h2>
+        <p class="meta"><strong>xuanwu</strong> · fix/swipe-card · 小北的电脑</p>
+        <p class="summary">滑动、回弹和失败复位已完成，86 项测试通过。</p>
+        <div class="timeline" aria-label="同一会话的三轮进展">
+          <div class="turn latest"><time>2 分前</time><span>第 3 轮 · 86 项测试通过</span></div>
+          <div class="turn"><time>8 分前</time><span>第 2 轮 · 补齐失败复位</span></div>
+          <div class="turn"><time>15 分前</time><span>第 1 轮 · 跟手滑动已完成</span></div>
+        </div>
+        <div class="actions"><button class="primary">看会话</button><button class="secondary">先不看</button></div>
+        <button class="copy" data-command="codex resume 019a-demo-session"><span>同一会话 · 3 轮合并</span><span>复制继续命令</span></button>
+      </article>
+    </div>
+  </section>
+  <footer class="composer"><span class="placeholder">对玄武说点什么</span><button class="mic" aria-label="按住说话"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></footer>
+</main>
+<script>
+// Design-only demo commands. No app behavior or backend fields are changed.
+document.querySelectorAll('[data-command]').forEach(button => button.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(button.dataset.command); button.lastElementChild.textContent = '已复制'; }
+  catch { button.lastElementChild.textContent = '请在电脑上继续'; }
+}));
+</script>
+</body>
+</html>
