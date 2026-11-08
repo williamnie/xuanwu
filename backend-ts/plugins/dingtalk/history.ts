@@ -10,6 +10,8 @@ let request: HistoryRequest;
 let args: string[];
 try {
   request = JSON.parse(input.split("\n")[0] ?? "") as HistoryRequest;
+  // 听记助手的系统单聊无法通过 DWS 拉取历史，按空结果结束补拉。
+  if (request.chat?.type === "direct" && request.chat.label === "AI听记助手") process.exit(0);
   args = historyArgs(request);
 } catch (caught) {
   process.stderr.write(`dingtalk history: ${caught instanceof Error ? caught.message : String(caught)}\n`);
