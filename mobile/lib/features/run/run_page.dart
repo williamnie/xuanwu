@@ -6,6 +6,7 @@ import '../../contract/run_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../design/markdown.dart';
 import '../../state/run_state.dart';
 import '../feed/card_view.dart';
 import '../../data/hub_client.dart' show userFacingError;
@@ -272,10 +273,7 @@ class _RunPageState extends ConsumerState<RunPage> {
   Widget _entry(RunEntry entry, RunActions actions) {
     final p = context.xw;
     if (entry.kind == 'agent') {
-      return Text(
-        entry.text,
-        style: xwText(XwText.say, color: p.tx, height: 1.55),
-      );
+      return XwMarkdown(data: entry.text);
     }
     if (entry.kind == 'system') {
       return Center(

@@ -5,6 +5,7 @@ import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../design/markdown.dart';
 import 'session_card.dart';
 
 typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {String? choiceId});
@@ -146,7 +147,7 @@ class _Draft extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.inner)),
-      child: Text(text, style: mono ? xwText(XwText.sub, color: p.tx, mono: true) : xwText(XwText.body, color: p.tx, height: 1.55)),
+      child: mono ? Text(text, style: xwText(XwText.sub, color: p.tx, mono: true)) : XwMarkdown(data: text, fontSize: XwText.body),
     );
   }
 }

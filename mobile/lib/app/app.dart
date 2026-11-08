@@ -20,7 +20,7 @@ class _XuanwuAppState extends ConsumerState<XuanwuApp> with WidgetsBindingObserv
   void dispose() { WidgetsBinding.instance.removeObserver(this); super.dispose(); }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    ref.read(appForegroundProvider.notifier).set(state == AppLifecycleState.resumed);
+    ref.read(appForegroundProvider.notifier).lifecycle(state);
   }
   @override
   Widget build(BuildContext context) {

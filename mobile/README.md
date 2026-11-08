@@ -345,3 +345,16 @@ node scripts/agent-hooks/install.mjs --uninstall
 ```
 
 已经开着的会话要重开才生效；codex 首次会要求在 TUI 里信任新 hook。上报令牌出现在桌面端「连接玄武手机 App」的设备列表里，可单独吊销。
+
+## Markdown 与页面恢复
+
+`lib/design/markdown.dart` 的 `XwMarkdown` 使用 [flutter_markdown_plus 1.0.12](https://pub.dev/packages/flutter_markdown_plus)：这是原
+`flutter_markdown` 停止维护后的持续维护分支，支持 GFM 表格、任务列表、代码块，并可定制 builder。
+直接依赖 `markdown` 指定 GFM 扩展，`url_launcher` 仅以 externalApplication 打开 HTTP(S) 链接。
+样式全部映射 App 令牌，图片（包括 file/data URL）只显示 alt，长正文折叠，代码长按复制。
+标题、列表、表格、代码、链接与长回复有 widget 测试及 day/night golden；不改变会话卡纯文本摘要。
+
+下拉通知栏的 `inactive` 保持前台；只有 paused/hidden/detached 暂停连接并上报离线。
+repository 只随配对连接重建，controller 单独监听前后台状态，Feed/Run/AgentSession 在刷新期间保留已有快照，
+首次进入才显示 loading。presence 优先于 FCM 注册发送；后台离线宽限仍由 hub 原有 60 秒规则处理。
+`test/lifecycle_test.dart` 验证通知栏不重载、后台恢复不清空及 repository 身份不变。

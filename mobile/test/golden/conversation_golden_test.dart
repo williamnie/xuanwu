@@ -12,6 +12,8 @@ import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/design/markdown.dart';
+import '../fixtures/markdown_sample.dart';
 import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 import 'package:xuanwu_mobile/features/feed/swipe_card.dart';
@@ -102,6 +104,31 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final name = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('21 Markdown ($name)', (tester) async {
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildXwTheme(brightness),
+          debugShowCheckedModeBanner: false,
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              child: Padding(
+                padding: EdgeInsets.all(XwSpace.gutter),
+                child: XwMarkdown(data: markdownExample),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(Scaffold),
+        matchesGoldenFile('goldens/21-markdown-$name.png'),
+      );
+    }, skip: cjk == null);
     testWidgets('08 on-device voice ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
       addTearDown(tester.view.reset);

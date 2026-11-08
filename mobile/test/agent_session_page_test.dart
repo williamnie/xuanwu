@@ -31,6 +31,7 @@ Future<(GoRouter, _Repo)> _pump(
   WidgetTester tester, {
   String initial = '/',
   String fixture = 'agent_session_card.json',
+  AgentSession? session,
   CardDecisionCallback? onDecision,
   Size size = const Size(390, 844),
 }) async {
@@ -39,6 +40,7 @@ Future<(GoRouter, _Repo)> _pump(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final repo = _Repo();
+  if (session != null) repo.session = session;
   final card = AppCard.fromJson(_fixture(fixture));
   final router = GoRouter(
     initialLocation: initial,
@@ -83,6 +85,26 @@ Future<(GoRouter, _Repo)> _pump(
 }
 
 void main() {
+  testWidgets('long session history only builds visible turns', (tester) async {
+    final session = AgentSession.fromJson({
+      ..._fixture('agent_session.json'),
+      'turns': List.generate(
+        200,
+        (index) => {
+          'seq': index,
+          'at': '2026-11-06T00:00:00Z',
+          'user': '第 $index 轮',
+          'assistant': '这一轮已完成。\n\n' * 20,
+        },
+      ),
+    });
+    await _pump(tester, initial: '/session/lazy', session: session);
+    expect(find.byKey(const ValueKey('session-turn-199')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session-turn-0')), findsNothing);
+    expect(find.text('第 0 轮'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'session card shows the summary and opens the read-only session',
     (tester) async {
@@ -180,18 +202,10 @@ void main() {
       );
       expect(find.textContaining('会话开着'), findsOneWidget);
       expect(find.text('好，顺便补个截图测试'), findsOneWidget);
-      SelectableText selectable(String text) => tester.widget<SelectableText>(
-        find.ancestor(
-          of: find.text(text),
-          matching: find.byType(SelectableText),
-        ),
+      final code = tester.widget<Text>(
+        find.text('padding: const EdgeInsets.all(XwSpace.gutter),'),
       );
-      expect(
-        selectable('padding: const EdgeInsets.all(XwSpace.gutter),')
-            .style
-            ?.fontFamily,
-        isNot(equals(selectable('好，顺便补个截图测试').style?.fontFamily)),
-      );
+      expect(code.style?.fontFamily, 'JetBrains Mono');
       expect(find.byType(TextField), findsNothing);
       expect(find.text('回到电脑上继续'), findsOneWidget);
       await tester.tap(find.byTooltip('复制'));

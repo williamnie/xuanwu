@@ -8,6 +8,7 @@ import '../../data/hub_client.dart' show userFacingError;
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../design/markdown.dart';
 import '../../state/feed_state.dart';
 import 'card_view.dart';
 import 'swipe_card.dart';
@@ -238,7 +239,7 @@ class _MessageView extends StatelessWidget {
     }
     // 玄武说的话不加气泡（设计规则）。
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(item.text, style: xwText(XwText.say, color: p.tx, height: 1.55)),
+      XwMarkdown(data: item.text),
       for (final link in item.links ?? const <FeedLink>[])
         XwLink(label: link.label, onTap: () => onLink(link.href)),
     ]);

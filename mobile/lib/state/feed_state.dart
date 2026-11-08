@@ -66,13 +66,22 @@ class FeedController extends Notifier<FeedState> {
   @override
   FeedState build() {
     final repo = ref.watch(feedRepositoryProvider);
-    final generation = ++_generation;
+    _stop();
+    ref.onDispose(_stop);
+    ref.listen(appForegroundProvider, (_, foreground) {
+      _stop();
+      if (foreground) unawaited(_start(repo, _generation));
+    });
+    if (ref.read(appForegroundProvider)) unawaited(_start(repo, _generation));
+    return const FeedState();
+  }
+
+  void _stop() {
+    _generation++;
+    _errorTimer?.cancel();
     final old = _subscription;
     _subscription = null;
     unawaited(old?.cancel());
-    ref.onDispose(() { _generation++; _errorTimer?.cancel(); unawaited(_subscription?.cancel()); });
-    if (ref.watch(appForegroundProvider)) unawaited(_start(repo, generation));
-    return const FeedState();
   }
 
   Future<void> _start(FeedRepository repo, int generation) async {

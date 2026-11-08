@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'dart:async';
@@ -59,11 +60,24 @@ class AppForeground extends Notifier<bool> {
   @override
   bool build() => true;
   void set(bool value) => state = value;
+
+  // Notification shade / system permission sheets are inactive, still foreground.
+  void lifecycle(AppLifecycleState lifecycle) {
+    switch (lifecycle) {
+      case AppLifecycleState.resumed:
+        set(true);
+      case AppLifecycleState.inactive:
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        set(false);
+    }
+  }
 }
 final appForegroundProvider = NotifierProvider<AppForeground, bool>(AppForeground.new);
 
 final feedRepositoryProvider = Provider<FeedRepository>((ref) {
-  ref.watch(appForegroundProvider);
   if (demoMode) return DemoFeedRepository();
   final connection = ref.watch(hubConnectionProvider);
   if (connection == null) throw StateError('not paired');

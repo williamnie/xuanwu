@@ -5,9 +5,9 @@ import '../contract/app_contract.dart';
 import '../contract/run_contract.dart';
 import '../data/run_repository.dart';
 import '../data/hub_client.dart';
+import 'foreground_stream.dart';
 
 final runRepositoryProvider = Provider.autoDispose<RunRepository>((ref) {
-  ref.watch(appForegroundProvider);
   if (demoMode) return DemoRunRepository();
   final connection = ref.watch(hubConnectionProvider);
   if (connection == null) throw StateError('not paired');
@@ -16,16 +16,9 @@ final runRepositoryProvider = Provider.autoDispose<RunRepository>((ref) {
   return HubRunRepository(client);
 });
 final runTimelineProvider = StreamProvider.autoDispose
-    .family<RunTimeline, String>((ref, id) async* {
-      if (!ref.watch(appForegroundProvider)) return;
-      try {
-        yield* ref.watch(runRepositoryProvider).watch(id);
-      } on HubUnauthorized {
-        if (ref.mounted) {
-          await ref.read(hubConnectionProvider.notifier).disconnect();
-        }
-        rethrow;
-      }
+    .family<RunTimeline, String>((ref, id) {
+      final repo = ref.watch(runRepositoryProvider);
+      return foregroundStream(ref, () => repo.watch(id));
     });
 final runActionsProvider = Provider.autoDispose.family<RunActions, String>(
   (ref, id) => RunActions(id, (action, body) async {

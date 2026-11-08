@@ -93,6 +93,15 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 「等你」里此类卡只支持左滑「先不看」，不显示右滑提示。正常/提问状态和夜/晨主题均有 golden，
 `18-session-card-*` 与 `20-session-question[-queue]-*`。B 保留为未采用的设计参考；示例命令与数据均为虚构。
 
+## Markdown 正文
+
+会话页的双方文字、run 中 agent 的回复、玄武的信息流消息和非命令卡片正文统一使用 `XwMarkdown`。
+会话完成卡的结论摘要保持纯文本。正文沿用 say/body 字阶，标题依次映射 title、hQueue、h、body、sub、cap；
+代码使用 mono/sub、s2 底和 tool 圆角，引用使用 s2、inner 圆角，表格边线使用 s3。链接复用水蓝 `XwLink`，
+在外部浏览器打开 HTTP(S) 地址；图片不加载，只显示 alt。代码块可以横向滚动，长按复制整块并给轻提示。
+单条超过 4000 字符时先展示前 1200 字符，点击「展开全文」后解析全文；会话历史用懒加载列表，从最新一轮进入。
+这是正文排版的补充，既有卡片与页面结构不变，无新令牌或动效；夜/晨基线为 `21-markdown-*`。
+
 ## 重新导出
 
 画布改动后，用 Artifact 工具读回 `project/*.dc.html`，去掉设计工具的外壳（`support.js`、`<x-dc>`、`<helmet>`、数据脚本），把 `{{themeClass}}` 换成默认主题类，再用无头 Chrome 以 390×844、2x 截图：

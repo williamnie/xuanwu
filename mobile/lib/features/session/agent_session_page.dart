@@ -7,6 +7,7 @@ import '../../contract/agent_session_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../design/markdown.dart';
 import '../../state/agent_session_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 
@@ -71,15 +72,15 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                 ),
               ),
               // reverse: opens at the newest turn and stays there as turns arrive.
-              data: (s) => ListView(
+              data: (s) => ListView.builder(
                 reverse: true,
                 padding: const EdgeInsets.all(XwSpace.gutter),
-                children: [
-                  for (final turn in s.turns.reversed)
-                    Padding(padding: const EdgeInsets.only(bottom: XwSpace.gap), child: _Turn(turn: turn)),
-                  if (s.turns.isEmpty)
-                    Text('还没有内容', textAlign: TextAlign.center, style: xwText(XwText.sub, color: p.tx3)),
-                ],
+                itemCount: s.turns.isEmpty ? 1 : s.turns.length,
+                itemBuilder: (context, index) {
+                  if (s.turns.isEmpty) return Text('还没有内容', textAlign: TextAlign.center, style: xwText(XwText.sub, color: p.tx3));
+                  final turn = s.turns[s.turns.length - 1 - index];
+                  return Padding(key: ValueKey('session-turn-${turn.seq}'), padding: const EdgeInsets.only(bottom: XwSpace.gap), child: _Turn(turn: turn));
+                },
               ),
             ),
           ),
@@ -130,48 +131,14 @@ class _Turn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.xw;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (turn.user != null)
         Align(
           alignment: Alignment.centerRight,
-          child: XwCard(child: SelectableText(turn.user!, style: xwText(XwText.body, color: p.tx))),
+          child: XwCard(child: XwMarkdown(data: turn.user!, fontSize: XwText.body)),
         ),
       if (turn.user != null && turn.assistant != null) const SizedBox(height: XwSpace.gap),
-      if (turn.assistant != null) _Reply(text: turn.assistant!),
-    ]);
-  }
-}
-
-/// agent 的回复：普通段落原样显示，``` 代码块用等宽字放在底色块里。
-class _Reply extends StatelessWidget {
-  const _Reply({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.xw;
-    final parts = text.split('```');
-    final children = <Widget>[];
-    for (var i = 0; i < parts.length; i++) {
-      final part = parts[i];
-      if (i.isOdd) {
-        // Drop the language tag on the fence line.
-        final newline = part.indexOf('\n');
-        final code = (newline >= 0 && !part.substring(0, newline).contains(' ') ? part.substring(newline + 1) : part).trimRight();
-        if (code.isEmpty) continue;
-        children.add(Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.tool)),
-          child: SelectableText(code, style: xwText(XwText.cap, mono: true, color: p.tx)),
-        ));
-      } else if (part.trim().isNotEmpty) {
-        children.add(SelectableText(part.trim(), style: xwText(XwText.say, color: p.tx, height: 1.55)));
-      }
-    }
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 10), children[i]],
+      if (turn.assistant != null) XwMarkdown(data: turn.assistant!),
     ]);
   }
 }

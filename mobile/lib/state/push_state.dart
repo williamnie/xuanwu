@@ -44,7 +44,7 @@ class PushController extends Notifier<String> {
     Future<void> presence() async {
       try { await client.postJson('/api/app/presence', PresenceRequest(online).toJson()); } catch (_) {}
     }
-    unawaited(Future<void>(() async { await register(); await presence(); }));
+    unawaited(Future<void>(() async { await presence(); if (!disposed) await register(); }));
     if (online) _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(presence()); unawaited(register()); });
     final refresh = FirebaseMessaging.instance.onTokenRefresh.listen((_) => unawaited(register()));
     final opened = FirebaseMessaging.onMessageOpenedApp.listen(_open);

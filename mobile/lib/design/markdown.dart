@@ -1,0 +1,214 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
+import 'package:url_launcher/url_launcher.dart';
+
+import 'theme.dart';
+import 'tokens.g.dart';
+import 'widgets.dart';
+
+/// Shared, bounded Markdown rendering. Images are text-only, including file/data URLs.
+class XwMarkdown extends StatefulWidget {
+  const XwMarkdown({
+    super.key,
+    required this.data,
+    this.fontSize = XwText.say,
+    this.openLink,
+  });
+  final String data;
+  final double fontSize;
+  final Future<bool> Function(Uri)? openLink;
+  static const collapseAfter = 4000;
+  static const previewLength = 1200;
+
+  @override
+  State<XwMarkdown> createState() => _XwMarkdownState();
+}
+
+class _XwMarkdownState extends State<XwMarkdown> {
+  bool _expanded = false;
+  @override
+  void didUpdateWidget(XwMarkdown oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.data.startsWith(oldWidget.data)) _expanded = false;
+  }
+
+  Future<void> _open(String href) async {
+    final uri = Uri.tryParse(href);
+    var success = false;
+    if (uri != null &&
+        ['https', 'http'].contains(uri.scheme) &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty) {
+      try {
+        success =
+            await (widget.openLink?.call(uri) ??
+                launchUrl(uri, mode: LaunchMode.externalApplication));
+      } on Object {
+        /* Present a short failure instead of a platform error. */
+      }
+    }
+    if (!success && mounted) _notice(context, '链接暂时打不开');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    final long = widget.data.length > XwMarkdown.collapseAfter;
+    final source = long && !_expanded
+        ? '${widget.data.substring(0, XwMarkdown.previewLength)}\n\n…'
+        : widget.data;
+    final body = xwText(widget.fontSize, color: p.tx, height: 1.55);
+    final sub = xwText(XwText.sub, color: p.tx);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        MarkdownBody(
+          data: source,
+          extensionSet: md.ExtensionSet.gitHubFlavored,
+          styleSheet: MarkdownStyleSheet(
+            p: body,
+            a: sub.copyWith(color: p.run, fontWeight: FontWeight.w600),
+            h1: xwText(XwText.title, weight: FontWeight.w800, color: p.tx),
+            h2: xwText(XwText.hQueue, weight: FontWeight.w800, color: p.tx),
+            h3: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
+            h4: xwText(XwText.body, weight: FontWeight.w700, color: p.tx),
+            h5: xwText(XwText.sub, weight: FontWeight.w700, color: p.tx),
+            h6: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx),
+            strong: xwText(
+              widget.fontSize,
+              weight: FontWeight.w700,
+              color: p.tx,
+              height: 1.55,
+            ),
+            em: body.copyWith(fontStyle: FontStyle.italic),
+            del: body.copyWith(decoration: TextDecoration.lineThrough),
+            code: xwText(
+              XwText.sub,
+              mono: true,
+              color: p.tx,
+            ).copyWith(backgroundColor: p.s2),
+            blockSpacing: XwSpace.gap,
+            listIndent: XwSpace.cardPad,
+            listBullet: body,
+            blockquote: body.copyWith(color: p.tx2),
+            blockquotePadding: const EdgeInsets.all(XwSpace.gap),
+            blockquoteDecoration: BoxDecoration(
+              color: p.s2,
+              borderRadius: BorderRadius.circular(XwRadius.inner),
+            ),
+            tableHead: xwText(XwText.sub, weight: FontWeight.w700, color: p.tx),
+            tableBody: sub,
+            tableBorder: TableBorder.all(color: p.s3),
+            tableCellsPadding: const EdgeInsets.all(XwSpace.gap / 2),
+            horizontalRuleDecoration: BoxDecoration(
+              border: Border(top: BorderSide(color: p.s3)),
+            ),
+            codeblockPadding: EdgeInsets.zero,
+            codeblockDecoration: const BoxDecoration(),
+          ),
+          imageBuilder: (_, _, alt) => Text(
+            alt?.isNotEmpty == true ? alt! : '图片',
+            style: xwText(XwText.sub, color: p.tx3),
+          ),
+          checkboxBuilder: (checked) => Icon(
+            checked ? Icons.check_box_outlined : Icons.check_box_outline_blank,
+            color: p.tx3,
+            size: XwText.body,
+          ),
+          builders: {'pre': _CodeBuilder(), 'a': _LinkBuilder(_open)},
+          onTapLink: (_, href, _) {
+            if (href != null) _open(href);
+          },
+        ),
+        if (long)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: XwLink(
+              run: true,
+              label: _expanded ? '收起全文' : '展开全文',
+              onTap: () => setState(() => _expanded = !_expanded),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+void _notice(BuildContext context, String text) {
+  final p = context.xw;
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      backgroundColor: p.s2,
+      content: Text(text, style: xwText(XwText.sub, color: p.tx)),
+    ),
+  );
+}
+
+class _CodeBuilder extends MarkdownElementBuilder {
+  @override
+  bool isBlockElement() => true;
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    final code = element.textContent.replaceFirst(RegExp(r'\n$'), '');
+    final p = context.xw;
+    return Semantics(
+      label: '长按复制代码',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onLongPress: () async {
+          var message = '代码已复制';
+          try {
+            await Clipboard.setData(ClipboardData(text: code));
+          } on PlatformException {
+            message = '复制失败，请重试';
+          }
+          if (context.mounted) _notice(context, message);
+        },
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(XwSpace.gap),
+          decoration: BoxDecoration(
+            color: p.s2,
+            borderRadius: BorderRadius.circular(XwRadius.tool),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Text(
+              code,
+              softWrap: false,
+              style: xwText(XwText.sub, mono: true, color: p.tx),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LinkBuilder extends MarkdownElementBuilder {
+  _LinkBuilder(this.open);
+  final Future<void> Function(String) open;
+  @override
+  Widget? visitElementAfterWithContext(
+    BuildContext context,
+    md.Element element,
+    TextStyle? preferredStyle,
+    TextStyle? parentStyle,
+  ) {
+    return Semantics(
+      link: true,
+      child: XwLink(
+        run: true,
+        label: element.textContent,
+        onTap: () => open(element.attributes['href'] ?? ''),
+      ),
+    );
+  }
+}
