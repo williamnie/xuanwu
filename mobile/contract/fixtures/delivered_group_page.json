@@ -1,0 +1,99 @@
+{
+  "contract": "app.v1",
+  "status": {
+    "waiting": 0,
+    "running": 0
+  },
+  "items": [
+    {
+      "type": "message",
+      "id": "delivery-note",
+      "at": "2026-11-07T08:00:00Z",
+      "role": "xuanwu",
+      "text": "两个小任务已交付。"
+    },
+    {
+      "type": "card",
+      "id": "delivery-0",
+      "at": "2026-11-07T08:01:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "kind": "delivered",
+        "risk": "low",
+        "id": "delivery-0",
+        "tone": "done",
+        "label": "交付",
+        "subject_ref": {
+          "type": "handoff",
+          "id": "800"
+        },
+        "headline": "登录超时已修好",
+        "body": "修改已完成，相关测试通过。",
+        "secondary": [],
+        "run_ref": {
+          "run_id": "delivery-run-0",
+          "agent": "codex"
+        },
+        "updated_at": "2026-11-07T08:01:00Z"
+      }
+    },
+    {
+      "type": "message",
+      "id": "delivery-middle",
+      "at": "2026-11-07T08:02:00Z",
+      "role": "xuanwu",
+      "text": "其余工作我继续盯着。"
+    },
+    {
+      "type": "card",
+      "id": "delivery-1",
+      "at": "2026-11-07T08:03:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "kind": "delivered",
+        "risk": "low",
+        "id": "delivery-1",
+        "tone": "done",
+        "label": "交付",
+        "subject_ref": {
+          "type": "handoff",
+          "id": "801"
+        },
+        "headline": "头像闪退已修好",
+        "body": "修改已完成，相关测试通过。",
+        "secondary": [],
+        "run_ref": {
+          "run_id": "delivery-run-1",
+          "agent": "codex"
+        },
+        "updated_at": "2026-11-07T08:03:00Z"
+      }
+    },
+    {
+      "type": "card",
+      "id": "agent_session:claude:5b1c2d3e-0000-4000-8000-000000000001",
+      "at": "2026-11-07T08:04:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "agent_session:claude:5b1c2d3e-0000-4000-8000-000000000001",
+        "kind": "delivered",
+        "tone": "run",
+        "label": "会话",
+        "subject_ref": {
+          "type": "agent_session",
+          "id": "claude:5b1c2d3e-0000-4000-8000-000000000001"
+        },
+        "headline": "claude 在 xuanwu 跑完了，等你看看",
+        "body": "首页错位修好了：卡片列表的 padding 改成用 gutter 令牌。\n顺手补了一个截图测试，flutter test 全部通过。",
+        "source": "xuanwu · feat/mobile-app · xiaobei-linux",
+        "risk": "low",
+        "primary": {
+          "label": "知道了",
+          "decision": "approve"
+        },
+        "secondary": [],
+        "updated_at": "2026-11-07T08:04:00Z"
+      }
+    }
+  ]
+}

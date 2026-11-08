@@ -14,6 +14,7 @@ import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
+import 'package:xuanwu_mobile/features/feed/swipe_card.dart';
 import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
 import 'package:xuanwu_mobile/features/me/me_page.dart';
 import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
@@ -144,11 +145,30 @@ void main() {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _fixture()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/01-conversation-$name.png'));
     }, skip: cjk == null);
+    testWidgets('19 folded and expanded handoffs ($name)', (tester) async {
+      final page = FeedPage.fromJson(jsonDecode(File('contract/fixtures/delivered_group_page.json').readAsStringSync()) as Json);
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/19-deliveries-folded-$name.png'));
+      await tester.tap(find.text('最近交付 2 件'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('最近交付 2 件'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/19-deliveries-expanded-$name.png'));
+    }, skip: cjk == null);
     testWidgets('02 queue and 03 revision ($name)', (tester) async {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: _queueFixture()));
       await tester.tap(find.text('等你 3'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/02-queue-$name.png'));
+      for (final direction in [1, -1]) {
+        final gesture = await tester.startGesture(tester.getCenter(find.byType(SwipeCard)));
+        await gesture.moveBy(Offset(20.0 * direction, 0));
+        await gesture.moveBy(Offset(100.0 * direction, 0));
+        await tester.pump();
+        await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/02-queue-${direction > 0 ? 'right' : 'left'}-$name.png'));
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.text('改一下'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/03-revise-$name.png'));

@@ -47,6 +47,9 @@ export function renderCss(tokens) {
   for (const [k, v] of Object.entries(tokens.radius)) lines.push(`  --m-radius-${kebab(k)}: ${v}px;`);
   for (const [k, v] of Object.entries(tokens.size)) lines.push(`  --m-size-${kebab(k)}: ${v}px;`);
   for (const [k, v] of Object.entries(tokens.space)) lines.push(`  --m-space-${kebab(k)}: ${v}px;`);
+  for (const [k, v] of Object.entries(tokens.motion.durationMs)) lines.push(`  --m-motion-${kebab(k)}: ${v}ms;`);
+  for (const [k, v] of Object.entries(tokens.motion.curve)) lines.push(`  --m-motion-${kebab(k)}-curve: cubic-bezier(${v.join(', ')});`);
+  for (const [k, v] of Object.entries(tokens.swipe)) lines.push(`  --m-swipe-${kebab(k)}: ${v};`);
   const colorBlock = (palette) => Object.entries(palette).map(([k, v]) => `  --m-${kebab(k)}: ${v};`);
   lines.push(...colorBlock(tokens.color.night));
   lines.push(`  --m-shadow-card: 0 ${tokens.shadow.y}px ${tokens.shadow.blur}px var(--m-shadow);`);
@@ -77,7 +80,7 @@ export function renderDart(tokens) {
     '// 生成文件，勿手改：来源 docs/design/mobile-app/tokens.json，运行 node scripts/mobile-tokens.mjs。',
     '// ignore_for_file: public_member_api_docs',
     '',
-    "import 'package:flutter/painting.dart';",
+    "import 'package:flutter/animation.dart';",
     '',
     'abstract final class XwFonts {',
     `  static const String sans = '${tokens.font.sans}';`,
@@ -89,6 +92,13 @@ export function renderDart(tokens) {
     ...group('控件尺寸', 'XwSize', tokens.size),
     ...group('间距', 'XwSpace', tokens.space),
     ...group('卡片阴影', 'XwShadow', tokens.shadow),
+    '/// 队列卡片动效。',
+    'abstract final class XwMotion {',
+    ...Object.entries(tokens.motion.durationMs).map(([k, v]) => `  static const ${k} = Duration(milliseconds: ${v});`),
+    ...Object.entries(tokens.motion.curve).map(([k, v]) => `  static const ${k}Curve = Cubic(${v.map(num).join(', ')});`),
+    '}',
+    '',
+    ...group('队列卡片手势与弹簧', 'XwSwipe', tokens.swipe),
     '/// 一套主题的全部颜色。',
     'class XwPalette {',
     '  const XwPalette({',

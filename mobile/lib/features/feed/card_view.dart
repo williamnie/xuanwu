@@ -11,11 +11,12 @@ typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {S
 /// 一张卡片（ADR 2.2）：一句话结论 → 可展开的依据 → 一个默认动作。
 /// 设计稿：docs/design/mobile-app/screens/01、03、04、05、10。
 class CardView extends StatefulWidget {
-  const CardView({super.key, required this.card, required this.onDecision, this.large = false, this.onFollowup, this.onOpenRun});
+  const CardView({super.key, required this.card, required this.onDecision, this.large = false, this.onFollowup, this.onOpenRun, this.onChoiceChanged});
 
   final AppCard card;
   final CardDecisionCallback onDecision;
   final VoidCallback? onFollowup;
+  final ValueChanged<String>? onChoiceChanged;
 
   /// 进 run 视图；在弹出面板里需要先关面板再跳转。为空时直接 push。
   final VoidCallback? onOpenRun;
@@ -85,7 +86,10 @@ class _CardViewState extends State<CardView> {
       if (card.facts != null) _Facts(facts: card.facts!),
       if (card.progress != null) _ProgressView(progress: card.progress!),
       if (card.choices != null)
-        _Choices(choices: card.choices!, selected: _choice, onSelect: (id) => setState(() => _choice = id)),
+        _Choices(choices: card.choices!, selected: _choice, onSelect: (id) {
+          setState(() => _choice = id);
+          widget.onChoiceChanged?.call(id);
+        }),
       if (card.evidence != null && card.evidence!.isNotEmpty)
         XwLink(label: '原消息和我的理由', onTap: () => showEvidenceSheet(context, card)),
       if (card.primary != null && card.secondary.length > 2) ...[

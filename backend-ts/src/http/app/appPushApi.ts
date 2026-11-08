@@ -1,19 +1,23 @@
-import { appPushHealth } from "../../app/appPush.ts";
+import { appPushHealth, testAppPush } from "../../app/appPush.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { markAppPresence } from "../../app/appPresence.ts";
 import { checkAppContract } from "../../app/appContract.ts";
 import { deviceToken, hashDeviceToken } from "./deviceTokens.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
-export function registerAppPushRoutes(router: Router, db: RunnerDatabase) {
+export function registerAppPushRoutes(router: Router, db: RunnerDatabase, sendTest = testAppPush) {
   router.get("/api/app/push-health", () => json(appPushHealth(db), { headers: { "cache-control": "no-store" } }));
   router.get("/api/system/app-push", () => json(appPushHealth(db), { headers: { "cache-control": "no-store" } }));
   const requireDevice = (request: Request) => {
     const token = deviceToken(request);
-    const row = token ? db.sqlite.query<{ id: string }, [string]>("select id from app_devices where token_hash=? and revoked_at=''").get(hashDeviceToken(token)) : null;
+    const row = token ? db.sqlite.query<{ id: string }, [string]>("select id from app_devices where token_hash=? and revoked_at='' and scope='app'").get(hashDeviceToken(token)) : null;
     if (!row) throw new HttpError(401, "active device required");
     return row.id;
   };
+  router.post("/api/app/push-test", async request => {
+    const id = requireDevice(request);
+    return json(await sendTest(db, id), { headers: { "cache-control": "no-store" } });
+  });
   router.post("/api/app/push-token", async request => {
     const id = requireDevice(request);
     const body = await parseJsonBody(request) as { token: string | null };

@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../data/hub_client.dart' show userFacingError;
 
 /// 我：连着哪台、玄武学会的规则、断开（ADR 2.7，设计稿 13）。规则列表在第二版接入。
 class MePage extends ConsumerWidget {
@@ -16,9 +17,11 @@ class MePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.xw;
     final connection = ref.watch(hubConnectionProvider);
+    final pushTest = ref.watch(pushTestControllerProvider);
+    final receivedTest = ref.watch(pushTestReceiptProvider);
     return Scaffold(
       body: SafeArea(
-        child: Padding(
+        child: CustomScrollView(slivers: [SliverFillRemaining(hasScrollBody: false, child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Align(
@@ -51,6 +54,16 @@ class MePage extends ConsumerWidget {
               Text('要你定的提醒', style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
               Text(ref.watch(pushControllerProvider), style: xwText(XwText.sub, color: p.tx2)),
               TextButton(onPressed: () => ref.read(pushControllerProvider.notifier).enable(), child: Text('开启通知', style: xwText(XwText.sub, color: p.tx))),
+              TextButton(
+                onPressed: connection == null || pushTest.isLoading ? null : () => ref.read(pushTestControllerProvider.notifier).send(),
+                child: Text(pushTest.isLoading ? '正在发送测试通知…' : '发一条测试通知', style: xwText(XwText.sub, color: connection == null || pushTest.isLoading ? p.tx3 : p.tx)),
+              ),
+              if (receivedTest)
+                Text('这台手机已收到测试通知', key: const ValueKey('push-test-received'), style: xwText(XwText.sub, color: p.good))
+              else if (pushTest.hasValue && pushTest.value != null)
+                Text(pushTest.value!.label, key: const ValueKey('push-test-result'), style: xwText(XwText.sub, color: p.tx2)),
+              if (pushTest.hasError)
+                Text(userFacingError(pushTest.error!), key: const ValueKey('push-test-error'), style: xwText(XwText.sub, color: p.bad)),
             ])),
             const Spacer(),
             if (!demoMode)
@@ -66,7 +79,7 @@ class MePage extends ConsumerWidget {
                 ),
               ),
           ]),
-        ),
+        ))]),
       ),
     );
   }

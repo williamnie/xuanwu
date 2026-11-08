@@ -10,6 +10,8 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
 import 'card_view.dart';
+import 'swipe_card.dart';
+import 'delivered_group.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
@@ -26,6 +28,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
   Decision _composerDecision = Decision.requestChanges;
   int _queueIndex = 0;
   bool _busy = false;
+  String? _selectedQueueCard;
+  String? _queueChoice;
 
   @override
   void dispose() { _focus.dispose(); super.dispose(); }
@@ -39,26 +43,66 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     final targeted = target != null && state.items.any((i) => i is CardItem && i.card.id == target);
     final waiting = !targeted && state.filter == FeedFilter.waiting;
     final allVisible = targeted ? state.items.where((i) => i is CardItem && i.card.id == target).toList() : state.visible;
+    final deliveries = !targeted && state.filter == FeedFilter.all
+        ? allVisible.whereType<CardItem>().where((i) => i.card.kind == CardKind.delivered && i.card.subject.type == SubjectType.handoff).toList()
+        : <CardItem>[];
+    deliveries.sort((a, b) => DateTime.parse(a.at).compareTo(DateTime.parse(b.at)));
+    final deliveryIds = deliveries.map((i) => i.id).toSet();
     final index = allVisible.isEmpty ? 0 : _queueIndex % allVisible.length;
-    final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]] : allVisible;
+    final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]]
+        : [for (final item in allVisible) if (!deliveryIds.contains(item.id) || item.id == deliveries.last.id) item];
+    final queueCard = waiting && visible.isNotEmpty ? (visible.single as CardItem).card : null;
+    final queueKey = queueCard == null ? null : '${queueCard.id}-${queueCard.updatedAt}';
+    if (_selectedQueueCard != queueKey) {
+      _selectedQueueCard = queueKey;
+      _queueChoice = queueCard?.defaultChoice;
+    }
 
-    Future<void> onDecision(AppCard card, CardAction action, {String? choiceId}) async {
-      if (_busy) return;
+    Future<bool> onDecision(AppCard card, CardAction action, {String? choiceId, Future<void> Function()? beforeSubmit}) async {
+      if (_busy) return false;
       if (action.decision == Decision.requestChanges || (action.decision == Decision.reject && card.reviewKind != null)) {
         setState(() { _revision = card; _composerDecision = action.decision; });
         _focus.requestFocus();
-        return;
-      }
-      String? reason;
-      // 权限请求的「拒绝」只是不让 agent 做这一步，不是 Inbox 分拣，不问原因。
-      if (action.decision == Decision.reject && !card.isAgentPermission) {
-        reason = await _rejectReason(context);
-        if (reason == null || !mounted) return;
+        return false;
       }
       setState(() => _busy = true);
-      try { await controller.decide(card, action.decision, choiceId: choiceId, reason: reason); }
-      on Object { /* The controller displays the error and handles expired pairing. */ }
+      try {
+        String? reason;
+        // 权限请求不问 Inbox 原因；其余拒绝在卡片飞出前确认。
+        if (action.decision == Decision.reject && !card.isAgentPermission) {
+          reason = await _rejectReason(context);
+          if (reason == null || !mounted) return false;
+        }
+        await beforeSubmit?.call();
+        if (!mounted) return false;
+        await controller.decide(card, action.decision, choiceId: choiceId, reason: reason);
+        return true;
+      }
+      on Object { return false; /* The controller displays the error and handles expired pairing. */ }
       finally { if (mounted) setState(() => _busy = false); }
+    }
+
+    Widget buildCard(AppCard card) {
+      final view = AbsorbPointer(absorbing: _busy, child: CardView(
+        key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting,
+        onChoiceChanged: waiting ? (choice) => _queueChoice = choice : null,
+        onFollowup: () async {
+          if (_busy) return;
+          setState(() => _busy = true);
+          try { await controller.followup(card); } catch (_) {}
+          finally { if (mounted) setState(() => _busy = false); }
+        },
+      ));
+      if (!waiting) return view;
+      return SwipeCard(
+        key: ValueKey('swipe-${card.id}-${card.updatedAt}'),
+        enabled: !_busy && _revision == null,
+        primary: card.primary,
+        reject: card.secondary.where((a) => a.decision == Decision.reject).firstOrNull,
+        onDecision: (action, dismiss) => onDecision(card, action,
+          choiceId: _queueChoice, beforeSubmit: dismiss),
+        child: view,
+      );
     }
 
     return Scaffold(
@@ -103,30 +147,20 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                         separatorBuilder: (_, _) => const SizedBox(height: 16),
                         itemBuilder: (context, index) => switch (visible[visible.length - 1 - index]) {
                           MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
-                          CardItem(:final card) => GestureDetector(
-                            onHorizontalDragEnd: waiting ? (details) {
-                              if ((details.primaryVelocity ?? 0).abs() < 300) return;
-                              if (details.primaryVelocity! > 0 && card.primary != null) {
-                                onDecision(card, card.primary!);
-                              } else if (details.primaryVelocity! < 0 && card.secondary.any((a) => a.decision == Decision.reject)) {
-                                onDecision(card, const CardAction(label: '不用', decision: Decision.reject));
-                              }
-                            } : null,
-                            child: AbsorbPointer(absorbing: _busy, child: CardView(key: ValueKey(card.id), card: card, onDecision: onDecision, large: waiting, onFollowup: () async {
-                              if (_busy) return;
-                              setState(() => _busy = true);
-                              try { await controller.followup(card); } catch (_) {}
-                              finally { if (mounted) setState(() => _busy = false); }
-                            })),
-                          ),
+                          CardItem(:final card) => deliveryIds.contains(visible[visible.length - 1 - index].id)
+                              ? DeliveredGroup(key: const ValueKey('recent-deliveries'), cards: deliveries.map((i) => i.card).toList(), cardBuilder: buildCard)
+                              : buildCard(card),
                         },
                       ),
           ),
           if (waiting && allVisible.isNotEmpty && _revision == null) ...[
-            Text('左滑不用 · 右滑同意', style: xwText(XwText.cap, color: p.tx3)),
+            Text([
+              if ((allVisible[index] as CardItem).card.secondary.where((a) => a.decision == Decision.reject).firstOrNull case final reject?) '左滑${reject.label.trim().isEmpty ? '不用' : reject.label}',
+              if ((allVisible[index] as CardItem).card.primary case final primary?) '右滑${primary.label}',
+            ].join(' · '), style: xwText(XwText.cap, color: p.tx3)),
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              TextButton(onPressed: () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),
-              TextButton(onPressed: () => setState(() => _queueIndex = index + 1), child: Text('跳过', style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = index + 1), child: Text('跳过', style: xwText(XwText.sub, color: p.tx2))),
             ]),
           ],
           if (_revision != null)

@@ -48,14 +48,22 @@ class PushController extends Notifier<String> {
     if (online) _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(presence()); unawaited(register()); });
     final refresh = FirebaseMessaging.instance.onTokenRefresh.listen((_) => unawaited(register()));
     final opened = FirebaseMessaging.onMessageOpenedApp.listen(_open);
+    final foreground = FirebaseMessaging.onMessage.listen((message) {
+      if (message.data['card_id'] == 'push-test') ref.read(pushTestReceiptProvider.notifier).received();
+    });
     unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) { if (!disposed && message != null) _open(message); }));
-    ref.onDispose(() { unawaited(refresh.cancel()); unawaited(opened.cancel()); });
+    ref.onDispose(() { unawaited(refresh.cancel()); unawaited(opened.cancel()); unawaited(foreground.cancel()); });
     return '正在连接推送';
   }
   void _open(RemoteMessage message) {
     final id = message.data['card_id'];
     if (id is! String || id.isEmpty || id.length > 512) return;
     final router = ref.read(routerProvider);
+    if (id == 'push-test') {
+      ref.read(pushTestReceiptProvider.notifier).received();
+      router.go('/me');
+      return;
+    }
     // 桌面会话跑完的提醒直接进只读会话页（ADR 2.11），返回时回到对话。
     if (id.startsWith(agentSessionCardPrefix)) {
       router.go('/');
@@ -74,3 +82,42 @@ class PushController extends Notifier<String> {
   }
 }
 final pushControllerProvider = NotifierProvider<PushController, String>(PushController.new);
+
+final pushTestRequestProvider = Provider<Future<PushTestResult> Function()>((ref) {
+  final connection = ref.watch(hubConnectionProvider);
+  return () async {
+    if (connection == null) throw const HubUnauthorized();
+    final client = HubClient(connection);
+    try {
+      return PushTestResult.fromJson(await client.postJson('/api/app/push-test', {}).timeout(const Duration(seconds: 35)));
+    } finally { client.close(); }
+  };
+});
+
+class PushTestController extends AsyncNotifier<PushTestResult?> {
+  @override
+  PushTestResult? build() {
+    ref.watch(hubConnectionProvider);
+    return null;
+  }
+  Future<void> send() async {
+    if (state.isLoading) return;
+    final connection = ref.read(hubConnectionProvider);
+    ref.read(pushTestReceiptProvider.notifier).clear();
+    state = const AsyncLoading();
+    final result = await AsyncValue.guard(ref.read(pushTestRequestProvider));
+    if (ref.mounted && identical(connection, ref.read(hubConnectionProvider))) state = result;
+  }
+}
+final pushTestControllerProvider = AsyncNotifierProvider<PushTestController, PushTestResult?>(PushTestController.new);
+
+class PushTestReceipt extends Notifier<bool> {
+  @override
+  bool build() {
+    ref.watch(hubConnectionProvider);
+    return false;
+  }
+  void received() => state = true;
+  void clear() => state = false;
+}
+final pushTestReceiptProvider = NotifierProvider<PushTestReceipt, bool>(PushTestReceipt.new);

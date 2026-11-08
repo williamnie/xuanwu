@@ -12,6 +12,10 @@ Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readA
 
 void main() {
   test('push registration and presence round-trip', () {
+    final pushTest = fixture('push_test.json')! as Json;
+    expect(PushTestResult.fromJson(pushTest).toJson(), pushTest);
+    expect(PushTestResult.fromJson(pushTest).label, '玄武尚未配置推送服务，请先在电脑上配置服务账号');
+    expect(const PushTestResult('AUTH_ERROR').label, '玄武的推送凭据认证失败，请在电脑上检查服务账号');
     final health = fixture('push_health.json')! as Json;
     expect(PushHealth.fromJson(health).toJson(), health);
     for (final value in (fixture('push_requests.json')! as List).cast<Json>()) {

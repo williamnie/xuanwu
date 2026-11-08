@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../db/database.ts";
-import type { AppFeedUpdates } from "./appFeedUpdates.ts";
+import type { AppFeedUpdates, FeedNotice } from "./appFeedUpdates.ts";
 import { getInboxDecision, getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
 import { isOnDuty, readUserSchedule } from "../pi/contact/userSchedule.ts";
 import { projectAppFeed } from "./feedProjection.ts";
-import type { AppCard } from "./appContract.ts";
-import { appIsOnline } from "./appPresence.ts";
+import type { AppCard, AppFeedPage, AppPushTestResult } from "./appContract.ts";
+import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
 import { FcmClient, type PushResult, type PushHealth } from "./fcm.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
@@ -32,80 +32,127 @@ const pushes = (card: AppCard) => card.kind === "decide" || card.subject_ref.typ
 function pushText(card: AppCard): string | undefined {
   return card.subject_ref.type === "agent_session" ? `${card.subject_ref.id.split(":")[0]} 跑完了，等你看看` : undefined;
 }
-/** Durable edge detection: edits to an existing decide card do not alert again. */
-export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new Date(), page = projectAppFeed(db, now).page) {
-  const cards = page.items.flatMap(item => item.type === "card" ? [item.card] : []);
-  const online = appIsOnline(db, now.getTime());
+type StoredCard = Pending & { kind: string; revision: string; pending: number };
+/** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
+function reconcilePushCards(db: RunnerDatabase, cards: AppCard[]): void {
+  const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
+  const byId = new Map(stored.map(row => [row.id, row]));
+  const ids = new Set(cards.map(card => card.id));
+  const absent = stored.filter(row => !ids.has(row.id) && (row.kind !== "absent" || row.pending !== 0));
+  const changed: Array<{ row: StoredCard; resetDelivery: boolean }> = [];
+  for (const card of cards) {
+    const old = byId.get(card.id);
+    const origin = pushOrigin(db, card);
+    const row: StoredCard = { id: card.id, kind: card.kind, revision: card.updated_at,
+      pending: pushes(card) && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
+      group_key: origin.group, urgent: origin.urgent ? 1 : 0 };
+    if (old && old.kind === row.kind && old.revision === row.revision && old.pending === row.pending && old.group_key === row.group_key && old.urgent === row.urgent) continue;
+    changed.push({ row, resetDelivery: old?.kind !== card.kind });
+  }
+  if (!absent.length && !changed.length) return;
   db.transaction(() => {
-    const ids = new Set(cards.map(c => c.id));
-    for (const row of db.sqlite.query<{ id: string }, []>("select id from app_push_cards").all()) {
-      if (!ids.has(row.id)) db.sqlite.run("update app_push_cards set kind='absent',pending=0 where id=?", [row.id]);
-    }
-    for (const card of cards) {
-      const old = db.sqlite.query<{ kind: string; pending: number }, [string]>("select kind,pending from app_push_cards where id=?").get(card.id);
-      if (old?.kind !== card.kind) db.sqlite.run("delete from app_push_deliveries where card_id=?", [card.id]);
-      const origin = pushOrigin(db, card);
-      // Decide cards alert; so does a desktop session that finished unseen (ADR 2.11), once per appearance.
-      const pending = !online && pushes(card) && (old?.kind !== card.kind || old.pending === 1);
+    for (const row of absent) db.sqlite.run("update app_push_cards set kind='absent',pending=0 where id=?", [row.id]);
+    for (const { row, resetDelivery } of changed) {
+      if (resetDelivery) db.sqlite.run("delete from app_push_deliveries where card_id=?", [row.id]);
       db.sqlite.run(`insert into app_push_cards(id,kind,revision,pending,group_key,urgent) values(?,?,?,?,?,?)
         on conflict(id) do update set kind=excluded.kind,revision=excluded.revision,pending=excluded.pending,group_key=excluded.group_key,urgent=excluded.urgent`,
-      [card.id, card.kind, card.updated_at, pending ? 1 : 0, origin.group, origin.urgent ? 1 : 0]);
+        [row.id, row.kind, row.revision, row.pending, row.group_key, row.urgent]);
     }
   }).immediate();
-  if (online) return;
+}
+/** Durable edge detection: unchanged cached pages only check outstanding deliveries. */
+export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new Date(), page = projectAppFeed(db, now).page, reconcileCards = true) {
+  const started = performance.now();
+  const currentTime = () => now.getTime() + performance.now() - started;
+  const updatedCards = reconcileCards ? page.items.flatMap(item => item.type === "card" ? [item.card] : []) : null;
+  if (updatedCards) reconcilePushCards(db, updatedCards);
+  const pending = db.sqlite.query<Pending, []>("select id,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
+  if (!pending.length) return;
+  const cards = updatedCards ?? page.items.flatMap(item => item.type === "card" ? [item.card] : []);
+  const online = appIsOnline(db, now.getTime());
+  if (online || appOfflineGraceUntil(db, now.getTime()) > now.getTime()) return;
   const schedule = readUserSchedule(db);
   const quiet = schedule.off_duty.hold_notices && !isOnDuty(schedule, now);
-  const pending = db.sqlite.query<Pending, []>("select id,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
   const groups = new Map<string, Pending[]>();
   for (const row of pending) {
-    if (quiet && !row.urgent) continue;
+    if (quiet && !row.urgent && cards.find(card => card.id === row.id)?.subject_ref.type !== "agent_session") continue;
     groups.set(row.group_key, [...groups.get(row.group_key) ?? [], row]);
   }
   for (const [group, rows] of groups) {
     const last = db.sqlite.query<{ last_sent: number }, [string]>("select last_sent from app_push_groups where id=?").get(group);
     // First card alerts immediately; subsequent cards in the minute share one replacement notification.
     if (last && now.getTime() - last.last_sent < 60_000) continue;
-    const devices = db.sqlite.query<{ id: string; push_token: string }, []>("select id,push_token from app_devices where revoked_at='' and push_token<>''").all();
+    const devices = db.sqlite.query<{ id: string; push_token: string }, []>("select id,push_token from app_devices where revoked_at='' and scope='app' and push_token<>''").all();
     if (!devices.length) continue;
-    db.transaction(() => {
-      for (const row of rows) db.sqlite.run("update app_push_cards set pending=0 where id=?", [row.id]);
-      db.sqlite.run("insert into app_push_groups values(?,?) on conflict(id) do update set last_sent=excluded.last_sent", [group, now.getTime()]);
-    }).immediate();
+    let attempted = false;
     for (const device of devices) {
-      // Recheck after every awaited request: revocation or foregrounding wins over a queued send.
-      if (appIsOnline(db) || !db.sqlite.query("select 1 from app_devices where id=? and push_token=? and revoked_at=''").get(device.id, device.push_token)) continue;
-      if (rows.every(row => db.sqlite.query("select 1 from app_push_deliveries where card_id=? and device_id=?").get(row.id, device.id))) continue;
+      // Foregrounding, revocation and an already handled card win over queued work.
+      if (appIsOnline(db, currentTime()) || appOfflineGraceUntil(db, currentTime()) > currentTime() || !db.sqlite.query("select 1 from app_devices where id=? and push_token=? and revoked_at=''").get(device.id, device.push_token)) continue;
+      const activeRows = rows.filter(row => db.sqlite.query("select 1 from app_push_cards where id=? and pending=1").get(row.id));
+      if (!activeRows.length) continue;
+      if (activeRows.every(row => db.sqlite.query("select 1 from app_push_deliveries where card_id=? and device_id=?").get(row.id, device.id))) continue;
+      if (!attempted) db.sqlite.run("insert into app_push_groups values(?,?) on conflict(id) do update set last_sent=excluded.last_sent", [group, now.getTime()]);
+      attempted = true;
+      // Claim before the network request: a crash or unknown outcome must not resend.
+      for (const row of activeRows) db.sqlite.run("insert or ignore into app_push_deliveries values(?,?)", [row.id, device.id]);
       const last = cards.find(card => card.id === rows.at(-1)!.id);
       const result: PushResult = await sender.send(device.push_token, rows.at(-1)!.id, page.status.waiting,
         createHash("sha256").update(group).digest("hex").slice(0, 24), last ? pushText(last) : undefined);
-      for (const row of rows) {
+      testHealth.delete(db);
+      for (const row of activeRows) {
         db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", [row.id, device.id, result, now.toISOString()]);
-        if (result !== "AUTH_ERROR" && result !== "UNAVAILABLE") db.sqlite.run("insert or ignore into app_push_deliveries values(?,?)", [row.id, device.id]);
+        if (result === "AUTH_ERROR" || result === "UNAVAILABLE") db.sqlite.run("delete from app_push_deliveries where card_id=? and device_id=?", [row.id, device.id]);
       }
       if (result === "UNREGISTERED" || result === "INVALID_ARGUMENT") db.sqlite.run("update app_devices set push_token='' where id=? and push_token=?", [device.id, device.push_token]);
-      // Unknown delivery is deliberately not retried (could have reached FCM).
-      if (result === "AUTH_ERROR" || result === "UNAVAILABLE") for (const row of rows) db.sqlite.run("update app_push_cards set pending=1 where id=? and (kind='decide' or id like 'agent_session:%')", [row.id]);
+      // Unknown outcomes count as attempted: never resend a possibly delivered push.
+    }
+    for (const row of rows) {
+      const remaining = db.sqlite.query(`select 1 from app_devices d where d.revoked_at='' and d.scope='app' and d.push_token<>''
+        and not exists(select 1 from app_push_deliveries p where p.card_id=? and p.device_id=d.id) limit 1`).get(row.id);
+      if (!remaining) db.sqlite.run("update app_push_cards set pending=0 where id=?", [row.id]);
     }
   }
 }
 const workers = new WeakMap<RunnerDatabase, FcmClient>();
-export function appPushHealth(db: RunnerDatabase): PushHealth {
-  return workers.get(db)?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null };
+const testHealth = new WeakMap<RunnerDatabase, PushHealth>();
+/** Explicit self-test bypasses foreground/quiet-hour policy and targets only this phone. */
+export async function testAppPush(db: RunnerDatabase, deviceId: string, sender: Sender | undefined = workers.get(db)): Promise<AppPushTestResult> {
+  const device = db.sqlite.query<{ push_token: string }, [string]>("select push_token from app_devices where id=? and scope='app' and revoked_at=''").get(deviceId);
+  let result: AppPushTestResult["result"] = !sender ? "NOT_CONFIGURED" : !device?.push_token ? "UNREGISTERED" : "UNKNOWN";
+  if (device?.push_token && sender) {
+    try { result = await sender.send(device.push_token, "push-test", 0, `test:${deviceId}`, "这是一条测试通知"); } catch { result = "UNKNOWN"; }
+  }
+  const at = new Date().toISOString();
+  db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", ["push-test", deviceId, result, at]);
+  if (device && (result === "UNREGISTERED" || result === "INVALID_ARGUMENT")) db.sqlite.run("update app_devices set push_token='' where id=? and push_token=?", [deviceId, device.push_token]);
+  const health = workers.get(db)?.health;
+  testHealth.set(db, { status: result === "NOT_CONFIGURED" ? "not_configured" : result === "OK" ? "ready" : result === "AUTH_ERROR" ? "auth_error" : "delivery_error",
+    last_failure_at: result === "NOT_CONFIGURED" ? null : result === "OK" ? health?.last_failure_at ?? null : at, next_attempt_at: result === "NOT_CONFIGURED" ? null : health?.next_attempt_at ?? null });
+  return { result };
 }
-export function startAppPush(db: RunnerDatabase, updates: AppFeedUpdates, file = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE): void {
-  if (!file || workers.has(db)) return;
-  const sender = new FcmClient(file);
+export function appPushHealth(db: RunnerDatabase): PushHealth {
+  return testHealth.get(db) ?? workers.get(db)?.health ?? { status: "not_configured", last_failure_at: null, next_attempt_at: null };
+}
+export function startAppPush(db: RunnerDatabase, updates: AppFeedUpdates, file = process.env.XUANWU_FCM_SERVICE_ACCOUNT_FILE, suppliedSender?: FcmClient): void {
+  if ((!file && !suppliedSender) || workers.has(db)) return;
+  const sender = suppliedSender ?? new FcmClient(file!);
   let running = false, stopped = false;
-  const tick = async (readPage: AppFeedUpdates["readPage"], notice = { changed: true }) => {
-    // 只在信息流有变化（或兜底周期到期）时检查推送；心跳不读库。
-    if (running || stopped || !notice.changed) return;
+  let previousPage: AppFeedPage | undefined;
+  const tick = async (readPage: AppFeedUpdates["readPage"], notice: FeedNotice = { changed: true, heartbeat: false }) => {
+    // Heartbeats reuse the feed cache, but still flush offline grace, leases and retries.
+    if (running || stopped) return;
     running = true;
-    try { await flushAppPush(db, sender, new Date(), readPage()); } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
+    try {
+      const page = readPage();
+      await flushAppPush(db, sender, new Date(), page, notice.changed || page !== previousPage);
+      previousPage = page;
+    } catch { if (!stopped) sender.recordFailure("delivery_error"); /* Never log credentials or payloads. */ }
     finally { running = false; }
   };
   const unsubscribe = updates.subscribe(tick);
+  const unsubscribePresence = subscribeAppPresence(db, () => { void tick(updates.readPage, { changed: false, heartbeat: false }); });
   const close = db.close.bind(db);
-  db.close = () => { stopped = true; unsubscribe(); workers.delete(db); close(); };
+  db.close = () => { stopped = true; unsubscribe(); unsubscribePresence(); workers.delete(db); testHealth.delete(db); close(); };
   workers.set(db, sender);
   void tick(updates.readPage);
 }

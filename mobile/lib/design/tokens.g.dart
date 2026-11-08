@@ -1,7 +1,7 @@
 // 生成文件，勿手改：来源 docs/design/mobile-app/tokens.json，运行 node scripts/mobile-tokens.mjs。
 // ignore_for_file: public_member_api_docs
 
-import 'package:flutter/painting.dart';
+import 'package:flutter/animation.dart';
 
 abstract final class XwFonts {
   static const String sans = 'Plus Jakarta Sans';
@@ -49,6 +49,27 @@ abstract final class XwSpace {
 abstract final class XwShadow {
   static const double y = 12.0;
   static const double blur = 32.0;
+}
+
+/// 队列卡片动效。
+abstract final class XwMotion {
+  static const swipeExit = Duration(milliseconds: 220);
+  static const swipeEnter = Duration(milliseconds: 260);
+  static const swipeFade = Duration(milliseconds: 120);
+  static const swipeExitCurve = Cubic(0.4, 0.0, 1.0, 1.0);
+  static const swipeEnterCurve = Cubic(0.2, 0.0, 0.0, 1.0);
+}
+
+/// 队列卡片手势与弹簧
+abstract final class XwSwipe {
+  static const double threshold = 0.35;
+  static const double velocity = 800.0;
+  static const double maxRotationDegrees = 12.0;
+  static const double resistance = 0.18;
+  static const double entryScale = 0.96;
+  static const double springMass = 1.0;
+  static const double springStiffness = 260.0;
+  static const double springDamping = 24.0;
 }
 
 /// 一套主题的全部颜色。

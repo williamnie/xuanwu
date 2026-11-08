@@ -10,6 +10,8 @@ import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
+import 'package:xuanwu_mobile/features/feed/card_view.dart';
+import 'package:xuanwu_mobile/features/feed/swipe_card.dart';
 
 FeedPage _fixture() =>
     FeedPage.fromJson(jsonDecode(File('contract/fixtures/feed_page.json').readAsStringSync()) as Map<String, Object?>);
@@ -31,6 +33,15 @@ class _FlakyRepository extends DemoFeedRepository {
   }
 }
 
+class _FailingDecisionRepository extends _RecordingRepository {
+  _FailingDecisionRepository(super.page);
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) async {
+    submitted = request;
+    throw StateError('decision failed');
+  }
+}
+
 Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
   tester.view
     ..physicalSize = const Size(390, 844)
@@ -44,6 +55,44 @@ Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
 }
 
 void main() {
+  testWidgets('waiting swipe cancellation and request failure restore the visible card', (tester) async {
+    final repo = _FailingDecisionRepository(_fixture());
+    await _pump(tester, repo: repo);
+    expect(find.byType(SwipeCard), findsNothing);
+    await tester.tap(find.text('等你 3'));
+    await tester.pumpAndSettle();
+    final origin = tester.getTopLeft(find.byType(CardView));
+    await tester.timedDrag(find.byType(CardView), const Offset(-180, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('不用管'), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(CardView)), origin);
+    expect(repo.submitted, isNull);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(CardView)), origin);
+    await tester.timedDrag(find.byType(CardView), const Offset(180, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(repo.submitted?.decision, Decision.approve);
+    // The error line reduces the list height; horizontal position is restored.
+    expect(tester.getTopLeft(find.byType(CardView)).dx, origin.dx);
+    expect(find.byKey(const ValueKey('feed-error')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('waiting vertical scroll does not decide and card buttons remain clickable', (tester) async {
+    final repo = _RecordingRepository(_fixture());
+    await _pump(tester, repo: repo);
+    await tester.tap(find.text('等你 3'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CardView), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(repo.submitted, isNull);
+    await tester.ensureVisible(find.text('发送'));
+    await tester.tap(find.text('发送'));
+    await tester.pumpAndSettle();
+    expect(repo.submitted?.decision, Decision.approve);
+  });
+
   testWidgets('a busy hub shows one short line, then the feed retries and recovers by itself', (tester) async {
     final page = _fixture();
     final repo = _FlakyRepository(page);

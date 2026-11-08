@@ -529,6 +529,21 @@ class PresenceRequest {
   Json toJson() => {'online': online};
 }
 
+class PushTestResult {
+  const PushTestResult(this.result);
+  factory PushTestResult.fromJson(Json json) => PushTestResult(json['result'] as String);
+  final String result;
+  Json toJson() => {'result': result};
+  String get label => switch (result) {
+    'OK' => '测试通知已发送，请确认手机是否收到',
+    'NOT_CONFIGURED' => '玄武尚未配置推送服务，请先在电脑上配置服务账号',
+    'AUTH_ERROR' => '玄武的推送凭据认证失败，请在电脑上检查服务账号',
+    'UNAVAILABLE' => '推送服务暂不可用，稍后再试',
+    'UNREGISTERED' || 'INVALID_ARGUMENT' => '这台手机尚未注册推送，请开启通知并检查 Google 服务',
+    _ => '发送结果未能确认，请先查看手机是否收到通知',
+  };
+}
+
 class PushHealth {
   const PushHealth(this.status, this.lastFailureAt, this.nextAttemptAt);
   final String status;

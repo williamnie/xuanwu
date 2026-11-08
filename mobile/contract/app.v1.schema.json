@@ -2,6 +2,48 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.push_test.v1": {
+      "$id": "app.push_test.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "result"
+      ],
+      "properties": {
+        "result": {
+          "anyOf": [
+            {
+              "const": "OK",
+              "type": "string"
+            },
+            {
+              "const": "NOT_CONFIGURED",
+              "type": "string"
+            },
+            {
+              "const": "UNREGISTERED",
+              "type": "string"
+            },
+            {
+              "const": "INVALID_ARGUMENT",
+              "type": "string"
+            },
+            {
+              "const": "UNAVAILABLE",
+              "type": "string"
+            },
+            {
+              "const": "AUTH_ERROR",
+              "type": "string"
+            },
+            {
+              "const": "UNKNOWN",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
     "app.push_health.v1": {
       "$id": "app.push_health.v1",
       "additionalProperties": false,

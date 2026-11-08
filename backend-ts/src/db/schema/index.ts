@@ -1,3 +1,4 @@
+import { appPushOfflineGraceMigration } from "./117_app_push_offline_grace.ts";
 import { projectionPayloadRefIndexMigration } from "./116_projection_payload_ref_index.ts";
 import { appPushMigration } from "./114_app_push.ts";
 import { externalAgentSessionsMigration } from "./115_external_agent_sessions.ts";
@@ -236,4 +237,5 @@ export const migrations = [
   appPushMigration,
   externalAgentSessionsMigration,
   projectionPayloadRefIndexMigration,
+  appPushOfflineGraceMigration,
 ];
