@@ -1,0 +1,27 @@
+{
+  "schema": "app.card.v1",
+  "id": "agent_session:codex:019a-session-question",
+  "kind": "decide",
+  "tone": "wait",
+  "label": "codex · 在问你",
+  "subject_ref": {
+    "type": "agent_session",
+    "id": "codex:019a-session-question"
+  },
+  "headline": "检查手机推送为什么一直没响",
+  "body": "需要我先加一条测试推送，确认手机能收到吗？",
+  "source": "xuanwu · fix/push · Mac mini",
+  "risk": "low",
+  "secondary": [
+    {
+      "label": "先不看",
+      "decision": "approve"
+    }
+  ],
+  "updated_at": "2026-11-06T09:14:00.000Z",
+  "resume_command": "codex resume 019a-session-question",
+  "primary_navigation": {
+    "label": "看会话",
+    "action": "open_session"
+  }
+}

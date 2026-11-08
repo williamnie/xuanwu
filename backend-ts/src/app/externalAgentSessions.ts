@@ -9,6 +9,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppAgentSession, AppCard } from "./appContract.ts";
+import { agentSessionHeadline, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 /** A finished turn becomes a card only after nobody answered it on the desktop for this long. */
 export const UNSEEN_AFTER_MS = 2 * 60_000;
@@ -40,7 +41,7 @@ type TurnRow = { seq: number; user_text: string; assistant_text: string; prompte
 
 const clip = (value: string, max: number) => value.length > max ? `${value.slice(0, max)}…` : value;
 const clean = (value: string | undefined, max: number) => clip(redactSensitiveText((value ?? "").trim()), max);
-const project = (cwd: string) => cwd.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? "";
+const project = agentSessionProject;
 export const agentSessionCardId = (key: string) => `agent_session:${key}`;
 
 export function validAgentSessionReport(value: unknown): value is AgentSessionReport {
@@ -95,18 +96,21 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
   const rows = db.sqlite.query<SessionRow, [string]>(`select * from external_agent_sessions
     where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
   return rows.map(row => {
-    const reply = db.sqlite.query<{ assistant_text: string }, [string]>(
-      "select assistant_text from external_agent_turns where session_key=? and finished_at<>'' order by seq desc limit 1"
-    ).get(row.id)?.assistant_text ?? "";
+    const turn = db.sqlite.query<{ assistant_text: string; user_text: string }, [string]>(
+      "select assistant_text,user_text from external_agent_turns where session_key=? and finished_at<>'' order by seq desc limit 1"
+    ).get(row.id);
+    const reply = turn?.assistant_text ?? "";
     const name = project(row.cwd);
-    const body = clip(reply.split("\n").filter(line => line.trim()).slice(0, 4).join("\n"), 280);
+    const body = summarizeAgentReply(reply);
+    const question = agentReplyAsksUser(reply);
     const card: AppCard = {
-      schema: "app.card.v1", id: agentSessionCardId(row.id), kind: "delivered", tone: "run", label: "会话",
+      schema: "app.card.v1", id: agentSessionCardId(row.id), kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", label: `${row.agent} · ${question ? "在问你" : "跑完了"}`,
       subject_ref: { type: "agent_session", id: row.id },
-      headline: row.ended_at ? `${row.agent}${name ? ` 在 ${name}` : ""} 跑完了，会话已关` : `${row.agent}${name ? ` 在 ${name}` : ""} 跑完了，等你看看`,
+      headline: agentSessionHeadline(turn?.user_text ?? "", row.title, row.agent, name),
       ...(body ? { body } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
-      risk: "low", primary: { label: "知道了", decision: "approve" }, secondary: [],
+      risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
+      resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
       updated_at: row.last_turn_at
     };
     return { key: row.id, card };

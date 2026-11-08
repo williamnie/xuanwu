@@ -26,7 +26,7 @@ export const APP_CARD_KINDS = ["decide", "running", "delivered"] as const;
 /**
  * `run` 只用于 coding agent 的权限请求卡（ADR 2.10）：id 为 `approval:<id>`，只有 approve / reject，
  * 同时出现在对话流与 run 视图顶部；App 据此主动弹出授权面板。
- * `agent_session` 是桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）：`delivered` 卡，只有「知道了」，
+ * `agent_session` 是桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）：`delivered` 或提问 `decide` 卡，导航「看会话」+ 已读「先不看」，
  * id 为 `agent_session:<agent>:<session_id>`，点开是只读会话页。
  */
 export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion", "agent_session"] as const;
@@ -37,6 +37,10 @@ export const APP_CARD_TONES = ["wait", "run", "problem", "done", "xuanwu"] as co
 export const AppCardActionSchema = Type.Object({
   label: text,
   decision: literals(APP_DECISIONS)
+}, { additionalProperties: false });
+export const AppCardNavigationSchema = Type.Object({
+  label: text,
+  action: Type.Literal("open_session")
 }, { additionalProperties: false });
 
 export const AppCardChoiceSchema = Type.Object({
@@ -59,6 +63,8 @@ export const AppCardSchema = Type.Object({
   headline: text,
   /** 来源一行，如「孟浩 · 钉钉」。 */
   source: Type.Optional(Type.String()),
+  /** Copy-only desktop command for directly opened agent sessions. */
+  resume_command: Type.Optional(text),
   /** 草稿正文、交付摘要等。 */
   body: Type.Optional(Type.String()),
   /** 被用户改过之前的正文（「改一下」后划线显示）。 */
@@ -75,6 +81,8 @@ export const AppCardSchema = Type.Object({
   default_choice: Type.Optional(Type.String()),
   risk: literals(["low", "high"] as const),
   primary: Type.Optional(AppCardActionSchema),
+  /** Navigation primary action; distinct from decisions so old clients can keep their session link. */
+  primary_navigation: Type.Optional(AppCardNavigationSchema),
   secondary: Type.Array(AppCardActionSchema),
   progress: Type.Optional(Type.Object({
     stage: text,

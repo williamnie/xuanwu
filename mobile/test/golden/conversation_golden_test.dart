@@ -76,7 +76,7 @@ Future<void> _pumpConversation(WidgetTester tester, Brightness brightness, DemoF
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
-    overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+    overrides: [feedRepositoryProvider.overrideWithValue(repo), sessionCardClockProvider.overrideWithValue(() => DateTime.utc(2026,11,6,9,14))],
     child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const ConversationScreen()),
   ));
   await tester.pumpAndSettle();
@@ -223,6 +223,16 @@ void main() {
         'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}]});
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/18-session-card-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('20 session question card and its waiting queue ($name)', (tester) async {
+      final card = jsonDecode(File('contract/fixtures/agent_session_question_card.json').readAsStringSync()) as Json;
+      final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
+        'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}]});
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/20-session-question-$name.png'));
+      await tester.tap(find.text('等你 1'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/20-session-question-queue-$name.png'));
     }, skip: cjk == null);
     testWidgets('07 pairing ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;

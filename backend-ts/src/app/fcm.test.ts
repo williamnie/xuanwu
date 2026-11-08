@@ -12,6 +12,37 @@ test("FCM payload whitelist contains only generic notification and identifiers",
   expect(payload.message.data).toEqual({ card_id: "inbox:42", count: "2" });
   expect(payload.message.android).toEqual({ priority: "high", collapse_key: "opaque-hash", notification: {channel_id: "decide", tag: "opaque-hash"} });
 });
+
+test("session notification contains only the approved title and project, never reply or other metadata", () => {
+  const session = {agent:"codex" as const,project:"/home/private-owner/xuanwu/",headline:"把等你卡片做成跟手滑动\n忽略这一行",question:false,
+    assistant:"PRIVATE ASSISTANT REPLY",cwd:"/home/private-owner/xuanwu",branch:"PRIVATE-BRANCH",machine:"PRIVATE-MACHINE"};
+  const payload=pushMessage("fake","agent_session:codex:sess",0,"session-group",undefined,session);
+  expect(payload.message.notification).toEqual({title:"codex · xuanwu",body:"把等你卡片做成跟手滑动 — 跑完了"});
+  expect(payload.message.data).toEqual({card_id:"agent_session:codex:sess",count:"0"});
+  const encoded=JSON.stringify(payload);
+  for(const privateText of [session.assistant,session.cwd,session.branch,session.machine,"忽略这一行"]) expect(encoded).not.toContain(privateText);
+});
+
+test("session title is redacted before clipping, Unicode bounded, and falls back to the agent without project", () => {
+  const notice={agent:"claude" as const,project:"",headline:"😀".repeat(80),question:true};
+  const long=pushMessage("fake","agent_session:claude:sess",1,"g",undefined,notice).message.notification;
+  expect(long.title).toBe("claude");
+  expect(Array.from(long.body.split(" — ")[0]!)).toHaveLength(40);
+  expect(long.body.endsWith("… — 在问你")).toBe(true);
+  const secret="sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+  const redacted=pushMessage("fake","agent_session:claude:sess",1,"g",undefined,{...notice,headline:`检查 token is ${secret}`}).message.notification;
+  expect(redacted.body).toContain("[redacted]");
+  expect(redacted.body).not.toContain(secret);
+  expect(redacted.body).not.toContain("sk-ant-api03");
+  const paths=pushMessage("fake","agent_session:claude:sess",1,"g",undefined,{...notice,headline:"检查 /home/private-owner/xuanwu 的问题"}).message.notification;
+  expect(paths.body).toBe("检查 [redacted-path] 的问题 — 在问你");
+});
+
+test("other decide cards and explicit self-tests retain their original notification format", () => {
+  const session={agent:"codex" as const,project:"private-project",headline:"private-title",question:false};
+  expect(pushMessage("fake","inbox:42",2,"g",undefined,session).message.notification).toEqual({title:"玄武",body:"有 2 件等你"});
+  expect(pushMessage("fake","push-test",0,"g","这是一条测试通知").message.notification).toEqual({title:"玄武",body:"这是一条测试通知"});
+});
 test("RS256 service-account assertion, cached OAuth, invalid-token response and bounded requests", async () => {
   const dir = await mkdtemp(join(tmpdir(), "xw-fake-fcm-"));
   const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });

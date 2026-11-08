@@ -5,6 +5,7 @@ import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import 'session_card.dart';
 
 typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {String? choiceId});
 
@@ -47,6 +48,7 @@ class _CardViewState extends State<CardView> {
   Widget build(BuildContext context) {
     final p = context.xw;
     final card = widget.card;
+    if (card.isAgentSession) return SessionCard(card: card, onDecision: (action) => widget.onDecision(card, action));
     if (card.kind == CardKind.running && !widget.large) {
       final progress = card.progress;
       final count = progress?.total == null ? '' : ' ${progress?.done ?? 0} / ${progress!.total}';
@@ -99,12 +101,6 @@ class _CardViewState extends State<CardView> {
       ] else if (_actions(card).isNotEmpty) Row(children: _actions(card)),
       if (card.followupAvailable == true && widget.onFollowup != null)
         XwLink(label: card.reviewKind == 'acceptance' ? '接受，合并部署到 dev' : '合并部署到 dev', onTap: widget.onFollowup!),
-      if (card.isAgentSession)
-        XwLink(
-          run: true,
-          label: '看会话',
-          onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}'),
-        ),
       if (card.runRef != null)
         XwLink(
           run: true,

@@ -55,6 +55,30 @@ Future<void> _pump(WidgetTester tester, {FeedRepository? repo}) async {
 }
 
 void main() {
+  testWidgets('question session only offers left swipe to mark seen; right swipe never decides or navigates', (tester) async {
+    final card = jsonDecode(File('contract/fixtures/agent_session_question_card.json').readAsStringSync()) as Json;
+    final repo = _RecordingRepository(FeedPage.fromJson({
+      'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
+      'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}],
+    }));
+    await _pump(tester, repo: repo);
+    await tester.tap(find.text('等你 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('左滑先不看'), findsOneWidget);
+    expect(find.textContaining('右滑'), findsNothing);
+    await tester.timedDrag(find.byType(CardView), const Offset(180, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(repo.submitted, isNull);
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<SwipeCard>(find.byType(SwipeCard)).reject?.decision, Decision.approve);
+    await tester.timedDrag(find.byType(CardView), const Offset(-180, 0), const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(repo.submitted?.decision, Decision.approve);
+    expect(repo.submitted?.reason, isNull);
+    expect(find.text('不用管'), findsNothing);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+  });
   testWidgets('waiting swipe cancellation and request failure restore the visible card', (tester) async {
     final repo = _FailingDecisionRepository(_fixture());
     await _pump(tester, repo: repo);

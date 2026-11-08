@@ -56,6 +56,16 @@ void main() {
     expect(parsed.id.startsWith(agentSessionCardPrefix), isTrue);
     final session = fixture('agent_session.json')! as Json;
     expect(AgentSession.fromJson(session).toJson(), equals(session));
+    final question = fixture('agent_session_question_card.json')! as Json;
+    final parsedQuestion = AppCard.fromJson(question);
+    expect(parsedQuestion.toJson(), question);
+    expect(parsedQuestion.needsYou, isTrue);
+    expect(parsedQuestion.primaryNavigation?.label, '看会话');
+    expect(parsedQuestion.primary, isNull);
+    expect(() => CardNavigation.fromJson({'label': '看会话', 'action': 'unknown'}), throwsFormatException);
+    final legacy = {...card, 'primary': {'label': '知道了', 'decision': 'approve'}, 'secondary': <Object>[]}
+      ..remove('primary_navigation');
+    expect(AppCard.fromJson(legacy).sessionSeenAction?.toJson(), {'label': '先不看', 'decision': 'approve'});
   });
 
   test('review kind fixtures round-trip through Dart models', () {

@@ -147,10 +147,23 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **鉴权**：hub 给每台开发机发一个单独的上报令牌，只能写 `POST /api/agent-sessions/report`，不能读对话流或别的接口。令牌和手机一样记在设备表里（`scope = agent_report`），在桌面端「连接玄武手机 App」的设备列表里显示为「开发机 hook · 机器名」，可以单独吊销。
 - **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
 - **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
-- **卡片**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`（合同新增）。`kind: delivered`，标签「会话」，标题一句话说「codex 在 xuanwu 跑完了」，正文是最后回复的开头几行，来源一行是 项目 · 分支 · 机器名。主动作「知道了」（`approve`，只标已看，卡消失），外加链接「看会话」进只读页。会话关掉（`SessionEnd`）且已看过的不再出卡。
+- **卡片（方案 A）**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`。
+  标题取最近一轮用户 prompt 的首个非空行，约 40 字；缺少时回退会话 title，再回退「codex 在 <项目> 跑完了」。
+  摘要移除 Markdown 的代码块、表格、标题/列表标记和链接地址，取最后一个非空段落，约 120 字。
+  正常完成为 `kind=delivered`、`tone=done`、标签「<agent> · 跑完了」；完整末段明确向用户提问时才转为
+  `kind=decide`、`tone=wait`、标签「<agent> · 在问你」，进入「等你」。示例、引用和已确认的陈述不当作提问，宁可漏判不误判。
+  来源为项目 · 分支 · 机器，`updated_at` 仍取最近完成时间；末段提问判断发生在摘要截短前。
+  新增可选 `primary_navigation: {label: "看会话", action: "open_session"}` 和 `resume_command`，保留原决策动作合同；
+  「看会话」只打开 `/session/:id`，不发决定、不标已读。「先不看」作为次动作 `approve`，复用 `markAgentSessionSeen`。
+  旧 App 可忽略可选字段，继续通过原有「看会话」链接访问；不向原有决策枚举添加导航。
+  新 App 连接旧 hub 时，将原有主决定「知道了」作为「先不看」的兼容来源，保留已读能力。
+  等你逐张模式对会话卡禁用右滑，只保留左滑「先不看」，不收集 Inbox 驳回原因。kind 变化会重置推送投递记录，
+  同 kind 的摘要更新不重复通知。会话关掉（`SessionEnd`）且已看过的不再出卡。
 - **推送**：这是 2.5「只有 `decide` 卡推送」的例外：`agent_session` 卡在出卡时登记待推，同一会话合并（`session:<id>`）。
   **会话完成不受作息与免打扰 hold 限制**（2026-11-07 定），但不改变 urgent 的语义或其它渠道；
-  App 在线时暂停，离线宽限 60 秒后补推，已看或已消失的卡片不补推。载荷仍只有卡片 id。
+  App 在线时暂停，离线宽限 60 秒后补推，已看或已消失的卡片不补推。data 仍只有卡片 id/count。
+  用户选定的标题例外：notification.title 为「<agent> · <项目>」（无项目只显示 agent），body 为卡片同一标题加
+  「— 跑完了 / — 在问你」；只取用户 prompt 的脱敏首行、最多约 40 字，同组 60 秒合并时使用最新一张卡的标题。
 - **只读会话页**（不另画设计稿，沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部不放输入框，只有一行「回到电脑上继续」和可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
 - **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。
 
@@ -166,12 +179,14 @@ App 不直接读 inbox decision、action proposal、handoff、work 这些表，�
 type AppCard = {
   id: string;                    // 稳定 id：同一件事在生命周期里不变
   kind: "decide" | "running" | "delivered";
-  subject_ref: { type: "inbox_decision" | "action_proposal" | "handoff" | "work" | "autonomy_suggestion"; id: string };
+  subject_ref: { type: "inbox_decision" | "action_proposal" | "handoff" | "work" | "run" | "autonomy_suggestion" | "agent_session"; id: string };
   headline: string;              // 一句话结论
   body?: string;                 // 草稿正文、计划要点等
   evidence?: Array<{ label: string; text: string; source_ref?: string }>; // 可展开的依据
   risk: "low" | "high";
-  primary: { label: string; decision: "approve" };
+  primary?: { label: string; decision: "approve" };
+  primary_navigation?: { label: string; action: "open_session" }; // 会话卡的主导航，不是决定
+  resume_command?: string;        // 只供用户复制后在电脑上继续
   secondary: Array<{ label: string; decision: "request_changes" | "reject" | "snooze" | "approve_always" }>;
   progress?: { stage: string; done?: number; total?: number }; // running 卡
   person?: { key: string; name: string; note?: string };        // 玄武认识的 TA
@@ -209,7 +224,12 @@ type AppCard = {
 - **App 是 hub 的客户端**，不在手机上跑模型，也不在手机上存消息全文。分拣、草稿、记忆都在 hub（Mac mini）上完成。
 - **配对**：桌面端"远程访问令牌"生成一个二维码，App 扫码拿到 hub 地址和一个设备专用令牌；令牌可以在桌面端单独吊销。
 - **出局域网**：第一版用 Tailscale 等用户自管的组网，不做玄武自己的中继。
-- **推送不带正文**：APNs / FCM 的载荷只有"有 N 件等你"和卡片 id；App 被唤醒后从 hub 拉内容。聊天内容不经过 Apple / Google。
+- **推送默认不带正文；仅会话标题例外**：普通卡仍为「玄武 / 有 N 件等你」，data 只有卡片 id/count，
+  App 被唤醒后从 hub 拉完整内容。用户为了在通知里分辨不同会话，明确允许 `agent_session` 通知包含 agent、项目名，
+  以及用户本人最近一轮 prompt 的脱敏首行（与卡片 headline 使用同一函数、约 40 字）和完成/提问状态。
+  标题中的 token 和绝对路径在截短前脱敏；不得包含 assistant 回复、cwd 全路径、分支或机器名。
+  回复正文、代码块与完整会话仍不经过 Google；这项取舍只适用于 `agent_session`，不推广到其它 decide 卡。
+  推送自检仍为「玄武 / 这是一条测试通知」。
 - **实时更新**：复用现有 SSE 事件流（`http/events.ts`），App 订阅卡片变化。
 - **语音**：优先用系统端上听写；不把录音发给第三方。
 
@@ -240,7 +260,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 1. 一条对话流 + 三种卡片 + 状态条筛选（含"等你"的逐张模式）；
 2. "改一下"用说的，低风险改完即执行、高风险再确认；
 3. 对话里派任务：一句话 → 计划卡 → 在跑卡 → 交付卡；
-4. 推送不带正文，遵守打扰额度和作息；
+4. 推送默认不带正文，会话标题仅按第 4 节例外；遵守打扰额度和作息；
 5. 扫码配对 hub；
 6. 进到 run 里看过程、直接跟 code agent 说话（2.8）；
 7. 记录每一次决定（为第二版放权建议和本地分拣模型攒数据）。
@@ -253,7 +273,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 
 - 没有付费开发者账号时，可以用免费 Apple ID 在 Mac 上把调试包装到自己的 iPhone（签名 7 天过期），但**收不到 APNs 推送**、不能上 TestFlight。iOS 正式使用以开通账号为前提。
 - **只面向海外 Android（有 Google 服务的设备）**，不适配国内无 GMS 机型、不接厂商推送通道。
-- 推送两条路：App 在前台时走 SSE 应用内实时更新；不在前台时走 FCM 系统推送，载荷只有"有 N 件等你"和卡片 id（2.5、第 4 节）。飞书 / Telegram 渠道保留为用户自选的额外提醒，不是 App 的依赖。
+- 推送两条路：App 在前台时走 SSE 应用内实时更新；不在前台时走 FCM 系统推送，普通卡只有「有 N 件等你」和卡片 id，`agent_session` 仅按第 4 节允许会话标题例外。飞书 / Telegram 渠道保留为用户自选的额外提醒，不是 App 的依赖。
 
 - **连接方式（2026-11-06 定）**：先在局域网用 http 直连 hub；在外时走用户自己的 WireGuard，传输由隧道加密。需要直接暴露到外网时再由用户配置 https 证书。App 只连配对码指定的那一个 hub 地址、不跟随重定向（M1 已实现）。
 - **分发（2026-11-06 定）**：暂不上架 Google Play，先本地安装自用（用户尚未注册开发者账号）。applicationId 暂保持 `dev.xuanwu.xuanwu_mobile`，上架前再定。

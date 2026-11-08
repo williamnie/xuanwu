@@ -1,11 +1,19 @@
 import { createSign } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import { agentSessionHeadline, agentSessionProject } from "./agentSessionSummary.ts";
 
 export type PushResult = "OK" | "UNREGISTERED" | "INVALID_ARGUMENT" | "UNAVAILABLE" | "AUTH_ERROR" | "UNKNOWN";
-/** Construct from identifiers only. Never pass a card, text, person or project to FCM. */
-export function pushMessage(token: string, cardId: string, count: number, group: string, body?: string) {
+/** Explicit privacy exception: only the user's redacted session title, never an assistant reply. */
+export type SessionPushNotice = { agent: "claude" | "codex"; project: string; headline: string; question: boolean };
+export function pushMessage(token: string, cardId: string, count: number, group: string, body?: string, session?: SessionPushNotice) {
+  const notice = cardId.startsWith("agent_session:") ? session : undefined;
+  const project = notice ? agentSessionProject(notice.project) : "";
+  const notification = notice ? {
+    title: `${notice.agent}${project ? ` · ${project}` : ""}`,
+    body: `${agentSessionHeadline(notice.headline, "", notice.agent, project)} — ${notice.question ? "在问你" : "跑完了"}`
+  } : { title: "玄武", body: body ?? `有 ${count} 件等你` };
   return { message: { token,
-    notification: { title: "玄武", body: body ?? `有 ${count} 件等你` },
+    notification,
     data: { card_id: cardId, count: String(count) },
     android: { priority: "high", collapse_key: group, notification: { channel_id: "decide", tag: group } }
   } };
@@ -61,14 +69,14 @@ export class FcmClient {
     if (!body.access_token || !Number.isFinite(body.expires_in)) throw new Error("invalid FCM authorization");
     return { token: body.access_token, expires: this.now() + body.expires_in * 1000, project: account.project_id };
   }
-  async send(token: string, cardId: string, count: number, group: string, line?: string): Promise<PushResult> {
+  async send(token: string, cardId: string, count: number, group: string, line?: string, session?: SessionPushNotice): Promise<PushResult> {
     let auth;
     try { auth = await this.credentials(); } catch { return "AUTH_ERROR"; }
     try {
       const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${auth.project}/messages:send`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(15_000),
         headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
-        body: JSON.stringify(pushMessage(token, cardId, count, group, line))
+        body: JSON.stringify(pushMessage(token, cardId, count, group, line, session))
       });
       if (response.ok) { this.failures = 0; this.retryAt = 0; this.health.status = "ready"; this.health.next_attempt_at = null; return "OK"; }
       if (response.status === 401 || response.status === 403) { this.recordFailure("auth_error"); return "AUTH_ERROR"; }

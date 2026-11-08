@@ -388,6 +388,10 @@
               "source": {
                 "type": "string"
               },
+              "resume_command": {
+                "minLength": 1,
+                "type": "string"
+              },
               "body": {
                 "type": "string"
               },
@@ -525,6 +529,24 @@
                         "type": "string"
                       }
                     ]
+                  }
+                }
+              },
+              "primary_navigation": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "label",
+                  "action"
+                ],
+                "properties": {
+                  "label": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "action": {
+                    "const": "open_session",
+                    "type": "string"
                   }
                 }
               },
@@ -1052,6 +1074,10 @@
                   "source": {
                     "type": "string"
                   },
+                  "resume_command": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "body": {
                     "type": "string"
                   },
@@ -1189,6 +1215,24 @@
                             "type": "string"
                           }
                         ]
+                      }
+                    }
+                  },
+                  "primary_navigation": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "label",
+                      "action"
+                    ],
+                    "properties": {
+                      "label": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "action": {
+                        "const": "open_session",
+                        "type": "string"
                       }
                     }
                   },
@@ -1503,6 +1547,10 @@
         "source": {
           "type": "string"
         },
+        "resume_command": {
+          "minLength": 1,
+          "type": "string"
+        },
         "body": {
           "type": "string"
         },
@@ -1640,6 +1688,24 @@
                   "type": "string"
                 }
               ]
+            }
+          }
+        },
+        "primary_navigation": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "label",
+            "action"
+          ],
+          "properties": {
+            "label": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "action": {
+              "const": "open_session",
+              "type": "string"
             }
           }
         },
@@ -2032,6 +2098,10 @@
                 "source": {
                   "type": "string"
                 },
+                "resume_command": {
+                  "minLength": 1,
+                  "type": "string"
+                },
                 "body": {
                   "type": "string"
                 },
@@ -2169,6 +2239,24 @@
                           "type": "string"
                         }
                       ]
+                    }
+                  }
+                },
+                "primary_navigation": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "label",
+                    "action"
+                  ],
+                  "properties": {
+                    "label": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "action": {
+                      "const": "open_session",
+                      "type": "string"
                     }
                   }
                 },
@@ -2607,6 +2695,10 @@
                       "source": {
                         "type": "string"
                       },
+                      "resume_command": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
                       "body": {
                         "type": "string"
                       },
@@ -2744,6 +2836,24 @@
                                 "type": "string"
                               }
                             ]
+                          }
+                        }
+                      },
+                      "primary_navigation": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "label",
+                          "action"
+                        ],
+                        "properties": {
+                          "label": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "action": {
+                            "const": "open_session",
+                            "type": "string"
                           }
                         }
                       },
@@ -3187,6 +3297,10 @@
                         "source": {
                           "type": "string"
                         },
+                        "resume_command": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
                         "body": {
                           "type": "string"
                         },
@@ -3324,6 +3438,24 @@
                                   "type": "string"
                                 }
                               ]
+                            }
+                          }
+                        },
+                        "primary_navigation": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "label",
+                            "action"
+                          ],
+                          "properties": {
+                            "label": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "action": {
+                              "const": "open_session",
+                              "type": "string"
                             }
                           }
                         },

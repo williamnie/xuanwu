@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+import { agentSessionHeadline, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+
+test("session headline uses latest prompt first nonempty line, then title and agent/project fallback", () => {
+  expect(agentSessionHeadline("  \n  把   滑动修好 \n后面是说明", "旧标题", "codex", "xuanwu")).toBe("把 滑动修好");
+  expect(agentSessionHeadline(" \n", " 会话标题\n其它", "claude", "xuanwu")).toBe("会话标题");
+  expect(agentSessionHeadline("", "", "codex", "xuanwu")).toBe("codex 在 xuanwu 跑完了");
+  expect(agentSessionHeadline("", "", "claude", "")).toBe("claude 跑完了");
+  const title = agentSessionHeadline("😀".repeat(60), "", "codex", "");
+  expect(Array.from(title)).toHaveLength(40);
+  expect(title.endsWith("…")).toBe(true);
+});
+
+for (const [input, output] of [
+  ["# 修改\n\n改了两处。\n\n**结论**：[全部通过](https://example.test/results)，可以 review。", "结论：全部通过，可以 review。"],
+  ["## Result\n\nImplementation details.\n\n- **All tests pass**; see [results](https://example.test).", "All tests pass; see results."],
+  ["说明。\n\n```ts\nconst secret = 'not a summary';\n```\n\n最终已修好。", "最终已修好。"],
+  ["Done.\n\n| Check | Result |\n| --- | --- |\n| unit | pass |", "Done."],
+  ["Done.\n\nCheck | Result\n--- | ---\nunit | pass", "Done."],
+  ["```dart\nprint('done?');\n```", ""],
+  ["~~~sh\necho done\n~~~", ""],
+  ["```js\nunclosed code", ""],
+  ["\n \n", ""],
+  ["> 最终结论：`flutter test` 已通过。", "最终结论：flutter test 已通过。"],
+  ["- [x] completed\n- no failures", "completed no failures"],
+  ["First.\n\nSee [report][result].\n\n[result]: https://example.test/report", "See report."],
+]) test(`plain final paragraph: ${JSON.stringify(input)}`, () => {
+  expect(summarizeAgentReply(input!)).toBe(output!);
+});
+
+test("long conclusions clip at 120 Unicode characters without splitting emoji", () => {
+  const summary = summarizeAgentReply("Details.\n\n" + "修😀".repeat(100));
+  expect(Array.from(summary)).toHaveLength(120);
+  expect(summary.endsWith("…")).toBe(true);
+});
+
+test("headlines redact credentials and absolute paths before truncation", () => {
+  const secret="sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+  const title=agentSessionHeadline(`检查 token is ${secret}`,"","codex","");
+  expect(title).toContain("[redacted]");
+  expect(title).not.toContain(secret);
+  expect(agentSessionHeadline(title,"","codex","")).toBe(title);
+  expect(agentSessionHeadline("修复 /workspace/private/xuanwu 的问题","","codex","")).toBe("修复 [redacted-path] 的问题");
+  expect(agentSessionHeadline("修复 C:\\private\\xuanwu 的问题","","codex","")).toBe("修复 [redacted-path] 的问题");
+});
+
+for (const input of ["需要我继续吗？", "Shall I continue?", "Done.\n\nWould you like me to deploy?", "是否需要我继续部署", "要不要我先补测试", "接下来，可以吗", "请确认是否继续", "可以部署，请确认。", "Details.\n\n" + "你".repeat(150) + "是否继续？"])
+  test(`direct question: ${input.slice(0, 50)}`, () => { expect(agentReplyAsksUser(input)).toBe(true); });
+
+for (const input of ["已确认所有测试通过。", "是否成功已经确认。", "没有需要确认的事项。", "如果要确认，请在电脑上查看日志。", "Tests confirm whether the path is valid.", "示例：要不要继续？", "用户问：是否可以部署？", "Example: should we proceed?", "“是否继续？”", "```ts\nconst question = 'continue?';\n```", "说明？\n\n全部完成。", ""])
+  test(`not a direct question: ${input}`, () => { expect(agentReplyAsksUser(input)).toBe(false); });

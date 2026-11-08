@@ -117,6 +117,10 @@ class _SwipeCardState extends State<SwipeCard> with TickerProviderStateMixin {
   }
 
   Future<void> _commit(CardAction action, double direction) async {
+    // Snapshot geometry before busy/pending rebuilds invalidate the layout.
+    final size = context.size!;
+    final exitDistance =
+        MediaQuery.sizeOf(context).width + size.width + size.height;
     setState(() => _pending = true);
     var dismissed = false;
     // Keep the original callback while the parent rebuilds its busy state.
@@ -135,12 +139,9 @@ class _SwipeCardState extends State<SwipeCard> with TickerProviderStateMixin {
           await Future<void>.delayed(XwMotion.swipeFade);
         } else {
           // Include the card's height: rotation must clear the viewport too.
-          final size = context.size!;
-          final distance =
-              MediaQuery.sizeOf(context).width + size.width + size.height;
           await _movement
               .animateTo(
-                direction * distance,
+                direction * exitDistance,
                 duration: XwMotion.swipeExit,
                 curve: XwMotion.swipeExitCurve,
               )

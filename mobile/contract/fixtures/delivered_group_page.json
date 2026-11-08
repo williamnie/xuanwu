@@ -77,22 +77,28 @@
         "schema": "app.card.v1",
         "id": "agent_session:claude:5b1c2d3e-0000-4000-8000-000000000001",
         "kind": "delivered",
-        "tone": "run",
-        "label": "会话",
+        "tone": "done",
+        "label": "claude · 跑完了",
         "subject_ref": {
           "type": "agent_session",
           "id": "claude:5b1c2d3e-0000-4000-8000-000000000001"
         },
-        "headline": "claude 在 xuanwu 跑完了，等你看看",
-        "body": "首页错位修好了：卡片列表的 padding 改成用 gutter 令牌。\n顺手补了一个截图测试，flutter test 全部通过。",
+        "headline": "修一下首页错位",
+        "body": "卡片间距已改为使用 gutter 令牌，截图测试和全部 Flutter 测试通过。",
         "source": "xuanwu · feat/mobile-app · xiaobei-linux",
         "risk": "low",
-        "primary": {
-          "label": "知道了",
-          "decision": "approve"
-        },
-        "secondary": [],
-        "updated_at": "2026-11-07T08:04:00Z"
+        "secondary": [
+          {
+            "label": "先不看",
+            "decision": "approve"
+          }
+        ],
+        "updated_at": "2026-11-07T08:04:00Z",
+        "resume_command": "claude --resume 5b1c2d3e-0000-4000-8000-000000000001",
+        "primary_navigation": {
+          "label": "看会话",
+          "action": "open_session"
+        }
       }
     }
   ]

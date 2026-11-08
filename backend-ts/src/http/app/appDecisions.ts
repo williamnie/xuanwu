@@ -51,7 +51,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       method: "POST", headers: { "content-type": "application/json", "x-runner-actor": actor }, body: JSON.stringify(value)
     });
     if (target.kind === "agent_session") {
-      // 「知道了」 only marks the finished turn as seen; the session itself lives on the desktop.
+      // 「先不看」 only marks the finished turn as seen; the session itself lives on the desktop.
       markAgentSessionSeen(db, target.id, context.now?.());
     } else if (target.kind === "approval") {
       // Same resolver as the run view: one turn only, the agent's own sandbox policy stays in force.

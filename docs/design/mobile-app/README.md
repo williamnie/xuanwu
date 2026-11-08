@@ -77,7 +77,7 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 另显示服务不可用、设备未注册等人话结果；FCM 返回成功显示「已发送」，
 手机实际收到消息后才显示「这台手机已收到测试通知」。页面可纵向滚动，容纳诊断结果和较小屏幕。
 
-## 会话完成卡设计候选（尚未实现）
+## 会话完成卡：选用方案 A
 
 `screens/20-session-completion.html?variant=a&theme=day` 可切换 `variant=a|b`、`theme=day|night`。
 截图为 `png/20-session-completion-{a,b}-{day,night}.png`（390×844，2x）。
@@ -87,7 +87,11 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 
 两案都展示项目、分支、机器、距今时间；标题取首条/最近一条用户 prompt，摘要为最后一段结论去除 Markdown 后的一句话。
 主按钮「看会话」使用 coding agent 的 `run` / `onRun`；次按钮「先不看」。可复制电脑上的继续命令。
-这些是待选设计，不改变现有会话卡、提问识别、等你计数或后端合同；示例命令与数据均为虚构。
+已实现 A：正常摘要用纯文本，提问摘要用 `s2` 灰底引用块；状态胶囊复用 `XwStatusPill`，不显示状态点，
+时间与来源使用 cap 字阶，主按钮复用 `XwButton.run`，复制命令后显示轻提示。按钮沿用现有组件的 16px 字阶，
+与 HTML 稿的 14px 按钮字阶略有差异；其余颜色、圆角和尺寸均复用令牌。
+「等你」里此类卡只支持左滑「先不看」，不显示右滑提示。正常/提问状态和夜/晨主题均有 golden，
+`18-session-card-*` 与 `20-session-question[-queue]-*`。B 保留为未采用的设计参考；示例命令与数据均为虚构。
 
 ## 重新导出
 

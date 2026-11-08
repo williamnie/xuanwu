@@ -59,9 +59,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     }
 
     Future<bool> onDecision(AppCard card, CardAction action, {String? choiceId, Future<void> Function()? beforeSubmit}) async {
+      final decision = action.decision;
       if (_busy) return false;
-      if (action.decision == Decision.requestChanges || (action.decision == Decision.reject && card.reviewKind != null)) {
-        setState(() { _revision = card; _composerDecision = action.decision; });
+      if (decision == Decision.requestChanges || (decision == Decision.reject && card.reviewKind != null)) {
+        setState(() { _revision = card; _composerDecision = decision; });
         _focus.requestFocus();
         return false;
       }
@@ -69,13 +70,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       try {
         String? reason;
         // 权限请求不问 Inbox 原因；其余拒绝在卡片飞出前确认。
-        if (action.decision == Decision.reject && !card.isAgentPermission) {
+        if (decision == Decision.reject && !card.isAgentPermission) {
           reason = await _rejectReason(context);
           if (reason == null || !mounted) return false;
         }
         await beforeSubmit?.call();
         if (!mounted) return false;
-        await controller.decide(card, action.decision, choiceId: choiceId, reason: reason);
+        await controller.decide(card, decision, choiceId: choiceId, reason: reason);
         return true;
       }
       on Object { return false; /* The controller displays the error and handles expired pairing. */ }
@@ -97,8 +98,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       return SwipeCard(
         key: ValueKey('swipe-${card.id}-${card.updatedAt}'),
         enabled: !_busy && _revision == null,
-        primary: card.primary,
-        reject: card.secondary.where((a) => a.decision == Decision.reject).firstOrNull,
+        primary: card.isAgentSession ? null : card.primary,
+        reject: card.isAgentSession ? card.sessionSeenAction : card.secondary.where((a) => a.decision == Decision.reject).firstOrNull,
         onDecision: (action, dismiss) => onDecision(card, action,
           choiceId: _queueChoice, beforeSubmit: dismiss),
         child: view,
@@ -155,8 +156,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ),
           if (waiting && allVisible.isNotEmpty && _revision == null) ...[
             Text([
-              if ((allVisible[index] as CardItem).card.secondary.where((a) => a.decision == Decision.reject).firstOrNull case final reject?) '左滑${reject.label.trim().isEmpty ? '不用' : reject.label}',
-              if ((allVisible[index] as CardItem).card.primary case final primary?) '右滑${primary.label}',
+              if ((queueCard!.isAgentSession ? queueCard.sessionSeenAction : queueCard.secondary.where((a) => a.decision == Decision.reject).firstOrNull) case final reject?) '左滑${reject.label.trim().isEmpty ? '不用' : reject.label}',
+              if (!queueCard.isAgentSession && queueCard.primary != null) '右滑${queueCard.primary!.label}',
             ].join(' · '), style: xwText(XwText.cap, color: p.tx3)),
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),

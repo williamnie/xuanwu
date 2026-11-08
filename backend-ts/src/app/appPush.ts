@@ -6,7 +6,8 @@ import { isOnDuty, readUserSchedule } from "../pi/contact/userSchedule.ts";
 import { projectAppFeed } from "./feedProjection.ts";
 import type { AppCard, AppFeedPage, AppPushTestResult } from "./appContract.ts";
 import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
-import { FcmClient, type PushResult, type PushHealth } from "./fcm.ts";
+import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } from "./fcm.ts";
+import { agentSessionProject } from "./agentSessionSummary.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
@@ -28,9 +29,13 @@ export function pushOrigin(db: RunnerDatabase, card: AppCard) {
   return { group, urgent };
 }
 const pushes = (card: AppCard) => card.kind === "decide" || card.subject_ref.type === "agent_session";
-/** Notification line without any message body: only the agent name (ADR 4). */
-function pushText(card: AppCard): string | undefined {
-  return card.subject_ref.type === "agent_session" ? `${card.subject_ref.id.split(":")[0]} 跑完了，等你看看` : undefined;
+/** Session title only: never pass body/source (reply, branch, machine) to FCM. */
+function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefined {
+  if (card.subject_ref.type !== "agent_session") return;
+  const agent = card.subject_ref.id.split(":")[0];
+  if (agent !== "codex" && agent !== "claude") return;
+  const row = db.sqlite.query<{ cwd: string }, [string]>("select cwd from external_agent_sessions where id=?").get(card.subject_ref.id);
+  return { agent, project: agentSessionProject(row?.cwd ?? ""), headline: card.headline, question: card.kind === "decide" };
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
@@ -84,6 +89,8 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
     if (last && now.getTime() - last.last_sent < 60_000) continue;
     const devices = db.sqlite.query<{ id: string; push_token: string }, []>("select id,push_token from app_devices where revoked_at='' and scope='app' and push_token<>''").all();
     if (!devices.length) continue;
+    const lastCard = cards.find(card => card.id === rows.at(-1)!.id);
+    const sessionNotice = lastCard ? pushText(db, lastCard) : undefined;
     let attempted = false;
     for (const device of devices) {
       // Foregrounding, revocation and an already handled card win over queued work.
@@ -95,9 +102,8 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       attempted = true;
       // Claim before the network request: a crash or unknown outcome must not resend.
       for (const row of activeRows) db.sqlite.run("insert or ignore into app_push_deliveries values(?,?)", [row.id, device.id]);
-      const last = cards.find(card => card.id === rows.at(-1)!.id);
       const result: PushResult = await sender.send(device.push_token, rows.at(-1)!.id, page.status.waiting,
-        createHash("sha256").update(group).digest("hex").slice(0, 24), last ? pushText(last) : undefined);
+        createHash("sha256").update(group).digest("hex").slice(0, 24), undefined, sessionNotice);
       testHealth.delete(db);
       for (const row of activeRows) {
         db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", [row.id, device.id, result, now.toISOString()]);

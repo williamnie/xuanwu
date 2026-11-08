@@ -85,6 +85,16 @@ class CardAction {
   Json toJson() => {'label': label, 'decision': wireName(decision)};
 }
 
+class CardNavigation {
+  const CardNavigation({required this.label});
+  factory CardNavigation.fromJson(Json json) {
+    if (json['action'] != 'open_session') throw const FormatException('unsupported card navigation');
+    return CardNavigation(label: _str(json, 'label'));
+  }
+  final String label;
+  Json toJson() => {'label': label, 'action': 'open_session'};
+}
+
 class CardChoice {
   const CardChoice({required this.id, required this.label, this.detail, this.risk});
   factory CardChoice.fromJson(Json json) => CardChoice(
@@ -208,6 +218,7 @@ class AppCard {
     required this.secondary,
     required this.updatedAt,
     this.source,
+    this.resumeCommand,
     this.body,
     this.previousBody,
     this.evidence,
@@ -215,6 +226,7 @@ class AppCard {
     this.choices,
     this.defaultChoice,
     this.primary,
+    this.primaryNavigation,
     this.progress,
     this.runRef,
     this.person,
@@ -234,6 +246,7 @@ class AppCard {
       subject: SubjectRef.fromJson(_map(json['subject_ref'])),
       headline: _str(json, 'headline'),
       source: _optStr(json, 'source'),
+      resumeCommand: _optStr(json, 'resume_command'),
       body: _optStr(json, 'body'),
       previousBody: _optStr(json, 'previous_body'),
       evidence: _optList(json['evidence'], Evidence.fromJson),
@@ -242,6 +255,7 @@ class AppCard {
       defaultChoice: _optStr(json, 'default_choice'),
       risk: _enum(Risk.values, json['risk']),
       primary: json['primary'] == null ? null : CardAction.fromJson(_map(json['primary'])),
+      primaryNavigation: json['primary_navigation'] == null ? null : CardNavigation.fromJson(_map(json['primary_navigation'])),
       secondary: _list(json['secondary'], CardAction.fromJson),
       progress: json['progress'] == null ? null : Progress.fromJson(_map(json['progress'])),
       runRef: json['run_ref'] == null ? null : RunRef.fromJson(_map(json['run_ref'])),
@@ -261,6 +275,7 @@ class AppCard {
   final SubjectRef subject;
   final String headline;
   final String? source;
+  final String? resumeCommand;
   final String? body;
   final String? previousBody;
   final List<Evidence>? evidence;
@@ -269,6 +284,7 @@ class AppCard {
   final String? defaultChoice;
   final Risk risk;
   final CardAction? primary;
+  final CardNavigation? primaryNavigation;
   final List<CardAction> secondary;
   final Progress? progress;
   final RunRef? runRef;
@@ -287,6 +303,12 @@ class AppCard {
 
   /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
   bool get isAgentSession => subject.type == SubjectType.agentSession;
+  CardAction? get sessionSeenAction {
+    if (!isAgentSession) return null;
+    final seen = secondary.where((action) => action.decision == Decision.approve).firstOrNull;
+    // Older hubs expose only the decision primary "知道了".
+    return seen ?? (primary?.decision == Decision.approve ? const CardAction(label: '先不看', decision: Decision.approve) : null);
+  }
   bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
 
   Json toJson() => _compact({
@@ -298,6 +320,7 @@ class AppCard {
         'subject_ref': subject.toJson(),
         'headline': headline,
         'source': source,
+        'resume_command': resumeCommand,
         'body': body,
         'previous_body': previousBody,
         'evidence': evidence?.map((e) => e.toJson()).toList(),
@@ -306,6 +329,7 @@ class AppCard {
         'default_choice': defaultChoice,
         'risk': wireName(risk),
         'primary': primary?.toJson(),
+        'primary_navigation': primaryNavigation?.toJson(),
         'secondary': secondary.map((e) => e.toJson()).toList(),
         'progress': progress?.toJson(),
         'run_ref': runRef?.toJson(),

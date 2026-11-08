@@ -5,6 +5,7 @@ import { flushAppPush } from "../../app/appPush.ts";
 import { checkAppContract, type AppFeedPage } from "../../app/appContract.ts";
 import { writeUserSchedule } from "../../pi/contact/userSchedule.ts";
 import { createRequestHandler } from "../server.ts";
+import { pushMessage, type SessionPushNotice } from "../../app/fcm.ts";
 const setup = autonomyFixture("xuanwu-agent-sessions-test-");
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -56,8 +57,8 @@ test("finished turn shows a card only when unanswered for two minutes; phone rea
   const [card] = await sessionCards();
   expect(card).toBeDefined();
   expect(checkAppContract("app.card.v1", card)).toEqual([]);
-  expect(card!).toMatchObject({ id: "agent_session:codex:sess-1", kind: "delivered", tone: "run", headline: "codex 在 xuanwu 跑完了，等你看看",
-    body: "测试补好了\n全部通过", source: "xuanwu · feat/mobile-app · xiaobei-linux", primary: { decision: "approve" }, secondary: [] });
+  expect(card!).toMatchObject({ id: "agent_session:codex:sess-1", kind: "delivered", tone: "done", label: "codex · 跑完了", headline: "再补个测试",
+    body: "全部通过", source: "xuanwu · feat/mobile-app · xiaobei-linux", primary_navigation: { action: "open_session" }, secondary: [{label:"先不看",decision:"approve"}], resume_command:"codex resume sess-1" });
   expect((await feed()).status.waiting).toBe(0);
 
   const session = (await f.call(`/api/app/agent-sessions/${encodeURIComponent("codex:sess-1")}`, { headers: auth })).body as Record<string, unknown>;
@@ -74,7 +75,7 @@ test("finished turn shows a card only when unanswered for two minutes; phone rea
   // A later unanswered turn brings the card back.
   f.db.sqlite.run("update external_agent_sessions set seen_at=?", [ago(7 * 60_000)]); // dismissed a while ago
   await post([report("prompt", ago(6 * 60_000), "继续"), report("stop", ago(5 * 60_000), "完成"), report("end", ago(4 * 60_000))]);
-  expect((await sessionCards())[0]?.headline).toBe("codex 在 xuanwu 跑完了，会话已关");
+  expect((await sessionCards())[0]?.headline).toBe("继续");
 });
 
 test("secrets are redacted, long replies clipped, only the last 20 turns kept", async () => {
@@ -90,7 +91,45 @@ test("secrets are redacted, long replies clipped, only the last 20 turns kept", 
   expect(f.db.sqlite.query<{ n: number }, []>("select count(*) n from external_agent_turns").get()!.n).toBe(20);
 });
 
-test("unseen session pushes once with the agent name only, grouped by session", async () => {
+test("a direct final question enters waiting, preserves revision, and can be dismissed without Inbox reasons", async () => {
+  const f=await setup(), hook=createDeviceToken(f.db,"hook","agent_report"), phone=createDeviceToken(f.db,"phone");
+  const finished=ago(4*60_000);
+  await f.call("/api/agent-sessions/report",{method:"POST",headers:{authorization:`Bearer ${hook.token}`},json:[
+    report("prompt",ago(5*60_000),"  检查手机推送\n这里是任务细节"),report("stop",finished,"## 过程\n\n已检查配置。\n\n需要我先加一条测试推送吗？")
+  ]});
+  const page=(await f.call("/api/app/feed")).body as AppFeedPage;
+  const card=page.items.flatMap(item=>item.type==="card"&&item.card.subject_ref.type==="agent_session"?[item.card]:[])[0]!;
+  expect(card).toMatchObject({kind:"decide",tone:"wait",label:"codex · 在问你",headline:"检查手机推送",body:"需要我先加一条测试推送吗？",updated_at:finished});
+  expect(page.status.waiting).toBe(1);
+  expect((await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`,{method:"POST",headers:{authorization:`Bearer ${phone.token}`},json:{decision:"open_session",expected_updated_at:card.updated_at}})).status).toBe(400);
+  expect((await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`,{method:"POST",headers:{authorization:`Bearer ${phone.token}`},json:{decision:"approve",expected_updated_at:card.updated_at}})).status).toBe(200);
+  expect(((await f.call("/api/app/feed")).body as AppFeedPage).status.waiting).toBe(0);
+});
+
+test("session kind transitions reset push delivery once; same-kind edits do not resend", async () => {
+  const f=await setup(), hook=createDeviceToken(f.db,"hook","agent_report");
+  createDeviceToken(f.db,"phone");
+  f.db.sqlite.run("update app_devices set push_token='fake' where scope='app'");
+  writeUserSchedule(f.db,{off_duty:{hold_notices:false}});
+  const post=(body:unknown)=>f.call("/api/agent-sessions/report",{method:"POST",headers:{authorization:`Bearer ${hook.token}`},json:body});
+  const now=new Date();
+  const lines:string[]=[];
+  const sender={send:async(token:string,card:string,count:number,group:string,line?:string,session?:SessionPushNotice)=>{lines.push(pushMessage(token,card,count,group,line,session).message.notification.body);return "OK" as const;}};
+  await post([report("prompt",ago(20*60_000),"帮我修复"),report("stop",ago(19*60_000),"已完成。")]);
+  await flushAppPush(f.db,sender,now);
+  await post([report("prompt",ago(18*60_000),"继续检查"),report("stop",ago(17*60_000),"是否需要我继续部署？")]);
+  await flushAppPush(f.db,sender,new Date(+now+61_000));
+  expect(f.db.sqlite.query("select kind,pending from app_push_cards where id='agent_session:codex:sess-1'").get()).toEqual({kind:"decide",pending:0});
+  await post(report("stop",ago(16*60_000),"要不要我先补测试？"));
+  await flushAppPush(f.db,sender,new Date(+now+122_000));
+  expect(lines).toHaveLength(2);
+  await post(report("stop",ago(15*60_000),"已完成，全部通过。"));
+  await flushAppPush(f.db,sender,new Date(+now+183_000));
+  expect(lines).toEqual(["帮我修复 — 跑完了","继续检查 — 在问你","帮我修复 — 跑完了"]);
+  expect(f.db.sqlite.query("select count(*) as n from app_push_deliveries where card_id='agent_session:codex:sess-1'").get()).toEqual({n:1});
+});
+
+test("unseen session pushes its redacted prompt title once, grouped by session, never the reply", async () => {
   const f = await setup();
   const hook = createDeviceToken(f.db, "hook", "agent_report");
   createDeviceToken(f.db, "phone");
@@ -103,6 +142,35 @@ test("unseen session pushes once with the agent name only, grouped by session", 
   await flushAppPush(f.db, sender); await flushAppPush(f.db, sender);
   expect(sent).toHaveLength(1);
   expect(sent[0]![1]).toBe("agent_session:codex:sess-1");
-  expect(sent[0]![4]).toBe("codex 跑完了，等你看看");
+  expect(sent[0]![4]).toBeUndefined();
+  const notification=pushMessage(sent[0]![0] as string,sent[0]![1] as string,sent[0]![2] as number,sent[0]![3] as string,undefined,sent[0]![5] as SessionPushNotice).message.notification;
+  expect(notification).toEqual({title:"codex · xuanwu",body:"做点事 — 跑完了"});
   expect(JSON.stringify(sent)).not.toContain("secret reply body");
+});
+
+test("coalesced session notifications use the latest turn title with redaction and no session metadata", async () => {
+  const f=await setup(), hook=createDeviceToken(f.db,"hook","agent_report");
+  createDeviceToken(f.db,"phone");
+  f.db.sqlite.run("update app_devices set push_token='fake' where scope='app'");
+  writeUserSchedule(f.db,{off_duty:{hold_notices:false}});
+  const post=(body:unknown)=>f.call("/api/agent-sessions/report",{method:"POST",headers:{authorization:`Bearer ${hook.token}`},json:body});
+  const notifications:Array<{title:string;body:string}>=[];
+  const sender={send:async(token:string,card:string,count:number,group:string,line?:string,session?:SessionPushNotice)=>{
+    notifications.push(pushMessage(token,card,count,group,line,session).message.notification);return "OK" as const;
+  }};
+  const now=new Date();
+  await post([report("prompt",ago(20*60_000),"第一轮"),report("stop",ago(19*60_000),"回复一")]);
+  await flushAppPush(f.db,sender,now);
+  await flushAppPush(f.db,sender,new Date(+now+10_000),{contract:"app.v1",status:{waiting:0,running:0},items:[]});
+  const secret="sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+  await post([report("prompt",ago(18*60_000),"中间标题"),report("stop",ago(17*60_000),"中间回复")]);
+  await flushAppPush(f.db,sender,new Date(+now+20_000));
+  await post([report("prompt",ago(16*60_000),`检查 token is ${secret}`),report("stop",ago(15*60_000),"PRIVATE ASSISTANT REPLY\n\n是否需要我继续？")]);
+  await flushAppPush(f.db,sender,new Date(+now+30_000));
+  expect(notifications).toHaveLength(1);
+  await flushAppPush(f.db,sender,new Date(+now+61_000));
+  expect(notifications).toHaveLength(2);
+  expect(notifications[1]).toEqual({title:"codex · xuanwu",body:"检查 token [redacted] — 在问你"});
+  const text=JSON.stringify(notifications);
+  for(const forbidden of [secret,"PRIVATE ASSISTANT REPLY","feat/mobile-app","xiaobei-linux","/home/xiaobei/xuanwu","中间标题"]) expect(text).not.toContain(forbidden);
 });

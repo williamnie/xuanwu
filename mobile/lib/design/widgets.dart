@@ -106,10 +106,11 @@ class XwLink extends StatelessWidget {
 
 /// 卡片顶部的状态标签。
 class XwStatusPill extends StatelessWidget {
-  const XwStatusPill({super.key, required this.tone, required this.label});
+  const XwStatusPill({super.key, required this.tone, required this.label, this.showDot = true});
 
   final CardTone tone;
   final String label;
+  final bool showDot;
 
   @override
   Widget build(BuildContext context) {
@@ -126,8 +127,10 @@ class XwStatusPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(XwRadius.pill)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 8, height: 8, decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
-        const SizedBox(width: 6),
+        if (showDot) ...[
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: fg, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+        ],
         Text(label, style: xwText(XwText.cap, weight: FontWeight.w700, color: fg, height: 1.2)),
       ]),
     );

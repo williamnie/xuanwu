@@ -14,7 +14,8 @@ import 'package:xuanwu_mobile/features/feed/card_view.dart';
 import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
 
-Json _fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync()) as Json;
+Json _fixture(String name) =>
+    jsonDecode(File('contract/fixtures/$name').readAsStringSync()) as Json;
 
 class _Repo implements AgentSessionRepository {
   final requested = <String>[];
@@ -26,53 +27,177 @@ class _Repo implements AgentSessionRepository {
   }
 }
 
-Future<(GoRouter, _Repo)> _pump(WidgetTester tester, {String initial = '/'}) async {
-  tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
+Future<(GoRouter, _Repo)> _pump(
+  WidgetTester tester, {
+  String initial = '/',
+  String fixture = 'agent_session_card.json',
+  CardDecisionCallback? onDecision,
+  Size size = const Size(390, 844),
+}) async {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final repo = _Repo();
-  final card = AppCard.fromJson(_fixture('agent_session_card.json'));
-  final router = GoRouter(initialLocation: initial, routes: [
-    GoRoute(path: '/', builder: (_, _) => Scaffold(body: ListView(children: [CardView(card: card, onDecision: (_, _, {choiceId}) {})]))),
-    GoRoute(path: '/session/:id', builder: (_, state) => AgentSessionPage(sessionId: state.pathParameters['id']!)),
-  ]);
+  final card = AppCard.fromJson(_fixture(fixture));
+  final router = GoRouter(
+    initialLocation: initial,
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Scaffold(
+          body: ListView(
+            children: [
+              CardView(
+                card: card,
+                onDecision: onDecision ?? (_, _, {choiceId}) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/session/:id',
+        builder: (_, state) =>
+            AgentSessionPage(sessionId: state.pathParameters['id']!),
+      ),
+    ],
+  );
   addTearDown(router.dispose);
-  await tester.pumpWidget(ProviderScope(
-    overrides: [agentSessionRepositoryProvider.overrideWithValue(repo)],
-    child: MaterialApp.router(theme: buildXwTheme(Brightness.dark), routerConfig: router),
-  ));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        agentSessionRepositoryProvider.overrideWithValue(repo),
+        sessionCardClockProvider.overrideWithValue(
+          () => DateTime.utc(2026, 11, 6, 9, 14),
+        ),
+      ],
+      child: MaterialApp.router(
+        theme: buildXwTheme(Brightness.dark),
+        routerConfig: router,
+      ),
+    ),
+  );
   await tester.pumpAndSettle();
   return (router, repo);
 }
 
 void main() {
-  testWidgets('session card shows the summary and opens the read-only session', (tester) async {
-    final (_, repo) = await _pump(tester);
-    expect(find.text('claude 在 xuanwu 跑完了，等你看看'), findsOneWidget);
-    expect(find.text('知道了'), findsOneWidget);
-    await tester.tap(find.text('看会话'));
+  testWidgets(
+    'session card shows the summary and opens the read-only session',
+    (tester) async {
+      var decisions = 0;
+      final (_, repo) = await _pump(
+        tester,
+        onDecision: (_, _, {choiceId}) => decisions++,
+      );
+      expect(find.text('修一下首页错位'), findsOneWidget);
+      expect(find.text('先不看'), findsOneWidget);
+      expect(find.text('2 分钟前'), findsOneWidget);
+      await tester.tap(find.text('看会话'));
+      await tester.pumpAndSettle();
+      expect(
+        repo.requested.single,
+        'claude:5b1c2d3e-0000-4000-8000-000000000001',
+      );
+      expect(find.byType(AgentSessionPage), findsOneWidget);
+      expect(decisions, 0);
+    },
+  );
+
+  testWidgets('先不看 uses the existing seen decision without opening a session', (
+    tester,
+  ) async {
+    CardAction? submitted;
+    final (_, repo) = await _pump(
+      tester,
+      onDecision: (_, action, {choiceId}) => submitted = action,
+    );
+    await tester.tap(find.text('先不看'));
     await tester.pumpAndSettle();
-    expect(repo.requested.single, 'claude:5b1c2d3e-0000-4000-8000-000000000001');
-    expect(find.byType(AgentSessionPage), findsOneWidget);
+    expect(submitted?.decision, Decision.approve);
+    expect(repo.requested, isEmpty);
   });
 
-  testWidgets('session page shows turns, code in mono, no composer, and copies the resume command', (tester) async {
-    String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
-      return null;
-    });
-    await _pump(tester, initial: '/session/${Uri.encodeComponent('claude:5b1c2d3e-0000-4000-8000-000000000001')}');
-    expect(find.text('xuanwu · feat/mobile-app · xiaobei-linux'), findsOneWidget);
-    expect(find.textContaining('会话开着'), findsOneWidget);
-    expect(find.text('好，顺便补个截图测试'), findsOneWidget);
-    SelectableText selectable(String text) => tester.widget<SelectableText>(find.ancestor(of: find.text(text), matching: find.byType(SelectableText)));
-    expect(selectable('padding: const EdgeInsets.all(XwSpace.gutter),').style?.fontFamily,
-        isNot(equals(selectable('好，顺便补个截图测试').style?.fontFamily)));
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('回到电脑上继续'), findsOneWidget);
-    await tester.tap(find.byTooltip('复制'));
-    await tester.pumpAndSettle();
-    expect(copied, 'claude --resume 5b1c2d3e-0000-4000-8000-000000000001');
-    expect(find.byTooltip('已复制'), findsOneWidget);
-  });
+  testWidgets(
+    'question state shows its quoted summary and copies the resume command on a narrow screen',
+    (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await _pump(
+        tester,
+        fixture: 'agent_session_question_card.json',
+        size: const Size(320, 640),
+      );
+      expect(find.text('codex · 在问你'), findsOneWidget);
+      expect(find.byKey(const ValueKey('session-question')), findsOneWidget);
+      expect(find.text('刚刚'), findsOneWidget);
+      await tester.ensureVisible(find.text('复制继续命令'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('复制继续命令'));
+      await tester.pumpAndSettle();
+      expect(copied, 'codex resume 019a-session-question');
+      expect(find.text('继续命令已复制'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'session page shows turns, code in mono, no composer, and copies the resume command',
+    (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      await _pump(
+        tester,
+        initial:
+            '/session/${Uri.encodeComponent('claude:5b1c2d3e-0000-4000-8000-000000000001')}',
+      );
+      expect(
+        find.text('xuanwu · feat/mobile-app · xiaobei-linux'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('会话开着'), findsOneWidget);
+      expect(find.text('好，顺便补个截图测试'), findsOneWidget);
+      SelectableText selectable(String text) => tester.widget<SelectableText>(
+        find.ancestor(
+          of: find.text(text),
+          matching: find.byType(SelectableText),
+        ),
+      );
+      expect(
+        selectable('padding: const EdgeInsets.all(XwSpace.gutter),')
+            .style
+            ?.fontFamily,
+        isNot(equals(selectable('好，顺便补个截图测试').style?.fontFamily)),
+      );
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('回到电脑上继续'), findsOneWidget);
+      await tester.tap(find.byTooltip('复制'));
+      await tester.pumpAndSettle();
+      expect(copied, 'claude --resume 5b1c2d3e-0000-4000-8000-000000000001');
+      expect(find.byTooltip('已复制'), findsOneWidget);
+    },
+  );
 }

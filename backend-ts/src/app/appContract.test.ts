@@ -21,6 +21,7 @@ describe("app.v1 contract", () => {
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("approval_card.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("agent_session_card.json"))).toEqual([]);
+    expect(checkAppContract("app.card.v1", fixture("agent_session_question_card.json"))).toEqual([]);
     expect(checkAppContract("app.agent_session.v1", fixture("agent_session.json"))).toEqual([]);
     expect(checkAppContract("app.run_timeline.v1", fixture("run_timeline.json"))).toEqual([]);
     for(const event of fixture("run_events.json") as unknown[])expect(checkAppContract("app.run_event.v1",event)).toEqual([]);
@@ -33,6 +34,13 @@ describe("app.v1 contract", () => {
     const page = fixture("feed_page.json") as { items: Array<{ card?: Record<string, unknown> }> };
     const card = { ...page.items[1]?.card, auto_reply_enabled: true };
     expect(checkAppContract("app.card.v1", card)).not.toEqual([]);
+  });
+
+  test("navigation primary is additive and never enters decision requests", () => {
+    const card=fixture("agent_session_card.json") as Record<string,unknown>;
+    expect(checkAppContract("app.card.v1",{...card,primary_navigation:{label:"看会话",action:"open_session",decision:"approve"}})).not.toEqual([]);
+    expect(checkAppContract("app.card.v1",{...card,primary_navigation:{label:"看会话",action:"unknown"}})).not.toEqual([]);
+    expect(checkAppContract("app.card_decision.v1",{decision:"open_session",expected_updated_at:card.updated_at})).not.toEqual([]);
   });
 
   test("meta advertises the contract it speaks", () => {

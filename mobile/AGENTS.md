@@ -14,7 +14,7 @@
 - 页面不直接发请求：经 `FeedRepository` / `HubClient`，状态放在 `state/`。
 - 合同字段以后端 `backend-ts/src/app/appContract.ts` 为准，按 README「合同」五步同一个 PR 修改。
 - 不提交签名文件、`google-services.json`、`GoogleService-Info.plist`、keystore；这些在 CI 注入。
-- 推送载荷不得包含消息正文（ADR 2.5、第 4 节）。
+- 推送默认不得包含消息正文；唯一例外是用户明确允许的 `agent_session` 会话标题（本人 prompt 脱敏首行、约 40 字）与项目名，回复正文、cwd 全路径、分支、机器名不得进入推送（ADR 2.5、2.11、第 4 节）。
 - 只面向海外 Android（有 Google 服务），不接国内厂商推送；`ios/` 保持可编译但不作为验收项。
 
 提交前：

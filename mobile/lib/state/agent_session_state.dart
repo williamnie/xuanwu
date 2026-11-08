@@ -5,6 +5,9 @@ import '../contract/agent_session_contract.dart';
 import '../data/agent_session_repository.dart';
 import '../data/hub_client.dart';
 
+/// Injected in screenshot tests; read at build time so production uses current time.
+final sessionCardClockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
 final agentSessionRepositoryProvider = Provider.autoDispose<AgentSessionRepository>((ref) {
   if (demoMode) return DemoAgentSessionRepository();
   final connection = ref.watch(hubConnectionProvider);
