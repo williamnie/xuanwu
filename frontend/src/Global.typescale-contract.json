@@ -84,7 +84,8 @@
     "pages/onboarding/PersonalOnboarding.css",
     "pages/circle/Circle.css",
     "pages/messages/MessagesPi.css",
-    "pages/command-center/OnboardingSupervisorConnection.css"
+    "pages/command-center/OnboardingSupervisorConnection.css",
+    "pages/external-sessions/ExternalAgentSession.css"
   ],
   "panelPadding": [
     {

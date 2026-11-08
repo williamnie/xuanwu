@@ -1,0 +1,30 @@
+import { useState } from 'react';
+import { agentSessionsApi } from '../../api/agentSessions.js';
+import { message } from '../../store/toastStore.js';
+
+export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }) {
+  const [busy, setBusy] = useState(false);
+  if (!card) return null;
+  const dismiss = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await agentSessionsApi.seen(card.subject_ref.id, card.updated_at);
+      await onHandled?.();
+    } catch (error) { message.error(error.message || '暂时无法处理，请重试'); }
+    finally { setBusy(false); }
+  };
+  return <article className="ds-request-card" data-tone="wait">
+    <span className="dot" aria-hidden="true" />
+    <div className="attention-request-content">
+      <div className="kind">{card.label}</div>
+      <div className="title">{card.headline}</div>
+      {card.body ? <div className="detail">{card.body}</div> : null}
+      {card.source ? <div className="kind">{card.source}</div> : null}
+    </div>
+    <div className="actions">
+      <button className="btn btn-secondary" onClick={() => navigateTo?.('runs', null, '', '', { externalSessionId: card.subject_ref.id })} type="button">看会话</button>
+      <button className="btn btn-secondary" disabled={busy} onClick={dismiss} type="button">{busy ? '处理中…' : '先不看'}</button>
+    </div>
+  </article>;
+}

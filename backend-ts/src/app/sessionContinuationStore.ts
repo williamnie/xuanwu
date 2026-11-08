@@ -9,6 +9,13 @@ export type ContinuationRow = {
   native_prompt_seen: number; native_stop_seen: number; created_at: string; updated_at: string;
 };
 export const terminalContinuation = (status: string) => status === "completed" || status === "failed";
+/** Core startup only, before serving requests; constructing a router/service never recovers work. */
+export function recoverInterruptedSessionContinuations(db: RunnerDatabase, now = new Date()): number {
+  return db.sqlite.run(
+    "update external_agent_messages set status='failed',reason=?,updated_at=? where status not in ('completed','failed')",
+    ["服务已重启，投递结果未知，请查看会话；不会自动重发", now.toISOString()]
+  ).changes;
+}
 export function continuationRow(db: RunnerDatabase, id: string) {
   return db.sqlite.query<ContinuationRow, [string]>("select * from external_agent_messages where id=?").get(id);
 }

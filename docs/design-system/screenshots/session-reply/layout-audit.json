@@ -1,0 +1,154 @@
+[
+  {
+    "theme": "dark",
+    "width": 1280,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "dark",
+    "width": 980,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "dark",
+    "width": 760,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "dark",
+    "width": 1280,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 765,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "dark",
+    "width": 980,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 777,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "dark",
+    "width": 760,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 779,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "dark",
+    "width": 390,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 779,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 765,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "light",
+    "width": 980,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 777,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "light",
+    "width": 760,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 779,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "height": 900,
+    "overflow": false,
+    "composers": 1,
+    "inputBottom": 779,
+    "buttonsOverflow": false,
+    "page": "session"
+  },
+  {
+    "theme": "light",
+    "width": 1280,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "light",
+    "width": 980,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "light",
+    "width": 760,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  },
+  {
+    "theme": "light",
+    "width": 390,
+    "height": 900,
+    "overflow": false,
+    "composers": 0,
+    "buttonsOverflow": false,
+    "page": "inbox"
+  }
+]

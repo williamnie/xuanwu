@@ -2,7 +2,7 @@ import type { SessionContinuations } from "../../app/sessionContinuations.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { checkAppContract } from "../../app/appContract.ts";
-import { readAgentSession, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
+import { readAgentSession, markAgentSessionSeen, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
@@ -31,19 +31,17 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     if (reports.length > 200 || !reports.every(validAgentSessionReport)) throw new HttpError(400, "invalid agent session report");
     for (const report of reports) recordAgentSessionReport(db, device.id, report, now?.());
     bus.publish({ type: "app.feed_changed" });
+    bus.publish({ type: "agent_session.changed" });
     return noStore({ ok: true, accepted: reports.length });
   });
-  router.post("/api/app/agent-sessions/:id/messages", async request => {
-    const token = deviceToken(request);
-    const device = token ? scopedDevice(db, token) : null;
-    if (device?.scope !== "app") throw new HttpError(403, "paired app device required");
+  const submitMessage = async (request: Request) => {
     if (!continuations) throw new HttpError(409, "此 hub 尚不支持续聊");
     const body = await parseJsonBody(request) as { text?: unknown; client_message_id?: unknown } | null;
     if (!body || Object.keys(body).some(key => !["text", "client_message_id"].includes(key)) || typeof body.text !== "string" || !body.text.trim() || body.text.length > 4000 || typeof body.client_message_id !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(body.client_message_id)) throw new HttpError(400, "invalid session message");
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
     return noStore(await continuations.send(id, body.text, body.client_message_id));
-  });
-  router.get("/api/app/agent-sessions/:id", async request => {
+  };
+  const detail = async (request: Request) => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
     await continuations?.refresh(id);
     const session = readAgentSession(db, id);
@@ -55,5 +53,30 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     const errors = checkAppContract("app.agent_session.v1", session);
     if (errors.length) throw new HttpError(500, `agent session contract: ${errors[0]}`);
     return noStore(session);
+  };
+  router.post("/api/app/agent-sessions/:id/messages", async request => {
+    const token = deviceToken(request);
+    const device = token ? scopedDevice(db, token) : null;
+    if (device?.scope !== "app") throw new HttpError(403, "paired app device required");
+    return submitMessage(request);
+  });
+  router.get("/api/app/agent-sessions/:id", detail);
+  // Desktop routes retain desktop authentication; no device scope is broadened.
+  router.get("/api/agent-sessions/:id", request => { requireAutonomyUser(request); return detail(request); });
+  router.post("/api/agent-sessions/:id/messages", request => { requireAutonomyUser(request); return submitMessage(request); });
+  router.post("/api/agent-sessions/:id/seen", async request => {
+    requireAutonomyUser(request);
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    const body = await parseJsonBody(request) as { expected_updated_at?: unknown } | null;
+    if (!body || Object.keys(body).some(key => key !== "expected_updated_at") || typeof body.expected_updated_at !== "string") throw new HttpError(400, "expected session revision required");
+    db.transaction(() => {
+      const current = db.sqlite.query<{last_turn_at:string;last_prompt_at:string},[string]>("select last_turn_at,last_prompt_at from external_agent_sessions where id=?").get(id);
+      if (!current) throw new HttpError(404, "session not found");
+      if (current.last_turn_at !== body.expected_updated_at || current.last_prompt_at >= current.last_turn_at) throw new HttpError(409, "会话已更新，请刷新后再处理");
+      markAgentSessionSeen(db, id, now?.());
+    }).immediate();
+    bus.publish({ type: "app.feed_changed" });
+    bus.publish({ type: "agent_session.changed" });
+    return noStore({ ok: true });
   });
 }

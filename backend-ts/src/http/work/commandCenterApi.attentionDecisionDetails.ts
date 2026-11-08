@@ -22,7 +22,7 @@ export function registerCommandCenterRoutes(
   const readDatabase = context.readDatabase ?? context.database;
   router.get("/api/command-center/inbox", (request) => {
     const now = options.now?.() ?? new Date();
-    const defaults = commandCenterInboxReaders(readDatabase, () => readInboxAttention(readDatabase, now));
+    const defaults = commandCenterInboxReaders(readDatabase, () => readInboxAttention(readDatabase, now), now);
     return json(buildCommandCenterInbox(request, { ...defaults, ...options.inboxReaders }));
   });
   router.get("/api/command-center/summary", (request) => commandCenterResponse(() => (

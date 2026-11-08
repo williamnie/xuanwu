@@ -147,6 +147,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       selectedPiConversationId: resolvedPage === 'ask-xuanwu' ? selectedPiConversationId : '',
       selectedRunId: targetRunId,
       selectedSessionId: targetSessionId,
+      selectedExternalSessionId: resolvedPage === 'runs' && !targetRunId && !targetSessionId ? String(navigationOptions?.externalSessionId || '').trim() : '',
       selectedWorkId: targetWorkId,
       settingsSection: targetSettingsSection,
       taskSource: resolvedPage === 'tasks' ? String(navigationOptions?.source || '') : '',
@@ -162,6 +163,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       if (resolvedPage === 'runs') {
         draft.selectedRunId = targetRunId;
         draft.selectedSessionId = targetSessionId;
+        draft.selectedExternalSessionId = targetRoute.selectedExternalSessionId;
       }
       if (resolvedPage === 'tasks') {
         draft.selectedRunId = targetRunId;
@@ -231,6 +233,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
         draft.selectedPiConversationId = route.selectedPiConversationId;
         draft.selectedRunId = route.selectedRunId;
         draft.selectedSessionId = route.selectedSessionId;
+        draft.selectedExternalSessionId = route.selectedExternalSessionId;
         draft.settingsSection = route.settingsSection;
         draft.selectedWorkId = route.selectedWorkId;
         draft.taskScope = route.taskScope;

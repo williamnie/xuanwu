@@ -26,6 +26,7 @@ export const DEFAULT_APP_ROUTE = Object.freeze({
   selectedPiConversationId: '',
   selectedRunId: '',
   selectedSessionId: '',
+  selectedExternalSessionId: '',
   selectedWorkId: '',
   settingsSection: '',
   taskScope: '',
@@ -84,6 +85,7 @@ export function appRouteFromHash(hash) {
   if (currentPage === 'runs') {
     route.selectedRunId = routeParam(params, 'runId');
     route.selectedSessionId = route.selectedRunId ? '' : routeParam(params, 'sessionId');
+    route.selectedExternalSessionId = route.selectedRunId || route.selectedSessionId ? '' : routeParam(params, 'externalSessionId');
   }
   if (currentPage === 'ask-xuanwu') {
     route.selectedPiConversationId = routeParam(params, 'conversationId');
@@ -134,6 +136,7 @@ export function appHashForRoute(route) {
     const sessionId = cleanRouteValue(route?.selectedSessionId);
     if (runId) params.set('runId', runId);
     else if (sessionId) params.set('sessionId', sessionId);
+    else if (cleanRouteValue(route?.selectedExternalSessionId)) params.set('externalSessionId', cleanRouteValue(route.selectedExternalSessionId));
   }
   if (page === 'ask-xuanwu') {
     const conversationId = cleanRouteValue(route?.selectedPiConversationId);

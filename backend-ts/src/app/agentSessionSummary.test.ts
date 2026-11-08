@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { agentSessionHeadline, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 test("session headline uses latest prompt first nonempty line, then title and agent/project fallback", () => {
   expect(agentSessionHeadline("  \n  把   滑动修好 \n后面是说明", "旧标题", "codex", "xuanwu")).toBe("把 滑动修好");
@@ -49,3 +49,14 @@ for (const input of ["需要我继续吗？", "Shall I continue?", "Done.\n\nWou
 
 for (const input of ["已确认所有测试通过。", "是否成功已经确认。", "没有需要确认的事项。", "如果要确认，请在电脑上查看日志。", "Tests confirm whether the path is valid.", "示例：要不要继续？", "用户问：是否可以部署？", "Example: should we proceed?", "“是否继续？”", "```ts\nconst question = 'continue?';\n```", "说明？\n\n全部完成。", ""])
   test(`not a direct question: ${input}`, () => { expect(agentReplyAsksUser(input)).toBe(false); });
+
+
+test("headline skips injected envelopes as a whole and falls back through recent human prompts and title", () => {
+  for (const prompt of ["[ocs wake] agent mentioned you", "  \n[Cross-session idle notice]", "‹cross-session-message sender=agent›", "<cross-session-message sender=agent>", "[来自 Claude：review]", "[来自本机 Claude：任务]"]) {
+    expect(isInjectedAgentPrompt(prompt)).toBe(true);
+    expect(agentSessionHeadline([`${prompt}\n不要把这行当人类标题`, "", "  继续修复滑动\n具体说明"], "原始标题", "codex", "xuanwu")).toBe("继续修复滑动");
+    expect(agentSessionHeadline(prompt, "会话原始标题", "codex", "xuanwu")).toBe("会话原始标题");
+  }
+  for (const prompt of ["我想了解 [ocs wake] 的含义", "Cross-session 的界面设计", "修复英文 prompt", "普通中文问题"]) expect(isInjectedAgentPrompt(prompt)).toBe(false);
+  expect(agentSessionHeadline(["[ocs wake] tool", "[来自 Claude]"], "[Cross-session message]", "claude", "")).toBe("claude 跑完了");
+});

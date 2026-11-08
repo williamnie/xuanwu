@@ -61,3 +61,37 @@ describe("Core database startup", () => {
     await expect(openCoreDatabase({ dbPath, stateDir })).rejects.toMatchObject({ code: "SQLITE_NOTADB" });
   });
 });
+
+
+test("Core startup fails interrupted continuations once, preserves terminal records, and generic opens never recover", async () => {
+  const options = await seededOptions();
+  const seed = await openDatabase(options);
+  const at = "2026-01-01T00:00:00.000Z";
+  const statuses = ["sending", "delivered", "running", "waiting_approval", "completed", "failed"];
+  for (const status of statuses) seed.sqlite.run(
+    "insert into external_agent_messages(id,session_key,client_message_id,device_id,cwd,text,status,reason,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?)",
+    [status, "codex:startup", status, "fixture-hook", "/tmp", "test", status, "original reason", at, at]
+  );
+  seed.close();
+  // Agentic and tooling use generic opens; they cannot cancel active Core work.
+  const generic = await openDatabase(options);
+  expect(generic.sqlite.query("select status from external_agent_messages where id='running'").get()).toEqual({status:"running"});
+  generic.close();
+  const started = Date.now();
+  const core = trackDatabase(await openCoreDatabase(options));
+  const records = core.sqlite.query<{id:string;status:string;reason:string;updated_at:string},[]>("select id,status,reason,updated_at from external_agent_messages").all();
+  for (const row of records) {
+    if (["completed", "failed"].includes(row.id)) expect(row).toEqual({id:row.id,status:row.id,reason:"original reason",updated_at:at});
+    else {
+      expect(row.status).toBe("failed");
+      expect(row.reason).toContain("服务已重启，投递结果未知");
+      expect(row.reason).toContain("不会自动重发");
+      expect(Date.parse(row.updated_at)).toBeGreaterThanOrEqual(started);
+    }
+  }
+  // No turn or re-delivery is synthesized during recovery.
+  expect(core.sqlite.query("select count(*) as n from external_agent_turns").get()).toEqual({n:0});
+  core.sqlite.run("insert into external_agent_messages(id,session_key,client_message_id,device_id,cwd,text,created_at,updated_at) values('after-startup','codex:startup','new','fixture-hook','/tmp','live',?,?)",[at,at]);
+  const observer = trackDatabase(await openDatabase(options));
+  expect(observer.sqlite.query("select status from external_agent_messages where id='after-startup'").get()).toEqual({status:"sending"});
+});

@@ -133,3 +133,11 @@ test('raw memory, import, triage, Soul and autonomy live in settings; old circle
 function pick(route) {
   return { currentPage: route.currentPage, settingsSection: route.settingsSection };
 }
+
+test('external sessions get a dedicated Runs deep link without entering the provider-session route', () => {
+  const hash = appHashForRoute({ currentPage: 'runs', selectedExternalSessionId: 'claude:remote-session' });
+  assert.equal(hash, '#/runs?externalSessionId=claude%3Aremote-session');
+  assert.equal(appRouteFromHash(hash).selectedExternalSessionId, 'claude:remote-session');
+  assert.equal(appRouteFromHash(hash).selectedSessionId, '');
+  assert.equal(appRouteFromHash(`${hash}&runId=run-1`).selectedExternalSessionId, '');
+});

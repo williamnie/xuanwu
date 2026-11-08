@@ -28,7 +28,6 @@ export class SessionContinuations {
   private readonly local: SessionContinuationExecutor;
   private readonly operations = new Map<string, Promise<void>>();
   constructor(private readonly context: ContinuationContext) {
-    context.database.sqlite.run("update external_agent_messages set status='failed',reason='服务已重启，投递结果未知，请查看会话；不会自动重发' where status not in ('completed','failed')");
     this.local = context.local ?? new NativeSessionContinuationExecutor({
       providers: () => context.providersRegistry?.readyProviders() ?? context.providers ?? {},
       stateDir: join(context.stateDir ?? ".xuanwu", "session-continuations"),

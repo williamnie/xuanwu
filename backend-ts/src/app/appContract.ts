@@ -204,7 +204,7 @@ export const AppAgentSessionSchema = Type.Object({
   project: Type.String(),
   branch: Type.String(),
   machine: Type.String(),
-  /** 会话第一句话（截断）。 */
+  /** 最近的人类 prompt 标题，跳过 agent/工具注入，脱敏并截断。 */
   title: Type.String(),
   /** 会话还开着（没收到 SessionEnd）。 */
   open: Type.Boolean(),

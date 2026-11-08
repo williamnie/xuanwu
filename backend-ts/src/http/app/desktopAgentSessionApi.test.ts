@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import { useTestDatabase } from "../../testing/harness.ts";
+import { recordAgentSessionReport, unseenAgentSessionCards, readAgentSession } from "../../app/externalAgentSessions.ts";
+import { pushMessage } from "../../app/fcm.ts";
+import { SessionContinuations } from "../../app/sessionContinuations.ts";
+import { EventBus } from "../../events/bus.ts";
+import { createRouter } from "../router.ts";
+import { createRequestHandler } from "../server.ts";
+import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
+import { createDeviceToken } from "./deviceTokens.ts";
+import { registerCommandCenterRoutes } from "../work/commandCenterApi.ts";
+
+const database = useTestDatabase("desktop-agent-session-");
+const now = new Date("2026-11-08T10:00:00Z");
+async function fixture() {
+  const db=await database(),bus=new EventBus(),router=createRouter();
+  const hook=createDeviceToken(db,"hook","agent_report",`session-hook:local:${crypto.randomUUID()}`), phone=createDeviceToken(db,"phone");
+  let sends=0;
+  const continuations=new SessionContinuations({database:db,bus,local:{inspect:async()=>({can_reply:true,delivery:"resume"}),send:async input=>{sends++;return{message_id:input.message_id,status:"completed",text:"已完成"};}}});
+  registerAgentSessionRoutes(router,db,bus,()=>now,continuations);
+  registerCommandCenterRoutes(router,{database:db},{now:()=>now,inboxReaders:{attention:()=>[]}});
+  const handle=createRequestHandler(router,"admin",{database:db});
+  const call=(path:string,token="admin",body?:unknown,headers={})=>handle(new Request(`http://test${path}`,{method:body===undefined?"GET":"POST",headers:{authorization:`Bearer ${token}`,"content-type":"application/json",...headers},body:body===undefined?undefined:JSON.stringify(body)}));
+  const turn=(id:string,prompt:string,reply:string,minute:number)=>{
+    recordAgentSessionReport(db,hook.device.id,{agent:"codex",session_id:id,event:"prompt",cwd:"/home/test/project",machine:"test-node",text:prompt,at:`2026-11-08T09:${minute}:00Z`},now);
+    recordAgentSessionReport(db,hook.device.id,{agent:"codex",session_id:id,event:"stop",text:reply,at:`2026-11-08T09:${minute}:30Z`},now);
+  };
+  return{db,call,turn,phone,hook,sends:()=>sends};
+}
+
+test("web questions and App waiting cards share titles, membership, counts and seen state",async()=>{
+  const f=await fixture();
+  f.turn("question","修复会话卡","全部完成。\n\n需要我继续部署吗？",50);
+  f.turn("done","整理文档","全部完成。",51);
+  f.turn("question","[ocs wake] agent mentioned you\n执行工具任务","需要我继续吗？",52);
+  const app=unseenAgentSessionCards(f.db,now).filter(item=>item.card.kind==="decide");
+  const body=await(await f.call("/api/command-center/inbox?limit=1")).json() as any;
+  expect(body).toMatchObject({total:1,counts:{agent_session_questions:1},complete:true});
+  expect(body.items[0].agent_session).toEqual(app[0]!.card);
+  expect(body.items[0].agent_session).toMatchObject({headline:"修复会话卡",body:"需要我继续吗？",source:"project · test-node"});
+  expect(readAgentSession(f.db,"codex:question")?.title).toBe("修复会话卡");
+  expect(JSON.stringify(body)).not.toContain("ocs wake");
+  expect(pushMessage("fixture-token",app[0]!.card.id,1,"session:question",undefined,{agent:"codex",project:"project",headline:app[0]!.card.headline,question:true}).message.notification.body).toBe("修复会话卡 — 在问你");
+  expect((await f.call("/api/agent-sessions/codex%3Aquestion/seen","admin",{expected_updated_at:"old"})).status).toBe(409);
+  const seen=await f.call("/api/agent-sessions/codex%3Aquestion/seen","admin",{expected_updated_at:app[0]!.card.updated_at});
+  expect(seen.status).toBe(200);
+  expect(unseenAgentSessionCards(f.db,now).some(item=>item.key==="codex:question")).toBe(false);
+  expect(await(await f.call("/api/command-center/inbox")).json()).toMatchObject({total:0,counts:{agent_session_questions:0}});
+});
+
+test("desktop routes use the same continuation/idempotency and never broaden paired/report scopes",async()=>{
+  const f=await fixture();f.turn("reply","继续测试","全部完成。",50);
+  const path="/api/agent-sessions/codex%3Areply",message={text:"只发一次",client_message_id:"desktop-message-1"};
+  for(const token of [f.phone.token,f.hook.token]) {
+    expect((await f.call(path,token)).status).toBe(403);
+    expect((await f.call(`${path}/messages`,token,message)).status).toBe(403);
+    expect((await f.call(`${path}/seen`,token,{})).status).toBe(403);
+  }
+  expect((await f.call(path,"not-admin")).status).toBe(401);
+  expect((await f.call(`${path}/messages`,"admin",message,{"x-xuanwu-managed-execution":"1"})).status).toBe(403);
+  expect((await f.call(`${path}/messages`,"admin",{...message,cwd:"/etc"})).status).toBe(400);
+  expect((await f.call("/api/app/agent-sessions/codex%3Areply/messages","admin",message)).status).toBe(403);
+  const sent=await(await f.call(`${path}/messages`,"admin",message)).json() as any;
+  expect((await(await f.call(`${path}/messages`,"admin",message)).json() as any).message_id).toBe(sent.message_id);
+  expect(f.sends()).toBe(1);
+  const detail=await(await f.call(path)).json() as any;
+  expect(detail.turns.at(-1)).toMatchObject({user:"只发一次",assistant:"已完成",message_id:sent.message_id});
+  expect(detail.messages).toHaveLength(1);
+  expect(detail.continuation.can_reply).toBe(true);
+});

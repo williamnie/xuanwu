@@ -148,7 +148,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
 - **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
 - **卡片（方案 A）**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`。
-  标题取最近一轮用户 prompt 的首个非空行，约 40 字；缺少时回退会话 title，再回退「codex 在 <项目> 跑完了」。
+  标题按新到旧找人类 prompt 的首个非空行，约 40 字；集中谓词跳过 `[ocs wake]`、`[Cross-session…`、`‹cross-session-message…` / `<cross-session-message…`、`[来自…` 开头的整条注入消息，不把其后工具指令当标题。找不到时回退会话 title（同样过滤），再回退「codex 在 <项目> 跑完了」。会话页和推送标题同源，继续先脱敏再截断。
   摘要移除 Markdown 的代码块、表格、标题/列表标记和链接地址，取最后一个非空段落，约 120 字。
   正常完成为 `kind=delivered`、`tone=done`、标签「<agent> · 跑完了」；完整末段明确向用户提问时才转为
   `kind=decide`、`tone=wait`、标签「<agent> · 在问你」，进入「等你」。示例、引用和已确认的陈述不当作提问，宁可漏判不误判。
@@ -169,7 +169,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **续聊归属**：以最近一次 report 的 `device_id` 为准，只接受已激活 `agent_report` 令牌的 `session-hook:<local|nodeId>:…` 前缀。
   无前缀的历史手动令牌不默认算本机。未知或未吊销的旧凭据提示「重新安装本机 hooks 后可续聊」；已吊销且没有有效替换关系时提示「这个会话来自已失效的上报凭据，等它在电脑上再跑一轮后可续聊」。
   本机/节点安装确认成功后，只对本次实际换掉的旧随机上报令牌，在同一事务中记录 app_devices.replaced_by、吊销旧令牌、回填该令牌的历史会话及未终结消息；不按机器名或时间猜其它令牌。解析最多跟随一跳，源/目标均须 scope=agent_report、目标未吊销且有合法归属前缀；替换关系不恢复旧 token 的鉴权能力。migration 119 仅加空字段，不推断已发生的换发，旧会话下一轮用新 token 上报后恢复归属。
-  hook 令牌仍只能上报，发话必须使用已配对 App scope；手机不能提供 cwd、agent 参数或 RPC 地址。
+  hook 令牌仍只能上报；手机发话必须使用已配对 App scope，网页发话使用桌面用户鉴权的独立路由。手机/网页均不能提供 cwd、agent 参数或 RPC 地址。
 - **续聊合同**：`POST /api/app/agent-sessions/:id/messages {text, client_message_id}`（普通文字最多 4000 字符）；
   `(session_key,client_message_id)` 幂等，返回 message_id、状态及时间。详情新增可选 `continuation: {can_reply,reason?,delivery?:live|resume}`、
   最近 messages，以及轮次的 message_id。不可用原因包括归属不明、机器离线、agent 未就绪、需升级节点；旧 App 忽略新增字段。
@@ -187,9 +187,13 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
   用户活 pane 的普通 prompt/Stop hook 仍会上报，按同一消息、原生 turn ID 和绑定轮次归并，不重复插入。
   本机 hook 另写无正文的 Stop 证据，用户 pane 的完成需新 Stop 与 idle 同时成立。
   状态为发送中、已送达、运行中、完成、失败、待电脑授权；队列/RPC ACK 不算完成，节点事件及状态查询补齐断连窗口。
-  Hub 和目标机均在输入前登记消息；重启后不能确定的在途写入显示结果未知，禁止重发。上报与存储继续脱敏，完整回复不上推送。
+  Hub 和目标机均在输入前登记消息；重启后不能确定的在途写入显示结果未知，禁止重发。Hub 的这一步恢复仅在 Core（兼容 all）启动打开写连接后、服务请求前执行一次；路由/SessionContinuations 构造与普通数据库打开都不改消息状态，支持独立只读连接和 query_only 的读接口剖析。上报与存储继续脱敏，完整回复不上推送。
 - **审批与 App**：原生/provider 审批仍用既有回调；外部会话尚未绑定活着的 Run，P1 不把它伪装成 2.10 的 Run 权限卡，状态显示「待电脑授权」，去电脑/已有网页审批处理。
   P2 会话页底部复用 run 水蓝 composer/端上语音，按 can_reply 与本地在途状态启用，显示不可用原因并保留复制命令。草稿在 App 本次运行中跨页面保留，断开/更换配对清空；不额外落盘。发送即乐观显示，按 client_message_id/message_id 与原生轮次合并，展示发送中/已送达/运行中/等电脑空闲/待电脑授权/完成/失败及原因；传输失败的重试复用同一 client_message_id，POST 30 秒未返回可手动重试，轮询已确认的状态不被迟到的 HTTP 错误覆盖；后端已确认失败时可重新编辑为新的消息。回复沿用前台轮询与 Markdown；提问卡的回复入口进入会话页并聚焦输入框。
+
+- **网页待回复与 P3**：`GET /api/command-center/inbox` 新增 `agent_session_questions` 来源及 counts，直接复用 App 的 unseen 会话卡投影，仅纳入 `kind=decide`。网页卡显示标题、纯文本摘要、项目/分支/机器，使用现有 Request card 与 secondary 操作。看会话进入 `#/runs?externalSessionId=<agent:session_id>`，不自动标已读；先不看调用下述 seen 路由，复用 markAgentSessionSeen，App 与网页计数一起消除。报告/已读发布 agent_session.changed，网页固定窗口合并刷新并保留低频时间兜底。
+  桌面等价路由为 `GET /api/agent-sessions/:id`、`POST /api/agent-sessions/:id/messages {text,client_message_id}`；与 App 共用序列化、续聊服务和本机/远程归属检查。`POST /api/agent-sessions/:id/seen {expected_updated_at}` 在事务中核对最新完成轮次再标已读，旧卡 409 不消除新问题。上述路由只供桌面鉴权，App/agent_report scope 不扩权，托管执行者不可发话或标已读。
+  网页同样按 capability 启用输入、乐观显示、重试复用编号、按轮询回执/原生轮次归并、显示七种状态和原因、保留恢复命令；草稿/未合并消息仅在浏览器内存跨页面保存，换凭据清空。页面隐藏时停轮询，恢复时保留旧数据刷新。Markdown 复用既有 GFM 引擎/样式与字号令牌，远程图片只显示 alt、不执行原始 HTML；链接仅允许 http/https/mailto 并在外部打开，超长回复可展开全文。输入沿用桌面 composer 组件语言，隐藏该页的全局玄武 composer，保留单一输入区；不新增权限/模型覆盖项。
 
 
 ### 2.9 App 不做的

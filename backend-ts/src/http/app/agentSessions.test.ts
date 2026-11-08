@@ -63,7 +63,7 @@ test("finished turn shows a card only when unanswered for two minutes; phone rea
 
   const session = (await f.call(`/api/app/agent-sessions/${encodeURIComponent("codex:sess-1")}`, { headers: auth })).body as Record<string, unknown>;
   expect(checkAppContract("app.agent_session.v1", session)).toEqual([]);
-  expect(session).toMatchObject({ project: "xuanwu", open: true, title: "修一下首页错位", resume_command: "codex resume sess-1" });
+  expect(session).toMatchObject({ project: "xuanwu", open: true, title: "再补个测试", resume_command: "codex resume sess-1" });
   expect((session.turns as unknown[]).map(turn => [(turn as { user?: string }).user, (turn as { assistant?: string }).assistant]))
     .toEqual([["修一下首页错位", "改好了"], ["再补个测试", "测试补好了\n\n全部通过"]]);
   expect((await f.call("/api/app/agent-sessions/nope", { headers: auth })).status).toBe(404);
@@ -125,7 +125,7 @@ test("session kind transitions reset push delivery once; same-kind edits do not 
   expect(lines).toHaveLength(2);
   await post(report("stop",ago(15*60_000),"已完成，全部通过。"));
   await flushAppPush(f.db,sender,new Date(+now+183_000));
-  expect(lines).toEqual(["帮我修复 — 跑完了","继续检查 — 在问你","帮我修复 — 跑完了"]);
+  expect(lines).toEqual(["帮我修复 — 跑完了","继续检查 — 在问你","继续检查 — 跑完了"]);
   expect(f.db.sqlite.query("select count(*) as n from app_push_deliveries where card_id='agent_session:codex:sess-1'").get()).toEqual({n:1});
 });
 

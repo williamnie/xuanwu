@@ -11,7 +11,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppAgentSession, AppCard } from "./appContract.ts";
-import { agentSessionHeadline, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { agentSessionHeadline, isInjectedAgentPrompt, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 /** A finished turn becomes a card only after nobody answered it on the desktop for this long. */
 export const UNSEEN_AFTER_MS = 2 * 60_000;
@@ -75,7 +75,7 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
       const text = clean(report.text, MAX_PROMPT);
       db.sqlite.run("insert into external_agent_turns(session_key,seq,user_text,prompted_at) values(?,?,?,?)", [key, nextSeq, text, at]);
       db.sqlite.run(`update external_agent_sessions set last_prompt_at=max(last_prompt_at,?), ended_at='',
-        title=case when title='' then ? else title end where id=?`, [at, clip(text.split("\n")[0] ?? "", 80), key]);
+        title=case when title='' then ? else title end where id=?`, [at, isInjectedAgentPrompt(text) ? "" : clip(text.split("\n")[0] ?? "", 80), key]);
     } else if (report.event === "stop") {
       const text = clean(report.text, MAX_REPLY);
       if (last && !last.finished_at) {
@@ -114,7 +114,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     const card: AppCard = {
       schema: "app.card.v1", id: agentSessionCardId(row.id), kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", label: `${row.agent} · ${question ? "在问你" : "跑完了"}`,
       subject_ref: { type: "agent_session", id: row.id },
-      headline: agentSessionHeadline(turn?.user_text ?? "", row.title, row.agent, name),
+      headline: agentSessionHeadline(db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(row.id).map(turn => turn.user_text), row.title, row.agent, name),
       ...(body ? { body } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
       risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
@@ -137,7 +137,7 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
   const messageIds = new Map(messages.map(message => [message.turn_seq, message.id]));
   return {
     contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row.cwd), branch: row.branch,
-    machine: row.machine, title: row.title, open: !row.ended_at,
+    machine: row.machine, title: agentSessionHeadline([...turns].reverse().map(turn => turn.user_text), row.title, row.agent, project(row.cwd)), open: !row.ended_at,
     last_active_at: [row.last_turn_at, row.last_prompt_at, row.updated_at].filter(Boolean).sort().at(-1)!,
     resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
     turns: turns.map(turn => ({

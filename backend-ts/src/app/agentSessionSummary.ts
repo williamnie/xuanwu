@@ -43,9 +43,17 @@ function clipped(value: string, max: number): string {
   return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : value;
 }
 
-export function agentSessionHeadline(prompt: string, title: string, agent: string, project: string): string {
+/** Entire tool-injected prompts are excluded; never pick a later line from their envelope. */
+export function isInjectedAgentPrompt(prompt: string): boolean {
+  const first = prompt.trimStart();
+  return /^(?:\[ocs wake\]|\[cross-session\b|[‹<]cross-session-message\b|\[来自)/i.test(first);
+}
+
+/** Prompts, when an array, are supplied newest first. */
+export function agentSessionHeadline(prompt: string | string[], title: string, agent: string, project: string): string {
   const first = (text: string) => text.split(/\r?\n/).map(line => line.trim().replace(/\s+/g, " ")).find(Boolean) ?? "";
-  const text = redactSensitiveText(first(prompt) || first(title) || `${agent}${project ? ` 在 ${project}` : ""} 跑完了`)
+  const human = (Array.isArray(prompt) ? prompt : [prompt]).find(value => first(value) && !isInjectedAgentPrompt(value));
+  const text = redactSensitiveText(first(human ?? "") || (!isInjectedAgentPrompt(title) ? first(title) : "") || `${agent}${project ? ` 在 ${project}` : ""} 跑完了`)
     .replace(/(^|[\s"'`(])(?:\/(?!\/)[^\s"'`,;，。)]+|[A-Za-z]:[\\/][^\s"'`,;，。)]+)/g, "$1[redacted-path]");
   return clipped(text, 40);
 }

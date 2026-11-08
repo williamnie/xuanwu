@@ -38,3 +38,9 @@
 > **方形几何 · 等宽微标签 · 单点荧光强调 · 细线分割而非色块堆叠 · 克制且一致的动效。**
 
 任何「大圆角、大阴影、大面积彩色色块、渐变花哨按钮」的设计在本仓库**一律不接受**。
+
+
+## 外部会话续聊验收（2026-11-08）
+
+网页待回复会话复用 Request card，两个操作都用 secondary；外部会话页复用 Composer 外壳、发送控件、GFM 排版与既有令牌，不新增色彩/几何/动效档位。状态以 info / warning / success / error 表达，用户消息沿用运行态蓝色；无额外权限设置入口。
+浅深色与响应式截图、隔离夹具说明见 [session-reply/screenshots](screenshots/session-reply/README.md)。新 CSS 已纳入 Global.typescale-contract，既有全局样式合同覆盖它。

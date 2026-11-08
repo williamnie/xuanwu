@@ -34,6 +34,7 @@ const Analytics = lazy(() => import('./pages/Analytics'));
 const Messages = lazy(() => import('./pages/messages/Messages.jsx'));
 const WorkBoard = lazy(() => import('./pages/WorkBoard'));
 const TaskSubviewTabs = lazy(() => import('./pages/work/TaskSubviewTabs.jsx'));
+const ExternalAgentSession = lazy(() => import('./pages/external-sessions/ExternalAgentSession.jsx'));
 const Runs = lazy(() => import('./pages/Runs'));
 const Handoffs = lazy(() => import('./pages/Handoffs'));
 const PiChat = lazy(() => import('./pages/PiChat'));
@@ -79,6 +80,7 @@ export default function App() {
     selectedWorkId,
     selectedRunId,
     selectedSessionId,
+    selectedExternalSessionId,
     selectedHandoffId,
     selectedPiConversationId,
     settingsSection,
@@ -242,6 +244,8 @@ export default function App() {
               />
             ) : currentPage === 'handoffs' ? (
               <Handoffs selectedHandoffId={selectedHandoffId} />
+            ) : currentPage === 'runs' && selectedExternalSessionId ? (
+              <ExternalAgentSession key={selectedExternalSessionId} sessionId={selectedExternalSessionId} navigateTo={navigateTo} onPageContextChange={setPageContext} />
             ) : currentPage === 'runs' ? (
               <Runs
                 navigateTo={navigateTo}
