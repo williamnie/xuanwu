@@ -128,11 +128,67 @@ void main() {
       );
       expect(find.text('2 分钟前'), findsOneWidget);
       expect(find.text('6 分钟前'), findsOneWidget);
+      final project = find.descendant(of: newer, matching: find.text('xuanwu'));
+      expect(project, findsOneWidget);
+      expect(
+        find.descendant(of: older, matching: find.text('movo-web')),
+        findsOneWidget,
+      );
+      expect(find.text('movo-web · fix/login · laptop'), findsNothing);
+      final rowWidth = tester
+          .getSize(find.descendant(of: newer, matching: find.byType(Row)))
+          .width;
+      // Short project names keep their natural width; the headline gets the rest.
+      expect(tester.getSize(project).width, lessThan(rowWidth / 4));
+      expect(
+        tester.getSize(find.text('把首页卡片间距对齐设计令牌')).width,
+        greaterThan(tester.getSize(project).width),
+      );
       await tester.ensureVisible(find.text('code agent 跑完 2 个会话'));
       await tester.tap(find.text('code agent 跑完 2 个会话'));
       await tester.pumpAndSettle();
       expect(older, findsNothing);
       expect(newer, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'long project names and missing-source labels are capped to a quarter of the row',
+    (tester) async {
+      final json = agentSessionDigestPage(withQuestion: false).toJson();
+      final items = (json['items'] as List).cast<Json>();
+      final older =
+          items.firstWhere((item) => item['id'] == 'session-older')['card']
+              as Json;
+      final newer =
+          items.firstWhere((item) => item['id'] == 'session-newer')['card']
+              as Json;
+      older['source'] = '非常长的项目名称以便验证省略 · fix/login · laptop';
+      newer.remove('source');
+      await _pump(
+        tester,
+        repo: DemoFeedRepository(page: FeedPage.fromJson(json)),
+      );
+      await _expand(tester);
+      for (final entry in {
+        'session-older': '非常长的项目名称以便验证省略',
+        'session-newer': newer['label'] as String,
+      }.entries) {
+        final row = find.byKey(ValueKey('session-row-${entry.key}'));
+        final project = find.descendant(
+          of: row,
+          matching: find.text(entry.value),
+        );
+        expect(project, findsOneWidget);
+        final text = tester.widget<Text>(project);
+        expect(text.maxLines, 1);
+        expect(text.overflow, TextOverflow.ellipsis);
+        final rowWidth = tester
+            .getSize(find.descendant(of: row, matching: find.byType(Row)))
+            .width;
+        expect(tester.getSize(project).width, closeTo(rowWidth / 4, 0.01));
+      }
+      expect(tester.takeException(), isNull);
     },
   );
 

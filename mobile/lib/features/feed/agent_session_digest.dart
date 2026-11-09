@@ -81,35 +81,54 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
                       horizontal: XwSpace.cardPad,
                       vertical: XwSpace.gap / 2,
                     ),
-                    child: Row(
-                      children: [
-                        Flexible(
-                          flex: 2,
-                          child: Text(
-                            card.source?.trim().isNotEmpty == true
-                                ? card.source!
-                                : card.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: xwText(XwText.cap, color: p.tx2),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth / 4,
+                            ),
+                            child: Text(
+                              card.source?.trim().isNotEmpty == true
+                                  ? card.source!.split(' · ').first.trim()
+                                  : card.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: xwText(XwText.cap, color: p.tx2),
+                            ),
                           ),
-                        ),
-                        Text(' · ', style: xwText(XwText.cap, color: p.tx3)),
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            card.headline,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: xwText(XwText.sub, color: p.tx),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: XwSpace.gap / 4,
+                            ),
+                            child: Text(
+                              '·',
+                              style: xwText(XwText.cap, color: p.tx3),
+                            ),
                           ),
-                        ),
-                        Text(' · ', style: xwText(XwText.cap, color: p.tx3)),
-                        Text(
-                          sessionRelativeTime(card.updatedAtTime, now),
-                          style: xwText(XwText.cap, color: p.tx3),
-                        ),
-                      ],
+                          Expanded(
+                            child: Text(
+                              card.headline,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: xwText(XwText.sub, color: p.tx),
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: XwSpace.gap / 4,
+                            ),
+                            child: Text(
+                              '·',
+                              style: xwText(XwText.cap, color: p.tx3),
+                            ),
+                          ),
+                          Text(
+                            sessionRelativeTime(card.updatedAtTime, now),
+                            style: xwText(XwText.cap, color: p.tx3),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
