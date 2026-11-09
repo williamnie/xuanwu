@@ -41,6 +41,8 @@ process_group_memory.activity.agentic_last_activity_age_ms
 4. `within_budget` 会解析 canonical 与旧版 `runner-memory:<phase>:<level>` 活动记录。
 5. 部署新版本后第一次越界会把旧版并列记录归档到 canonical 事故，保留 acknowledgement 的最高级别语义。
 
+告警恢复后再次越界，会沿用原记录 ID，从本次触发重新计时。连续 15 分钟仍未恢复才提示人工核查；同一事件从 soft 升到 hard 不会重置计时。任务执行期间先看高占用进程的归属，任务结束后再核对内存是否回落。
+
 ## 诊断
 
 优先检查以下字段，不要只看 RSS：

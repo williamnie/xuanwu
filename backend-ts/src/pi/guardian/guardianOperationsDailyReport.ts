@@ -8,6 +8,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
 import { routeNotification, type NotificationRoute } from "../../notifications/unifiedNotificationPipeline.ts";
+import { guardianIncidentFirstSeenAt } from "../../observability/processGroupMemory.incident.ts";
 import { guardianAlertPresentation } from "./guardianAlertPresentation.ts";
 import { resolvePiNotificationPreference } from "../notifications/notificationPreferenceResolver.ts";
 import { cleanString } from "../../util/values.ts";
@@ -64,7 +65,7 @@ export function guardianOperationsSnapshot(
   // counts while recovery maintenance continues to reconcile them.
   const active = alerts.filter((alert) => alert.status === "open");
   const presentations = active.map((alert) => ({ alert, presentation: guardianAlertPresentation(alert, new Date(until)) }));
-  const detected = alerts.filter((alert) => inWindow(alert.created_at, since, until));
+  const detected = alerts.filter((alert) => inWindow(guardianIncidentFirstSeenAt(alert), since, until));
   const recovered = alerts.filter((alert) => alert.status === "resolved" && inWindow(alert.updated_at, since, until));
   const recoveryCounts = recoveryCountsInWindow(db, projectID, since, until);
   return {

@@ -55,6 +55,22 @@ describe("Guardian alert presentation", () => {
     });
   });
 
+  test("uses the recorded sample for legacy memory incidents on a reused row", () => {
+    const legacy = alert({
+      alert_type: "runner_process_group_memory_budget",
+      created_at: "2026-06-01T00:00:00Z",
+      evidence_json: JSON.stringify({ phase: "run", sample: { sampled_at: "2026-07-21T03:59:00Z" } }),
+      retry_count: 3
+    });
+    expect(guardianAlertPresentation(legacy, NOW)).toMatchObject({
+      first_seen_at: "2026-07-21T03:59:00Z", requires_user: false, state_label: "内存超预算 · 持续观察"
+    });
+    const escalated = guardianAlertPresentation(legacy, new Date("2026-07-21T04:14:00Z"));
+    expect(escalated.requires_user).toBe(true);
+    expect(escalated.user_action).toContain("任务结束后");
+    expect(escalated.user_action).not.toContain("重启");
+  });
+
   test("asks the user only after issue watchdog exhausted its recovery budget", () => {
     expect(guardianAlertPresentation(alert({
       alert_type: "issue_watchdog_runnable_without_runtime",

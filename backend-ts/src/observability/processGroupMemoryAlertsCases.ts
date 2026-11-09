@@ -9,6 +9,7 @@ import {
   writeProcessGroupMemoryAlert
 } from "./processGroupMemory.ts";
 
+import { guardianAlertPresentation } from "../pi/guardian/guardianAlertPresentation.ts";
 import { openDatabase } from "../db/database.ts";
 import { listPiGuardianAlerts } from "../db/repositories/pi.ts";
 import { ackPiGuardianAlert, upsertPiGuardianAlert } from "../db/repositories/pi/guardianAlerts.ts";
@@ -160,13 +161,23 @@ export function registerProcessGroupMemoryAlertsCases() {
         budget: { status: "soft_exceeded" }, level: "soft", phase: "idle", sample: {}
       });
       const original = listPiGuardianAlerts(database, { alertType: "runner_process_group_memory_budget" })[0]!;
+      const firstSeen = Date.parse(original.created_at);
+      const recurrence = firstSeen + 24 * 60 * 60_000;
+      const at = (ms: number) => new Date(ms).toISOString();
       resolveRecoveredProcessGroupMemoryAlerts(database, {
-        budget: { status: "within_budget" }, phase: "idle", sampled_at: "2026-07-21T03:46:49Z"
+        budget: { status: "within_budget" }, phase: "idle", sampled_at: at(firstSeen + 60_000)
       });
       writeProcessGroupMemoryAlert(database, {
-        budget: { status: "hard_exceeded" }, level: "hard", phase: "idle", sample: {}
+        budget: { status: "soft_exceeded" }, level: "soft", phase: "run", sample: { sampled_at: at(recurrence) }
+      });
+      const reopened = listPiGuardianAlerts(database, { alertType: "runner_process_group_memory_budget" })[0]!;
+      expect(guardianAlertPresentation(reopened, new Date(recurrence + 60_000))).toMatchObject({
+        first_seen_at: at(recurrence), requires_user: false
       });
 
+      writeProcessGroupMemoryAlert(database, {
+        budget: { status: "hard_exceeded" }, level: "hard", phase: "run", sample: { sampled_at: at(recurrence + 10 * 60_000) }
+      });
       const stored = listPiGuardianAlerts(database, { alertType: "runner_process_group_memory_budget" });
       expect(stored).toHaveLength(1);
       expect(stored[0]).toMatchObject({
@@ -174,6 +185,9 @@ export function registerProcessGroupMemoryAlertsCases() {
         run_group_id: "runner-memory",
         severity: "urgent",
         status: "open"
+      });
+      expect(guardianAlertPresentation(stored[0]!, new Date(recurrence + 15 * 60_000))).toMatchObject({
+        first_seen_at: at(recurrence), requires_user: true
       });
     } finally {
       warn.mockRestore();

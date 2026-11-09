@@ -1,4 +1,5 @@
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
+import { guardianIncidentFirstSeenAt, PROCESS_GROUP_MEMORY_ALERT_TYPE } from "../../observability/processGroupMemory.incident.ts";
 
 type GuardianAlertHandling = "historical" | "pi_handling" | "user_action_required";
 
@@ -107,12 +108,12 @@ const ALERT_COPY: Record<string, AlertCopy> = {
     userAction: "检查项目的 PI Agent 是否存在并启用；必要时重新启动对应会话。",
     userOwned: true
   },
-  runner_process_group_memory_budget: {
+  [PROCESS_GROUP_MEMORY_ALERT_TYPE]: {
     component: "Runner 内存监控",
-    description: "Runner Core 与已登记 Provider 子进程的权威内存测量连续超过当前活动阶段预算。",
+    description: "Runner、Agentic Worker 和已登记的任务进程合计内存持续超过当前阶段的预算。",
     piAction: "PI 会持续使用非挂起采样复核；恢复到预算内后自动归档，同一事件只保留一个可升级告警。",
     title: "Runner 内存超过预算",
-    userAction: "若连续 15 分钟未恢复，请在系统状态核对测量来源、权威值与占用最高的进程；确认没有活跃运行后再重启 Runner。"
+    userAction: "请在系统状态查看占用最高的进程和所属任务。有任务运行时，观察任务结束后内存是否回落。Runner 空闲后若仍超限，请检查残留进程。"
   },
   scheduler_stalled: {
     component: "Supervisor 调度器",
@@ -130,7 +131,8 @@ export function guardianAlertPresentation(
   const copy = ALERT_COPY[alert.alert_type] ?? fallbackCopy(alert.alert_type);
   const historical = alert.status === "resolved" || alert.status === "suppressed";
   const active = !historical;
-  const requiresUser = active && requiresUserAction(alert, copy, now);
+  const firstSeenAt = guardianIncidentFirstSeenAt(alert);
+  const requiresUser = active && requiresUserAction(alert, copy, now.getTime() - Date.parse(firstSeenAt));
   const handling: GuardianAlertHandling = historical
     ? "historical"
     : requiresUser
@@ -140,7 +142,7 @@ export function guardianAlertPresentation(
     active,
     component: copy.component,
     description: copy.description,
-    first_seen_at: alert.created_at,
+    first_seen_at: firstSeenAt,
     handling,
     historical,
     last_seen_at: alert.watchdog_seen_at || alert.updated_at,
@@ -154,12 +156,11 @@ export function guardianAlertPresentation(
   };
 }
 
-function requiresUserAction(alert: PiGuardianAlert, copy: AlertCopy, now: Date): boolean {
+function requiresUserAction(alert: PiGuardianAlert, copy: AlertCopy, age: number): boolean {
   if (alert.status === "acked") return false;
+  if (alert.alert_type === PROCESS_GROUP_MEMORY_ALERT_TYPE) return age >= MEMORY_ESCALATE_AFTER_MS;
   if (copy.userOwned) return true;
   if (alert.max_retry_count > 0 && alert.retry_count >= alert.max_retry_count) return true;
-  const age = Math.max(0, now.getTime() - Date.parse(alert.created_at));
-  if (alert.alert_type === "runner_process_group_memory_budget") return age >= MEMORY_ESCALATE_AFTER_MS;
   return age >= AUTO_ESCALATE_AFTER_MS && !alwaysPiOwned(alert.alert_type);
 }
 
@@ -179,6 +180,9 @@ function alertLocation(alert: PiGuardianAlert): string {
 function stateLabel(alert: PiGuardianAlert, handling: GuardianAlertHandling): string {
   if (handling === "historical") return alert.status === "suppressed" ? "历史记录 · 已忽略" : "历史记录 · 已恢复";
   if (alert.status === "acked") return "已知晓 · 等待来源恢复";
+  if (alert.alert_type === PROCESS_GROUP_MEMORY_ALERT_TYPE) {
+    return handling === "user_action_required" ? "内存超预算 · 需要核查" : "内存超预算 · 持续观察";
+  }
   if (handling === "user_action_required") return "当前故障 · 需要你处理";
   return "当前故障 · PI 自动处理中";
 }
