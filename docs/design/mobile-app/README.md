@@ -66,7 +66,7 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 
 仅在「全部」中将 `subject_ref.type = handoff` 且 `kind = delivered` 的卡片合并为
 「最近交付 N 件 ›」。摘要的位置取最新一张交付的时间；点按原地展开/收起，展开后按新到旧显示，
-复用完整卡片与 run 入口。`agent_session` 不参与合并，通知直达与「等你」不折叠。
+复用完整卡片与 run 入口。`agent_session` 使用下述独立摘要组，通知直达与「等你」不折叠。
 使用既有 `s1`、`tx`、`tx2`、card 圆角和 Material 线条图标，不新增动效。
 夜/晨截图基线为 `19-deliveries-{folded,expanded}-{day,night}`。
 
@@ -92,6 +92,18 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 与 HTML 稿的 14px 按钮字阶略有差异；其余颜色、圆角和尺寸均复用令牌。
 「等你」里此类卡只支持左滑「先不看」，不显示右滑提示。正常/提问状态和夜/晨主题均有 golden，
 `18-session-card-*` 与 `20-session-question[-queue]-*`。B 保留为未采用的设计参考；示例命令与数据均为虚构。
+
+### 全部：code agent 完成摘要（第一期）
+
+在「全部」中，非 `decide` 的 `agent_session` 卡改为默认折叠的「code agent 跑完 N 个会话」，
+位置取组内最新一条；`decide` 仍使用方案 A 大卡，通知直达和「等你」逐张模式也保留原卡。
+展开后按新到旧显示「项目/来源 · 标题 · 相对时间」紧凑单行，来源和标题溢出省略；整行进入会话，不标已读。
+展开区底部提供水蓝「全部看过」，复用各卡已读决定、版本核对和错误提示；单张失败继续处理其余卡。
+
+与设计稿 20-A 的取舍：普通完成会话不再展示大卡正文、单卡按钮和复制命令，保留在会话页/通知直达卡中；
+这是跨会话的本地摘要，不采用方案 B 的同会话轮次时间线，也不改变 hub 投影或推送。
+复用 `s1/tx/tx2/tx3/run`、card 圆角、sub/cap 字阶、44px 最小触区与 Material 线条图标，无新令牌或动效。
+夜/晨基线为 `23-session-digest-{folded,expanded}-{day,night}`；`18-session-card-*` 保留通知直达大卡覆盖。
 
 ## Markdown 正文
 

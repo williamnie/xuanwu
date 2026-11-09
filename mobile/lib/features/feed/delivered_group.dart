@@ -4,7 +4,7 @@ import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 
-/// A local disclosure for completed handoffs; session cards stay in the feed.
+/// A local disclosure for completed handoffs, separate from session summaries.
 class DeliveredGroup extends StatefulWidget {
   const DeliveredGroup({
     super.key,

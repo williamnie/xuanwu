@@ -13,6 +13,7 @@ import '../../state/feed_state.dart';
 import 'card_view.dart';
 import 'swipe_card.dart';
 import 'delivered_group.dart';
+import 'agent_session_digest.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
@@ -49,9 +50,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
         : <CardItem>[];
     deliveries.sort((a, b) => DateTime.parse(a.at).compareTo(DateTime.parse(b.at)));
     final deliveryIds = deliveries.map((i) => i.id).toSet();
+    final sessions = !targeted && state.filter == FeedFilter.all
+        ? allVisible.whereType<CardItem>().where((i) => i.card.isAgentSession && i.card.kind != CardKind.decide).toList()
+        : <CardItem>[];
+    sessions.sort((a, b) => a.atTime.compareTo(b.atTime));
+    final sessionIds = sessions.map((i) => i.id).toSet();
     final index = allVisible.isEmpty ? 0 : _queueIndex % allVisible.length;
     final visible = waiting && allVisible.isNotEmpty ? [allVisible[index]]
-        : [for (final item in allVisible) if (!deliveryIds.contains(item.id) || item.id == deliveries.last.id) item];
+        : [for (final item in allVisible)
+            if ((!deliveryIds.contains(item.id) || item.id == deliveries.last.id) &&
+                (!sessionIds.contains(item.id) || item.id == sessions.last.id)) item];
     final queueCard = waiting && visible.isNotEmpty ? (visible.single as CardItem).card : null;
     final queueKey = queueCard == null ? null : '${queueCard.id}-${queueCard.updatedAt}';
     if (_selectedQueueCard != queueKey) {
@@ -82,6 +90,21 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       }
       on Object { return false; /* The controller displays the error and handles expired pairing. */ }
       finally { if (mounted) setState(() => _busy = false); }
+    }
+
+    Future<void> onSessionsSeen() async {
+      if (_busy) return;
+      setState(() => _busy = true);
+      try {
+        // Snapshot the group: SSE may remove cards while the batch is in flight.
+        for (final item in sessions.reversed) {
+          if (!mounted) break;
+          final action = item.card.sessionSeenAction;
+          if (action == null) continue;
+          try { await controller.decide(item.card, action.decision); }
+          on Object { /* The controller displays errors; keep processing the group. */ }
+        }
+      } finally { if (mounted) setState(() => _busy = false); }
     }
 
     Widget buildCard(AppCard card) {
@@ -151,6 +174,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                           MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
                           CardItem(:final card) => deliveryIds.contains(visible[visible.length - 1 - index].id)
                               ? DeliveredGroup(key: const ValueKey('recent-deliveries'), cards: deliveries.map((i) => i.card).toList(), cardBuilder: buildCard)
+                              : sessionIds.contains(visible[visible.length - 1 - index].id)
+                              ? AgentSessionDigest(
+                                  key: const ValueKey('agent-session-digest'),
+                                  cards: sessions.reversed.map((i) => i.card).toList(),
+                                  onSeenAll: _busy || !sessions.any((i) => i.card.sessionSeenAction != null) ? null : onSessionsSeen,
+                                )
                               : buildCard(card),
                         },
                       ),

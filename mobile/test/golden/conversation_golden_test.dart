@@ -14,6 +14,7 @@ import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/design/markdown.dart';
 import '../fixtures/markdown_sample.dart';
+import '../fixtures/agent_session_digest_page.dart';
 import 'package:xuanwu_mobile/design/tokens.g.dart';
 import 'package:xuanwu_mobile/features/feed/conversation_screen.dart';
 import 'package:xuanwu_mobile/features/feed/swipe_card.dart';
@@ -80,14 +81,14 @@ FeedPage _queueFixture() {
   return FeedPage.fromJson(json);
 }
 
-Future<void> _pumpConversation(WidgetTester tester, Brightness brightness, DemoFeedRepository repo) async {
+Future<void> _pumpConversation(WidgetTester tester, Brightness brightness, DemoFeedRepository repo, {String? targetCardId}) async {
   tester.view
     ..physicalSize = const Size(390, 844)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [feedRepositoryProvider.overrideWithValue(repo), sessionCardClockProvider.overrideWithValue(() => DateTime.utc(2026,11,6,9,14))],
-    child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: const ConversationScreen()),
+    child: MaterialApp(theme: buildXwTheme(brightness), debugShowCheckedModeBanner: false, home: ConversationScreen(targetCardId: targetCardId)),
   ));
   await tester.pumpAndSettle();
 }
@@ -278,8 +279,15 @@ void main() {
       final card = jsonDecode(File('contract/fixtures/agent_session_card.json').readAsStringSync()) as Json;
       final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 0, 'running': 0},
         'items': [{'type': 'card', 'id': card['id'], 'at': card['updated_at'], 'card': card}]});
-      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page));
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: page), targetCardId: card['id'] as String);
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/18-session-card-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('23 folded and expanded session digest ($name)', (tester) async {
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: agentSessionDigestPage()));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/23-session-digest-folded-$name.png'));
+      await tester.tap(find.text('code agent 跑完 2 个会话'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/23-session-digest-expanded-$name.png'));
     }, skip: cjk == null);
     testWidgets('20 session question card and its waiting queue ($name)', (tester) async {
       final card = jsonDecode(File('contract/fixtures/agent_session_question_card.json').readAsStringSync()) as Json;

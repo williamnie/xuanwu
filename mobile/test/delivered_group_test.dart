@@ -55,14 +55,13 @@ Future<void> _pump(WidgetTester tester, {String? target}) async {
 
 void main() {
   testWidgets(
-    'handoffs fold at newest time, session cards remain separate; expands and collapses in place',
+    'handoffs fold at newest time, separate from session digest; expands and collapses in place',
     (tester) async {
       await _pump(tester);
       expect(find.text('最近交付 2 件'), findsOneWidget);
       expect(find.text('登录超时已修好'), findsNothing);
       expect(find.text('头像闪退已修好'), findsNothing);
-      final session = _page().items.whereType<CardItem>().last.card;
-      expect(find.text(session.headline), findsOneWidget);
+      expect(find.text('code agent 跑完 1 个会话'), findsOneWidget);
       expect(
         tester.getTopLeft(find.byType(DeliveredGroup)).dy,
         greaterThan(tester.getTopLeft(find.text('其余工作我继续盯着。')).dy),
