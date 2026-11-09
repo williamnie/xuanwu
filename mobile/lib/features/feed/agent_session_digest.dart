@@ -37,34 +37,66 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            button: true,
-            expanded: _expanded,
-            child: InkWell(
-              onTap: () => setState(() => _expanded = !_expanded),
-              child: Padding(
-                padding: const EdgeInsets.all(XwSpace.cardPad),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'code agent 跑完 ${widget.cards.length} 个会话',
-                        style: xwText(
-                          XwText.sub,
-                          weight: FontWeight.w700,
-                          color: p.tx,
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: XwSpace.cardPad,
+              vertical: XwSpace.gap / 2,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    expanded: _expanded,
+                    child: InkWell(
+                      key: const ValueKey('session-digest-toggle'),
+                      onTap: () => setState(() => _expanded = !_expanded),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minHeight: XwSize.touch,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'code agent 跑完 ${widget.cards.length} 个会话',
+                            style: xwText(
+                              XwText.sub,
+                              weight: FontWeight.w700,
+                              color: p.tx,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    Icon(
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.run,
+                    disabledForegroundColor: p.tx3,
+                    minimumSize: const Size(XwSize.touch, XwSize.touch),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: XwSpace.gap / 2,
+                    ),
+                    textStyle: xwText(XwText.sub, weight: FontWeight.w600),
+                  ),
+                  onPressed: widget.onSeenAll,
+                  child: const Text('全部已读'),
+                ),
+                SizedBox.square(
+                  dimension: XwSize.touch,
+                  child: IconButton(
+                    tooltip: _expanded ? '收起会话' : '展开会话',
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    icon: Icon(
                       _expanded
                           ? Icons.expand_less_rounded
                           : Icons.chevron_right_rounded,
                       color: p.run,
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
           if (_expanded) ...[
@@ -133,24 +165,6 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
                   ),
                 ),
               ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: XwSpace.cardPad,
-                ),
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: p.run,
-                    disabledForegroundColor: p.tx3,
-                    minimumSize: const Size(XwSize.touch, XwSize.touch),
-                    textStyle: xwText(XwText.sub, weight: FontWeight.w600),
-                  ),
-                  onPressed: widget.onSeenAll,
-                  child: const Text('全部看过'),
-                ),
-              ),
-            ),
           ],
         ],
       ),

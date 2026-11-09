@@ -97,6 +97,11 @@ void main() {
       await _pump(tester);
       expect(find.byType(AgentSessionDigest), findsOneWidget);
       expect(find.text('code agent 跑完 2 个会话'), findsOneWidget);
+      final toggle = find.byKey(const ValueKey('session-digest-toggle'));
+      final read = find.widgetWithText(TextButton, '全部已读');
+      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
+      expect(tester.getSize(read).height, greaterThanOrEqualTo(44));
+      expect(tester.getRect(toggle).overlaps(tester.getRect(read)), isFalse);
       expect(find.text('修复登录超时并完成相关回归测试'), findsNothing);
       expect(find.text('把首页卡片间距对齐设计令牌'), findsNothing);
       expect(find.byType(SessionCard), findsOneWidget);
@@ -113,6 +118,7 @@ void main() {
         lessThan(tester.getTopLeft(find.text('有问题的会话仍会单独问你。')).dy),
       );
       await _expand(tester);
+      expect(find.text('全部已读'), findsOneWidget);
       final older = find.byKey(const ValueKey('session-row-session-older'));
       final newer = find.byKey(const ValueKey('session-row-session-newer'));
       expect(
@@ -215,17 +221,17 @@ void main() {
         ..failFirst = true;
       await _pump(tester, repo: repo);
       await _expand(tester);
-      await tester.ensureVisible(find.text('全部看过'));
-      await tester.tap(find.text('全部看过'));
+      await tester.ensureVisible(find.text('全部已读'));
+      await tester.tap(find.text('全部已读'));
       await tester.pump();
       expect(repo.submitted.length, 1);
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '全部看过'))
+            .widget<TextButton>(find.widgetWithText(TextButton, '全部已读'))
             .onPressed,
         isNull,
       );
-      await tester.tap(find.text('全部看过'));
+      await tester.tap(find.text('全部已读'));
       await tester.pump();
       expect(repo.submitted.length, 1);
       repo.firstRequest!.complete();
@@ -244,7 +250,7 @@ void main() {
       expect(find.byKey(const ValueKey('feed-error')), findsOneWidget);
       expect(
         tester
-            .widget<TextButton>(find.widgetWithText(TextButton, '全部看过'))
+            .widget<TextButton>(find.widgetWithText(TextButton, '全部已读'))
             .onPressed,
         isNotNull,
       );
@@ -258,9 +264,12 @@ void main() {
     final repo = _RecordingRepository(agentSessionDigestPage())
       ..removeSeen = true;
     await _pump(tester, repo: repo);
-    await _expand(tester);
-    await tester.ensureVisible(find.text('全部看过'));
-    await tester.tap(find.text('全部看过'));
+    expect(
+      find.byKey(const ValueKey('session-row-session-newer')),
+      findsNothing,
+    );
+    await tester.ensureVisible(find.text('全部已读'));
+    await tester.tap(find.text('全部已读'));
     await tester.pumpAndSettle();
     expect(repo.submitted.length, 2);
     expect(find.byType(AgentSessionDigest), findsNothing);
