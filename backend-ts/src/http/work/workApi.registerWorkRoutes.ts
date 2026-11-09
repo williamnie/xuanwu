@@ -5,6 +5,9 @@ import { declareIssueReadinessRequirements, readIssueReadiness } from "../../dom
 import type { ReadApiContext } from "../readApiContext.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { withRemoteReferencePrompt } from "../projects/remoteReferencePrompt.ts";
+import { HttpError } from "../errors.ts";
+import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { workResponse, summaryResponse, workError } from "./workApi.decodeWorkCursor.ts";
 import { listResponse, boardResponse, detailResponse, timelineResponse, requireWork, workID, objectBody, assertKeys } from "./workApi.listResponse.ts";
 import { readinessDeclaration, kickProject, requiredString, validateWorkExecutionSelection, auditInput, positiveIssueIDArray, mutationResponse, revisionInput, actionInput } from "./workApi.validateWorkExecutionSelection.ts";
@@ -33,10 +36,11 @@ export function registerWorkRoutes(router: Router, context: ReadApiContext): voi
   }));
   router.post("/api/works", async (request) => workResponse(async () => {
     const body = await objectBody(request);
-    assertKeys(body, ["agent_profile_id", "audit", "depends_on_issue_ids", "goal", "project_id", "status", "title", "type"]);
     const projectID = requiredString(body.project_id, "project_id");
     const project = getProject(context.database, projectID);
     if (!project) throw workError(404, "project_not_found", "Project not found");
+    assertKeys(body, ["agent_profile_id", "audit", "depends_on_issue_ids", "goal", "project_id", "status", "title", "type",
+      ...(isRemoteProjectCwd(project.cwd) ? ["references"] : [])]);
     const agentProfileID = cleanString(body.agent_profile_id);
     validateWorkExecutionSelection(context, project, agentProfileID);
     const type = cleanString(body.type) || "engineering_task";
@@ -58,7 +62,7 @@ export function registerWorkRoutes(router: Router, context: ReadApiContext): voi
       agent_profile_id: agentProfileID,
       audit: auditInput(body.audit),
       depends_on_issue_ids: positiveIssueIDArray(body.depends_on_issue_ids),
-      goal: requiredString(body.goal, "goal"),
+      goal: await resolveWorkGoal(project.cwd, body),
       project_id: projectID,
       status,
       ...(cleanString(body.title) ? { title: cleanString(body.title) } : {}),
@@ -70,7 +74,10 @@ export function registerWorkRoutes(router: Router, context: ReadApiContext): voi
   router.patch("/api/works/:id", async (request) => workResponse(async () => {
     const work = requireWork(context.database, workID(request));
     const body = await objectBody(request);
-    assertKeys(body, ["agent_profile_id", "audit", "depends_on_issue_ids", "expected_revision", "goal", "title"]);
+    const referenceCwd = getProject(context.database, work.owner.project_id)?.cwd ?? "";
+    assertKeys(body, ["agent_profile_id", "audit", "depends_on_issue_ids", "expected_revision", "goal", "title",
+      ...(isRemoteProjectCwd(referenceCwd) ? ["references"] : [])]);
+    if (Object.hasOwn(body, "references") && !Object.hasOwn(body, "goal")) throw workError(400, "invalid_request", "references requires goal");
     const requestedAgentProfileID = Object.hasOwn(body, "agent_profile_id") ? cleanString(body.agent_profile_id) : undefined;
     if (work.status === "in_progress" && requestedAgentProfileID !== undefined && requestedAgentProfileID !== (work.agent_profile_id ?? "")) {
       throw workError(409, "running_work_profile_locked", "running Work agent_profile_id cannot be changed");
@@ -85,7 +92,7 @@ export function registerWorkRoutes(router: Router, context: ReadApiContext): voi
       ...(Object.hasOwn(body, "depends_on_issue_ids")
         ? { depends_on_issue_ids: positiveIssueIDArray(body.depends_on_issue_ids) ?? [] }
         : {}),
-      ...(Object.hasOwn(body, "goal") ? { goal: requiredString(body.goal, "goal") } : {}),
+      ...(Object.hasOwn(body, "goal") ? { goal: await resolveWorkGoal(referenceCwd, body) } : {}),
       ...(Object.hasOwn(body, "title") && cleanString(body.title) ? { title: cleanString(body.title) } : {})
     };
     if (Object.keys(patch).length === 0) throw workError(400, "invalid_request", "Work patch is empty");
@@ -111,4 +118,14 @@ export function registerWorkRoutes(router: Router, context: ReadApiContext): voi
     if (result.applied) kickProject(context, result.work);
     return mutationResponse(result);
   }));
+}
+
+async function resolveWorkGoal(cwd: string, body: Record<string, unknown>): Promise<string> {
+  const goal = requiredString(body.goal, "goal");
+  if (Object.hasOwn(body, "references") && !Array.isArray(body.references)) throw workError(400, "invalid_request", "references must be an array");
+  try { return await withRemoteReferencePrompt(cwd, goal, body.references); }
+  catch (error) {
+    if (error instanceof HttpError) throw workError(error.status, "remote_reference_unavailable", error.message);
+    throw error;
+  }
 }

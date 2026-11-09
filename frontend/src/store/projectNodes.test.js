@@ -31,3 +31,25 @@ test('node refresh deduplicates requests and forced polling bypasses stale cache
     nodesApi.listNodes = original;
   }
 });
+
+test('node edits update shared labels immediately and survive an older pending list response', async () => {
+  const original = nodesApi.listNodes;
+  const { refreshNodes, updateNode } = useDataStore.getState();
+  let resolve;
+  nodesApi.listNodes = () => new Promise(done => { resolve = done; });
+  try {
+    const pending = refreshNodes({ force: true });
+    const updated = { id: 'remote', name: '工作室', online: false };
+    updateNode(updated);
+    assert.deepEqual(useDataStore.getState().nodesById.get('remote'), updated);
+    resolve({ nodes: [{ id: 'remote', name: 'old', online: true }] });
+    await pending;
+    assert.deepEqual(useDataStore.getState().nodesById.get('remote'), updated);
+    const next = refreshNodes();
+    resolve({ nodes: [updated] });
+    await next;
+    assert.deepEqual(useDataStore.getState().nodesById.get('remote'), updated);
+  } finally {
+    nodesApi.listNodes = original;
+  }
+});

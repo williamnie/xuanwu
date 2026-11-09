@@ -7,6 +7,7 @@ import { NodeAgent, NodeAgentFatalError, type NodeAgentOptions } from "./agent.t
 import { nodeExecutionHandlers, nodeProviderInfo } from "./nodeExecutor.ts";
 import { nodeGitHandlers } from "./nodeGit.ts";
 import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
+import { nodeDeliveryFilesHandlers } from "./nodeDeliveryFiles.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
 import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
@@ -123,7 +124,7 @@ function nodeAgentOptions(
   }
   return {
     ...config,
-    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers, ...nodeRepoReadHandlers },
+    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers, ...nodeRepoReadHandlers, ...nodeDeliveryFilesHandlers },
     info: () => ({
       hostname: hostname(),
       ...(config.maxParallel ? { max_parallel: config.maxParallel } : {}),

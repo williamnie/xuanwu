@@ -8,6 +8,7 @@ import { parseExecutionPolicyWrite } from "../../providers/core/policyPersistenc
 import { resolveExecutionPolicy } from "../../providers/core/policyResolution.ts";
 import { translateLegacyExecutionPolicy } from "../../providers/core/legacyExecutionPolicy.ts";
 import { providersForProjectID } from "../../nodes/remoteExecution.ts";
+import { withRemoteReferencePrompt } from "../projects/remoteReferencePrompt.ts";
 import type { SessionApiContext, QualifiedSessionRef } from "./sessionApi.model.ts";
 import { projectForSession, stringBody, firstNonEmpty, sessionProviders, publicAgentSession } from "./sessionApi.listSessions.ts";
 
@@ -16,6 +17,7 @@ export async function createSession(context: SessionApiContext, body: Record<str
   const providerID = firstNonEmpty(stringBody(body, "provider"), project?.provider ?? "codex");
   const provider = capableProvider(context, providerID, "sessions", "createSession", "", project?.id ?? "");
   const input = withSessionPolicy(provider, sessionCreateInput(body, project, provider.id), "local-user");
+  input.prompt = await withRemoteReferencePrompt(input.cwd, input.prompt ?? "", body.references);
   const result = await provider.createSession!(input);
   assertProviderResult(provider.id, result.provider);
   const status = completedOperationStatus(provider.id, input.prompt, result.provider_turn_id ?? result.turn_id ?? "");

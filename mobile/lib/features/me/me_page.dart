@@ -1,4 +1,5 @@
 import '../../state/push_state.dart';
+import '../../state/theme_mode_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -49,6 +50,38 @@ class MePage extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
             Text('想改什么，回到对话里跟玄武说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            const SizedBox(height: XwSpace.gutter),
+            Text('主题外观', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            const SizedBox(height: 8),
+            SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
+                ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
+                ButtonSegment(value: ThemeMode.system, label: Text('自动'), tooltip: '跟随系统外观'),
+              ],
+              selected: {ref.watch(themeModeProvider)},
+              showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                backgroundColor: p.s1,
+                foregroundColor: p.tx2,
+                selectedBackgroundColor: p.tx,
+                selectedForegroundColor: p.bg,
+                minimumSize: const Size(0, XwSize.touch),
+                side: BorderSide(color: p.s3),
+                shape: const StadiumBorder(),
+                textStyle: xwText(XwText.sub, weight: FontWeight.w600),
+              ),
+              onSelectionChanged: (selection) async {
+                try {
+                  await ref.read(themeModeProvider.notifier).select(selection.single);
+                } catch (_) {
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('主题设置保存失败，请重试')),
+                  );
+                }
+              },
+            ),
             const SizedBox(height: XwSpace.gutter),
             XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('要你定的提醒', style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),

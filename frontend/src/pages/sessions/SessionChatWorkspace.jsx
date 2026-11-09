@@ -41,6 +41,7 @@ export default function SessionChatWorkspace({
   followRunningTurn,
   setFollowRunningTurn,
   sessionComposerSuggestions,
+  onSuggestionContextChange,
   messageReferenceDetails,
   setMessageReferences,
   messageReferenceValidation,
@@ -119,6 +120,7 @@ export default function SessionChatWorkspace({
             followMode={followRunningTurn}
             onFollowModeChange={setFollowRunningTurn}
             suggestions={sessionComposerSuggestions}
+            onSuggestionContextChange={onSuggestionContextChange}
             referenceDetails={messageReferenceDetails}
             onAttachReference={(reference) => setMessageReferences((current) => addSessionReference(current, reference))}
             onRemoveReference={(key) => setMessageReferences((current) => removeSessionReference(current, key))}

@@ -109,6 +109,8 @@
   display: flex;
   font-size: var(--text-md);
   gap: var(--space-2);
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .remote-node-row .status-dot.warning { background-color: var(--warning); }
@@ -148,7 +150,7 @@
 .remote-node-confirm {
   align-items: center;
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   font-size: var(--text-sm);
   gap: var(--space-2);

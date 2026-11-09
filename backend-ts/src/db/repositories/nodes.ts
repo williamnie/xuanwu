@@ -112,6 +112,20 @@ export function revokeRemoteNode(db: RunnerDatabase, id: string, timestamp = new
   return result.changes > 0;
 }
 
+export function renameRemoteNode(db: RunnerDatabase, id: string, name: string, timestamp = new Date()): RemoteNode | null {
+  const value = cleanString(name);
+  if (!value || value.length > NODE_NAME_MAX_LENGTH) throw new Error("name must be between 1 and 64 characters");
+  const result = db.sqlite.run("update nodes set name=?, updated_at=? where id=? and revoked_at=''", [value, timestamp.toISOString(), id]);
+  return result.changes > 0 ? mustGetRemoteNode(db, id) : null;
+}
+
+/** 保留节点 ID 与项目关联，只替换密钥哈希；明文仅随本次写入返回。 */
+export function rotateRemoteNodeToken(db: RunnerDatabase, id: string, timestamp = new Date()): { node: RemoteNode; token: string } | null {
+  const token = `${NODE_TOKEN_PREFIX}${randomBytes(24).toString("base64url")}`;
+  const result = db.sqlite.run("update nodes set token_hash=?, updated_at=? where id=? and revoked_at=''", [hashNodeToken(token), timestamp.toISOString(), id]);
+  return result.changes > 0 ? { node: mustGetRemoteNode(db, id), token } : null;
+}
+
 /** 校验节点上报的 info，丢弃未知字段并限制大小，避免任意 JSON 进库。 */
 export function normalizeNodeInfo(value: unknown): NodeInfo {
   const source = isRecord(value) ? value : {};

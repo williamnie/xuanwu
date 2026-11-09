@@ -1,4 +1,5 @@
 import 'state/push_state.dart';
+import 'state/theme_mode_state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,8 +11,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final pushAvailable = await initializePush();
   final connection = demoMode ? null : await PairingStore().read();
+  final themeMode = await readThemeMode();
   runApp(ProviderScope(
-    overrides: [pushAvailableProvider.overrideWithValue(pushAvailable), initialConnectionProvider.overrideWithValue(connection)],
+    overrides: [
+      pushAvailableProvider.overrideWithValue(pushAvailable),
+      initialConnectionProvider.overrideWithValue(connection),
+      initialThemeModeProvider.overrideWithValue(themeMode),
+    ],
     child: const XuanwuApp(),
   ));
 }

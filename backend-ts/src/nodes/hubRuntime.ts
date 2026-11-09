@@ -15,6 +15,8 @@ import { isTerminalProviderEvent, type NodeRunEvent } from "./protocol.ts";
 import { installRemoteProviderResolver, rememberRemoteApproval } from "./remoteExecution.ts";
 import { installRemoteGitRunner } from "./remoteGit.ts";
 import { installRemoteRepoReader } from "./remoteRepoRead.ts";
+import { installRemoteDeliveryFileReader } from "./remoteDeliveryFiles.ts";
+import type { DeliveryFile } from "./nodeDeliveryFiles.ts";
 import { remoteProvidersForNode, type RemoteRunLedger } from "./remoteProvider.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 
@@ -93,6 +95,9 @@ export function startNodeHubRuntime(options: HubRuntimeOptions): { hub: NodeHub;
   ));
   // PI 验收读取远程项目代码：节点本地有界扫描，结果与中心本机同形。
   const uninstallRepoRead = installRemoteRepoReader(async (nodeId, input) => await hub.request(nodeId, "repo.read", input, 15_000));
+  const uninstallDeliveryFiles = installRemoteDeliveryFileReader(async (nodeId, input) => (
+    await hub.request(nodeId, "workspace.readFiles", input, 30_000) as DeliveryFile[]
+  ));
   const stopWatching = hub.onStatusChange((nodeId, online) => {
     if (!online || !options.onNodeOnline) return;
     const projectIds = listProjects(database)
@@ -183,6 +188,7 @@ export function startNodeHubRuntime(options: HubRuntimeOptions): { hub: NodeHub;
       stopWatching();
       uninstallGit();
       uninstallRepoRead();
+      uninstallDeliveryFiles();
       uninstall();
     }
   };

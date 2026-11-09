@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { createRemoteNode, getRemoteNode } from "../../db/repositories/nodes.ts";
+import { createProject, getProject } from "../../db/repositories/projects.ts";
+import { remoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { NodeAgent, NodeAgentFatalError } from "../../nodes/agent.ts";
 import { NodeHub } from "../../nodes/hub.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
@@ -62,6 +64,88 @@ async function waitFor(condition: () => boolean, timeoutMs = 2_000): Promise<voi
 }
 
 describe("nodes API", () => {
+  test("rename and rotation preserve the node and projects while replacing its live credentials", async () => {
+    const { baseUrl, database, hub, root } = await startHub();
+    const { node, token } = createRemoteNode(database, { name: "laptop" });
+    const project = createProject(database, { id: "remote", cwd: remoteProjectCwd(node.id, root) });
+    const agent = new NodeAgent({ allowedRoots: [root], hubUrl: baseUrl, log: () => {}, token });
+    const running = agent.run().catch(error => error);
+    cleanups.push(async () => { agent.stop(); await running; });
+    await waitFor(() => hub.isOnline(node.id));
+
+    const renamed = await adminFetch(baseUrl, `/api/nodes/${node.id}`, { method: "PATCH", body: JSON.stringify({ name: "  工作室  " }) });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toMatchObject({ node: { id: node.id, name: "工作室", online: true } });
+    const hello = await fetch(`${baseUrl}/api/nodes/agent/hello`, {
+      method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ protocol: 1, allowed_roots: [root] })
+    });
+    expect(await hello.json()).toMatchObject({ node_id: node.id, name: "工作室" });
+    const before = getRemoteNode(database, node.id)!;
+    const rotated = await adminFetch(baseUrl, `/api/nodes/${node.id}/rotate-token`, { method: "POST" });
+    expect(rotated.status).toBe(200);
+    expect(rotated.headers.get("cache-control")).toBe("no-store");
+    const result = await rotated.json() as { node: Record<string, unknown>; token: string };
+    expect(result.token).toStartWith("xwn_");
+    expect(result.token).not.toBe(token);
+    expect(result.node).toMatchObject({ id: node.id, name: "工作室", online: false, info: before.info, created_at: before.created_at });
+    expect(result.node).not.toHaveProperty("token_hash");
+    expect(hub.isOnline(node.id)).toBe(false);
+    expect(await running).toBeInstanceOf(NodeAgentFatalError);
+    for (const [path, method, body] of [["stream", "GET", undefined], ["hello", "POST", '{"protocol":1}'], ["messages", "POST", '{"messages":[]}']] as const) {
+      expect((await fetch(`${baseUrl}/api/nodes/agent/${path}`, { method, body, headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
+    }
+    expect(getProject(database, project.id)).toEqual(project);
+    const listed = await (await adminFetch(baseUrl, "/api/nodes")).text();
+    expect(listed).toContain("工作室");
+    expect(listed).not.toContain(result.token);
+    expect(listed).not.toContain("token_hash");
+
+    const replacement = new NodeAgent({ allowedRoots: [root], hubUrl: baseUrl, log: () => {}, token: result.token });
+    const reconnected = replacement.run();
+    cleanups.push(async () => { replacement.stop(); await reconnected.catch(() => {}); });
+    await waitFor(() => hub.isOnline(node.id));
+    expect(await hub.request(node.id, "path.check", { path: root })).toMatchObject({ path: await realpath(root) });
+    expect(getProject(database, project.id)).toEqual(project);
+  });
+
+  test("node edits require admin auth, validate names and reject missing or revoked nodes", async () => {
+    const { baseUrl, database } = await startHub();
+    const { node, token } = createRemoteNode(database, { name: "laptop" });
+    for (const [path, method] of [[`/api/nodes/${node.id}`, "PATCH"], [`/api/nodes/${node.id}/rotate-token`, "POST"]]) {
+      for (const authorization of ["", `Bearer ${token}`]) {
+        expect((await fetch(`${baseUrl}${path}`, { method, headers: { authorization }, body: '{"name":"changed"}' })).status).toBe(401);
+      }
+    }
+    for (const name of [null, 42, {}, [], "", "  ", "a".repeat(65)]) {
+      expect((await adminFetch(baseUrl, `/api/nodes/${node.id}`, { method: "PATCH", body: JSON.stringify({ name }) })).status).toBe(400);
+    }
+    expect(getRemoteNode(database, node.id)?.name).toBe("laptop");
+    expect((await adminFetch(baseUrl, `/api/nodes/${node.id}`, { method: "PATCH", body: JSON.stringify({ name: "a".repeat(64) }) })).status).toBe(200);
+    await adminFetch(baseUrl, `/api/nodes/${node.id}`, { method: "DELETE" });
+    for (const id of [node.id, "missing"]) {
+      expect((await adminFetch(baseUrl, `/api/nodes/${id}`, { method: "PATCH", body: '{"name":"changed"}' })).status).toBe(404);
+      expect((await adminFetch(baseUrl, `/api/nodes/${id}/rotate-token`, { method: "POST" })).status).toBe(404);
+    }
+  });
+
+  test.each(["hello", "messages"])("rotation rejects an old-token %s request waiting for its body", async (channel) => {
+    const { database, router, hub } = await createHub();
+    const { node, token } = createRemoteNode(database, { name: "laptop" });
+    let finishBody!: (value: unknown) => void;
+    const request = new Request(`http://localhost/api/nodes/agent/${channel}`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+    Object.defineProperty(request, "json", { value: () => new Promise(resolve => { finishBody = resolve; }) });
+    let received = false;
+    hub.onHello(() => { received = true; });
+    hub.onAppEvent(() => { received = true; });
+    const pending = router.handle(request);
+    expect(typeof finishBody).toBe("function");
+    expect((await router.handle(new Request(`http://localhost/api/nodes/${node.id}/rotate-token`, { method: "POST" }))).status).toBe(200);
+    finishBody(channel === "hello" ? { protocol: 1 } : { messages: [{ type: "event", runRef: "app", seq: 1, event: {} }] });
+    expect((await pending).status).toBe(401);
+    expect(received).toBe(false);
+    expect(getRemoteNode(database, node.id)?.last_seen_at).toBe("");
+  });
+
   test.each(["connect", "heartbeat"] as const)("keeps the node connected during SQLite contention at %s and persists the next heartbeat", async (phase) => {
     const { database, hub, router } = await createHub();
     const { node, token } = createRemoteNode(database, { name: "contended-node" });

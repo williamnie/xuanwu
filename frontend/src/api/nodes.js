@@ -10,6 +10,15 @@ export const nodesApi = {
 
   nativeTerminals: (id) => request(`/api/nodes/${encodeURIComponent(id)}/native-terminals`),
 
+  renameNode: (id, name) => request(`/api/nodes/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  }),
+
+  rotateNodeToken: (id) => request(`/api/nodes/${encodeURIComponent(id)}/rotate-token`, {
+    method: 'POST',
+  }),
+
   setClaudeMode: (id, mode) => request(`/api/nodes/${encodeURIComponent(id)}/providers/claude/mode`, {
     method: 'PUT',
     body: JSON.stringify({ mode }),

@@ -10,6 +10,7 @@ import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 
+import '../fixtures/agent_session_digest_page.dart';
 import '../fixtures/thread_screen_harness.dart';
 import 'golden_fonts.dart';
 
@@ -28,12 +29,40 @@ DemoFeedRepository _replyFeed() {
   return DemoFeedRepository(page: FeedPage.fromJson(page));
 }
 
+class _GroupedSessions extends ThreadDemoRepository {
+  _GroupedSessions() : super(clock: () => DateTime.utc(2026, 11, 6, 10));
+
+  @override
+  Future<FeedPage> load() async {
+    final page = agentSessionDigestPage(withQuestion: false);
+    return FeedPage(status: page.status, items: [
+      for (final item in page.items.whereType<CardItem>())
+        CardItem(id: item.id, at: item.at, card: AppCard.fromJson({
+          ...item.card.toJson(), 'source': 'movo-web · fix/login · laptop',
+        })),
+    ]);
+  }
+}
+
 void main() {
   final cjk = goldenCjkFont();
   setUpAll(() => loadGoldenFonts(cjk));
 
   for (final brightness in Brightness.values) {
     final theme = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('同项目会话展开与收起 ($theme)', (tester) async {
+      await pumpThread(tester, _GroupedSessions(), brightness: brightness);
+      final group = find.byKey(const ValueKey('group:movo-web'));
+      final label = find.text('还有 1 个 movo-web 会话');
+      await expectLater(group, matchesGoldenFile('goldens/26-session-group-folded-$theme.png'));
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      await expectLater(group, matchesGoldenFile('goldens/26-session-group-expanded-$theme.png'));
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(find.text('修复登录超时并完成相关回归测试'), findsNothing);
+    }, skip: cjk == null);
+
     for (final state in ['home', 'revise', 'failed']) {
       testWidgets('25 一条流 $state ($theme)', (tester) async {
         final repo = ThreadDemoRepository(

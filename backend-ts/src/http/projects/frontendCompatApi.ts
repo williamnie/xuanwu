@@ -73,7 +73,7 @@ function registerUtilityRoutes(router: Router, handlers: FrontendCompatHandlers)
   });
   router.post("/api/commands", async (request) => {
     const body = await objectBody(request);
-    return writeResponse(() => handlers.commands.execute(body));
+    return asyncResponse(() => handlers.commands.execute(body));
   });
   router.post("/api/system/restart", () => json({
     ok: false,

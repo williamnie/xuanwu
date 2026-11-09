@@ -28,6 +28,7 @@ export default function NewSessionWorkspace({
   setPromptCommandError,
   setPromptCommandResult,
   sessionComposerSuggestions,
+  onSuggestionContextChange,
   newSessionReferenceDetails,
   promptReferences,
   setPromptReferences,
@@ -79,6 +80,7 @@ export default function NewSessionWorkspace({
             minHeight={80}
             variant="composer"
             suggestions={sessionComposerSuggestions}
+            onSuggestionContextChange={onSuggestionContextChange}
             referenceDetails={newSessionReferenceDetails}
             onAttachReference={(reference) => setPromptReferences((current) => addSessionReference(current, reference))}
             onRemoveReference={(key) => setPromptReferences((current) => removeSessionReference(current, key))}

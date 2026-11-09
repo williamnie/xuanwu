@@ -4,6 +4,7 @@ import { interruptSession } from "../../runner/interrupt.ts";
 import { isExecutorProviderId, type ExecutorProviderId, type SessionMessageInput } from "../../providers/types.ts";
 import { runtimeRawRef, runtimeSettingsFromAgentSession } from "./sessionRuntimeSettings.ts";
 import { json } from "../errors.ts";
+import { withRemoteReferencePrompt } from "../projects/remoteReferencePrompt.ts";
 import type { Router } from "../router.ts";
 import type { SessionApiContext } from "./sessionApi.model.ts";
 import { asyncResponse, listSessions, parseObjectBody } from "./sessionApi.listSessions.ts";
@@ -43,6 +44,7 @@ export async function sessionMessage(context: SessionApiContext, rawSessionID: s
   if (!isExecutorProviderId(ref.provider)) throw new Error(`provider "${ref.provider}" 不支持 capability "resume_session"`);
   const provider = capableProvider(context, ref.provider, "resume_session", "sendSessionMessage", ref.key);
   const input = withSessionPolicy(provider, sessionMessageInput(context, ref, body), "local-user");
+  input.prompt = await withRemoteReferencePrompt(input.cwd ?? "", input.prompt ?? "", body.references);
   const result = await provider.sendSessionMessage!(input);
   assertProviderResult(provider.id, result.provider);
   const status = completedOperationStatus(provider.id, input.prompt, result.turn_id);

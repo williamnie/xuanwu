@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/app/app.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
@@ -28,6 +29,7 @@ import 'package:xuanwu_mobile/state/agent_session_state.dart';
 import 'package:xuanwu_mobile/state/push_state.dart';
 import 'package:xuanwu_mobile/state/run_state.dart';
 import 'package:xuanwu_mobile/state/thread_state.dart';
+import 'package:xuanwu_mobile/state/theme_mode_state.dart';
 
 class _Feed extends DemoFeedRepository {
   _Feed()
@@ -61,6 +63,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   WidgetTester tester, {
   String path = '/',
   bool paired = true,
+  ThemeMode initialTheme = ThemeMode.system,
 }) async {
   tester.platformDispatcher.defaultRouteNameTestValue = path;
   addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
@@ -73,6 +76,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        initialThemeModeProvider.overrideWithValue(initialTheme),
         initialConnectionProvider.overrideWithValue(
           paired
               ? HubConnection(
@@ -111,6 +115,40 @@ Future<(ProviderContainer, _Feed)> _launch(
 }
 
 void main() {
+  testWidgets('从个人中心切换外观、重启恢复，自动模式随系统变化', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({});
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    Brightness brightness(Type page) =>
+        Theme.of(tester.element(find.byType(page))).brightness;
+
+    await _launch(tester, initialTheme: await readThemeMode());
+    await tester.tap(find.byTooltip('我'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色'));
+    await tester.pumpAndSettle();
+    expect(brightness(MePage), Brightness.dark);
+    await tester.tap(find.text('回到对话'));
+    await tester.pumpAndSettle();
+    expect(brightness(ThreadScreen), Brightness.dark);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _launch(tester, path: '/me', initialTheme: await readThemeMode());
+    expect(brightness(MePage), Brightness.dark);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.tap(find.text('浅色'));
+    await tester.pumpAndSettle();
+    expect(brightness(MePage), Brightness.light);
+    expect(await readThemeMode(), ThemeMode.light);
+    await tester.tap(find.text('自动'));
+    await tester.pumpAndSettle();
+    expect(brightness(MePage), Brightness.dark);
+    expect(await readThemeMode(), ThemeMode.system);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await tester.pumpAndSettle();
+    expect(brightness(MePage), Brightness.light);
+  });
+
   for (final path in [
     '/?card=inbox%3Areview%2F42',
     '/card/inbox%3Areview%2F42',

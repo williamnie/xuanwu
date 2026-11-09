@@ -39,6 +39,7 @@ const fetchWorkSummary = boundedSummaryFetcher(() => workApi.getWorkSummary());
 
 let nodesRequest;
 let nodesFetchedAt = 0;
+let nodesRevision = 0;
 
 const DATA_SLICE_CONFIG = {
   projects: {
@@ -93,17 +94,27 @@ function buildConnectionPatch(current, online) {
 
 export const useDataStore = create((set, get) => ({
   nodesById: new Map(),
+  updateNode: (node) => {
+    nodesRevision++;
+    nodesFetchedAt = 0;
+    set(state => ({ nodesById: new Map(state.nodesById).set(node.id, node) }));
+  },
   refreshNodes: ({ force = false } = {}) => {
     if (nodesRequest) return nodesRequest;
     if (!force && Date.now() - nodesFetchedAt < 60_000) return Promise.resolve();
+    const revision = nodesRevision;
     nodesRequest = nodesApi.listNodes()
-      .then(result => set({ nodesById: new Map((result?.nodes || []).map(node => [node.id, node])) }))
+      .then(result => {
+        if (revision === nodesRevision) set({ nodesById: new Map((result?.nodes || []).map(node => [node.id, node])) });
+      })
       // 读取失败时保留节点名，只清掉在线状态，既不显示节点 ID 也不误判离线。
-      .catch(() => set(state => ({
-        nodesById: new Map([...state.nodesById].map(([id, node]) => [id, { ...node, online: undefined }])),
-      })))
+      .catch(() => {
+        if (revision === nodesRevision) set(state => ({
+          nodesById: new Map([...state.nodesById].map(([id, node]) => [id, { ...node, online: undefined }])),
+        }));
+      })
       .finally(() => {
-        nodesFetchedAt = Date.now();
+        if (revision === nodesRevision) nodesFetchedAt = Date.now();
         nodesRequest = undefined;
       });
     return nodesRequest;

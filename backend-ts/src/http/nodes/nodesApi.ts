@@ -6,7 +6,9 @@ import {
   listRemoteNodes,
   normalizeNodeInfo,
   recordRemoteNodeHello,
+  renameRemoteNode,
   revokeRemoteNode,
+  rotateRemoteNodeToken,
   touchRemoteNode,
   type RemoteNode
 } from "../../db/repositories/nodes.ts";
@@ -48,6 +50,22 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     const body = await parseObjectBody(request);
     const created = createRemoteNode(context.database, { name: body.name });
     return json({ node: nodeView(context, created.node), token: created.token }, { status: 201 });
+  });
+  router.patch("/api/nodes/:id", async (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const body = await parseObjectBody(request);
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 64) return jsonError(400, "节点名称须为 1 到 64 个字符");
+    const node = renameRemoteNode(context.database, id, name);
+    if (!node) return jsonError(404, "node not found");
+    return json({ node: nodeView(context, node) });
+  });
+  router.post("/api/nodes/:id/rotate-token", (request) => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
+    const rotated = rotateRemoteNodeToken(context.database, id);
+    if (!rotated) return jsonError(404, "node not found");
+    context.hub.disconnect(id);
+    return json({ node: nodeView(context, rotated.node), token: rotated.token }, { headers: { "Cache-Control": "no-store" } });
   });
   // 节点上 herdr 等原生终端的实时清单：hello 只在连接时上报，pane 变化需现查。
   router.get("/api/nodes/:id/native-terminals", async (request) => {
@@ -105,8 +123,10 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
 
   // 节点通道：用节点自己的密钥鉴权（已从全局鉴权中豁免）。
   router.post(NODE_HELLO_PATH, async (request) => {
-    const node = authenticateNode(context, request);
+    authenticateNode(context, request);
     const body = await parseObjectBody(request);
+    // 读取请求体可能等待网络，期间密钥可能已轮换，写入前重新鉴权。
+    const node = authenticateNode(context, request);
     if (body.protocol !== NODE_PROTOCOL_VERSION) {
       return jsonError(409, `unsupported node protocol ${String(body.protocol)}; hub speaks ${NODE_PROTOCOL_VERSION}`);
     }
@@ -126,9 +146,9 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
   });
   router.get(NODE_STREAM_PATH, (request) => nodeStreamResponse(context, authenticateNode(context, request), request.signal));
   router.post(NODE_MESSAGES_PATH, async (request) => {
-    const node = authenticateNode(context, request);
-
+    authenticateNode(context, request);
     const messages = parseUpstreamMessages(await parseJsonBody(request));
+    const node = authenticateNode(context, request);
     return json({ acks: context.hub.receive(node.id, messages) });
   });
 }

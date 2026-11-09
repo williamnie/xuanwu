@@ -14,6 +14,7 @@ import ModalOverlay from '../../components/ModalOverlay.jsx';
 import { LAST_TASK_PROJECT_KEY, editorDraft, effectiveProfilePreview, profilePreviewText } from './workProfileRouting.js';
 import { workBlockReason } from '../workDetailModel.js';
 import { loadWorkCatalog, workCatalogKey, workCatalogSelection } from './workEditorCatalog.js';
+import useWorkFileReferences from './useWorkFileReferences.js';
 
 export default function WorkEditorDialog({ initialDraft, initialProject = '', mode, onClose, onSaved, projects, work }) {
   const nodesById = useProjectNodes();
@@ -29,6 +30,7 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
     [draft.project_id, projects],
   );
   const nodeId = selectedProject?.node_id || '';
+  const fileReferences = useWorkFileReferences(selectedProject);
   const catalogKey = workCatalogKey(draft.project_id, nodeId);
   const { profiles, catalog: providerCatalog, loading: profilesLoading, error: catalogError,
     inheritedAvailable: inheritedProviderAvailable, selectedAvailable: selectedCodeAgentAvailable,
@@ -47,7 +49,10 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
     publish: setCatalogState,
   }), [catalogKey, draft.project_id, catalogRetry]);
 
-  const setField = (field, value) => setDraft(current => ({ ...current, [field]: value }));
+  const setField = (field, value) => {
+    if (field === 'project_id') fileReferences.clear();
+    setDraft(current => ({ ...current, [field]: value }));
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -71,18 +76,21 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
         ? { agent_profile_id: draft.agent_profile_id }
         : {};
       const title = draft.title.trim();
+      const referencePayload = fileReferences.references.length ? { references: fileReferences.references } : {};
       const response = editing
         ? await workApi.updateWork(work.id, {
           audit,
           expected_revision: work.revision,
           ...agentProfilePatch,
           goal: draft.goal.trim(),
+          ...referencePayload,
           ...(title ? { title } : {}),
         })
         : await workApi.createWork({
           audit,
           ...agentProfilePatch,
           goal: draft.goal.trim(),
+          ...referencePayload,
           project_id: draft.project_id,
           status: draft.status,
           ...(title ? { title } : {}),
@@ -137,7 +145,13 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
               placeholder="要做什么、做到什么程度算完成；可直接粘贴或添加图片"
               value={draft.goal}
               variant="composer"
+              suggestions={fileReferences.suggestions}
+              referenceDetails={fileReferences.details}
+              onAttachReference={fileReferences.attach}
+              onRemoveReference={fileReferences.remove}
+              onSuggestionContextChange={fileReferences.onContextChange}
             />
+            {fileReferences.error ? <div className="work-dialog-error" role="alert">{fileReferences.error}</div> : null}
           </div>
           {editing ? <TitleField onChange={value => setField('title', value)} value={draft.title} /> : null}
           {!editing ? (

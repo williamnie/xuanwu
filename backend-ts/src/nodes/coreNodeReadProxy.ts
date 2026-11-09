@@ -2,9 +2,11 @@ import { NodeOfflineError } from "./hub.ts";
 import type { NodeGitRunResult } from "./nodeGit.ts";
 import { installRemoteGitRunner } from "./remoteGit.ts";
 import { installRemoteRepoReader } from "./remoteRepoRead.ts";
+import { installRemoteDeliveryFileReader } from "./remoteDeliveryFiles.ts";
+import type { DeliveryFile } from "./nodeDeliveryFiles.ts";
 
 /** Core 代 Agentic Worker 转发到节点的只读命令。 */
-export const NODE_PROXY_READ_METHODS = ["repo.read", "git.run"] as const;
+export const NODE_PROXY_READ_METHODS = ["repo.read", "git.run", "workspace.readFiles"] as const;
 
 type ProxyOptions = { coreAddr: string; authToken: () => string | Promise<string>; fetch?: typeof fetch };
 
@@ -19,7 +21,10 @@ export function installCoreNodeReadProxy(options: ProxyOptions): () => void {
   const uninstallGit = installRemoteGitRunner(async (nodeId, input) => (
     await call(nodeId, "git.run", input, input.timeoutMs + 5_000) as NodeGitRunResult
   ));
-  return () => { uninstallRepo(); uninstallGit(); };
+  const uninstallDeliveryFiles = installRemoteDeliveryFileReader(async (nodeId, input) => (
+    await call(nodeId, "workspace.readFiles", input, 30_000) as DeliveryFile[]
+  ));
+  return () => { uninstallRepo(); uninstallGit(); uninstallDeliveryFiles(); };
 }
 
 export async function proxyNodeRead(

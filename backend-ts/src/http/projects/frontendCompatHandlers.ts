@@ -20,6 +20,8 @@ import { constrainApprovalGrantScope } from "../../pi/actions/approvalGrantScope
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { HttpError } from "../errors.ts";
 import { searchProjectReferences } from "./projectReferences.ts";
+import { remoteReferenceError, withRemoteReferencePrompt } from "./remoteReferencePrompt.ts";
+import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { previewCodexProjects, syncCodexProjects } from "./projectSync.ts";
 import { cleanString } from "../../util/values.ts";
 import { providersForApprovalRequest, providersForProjectCwd, providersForProjectID } from "../../nodes/remoteExecution.ts";
@@ -126,17 +128,21 @@ function logProjectLoopError(error: unknown, projectID: string): void {
   }));
 }
 
-function projectReferences(
+async function projectReferences(
   db: RunnerDatabase,
   projectID: string,
   input: { limit: number; query: string; type: string }
 ) {
   const project = getProject(db, projectID);
   if (!project) throw new HttpError(404, "资源不存在");
-  return searchProjectReferences(project.cwd, input);
+  try { return await searchProjectReferences(project.cwd, input); }
+  catch (error) {
+    if (isRemoteProjectCwd(project.cwd)) throw remoteReferenceError(project.cwd, error);
+    throw error;
+  }
 }
 
-function executeCommand(context: FrontendCompatContext, body: Record<string, unknown>): Record<string, unknown> {
+async function executeCommand(context: FrontendCompatContext, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const command = normalizeCommand(body.command);
   if (command.name === "status") return statusCommand(context.database, command);
   if (command.name === "issue") return issueCommand(context.database, body, command);
@@ -154,8 +160,8 @@ function statusCommand(db: RunnerDatabase, command: CommandPayload): Record<stri
   };
 }
 
-function issueCommand(db: RunnerDatabase, body: Record<string, unknown>, command: CommandPayload): Record<string, unknown> {
-  const issue = createIssueForCommand(db, body, command);
+async function issueCommand(db: RunnerDatabase, body: Record<string, unknown>, command: CommandPayload): Promise<Record<string, unknown>> {
+  const issue = await createIssueForCommand(db, body, command);
   return { command, summary: `created triage issue #${issue.id}`, issue };
 }
 
@@ -165,7 +171,7 @@ function runCommand(db: RunnerDatabase, command: CommandPayload): Record<string,
   return { command, summary: `enqueued issue #${issue.id} as ${issue.status}`, issue };
 }
 
-function createIssueForCommand(db: RunnerDatabase, body: Record<string, unknown>, command: CommandPayload) {
+async function createIssueForCommand(db: RunnerDatabase, body: Record<string, unknown>, command: CommandPayload) {
   const projectID = cleanString(command.args?.project_id);
   const prompt = cleanString(command.args?.prompt) || cleanString(body.prompt);
   if (projectID === "") throw new Error("/issue 需要选择 project");
@@ -173,7 +179,7 @@ function createIssueForCommand(db: RunnerDatabase, body: Record<string, unknown>
   return createIssue(db, {
     project_id: projectID,
     title: cleanString(command.args?.title),
-    description: prompt,
+    description: await withRemoteReferencePrompt(getProject(db, projectID)?.cwd ?? "", prompt, body.references),
     status: "triage",
     source_session_id: cleanString(body.session_id)
   });

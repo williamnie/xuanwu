@@ -617,13 +617,26 @@ class _GroupFooter extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Semantics(
-            expanded: expanded,
-            child: ThreadAction(
-              '还有 ${group.older.length} 个 ${group.project} 会话 ${expanded ? '⌃' : '›'}',
-              toggle,
+        Semantics(
+          button: true,
+          expanded: expanded,
+          child: InkWell(
+            onTap: toggle,
+            borderRadius: BorderRadius.circular(XwRadius.inner),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: XwSize.touch),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '还有 ${group.older.length} 个 ${group.project} 会话',
+                      style: xwText(XwText.sub, color: p.tx2, weight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: XwSpace.gap / 2),
+                  Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: p.tx3),
+                ],
+              ),
             ),
           ),
         ),

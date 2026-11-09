@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { projectReferenceContext } from '../../components/editor/projectReferenceContext.js';
 import { projectsApi } from '../../api/projects.js';
+import { message as toast } from '../../store/toastStore';
 import { buildSessionComposerSuggestions } from './sessionComposerAssist';
 import { providerSupports } from './sessionOptions';
 import { buildReferenceDetails, referenceValidation } from './sessionReferences';
@@ -64,10 +66,22 @@ export default function useSessionPageSelectors({
     linkedIssues: selectedSession?.source_issues || [],
   }), [message, messageReferences, selectedId, selectedSession?.source_issues, selectedSessionProject?.id]);
   const selectedSessionRuntimeKey = sessionRuntimeSettingsKey(selectedSession);
-  const pathSearchRequest = useMemo(() => (
-    pathReferenceSearchFromText(prompt, projectId) ||
-    pathReferenceSearchFromText(message, selectedSessionProject?.id || '')
-  ), [message, projectId, prompt, selectedSessionProject?.id]);
+  const [cursor, setCursor] = useState(null);
+  const messageProjectId = selectedSessionProject?.id || '';
+  const onPromptReferenceContextChange = useCallback(context => {
+    updateReferenceCursor(setCursor, 'prompt', projectId, context);
+  }, [projectId]);
+  const onMessageReferenceContextChange = useCallback(context => {
+    updateReferenceCursor(setCursor, selectedId, messageProjectId, context);
+  }, [selectedId, messageProjectId]);
+  const pathSearchRequest = useMemo(() => {
+    const cursorProject = cursor?.target === 'prompt' ? selectedProject : selectedSessionProject;
+    const currentTarget = cursor?.target === 'prompt' || cursor?.target === selectedId;
+    if (currentTarget && cursor?.projectId === cursorProject?.id && isRemoteProject(cursorProject)) return cursor.request;
+    // 本机继续沿用原来的文本末尾触发规则。
+    return (!isRemoteProject(selectedProject) && pathReferenceSearchFromText(prompt, projectId)) ||
+      (!isRemoteProject(selectedSessionProject) && pathReferenceSearchFromText(message, messageProjectId)) || null;
+  }, [cursor, message, messageProjectId, projectId, prompt, selectedId, selectedProject, selectedSessionProject]);
 
   useEffect(() => {
     if (!pathSearchRequest) {
@@ -80,8 +94,11 @@ export default function useSessionPageSelectors({
         type: pathSearchRequest.type, query: pathSearchRequest.query, limit: 40,
       }).then((result) => {
         if (alive) setPathReferences({ files: result?.files || [], folders: result?.folders || [] });
-      }).catch(() => {
-        if (alive) setPathReferences({ files: [], folders: [] });
+      }).catch((error) => {
+        if (alive) {
+          setPathReferences({ files: [], folders: [] });
+          if (pathSearchRequest.remote) toast.error(error.message || '远程文件引用读取失败');
+        }
       });
     }, 120);
     return () => {
@@ -102,6 +119,8 @@ export default function useSessionPageSelectors({
     newCommandContext,
     messageCommandContext,
     selectedSessionRuntimeKey,
+    onPromptReferenceContextChange: isRemoteProject(selectedProject) ? onPromptReferenceContextChange : undefined,
+    onMessageReferenceContextChange: isRemoteProject(selectedSessionProject) ? onMessageReferenceContextChange : undefined,
   };
 }
 
@@ -110,4 +129,13 @@ function pathReferenceSearchFromText(text, projectId) {
   const match = String(text || '').match(/(?:^|\s)@(file|folder)\s+([^\n]*)$/i);
   if (!match) return null;
   return { projectId, type: match[1].toLowerCase(), query: match[2].trim() };
+}
+
+function isRemoteProject(project) { return Boolean(project?.node_id || project?.cwd?.startsWith('node://')); }
+function updateReferenceCursor(setCursor, target, projectId, context) {
+  const search = projectReferenceContext(context);
+  const request = search ? { ...search, projectId, remote: true } : null;
+  setCursor(current => current?.target === target && current.projectId === projectId &&
+    current.request?.type === request?.type && current.request?.query === request?.query
+    ? current : { target, projectId, request });
 }

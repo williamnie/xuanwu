@@ -1,5 +1,7 @@
 import { readFile, lstat, readlink, realpath } from "node:fs/promises";
 import { resolve, dirname, sep } from "node:path";
+import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
+import { readRemoteDeliveryFiles } from "../../nodes/remoteDeliveryFiles.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
 import { retryIssue } from "../../db/repositories/issueActions.ts";
@@ -49,22 +51,9 @@ export class GitHubIssueDelivery {
       const baseBranch = policy.baseBranch || String(repository.default_branch);
       const base = object((await client.request(`${path}/git/ref/heads/${encodeURIComponent(baseBranch)}`)).data.object);
       if (base.sha !== current.base_revision) throw new Error("Remote base changed; revalidation required before publishing");
-      const files: DeliveryManifest["files"] = [];
-      let totalBytes = 0;
-      for (const relative of handoff.changed_files) {
-        if (!relative || relative.startsWith("/") || relative.split("/").some(part => part === ".." || part === ".git") || /(^|\/)(\.env(?:\..*)?|credentials(?:\..*)?|id_rsa|id_ed25519)$/i.test(relative)) throw new Error("GitHub delivery path is unsafe");
-        const full = resolve(project.cwd, relative);
-        const parent = await realpath(dirname(full));
-        const root = await realpath(project.cwd);
-        if (parent !== root && !parent.startsWith(root + sep)) throw new Error("GitHub delivery path escapes repository");
-        const metadata = await lstat(full).catch((error) => { if (error.code === "ENOENT") return null; throw error; });
-        if (!metadata) { files.push({ path: relative, mode: "100644", content: null }); continue; }
-        if ((!metadata.isFile() && !metadata.isSymbolicLink()) || metadata.size > 1024 * 1024) throw new Error("GitHub delivery supports files up to 1 MiB; explicit review required");
-        const content = metadata.isSymbolicLink() ? Buffer.from(await readlink(full)) : await readFile(full);
-        totalBytes += content.byteLength;
-        if (totalBytes > 4 * 1024 * 1024) throw new Error("GitHub automatic delivery is limited to 4 MiB; explicit review required");
-        files.push({ path: relative, mode: metadata.isSymbolicLink() ? "120000" : metadata.mode & 0o111 ? "100755" : "100644", content: content.toString("base64") });
-      }
+      const files = isRemoteProjectCwd(project.cwd)
+        ? await readRemoteDeliveryFiles(project.cwd, handoff.changed_files, current.base_revision)
+        : await readLocalDeliveryFiles(project.cwd, handoff.changed_files);
       // 读取文件后再次核对快照，避免验证后与上传前之间的变动混入。
       const after = await observeGitWorkspaceBaseline({ project_cwd: project.cwd, run_id: accepted.card.run.id });
       if (!after || after.base_revision !== terminal.base_revision || after.snapshot_sha256 !== terminal.snapshot_sha256) throw new Error("Workspace changed while preparing delivery");
@@ -277,3 +266,23 @@ async function readGitHubChecks(client: GitHubIssueClient, path: string, sha: st
 function object(value: unknown): GitHubObject { return value && typeof value === "object" && !Array.isArray(value) ? value as GitHubObject : {}; }
 function objectID(value: unknown): string { if (typeof value !== "string" || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value)) throw new Error("Invalid GitHub Git object ID"); return value; }
 function positiveID(value: unknown): number { if (!Number.isSafeInteger(value) || Number(value) <= 0) throw new Error("Invalid GitHub object ID"); return Number(value); }
+
+async function readLocalDeliveryFiles(cwd: string, paths: string[]): Promise<DeliveryManifest["files"]> {
+  const files: DeliveryManifest["files"] = [];
+  let totalBytes = 0;
+  for (const relative of paths) {
+    if (!relative || relative.startsWith("/") || relative.split("/").some(part => part === ".." || part === ".git") || /(^|\/)(\.env(?:\..*)?|credentials(?:\..*)?|id_rsa|id_ed25519)$/i.test(relative)) throw new Error("GitHub delivery path is unsafe");
+    const full = resolve(cwd, relative);
+    const parent = await realpath(dirname(full));
+    const root = await realpath(cwd);
+    if (parent !== root && !parent.startsWith(root + sep)) throw new Error("GitHub delivery path escapes repository");
+    const metadata = await lstat(full).catch((error) => { if (error.code === "ENOENT") return null; throw error; });
+    if (!metadata) { files.push({ path: relative, mode: "100644", content: null }); continue; }
+    if ((!metadata.isFile() && !metadata.isSymbolicLink()) || metadata.size > 1024 * 1024) throw new Error("GitHub delivery supports files up to 1 MiB; explicit review required");
+    const content = metadata.isSymbolicLink() ? Buffer.from(await readlink(full)) : await readFile(full);
+    totalBytes += content.byteLength;
+    if (totalBytes > 4 * 1024 * 1024) throw new Error("GitHub automatic delivery is limited to 4 MiB; explicit review required");
+    files.push({ path: relative, mode: metadata.isSymbolicLink() ? "120000" : metadata.mode & 0o111 ? "100755" : "100644", content: content.toString("base64") });
+  }
+  return files;
+}

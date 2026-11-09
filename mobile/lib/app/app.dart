@@ -1,4 +1,5 @@
 import '../state/push_state.dart';
+import '../state/theme_mode_state.dart';
 import 'providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,7 @@ class _XuanwuAppState extends ConsumerState<XuanwuApp> with WidgetsBindingObserv
       debugShowCheckedModeBanner: false,
       theme: buildXwTheme(Brightness.light),
       darkTheme: buildXwTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(themeModeProvider),
       routerConfig: router,
       // coding agent 的权限请求在任何页面都主动弹出（ADR 2.10）。
       builder: (context, child) => ApprovalGate(router: router, child: child ?? const SizedBox.shrink()),

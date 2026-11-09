@@ -2,7 +2,7 @@ import { systemApi } from '../../api/system.js';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EditorContent } from '@tiptap/react';
 import { ImagePlus, Plus } from 'lucide-react';
-import { filterPromptSuggestionItems } from './promptEditorSuggestions';
+import { detectPromptSuggestionContext, filterPromptSuggestionItems } from './promptEditorSuggestions';
 import { message } from '../../store/toastStore';
 import './PromptEditor.css';
 import PromptEditorComposerImages from './PromptEditorComposerImages';
@@ -35,6 +35,7 @@ export default function PromptEditor({
   onAttachReference = null,
   onRemoveReference = null,
   onSelectCommand = null,
+  onSuggestionContextChange = null,
 }) {
   const fileInputRef = useRef(null);
   const submitKeyRef = useRef(onSubmitKey);
@@ -79,6 +80,19 @@ export default function PromptEditor({
     suggestionMenuRef,
     setSuggestionMenu,
   }, isComposer);
+
+  useEffect(() => {
+    if (!editor || !onSuggestionContextChange) return undefined;
+    // 即使还没有异步建议，也要发出查询；光标移动而文本不变时同样更新。
+    const report = () => onSuggestionContextChange(detectPromptSuggestionContext(editor));
+    const clear = () => onSuggestionContextChange(null);
+    editor.on('update', report).on('selectionUpdate', report).on('focus', report).on('blur', clear);
+    report();
+    return () => {
+      editor.off('update', report).off('selectionUpdate', report).off('focus', report).off('blur', clear);
+      clear();
+    };
+  }, [editor, onSuggestionContextChange]);
 
   useLayoutEffect(() => {
     submitKeyRef.current = onSubmitKey;

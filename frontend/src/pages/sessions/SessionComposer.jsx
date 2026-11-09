@@ -28,6 +28,7 @@ export default function SessionComposer({
   onCancelQueuedMessage,
   onRetryQueuedMessage,
   suggestions = [],
+  onSuggestionContextChange,
   referenceDetails = [],
   showReferenceChips = true,
   onAttachReference = null,
@@ -101,6 +102,7 @@ export default function SessionComposer({
         footerControls={composerRuntimeControls}
         onSubmitKey={canSubmitMessage ? submitFromEditor : null}
         suggestions={suggestions}
+        onSuggestionContextChange={onSuggestionContextChange}
         referenceDetails={referenceDetails}
         showReferenceChips={showReferenceChips}
         onAttachReference={onAttachReference}

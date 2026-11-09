@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Copy, Plus, RefreshCw, Server, ShieldCheck, Trash2, TriangleAlert } from 'lucide-react';
 import { nodesApi } from '../api/nodes.js';
+import { useDataStore } from '../store/dataStore.js';
 import { message } from '../store/toastStore.js';
 import { isPrivateHubHost, nodeProviderSummary, nodeStartCommand, nodeStatus } from './remoteNodesModel.js';
 import SessionHooksControl from './SessionHooksControl.jsx';
@@ -17,6 +18,10 @@ export default function RemoteNodesPanel() {
   const [created, setCreated] = useState(null);
   const [revokingId, setRevokingId] = useState('');
   const [confirmRevokeId, setConfirmRevokeId] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [confirmRotateId, setConfirmRotateId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const actionsDisabled = loading || creating || saving || Boolean(revokingId) || adding || Boolean(created);
   const hubUrl = window.location.origin;
   const publicHub = !isPrivateHubHost(window.location.hostname);
 
@@ -66,6 +71,42 @@ export default function RemoteNodesPanel() {
     }
   };
 
+  const updateNode = (node) => {
+    setNodes(current => current.map(item => item.id === node.id ? node : item));
+    useDataStore.getState().updateNode(node);
+  };
+
+  const rename = async (event) => {
+    event.preventDefault();
+    if (saving || !editing.name.trim()) return;
+    setSaving(true);
+    try {
+      const result = await nodesApi.renameNode(editing.id, editing.name.trim());
+      updateNode(result.node);
+      setEditing(null);
+      message.success('节点名称已更新');
+    } catch (err) {
+      message.error(err.message || '改名失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rotate = async (node) => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const result = await nodesApi.rotateNodeToken(node.id);
+      updateNode(result.node);
+      setCreated({ name: result.node.name, token: result.token, rotated: true });
+      setConfirmRotateId('');
+    } catch (err) {
+      message.error(err.message || '轮换密钥失败');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const copyCommand = async () => {
     try {
       await copyText(nodeStartCommand({ hubUrl, token: created.token }));
@@ -84,10 +125,10 @@ export default function RemoteNodesPanel() {
           <p>在其他机器上运行 Agent 端，玄武就能调度那台机器上的项目和编程工具。建议通过 Tailscale 等内网组网连接。</p>
         </div>
         <div className="remote-nodes-actions">
-          <button className="btn btn-secondary" disabled={loading} onClick={load} type="button" aria-label="刷新节点列表">
+          <button className="btn btn-secondary" disabled={loading || saving || Boolean(revokingId) || Boolean(editing) || Boolean(confirmRotateId) || Boolean(confirmRevokeId)} onClick={load} type="button" aria-label="刷新节点列表">
             <RefreshCw className={loading ? 'spin-animation' : ''} size={14} />刷新
           </button>
-          <button className="btn btn-secondary" disabled={adding || Boolean(created)} onClick={() => setAdding(true)} type="button">
+          <button className="btn btn-secondary" disabled={actionsDisabled || Boolean(editing) || Boolean(confirmRotateId) || Boolean(confirmRevokeId)} onClick={() => setAdding(true)} type="button">
             <Plus size={14} />添加节点
           </button>
         </div>
@@ -126,6 +167,7 @@ export default function RemoteNodesPanel() {
             <div><ShieldCheck size={14} /><strong>{created.name} 的密钥只显示这一次</strong></div>
             <button className="btn btn-secondary" onClick={copyCommand} type="button"><Copy size={14} />复制命令</button>
           </div>
+          {created.rotated && <p>旧密钥已失效，旧连接已断开。请使用新密钥重新连接，并沿用节点原有的项目目录和启动参数。已安装服务的节点需更新服务配置并重启。</p>}
           <p>在节点机器上执行下面的命令，把 <code>&lt;项目所在目录&gt;</code> 换成允许玄武工作的目录（可重复 --root）。节点连上后会出现在下方列表。长期运行时把 <code>xuanwu node</code> 换成 <code>xuanwu node install --start</code>，会注册为开机自启的服务。</p>
           <code className="remote-nodes-command">{nodeStartCommand({ hubUrl, token: created.token })}</code>
           <button className="btn btn-secondary" onClick={() => setCreated(null)} type="button"><Check size={14} />我已保存</button>
@@ -147,6 +189,18 @@ export default function RemoteNodesPanel() {
                     <strong>{node.name}</strong>
                     <span className={`remote-node-state is-${status.tone}`}>{status.label}</span>
                   </div>
+                  {editing?.id === node.id && (
+                    <form className="remote-nodes-form" onSubmit={rename}>
+                      <label className="form-group">
+                        <span className="ds-mono-label">节点名称</span>
+                        <input autoFocus className="form-control" maxLength={64} disabled={saving} value={editing.name} onChange={event => setEditing({ id: node.id, name: event.target.value })} />
+                      </label>
+                      <div className="remote-nodes-form-actions">
+                        <button className="btn btn-secondary" disabled={saving} onClick={() => setEditing(null)} type="button">取消</button>
+                        <button className="btn btn-secondary" disabled={saving || !editing.name.trim()} type="submit">{saving ? '正在保存…' : '保存名称'}</button>
+                      </div>
+                    </form>
+                  )}
                   <div className="remote-node-meta">
                     <span><span className="ds-mono-label">Host</span>{node.info?.hostname || '—'}</span>
                     <span><span className="ds-mono-label">Address</span>{node.last_remote_addr || '—'}</span>
@@ -161,7 +215,13 @@ export default function RemoteNodesPanel() {
                     <p className="remote-nodes-warning-text">该节点通过非内网地址连接，测试版未针对公网加固，建议改用 Tailscale 等内网组网。</p>
                   )}
                 </div>
-                {confirming ? (
+                {confirmRotateId === node.id ? (
+                  <div className="remote-node-confirm">
+                    <span>轮换后旧密钥立即失效，节点会断开，重新连接前执行与状态回传将受影响。项目关联保留，请保存新密钥。</span>
+                    <button className="btn btn-secondary" disabled={saving} onClick={() => setConfirmRotateId('')} type="button">取消</button>
+                    <button className="btn btn-secondary btn-danger" disabled={saving || loading} onClick={() => rotate(node)} type="button">{saving ? '正在轮换…' : '确认轮换'}</button>
+                  </div>
+                ) : confirming ? (
                   <div className="remote-node-confirm">
                     <span>移除后节点立即断开，它上面的项目将无法执行。</span>
                     <button className="btn btn-secondary" disabled={revokingId === node.id} onClick={() => setConfirmRevokeId('')} type="button">取消</button>
@@ -170,15 +230,20 @@ export default function RemoteNodesPanel() {
                     </button>
                   </div>
                 ) : (
-                  <button
-                    aria-label={`移除节点 ${node.name}`}
-                    className="btn btn-secondary btn-danger project-card-icon-btn"
-                    onClick={() => setConfirmRevokeId(node.id)}
-                    title="移除"
-                    type="button"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <div className="remote-nodes-actions">
+                    <button className="btn btn-secondary" disabled={actionsDisabled} aria-label={`改名节点 ${node.name}`} onClick={() => { setEditing({ id: node.id, name: node.name }); setConfirmRotateId(''); setConfirmRevokeId(''); }} type="button">改名</button>
+                    <button className="btn btn-secondary" disabled={actionsDisabled} aria-label={`轮换密钥 ${node.name}`} onClick={() => { setConfirmRotateId(node.id); setConfirmRevokeId(''); setEditing(null); }} type="button">轮换密钥</button>
+                    <button
+                      aria-label={`移除节点 ${node.name}`}
+                      className="btn btn-secondary btn-danger project-card-icon-btn"
+                      disabled={actionsDisabled}
+                      onClick={() => { setConfirmRevokeId(node.id); setConfirmRotateId(''); setEditing(null); }}
+                      title="移除"
+                      type="button"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 )}
               </li>
             );
