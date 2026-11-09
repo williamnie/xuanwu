@@ -58,3 +58,14 @@ test('composer image attachment metadata prefers uploaded original name', () => 
   );
   assert.equal(createComposerImageAttachment({}, { name: 'paste.png' }), null);
 });
+
+test('composer round trips editable Markdown without moving the caret through a content reset', () => {
+  const body = '  编辑中  \n\n\n## 来源\n\n- 消息 ';
+  const image = { alt: '截图', src: 'attachment://upload_1' };
+  for (const attachments of [[], [image], [image, image]]) {
+    assert.deepEqual(splitComposerImageAttachments(serializeComposerPrompt(attachments, body)), {
+      attachments,
+      text: body,
+    });
+  }
+});
