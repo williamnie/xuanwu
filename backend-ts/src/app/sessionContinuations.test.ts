@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, symlink, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, realpath, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { useTempDirs, useTestDatabase } from "../testing/harness.ts";
 import { createDeviceToken } from "../http/app/deviceTokens.ts";
@@ -13,6 +13,8 @@ import { CodexAdapter } from "../providers/codex/adapter.ts";
 import { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts";
 import { nodeExecutionHandlers } from "../nodes/nodeExecutor.ts";
+import { DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
+import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 
 const directory = useTempDirs("continuations-");
 const database = useTestDatabase("continuations-db-");
@@ -32,7 +34,7 @@ test("owner requires provisioned prefix; legacy tokens never default to local", 
 test("cwd validates real paths and rejects symlink escapes", async () => {
   const root = await directory(), outside = await directory();
   await symlink(outside, join(root, "escape"));
-  expect(await resolveContinuationPath(root, [root])).toBe(root);
+  expect(await resolveContinuationPath(root, [root])).toBe(await realpath(root));
   await expect(resolveContinuationPath(join(root, "escape"), [root])).rejects.toThrow("允许范围");
   await expect(resolveContinuationPath("relative", [root])).rejects.toThrow();
 });
@@ -42,7 +44,7 @@ test("Codex checks native metadata, last task and recent writes across app-serve
   await mkdir(join(home, "sessions"), { recursive: true }); await mkdir(cwd);
   const path = join(home, "sessions", "rollout.jsonl");
   const target = { agent: "codex" as const, session_id: id, cwd };
-  const meta = JSON.stringify({ type: "session_meta", payload: { id, cwd } });
+  const meta = JSON.stringify({ type: "session_meta", payload: { id, cwd, instructions: "x".repeat(40_000) } });
   const finished = `${meta}\n${JSON.stringify({ type: "event_msg", payload: { type: "task_complete" } })}\n`;
   await writeFile(path, finished); await utimes(path, 1, 1);
   expect(await verifyNativeCodex(target, { path }, home)).toBe(false);
@@ -64,7 +66,7 @@ test("native executor reuses app-server resume/start without overriding policy, 
   } };
   const source = new FakeCodexEventSource();
   const provider = new CodexExecutorProvider(new CodexAdapter(rpc), "", source);
-  const options = { providers: () => ({ codex: provider }), stateDir, resolveAllowedPath: (path: string) => resolveContinuationPath(path, [cwd]), verifyCodex: async () => false };
+  const options = { providers: () => ({ codex: provider }), stateDir, resolveAllowedPath: (path: string) => resolveContinuationPath(path, [cwd]), verifyCodex: async () => false, startDesktop: async () => null };
   const executor = new NativeSessionContinuationExecutor(options);
   const input = { agent: "codex" as const, session_id: id, cwd, text: "reply only pong", message_id: crypto.randomUUID() };
   const events: ContinuationUpdate[] = [];
@@ -81,6 +83,52 @@ test("native executor reuses app-server resume/start without overriding policy, 
   expect(events.at(-1)?.text).toBe("pong");
   expect((await executor.inspect(input)).can_reply).toBe(true);
   await provider.stop();
+});
+
+test("desktop owner accepts one turn; a fast completion is recovered even before its receipt arrives", async () => {
+  const cwd = await realpath(await directory()), stateDir = await directory();
+  const sessions = join(cwd, "sessions"), path = join(sessions, "rollout.jsonl");
+  await mkdir(sessions);
+  await writeFile(path, JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
+  const turn = crypto.randomUUID();
+  const input = { agent: "codex" as const, session_id: id, cwd, text: "test", message_id: crypto.randomUUID() };
+  let forwards = 0, resumes = 0;
+  const executor = new NativeSessionContinuationExecutor({ stateDir, resolveAllowedPath: realpath,
+    providers: () => ({ codex: { codexCredentialHome: cwd, readSession: async () => ({ path, cwd }),
+      sendSessionMessage: async () => { resumes++; } } as any }), verifyCodex: async () => false,
+    startDesktop: async request => {
+      await request.beforeSend!();
+      forwards++;
+      await appendFile(path, JSON.stringify({ type: "event_msg", payload: { type: "task_complete", turn_id: turn, last_agent_message: "desktop reply" } }) + "\n");
+      return { turn_id: turn };
+    }
+  });
+  const updates: ContinuationUpdate[] = [];
+  expect(await executor.send(input, update => updates.push(update))).toMatchObject({ status: "running", turn_id: turn });
+  await until(() => updates.some(update => update.status === "completed"));
+  expect(await executor.send(input, () => {})).toMatchObject({ status: "completed", turn_id: turn, text: "desktop reply" });
+  expect([forwards, resumes]).toEqual([1, 0]);
+});
+
+test("a lost desktop receipt never falls back, and a native writer conflict names a recovery step", async () => {
+  const cwd = await realpath(await directory());
+  for (const mode of ["unknown", "conflict"] as const) {
+    let resumes = 0;
+    const executor = new NativeSessionContinuationExecutor({
+      stateDir: await directory(), resolveAllowedPath: realpath, verifyCodex: async () => false,
+      providers: () => ({ codex: { readSession: async () => ({ cwd }), sendSessionMessage: async () => {
+        resumes++; throw new CodexThreadLifecycleError("thread/resume", new Error("thread-store conflict: already has an active writer"));
+      } } as any }),
+      startDesktop: async () => {
+        if (mode === "unknown") throw new DesktopContinuationError("桌面未确认收件，请先查看电脑上的原会话", true);
+        return null;
+      }
+    });
+    const update = await executor.send({ agent: "codex", session_id: id, cwd, text: "test", message_id: crypto.randomUUID() }, () => {});
+    expect(update.status).toBe("failed");
+    expect(update.reason).toContain(mode === "unknown" ? "请先查看" : "另一个 Codex 进程仍占用");
+    expect(resumes).toBe(mode === "unknown" ? 0 : 1);
+  }
 });
 
 test("hub idempotency binds one turn; native prompt/Stop replay does not duplicate it", async () => {

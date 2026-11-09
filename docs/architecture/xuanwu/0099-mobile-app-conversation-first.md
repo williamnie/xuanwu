@@ -175,10 +175,10 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
   最近 messages，以及轮次的 message_id。不可用原因包括归属不明、机器离线、agent 未就绪、需升级节点；旧 App 忽略新增字段。
 - **本机与远程共用执行器**：本机默认允许服务用户 HOME 子树与本机项目目录（仍必须在 HOME 内），拒绝根目录及 HOME 外的路径；可通过 runner-settings.local.json 的 runner.sessionContinuationRoots 显式列表收窄，空列表拒绝所有目录。节点仍只允许自身 allowedRoots，目录不符明确提示配置 allowed roots。均做 realpath 校验及原生会话 ID/cwd 二次核对。
   远程经现有 NodeHub 连接发送 `sessions.inspect/send/status`（版本 1），版本不符或旧节点缺方法时明确提示升级，不回退到中心执行。
-- **Codex**：复用网页 `sendSessionMessage → thread/resume → turn/start` 与现有 app-server adapter；不使用 CLI queue，不启动 headless exec。
+- **Codex**：目标机优先通过同用户桌面 IPC 找到原会话的 owner，向该 owner 提交一次普通文字。未找到 owner 时才用现有 app-server 的 `thread/resume → turn/start`。
   未传 model/sandbox/approval 等覆盖项，沿用原生会话策略。读取本机 rollout 首部核对 ID/cwd，并读取有界尾部的 task_started/task_complete/turn_aborted；
   存在未结束任务、文件仍在变化或最近 2 秒刚写入时接收为 sending，reason「电脑上正在运行，结束后自动发送」，与 Claude 一样等空闲后再输入；检查间隔 3/6/12 秒后上限 15 秒，最多等 10 分钟，超时说明未发送的真实原因。原生身份/目录无法核验时拒绝，不盲目 steer 另一 app-server 的 turn。
-  **残余风险**：桌面 Codex App 打开同一空闲 thread 时，手机续聊写入 rollout 不会自动刷新桌面内存态；需在桌面重新打开会话。App 会话页给可关闭的一次性提示。
+  桌面端接收后，按返回的 turn ID 从发送前记录的 rollout 偏移跟踪到结束；只认该轮次的回复。IPC 版本不兼容时提示更新桌面与玄武，恢复时遇到写锁冲突则提示回到原会话。提交后回执未知时提示先去电脑核对，不再换路径投递。
 - **Claude herdr**：核验本机原生历史，搜索用户的默认/命名 herdr session 的 agent_session ID，活 pane 就向其输入；忙碌时先等已有 hook Stop 与 herdr idle。
   没有活 pane 才在玄武专用 session 中按原 cwd `claude --resume <id>`，不用用户 session 创建新 pane，避免打乱用户布局；失败不改开新会话。
   已有原生权限设置继续生效，不传 bypass/acceptEdits/danger 选项；恢复 pane 复用临时 PreToolUse gate，额外要求逐次副作用审批。

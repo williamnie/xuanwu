@@ -4,9 +4,13 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorProvider, ProviderEvent, SessionMessageInput } from "../providers/types.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { codexSessionRoots, safeCodexRolloutPath } from "../providers/codex/rolloutRecoveryPaths.ts";
+import { startDesktopContinuation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
+import { prepareDesktopTurnMonitor, readDesktopSessionMeta, type DesktopTurnMonitor } from "../providers/codex/desktopContinuationMonitor.ts";
+import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "./sessionContinuationTypes.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
+  codexCredentialHome?: string;
   inspectExternalSession?(target: SessionTarget): Promise<ContinuationCapability>;
   sendExternalSessionMessage?(input: SessionMessageInput): Promise<unknown>;
 };
@@ -16,7 +20,29 @@ type Options = {
   stateDir: string;
   pathFailureReason?: string;
   verifyCodex?: (target: SessionTarget, detail: Record<string, unknown>, home?: string) => Promise<boolean>;
+  startDesktop?: typeof startDesktopContinuation;
 };
+
+class BusyBeforeInput extends Error {}
+
+function failureReason(error: unknown, possibleInput: boolean) {
+  if (error instanceof DesktopContinuationError) return error.message;
+  if (error instanceof CodexThreadLifecycleError && error.detail.method === "thread/resume") {
+    if (/active writer|thread-store conflict/i.test(error.detail.message)) {
+      return "未发送：另一个 Codex 进程仍占用这段会话。请在电脑打开原会话后重试；仍不行时请直接在电脑继续。";
+    }
+    return "未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回手机重新发送。";
+  }
+  if (possibleInput) return "续聊未确认送达。请先到电脑查看原会话，确认没有这条消息后再重新发送。";
+  return error instanceof Error ? error.message : "未发送：无法连接执行器。请确认电脑上的玄武在线，再重试。";
+}
+
+function nativeExecutionFailure(agent: string, event: ProviderEvent) {
+  const cause = event.error || event.text || "";
+  if (/rate.?limit|quota|usage.?limit/i.test(cause)) return "本轮未完成：模型用量已达上限。请到电脑查看额度恢复时间，恢复后再继续。";
+  if (/unauthori[sz]ed|authentication|not logged in/i.test(cause)) return "本轮未完成：登录已失效。请在电脑重新登录，再回手机继续。";
+  return `本轮执行失败：${agent} 在处理消息时出错。请在电脑上查看原会话的错误和已执行的操作，再决定是否重发。`;
+}
 
 /** Durable admission before any input, and one writer per native session on this machine. */
 export class NativeSessionContinuationExecutor implements SessionContinuationExecutor {
@@ -46,8 +72,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: "此机器未安装 herdr 0.9.5+ 或需要升级玄武" };
         return await provider.inspectExternalSession(target);
       }
-      const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, (provider as { codexCredentialHome?: string }).codexCredentialHome);
-      return { can_reply: true, delivery: "resume", busy, ...(busy ? { reason: "电脑上正在运行，结束后自动发送" } : {}) };
+      const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
+      return { can_reply: true, busy, ...(busy ? { reason: "电脑上正在运行，结束后自动发送" } : {}) };
     } catch (error) {
       return { can_reply: false, reason: error instanceof Error && ["原生会话目录与上报记录不符", "目录不在允许范围", "目录不在本机用户 HOME 允许范围", "该目录不在节点允许范围，可在节点配置 allowed roots", "无法核验原生 Codex 会话", "无法确认电脑会话空闲"].includes(error.message) ? error.message : "无法核验此机器上的原会话，请检查 agent 与目录" };
     }
@@ -106,31 +132,53 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       await this.validate(input);
       const provider = this.options.providers()[input.agent];
       if (!provider?.readSession || !provider.sendSessionMessage) throw new Error("agent 未就绪");
-      // Recheck after reserving, before the first possible input.
-      const capability = await this.inspect(input, true);
-      if (!capability.can_reply) throw new Error(capability.reason || "此机器的 agent 未就绪");
-      if (capability.busy) {
-        this.active.delete(key); this.admitted.delete(input.message_id);
-        return { message_id: input.message_id, status: "sending", reason: "电脑上正在运行，结束后自动发送" };
+      // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
+      const admit = async () => {
+        const capability = await this.inspect(input, true);
+        if (!capability.can_reply) throw new Error(capability.reason || "电脑上的 agent 未就绪，请打开原会话后重试");
+        if (capability.busy) throw new BusyBeforeInput();
+        await write({ message_id: input.message_id, status: "sending" });
+        possibleInput = true;
+      };
+      if (input.agent === "codex") {
+        let monitor: DesktopTurnMonitor | undefined;
+        const started = await (this.options.startDesktop ?? startDesktopContinuation)({
+          sessionId: input.session_id, cwd: input.cwd, prompt: input.text, messageId: input.message_id, codexHome: provider.codexCredentialHome,
+          beforeSend: async () => {
+            const detail = await provider.readSession!(input.session_id, { includeTurns: false });
+            monitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
+            await admit();
+          }
+        });
+        if (started && monitor) {
+          const accepted = { message_id: input.message_id, status: "running", turn_id: started.turn_id } as const;
+          publish(accepted);
+          void monitor.wait(started.turn_id).then(terminal => publish({ ...terminal, turn_id: started.turn_id }));
+          return accepted;
+        }
+        if (started) throw new DesktopContinuationError("桌面已收件，但无法跟踪回复。请到电脑上的原会话查看结果。", true);
       }
-      await write({ message_id: input.message_id, status: "sending" });
+      await admit();
       const onEvent = (event: ProviderEvent) => {
         if (event.session?.sessionId && event.session.sessionId !== input.session_id) return;
         if (event.type === "text" && event.text) reply = (reply + event.text).slice(-16_000);
         if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") { awaitingApproval = true; publish({ status: "waiting_approval", reason: "待电脑授权", turn_id: event.session?.turnId }); }
         if (event.runEvent?.kind === "approval_resolved" || event.raw?.method === "approval/resolved") { awaitingApproval = false; publish({ status: "running", turn_id: event.session?.turnId }); }
-        if (event.type === "error") publish({ status: "failed", reason: "续聊失败，请在电脑上查看会话", turn_id: event.session?.turnId });
+        if (event.type === "error" || event.runEvent?.terminal && ["failed", "cancelled", "interrupted"].includes(event.runEvent.outcome)) publish({ status: "failed", reason: nativeExecutionFailure(input.agent, event), turn_id: event.session?.turnId });
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
       const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
-      possibleInput = true;
       const result = await send({ sessionId: input.session_id, cwd: input.cwd, prompt: input.text, onEvent }) as { turn_id?: string };
       const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: "待电脑授权" } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
       return accepted;
     } catch (error) {
+      if (error instanceof BusyBeforeInput) {
+        this.active.delete(key); this.admitted.delete(input.message_id);
+        return { message_id: input.message_id, status: "sending", reason: "电脑上正在运行，结束后自动发送" };
+      }
       // Never retry writes whose transport outcome is unknown.
-      const update: ContinuationUpdate = { message_id: input.message_id, status: "failed", reason: possibleInput ? "续聊未确认送达，请查看电脑会话；不会自动重发" : error instanceof Error ? error.message : "续聊未发送，请检查电脑连接" };
+      const update: ContinuationUpdate = { message_id: input.message_id, status: "failed", reason: failureReason(error, possibleInput) };
       publish(update);
       await updates;
       this.active.delete(key);
@@ -165,10 +213,8 @@ export async function verifyNativeCodex(target: SessionTarget, detail: Record<st
   const file = await open(path, "r");
   try {
     const before = await file.stat();
-    const head = Buffer.alloc(Math.min(before.size, 32_768));
-    await file.read(head, 0, head.length, 0);
-    const meta = JSON.parse(head.toString().split("\n")[0]!).payload;
-    if (meta?.id !== target.session_id || await realpath(meta.cwd) !== await realpath(target.cwd)) throw new Error("无法核验原生 Codex 会话");
+    const meta = await readDesktopSessionMeta(file, before.size);
+    if (meta.id !== target.session_id || typeof meta.cwd !== "string" || await realpath(meta.cwd) !== await realpath(target.cwd)) throw new Error("无法核验原生 Codex 会话");
     const tail = Buffer.alloc(Math.min(before.size, 256 * 1024));
     const offset = before.size - tail.length;
     await file.read(tail, 0, tail.length, offset);
@@ -178,8 +224,8 @@ export async function verifyNativeCodex(target: SessionTarget, detail: Record<st
       try {
         const row = JSON.parse(line);
         if (row.type !== "event_msg") continue;
-        if (row.payload?.type === "task_started") active = true;
-        if (["task_complete", "turn_aborted"].includes(row.payload?.type)) active = false;
+        if (["task_started", "turn_started"].includes(row.payload?.type)) active = true;
+        if (["task_complete", "turn_complete", "turn_aborted"].includes(row.payload?.type)) active = false;
       } catch { /* bounded tail may contain an incomplete final line */ }
     }
     const after = await file.stat();

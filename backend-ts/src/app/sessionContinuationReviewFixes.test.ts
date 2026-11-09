@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, realpath, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { useTempDirs, useTestDatabase } from "../testing/harness.ts";
 import { createDeviceToken } from "../http/app/deviceTokens.ts";
@@ -17,8 +17,8 @@ async function until(check: () => boolean) { for (let i=0; i<100 && !check(); i+
 test("local HOME includes unregistered projects, explicit roots narrow it; root/outside/symlink escapes refused", async () => {
   const home=await directory(), outside=await directory(), project=join(home,"Documents","Codex","today");
   await mkdir(project,{recursive:true}); await symlink(outside,join(home,"escape"));
-  expect(await resolveLocalContinuationPath(project,undefined,[],home)).toBe(project);
-  expect(await resolveLocalContinuationPath(project,[join(home,"Documents")],[],home)).toBe(project);
+  expect(await resolveLocalContinuationPath(project,undefined,[],home)).toBe(await realpath(project));
+  expect(await resolveLocalContinuationPath(project,[join(home,"Documents")],[],home)).toBe(await realpath(project));
   for (const path of ["/",outside,join(home,"escape")]) await expect(resolveLocalContinuationPath(path,undefined,[outside],home)).rejects.toThrow("HOME");
   await expect(resolveLocalContinuationPath(project,[],[],home)).rejects.toThrow("允许范围");
   await writeFile(join(home,"runner-settings.local.json"),JSON.stringify({runner:{sessionContinuationRoots:[project]}}));
@@ -76,7 +76,7 @@ test("node cwd denial is explicit, and busy recheck never consumes the message i
   expect(result.reason).toContain("allowed roots");
   expect(result.reason).not.toContain("未确认");
   let busy=true,sends=0;
-  const executor=new NativeSessionContinuationExecutor({stateDir:join(stateDir,"busy"),resolveAllowedPath:async()=>cwd,verifyCodex:async()=>busy,providers:()=>({codex:{id:"codex",capabilities:[],readSession:async()=>({cwd}),sendSessionMessage:async()=>{sends++;return {turn_id:"t"};}} as any})});
+  const executor=new NativeSessionContinuationExecutor({stateDir:join(stateDir,"busy"),resolveAllowedPath:realpath,verifyCodex:async()=>busy,startDesktop:async()=>null,providers:()=>({codex:{id:"codex",capabilities:[],readSession:async()=>({cwd}),sendSessionMessage:async()=>{sends++;return {turn_id:"t"};}} as any})});
   expect((await executor.send(input,()=>{})).status).toBe("sending");
   expect(sends).toBe(0);
   busy=false;
