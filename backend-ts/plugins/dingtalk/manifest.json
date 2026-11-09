@@ -3,7 +3,7 @@
   "id": "dingtalk",
   "name": "钉钉",
   "kind": "cli",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "通过 dws 个人事件长连接接收单聊、@我 和指定群的消息；以用户本人身份读历史、代发、下载附件、查通讯录。",
   "requires": [
     { "bin": "dws", "check": { "executable": "dws", "args": ["version"] },
@@ -21,6 +21,8 @@
       "description": "at-me：群里 @我；all-direct：所有单聊；all-group：所有群消息（量大）。" },
     { "key": "DWS_GROUPS", "label": "另外监听的群", "type": "list", "default": [],
       "description": "群的 openConversationId。" },
+    { "key": "DWS_BLOCKED_CHATS", "label": "历史拉取屏蔽列表", "type": "list", "default": ["AI听记助手", "钉钉电话"],
+      "description": "填写会话 ID 或完整会话名称。匹配的单聊和群聊会跳过历史消息拉取；同名会话需要区分时请填写 ID。" },
     { "key": "DWS_SELF_ID", "label": "你的 openDingTalkId", "type": "text", "required": true,
       "role": "self_id",
       "description": "用来认出哪些消息是你本人发的；可以在 dws 收到的你自己消息的 sender_open_dingtalk_id 里找到。" }

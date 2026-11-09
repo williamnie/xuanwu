@@ -3,15 +3,15 @@
  * `dws chat +chat-messages`（以用户本人身份读这个会话），每条消息按 5.1 事件行写到 stdout，包含本人发的。
  * 退出码：0 成功；非 0 失败（宿主退回只用本地记录）。
  */
-import { dwsErrorSummary, historyArgs, mapHistory, type HistoryRequest } from "./map.ts";
+import { dwsErrorSummary, historyArgs, mapHistory, settingList, type HistoryRequest } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
 let request: HistoryRequest;
 let args: string[];
 try {
   request = JSON.parse(input.split("\n")[0] ?? "") as HistoryRequest;
-  // 听记助手的系统单聊无法通过 DWS 拉取历史，按空结果结束补拉。
-  if (request.chat?.type === "direct" && request.chat.label === "AI听记助手") process.exit(0);
+  const blocked = settingList(process.env.DWS_BLOCKED_CHATS);
+  if (blocked.includes(request.chat.key) || blocked.includes(request.chat.label ?? "")) process.exit(0);
   args = historyArgs(request);
 } catch (caught) {
   process.stderr.write(`dingtalk history: ${caught instanceof Error ? caught.message : String(caught)}\n`);
