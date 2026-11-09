@@ -21,6 +21,7 @@ abstract interface class FeedRepository {
   Future<void> say(String text);
   Future<void> followup(AppCard card);
   Future<void> undoNote(String href);
+  Future<void> markBriefRead(int briefId);
 }
 
 /// 连接真实 hub。
@@ -43,6 +44,9 @@ class HubFeedRepository implements FeedRepository {
   final HubClient client;
   final Duration reconnectDelay;
   final Set<String> _knownIds = {};
+
+  @override
+  Future<void> markBriefRead(int briefId) => client.postJson('/api/app/briefs/$briefId/read', {});
 
   @override
   Future<FeedPage> load() async {
@@ -104,6 +108,12 @@ class DemoFeedRepository implements FeedRepository {
   Future<void> followup(AppCard card) async {}
   @override
   Future<void> undoNote(String href) async {}
+  @override
+  Future<void> markBriefRead(int briefId) async {
+    for (final item in _page?.items.whereType<BriefItem>() ?? const <BriefItem>[]) {
+      if (item.briefId == briefId) _events.add(FeedRemove(item.id));
+    }
+  }
   FeedPage? _page;
 
   /// 演示时依次播放的实时事件。

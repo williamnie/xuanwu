@@ -15,10 +15,13 @@ class XwMarkdown extends StatefulWidget {
     required this.data,
     this.fontSize = XwText.say,
     this.openLink,
+    this.collapsible = true,
   });
   final String data;
   final double fontSize;
   final Future<bool> Function(Uri)? openLink;
+  /// Parent disclosures (briefs) own their full-text toggle.
+  final bool collapsible;
   static const collapseAfter = 4000;
   static const previewLength = 1200;
 
@@ -55,7 +58,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
-    final long = widget.data.length > XwMarkdown.collapseAfter;
+    final long = widget.collapsible && widget.data.length > XwMarkdown.collapseAfter;
     final source = long && !_expanded
         ? '${widget.data.substring(0, XwMarkdown.previewLength)}\n\n…'
         : widget.data;

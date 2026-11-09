@@ -26,6 +26,8 @@ enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySu
 
 enum Speaker { xuanwu, user }
 
+enum BriefKind { morning, evening, manual }
+
 String wireName(Enum value) =>
     value.name.replaceAllMapped(RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
 
@@ -367,6 +369,7 @@ sealed class FeedItem {
             links: _optList(json['links'], FeedLink.fromJson),
           ),
         'card' => CardItem(id: _str(json, 'id'), at: _str(json, 'at'), card: AppCard.fromJson(_map(json['card']))),
+        'brief' => BriefItem.fromJson(json),
         final other => throw FormatException('unknown feed item type $other'),
       };
 
@@ -403,6 +406,25 @@ final class CardItem extends FeedItem {
 
   @override
   Json toJson() => {'type': 'card', 'id': id, 'card': card.toJson(), 'at': at};
+}
+
+final class BriefItem extends FeedItem {
+  const BriefItem({required super.id, required super.at, required this.briefId, required this.kind, required this.body, required this.readAt});
+  factory BriefItem.fromJson(Json json) => BriefItem(
+    id: _str(json, 'id'), at: _str(json, 'at'), briefId: (json['brief_id'] as num).toInt(),
+    kind: _enum(BriefKind.values, json['kind']), body: _str(json, 'body'), readAt: _str(json, 'read_at'),
+  );
+  final int briefId;
+  final BriefKind kind;
+  final String body;
+  final String readAt;
+
+  String get label => switch (kind) {
+    BriefKind.morning => '早报', BriefKind.evening => '晚报', BriefKind.manual => '简报',
+  };
+
+  @override
+  Json toJson() => {'type': 'brief', 'id': id, 'brief_id': briefId, 'kind': wireName(kind), 'body': body, 'read_at': readAt, 'at': at};
 }
 
 class AppStatus {

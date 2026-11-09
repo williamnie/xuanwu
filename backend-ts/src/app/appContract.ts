@@ -104,7 +104,18 @@ export const AppCardSchema = Type.Object({
   updated_at: isoTime
 }, { $id: "app.card.v1", additionalProperties: false });
 
-/** 对话流里的一项：玄武或用户说的一句话，或一张卡片（ADR 2.1）。 */
+/** 专用简报条目；read_at 为空串表示未读。旧 App 跳过未知 feed type。 */
+export const AppBriefSchema = Type.Object({
+  type: Type.Literal("brief"),
+  id: text,
+  brief_id: Type.Integer({ minimum: 1 }),
+  kind: literals(["morning", "evening", "manual"] as const),
+  body: Type.String(),
+  read_at: Type.Union([Type.Literal(""), isoTime]),
+  at: isoTime
+}, { $id: "app.brief.v1", additionalProperties: false });
+
+/** 对话流里的一项：消息、卡片或最近一份未读简报（ADR 2.1）。 */
 export const AppFeedItemSchema = Type.Union([
   Type.Object({
     type: Type.Literal("message"),
@@ -120,7 +131,8 @@ export const AppFeedItemSchema = Type.Union([
     id: text,
     card: AppCardSchema,
     at: isoTime
-  }, { additionalProperties: false })
+  }, { additionalProperties: false }),
+  AppBriefSchema
 ], { $id: "app.feed_item.v1" });
 
 /** 顶部状态条（ADR 2.1）。 */
@@ -244,6 +256,7 @@ export const AppPushTestSchema = Type.Object({ result: literals(["OK", "NOT_CONF
 export type AppPushTestResult = Static<typeof AppPushTestSchema>;
 
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
+  "app.brief.v1": AppBriefSchema,
   "app.push_test.v1": AppPushTestSchema,
   "app.push_health.v1": AppPushHealthSchema,
   "app.push_token.v1": AppPushTokenSchema,

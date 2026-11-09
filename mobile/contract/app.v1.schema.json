@@ -2,6 +2,69 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.brief.v1": {
+      "$id": "app.brief.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "brief_id",
+        "kind",
+        "body",
+        "read_at",
+        "at"
+      ],
+      "properties": {
+        "type": {
+          "const": "brief",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "brief_id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "const": "morning",
+              "type": "string"
+            },
+            {
+              "const": "evening",
+              "type": "string"
+            },
+            {
+              "const": "manual",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "read_at": {
+          "anyOf": [
+            {
+              "const": "",
+              "type": "string"
+            },
+            {
+              "format": "date-time",
+              "type": "string"
+            }
+          ]
+        },
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      }
+    },
     "app.push_test.v1": {
       "$id": "app.push_test.v1",
       "additionalProperties": false,
@@ -2638,6 +2701,69 @@
               "type": "string"
             }
           }
+        },
+        {
+          "$id": "app.brief.v1",
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "type",
+            "id",
+            "brief_id",
+            "kind",
+            "body",
+            "read_at",
+            "at"
+          ],
+          "properties": {
+            "type": {
+              "const": "brief",
+              "type": "string"
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "brief_id": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "morning",
+                  "type": "string"
+                },
+                {
+                  "const": "evening",
+                  "type": "string"
+                },
+                {
+                  "const": "manual",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "type": "string"
+            },
+            "read_at": {
+              "anyOf": [
+                {
+                  "const": "",
+                  "type": "string"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            },
+            "at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
         }
       ]
     },
@@ -3229,6 +3355,69 @@
                         "type": "string"
                       }
                     }
+                  },
+                  "at": {
+                    "format": "date-time",
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "$id": "app.brief.v1",
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "type",
+                  "id",
+                  "brief_id",
+                  "kind",
+                  "body",
+                  "read_at",
+                  "at"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "brief",
+                    "type": "string"
+                  },
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "brief_id": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "const": "morning",
+                        "type": "string"
+                      },
+                      {
+                        "const": "evening",
+                        "type": "string"
+                      },
+                      {
+                        "const": "manual",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "read_at": {
+                    "anyOf": [
+                      {
+                        "const": "",
+                        "type": "string"
+                      },
+                      {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    ]
                   },
                   "at": {
                     "format": "date-time",
@@ -3831,6 +4020,69 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  }
+                },
+                {
+                  "$id": "app.brief.v1",
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "id",
+                    "brief_id",
+                    "kind",
+                    "body",
+                    "read_at",
+                    "at"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "brief",
+                      "type": "string"
+                    },
+                    "id": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "brief_id": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "const": "morning",
+                          "type": "string"
+                        },
+                        {
+                          "const": "evening",
+                          "type": "string"
+                        },
+                        {
+                          "const": "manual",
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "body": {
+                      "type": "string"
+                    },
+                    "read_at": {
+                      "anyOf": [
+                        {
+                          "const": "",
+                          "type": "string"
+                        },
+                        {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      ]
                     },
                     "at": {
                       "format": "date-time",

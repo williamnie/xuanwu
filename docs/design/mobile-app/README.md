@@ -62,6 +62,17 @@ ADR-XW-0099（`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`�
 只用 120ms 淡出，失败后恢复。所有时长、曲线和弹簧/手势参数由 `tokens.json` 的
 `motion` / `swipe` 生成 CSS 与 Dart，静态设计稿 02 的主卡片布局不变，底部提示按实际动作显示。
 
+## 全部：最新未读简报
+
+App 只展示最近一份简报：使用 `XwCard`、`s1` 底和 card 圆角，头部为「早报/晚报/简报 · HH:mm」（手机本地时间）。
+正文复用 `XwMarkdown` 与 body 字阶，默认裁切约四行高度，点「展开全文/收起」切换；展开时由简报卡统一控制全文，
+不再嵌套 Markdown 的长文展开按钮。底部「已读」复用 `XwButton.ghost` 次要按钮，展开开关使用 `tx2`，不以 run 强调。
+点击已读经 App 配对接口确认成功后消失，SSE 同步其它 App；已读简报及旧简报留在 Web 查看，不在 App 收成一行。
+
+与设计稿 01 的差异：简报由无气泡纯文字改为专用卡，卡片语言复用 20-A 的圆角、内边距与次要按钮，
+新增本地展开/已读行为但没有新颜色、字阶、圆角或动效。四行是随系统字体缩放的预览高度，Markdown 标题/段落可占多行。
+夜/晨基线为 `24-brief-{folded,expanded}-{day,night}`。
+
 ## 全部：最近交付摘要
 
 仅在「全部」中将 `subject_ref.type = handoff` 且 `kind = delivered` 的卡片合并为

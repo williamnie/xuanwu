@@ -11,6 +11,21 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('brief page and SSE upsert round-trip with kind and read state', () {
+    final json = fixture('brief_page.json')! as Json;
+    final page = FeedPage.fromJson(json);
+    expect(page.toJson(), json);
+    final brief = page.items.single as BriefItem;
+    expect(brief.label, '早报');
+    expect(brief.briefId, 42);
+    expect(brief.readAt, isEmpty);
+    final event = {'type': 'feed.upsert', 'item': brief.toJson()};
+    expect(StreamEvent.fromJson(event).toJson(), event);
+    final read = {...brief.toJson(), 'read_at': '2026-11-09T09:00:00Z'};
+    expect(BriefItem.fromJson(read).toJson(), read);
+    expect(BriefItem.fromJson({...read, 'kind': 'evening'}).label, '晚报');
+    expect(BriefItem.fromJson({...read, 'kind': 'manual'}).label, '简报');
+  });
   test('push registration and presence round-trip', () {
     final pushTest = fixture('push_test.json')! as Json;
     expect(PushTestResult.fromJson(pushTest).toJson(), pushTest);

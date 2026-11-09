@@ -19,6 +19,7 @@ import { decideAppCard } from "./appDecisions.ts";
 import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
+import { markBriefRead } from "../../pi/briefs/briefs.ts";
 
 export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
@@ -52,6 +53,14 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     return json(page, { headers: { "cache-control": "no-store", "server-timing": timing } });
   });
   router.get("/api/app/events", request => appEvents(runtime, request, updates));
+  router.post("/api/app/briefs/:id/read", request => {
+    requireAutonomyUser(request);
+    const id = Number(decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!));
+    if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "brief id 无效");
+    if (!markBriefRead(active.database, id, active.now?.())) throw new HttpError(404, "brief not found");
+    bus.publish({ type: "app.feed_changed" });
+    return json({ ok: true });
+  });
   router.post("/api/app/cards/:id/decision", async request => {
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);

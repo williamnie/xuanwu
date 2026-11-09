@@ -17,6 +17,9 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.push_health.v1", fixture("push_health.json"))).toEqual([]);
     for (const value of fixture("push_requests.json") as Record<string, unknown>[]) expect(checkAppContract("token" in value ? "app.push_token.v1" : "app.presence.v1", value)).toEqual([]);
     expect(checkAppContract("app.feed_page.v1", fixture("feed_page.json"))).toEqual([]);
+    expect(checkAppContract("app.feed_page.v1", fixture("brief_page.json"))).toEqual([]);
+    const brief = (fixture("brief_page.json") as {items: unknown[]}).items[0];
+    expect(checkAppContract("app.stream_event.v1", {type: "feed.upsert", item: brief})).toEqual([]);
     expect(checkAppContract("app.feed_page.v1", fixture("delivered_group_page.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("approval_card.json"))).toEqual([]);

@@ -215,8 +215,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   for (const { key, card } of unseenAgentSessionCards(db, now)) add(card, { kind: "agent_session", id: key });
   mark("agent_sessions");
   const items: AppFeedItem[] = [...cards.values()].map(card => ({ type: "card", id: card.id, at: card.updated_at, card }));
-  for (const brief of listBriefs(db, 20)) {
-    if (brief.body) items.push({ type: "message", id: `brief:${brief.id}`, role: "xuanwu", text: brief.body, at: brief.created_at });
+  // Only the latest brief belongs in the phone feed. Reading it must not reveal an older unread one.
+  for (const brief of listBriefs(db, 1)) {
+    if (brief.body && !brief.read_at) items.push({ type: "brief", id: `brief:${brief.id}`, brief_id: brief.id,
+      kind: brief.kind, body: brief.body, read_at: brief.read_at, at: brief.created_at });
   }
   for (const message of db.sqlite.query<{ id: string; role: "user" | "xuanwu"; text: string; created_at: string }, []>(
     "select * from app_messages order by created_at desc limit 100"

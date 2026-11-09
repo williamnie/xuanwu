@@ -14,6 +14,7 @@ import 'card_view.dart';
 import 'swipe_card.dart';
 import 'delivered_group.dart';
 import 'agent_session_digest.dart';
+import 'brief_card.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
@@ -171,6 +172,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                         itemCount: visible.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 16),
                         itemBuilder: (context, index) => switch (visible[visible.length - 1 - index]) {
+                          BriefItem() && final brief => BriefCard(
+                            key: ValueKey(brief.id), brief: brief,
+                            reading: state.readingBriefs.contains(brief.briefId),
+                            onRead: () async { try { await controller.markBriefRead(brief); } catch (_) {} },
+                          ),
                           MessageItem() && final m => _MessageView(item: m, onLink: (href) async { try { await controller.undoNote(href); } catch (_) {} }),
                           CardItem(:final card) => deliveryIds.contains(visible[visible.length - 1 - index].id)
                               ? DeliveredGroup(key: const ValueKey('recent-deliveries'), cards: deliveries.map((i) => i.card).toList(), cardBuilder: buildCard)

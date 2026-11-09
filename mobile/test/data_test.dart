@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/data/pairing.dart';
 import 'package:xuanwu_mobile/data/sse.dart';
+import 'package:xuanwu_mobile/data/feed_repository.dart';
 
 void main() {
   group('SSE decoder', () {
@@ -35,6 +36,21 @@ void main() {
           HubConnection(baseUrl: Uri.parse('http://hub.local:3008'), token: 't0k'),
           client: MockClient((request) async => handler(request)),
         );
+
+    test('brief read uses the paired app endpoint and forwards failures', () async {
+      final hub = client((request) {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/app/briefs/42/read');
+        expect(request.headers['Authorization'], 'Bearer t0k');
+        expect(jsonDecode(request.body), {});
+        return http.Response('{"ok":true}', 200);
+      });
+      addTearDown(hub.close);
+      await HubFeedRepository(hub).markBriefRead(42);
+      final missing = client((_) => http.Response('{"message":"brief not found"}', 404));
+      addTearDown(missing.close);
+      await expectLater(HubFeedRepository(missing).markBriefRead(99), throwsA(isA<HubRequestFailed>()));
+    });
 
     test('meta handshake sends bearer token and accepts app.v1', () async {
       late http.Request seen;

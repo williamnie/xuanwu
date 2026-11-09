@@ -34,6 +34,8 @@ class _Repo implements FeedRepository {
   Future<void> followup(AppCard card) async {}
   @override
   Future<void> undoNote(String href) async {}
+  @override
+  Future<void> markBriefRead(int briefId) async {}
 }
 
 Future<(GoRouter, _Repo)> _pump(WidgetTester tester, {String initial = '/'}) async {

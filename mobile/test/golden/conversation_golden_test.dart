@@ -289,6 +289,17 @@ void main() {
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/23-session-digest-expanded-$name.png'));
     }, skip: cjk == null);
+    testWidgets('24 unread brief folded and expanded ($name)', (tester) async {
+      final json = jsonDecode(File('contract/fixtures/brief_page.json').readAsStringSync()) as Json;
+      final item = (json['items'] as List).single as Json;
+      // Stable local wall time across machines with different time zones.
+      item['at'] = DateTime(2026, 11, 9, 8, 30).toUtc().toIso8601String();
+      await _pumpConversation(tester, brightness, DemoFeedRepository(page: FeedPage.fromJson(json)));
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/24-brief-folded-$name.png'));
+      await tester.tap(find.text('展开全文'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/24-brief-expanded-$name.png'));
+    }, skip: cjk == null);
     testWidgets('20 session question card and its waiting queue ($name)', (tester) async {
       final card = jsonDecode(File('contract/fixtures/agent_session_question_card.json').readAsStringSync()) as Json;
       final page = FeedPage.fromJson({'contract': 'app.v1', 'status': {'waiting': 1, 'running': 0},
