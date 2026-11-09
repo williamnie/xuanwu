@@ -28,6 +28,10 @@ extension ThreadCard on AppCard {
   }
 
   bool offers(Decision decision) => secondary.any((action) => action.decision == decision);
+  bool get isReply => primary?.label == '发送' || label.contains('回复');
+
+  /// 正文去掉给机器看的尾巴：「## 来源」段、inbox_chat / external_event 编号。
+  String? get cleanBody => cleanCardText(body);
   // 低风险提案的改稿可能自动执行，review 的 request_changes 会派发返工。
   bool get canReviseDraft =>
       offers(Decision.requestChanges) &&
@@ -68,9 +72,21 @@ extension ThreadCard on AppCard {
     if (label == '发送' || (destination != null && label.startsWith('发到'))) {
       return destination == null ? '去向待核实' : '发到 $destination';
     }
-    if (label.contains('到')) return label;
-    return '$label · ${displaySource ?? fact('项目') ?? shortTitle}';
+    return label;
   }
+}
+
+String? cleanCardText(String? raw) {
+  if (raw == null) return null;
+  final lines = <String>[];
+  for (final line in raw.split('\n')) {
+    final t = line.trim();
+    if (RegExp(r'^#{1,6}\s*(来源|Sources?)\b').hasMatch(t)) break;
+    if (RegExp(r'^[-*]?\s*(external_event|inbox_chat|inbox_decision):\S+$').hasMatch(t)) continue;
+    lines.add(line.replaceAll(RegExp(r'[（(](inbox_chat|external_event|inbox_decision):[^）)]*[）)]'), ''));
+  }
+  final text = lines.join('\n').trim();
+  return text.isEmpty ? null : text;
 }
 
 class ThreadAnswer {
@@ -423,7 +439,7 @@ class ThreadController extends ChangeNotifier {
     n.error = null;
     n.failedDecision = null;
     success = null;
-    status = decision == Decision.approve ? '正在处理：${card.primaryLabel}' : '正在处理';
+    status = decision == Decision.approve && card.isReply ? '正在发送' : '正在处理';
     _changed();
     try {
       await _feed.decide(
@@ -439,18 +455,23 @@ class ThreadController extends ChangeNotifier {
         Decision.approve =>
           card.fact('回执') ??
               (card.isAgentSession ? '已读 · ${card.shortTitle}' : card.primary?.label == '发送'
-                  ? '已提交到${card.destination}'
+                  ? '已提交到 ${card.destination}'
                   : card.isAgentPermission
-                  ? '已仅本次允许'
-                  : '已处理 · ${card.primaryLabel}'),
+                  ? '已仅本次允许 · ${card.shortTitle}'
+                  : '已${card.primary?.label ?? '处理'} · ${card.shortTitle}'),
         Decision.requestChanges =>
-          card.reviewKind != null ? '已打回返工 · ${card.shortTitle}' : '已提交修改要求 · ${card.shortTitle}',
-        Decision.reject => '已拒绝 · ${card.shortTitle}',
-        Decision.snooze => '已稍后提醒 · ${card.shortTitle}',
+          card.reviewKind != null ? '已打回返工 · ${card.shortTitle}' : '已提意见 · ${card.shortTitle}',
+        Decision.reject => switch (reason) {
+          'handled' => '你已处理 · ${card.shortTitle}',
+          'ignore' => '不用${card.isReply ? '回' : '做'} · ${card.shortTitle}',
+          'todo' => '记成待办 · ${card.shortTitle}',
+          _ => '已拒绝 · ${card.shortTitle}',
+        },
+        Decision.snooze => '稍后再提醒 · ${card.shortTitle}',
         _ => '已处理 · ${card.shortTitle}',
       };
-      success = title;
-      status = title;
+      success = decision == Decision.approve && card.primary?.label == '发送' ? '已提交' : '好了';
+      status = null;
       _changed();
       await Future<void>.delayed(const Duration(milliseconds: 300));
       if (_disposed) return;
@@ -459,7 +480,16 @@ class ThreadController extends ChangeNotifier {
       await Future<void>.delayed(XwMotion.swipeFade);
       if (_disposed) return;
       receipts.add(
-        ThreadReceipt(title, decision == Decision.approve ? card.body : null, [...n.answers], time: now()),
+        ThreadReceipt(
+          title,
+          decision == Decision.approve && card.isReply
+              ? card.cleanBody
+              : decision == Decision.requestChanges
+              ? instruction
+              : null,
+          [...n.answers],
+          time: now(),
+        ),
       );
       n.pendingInstruction = null;
       _completed[card.id] = card.updatedAt;
@@ -545,9 +575,9 @@ class ThreadController extends ChangeNotifier {
     final card = current;
     final target = card == null || !referenced
         ? InputTarget.global
-        : editing
-        ? InputTarget.revision
-        : InputTarget.question;
+        : !editing && RegExp(r'为什么|为啥|为何|依据|凭什么').hasMatch(text)
+        ? InputTarget.question
+        : InputTarget.revision;
     final entry = QueuedSpeech(text, target, card);
     if (!online) {
       queued.add(entry);
@@ -559,10 +589,16 @@ class ThreadController extends ChangeNotifier {
 
   Future<void> _speak(QueuedSpeech entry) async {
     final card = entry.card;
-    if (entry.target == InputTarget.global || card == null) {
+    final aboutCard = card != null &&
+        entry.target == InputTarget.revision &&
+        !card.canReviseDraft &&
+        !card.offers(Decision.requestChanges);
+    if (entry.target == InputTarget.global || card == null || aboutCard) {
       generalError = null;
+      // 这张卡收不了意见（例如风险确认），话仍交给玄武，但带上是哪件事，免得变成没头没尾的闲聊。
+      final text = aboutCard ? '关于「${card.shortTitle}」：${entry.text}' : entry.text;
       try {
-        await _feed.say(entry.text).timeout(const Duration(seconds: 30));
+        await _feed.say(text).timeout(const Duration(seconds: 30));
       } catch (error) {
         generalError = '发言未获确认，请先查看对话。';
         _changed();
@@ -579,9 +615,6 @@ class ThreadController extends ChangeNotifier {
       n.failedDecision = null;
       n.error = null;
       editing = false;
-      _changed();
-    } else if (RegExp(r'为什么|为啥|[？?]|吗$').hasMatch(entry.text)) {
-      n.ambiguous = entry.text;
       _changed();
     } else {
       await revise(card, entry.text);

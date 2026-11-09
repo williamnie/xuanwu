@@ -178,7 +178,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         Expanded(
           child: Text(
             status,
-            maxLines: 2,
+            maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: xwText(XwText.cap, color: p.tx2),
           ),
@@ -292,7 +292,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                             model.editing
                                 ? (card.canReviseDraft
                                       ? '正在改：${card.label.contains('审查') ? '评论' : '回复'} → ${card.destination ?? card.shortTitle}'
-                                      : '拟修改意见')
+                                      : '你的意见 → ${card.shortTitle}')
                                 : '↳ 说的是：${card.shortTitle}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -316,9 +316,13 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       hint: !model.online
                           ? '连上电脑后交给玄武'
                           : model.editing
-                          ? '哪里要改？'
+                          ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
                           : model.referenced && card != null
-                          ? '问这件事'
+                          ? (card.canReviseDraft
+                                ? '说一句怎么改，或问为什么'
+                                : card.offers(Decision.requestChanges)
+                                ? '有意见直接说'
+                                : '问这件事')
                           : '对玄武说点什么',
                       focusNode: _focus,
                       enabled: !model.locked,

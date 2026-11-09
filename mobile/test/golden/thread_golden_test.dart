@@ -96,7 +96,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('发到 Mobile QA · 支付值班群'), findsOneWidget);
       expect(find.text('拟回复 → Mobile QA · 支付值班群'), findsOneWidget);
-      for (final reason in ['我已处理', '不回 · 闲聊或分错了', '记成待办', '稍后']) {
+      for (final reason in ['我已处理', '不用回 · 闲聊或分错了', '记成待办', '稍后']) {
         expect(find.text(reason).hitTestable(), findsOneWidget);
       }
       await expectLater(

@@ -50,8 +50,7 @@ class _ThreadDockState extends State<ThreadDock> {
     final revisionPending = model.unresolvedRevisions.containsKey(card.id);
     final frozen = busy || unknown != null || revisionPending;
     final stagedChange = !card.canReviseDraft && card.offers(Decision.requestChanges);
-    final changeLabel = card.reviewKind != null ? '打回返工' : '提交修改';
-    final changeTarget = card.runRef?.agent ?? card.source ?? card.fact('项目') ?? card.shortTitle;
+    final changeLabel = card.reviewKind != null ? '按意见打回返工' : '把意见交给玄武';
     final readOnly = card.primary?.label == '发送' && card.destination == null;
     final choice = n.choice ?? card.defaultChoice;
     final canAct = model.canAct && !frozen && !readOnly && ((card.choices ?? []).isEmpty || choice != null);
@@ -71,7 +70,7 @@ class _ThreadDockState extends State<ThreadDock> {
         ),
       );
     }
-    final draft = card.body;
+    final draft = card.cleanBody;
     final previous = n.undoConsumed ? null : n.undoBody ?? card.previousBody;
     final destination = card.destination;
     final canEdit = card.offers(Decision.requestChanges);
@@ -87,12 +86,12 @@ class _ThreadDockState extends State<ThreadDock> {
       final retryLabel = switch (n.failedDecision) {
         Decision.reject => '拒绝 · ${card.shortTitle}',
         Decision.snooze => '稍后提醒',
-        Decision.requestChanges => '$changeLabel · $changeTarget',
+        Decision.requestChanges => changeLabel,
         _ => card.primaryLabel,
       };
       actionLabel = '重试 · $retryLabel';
     } else if (stagedChange && (model.editing || n.pendingInstruction != null)) {
-      actionLabel = '$changeLabel · $changeTarget';
+      actionLabel = changeLabel;
     } else {
       actionLabel = card.primaryLabel;
     }
@@ -139,7 +138,7 @@ class _ThreadDockState extends State<ThreadDock> {
               label: model.editing
                   ? '改好了'
                   : stagedChange
-                  ? '写修改意见'
+                  ? '提意见'
                   : '改一下',
               onPressed: frozen || !model.online
                   ? null
@@ -169,7 +168,11 @@ class _ThreadDockState extends State<ThreadDock> {
           } else if (card.isAgentPermission) {
             secondary.add(chip(action.label, () => model.act(card, Decision.reject)));
           } else {
-            for (final reason in const {'handled': '我已处理', 'ignore': '不回 · 闲聊或分错了', 'todo': '记成待办'}.entries) {
+            for (final reason in {
+              'handled': '我已处理',
+              'ignore': card.isReply ? '不用回 · 闲聊或分错了' : '不用做 · 分错了',
+              'todo': '记成待办',
+            }.entries) {
               secondary.add(chip(reason.value, () => model.act(card, Decision.reject, reason: reason.key)));
             }
           }
@@ -375,12 +378,23 @@ class _ThreadDockState extends State<ThreadDock> {
                       if (n.revisionError case final message?)
                         Text(message, style: xwText(XwText.sub, color: p.bad)),
                       if (stagedChange && (model.editing || n.pendingInstruction != null)) ...[
-                        Text(
-                          card.reviewKind != null ? '提交后将让 agent 按意见返工。' : '提交后电脑可能按已有授权直接执行修改后的提案。',
-                          style: xwText(XwText.sub, color: p.wait),
-                        ),
-                        if (n.pendingInstruction case final text?) Text('待提交意见：$text'),
-                        link('取消修改', frozen ? null : () => model.clearInstruction(card)),
+                        if (n.pendingInstruction case final text?)
+                          Container(
+                            margin: const EdgeInsets.only(top: 8),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: p.s2,
+                              borderRadius: BorderRadius.circular(XwRadius.inner),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Text('你的意见 · 还没交出去', style: xwText(XwText.cap, color: p.tx2)),
+                                Text(text, style: xwText(XwText.body, color: p.tx)),
+                              ],
+                            ),
+                          ),
+                        link('不提了', frozen ? null : () => model.clearInstruction(card)),
                       ],
                       if (n.later)
                         Wrap(
@@ -400,7 +414,6 @@ class _ThreadDockState extends State<ThreadDock> {
                           if (!model.referenced) link('引用这件事', model.toggleReference),
                           if (!n.why)
                             link('为什么现在叫你', frozen || !model.online ? null : () => model.ask(card, '为什么现在？')),
-                          link('调整顺序', frozen ? null : () => model.toggleLater(card)),
                           if (card.runRef case final run?)
                             link(
                               '看运行详情',

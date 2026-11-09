@@ -49,7 +49,7 @@ void main() {
     expect(card(reply: true).primaryLabel, '去向待核实');
   });
   for (final review in [true, false]) {
-    final verb = review ? '打回返工' : '提交修改';
+    final verb = review ? '按意见打回返工' : '把意见交给玄武';
     testWidgets('$verb 需要明确主按钮，输入箭头只留下意见', (tester) async {
       tester.view
         ..devicePixelRatio = 1
@@ -63,16 +63,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('写修改意见'));
+      await tester.tap(find.text('提意见'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '补一个超时用例');
       await tester.pump();
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(repo.requests, isEmpty);
-      expect(find.textContaining('待提交意见'), findsOneWidget);
+      expect(find.textContaining('还没交出去'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
-      await tester.tap(find.text('$verb · 同步服务'));
+      await tester.tap(find.text(verb));
       await tester.pump();
       expect(repo.requests.single.decision, Decision.requestChanges);
       expect(repo.requests.single.instruction, '补一个超时用例');

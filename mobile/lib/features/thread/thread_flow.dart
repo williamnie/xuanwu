@@ -286,6 +286,16 @@ class _Bubble extends StatelessWidget {
   }
 }
 
+/// 流里一行的标题：去掉 Markdown 标题符号；IDE 自动附带的上下文头不当标题。
+String streamTitle(AppCard card) {
+  var t = card.headline.replaceFirst(RegExp(r'^#+\s*'), '').trim();
+  if (RegExp(r'^(Files mentioned by the user|Context from my IDE|<environment_context>)', caseSensitive: false).hasMatch(t) ||
+      t.isEmpty) {
+    t = card.isAgentSession ? '${card.sessionProject ?? '桌面'}会话' : card.label;
+  }
+  return t;
+}
+
 class _WorkRow extends StatelessWidget {
   const _WorkRow({
     required this.card,
@@ -306,7 +316,11 @@ class _WorkRow extends StatelessWidget {
     final subtitle = running
         ? [
             if (run != null) run.agent,
-            progress?.stage ?? card.label,
+            switch (progress?.stage ?? card.label) {
+              'running' => '在跑',
+              'queued' => '排队中',
+              final other => other,
+            },
           ].join(' · ')
         : card.isAgentSession
             ? [if (card.sessionProject case final project? when project.isNotEmpty) project,
@@ -315,7 +329,7 @@ class _WorkRow extends StatelessWidget {
     return XwCard(
       padding: const EdgeInsets.symmetric(
         horizontal: XwSpace.cardPad,
-        vertical: XwSpace.gap,
+        vertical: XwSpace.gap / 2,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -329,7 +343,7 @@ class _WorkRow extends StatelessWidget {
                 children: [
                   if (running)
                     SizedBox.square(
-                      dimension: XwSize.touch - XwSpace.gap / 2,
+                      dimension: XwText.h + 4,
                       child: ExcludeSemantics(
                         excluding: progress?.fraction == null,
                         child: CircularProgressIndicator(
@@ -355,14 +369,17 @@ class _WorkRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          card.headline,
-                          style: xwText(
-                            XwText.body,
-                            color: p.tx,
-                            weight: FontWeight.w700,
-                          ),
+                          streamTitle(card),
+                          maxLines: expanded ? 3 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
                         ),
-                        Text(subtitle, style: xwText(XwText.sub, color: p.tx2)),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: xwText(XwText.cap, color: p.tx3),
+                        ),
                       ],
                     ),
                   ),
@@ -372,7 +389,7 @@ class _WorkRow extends StatelessWidget {
             ),
           ),
           if (expanded) ...[
-            if (card.body case final body? when body.isNotEmpty) XwMarkdown(data: body),
+            if (card.cleanBody case final body? when body.isNotEmpty) XwMarkdown(data: body),
             for (final e in card.evidence ?? const <Evidence>[])
               Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
             for (final f in card.facts ?? const <Fact>[])
@@ -436,16 +453,22 @@ class _ReceiptRow extends StatelessWidget {
                   ),
                   Text(
                     receipt.title,
-                    style: xwText(
-                      XwText.body,
-                      color: p.tx,
-                      weight: FontWeight.w600,
-                    ),
+                    maxLines: expanded ? null : 1,
+                    overflow: expanded ? null : TextOverflow.ellipsis,
+                    style: xwText(XwText.sub, color: p.tx2),
                   ),
                 ],
               ),
               if (receipt.body case final body?)
-                Text('“$body”', style: xwText(XwText.sub, color: p.tx3)),
+                GestureDetector(
+                  onTap: toggle,
+                  child: Text(
+                    '“$body”',
+                    maxLines: expanded ? null : 2,
+                    overflow: expanded ? null : TextOverflow.ellipsis,
+                    style: xwText(XwText.sub, color: p.tx3),
+                  ),
+                ),
               if (receipt.answers.isNotEmpty)
                 Semantics(
                   expanded: expanded,
