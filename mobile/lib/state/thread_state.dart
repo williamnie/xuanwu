@@ -178,7 +178,9 @@ class ThreadController extends ChangeNotifier {
   List<AppCard> get cards {
     final live = {
       for (final item in feed.items.reversed.whereType<CardItem>())
+        // 桌面会话「在问你」不占置顶大卡，在动态里作为一行显示（见 [questions]）。
         if (item.card.kind == CardKind.decide &&
+            !item.card.isAgentSession &&
             _completed[item.card.id] != item.card.updatedAt &&
             !_wakeAt.containsKey(item.card.id))
           item.card.id: item.card,
@@ -194,6 +196,14 @@ class ThreadController extends ChangeNotifier {
     ];
   }
 
+  /// 桌面 claude / codex 会话停下来问你的事：计入「等你」，但只占动态里的一行。
+  List<CardItem> get questions => [
+    for (final item in feed.items.whereType<CardItem>())
+      if (item.card.kind == CardKind.decide && item.card.isAgentSession && !locallyHidden(item)) item,
+  ];
+
+  int get waiting => cards.length + questions.length;
+
   AppCard? get current => cards.where((c) => c.id == selected).firstOrNull;
   // 撤销窗口内只改变本机视图；过期后再按原版本提交，不需要跨设备“反向已读”。
   final _pendingHides = <String, FeedItem>{};
@@ -204,10 +214,10 @@ class ThreadController extends ChangeNotifier {
 
   bool mayDismiss(FeedItem item) => switch (item) {
     BriefItem() => true,
-    CardItem(:final card) =>
-      card.kind == CardKind.delivered &&
-          !card.needsYou &&
-          (card.canHideDelivery || card.isAgentSession && card.sessionSeenAction != null),
+    // 会话卡（含在问你）只是告知，「先不看」即收起；交付卡需可隐藏且不等你验收。
+    CardItem(:final card) => card.isAgentSession
+        ? card.sessionSeenAction != null
+        : card.kind == CardKind.delivered && !card.needsYou && card.canHideDelivery,
     _ => false,
   };
 

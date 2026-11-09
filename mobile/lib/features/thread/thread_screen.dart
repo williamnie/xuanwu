@@ -86,6 +86,13 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 subtitle: card.isAgentSession ? card.label : card.displaySource ?? card.label,
                 leading: Text('${index + 1}', style: xwText(XwText.sub, color: context.xw.wait)),
               ),
+            for (final item in model.questions)
+              ThreadRow(
+                item.card.headline,
+                () => Navigator.pop(sheet, (id: item.card.id, run: true)),
+                subtitle: [item.card.label, ?item.card.sessionProject].join(' · '),
+                leading: Icon(Icons.help_outline_rounded, color: context.xw.wait),
+              ),
             for (final pending in model.unknown.entries.where((e) => !model.cards.any((c) => c.id == e.key)))
               ThreadRow(
                 '上次决定 · ${pending.key}',
@@ -154,7 +161,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       if (!mounted || widget.initialCardId != id) return;
       final item = model.feed.items.whereType<CardItem>().where((i) => i.card.id == id).firstOrNull;
       setState(() => _pane = ThreadPane.feed);
-      if (item?.card.kind == CardKind.decide) {
+      if (item?.card.kind == CardKind.decide && item?.card.isAgentSession != true) {
         model.focusDecision(id);
       } else if (item != null) {
         _showFlowCard(model, id);
@@ -215,7 +222,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .43),
           child: ThreadAction(
-            '${model.cards.length} 件等你 · $running 个在跑',
+            '${model.waiting} 件等你 · $running 个在跑',
             model.locked ? null : () => _directory(model),
             pill: true,
           ),
@@ -334,7 +341,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
 
   Widget _tabBar(ThreadController model) {
     final p = context.xw;
-    final waiting = model.cards.length;
+    final waiting = model.waiting;
     final reply = _latestReply(model);
     final unread = _pane != ThreadPane.chat && reply != null && reply != _seenReply;
     Widget tab(ThreadPane pane, IconData icon, String label, Widget? badge) {

@@ -60,3 +60,11 @@ test("headline skips injected envelopes as a whole and falls back through recent
   for (const prompt of ["我想了解 [ocs wake] 的含义", "Cross-session 的界面设计", "修复英文 prompt", "普通中文问题"]) expect(isInjectedAgentPrompt(prompt)).toBe(false);
   expect(agentSessionHeadline(["[ocs wake] tool", "[来自 Claude]"], "[Cross-session message]", "claude", "")).toBe("claude 跑完了");
 });
+
+test("reply headline: the question when asking, otherwise the first conclusion line", async () => {
+  const { agentReplyHeadline } = await import("./agentSessionSummary.ts");
+  expect(agentReplyHeadline("## 结果\n\n已提交并推送。测试全过。")).toBe("已提交并推送");
+  expect(agentReplyHeadline("过程：\n改好了首页错位。\n\n要不要我再补测试？")).toBe("要不要我再补测试？");
+  expect(agentReplyHeadline("```\ncode\n```\n修好了，文件在 /home/x/secret/a.ts 里")).toBe("修好了，文件在 [redacted-path] 里");
+  expect(agentReplyHeadline("好")).toBe("");
+});

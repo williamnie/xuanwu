@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
@@ -8,6 +9,8 @@ import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_flow.dart';
 import 'package:xuanwu_mobile/state/feed_state.dart';
 import 'package:xuanwu_mobile/state/thread_state.dart';
+
+import 'fixtures/agent_session_digest_page.dart';
 
 Future<void> _show(
   WidgetTester tester,
@@ -110,5 +113,67 @@ void main() {
     final model = _model([])..queued.add(QueuedSpeech('记下这件事', InputTarget.global, null));
     await _show(tester, model, ThreadPane.chat);
     expect(find.text('等待连接 · 对玄武说'), findsOneWidget);
+  });
+
+  testWidgets('会话在问你是动态最前的一行，可直接先不看；同项目跑完的会话合成一组', (tester) async {
+    final page = agentSessionDigestPage();
+    final newer = page.items.whereType<CardItem>().firstWhere((i) => i.card.id == 'session-newer');
+    final oldest = CardItem(
+      id: 'session-oldest',
+      at: '2026-11-06T09:01:00Z',
+      card: AppCard.fromJson({
+        ...newer.card.toJson(),
+        'id': 'session-oldest',
+        'subject_ref': {'type': 'agent_session', 'id': 'claude:oldest'},
+        'headline': '早一点的 xuanwu 会话',
+        'updated_at': '2026-11-06T09:01:00Z',
+      }),
+    );
+    final model = _model([...page.items, oldest]);
+    expect(model.cards, isEmpty, reason: '会话提问不占置顶大卡');
+    expect(model.waiting, 1);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    addTearDown(model.dispose);
+    final open = ValueNotifier<Set<String>>({});
+    addTearDown(open.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp.router(
+          theme: buildXwTheme(Brightness.dark),
+          routerConfig: GoRouter(routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([open, model]),
+                  builder: (_, _) => ThreadFlow(
+                    model: model,
+                    pane: ThreadPane.feed,
+                    expanded: open.value,
+                    onToggle: (id) => open.value = {...open.value}..toggle(id),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final question = tester.getRect(find.text('检查手机推送为什么一直没响'));
+    expect(question.top, lessThan(tester.getRect(find.text('把首页卡片间距对齐设计令牌')).top));
+    expect(find.text('回复'), findsOneWidget);
+    expect(find.text('早一点的 xuanwu 会话'), findsNothing);
+    await tester.tap(find.textContaining('还有 1 个 xuanwu 会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('早一点的 xuanwu 会话'), findsOneWidget);
+    await tester.tap(find.text('先不看'));
+    await tester.pumpAndSettle();
+    expect(find.text('检查手机推送为什么一直没响'), findsNothing);
+    expect(model.waiting, 0);
+    model.undoDismissals();
   });
 }

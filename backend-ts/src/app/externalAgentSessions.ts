@@ -11,7 +11,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppAgentSession, AppCard } from "./appContract.ts";
-import { agentSessionHeadline, isInjectedAgentPrompt, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { agentSessionHeadline, isInjectedAgentPrompt, agentSessionProject, summarizeAgentReply, agentReplyAsksUser, agentReplyHeadline } from "./agentSessionSummary.ts";
 
 /** A finished turn becomes a card only after nobody answered it on the desktop for this long. */
 export const UNSEEN_AFTER_MS = 2 * 60_000;
@@ -109,12 +109,15 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     ).get(row.id);
     const reply = turn?.assistant_text ?? "";
     const name = project(row.cwd);
-    const body = summarizeAgentReply(reply);
     const question = agentReplyAsksUser(reply);
+    const headline = agentReplyHeadline(reply) || agentSessionPromptTitle(db, row.id);
+    // 问句就是标题时不再重复一遍正文。
+    const summary = summarizeAgentReply(reply);
+    const body = summary === headline ? "" : summary;
     const card: AppCard = {
       schema: "app.card.v1", id: agentSessionCardId(row.id), kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", label: `${row.agent} · ${question ? "在问你" : "跑完了"}`,
       subject_ref: { type: "agent_session", id: row.id },
-      headline: agentSessionHeadline(db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(row.id).map(turn => turn.user_text), row.title, row.agent, name),
+      headline,
       ...(body ? { body } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
       risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
@@ -123,6 +126,14 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     };
     return { key: row.id, card };
   });
+}
+
+/** 推送只能用这个：用户 prompt 首行（脱敏、约 40 字），不含回复正文。 */
+export function agentSessionPromptTitle(db: RunnerDatabase, key: string): string {
+  const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
+  if (!row) return "";
+  const prompts = db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(key);
+  return agentSessionHeadline(prompts.map(turn => turn.user_text), row.title, row.agent, project(row.cwd));
 }
 
 export function markAgentSessionSeen(db: RunnerDatabase, key: string, now = new Date()): void {

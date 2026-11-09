@@ -57,7 +57,7 @@ test("finished turn shows a card only when unanswered for two minutes; phone rea
   const [card] = await sessionCards();
   expect(card).toBeDefined();
   expect(checkAppContract("app.card.v1", card)).toEqual([]);
-  expect(card!).toMatchObject({ id: "agent_session:codex:sess-1", kind: "delivered", tone: "done", label: "codex · 跑完了", headline: "再补个测试",
+  expect(card!).toMatchObject({ id: "agent_session:codex:sess-1", kind: "delivered", tone: "done", label: "codex · 跑完了", headline: "测试补好了",
     body: "全部通过", source: "xuanwu · feat/mobile-app · xiaobei-linux", primary_navigation: { action: "open_session" }, secondary: [{label:"先不看",decision:"approve"}], resume_command:"codex resume sess-1" });
   expect((await feed()).status.waiting).toBe(0);
 
@@ -76,6 +76,20 @@ test("finished turn shows a card only when unanswered for two minutes; phone rea
   f.db.sqlite.run("update external_agent_sessions set seen_at=?", [ago(7 * 60_000)]); // dismissed a while ago
   await post([report("prompt", ago(6 * 60_000), "继续"), report("stop", ago(5 * 60_000), "完成"), report("end", ago(4 * 60_000))]);
   expect((await sessionCards())[0]?.headline).toBe("继续");
+});
+
+test("card headline is the reply's result; answering on the desktop removes the card", async () => {
+  const f = await setup();
+  const hook = createDeviceToken(f.db, "hook", "agent_report");
+  const post = (body: unknown) => f.call("/api/agent-sessions/report", { method: "POST", headers: { authorization: `Bearer ${hook.token}` }, json: body });
+  const cards = async () => ((await f.call("/api/app/feed")).body as AppFeedPage).items.flatMap(item => item.type === "card" && item.card.subject_ref.type === "agent_session" ? [item.card] : []);
+  await post([report("prompt", ago(10 * 60_000), "Overview"), report("stop", ago(9 * 60_000), "## 结果\n\n已提交并推送 movo-mobile，1,446 项测试通过。未做真机验收。\n\n要不要我接着做真机验收？")]);
+  expect((await cards())[0]).toMatchObject({ kind: "decide", headline: "要不要我接着做真机验收？" });
+  await post(report("stop", ago(8 * 60_000), "结果：\n已提交并推送 movo-mobile，1,446 项测试通过。未做真机验收。"));
+  expect((await cards())[0]).toMatchObject({ kind: "delivered", headline: "已提交并推送 movo-mobile，1,446 项测试通过" });
+  // 用户在电脑上接着说了：这一轮已经有人回，不再出卡。
+  await post(report("prompt", ago(7 * 60_000), "好，继续"));
+  expect(await cards()).toHaveLength(0);
 });
 
 test("secrets are redacted, long replies clipped, only the last 20 turns kept", async () => {
@@ -99,7 +113,8 @@ test("a direct final question enters waiting, preserves revision, and can be dis
   ]});
   const page=(await f.call("/api/app/feed")).body as AppFeedPage;
   const card=page.items.flatMap(item=>item.type==="card"&&item.card.subject_ref.type==="agent_session"?[item.card]:[])[0]!;
-  expect(card).toMatchObject({kind:"decide",tone:"wait",label:"codex · 在问你",headline:"检查手机推送",body:"需要我先加一条测试推送吗？",updated_at:finished});
+  expect(card).toMatchObject({kind:"decide",tone:"wait",label:"codex · 在问你",headline:"需要我先加一条测试推送吗？",updated_at:finished});
+  expect(card.body).toBeUndefined();
   expect(page.status.waiting).toBe(1);
   expect((await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`,{method:"POST",headers:{authorization:`Bearer ${phone.token}`},json:{decision:"open_session",expected_updated_at:card.updated_at}})).status).toBe(400);
   expect((await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`,{method:"POST",headers:{authorization:`Bearer ${phone.token}`},json:{decision:"approve",expected_updated_at:card.updated_at}})).status).toBe(200);

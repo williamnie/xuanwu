@@ -16,6 +16,15 @@ import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 
+/** 交付记录的摘要写给审计看；手机上只留验收说明本身。 */
+export function deliveryBody(summary: string): string {
+  return summary
+    .replace(/本凭证关联执行事实[^。\n]*。\s*/g, "")
+    .replace(/PI 已接受任务「[^」\n]*」。\s*/g, "")
+    .replace(/(^|\n)\s*验收说明[:：]\s*/g, "$1")
+    .trim();
+}
+
 export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -191,7 +200,9 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (cards.has(id)) continue;
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: "已交付",
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || "任务已交付",
-      body: str(item.summary), risk: "low", secondary: [], hide_delivery_revision: Number(item.revision), updated_at: str(item.updated_at),
+      body: deliveryBody(str(item.summary)) || undefined, source: str(item.project_id) || undefined,
+      facts: Number(item.risk_count) > 0 ? [{ label: "待核对", value: `${Number(item.risk_count)} 条风险，到电脑上看交付记录` }] : undefined,
+      risk: "low", secondary: [], hide_delivery_revision: Number(item.revision), updated_at: str(item.updated_at),
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
   }

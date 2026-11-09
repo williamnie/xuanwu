@@ -59,29 +59,57 @@ List<_FlowRow> _chatRows(ThreadController model) {
   return rows.reversed.toList();
 }
 
-/// 动态：在跑的在前，其余按新到旧；今天不加分隔，更早的按天加「昨天」「11月7日」。
+/// 同一项目连续跑完的会话合成一组：只露最新一条，其余收在里面。
+class SessionGroup {
+  SessionGroup(this.project, this.latest, this.older);
+  final String project;
+  final CardItem latest;
+  final List<CardItem> older;
+}
+
+bool _question(Object o) => o is CardItem && o.card.kind == CardKind.decide && o.card.isAgentSession;
+bool _running(Object o) => o is CardItem && o.card.kind == CardKind.running;
+
+/// 动态：会话在问你的在最前，其次在跑，其余按新到旧；今天不加分隔，更早的按天加「昨天」「11月7日」。
 List<_FlowRow> _feedRows(ThreadController model) {
-  bool running(Object o) => o is CardItem && o.card.kind == CardKind.running;
+  int lane(Object o) => _question(o) ? 2 : _running(o) ? 1 : 0;
   final entries = <(Object, DateTime)>[
     for (final item in model.feed.items)
       if (item is! MessageItem &&
-          !(item is CardItem && item.card.kind == CardKind.decide) &&
+          !(item is CardItem && item.card.kind == CardKind.decide && !item.card.isAgentSession) &&
           !model.locallyHidden(item))
         (item, item.atTime.toLocal()),
     for (final r in model.receipts) (r, r.at.toLocal()),
   ];
   entries.sort((a, b) {
-    final lane = (running(b.$1) ? 1 : 0) - (running(a.$1) ? 1 : 0);
-    return lane != 0 ? lane : b.$2.compareTo(a.$2);
+    final order = lane(b.$1) - lane(a.$1);
+    return order != 0 ? order : b.$2.compareTo(a.$2);
   });
+  // 新到旧遍历：每个项目第一次出现的跑完会话当组头，后面同项目的并进去。
+  final groups = <String, SessionGroup>{};
+  final grouped = <(Object, DateTime)>[];
+  for (final entry in entries) {
+    final item = entry.$1;
+    final project = item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered
+        ? item.card.sessionProject
+        : null;
+    if (project == null || project.isEmpty) {
+      grouped.add(entry);
+    } else if (groups[project] case final group?) {
+      group.older.add(item as CardItem);
+    } else {
+      final group = groups[project] = SessionGroup(project, item as CardItem, []);
+      grouped.add((group, entry.$2));
+    }
+  }
   final now = model.now();
   DateTime day = now;
   return [
-    for (final (item, at) in entries)
-      if (!running(item) && !DateUtils.isSameDay(at, day))
-        (item: item, when: _dayLabel(day = at, now))
-      else
-        (item: item, when: null),
+    for (final (item, at) in grouped)
+      (
+        item: item is SessionGroup && item.older.isEmpty ? item.latest : item,
+        when: lane(item) == 0 && !DateUtils.isSameDay(at, day) ? _dayLabel(day = at, now) : null,
+      ),
   ];
 }
 
@@ -212,12 +240,15 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                     ThreadAction(link.label, () => _run(() => ref.read(feedControllerProvider.notifier).undoNote(link.href))),
                 ],
               ),
-      CardItem(:final card) => _WorkRow(
-        card: card,
-        expanded: widget.expanded.contains(card.id),
-        now: model.now(),
-        onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
-        onToggle: () => widget.onToggle?.call(card.id),
+      CardItem() => _work(item),
+      SessionGroup() => _work(
+        item.latest,
+        footer: _GroupFooter(
+          group: item,
+          expanded: widget.expanded.contains('group:${item.project}'),
+          now: model.now(),
+          toggle: () => widget.onToggle?.call('group:${item.project}'),
+        ),
       ),
       ThreadReceipt() => _ReceiptRow(
         receipt: item,
@@ -237,7 +268,11 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       _ => throw StateError('Unknown thread entry: ${item.runtimeType}'),
     };
     return Padding(
-      key: item is FeedItem ? ValueKey(item.id) : ObjectKey(item),
+      key: item is FeedItem
+          ? ValueKey(item.id)
+          : item is SessionGroup
+          ? ValueKey('group:${item.project}')
+          : ObjectKey(item),
       padding: const EdgeInsets.symmetric(vertical: XwSpace.gap / 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -265,6 +300,20 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
           else child,
         ],
       ),
+    );
+  }
+
+  Widget _work(CardItem item, {Widget? footer}) {
+    final model = widget.model;
+    final card = item.card;
+    return _WorkRow(
+      card: card,
+      expanded: widget.expanded.contains(card.id),
+      now: model.now(),
+      onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
+      onToggle: () => widget.onToggle?.call(card.id),
+      onDismiss: model.mayDismiss(item) && model.online && !model.locked ? () => model.dismiss(item) : null,
+      footer: footer,
     );
   }
 
@@ -335,12 +384,16 @@ class _WorkRow extends StatelessWidget {
     required this.card,
     required this.expanded, required this.now, required this.onFollowup,
     required this.onToggle,
+    this.onDismiss,
+    this.footer,
   });
   final AppCard card;
   final DateTime now;
   final VoidCallback onFollowup;
   final bool expanded;
   final VoidCallback onToggle;
+  final VoidCallback? onDismiss;
+  final Widget? footer;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -359,7 +412,10 @@ class _WorkRow extends StatelessWidget {
         : card.isAgentSession
             ? [if (card.sessionProject case final project? when project.isNotEmpty) project,
                sessionRelativeTime(card.updatedAtTime, now)].join(' · ')
+            : card.kind == CardKind.delivered
+            ? [card.label, ?card.displaySource, sessionRelativeTime(card.updatedAtTime, now)].join(' · ')
             : card.displaySource ?? card.label;
+    final question = card.isAgentSession && card.kind == CardKind.decide;
     return XwCard(
       padding: const EdgeInsets.symmetric(
         horizontal: XwSpace.cardPad,
@@ -392,10 +448,12 @@ class _WorkRow extends StatelessWidget {
                     )
                   else
                     Icon(
-                      card.isAgentSession
+                      question
+                          ? Icons.help_outline_rounded
+                          : card.isAgentSession
                           ? Icons.forum_outlined
                           : Icons.task_alt_rounded,
-                      color: card.isAgentSession ? p.run : p.tx2,
+                      color: question ? p.wait : card.isAgentSession ? p.run : p.tx2,
                     ),
                   const SizedBox(width: XwSpace.gap),
                   Expanded(
@@ -404,7 +462,7 @@ class _WorkRow extends StatelessWidget {
                       children: [
                         Text(
                           streamTitle(card),
-                          maxLines: expanded ? 3 : 1,
+                          maxLines: expanded ? 3 : question ? 2 : 1,
                           overflow: TextOverflow.ellipsis,
                           style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
                         ),
@@ -428,7 +486,14 @@ class _WorkRow extends StatelessWidget {
               Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
             for (final f in card.facts ?? const <Fact>[])
               Text('${f.label} · ${f.value}', style: xwText(XwText.sub, color: p.tx2)),
-            if (card.followupAvailable == true) ThreadAction('拟合并部署计划', onFollowup),
+            if (card.followupAvailable == true)
+              Padding(
+                padding: const EdgeInsets.only(top: XwSpace.gap),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: XwButton(label: '拟一个合并部署计划', expand: false, onPressed: onFollowup),
+                ),
+              ),
             const SizedBox(height: XwSpace.gap),
             for (final step
                 in (progress?.steps ?? const <ProgressStep>[]).reversed
@@ -450,6 +515,19 @@ class _WorkRow extends StatelessWidget {
                 ),
               ),
           ],
+          if (question)
+            Row(
+              children: [
+                XwLink(
+                  run: true,
+                  label: '回复',
+                  onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'),
+                ),
+                const SizedBox(width: XwSpace.gap),
+                ThreadAction('先不看', onDismiss),
+              ],
+            ),
+          ?footer,
         ],
       ),
     );
@@ -522,6 +600,55 @@ class _ReceiptRow extends StatelessWidget {
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _GroupFooter extends StatelessWidget {
+  const _GroupFooter({required this.group, required this.expanded, required this.now, required this.toggle});
+  final SessionGroup group;
+  final bool expanded;
+  final DateTime now;
+  final VoidCallback toggle;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Semantics(
+            expanded: expanded,
+            child: ThreadAction(
+              '还有 ${group.older.length} 个 ${group.project} 会话 ${expanded ? '⌃' : '›'}',
+              toggle,
+            ),
+          ),
+        ),
+        if (expanded)
+          for (final item in group.older)
+            InkWell(
+              onTap: () => context.push('/session/${Uri.encodeComponent(item.card.subject.id)}'),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: XwSize.touch),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        streamTitle(item.card),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: xwText(XwText.sub, color: p.tx2),
+                      ),
+                    ),
+                    const SizedBox(width: XwSpace.gap),
+                    Text(sessionRelativeTime(item.card.updatedAtTime, now), style: xwText(XwText.cap, color: p.tx3)),
+                  ],
+                ),
+              ),
+            ),
       ],
     );
   }

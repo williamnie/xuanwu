@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { recordAgentSessionReport, unseenAgentSessionCards, readAgentSession } from "../../app/externalAgentSessions.ts";
+import { recordAgentSessionReport, unseenAgentSessionCards, readAgentSession, agentSessionPromptTitle } from "../../app/externalAgentSessions.ts";
 import { pushMessage } from "../../app/fcm.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -37,10 +37,10 @@ test("web questions and App waiting cards share titles, membership, counts and s
   const body=await(await f.call("/api/command-center/inbox?limit=1")).json() as any;
   expect(body).toMatchObject({total:1,counts:{agent_session_questions:1},complete:true});
   expect(body.items[0].agent_session).toEqual(app[0]!.card);
-  expect(body.items[0].agent_session).toMatchObject({headline:"修复会话卡",body:"需要我继续吗？",source:"project · test-node"});
+  expect(body.items[0].agent_session).toMatchObject({headline:"需要我继续吗？",source:"project · test-node"});
   expect(readAgentSession(f.db,"codex:question")?.title).toBe("修复会话卡");
   expect(JSON.stringify(body)).not.toContain("ocs wake");
-  expect(pushMessage("fixture-token",app[0]!.card.id,1,"session:question",undefined,{agent:"codex",project:"project",headline:app[0]!.card.headline,question:true}).message.notification.body).toBe("修复会话卡 — 在问你");
+  expect(pushMessage("fixture-token",app[0]!.card.id,1,"session:question",undefined,{agent:"codex",project:"project",headline:agentSessionPromptTitle(f.db,"codex:question"),question:true}).message.notification.body).toBe("修复会话卡 — 在问你");
   expect((await f.call("/api/agent-sessions/codex%3Aquestion/seen","admin",{expected_updated_at:"old"})).status).toBe(409);
   const seen=await f.call("/api/agent-sessions/codex%3Aquestion/seen","admin",{expected_updated_at:app[0]!.card.updated_at});
   expect(seen.status).toBe(200);
