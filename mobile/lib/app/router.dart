@@ -2,83 +2,142 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../contract/app_contract.dart';
+import '../design/theme.dart';
+import '../design/tokens.g.dart';
 import '../design/widgets.dart';
-import '../features/feed/conversation_screen.dart';
 import '../features/me/me_page.dart';
 import '../features/pairing/pair_page.dart';
 import '../features/run/run_page.dart';
 import '../features/session/agent_session_page.dart';
-import '../features/thread/thread_screen.dart';
 import '../features/thread/demo_pairing_page.dart';
-import '../state/feed_state.dart';
+import '../features/thread/thread_screen.dart';
 import 'providers.dart';
 
 const threadHomeRouteName = 'thread-home';
 
-/// 路由很少：App 只有一条对话（/），其余是从对话里进去的子页面。
+final _pairedProvider = Provider<bool>(
+  (ref) => demoMode
+      ? !ref.watch(demoPairingExpiredProvider)
+      : ref.watch(hubConnectionProvider) != null,
+);
+
+String _focusCard(String id) =>
+    Uri(path: '/', queryParameters: {'focus': id}).toString();
+
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
-    initialLocation: '/',
+    initialLocation: ref.read(_pairedProvider) ? '/' : '/pair',
     redirect: (context, state) {
-      if (demoMode) {
-        final expired = ref.read(demoPairingExpiredProvider);
-        if (expired && state.matchedLocation != '/pair') return '/pair';
-        if (!expired && state.matchedLocation == '/pair') return '/';
-        return null;
+      final path = state.uri.path;
+      if (!ref.read(_pairedProvider)) {
+        // 扫码页的下一层始终是未连接首页；系统返回可以退出扫码。
+        if (path == '/pair' || (path == '/' && !state.uri.hasQuery)) {
+          return null;
+        }
+        return '/pair';
       }
-      final paired = ref.read(hubConnectionProvider) != null;
-      final pairing = state.matchedLocation == '/pair';
-      if (!paired && !pairing) return '/pair';
-      if (paired && pairing) return '/';
+      if (path == '/pair') return '/';
+      final legacyCard = state.uri.queryParameters['card'];
+      if (path == '/' && legacyCard != null && legacyCard.isNotEmpty) {
+        return _focusCard(legacyCard);
+      }
       return null;
     },
     routes: [
       GoRoute(
         path: '/',
         name: threadHomeRouteName,
-        builder: (_, state) {
-          final target = state.uri.queryParameters['card'];
-          if (state.uri.path == '/' && target != null && target.isNotEmpty) return _NotificationTarget(id: target);
-          return ThreadScreen(initialCardId: state.uri.queryParameters['focus']);
-        },
+        builder: (_, state) => Consumer(
+          builder: (_, ref, _) {
+            if (!ref.watch(_pairedProvider)) return const _UnpairedHome();
+            return ThreadScreen(
+              initialCardId: state.uri.queryParameters['focus'],
+              focusRequest: state.extra is int ? state.extra as int : null,
+            );
+          },
+        ),
         routes: [
-          GoRoute(path: 'card/:id', builder: (_, state) => ConversationScreen(targetCardId: state.pathParameters['id'])),
+          GoRoute(
+            path: 'card/:id',
+            redirect: (_, state) => _focusCard(state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: 'pair',
+            builder: (_, _) =>
+                demoMode ? const DemoPairingPage() : const PairPage(),
+          ),
+          GoRoute(path: 'me', builder: (_, _) => const MePage()),
+          GoRoute(
+            path: 'run/:id',
+            builder: (_, state) => RunPage(runId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: 'session/:id',
+            builder: (_, state) => AgentSessionPage(
+              sessionId: state.pathParameters['id']!,
+              focusReply: state.uri.queryParameters['reply'] == '1',
+            ),
+          ),
         ],
       ),
-      GoRoute(path: '/pair', builder: (context, state) => demoMode ? const DemoPairingPage() : const PairPage()),
-      GoRoute(path: '/me', builder: (context, state) => const MePage()),
-      GoRoute(path: '/run/:id', builder: (context, state) => RunPage(runId: state.pathParameters['id']!)),
-      GoRoute(path: '/session/:id', builder: (context, state) => AgentSessionPage(sessionId: state.pathParameters['id']!, focusReply: state.uri.queryParameters['reply'] == '1')),
     ],
   );
-  if (demoMode) ref.listen(demoPairingExpiredProvider, (_, _) => router.refresh());
-  ref.listen(hubConnectionProvider, (_, _) => router.refresh());
+  ref.listen(_pairedProvider, (_, paired) {
+    if (paired) {
+      router.refresh();
+    } else {
+      router.go('/pair');
+    }
+  });
   ref.onDispose(router.dispose);
   return router;
 });
 
-/// 老推送只带卡片 ID。首批快照可用后解析一次；之后的 remove 不应打断刚写入的回执。
-class _NotificationTarget extends ConsumerWidget {
-  const _NotificationTarget({required this.id});
-  final String id;
+/// 不订阅 feed 或对话状态，解除配对后不可从上一台电脑读到任何内容。
+class _UnpairedHome extends StatelessWidget {
+  const _UnpairedHome();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final feed = ref.watch(feedControllerProvider);
-    if (!feed.loading) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        final router = GoRouter.of(context);
-        if (router.state.uri.queryParameters['card'] != id) return;
-        final card = ref.read(feedControllerProvider).items.whereType<CardItem>()
-            .where((item) => item.card.id == id).firstOrNull?.card;
-        final path = card != null && card.kind == CardKind.decide && !card.isAgentSession
-            ? Uri(path: '/', queryParameters: {'focus': id})
-            : Uri(pathSegments: ['', 'card', id]);
-        router.go(path.toString());
-      });
-    }
-    return const Scaffold(body: Center(child: XwOrb()));
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(XwSpace.cardPad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const XwOrb(),
+                  const SizedBox(width: XwSpace.gap),
+                  Text(
+                    '玄武',
+                    style: xwText(
+                      XwText.h,
+                      weight: FontWeight.w800,
+                      color: p.tx,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                '还没连接电脑',
+                style: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
+              ),
+              const SizedBox(height: XwSpace.gap),
+              XwButton(
+                label: demoMode ? '连接演示' : '扫码配对',
+                expand: false,
+                variant: XwButtonVariant.primary,
+                onPressed: () => context.go('/pair'),
+              ),
+              const Spacer(),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

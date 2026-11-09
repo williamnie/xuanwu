@@ -17,6 +17,7 @@ Future<bool> initializePush() async {
 
 class PushController extends Notifier<String> {
   Timer? _heartbeat;
+  int _focusRequest = 0;
   @override
   String build() {
     final available = ref.watch(pushAvailableProvider);
@@ -47,15 +48,15 @@ class PushController extends Notifier<String> {
     unawaited(Future<void>(() async { await presence(); if (!disposed) await register(); }));
     if (online) _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(presence()); unawaited(register()); });
     final refresh = FirebaseMessaging.instance.onTokenRefresh.listen((_) => unawaited(register()));
-    final opened = FirebaseMessaging.onMessageOpenedApp.listen(_open);
+    final opened = FirebaseMessaging.onMessageOpenedApp.listen(openNotification);
     final foreground = FirebaseMessaging.onMessage.listen((message) {
       if (message.data['card_id'] == 'push-test') ref.read(pushTestReceiptProvider.notifier).received();
     });
-    unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) { if (!disposed && message != null) _open(message); }));
+    unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) { if (!disposed && message != null) openNotification(message); }));
     ref.onDispose(() { unawaited(refresh.cancel()); unawaited(opened.cancel()); unawaited(foreground.cancel()); });
     return '正在连接推送';
   }
-  void _open(RemoteMessage message) {
+  void openNotification(RemoteMessage message) {
     final id = message.data['card_id'];
     if (id is! String || id.isEmpty || id.length > 512) return;
     final router = ref.read(routerProvider);
@@ -64,13 +65,8 @@ class PushController extends Notifier<String> {
       router.go('/me');
       return;
     }
-    // 桌面会话跑完的提醒直接进只读会话页（ADR 2.11），返回时回到对话。
-    if (id.startsWith(agentSessionCardPrefix)) {
-      router.go('/');
-      router.push('/session/${Uri.encodeComponent(id.substring(agentSessionCardPrefix.length))}');
-      return;
-    }
-    router.go(Uri(path: '/', queryParameters: {'card': id}).toString());
+    // 同一件事可能被多次点开；保留输入框的 widget，只通知首页重新定位。
+    router.go(Uri(path: '/', queryParameters: {'focus': id}).toString(), extra: ++_focusRequest);
   }
   Future<void> enable() async {
     if (!ref.read(pushAvailableProvider)) return;

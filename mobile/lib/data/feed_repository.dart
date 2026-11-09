@@ -25,6 +25,17 @@ abstract interface class FeedRepository {
   Future<void> markBriefRead(int briefId);
 }
 
+abstract interface class DeliveryHidingRepository {
+  Future<void> hideDelivery(AppCard card);
+}
+
+extension FeedDeliveryHiding on FeedRepository {
+  Future<void> hideDelivery(AppCard card) {
+    if (this case final DeliveryHidingRepository repository) return repository.hideDelivery(card);
+    throw UnsupportedError('当前数据源不支持收起交付');
+  }
+}
+
 /// 当前前台信息流已连接，且已补齐重连快照。旧首页无需监听。
 abstract interface class FeedConnectivity {
   ValueListenable<bool> get online;
@@ -39,11 +50,20 @@ abstract interface class FeedConnectivity {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository, FeedConnectivity {
+class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository {
   HubFeedRepository(this.client, {
     this.reconnectDelay = const Duration(seconds: 2),
     this.heartbeatTimeout = const Duration(seconds: 20),
   });
+
+  @override
+  Future<void> hideDelivery(AppCard card) async {
+    final revision = card.hideDeliveryRevision;
+    if (!card.canHideDelivery || revision == null) throw const HubRequestFailed(400, '此卡不支持收起交付');
+    await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/hide', HideDeliveryRequest(
+      handoffId: card.subject.id, expectedRevision: revision, expectedUpdatedAt: card.updatedAt,
+    ).toJson());
+  }
 
   @override
   Future<void> followup(AppCard card) => client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/followup', {'expected_updated_at': card.updatedAt});

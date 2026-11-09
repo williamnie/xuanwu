@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
+import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
@@ -9,7 +10,7 @@ import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
 
 Future<void> pumpThread(
   WidgetTester tester,
-  ThreadDemoRepository repo, {
+  FeedRepository repo, {
   Brightness brightness = Brightness.light,
   Size size = const Size(390, 844),
 }) async {
@@ -17,7 +18,7 @@ Future<void> pumpThread(
     ..devicePixelRatio = 1
     ..physicalSize = size;
   addTearDown(tester.view.reset);
-  addTearDown(repo.dispose);
+  if (repo is ThreadDemoRepository) addTearDown(repo.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [feedRepositoryProvider.overrideWithValue(repo)],

@@ -11,6 +11,8 @@ import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
 import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
+import '../feed/session_card.dart' show sessionRelativeTime;
+import 'thread_controls.dart';
 
 String _clock(DateTime at) =>
     '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
@@ -47,7 +49,7 @@ List<_FlowRow> _rows(ThreadController model) {
   }
 
   for (final item in model.feed.items) {
-    if (item is CardItem && item.card.kind == CardKind.decide) continue;
+    if ((item is CardItem && item.card.kind == CardKind.decide) || model.locallyHidden(item)) continue;
     while (receipt < model.receipts.length &&
         model.receipts[receipt].at.isBefore(item.atTime)) {
       final r = model.receipts[receipt++];
@@ -106,8 +108,12 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       await operation();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(userFacingError(error))));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: context.xw.s2,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
+          behavior: SnackBarBehavior.floating,
+          content: Text(userFacingError(error), style: xwText(XwText.sub, color: context.xw.tx)),
+        ));
       }
     }
   }
@@ -122,7 +128,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
         : rows.indexWhere(
             (row) => switch (row.item) {
               CardItem(:final card) =>
-                card.id == selected && card.kind == CardKind.running,
+                card.id == selected,
               _ => false,
             },
           );
@@ -169,26 +175,14 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                 children: [
                   XwMarkdown(data: item.text),
                   for (final link in item.links ?? const <FeedLink>[])
-                    TextButton(
-                      onPressed: () => _run(
-                        () => ref
-                            .read(feedControllerProvider.notifier)
-                            .undoNote(link.href),
-                      ),
-                      child: Text(
-                        link.label,
-                        style: xwText(
-                          XwText.sub,
-                          color: p.tx2,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+                    ThreadAction(link.label, () => _run(() => ref.read(feedControllerProvider.notifier).undoNote(link.href))),
                 ],
               ),
       CardItem(:final card) => _WorkRow(
         card: card,
         expanded: widget.expandedRun == card.id,
+        now: model.now(),
+        onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
         onExpandRun: widget.onExpandRun,
       ),
       ThreadReceipt() => _ReceiptRow(
@@ -227,11 +221,23 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                 ),
               ),
             ),
-          child,
+          if (item is FeedItem && model.mayDismiss(item) && model.online)
+            Dismissible(key: ValueKey('dismiss-${item.id}'), direction: DismissDirection.horizontal,
+              background: _swipeBackground(p, Alignment.centerLeft),
+              secondaryBackground: _swipeBackground(p, Alignment.centerRight),
+              // 由 controller 做乐观移除，避免 Dismissible 动画结束时误删 SSE 换入的新版。
+              confirmDismiss: (_) async { model.dismiss(item); return false; },
+              child: child)
+          else child,
         ],
       ),
     );
   }
+
+  Widget _swipeBackground(XwPalette p, Alignment alignment) => Container(
+    alignment: alignment, padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
+    decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.card)),
+    child: Text('收起', style: xwText(XwText.body, color: p.tx2, weight: FontWeight.w700)));
 }
 
 class _Bubble extends StatelessWidget {
@@ -283,10 +289,12 @@ class _Bubble extends StatelessWidget {
 class _WorkRow extends StatelessWidget {
   const _WorkRow({
     required this.card,
-    required this.expanded,
+    required this.expanded, required this.now, required this.onFollowup,
     required this.onExpandRun,
   });
   final AppCard card;
+  final DateTime now;
+  final VoidCallback onFollowup;
   final bool expanded;
   final ValueChanged<String?> onExpandRun;
   @override
@@ -300,17 +308,10 @@ class _WorkRow extends StatelessWidget {
             if (run != null) run.agent,
             progress?.stage ?? card.label,
           ].join(' · ')
-        : card.source ?? card.label;
-    void open() {
-      if (running) {
-        onExpandRun(expanded ? null : card.id);
-      } else if (card.isAgentSession) {
-        context.push('/session/${Uri.encodeComponent(card.subject.id)}');
-      } else {
-        context.push('/card/${Uri.encodeComponent(card.id)}');
-      }
-    }
-
+        : card.isAgentSession
+            ? [if (card.sessionProject case final project? when project.isNotEmpty) project,
+               sessionRelativeTime(card.updatedAtTime, now)].join(' · ')
+            : card.displaySource ?? card.label;
     return XwCard(
       padding: const EdgeInsets.symmetric(
         horizontal: XwSpace.cardPad,
@@ -321,9 +322,9 @@ class _WorkRow extends StatelessWidget {
         children: [
           Semantics(
             button: true,
-            expanded: running ? expanded : null,
+            expanded: expanded,
             child: InkWell(
-              onTap: open,
+              onTap: () => onExpandRun(expanded ? null : card.id),
               child: Row(
                 children: [
                   if (running)
@@ -365,12 +366,18 @@ class _WorkRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (!running) Icon(Icons.chevron_right_rounded, color: p.tx3),
+                  Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: p.tx3),
                 ],
               ),
             ),
           ),
-          if (running && expanded) ...[
+          if (expanded) ...[
+            if (card.body case final body? when body.isNotEmpty) XwMarkdown(data: body),
+            for (final e in card.evidence ?? const <Evidence>[])
+              Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
+            for (final f in card.facts ?? const <Fact>[])
+              Text('${f.label} · ${f.value}', style: xwText(XwText.sub, color: p.tx2)),
+            if (card.followupAvailable == true) ThreadAction('拟合并部署计划', onFollowup),
             const SizedBox(height: XwSpace.gap),
             for (final step
                 in (progress?.steps ?? const <ProgressStep>[]).reversed
@@ -442,13 +449,7 @@ class _ReceiptRow extends StatelessWidget {
               if (receipt.answers.isNotEmpty)
                 Semantics(
                   expanded: expanded,
-                  child: TextButton(
-                    onPressed: toggle,
-                    child: Text(
-                      '当时的 ${receipt.answers.length} 轮问答 ${expanded ? '⌃' : '›'}',
-                      style: xwText(XwText.sub, color: p.tx3),
-                    ),
-                  ),
+                  child: ThreadAction('当时的 ${receipt.answers.length} 轮问答 ${expanded ? '⌃' : '›'}', toggle),
                 ),
               if (expanded)
                 for (final answer in receipt.answers) ...[

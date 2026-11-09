@@ -99,6 +99,8 @@ export const AppCardSchema = Type.Object({
   revised_by_user: Type.Optional(Type.Boolean()),
   /** 人工审核拒绝收集书面意见；不能套用 Inbox 的驳回原因码。 */
   followup_available: Type.Optional(Type.Boolean()),
+  /** 仅收起这版手机交付通知；不改变桌面 Handoff 或验收状态。 */
+  hide_delivery_revision: Type.Optional(Type.Integer({ minimum: 0 })),
   review_kind: Type.Optional(literals(["acceptance", "decision", "risk_acceptance"] as const)),
   undo: Type.Optional(Type.Object({ token: text, expires_at: isoTime }, { additionalProperties: false })),
   updated_at: isoTime
@@ -170,6 +172,13 @@ export const AppCardDecisionRequestSchema = Type.Object({
   /** 卡片 updated_at，用于拒绝基于旧版本的决定。 */
   expected_updated_at: isoTime
 }, { $id: "app.card_decision.v1", additionalProperties: false });
+
+export const AppHideDeliverySchema = Type.Object({
+  handoff_id: text,
+  expected_revision: Type.Integer({ minimum: 0 }),
+  expected_updated_at: isoTime
+}, { $id: "app.hide_delivery.v1", additionalProperties: false });
+export type AppHideDelivery = Static<typeof AppHideDeliverySchema>;
 
 /** `POST /api/app/messages`：用户在对话框里对玄武说的一句话。 */
 export const AppSayRequestSchema = Type.Object({
@@ -272,6 +281,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.feed_page.v1": AppFeedPageSchema,
   "app.stream_event.v1": AppStreamEventSchema,
   "app.card_decision.v1": AppCardDecisionRequestSchema,
+  "app.hide_delivery.v1": AppHideDeliverySchema,
   "app.say.v1": AppSayRequestSchema,
   "app.meta.v1": AppMetaSchema
 };

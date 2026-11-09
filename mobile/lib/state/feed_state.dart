@@ -165,6 +165,15 @@ class FeedController extends Notifier<FeedState> {
     }
   }
 
+  void removeAcknowledgedCard(CardItem item) {
+    final existing = state.items.whereType<CardItem>().where((i) => i.id == item.id).firstOrNull;
+    if (existing != null && existing.card.kind == item.card.kind && existing.card.id == item.card.id &&
+        existing.card.updatedAt == item.card.updatedAt && existing.card.subject.id == item.card.subject.id &&
+        existing.card.hideDeliveryRevision == item.card.hideDeliveryRevision) {
+      state = applyStreamEvent(state, FeedRemove(item.id));
+    }
+  }
+
   void reportUnauthorized(HubUnauthorized error) => _handleError(error);
 
   void setFilter(FeedFilter filter) => state = state.copyWith(filter: filter, error: state.error);
@@ -213,6 +222,7 @@ class FeedController extends Notifier<FeedState> {
     }
   }
 
+  Future<void> hideDelivery(AppCard card) => _send((repo) => repo.hideDelivery(card).timeout(const Duration(seconds: 15)));
   Future<void> followup(AppCard card) => _send((repo) => repo.followup(card));
   Future<void> undoNote(String href) => _send((repo) => repo.undoNote(href));
   Future<void> say(String text) => _send((repo) => repo.say(text));

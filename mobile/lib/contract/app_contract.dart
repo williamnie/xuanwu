@@ -235,6 +235,7 @@ class AppCard {
     this.revisedByUser,
     this.reviewKind,
     this.followupAvailable,
+    this.hideDeliveryRevision,
     this.undo,
   });
 
@@ -265,6 +266,7 @@ class AppCard {
       revisedByUser: json['revised_by_user'] as bool?,
       reviewKind: json['review_kind'] as String?,
       followupAvailable: json['followup_available'] as bool?,
+      hideDeliveryRevision: _optInt(json, 'hide_delivery_revision'),
       undo: json['undo'] == null ? null : UndoRef.fromJson(_map(json['undo'])),
       updatedAt: _str(json, 'updated_at'),
     );
@@ -294,6 +296,8 @@ class AppCard {
   final bool? revisedByUser;
   final String? reviewKind;
   final bool? followupAvailable;
+  final int? hideDeliveryRevision;
+  bool get canHideDelivery => kind == CardKind.delivered && subject.type == SubjectType.handoff && hideDeliveryRevision != null;
   final UndoRef? undo;
   final String updatedAt;
 
@@ -339,6 +343,7 @@ class AppCard {
         'revised_by_user': revisedByUser,
         'review_kind': reviewKind,
         'followup_available': followupAvailable,
+        'hide_delivery_revision': hideDeliveryRevision,
         'undo': undo?.toJson(),
         'updated_at': updatedAt,
       });
@@ -521,6 +526,18 @@ final class StatusUpdate extends StreamEvent {
 
 // ---------------------------------------------------------------------------
 // 决定 app.card_decision.v1 与握手 app.meta.v1
+
+class HideDeliveryRequest {
+  const HideDeliveryRequest({required this.handoffId, required this.expectedUpdatedAt, required this.expectedRevision});
+  factory HideDeliveryRequest.fromJson(Json json) => HideDeliveryRequest(
+    handoffId: _str(json, 'handoff_id'), expectedRevision: json['expected_revision'] as int, expectedUpdatedAt: _str(json, 'expected_updated_at'),
+  );
+
+  final String handoffId;
+  final int expectedRevision;
+  final String expectedUpdatedAt;
+  Json toJson() => {'handoff_id': handoffId, 'expected_revision': expectedRevision, 'expected_updated_at': expectedUpdatedAt};
+}
 
 class CardDecisionRequest {
   const CardDecisionRequest({

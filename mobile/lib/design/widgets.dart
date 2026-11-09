@@ -45,12 +45,13 @@ enum XwButtonVariant {
 
 /// 胶囊按钮，高 52。
 class XwButton extends StatelessWidget {
-  const XwButton({super.key, required this.label, required this.onPressed, this.variant = XwButtonVariant.ghost, this.expand = true});
+  const XwButton({super.key, required this.label, required this.onPressed, this.variant = XwButtonVariant.ghost, this.expand = true, this.middleEllipsis = false});
 
   final String label;
   final VoidCallback? onPressed;
   final XwButtonVariant variant;
   final bool expand;
+  final bool middleEllipsis;
 
   @override
   Widget build(BuildContext context) {
@@ -71,11 +72,45 @@ class XwButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 18),
           textStyle: xwText(XwText.body, weight: FontWeight.w700),
         ),
-        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        child: middleEllipsis ? _MiddleEllipsis(label) : Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
     );
     return expand ? Expanded(child: button) : button;
   }
+}
+
+/// 保留动作和去向结尾；完整去向同时供读屏和长按查看。
+class _MiddleEllipsis extends StatelessWidget {
+  const _MiddleEllipsis(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
+    final measure = TextPainter(textDirection: Directionality.of(context), maxLines: 1,
+        textScaler: MediaQuery.textScalerOf(context));
+    final style = DefaultTextStyle.of(context).style;
+    bool fits(String text) {
+      measure.text = TextSpan(text: text, style: style);
+      measure.layout();
+      return measure.width <= constraints.maxWidth;
+    }
+    var visible = label;
+    if (!fits(label)) {
+      final parts = label.characters.toList();
+      var low = 0, high = parts.length - 1;
+      String shorten(int count) {
+        final tail = count ~/ 3;
+        return '${parts.take(count - tail).join()}…${parts.skip(parts.length - tail).join()}';
+      }
+      while (low < high) {
+        final mid = (low + high + 1) ~/ 2;
+        if (fits(shorten(mid))) { low = mid; } else { high = mid - 1; }
+      }
+      visible = shorten(low);
+    }
+    measure.dispose();
+    return visible == label ? Text(label, maxLines: 1) : Tooltip(message: label, excludeFromSemantics: true,
+        child: Text(visible, semanticsLabel: label, maxLines: 1));
+  });
 }
 
 /// 文字链接（萤火字或水蓝字），点击区域至少 44。

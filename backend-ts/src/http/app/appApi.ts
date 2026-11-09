@@ -7,7 +7,7 @@ import { followupAppDelivery } from "./appFollowup.ts";
 import { planMobileMessage } from "../../app/appPlans.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
-import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppFeedItem, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
+import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { createAppFeedUpdates, type AppFeedUpdates, type FeedNotice } from "../../app/appFeedUpdates.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -15,6 +15,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { createBoundedEventStream } from "../boundedEventStream.ts";
 import { runPiConversationPrompt, type PiConversationContext } from "../pi/piConversationApi.ts";
+import { hideAppDelivery } from "./hideAppDelivery.ts";
 import { decideAppCard } from "./appDecisions.ts";
 import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
@@ -68,6 +69,14 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
     await decideAppCard(runtime, id, body as AppCardDecisionRequest);
     bus.publish({ type: "app.feed_changed" });
+    return json({ ok: true });
+  });
+  router.post("/api/app/cards/:id/hide", async request => {
+    requireAutonomyUser(request);
+    const body = await parseJsonBody(request);
+    if (checkAppContract("app.hide_delivery.v1", body).length) throw new HttpError(400, "交付编号或版本无效");
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    if (hideAppDelivery(active.database, id, body as AppHideDelivery, active.now?.())) bus.publish({ type: "app.feed_changed" });
     return json({ ok: true });
   });
   router.post("/api/app/cards/:id/followup", async request => {

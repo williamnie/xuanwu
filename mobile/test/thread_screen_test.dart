@@ -10,11 +10,13 @@ class _RecordingRepo extends ThreadDemoRepository {
 
   final calls = <(String, Decision)>[];
   final messages = <String>[];
+  final reasons = <String?>[];
   int inspections = 0;
 
   @override
   Future<void> decide(AppCard card, CardDecisionRequest request) {
     calls.add((card.id, request.decision));
+    reasons.add(request.reason);
     return super.decide(card, request);
   }
 
@@ -31,11 +33,44 @@ class _RecordingRepo extends ThreadDemoRepository {
   }
 }
 
-const _send = '发到支付值班群';
+const _send = '发到 支付值班群';
 const _original = '能贴一条报错的订单号和报错时间吗？';
 const _shortened = '能贴一条报错的订单号吗？';
 
 void main() {
+  for (final entry in const {'我已处理': 'handled', '不回 · 闲聊或分错了': 'ignore', '记成待办': 'todo'}.entries) {
+    testWidgets('无需菜单即可用 ${entry.value} 处理回复', (tester) async {
+      final repo = _RecordingRepo();
+      await pumpThread(tester, repo);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(PopupMenuButton<String>), findsNothing);
+      expect(find.byType(ListTile), findsNothing);
+      await tester.tap(find.text(entry.key).hitTestable());
+      await tester.pump();
+      expect(repo.calls, [('zhou', Decision.reject)]);
+      expect(repo.reasons, [entry.value]);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets('点草稿原文使用底部面板，取消不修改草稿', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await tester.ensureVisible(find.text(_original));
+    await tester.tap(find.text(_original));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(PopupMenuButton<String>), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, isEmpty);
+    expect(find.text(_original), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('改稿与撤销都不对外发送', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
@@ -44,15 +79,9 @@ void main() {
     expect(find.text('撤销'), findsOneWidget);
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
-    final card = (await repo.load()).items
-        .whereType<CardItem>()
-        .firstWhere((i) => i.card.id == 'zhou')
-        .card;
+    final card = (await repo.load()).items.whereType<CardItem>().firstWhere((i) => i.card.id == 'zhou').card;
     expect(card.body, _original);
-    expect(repo.calls, [
-      ('zhou', Decision.requestChanges),
-      ('zhou', Decision.requestChanges),
-    ]);
+    expect(repo.calls, [('zhou', Decision.requestChanges), ('zhou', Decision.requestChanges)]);
     expect(repo.messages, isEmpty);
   });
 
@@ -69,6 +98,7 @@ void main() {
     await tester.tap(comment);
     await tester.pump();
     expect(repo.calls, [('zhou', Decision.approve)]);
+    await tester.ensureVisible(find.text('为什么现在叫你'));
     await tester.tap(find.text('为什么现在叫你'));
     await tester.pumpAndSettle();
     expect(find.textContaining('合并后再提'), findsWidgets);
@@ -81,12 +111,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
-    expect(find.textContaining('没有要你定的事'), findsWidgets);
-    expect(repo.calls, [
-      ('zhou', Decision.approve),
-      ('mr', Decision.approve),
-      ('perm', Decision.approve),
-    ]);
+    expect(find.textContaining('没有要你定的事'), findsNothing);
+    expect(find.byTooltip('去掉引用'), findsNothing);
+    expect(repo.calls, [('zhou', Decision.approve), ('mr', Decision.approve), ('perm', Decision.approve)]);
   });
 
   testWidgets('渠道拒绝保留已改草稿，不产生回执，允许重试', (tester) async {
@@ -188,6 +215,7 @@ void main() {
     expect(find.text(_original), findsOneWidget);
     expect(find.text(_shortened), findsNothing);
     repo.inject(ThreadDemoFault.questionFailed);
+    await tester.ensureVisible(find.text('为什么现在叫你'));
     await tester.tap(find.text('为什么现在叫你'));
     await tester.pumpAndSettle();
     expect(find.textContaining('为什么现在？'), findsWidgets);

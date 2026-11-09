@@ -71,7 +71,7 @@ void main() {
     await tester.tap(find.text('配对失效'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('发到支付值班群'));
+    await tester.tap(find.text('发到 支付值班群'));
     await tester.pumpAndSettle();
     expect(find.byType(DemoPairingPage), findsOneWidget);
     expect(find.byType(PairPage), findsNothing);
@@ -79,10 +79,16 @@ void main() {
       tester.element(find.byType(DemoPairingPage)),
     );
     final expiredRepo = container.read(feedRepositoryProvider);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('还没连接电脑'), findsOneWidget);
+    await tester.tap(find.text('连接演示'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DemoPairingPage), findsOneWidget);
     await tester.tap(find.text('重新连接演示'));
     await tester.pumpAndSettle();
     expect(find.byType(ThreadScreen), findsOneWidget);
-    expect(find.text('发到支付值班群'), findsOneWidget);
+    expect(find.text('发到 支付值班群'), findsOneWidget);
     expect(container.read(demoPairingExpiredProvider), isFalse);
     expect(container.read(feedRepositoryProvider), isNot(same(expiredRepo)));
     expect(connection.disconnects, 0);

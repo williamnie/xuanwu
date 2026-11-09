@@ -28,12 +28,13 @@ const secondary: AppCard["secondary"] = [
 export const DELIVERED_CARD_DAYS = 3;
 
 /** Reuses desktop read authorities; only presentation and stable card identity live here. */
-export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedFeed {
+export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHiddenDeliveries = false } = {}): ProjectedFeed {
   // 分段耗时，经 Server-Timing 响应头暴露，用于线上排查。
   const timings: Array<[string, number]> = [];
   let lastMark = performance.now();
   const mark = (name: string) => { const at = performance.now(); timings.push([name, at - lastMark]); lastMark = at; };
   const cards = new Map<string, AppCard>();
+  const hiddenDeliveries = new Set<string>();
   const targets = new Map<string, CardTarget>();
   const originByWork = new Map<string, string>();
   for (const proposal of listActionProposals(db, { status: "approved" })) {
@@ -57,6 +58,9 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (state && state.snoozed_until > now.toISOString()) return;
     if (state?.revised_by_user && target.kind === "proposal") { card.revised_by_user = true; card.previous_body = state.previous_body ?? undefined; }
     if (state && state.updated_at > card.updated_at) card.updated_at = state.updated_at;
+    if (target.kind === "handoff" && state?.hidden_handoff_id === target.id && state.hidden_handoff_revision === card.hide_delivery_revision) {
+      hiddenDeliveries.add(card.id);
+    }
     if(card.run_ref) {
       const canonical = card.run_ref.run_id.startsWith("xw:run:") ? card.run_ref.run_id : `xw:run:issue_runs:${card.run_ref.run_id}`;
       // 只需要 id 和 provider：完整 getRun 会重建进度投影（扫该 Run 的 issue.log），每张卡一次太贵。
@@ -187,7 +191,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
     if (cards.has(id)) continue;
     add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: "已交付",
       subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || "任务已交付",
-      body: str(item.summary), risk: "low", secondary: [], updated_at: str(item.updated_at),
+      body: str(item.summary), risk: "low", secondary: [], hide_delivery_revision: Number(item.revision), updated_at: str(item.updated_at),
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
   }
@@ -214,6 +218,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date()): ProjectedF
   mark("approvals");
   for (const { key, card } of unseenAgentSessionCards(db, now)) add(card, { kind: "agent_session", id: key });
   mark("agent_sessions");
+  // 同一 Work 只显示最近交付。等选出最终卡再收起，避免露出旧交付或遮住后来的验收卡。
+  if (!includeHiddenDeliveries) for (const id of hiddenDeliveries) {
+    if (targets.get(id)?.kind === "handoff") { cards.delete(id); targets.delete(id); }
+  }
   const items: AppFeedItem[] = [...cards.values()].map(card => ({ type: "card", id: card.id, at: card.updated_at, card }));
   // Only the latest brief belongs in the phone feed. Reading it must not reveal an older unread one.
   for (const brief of listBriefs(db, 1)) {

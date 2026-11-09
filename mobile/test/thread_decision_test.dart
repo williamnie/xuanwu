@@ -42,8 +42,10 @@ class _Recorder extends DemoFeedRepository {
 void main() {
   test('真实回复只拆 source 最末的平台段，保留群名并拦住空去向', () {
     expect(card(reply: true, source: '支付 · 夜班 · dingtalk').destination, '支付 · 夜班');
-    expect(card(reply: true, source: '孟浩 · 钉钉').primaryLabel, '发到孟浩');
+    expect(card(reply: true, source: '孟浩 · 钉钉').primaryLabel, '发到 孟浩');
     expect(card(reply: true, source: ' · dingtalk').destination, isNull);
+    expect(card(reply: true, source: '支付 · 夜班 · dingtalk').displaySource, '支付 · 夜班 · 钉钉');
+    expect(card(reply: true, source: '项目组 · feishu-user').displaySource, '项目组 · 飞书');
     expect(card(reply: true).primaryLabel, '去向待核实');
   });
   for (final review in [true, false]) {

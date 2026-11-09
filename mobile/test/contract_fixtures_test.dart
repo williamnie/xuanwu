@@ -102,6 +102,16 @@ void main() {
     ]));
   });
 
+  test('收起交付只对支持此操作的 hub 开放，并且核对 Handoff 与版本', () {
+    final page = FeedPage.fromJson(fixture('delivered_group_page.json') as Json);
+    final cards = page.items.whereType<CardItem>().map((item) => item.card);
+    expect(cards.first.canHideDelivery, isTrue);
+    expect(cards.last.canHideDelivery, isFalse);
+    final body = fixture('hide_delivery.json') as Json;
+    expect(HideDeliveryRequest.fromJson(body).toJson(), body);
+    expect(body, HideDeliveryRequest(handoffId: cards.first.subject.id, expectedRevision: cards.first.hideDeliveryRevision!, expectedUpdatedAt: cards.first.updatedAt).toJson());
+  });
+
   test('decisions use the Action Gate wire names', () {
     expect(Decision.values.map(wireName), ['approve', 'request_changes', 'reject', 'snooze', 'approve_always']);
   });

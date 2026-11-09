@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
 export type FeedCardState = {
+  hidden_handoff_id: string | null; hidden_handoff_revision: number | null;
   id: string; snoozed_until: string; previous_body: string | null; revised_by_user: number; updated_at: string;
 };
 /** Include explicit misses, so missing states do not fall back to one query per card. */

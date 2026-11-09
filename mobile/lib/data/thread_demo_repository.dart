@@ -10,7 +10,7 @@ import 'thread_demo_items.dart';
 enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, questionFailed, unauthorized }
 
 /// 设计稿 25 的隔离演示。快照和增量事件取自同一份内存数据。
-class ThreadDemoRepository implements FeedRepository, FeedConnectivity {
+class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository {
   ThreadDemoRepository({DateTime Function()? clock, this.decisionDelay = const Duration(milliseconds: 300)})
     : _clock = clock ?? DateTime.now;
 
@@ -116,13 +116,35 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity {
     _items.removeAt(index);
     if (!unknown) _events.add(FeedRemove(item.id));
     if (current.isAgentPermission && request.decision == Decision.approve) {
-      final run = threadDemoResumedRun(now());
-      _items.add(run);
-      if (!unknown) _events.add(FeedUpsert(run));
+      final at = now();
+      for (final next in [threadDemoResumedRun(at), threadDemoDelivery(at)]) {
+        _items.add(next);
+        if (!unknown) _events.add(FeedUpsert(next));
+      }
     }
     // 模拟动作已受理但 HTTP 回包及本次增量丢失。查快照即可看到卡片已不再待办。
     if (unknown) throw TimeoutException('结果尚未确认');
     _events.add(StatusUpdate(_status));
+  }
+
+  final _hiddenDeliveries = <(String, String, int?, String)>{};
+
+  @override
+  Future<void> hideDelivery(AppCard card) async {
+    _requireConnection();
+    final version = (card.id, card.subject.id, card.hideDeliveryRevision, card.updatedAt);
+    final index = _items.indexWhere((i) => i is CardItem && i.card.id == card.id);
+    if (index < 0 && _hiddenDeliveries.contains(version)) return;
+    if (index < 0) throw const HubRequestFailed(404, '交付已不在手机信息流');
+    final item = _items[index] as CardItem;
+    if (!item.card.canHideDelivery || item.card.subject.id != card.subject.id ||
+        item.card.hideDeliveryRevision != card.hideDeliveryRevision || item.card.updatedAt != card.updatedAt) {
+      throw const HubRequestFailed(409, '交付已变化，请查看最新卡片');
+    }
+    if (_consume(ThreadDemoFault.sendFailed)) throw const HubRequestFailed(422, '电脑未能收起这份交付');
+    _hiddenDeliveries.add(version);
+    _items.removeAt(index);
+    _events.add(FeedRemove(item.id));
   }
 
   @override

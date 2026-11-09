@@ -757,6 +757,10 @@
               "followup_available": {
                 "type": "boolean"
               },
+              "hide_delivery_revision": {
+                "minimum": 0,
+                "type": "integer"
+              },
               "review_kind": {
                 "anyOf": [
                   {
@@ -1632,6 +1636,10 @@
                   "followup_available": {
                     "type": "boolean"
                   },
+                  "hide_delivery_revision": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "review_kind": {
                     "anyOf": [
                       {
@@ -2104,6 +2112,10 @@
         },
         "followup_available": {
           "type": "boolean"
+        },
+        "hide_delivery_revision": {
+          "minimum": 0,
+          "type": "integer"
         },
         "review_kind": {
           "anyOf": [
@@ -2655,6 +2667,10 @@
                 },
                 "followup_available": {
                   "type": "boolean"
+                },
+                "hide_delivery_revision": {
+                  "minimum": 0,
+                  "type": "integer"
                 },
                 "review_kind": {
                   "anyOf": [
@@ -3315,6 +3331,10 @@
                       },
                       "followup_available": {
                         "type": "boolean"
+                      },
+                      "hide_delivery_revision": {
+                        "minimum": 0,
+                        "type": "integer"
                       },
                       "review_kind": {
                         "anyOf": [
@@ -3981,6 +4001,10 @@
                         "followup_available": {
                           "type": "boolean"
                         },
+                        "hide_delivery_revision": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "review_kind": {
                           "anyOf": [
                             {
@@ -4191,6 +4215,30 @@
         },
         "choice_id": {
           "type": "string"
+        },
+        "expected_updated_at": {
+          "format": "date-time",
+          "type": "string"
+        }
+      }
+    },
+    "app.hide_delivery.v1": {
+      "$id": "app.hide_delivery.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "handoff_id",
+        "expected_revision",
+        "expected_updated_at"
+      ],
+      "properties": {
+        "handoff_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_revision": {
+          "minimum": 0,
+          "type": "integer"
         },
         "expected_updated_at": {
           "format": "date-time",

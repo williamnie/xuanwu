@@ -21,6 +21,7 @@ describe("app.v1 contract", () => {
     const brief = (fixture("brief_page.json") as {items: unknown[]}).items[0];
     expect(checkAppContract("app.stream_event.v1", {type: "feed.upsert", item: brief})).toEqual([]);
     expect(checkAppContract("app.feed_page.v1", fixture("delivered_group_page.json"))).toEqual([]);
+    expect(checkAppContract("app.hide_delivery.v1", fixture("hide_delivery.json"))).toEqual([]);
     for (const card of fixture("review_cards.json") as unknown[]) expect(checkAppContract("app.card.v1", card)).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("approval_card.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("agent_session_card.json"))).toEqual([]);

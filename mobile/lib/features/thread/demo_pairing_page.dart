@@ -18,7 +18,7 @@ class DemoPairingPage extends ConsumerWidget {
             children: [
               const XwOrb(),
               const SizedBox(height: XwSpace.gap),
-              const Text('演示配对已失效。连接真实电脑时，需要重新扫码。'),
+              const Text('演示配对已失效'),
               const SizedBox(height: XwSpace.gap),
               XwButton(
                 label: '重新连接演示',

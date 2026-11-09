@@ -27,6 +27,7 @@
           "type": "handoff",
           "id": "800"
         },
+        "hide_delivery_revision": 0,
         "headline": "登录超时已修好",
         "body": "修改已完成，相关测试通过。",
         "secondary": [],

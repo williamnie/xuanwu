@@ -35,12 +35,41 @@ extension ThreadCard on AppCard {
       reviewKind == null &&
       (subject.type == SubjectType.inboxDecision || subject.type == SubjectType.actionProposal) &&
       (label.contains('回复') || label.contains('审查'));
+  // 旧 hub 会省略空字段。少于三段时，第一段也可能是分支或机器名。
+  String? get sessionProject {
+    final parts = source?.split(' · ');
+    return fact('项目') ?? (parts != null && parts.length == 3 ? parts.first.trim() : null);
+  }
+  String? get displaySource {
+    final raw = source;
+    if (isAgentSession) return sessionProject;
+    if (raw == null) return null;
+    final parts = raw.split(' · ');
+    final last = parts.last.trim();
+    parts[parts.length - 1] = switch (last.toLowerCase()) {
+      'dingtalk' => '钉钉',
+      'feishu-user' || 'feishu' => '飞书',
+      'gmail' => 'Gmail',
+      'jsonl-file' => '本地文件',
+      'wecom' => '企业微信',
+      'wechat' => '微信',
+      'slack' => 'Slack',
+      'telegram' => 'Telegram',
+      'lark' => 'Lark',
+      _ => last,
+    };
+    return parts.join(' · ');
+  }
+
   String get primaryLabel {
     if (isAgentPermission) return '仅本次允许';
     final label = primary?.label ?? '查看详情';
-    if (label == '发送') return destination == null ? '去向待核实' : '发到$destination';
+    if (isAgentSession) return primaryNavigation?.label ?? '看会话';
+    if (label == '发送' || (destination != null && label.startsWith('发到'))) {
+      return destination == null ? '去向待核实' : '发到 $destination';
+    }
     if (label.contains('到')) return label;
-    return '$label · ${source ?? fact('项目') ?? shortTitle}';
+    return '$label · ${displaySource ?? fact('项目') ?? shortTitle}';
   }
 }
 
@@ -149,6 +178,89 @@ class ThreadController extends ChangeNotifier {
   }
 
   AppCard? get current => cards.where((c) => c.id == selected).firstOrNull;
+  // 撤销窗口内只改变本机视图；过期后再按原版本提交，不需要跨设备“反向已读”。
+  final _pendingHides = <String, FeedItem>{};
+  final _sendingHides = <String, FeedItem>{};
+  Timer? _hideTimer;
+  int get undoCount => _pendingHides.length;
+  String? dismissalError;
+
+  bool mayDismiss(FeedItem item) => switch (item) {
+    BriefItem() => true,
+    CardItem(:final card) =>
+      card.kind == CardKind.delivered &&
+          !card.needsYou &&
+          (card.canHideDelivery || card.isAgentSession && card.sessionSeenAction != null),
+    _ => false,
+  };
+
+  bool _sameItem(FeedItem? a, FeedItem b) => switch ((a, b)) {
+    (CardItem(card: final x), CardItem(card: final y)) =>
+      x.id == y.id &&
+          x.kind == y.kind &&
+          x.updatedAt == y.updatedAt &&
+          x.subject.id == y.subject.id &&
+          x.hideDeliveryRevision == y.hideDeliveryRevision,
+    (BriefItem(briefId: final x), BriefItem(briefId: final y)) => x == y,
+    _ => false,
+  };
+  bool locallyHidden(FeedItem item) =>
+      _sameItem(_pendingHides[item.id], item) || _sameItem(_sendingHides[item.id], item);
+
+  void dismiss(FeedItem item) {
+    if (_disposed || !online || !mayDismiss(item) || locallyHidden(item)) return;
+    dismissalError = null;
+    _pendingHides[item.id] = item;
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 4), _commitHides);
+    _changed();
+  }
+
+  void undoDismissals() {
+    _hideTimer?.cancel();
+    _pendingHides.clear();
+    _changed();
+  }
+
+  void _commitHides() {
+    final items = _pendingHides.values.toList();
+    _pendingHides.clear();
+    for (final item in items) {
+      _sendingHides[item.id] = item;
+    }
+    _changed();
+    for (final item in items) {
+      unawaited(_commitHide(item));
+    }
+  }
+
+  Future<void> _commitHide(FeedItem item) async {
+    try {
+      if (!feed.items.any((live) => _sameItem(live, item))) return;
+      if (!online) throw const HubRequestFailed(503, '连不上电脑');
+      switch (item) {
+        case BriefItem():
+          await _feed.markBriefRead(item);
+        case CardItem(:final card):
+          if (card.canHideDelivery) {
+            await _feed.hideDelivery(card);
+          } else {
+            await _feed.decide(card, card.sessionSeenAction!.decision);
+          }
+          if (!_disposed) _feed.removeAcknowledgedCard(item);
+        default:
+          break;
+      }
+    } catch (error) {
+      if (!_disposed) {
+        dismissalError = '收起失败：${userFacingError(error)}';
+      }
+    } finally {
+      if (identical(_sendingHides[item.id], item)) _sendingHides.remove(item.id);
+      _changed();
+    }
+  }
+
   bool get locked => busyId != null;
   bool protectionReady = false;
   Future<void> restoreProtection() async {
@@ -174,6 +286,8 @@ class ThreadController extends ChangeNotifier {
 
   void receive(FeedState next) {
     feed = next;
+    _pendingHides.removeWhere((id, hidden) => !next.items.any((live) => _sameItem(live, hidden)));
+    if (_pendingHides.isEmpty) _hideTimer?.cancel();
     _syncSelection();
     _changed();
     if (online) unawaited(_drain());
@@ -216,6 +330,11 @@ class ThreadController extends ChangeNotifier {
         });
       }
     }
+  }
+
+  void focusDecision(String id) {
+    _wakeAt.remove(id)?.cancel();
+    select(id);
   }
 
   void select(String id) {
@@ -319,7 +438,7 @@ class ThreadController extends ChangeNotifier {
       final title = switch (decision) {
         Decision.approve =>
           card.fact('回执') ??
-              (card.primary?.label == '发送'
+              (card.isAgentSession ? '已读 · ${card.shortTitle}' : card.primary?.label == '发送'
                   ? '已提交到${card.destination}'
                   : card.isAgentPermission
                   ? '已仅本次允许'
@@ -578,6 +697,7 @@ class ThreadController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _hideTimer?.cancel();
     _guardTimer?.cancel();
     for (final t in _wakeAt.values) {
       t.cancel();

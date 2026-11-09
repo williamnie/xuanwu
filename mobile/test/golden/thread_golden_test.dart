@@ -1,13 +1,32 @@
 @Tags(['golden'])
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/contract/app_contract.dart';
+import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
-import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
 
 import '../fixtures/thread_screen_harness.dart';
 import 'golden_fonts.dart';
+
+Map<String, dynamic> _fixture(String name) =>
+    jsonDecode(File('contract/fixtures/$name.json').readAsStringSync())
+        as Map<String, dynamic>;
+
+DemoFeedRepository _replyFeed() {
+  final page = _fixture('feed_page');
+  final reply = (page['items'] as List).firstWhere(
+    (item) => item['id'] == 'f-002',
+  )['card'];
+  // 旧合同夹具没有稍后；当前 hub 为 inbox 回复同时提供修改、拒绝、稍后。
+  (reply['secondary'] as List).add({'label': '稍后', 'decision': 'snooze'});
+  reply['source'] = 'Mobile QA · 支付值班群 · 钉钉';
+  return DemoFeedRepository(page: FeedPage.fromJson(page));
+}
 
 void main() {
   final cjk = goldenCjkFont();
@@ -28,19 +47,62 @@ void main() {
           expect(find.text('撤销'), findsOneWidget);
         } else if (state == 'failed') {
           repo.inject(ThreadDemoFault.sendFailed);
-          await tester.tap(find.text('发到支付值班群'));
+          await tester.tap(find.text('发到 支付值班群'));
           await tester.pumpAndSettle();
           expect(find.textContaining('没发出去'), findsOneWidget);
         }
+
         // 新卡或新版草稿先锁一秒，再等按钮的启用动画结束。
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();
         final variant = state == 'home' ? '' : '-$state';
         await expectLater(
-          find.byType(ThreadScreen),
+          find.byType(MaterialApp),
           matchesGoldenFile('goldens/25-thread$variant-$theme.png'),
         );
       }, skip: cjk == null);
     }
+
+    testWidgets('25 交付卡划走中 ($theme)', (tester) async {
+      await pumpThread(
+        tester,
+        DemoFeedRepository(
+          page: FeedPage.fromJson(_fixture('delivered_group_page')),
+        ),
+        brightness: brightness,
+      );
+      final row = find.byKey(const ValueKey('dismiss-delivery-0'));
+      final title = find.descendant(of: row, matching: find.text('登录超时已修好'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final before = tester.getCenter(title);
+      final drag = await tester.startGesture(tester.getCenter(row));
+      await drag.moveBy(const Offset(-24, 0));
+      await drag.moveBy(const Offset(-96, 0));
+      await tester.pump();
+      // 手指还未抬起。快照必须包含横移后的实体卡和露出的操作背景。
+      expect(tester.getCenter(title).dx, lessThan(before.dx - 40));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/25-thread-swiping-$theme.png'),
+      );
+      await drag.cancel();
+      await tester.pumpAndSettle();
+    }, skip: cjk == null);
+
+    testWidgets('25 真实回复卡平铺不用原因 ($theme)', (tester) async {
+      await pumpThread(tester, _replyFeed(), brightness: brightness);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('发到 Mobile QA · 支付值班群'), findsOneWidget);
+      expect(find.text('拟回复 → Mobile QA · 支付值班群'), findsOneWidget);
+      for (final reason in ['我已处理', '不回 · 闲聊或分错了', '记成待办', '稍后']) {
+        expect(find.text(reason).hitTestable(), findsOneWidget);
+      }
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/25-thread-reasons-$theme.png'),
+      );
+    }, skip: cjk == null);
   }
 }

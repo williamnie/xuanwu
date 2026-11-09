@@ -56,13 +56,22 @@ void main() {
     test('授权仅一次；审批后更新运行卡与计数', () async {
       final permission = await card('perm');
       await expectLater(decide(permission, Decision.approveAlways), throwsA(isA<HubRequestFailed>()));
-      final events = repo.events().take(3).toList();
+      final events = repo.events().take(4).toList();
       await decide(permission, Decision.approve);
-      expect((await events).map((e) => e.runtimeType), [FeedRemove, FeedUpsert, StatusUpdate]);
+      expect((await events).map((e) => e.runtimeType), [FeedRemove, FeedUpsert, FeedUpsert, StatusUpdate]);
       final latest = await repo.inspect();
       expect(latest.status.waiting, 2);
       expect(latest.status.running, 2);
       expect((await card('sync')).kind, CardKind.running);
+      final delivery = await card('retry-report');
+      repo.inject(ThreadDemoFault.sendFailed);
+      await expectLater(repo.hideDelivery(delivery), throwsA(isA<HubRequestFailed>()));
+      expect((await card('retry-report')).canHideDelivery, isTrue);
+      final removal = repo.events().first;
+      await repo.hideDelivery(delivery);
+      expect(await removal, isA<FeedRemove>());
+      await repo.hideDelivery(delivery);
+      expect((await repo.load()).items.whereType<CardItem>().any((i) => i.card.id == delivery.id), isFalse);
     });
 
     test('断线、提问失败和配对失效可独立演示', () async {
@@ -77,6 +86,31 @@ void main() {
       await expectLater(repo.load(), throwsA(isA<HubUnauthorized>()));
       expect((await repo.load()).status.waiting, 3);
     });
+  });
+
+  test('手机收起交付请求只携带指定交付、修订号与卡片版本', () async {
+    final client = HubClient(
+      HubConnection(baseUrl: Uri.parse('http://hub.test'), token: 'device'),
+      client: MockClient((request) async {
+        expect(request.method, 'POST');
+        expect(request.url.pathSegments, ['api', 'app', 'cards', 'work:test/一', 'hide']);
+        expect(jsonDecode(request.body), {
+          'handoff_id': 'handoff:test', 'expected_revision': 2, 'expected_updated_at': '2026-11-09T14:00:00Z',
+        });
+        return http.Response('{"ok":true}', 200);
+      }),
+    );
+    addTearDown(client.close);
+    const card = AppCard(
+      id: 'work:test/一', kind: CardKind.delivered, tone: CardTone.done, label: '已交付',
+      subject: SubjectRef(type: SubjectType.handoff, id: 'handoff:test'), headline: '原文',
+      body: '不上传正文', risk: Risk.low, secondary: [], hideDeliveryRevision: 2,
+      updatedAt: '2026-11-09T14:00:00Z',
+    );
+    final FeedRepository repo = HubFeedRepository(client);
+    await repo.hideDelivery(card);
+    final legacy = AppCard.fromJson(card.toJson()..remove('hide_delivery_revision'));
+    await expectLater(repo.hideDelivery(legacy), throwsA(isA<HubRequestFailed>()));
   });
 
   for (final halfOpen in [false, true]) {

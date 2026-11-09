@@ -1,3 +1,4 @@
+import { appHiddenDeliveriesMigration } from "./120_app_hidden_deliveries.ts";
 import { sessionHookReplacementsMigration } from "./119_session_hook_replacements.ts";
 import { sessionContinuationsMigration } from "./118_session_continuations.ts";
 import { appPushOfflineGraceMigration } from "./117_app_push_offline_grace.ts";
@@ -242,4 +243,5 @@ export const migrations = [
   appPushOfflineGraceMigration,
   sessionContinuationsMigration,
   sessionHookReplacementsMigration,
+  appHiddenDeliveriesMigration,
 ];

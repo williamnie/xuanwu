@@ -167,6 +167,13 @@ CardItem threadDemoResumedRun(DateTime now) => _item(
   ),
 );
 
+CardItem threadDemoDelivery(DateTime now) => _item(AppCard(
+  id: 'retry-report', kind: CardKind.delivered, tone: CardTone.done, label: '已交付',
+  subject: const SubjectRef(type: SubjectType.handoff, id: 'demo-retry-report'),
+  headline: '图片上传复测记录已整理', body: '四台测试机的复测结果已经整理好，可以在网页查看。',
+  risk: Risk.low, secondary: const [], hideDeliveryRevision: 0, updatedAt: now.toIso8601String(),
+));
+
 String rewriteDemoDraft(AppCard card, String instruction) {
   const literal = '请将草稿原样改为：\n';
   if (instruction.startsWith(literal)) {
