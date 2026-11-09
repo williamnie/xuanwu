@@ -262,7 +262,7 @@ void main() {
           'messages': [], 'continuation': {'can_reply': ['ready','failed'].contains(phase), 'delivery': 'resume', if (phase == 'offline') 'reason': '会话所在机器离线，请上线后再发', if (!['ready','failed','offline'].contains(phase)) 'reason': '上一条消息仍在处理'},
         });
         final status = switch (phase) {'queued' => 'sending', 'approval' => 'waiting_approval', _ => phase};
-        final reason = switch (phase) {'queued' => '电脑上正在运行，结束后自动发送', 'approval' => '请在电脑上处理这次授权', 'failed' => '该目录不在节点允许范围，可在节点配置 allowed roots', _ => null};
+        final reason = switch (phase) {'queued' => '电脑上正在运行，结束后自动发送', 'approval' => '请在电脑上处理这次授权', 'failed' => '电脑上的 Codex 正占用这段会话。请在电脑上关闭这段会话，再回到这里发送。', _ => null};
         final state = SessionReplyState(draft: ['ready','offline'].contains(phase) ? '接着补一个边界测试' : '', messages: ['ready','offline'].contains(phase) ? [] : [
           LocalSessionMessage(clientId: 'app-example', text: '接着补一个边界测试', at: '2026-11-07T00:00:00Z', receipt: SessionMessage(messageId: 'server-example', clientMessageId: 'app-example', status: status, reason: reason, createdAt: '2026-11-07T00:00:00Z', updatedAt: '2026-11-07T00:00:00Z')),
         ]);

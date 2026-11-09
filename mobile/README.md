@@ -366,7 +366,7 @@ repository 只随配对连接重建，controller 单独监听前后台状态，F
 换页保留草稿，断开或更换配对清空。`HubAgentSessionRepository.send` 只发送 text 与本地随机生成的 client_message_id。
 网络失败点「重试发送」沿用原编号；已经收到后端失败结果时，「重新编辑」是新的消息意图。
 前台轮询将 message_id 绑定到原生轮次，合并乐观消息、更新状态及 Markdown 回复；HTTP 响应丢失但轮询确认后也会清理对应草稿，迟到的 HTTP 错误不覆盖已确认状态。发送请求 30 秒未返回时保留草稿，可用同一消息编号重试。
-提问卡「回复」使用 `/session/:id?reply=1` 聚焦输入；Codex 桌面需重新打开会话才会刷新，页内有一次性提示。
+提问卡「回复」使用 `/session/:id?reply=1` 聚焦输入。失败回执显示时间、原因和操作建议，即使在原生轮次创建前失败，重进 App 也能从 hub 恢复提示；仅已保留原文时提供「重新编辑」。
 
 Hub 本机默认只允许服务用户 HOME 内的目录（含未登记项目）；可在 runner-settings.local.json 中设置
 `{"runner":{"sessionContinuationRoots":["/Users/example/Documents"]}}` 收窄。根目录、HOME 外及符号链接逃逸均拒绝，节点仍执行管理员配置的 allowed roots。

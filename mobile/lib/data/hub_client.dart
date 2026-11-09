@@ -42,16 +42,24 @@ final class HubRequestFailed extends HubException {
 String hubFailureMessage(int status, String body) {
   if (status == 502 || status == 503 || status == 504) return '玄武暂时忙不过来，稍后会自动重试';
   if (status >= 500) return '玄武出了点问题（$status），稍后再试';
-  String? message;
-  try {
-    final decoded = jsonDecode(body);
-    if (decoded is Map && decoded['message'] is String) message = (decoded['message'] as String).trim();
-  } on FormatException { /* 不是 JSON：用通用文案。 */ }
   if (status == 404) return '要找的内容已经不在了';
   if (status == 409) return '这件事刚刚有了变化，请看最新的卡片';
-  // 只展示面向用户的中文短句；英文多是内部校验信息。
-  if (message != null && message.length <= 60 && RegExp(r'[\u4e00-\u9fff]').hasMatch(message)) return message;
-  return '请求没有成功（$status）';
+  return hubBusinessMessage(body, maxLength: 60) ?? '请求没有成功（$status）';
+}
+
+/// 只展示 hub 面向用户的短句，不把校验堆栈或原始响应当成原因。
+String? hubBusinessMessage(String body, {int maxLength = 200}) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['message'] is String) {
+      final message = (decoded['message'] as String).trim();
+      if (message.length <= maxLength && !message.contains('\n') &&
+          RegExp(r'[\u4e00-\u9fff]').hasMatch(message)) {
+        return message;
+      }
+    }
+  } on FormatException { /* 非 JSON 响应用端点的通用文案。 */ }
+  return null;
 }
 
 /// 任意错误 → 一句短提示。网络层异常（断网、超时）不暴露原文。
@@ -82,13 +90,15 @@ class HubClient {
     return _decode(response);
   }
 
-  Future<Json> postJson(String path, Json body) async {
+  Future<Json> postJson(String path, Json body, {
+    String Function(int, String) failureMessage = hubFailureMessage,
+  }) async {
     final request = http.Request('POST', _uri(path))
       ..headers.addAll({..._headers, 'Content-Type': 'application/json'})
       ..followRedirects = false
       ..body = jsonEncode(body);
     final response = await http.Response.fromStream(await _client.send(request));
-    return _decode(response);
+    return _decode(response, failureMessage: failureMessage);
   }
 
   /// 握手：连接后先调，hub 不支持 app.v1 时抛 [HubIncompatible]。
@@ -111,10 +121,10 @@ class HubClient {
 
   void close() => _client.close();
 
-  Json _decode(http.Response response) {
+  Json _decode(http.Response response, {String Function(int, String) failureMessage = hubFailureMessage}) {
     if (response.statusCode == 401) throw const HubUnauthorized();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HubRequestFailed.fromResponse(response.statusCode, response.body);
+      throw HubRequestFailed(response.statusCode, failureMessage(response.statusCode, utf8.decode(response.bodyBytes, allowMalformed: true)));
     }
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (decoded is Map<String, Object?>) return decoded;

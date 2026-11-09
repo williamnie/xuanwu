@@ -22,10 +22,12 @@ class LocalSessionMessage {
     required this.at,
     this.receipt,
     this.error,
+    this.deliveryUnconfirmed = false,
   });
   final String clientId, text, at;
   final SessionMessage? receipt;
   final String? error;
+  final bool deliveryUnconfirmed;
   String get status => error != null ? 'failed' : receipt?.status ?? 'sending';
   String? get reason => error ?? receipt?.reason;
 }
@@ -35,22 +37,18 @@ class SessionReplyState {
     this.draft = '',
     this.messages = const [],
     this.submitting = false,
-    this.desktopNoticeDismissed = false,
   });
   final String draft;
   final List<LocalSessionMessage> messages;
-  final bool submitting, desktopNoticeDismissed;
+  final bool submitting;
   SessionReplyState copyWith({
     String? draft,
     List<LocalSessionMessage>? messages,
     bool? submitting,
-    bool? desktopNoticeDismissed,
   }) => SessionReplyState(
     draft: draft ?? this.draft,
     messages: messages ?? this.messages,
     submitting: submitting ?? this.submitting,
-    desktopNoticeDismissed:
-        desktopNoticeDismissed ?? this.desktopNoticeDismissed,
   );
 }
 
@@ -68,9 +66,6 @@ class SessionReplyController extends Notifier<SessionReplyState> {
   void draft(String text) {
     if (state.draft != text) state = state.copyWith(draft: text);
   }
-
-  void dismissDesktopNotice() =>
-      state = state.copyWith(desktopNoticeDismissed: true);
 
   void reconcile(AgentSession session) {
     final receipts = {
@@ -180,9 +175,17 @@ class SessionReplyController extends Notifier<SessionReplyState> {
                       clientId: clientId,
                       text: text,
                       at: message.at,
-                      error: error is TimeoutException
-                          ? '发送结果尚未确认，请重试；同一条消息不会重复发送'
-                          : userFacingError(error),
+                      deliveryUnconfirmed: switch (error) {
+                        HubRequestFailed(:final status) => status >= 500,
+                        HubException() => false,
+                        _ => true,
+                      },
+                      error: switch (error) {
+                        TimeoutException() => '玄武未在 30 秒内确认。请点「重试发送」，会沿用原消息编号。',
+                        HubException() ||
+                        FormatException() => userFacingError(error),
+                        _ => '手机未收到玄武的回执。请检查网络连接，再点「重试发送」。',
+                      },
                     )
                   : item,
           ],

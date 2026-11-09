@@ -33,26 +33,45 @@ class HubAgentSessionRepository implements AgentSessionRepository {
     await client.postJson(
       '/api/app/agent-sessions/${Uri.encodeComponent(id)}/messages',
       {'text': text, 'client_message_id': clientMessageId},
+      failureMessage: _sendFailureMessage,
     ),
   );
 
   @override
   Stream<AgentSession> watch(String id) async* {
     final path = '/api/app/agent-sessions/${Uri.encodeComponent(id)}';
+    var waitingForFirstResult = true;
     while (true) {
       try {
-        yield AgentSession.fromJson(await client.getJson(path));
+        final data = await client
+            .getJson(path)
+            .timeout(const Duration(seconds: 30));
+        yield AgentSession.fromJson(data);
+        waitingForFirstResult = false;
       } on HubUnauthorized {
         rethrow;
-      } on HubRequestFailed catch (e) {
-        if (e.status == 404) rethrow;
-      } on Object {
-        /* Transient network error: keep the last snapshot and retry. */
+      } catch (error, stack) {
+        if (error is HubRequestFailed && error.status == 404) rethrow;
+        // 首次连接失败要告诉用户；已显示会话后，临时断线保留现有对话。
+        if (waitingForFirstResult) {
+          waitingForFirstResult = false;
+          yield* Stream<AgentSession>.error(error, stack);
+        }
       }
       await Future<void>.delayed(interval);
     }
   }
 }
+
+String _sendFailureMessage(int status, String body) => switch (status) {
+  403 => '当前设备不能发送续聊消息。请用电脑上玄武的配对码重新配对。',
+  404 => '这段会话已找不到。请回到首页，打开最新的会话卡。',
+  400 || 409 =>
+    hubBusinessMessage(body) ??
+        (status == 400 ? '消息格式有误。请检查文字后重新发送。' : '会话状态已变化。请重新打开会话后再发送。'),
+  >= 500 => '玄武服务暂时无法确认发送结果（$status）。请稍后点「重试发送」。',
+  _ => '玄武拒绝了发送请求（$status）。请检查电脑上的玄武服务和设备配对后再试。',
+};
 
 class DemoAgentSessionRepository implements AgentSessionRepository {
   DemoAgentSessionRepository({this.session});
@@ -78,8 +97,11 @@ class DemoAgentSessionRepository implements AgentSessionRepository {
     yield session ??
         AgentSession.fromJson(
           jsonDecode(
-            await rootBundle.loadString('contract/fixtures/agent_session.json'),
-          ) as Json,
+                await rootBundle.loadString(
+                  'contract/fixtures/agent_session.json',
+                ),
+              )
+              as Json,
         );
   }
 }

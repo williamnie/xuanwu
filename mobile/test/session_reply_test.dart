@@ -126,8 +126,9 @@ Future<ProviderContainer> pumpReply(
       child: MaterialApp(
         theme: buildXwTheme(Brightness.dark),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
         home: Stack(
@@ -191,7 +192,7 @@ void main() {
       await tester.pumpAndSettle();
       repo.completeFromServer(status: 'failed', reason: '会话归属已变化，请重新打开会话');
       await tester.pumpAndSettle();
-      expect(find.text('失败'), findsOneWidget);
+      expect(find.text('续聊失败'), findsOneWidget);
       expect(find.text('会话归属已变化，请重新打开会话'), findsOneWidget);
       final original = repo.sent.single.clientId;
       await tester.tap(find.text('重新编辑'));
@@ -266,7 +267,7 @@ void main() {
       repo.response.completeError(const HubRequestFailed(503, '连接中断'));
       await tester.pumpAndSettle();
       final original = repo.sent.single.clientId;
-      expect(find.text('失败'), findsOneWidget);
+      expect(find.text('送达待确认'), findsOneWidget);
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '继续做',
@@ -318,7 +319,7 @@ void main() {
     final original = repo.sent.single.clientId;
     await tester.pump(const Duration(seconds: 31));
     await tester.pumpAndSettle();
-    expect(find.text('发送结果尚未确认，请重试；同一条消息不会重复发送'), findsOneWidget);
+    expect(find.text('玄武未在 30 秒内确认。请点「重试发送」，会沿用原消息编号。'), findsOneWidget);
     repo.response = Completer();
     await tester.tap(find.text('重试发送'));
     await tester.pump();
@@ -343,7 +344,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('待电脑授权'), findsOneWidget);
       expect(find.text('重试发送'), findsNothing);
-      expect(find.text('失败'), findsNothing);
+      expect(find.text('续聊失败'), findsNothing);
     },
   );
 
@@ -412,40 +413,97 @@ void main() {
   );
 
   testWidgets(
-    'Codex desktop refresh notice dismisses once across page navigation and narrow layout fits',
+    'reopening with just server receipts shows unattached failures in chronological order',
     (tester) async {
-      final repo = ReplyRepo(emptySession());
-      final container = await pumpReply(
-        tester,
-        repo,
-        size: const Size(320, 640),
+      final session = AgentSession.fromJson({
+        ...emptySession().toJson(),
+        'turns': [
+          {
+            'seq': 1,
+            'at': '2026-11-07T10:01:00Z',
+            'user': '后来的对话',
+            'assistant': '处理完了',
+          },
+        ],
+        'messages': [
+          {
+            'message_id': 'old-missing-turn',
+            'client_message_id': 'client-1',
+            'status': 'failed',
+            'reason': '续聊未确认送达，请查看电脑会话；不会自动重发',
+            'created_at': '2026-11-07T10:00:00Z',
+            'updated_at': '2026-11-07T10:00:02Z',
+          },
+        ],
+      });
+      final repo = ReplyRepo(session);
+      await pumpReply(tester, repo, size: const Size(320, 640));
+      final card = find.byKey(const ValueKey('receipt-old-missing-turn'));
+      expect(card, findsOneWidget);
+      expect(find.text('送达待确认'), findsOneWidget);
+      expect(find.textContaining('确认没有这条消息后再发送'), findsOneWidget);
+      expect(
+        tester.getTopLeft(card).dy,
+        lessThan(tester.getTopLeft(find.text('后来的对话')).dy),
       );
-      expect(find.textContaining('桌面需重新打开'), findsOneWidget);
-      await tester.tap(find.byTooltip('不再提示'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('桌面需重新打开'), findsNothing);
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: buildXwTheme(Brightness.dark),
-            home: const Scaffold(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: buildXwTheme(Brightness.dark),
-            home: AgentSessionPage(sessionId: repo.session.id),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('桌面需重新打开'), findsNothing);
+      expect(find.text('重试发送'), findsNothing);
+      expect(find.text('重新编辑'), findsNothing);
+      expect(repo.sent, isEmpty);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'first load exposes the connection failure and recovers on the next poll',
+    () async {
+      var calls = 0;
+      final client = HubClient(
+        HubConnection(baseUrl: Uri.parse('http://hub.local'), token: 'paired'),
+        client: MockClient(
+          (_) async => ++calls == 1
+              ? http.Response('', 503)
+              : http.Response.bytes(utf8.encode(jsonEncode(fixture())), 200),
+        ),
+      );
+      addTearDown(client.close);
+      await expectLater(
+        HubAgentSessionRepository(
+          client,
+          interval: Duration.zero,
+        ).watch('demo'),
+        emitsInOrder([
+          emitsError(isA<HubRequestFailed>()),
+          isA<AgentSession>(),
+        ]),
+      );
+    },
+  );
+
+  test(
+    'continuation keeps the business reason when the hub rejects admission',
+    () async {
+      final client = HubClient(
+        HubConnection(baseUrl: Uri.parse('http://hub.local'), token: 'paired'),
+        client: MockClient(
+          (_) async => http.Response.bytes(
+            utf8.encode(jsonEncode({'message': '会话所在机器离线，请上线后再发'})),
+            409,
+          ),
+        ),
+      );
+      addTearDown(client.close);
+      await expectLater(
+        HubAgentSessionRepository(
+          client,
+        ).send('codex:test', text: '继续', clientMessageId: 'app-test-1'),
+        throwsA(
+          isA<HubRequestFailed>().having(
+            (e) => e.message,
+            'reason',
+            '会话所在机器离线，请上线后再发',
+          ),
+        ),
+      );
     },
   );
 

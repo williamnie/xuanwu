@@ -82,6 +82,8 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
     final localPending = reply.messages.any(
       (message) => !['completed', 'failed'].contains(message.status),
     );
+    final waiting =
+        localPending || session?.continuation?.reason == '上一条消息仍在处理';
     final canReply =
         session?.continuation?.canReply == true &&
         !reply.submitting &&
@@ -187,49 +189,22 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (session.agent == 'codex' &&
-                                      !reply.desktopNoticeDismissed)
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              vertical: XwSpace.gap / 2,
-                                            ),
-                                            child: Text(
-                                              '手机续聊后，桌面需重新打开此会话才能看到新内容。',
-                                              style: xwText(
-                                                XwText.cap,
-                                                color: p.tx3,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: '不再提示',
-                                          onPressed:
-                                              actions.dismissDesktopNotice,
-                                          icon: Icon(
-                                            Icons.close_rounded,
-                                            size: XwText.h,
-                                            color: p.tx3,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
                                   if (!canReply && !reply.submitting)
                                     Padding(
                                       padding: const EdgeInsets.only(
                                         bottom: XwSpace.gap / 2,
                                       ),
                                       child: Text(
-                                        session.continuation?.reason ??
-                                            (localPending
-                                                ? '消息已送达，回复会自动更新'
-                                                : '此 hub 尚不支持续聊，请先在电脑上升级'),
-                                        style: xwText(XwText.cap, color: p.tx2),
+                                        waiting
+                                            ? '请等待上一条消息处理完，状态会自动更新。'
+                                            : _failureDescription(
+                                                session.continuation?.reason ??
+                                                    '这台电脑上的玄武尚不支持续聊，请先升级电脑上的玄武。',
+                                              ),
+                                        style: xwText(
+                                          waiting ? XwText.cap : XwText.sub,
+                                          color: waiting ? p.tx2 : p.bad,
+                                        ),
                                       ),
                                     ),
                                   VoiceComposer(
@@ -240,19 +215,20 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                     textController: _text,
                                     onSubmit: (text) async {
                                       if (text.length > 4000) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                backgroundColor: p.s2,
-                                                content: Text(
-                                                  '这一条最多 4000 字，请分开发送',
-                                                  style: xwText(
-                                                    XwText.sub,
-                                                    color: p.tx,
-                                                  ),
-                                                ),
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(
+                                            backgroundColor: p.s2,
+                                            content: Text(
+                                              '这一条最多 4000 字，请分开发送',
+                                              style: xwText(
+                                                XwText.sub,
+                                                color: p.tx,
                                               ),
-                                            );
+                                            ),
+                                          ),
+                                        );
                                         throw const FormatException(
                                           'message too long',
                                         );
@@ -329,108 +305,136 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
   }
 
   Widget _timeline(AgentSession session, SessionReplyState state) {
-    final server = {
-      for (final message in session.messages ?? const <SessionMessage>[])
-        message.clientMessageId: message,
+    final receipts = session.messages ?? const <SessionMessage>[];
+    final byClient = {
+      for (final receipt in receipts) receipt.clientMessageId: receipt,
     };
-    final visible = session.turns
+    final byMessage = {
+      for (final receipt in receipts) receipt.messageId: receipt,
+    };
+    final bound = session.turns
         .map((turn) => turn.messageId)
         .whereType<String>()
         .toSet();
-    final local = state.messages
-        .where(
-          (message) => !visible.contains(
-            (server[message.clientId] ?? message.receipt)?.messageId,
-          ),
-        )
-        .toList();
-    final receipts = {
-      for (final message in session.messages ?? const <SessionMessage>[])
-        message.messageId: message,
-    };
-    final count = session.turns.length + local.length;
+    final localIds = state.messages.map((message) => message.clientId).toSet();
+    // 拒绝投递时不会产生原生轮次。冷启动后仍从服务端回执恢复错误与时间。
+    final entries =
+        <
+          ({
+            String at,
+            AgentSessionTurn? turn,
+            LocalSessionMessage? local,
+            SessionMessage? receipt,
+          })
+        >[
+          for (final turn in session.turns)
+            (
+              at: turn.at,
+              turn: turn,
+              local: null,
+              receipt: byMessage[turn.messageId],
+            ),
+          for (final message in state.messages)
+            if (!bound.contains(
+              (byClient[message.clientId] ?? message.receipt)?.messageId,
+            ))
+              (
+                at: byClient[message.clientId]?.createdAt ?? message.at,
+                turn: null,
+                local: message,
+                receipt: byClient[message.clientId] ?? message.receipt,
+              ),
+          for (final receipt in receipts)
+            if (!bound.contains(receipt.messageId) &&
+                !localIds.contains(receipt.clientMessageId))
+              (
+                at: receipt.createdAt,
+                turn: null,
+                local: null,
+                receipt: receipt,
+              ),
+        ];
+    final ordered = entries.indexed.toList()
+      ..sort((a, b) {
+        final time = b.$2.at.compareTo(a.$2.at);
+        return time == 0 ? b.$1.compareTo(a.$1) : time;
+      });
     return ListView.builder(
       reverse: true,
       padding: const EdgeInsets.all(XwSpace.gutter),
-      itemCount: count == 0 ? 1 : count,
+      itemCount: ordered.isEmpty ? 1 : ordered.length,
       itemBuilder: (context, index) {
-        if (count == 0) {
+        if (ordered.isEmpty) {
           return Text(
             '还没有内容',
             textAlign: TextAlign.center,
             style: xwText(XwText.sub, color: context.xw.tx3),
           );
         }
-        if (index < local.length) {
-          final message = local[local.length - 1 - index];
-          final receipt = server[message.clientId] ?? message.receipt;
-          return Padding(
-            key: ValueKey('local-${message.clientId}'),
-            padding: const EdgeInsets.only(bottom: XwSpace.gap),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: XwCard(
-                    child: XwMarkdown(
-                      data: message.text,
-                      fontSize: XwText.body,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: XwSpace.gap / 2),
-                _MessageStatus(
-                  status: receipt?.status ?? message.status,
-                  reason: receipt?.reason ?? message.reason,
-                  onRetry:
-                      message.error != null &&
-                          receipt == null &&
-                          !state.submitting
-                      ? () async {
-                          try {
-                            await ref
-                                .read(
-                                  sessionReplyProvider(widget.sessionId)
-                                      .notifier,
-                                )
-                                .send(message.text, retryId: message.clientId);
-                          } catch (_) {}
-                        }
-                      : null,
-                  onEdit: receipt?.status == 'failed'
-                      ? () => ref
-                            .read(
-                              sessionReplyProvider(widget.sessionId).notifier,
-                            )
-                            .draft(message.text)
-                      : null,
-                ),
-              ],
-            ),
-          );
-        }
-        final turn =
-            session.turns[session.turns.length - 1 - (index - local.length)];
-        final receipt = receipts[turn.messageId];
+        final entry = ordered[index].$2;
+        final turn = entry.turn, local = entry.local, receipt = entry.receipt;
+        final status = receipt?.status ?? local?.status;
+        final text = turn?.user ?? local?.text;
+        final hasText = text != null && text.isNotEmpty;
+        final canEdit = hasText && (state.draft.isEmpty || state.draft == text);
         return Padding(
-          key: ValueKey('session-turn-${turn.seq}'),
+          key: ValueKey(
+            turn != null
+                ? 'session-turn-${turn.seq}'
+                : local != null
+                ? 'local-${local.clientId}'
+                : 'receipt-${receipt!.messageId}',
+          ),
           padding: const EdgeInsets.only(bottom: XwSpace.gap),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Turn(turn: turn),
-              if (receipt != null) ...[
-                const SizedBox(height: XwSpace.gap / 2),
+              if (turn != null)
+                _Turn(turn: turn)
+              else if (local != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: XwCard(
+                    child: XwMarkdown(data: local.text, fontSize: XwText.body),
+                  ),
+                ),
+              if (status != null) ...[
+                if (turn != null || local != null)
+                  const SizedBox(height: XwSpace.gap / 2),
                 _MessageStatus(
-                  status: receipt.status,
-                  reason: receipt.reason,
-                  onEdit: receipt.status == 'failed' && turn.user != null
-                      ? () => ref
-                            .read(
-                              sessionReplyProvider(widget.sessionId).notifier,
-                            )
-                            .draft(turn.user!)
+                  at: receipt?.createdAt ?? entry.at,
+                  status: status,
+                  deliveryUnconfirmed:
+                      receipt == null && local?.deliveryUnconfirmed == true,
+                  reason: receipt?.reason ?? local?.reason,
+                  onRetry:
+                      local?.deliveryUnconfirmed == true &&
+                          receipt == null &&
+                          !state.submitting &&
+                          session.continuation?.canReply == true
+                      ? () async {
+                          try {
+                            await ref
+                                .read(
+                                  sessionReplyProvider(
+                                    widget.sessionId,
+                                  ).notifier,
+                                )
+                                .send(local!.text, retryId: local.clientId);
+                          } catch (_) {
+                            /* 原消息保留失败原因及重试入口。 */
+                          }
+                        }
+                      : null,
+                  onEdit: canEdit && receipt?.status == 'failed'
+                      ? () {
+                          ref
+                              .read(
+                                sessionReplyProvider(widget.sessionId).notifier,
+                              )
+                              .draft(text);
+                          _focus.requestFocus();
+                        }
                       : null,
                 ),
               ],
@@ -443,25 +447,79 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
 
   String _errorText(Object error) =>
       error is HubRequestFailed && error.status == 404
-      ? '这段会话已经不在了（超过 7 天会自动清理）'
+      ? '这段会话已经不在了。请回到首页，打开最新的会话卡。'
       : userFacingError(error);
 }
 
 class _MessageStatus extends StatelessWidget {
   const _MessageStatus({
     required this.status,
+    required this.at,
     this.reason,
+    this.deliveryUnconfirmed = false,
     this.onRetry,
     this.onEdit,
   });
-  final String status;
+  final String status, at;
+  final bool deliveryUnconfirmed;
   final String? reason;
   final VoidCallback? onRetry, onEdit;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
+    if (status == 'failed') {
+      final uncertain =
+          deliveryUnconfirmed ||
+          reason?.contains('未确认送达') == true ||
+          reason?.contains('投递结果未知') == true;
+      return Semantics(
+        liveRegion: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.badSoft,
+            borderRadius: BorderRadius.circular(XwRadius.tool),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(XwSpace.cardPad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: XwSpace.gap,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      color: p.bad,
+                      size: XwText.h,
+                    ),
+                    Text(
+                      uncertain ? '送达待确认' : '续聊失败',
+                      style: xwText(
+                        XwText.body,
+                        weight: FontWeight.w700,
+                        color: p.bad,
+                      ),
+                    ),
+                    Text(_time(at), style: xwText(XwText.cap, color: p.tx2)),
+                  ],
+                ),
+                const SizedBox(height: XwSpace.gap),
+                Text(
+                  _failureDescription(reason),
+                  style: xwText(XwText.sub, color: p.tx),
+                ),
+                if (onRetry != null)
+                  XwLink(run: true, label: '重试发送', onTap: onRetry!),
+                if (onEdit != null)
+                  XwLink(run: true, label: '重新编辑', onTap: onEdit!),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final tone = switch (status) {
-      'failed' => CardTone.problem,
       'completed' => CardTone.done,
       'waiting_approval' => CardTone.wait,
       _ => CardTone.run,
@@ -469,35 +527,36 @@ class _MessageStatus extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: XwSpace.gap,
-          children: [
-            XwStatusPill(
-              tone: tone,
-              label: sessionMessageLabel(status, reason),
-              showDot: false,
-            ),
-            if (onRetry != null)
-              XwLink(run: true, label: '重试发送', onTap: onRetry!),
-            if (onEdit != null)
-              XwLink(run: true, label: '重新编辑', onTap: onEdit!),
-          ],
+        XwStatusPill(
+          tone: tone,
+          label: sessionMessageLabel(status, reason),
+          showDot: false,
         ),
         if (reason?.isNotEmpty == true)
           Padding(
             padding: const EdgeInsets.only(top: XwSpace.gap / 2),
-            child: Text(
-              reason!,
-              style: xwText(
-                XwText.cap,
-                color: status == 'failed' ? p.bad : p.tx3,
-              ),
-            ),
+            child: Text(reason!, style: xwText(XwText.cap, color: p.tx3)),
           ),
       ],
     );
   }
+}
+
+String _failureDescription(String? reason) {
+  final detail = reason?.trim() ?? '';
+  if (detail == '续聊未确认送达，请查看电脑会话；不会自动重发') {
+    return '电脑没有确认收到这条消息。请先在电脑上查看原会话，确认没有这条消息后再发送。';
+  }
+  if (detail.contains('已重启') && detail.contains('投递结果未知')) {
+    return '服务在发送时重启，无法确认结果。请先在电脑上查看原会话，确认没有这条消息后再发送。';
+  }
+  if (detail.isEmpty || detail == '续聊失败，请在电脑上查看会话') {
+    return '玄武没有收到具体错误。请在电脑上查看原会话，确认消息是否已执行，再决定是否重发。';
+  }
+  if (detail.contains('请') || detail.contains('后再') || detail.contains('可在')) {
+    return detail;
+  }
+  return '$detail。请在电脑上检查原会话，排除问题后再发送。';
 }
 
 String _time(String iso) {
