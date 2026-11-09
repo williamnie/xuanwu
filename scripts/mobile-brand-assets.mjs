@@ -116,7 +116,6 @@ for (const [density, size] of [['mdpi', 48], ['hdpi', 72], ['xhdpi', 96], ['xxhd
   await output(`${res}/mipmap-${density}/ic_launcher_round.png`, render(round, size));
 }
 await output(`${brand}/icon-store-512.png`, render(sources['icon-full'], 512));
-await output('frontend/public/favicon.svg', sources['icon-full']);
 
 // Unmasked adaptive layers are 108dp × 4, status icon is 24dp × 4.
 for (const [name, source, size] of [

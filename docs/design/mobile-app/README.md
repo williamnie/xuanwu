@@ -156,7 +156,7 @@ XUANWU_RESVG_MODULE=/tmp/xuanwu-icon-tools/node_modules/@resvg/resvg-js node scr
 ```
 
 脚本生成五档旧版 mipmap（48/72/96/144/192px），round 版本只施加平台圆形遮罩；
-商店图标为 `brand/icon-store-512.png`，不预加圆角/阴影；Web favicon 原样复制 `icon-full.svg`，入口指向 `/favicon.svg`。
+商店图标为 `brand/icon-store-512.png`，不预加圆角/阴影。
 `brand/previews/` 提供 432px（108dp×4）的合成/前景/单色层，以及 96px（24dp×4）的通知图标；
 `*-on-light` / `*-on-dark` 仅用于检查透明图层，原始透明图层仍保留。
 
