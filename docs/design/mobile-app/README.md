@@ -177,7 +177,7 @@ google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 \
 ## 25 一条流首页（试验，与现有首页并存）
 
 `screens/25-thread.html`（可交互，浏览器打开；`prefers-color-scheme` 切夜 / 晨），截图 `png/25-thread{,-revise}-{night,day}.png`。
-目的是让小北在同一台手机上对比现有首页和这一版，**现有首页、筛选、逐张模式一律不改**，新首页由「我」里的开关切换，默认仍是现有首页。
+目的是让小北在同一台手机上对比现有 App 和这一版：**现有首页、筛选、逐张模式一律不改**；新首页打成单独的试用包（`applicationId` 加后缀 `.thread`，桌面名「玄武 新」，构建参数 `--dart-define=XUANWU_THREAD_HOME=true` 加 Gradle 属性 `-Pxuanwu.thread=true`），与现有 App 并排安装，打开就是新首页。试用包不接推送（跳过 Firebase 配置，启动不得因此报错），需要单独扫码配对。
 
 结构：一条对话流 + 停在输入框上方的「眼下这件」+ 输入框。没有分段控件和页面跳转。
 
