@@ -160,7 +160,8 @@ class ThreadController extends ChangeNotifier {
   String? selected, busyId, success, status, generalError;
   final unknown = <String, String>{};
   final unresolvedRevisions = <String, String>{};
-  bool editing = false, referenced = true, collapsed = false;
+  // 动态 / 对话分开后，输入框默认只对玄武说话；从卡片「改一下」「问玄武」进来才带引用。
+  bool editing = false, referenced = false, collapsed = false;
   bool _guard = true, fading = false;
   Timer? _guardTimer;
   String? _displayedVersion;
@@ -320,7 +321,7 @@ class ThreadController extends ChangeNotifier {
     if (!list.any((c) => c.id == selected)) {
       selected = list.firstOrNull?.id;
       editing = false;
-      referenced = true;
+      referenced = false;
       collapsed = false;
     }
     final card = current;
@@ -357,7 +358,7 @@ class ThreadController extends ChangeNotifier {
     if (locked || !cards.any((c) => c.id == id)) return;
     selected = id;
     editing = false;
-    referenced = true;
+    referenced = false;
     collapsed = false;
     _syncSelection();
     _changed();
@@ -367,6 +368,12 @@ class ThreadController extends ChangeNotifier {
     editing = value;
     referenced = true;
     if (current case final card?) notes(card.id).ambiguous = null;
+    _changed();
+  }
+
+  void refer(bool value) {
+    if (!value) editing = false;
+    referenced = value;
     _changed();
   }
 

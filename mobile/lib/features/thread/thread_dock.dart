@@ -9,10 +9,12 @@ import '../../state/thread_state.dart';
 import 'thread_controls.dart';
 
 class ThreadDock extends StatefulWidget {
-  const ThreadDock({super.key, required this.model, required this.card, required this.onEdit});
+  const ThreadDock({super.key, required this.model, required this.card, required this.onEdit, required this.onAsk});
   final ThreadController model;
   final AppCard card;
   final VoidCallback onEdit;
+  /// 切到对话并带上这件事的引用。
+  final VoidCallback onAsk;
 
   @override
   State<ThreadDock> createState() => _ThreadDockState();
@@ -411,7 +413,7 @@ class _ThreadDockState extends State<ThreadDock> {
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         children: [
-                          if (!model.referenced) link('引用这件事', model.toggleReference),
+                          link('问玄武', frozen || !model.online ? null : widget.onAsk),
                           if (!n.why)
                             link('为什么现在叫你', frozen || !model.online ? null : () => model.ask(card, '为什么现在？')),
                           if (card.runRef case final run?)

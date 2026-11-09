@@ -31,34 +31,27 @@ String _when(DateTime at, DateTime? previous, DateTime now) {
 
 typedef _FlowRow = ({Object item, String? when});
 
-List<_FlowRow> _rows(ThreadController model) {
-  // feed 已按时间排序；把本机回执插回相应时间，而不是把它永远钉在新消息之后。
+/// 首页两个 Tab：动态放卡片和事件，对话只放和玄武说的话。
+enum ThreadPane { feed, chat }
+
+String _dayLabel(DateTime at, DateTime now) {
+  final today = DateUtils.dateOnly(now);
+  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  return DateUtils.isSameDay(at, yesterday) ? '昨天' : '${at.month}月${at.day}日';
+}
+
+/// 对话：时间正序，最新在底部（列表反向渲染）。
+List<_FlowRow> _chatRows(ThreadController model) {
   final rows = <_FlowRow>[];
   DateTime? day, lastMessage;
-  var receipt = 0;
-  void add(Object item, DateTime timestamp) {
-    final at = timestamp.toLocal();
+  for (final item in model.feed.items.whereType<MessageItem>()) {
+    if (model.locallyHidden(item)) continue;
+    final at = item.atTime.toLocal();
     final newDay = !DateUtils.isSameDay(at, day);
-    final messageGap =
-        item is MessageItem &&
-        lastMessage != null &&
-        at.difference(lastMessage!) >= const Duration(minutes: 30);
-    rows.add((item: item, when: newDay || messageGap ? _when(at, day, model.now()) : null));
+    final gap = lastMessage != null && at.difference(lastMessage) >= const Duration(minutes: 30);
+    rows.add((item: item, when: newDay || gap ? _when(at, day, model.now()) : null));
     day = at;
-    if (item is MessageItem) lastMessage = at;
-  }
-
-  for (final item in model.feed.items) {
-    if ((item is CardItem && item.card.kind == CardKind.decide) || model.locallyHidden(item)) continue;
-    while (receipt < model.receipts.length &&
-        model.receipts[receipt].at.isBefore(item.atTime)) {
-      final r = model.receipts[receipt++];
-      add(r, r.at);
-    }
-    add(item, item.atTime);
-  }
-  for (final r in model.receipts.skip(receipt)) {
-    add(r, r.at);
+    lastMessage = at;
   }
   for (final q in model.queued) {
     rows.add((item: q, when: null));
@@ -66,16 +59,48 @@ List<_FlowRow> _rows(ThreadController model) {
   return rows.reversed.toList();
 }
 
+/// 动态：在跑的在前，其余按新到旧；今天不加分隔，更早的按天加「昨天」「11月7日」。
+List<_FlowRow> _feedRows(ThreadController model) {
+  bool running(Object o) => o is CardItem && o.card.kind == CardKind.running;
+  final entries = <(Object, DateTime)>[
+    for (final item in model.feed.items)
+      if (item is! MessageItem &&
+          !(item is CardItem && item.card.kind == CardKind.decide) &&
+          !model.locallyHidden(item))
+        (item, item.atTime.toLocal()),
+    for (final r in model.receipts) (r, r.at.toLocal()),
+  ];
+  entries.sort((a, b) {
+    final lane = (running(b.$1) ? 1 : 0) - (running(a.$1) ? 1 : 0);
+    return lane != 0 ? lane : b.$2.compareTo(a.$2);
+  });
+  final now = model.now();
+  DateTime day = now;
+  return [
+    for (final (item, at) in entries)
+      if (!running(item) && !DateUtils.isSameDay(at, day))
+        (item: item, when: _dayLabel(day = at, now))
+      else
+        (item: item, when: null),
+  ];
+}
+
 class ThreadFlow extends ConsumerStatefulWidget {
   const ThreadFlow({
     super.key,
     required this.model,
-    required this.expandedRun,
-    required this.onExpandRun,
+    required this.pane,
+    this.expanded = const {},
+    this.focusId,
+    this.onToggle,
   });
   final ThreadController model;
-  final String? expandedRun;
-  final ValueChanged<String?> onExpandRun;
+  final ThreadPane pane;
+  /// 动态里展开的卡片；展开一张不收起其他的。
+  final Set<String> expanded;
+  /// 推送或清单定位到的卡片，放在视口零点。
+  final String? focusId;
+  final ValueChanged<String>? onToggle;
 
   @override
   ConsumerState<ThreadFlow> createState() => _ThreadFlowState();
@@ -90,7 +115,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   void didUpdateWidget(ThreadFlow old) {
     super.didUpdateWidget(old);
     if (old.model != widget.model) _expandedReceipts.clear();
-    if (old.expandedRun != widget.expandedRun || old.model != widget.model) {
+    if (old.focusId != widget.focusId || old.model != widget.model) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
       });
@@ -121,8 +146,17 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
-    final rows = _rows(model);
-    final selected = widget.expandedRun;
+    final chat = widget.pane == ThreadPane.chat;
+    final rows = chat ? _chatRows(model) : _feedRows(model);
+    if (rows.isEmpty) {
+      return Center(
+        child: Text(
+          chat ? '对玄武说点什么，问事、交代事都行' : '都处理完了，暂时没有新动态',
+          style: xwText(XwText.sub, color: context.xw.tx3),
+        ),
+      );
+    }
+    final selected = widget.focusId;
     final index = selected == null
         ? -1
         : rows.indexWhere(
@@ -137,7 +171,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     // 也能按 ID 定位，不用猜行高；前后仍可按原顺序滚动。
     return CustomScrollView(
       controller: _scroll,
-      reverse: true,
+      reverse: chat,
       center: _center,
       slivers: [
         if (pivot > 0)
@@ -180,10 +214,10 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
               ),
       CardItem(:final card) => _WorkRow(
         card: card,
-        expanded: widget.expandedRun == card.id,
+        expanded: widget.expanded.contains(card.id),
         now: model.now(),
         onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
-        onExpandRun: widget.onExpandRun,
+        onToggle: () => widget.onToggle?.call(card.id),
       ),
       ThreadReceipt() => _ReceiptRow(
         receipt: item,
@@ -300,13 +334,13 @@ class _WorkRow extends StatelessWidget {
   const _WorkRow({
     required this.card,
     required this.expanded, required this.now, required this.onFollowup,
-    required this.onExpandRun,
+    required this.onToggle,
   });
   final AppCard card;
   final DateTime now;
   final VoidCallback onFollowup;
   final bool expanded;
-  final ValueChanged<String?> onExpandRun;
+  final VoidCallback onToggle;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -338,7 +372,7 @@ class _WorkRow extends StatelessWidget {
             button: true,
             expanded: expanded,
             child: InkWell(
-              onTap: () => onExpandRun(expanded ? null : card.id),
+              onTap: onToggle,
               child: Row(
                 children: [
                   if (running)

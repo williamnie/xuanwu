@@ -24,13 +24,36 @@ class ThreadScreen extends ConsumerStatefulWidget {
 
 class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
-  String? _expandedCard, _openedCard;
+  final _expanded = <String>{};
+  String? _focusCard, _openedCard, _seenReply;
+  var _pane = ThreadPane.feed;
+
   @override
   void didUpdateWidget(ThreadScreen old) {
     super.didUpdateWidget(old);
     if (widget.initialCardId != old.initialCardId || widget.focusRequest != old.focusRequest) {
       _openedCard = null;
     }
+  }
+
+  String? _latestReply(ThreadController model) => model.feed.items
+      .whereType<MessageItem>()
+      .where((m) => m.speaker == Speaker.xuanwu)
+      .lastOrNull
+      ?.id;
+
+  void _openPane(ThreadController model, ThreadPane pane) {
+    // 从 Tab 栏进对话就是对玄武说话；只有卡片上的入口才带引用。
+    if (pane == ThreadPane.chat && _pane != pane && !model.editing) model.refer(false);
+    setState(() => _pane = pane);
+  }
+
+  void _toChat(VoidCallback prepare) {
+    prepare();
+    setState(() => _pane = ThreadPane.chat);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
   }
 
   @override
@@ -41,7 +64,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
 
   void _showFlowCard(ThreadController model, String id) {
     if (!model.collapsed) model.toggleCollapsed();
-    setState(() => _expandedCard = id);
+    setState(() {
+      _pane = ThreadPane.feed;
+      _expanded.add(id);
+      _focusCard = id;
+    });
   }
 
   Future<void> _directory(ThreadController model) async {
@@ -87,6 +114,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       _showFlowCard(model, selection.id);
     } else {
       model.select(selection.id);
+      setState(() => _pane = ThreadPane.feed);
     }
   }
 
@@ -125,6 +153,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.initialCardId != id) return;
       final item = model.feed.items.whereType<CardItem>().where((i) => i.card.id == id).firstOrNull;
+      setState(() => _pane = ThreadPane.feed);
       if (item?.card.kind == CardKind.decide) {
         model.focusDecision(id);
       } else if (item != null) {
@@ -212,6 +241,169 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     );
   }
 
+  Widget _feedPane(ThreadController model, AppCard? card) => LayoutBuilder(
+    builder: (context, box) => Column(
+      children: [
+        if (card != null)
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: (MediaQuery.sizeOf(context).height * .58).clamp(0.0, box.maxHeight),
+            ),
+            child: ThreadDock(
+              key: ValueKey(card.id),
+              model: model,
+              card: card,
+              onEdit: () => _toChat(() => model.setEditing(true)),
+              onAsk: () => _toChat(() => model.refer(true)),
+            ),
+          ),
+        Expanded(
+          child: ThreadFlow(
+            model: model,
+            pane: ThreadPane.feed,
+            expanded: _expanded,
+            focusId: _focusCard,
+            onToggle: (id) => setState(() {
+              if (!_expanded.remove(id)) _expanded.add(id);
+            }),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _chatPane(ThreadController model, AppCard? card) {
+    final p = context.xw;
+    final aboutCard = card != null && model.referenced;
+    return Column(
+      children: [
+        Expanded(child: ThreadFlow(model: model, pane: ThreadPane.chat)),
+        if (aboutCard)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  model.editing
+                      ? (card.canReviseDraft
+                            ? '正在改：${card.label.contains('审查') ? '评论' : '回复'} → ${card.destination ?? card.shortTitle}'
+                            : '你的意见 → ${card.shortTitle}')
+                      : '↳ 说的是：${card.shortTitle}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: xwText(XwText.cap, color: p.tx2),
+                ),
+              ),
+              IconButton(
+                tooltip: model.editing ? '结束改稿' : '去掉引用',
+                onPressed: model.locked ? null : () => model.refer(false),
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+        DecoratedBox(
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(side: model.editing ? BorderSide(color: p.tx2) : BorderSide.none),
+          ),
+          position: DecorationPosition.foreground,
+          child: VoiceComposer(
+            hint: !model.online
+                ? '连上电脑后交给玄武'
+                : model.editing
+                ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
+                : aboutCard
+                ? (card.canReviseDraft
+                      ? '说一句怎么改，或问为什么'
+                      : card.offers(Decision.requestChanges)
+                      ? '有意见直接说'
+                      : '问这件事')
+                : '对玄武说点什么',
+            focusNode: _focus,
+            enabled: !model.locked,
+            onSubmit: (text) async {
+              final toCard = model.referenced && model.current != null;
+              await model.submit(text);
+              // 改稿和提问的结果写在动态里那张卡上，说完回去看。
+              if (toCard && mounted) setState(() => _pane = ThreadPane.feed);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _tabBar(ThreadController model) {
+    final p = context.xw;
+    final waiting = model.cards.length;
+    final reply = _latestReply(model);
+    final unread = _pane != ThreadPane.chat && reply != null && reply != _seenReply;
+    Widget tab(ThreadPane pane, IconData icon, String label, Widget? badge) {
+      final on = _pane == pane;
+      final color = on ? p.tx : p.tx3;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: InkWell(
+            onTap: () => _openPane(model, pane),
+            child: SizedBox(
+              height: XwSize.touch + XwSpace.gap,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, color: color),
+                      ?badge,
+                    ],
+                  ),
+                  Text(label, style: xwText(XwText.cap, color: color, weight: on ? FontWeight.w700 : FontWeight.w400)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.bg,
+        border: Border(top: BorderSide(color: p.s2)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            tab(
+              ThreadPane.feed,
+              Icons.view_agenda_outlined,
+              '动态',
+              waiting == 0
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Text('$waiting', style: xwText(XwText.cap, color: p.wait, weight: FontWeight.w700)),
+                    ),
+            ),
+            tab(
+              ThreadPane.chat,
+              Icons.chat_bubble_outline_rounded,
+              '对话',
+              unread
+                  ? Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Icon(Icons.circle, size: 8, color: p.tx2, semanticLabel: '玄武有新回复'),
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = ref.watch(threadControllerProvider);
@@ -221,48 +413,26 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         final p = context.xw;
         _focusNotification(model);
         final card = model.current;
+        final reply = _latestReply(model);
+        // 首次加载完的回复算已看过；之后在动态时新来的回复才点亮对话角标。
+        if ((_seenReply == null && !model.feed.loading) || _pane == ThreadPane.chat) _seenReply = reply ?? '';
         final error =
             model.generalError ??
             model.dismissalError ??
             (card == null && model.feed.error != null ? userFacingError(model.feed.error!) : null);
         return Scaffold(
+          bottomNavigationBar: _tabBar(model),
           body: SafeArea(
+            bottom: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
               child: Column(
                 children: [
                   _header(model),
                   Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) => Column(
-                        children: [
-                          Expanded(
-                            child: ThreadFlow(
-                              model: model,
-                              expandedRun: _expandedCard,
-                              onExpandRun: (id) => setState(() => _expandedCard = id),
-                            ),
-                          ),
-                          if (card != null)
-                            ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxHeight: (MediaQuery.sizeOf(context).height * .58).clamp(
-                                  0.0,
-                                  box.maxHeight,
-                                ),
-                              ),
-                              child: ThreadDock(
-                                key: ValueKey(card.id),
-                                model: model,
-                                card: card,
-                                onEdit: () {
-                                  model.setEditing(true);
-                                  _focus.requestFocus();
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
+                    child: IndexedStack(
+                      index: _pane.index,
+                      children: [_feedPane(model, card), _chatPane(model, card)],
                     ),
                   ),
                   if (error != null)
@@ -272,7 +442,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: xwText(XwText.sub, color: p.bad),
                     ),
-                  if (model.undoCount > 0)
+                  if (model.undoCount > 0 && _pane == ThreadPane.feed)
                     XwCard(
                       padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),
                       child: Row(
@@ -284,52 +454,6 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                         ],
                       ),
                     ),
-                  if (card != null && model.referenced)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            model.editing
-                                ? (card.canReviseDraft
-                                      ? '正在改：${card.label.contains('审查') ? '评论' : '回复'} → ${card.destination ?? card.shortTitle}'
-                                      : '你的意见 → ${card.shortTitle}')
-                                : '↳ 说的是：${card.shortTitle}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: xwText(XwText.cap, color: p.tx2),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: model.editing ? '结束改稿' : '去掉引用',
-                          onPressed: model.locked ? null : model.toggleReference,
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                  DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: StadiumBorder(side: model.editing ? BorderSide(color: p.tx2) : BorderSide.none),
-                    ),
-                    position: DecorationPosition.foreground,
-                    child: VoiceComposer(
-                      key: ValueKey(card?.id),
-                      hint: !model.online
-                          ? '连上电脑后交给玄武'
-                          : model.editing
-                          ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
-                          : model.referenced && card != null
-                          ? (card.canReviseDraft
-                                ? '说一句怎么改，或问为什么'
-                                : card.offers(Decision.requestChanges)
-                                ? '有意见直接说'
-                                : '问这件事')
-                          : '对玄武说点什么',
-                      focusNode: _focus,
-                      enabled: !model.locked,
-                      onSubmit: model.submit,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
                 ],
               ),
             ),

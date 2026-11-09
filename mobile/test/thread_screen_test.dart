@@ -173,7 +173,7 @@ void main() {
     expect(find.textContaining('重试 ·'), findsNothing);
   });
 
-  testWidgets('断线禁用对外动作；去引用后发言在重连时进入对话', (tester) async {
+  testWidgets('断线禁用对外动作；从 Tab 进对话的发言在重连时交给玄武', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
     await tester.pump(const Duration(seconds: 1));
@@ -183,8 +183,9 @@ void main() {
     await tester.tap(find.text(_send));
     await tester.pump();
     expect(repo.calls, isEmpty);
-    await tester.tap(find.byTooltip('去掉引用'));
-    await tester.pump();
+    await tester.tap(find.text('对话'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('去掉引用'), findsNothing);
     const speech = '记得帮我看回归结果';
     await speakToXuanwu(tester, speech);
     expect(repo.messages, isEmpty);
@@ -194,17 +195,27 @@ void main() {
     expect(find.text(speech), findsOneWidget);
     expect(repo.calls, isEmpty);
   });
-  testWidgets('小屏弹出键盘后仍能看到主动作和输入框', (tester) async {
+  testWidgets('小屏点改一下切到对话，键盘弹出后仍看得到改的是哪件和输入框', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo, size: const Size(320, 640));
     await tester.tap(find.text('改一下'));
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     await tester.pumpAndSettle();
-    final primary = tester.getRect(find.text(_send));
-    final composer = tester.getRect(find.byType(TextField));
-    expect(primary.top, greaterThan(0));
-    expect(primary.bottom, lessThan(composer.top));
+    final reference = tester.getRect(find.textContaining('正在改：').hitTestable());
+    final composer = tester.getRect(find.byType(TextField).hitTestable());
+    expect(reference.top, greaterThan(0));
+    expect(reference.bottom, lessThanOrEqualTo(composer.top));
     expect(composer.bottom, lessThanOrEqualTo(400));
+  });
+
+  testWidgets('首页默认是动态；改完草稿回到动态那张卡', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    expect(find.text(_send).hitTestable(), findsOneWidget);
+    expect(find.byType(TextField).hitTestable(), findsNothing);
+    await shortenDraft(tester);
+    expect(find.byType(TextField).hitTestable(), findsNothing);
+    expect(find.text(_shortened).hitTestable(), findsOneWidget);
   });
 
   testWidgets('改稿出错保留原文，提问出错只重试回答', (tester) async {
