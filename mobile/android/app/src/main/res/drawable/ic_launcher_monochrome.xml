@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from the approved B2 SVG by scripts/mobile-brand-assets.mjs. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54 24L79.98 39L79.98 69L54 84L28.02 69L28.02 39ZM54 42L64.39 48L64.39 60L54 66L43.61 60L43.61 48ZM54 42L54 24M64.39 48L79.98 39M64.39 60L79.98 69M54 66L54 84M43.61 60L28.02 69M43.61 48L28.02 39"
+        android:fillColor="#00000000"
+        android:strokeColor="#000000"
+        android:strokeWidth="4.5"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <path android:pathData="M49.5,54 A4.5,4.5 0,1 0 58.5,54 A4.5,4.5 0,1 0 49.5,54 Z"
+        android:fillColor="#000000" />
+</vector>

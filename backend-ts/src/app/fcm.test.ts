@@ -8,7 +8,7 @@ import { FcmClient, pushMessage } from "./fcm.ts";
 test("FCM payload whitelist contains only generic notification and identifiers", () => {
   const payload = pushMessage("fake-token", "inbox:42", 2, "opaque-hash");
   expect(Object.keys(payload.message).sort()).toEqual(["android", "data", "notification", "token"]);
-  expect(payload.message.notification).toEqual({ title: "玄武", body: "有 2 件等你" });
+  expect(payload.message.notification).toEqual({ title: "有 2 件等你" });
   expect(payload.message.data).toEqual({ card_id: "inbox:42", count: "2" });
   expect(payload.message.android).toEqual({ priority: "high", collapse_key: "opaque-hash", notification: {channel_id: "decide", tag: "opaque-hash"} });
 });
@@ -38,10 +38,11 @@ test("session title is redacted before clipping, Unicode bounded, and falls back
   expect(paths.body).toBe("检查 [redacted-path] 的问题 — 在问你");
 });
 
-test("other decide cards and explicit self-tests retain their original notification format", () => {
+test("generic and self-test notifications use the content as title without a repeated body or app name", () => {
   const session={agent:"codex" as const,project:"private-project",headline:"private-title",question:false};
-  expect(pushMessage("fake","inbox:42",2,"g",undefined,session).message.notification).toEqual({title:"玄武",body:"有 2 件等你"});
-  expect(pushMessage("fake","push-test",0,"g","这是一条测试通知").message.notification).toEqual({title:"玄武",body:"这是一条测试通知"});
+  expect(pushMessage("fake","inbox:42",2,"g",undefined,session).message.notification).toEqual({title:"有 2 件等你"});
+  expect(pushMessage("fake","push-test",0,"g","这是一条测试通知").message.notification).toEqual({title:"这是一条测试通知"});
+  expect(pushMessage("fake","inbox:42",2,"g","  ").message.notification).toEqual({title:"有 2 件等你"});
 });
 test("RS256 service-account assertion, cached OAuth, invalid-token response and bounded requests", async () => {
   const dir = await mkdtemp(join(tmpdir(), "xw-fake-fcm-"));

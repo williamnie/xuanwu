@@ -11,7 +11,7 @@ export function pushMessage(token: string, cardId: string, count: number, group:
   const notification = notice ? {
     title: `${notice.agent}${project ? ` · ${project}` : ""}`,
     body: `${agentSessionHeadline(notice.headline, "", notice.agent, project)} — ${notice.question ? "在问你" : "跑完了"}`
-  } : { title: "玄武", body: body ?? `有 ${count} 件等你` };
+  } : { title: body?.trim() || `有 ${count} 件等你` };
   return { message: { token,
     notification,
     data: { card_id: cardId, count: String(count) },

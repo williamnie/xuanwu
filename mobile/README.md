@@ -258,7 +258,7 @@ Android 构建从 `XUANWU_GOOGLE_SERVICES`（默认 `~/.xuanwu/android/google-se
   首张立即推，60 秒内新增的同会话卡在窗口末合并，Android 使用同一 tag 替换通知。
   未处理的静默期卡持久化等待；群聊源事件 `hints.mentions_self=true` 绕过作息，但不绕过合并或前台抑制。
   每 5 秒补查一次投影，事件到达时即时查；普通事后汇报不推。不使用飞书 daily_limit。
-- 普通 notification 为「玄武 / 有 N 件等你」，data 只有 card_id 和 count；会话 collapse/tag 为摘要值。
+- 普通 notification 仅以「有 N 件等你」作标题，不重复正文；推送自检以「这是一条测试通知」作标题。应用名由系统通知头显示，data 只有 card_id 和 count；会话 collapse/tag 为摘要值。
   `agent_session` 是用户选定的唯一内容例外：title 为 agent · 项目（无项目只 agent），body 为用户 prompt 脱敏首行
   （约 40 字）加「— 跑完了 / — 在问你」。不传回复、完整路径、分支或机器名，同组替换通知取最新标题。
   审计在 `app_push_audit`，仅卡片 id、设备 id、结果码及时间；网络结果不明不自动重发。

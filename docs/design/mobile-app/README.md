@@ -139,6 +139,31 @@ App 只展示最近一份简报：使用 `XwCard`、`s1` 底和 card 圆角，�
 「在问你」卡增加水蓝「回复」文字入口，保留「看会话」「先不看」两项；回复入口直接聚焦会话输入框。
 小屏、大字体和键盘出现时，输入区可滚动，时间线仍懒加载。golden 为 `22-session-{ready,queued,running,approval,failed,offline}-{day,night}`。
 
+## App 品牌图标（B2 龟甲纹）
+
+`brand/` 的五份 SVG 是用户选定的图形来源，几何、配色与光晕透明度不改。
+`scripts/mobile-brand-assets.mjs` 将 path/rect/circle 等价转换为 Android VectorDrawable：前景/背景为 108dp，
+单色层保留无光晕的 alpha；通知图标按原 viewBox 裁到 66×66 并缩放至 24dp。
+前景光晕使用 `fillAlpha=0.07/0.16`，圆角描边保留。自适应资源在 `mipmap-anydpi-v26`，包含独立 `<monochrome>` 层。
+实现参照 [Android 自适应图标文档](https://developer.android.com/develop/ui/views/launch/icon_design_adaptive)。
+
+安装固定版本的光栅化工具到仓库外，然后从仓库根目录运行（不增加项目依赖）：
+
+```bash
+npm install --prefix /tmp/xuanwu-icon-tools --no-save --package-lock=false @resvg/resvg-js@2.6.2
+XUANWU_RESVG_MODULE=/tmp/xuanwu-icon-tools/node_modules/@resvg/resvg-js node scripts/mobile-brand-assets.mjs
+XUANWU_RESVG_MODULE=/tmp/xuanwu-icon-tools/node_modules/@resvg/resvg-js node scripts/mobile-brand-assets.mjs --check
+```
+
+脚本生成五档旧版 mipmap（48/72/96/144/192px），round 版本只施加平台圆形遮罩；
+商店图标为 `brand/icon-store-512.png`，不预加圆角/阴影；Web favicon 原样复制 `icon-full.svg`，入口指向 `/favicon.svg`。
+`brand/previews/` 提供 432px（108dp×4）的合成/前景/单色层，以及 96px（24dp×4）的通知图标；
+`*-on-light` / `*-on-dark` 仅用于检查透明图层，原始透明图层仍保留。
+
+Manifest 的 `default_notification_icon` 指向 `ic_stat_xuanwu`；通知颜色采用系统默认，不覆盖主题着色。
+App 没有另发本地/前台系统通知，前台仍使用 SSE。普通 FCM 通知直接以「有 N 件等你」或自检文案作标题，
+省略正文避免重复；会话推送沿用 agent · 项目标题，系统通知头的应用名保持「玄武」。
+
 ## 重新导出
 
 画布改动后，用 Artifact 工具读回 `project/*.dc.html`，去掉设计工具的外壳（`support.js`、`<x-dc>`、`<helmet>`、数据脚本），把 `{{themeClass}}` 换成默认主题类，再用无头 Chrome 以 390×844、2x 截图：
