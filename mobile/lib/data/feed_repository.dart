@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart' show rootBundle;
 
 import '../contract/app_contract.dart';
@@ -24,6 +25,13 @@ abstract interface class FeedRepository {
   Future<void> markBriefRead(int briefId);
 }
 
+/// 当前前台信息流已连接，且已补齐重连快照。旧首页无需监听。
+abstract interface class FeedConnectivity {
+  ValueListenable<bool> get online;
+  /// 只看此刻的快照，不改变 SSE 的补拉游标。
+  Future<FeedPage> inspect();
+}
+
 /// 连接真实 hub。
 ///
 /// M1 hub 接口（形状见 backend-ts/src/app/appContract.ts）：
@@ -31,8 +39,11 @@ abstract interface class FeedRepository {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository {
-  HubFeedRepository(this.client, {this.reconnectDelay = const Duration(seconds: 2)});
+class HubFeedRepository implements FeedRepository, FeedConnectivity {
+  HubFeedRepository(this.client, {
+    this.reconnectDelay = const Duration(seconds: 2),
+    this.heartbeatTimeout = const Duration(seconds: 20),
+  });
 
   @override
   Future<void> followup(AppCard card) => client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/followup', {'expected_updated_at': card.updatedAt});
@@ -43,50 +54,64 @@ class HubFeedRepository implements FeedRepository {
   }
   final HubClient client;
   final Duration reconnectDelay;
+  final Duration heartbeatTimeout;
   final Set<String> _knownIds = {};
+  @override
+  final ValueNotifier<bool> online = ValueNotifier(false);
+  int _streamGeneration = 0;
 
   @override
   Future<void> markBriefRead(int briefId) => client.postJson('/api/app/briefs/$briefId/read', {});
 
   @override
   Future<FeedPage> load() async {
-    final page = FeedPage.fromJson(await client.getJson('/api/app/feed'));
+    final page = await inspect();
     _knownIds..clear()..addAll(page.items.map((item) => item.id));
     return page;
   }
 
   @override
+  Future<FeedPage> inspect() async => FeedPage.fromJson(await client.getJson('/api/app/feed', timeout: const Duration(seconds: 15)));
+
+  @override
   Stream<StreamEvent> events() async* {
-    while (true) {
-      try {
-        var connected = false;
-        await for (final data in client.openEventStream('/api/app/events')) {
-          if (!connected) {
-            connected = true;
-            final previous = {..._knownIds};
-            final page = await load();
-            for (final id in previous.difference(_knownIds)) { yield FeedRemove(id); }
-            for (final item in page.items) { yield FeedUpsert(item); }
-            yield StatusUpdate(page.status);
-            // The server's first event is the connection status, preceding this snapshot.
-            continue;
+    final generation = ++_streamGeneration;
+    try {
+      while (true) {
+        try {
+          var connected = false;
+          await for (final data in client.openEventStream('/api/app/events', idleTimeout: heartbeatTimeout)) {
+            if (!connected) {
+              connected = true;
+              final previous = {..._knownIds};
+              final page = await load();
+              for (final id in previous.difference(_knownIds)) { yield FeedRemove(id); }
+              for (final item in page.items) { yield FeedUpsert(item); }
+              if (generation == _streamGeneration) online.value = true;
+              yield StatusUpdate(page.status);
+              // The server's first event is the connection status, preceding this snapshot.
+              continue;
+            }
+            final StreamEvent event;
+            try {
+              event = StreamEvent.fromJson(jsonDecode(data) as Json);
+            } on FormatException {
+              continue; // 新版 hub 的未知事件或卡片类型：跳过这一条，不当成断线重连。
+            }
+            if (event is FeedUpsert) _knownIds.add(event.item.id);
+            if (event is FeedRemove) _knownIds.remove(event.id);
+            yield event;
           }
-          final StreamEvent event;
-          try {
-            event = StreamEvent.fromJson(jsonDecode(data) as Json);
-          } on FormatException {
-            continue; // 新版 hub 的未知事件或卡片类型：跳过这一条，不当成断线重连。
-          }
-          if (event is FeedUpsert) _knownIds.add(event.item.id);
-          if (event is FeedRemove) _knownIds.remove(event.id);
-          yield event;
+        } on HubUnauthorized {
+          rethrow;
+        } on Object {
+          // 断线或解析失败：稍后重连。每次重连收到握手事件后重新 load()，补齐断线期间的变化。
         }
-      } on HubUnauthorized {
-        rethrow;
-      } on Object {
-        // 断线或解析失败：稍后重连。每次重连收到握手事件后重新 load()，补齐断线期间的变化。
+        if (generation == _streamGeneration) online.value = false;
+        await Future<void>.delayed(reconnectDelay);
       }
-      await Future<void>.delayed(reconnectDelay);
+    } finally {
+      if (generation == _streamGeneration) online.value = false;
     }
   }
 

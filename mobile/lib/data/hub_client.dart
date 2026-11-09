@@ -84,10 +84,14 @@ class HubClient {
   Uri _uri(String path, [Map<String, String>? query]) =>
       connection.baseUrl.replace(path: '${connection.baseUrl.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
 
-  Future<Json> getJson(String path, {Map<String, String>? query}) async {
-    final request = http.Request('GET', _uri(path, query))..headers.addAll(_headers)..followRedirects = false;
-    final response = await http.Response.fromStream(await _client.send(request));
-    return _decode(response);
+  Future<Json> getJson(String path, {Map<String, String>? query, Duration? timeout}) async {
+    final abort = Completer<void>();
+    final timer = timeout == null ? null : Timer(timeout, abort.complete);
+    final request = http.AbortableRequest('GET', _uri(path, query), abortTrigger: abort.future)
+      ..headers.addAll(_headers)..followRedirects = false;
+    try {
+      return _decode(await http.Response.fromStream(await _client.send(request)));
+    } finally { timer?.cancel(); }
   }
 
   Future<Json> postJson(String path, Json body, {
@@ -109,14 +113,20 @@ class HubClient {
   }
 
   /// 订阅 SSE，返回每条事件的 data 文本。断线由调用方决定是否重连。
-  Stream<String> openEventStream(String path) async* {
-    final request = http.Request('GET', _uri(path))
+  Stream<String> openEventStream(String path, {Duration? idleTimeout}) async* {
+    final abort = Completer<void>();
+    final handshake = idleTimeout == null ? null : Timer(idleTimeout, abort.complete);
+    final request = http.AbortableRequest('GET', _uri(path), abortTrigger: abort.future)
       ..followRedirects = false
       ..headers.addAll({..._headers, 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache'});
-    final response = await _client.send(request);
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request);
+    } finally { handshake?.cancel(); }
     if (response.statusCode == 401) throw const HubUnauthorized();
     if (response.statusCode != 200) throw HubRequestFailed(response.statusCode, hubFailureMessage(response.statusCode, ''));
-    yield* decodeSse(response.stream);
+    // 心跳注释由解码器过滤；应观测原始字节，否则空闲但健康的连接也会超时。
+    yield* decodeSse(idleTimeout == null ? response.stream : response.stream.timeout(idleTimeout));
   }
 
   void close() => _client.close();

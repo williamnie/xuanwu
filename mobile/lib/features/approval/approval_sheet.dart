@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
+import '../../app/router.dart' show threadHomeRouteName;
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
@@ -31,7 +32,7 @@ class _ApprovalGateState extends ConsumerState<ApprovalGate> {
 
   @override
   Widget build(BuildContext context) {
-    final active = demoMode || ref.watch(hubConnectionProvider) != null;
+    final active = demoMode ? !ref.watch(demoPairingExpiredProvider) : ref.watch(hubConnectionProvider) != null;
     if (active) {
       ref.listen(feedControllerProvider, (_, next) => _schedule(next));
       ref.listen(appForegroundProvider, (_, foreground) {
@@ -53,8 +54,11 @@ class _ApprovalGateState extends ConsumerState<ApprovalGate> {
     // 处理掉的卡忘掉；以后再出现（例如提交失败后重新等待）可以再弹。
     _seen.retainAll(pending.map((c) => c.id));
     if (_open || !ref.read(appForegroundProvider)) return;
+    if (demoMode ? ref.read(demoPairingExpiredProvider) : ref.read(hubConnectionProvider) == null) return;
     final navigator = widget.router.routerDelegate.navigatorKey.currentContext;
-    if (navigator == null) return;
+    if (navigator == null || widget.router.routerDelegate.currentConfiguration.isEmpty) return;
+    // 首页让权限请求留在「眼下这件」，弹层会遮挡正在处理的草稿并绕开防连点。
+    if (widget.router.state.name == threadHomeRouteName || widget.router.state.uri.path == '/pair') return;
     for (final card in pending) {
       if (!_seen.add(card.id)) continue;
       if (_viewingRun(card)) continue;
@@ -71,7 +75,7 @@ class _ApprovalGateState extends ConsumerState<ApprovalGate> {
   bool _viewingRun(AppCard card) {
     final runId = card.runRef?.runId;
     if (runId == null) return false;
-    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
+    final path = widget.router.state.uri.path;
     return path == '/run/$runId' || path == '/run/${Uri.encodeComponent(runId)}';
   }
 }

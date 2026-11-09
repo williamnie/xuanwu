@@ -1,0 +1,49 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/app/providers.dart';
+import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
+import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
+import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
+
+Future<void> pumpThread(
+  WidgetTester tester,
+  ThreadDemoRepository repo, {
+  Brightness brightness = Brightness.light,
+  Size size = const Size(390, 844),
+}) async {
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = size;
+  addTearDown(tester.view.reset);
+  addTearDown(repo.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildXwTheme(brightness),
+        home: const ThreadScreen(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> speakToXuanwu(WidgetTester tester, String message) async {
+  final field = find.descendant(
+    of: find.byType(VoiceComposer),
+    matching: find.byType(TextField),
+  );
+  await tester.enterText(field, message);
+  await tester.pump();
+  await tester.tap(find.byTooltip('发送'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> shortenDraft(WidgetTester tester) async {
+  await tester.tap(find.text('改一下'));
+  await tester.pumpAndSettle();
+  await speakToXuanwu(tester, '只问订单号');
+}

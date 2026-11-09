@@ -1,0 +1,203 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/contract/app_contract.dart';
+import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
+
+import 'fixtures/thread_screen_harness.dart';
+
+class _RecordingRepo extends ThreadDemoRepository {
+  _RecordingRepo() : super(decisionDelay: Duration.zero);
+
+  final calls = <(String, Decision)>[];
+  final messages = <String>[];
+  int inspections = 0;
+
+  @override
+  Future<void> decide(AppCard card, CardDecisionRequest request) {
+    calls.add((card.id, request.decision));
+    return super.decide(card, request);
+  }
+
+  @override
+  Future<void> say(String text) {
+    messages.add(text);
+    return super.say(text);
+  }
+
+  @override
+  Future<FeedPage> inspect() {
+    inspections++;
+    return super.inspect();
+  }
+}
+
+const _send = '发到支付值班群';
+const _original = '能贴一条报错的订单号和报错时间吗？';
+const _shortened = '能贴一条报错的订单号吗？';
+
+void main() {
+  testWidgets('改稿与撤销都不对外发送', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await shortenDraft(tester);
+    expect(find.text(_shortened), findsOneWidget);
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    final card = (await repo.load()).items
+        .whereType<CardItem>()
+        .firstWhere((i) => i.card.id == 'zhou')
+        .card;
+    expect(card.body, _original);
+    expect(repo.calls, [
+      ('zhou', Decision.requestChanges),
+      ('zhou', Decision.requestChanges),
+    ]);
+    expect(repo.messages, isEmpty);
+  });
+
+  testWidgets('回复小周、审查 MR、授权，只有显式点主动作才会发出', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(_send));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.textContaining('已回复小周'), findsWidgets);
+    final comment = find.text('评论到 MR !219');
+    await tester.tap(comment);
+    await tester.pump();
+    expect(repo.calls, [('zhou', Decision.approve)]);
+    await tester.tap(find.text('为什么现在叫你'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('合并后再提'), findsWidgets);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(comment);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('仅本次允许'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没有要你定的事'), findsWidgets);
+    expect(repo.calls, [
+      ('zhou', Decision.approve),
+      ('mr', Decision.approve),
+      ('perm', Decision.approve),
+    ]);
+  });
+
+  testWidgets('渠道拒绝保留已改草稿，不产生回执，允许重试', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await shortenDraft(tester);
+    repo.inject(ThreadDemoFault.sendFailed);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(_send));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没发出去'), findsOneWidget);
+    expect(find.text(_shortened), findsOneWidget);
+    expect(find.textContaining('已回复小周'), findsNothing);
+    expect(find.text('评论到 MR !219'), findsNothing);
+    await tester.tap(find.textContaining('重试 ·'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('已回复小周'), findsWidgets);
+    expect(find.text('评论到 MR !219'), findsOneWidget);
+  });
+
+  testWidgets('重试拒绝权限请求时保留拒绝决定', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('下一件'));
+      await tester.pumpAndSettle();
+    }
+    repo.inject(ThreadDemoFault.sendFailed);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('拒绝'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('重试 · 拒绝'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(repo.calls, [('perm', Decision.reject), ('perm', Decision.reject)]);
+    expect(find.textContaining('已拒绝'), findsWidgets);
+  });
+
+  testWidgets('未知送达只允许查快照，不重发也不生成成功回执', (tester) async {
+    final repo = _RecordingRepo()..inject(ThreadDemoFault.deliveryUnknown);
+    await pumpThread(tester, repo);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text(_send));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('送达待确认'), findsWidgets);
+    expect(find.textContaining('重试 ·'), findsNothing);
+    expect(find.textContaining('已回复小周'), findsNothing);
+    final reads = repo.inspections;
+    await tester.tap(find.text('查一下'));
+    await tester.pumpAndSettle();
+    expect(repo.inspections, reads + 1);
+    expect(repo.calls, [('zhou', Decision.approve)]);
+    expect(find.textContaining('送达仍待核实'), findsWidgets);
+    expect(find.textContaining('重试 ·'), findsNothing);
+  });
+
+  testWidgets('断线禁用对外动作；去引用后发言在重连时进入对话', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await tester.pump(const Duration(seconds: 1));
+    repo.setOnline(false);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连不上电脑'), findsWidgets);
+    await tester.tap(find.text(_send));
+    await tester.pump();
+    expect(repo.calls, isEmpty);
+    await tester.tap(find.byTooltip('去掉引用'));
+    await tester.pump();
+    const speech = '记得帮我看回归结果';
+    await speakToXuanwu(tester, speech);
+    expect(repo.messages, isEmpty);
+    repo.setOnline(true);
+    await tester.pumpAndSettle();
+    expect(repo.messages, [speech]);
+    expect(find.text(speech), findsOneWidget);
+    expect(repo.calls, isEmpty);
+  });
+  testWidgets('小屏弹出键盘后仍能看到主动作和输入框', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo, size: const Size(320, 640));
+    await tester.tap(find.text('改一下'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    final primary = tester.getRect(find.text(_send));
+    final composer = tester.getRect(find.byType(TextField));
+    expect(primary.top, greaterThan(0));
+    expect(primary.bottom, lessThan(composer.top));
+    expect(composer.bottom, lessThanOrEqualTo(400));
+  });
+
+  testWidgets('改稿出错保留原文，提问出错只重试回答', (tester) async {
+    final repo = _RecordingRepo()..inject(ThreadDemoFault.reviseFailed);
+    await pumpThread(tester, repo);
+    await shortenDraft(tester);
+    expect(find.textContaining('可以直接点原文编辑'), findsOneWidget);
+    expect(find.text(_original), findsOneWidget);
+    expect(find.text(_shortened), findsNothing);
+    repo.inject(ThreadDemoFault.questionFailed);
+    await tester.tap(find.text('为什么现在叫你'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('为什么现在？'), findsWidgets);
+    expect(find.textContaining('没答上'), findsOneWidget);
+    final retry = find.text('重试');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没答上'), findsNothing);
+    expect(find.textContaining('不替你下结论'), findsWidgets);
+    expect(repo.calls, [('zhou', Decision.requestChanges)]);
+  });
+}

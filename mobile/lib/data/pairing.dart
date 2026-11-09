@@ -1,6 +1,7 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'hub_client.dart';
+import 'thread_decision_guard.dart';
 
 /// 桌面端二维码的内容（M1 由 hub 生成设备专用令牌）：
 ///   `xuanwu://pair?hub=<https 或 http 地址>&token=<设备令牌>`
@@ -33,13 +34,13 @@ class PairingStore {
     return uri == null ? null : HubConnection(baseUrl: uri, token: token);
   }
 
-  Future<void> save(HubConnection connection) async {
+  Future<void> save(HubConnection connection) => ThreadDecisionGuard.changePairing(_storage, () async {
     await _storage.write(key: _hubKey, value: connection.baseUrl.toString());
     await _storage.write(key: _tokenKey, value: connection.token);
-  }
+  });
 
-  Future<void> clear() async {
+  Future<void> clear() => ThreadDecisionGuard.changePairing(_storage, () async {
     await _storage.delete(key: _hubKey);
     await _storage.delete(key: _tokenKey);
-  }
+  });
 }

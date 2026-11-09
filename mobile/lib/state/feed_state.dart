@@ -6,6 +6,7 @@ import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../data/feed_repository.dart';
 import '../data/hub_client.dart';
+import '../data/thread_decision_guard.dart';
 import '../design/widgets.dart' show FeedFilter;
 
 /// 对话流状态：按时间从早到晚排列；同一 id 只有一项（卡片原地更新，ADR 2.2）。
@@ -77,6 +78,13 @@ class FeedController extends Notifier<FeedState> {
 
   FeedRepository get _repo => ref.read(feedRepositoryProvider);
 
+  // Notifier 实例会跨依赖重建保留。异步请求只可修改发起时的配对和状态。
+  bool Function() _currentSession() {
+    final owner = ref;
+    final connection = owner.read(hubConnectionProvider);
+    return () => owner.mounted && identical(owner.read(hubConnectionProvider), connection);
+  }
+
   @override
   FeedState build() {
     final repo = ref.watch(feedRepositoryProvider);
@@ -100,25 +108,26 @@ class FeedController extends Notifier<FeedState> {
 
   Future<void> _start(FeedRepository repo, int generation) async {
     // 首屏失败（hub 忙、网络抖动）时按退避重试，不让对话页停在一条错误上。
+    final isCurrent = _currentSession();
     var delay = const Duration(seconds: 2);
     while (true) {
       try {
         final page = await repo.load();
-        if (!ref.mounted || generation != _generation) return;
+        if (!isCurrent() || generation != _generation) return;
         final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
         _subscription = repo.events().listen(
-          (event) { if (ref.mounted && generation == _generation) state = applyStreamEvent(state, event); },
-          onError: (Object error) { if (generation == _generation) _handleError(error); },
+          (event) { if (isCurrent() && generation == _generation) state = applyStreamEvent(state, event); },
+          onError: (Object error) { if (isCurrent() && generation == _generation) _handleError(error); },
         );
         return;
       } on Object catch (error) {
-        if (!ref.mounted || generation != _generation) return;
+        if (!isCurrent() || generation != _generation) return;
         _handleError(error, transient: false);
         if (error is HubUnauthorized || error is HubIncompatible) return;
       }
       await Future<void>.delayed(delay);
-      if (!ref.mounted || generation != _generation) return;
+      if (!isCurrent() || generation != _generation) return;
       final next = delay * 2;
       delay = next > _maxRetryDelay ? _maxRetryDelay : next;
     }
@@ -133,7 +142,13 @@ class FeedController extends Notifier<FeedState> {
     if (!ref.mounted) return;
     _errorTimer?.cancel();
     state = state.copyWith(loading: false, error: error);
-    if (error is HubUnauthorized) unawaited(ref.read(hubConnectionProvider.notifier).disconnect());
+    if (error is HubUnauthorized) {
+      if (demoMode) {
+        ref.read(demoPairingExpiredProvider.notifier).set(true);
+      } else {
+        unawaited(ref.read(hubConnectionProvider.notifier).disconnect());
+      }
+    }
     if (transient) {
       final generation = _generation;
       _errorTimer = Timer(errorDisplay, () {
@@ -142,41 +157,81 @@ class FeedController extends Notifier<FeedState> {
     }
   }
 
-  void setFilter(FeedFilter filter) => state = state.copyWith(filter: filter, error: state.error);
-
-  Future<void> decide(AppCard card, Decision decision, {String? instruction, String? reason, String? choiceId}) async {
-    try { await _repo.decide(
-        card,
-        CardDecisionRequest(
-          decision: decision,
-          expectedUpdatedAt: card.updatedAt,
-          instruction: instruction,
-          reason: reason,
-          choiceId: choiceId,
-        ),
-      ); } on Object catch (error) { _handleError(error); rethrow; }
-  }
-
-  Future<void> followup(AppCard card) async {
-    try { await _repo.followup(card); } on Object catch (error) { _handleError(error); rethrow; }
-  }
-  Future<void> markBriefRead(BriefItem brief) async {
-    if (state.readingBriefs.contains(brief.briefId)) return;
-    state = state.copyWith(readingBriefs: {...state.readingBriefs, brief.briefId}, error: state.error);
-    try {
-      await _repo.markBriefRead(brief.briefId);
-      if (ref.mounted) state = state.copyWith(items: [for (final item in state.items) if (item.id != brief.id) item], error: state.error);
-    } on Object catch (error) { _handleError(error); rethrow; }
-    finally {
-      if (ref.mounted) state = state.copyWith(readingBriefs: {...state.readingBriefs}..remove(brief.briefId), error: state.error);
+  /// 只补入查到的更新版本，不用较旧的 HTTP 快照覆盖同时到达的 SSE。
+  void acceptInspectedCard(CardItem item) {
+    final existing = state.items.whereType<CardItem>().where((i) => i.card.id == item.card.id).firstOrNull;
+    if (existing != null && item.card.updatedAtTime.isAfter(existing.card.updatedAtTime)) {
+      state = applyStreamEvent(state, FeedUpsert(item));
     }
   }
-  Future<void> undoNote(String href) async {
-    try { await _repo.undoNote(href); } on Object catch (error) { _handleError(error); rethrow; }
+
+  void reportUnauthorized(HubUnauthorized error) => _handleError(error);
+
+  void setFilter(FeedFilter filter) => state = state.copyWith(filter: filter, error: state.error);
+
+  Future<void> decide(AppCard card, Decision decision, {String? instruction, String? reason, String? choiceId, bool guardDelivery = false}) async {
+    final repo = _repo;
+    final guard = ThreadDecisionGuard.forRepository(repo);
+    final isCurrent = _currentSession();
+    try {
+      if (guardDelivery) {
+        await guard.reserve(card.id, card.updatedAt);
+      } else if ((await guard.restore()).containsKey(card.id)) {
+        throw const HubRequestFailed(423, '上次操作送达待确认，请在首页查一下');
+      }
+    } catch (error) {
+      final failure = error is HubRequestFailed ? error :
+          const HubRequestFailed(423, '无法确认上次操作的状态，请在首页查一下');
+      if (isCurrent()) _handleError(failure);
+      throw failure;
+    }
+    try {
+      if (!isCurrent()) throw const HubUnauthorized();
+      final send = repo.decide(card, CardDecisionRequest(
+        decision: decision, expectedUpdatedAt: card.updatedAt, instruction: instruction, reason: reason, choiceId: choiceId,
+      ));
+      if (guardDelivery) {
+        await send.timeout(const Duration(seconds: 30));
+      } else {
+        await send;
+      }
+    } catch (error) {
+      if (guardDelivery && !deliveryMayBeUnknown(error)) await guard.release(card.id, card.updatedAt);
+      if (isCurrent()) _handleError(error);
+      rethrow;
+    }
+    if (guardDelivery) await guard.release(card.id, card.updatedAt);
   }
-  Future<void> say(String text) async {
-    try { await _repo.say(text); } on Object catch (error) { _handleError(error); rethrow; }
+
+  Future<void> _send(Future<void> Function(FeedRepository repository) request) async {
+    final isCurrent = _currentSession();
+    try {
+      await request(_repo);
+    } on Object catch (error) {
+      if (isCurrent()) _handleError(error);
+      rethrow;
+    }
+  }
+
+  Future<void> followup(AppCard card) => _send((repo) => repo.followup(card));
+  Future<void> undoNote(String href) => _send((repo) => repo.undoNote(href));
+  Future<void> say(String text) => _send((repo) => repo.say(text));
+
+  Future<void> markBriefRead(BriefItem brief) async {
+    if (state.readingBriefs.contains(brief.briefId)) return;
+    final isCurrent = _currentSession();
+    state = state.copyWith(readingBriefs: {...state.readingBriefs, brief.briefId}, error: state.error);
+    try {
+      await _send((repo) => repo.markBriefRead(brief.briefId));
+      if (isCurrent()) state = state.copyWith(items: [for (final item in state.items) if (item.id != brief.id) item], error: state.error);
+    } finally {
+      if (isCurrent()) state = state.copyWith(readingBriefs: {...state.readingBriefs}..remove(brief.briefId), error: state.error);
+    }
   }
 }
 
 final feedControllerProvider = NotifierProvider<FeedController, FeedState>(FeedController.new);
+
+/// 网络中断或网关响应不能证明对端没有执行。423 是本机未决保护。
+bool deliveryMayBeUnknown(Object error) => error is! HubUnauthorized &&
+    (error is! HubRequestFailed || error.status >= 500 || const {408, 423}.contains(error.status));

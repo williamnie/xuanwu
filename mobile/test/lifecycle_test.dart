@@ -90,6 +90,9 @@ void main() {
       expect(container.read(feedControllerProvider), same(before));
       expect(repo.loads, 1);
       expect(repo.updates.hasListener, isTrue);
+      // UncontrolledProviderScope 的生命周期由本测试持有。
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
     },
   );
 

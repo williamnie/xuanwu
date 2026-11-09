@@ -1,0 +1,588 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../design/tokens.g.dart';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../app/providers.dart';
+import '../contract/app_contract.dart';
+import '../data/feed_repository.dart';
+import '../data/hub_client.dart';
+import '../data/thread_demo_repository.dart';
+import '../data/thread_decision_guard.dart';
+import 'feed_state.dart';
+
+extension ThreadCard on AppCard {
+  String? fact(String label) => facts?.where((f) => f.label == label).firstOrNull?.value;
+  String get shortTitle => fact('短标题') ?? headline;
+  String? get destination {
+    final explicit = fact('去向')?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    if (!label.contains('回复') || source == null) return null;
+    final value = source!;
+    final separator = value.lastIndexOf(' · ');
+    final chat = (separator < 0 ? value : value.substring(0, separator)).trim();
+    return chat.isEmpty ? null : chat;
+  }
+
+  bool offers(Decision decision) => secondary.any((action) => action.decision == decision);
+  // 低风险提案的改稿可能自动执行，review 的 request_changes 会派发返工。
+  bool get canReviseDraft =>
+      offers(Decision.requestChanges) &&
+      risk == Risk.high &&
+      reviewKind == null &&
+      (subject.type == SubjectType.inboxDecision || subject.type == SubjectType.actionProposal) &&
+      (label.contains('回复') || label.contains('审查'));
+  String get primaryLabel {
+    if (isAgentPermission) return '仅本次允许';
+    final label = primary?.label ?? '查看详情';
+    if (label == '发送') return destination == null ? '去向待核实' : '发到$destination';
+    if (label.contains('到')) return label;
+    return '$label · ${source ?? fact('项目') ?? shortTitle}';
+  }
+}
+
+class ThreadAnswer {
+  const ThreadAnswer(this.question, this.answer, {this.failed = false});
+  final String question, answer;
+  final bool failed;
+}
+
+class ThreadReceipt {
+  ThreadReceipt(this.title, this.body, this.answers, {DateTime? time}) : at = time ?? DateTime.now();
+  final String title;
+  final String? body;
+  final List<ThreadAnswer> answers;
+  final DateTime at;
+}
+
+class ThreadCardNotes {
+  final answers = <ThreadAnswer>[];
+  String? error, revisionError, ambiguous, choice, undoBody, pendingInstruction, version;
+  Decision? failedDecision;
+  String? failedReason, failedInstruction;
+  bool why = false, later = false, undoConsumed = false;
+}
+
+enum InputTarget { global, question, revision }
+
+class QueuedSpeech {
+  QueuedSpeech(this.text, this.target, this.card);
+  final String text;
+  final InputTarget target;
+  final AppCard? card;
+  String? problem;
+}
+
+final threadControllerProvider = Provider<ThreadController>((ref) {
+  final repo = ref.watch(feedRepositoryProvider);
+  final controller = ThreadController(
+    repo,
+    ref.read(feedControllerProvider.notifier),
+    ref.read(feedControllerProvider),
+  );
+  ref.listen(feedControllerProvider, (_, next) => controller.receive(next));
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
+class ThreadController extends ChangeNotifier {
+  ThreadController(this.repo, this._feed, this.feed) {
+    _connection?.online.addListener(_connectionChanged);
+    unawaited(restoreProtection());
+    _syncSelection();
+  }
+  final FeedRepository repo;
+  DateTime now() => switch (repo) {
+    final ThreadDemoRepository demo => demo.now(),
+    _ => DateTime.now(),
+  };
+  final FeedController _feed;
+  FeedState feed;
+  FeedConnectivity? get _connection => repo is FeedConnectivity ? repo as FeedConnectivity : null;
+  bool get online => (_connection?.online.value ?? true) && !feed.loading;
+  bool _disposed = false, _draining = false;
+  final _notes = <String, ThreadCardNotes>{};
+  final _completed = <String, String>{};
+  final _pinned = <String, AppCard>{};
+  final _later = <String>[];
+  final _quietLabels = <String>{};
+  final _wakeAt = <String, Timer>{};
+  final receipts = <ThreadReceipt>[];
+  final queued = <QueuedSpeech>[];
+  String? selected, busyId, success, status, generalError;
+  final unknown = <String, String>{};
+  final unresolvedRevisions = <String, String>{};
+  bool editing = false, referenced = true, collapsed = false;
+  bool _guard = true, fading = false;
+  Timer? _guardTimer;
+  String? _displayedVersion;
+
+  void clearInstruction(AppCard card) {
+    final n = notes(card.id);
+    n.pendingInstruction = null;
+    n.error = null;
+    n.failedDecision = null;
+    setEditing(false);
+  }
+
+  ThreadCardNotes notes(String id) => _notes.putIfAbsent(id, ThreadCardNotes.new);
+  List<AppCard> get cards {
+    final live = {
+      for (final item in feed.items.reversed.whereType<CardItem>())
+        if (item.card.kind == CardKind.decide &&
+            _completed[item.card.id] != item.card.updatedAt &&
+            !_wakeAt.containsKey(item.card.id))
+          item.card.id: item.card,
+      ..._pinned,
+    };
+    final ordered = live.values.toList();
+    return [
+      for (final card in ordered)
+        if (!_later.contains(card.id) && !_quietLabels.contains(card.label)) card,
+      for (final card in ordered)
+        if (!_later.contains(card.id) && _quietLabels.contains(card.label)) card,
+      for (final id in _later) ?live[id],
+    ];
+  }
+
+  AppCard? get current => cards.where((c) => c.id == selected).firstOrNull;
+  bool get locked => busyId != null;
+  bool protectionReady = false;
+  Future<void> restoreProtection() async {
+    try {
+      final pending = await ThreadDecisionGuard.forRepository(repo).restore();
+      if (_disposed) return;
+      for (final id in pending.keys) {
+        unknown[id] = '上次操作送达待确认，请先查一下。';
+      }
+      protectionReady = true;
+      generalError = null;
+    } catch (_) {
+      if (_disposed) return;
+      generalError = '无法读取上次操作的状态，暂时不能提交决定。';
+    }
+    _changed();
+  }
+
+  bool get canAct => protectionReady && online && !_guard && !locked;
+  void _changed() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void receive(FeedState next) {
+    feed = next;
+    _syncSelection();
+    _changed();
+    if (online) unawaited(_drain());
+  }
+
+  void _connectionChanged() {
+    if (_disposed) return;
+    _changed();
+    if (online) unawaited(_drain());
+  }
+
+  void _syncSelection() {
+    final list = cards;
+    if (!list.any((c) => c.id == selected)) {
+      selected = list.firstOrNull?.id;
+      editing = false;
+      referenced = true;
+      collapsed = false;
+    }
+    final card = current;
+    final key = card == null ? null : '${card.id}/${card.updatedAt}';
+    if (_displayedVersion != key) {
+      _displayedVersion = key;
+      _guardTimer?.cancel();
+      _guard = true;
+      if (card != null) {
+        final n = notes(card.id);
+        if (n.version != card.updatedAt) {
+          n.version = card.updatedAt;
+          n.choice = null;
+          n.undoBody = null;
+          n.undoConsumed = false;
+          n.error = null;
+          n.failedDecision = null;
+          n.pendingInstruction = null;
+        }
+        _guardTimer = Timer(const Duration(seconds: 1), () {
+          _guard = false;
+          _changed();
+        });
+      }
+    }
+  }
+
+  void select(String id) {
+    if (locked || !cards.any((c) => c.id == id)) return;
+    selected = id;
+    editing = false;
+    referenced = true;
+    collapsed = false;
+    _syncSelection();
+    _changed();
+  }
+
+  void setEditing(bool value) {
+    editing = value;
+    referenced = true;
+    if (current case final card?) notes(card.id).ambiguous = null;
+    _changed();
+  }
+
+  void toggleReference() {
+    if (editing) {
+      setEditing(false);
+      return;
+    }
+    referenced = !referenced;
+    _changed();
+  }
+
+  void toggleCollapsed() {
+    collapsed = !collapsed;
+    _changed();
+  }
+
+  void toggleLater(AppCard card) {
+    final n = notes(card.id);
+    n.later = !n.later;
+    _changed();
+  }
+
+  void choose(AppCard card, String id) {
+    notes(card.id).choice = id;
+    _changed();
+  }
+
+  void deferLocal(AppCard card, {Duration? duration, bool quiet = false}) {
+    if (locked || unknown.containsKey(card.id)) return;
+    notes(card.id).later = false;
+    _later.remove(card.id);
+    if (duration != null) {
+      _wakeAt.remove(card.id)?.cancel();
+      _wakeAt[card.id] = Timer(duration, () {
+        _wakeAt.remove(card.id);
+        _syncSelection();
+        _changed();
+      });
+    } else if (quiet) {
+      _quietLabels.add(card.label);
+    } else {
+      _later.add(card.id);
+    }
+    selected = null;
+    final detail = duration != null
+        ? '15 分钟后再看'
+        : quiet
+        ? '本次会话中降低这类事项优先级'
+        : '排到最后';
+    receipts.add(ThreadReceipt('${card.shortTitle} · $detail', null, [], time: now()));
+    _syncSelection();
+    _changed();
+  }
+
+  Future<FeedPage> _inspect() => (_connection?.inspect() ?? repo.load()).timeout(const Duration(seconds: 15));
+
+  Future<void> act(AppCard card, Decision decision, {String? reason, String? instruction}) async {
+    if (!canAct ||
+        current?.id != card.id ||
+        current?.updatedAt != card.updatedAt ||
+        unknown.containsKey(card.id) ||
+        unresolvedRevisions.containsKey(card.id)) {
+      return;
+    }
+    final n = notes(card.id);
+    if (decision != card.primary?.decision && !card.offers(decision)) return;
+    busyId = card.id;
+    _pinned[card.id] = card;
+    n.error = null;
+    n.failedDecision = null;
+    success = null;
+    status = decision == Decision.approve ? '正在处理：${card.primaryLabel}' : '正在处理';
+    _changed();
+    try {
+      await _feed.decide(
+        card,
+        decision,
+        reason: reason,
+        instruction: instruction,
+        choiceId: n.choice ?? card.defaultChoice,
+        guardDelivery: true,
+      );
+      if (_disposed) return;
+      final title = switch (decision) {
+        Decision.approve =>
+          card.fact('回执') ??
+              (card.primary?.label == '发送'
+                  ? '已提交到${card.destination}'
+                  : card.isAgentPermission
+                  ? '已仅本次允许'
+                  : '已处理 · ${card.primaryLabel}'),
+        Decision.requestChanges =>
+          card.reviewKind != null ? '已打回返工 · ${card.shortTitle}' : '已提交修改要求 · ${card.shortTitle}',
+        Decision.reject => '已拒绝 · ${card.shortTitle}',
+        Decision.snooze => '已稍后提醒 · ${card.shortTitle}',
+        _ => '已处理 · ${card.shortTitle}',
+      };
+      success = title;
+      status = title;
+      _changed();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (_disposed) return;
+      fading = true;
+      _changed();
+      await Future<void>.delayed(XwMotion.swipeFade);
+      if (_disposed) return;
+      receipts.add(
+        ThreadReceipt(title, decision == Decision.approve ? card.body : null, [...n.answers], time: now()),
+      );
+      n.pendingInstruction = null;
+      _completed[card.id] = card.updatedAt;
+    } catch (error) {
+      if (_disposed) return;
+      // 丢失响应、代理超时等都没有外部送达证明。只读核对，永不自动重放。
+      if (deliveryMayBeUnknown(error)) {
+        unknown[card.id] = '送达待确认。草稿还在，请先查一下。';
+      } else {
+        n.failedDecision = decision;
+        n.failedReason = reason;
+        n.failedInstruction = instruction;
+        n.error = '没发出去：${userFacingError(error)}。草稿还在。';
+      }
+      status = null;
+    } finally {
+      if (!_disposed) {
+        busyId = null;
+        success = null;
+        fading = false;
+        if (!unknown.containsKey(card.id)) _pinned.remove(card.id);
+        _syncSelection();
+        _changed();
+      }
+    }
+  }
+
+  Future<void> followup(AppCard card) async {
+    if (!canAct || current?.id != card.id || card.followupAvailable != true) return;
+    busyId = card.id;
+    _changed();
+    try {
+      await _feed.followup(card);
+    } catch (error) {
+      generalError = userFacingError(error);
+    } finally {
+      if (!_disposed) {
+        busyId = null;
+        _changed();
+      }
+    }
+  }
+
+  Future<void> check(String id) async {
+    if (locked || !online) return;
+    busyId = id;
+    _changed();
+    try {
+      final page = await _inspect();
+      if (_disposed) return;
+      final live = page.items
+          .whereType<CardItem>()
+          .where((i) => i.card.id == id && i.card.kind == CardKind.decide)
+          .firstOrNull;
+      if (unknown.containsKey(id)) {
+        unknown[id] = live == null ? '卡片已离开待办。外部送达仍待核实，请到目标处查看。' : '电脑仍列着这件事，尚无送达凭据。请稍后再查。';
+      } else if (live != null && live.card.updatedAt != unresolvedRevisions[id]) {
+        _feed.acceptInspectedCard(live);
+        unresolvedRevisions.remove(id);
+        notes(id).revisionError = null;
+      } else {
+        notes(id).revisionError = '电脑尚未返回新版草稿，请稍后再查。';
+      }
+    } catch (error) {
+      if (!_disposed) {
+        if (error is HubUnauthorized) _feed.reportUnauthorized(error);
+        final message = '暂时查不到：${userFacingError(error)}';
+        if (unknown.containsKey(id)) {
+          unknown[id] = message;
+        } else {
+          notes(id).revisionError = message;
+        }
+      }
+    } finally {
+      if (!_disposed) {
+        busyId = null;
+        _changed();
+      }
+    }
+  }
+
+  Future<void> submit(String text) async {
+    final card = current;
+    final target = card == null || !referenced
+        ? InputTarget.global
+        : editing
+        ? InputTarget.revision
+        : InputTarget.question;
+    final entry = QueuedSpeech(text, target, card);
+    if (!online) {
+      queued.add(entry);
+      _changed();
+      return;
+    }
+    await _speak(entry);
+  }
+
+  Future<void> _speak(QueuedSpeech entry) async {
+    final card = entry.card;
+    if (entry.target == InputTarget.global || card == null) {
+      generalError = null;
+      try {
+        await _feed.say(entry.text).timeout(const Duration(seconds: 30));
+      } catch (error) {
+        generalError = '发言未获确认，请先查看对话。';
+        _changed();
+        rethrow;
+      }
+      return;
+    }
+    final n = notes(card.id);
+    if (entry.target == InputTarget.question) {
+      ask(card, entry.text);
+    } else if (!card.canReviseDraft && card.offers(Decision.requestChanges)) {
+      // 返工和可能自动执行的提案只能在主按钮上提交。输入箭头只保存意见。
+      n.pendingInstruction = entry.text;
+      n.failedDecision = null;
+      n.error = null;
+      editing = false;
+      _changed();
+    } else if (RegExp(r'为什么|为啥|[？?]|吗$').hasMatch(entry.text)) {
+      n.ambiguous = entry.text;
+      _changed();
+    } else {
+      await revise(card, entry.text);
+    }
+  }
+
+  Future<void> _drain() async {
+    if (_draining || !online || queued.isEmpty) return;
+    _draining = true;
+    try {
+      for (final entry in [...queued]) {
+        if (_disposed || !online || locked) break;
+        if (entry.problem != null) continue;
+        final card = entry.card;
+        if (entry.target != InputTarget.global &&
+            !cards.any((c) => c.id == card?.id && c.updatedAt == card?.updatedAt)) {
+          entry.problem = '原卡已变化，保留原话供核对';
+        } else {
+          try {
+            await _speak(entry);
+            queued.remove(entry);
+          } catch (_) {
+            entry.problem = '未获确认，请核对原话';
+          }
+        }
+      }
+    } finally {
+      _draining = false;
+      _changed();
+    }
+  }
+
+  void ask(AppCard card, String question, {ThreadAnswer? retry}) {
+    final n = notes(card.id);
+    n.ambiguous = null;
+    ThreadAnswer answer;
+    try {
+      if (repo case final ThreadDemoRepository demo) demo.checkQuestion();
+      final evidence = card.evidence ?? [];
+      final text =
+          evidence.where((e) => e.label == '我的理由').firstOrNull?.text ??
+          evidence.firstOrNull?.text ??
+          '这张卡没有附上依据。';
+      answer = ThreadAnswer(
+        question,
+        RegExp(r'为什么|为何|依据|现在|证据|为啥').hasMatch(question) ? text : '现有卡片只提供这些依据：$text',
+      );
+    } catch (error) {
+      if (error is HubUnauthorized) _feed.reportUnauthorized(error);
+      answer = ThreadAnswer(question, '没答上：${userFacingError(error)}', failed: true);
+    }
+    final index = retry == null ? -1 : n.answers.indexOf(retry);
+    if (index >= 0) {
+      n.answers[index] = answer;
+    } else {
+      n.answers.add(answer);
+    }
+    n.why = !answer.failed;
+    _changed();
+  }
+
+  Future<void> revise(AppCard card, String instruction, {bool exact = false, bool undo = false}) async {
+    if (locked ||
+        !online ||
+        !cards.any((c) => c.id == card.id && c.updatedAt == card.updatedAt) ||
+        !card.canReviseDraft ||
+        unknown.containsKey(card.id) ||
+        unresolvedRevisions.containsKey(card.id)) {
+      return;
+    }
+    final n = notes(card.id);
+    n.ambiguous = null;
+    n.revisionError = null;
+    busyId = card.id;
+    _changed();
+    try {
+      await _feed
+          .decide(
+            card,
+            Decision.requestChanges,
+            instruction: exact || undo ? '请将草稿原样改为：\n$instruction' : instruction,
+          )
+          .timeout(const Duration(seconds: 30));
+      if (_disposed) return;
+      unresolvedRevisions[card.id] = card.updatedAt;
+      final page = await _inspect();
+      if (_disposed) return;
+      final live = page.items.whereType<CardItem>().where((i) => i.card.id == card.id).firstOrNull;
+      if (live == null || live.card.updatedAt == card.updatedAt) {
+        n.revisionError = '新版草稿尚待确认，请查一下。';
+      } else {
+        _feed.acceptInspectedCard(live);
+        unresolvedRevisions.remove(card.id);
+        n.undoBody = undo ? null : card.body;
+        n.undoConsumed = undo;
+        status = '改好了';
+        if ((exact || undo) && live.card.body != instruction) n.revisionError = '电脑返回的草稿和输入不同，请核对原文。';
+      }
+    } catch (error) {
+      if (_disposed) return;
+      if (error is! HubException) unresolvedRevisions[card.id] = card.updatedAt;
+      n.revisionError = unresolvedRevisions.containsKey(card.id)
+          ? '改稿结果待确认，请查一下。'
+          : '没改成：${userFacingError(error)}。草稿还在，可以直接点原文编辑。';
+    } finally {
+      if (!_disposed) {
+        busyId = null;
+        _changed();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _guardTimer?.cancel();
+    for (final t in _wakeAt.values) {
+      t.cancel();
+    }
+    _connection?.online.removeListener(_connectionChanged);
+    super.dispose();
+  }
+}

@@ -9,7 +9,7 @@
 export PATH="$HOME/development/flutter/bin:$PATH"   # 本机 Flutter SDK
 cd mobile
 flutter pub get
-flutter run --dart-define=XUANWU_DEMO=true          # 演示模式：不配对、不连网络，数据来自 contract/fixtures
+flutter run --dart-define=XUANWU_DEMO=true          # 演示模式：不配对、不连网络，使用一条流演示仓库
 flutter run                                         # 连真实 hub：先扫码或粘贴 xuanwu://pair?... 配对串
 flutter analyze && flutter test                     # 提交前必须通过
 ```
@@ -20,7 +20,19 @@ Android 本机工具链使用 `$HOME/Android/Sdk`（`flutter config --android-sd
 `build/app/outputs/flutter-apk/app-debug.apk`。真实连接包去掉 `--dart-define` 后重新构建。
 
 在无真机环境可用 Android 33 Google APIs x86_64 模拟器及 KVM 验证。
-演示首屏的在跑卡保持紧凑布局，点击进入 run；输入框有文字时显示发送，空时可按住麦克风说话。
+首页的在跑卡可点开最近步骤，再点「看运行详情」进入 run。输入框有文字时显示发送，空时可按住麦克风说话。
+
+## 一条流首页
+
+普通包打开即进入一条流。已有配对和 FCM 卡片链接继续可用。「我」在右上角，推送点入卡片后可返回首页。首页上的授权排在停靠队列中，其他页面仍能收到授权面板。
+
+演示时先点「改一下」，输入「只问订单号」，核对划掉的旧句后点「撤销」。再依次点「发到支付值班群」、「为什么现在叫你」、「评论到 MR !219」和「仅本次允许」。点停靠区上方的拖拽条可收起卡片，点数量胶囊可选其他事项。输入框左上角的「演示故障」提供一次性发送、送达、改稿、提问、配对故障，以及持续到手动恢复的断线。模拟配对失效后点「重新连接演示」重开剧情。
+
+真实连接通过 `FeedController` 和 `FeedRepository` 复用带卡片版本的决定、消息与快照接口。成功提交回复表明 hub 已受理并交给 outbox，外部渠道的送达结果需要到目标处核对。提交前在系统安全存储写入未决卡片 ID、版本和 hub 来源。遇到超时、网关或服务端结果不确定时，重新打开 App 也只允许查询，卡片已离开待办仍可在清单内核对。更换配对会清除这台手机上的未决标记。
+
+卡内问答读取这张卡附带的理由与依据。草稿直接编辑和撤销复用 `request_changes`，页面以 hub 返回的新版本为准；低风险提案和会触发返工的 review 只在手机上暂存修改意见，必须再点「提交修改」或「打回返工」才向电脑提交。去掉引用后的发言进入全局对话。断线时原话及引用的卡片版本留在本次 App 会话中，恢复连接后按顺序提交，卡片已变化会留下提示。回执原文、问答、15 分钟后再看和本次排序也只在内存中保留。支持 hub 稍后动作的卡另有「让电脑一小时后提醒」。
+
+夜／晨截图覆盖首屏、改稿、发送失败。基线使用 Linux x86_64、Flutter 3.47.9、Noto Sans CJK；复现历史会话截图的本地时间请设置 `TZ=America/Los_Angeles`。定向运行 `flutter test test/thread_screen_test.dart` 和 `flutter test --tags golden test/golden/thread_golden_test.dart`。
 
 ## 架构
 
@@ -45,6 +57,7 @@ lib/
   state/
     feed_state.dart         FeedState、applyStreamEvent（纯函数）、FeedController（Riverpod Notifier）
   features/
+    thread/                 ThreadScreen（一条流首页，设计 25）
     feed/                   ConversationScreen（设计稿 01/02/03）、CardView（三种卡片、选项、进度、依据面板）
     pairing/                PairPage（设计稿 07）
     run/                    RunPage（设计稿 15/16，M2）
