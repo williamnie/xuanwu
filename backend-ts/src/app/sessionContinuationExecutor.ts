@@ -1,3 +1,4 @@
+import { nativeClaudeStop } from "../providers/claude/herdrExternalSessions.ts";
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
@@ -58,7 +59,12 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     return saved.update;
   }
 
-  async inspect(target: SessionTarget, reserved = false): Promise<ContinuationCapability> {
+  async inspect(target: SessionTarget): Promise<ContinuationCapability> {
+    const { nativeCwd: _cwd, ...capability } = await this.inspectTarget(target);
+    return capability;
+  }
+
+  private async inspectTarget(target: SessionTarget, reserved = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
     try {
       await this.validate(target);
       if (!reserved && this.active.has(`${target.agent}:${target.session_id}`)) return { can_reply: false, reason: "上一条消息仍在处理" };
@@ -67,10 +73,21 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const runtime = provider.runtimeStatus?.();
       if (runtime?.ready === false) return { can_reply: false, reason: target.agent === "claude" ? "此机器未安装 herdr 0.9.5+ 或 Claude 未就绪" : "此机器的 Codex 未就绪" };
       const detail = await provider.readSession(target.session_id, { includeTurns: false });
-      if (typeof detail.cwd !== "string" || await realpath(detail.cwd) !== await realpath(target.cwd)) throw new Error("原生会话目录与上报记录不符");
+      const mismatch = "原生会话目录与上报记录不符";
+      if (typeof detail.cwd !== "string" || !isAbsolute(detail.cwd)) throw new Error(mismatch);
+      const nativeCwd = await realpath(detail.cwd);
+      const reported = await realpath(target.cwd);
+      if (nativeCwd !== reported) {
+        // Claude 的 hook 报本轮工作目录；恢复会话必须回它原本的启动目录。
+        const rel = relative(nativeCwd, reported);
+        if (target.agent !== "claude" || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) throw new Error(mismatch);
+        const evidence = await nativeClaudeStop(target.session_id);
+        if (!evidence.cwd || !isAbsolute(evidence.cwd) || await realpath(evidence.cwd) !== reported) throw new Error(mismatch);
+        await this.validate({ ...target, cwd: nativeCwd });
+      }
       if (target.agent === "claude") {
         if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: "此机器未安装 herdr 0.9.5+ 或需要升级玄武" };
-        return await provider.inspectExternalSession(target);
+        return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
       }
       const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
       return { can_reply: true, busy, ...(busy ? { reason: "电脑上正在运行，结束后自动发送" } : {}) };
@@ -134,11 +151,12 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       if (!provider?.readSession || !provider.sendSessionMessage) throw new Error("agent 未就绪");
       // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
       const admit = async () => {
-        const capability = await this.inspect(input, true);
+        const capability = await this.inspectTarget(input, true);
         if (!capability.can_reply) throw new Error(capability.reason || "电脑上的 agent 未就绪，请打开原会话后重试");
         if (capability.busy) throw new BusyBeforeInput();
         await write({ message_id: input.message_id, status: "sending" });
         possibleInput = true;
+        return capability.nativeCwd ?? input.cwd;
       };
       if (input.agent === "codex") {
         let monitor: DesktopTurnMonitor | undefined;
@@ -158,7 +176,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         }
         if (started) throw new DesktopContinuationError("桌面已收件，但无法跟踪回复。请到电脑上的原会话查看结果。", true);
       }
-      await admit();
+      const cwd = await admit();
       const onEvent = (event: ProviderEvent) => {
         if (event.session?.sessionId && event.session.sessionId !== input.session_id) return;
         if (event.type === "text" && event.text) reply = (reply + event.text).slice(-16_000);
@@ -168,7 +186,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
       const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
-      const result = await send({ sessionId: input.session_id, cwd: input.cwd, prompt: input.text, onEvent }) as { turn_id?: string };
+      const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent }) as { turn_id?: string };
       const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: "待电脑授权" } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
       return accepted;

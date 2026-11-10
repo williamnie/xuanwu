@@ -31,7 +31,7 @@ export async function findExternalHerdrPane(id: string, sockets: string[], rpc =
   return found;
 }
 
-export async function nativeClaudeStop(id: string): Promise<{ stop_at?: string; prompt_at?: string }> {
+export async function nativeClaudeStop(id: string): Promise<{ stop_at?: string; prompt_at?: string; cwd?: string }> {
   const dir = Bun.env.XUANWU_AGENT_HOOK_DIR || join(homedir(), ".xuanwu", "agent-hooks");
   const state = await readFile(join(dir, `state-claude-${id}.json`), "utf8").then(JSON.parse).catch(() => ({}));
   return state.session_id === id ? state : {};

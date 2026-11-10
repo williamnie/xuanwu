@@ -237,3 +237,39 @@ test("remote owner uses sessions RPC, receives correlated completion, and reject
   expect(methods).toContain("sessions.send");
   expect(sends).toBe(1);
 });
+
+test("Claude resumes at the authorized native root after a locally witnessed cd", async () => {
+  const root = await realpath(await directory()), child = join(root, "backend-ts");
+  await mkdir(child);
+  const hookDir = await directory(), saved = process.env.XUANWU_AGENT_HOOK_DIR;
+  const session_id = crypto.randomUUID();
+  const target = { agent: "claude" as const, session_id, cwd: child };
+  const inputDirs: string[] = [];
+  let allowed = root;
+  const executor = new NativeSessionContinuationExecutor({
+    stateDir: await directory(),
+    resolveAllowedPath: path => resolveContinuationPath(path, [allowed]),
+    providers: () => ({ claude: {
+      readSession: async () => ({ cwd: root }), sendSessionMessage: async () => {},
+      inspectExternalSession: async () => ({ can_reply: true, delivery: "resume" }),
+      sendExternalSessionMessage: async ({cwd}: {cwd: string}) => { inputDirs.push(cwd); return {}; },
+    } as any }),
+  });
+  try {
+    process.env.XUANWU_AGENT_HOOK_DIR = hookDir;
+    const state = join(hookDir, `state-claude-${session_id}.json`);
+    expect((await executor.inspect(target)).can_reply).toBe(false);
+    await writeFile(state, JSON.stringify({session_id, cwd: root}));
+    expect((await executor.inspect(target)).can_reply).toBe(false);
+    await writeFile(state, JSON.stringify({session_id, cwd: child}));
+    allowed = child;
+    expect((await executor.inspect(target)).can_reply).toBe(false);
+    allowed = root;
+    expect(await executor.inspect(target)).toEqual({can_reply: true, delivery: "resume"});
+    await executor.send({...target, message_id: crypto.randomUUID(), text: "isolated test"}, () => {});
+    expect(inputDirs).toEqual([root]);
+  } finally {
+    if (saved === undefined) delete process.env.XUANWU_AGENT_HOOK_DIR;
+    else process.env.XUANWU_AGENT_HOOK_DIR = saved;
+  }
+});
