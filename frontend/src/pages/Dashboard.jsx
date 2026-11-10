@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AlertTriangle, Plus } from 'lucide-react';
 import RuntimeHealthStrip from '../components/RuntimeHealthStrip';
 import HomeProgress from './command-center/HomeProgress.jsx';
@@ -6,11 +6,13 @@ import { AUTOMATION_DRAFT_INTENT, setNavigationIntent } from './navigationIntent
 import { inboxCreateDraft, inboxTodoDraft } from './command-center/inboxItemsModel.js';
 import { closeInboxSourceAfterCreate } from './command-center/inboxCreateSource.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
-import WorkEditorDialog from './work/WorkEditorDialog.jsx';
 import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
 import { useI18n } from '../i18n/context.js';
 import './Dashboard.css';
+
+// 新建任务弹窗带着富文本编辑器，点了「新建任务」再加载，不进首屏。
+const WorkEditorDialog = lazy(() => import('./work/WorkEditorDialog.jsx'));
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function todayLine(now = new Date()) {
@@ -68,6 +70,7 @@ export default function Dashboard({ navigateTo }) {
       </div>
 
       {taskDraft ? (
+        <Suspense fallback={null}>
         <WorkEditorDialog
           mode="create"
           initialDraft={taskDraft}
@@ -81,6 +84,7 @@ export default function Dashboard({ navigateTo }) {
           }}
           projects={projects}
         />
+        </Suspense>
       ) : null}
     </div>
   );

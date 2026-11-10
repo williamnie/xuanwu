@@ -49,8 +49,10 @@ test('Runs list uses the canonical API and provider sessions keep Run authority 
   assert.match(sessionsSource, /observationNotice,/);
 });
 
-test('Runs list reconciles every five seconds', () => {
-  assert.match(pageSource, /RUN_RECONCILE_INTERVAL_MS\s*=\s*5_000/);
+test('Runs list relies on SSE and only reconciles every thirty seconds while visible', () => {
+  assert.match(pageSource, /RUN_RECONCILE_INTERVAL_MS\s*=\s*30_000/);
+  assert.match(pageSource, /if \(!document\.hidden\) await loadFirstPage\(\{ silent: true \}\)/);
+  assert.match(pageSource, /addEventListener\('visibilitychange'/);
   assert.match(pageSource, /if \(listRequest\.current\)[\s\S]*await listRequest\.current\.catch/);
   assert.match(pageSource, /await loadFirstPage\(\{ silent: true \}\)/);
 });

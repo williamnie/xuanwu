@@ -1,9 +1,8 @@
 import { ChevronDown, ChevronUp, MessageCircleMore, Minimize2, Paperclip, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { assistantApi } from '../api/assistant.js';
 import { workApi } from '../api/work.js';
 import { PRODUCT_NAV_LABELS } from '../brand.js';
-import SessionComposer from '../pages/sessions/SessionComposer.jsx';
 import { selectProjects, useDataStore } from '../store/dataStore.js';
 import { message } from '../store/toastStore.js';
 import {
@@ -19,6 +18,9 @@ import {
   syncGlobalComposerPageReference,
 } from './globalAskComposerModel.js';
 import './GlobalAskComposer.css';
+
+// 折叠条每个页面都挂着；富文本输入器（约 480KB）和任务列表只在展开后才需要。
+const SessionComposer = lazy(() => import('../pages/sessions/SessionComposer.jsx'));
 
 const GLOBAL_COMPOSER_SETTINGS = {
   approvalPolicy: 'danger-only',
@@ -60,6 +62,7 @@ export default function GlobalAskComposer({
   const [references, setReferences] = useState(() => [pageReference]);
 
   useEffect(() => {
+    if (!expanded) return undefined;
     let active = true;
     workApi.getWorks()
       .then(response => {
@@ -69,7 +72,7 @@ export default function GlobalAskComposer({
         // Work mentions degrade to project/page context; the composer itself remains usable.
       });
     return () => { active = false; };
-  }, []);
+  }, [expanded]);
 
   useEffect(() => {
     setReferences(current => syncGlobalComposerPageReference(current, prompt, pageReference));
@@ -141,6 +144,7 @@ export default function GlobalAskComposer({
               <Minimize2 size={15} />
             </button>
           </header>
+          <Suspense fallback={null}>
           <SessionComposer
             interruptState={null}
             models={[]}
@@ -163,6 +167,7 @@ export default function GlobalAskComposer({
             suggestions={suggestions}
             value={prompt}
           />
+          </Suspense>
         </div>
       ) : (
         <button

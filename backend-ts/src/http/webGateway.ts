@@ -1,6 +1,7 @@
 import { bunBuildInfo } from "../buildInfo.ts";
 import { parseListenAddress } from "../config/listenAddress.ts";
 import type { WebGatewayConfig } from "../config/webGateway.ts";
+import { withCompression } from "./compression.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { json, jsonError } from "./errors.ts";
 import { PEER_ADDRESS_HEADER } from "./peerAddress.ts";
@@ -51,7 +52,7 @@ export function createWebGatewayHandler(
     } else {
       response = await staticWebResponse(request, config.webDir) ?? jsonError(404, "not found");
     }
-    return withCors(request, response);
+    return withCors(request, await withCompression(request, response));
   };
 }
 
@@ -92,6 +93,8 @@ function coreRequestUrl(coreAddr: string, requestUrl: string): string {
 function proxyRequestHeaders(source: Headers, requestUrl: URL, peerAddress: string): Headers {
   const headers = new Headers(source);
   for (const name of HOP_BY_HOP_HEADERS) headers.delete(name);
+  // 压缩只在网关出口做一次：让 Core 返回原文，避免 fetch 自动解压后编码头与正文不一致。
+  headers.set("accept-encoding", "identity");
   // 客户端自带的同名头一律丢弃，只转发网关看到的 TCP 对端。
   headers.delete(PEER_ADDRESS_HEADER);
   if (peerAddress) headers.set(PEER_ADDRESS_HEADER, peerAddress);

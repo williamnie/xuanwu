@@ -8,6 +8,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts
 import type { ProviderRegistry } from "../providers/core/registry.ts";
 import { createAuthTokenManager, requireBearerAuth, type AuthTokenManager } from "./auth.ts";
 import { registerAuthTokenRoutes } from "./authTokenApi.ts";
+import { withCompression } from "./compression.ts";
 import { applyLocalCors, withCors } from "./cors.ts";
 import { registerEventRoutes } from "./events.ts";
 import { registerAppRoutes } from "./app/appApi.ts";
@@ -320,7 +321,7 @@ export function createRequestHandler(
       : !path.startsWith("/api/app/") ? jsonError(403, "device token is restricted to app API")
       : null;
     const response = (token === null ? requireBearerAuth(request, configuredToken) : deviceAuth) ?? await routeOrStatic(router, request, options);
-    return withCors(request, instrumentLegacyCompatibilityResponse(request, response, options.database));
+    return withCors(request, await withCompression(request, instrumentLegacyCompatibilityResponse(request, response, options.database)));
   };
 }
 

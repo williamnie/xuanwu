@@ -16,7 +16,8 @@ import {
 import './runs/Runs.css';
 
 const RUN_PAGE_SIZE = 30;
-const RUN_RECONCILE_INTERVAL_MS = 5_000;
+// SSE 是主通道；轮询只兜底补偿漏掉的事件，页面在后台时不查。
+const RUN_RECONCILE_INTERVAL_MS = 30_000;
 
 export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextChange, selectedRunId = '', selectedSessionId = '' }) {
   const [runs, setRuns] = useState([]);
@@ -104,15 +105,24 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
     let stopped = false;
     let timer = 0;
     const schedule = () => {
+      window.clearTimeout(timer);
       timer = window.setTimeout(async () => {
-        await loadFirstPage({ silent: true });
+        if (!document.hidden) await loadFirstPage({ silent: true });
         if (!stopped) schedule();
       }, RUN_RECONCILE_INTERVAL_MS);
     };
+    // 回到前台立刻补一次，再重新计时。
+    const onVisibilityChange = () => {
+      if (document.hidden) return;
+      loadFirstPage({ silent: true });
+      schedule();
+    };
     schedule();
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [loadFirstPage]);
 

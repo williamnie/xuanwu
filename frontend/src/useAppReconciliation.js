@@ -1,5 +1,5 @@
 import { eventsApi } from './api/events.js';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { systemApi } from './api/system.js';
 import { createBackendConnectionMonitor } from './api/backendConnectionMonitor.js';
@@ -46,9 +46,12 @@ export function useAppReconciliation({ authReady, currentPage }) {
     refreshData(getReconcileSlices(currentPage));
   }, [currentPage, refreshData]);
 
+  // 订阅不能依赖 currentPage：否则每次切页都会退订再订阅，共享 SSE 连接随之断开重连并漏掉期间的事件。
+  const currentPageRef = useRef(currentPage);
+  useEffect(() => { currentPageRef.current = currentPage; }, [currentPage]);
   const refreshVisibleWorkSummary = useCallback(() => {
-    if (getReconcileSlices(currentPage).includes('workSummary')) refreshData(['workSummary']);
-  }, [currentPage, refreshData]);
+    if (getReconcileSlices(currentPageRef.current).includes('workSummary')) refreshData(['workSummary']);
+  }, [refreshData]);
 
   useEffect(() => {
     if (!authReady) return undefined;

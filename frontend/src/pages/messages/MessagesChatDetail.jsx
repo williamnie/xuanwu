@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { ArrowLeft, ListFilter } from 'lucide-react';
 import {
   TIER_HINTS, TIER_OPTIONS, buildTimeline, chatTitle, chatTypeLabel, conclusionView, decisionActions, detailFacts, formatFactTime,
@@ -8,6 +9,30 @@ import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
 import { useChatCircle } from './useChatCircle.js';
 import MessageAttachments from './MessageAttachments.jsx';
 import { selectProjects, useDataStore } from '../../store/dataStore';
+
+const BOTTOM_SLACK_PX = 24;
+
+// 打开会话先看最新的消息；人停在底部时新消息跟着走，往上翻历史或加载更早的消息时保持当前位置不跳。
+function useTimelineScroll(detail) {
+  const timelineRef = useRef(null);
+  const anchor = useRef(null);
+  const firstId = detail.messages?.[0]?.id ?? 0;
+  useLayoutEffect(() => {
+    const el = timelineRef.current;
+    if (!el) return;
+    const previous = anchor.current;
+    if (!previous || previous.atBottom) el.scrollTop = el.scrollHeight;
+    else if (previous.firstId !== firstId) el.scrollTop += el.scrollHeight - previous.height;
+    anchor.current = { atBottom: !previous || previous.atBottom, firstId, height: el.scrollHeight };
+  }, [detail.messages, detail.decisions, firstId]);
+  const onTimelineScroll = (event) => {
+    const el = event.currentTarget;
+    if (!anchor.current) return;
+    anchor.current.atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_SLACK_PX;
+    anchor.current.height = el.scrollHeight;
+  };
+  return { onTimelineScroll, timelineRef };
+}
 
 // TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · Pi 对这个会话的态度）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
 // + 右侧"Pi 认识的"（personal-agent-experience 5.4）→ "告诉 Pi" → 底部"立即分拣"。
@@ -24,6 +49,7 @@ export function MessagesChatDetail({
   const timeline = buildTimeline(detail.messages, detail.decisions);
   const state = stateView(chat.state);
   const type = chatTypeLabel(chat);
+  const { onTimelineScroll, timelineRef } = useTimelineScroll(detail);
   return (
     <div className="messages-detail">
       <header className="messages-detail-header">
@@ -83,7 +109,7 @@ export function MessagesChatDetail({
       {['failed', 'waiting_model', 'collecting'].includes(chat.state) && chat.last_error ? <div className="messages-error" role="alert">{chat.last_error}</div> : null}
 
       <div className="messages-detail-body">
-        <div className="messages-timeline" aria-label="消息与分拣结论" role="log">
+        <div className="messages-timeline" aria-label="消息与分拣结论" onScroll={onTimelineScroll} ref={timelineRef} role="log">
           {detail.has_more ? (
             <button className="messages-load-earlier" disabled={busy === 'earlier'} onClick={onLoadEarlier} type="button">
               {busy === 'earlier' ? '正在加载…' : '加载更早的消息'}
