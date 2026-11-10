@@ -56,31 +56,19 @@ test('Work Board keeps the viewport fixed and scrolls each lane independently', 
 });
 
 test('Work Board opens from one grouped snapshot and loads only the scrolled lane', () => {
-  assert.match(board, /workApi\.getWorkBoard\(\{\s*statuses: OPERATIONAL_STATUSES,[\s\S]*?\}, \{ signal: controller\.signal \}\)/);
+  assert.match(board, /workApi\.getWorkBoard\(\{ \.\.\.filters, statuses \}, \{ signal \}\)/);
   assert.match(board, /statuses: \[status\]/);
-  assert.match(board, /cursor: lane\.nextCursor/);
-  assert.match(board, /page: lane\.nextCursor \? 1 : lane\.page \+ 1/);
+  assert.match(board, /cursor: current\.nextCursor/);
+  assert.match(board, /page: current\.nextCursor \? 1 : current\.page \+ 1/);
   assert.match(board, /onScroll=\{event => onReachEnd\(event, status\)\}/);
   assert.match(board, /laneScrollArmed/);
   assert.match(board, /t\('board\.loadMoreStatus', \{ status: t\(`status\.\$\{status\}`\) \}\)/);
   assert.doesNotMatch(board, /getAllWorks|getAllWorkRelations/);
   assert.match(board, /HISTORY_STATUSES\.includes\(status\)/);
-  assert.match(board, /normalizeLanePage\([^\n]+, response\?\.page_size \|\| 20, 'not_loaded'\)/);
+  assert.match(board, /normalizeLanePage\([^\n]+, PAGE_SIZE, 'not_loaded'\)/);
   assert.match(board, /IntersectionObserver/);
   assert.match(board, /loadState === 'not_loaded'[\s\S]*滚动到此列后加载历史任务/);
   assert.match(board, /loadState === 'error'[\s\S]*历史任务加载失败，重试/);
-});
-
-test('Work Board silently refreshes every five seconds without overlapping requests', () => {
-  assert.match(board, /WORK_REFRESH_INTERVAL_MS\s*=\s*5_000/);
-  assert.match(board, /if \(boardRequest\.current\)[\s\S]*await boardRequest\.current\.catch/);
-  assert.match(board, /await loadBoard\(\{ silent: true \}\)/);
-  assert.match(board, /setWorks\(current => mergeOperationalSnapshot\(current, snapshot\.items\)\)/);
-  assert.match(board, /HISTORY_STATUSES\.includes\(work\.status\)/);
-  assert.match(board, /setLanePages\(current => mergeRefreshedLanePages\(current, snapshot\.lanePages\)\)/);
-  assert.match(board, /window\.clearTimeout\(timer\)/);
-  assert.match(board, /BOARD_RECONCILE_EVENT_TYPES/);
-  assert.match(board, /window\.setTimeout\([\s\S]*loadBoard\(\{ silent: true \}\)[\s\S]*500/);
 });
 
 test('Work Board avoids learned intrinsic card heights that move the lane scrollbar', () => {
@@ -112,7 +100,7 @@ test('task project selection uses the URL-owned filter for both views and existi
   assert.match(board, /<WorkBoardHeader[\s\S]*?onProjectChange=\{onProjectChange\}/);
   assert.match(board, /<TaskList[\s\S]*?projectId=\{projectId\}/);
   assert.match(board, /<WorkKanban[\s\S]*?projectId=\{projectId\}/);
-  assert.match(list, /workApi\.getWorks\(\{\s*pageSize: PAGE_SIZE,\s*projectId,/);
+  assert.match(list, /workApi\.getWorks\(\{\s*projectId, source, query: query\.trim\(\)/);
 });
 
 test('task source resets list and board pagination, carries through history lanes, and avoids unfiltered counts', () => {
@@ -126,10 +114,10 @@ test('task source resets list and board pagination, carries through history lane
   assert.match(board, /<select aria-label=\{t\('board\.source'\)\}[\s\S]*value=\{source\}/);
   assert.match(board, /<TaskList\s+key=\{`\$\{projectId\}:\$\{taskSource\}:\$\{scope\}:\$\{query\}`\}/);
   assert.match(board, /<WorkKanban\s+key=\{`\$\{projectId\}:\$\{taskSource\}:\$\{query\}`\}/);
-  assert.equal((board.match(/source \? \{ source, projectId, query \} : \{\}/g) || []).length, 3);
-  assert.equal((list.match(/projectId,\s*source,\s*query: query\.trim\(\)/g) || []).length, 2);
+  assert.match(board, /const filters = useMemo\(\(\) => \(\{ projectId, query: query\.trim\(\), source \}\)/);
+  assert.match(board, /workApi\.getWorks\(\{\s*\.\.\.filters, statuses: \[status\]/);
   assert.match(list, /source \|\| query\.trim\(\) \? \(item\.id === scope \? total \?\? '' : ''\)/);
-  assert.match(board, /if \(source\) return;/);
+  assert.match(board, /total: source \|\| filters\.query \? undefined : counts\?\.\[status\]/);
   assert.match(css, /\.work-header-source\s*\{[^}]*flex-shrink: 0;[^}]*white-space: nowrap;/);
   assert.match(css, /@media \(max-width: 760px\)\s*\{\s*\.work-header-search \{ flex-basis: 100%; \}/);
 });

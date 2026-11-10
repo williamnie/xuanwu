@@ -8,9 +8,9 @@ import useWorkKanbanData from './useWorkKanbanData.js';
 import WorkColumn from './WorkColumn.jsx';
 import WorkEvidenceDialog from './WorkEvidenceDialog.jsx';
 
-export default function WorkKanban({ navigateTo, onEdit, projectId, query, refreshToken, source }) {
+export default function WorkKanban({ beginRefresh, navigateTo, onEdit, projectId, query, refreshToken, source }) {
   const { t } = useI18n();
-  const { works, error, loading, lanePages, loadingMoreStatus, loadMore, loadHistory, handleColumnScroll, projectNames, groupedWorks, refresh } = useWorkKanbanData({ projectId, query, refreshToken, source });
+  const { works, error, loading, lanePages, loadingMoreStatus, loadMore, loadHistory, handleColumnScroll, projectNames, groupedWorks, refresh } = useWorkKanbanData({ beginRefresh, projectId, query, refreshToken, source });
   const [evidenceWork, setEvidenceWork] = useState(null);
   const [draggingWork, setDraggingWork] = useState(null);
   const [draggedOverStatus, setDraggedOverStatus] = useState('');

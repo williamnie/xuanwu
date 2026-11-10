@@ -108,7 +108,8 @@ test('flat surfaces allow only the workspace grid and documented new-session gra
       if (body.includes('var(--primary-gradient)')) {
         // Spec 5.4: only the sidebar's new-session entry may use a brand gradient.
         assert.ok(
-          (file === 'pages/PiChatSidebar.css' && selector.split(', ').every(part => /\.sidebar-shortcut-item\.pi-chat-new-button(?::hover:not\(:disabled\))?$/.test(part))),
+          (file === 'pages/PiChatSidebar.css' && selector.split(', ').every(part => /\.sidebar-shortcut-item\.pi-chat-new-button(?::hover:not\(:disabled\))?$/.test(part)))
+          || (file === 'pages/runs/Runs.css' && selector === '.runs-app-sidebar-panel .runs-new-session-button'),
           `${file}: ${selector}`,
         );
       }

@@ -1,44 +1,9 @@
-import { WORK_BOARD_STATUSES } from '../workBoardModel.js';
+import { issueIdFromWorkId } from '../workBoardModel.js';
 
-const HISTORY_STATUSES = ['done', 'cancelled'];
 export function mergeWorks(current, incoming) {
   const merged = new Map(current.map(work => [work.id, work]));
   incoming.forEach(work => merged.set(work.id, work));
   return [...merged.values()];
-}
-
-export function mergeOperationalSnapshot(current, refreshed) {
-  const refreshedIds = new Set(refreshed.map(work => work.id));
-  return [
-    ...refreshed,
-    ...current.filter(work => HISTORY_STATUSES.includes(work.status) && !refreshedIds.has(work.id)),
-  ];
-}
-
-export function mergeRefreshedLanePages(current, refreshed) {
-  return Object.fromEntries(WORK_BOARD_STATUSES.map(status => [
-    status,
-    HISTORY_STATUSES.includes(status) ? current[status] || refreshed[status] : {
-      ...refreshed[status],
-      page: Math.max(Number(current[status]?.page || 1), Number(refreshed[status]?.page || 1)),
-    },
-  ]));
-}
-
-export function normalizeBoardSnapshot(response, summary, sourceFiltered = false) {
-  const lanePages = {};
-  const items = [];
-  let total = 0;
-  WORK_BOARD_STATUSES.forEach((status) => {
-    const lane = response?.lanes?.[status] || {};
-    const history = HISTORY_STATUSES.includes(status);
-    lanePages[status] = history
-      ? normalizeLanePage({ total: sourceFiltered ? undefined : summary?.counts?.[status] || 0 }, response?.page_size || 20, 'not_loaded')
-      : normalizeLanePage(lane, response?.page_size || 20, 'loaded');
-    items.push(...(lane?.items || []));
-    total += lanePages[status].total || 0;
-  });
-  return { items: mergeWorks([], items), lanePages, total };
 }
 
 export function normalizeLanePage(response, fallbackPageSize, loadState = 'loaded') {
@@ -50,5 +15,28 @@ export function normalizeLanePage(response, fallbackPageSize, loadState = 'loade
     pageSize: Number(response?.page_size || fallbackPageSize || 20),
     total: response?.total === undefined ? undefined : Number(response.total),
     totalPages: Number(response?.total_pages || 0),
+  };
+}
+
+// 新第一页覆盖其时间范围；用户已经翻出的更早条目及其末尾游标继续有效。
+export function refreshWorkPage(previous, response, pageSize) {
+  const head = { ...normalizeLanePage(response, pageSize), items: response?.items || [] };
+  if (!(previous?.page > 1) || !head.hasMore) return head;
+  const ids = new Set(head.items.map(work => work.id));
+  const boundary = head.items.at(-1);
+  const older = previous.items.filter(work => {
+    if (ids.has(work.id)) return false;
+    if (!boundary?.updated_at || !work.updated_at) return true;
+    return work.updated_at < boundary.updated_at || (work.updated_at === boundary.updated_at
+      && issueIdFromWorkId(work.id) < issueIdFromWorkId(boundary.id));
+  });
+  return { ...head, items: [...head.items, ...older], page: previous.page, nextCursor: previous.nextCursor, hasMore: previous.hasMore };
+}
+
+// 游标请求的 page 字段由服务端按 1 回传，客户端单独记录实际已加载的页数。
+export function appendWorkPage(previous, response) {
+  return {
+    ...normalizeLanePage(response, previous.pageSize), page: previous.page + 1,
+    items: mergeWorks(previous.items, response?.items || []),
   };
 }

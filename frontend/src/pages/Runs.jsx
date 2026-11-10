@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History } from 'lucide-react';
 import { eventsApi } from '../api/events.js';
+import { useRefreshFeedback, useVisibleListRefresh } from '../utils/useVisibleListRefresh.js';
 import { runsApi } from '../api/runs.js';
 import TurtleLoader from '../components/TurtleLoader';
 import { message as toast } from '../store/toastStore';
@@ -17,15 +18,13 @@ import {
 import './runs/Runs.css';
 
 const RUN_PAGE_SIZE = 30;
-// SSE 是主通道；轮询只兜底补偿漏掉的事件，页面在后台时不查。
-const RUN_RECONCILE_INTERVAL_MS = 30_000;
 
 export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList, onPageContextChange, selectedRunId = '', selectedSessionId = '' }) {
   const [runs, setRuns] = useState([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const { spinning, beginRefresh } = useRefreshFeedback();
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [surface, setSurface] = useState(selectedSessionId ? 'compat-session' : 'run');
@@ -50,7 +49,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
     }
     const controller = new AbortController();
     listController.current = controller;
-    setRefreshing(true);
+    const finishRefresh = beginRefresh();
     const pending = runsApi.getRuns(
       { page: 1, pageSize: RUN_PAGE_SIZE, groupByWork: true },
       { signal: controller.signal },
@@ -69,12 +68,12 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
     } finally {
       if (listRequest.current === pending) {
         listRequest.current = null;
-        setRefreshing(false);
         if (!silent) setLoading(false);
       }
+      finishRefresh();
       if (listController.current === controller) listController.current = null;
     }
-  }, []);
+  }, [beginRefresh]);
 
   const loadMore = useCallback(async () => {
     if (loadMoreController.current || listController.current || loading || page >= totalPages) return;
@@ -111,30 +110,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
     };
   }, [loadFirstPage]);
 
-  useEffect(() => {
-    let stopped = false;
-    let timer = 0;
-    const schedule = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(async () => {
-        if (!document.hidden) await loadFirstPage({ silent: true });
-        if (!stopped) schedule();
-      }, RUN_RECONCILE_INTERVAL_MS);
-    };
-    // 回到前台立刻补一次，再重新计时。
-    const onVisibilityChange = () => {
-      if (document.hidden) return;
-      loadFirstPage({ silent: true });
-      schedule();
-    };
-    schedule();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    };
-  }, [loadFirstPage]);
+  useVisibleListRefresh(() => loadFirstPage({ silent: true }), surface === 'run');
 
   useEffect(() => {
     let timer = 0;
@@ -234,7 +210,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
           hasMore={hasMore}
           loading={loading}
           loadingMore={loadingMore}
-          refreshing={refreshing}
+          refreshing={spinning}
           onLoadMore={loadMore}
           onNewProviderSession={() => {
             openNewProviderSession();

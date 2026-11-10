@@ -49,12 +49,11 @@ test('Runs list uses the canonical API and provider sessions keep Run authority 
   assert.match(sessionsSource, /observationNotice,/);
 });
 
-test('Runs list relies on SSE and only reconciles every thirty seconds while visible', () => {
-  assert.match(pageSource, /RUN_RECONCILE_INTERVAL_MS\s*=\s*30_000/);
-  assert.match(pageSource, /if \(!document\.hidden\) await loadFirstPage\(\{ silent: true \}\)/);
-  assert.match(pageSource, /addEventListener\('visibilitychange'/);
-  assert.match(pageSource, /if \(listRequest\.current\)[\s\S]*await listRequest\.current\.catch/);
-  assert.match(pageSource, /await loadFirstPage\(\{ silent: true \}\)/);
+test('Runs uses the visible-list refresh schedule and reports the actual list request to the refresh icon', () => {
+  assert.match(pageSource, /useVisibleListRefresh\(\(\) => loadFirstPage\(\{ silent: true \}\), surface === 'run'\)/);
+  assert.match(pageSource, /const finishRefresh = beginRefresh\(\)/);
+  assert.match(pageSource, /finally \{[\s\S]*finishRefresh\(\)/);
+  assert.match(pageSource, /refreshing=\{spinning\}/);
 });
 
 test('Run controls remain audited without exposing migration internals in the product UI', () => {

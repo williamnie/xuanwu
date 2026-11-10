@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, RotateCw, Terminal } from 'lucide-react';
+import { Loader2, MessageSquarePlus, RotateCw } from 'lucide-react';
 import TurtleLoader from '../../components/TurtleLoader';
 import { formatDateTime } from '../../utils/appTime.js';
 import { providerLabel, runIssueId, runStatusLabel } from './runPageModel.js';
@@ -36,11 +36,14 @@ export default function RunSidebar({
 
   return createPortal((
     <section aria-label="执行记录" className="sessions-app-sidebar-panel runs-app-sidebar-panel">
+      <div className="sidebar-shortcut-items">
+        <button className="sidebar-shortcut-item runs-new-session-button" onClick={onNewProviderSession} title="与编程工具开始独立会话" type="button">
+          <span className="sidebar-shortcut-item-icon"><MessageSquarePlus size={16} /></span>
+          <span>新建编程会话</span>
+        </button>
+      </div>
       <header className="runs-sidebar-heading">
         <h2 className="sidebar-section-title font-mono">执行记录</h2>
-        <button className="btn btn-secondary runs-new-session" onClick={onNewProviderSession} title="与编程工具开始独立会话" type="button">
-          <Terminal size={13} />新建编程会话
-        </button>
         <button aria-busy={refreshing} aria-label="刷新执行记录" className="runs-sidebar-refresh" disabled={refreshing} onClick={onRefresh} type="button">
           <RotateCw className={refreshing ? 'animate-spin' : ''} size={13} />
         </button>

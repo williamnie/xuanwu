@@ -1,7 +1,18 @@
 .run-provider-drilldown .run-mobile-toggle { display: none; }
 
-/* 桌面折叠导航后，左上角的展开按钮需要避开执行状态和会话返回入口。 */
 @media (min-width: 761px) {
+  /* 两个入口同层时，发送按钮保留强调色。手机抽屉有独立的交互层。 */
+  .runs-page:has(.run-provider-drilldown .session-composer, .global-ask-composer-shell.expanded) .runs-new-session-button {
+    background: var(--button-secondary-bg);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+  }
+  .runs-page:has(.run-provider-drilldown .session-composer, .global-ask-composer-shell.expanded) .runs-new-session-button:hover {
+    background: var(--nav-hover);
+    border-color: var(--border-color-hover);
+    filter: none;
+  }
+  /* 收起导航后，避开左上角的展开按钮。 */
   .runs-page.sidebar-collapsed .run-context-main,
   .runs-page.sidebar-collapsed .run-surface-notice > button:first-child { margin-left: var(--space-8); }
 }
@@ -11,13 +22,14 @@
 }
 
 @media (max-height: 620px) {
+  .runs-app-sidebar-panel .sidebar-shortcut-items { margin-bottom: var(--space-1); }
   .runs-page .sidebar:has(.runs-app-sidebar-panel) .sidebar-nav-group {
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
   }
   .runs-page .sessions-app-sidebar-slot:has(.runs-app-sidebar-panel) {
-    flex: 1.5 1 0;
+    flex: 2 1 0;
     margin-top: var(--space-2);
   }
 }

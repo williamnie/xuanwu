@@ -8,6 +8,27 @@
   min-width: 0;
 }
 
+.runs-app-sidebar-panel .sidebar-shortcut-items {
+  flex-shrink: 0;
+  margin-bottom: var(--space-3);
+}
+
+.runs-app-sidebar-panel .runs-new-session-button {
+  background: var(--primary-gradient);
+  border: 1px solid color-mix(in srgb, var(--primary) 72%, var(--primary-ink));
+  box-shadow: none;
+  color: var(--primary-ink);
+  font-weight: 700;
+}
+
+.runs-app-sidebar-panel .runs-new-session-button .sidebar-shortcut-item-icon { color: currentColor; }
+
+.runs-app-sidebar-panel .runs-new-session-button:hover {
+  border-color: color-mix(in srgb, var(--primary) 58%, var(--primary-ink));
+  color: var(--primary-ink);
+  filter: brightness(1.035);
+}
+
 .runs-sidebar-heading {
   align-items: center;
   display: flex;
@@ -17,13 +38,6 @@
 }
 
 .runs-sidebar-heading .sidebar-section-title { margin: 0 auto 0 0; }
-
-.runs-sidebar-heading .runs-new-session {
-  font-size: var(--text-xs);
-  min-height: 28px;
-  padding: var(--space-1) var(--space-1-5);
-  white-space: nowrap;
-}
 
 .runs-sidebar-refresh {
   align-items: center;

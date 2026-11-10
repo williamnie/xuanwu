@@ -5,8 +5,9 @@ import { workScheduleSummary } from './workScheduleModel.js';
 import { ScheduleBlockerLinks } from './WorkSchedule.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, Inbox, LoaderCircle } from 'lucide-react';
-import { eventsApi } from '../../api/events.js';
 import { workApi } from '../../api/work.js';
+import { useWorkPageRead } from './workPageReads.js';
+import { appendWorkPage, refreshWorkPage } from './workKanbanModel.js';
 import { message } from '../../store/toastStore.js';
 import { useI18n } from '../../i18n/context.js';
 import { workBlockReason } from '../workDetailModel.js';
@@ -18,98 +19,57 @@ import { withAppTimeZone } from '../../utils/appTime.js';
 
 
 const PAGE_SIZE = 30;
-const LIST_REFRESH_EVENT_TYPES = new Set(['issue.created', 'issue.deleted', 'issue.status_changed', 'issue.updated']);
 
 // 任务页默认视图：服务端筛选与分页；行内按钮与看板拖拽共用 workActions 的动作表。
-export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, projectId, projects, query, source = '', refreshToken = 0, scope, onScopeChange }) {
+export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCreate, onEdit, projectId, projects, query, source = '', refreshToken = 0, scope, onScopeChange }) {
   const nodesById = useProjectNodes();
   const { language, t } = useI18n();
-  const [items, setItems] = useState([]);
-  const [total, setTotal] = useState(null);
-  const [nextCursor, setNextCursor] = useState('');
-  const [hasMore, setHasMore] = useState(false);
+  const [page, setPage] = useState(null);
+  const pageRef = useRef(null);
+  const runRead = useWorkPageRead();
+  const items = page?.items || [];
+  const total = page?.total;
+  const hasMore = page?.hasMore;
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [confirming, setConfirming] = useState(null);
   const [expandedId, setExpandedId] = useState('');
-  const requestVersion = useRef(0);
-  const statuses = TASK_SCOPES.find(item => item.id === scope)?.statuses || [];
-  const statusKey = statuses.join(',');
-
-  const load = useCallback(async ({ silent = false } = {}) => {
-    const version = ++requestVersion.current;
-    if (!silent) setLoading(true);
-    try {
-      const response = await workApi.getWorks({
-        pageSize: PAGE_SIZE,
-        projectId,
-        source,
-        query: query.trim(),
-        statuses: statusKey ? statusKey.split(',') : [],
-      });
-      if (version !== requestVersion.current) return;
-      setItems(response?.items || []);
-      setTotal(response?.total ?? null);
-      setNextCursor(response?.next_cursor || '');
-      setHasMore(Boolean(response?.has_more));
-      setError('');
-    } catch (loadError) {
-      if (version === requestVersion.current) setError(loadError.message || t('board.loadFailed'));
-    } finally {
-      if (version === requestVersion.current) setLoading(false);
-    }
-  }, [projectId, query, source, statusKey, t]);
+  const statusKey = TASK_SCOPES.find(item => item.id === scope)?.statuses.join(',') || '';
+  const load = useCallback((more = false) => {
+    const finish = more ? null : beginRefresh?.();
+    return runRead(more ? 'more' : 'refresh', async signal => {
+      const current = pageRef.current;
+      if (more && !current?.hasMore) return;
+      if (more) setLoadingMore(true);
+      try {
+        const response = await workApi.getWorks({
+          projectId, source, query: query.trim(), statuses: statusKey ? statusKey.split(',') : [], pageSize: PAGE_SIZE,
+          ...(more ? { cursor: current.nextCursor, page: current.nextCursor ? 1 : current.page + 1 } : {}),
+        }, { signal });
+        if (signal.aborted) return;
+        const next = more ? appendWorkPage(current, response) : refreshWorkPage(current, response, PAGE_SIZE);
+        pageRef.current = next;
+        setPage(next);
+        setError('');
+      } catch (loadError) {
+        if (signal.aborted) return;
+        if (more) message.error(loadError.message || t('board.loadMoreFailed'));
+        else setError(loadError.message || t('board.loadFailed'));
+      } finally {
+        if (!signal.aborted) {
+          setLoading(false);
+          if (more) setLoadingMore(false);
+        }
+      }
+    }).finally(finish);
+  }, [beginRefresh, projectId, query, runRead, source, statusKey, t]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load(); }, query ? 250 : 0);
-    return () => {
-      window.clearTimeout(timer);
-      requestVersion.current += 1;
-    };
+    const timer = window.setTimeout(() => { void load(); }, query && !pageRef.current ? 250 : 0);
+    return () => window.clearTimeout(timer);
   }, [load, query, refreshToken]);
-
-  useEffect(() => {
-    let timer = 0;
-    const unsubscribe = eventsApi.subscribeToEvents(event => {
-      if (timer || !LIST_REFRESH_EVENT_TYPES.has(event?.type)) return;
-      timer = window.setTimeout(() => {
-        timer = 0;
-        // 已经翻页时不整体替换，避免用户正在看的位置跳动。
-        if (!nextCursor || items.length <= PAGE_SIZE) void load({ silent: true });
-      }, 500);
-    });
-    return () => {
-      window.clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [items.length, load, nextCursor]);
-
-  const loadMore = async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    const version = requestVersion.current;
-    try {
-      const response = await workApi.getWorks({
-        cursor: nextCursor,
-        page: nextCursor ? 1 : Math.floor(items.length / PAGE_SIZE) + 1,
-        pageSize: PAGE_SIZE,
-        projectId,
-        source,
-        query: query.trim(),
-        statuses,
-      });
-      if (version !== requestVersion.current) return;
-      setItems(current => mergeById(current, response?.items || []));
-      setNextCursor(response?.next_cursor || '');
-      setHasMore(Boolean(response?.has_more));
-    } catch (loadError) {
-      message.error(loadError.message || t('board.loadMoreFailed'));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   const perform = async (work, action) => {
     setBusyId(work.id);
@@ -118,10 +78,10 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
       message.success(result.operation === 'cancel' ? t('work.cancelled') : result.operation === 'retry' ? t('work.requeued') : result.operation === 'enqueue' ? t('work.enqueued') : '任务已更新');
       setConfirming(null);
       setExpandedId('');
-      await load({ silent: true });
+      await load();
     } catch (actionError) {
       message.error(actionError.message || t('work.actionFailed'));
-      if (actionError.status === 409) await load({ silent: true });
+      if (actionError.status === 409) await load();
     } finally {
       setBusyId('');
     }
@@ -236,19 +196,12 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
       ) : null}
 
       {hasMore ? (
-        <button className="task-list-load-more" disabled={loadingMore} onClick={loadMore} type="button">
+        <button className="task-list-load-more" disabled={loadingMore} onClick={() => load(true)} type="button">
           {loadingMore ? '加载中…' : '加载更多'}
         </button>
       ) : null}
     </section>
   );
-}
-
-
-function mergeById(current, incoming) {
-  const byId = new Map(current.map(item => [item.id, item]));
-  incoming.forEach(item => byId.set(item.id, item));
-  return [...byId.values()];
 }
 
 

@@ -3,7 +3,7 @@ import { useProjectNodes } from '../../store/useProjectNodes.js';
 import { Columns3, List, Plus, RefreshCw, Search } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
 
-export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, onViewChange, projectId, projects, query, source, view }) {
+export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, refreshing, onViewChange, projectId, projects, query, source, view }) {
   const nodesById = useProjectNodes();
   const { t } = useI18n();
   return (
@@ -42,8 +42,8 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
           <button aria-label="列表视图" aria-pressed={view === 'list'} onClick={() => onViewChange('list')} title="列表" type="button"><List size={14} /></button>
           <button aria-label="看板视图" aria-pressed={view === 'board'} onClick={() => onViewChange('board')} title="看板" type="button"><Columns3 size={14} /></button>
         </div>
-        <button aria-label={t('work.refresh')} className="work-action-secondary work-action-icon" onClick={onRefresh} title={t('work.refresh')} type="button">
-          <RefreshCw size={14} />
+        <button aria-busy={refreshing} aria-label={t('work.refresh')} className="work-action-secondary work-action-icon" onClick={onRefresh} title={t('work.refresh')} type="button">
+          <RefreshCw className={refreshing ? 'is-spinning' : undefined} size={14} />
         </button>
         <button className="work-action-primary" onClick={onCreate} type="button">
           <Plus size={16} /> {t('board.newWork')}
