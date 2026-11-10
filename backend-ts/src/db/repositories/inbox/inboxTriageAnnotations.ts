@@ -48,6 +48,14 @@ export function listInboxTriageAnnotations(db: RunnerDatabase): InboxTriageAnnot
     .all().map(mapAnnotation);
 }
 
+/** 某会话里期望结论与玄武判断不同的标注，新到旧（分拣上下文的「用户纠正」块用）。 */
+export function listInboxChatAnnotationCorrections(db: RunnerDatabase, inboxChatId: number, limit: number): InboxTriageAnnotationRecord[] {
+  return db.sqlite.query<Record<string, unknown>, [number, number]>(
+    `select * from inbox_triage_annotations where inbox_chat_id=? and expected_conclusion<>predicted_conclusion
+     order by updated_at desc, id desc limit ?`
+  ).all(inboxChatId, Math.max(0, Math.floor(limit))).map(mapAnnotation);
+}
+
 export function upsertInboxTriageAnnotation(db: RunnerDatabase, input: InboxTriageAnnotationInput, timestamp = new Date()): InboxTriageAnnotationRecord {
   const now = timestamp.toISOString();
   db.sqlite.run(

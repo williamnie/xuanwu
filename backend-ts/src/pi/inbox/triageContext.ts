@@ -3,6 +3,7 @@
  *
  * - 只读本会话（`inbox_chat_id`）的消息，不经过旧路径的 `isRelated`；
  * - 各块有独立预算，超出总预算时先由远到近裁上文，再由低到高裁记忆，段本身不裁；
+ * - 用户对本会话判断的纠正（标注、用户驳回）单独成块，见 triageCorrections.ts；
  * - 段与上文放进 `<xuanwu-source>` 数据块，块内的 `xuanwu-` 标记一律中和；
  * - 时间换算成用户时区的本地时间再给模型。
  */
@@ -20,6 +21,7 @@ import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
 import { readUserTimeZone } from "../contact/userSchedule.ts";
 import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
 import { profileSummaryLine } from "../projectProfile/profileFields.ts";
+import { correctionsText } from "./triageCorrections.ts";
 import { message, headerText, selfParts, autonomyText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
 
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
@@ -32,11 +34,12 @@ export type TriageContextBudgets = {
   memory: number;
   decisions: number;
   openItems: number;
+  corrections: number;
 };
 
 /** 6.1 默认预算（tokens）。 */
 export const DEFAULT_TRIAGE_BUDGETS: TriageContextBudgets = {
-  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500
+  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500, corrections: 800
 };
 export const PRIOR_MESSAGE_LIMIT = 30;
 export const MEMORY_ITEM_LIMIT = 8;
@@ -73,7 +76,7 @@ export type TriageContextMessage = {
   text: string;
 };
 
-export type TriageContextBlockName = "self" | "rules" | "projects" | "memory" | "decisions" | "open_items" | "prior" | "segment";
+export type TriageContextBlockName = "self" | "rules" | "projects" | "memory" | "decisions" | "corrections" | "open_items" | "prior" | "segment";
 
 export type TriageContext = {
   inbox_chat_id: number;
@@ -125,6 +128,7 @@ export function buildTriageContext(
   const projectsBlock = fitBlock(projectInfo.parts, budgets.projects, "projects", truncatedBlocks);
   const decisions = listInboxDecisions(db, chat.id, DECISION_LIMIT * 3).filter((decision) => decision.status === "active");
   const decisionsBlock = fitBlock(decisionParts(db, decisions.slice(0, DECISION_LIMIT), timeZone), budgets.decisions, "decisions", truncatedBlocks);
+  const correctionsBlock = correctionsText(db, chat.id, timeZone, budgets.corrections, truncatedBlocks);
   const openBlock = fitBlock(openItemParts(db, decisions), budgets.openItems, "open_items", truncatedBlocks);
   const segmentBlock = segmentText(segment);
   const autonomyActions = autoReleasedInboxActions(db, chat);
@@ -140,7 +144,7 @@ export function buildTriageContext(
   let memoryBlock = memoryText(memoryItems);
   let priorBlock = priorText(prior);
   const render = () => [header, selfBlock, rulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), memoryBlock, decisionsBlock,
-    openBlock, priorBlock, segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
+    ...(correctionsBlock ? [correctionsBlock] : []), openBlock, priorBlock, segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
   const trimmed = { prior_messages: 0, memory_items: 0 };
   // 6.1：超预算时由远到近裁掉上文，然后裁记忆；段本身不裁。按渲染后的全文计，和返回的 tokens.total 同一口径。
   while (estimateTokens(render()) > budgets.total && prior.length > 0) {
@@ -156,7 +160,7 @@ export function buildTriageContext(
 
   const blocks: Record<TriageContextBlockName, string> = {
     self: selfBlock, rules: rulesBlock, projects: projectsBlock, memory: memoryBlock,
-    decisions: decisionsBlock, open_items: openBlock, prior: priorBlock, segment: segmentBlock
+    decisions: decisionsBlock, corrections: correctionsBlock, open_items: openBlock, prior: priorBlock, segment: segmentBlock
   };
   const text = render();
   const tokens = Object.fromEntries(Object.entries(blocks).map(([name, value]) => [name, estimateTokens(value)])) as Record<TriageContextBlockName, number>;
