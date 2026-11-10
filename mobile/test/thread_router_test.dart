@@ -300,6 +300,30 @@ void main() {
     expect(sounds, 1);
   });
 
+  testWidgets('前台横幅向两侧或向上滑动只关闭提醒，短滑回弹，新提醒独立', (tester) async {
+    final (container, _) = await _launch(tester, path: '/me');
+    final notices = container.read(foregroundNoticesProvider.notifier);
+    final banner = find.byKey(const ValueKey('foreground-notice'));
+    for (final offset in [const Offset(-240, 0), const Offset(240, 0), const Offset(0, -70)]) {
+      notices.fromPush('push-test');
+      await tester.pumpAndSettle();
+      await tester.drag(banner, const Offset(25, 0));
+      await tester.pumpAndSettle();
+      expect(banner, findsOneWidget);
+      await tester.drag(banner, offset);
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+      expect(find.byType(MePage), findsOneWidget);
+    }
+    notices.fromPush('card-a');
+    await tester.pumpAndSettle();
+    await tester.drag(banner, const Offset(-240, 0));
+    notices.fromPush('card-b');
+    await tester.pumpAndSettle();
+    expect(container.read(foregroundNoticesProvider)?.id, 'card-b');
+    expect(banner.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('自己的消息保持安静，玄武新回复的提示打开对话', (tester) async {
     var sounds = 0;
     final (_, repo) = await _launch(tester, playSound: () async { sounds++; });

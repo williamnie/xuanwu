@@ -14,6 +14,26 @@ class ForegroundNoticeBanner extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final notice = ref.watch(foregroundNoticesProvider);
     final p = context.xw;
+    void dismiss() {
+      if (identical(ref.read(foregroundNoticesProvider), notice)) {
+        ref.read(foregroundNoticesProvider.notifier).clear();
+      }
+    }
+
+    Widget swipe(DismissDirection direction, Widget child) => Dismissible(
+      key: ObjectKey(notice),
+      direction: direction,
+      movementDuration: XwMotion.swipeExit,
+      resizeDuration: null,
+      dismissThresholds: const {
+        DismissDirection.up: XwSwipe.threshold,
+        DismissDirection.startToEnd: XwSwipe.threshold,
+        DismissDirection.endToStart: XwSwipe.threshold,
+      },
+      onDismissed: (_) => dismiss(),
+      child: child,
+    );
+
     return ColoredBox(
       color: p.bg,
       child: Column(
@@ -26,32 +46,39 @@ class ForegroundNoticeBanner extends ConsumerWidget {
                   horizontal: XwSpace.gutter,
                   vertical: XwSpace.gap / 2,
                 ),
-                child: Material(
-                  key: const ValueKey('foreground-notice'),
-                  color: p.s2,
-                  borderRadius: BorderRadius.circular(XwRadius.card),
-                  clipBehavior: Clip.antiAlias,
-                  child: Semantics(
-                    liveRegion: true,
-                    child: ListTile(
-                      leading: Icon(Icons.notifications_active_outlined, color: p.run),
-                      title: Text(
-                        notice.label,
-                        style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
-                      ),
-                      subtitle: notice.title == null
-                          ? null
-                          : Text(
-                              notice.title!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: xwText(XwText.cap, color: p.tx2),
-                            ),
-                      onTap: () =>
-                          ref.read(pushControllerProvider.notifier).openForegroundNotice(notice),
-                      trailing: IconButton(
-                        icon: Icon(Icons.close_rounded, color: p.tx3, semanticLabel: '关闭提醒'),
-                        onPressed: ref.read(foregroundNoticesProvider.notifier).clear,
+                child: swipe(
+                  DismissDirection.up,
+                  swipe(
+                    DismissDirection.horizontal,
+                    Material(
+                      key: const ValueKey('foreground-notice'),
+                      color: p.run,
+                      borderRadius: BorderRadius.circular(XwRadius.card),
+                      clipBehavior: Clip.antiAlias,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: ListTile(
+                          leading: Icon(Icons.notifications_active_outlined, color: p.onRun),
+                          title: Text(
+                            notice.label,
+                            style: xwText(XwText.sub, color: p.onRun, weight: FontWeight.w700),
+                          ),
+                          subtitle: notice.title == null
+                              ? null
+                              : Text(
+                                  notice.title!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: xwText(XwText.sub, color: p.onRun),
+                                ),
+                          onTap: () => ref
+                              .read(pushControllerProvider.notifier)
+                              .openForegroundNotice(notice),
+                          trailing: IconButton(
+                            icon: Icon(Icons.close_rounded, color: p.onRun, semanticLabel: '关闭提醒'),
+                            onPressed: dismiss,
+                          ),
+                        ),
                       ),
                     ),
                   ),
