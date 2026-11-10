@@ -1,8 +1,9 @@
 import { request } from './base.js';
 
 export const runsApi = {
-  getRuns: ({ page = 1, pageSize = 50, projectId = '', provider = '', status = '', workId = '' } = {}, options = {}) => {
+  getRuns: ({ page = 1, pageSize = 50, groupByWork = false, projectId = '', provider = '', status = '', workId = '' } = {}, options = {}) => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize), view: 'summary' });
+    if (groupByWork) params.set('group_by', 'work');
     if (projectId) params.append('project_id', projectId);
     if (provider) params.append('provider', provider);
     if (status) params.append('status', status);

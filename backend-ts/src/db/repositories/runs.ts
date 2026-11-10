@@ -17,7 +17,7 @@ import {
   type RunAttemptView,
   type AttemptRow
 } from "./runsModel.ts";
-import { runBaseQuery, candidateRunOrder, runOrder, CANDIDATE_RUN_STATUS_SQL } from "./runsQueries.ts";
+import { runBaseQuery, candidateRunOrder, runOrder, CANDIDATE_RUN_STATUS_SQL, CANDIDATE_RUN_UPDATED_AT_SQL } from "./runsQueries.ts";
 import { listRunSummaryRows } from "./runsSummary.ts";
 import { mapRunRow, unique, attemptContract, mapAttemptRow } from "./runsMapping.ts";
 
@@ -39,18 +39,65 @@ type RunListItem = Pick<RunView,
   "provider" | "status" | "attempt_count"
 >;
 
+const RUN_LIST_ITEM_COLUMNS = `run.run_id as id, run.work_id, issue.title as work_title, issue.project_id,
+      run.run_sequence as sequence, run.started_at, run.ended_at, run.provider,
+      ${CANDIDATE_RUN_STATUS_SQL} as status,
+      (select count(*) from run_attempts attempt where attempt.run_id=run.run_id) as attempt_count`;
+
 export function listRunItems(db: RunnerDatabase, filter: RunListFilter): RunListItem[] {
   const query = runBaseQuery(filter);
   // 列表只展示任务、时间、状态和尝试次数。生命周期聚合及进度、链接留给详情查询。
   return db.sqlite.query<RunListItem, Array<number | string>>(`
-    select run.run_id as id, run.work_id, issue.title as work_title, issue.project_id,
-      run.run_sequence as sequence, run.started_at, run.ended_at, run.provider,
-      ${CANDIDATE_RUN_STATUS_SQL} as status,
-      (select count(*) from run_attempts attempt where attempt.run_id=run.run_id) as attempt_count
+    select ${RUN_LIST_ITEM_COLUMNS}
     from issue_runs run join issues issue on issue.id=run.issue_id
     ${query.where}
     ${candidateRunOrder(filter)} limit ? offset ?
   `).all(...query.args, filter.limit, filter.offset);
+}
+
+type WorkRunGroup = RunListItem & { run_count: number };
+
+export function listRunWorkGroups(db: RunnerDatabase, filter: RunListFilter): { items: WorkRunGroup[]; total: number } {
+  const scope = runBaseQuery({ project_id: filter.project_id, work_id: filter.work_id });
+  const representative = runBaseQuery({ providers: filter.providers, statuses: filter.statuses });
+  const sort = filter.sort ?? "updated_at";
+  const sortKey = {
+    updated_at: "history.last_activity", created_at: "run.started_at",
+    provider: "run.provider", status: CANDIDATE_RUN_STATUS_SQL
+  }[sort];
+  const direction = filter.order === "asc" ? "asc" : "desc";
+  // 同名任务按 Work ID 区分。先汇总所有 Run 再用最新 Run 的状态和 Provider 筛选。
+  // 分页、总数共享一份快照，只有当前页的代表 Run 才读取尝试次数。
+  type GroupRow = { group_total: number } & (WorkRunGroup | { id: null });
+  const rows = db.sqlite.query<GroupRow, Array<string | number>>(`
+    with history as (
+      select run.work_id, max(run.run_sequence) as latest_sequence, count(*) as run_count
+        ${sort === "updated_at" ? `, max(${CANDIDATE_RUN_UPDATED_AT_SQL}) as last_activity` : ""}
+      from issue_runs run
+      ${filter.project_id ? "join issues issue on issue.id=run.issue_id" : ""}
+      ${scope.where}
+      group by run.work_id
+    ), eligible as materialized (
+      select run.run_id, history.run_count, ${sortKey} as sort_key
+      from history join issue_runs run on run.work_id=history.work_id and run.run_sequence=history.latest_sequence
+      ${representative.where}
+    ), page as (
+      select * from eligible order by sort_key ${direction}, run_id asc limit ? offset ?
+    )
+    select totals.group_total, page.run_count, ${RUN_LIST_ITEM_COLUMNS}
+    from (select count(*) as group_total from eligible) totals
+    left join page on true
+    left join issue_runs run on run.run_id=page.run_id
+    left join issues issue on issue.id=run.issue_id
+    order by page.sort_key ${direction}, page.run_id asc
+  `).all(...scope.args, ...representative.args, filter.limit, filter.offset);
+  const items: WorkRunGroup[] = [];
+  for (const row of rows) {
+    if (row.id === null) continue;
+    const { group_total: _total, ...group } = row;
+    items.push(group);
+  }
+  return { total: rows[0]?.group_total ?? 0, items };
 }
 
 export function countRuns(db: RunnerDatabase, filter: Omit<RunListFilter, "limit" | "offset">): number {

@@ -22,3 +22,11 @@ test('embedded Provider session constrains the transcript to the Run viewport', 
   assert.match(drilldownRule, /flex:\s*1/);
   assert.match(drilldownRule, /min-height:\s*0/);
 });
+
+test('grouped run history can scroll inside the sidebar at tablet sizes and in short drawers', () => {
+  assert.match(runsCss, /@media \(min-width: 761px\) and \(max-width: 980px\)\s*\{\s*\.runs-page \.sessions-app-sidebar-slot:has\(\.runs-app-sidebar-panel\)\s*\{\s*display: flex/);
+  assert.match(ruleFor(runsCss, '.runs-sidebar-scroll'), /min-height:\s*0/);
+  assert.match(ruleFor(runsCss, '.runs-sidebar-scroll'), /overflow-y:\s*auto/);
+  assert.match(ruleFor(runsCss, '.run-sidebar-count'), /flex-shrink:\s*0/);
+  assert.match(ruleFor(runsCss, '.run-sidebar-title'), /text-overflow:\s*ellipsis/);
+});

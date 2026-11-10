@@ -60,17 +60,19 @@ export function createTestFixture() {
     db: RunnerDatabase,
     issueID: number,
     status: string,
-    input: { endedAt?: string; provider?: string; sessionID?: string; startedAt: string; turnID?: string }
+    input: { sequence?: number; endedAt?: string; provider?: string; sessionID?: string; startedAt: string; turnID?: string }
   ): string {
-    const id = `issue-${issueID}-attempt-1`;
+    const sequence = input.sequence ?? 1;
+    const id = `issue-${issueID}-attempt-${sequence}`;
     db.sqlite.run(
       `insert into issue_runs
       (id, issue_id, attempt, status, provider, provider_session_id, provider_turn_id,
        started_at, ended_at, exit_reason, error)
-     values (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         issueID,
+        sequence,
         status,
         input.provider ?? "codex",
         input.sessionID ?? "",

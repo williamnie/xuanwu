@@ -1,6 +1,7 @@
 import { runPhaseLabel } from './runPhaseLabels.js';
 import { useState } from 'react';
-import { ArrowLeft, ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
+import { ChevronDown, ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
+import WorkRunList from '../work/WorkRunList.jsx';
 import { runsApi } from '../../api/runs.js';
 import { message as toast } from '../../store/toastStore';
 import {
@@ -13,7 +14,8 @@ import {
 
 // 执行记录页与任务详情共用的执行头部：状态、所属任务与受审计的中断 / 继续 / 重试。
 // 任务已有任务级“重试”时由调用方关闭执行级重试，避免同屏出现两个含义不同的重试。
-export default function RunContextBar({ allowRetry = true, navigateTo, onRunChanged, onShowAll, run, showWorkLink = true }) {
+export default function RunContextBar({ allowRetry = true, navigateTo, onRunChanged, canSwitchRuns = false, run, showWorkLink = true }) {
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState('');
   const [resumePrompt, setResumePrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -44,11 +46,6 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
     <div className="run-context-bar">
       <div className="run-context-main">
         <div className="run-context-title-row">
-          {onShowAll ? (
-            <button aria-label="返回执行记录列表" className="run-work-link" onClick={onShowAll} title="全部执行记录" type="button">
-              <ArrowLeft size={13} />
-            </button>
-          ) : null}
           <span className={`run-context-status ${run.status || 'unknown'}`}>{runStatusLabel(run.status)}</span>
           <strong>{showWorkLink ? run.work_title || '未命名任务' : `第 ${run.sequence || '?'} 次执行`}</strong>
           {showWorkLink && run.work_id ? (
@@ -59,7 +56,11 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
         </div>
         <div className="run-context-meta">
           <span>{providerLabel(run.provider)}</span>
-          {showWorkLink ? <span>第 {run.sequence || '?'} 次执行</span> : null}
+          {canSwitchRuns && run.work_id ? (
+            <button aria-expanded={historyOpen} aria-label="切换执行记录" className="run-work-link" onClick={() => setHistoryOpen(open => !open)} type="button">
+              第 {run.sequence || '?'} 次执行 <ChevronDown size={13} />
+            </button>
+          ) : showWorkLink ? <span>第 {run.sequence || '?'} 次执行</span> : null}
           <span>尝试 {run.progress?.attempt_sequence || run.attempt_count || '?'}</span>
           <span>阶段：{runPhaseLabel(run.progress?.provider_phase || run.progress?.phase)}</span>
           {run.progress?.stalled?.detected ? <span className="run-context-warning">可能卡住</span> : null}
@@ -77,6 +78,19 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
           <button onClick={() => setPendingAction('retry')} type="button"><RotateCcw size={13} /> 重试</button>
         ) : null}
       </div>
+
+      {historyOpen && canSwitchRuns && (
+        <div className="run-history-panel">
+          <WorkRunList
+            onSelectRun={id => {
+              setHistoryOpen(false);
+              navigateTo?.('runs', null, id);
+            }}
+            selectedRunId={run.id}
+            workId={run.work_id}
+          />
+        </div>
+      )}
 
       {pendingAction ? (
         <div className="run-control-confirm" role="group" aria-label={`确认${actionLabel(pendingAction)}`}>

@@ -14,6 +14,12 @@ export function mergeRunPages(current, incoming) {
   return [...byId.values()];
 }
 
+// 新执行会改变一组的代表 Run；刷新与翻页按任务身份合并，优先保留前一页。
+export function mergeRunGroups(first, rest) {
+  const seen = new Set(first.map(run => run.work_id));
+  return [...first, ...rest.filter(run => !seen.has(run.work_id))];
+}
+
 export function runIssueId(run) {
   const match = /^xw:work:issues:([1-9]\d*)$/.exec(String(run?.work_id || ''));
   return match ? Number(match[1]) : null;

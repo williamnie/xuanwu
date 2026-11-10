@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildRunControlPayload,
+  mergeRunGroups,
   mergeRunPages,
   providerLabel,
   runStatusLabel,
@@ -31,6 +32,13 @@ test('Run pages merge by canonical Run id', () => {
     { id: 'run-1', status: 'succeeded' },
     { id: 'run-2', status: 'running' },
   ]);
+});
+
+test('grouped pages keep the refreshed count and latest Run when a task moves to page one', () => {
+  const older = { work_id: 'a', id: 'run-1', run_count: 2, work_title: '同名任务' };
+  const newer = { ...older, id: 'run-3', run_count: 3 };
+  const other = { work_id: 'b', id: 'run-2', run_count: 1, work_title: '同名任务' };
+  assert.deepEqual(mergeRunGroups([newer], [older, other]), [newer, other]);
 });
 
 test('legacy controls map to audited Run commands with fresh revisions', () => {

@@ -43,6 +43,7 @@
     "pages/ProjectHoldNotice.css",
     "pages/WorkBoard.css",
     "pages/WorkDetail.css",
+    "pages/work/WorkRunList.css",
     "pages/command-center/AttentionSection.css",
     "pages/command-center/DeliveryEffectivenessSection.css",
     "pages/command-center/BriefCard.css",
@@ -1143,7 +1144,7 @@
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
-      "file": "pages/WorkDetail.css",
+      "file": "pages/work/WorkRunList.css",
       "selector": ".work-run-list-main",
       "property": "gap",
       "context": "stacked-text",

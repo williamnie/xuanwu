@@ -47,15 +47,17 @@ function legacyStatusesFor(statuses: RunStatus[]): string[] {
   return [...legacy].sort();
 }
 
+export const CANDIDATE_RUN_UPDATED_AT_SQL = `coalesce(nullif(run.ended_at, ''), (
+    select latest.updated_at from run_attempts latest
+    where latest.issue_run_id=run.id order by latest.sequence desc limit 1
+  ), run.started_at)`;
+
 /** 与 runOrder 同序，但只依赖 issue_runs 列与按 issue_run_id 点查的最新 Attempt，可在投影前分页。 */
 export function candidateRunOrder(filter: Pick<RunListFilter, "order" | "sort">): string {
   if (filter.sort === "provider" || filter.sort === "created_at") return runOrder(filter, "run");
   const direction = filter.order === "asc" ? "asc" : "desc";
   if (filter.sort === "status") return `order by ${CANDIDATE_RUN_STATUS_SQL} ${direction}, run.run_id asc`;
-  return `order by coalesce(nullif(run.ended_at, ''), (
-    select latest.updated_at from run_attempts latest
-    where latest.issue_run_id=run.id order by latest.sequence desc limit 1
-  ), run.started_at) ${direction}, run.run_id asc`;
+  return `order by ${CANDIDATE_RUN_UPDATED_AT_SQL} ${direction}, run.run_id asc`;
 }
 
 export function runOrder(filter: Pick<RunListFilter, "order" | "sort">, run = "run", latest = "latest"): string {

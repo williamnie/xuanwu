@@ -250,6 +250,7 @@ export default function App() {
               <Runs
                 navigateTo={navigateTo}
                 onMobileSidebarAction={isMobileViewport ? closeMobileSidebar : undefined}
+                onOpenRunList={isMobileViewport ? openMobileSidebar : sidebarCollapsed ? toggleSidebar : undefined}
                 onPageContextChange={setPageContext}
                 selectedRunId={selectedRunId}
                 selectedSessionId={selectedSessionId}

@@ -1,5 +1,5 @@
 
-import { Clock3, LoaderCircle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Clock3, LoaderCircle, RefreshCw } from 'lucide-react';
 
 import { RUN_EVENT_SCAN_LIMIT } from './runDetailModel.js';
 
@@ -40,3 +40,23 @@ export function ErrorState({ error, onRetry }) {
   return <div className="run-detail-error" role="alert"><span>{error}</span><button onClick={onRetry} type="button">重试</button></div>;
 }
 
+export function NewProviderSessionNotice({ onBack }) {
+  return (
+    <div className="run-surface-notice">
+      <button className="btn btn-secondary" onClick={onBack} type="button"><ArrowLeft size={14} />执行记录</button>
+      <strong>新建编程会话</strong>
+    </div>
+  );
+}
+
+export function RunLoadError({ error, onBack, onRetry }) {
+  return (
+    <div className="run-load-error" role="alert">
+      <AlertTriangle size={16} />
+      <strong>执行记录暂不可用</strong>
+      <span>{error}</span>
+      <button onClick={onRetry} type="button">重试</button>
+      <button onClick={onBack} type="button">返回执行记录列表</button>
+    </div>
+  );
+}

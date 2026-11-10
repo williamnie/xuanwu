@@ -43,7 +43,7 @@ test('Runs coalesces lifecycle refreshes, aborts stale reads, and loads detail o
   assert.match(runsSource, /window\.setTimeout/);
   assert.doesNotMatch(runsSource, /window\.setInterval/);
   assert.doesNotMatch(runsSource, /runs\[0\]\?\.id\) setActiveRunId/);
-  assert.match(runsSource, /silent \? mergeRunPages\(firstPage, current\) : firstPage/);
+  assert.match(runsSource, /silent \? mergeRunGroups\(firstPage, current\) : firstPage/);
 });
 
 test('Dashboard trusts bounded summaries instead of hydrating every card detail', () => {

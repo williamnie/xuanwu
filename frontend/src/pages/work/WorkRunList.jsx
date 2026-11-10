@@ -3,12 +3,13 @@ import { ArrowUpRight, History, LoaderCircle } from 'lucide-react';
 import { eventsApi } from '../../api/events.js';
 import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
+import './WorkRunList.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
 
 const RUN_PAGE_SIZE = 10;
 
 // 任务详情的“执行” Tab：只列出这个任务的每次执行；完整过程到执行记录页查看。
-export default function WorkRunList({ navigateTo, onLatestRunChange, onTotalChange, refreshToken = 0, selectedRunId = '', workId }) {
+export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange, onTotalChange, refreshToken = 0, selectedRunId = '', workId }) {
   const [runs, setRuns] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -109,7 +110,7 @@ export default function WorkRunList({ navigateTo, onLatestRunChange, onTotalChan
                 <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} 次尝试 · {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
                 {error ? <p>{error}</p> : null}
               </div>
-              <button onClick={() => navigateTo?.('runs', null, run.id)} type="button">查看执行记录 <ArrowUpRight size={13} /></button>
+              <button onClick={() => onSelectRun ? onSelectRun(run.id) : navigateTo?.('runs', null, run.id)} type="button">查看执行记录 <ArrowUpRight size={13} /></button>
             </li>
           );
         })}

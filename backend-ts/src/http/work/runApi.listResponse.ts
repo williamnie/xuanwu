@@ -1,5 +1,5 @@
 import { getProject } from "../../db/repositories/projects.ts";
-import { countRuns, getRun, listRunItems, listRuns, type RunDetail, type RunListFilter } from "../../db/repositories/runs.ts";
+import { countRuns, getRun, listRunItems, listRuns, listRunWorkGroups, type RunDetail, type RunListFilter } from "../../db/repositories/runs.ts";
 import { RunCommandConflictError, RunCommandValidationError } from "../../domain/run/lifecycleStore.ts";
 import { RUN_STATUSES, type RunID, type WorkID } from "../../domain/run/contracts.ts";
 import { json } from "../errors.ts";
@@ -73,7 +73,14 @@ export function listResponse(context: ReadApiContext, request: Request): Record<
     statuses,
     ...(workIDFilter ? { work_id: workIDFilter } : {})
   };
-  const total = countRuns(database, filter);
+  const grouping = cleanString(params.get("group_by"));
+  const summary = params.get("view") === "summary";
+  if (grouping && grouping !== "work") throw runError(400, "invalid_request", "group_by is invalid");
+  if (grouping && !summary) {
+    throw runError(400, "invalid_request", "group_by=work requires view=summary");
+  }
+  const groups = grouping ? listRunWorkGroups(database, filter) : null;
+  const total = groups?.total ?? countRuns(database, filter);
   return {
     filters: {
       project_id: projectID,
@@ -81,7 +88,8 @@ export function listResponse(context: ReadApiContext, request: Request): Record<
       status: statuses,
       work_id: workIDFilter ?? ""
     },
-    items: params.get("view") === "summary" ? listRunItems(database, filter) : listRuns(database, filter).map(publicRun),
+    ...(groups ? { group_by: "work" } : {}),
+    items: groups?.items ?? (summary ? listRunItems(database, filter) : listRuns(database, filter).map(publicRun)),
     page: page.page,
     page_size: page.page_size,
     sort: { field: sort, order },

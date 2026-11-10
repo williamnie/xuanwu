@@ -1,5 +1,27 @@
 .run-provider-drilldown .run-mobile-toggle { display: none; }
 
+/* 桌面折叠导航后，左上角的展开按钮需要避开执行状态和会话返回入口。 */
+@media (min-width: 761px) {
+  .runs-page.sidebar-collapsed .run-context-main,
+  .runs-page.sidebar-collapsed .run-surface-notice > button:first-child { margin-left: var(--space-8); }
+}
+
+@media (min-width: 761px) and (max-width: 980px) {
+  .runs-page .sessions-app-sidebar-slot:has(.runs-app-sidebar-panel) { display: flex; }
+}
+
+@media (max-height: 620px) {
+  .runs-page .sidebar:has(.runs-app-sidebar-panel) .sidebar-nav-group {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .runs-page .sessions-app-sidebar-slot:has(.runs-app-sidebar-panel) {
+    flex: 1.5 1 0;
+    margin-top: var(--space-2);
+  }
+}
+
 @media (max-width: 980px) {
   .run-summary-layout { grid-template-columns: 1fr; }
   .run-summary-aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

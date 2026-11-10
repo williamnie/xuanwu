@@ -132,6 +132,44 @@ export function registerBuildsABoundedSlowListCases(testScope: TestFixture) {
       expect(await olderPage.json()).toMatchObject({ data: [{ id: "commentary-1" }], nextCursor: "" });
     });
   
+  test("groups before paging by work ID, counting Runs independently of Attempts", async () => {
+    const db = await openFixtureDatabase();
+    insertProject(db, "demo");
+    insertProject(db, "other");
+    const a = insertIssue(db, "demo", "Same title", "done");
+    const b = insertIssue(db, "other", "Same title", "failed");
+    const c = insertIssue(db, "demo", "Third", "done");
+    const first = insertRun(db, a, "in_progress", { startedAt: timestamp(1) });
+    const latest = insertRun(db, a, "succeeded", { sequence: 3, startedAt: timestamp(3), endedAt: timestamp(4), provider: "qoder" });
+    const other = insertRun(db, b, "failed", { startedAt: timestamp(5), endedAt: timestamp(8) });
+    const third = insertRun(db, c, "succeeded", { startedAt: timestamp(6), endedAt: timestamp(8) });
+    // 旧 Run 的 Attempt 活动可以比最新 Run 晚，但不能把它选成该组的代表。
+    db.sqlite.run(`insert into run_attempts (attempt_id,run_id,issue_run_id,sequence,kind,status,provider,created_at,updated_at)
+      values (?, ?, ?, 2, 'recovery','created','codex',?,?)`, [`${first}~attempt:2`, first, `issue-${a}-attempt-1`, timestamp(2), timestamp(9)]);
+    const router = createDefaultRouter({ database: db });
+    const get = async (query: string) => router.handle(new Request(`${BASE_URL}/api/runs?${query}`));
+    const groups = async (query: string) => {
+      const response = await get(`view=summary&group_by=work&${query}`);
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    expect(await groups("page_size=1")).toMatchObject({ group_by: "work", total: 3, total_pages: 3, items: [{
+      id: latest, work_id: `xw:work:issues:${a}`, work_title: "Same title", run_count: 2, sequence: 3, attempt_count: 1, provider: "qoder"
+    }] });
+    expect(await groups("page_size=1&page=2")).toMatchObject({ items: [{ id: other, work_title: "Same title", run_count: 1 }] });
+    expect(await groups("page_size=1&page=3")).toMatchObject({ items: [{ id: third }] });
+    expect(await groups("page_size=1&page=4")).toMatchObject({ total: 3, total_pages: 3, items: [] });
+    expect(await groups("project_id=demo&provider=qoder&status=succeeded")).toMatchObject({ total: 1, items: [{ id: latest, run_count: 2 }] });
+    expect(await groups("status=running")).toMatchObject({ total: 0, total_pages: 0, items: [] });
+    expect(await groups("sort=created_at&order=asc&page_size=1")).toMatchObject({ items: [{ id: latest }] });
+    const ungrouped = await (await get(`view=summary&work_id=xw:work:issues:${a}`)).json() as { items: Record<string, unknown>[]; total: number };
+    expect(ungrouped.total).toBe(2);
+    expect(ungrouped.items.map(item => item.id)).toEqual([first, latest]);
+    expect(ungrouped.items[0]).not.toHaveProperty("run_count");
+    expect((await get("group_by=work")).status).toBe(400);
+    expect((await get("view=summary&group_by=title")).status).toBe(400);
+  });
+
   test("lists and details a large Run set with bounded pagination and dimension filters", async () => {
       const db = await openFixtureDatabase();
       insertProject(db, "demo");

@@ -235,3 +235,10 @@
 .run-progress-timeline p { overflow-wrap: anywhere; }
 .run-raw-event-list summary { overflow-wrap: anywhere; }
 
+
+.run-history-panel {
+  grid-column: 1 / -1;
+  max-height: 32dvh;
+  min-width: 0;
+  overflow: auto;
+}
