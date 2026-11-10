@@ -1,3 +1,5 @@
+import { jsonObject } from "../../db/repositories/intakeRunSupport.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
 import { sayToAppRun } from "./appRunService.ts";
 import { createReadApiDomainHandlers } from "../readApiDomain.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
@@ -8,6 +10,7 @@ import { getInboxDecisionByProposal } from "../../db/repositories/inbox/inboxDec
 import { upsertInboxTriageAnnotation, ANNOTATION_CONCLUSIONS, type AnnotationConclusion } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { evaluateInboxAutonomy } from "../../pi/actions/inboxAutonomy.ts";
+import { INBOX_AUTONOMY_ACTOR } from "../pi/piInboxAutonomyExecution.ts";
 import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
 import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
 import { registerPiInboxItemRoutes } from "../pi/piInboxItemsApi.ts";
@@ -58,10 +61,11 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       // Same resolver as the run view: one turn only, the agent's own sandbox policy stays in force.
       await resolveProviderApprovalDecision(context, target.id, body.decision, { scope: "turn" });
     } else if (target.kind === "attention") {
-      await resolveInternalActionDecision(context, card.subject_ref.id, body.decision, {
+      const result = await resolveInternalActionDecision(context, card.subject_ref.id, body.decision, {
         actor, reason: body.reason, comment: body.instruction,
         until: new Date(Date.now() + 60 * 60_000).toISOString()
       });
+      if (body.decision === "approve") assertActionExecution(result.status, jsonObject(result.result_json).error);
     } else if (body.decision === "snooze") {
       db.sqlite.run(`insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)
         on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
@@ -93,16 +97,20 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
           on conflict(id) do update set previous_body=excluded.previous_body,revised_by_user=1,updated_at=excluded.updated_at`, [id, card.body ?? "", new Date().toISOString()]);
         if (card.risk === "low") {
           const evaluated = evaluateInboxAutonomy(db, revised, revised.actions[0]);
-          if (evaluated.decision.result === "auto" && evaluated.category) await approveAndExecuteActionProposal(context, {
-            proposalID: revised.id, actor, autonomy: { ruleId: evaluated.decision.rule_id, category: evaluated.category }
-          });
+          if (evaluated.decision.result === "auto" && evaluated.category) {
+            const result = await approveAndExecuteActionProposal(context, {
+              proposalID: revised.id, actor: INBOX_AUTONOMY_ACTOR, autonomy: { ruleId: evaluated.decision.rule_id, category: evaluated.category }
+            });
+            for (const action of result.executions) assertActionExecution(action.execution_status, action.error);
+          }
         }
       } else if (body.decision === "approve" && proposal.actions.length === 1 && proposal.actions[0].type === "message.reply_draft") {
         const router = createRouter(); registerPiInboxItemRoutes(router, context);
         const response = await router.handle(internal(`/api/pi/inbox/proposals/${encodeURIComponent(target.id)}/send`, {}));
         if (!response.ok) throw new HttpError(response.status, "回复未发送，请重新查看卡片");
       } else {
-        await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
+        const result = await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
+        for (const action of result.executions ?? []) assertActionExecution(action.execution_status, action.error);
       }
       if(body.decision === "approve" && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(target.id)) {
         const approved=getActionProposal(db,target.id);
@@ -124,4 +132,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       [id, new Date(Math.max(Date.now(), Date.parse(card.updated_at) + 1)).toISOString()]);
     createPiActionEvent(db, { action_id: id, actor, event_type: "app.card_decision", decision: body.decision, reason: body.reason ?? "" });
   } finally { locks.delete(id); }
+}
+
+function assertActionExecution(status: string, error: unknown): void {
+  if (!["failed", "denied", "rejected"].includes(status)) return;
+  const reason = typeof error === "string" ? redactSensitiveText(error).split("\n", 1)[0]?.trim().slice(0, 50) : "";
+  throw new HttpError(422, reason ? `动作执行失败：${reason}` : "动作执行失败");
 }

@@ -71,13 +71,18 @@ export function suggestProjectBindingAfterApproval(db: RunnerDatabase, proposalI
 
 /** 评估一个会话。返回新建的 Attention 条目 id，未提示时为 0。 */
 export function maybeSuggestChatProjectBinding(db: RunnerDatabase, chatId: number, now = new Date()): number {
+  // 在读取现有建议之前取得 SQLite 写锁，确保不同连接不会为同一会话同时创建。
+  return db.transaction(() => evaluateChatProjectBinding(db, chatId, now)).immediate();
+}
+
+function evaluateChatProjectBinding(db: RunnerDatabase, chatId: number, now: Date): number {
   const chat = getInboxChat(db, chatId);
   if (!chat) return 0;
   const candidate = bindingCandidate(db, chat);
   const open = openSuggestionItems(db).filter((item) => schemaChatId(item) === chat.id);
   let alreadyOpen = false;
   for (const item of open) {
-    if (candidate && schemaProjectId(item) === candidate.project.id) { alreadyOpen = true; continue; }
+    if (!alreadyOpen && candidate && schemaProjectId(item) === candidate.project.id) { alreadyOpen = true; continue; }
     closeStale(db, item, chat, now);
   }
   if (!candidate || alreadyOpen || recentlyDeclined(db, chat.id, candidate.project.id, now)) return 0;
@@ -138,6 +143,8 @@ export function respondProjectBindingSuggestion(
     result = chat.project_id === projectId
       ? { applied: false, status: "actioned", reason: "already_bound" }
       : { applied: false, status: "ignored", reason: "bound_elsewhere" };
+  } else if (bindingCandidate(db, chat)?.project.id !== projectId) {
+    result = { applied: false, status: "ignored", reason: "no_longer_applies" };
   } else {
     setInboxChatProjectBinding(db, chat.id, projectId, now);
     // 与会话页手动绑定同一种审计（piInboxRequest.audit 的形状），多记一个 via。
@@ -167,17 +174,25 @@ export function respondProjectBindingSuggestion(
 
 /** 还没处理的绑定提示（给待我处理 / App 用）。 */
 export function listOpenProjectBindingSuggestions(db: RunnerDatabase): ProjectBindingSuggestionView[] {
-  return openSuggestionItems(db).map((item) => {
+  return openSuggestionItems(db).flatMap((item) => {
     const chat = getInboxChat(db, schemaChatId(item));
-    const projectId = schemaProjectId(item);
-    const project = projectId ? getProject(db, projectId) : null;
-    return {
+    const candidate = chat && bindingCandidate(db, chat);
+    if (!candidate || candidate.project.id !== schemaProjectId(item)) return [];
+    const { project } = candidate;
+    return [{
       id: item.id, title: item.title, summary: item.summary, created_at: item.created_at,
-      chat: chat ? { id: chat.id, label: chatLabel(chat), source: chat.source } : null,
-      project: project ? { id: project.id, name: project.name || project.id } : null,
+      chat: { id: chat.id, label: chatLabel(chat), source: chat.source },
+      project: { id: project.id, name: project.name || project.id },
       confirmations: Number((item.schema_item as Record<string, unknown>).confirmations ?? 0)
-    };
+    }];
   });
+}
+
+/** 旧提醒也要按当前会话状态校验，避免前端通用 Attention 继续提示已失效的绑定。 */
+export function isStaleProjectBindingSuggestion(db: RunnerDatabase, item: AttentionInboxItemRecord): boolean {
+  if (item.status !== "new" || item.primary_intent !== INBOX_PROJECT_BINDING_SUGGESTION_INTENT) return false;
+  const chat = getInboxChat(db, schemaChatId(item));
+  return !chat || bindingCandidate(db, chat)?.project.id !== schemaProjectId(item);
 }
 
 function bindingCandidate(db: RunnerDatabase, chat: InboxChatRecord): { project: Project; confirmation: ProjectConfirmation } | null {

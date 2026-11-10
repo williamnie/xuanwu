@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { openDatabase } from "../../db/database.ts";
+import { isSqliteContention } from "../../http/errors.ts";
+import { approveAndExecuteActionProposal } from "../../http/pi/piActionProposalExecution.ts";
 import { getInboxChat, setInboxChatProjectBinding, setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
 import { listUserProjectConfirmations } from "../../db/repositories/inbox/inboxProjectConfirmations.ts";
 import { runInboxProposalAutonomy } from "../../http/pi/piInboxAutonomyExecution.ts";
@@ -162,4 +165,46 @@ describe("responding", () => {
     expect(respondProjectBindingSuggestion(f.db, item.id, true, "owner")).toMatchObject({ applied: false, status: "ignored" });
     expect(getInboxChat(f.db, f.chats["chat-a"]!)!.project_binding).toBe("none");
   });
+});
+
+test("生成建议中途失败时一起回滚，下一次评估仍能生成完整建议", async () => {
+  const f = await setup();
+  await confirmTimes(f, 1);
+  f.db.sqlite.run(`create temp trigger reject_shown before insert on pi_action_events
+    when new.event_type='inbox.project_binding_suggestion_shown' begin select raise(abort,'test shown failure'); end`);
+  await confirmTimes(f, 1);
+  expect(bindingSuggestions(f)).toHaveLength(0);
+  f.db.sqlite.run("drop trigger reject_shown");
+  expect(maybeSuggestChatProjectBinding(f.db, f.chats["chat-a"]!)).toBeGreaterThan(0);
+  expect(audits(f.db, INBOX_PROJECT_BINDING_SUGGESTION_SHOWN_EVENT)).toHaveLength(1);
+});
+
+test("两个连接在首次写入前交错评估，只生成一条待处理建议", async () => {
+  const f = await setup();
+  const chat = f.chats["chat-a"]!;
+  for (let i = 0; i < 2; i++) {
+    await approveAndExecuteActionProposal(f.context, { proposalID: issueProposal(f).id, actor: "user" });
+  }
+  const second = await openDatabase({ dbPath: f.db.path });
+  try {
+    second.sqlite.run("pragma busy_timeout=0");
+    // 固定交错顺序：第一个连接完成候选查询、即将写入时，第二个连接进入评估。
+    let raced = false;
+    const sqlite = new Proxy(f.db.sqlite, { get(target, key) {
+      if (key === "run") return (...args: Parameters<typeof target.run>) => {
+        if (!raced) {
+          raced = true;
+          try { maybeSuggestChatProjectBinding(second, chat); }
+          catch (error) { if (!isSqliteContention(error)) throw error; }
+        }
+        return target.run(...args);
+      };
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    maybeSuggestChatProjectBinding({ ...f.db, sqlite }, chat);
+    expect(raced).toBe(true);
+    expect(maybeSuggestChatProjectBinding(second, chat)).toBe(0);
+    expect(bindingSuggestions(f, "new")).toHaveLength(1);
+  } finally { second.close(); }
 });

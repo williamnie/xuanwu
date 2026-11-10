@@ -53,7 +53,7 @@ export async function attentionCommandResponse(context: ReadApiContext, request:
   if (action !== "acknowledge" && action !== "snooze") {
     const object = objectValue(body, "Attention decision body");
     const decision = await resolveAttentionDecision(context, {
-      action,
+      action, request,
       body: object,
       relatedRefs: current.related_refs,
       sourceRefs: current.source_refs

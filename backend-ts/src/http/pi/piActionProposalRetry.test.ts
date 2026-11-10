@@ -123,3 +123,34 @@ test("concurrent manual approvals share the retry generation", async () => {
   expect(listPiActions(f.db, {})).toHaveLength(2);
   expect(f.db.sqlite.query("select id from issues").all()).toHaveLength(1);
 });
+
+test("首次手动批准执行失败不计入 streak，修正后成功只计一次", async () => {
+  const f = await setup();
+  const proposal = f.inboxProposal({ type: "issue.create", payload: {
+    inbox_chat_id: f.chats["chat-a"], project_id: "missing", source: SOURCE, title: "Fix", status: "triage"
+  } });
+  const rule = () => f.db.sqlite.query<{ streak: number; approved_count: number }, []>(
+    "select streak, approved_count from pi_autonomy_rules where scope_kind='chat'"
+  ).get();
+  const input = { proposalID: proposal.id, actor: "user" };
+  expect((await approveAndExecuteActionProposal(f.context, input)).executions[0]?.execution_status).toBe("failed");
+  expect(rule()?.streak ?? 0).toBe(0);
+  const edits = { [proposal.actions[0]!.id]: { payload: { project_id: "demo-project" } } };
+  await approveAndExecuteActionProposal(f.context, { ...input, actionEdits: edits });
+  await approveAndExecuteActionProposal(f.context, input);
+  expect(rule()).toEqual({ streak: 1, approved_count: 1 });
+});
+
+test("自动失败后选择批准并放权按 Inbox 规则处理，重放不会重复计数", async () => {
+  const f = await failedIssue();
+  const url = `/api/pi/action-proposals/${f.proposal.id}/approve`;
+  const json = { decision: "approve_always", scope_kind: "source",
+    action_edits: { [f.proposal.actions[0]!.id]: { payload: { project_id: "demo-project" } } } };
+  const response = await f.call(url, { method: "POST", json });
+  expect(response.status).toBe(200);
+  expect(response.body.executions[0].execution_status).toBe("completed");
+  expect((await f.call(url, { method: "POST", json })).status).toBe(200);
+  expect(f.db.sqlite.query("select mode from pi_autonomy_rules where scope_kind='source'").get()).toEqual({ mode: "auto" });
+  expect(f.db.sqlite.query("select streak,approved_count from pi_autonomy_rules where scope_kind='chat'").get())
+    .toEqual({ streak: 1, approved_count: 1 });
+});

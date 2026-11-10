@@ -50,7 +50,7 @@ async function resolveInboxActionDecision(
     grantInboxApproveAlways(context.database, link, actorID, input.scopeKind, input.reason);
   }
   const approved = await approveAction(context, input.actionID, actorID);
-  if (decidable && approved.status !== before.status) applyInboxApproval(context.database, link);
+  if (decidable && (approved.status === "completed" || approved.status === "executing")) applyInboxApproval(context.database, link);
   return approved;
 }
 

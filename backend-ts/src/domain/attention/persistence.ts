@@ -1,3 +1,5 @@
+import { proposalActionRef } from "../../db/repositories/pi/proposalActionRef.ts";
+import { isStaleProjectBindingSuggestion } from "../../pi/inbox/projectBindingSuggestion.ts";
 import { jsonArray, stringList } from "../../db/repositories/intakeRunSupport.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
@@ -115,7 +117,7 @@ function attentionCandidates(db: RunnerDatabase, options: PersistedAttentionOpti
       related_refs: [...(candidate.related_refs ?? []), ...(proposalRefs.get(item.id) ?? [])]
     };
   };
-  const inbox = inboxItems.map(inboxCandidate);
+  const inbox = inboxItems.filter(item => !isStaleProjectBindingSuggestion(db, item)).map(inboxCandidate);
   const guardian = listPiGuardianAlerts(db).map(attentionFromGuardianAlert);
   const approvals = listPiApprovalRequests(db).map(attentionFromApprovalRequest);
   const now = options.now ?? new Date();
@@ -123,7 +125,7 @@ function attentionCandidates(db: RunnerDatabase, options: PersistedAttentionOpti
     limit: options.actionLimit ?? DEFAULT_ATTENTION_ACTION_LIMIT,
     updatedAfter: new Date(now.getTime() - ATTENTION_ACTION_WINDOW_MS).toISOString()
   }))
-    .map((action) => attentionFromPiAction(action, proposalRefsFromAction(action)));
+    .map((action) => attentionFromPiAction(action, proposalRefsFromAction(db, action)));
   const candidates = [...inbox, ...guardian, ...approvals, ...actions];
   if (options.visibleInboxOnly) {
     const active = candidates.filter(item => item.source_ref.resolution === "active"
@@ -132,7 +134,7 @@ function attentionCandidates(db: RunnerDatabase, options: PersistedAttentionOpti
     const keys = new Set(active.map(attentionDedupeKey));
     const correlations = [...new Set(active.map(item => strongestCorrelation(item.source_ref.correlation_refs)).filter(Boolean))];
     const seedIDs = new Set(inboxItems.map(item => item.id));
-    const related = listRelatedAttentionInboxItems(db, correlations).filter(item => !seedIDs.has(item.id)).map(inboxCandidate)
+    const related = listRelatedAttentionInboxItems(db, correlations).filter(item => !seedIDs.has(item.id) && !isStaleProjectBindingSuggestion(db, item)).map(inboxCandidate)
       .filter(item => keys.has(attentionDedupeKey(item)));
     candidates.push(...related);
   }
@@ -154,13 +156,13 @@ function proposalRefsByInboxID(db: RunnerDatabase): Map<number, string[]> {
   return refs;
 }
 
-function proposalRefsFromAction(action: { idempotency_key: string; payload_json: string }): string[] {
+function proposalRefsFromAction(db: RunnerDatabase, action: { id: string; idempotency_key: string; payload_json: string }): string[] {
   const refs = new Set<string>();
   const payload = parseObject(action.payload_json);
   const proposalID = cleanString(payload.proposal_id);
   if (proposalID) refs.add(`proposal:${proposalID}`);
-  const match = /^action-proposal:(.+):[^:]+$/.exec(action.idempotency_key);
-  if (match?.[1]) refs.add(`proposal:${match[1]}`);
+  const ref = proposalActionRef(db, action);
+  if (ref) refs.add(`proposal:${ref.proposalId}`);
   return [...refs];
 }
 

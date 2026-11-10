@@ -11,6 +11,7 @@
  * | 对自动执行的动作标"做错了" | `flagInboxAutoAction` |
  * | "全部改回问我" | `resetAllInboxAutonomy` |
  */
+import { proposalActionRef } from "../../db/repositories/pi/proposalActionRef.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
 import { createPiActionEvent, getPiAction, listPiActionEvents, type PiAction } from "../../db/repositories/pi/actions.ts";
@@ -44,11 +45,11 @@ export type InboxActionLink = {
 
 export function inboxActionLink(db: RunnerDatabase, action: PiAction | null): InboxActionLink | null {
   if (!action || action.source !== "action_proposal") return null;
-  const match = /^action-proposal:(.+):([^:]+)$/.exec(action.idempotency_key);
-  if (!match) return null;
-  const proposal = getActionProposal(db, match[1]);
+  const ref = proposalActionRef(db, action);
+  if (!ref) return null;
+  const proposal = getActionProposal(db, ref.proposalId);
   if (!isInboxProposal(proposal)) return null;
-  const proposalAction = proposal!.actions.find((item) => item.id === match[2]);
+  const proposalAction = proposal!.actions.find((item) => item.id === ref.actionId);
   if (!proposalAction) return null;
   return { proposal: proposal!, action: proposalAction, category: inboxAutonomyCategory(db, proposal!, proposalAction) };
 }

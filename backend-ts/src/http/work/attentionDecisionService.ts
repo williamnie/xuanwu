@@ -1,10 +1,13 @@
+import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   getActionProposal,
   getPiAction,
   getPiApprovalRequest,
   listPiActionEvents,
-  rejectActionProposal
+  rejectActionProposal,
+  type ActionProposalRecord,
+  type PiAction
 } from "../../db/repositories/pi.ts";
 import { updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
 import type { EventBus } from "../../events/bus.ts";
@@ -12,7 +15,7 @@ import { resolvePiApprovalRequestFromFeishu } from "../../integrations/feishu/fe
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import { executeApprovedPiAction, resolvePiActionDecision } from "../pi/piActionDecision.ts";
-import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
+import { approveAndExecuteActionProposal, type ExecutionSummary } from "../pi/piActionProposalExecution.ts";
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import { suggestProjectBindingAfterApproval } from "../../pi/inbox/projectBindingSuggestion.ts";
@@ -38,12 +41,12 @@ export const LEGACY_ATTENTION_MUTATION_HEADERS = {
 
 export async function resolveAttentionDecision(
   context: AttentionDecisionContext,
-  input: { action: string; body: DecisionBody; relatedRefs: string[]; sourceRefs: Array<{ authority: string; local_id: string }> }
+  input: { action: string; request?: Request; body: DecisionBody; relatedRefs: string[]; sourceRefs: Array<{ authority: string; local_id: string }> }
 ): Promise<{ decision_ref: string; result: unknown }> {
   const candidates = decisionRefs(input.sourceRefs, input.relatedRefs);
   const ref = selectedDecisionRef(input.body, candidates);
   if (ref.startsWith("proposal:")) {
-    return { decision_ref: ref, result: await resolveProposalDecision(context, ref.slice("proposal:".length), input.action, input.body) };
+    return { decision_ref: ref, result: await resolveProposalDecision(context, ref.slice("proposal:".length), input.action, input.body, input.request) };
   }
   if (ref.startsWith("pi_action:")) {
     return { decision_ref: ref, result: await resolveInternalActionDecision(context, ref.slice("pi_action:".length), input.action, input.body) };
@@ -58,14 +61,17 @@ export async function resolveProposalDecision(
   context: AttentionDecisionContext,
   proposalID: string,
   action: string,
-  body: DecisionBody
-): Promise<unknown> {
+  body: DecisionBody,
+  request?: Request
+): Promise<ActionProposalRecord & { executions?: ExecutionSummary[] }> {
   const proposal = getActionProposal(context.database, proposalID);
   if (!proposal) throw new HttpError(404, "action proposal not found");
-  const actor = actorID(body);
   const always = action === "approve_always" || (action === "approve" && cleanString(body.decision) === "approve_always");
+  const approval = action === "approve" || action === "approve_always";
+  const user = request && approval && (isInboxProposal(proposal) || always) ? requireAutonomyUser(request) : undefined;
+  const actor = always && user && !cleanString(body.actor) ? user : actorID(body);
   if (always && !isInboxProposal(proposal)) throw new HttpError(400, "approve_always on proposals is only supported for inbox proposals");
-  if (action === "approve" || action === "approve_always") {
+  if (approval) {
     const result = await approveAndExecuteActionProposal(context, {
       actionEdits: actionEdits(body.action_edits ?? body.actionEdits),
       actor,
@@ -112,7 +118,7 @@ export async function resolveInternalActionDecision(
   actionID: string,
   action: string,
   body: DecisionBody = {}
-): Promise<unknown> {
+): Promise<PiAction> {
   if (action === "execute") return await executeApprovedPiAction(context, actionID);
   if (!["approve", "approve_always", "reject", "request_changes", "snooze"].includes(action)) {
     throw new HttpError(400, "unsupported PI action decision");

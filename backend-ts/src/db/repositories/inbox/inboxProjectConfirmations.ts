@@ -34,6 +34,10 @@ export function listUserProjectConfirmations(db: RunnerDatabase, chatId: number)
     if (!proposal.source_item_ids.includes(`inbox_chat:${chatId}`) || !isUserApprover(proposal.approved_by)) continue;
     const projects = new Set(proposal.actions.flatMap((action) => {
       if (action.type !== "issue.create" || action.execution_status !== "completed") return [];
+      // 旧版 App 把修改卡片后的自动执行也记为 user:mobile，以最终动作的放权审计区分。
+      if (proposal.approved_by === "user:mobile" && action.pi_action_id && db.sqlite.query(
+        "select 1 from pi_action_events where action_id=? and event_type='inbox.autonomy_auto_executed' limit 1"
+      ).get(action.pi_action_id)) return [];
       const issueId = Number(action.result?.id ?? 0);
       if (!Number.isSafeInteger(issueId) || issueId <= 0) return [];
       const projectId = getIssue(db, issueId)?.project_id || cleanString(action.payload.project_id);

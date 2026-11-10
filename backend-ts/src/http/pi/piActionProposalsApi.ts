@@ -13,7 +13,6 @@ import {
 } from "../work/attentionDecisionService.ts";
 import type { ProjectLoopStarter } from "./piActionDispatch.ts";
 import type { Router } from "../router.ts";
-import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import { arrayValue, cleanString } from "../../util/values.ts";
 
 type PiActionProposalContext = {
@@ -56,10 +55,7 @@ function proposalResponse(context: PiActionProposalContext, request: Request): R
 async function approveProposalResponse(context: PiActionProposalContext, request: Request): Promise<Response> {
   const body = await objectBody(request);
   const id = proposalID(request);
-  requireProposal(context, id);
-  // TD-3：approve_always 会写放权规则，只接受用户。
-  if (cleanString(body.decision) === "approve_always") body.actor = cleanString(body.actor) || requireAutonomyUser(request);
-  return writeAsyncResponse(() => resolveProposalDecision(context, id, "approve", body), 200, true);
+  return writeAsyncResponse(() => resolveProposalDecision(context, id, "approve", body, request), 200, true);
 }
 
 async function rejectProposalResponse(context: PiActionProposalContext, request: Request): Promise<Response> {

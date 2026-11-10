@@ -47,3 +47,29 @@ describe("/api/pi/inbox/project-binding-suggestions", () => {
     expect((await f.call(`/api/pi/inbox/project-binding-suggestions/${item.id}`, { method: "POST", json: { accept: true } })).status).toBe(409);
   });
 });
+
+test("托管批准不能产生用户确认，即使请求体声明了用户身份", async () => {
+  const f = await setup();
+  for (const json of [{}, { actor: "owner", decision: "approve_always" }]) {
+    const p = issueProposal(f);
+    const reply = await f.call(`/api/pi/action-proposals/${p.id}/approve`, { method: "POST", headers: MANAGED, json });
+    expect(reply.status).toBe(403);
+  }
+  expect(bindingSuggestions(f)).toHaveLength(0);
+  expect(f.db.sqlite.query("select id from issues").all()).toHaveLength(0);
+});
+
+test("会话改为排除后，旧建议从待办消失，已打开的卡片也不能绑定", async () => {
+  const f = await setup();
+  const item = await suggested(f);
+  const route = "/api/pi/inbox/project-binding-suggestions";
+  const chat = f.chats["chat-a"]!;
+  expect((await f.call(`/api/pi/inbox/chats/${chat}`, { method: "PATCH", json: { tier: "excluded" } })).status).toBe(200);
+  expect((await f.call(route)).body).toEqual([]);
+  const web = await f.call("/api/command-center/inbox");
+  expect(JSON.stringify(web.body.items)).not.toContain(item.title);
+  const accepted = await f.call(`${route}/${item.id}`, { method: "POST", json: { accept: true } });
+  expect(accepted.status).toBe(200);
+  expect(accepted.body).toMatchObject({ applied: false, status: "ignored", reason: "no_longer_applies" });
+  expect(getInboxChat(f.db, chat)?.project_binding).toBe("none");
+});
