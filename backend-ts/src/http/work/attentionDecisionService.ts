@@ -15,6 +15,7 @@ import { executeApprovedPiAction, resolvePiActionDecision } from "../pi/piAction
 import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
+import { suggestProjectBindingAfterApproval } from "../../pi/inbox/projectBindingSuggestion.ts";
 import { closeDecisionReason, isNeutralClose, parseProposalClose, recordProposalClose, type ProposalClose } from "../../pi/inbox/proposalCloseReason.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
@@ -72,6 +73,7 @@ export async function resolveProposalDecision(
       approveAlways: always ? { scopeKind: cleanString(body.scope_kind ?? body.scopeKind) || "chat", reason: cleanString(body.reason) } : undefined
     });
     recordProposalAudit(context.database, result, "action_proposal.approved", actor, cleanString(body.reason));
+    suggestProjectBindingAfterApproval(context.database, result.id);
     for (const [index, execution] of result.executions.entries()) {
       const child = getPiAction(context.database, execution.pi_action_id);
       if (child) recordProposalAuditOnAction(
