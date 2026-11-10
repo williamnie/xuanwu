@@ -45,6 +45,12 @@ class FeedState {
       );
 }
 
+// Hub 用同一轮的 ID 后缀 :0、:1 区分提问和回复，两条记录可能精确到同一毫秒。
+int _compareFeedItems(FeedItem a, FeedItem b) {
+  final time = a.atTime.compareTo(b.atTime);
+  return time != 0 ? time : a.id.compareTo(b.id);
+}
+
 // Keep one brief even across a reconnect or a batch of SSE changes. Reading the
 // latest must not expose older unread history; historical briefs belong on Web.
 List<FeedItem> _latestBriefOnly(List<FeedItem> items) {
@@ -64,7 +70,7 @@ FeedState applyStreamEvent(FeedState state, StreamEvent event) {
       // 卡片 id 稳定：同一张卡换了 feed item id 也只保留最新一项。
       if (item is CardItem) items.removeWhere((i) => i is CardItem && i.card.id == item.card.id);
       items.add(item);
-      items.sort((a, b) => a.atTime.compareTo(b.atTime));
+      items.sort(_compareFeedItems);
       return state.copyWith(items: _latestBriefOnly(items), error: state.error);
     case FeedRemove(:final id):
       return state.copyWith(items: [for (final i in state.items) if (i.id != id) i], error: state.error);
@@ -115,7 +121,7 @@ class FeedController extends Notifier<FeedState> {
       try {
         final page = await repo.load();
         if (!isCurrent() || generation != _generation) return;
-        final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
+        final items = [...page.items]..sort(_compareFeedItems);
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
         _subscription = repo.events().listen(
           (event) {

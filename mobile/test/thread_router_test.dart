@@ -33,9 +33,9 @@ import 'package:xuanwu_mobile/state/thread_state.dart';
 import 'package:xuanwu_mobile/state/theme_mode_state.dart';
 
 class _Feed extends DemoFeedRepository {
-  _Feed()
+  _Feed(List<FeedItem> items)
     : super(
-        page: FeedPage(items: const [], status: AppStatus.empty),
+        page: FeedPage(items: items, status: AppStatus.empty),
       );
   final updates = StreamController<StreamEvent>.broadcast();
   int unpairedReads = 0;
@@ -64,6 +64,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   WidgetTester tester, {
   String path = '/',
   bool paired = true,
+  List<FeedItem> initialItems = const [],
   Future<void> Function()? playSound,
   ThemeMode initialTheme = ThemeMode.system,
 }) async {
@@ -73,7 +74,7 @@ Future<(ProviderContainer, _Feed)> _launch(
     ..physicalSize = const Size(390, 844)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final repo = _Feed();
+  final repo = _Feed(initialItems);
   addTearDown(repo.updates.close);
   await tester.pumpWidget(
     ProviderScope(
@@ -322,6 +323,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(foregroundNoticesProvider)?.id, 'card-b');
     expect(banner.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('同毫秒的问答在首次加载及实时补发后始终先问后答', (tester) async {
+    const at = '2026-11-09T08:55:42.258Z';
+    const question = MessageItem(id: 'turn:0', at: at, speaker: Speaker.user, text: '请检查链接');
+    const answer = MessageItem(id: 'turn:1', at: at, speaker: Speaker.xuanwu, text: '请把链接发给我');
+    final (_, repo) = await _launch(tester, path: '/?pane=chat', initialItems: [answer, question]);
+    void expectQuestionFirst() {
+      expect(tester.getCenter(find.text(question.text)).dy,
+          lessThan(tester.getCenter(find.text(answer.text)).dy));
+    }
+    expectQuestionFirst();
+    for (final item in [answer, question]) {
+      repo.updates.add(FeedUpsert(item));
+      await tester.pumpAndSettle();
+      expectQuestionFirst();
+    }
   });
 
   testWidgets('自己的消息保持安静，玄武新回复的提示打开对话', (tester) async {
