@@ -1,3 +1,4 @@
+import { setAppPushActive } from "./appPushRecipients.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { AppFeedUpdates, FeedNotice } from "./appFeedUpdates.ts";
@@ -39,17 +40,22 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
-function reconcilePushCards(db: RunnerDatabase, cards: AppCard[]): void {
+function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage): void {
   const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
   const byId = new Map(stored.map(row => [row.id, row]));
-  const ids = new Set(cards.map(card => card.id));
+  const candidates = cards.map(card => ({ id: card.id, kind: card.kind as string, revision: card.updated_at, push: pushes(card), origin: pushOrigin(db, card) }));
+  for (const item of page.items) {
+    if (item.type !== "brief" || !db.sqlite.query("select 1 from pi_briefs where id=? and delivery_status='app_delivered' and read_at=''").get(item.brief_id)) continue;
+    candidates.push({ id: item.id, kind: "brief", revision: item.at, push: true, origin: { group: "briefs", urgent: false } });
+  }
+  const ids = new Set(candidates.map(card => card.id));
   const absent = stored.filter(row => !ids.has(row.id) && (row.kind !== "absent" || row.pending !== 0));
   const changed: Array<{ row: StoredCard; resetDelivery: boolean }> = [];
-  for (const card of cards) {
+  for (const card of candidates) {
     const old = byId.get(card.id);
-    const origin = pushOrigin(db, card);
-    const row: StoredCard = { id: card.id, kind: card.kind, revision: card.updated_at,
-      pending: pushes(card) && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
+    const origin = card.origin;
+    const row: StoredCard = { id: card.id, kind: card.kind, revision: card.revision,
+      pending: card.push && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
       group_key: origin.group, urgent: origin.urgent ? 1 : 0 };
     if (old && old.kind === row.kind && old.revision === row.revision && old.pending === row.pending && old.group_key === row.group_key && old.urgent === row.urgent) continue;
     changed.push({ row, resetDelivery: old?.kind !== card.kind });
@@ -70,7 +76,7 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
   const started = performance.now();
   const currentTime = () => now.getTime() + performance.now() - started;
   const updatedCards = reconcileCards ? page.items.flatMap(item => item.type === "card" ? [item.card] : []) : null;
-  if (updatedCards) reconcilePushCards(db, updatedCards);
+  if (updatedCards) reconcilePushCards(db, updatedCards, page);
   const pending = db.sqlite.query<Pending, []>("select id,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
   if (!pending.length) return;
   const cards = updatedCards ?? page.items.flatMap(item => item.type === "card" ? [item.card] : []);
@@ -158,7 +164,8 @@ export function startAppPush(db: RunnerDatabase, updates: AppFeedUpdates, file =
   const unsubscribe = updates.subscribe(tick);
   const unsubscribePresence = subscribeAppPresence(db, () => { void tick(updates.readPage, { changed: false, heartbeat: false }); });
   const close = db.close.bind(db);
-  db.close = () => { stopped = true; unsubscribe(); unsubscribePresence(); workers.delete(db); testHealth.delete(db); close(); };
+  db.close = () => { stopped = true; unsubscribe(); unsubscribePresence(); workers.delete(db); setAppPushActive(db, false); testHealth.delete(db); close(); };
   workers.set(db, sender);
+  setAppPushActive(db, true);
   void tick(updates.readPage);
 }

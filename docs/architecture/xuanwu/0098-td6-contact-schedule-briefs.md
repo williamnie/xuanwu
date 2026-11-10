@@ -236,7 +236,7 @@ create table if not exists pi_briefs (
 - **notify_user（3.3）**：放在 chat 与 manager_cycle 工具面；分拣本身是一次无工具的模型调用（`triageModel.ts`），另外工具在来源为 triage 时不创建、执行时再校验一次，并有扫描测试保证 `pi/inbox/` 不引用它。紧急的原话前加"紧急："，带 issue 时加"（任务 #N）"。对话工具面因此为 40 个，两处工具数量上限测试从 `< 40` 调为 `≤ 40`。
 - **值守（4.3）**：下班攒着的 intent 记 `aggregate`，`flush_after_at` = 下一个上班开始时间。上班后若当天早报已发出，攒着的标为已告知（`suppressed`，error `informed_by_morning_brief`）；否则发一条"下班期间攒下的"汇总（Pi 找过你的原话 + 仍待决的编号事项）。联系我内容不进项目通知日报，也不被 guardian 漏发巡查当作漏发。TD-3 "下班改为问"列表第一版为空，自动执行判定按作息传入 `off_duty`。
 - **简报（5.1–5.3）**：事实"工程"块额外给出"攒着的项目通知"条数——路由到联系我会话、因作息聚合的项目通知在 `replace_daily_digest` 开启时不进日报，由简报告知并在简报发出后标为已告知。"健康"块取已启用插件的健康状态与未结束 / 已放弃的断档；"结果未知的发送"取 `sync_outbox.status = unknown`。正文由 `promptProfile = brief` 的无工具会话写（模型按 TD-8 `pi.model_policy` 的 brief 用途），只取公开正文、不用 thinking 兜底；生成失败或返回空时发 `formatFacts`。任何一份简报（含手动）发出后，攒着的内容都标为已告知。
-- **排期（5.3）偏离**：没有用 `schedule/cronSchedule.ts` 的 cron 任务（旧 cron 调度在 W3 切换后已不再调用），改为在调度层的 agentic 周期（约 30 秒一次）里按顺序跑：到点的简报 → 上班补发 → 待决汇总。到点后 3 小时内没发出不补发。没有设置联系我渠道时不按点生成简报（没人收得到；手动生成仍可用）。
+- **排期（5.3）偏离**：没有用 `schedule/cronSchedule.ts` 的 cron 任务（旧 cron 调度在 W3 切换后已不再调用），改为在调度层的 agentic 周期（约 30 秒一次）里按顺序跑：到点的简报 → 上班补发 → 待决汇总。到点后 3 小时内没发出不补发。未设置飞书 / Telegram 时，只要有未撤销、登记了推送 token 的 App 设备且 App 推送 worker 已启动，仍按点生成；两者都没有时不生成。App 简报以 app_delivered 表示已进入 App feed（不表示 FCM 已送达或用户已读），app_brief intent 与简报同事务持久化时段去重。只有这条 App 投递路径的未读简报会登记推送；沿用 appPush 的作息、在线宽限、合并、重试和结果未知不重发逻辑，FCM 仅含通用提示和标识，不含正文。已有联系我渠道时仍走原投递路径。Web 对新状态保留原值兜底；App feed 不读取 delivery_status。
 - **前端**：按 TD-5 F10 实现（设置 · 通知与外部连接里的"联系我与作息"、待我处理顶部的简报卡片），见 TD-5 第 10 节 F10 实现说明。
 - **未做**：形态 B（C6）按第 10 节推后。提醒到期仍按 ADR 2.6 推送到 `reminders.notify_route`，未改为联系我渠道。
 

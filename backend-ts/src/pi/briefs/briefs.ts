@@ -7,6 +7,8 @@
  * 排期：只在工作日发；到点后 3 小时内没发出就不补发（关机一夜后不应收到昨晚的晚报）；每分钟检查一次。
  * 早报 / 晚报发出后：攒着的 Pi 找你和待决事项标为已告知。手动简报（manual）不改变"已告知"以外的任何东西。
  */
+import { appBriefForSlot, recordAppBriefDelivery } from "./appBriefDelivery.ts";
+import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -48,6 +50,7 @@ export async function createBrief(
   const now = input.now ?? new Date();
   reconcileContactDeliveries(db, now);
   const target = contactRoute(readContactSettings(db));
+  const appTarget = !target && hasAppPushRecipient(db);
   let facts = collectBriefFacts(db, { kind: input.kind, now });
   const factsText = formatFacts(facts);
   let body = "";
@@ -65,8 +68,12 @@ export async function createBrief(
   if (body === "") body = factsText;
   return db.transaction(() => {
     const currentTarget = contactRoute(readContactSettings(db));
-    const targetChanged = JSON.stringify(currentTarget) !== JSON.stringify(target);
+    const targetChanged = JSON.stringify(currentTarget) !== JSON.stringify(target) || (appTarget && !hasAppPushRecipient(db));
     const slot = input.kind === "manual" ? "" : briefSlot(db, input.kind, now, target);
+    if (slot && appTarget && !targetChanged) {
+      const existing = appBriefForSlot(db, slot);
+      if (existing !== null) return getBrief(db, existing)!;
+    }
     if (slot && !targetChanged) {
       const existing = listPiNotificationIntents(db, { kind: "brief" }).find(intent =>
         notificationPayload(intent).brief_slot === slot && notificationOwnsDelivery(db, intent));
@@ -84,7 +91,11 @@ export async function createBrief(
     if (!bodyCoversFacts(body, facts)) { body = formatFacts(facts); generatedBy = "facts_only"; }
     const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
     let deliveryStatus = targetChanged ? "target_changed" : "not_delivered";
-    if (input.deliver !== false && !targetChanged) {
+    if (input.deliver !== false && !targetChanged && appTarget) {
+      recordAppBriefDelivery(db, id, slot, now);
+      deliveryStatus = "app_delivered";
+    }
+    if (input.deliver !== false && !targetChanged && !appTarget) {
       const result = sendContactMessage(db, {
         kind: "brief", text: body, idempotencyKey: slot || `brief:${id}`,
         summary: input.kind === "morning" ? "早报" : input.kind === "evening" ? "晚报" : "简报",
@@ -198,8 +209,8 @@ export async function runBriefSchedulerOnce(
   try {
     const now = options.now ?? new Date();
     reconcileContactDeliveries(db, now);
-    // 没有联系我渠道时没人收得到：不按点生成（手动生成仍可用）。
-    if (!contactRoute(readContactSettings(db))) return { sent: [] };
+    // App feed 是独立收件入口；推送沿用 App worker 的作息与去重。
+    if (!contactRoute(readContactSettings(db)) && !hasAppPushRecipient(db)) return { sent: [] };
     const schedule = readUserSchedule(db);
     const sent: BriefKind[] = [];
     for (const kind of ["morning", "evening"] as const) {
@@ -253,7 +264,7 @@ export function listBriefs(db: RunnerDatabase, limit = 20): BriefRecord[] {
 export function morningBriefSentOn(db: RunnerDatabase, schedule: UserSchedule, now: Date): boolean {
   reconcileContactDeliveries(db, now);
   const today = localDateKey(now, schedule.timezone);
-  return listBriefs(db, 10).some((brief) => brief.kind === "morning" && brief.delivery_status === "sent" &&
+  return listBriefs(db, 10).some((brief) => brief.kind === "morning" && ["sent", "app_delivered"].includes(brief.delivery_status) &&
     localDateKey(new Date(brief.created_at), schedule.timezone) === today);
 }
 
