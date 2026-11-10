@@ -10,6 +10,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSupervisor } from "../../db/repositories/pi.ts";
 import { installPiProviderSecretOverride } from "../../security/secrets/piProviderRuntime.ts";
 import { loadSmokeRuntime, resolveDefaultRepoRoot } from "../../spikes/piSmokeSupport.ts";
+import { positiveInteger } from "../../util/values.ts";
 import { createPiModelRuntime, selectedCredentialSource } from "../runtime/piModelRuntime.ts";
 import { resolveModelFor } from "../runtime/modelPolicy.ts";
 import { TriageModelUnavailableError, type TriageModel } from "./triageRunner.ts";
@@ -59,11 +60,11 @@ export function createPiTriageModel(db: RunnerDatabase, options: PiTriageModelOp
       const detail = (response as { errorMessage?: string }).errorMessage;
       throw new Error(`triage model stopped: ${response.stopReason}${detail ? ` (${detail.slice(0, 200)})` : ""}`);
     }
-    const usage = (response as { usage?: { input?: number; output?: number } }).usage;
+    const usage = response.usage;
     return {
       output: response.content.filter((part) => part.type === "text").map((part) => part.text).join(""),
       model: `${target.model_provider}/${target.model_id}`,
-      inputTokens: usage?.input,
+      inputTokens: usage ? positiveInteger(usage.input) + positiveInteger(usage.cacheRead) + positiveInteger(usage.cacheWrite) : undefined,
       outputTokens: usage?.output
     };
   };
