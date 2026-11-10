@@ -34,7 +34,7 @@ export type ReplayPredictions = {
   version: typeof REPLAY_PREDICTIONS_VERSION;
   /** Column name in the report, e.g. `xuanwu q120 w600` or `zhuque`. */
   variant: string;
-  params: Record<string, string | number>;
+  params: Record<string, string | number | boolean>;
   /** Other people's messages that were eligible for triage (tier `triage`); the coverage denominator. */
   triage_event_ids: string[];
   decisions: ReplayDecision[];
@@ -45,7 +45,7 @@ export type ReplayPredictions = {
 
 export type ReplayMetrics = {
   variant: string;
-  params: Record<string, string | number>;
+  params: Record<string, string | number | boolean>;
   /** Gate 0: non-ignore decisions on the user's own messages, or reply drafts aimed at the user. */
   self_errors: number;
   /** Gate 0: triage_issue whose project differs from the label and is not waiting for confirmation; null = n/a. */

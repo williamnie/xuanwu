@@ -1,3 +1,4 @@
+import { prepareReplayCorrections, type ReplayCorrectionLabel } from "./replayCorrections.ts";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../../db/database.ts";
 import { getActionProposal } from "../../../db/repositories/pi/actionProposals.ts";
@@ -42,6 +43,8 @@ export type ReplayRunOptions = {
   rules?: { compiled: string; hash: string };
   self?: TriageSelfProfile;
   timeZone?: string;
+  /** 显式提供标注才启用历史纠正。 */
+  correctionLabels?: ReplayCorrectionLabel[];
   concurrency?: number;
   /** Safety valve for the virtual-clock loop. */
   maxSteps?: number;
@@ -76,15 +79,20 @@ async function replayInto(db: RunnerDatabase, events: SourceEventLine[], options
   let clockMs = 0;
   const errors: Error[] = [];
   const now = () => new Date(clockMs);
+  const triage = createInboxTriageHandler(db, {
+    model, now, rules: options.rules ?? { compiled: "", hash: "" }, self: options.self, timeZone: options.timeZone
+  });
+  const corrections = options.correctionLabels && prepareReplayCorrections(db, events, options.correctionLabels, options.projects ?? []);
   const scheduler = createInboxScheduler(db, {
     now,
     quietSec: options.quietSec,
     maxWaitSec: options.maxWaitSec,
     concurrency: options.concurrency ?? 4,
     onError: (error) => { errors.push(error instanceof Error ? error : new Error(String(error))); },
-    triage: createInboxTriageHandler(db, {
-      model, now, rules: options.rules ?? { compiled: "", hash: "" }, self: options.self, timeZone: options.timeZone
-    })
+    triage: (job, signal) => {
+      corrections?.(job);
+      return triage(job, signal);
+    }
   });
 
   const maxSteps = options.maxSteps ?? 100_000;
@@ -124,8 +132,8 @@ async function replayInto(db: RunnerDatabase, events: SourceEventLine[], options
 
   return {
     version: REPLAY_PREDICTIONS_VERSION,
-    variant: options.variant ?? `xuanwu q${options.quietSec} w${options.maxWaitSec}`,
-    params: { quiet_sec: options.quietSec, max_wait_sec: options.maxWaitSec, model: options.modelLabel },
+    variant: options.variant ?? `xuanwu q${options.quietSec} w${options.maxWaitSec}${corrections ? " + corrections" : ""}`,
+    params: { quiet_sec: options.quietSec, max_wait_sec: options.maxWaitSec, model: options.modelLabel, ...(corrections ? { with_corrections: true } : {}) },
     triage_event_ids: triageEventIds,
     decisions: collectDecisions(db, selfKeys),
     usage: { ...usage, messages: triageEventIds.length },

@@ -94,3 +94,14 @@ test("refuses an output directory inside the repository and writes nothing there
   }
   expect(existsSync(inside)).toBe(false);
 });
+
+test("run --with-corrections 可与默认回放并存", () => {
+  const { dir, out } = fixture();
+  for (const extra of [[], ["--with-corrections"]]) {
+    expect(cli("run", "--dir", dir, "--out", out, ...extra).code).toBe(0);
+  }
+  const runs = join(out, "runs");
+  expect(existsSync(join(runs, "xuanwu-q120-w600", "predictions.json"))).toBe(true);
+  const corrected = JSON.parse(readFileSync(join(runs, "xuanwu-q120-w600-corrections", "predictions.json"), "utf8"));
+  expect(corrected.params.with_corrections).toBe(true);
+});

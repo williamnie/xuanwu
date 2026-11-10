@@ -149,3 +149,29 @@ describe("TD-1 10.3 replay run under a virtual clock", () => {
     await expect(runReplay([EVENTS[0]!], options({ stateDir: dir }))).rejects.toThrow("replay database is not empty");
   });
 });
+
+test("历史纠正只在同会话后续段可见，整段消息和导出标注时间都必须严格更早", async () => {
+  const events = [
+    line("m1", 0, "A", "a", "通知 1"), line("m2", 600, "A", "a", "通知 2"),
+    line("b1", 700, "B", "b", "其他会话"), line("m3", 1200, "A", "a", "通知 3"),
+    line("m4", 1800, "A", "a", "通知 4")
+  ];
+  const labels = [
+    { segment_id: "multi", event_ids: ["m1", "m2"], conclusion: "todo" as const, project: "", note: "前两条的纠正" },
+    { segment_id: "late", event_ids: ["m3"], conclusion: "remember" as const, project: "", note: "同一时刻不可见",
+      updated_at: new Date(BASE + 1800_000).toISOString() }
+  ];
+  async function prompts(enabled: boolean) {
+    const calls: TriageModelRequest[] = [];
+    await runReplay(events, options({ model: projectAwareModel(calls), ...(enabled ? { correctionLabels: labels } : {}) }));
+    return calls.map(call => call.userPrompt);
+  }
+  const off = await prompts(false);
+  const on = await prompts(true);
+  expect(on.slice(0, 3)).toEqual(off.slice(0, 3));
+  expect(on[3]).toContain("用户纠正为 todo");
+  expect(on[3]).toContain("前两条的纠正");
+  expect(on[4]).toContain("前两条的纠正");
+  expect(on.join("")).not.toContain("同一时刻不可见");
+  expect(off.join("")).not.toContain("前两条的纠正");
+});

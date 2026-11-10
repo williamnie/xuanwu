@@ -8,7 +8,7 @@
  *
  *   bun scripts/inbox-replay.ts run --dir <dir> --out <out> [--model fake|pi] [--state-dir <xuanwu state dir>]
  *       [--quiet-sec 120] [--max-wait-sec 600] [--sweep] [--group-tier triage|context_only]
- *       [--self-id <id>] [--self-name <name>] [--time-zone Asia/Shanghai] [--replace]
+ *       [--self-id <id>] [--self-name <name>] [--time-zone Asia/Shanghai] [--with-corrections] [--replace]
  *     Replays events.jsonl through inboxIngest + scheduler + triage under a virtual clock, one fresh
  *     database per (quiet_sec, max_wait_sec); writes <out>/runs/<variant>/predictions.json.
  *     --sweep runs quiet_sec ∈ {30,60,120,300} × max_wait_sec ∈ {300,600} (§10.3); both flags also take lists.
@@ -51,7 +51,7 @@ const REPO_ROOT = resolve(import.meta.dir, "../..");
 
 async function main(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
-  const args = parseArgs(rest, new Set(["sweep", "replace"]));
+  const args = parseArgs(rest, new Set(["sweep", "replace", "with-corrections"]));
   if (command === "convert") return convert(args);
   if (command === "sheet") return sheet(args);
   if (command === "collect") return collect(args);
@@ -110,7 +110,9 @@ function collect(args: Map<string, string[]>): void {
 }
 
 async function run(args: Map<string, string[]>): Promise<void> {
-  const events = readEvents(inputDir(required(args, "dir")));
+  const dir = inputDir(required(args, "dir"));
+  const events = readEvents(dir);
+  const correctionLabels = args.has("with-corrections") ? readJsonl(join(dir, LABELS_FILE)) as SegmentLabel[] : undefined;
   const out = outputDir(required(args, "out"));
   const modelKind = args.get("model")?.[0] ?? "fake";
   if (modelKind !== "fake" && modelKind !== "pi") fail("--model must be fake or pi");
@@ -143,7 +145,7 @@ async function run(args: Map<string, string[]>): Promise<void> {
   try {
     for (const quietSec of quiet) {
       for (const maxWaitSec of maxWait) {
-        const name = `xuanwu-q${quietSec}-w${maxWaitSec}`;
+        const name = `xuanwu-q${quietSec}-w${maxWaitSec}${correctionLabels ? "-corrections" : ""}`;
         const runDir = join(out, "runs", name);
         if (existsSync(runDir)) {
           if (!args.has("replace")) fail(`${runDir} exists; pass --replace to rerun it`);
@@ -152,7 +154,7 @@ async function run(args: Map<string, string[]>): Promise<void> {
         mkdirSync(runDir, { mode: 0o700, recursive: true });
         const started = Date.now();
         const { predictions } = await runReplay(events, {
-          stateDir: replayStateDir(runDir), quietSec, maxWaitSec, model, modelLabel, projects, rules,
+          stateDir: replayStateDir(runDir), quietSec, maxWaitSec, model, modelLabel, projects, rules, correctionLabels,
           selfIds: args.get("self-id") ?? [],
           pluginDefaultTiers: groupTier ? { group: groupTier as InboxTier } : undefined,
           self: selfName ? { displayName: selfName } : undefined,
