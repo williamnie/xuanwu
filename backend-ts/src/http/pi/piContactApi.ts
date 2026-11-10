@@ -11,6 +11,7 @@
  * 写操作只接受用户（托管执行者 403），并记审计。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import type { EventBus } from "../../events/bus.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { createBrief, listBriefs, markBriefRead, type BriefWriter } from "../../pi/briefs/briefs.ts";
 import { sendContactMessage } from "../../pi/contact/contactDelivery.ts";
@@ -22,7 +23,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 
-export type PiContactRouteContext = { database: RunnerDatabase; briefWriter?: BriefWriter };
+export type PiContactRouteContext = { database: RunnerDatabase; briefWriter?: BriefWriter; bus?: EventBus };
 
 export function registerPiContactRoutes(router: Router, context: PiContactRouteContext): void {
   router.get("/api/pi/contact/settings", () => json(contactSettingsView(context.database)));
@@ -33,16 +34,17 @@ export function registerPiContactRoutes(router: Router, context: PiContactRouteC
   router.put("/api/pi/schedule", (request) => putSchedule(context.database, request));
   router.get("/api/pi/briefs", (request) => json({ briefs: listBriefs(context.database, Number(new URL(request.url).searchParams.get("limit") ?? 20)) }));
   router.post("/api/pi/briefs", (request) => postBrief(context, request));
-  router.post("/api/pi/briefs/:id/read", (request) => postBriefRead(context.database, request));
+  router.post("/api/pi/briefs/:id/read", (request) => postBriefRead(context, request));
 }
 
-function postBriefRead(db: RunnerDatabase, request: Request): Response {
+function postBriefRead(context: PiContactRouteContext, request: Request): Response {
   requireAutonomyUser(request);
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const id = Number(parts[parts.indexOf("briefs") + 1]);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "brief id 无效");
-  const brief = markBriefRead(db, id);
+  const brief = markBriefRead(context.database, id);
   if (!brief) throw new HttpError(404, "brief not found");
+  context.bus?.publish({ type: "app.feed_changed" });
   return json({ brief });
 }
 
@@ -124,6 +126,7 @@ async function postBrief(context: PiContactRouteContext, request: Request): Prom
   const body = await objectBody(request);
   const brief = await createBrief(context.database, { kind: "manual", write: context.briefWriter, deliver: body.deliver !== false });
   audit(context.database, actor, "briefs", "brief.manual_created", request, { brief_id: brief.id, generated_by: brief.generated_by, delivery_status: brief.delivery_status });
+  context.bus?.publish({ type: "app.feed_changed" });
   return json({ brief }, { status: 201 });
 }
 

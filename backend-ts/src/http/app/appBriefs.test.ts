@@ -47,6 +47,7 @@ test("paired app marks read idempotently; invalid, missing, revoked and non-user
   expect((await call(path)).status).toBe(200);
   const firstReadAt = getBrief(f.db, brief.id)!.read_at;
   expect(firstReadAt).not.toBe("");
+  expect((await f.call("/api/pi/briefs?limit=1")).body.briefs[0]).toMatchObject({ id: brief.id, read_at: firstReadAt });
   expect((await call(path)).status).toBe(200);
   expect(getBrief(f.db, brief.id)!.read_at).toBe(firstReadAt);
   expect((await f.call(`/api/pi/briefs/${brief.id}/read`, { method: "POST" })).status).toBe(200);
@@ -55,20 +56,27 @@ test("paired app marks read idempotently; invalid, missing, revoked and non-user
   expect((await call(path)).status).toBe(401);
 });
 
-test("marking read removes the brief from connected feeds through appFeedUpdates", async () => {
+for (const client of ["app", "pi"]) test(`${client} marking read notifies Web and removes the brief from connected app feeds`, async () => {
   const f = await setup();
   const brief = await createBrief(f.db, { kind: "manual", write, deliver: false });
+  const events: string[] = [];
+  const stop = f.bus.observe(event => events.push(event.type));
+  const initial = await f.call("/api/app/feed");
+  expect(initial.body.items.some((item: { id: string }) => item.id === `brief:${brief.id}`)).toBe(true);
   const abort = new AbortController();
   const response = await f.router.handle(new Request("http://localhost/api/app/events", { signal: abort.signal }));
   const reader = response.body!.getReader();
   try {
     await reader.read(); // connection
     await reader.read(); // initial status / feed snapshot
-    expect((await f.call(`/api/app/briefs/${brief.id}/read`, { method: "POST" })).status).toBe(200);
+    expect((await f.call(`/api/${client}/briefs/${brief.id}/read`, { method: "POST" })).status).toBe(200);
+    expect(events).toContain("app.feed_changed");
+    expect((await f.call("/api/pi/briefs?limit=1")).body.briefs[0].read_at).not.toBe("");
     const frame = new TextDecoder().decode((await reader.read()).value);
     expect(frame).toContain(`"type":"feed.remove","id":"brief:${brief.id}"`);
     expect(projectAppFeed(f.db).page.items.some(i => i.id === `brief:${brief.id}`)).toBe(false);
   } finally {
+    stop();
     abort.abort();
     await reader.cancel();
   }

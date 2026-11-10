@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import { contactApi } from '../../api/contact.js';
+import { eventsApi } from '../../api/events.js';
 import { message } from '../../store/toastStore.js';
 import { BRIEF_KIND_LABELS, briefAgeDays, briefMeta } from '../contact/contactScheduleModel.js';
 import BriefMemories from './BriefMemories.jsx';
@@ -12,27 +13,51 @@ import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 export default function BriefCard() {
   const [brief, setBrief] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedKey, setExpandedKey] = useState('');
   const [generating, setGenerating] = useState(false);
   const [marking, setMarking] = useState(false);
+  const requestRef = useRef(null);
+  // 展开选择属于这一份简报的当前已读状态；跨端标记已读时自动收起。
+  const briefKey = brief ? `${brief.id}:${brief.read_at}` : '';
+  const expanded = Boolean(briefKey && expandedKey === briefKey);
   const load = useCallback(async () => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     try {
-      const data = await contactApi.listBriefs(1);
-      setBrief(Array.isArray(data?.briefs) ? data.briefs[0] || null : null);
+      const data = await contactApi.listBriefs(1, { signal: controller.signal });
+      if (!controller.signal.aborted) setBrief(Array.isArray(data?.briefs) ? data.briefs[0] || null : null);
     } catch {
-      setBrief(null);
+      // 后台刷新失败保留上次的简报，重连或下一轮刷新时恢复。
     } finally {
-      setLoaded(true);
+      if (!controller.signal.aborted) setLoaded(true);
+      if (requestRef.current === controller) requestRef.current = null;
     }
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const unsubscribe = eventsApi.subscribeToEvents(event => {
+      if (event?.type === 'app.feed_changed') void load();
+    }, undefined, load);
+    const refreshVisible = () => { if (document.visibilityState === 'visible') void load(); };
+    const interval = window.setInterval(refreshVisible, 30_000);
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => {
+      unsubscribe();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      requestRef.current?.abort();
+    };
+  }, [load]);
   const generate = async () => {
     if (generating) return;
     setGenerating(true);
     try {
       const data = await contactApi.createBrief();
-      setBrief(data?.brief || null);
-      setExpanded(true);
+      await load();
+      if (data?.brief) setExpandedKey(`${data.brief.id}:${data.brief.read_at}`);
       message.success(data?.brief?.delivery_status === 'sent' ? '简报已生成并发到联系我' : '简报已生成');
     } catch (error) {
       message.error(error.message || '生成简报失败');
@@ -45,8 +70,10 @@ export default function BriefCard() {
     setMarking(true);
     try {
       const data = await contactApi.markBriefRead(brief.id);
-      setBrief(data?.brief || { ...brief, read_at: new Date().toISOString() });
-      setExpanded(false);
+      requestRef.current?.abort();
+      setBrief(current => current?.id === brief.id ? data?.brief || { ...brief, read_at: new Date().toISOString() } : current);
+      setExpandedKey(current => current === briefKey ? '' : current);
+      void load();
     } catch (error) {
       message.error(error.message || '标记已读失败');
     } finally {
@@ -62,7 +89,7 @@ export default function BriefCard() {
       <div className="brief-card-read">
         <span className="ds-mono-label">{age ? `已读 · ${age}` : '已读简报'}</span>
         <span className="brief-card-read-title">{title}</span>
-        <button aria-expanded={false} className="brief-card-toggle" onClick={() => setExpanded(true)} type="button">展开</button>
+        <button aria-expanded={false} className="brief-card-toggle" onClick={() => setExpandedKey(briefKey)} type="button">展开</button>
       </div>
     );
   }
@@ -77,7 +104,7 @@ export default function BriefCard() {
           <BriefMemories items={brief.facts?.memory?.recent || []} />
           <div className="brief-card-meta">
             <span>{briefMeta(brief)}</span>
-            <button aria-expanded={expanded} className="brief-card-toggle" onClick={() => setExpanded(value => !value)} type="button">{expanded ? '收起' : '展开全文'}</button>
+            <button aria-expanded={expanded} className="brief-card-toggle" onClick={() => setExpandedKey(expanded ? '' : briefKey)} type="button">{expanded ? '收起' : '展开全文'}</button>
           </div>
         </> : <div className="detail">设置联系我渠道和作息后，工作日按点生成早晚报；也可以现在手动生成一份。</div>}
       </div>
