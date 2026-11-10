@@ -8,7 +8,6 @@
  * 用户与第三方文本一律经 neutralize；不放原始消息正文，只放结论的 purpose（数据块外不放外部原文）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { listInboxDecisionsByRun } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { listInboxChatUserRejectedProposals } from "../../db/repositories/inbox/inboxRejectedProposals.ts";
 import { listInboxChatAnnotationCorrections } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import type { BlockParts, TriageContextBlockName } from "./triageContext.ts";
@@ -26,12 +25,15 @@ export function correctionParts(db: RunnerDatabase, chatId: number, timeZone: st
   const annotatedRuns = new Set(annotations.map((item) => item.triage_run_id));
   const entries = [
     ...annotations.map((item) => {
-      const detail = runPurpose(db, item.triage_run_id, item.predicted_conclusion);
+      const detail = clip(item.detail);
       const project = item.expected_project ? `（项目 ${clip(item.expected_project)}）` : "";
       const note = clip(item.note);
+      const correction = item.expected_conclusion === item.predicted_conclusion
+        ? `triage_issue 的项目判为 ${clip(item.predicted_project) || "（未选）"}，用户改为 ${clip(item.expected_project)}`
+        : `判为 ${item.predicted_conclusion || "（无）"}，用户纠正为 ${item.expected_conclusion}${project}`;
       return {
         at: item.updated_at,
-        line: `- ${localDateTime(item.updated_at, timeZone)} 判为 ${item.predicted_conclusion || "（无）"}，用户纠正为 ${item.expected_conclusion}${project}` +
+        line: `- ${localDateTime(item.updated_at, timeZone)} ${correction}` +
           `${detail ? `：${detail}` : ""}${note ? `（用户备注：${note}）` : ""}`
       };
     }),
@@ -57,11 +59,6 @@ export function correctionsText(
 ): string {
   const parts = correctionParts(db, chatId, timeZone);
   return parts.lines.length === 0 ? "" : fitBlock(parts, budget, "corrections", truncated);
-}
-
-function runPurpose(db: RunnerDatabase, runId: number, conclusion: string): string {
-  const decision = listInboxDecisionsByRun(db, runId).find((item) => item.conclusion === conclusion);
-  return clip(decision?.purpose || decision?.reason || "");
 }
 
 function rejectionReason(raw: string): string {

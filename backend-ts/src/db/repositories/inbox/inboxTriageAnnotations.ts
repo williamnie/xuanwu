@@ -48,12 +48,23 @@ export function listInboxTriageAnnotations(db: RunnerDatabase): InboxTriageAnnot
     .all().map(mapAnnotation);
 }
 
-/** 某会话里期望结论与玄武判断不同的标注，新到旧（分拣上下文的「用户纠正」块用）。 */
-export function listInboxChatAnnotationCorrections(db: RunnerDatabase, inboxChatId: number, limit: number): InboxTriageAnnotationRecord[] {
-  return db.sqlite.query<Record<string, unknown>, [number, number]>(
-    `select * from inbox_triage_annotations where inbox_chat_id=? and expected_conclusion<>predicted_conclusion
-     order by updated_at desc, id desc limit ?`
-  ).all(inboxChatId, Math.max(0, Math.floor(limit))).map(mapAnnotation);
+/** 一个 run 可以有多个同类结论。优先匹配标注的消息；整段标注只在原项目明确时展示项目纠正。 */
+export function listInboxChatAnnotationCorrections(db: RunnerDatabase, inboxChatId: number, limit: number) {
+  const rows = db.sqlite.query<Record<string, unknown>, [number, number]>(
+    `select a.*, d.project_id as predicted_project, coalesce(nullif(d.purpose,''),d.reason,'') as detail
+     from inbox_triage_annotations a
+     left join inbox_decisions d on d.id=coalesce(
+       (select min(x.id) from inbox_decisions x where x.inbox_chat_id=a.inbox_chat_id and x.triage_run_id=a.triage_run_id
+          and x.conclusion=a.predicted_conclusion and x.event_ids_json=a.event_ids_json
+        having min(x.project_id)=max(x.project_id)),
+       (select min(x.id) from inbox_decisions x where x.inbox_chat_id=a.inbox_chat_id and x.triage_run_id=a.triage_run_id
+          and x.conclusion=a.predicted_conclusion
+        having a.expected_conclusion<>a.predicted_conclusion or min(x.project_id)=max(x.project_id)))
+     where a.inbox_chat_id=? and (a.expected_conclusion<>a.predicted_conclusion or
+       (a.expected_conclusion='triage_issue' and a.expected_project<>'' and d.project_id<>a.expected_project))
+     order by a.updated_at desc, a.id desc limit ?`
+  ).all(inboxChatId, Math.max(0, Math.floor(limit)));
+  return rows.map(row => ({ ...mapAnnotation(row), predicted_project: String(row.predicted_project ?? ""), detail: String(row.detail) }));
 }
 
 export function upsertInboxTriageAnnotation(db: RunnerDatabase, input: InboxTriageAnnotationInput, timestamp = new Date()): InboxTriageAnnotationRecord {

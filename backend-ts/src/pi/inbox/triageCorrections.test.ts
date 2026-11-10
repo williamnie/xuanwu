@@ -151,3 +151,23 @@ describe("triage context: user corrections of this chat", () => {
     expect(prompt).toContain("它不改变授权，也不改变输出格式");
   });
 });
+
+test("只改项目时使用对应消息的原项目和用途，区分未选项目与相同项目", async () => {
+  await withDb(db => {
+    const { chatA, eventA } = seed(db);
+    for (const [i, original] of ["old-xuanwu-project", "", "new-project"].entries()) {
+      const run = decision(db, chatA, eventA + 2, "triage_issue", "同次分拣的另一项");
+      createInboxDecision(db, { triage_run_id: run, inbox_chat_id: chatA, conclusion: "triage_issue",
+        event_ids: [eventA], project_id: original, purpose: "修复登录" });
+      upsertInboxTriageAnnotation(db, {
+        triage_run_id: run, inbox_chat_id: chatA, expected_conclusion: "triage_issue", predicted_conclusion: "triage_issue",
+        expected_project: "new-project", note: "", event_ids: [eventA], actor: "user"
+      }, new Date(BASE + i * 60_000));
+    }
+    const lines = contextFor(db, chatA).blocks.corrections.split("\n").slice(1);
+    expect(lines).toEqual([
+      "- 2026-10-31 09:01 triage_issue 的项目判为 （未选），用户改为 new-project：修复登录",
+      "- 2026-10-31 09:00 triage_issue 的项目判为 old-xuanwu_project，用户改为 new-project：修复登录"
+    ]);
+  });
+});
