@@ -22,7 +22,7 @@ export default function WorkKanban({ navigateTo, onEdit, projectId, query, refre
     }
     event.dataTransfer.setData('text/plain', JSON.stringify({ workId: work.id }));
     event.dataTransfer.effectAllowed = 'move';
-    setTimeout(() => setDraggingWork({ id: work.id, status: work.status }), 0);
+    setTimeout(() => setDraggingWork(work), 0);
   };
 
   const resetDragState = () => {
@@ -33,7 +33,7 @@ export default function WorkKanban({ navigateTo, onEdit, projectId, query, refre
   const handleDragOver = (event, status) => {
     if (movingWorkId || !draggingWork || draggingWork.status === status) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = workDropOperation(draggingWork.status, status) === 'blocked' ? 'none' : 'move';
+    event.dataTransfer.dropEffect = workDropOperation(draggingWork.status, status, draggingWork) === 'blocked' ? 'none' : 'move';
     if (draggedOverStatus !== status) setDraggedOverStatus(status);
   };
 
@@ -49,7 +49,7 @@ export default function WorkKanban({ navigateTo, onEdit, projectId, query, refre
     resetDragState();
     if (!work || work.status === targetStatus || movingWorkId) return;
 
-    const operation = workDropOperation(work.status, targetStatus);
+    const operation = workDropOperation(work.status, targetStatus, work);
     if (operation === 'blocked') {
       message.warning(t('board.dropBlocked'));
       return;
@@ -147,5 +147,5 @@ function dragPayload(value) {
 
 function workColumnDropState(draggingWork, draggedOverStatus, status) {
   if (!draggingWork || draggedOverStatus !== status) return '';
-  return workDropOperation(draggingWork.status, status) === 'blocked' ? 'blocked' : 'allowed';
+  return workDropOperation(draggingWork.status, status, draggingWork) === 'blocked' ? 'blocked' : 'allowed';
 }

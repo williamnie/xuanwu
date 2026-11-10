@@ -1,3 +1,4 @@
+import { assertAutomaticWork } from "../../domain/work/manualWork.ts";
 import type { RunnerDatabase } from "../database.ts";
 import {
   pendingNewRunRequest,
@@ -251,6 +252,7 @@ function statusEventPayload(status: string, hasServiceTier: boolean, serviceTier
 
 function mustGetRunnableIssue(db: RunnerDatabase, id: number): Issue {
   const issue = mustGetIssue(db, id);
+  assertAutomaticWork(issue);
   const project = getProject(db, issue.project_id);
   if (!project) throw new ProjectNotFoundError();
   if (!project.provider_capabilities.includes("issue_execution")) {

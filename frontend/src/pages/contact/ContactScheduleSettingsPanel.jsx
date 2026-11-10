@@ -5,6 +5,7 @@ import {
 } from './contactScheduleModel.js';
 import { contactTargetKey, contactTargetLabel } from './contactTargets.js';
 import { useContactSchedule } from './useContactSchedule.js';
+import '../settings-styles/contact.css';
 
 // TD-6 / TD-5 F10：设置 · 通知与外部连接里的「联系我、作息、简报」。一个保存按钮写两份设置；
 // 本页已有通知设置的主按钮，这里统一 secondary（规范 0.3 单点强调）。

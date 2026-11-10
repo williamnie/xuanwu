@@ -1,3 +1,4 @@
+import { deliveryRangeIndexMigration } from "./121_delivery_range_index.ts";
 import { appHiddenDeliveriesMigration } from "./120_app_hidden_deliveries.ts";
 import { sessionHookReplacementsMigration } from "./119_session_hook_replacements.ts";
 import { sessionContinuationsMigration } from "./118_session_continuations.ts";
@@ -244,4 +245,5 @@ export const migrations = [
   sessionContinuationsMigration,
   sessionHookReplacementsMigration,
   appHiddenDeliveriesMigration,
+  deliveryRangeIndexMigration,
 ];

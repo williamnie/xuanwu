@@ -132,7 +132,8 @@ export function registerGlobalChatInvokesHumanAcceptanceCases(testScope: TestFix
       const { faux, open, ask } = await piFixture();
       faux.setResponses([fauxAssistantMessage("ok")]);
       await open("conv-title", { project_id: "demo", title: "New conversation" });
-      expect(await ask("conv-title", "帮我看下 **Runner Markdown** 渲染"))
+      const prompt = "目标项目：@project:demo Demo\n项目路径：/tmp/demo\n\n<runner_ui_context>\nsource: runner_ui_global_composer\npermission_mode: read_only\n</runner_ui_context>\n\n帮我看下 **Runner Markdown** 渲染";
+      expect(await ask("conv-title", prompt))
         .toMatchObject({ conversation_id: "conv-title", title: "帮我看下 Runner Markdown 渲染" });
     });
   

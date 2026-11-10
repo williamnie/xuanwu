@@ -6,22 +6,22 @@ import { personLines, TELL_HINTS } from './messagesPiModel.js';
 import '../circle/Circle.css';
 import './MessagesPi.css';
 
-// 右侧"Pi 认识的 X"：认识就在旁边（原则 3），不另开一个管记忆的地方。
+// 右侧"玄武认识的 X"：认识就在旁边（原则 3），不另开一个管记忆的地方。
 export function PiKnowsPanel({ circle }) {
   const person = circle?.person;
   const project = circle?.project;
   if (!person && !project) {
-    return <aside className="messages-pi" aria-label="Pi 认识的"><p className="messages-pi-muted">这段对话我还不太了解。在下面告诉我一句就行。</p></aside>;
+    return <aside className="messages-pi" aria-label="玄武认识的"><p className="messages-pi-muted">这段对话我还不太了解。在下面告诉我一句就行。</p></aside>;
   }
   const intro = project ? introOf(project) : null;
   return (
-    <aside className="messages-pi" aria-label="Pi 认识的">
+    <aside className="messages-pi" aria-label="玄武认识的">
       {person ? (
         <section>
-          <span className="ds-mono-label">PI 认识的 {person.name}</span>
+          <span className="ds-mono-label">玄武认识的 {person.name}</span>
           {personLines(person).map(line => <p className="messages-pi-line" key={line}>{line}</p>)}
           {person.memories.map(memory => (
-            <p className="messages-pi-line" key={memory.id}>{memory.confirmed ? memory.content : <span className="circle-guess" title="Pi 从消息里猜的">{memory.content}</span>}</p>
+            <p className="messages-pi-line" key={memory.id}>{memory.confirmed ? memory.content : <span className="circle-guess" title="玄武从消息里猜的">{memory.content}</span>}</p>
           ))}
           {!person.memories.length && !person.projects.length ? <p className="messages-pi-muted">还不了解他，只知道他找过你。</p> : null}
         </section>
@@ -37,7 +37,7 @@ export function PiKnowsPanel({ circle }) {
   );
 }
 
-// 底部"告诉 Pi"：一句话纠正，Pi 改完回一句并能撤销（原则 2）。
+// 底部"告诉玄武"：一句话纠正，Pi 改完回一句并能撤销（原则 2）。
 export function TellPi({ chatId, onApplied }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export function TellPi({ chatId, onApplied }) {
       setLast({ ...result, undone: false, error: '' });
       if (result.undo_id) await onApplied?.();
     } catch (error) {
-      setLast({ reply: '', receipt: '', undo_id: '', error: error.message || 'Pi 这次没听懂' });
+      setLast({ reply: '', receipt: '', undo_id: '', error: error.message || '玄武这次没听懂' });
     } finally {
       setBusy(false);
     }
@@ -79,9 +79,9 @@ export function TellPi({ chatId, onApplied }) {
         </p>
       ) : null}
       <label>
-        <span className="ds-mono-label">告诉 PI</span>
+        <span className="ds-mono-label">告诉玄武</span>
         <input maxLength={500} onChange={event => setText(event.target.value)} placeholder={`比如：${TELL_HINTS.join(' / ')}`} value={text} />
-        <button aria-label="告诉 Pi" className="messages-icon-btn" disabled={!text.trim() || busy} type="submit"><Send size={14} /></button>
+        <button aria-label="告诉玄武" className="messages-icon-btn" disabled={!text.trim() || busy} type="submit"><Send size={14} /></button>
       </label>
     </form>
   );

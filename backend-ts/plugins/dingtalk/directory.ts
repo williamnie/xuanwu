@@ -6,12 +6,15 @@
  * 单个人查不到不算失败；一个都查不到（多半是没授权通讯录）退出码 1。
  */
 import { directoryPerson, findString, personNodes, selfArgs, userDetailArgs, userIdArgs } from "./directoryMap.ts";
-import { dwsErrorSummary } from "./map.ts";
+import { dwsErrorSummary, groupInfoArgs, groupTitleFromInfo, settingList } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
 let keys: string[];
+let groups: string[];
 try {
-  const parsed = JSON.parse(input.split("\n")[0] ?? "{}") as { keys?: unknown };
+  const parsed = JSON.parse(input.split("\n")[0] ?? "{}") as { keys?: unknown; groups?: unknown };
+  const blocked = settingList(process.env.DWS_BLOCKED_CHATS);
+  groups = Array.isArray(parsed.groups) ? parsed.groups.filter((key): key is string => typeof key === "string" && !blocked.includes(key)).slice(0, 20) : [];
   keys = Array.isArray(parsed.keys) ? parsed.keys.filter((key): key is string => typeof key === "string" && key.trim() !== "").slice(0, 20) : [];
 } catch (caught) {
   process.stderr.write(`dingtalk directory: ${caught instanceof Error ? caught.message : String(caught)}\n`);
@@ -27,6 +30,13 @@ async function dws(args: string[]): Promise<{ ok: true; json: unknown } | { ok: 
 
 let written = 0;
 let lastError = "";
+for (const key of groups) {
+  try {
+    const entry = await dws([...groupInfoArgs(key), "--timeout", "3"]);
+    const name = entry.ok ? groupTitleFromInfo(entry.json) : "";
+    if (name) { process.stdout.write(`${JSON.stringify({ type: "group", key, name })}\n`); written++; }
+  } catch { /* 一个群不可读不影响其他群或成员。 */ }
+}
 const self = await dws(selfArgs());
 if (self.ok) {
   const person = directoryPerson(personNodes(self.json)[0] ?? self.json);

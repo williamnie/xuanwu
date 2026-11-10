@@ -1,3 +1,4 @@
+import { isManualWork } from '../workBoardModel.js';
 import { useState } from 'react';
 import { ArrowRight, FolderInput, Play, X } from 'lucide-react';
 import { workApi } from '../../api/work.js';
@@ -18,6 +19,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
   const [picking, setPicking] = useState(false);
   const [projectId, setProjectId] = useState(inbox.project_id);
   const view = engineeringView(inbox);
+  const actions = isManualWork(inbox) ? ENGINEERING_ACTIONS.filter(action => action.id !== 'start') : ENGINEERING_ACTIONS;
 
   const run = async (action, call, label) => {
     if (busy) return;
@@ -66,7 +68,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
         ) : null}
       </div>
       <div className="actions">
-        {ENGINEERING_ACTIONS.map(action => {
+        {actions.map(action => {
           const Icon = ICONS[action.id];
           return (
             <button className="btn btn-secondary" data-action={action.id} disabled={Boolean(busy)} key={action.id} onClick={() => select(action.id)} type="button">

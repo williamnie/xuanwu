@@ -5,6 +5,7 @@ import HomeProgress from './command-center/HomeProgress.jsx';
 import { AUTOMATION_DRAFT_INTENT, setNavigationIntent } from './navigationIntent.js';
 import { inboxCreateDraft, inboxTodoDraft } from './command-center/inboxItemsModel.js';
 import { closeInboxSourceAfterCreate } from './command-center/inboxCreateSource.js';
+import { attentionTaskCount } from './work/taskListModel.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
 import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
@@ -59,6 +60,7 @@ export default function Dashboard({ navigateTo }) {
         <RuntimeHealthStrip backendOnline={backendOnline} navigateTo={navigateTo} />
 
         <TaskRequestsSection
+          pendingTaskCount={backendOnline ? attentionTaskCount(counts) : null}
           navigateTo={navigateTo}
           onCreate={inbox => { setTaskSource(inbox || null); setTaskDraft(inbox ? inboxCreateDraft(inbox) : {}); }}
           onCreateCron={inbox => {

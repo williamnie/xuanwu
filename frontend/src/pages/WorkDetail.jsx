@@ -68,7 +68,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
       <section className="work-detail-panel">
         <SectionHeading eyebrow="NOW" title={t('work.sectionNow')} />
         {work.schedule ? <WorkSchedule all work={work} /> : blockReason ? <div className="work-block-reason" role="status"><AlertTriangle size={14} /> {blockReason}</div> : null}
-        <WorkStateSummary status={work.status} decision={decision} />
+        <WorkStateSummary status={work.status} decision={decision} work={work} />
         <WorkFeedback feedback={detail?.feedback} />
         {availableActions.review ? <HumanReviewCard disabled={submitting || review.submitting} onSelect={action => review.select(work, decision.request, action)} request={decision.request} /> : null}
       </section>

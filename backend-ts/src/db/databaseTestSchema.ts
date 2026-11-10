@@ -56,6 +56,9 @@ export const MIGRATIONS = words(`
   098_source_plugin_delivery 099_inbox_reply_shadow 100_inbox_autonomy_rules 101_pi_reminders 102_pi_soul 103_pi_contact_briefs
   104_pi_memory_import_candidates 105_inbox_triage_annotations 106_inbox_manual_queue 107_inbox_direct_chat_labels 108_project_profiles
   109_inbox_own_line_and_system_accounts 110_inbox_person_directory 111_pi_brief_read
+  112_app_devices 113_app_runs 114_app_push 115_external_agent_sessions 116_projection_payload_ref_index
+  117_app_push_offline_grace 118_session_continuations 119_session_hook_replacements 120_app_hidden_deliveries
+  121_delivery_range_index
 `);
 
 export const COLUMNS: Record<string, string[]> = {

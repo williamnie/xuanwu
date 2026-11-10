@@ -1,3 +1,4 @@
+import { ManualWorkQueueError } from "../../domain/work/manualWork.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getProject, ProjectNotFoundError } from "../../db/repositories/projects.ts";
@@ -176,6 +177,7 @@ export function workError(status: number, code: string, message: string): WorkHt
 }
 
 export function workErrorResponse(error: unknown): Response {
+  if (error instanceof ManualWorkQueueError) return json({ code: "manual_work", message: error.message }, { status: 409 });
   if (error instanceof WorkHttpError) {
     return json({ code: error.code, message: error.message }, { status: error.status });
   }

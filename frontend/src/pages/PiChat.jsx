@@ -1,5 +1,4 @@
 import { AlertTriangle, ArrowUpRight, BriefcaseBusiness, Code2, Copy, FolderGit2, RefreshCw, Sparkles } from 'lucide-react';
-import { PRODUCT_TERMS } from '../brand';
 import { ChatThread } from './PiChatThread.jsx';
 import TurtleLoader from '../components/TurtleLoader';
 import { copyPiDebugText, formatPiErrorDebugInfo } from './piChatDiagnostics';
@@ -69,19 +68,19 @@ function ChatHeader({ state }) {
       title={t('chat.copyConversationDebugHint')}
     >
       <div className="pi-chat-title-group">
-        <span className="font-mono">04 ASK_XUANWU · {PRODUCT_TERMS.productLatin} · Xuanwu assistant</span>
         <strong>{title}</strong>
       </div>
       <div className="pi-chat-header-actions">
         <ChatStatusSummary summary={summary} />
         <button
+          aria-label={t('chat.copyConversationDebug')}
           className="pi-chat-copy-button"
           disabled={!state.selectedConversation}
           onClick={() => copyConversationDebugInfo(null, state.selectedConversation, t('chat.debugCopied'))}
           title={t('chat.copyConversationDebug')}
           type="button"
         >
-          <Copy size={13} /> {t('chat.copyConversationDebug')}
+          <Copy size={13} />
         </button>
       </div>
     </header>
@@ -110,7 +109,7 @@ function ChatContextBar({ navigateTo, project, transcript }) {
       {project && <span className="pi-chat-capability project"><FolderGit2 size={13} /> @{project.name || project.id}</span>}
       {workLinks.length > 0 && (
         <span className="pi-chat-work-links">
-          <span><BriefcaseBusiness size={13} /> Work</span>
+          <span><BriefcaseBusiness size={13} /> {t('nav.work')}</span>
           {workLinks.map((work) => (
             <button key={work.id} onClick={() => navigateTo('tasks', work.id)} type="button">
               {work.label} <ArrowUpRight size={13} />

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { selectProjects, selectWorkSummary, useDataStore } from '../store/dataStore';
 import WorkKanban from './work/WorkKanban.jsx';
 import WorkDetail from './WorkDetail.jsx';
+import { defaultTaskScope } from './work/taskListModel.js';
 import TaskList from './work/TaskList.jsx';
 import TaskSubviewTabs from './work/TaskSubviewTabs.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
@@ -14,9 +15,8 @@ const TASK_VIEW_STORAGE_KEY = 'xuanwu-task-view';
 export default function WorkBoard({ filterProject: projectId = '', onProjectChange, onSourceChange, onScopeChange, navigateTo, onPageContextChange, selectedHandoffId = '', selectedRunId = '', selectedWorkId = '', taskScope = '', taskSource = '' }) {
   const projects = useDataStore(selectProjects);
   const workSummary = useDataStore(selectWorkSummary);
-  const [view, setView] = useState(readTaskView);
-  const [scope, setScope] = useState(taskScope || 'active');
-  useEffect(() => { setScope(taskScope || 'active'); }, [taskScope]);
+  const [view, setView] = useState(() => taskScope ? 'list' : readTaskView());
+  useEffect(() => { if (taskScope) setView('list'); }, [taskScope]);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState(null);
   const [refreshToken, setRefreshToken] = useState(0);
@@ -29,6 +29,7 @@ export default function WorkBoard({ filterProject: projectId = '', onProjectChan
 
   const changeView = (next) => {
     setView(next);
+    if (next === 'board' && taskScope) onScopeChange?.('');
     try { localStorage.setItem(TASK_VIEW_STORAGE_KEY, next); } catch { /* 仅为个人偏好，存储不可用时忽略。 */ }
   };
 
@@ -49,6 +50,7 @@ export default function WorkBoard({ filterProject: projectId = '', onProjectChan
   const counts = projectId
     ? workSummary.project_counts?.find(item => item.project_id === projectId)?.counts || {}
     : workSummary.counts || {};
+  const scope = taskScope || defaultTaskScope(counts, Boolean(taskSource || query.trim()));
 
   return (
     <section className={`work-board-page bg-grid-tech is-${view}`}>
@@ -74,7 +76,7 @@ export default function WorkBoard({ filterProject: projectId = '', onProjectChan
             navigateTo={navigateTo}
             onCreate={() => setDialog({ mode: 'create' })}
             onEdit={work => setDialog({ mode: 'edit', work })}
-            onScopeChange={value => { setScope(value); onScopeChange?.(value); }}
+            onScopeChange={onScopeChange}
             projectId={projectId}
             projects={projects}
             query={query}

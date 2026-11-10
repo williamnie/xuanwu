@@ -5,7 +5,7 @@ import { releaseStatus } from './releaseUpdateModel.js';
 
 const panel = readFileSync(new URL('./ReleaseUpdatePanel.jsx', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('./ReleaseUpdatePanel.css', import.meta.url), 'utf8');
-const sections = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
+const sections = readFileSync(new URL('./PreferencesTab.jsx', import.meta.url), 'utf8');
 
 test('general settings exposes a non-blocking safe release upgrade flow', () => {
   assert.match(sections, /<ReleaseUpdatePanel \/>/);

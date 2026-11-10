@@ -27,9 +27,9 @@ const ROW_ACTIONS = {
   ],
 };
 
-export function workRowActions(status) {
+export function workRowActions(status, work = null) {
   return (ROW_ACTIONS[status] || []).filter(action => {
-    const operation = workDropOperation(status, action.target);
+    const operation = workDropOperation(status, action.target, work);
     return operation !== 'blocked' && operation !== 'none';
   });
 }
@@ -37,7 +37,7 @@ export function workRowActions(status) {
 export async function executeWorkMove(work, targetStatus) {
   const issueId = issueIdFromWorkId(work?.id);
   if (!issueId) throw new Error('这个任务没有可写入的 Issue');
-  const operation = workDropOperation(work.status, targetStatus);
+  const operation = workDropOperation(work.status, targetStatus, work);
   if (operation === 'none') return { operation, status: work.status };
   if (operation === 'blocked') throw new Error('该状态由执行或验收流程推进，不能手动切换');
   let result;

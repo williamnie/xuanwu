@@ -1,3 +1,4 @@
+import { assertAutomaticWork } from "../../domain/work/manualWork.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getIssue, type Issue } from "./issues.ts";
 import {
@@ -108,6 +109,7 @@ export function validateIssuePatch(
   if (Object.hasOwn(patch, "status") && current.status === "in_progress" && issue.status === "todo") {
     throw new Error("运行中的 Issue 请使用 retry 操作，避免重复创建 Session");
   }
+  if (issue.status === "todo" && (current.status !== "todo" || current.title !== issue.title || current.description !== issue.description)) assertAutomaticWork(issue);
   if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error("status 不合法");
   if (issue.issue_log_mode !== "normal" && issue.issue_log_mode !== "debug") {
     throw new Error("issue_log_mode 只支持 normal 或 debug");

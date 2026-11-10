@@ -1,6 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { updatePiConversation, type PiConversation } from "../../db/repositories/pi.ts";
+import { getPiConversation, type PiConversation } from "../../db/repositories/pi.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { PiRuntimeSession } from "./piRuntime.ts";
 import { type PiTurnSessionEvent } from "./piSessionEvents.ts";
@@ -29,19 +29,34 @@ export function ensureConversationTitle(
   conversation: PiConversation,
   prompt: string
 ): PiConversation {
-  if (!shouldReplaceConversationTitle(conversation.title)) return conversation;
+  if (!isGeneratedConversationTitle(conversation)) return conversation;
   const title = deriveConversationTitle(prompt);
   if (title === "" || title === conversation.title) return conversation;
-  return updatePiConversation(db, conversation.id, { title });
+  // 标题索引不能改变旧会话的活动顺序，也不能覆盖并发改名或已轮换的转录。
+  const changed = db.sqlite.run("update pi_conversations set title=? where id=? and title=? and session_file=?",
+    [title, conversation.id, conversation.title, conversation.session_file]);
+  return changed.changes ? { ...conversation, title } : getPiConversation(db, conversation.id) ?? conversation;
 }
 
-function shouldReplaceConversationTitle(title: string): boolean {
-  const text = cleanString(title);
-  return text === "" || text === "Runner" || text === "New conversation" || /^Runner\s*·/.test(text);
+export function isGeneratedConversationTitle(conversation: Pick<PiConversation, "id" | "title" | "project_id">): boolean {
+  const text = cleanString(conversation.title);
+  if (["", "Runner", "New conversation", "新建对话"].includes(text)) return true;
+  const id = conversation.id.toLowerCase();
+  const runnerRef = /^Runner\s*·\s*(.+)$/.exec(text)?.[1];
+  if (runnerRef && (runnerRef === conversation.id || runnerRef === conversation.project_id)) return true;
+  if (id.startsWith("feishu-")) return /^(?:Feishu|Feishu\s*·\s*(?:oc_|ou_|om_|chat[-_:])\S+)$/i.test(text);
+  if (id.startsWith("telegram-")) return /^(?:Telegram|Telegram\s*·\s*-?\d+)$/i.test(text);
+  if (id.startsWith("dingtalk-")) return /^(?:DingTalk|DingTalk\s*·\s*(?:cid|od[-_])\S+)$/i.test(text);
+  return false;
 }
 
 function deriveConversationTitle(prompt: string): string {
-  const text = cleanString(prompt)
+  // IM 将一串连续输入拼成一轮，标题取第一条原话，略过供模型阅读的合并说明。
+  const first = /^The user sent \d+ messages in a row in this conversation[^\n]*\n\n\[1\/\d+\] message=[^\n]*\n([\s\S]*?)(?:\n\n\[\d+\/\d+|$)/.exec(prompt);
+  const request = cleanString(first?.[1] ?? prompt)
+    .replace(/^目标项目：@project:[^\n]+\r?\n项目路径：[^\n]*\r?\n\s*/, "")
+    .replace(/^<runner_ui_context>[\s\S]*?<\/runner_ui_context>\s*/, "");
+  const text = redactSensitiveText(request)
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]+)`/g, "$1")
     .replace(/!\[[^\]]*]\([^)]*\)/g, "")

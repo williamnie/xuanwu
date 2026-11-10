@@ -93,7 +93,8 @@ test('D4 baseline 2: Run wins over session and unresolved or standalone executio
   assert.match(loading, /catch\(detailError/);
   assert.doesNotMatch(loading, /navigateTo|location\s*=/);
   assert.match(source, /surface === 'compat-session'[\s\S]*autoSelectFirstSession=\{false\}[\s\S]*selectedSessionId=\{selectedSessionId\}/);
-  assert.match(source, /runDetail \? \([\s\S]*<RunDetail[\s\S]*run-provider-empty/);
+  assert.match(source, /fullPage=\{!activeRunId\}/);
+  assert.match(source, /runDetail\?\.id === activeRunId \? \([\s\S]*<RunDetail[\s\S]*<RunLoadError error=\{detailError\}/);
 });
 
 test('D4 baseline 3: conversation and project/source/scope filters survive round trips', () => {

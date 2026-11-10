@@ -19,7 +19,7 @@ import './TaskRequestsSection.css';
 
 // Membership, ordering and totals come exclusively from E1. Each card retains
 // its original command adapter: human review, task retry, or Attention.
-export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron, onSummaryChange }) {
+export default function TaskRequestsSection({ pendingTaskCount, navigateTo, onCreate, onCreateCron, onSummaryChange }) {
   const { t } = useI18n();
   const { state, refresh, refreshAutomatically, loadMore } = useInbox();
   const [busyId, setBusyId] = useState('');
@@ -49,6 +49,9 @@ export default function TaskRequestsSection({ navigateTo, onCreate, onCreateCron
     <header className="task-requests-header e2b-window-header">
       <div className="e2b-window-title"><h2>{t('inbox.title')}</h2></div>
       <div className="e2b-window-meta">
+        <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'attention' })} type="button">
+          {t('inbox.taskCount', { count: Number.isFinite(pendingTaskCount) ? pendingTaskCount : '—' })} <ArrowRight size={13} />
+        </button>
         <span className="e2b-meta-code font-mono">{state.total === null ? '—' : t(state.complete && !state.error ? 'inbox.total' : 'inbox.partialTotal', { count: state.total })}</span>
         <button aria-label={t('inbox.refresh')} className="task-requests-refresh" disabled={state.loading} onClick={refresh} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
       </div>

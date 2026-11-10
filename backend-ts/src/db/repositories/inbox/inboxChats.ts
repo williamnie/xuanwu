@@ -48,12 +48,32 @@ const COLUMNS = `id, source, chat_key, thread_key, chat_type, label, reply_targe
   last_error, created_at, updated_at`;
 const ACTIVITY_COLUMNS = ["state", "pending_since", "last_event_at", "last_self_at", "due_at"] as const;
 
+const UNKNOWN_GROUP_LABEL = "(label='' or label=chat_key or label='群聊 …'||substr(chat_key,-6) or label='飞书群 …'||substr(chat_key,-6))";
+
+export function unnamedGroupKeys(db: RunnerDatabase, source: string, batch: number, round: number): string[] {
+  const where = `from inbox_chats where source=? and chat_type='group' and ${UNKNOWN_GROUP_LABEL}`;
+  const count = db.sqlite.query<{ n: number }, [string]>(`select count(distinct chat_key) as n ${where}`).get(source)?.n ?? 0;
+  if (!count) return [];
+  const offset = (round % Math.ceil(count / batch)) * batch;
+  return db.sqlite.query<{ chat_key: string }, [string, number, number]>(`select distinct chat_key ${where}
+    order by chat_key limit ? offset ?`).all(source, batch, offset).map(row => row.chat_key);
+}
+
+/** 异步补全只更新当时仍未命名的已有群。不同插件实例及后到的人工/上游群名优先。 */
+export function fillInboxGroupName(db: RunnerDatabase, source: string, key: string, name: string): number[] {
+  return db.sqlite.query<{ id: number }, [string, string, string]>(`update inbox_chats set label=?
+    where source=? and chat_key=? and chat_type='group' and ${UNKNOWN_GROUP_LABEL} returning id`)
+    .all(name, source, key).map(row => row.id);
+}
+
 /** 按 (source, chat_key, thread_key) 建立或刷新会话；label / reply_target 以插件最新给的为准。 */
 export function upsertInboxChat(db: RunnerDatabase, input: InboxChatUpsert, timestamp = new Date()): InboxChatRecord {
   const source = cleanString(input.source);
   const chatKey = cleanString(input.chat_key);
   if (source === "" || chatKey === "") throw new Error("inbox chat requires source and chat_key");
   const threadKey = cleanString(input.thread_key);
+  let label = cleanString(input.label);
+  if (input.chat_type === "group" && (label === chatKey || label === `群聊 …${chatKey.slice(-6)}` || label === `飞书群 …${chatKey.slice(-6)}`)) label = "";
   const replyTarget = input.reply_target && Object.keys(input.reply_target).length > 0
     ? JSON.stringify(input.reply_target) : "";
   const now = timestamp.toISOString();
@@ -65,7 +85,7 @@ export function upsertInboxChat(db: RunnerDatabase, input: InboxChatUpsert, time
        label=case when excluded.label<>'' then excluded.label else inbox_chats.label end,
        reply_target_json=case when ?<>'' then excluded.reply_target_json else inbox_chats.reply_target_json end,
        updated_at=excluded.updated_at`,
-    [source, chatKey, threadKey, inboxChatType(input.chat_type ?? "direct"), cleanString(input.label),
+    [source, chatKey, threadKey, inboxChatType(input.chat_type ?? "direct"), label,
       replyTarget || "{}", now, now, replyTarget]
   );
   const saved = findInboxChat(db, source, chatKey, threadKey);

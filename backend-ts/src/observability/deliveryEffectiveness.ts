@@ -92,26 +92,35 @@ function* deliverySteps(db: RunnerDatabase, now: Date, query: DeliveryQuery) {
 
 // 汇总日期范围内全部终态任务：总览与分组覆盖整个范围，不返回逐任务样本。
 function* rangeSteps(db: RunnerDatabase, now: Date, query: DeliveryQuery, since: string, until: string, started: number) {
-  const candidates = db.sqlite.query<Candidate & { run_pk: string | null; run_id: string | null; started_at: string | null; ended_at: string | null },
-    [string, string, string, string]>(`select i.id,i.status,i.project_id,
-    coalesce(nullif(w.type,''),'engineering_task') as task_type,
-    r.id as run_pk,r.run_id,r.started_at,r.ended_at
-    from issues i left join works w on w.id='xw:work:issues:'||i.id
-    left join issue_runs r on r.id=(select id from issue_runs where issue_id=i.id order by attempt desc limit 1)
-    where i.status in ('done','failed','cancelled') and (?='' or i.project_id=?)
-      and (?='' or coalesce(nullif(w.type,''),'engineering_task')=?)
-    order by i.id desc`).all(query.project_id ?? '', query.project_id ?? '', query.task_type ?? '', query.task_type ?? '');
-  const facts = loadDeliveryFacts(db, candidates.filter((row) => row.run_pk !== null && endedInRange({
-    id: row.run_pk!, run_id: row.run_id ?? '', started_at: row.started_at ?? '', ended_at: row.ended_at ?? ''
-  }, since, until)).slice(0, RANGE_WORK_LIMIT).map((row) => row.id));
+  // 存量 Run 的结束时间可能带时区偏移或不同长度的小数秒。索引按原文取覆盖所有时区的日期窗口；
+  // 标准的 UTC 毫秒字符串可以在 SQL 中精确比较，其余存量格式在窗口内沿用 Date.parse。
+  const from = new Date(since), to = new Date(until);
+  const rows = db.sqlite.query<Candidate & { run_pk: string; run_id: string; started_at: string; ended_at: string }, [string, string, string, string]>(`
+    select i.id,i.status,i.project_id,coalesce(nullif(w.type,''),'engineering_task') as task_type,
+      r.id as run_pk,r.run_id,r.started_at,r.ended_at
+    from issue_runs r cross join issues i on i.id=r.issue_id
+    left join works w on w.id='xw:work:issues:'||i.id
+    where r.ended_at<>'' and r.ended_at>=date(?1, '-1 day') and r.ended_at<coalesce(date(?2, '+2 days'),'9999-12-32')
+      and (r.ended_at not glob '????-??-??T??:??:??.???Z' or r.ended_at between ?1 and ?2)
+      and not exists (select 1 from issue_runs newer where newer.issue_id=r.issue_id and newer.attempt>r.attempt)
+      and i.status in ('done','failed','cancelled') and (?3='' or i.project_id=?3)
+      and (?4='' or coalesce(nullif(w.type,''),'engineering_task')=?4)
+    order by i.id desc`).iterate(from.toJSON() ?? '', to.toJSON() ?? '', query.project_id ?? '', query.task_type ?? '');
+  const lower = from.getTime(), upper = to.getTime();
+  const candidates = [];
+  let scanned = 0, truncated = false;
+  for (const row of rows) {
+    scanned++;
+    const ended = Date.parse(row.ended_at);
+    if (!(ended >= lower && ended <= upper)) continue;
+    if (candidates.length === RANGE_WORK_LIMIT) { truncated = true; break; }
+    candidates.push(row);
+  }
+  const facts = loadDeliveryFacts(db, candidates.map((row) => row.id));
   const samples: WorkFacts[] = [];
-  let truncated = false;
-  for (const { run_pk, run_id, started_at, ended_at, ...candidate } of candidates) {
-    if (run_pk === null) continue;
-    const latest = { id: run_pk, run_id: run_id ?? '', started_at: started_at ?? '', ended_at: ended_at ?? '' };
-    if (!endedInRange(latest, since, until)) continue;
-    if (samples.length >= RANGE_WORK_LIMIT) { truncated = true; break; }
+  for (const candidate of candidates) {
     yield;
+    const latest = { id: candidate.run_pk, run_id: candidate.run_id, started_at: candidate.started_at, ended_at: candidate.ended_at };
     samples.push(workFacts(db, candidate, latest, facts.get(candidate.id)));
   }
   return {
@@ -121,7 +130,7 @@ function* rangeSteps(db: RunnerDatabase, now: Date, query: DeliveryQuery, since:
     aggregation_scope: 'range', ...summarize(samples), samples: [] as WorkFacts[],
     by_project: groups(samples, s => s.project_id), by_type: groups(samples, s => s.task_type),
     trend: groups(samples, s => s.ended_at.slice(0, 10)),
-    query_budget: { candidate_limit: null, scanned_candidates: candidates.length, time_budget_ms: null,
+    query_budget: { candidate_limit: null, scanned_candidates: scanned, time_budget_ms: null,
       elapsed_ms: Math.round(performance.now() - started), per_source_limit: FACT_LIMIT, max_json_bytes: JSON_LIMIT },
   };
 }

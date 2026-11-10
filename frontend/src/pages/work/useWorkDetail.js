@@ -118,7 +118,7 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
   const project = projects.find(item => item.id === work?.owner?.project_id) || null;
   const projectName = project?.name || work?.owner?.project_id || 'Unscoped';
   const decision = detail?.decision || null;
-  const availableActions = workAvailableActions(work?.status, decision);
+  const availableActions = workAvailableActions(work?.status, decision, work);
   const blockReason = workBlockReason(work, project);
   const feedbackPending = ['received', 'executing'].includes(detail?.feedback?.status);
   const workRunning = work?.status === 'in_progress';

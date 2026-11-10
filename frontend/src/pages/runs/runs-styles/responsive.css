@@ -1,3 +1,5 @@
+.run-provider-drilldown .run-mobile-toggle { display: none; }
+
 @media (max-width: 980px) {
   .run-summary-layout { grid-template-columns: 1fr; }
   .run-summary-aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -11,7 +13,25 @@
   .run-context-bar { grid-template-columns: 1fr; }
   .run-context-actions { justify-content: flex-start; }
   .run-control-confirm { align-items: stretch; flex-direction: column; }
-  .run-provider-drilldown > header { align-items: flex-start; flex-direction: column; gap: var(--space-1); }
+  .run-provider-drilldown > header { display: none; }
+  .run-provider-drilldown .run-mobile-toggle { display: inline-flex; }
+  .run-provider-drilldown .client-chat-area .session-runtime-header {
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+    margin-top: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+  .run-provider-drilldown .client-chat-area .session-runtime-meta { flex: 1 1 auto; }
+  .run-provider-drilldown .session-runtime-header[data-tools-open="false"] .session-runtime-meta > :not(:first-child),
+  .run-provider-drilldown .session-runtime-header[data-tools-open="false"] .session-runtime-actions,
+  .run-provider-drilldown .client-chat-composer-section[data-reply-open="false"] .session-composer { display: none; }
+  .run-provider-drilldown .client-chat-composer-section {
+    padding: var(--space-2) var(--space-3);
+  }
+  .run-provider-drilldown .client-chat-composer-section > .run-mobile-toggle {
+    align-self: flex-end;
+    margin-left: auto;
+  }
   .run-surface-notice { align-items: flex-start; flex-direction: column; gap: var(--space-0-5); }
   .run-detail-content { padding: var(--space-4) var(--space-3) var(--space-6); }
   .run-detail-section-tabs,

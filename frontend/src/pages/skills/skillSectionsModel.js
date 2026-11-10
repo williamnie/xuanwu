@@ -2,7 +2,7 @@
 // 后端字段：技能库条目的 `skill_kind = knowledge | executable`（由是否有有效 runtime manifest 推导）。
 
 export const SKILL_SECTIONS = [
-  { kind: 'knowledge', index: '01', title: '知识型', label: 'KNOWLEDGE', hint: '只是一份说明书：Pi 只能读技能目录里的文字文件，不运行脚本。' },
+  { kind: 'knowledge', index: '01', title: '知识型', label: 'KNOWLEDGE', hint: '只是一份说明书：玄武只能读技能目录里的文字文件，不运行脚本。' },
   { kind: 'executable', index: '02', title: '可执行', label: 'EXECUTABLE', hint: '带 runtime manifest，按 ADR-0058 的 handler 与 capability 门禁运行。' },
 ];
 

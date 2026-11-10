@@ -107,8 +107,7 @@ test('flat surfaces allow only the workspace grid and documented new-session gra
       if (body.includes('var(--primary-gradient)')) {
         // Spec 5.4: only the sidebar's new-session entry may use a brand gradient.
         assert.ok(
-          (file === 'pages/PiChatSidebar.css' && selector.split(', ').every(part => /\.sidebar-shortcut-item\.pi-chat-new-button(?::hover:not\(:disabled\))?$/.test(part)))
-          || (file === 'pages/runs/Runs.css' && selector.split(', ').every(part => /^(?:\[data-theme="dark"\] )?\.runs-new-session-button(?::hover)?$/.test(part))),
+          (file === 'pages/PiChatSidebar.css' && selector.split(', ').every(part => /\.sidebar-shortcut-item\.pi-chat-new-button(?::hover:not\(:disabled\))?$/.test(part))),
           `${file}: ${selector}`,
         );
       }
@@ -170,7 +169,7 @@ test('editor menus, attachments and toast own theme-neutral component surfaces',
   const composerCard = rules(styles['components/GlobalAskComposer.css'])
     .find(rule => rule.selector === '.global-ask-composer-card');
   assert.match(composerCard.body, /overflow:\s*visible/, 'the suggestion menu must extend above the composer');
-  assert.match(styles['components/GlobalAskComposer.css'], /@media \(max-width: 760px\)[\s\S]*?left:\s*12px;[\s\S]*?right:\s*12px;/);
+  assert.match(styles['components/GlobalAskComposer.css'], /@media \(max-width: 760px\)[\s\S]*?padding: var\(--space-1\) var\(--space-3\);/);
 });
 
 test('selected tabs and language controls use neutral surfaces and a thin primary underline', () => {
@@ -273,7 +272,6 @@ test('visible composers reserve solid primary emphasis for the send action', () 
   const css = styles['App.css'];
   for (const selector of [
     '.main-content:not(:has(.prompt-editor-shell.composer)):has(~ .global-ask-composer-shell.expanded) .btn-primary',
-    '.runs-page-shell:has(.prompt-editor-shell.composer) .runs-new-session-button',
     '.pi-chat-page:has(.prompt-editor-shell.composer) .sidebar-shortcut-item.pi-chat-new-button',
   ]) {
     const rule = rules(css).find(rule => rule.selector.includes(selector) && !rule.selector.includes(':hover'));

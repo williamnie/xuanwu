@@ -1,3 +1,4 @@
+import { isManualWork, MANUAL_WORK_QUEUE_MESSAGE } from "./manualWork.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
@@ -125,6 +126,7 @@ export function applyIssueWorkAction(
     const violations = idempotentEnqueue
       ? decision.violations.filter((violation) => violation !== "illegal Work transition todo -> todo")
       : decision.violations;
+    if (target === "todo" && isManualWork(before)) violations.push(MANUAL_WORK_QUEUE_MESSAGE);
     if (violations.length > 0) {
       return rejectAdapterWrite(db, issueID, before, command.audit, fingerprint, command.action, violations, { to: target });
     }

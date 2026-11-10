@@ -8,6 +8,26 @@ import type { TestFixture } from "./sessionApi.testFixture.ts";
 
 export function registerMetadataOnlyPreservesIndexedProviderCases(testScope: TestFixture) {
   const { EMPTY_ROLLOUT_ERROR, sessionsFixture, demoProject, indexCodex, sessionSummary, SessionsProvider } = testScope;
+  test("summary lists keep provider search fields, indexed activity and cursors without runtime metadata", async () => {
+    const provider = new SessionsProvider();
+    provider.listResult = { data: [{
+      ...sessionSummary("thread-1"), status: { type: "notLoaded" }, cwd: "/tmp/demo",
+      preview: "search text", name: "title", turns: ["full transcript"], pending_approvals: [{ id: "approval", params: { sensitive: true } }]
+    }], nextCursor: "older" };
+    const { api } = await sessionsFixture({ codex: provider }, db => indexCodex(db, "thread-1", "running", { data: "x".repeat(4096) }));
+    const full = await api.get("/api/sessions");
+    const summary = await api.get("/api/sessions?view=summary");
+    expect(summary).toMatchObject({ status: 200, body: { nextCursor: "older", data: [{
+      id: "codex:thread-1", name: "title", preview: "search text", cwd: "/tmp/demo",
+      status: "running", isRunning: true, pending_approvals: [{ id: "approval" }]
+    }] } });
+    expect(summary.body.data[0].pending_approvals).toEqual([{ id: "approval" }]);
+    expect(summary.body.data[0]).not.toHaveProperty("raw_ref");
+    expect(summary.body.data[0]).not.toHaveProperty("turns");
+    expect(full.body.data[0]).toHaveProperty("raw_ref");
+    expect(full.body.data[0].turns).toEqual(["full transcript"]);
+  });
+
   test("metadata-only preserves indexed provider model without loading transcript", async () => {
       const claude: ExecutorProvider = {
         id: "claude", capabilities: ["sessions"],

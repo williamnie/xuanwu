@@ -53,11 +53,10 @@ export default function NewSessionWorkspace({
     <div className="new-session-container animate-fade-in">
       <div className="new-session-center-card">
         <header className="new-session-head">
-          <span className="new-session-kicker">New Coding tool Session</span>
           <h1 className="new-session-title">
             我们应该在 <em>{selectedProject?.name || '当前工作区'}</em> 中构建什么？
           </h1>
-          <p className="new-session-subtitle">描述目标，玄武会创建 provider 会话并跟踪整个执行过程。</p>
+          <p className="new-session-subtitle">描述目标，所选编程工具会在这个项目中启动独立会话。</p>
         </header>
 
         <div className="new-session-composer-wrapper">

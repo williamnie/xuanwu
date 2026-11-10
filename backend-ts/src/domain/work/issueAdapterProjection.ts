@@ -1,3 +1,4 @@
+import { isManualWork } from "./manualWork.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { latestIssueEventsByIssueID, listIssueEvents, type IssueEvent } from "../../db/repositories/issueEvents.ts";
@@ -79,6 +80,7 @@ export function issueAsWork(
       effective_agent_profile: effectiveAgentProfile(issue, selection),
       effective_provider: selection.provider
     } : {}),
+    ...(isManualWork(issue) ? { manual_execution_only: true as const } : {}),
     goal: issue.description.trim() || issue.title,
     id: issueIDToWorkID(issue.id),
     owner: { kind: "project", project_id: issue.project_id },

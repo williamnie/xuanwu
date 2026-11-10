@@ -3,7 +3,7 @@
   "id": "dingtalk",
   "name": "钉钉",
   "kind": "cli",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "通过 dws 个人事件长连接接收单聊、@我 和指定群的消息；以用户本人身份读历史、代发、下载附件、查通讯录。",
   "requires": [
     { "bin": "dws", "check": { "executable": "dws", "args": ["version"] },

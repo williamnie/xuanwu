@@ -4,7 +4,7 @@ import { DecisionRow } from './MessagesChatDetail.jsx';
 import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
 import { outcomeText, personLines } from './messagesPiModel.js';
 
-// personal-agent-experience 5.4：结论写到做了哪一步、旁边是 Pi 认识的这个人、底部告诉 Pi。全部为构造数据。
+// personal-agent-experience 5.4：结论写到做了哪一步、旁边是 玄武认识的这个人、底部告诉玄武。全部为构造数据。
 const PERSON = {
   source: 'dingtalk', person_key: 'u1', name: '甲', tier_override: '', chats: 2, messages: 9, last_at: '',
   memories: [{ id: 'm1', content: '甲负责落地页开发', confirmed: true }, { id: 'm2', content: '甲常说"上 dev"指 app-dev', confirmed: false }],
@@ -24,13 +24,13 @@ test('conclusion lines say how far Pi got', () => {
 
 test('Pi knows panel shows the person and project beside the conversation; guesses are marked', () => {
   const html = renderToStaticMarkup(<PiKnowsPanel circle={{ person: PERSON, project: { name: 'web', fields: { summary: { value: '官网前端' } }, guessed: [] }, outcomes: [] }} />);
-  for (const text of ['PI 认识的 甲', '在 web（落地页）', '2 个会话里找过你，共 9 条消息', '甲负责落地页开发', 'circle-guess', '项目 · web', '官网前端']) expect(html).toContain(text);
+  for (const text of ['玄武认识的 甲', '在 web（落地页）', '2 个会话里找过你，共 9 条消息', '甲负责落地页开发', 'circle-guess', '项目 · web', '官网前端']) expect(html).toContain(text);
   expect(renderToStaticMarkup(<PiKnowsPanel circle={null} />)).toContain('在下面告诉我一句就行');
   expect(personLines({ chats: 0, messages: 0, projects: [] })).toEqual([]);
 });
 
 test('tell Pi box suggests one-line corrections', () => {
   const html = renderToStaticMarkup(<TellPi chatId={3} />);
-  expect(html).toContain('告诉 PI');
+  expect(html).toContain('告诉玄武');
   expect(html).toContain('不是这个项目，是 …');
 });

@@ -5,6 +5,8 @@ import { PanelLoader } from '../../components/TurtleLoader';
 import { message } from '../../store/toastStore';
 import { compileSoul, SOUL_MAX_CHARS, soulLength, soulTriageSectionStatus, soulTriageSummary } from './soulCompile.js';
 import SoulHistory from './SoulHistory.jsx';
+import '../settings-styles/soul.css';
+import '../settings-styles/more-disclosure.css';
 
 // TD-7 / TD-5：用户写的 Soul。左侧编辑原文，右侧是 Pi 实际看到的编译结果，下方是分拣只读的两节与历史版本。
 export default function SoulSettingsPanel() {
@@ -117,7 +119,7 @@ export default function SoulSettingsPanel() {
           <textarea aria-label="Soul 原文" className="form-control soul-editor" onChange={event => setDraft(event.target.value)} spellCheck={false} value={draft} />
         </label>
         <div className="soul-pane">
-          <span className="soul-pane__head"><span className="ds-mono-label">PI SEES</span><span className="soul-count">{dirty ? '草稿预览 · 保存后生效' : '当前生效'}</span></span>
+          <span className="soul-pane__head"><span className="ds-mono-label">玄武读取的内容</span><span className="soul-count">{dirty ? '草稿预览 · 保存后生效' : '当前生效'}</span></span>
           {preview.compiled
             ? <pre className="soul-preview">{preview.compiled}</pre>
             : <p className="soul-empty">编译后为空：对话、通知、简报不会注入 Soul。</p>}

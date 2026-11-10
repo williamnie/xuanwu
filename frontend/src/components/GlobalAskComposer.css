@@ -1,18 +1,26 @@
+/* 侧栏固定在视口边缘，正文和全局对话入口分别占据纵向空间。 */
+.app-container:has(> .global-ask-composer-shell) {
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.app-container:has(> .global-ask-composer-shell) > .main-content {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 .global-ask-composer-shell {
-  align-items: flex-end;
-  bottom: 16px;
+  align-self: flex-end;
   display: flex;
+  flex: none;
   justify-content: flex-end;
-  left: calc(var(--sidebar-width) + 28px);
-  pointer-events: none;
-  position: fixed;
-  right: 28px;
-  transition: none;
-  z-index: 72;
+  padding: var(--space-2) var(--page-gutter) var(--space-4);
+  width: calc(100% - var(--sidebar-width));
 }
 
 .sidebar-collapsed .global-ask-composer-shell {
-  left: 64px;
+  width: 100%;
 }
 
 /* Let page and dialog composers own the input area. Keep the global draft mounted;
@@ -29,7 +37,6 @@ body:has(> .modal-overlay .prompt-editor-shell.composer) .global-ask-composer-sh
   box-shadow: var(--shadow-lg);
   max-width: var(--composer-max-width);
   overflow: visible;
-  pointer-events: auto;
   width: 100%;
 }
 
@@ -112,7 +119,6 @@ body:has(> .modal-overlay .prompt-editor-shell.composer) .global-ask-composer-sh
   max-width: min(320px, 100%);
   min-height: calc(var(--space-8) + var(--space-4));
   padding: var(--space-1-5) var(--space-2-5);
-  pointer-events: auto;
   text-align: left;
   width: 100%;
 }
@@ -216,13 +222,9 @@ body:has(> .modal-overlay .prompt-editor-shell.composer) .global-ask-composer-sh
 
 @media (max-width: 760px) {
   .global-ask-composer-shell {
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: 12px;
-    right: 12px;
-  }
-
-  .sidebar-collapsed .global-ask-composer-shell {
-    left: 12px;
+    padding: var(--space-1) var(--space-3);
+    padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+    width: 100%;
   }
 
   .global-ask-composer-card {
@@ -253,25 +255,7 @@ body:has(> .modal-overlay .prompt-editor-shell.composer) .global-ask-composer-sh
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .global-ask-composer-shell {
-    transition: none;
-  }
-
-  .global-ask-composer-launcher:hover {
-    transform: none;
-  }
-}
-
-/* Reserve the 48px launcher + its fixed bottom offset + an 8px gap.
-   Padding the flex viewport also lifts nested settings, task and run scrollers.
-   Pages with their own composer already hide this launcher and keep their layout. */
+/* 已有页面输入框时底栏隐藏，仍沿用页面原本的底部间距。 */
 .main-content:not(:has(.prompt-editor-shell.composer)):has(~ .global-ask-composer-shell) {
-  padding-bottom: calc(var(--space-8) + var(--space-4) + var(--space-4) + var(--space-2));
-}
-
-@media (max-width: 760px) {
-  .main-content:not(:has(.prompt-editor-shell.composer)):has(~ .global-ask-composer-shell) {
-    padding-bottom: calc(var(--space-8) + var(--space-4) + max(var(--space-2), env(safe-area-inset-bottom)) + var(--space-2));
-  }
+  padding-bottom: var(--space-2);
 }

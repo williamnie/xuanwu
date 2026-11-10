@@ -6,6 +6,7 @@ import {
   DEFAULT_IMPORT_FILTERS, filterImportCandidates, IMPORT_GROUPS, IMPORT_KINDS, importEdits, importGroupCounts, importPreview,
   importProjectName, importProjectOptions, originLabel,
 } from './memoryPageModel.js';
+import '../PiMemoryPanel.css';
 
 /**
  * TD-9 第 4 节 + 朱雀 ImportMemory 的筛选方式：打开即重新扫描（只读源文件）；按"偏好与经验 / 历史任务"、项目和关键词筛，

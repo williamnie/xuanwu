@@ -236,3 +236,11 @@ function mustFindIssueRun(db: RunnerDatabase, issueID: number, id: string): Issu
   if (!run) throw new Error("issue run missing after write");
   return run;
 }
+
+export function cancelUnstartedIssueRun(db: RunnerDatabase, issueID: number, runID: string, reason: string): boolean {
+  // 准备取消是 Run 机械事实；不能将 needs_user 写入 Attempt 的终态映射。
+  return db.sqlite.query(`update issue_runs set status='cancelled', ended_at=?,
+    exit_reason=?, error='' where id=? and issue_id=?
+    and ended_at='' and provider_session_id='' and provider_turn_id='' returning id`)
+    .get(new Date().toISOString(), reason, runID, issueID) !== null;
+}

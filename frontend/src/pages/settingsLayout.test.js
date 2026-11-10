@@ -5,6 +5,8 @@ import test from 'node:test';
 
 const settingsSource = readFileSync(new URL('./Settings.jsx', import.meta.url), 'utf8');
 const chromeSource = readFileSync(new URL('./SettingsChrome.jsx', import.meta.url), 'utf8');
+const runtimeSource = readFileSync(new URL('./RuntimeStatusPanel.jsx', import.meta.url), 'utf8');
+const preferencesSource = readFileSync(new URL('./PreferencesTab.jsx', import.meta.url), 'utf8');
 const sectionsSource = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
 const settingsNavigationSource = readFileSync(new URL('./settingsNavigation.js', import.meta.url), 'utf8');
 const modulesSource = readFileSync(new URL('./assistantModules.js', import.meta.url), 'utf8');
@@ -54,7 +56,7 @@ test('Settings renders seven sections and keeps internal panels inside Advanced'
 
 test('Settings Projects owns the complete project list and editor flow; preferences hold language, theme and updates', () => {
   assert.match(chromeSource, /title = 'Settings'/);
-  assert.match(chromeSource, /settings-eyebrow">SETTINGS/);
+  assert.doesNotMatch(chromeSource, /SYS: PREFERENCES/);
   assert.match(sectionsSource, /activeTab === 'general' && <Projects \/>/);
   // 远程节点与项目同属“项目”分区：项目落在哪台机器上在这里管理。
   assert.match(sectionsSource, /activeTab === 'general' && <RemoteNodesPanel \/>/);
@@ -67,12 +69,11 @@ test('Settings Projects owns the complete project list and editor flow; preferen
   assert.match(projectsSource, /handleDelete/);
   assert.match(projectsSource, /<ProjectSettingsEditor/);
   assert.match(projectSettingsEditorSource, /projectsApi\.updateProject\(projectID, payload\)/);
-  const preferences = sectionsSource.slice(sectionsSource.indexOf('function PreferencesTab'), sectionsSource.indexOf('function LanguageCard'));
-  assert.match(preferences, /<LanguageCard \/>/);
-  assert.match(preferences, /<ThemeCard theme=\{theme\} toggleTheme=\{toggleTheme\} \/>/);
-  assert.match(preferences, /<ReleaseUpdatePanel \/>/);
-  assert.match(sectionsSource, /settings-version-inline/);
-  assert.match(sectionsSource, /APP_VERSION/);
+  assert.match(preferencesSource, /<LanguageCard \/>/);
+  assert.match(preferencesSource, /<ThemeCard theme=\{theme\} toggleTheme=\{toggleTheme\} \/>/);
+  assert.match(preferencesSource, /<ReleaseUpdatePanel \/>/);
+  assert.match(preferencesSource, /settings-version-inline/);
+  assert.match(preferencesSource, /APP_VERSION/);
   assert.match(stylesSource, /\.settings-language-bar \{[\s\S]*?min-height: 44px;/);
   assert.match(stylesSource, /\.settings-page \.glass-card \{\s*border-radius: var\(--radius-xs\);/);
   assert.doesNotMatch(sidebarSource, /sidebar-language-row|APP_VERSION|sidebar-version/);
@@ -144,14 +145,14 @@ test('AI connections keep coding tools and the assistant on one page; MCP moves 
 });
 
 test('Advanced maintenance shows one health line and leaves process detail to the diagnostics bundle', () => {
-  assert.match(settingsSource, /function RuntimeHealthLine/);
-  assert.match(settingsSource, /status\.health\?\.reasons/);
-  assert.match(settingsSource, /复制诊断摘要/);
-  assert.match(settingsSource, /下载诊断包/);
-  assert.match(settingsSource, /systemApi\.getRuntimeDoctor\(\)/);
-  assert.match(settingsSource, /<SecurityWarnings/);
-  assert.match(settingsSource, /<RuntimeLogsPanel/);
-  assert.doesNotMatch(settingsSource, /process_group_memory|Top PID by macOS ps RSS|rss_p95_bytes/);
+  assert.match(runtimeSource, /function RuntimeHealthLine/);
+  assert.match(runtimeSource, /status\.health\?\.reasons/);
+  assert.match(runtimeSource, /复制诊断摘要/);
+  assert.match(runtimeSource, /下载诊断包/);
+  assert.match(runtimeSource, /systemApi\.getRuntimeDoctor\(\)/);
+  assert.match(runtimeSource, /<SecurityWarnings/);
+  assert.match(runtimeSource, /<RuntimeLogsPanel/);
+  assert.doesNotMatch(runtimeSource, /process_group_memory|Top PID by macOS ps RSS|rss_p95_bytes/);
   assert.match(runtimeDiagnosticsSource, /doctor/);
 });
 
@@ -212,12 +213,12 @@ test('Settings restart action lives in Advanced maintenance', () => {
 });
 
 test('Advanced Diagnostics exports one redacted diagnostics bundle from existing system APIs', () => {
-  assert.match(settingsSource, /downloadDiagnostics/);
-  assert.match(settingsSource, /systemApi\.getRuntimeDoctor\(\)/);
-  assert.match(settingsSource, /systemApi\.getRuntimeLogs\(120\)/);
-  assert.match(settingsSource, /connectorsApi\.getPiConnectorDiagnostics\(\)/);
-  assert.match(settingsSource, /下载诊断包/);
+  assert.match(runtimeSource, /downloadDiagnostics/);
+  assert.match(runtimeSource, /systemApi\.getRuntimeDoctor\(\)/);
+  assert.match(runtimeSource, /systemApi\.getRuntimeLogs\(120\)/);
+  assert.match(runtimeSource, /connectorsApi\.getPiConnectorDiagnostics\(\)/);
+  assert.match(runtimeSource, /下载诊断包/);
   assert.match(runtimeDiagnosticsSource, /xuanwu\.runtime-diagnostics\.v1/);
   assert.match(runtimeDiagnosticsSource, /redactDiagnosticValue/);
-  assert.doesNotMatch(settingsSource, /window\.confirm|window\.alert/);
+  assert.doesNotMatch(runtimeSource, /window\.confirm|window\.alert/);
 });

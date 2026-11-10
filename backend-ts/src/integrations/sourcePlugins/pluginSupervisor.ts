@@ -246,8 +246,8 @@ export class PluginSupervisor {
     return this.oneShot("media", (spec) => runMedia(this.options.host, spec, ref, outDir));
   }
 
-  directory(keys: string[]): Promise<DirectoryResult> {
-    return this.oneShot("directory", (spec) => runDirectory(this.options.host, spec, keys));
+  directory(keys: string[], groups?: string[]): Promise<DirectoryResult> {
+    return this.oneShot("directory", (spec) => runDirectory(this.options.host, spec, keys, groups));
   }
 
   private oneShot<T>(kind: "media" | "directory", run: (spec: ActionCommand) => Promise<T | { ok: false; error: string }>): Promise<T | { ok: false; error: string }> {

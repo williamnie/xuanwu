@@ -114,9 +114,28 @@ export function usePiChatFields(onConversationChange) {
     setSelectedConversationId, setRunningConversationId, setSending, setStopping, setTranscript, transcript };
 }
 
+// 初载、SSE 和窗口恢复共用一个读取入口。短时间的 focus/visibility 事件不覆盖刚收到的 SSE 增量。
+export function usePiConversationList(setConversations) {
+  const pending = useRef(null);
+  const lastReadAt = useRef(-Infinity);
+  return useCallback(async ({ ifStale = false, afterChange = false } = {}) => {
+    // 重连或回合结束时，已有请求可能是在变更之前发出的。
+    if (afterChange && pending.current) await pending.current.catch(() => {});
+    if (pending.current) return pending.current;
+    if (ifStale && performance.now() - lastReadAt.current < 3_000) return null;
+    pending.current = assistantApi.getPiConversations().then(list => {
+      const sorted = sortPiConversationsByActivity(list);
+      lastReadAt.current = performance.now();
+      setConversations(sorted);
+      return sorted;
+    }).finally(() => { pending.current = null; });
+    return pending.current;
+  }, [setConversations]);
+}
+
 export function usePiChatLoader(setters) {
   const {
-    setConversations,
+    readConversations,
     setError,
     setLoading,
     setProjects,
@@ -125,10 +144,9 @@ export function usePiChatLoader(setters) {
   return useCallback((options = {}) => {
     const background = Boolean(options.background);
     if (!background) setLoading(true);
-    return Promise.all([assistantApi.getPiSupervisor(), assistantApi.getPiConversations(), projectsApi.getProjects()])
-      .then(([supervisor, conversationList, projectList]) => {
+    return Promise.all([assistantApi.getPiSupervisor(), projectsApi.getProjects(), readConversations({ afterChange: background })])
+      .then(([supervisor, projectList]) => {
         setSupervisor(supervisor || null);
-        setConversations(sortPiConversationsByActivity(conversationList));
         setProjects(projectList || []);
         setError('');
       })
@@ -137,7 +155,7 @@ export function usePiChatLoader(setters) {
         if (!background) setLoading(false);
       });
   }, [
-    setConversations,
+    readConversations,
     setError,
     setLoading,
     setProjects,

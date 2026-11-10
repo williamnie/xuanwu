@@ -1,3 +1,4 @@
+import { isManualWork } from '../workBoardModel.js';
 import { projectOptionLabel } from '../../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
 import '../WorkBoard.css';
@@ -29,6 +30,7 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
     () => projects.find(project => project.id === draft.project_id) || null,
     [draft.project_id, projects],
   );
+  const manual = isManualWork(draft);
   const nodeId = selectedProject?.node_id || '';
   const fileReferences = useWorkFileReferences(selectedProject);
   const catalogKey = workCatalogKey(draft.project_id, nodeId);
@@ -92,14 +94,14 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
           goal: draft.goal.trim(),
           ...referencePayload,
           project_id: draft.project_id,
-          status: draft.status,
+          status: manual ? 'triage' : draft.status,
           ...(title ? { title } : {}),
           type: 'engineering_task',
         });
       message.success(t(editing ? 'editor.updated' : 'editor.created'));
       if (!editing) {
         rememberLastProject(draft.project_id);
-        const blocked = workBlockReason({ status: draft.status }, selectedProject);
+        const blocked = !manual && workBlockReason({ status: draft.status }, selectedProject);
         if (blocked) message.warning(blocked);
       }
       onSaved(response?.work || null);
@@ -154,7 +156,7 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
             {fileReferences.error ? <div className="work-dialog-error" role="alert">{fileReferences.error}</div> : null}
           </div>
           {editing ? <TitleField onChange={value => setField('title', value)} value={draft.title} /> : null}
-          {!editing ? (
+          {!editing && !manual ? (
             <label className="work-dialog-check">
               <input checked={draft.status === 'todo'} onChange={event => setField('status', event.target.checked ? 'todo' : 'triage')} type="checkbox" />
               <span>

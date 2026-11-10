@@ -7,7 +7,9 @@ import {
   type EventSummaryProjection,
   type EventSummaryProjectionFilter
 } from "./eventSummaryProjection.ts";
-import { projectSourceIssueEvent } from "../../events/eventSummaryProjector.ts";
+import { eventSummaryText, projectSourceIssueEvent } from "../../events/eventSummaryProjector.ts";
+import type { EventSummaryListRow } from "./eventSummaryProjectionModel.ts";
+import { listLegacyEventSummaryItems } from "./eventSummaryProjectionQueries.ts";
 import { compactWatermark, decodePayload } from "./compactEventSummaryProjectionDictionary.ts";
 import { getEventSummaryProjectionSwitch, assertProjectionParity } from "./compactEventSummaryProjectionSwitch.ts";
 import { type CompactRow, type EventSummaryProjectionSwitch } from "./compactEventSummaryProjectionModel.ts";
@@ -89,6 +91,30 @@ export function eventSummaryTypeCountsForRead(
     throw new Error("event summary projection parity conflict: event type counts differ");
   }
   return state.read_version === "v2" ? compact! : legacy!;
+}
+
+export function listEventSummaryItemsForRead(
+  db: RunnerDatabase, filter: EventSummaryProjectionFilter, now = new Date()
+): EventSummaryListRow[] {
+  const state = getEventSummaryProjectionSwitch(db);
+  // 双读观察期仍校验完整投影。
+  if (observationActive(state, now)) return listEventSummaryProjectionForRead(db, filter, now);
+  if (state.read_version === "v1") return listLegacyEventSummaryItems(db, filter);
+  const query = compactListQuery(filter);
+  const summaries = new Map<string, string>();
+  const rows = db.sqlite.query<CompactRow, Array<number | string>>(query.sql).all(...query.args).map((row) => {
+    const key = `${row.event_type}:${row.payload_ref}`;
+    let summary = summaries.get(key);
+    if (summary === undefined) {
+      summary = eventSummaryText(row.event_type, decodePayload(row.summary_payload, row.payload_codec));
+      summaries.set(key, summary);
+    }
+    return {
+      source_event_id: row.source_event_id, event_created_at: row.created_at, event_type: row.event_type,
+      project_id: row.project_id, issue_id: row.issue_id, run_id: row.run_id, summary
+    };
+  });
+  return query.reverseResult ? rows.reverse() : rows;
 }
 
 function compactListQuery(filter: EventSummaryProjectionFilter) {

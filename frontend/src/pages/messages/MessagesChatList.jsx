@@ -9,7 +9,6 @@ export function MessagesChatList({ chats, counts = {}, filters, loading, onFilte
     <div className="messages-list">
       <header className="messages-list-header">
         <div className="messages-list-title">
-          <span className="ds-mono-label">05 MESSAGES</span>
           <h2>消息</h2>
         </div>
         <button aria-label="刷新会话" className="messages-icon-btn" disabled={loading} onClick={onRefresh} title="刷新会话" type="button">
@@ -17,7 +16,7 @@ export function MessagesChatList({ chats, counts = {}, filters, loading, onFilte
         </button>
       </header>
       <MessagesViews counts={counts} filters={filters} onChange={onFiltersChange} />
-      {filters?.view === 'system' && chats.length ? <p className="messages-list-note">钉钉电话、AI听记助手这类系统号默认不看。不是系统号？点进去把"Pi 对这个会话"改成"帮你盯着"。</p> : null}
+      {filters?.view === 'system' && chats.length ? <p className="messages-list-note">钉钉电话、AI听记助手这类系统号默认不看。不是系统号？点进去把"玄武对这个会话"改成"帮你盯着"。</p> : null}
       {chats.length === 0 ? (
         <p className="messages-list-empty">{totalCount === 0 ? '还没有会话' : filters?.view === 'needs' ? '没有要你处理的会话' : '这里还没有会话'}</p>
       ) : (

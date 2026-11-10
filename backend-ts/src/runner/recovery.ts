@@ -1,7 +1,10 @@
+import { isManualWork } from "../domain/work/manualWork.ts";
+import { cancelUnstartedIssueRun } from "../db/repositories/issueRuns.ts";
+import { updateIssue } from "../db/repositories/issueUpdate.ts";
 import { getAgentSession } from "../db/repositories/agentSessions.ts";
 import { requeueUnstartedIssueClaim } from "../db/repositories/issueActions.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
-import { listIssues, type Issue } from "../db/repositories/issues.ts";
+import { getIssue, listIssueRuns, listIssues, type Issue } from "../db/repositories/issues.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { isProviderId, type ExecutorProviderId, type SessionRef } from "../providers/types.ts";
 import { requestIssuePiAcceptance } from "./piAcceptanceRequest.ts";
@@ -52,6 +55,17 @@ async function reconcileIssueOnStartup(
   if (hasActiveRemoteRun(db, run.id)) return "signaled";
   if (canRequeueUnstartedClaim(db, issue)) {
     if (restoreUnstartedWorkspaceWait(db, issue.id)) return "signaled";
+    if (isManualWork(issue)) {
+      // 旧版本可能把人工任务保留在尚未启动的 claim。释放工作区，让同项目的普通任务继续。
+      const released = db.transaction(() => {
+        const current = getIssue(db, issue.id);
+        if (current?.status !== "in_progress" || listIssueRuns(db, issue.id).at(-1)?.id !== run.id
+          || !cancelUnstartedIssueRun(db, issue.id, run.id, "manual_work_requires_operator")) return false;
+        updateIssue(db, issue.id, { status: "triage", codex_thread_id: "", codex_turn_id: "", auto_retry_next_at: "", auto_retry_reason: "" });
+        return true;
+      }).immediate();
+      return released ? "reconciled" : "signaled";
+    }
     requeueUnstartedIssueClaim(db, issue.id);
     recordIssueEvent(db, issue.id, "issue.recovery_requeued.v1", {
       issue_run_id: run.id,

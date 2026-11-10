@@ -57,13 +57,13 @@ test('detail shows header controls, facts, timeline with conclusion row, and a s
   // 档位是人话；会话不再绑定项目（personal-agent-experience 10.3）。
   expect(html).not.toContain('不绑定项目');
   expect(html).not.toContain('PROJECT');
-  for (const text of ['ALPHA', '单聊', '只当背景', '跟随默认（只当背景）', 'Pi 对这个会话', '判断别处的事时会参考', 'MESSAGES', '2+', 'PENDING',
-    'LAST TRIAGE', 'TRIAGING', '加载更早的消息', '周五能交吗', 'XUANWU SENT', 'REPLY DRAFT', '确认交付时间', '去处理草稿', '立即分拣']) {
+  for (const text of ['ALPHA', '单聊', '只当背景', '跟随默认（只当背景）', '玄武对这个会话', '判断别处的事时会参考', '消息数', '2+', '待分拣',
+    '上次分拣', '分拣中', '加载更早的消息', '周五能交吗', '玄武已发送', '回复草稿', '确认交付时间', '去处理草稿', '立即分拣']) {
     expect(html).toContain(text);
   }
   // 时间线顺序：消息 1 → 它的结论行 → 消息 2
-  expect(html.indexOf('周五能交吗', html.indexOf('role="log"'))).toBeLessThan(html.indexOf('REPLY DRAFT'));
-  expect(html.indexOf('REPLY DRAFT')).toBeLessThan(html.indexOf('>可以<'));
+  expect(html.indexOf('周五能交吗', html.indexOf('role="log"'))).toBeLessThan(html.indexOf('回复草稿'));
+  expect(html.indexOf('回复草稿')).toBeLessThan(html.indexOf('>可以<'));
   // 本页不放主色实底按钮（spec 0.3）
   expect(html).not.toContain('btn-primary');
   expect(html).toContain('btn btn-secondary');
@@ -99,7 +99,7 @@ test('chat list: needs-you / all / system tabs, active item indicator, real-item
     <MessagesChatList chats={[{ ...CHAT, open_items: 1 }]} counts={{ needs: 1, all: 1, system: 2 }} filters={DEFAULT_FILTERS} onFiltersChange={noop} onRefresh={noop} onSelect={noop}
       selectedId={7} totalCount={1} />,
   );
-  for (const text of ['05 MESSAGES', '需要你', '全部', '系统通知', 'ALPHA', 'aria-current="true"', '1 件', '甲：周五能交吗']) {
+  for (const text of ['需要你', '全部', '系统通知', 'ALPHA', 'aria-current="true"', '1 件', '甲：周五能交吗']) {
     expect(html).toContain(text);
   }
   // 未分拣的消息数不再当角标（"52 待处理"）。
@@ -158,4 +158,14 @@ test('message attachments show names: images load on click, files download', () 
   ] }} people={DETAIL.people} />);
   for (const text of ['图片 1', '点开加载', '排期.xlsx', '下载']) expect(html).toContain(text);
   expect(html).not.toContain('<img');
+});
+
+test('message bodies render headings and GFM safely without fetching external images', () => {
+  const html = renderToStaticMarkup(<MessageRow message={{ ...DETAIL.messages[0], content: '# Handoff\n\n**状态** [链接](https://example.org) [unsafe](javascript:alert) ![图](https://example.org/a.png) <script>bad()</script>' }} people={[]} />);
+  expect(html).toContain('<h1>Handoff</h1>');
+  expect(html).toContain('<strong>状态</strong>');
+  expect(html).toContain('href="https://example.org"');
+  expect(html).not.toContain('javascript:');
+  expect(html).not.toContain('<img');
+  expect(html).not.toContain('<script>');
 });

@@ -11,3 +11,25 @@ export function scopeCount(scope, counts) {
   const values = scope.statuses.map(status => counts[status]);
   return values.every(value => typeof value === 'number') ? values.reduce((sum, value) => sum + value, 0) : '';
 }
+
+export function attentionTaskCount(counts) {
+  return scopeCount(TASK_SCOPES[1], counts);
+}
+
+export function defaultTaskScope(counts, filtered = false) {
+  if (filtered) return 'all';
+  if (scopeCount(TASK_SCOPES[0], counts) > 0) return 'active';
+  if (attentionTaskCount(counts) > 0) return 'attention';
+  return counts.total > 0 ? 'all' : 'active';
+}
+
+// 规划模板以 Markdown 标题起头，列表摘要取第一条正文。
+export function workGoalSummary(goal) {
+  for (const line of String(goal || '').split(/\r?\n/)) {
+    const text = line.trim();
+    if (!text || /^(?:#{1,6}(?:\s|$)|`{3,}|~{3,}|[-*_]{3,}$)/.test(text)) continue;
+    return text.replace(/^(?:>\s*|(?:[-*+]\s+|\d+[.)]\s+)(?:\[[ xX]\]\s*)?)/, '')
+      .replace(/!?\[([^\]]*)\]\([^)]+\)/g, '$1').replace(/(\*\*|__|`)(.+?)\1/g, '$2');
+  }
+  return '';
+}

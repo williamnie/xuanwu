@@ -1,10 +1,10 @@
-import { request } from './base.js';
+import { request, sharedRead } from './base.js';
 
 // 上手（docs/design/personal-agent-experience.md 第 4 节）。
 const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.stringify(body) });
 
 export const onboardingApi = {
-  get: () => request('/api/pi/onboarding'),
+  get: options => sharedRead('/api/pi/onboarding', 5_000, options),
   setStep: (step, status) => post(`/api/pi/onboarding/steps/${encodeURIComponent(step)}`, { status }),
   dismiss: (dismissed = true) => post('/api/pi/onboarding/dismiss', { dismissed }),
   scan: () => post('/api/pi/onboarding/know/scan'),

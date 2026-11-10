@@ -70,5 +70,5 @@ export default function ProjectIntro({ busy, onConfirmAll, onEdit, onRedraft, on
 }
 
 function Guess({ children, on }) {
-  return on ? <span className="circle-guess" title="Pi 猜的，还没经你确认">{children}</span> : children;
+  return on ? <span className="circle-guess" title="玄武猜的，还没经你确认">{children}</span> : children;
 }

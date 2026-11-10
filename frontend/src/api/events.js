@@ -118,8 +118,8 @@ export function eventSummaryParams({ afterId, beforeId, excludeTypes, limit, pro
 export const eventsApi = {
   getEventSummaries: ({ afterId = '', beforeId = '', excludeTypes = [], limit = 0, projectId = '', types = [] } = {}) => {
     const params = eventSummaryParams({ afterId, beforeId, excludeTypes, limit, projectId, types });
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return request(`/api/event-summaries${query}`);
+    params.set('view', 'summary');
+    return request(`/api/event-summaries?${params}`);
   },
 
   subscribeToEvents,

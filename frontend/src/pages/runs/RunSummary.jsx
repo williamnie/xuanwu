@@ -1,3 +1,4 @@
+import { displayAgentText } from '../../utils/agentOutcome.js';
 import { RunAdvanced } from './RunEventPanels.jsx';
 import { Metric, EmptyState } from './RunDetailPrimitives.jsx';
 import { durationText, formatTime } from './runDetailFormat.js';
@@ -25,7 +26,7 @@ export default function RunSummary({ attempt, issueId, run }) {
         <div className="run-summary-metrics">
           <Metric label="状态" value={runStatusLabel(run.status)} />
           <Metric label="当前阶段" value={runPhaseLabel(progress.provider_phase || progress.phase)} />
-          <Metric label="最新进展" value={progress.latest?.summary || run.terminal?.reason || '暂无进展记录'} />
+          <Metric label="最新进展" value={displayAgentText(progress.latest?.summary || run.terminal?.reason) || '暂无进展记录'} />
           <Metric label="耗时" value={durationText(run.started_at, run.ended_at)} />
           <Metric label="总 token" value={runCost.total} detail={runCost.completenessLabel} />
           <Metric label="金额" value={runCost.money} />
@@ -40,7 +41,7 @@ export default function RunSummary({ attempt, issueId, run }) {
               <span className="run-timeline-marker" />
               <div>
                 <div><strong>{runPhaseLabel(item.phase)}</strong><time>{formatTime(item.occurred_at)}</time></div>
-                {item.summary ? <p>{item.summary}</p> : null}
+                {item.summary ? <p>{displayAgentText(item.summary)}</p> : null}
               </div>
             </article>
           )) : phaseSummary.length ? phaseSummary.map(item => (

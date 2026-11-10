@@ -26,25 +26,35 @@ if (selfId === "") process.stderr.write("dingtalk: DWS_SELF_ID 未设置，本�
 const selfIds = selfId === "" ? [] : [selfId];
 const peers = new PeerBook();
 
-// 事件里常常不带群名：每个群第一次出现时用 dws 查一次，查到后后续消息用真名（personal-agent-experience 10.3）。
-// 查询不阻塞事件输出；失败的群不再重试，免得每条消息都起一次 dws。
-const groupTitles = new Map<string, string>();
-function lookupGroupTitle(conversationId: string): void {
-  if (groupTitles.has(conversationId)) return;
-  groupTitles.set(conversationId, "");
-  let args: string[];
-  try { args = groupInfoArgs(conversationId); } catch { return; }
-  void (async () => {
+// 多个订阅可能同时收到同一群的第一条消息，共享查询结果，失败后留出重试间隔。
+const groupTitles = new Map<string, { title: string; expires: number }>();
+let groupLookups = 0;
+function groupLabel(key: string): string {
+  const cached = groupTitles.get(key);
+  if (cached && cached.expires > Date.now()) return cached.title;
+  if (groupLookups >= 4) return cached?.title || "";
+  groupLookups++;
+  const entry = { title: cached?.title || "", expires: Infinity };
+  groupTitles.set(key, entry);
+  void readGroupTitle(key).then(title => {
+    groupLookups--;
+    if (groupTitles.get(key) !== entry) return;
+    entry.title = title || entry.title;
+    entry.expires = Date.now() + (title ? 6 * 3_600_000 : 300_000);
+    if (title) process.stdout.write(`${JSON.stringify({ type: "chat_label", key, name: title })}\n`);
+  });
+  return entry.title;
+}
+
+async function readGroupTitle(key: string): Promise<string> {
+  try {
+    const proc = Bun.spawn(["dws", ...groupInfoArgs(key)], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const timer = setTimeout(() => proc.kill(), 5_000);
     try {
-      const proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-      const timer = setTimeout(() => proc.kill(), 15_000);
       const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      clearTimeout(timer);
-      if (code === 0) groupTitles.set(conversationId, groupTitleFromInfo(JSON.parse(stdout)));
-    } catch {
-      // 查不到就继续用占位名
-    }
-  })();
+      return code === 0 ? groupTitleFromInfo(JSON.parse(stdout)) : "";
+    } finally { clearTimeout(timer); }
+  } catch { return ""; }
 }
 
 let shuttingDown = false;
@@ -65,10 +75,9 @@ function handleLine(line: string, subscription: Subscription): void {
   const result = mapEvent(parsed as Record<string, unknown>, subscription, selfIds, peers);
   if (result.kind === "event") {
     const chat = result.line.chat;
-    if (chat.type === "group" && chat.label.startsWith(GROUP_FALLBACK_PREFIX)) {
-      const title = groupTitles.get(chat.key);
-      if (title) chat.label = title;
-      else lookupGroupTitle(chat.key);
+    if (chat.type === "group") {
+      if (chat.label.startsWith(GROUP_FALLBACK_PREFIX)) chat.label = groupLabel(chat.key);
+      else if (chat.label) groupTitles.set(chat.key, { title: chat.label, expires: Date.now() + 6 * 3_600_000 });
     }
     process.stdout.write(`${JSON.stringify(result.line)}\n`);
   }

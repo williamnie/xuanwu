@@ -154,6 +154,14 @@ export function registerBuildsABoundedSlowListCases(testScope: TestFixture) {
       ));
       const body = await response.json() as Record<string, any>;
       const invalidPage = await router.handle(new Request(`${BASE_URL}/api/runs?page_size=101`));
+      const list = await (await router.handle(new Request(
+        `${BASE_URL}/api/runs?project_id=demo&provider=codex&status=succeeded&sort=created_at&order=asc&page=3&page_size=50&view=summary`
+      ))).json() as Record<string, any>;
+      expect(list).toEqual({
+        ...body, items: body.items.map(({ id, work_id, work_title, project_id, sequence, started_at, ended_at, provider, status, attempt_count }: Record<string, unknown>) => ({
+          id, work_id, work_title, project_id, sequence, started_at, ended_at, provider, status, attempt_count
+        }))
+      });
       const missingProject = await router.handle(new Request(`${BASE_URL}/api/runs?project_id=missing`));
       const runID = String(body.items[0]?.id);
       const workID = String(body.items[0]?.work_id);

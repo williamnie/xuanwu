@@ -1,4 +1,4 @@
-import { getAgentSession, listAgentSessions, type AgentSession } from "../../db/repositories/agentSessions.ts";
+import { getAgentSession, listAgentSessions, listAgentSessionSummaries, type AgentSession } from "../../db/repositories/agentSessions.ts";
 import { getProject, ProjectNotFoundError, type Project } from "../../db/repositories/projects.ts";
 import { isExecutorProviderId, type ExecutorProvider } from "../../providers/types.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
@@ -19,7 +19,10 @@ export async function listSessions(context: SessionApiContext, request: Request)
   };
   const project = filter.projectId ? projectForSession(context, filter.projectId) : null;
   const limit = sessionLimit(params.get("limit"));
-  const indexed = listAgentSessions(context.database, { ...filter, limit }).map(publicAgentSession);
+  const summary = params.get("view") === "summary";
+  const indexed = summary
+    ? listAgentSessionSummaries(context.database, { ...filter, limit })
+    : listAgentSessions(context.database, { ...filter, limit }).map(publicAgentSession);
   if (filter.role || (filter.provider && !isExecutorProviderId(filter.provider))) {
     return { data: indexed, nextCursor: "" };
   }
@@ -41,7 +44,8 @@ export async function listSessions(context: SessionApiContext, request: Request)
       for (const raw of result.data) validateDeclaredSessionView(provider, raw, false);
       if (provider.id === "codex") reconcileCodexSessionIndexes(context.database, result.data);
       for (const raw of result.data) {
-        const item = qualifiedProviderSession(provider.id, raw);
+        const qualified = qualifiedProviderSession(provider.id, raw);
+        const item = summary ? providerListItem(qualified) : qualified;
         const key = String(item.id);
         const existing = merged.get(key);
         const preserveIndexedActivity = provider.id === "codex"
@@ -67,6 +71,19 @@ export async function listSessions(context: SessionApiContext, request: Request)
     .slice(0, limit);
   const nextCursor = providers.length === 1 ? providerNextCursors[0] ?? "" : "";
   return { data, nextCursor, ...(providerErrors.length > 0 ? { provider_errors: providerErrors } : {}) };
+}
+
+// 侧栏使用标题、预览、分组、筛选与活动状态。扩展元数据和审批正文由详情接口提供。
+function providerListItem(session: Record<string, unknown>): Record<string, unknown> {
+  const item: Record<string, unknown> = {};
+  for (const key of ["id", "provider", "provider_session_id", "project_id", "name", "preview", "cwd",
+    "createdAt", "updatedAt", "status", "isRunning"]) {
+    if (session[key] !== undefined) item[key] = session[key];
+  }
+  if (Array.isArray(session.pending_approvals)) {
+    item.pending_approvals = session.pending_approvals.map((approval) => ({ id: approval?.id }));
+  }
+  return item;
 }
 
 /** 会话所属项目在远程节点上时，经该节点的 provider 访问会话。 */

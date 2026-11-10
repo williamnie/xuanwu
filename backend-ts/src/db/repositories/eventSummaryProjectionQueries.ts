@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../database.ts";
 import {
   type EventSummaryProjectionFilter,
   type EventSummaryProjection,
+  type EventSummaryListRow,
   type EventSummaryProjectionRow,
   mapProjectionRow,
   type EventProjectionWatermark,
@@ -19,10 +20,18 @@ export function listEventSummaryProjection(
   db: RunnerDatabase,
   filter: EventSummaryProjectionFilter = {}
 ): EventSummaryProjection[] {
-  const query = projectionListQuery(filter);
+  const query = projectionListQuery(filter, `source, source_event_id, issue_id, project_id, run_id, event_type, raw_method,
+    policy_id, retention_tier, summary, summary_payload, source_payload_bytes,
+    source_sha256, summary_sha256, event_created_at, projected_at`);
   const rows = db.sqlite.query<EventSummaryProjectionRow, Array<number | string>>(query.sql)
     .all(...query.args)
     .map(mapProjectionRow);
+  return query.reverseResult ? rows.reverse() : rows;
+}
+
+export function listLegacyEventSummaryItems(db: RunnerDatabase, filter: EventSummaryProjectionFilter): EventSummaryListRow[] {
+  const query = projectionListQuery(filter, "source_event_id, issue_id, project_id, run_id, event_type, summary, event_created_at");
+  const rows = db.sqlite.query<EventSummaryListRow, Array<number | string>>(query.sql).all(...query.args);
   return query.reverseResult ? rows.reverse() : rows;
 }
 
@@ -48,7 +57,7 @@ export function eventProjectionStatus(db: RunnerDatabase): EventProjectionWaterm
   };
 }
 
-function projectionListQuery(filter: EventSummaryProjectionFilter) {
+function projectionListQuery(filter: EventSummaryProjectionFilter, columns: string) {
   const clauses = ["source = ?"];
   const args: Array<number | string> = [EVENT_SUMMARY_SOURCE];
   if (filter.issueID !== undefined) addIntegerFilter(clauses, args, "issue_id = ?", filter.issueID);
@@ -79,9 +88,7 @@ function projectionListQuery(filter: EventSummaryProjectionFilter) {
   return {
     args,
     reverseResult,
-    sql: `${filter.issueIDs ? "select * from (" : ""}select ${filter.issueIDs ? "row_number() over(partition by issue_id order by source_event_id desc) as _rank," : ""}source, source_event_id, issue_id, project_id, run_id, event_type, raw_method,
-      policy_id, retention_tier, summary, summary_payload, source_payload_bytes,
-      source_sha256, summary_sha256, event_created_at, projected_at
+    sql: `${filter.issueIDs ? "select * from (" : ""}select ${filter.issueIDs ? "row_number() over(partition by issue_id order by source_event_id desc) as _rank," : ""}${columns}
       from event_summary_projection where ${clauses.join(" and ")}
       ${filter.issueIDs ? `) where _rank<=? order by ${order}` : `order by ${order}${limit === undefined ? "" : " limit ?"}`}`
   };

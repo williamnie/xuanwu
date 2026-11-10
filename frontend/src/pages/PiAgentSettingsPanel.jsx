@@ -10,6 +10,7 @@ import { SupervisorBehaviorSettings } from './PiSupervisorBehaviorSettings.jsx';
 import { ModelPolicySettings } from './PiModelPolicySettings.jsx';
 import './PiAgentSettingsPanel.css';
 export { CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
+import './settings-styles/more-disclosure.css';
 
 export default function PiAgentSettingsPanel() {
   const state = usePiAgentSettingsState();

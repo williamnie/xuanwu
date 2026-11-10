@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { createPiChatTurnManager } from './piChatTurn';
-import { usePiChatUnreadState, usePiChatFields, usePiChatLoader } from './piChatFields.js';
+import { usePiChatUnreadState, usePiChatFields, usePiChatLoader, usePiConversationList } from './piChatFields.js';
 import { usePiChatRuntime } from './piChatRuntime.js';
 import { useCreatePiConversation, useSendPiMessage, useStopPiMessage, clearPiTurnState } from './piChatMessageActions.js';
 
-const RUNTIME_REFRESH_INTERVAL_MS = 5_000;
+const RUNTIME_REFRESH_INTERVAL_MS = 30_000;
+const ACTIVE_REFRESH_INTERVAL_MS = 5_000;
 
 export function usePiChatState(initialConversationId = '', onConversationChange = null) {
   const state = usePiChatFields(onConversationChange);
@@ -15,14 +16,15 @@ export function usePiChatState(initialConversationId = '', onConversationChange 
     filteredConversations: conversations,
     loading,
   } = state;
+  const readConversations = usePiConversationList(state.setConversations);
   const loadPiState = usePiChatLoader({
-    setConversations: state.setConversations,
+    readConversations,
     setError: state.setError,
     setLoading: state.setLoading,
     setProjects: state.setProjects,
     setSupervisor: state.setSupervisor
   });
-  const runtime = usePiChatRuntime(state, turnManager);
+  const runtime = usePiChatRuntime(state, turnManager, readConversations);
   const createConversation = useCreatePiConversation(state);
   const sendMessage = useSendPiMessage(state, createConversation, loadPiState, turnManager);
   const stopMessage = useStopPiMessage(state, turnManager);
@@ -38,18 +40,18 @@ export function usePiChatState(initialConversationId = '', onConversationChange 
   useEffect(() => runtime.subscribe(), [runtime]);
 
   useEffect(() => {
-    const interval = window.setInterval(runtime.reconcile, RUNTIME_REFRESH_INTERVAL_MS);
     const reconcileVisible = () => {
       if (document.visibilityState === 'visible') runtime.reconcile();
     };
-    window.addEventListener('focus', runtime.reconcile);
+    const interval = window.setInterval(reconcileVisible, state.sending ? ACTIVE_REFRESH_INTERVAL_MS : RUNTIME_REFRESH_INTERVAL_MS);
+    window.addEventListener('focus', reconcileVisible);
     document.addEventListener('visibilitychange', reconcileVisible);
     return () => {
       window.clearInterval(interval);
-      window.removeEventListener('focus', runtime.reconcile);
+      window.removeEventListener('focus', reconcileVisible);
       document.removeEventListener('visibilitychange', reconcileVisible);
     };
-  }, [runtime]);
+  }, [runtime, state.sending]);
 
   useEffect(() => () => {
     turnManager.cancel('unmount');

@@ -1,6 +1,6 @@
 import { runPhaseLabel } from './runPhaseLabels.js';
 import { useState } from 'react';
-import { ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
 import { runsApi } from '../../api/runs.js';
 import { message as toast } from '../../store/toastStore';
 import {
@@ -13,7 +13,7 @@ import {
 
 // 执行记录页与任务详情共用的执行头部：状态、所属任务与受审计的中断 / 继续 / 重试。
 // 任务已有任务级“重试”时由调用方关闭执行级重试，避免同屏出现两个含义不同的重试。
-export default function RunContextBar({ allowRetry = true, navigateTo, onRunChanged, run, showWorkLink = true }) {
+export default function RunContextBar({ allowRetry = true, navigateTo, onRunChanged, onShowAll, run, showWorkLink = true }) {
   const [pendingAction, setPendingAction] = useState('');
   const [resumePrompt, setResumePrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -44,6 +44,11 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
     <div className="run-context-bar">
       <div className="run-context-main">
         <div className="run-context-title-row">
+          {onShowAll ? (
+            <button aria-label="返回执行记录列表" className="run-work-link" onClick={onShowAll} title="全部执行记录" type="button">
+              <ArrowLeft size={13} />
+            </button>
+          ) : null}
           <span className={`run-context-status ${run.status || 'unknown'}`}>{runStatusLabel(run.status)}</span>
           <strong>{showWorkLink ? run.work_title || '未命名任务' : `第 ${run.sequence || '?'} 次执行`}</strong>
           {showWorkLink && run.work_id ? (

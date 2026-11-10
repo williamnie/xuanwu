@@ -7,6 +7,7 @@ import {
 import { outcomeMap, outcomeText } from './messagesPiModel.js';
 import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
 import { useChatCircle } from './useChatCircle.js';
+import ExternalSessionMarkdown from '../external-sessions/ExternalSessionMarkdown.jsx';
 import MessageAttachments from './MessageAttachments.jsx';
 import { selectProjects, useDataStore } from '../../store/dataStore';
 
@@ -34,8 +35,8 @@ function useTimelineScroll(detail) {
   return { onTimelineScroll, timelineRef };
 }
 
-// TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · Pi 对这个会话的态度）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
-// + 右侧"Pi 认识的"（personal-agent-experience 5.4）→ "告诉 Pi" → 底部"立即分拣"。
+// TD-5 2.1 / 2.2：右栏。头部（会话名 · 来源 · 玄武对这个会话的态度）→ Fact Strip → 时间线（消息 + 结论行，结论写到做了哪一步）
+// + 右侧"玄武认识的"（personal-agent-experience 5.4）→ "告诉玄武" → 底部"立即分拣"。
 // 本页不放主色实底按钮（spec 0.3）：所有操作 secondary。
 export function MessagesChatDetail({
   autoEnabled = false, busy = '', detail, notice = null, onBack, onDecisionAction, onLoadEarlier, onNoticeAction,
@@ -67,7 +68,7 @@ export function MessagesChatDetail({
         {/* 会话不绑定项目：一个会话可以聊好几个项目，项目跟着每件事走（personal-agent-experience 10.3）。 */}
         <div className="messages-detail-controls">
           <label className="messages-filter">
-            <span className="ds-mono-label">Pi 对这个会话</span>
+            <span className="ds-mono-label">玄武对这个会话</span>
             <select
               aria-describedby={`messages-tier-hint-${chat.id}`}
               className="form-control"
@@ -139,11 +140,11 @@ export function MessageRow({ message, people }) {
     <article className="messages-message" data-self={message.is_self ? 'true' : undefined}>
       <header>
         <span className="messages-sender">{senderLabel(message, people)}</span>
-        {message.origin === 'xuanwu_sent' ? <span className="messages-origin">XUANWU SENT</span> : null}
-        {message.origin === 'history' ? <span className="messages-origin">HISTORY</span> : null}
+        {message.origin === 'xuanwu_sent' ? <span className="messages-origin">玄武已发送</span> : null}
+        {message.origin === 'history' ? <span className="messages-origin">历史消息</span> : null}
         <time dateTime={message.occurred_at || undefined}>{formatMessageTime(message.occurred_at)}</time>
       </header>
-      <p>{message.content}</p>
+      {message.content ? <ExternalSessionMarkdown text={message.content} /> : null}
       <MessageAttachments attachments={message.attachments} />
     </article>
   );
@@ -159,8 +160,8 @@ export function DecisionRow({ busy = '', decision, localized = false, onAction, 
   const reason = decision.purpose || REASON_TEXT.get(decision.reason) || decision.reason || view.text;
   return (
     <div className="messages-decision" data-conclusion={decision.conclusion}>
-      <span className="messages-pill" data-tone={view.tone}>{localized ? view.text : view.label}</span>
-      {decision.project_id ? <span className="messages-decision-project" title="Pi 按内容判断这件事属于哪个项目">{projectName(decision.project_id)}</span> : null}
+      <span className="messages-pill" data-tone={view.tone}>{view.text}</span>
+      {decision.project_id ? <span className="messages-decision-project" title="玄武按内容判断这件事属于哪个项目">{projectName(decision.project_id)}</span> : null}
       <span className="messages-decision-reason">{reason}{outcomeText(outcome, decision.conclusion) ? <span className="messages-decision-outcome"> · {outcomeText(outcome, decision.conclusion)}</span> : null}</span>
       {localized && decision.created_at ? <time dateTime={decision.created_at}>{formatFactTime(decision.created_at)}</time> : null}
       <span className="messages-decision-actions">

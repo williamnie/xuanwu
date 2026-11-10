@@ -36,6 +36,10 @@ export type EventSummaryProjectionWrite = {
 
 export type EventSummaryProjection = EventSummaryProjectionWrite;
 
+export type EventSummaryListRow = Pick<EventSummaryProjection,
+  "source_event_id" | "event_type" | "event_created_at" | "issue_id" | "project_id" | "run_id" | "summary"
+>;
+
 export type EventProjectionWatermark = {
   last_event_id: number;
   projected_row_count: number;

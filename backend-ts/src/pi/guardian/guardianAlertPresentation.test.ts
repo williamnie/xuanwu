@@ -19,7 +19,7 @@ describe("Guardian alert presentation", () => {
       historical: false,
       pi_can_handle: true,
       requires_user: false,
-      state_label: "当前故障 · PI 自动处理中",
+      state_label: "当前故障 · 玄武自动处理中",
       title: "通知发送暂时延迟"
     });
     expect(display.location).toContain("项目 xuanwu");

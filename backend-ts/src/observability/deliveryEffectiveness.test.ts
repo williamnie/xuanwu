@@ -51,6 +51,33 @@ test('range scope aggregates every terminal Work in the range without pagination
   expect(filtered.sampled_works).toBe(10);
 });
 
+test('range reads only the date window and compares the latest attempt at inclusive millisecond boundaries', async () => {
+  const db = await fixture();
+  const from = '2026-09-28T00:00:00.000Z', to = '2026-09-28T00:00:00.123Z';
+  db.sqlite.transaction(() => {
+    for (let id = 1; id <= 150; id++) work(db, id, 'a', '2025-01-01T00:00:00Z');
+    work(db, 151, 'a', '2026-09-28T00:00:00Z');
+    work(db, 152, 'a', '2026-09-27T17:00:00.123999-07:00');
+    work(db, 153, 'a', '2026-09-28T08:00:00.124+08:00');
+    work(db, 154, 'a', to);
+    db.sqlite.run("insert into issue_runs(id,issue_id,attempt,status,started_at,ended_at) values ('newer',154,2,'in_progress',?,'')", [to]);
+  })();
+  const result = buildDeliveryEffectiveness(db, now, { scope: 'range', from, to });
+  expect(result.by_project[0].work_ids).toEqual(['xw:work:issues:152', 'xw:work:issues:151']);
+  expect(result.query_budget.scanned_candidates).toBeLessThanOrEqual(3);
+});
+
+test('range preserves the supported ISO year extremes and the runtime interpretation of a timezone-less run', async () => {
+  const db = await fixture();
+  const endedTimes = ['0000-01-01T00:00:00.000Z', '9999-12-31T23:59:59.999Z', '2026-09-28T00:00:00.123'];
+  for (const [index, ended] of endedTimes.entries()) work(db, index + 1, 'a', ended);
+  for (const [index, ended] of endedTimes.entries()) {
+    const boundary = new Date(ended).toISOString();
+    const result = buildDeliveryEffectiveness(db, now, { scope: 'range', from: boundary, to: boundary });
+    expect(result.by_project[0].work_ids).toEqual([`xw:work:issues:${index + 1}`]);
+  }
+});
+
 test('separates missing costs, currency conflict, recorded help, injection and self-reported reuse', async () => {
   const db = await fixture();
   work(db, 1); work(db, 2); work(db, 3);

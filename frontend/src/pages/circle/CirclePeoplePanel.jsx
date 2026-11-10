@@ -103,17 +103,17 @@ function PersonDetail({ busy, onDecide, onOpenChat, person }) {
               </li>
             ))}
           </ul>
-        ) : <p className="circle-line muted">还没写。最近一周和他聊得多了，Pi 会在后台按周总结。</p>}
+        ) : <p className="circle-line muted">还没写。最近一周和他聊得多了，玄武会在后台按周总结。</p>}
       </section>
 
       {person.projects.length ? <p className="circle-line">在 {person.projects.map(item => (item.role ? `${item.name}（${item.role}）` : item.name)).join('、')}</p> : null}
       {tierLine(person.tier_override) ? <p className="circle-line">你定的规则：{tierLine(person.tier_override)}</p> : null}
 
       <section className="circle-person-section">
-        <h4 className="ds-mono-label">Pi 记住的</h4>
+        <h4 className="ds-mono-label">玄武记住的</h4>
         {person.memories.map(memory => (
           <div className="circle-person-memory" key={memory.id}>
-            <span>{memory.confirmed ? memory.content : <span className="circle-guess" title="Pi 从消息里猜的">{memory.content}</span>}</span>
+            <span>{memory.confirmed ? memory.content : <span className="circle-guess" title="玄武从消息里猜的">{memory.content}</span>}</span>
             {!memory.confirmed ? (
               <div className="circle-actions">
                 <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => onDecide(memory, true)} type="button">对</button>

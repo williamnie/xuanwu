@@ -156,6 +156,33 @@ export function registerEventSummaryProjectorProjectionCases() {
     });
   });
 
+  test("list views return the same text, order and cursor across projection stores without payloads", async () => {
+    const db = await fixtureDatabase();
+    const issueID = seedIssueEvents(db);
+    projectPendingEventSummaries(db);
+    projectPendingCompactEventSummaries(db);
+    const router = createDefaultRouter({ database: db });
+    const read = async (scope: string, summary: boolean) => {
+      const url = `http://localhost/api/${scope}event-summaries?after_id=1&limit=2${summary ? "&view=summary" : ""}`;
+      return (await router.handle(new Request(url))).json() as Promise<{ items: Record<string, unknown>[] }>;
+    };
+    for (const version of ["v1", "v2"] as const) {
+      updateEventSummaryProjectionSwitch(db, {
+        read_version: version, expectedRevision: version === "v1" ? 0 : 1,
+        cutover_at: "", observation_expires_at: "", observation_started_at: "", updatedAt: ""
+      });
+      const full = await read("", false);
+      const list = await read(`issues/${issueID}/`, true);
+      expect(list).toEqual({
+        ...full, items: full.items.map(({ id, type, created_at, issue_id, project_id, run_id, summary }) => ({
+          id, type, created_at, issue_id, project_id, run_id, summary
+        }))
+      });
+      expect(list.items.map(item => item.id)).toEqual([2, 3]);
+      expect(JSON.stringify(list).length).toBeLessThan(JSON.stringify(full).length / 3);
+    }
+  });
+
   test("dual-reads compact rows and fails closed on a parity conflict", async () => {
     const db = await fixtureDatabase();
     const issueID = seedIssueEvents(db);

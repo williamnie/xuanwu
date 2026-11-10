@@ -8,7 +8,7 @@ import './HomeProgress.css';
 
 const REFRESH_EVENTS = /^(issue|run|work|handoff)\./;
 
-// 待我处理下半部分（personal-agent-experience 10.1）：Pi 在做的几行摘要（点进执行记录）、最近交付一行、底部状态一行。
+// 待我处理下半部分（personal-agent-experience 10.1）：玄武在做的几行摘要（点进执行记录）、最近交付一行、底部状态一行。
 // 控制执行的按钮都在执行记录里，这里只放跳转。
 export default function HomeProgress({ backendOnline, navigateTo, queued = 0, automations = 0 }) {
   const [summary, setSummary] = useState(null);
@@ -63,9 +63,9 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
   const more = [hidden ? `还有 ${hidden} 个在进行` : '', queued ? `排队 ${queued} 个` : '', automations ? `自动化 ${automations} 个开着` : ''].filter(Boolean).join(' · ');
 
   return <>
-    <section className="home-progress" aria-label="Pi 在做的">
+    <section className="home-progress" aria-label="玄武在做的">
       <header className="home-progress-head">
-        <span className="ds-mono-label">Pi 在做的</span>
+        <span className="ds-mono-label">玄武在做的</span>
         <button className="home-progress-link" onClick={() => navigateTo('runs')} type="button">执行记录 <ArrowRight size={13} /></button>
       </header>
       {rows.length === 0 ? <p className="home-progress-empty">{summary ? '现在没有在跑的任务。' : error ? '读不到进展，稍后会自动重试。' : '正在读…'}</p> : null}

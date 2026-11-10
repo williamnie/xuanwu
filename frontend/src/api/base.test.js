@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { setAuthToken } from './authToken.js';
-import { request } from './base.js';
+import { invalidateSharedRead, request, sharedRead } from './base.js';
 import { ApiError } from './errors.js';
 
 test('base request preserves bearer auth, JSON headers, and response parsing', async () => {
@@ -71,6 +71,52 @@ test('base request shares one in-flight GET for identical URLs', async () => {
     assert.deepEqual(await Promise.all([first, second]), [{ ok: true }, { ok: true }]);
     assert.equal(calls, 1);
   } finally {
+    restore();
+  }
+});
+
+test('shared reads reuse successful responses only within the same login, respect expiry and explicit refresh', async () => {
+  let calls = 0;
+  const path = '/api/test-shared-scope';
+  const restore = installRequestGlobals(async () => Response.json(++calls));
+  try {
+    setAuthToken('first-user');
+    assert.equal(await sharedRead(path, 30_000), 1);
+    assert.equal(await sharedRead(path, 30_000), 1);
+    setAuthToken('second-user');
+    assert.equal(await sharedRead(path, 30_000), 2);
+    assert.equal(await sharedRead(path, 0, { fresh: true }), 3);
+    assert.equal(await sharedRead(path, 30_000), 4);
+    invalidateSharedRead(path);
+    assert.equal(await sharedRead(path, 30_000), 5);
+  } finally {
+    invalidateSharedRead(path);
+    restore();
+  }
+});
+
+test('a write during a shared read prevents a late stale response, failures can be retried', async () => {
+  const path = '/api/test-shared-race';
+  let release;
+  let reads = 0;
+  const restore = installRequestGlobals(async (_url, options) => {
+    if (options.method === 'PATCH') return new Response(null, { status: 204 });
+    reads++;
+    if (reads === 1) return new Promise(resolve => { release = resolve; });
+    if (reads === 3) return new Response('unavailable', { status: 503 });
+    return Response.json(reads);
+  });
+  try {
+    const pending = sharedRead(path, 30_000);
+    assert.equal(pending, sharedRead(path, 30_000, { fresh: true }));
+    await request(path, { method: 'PATCH' });
+    assert.equal(await sharedRead(path, 30_000), 2);
+    release(Response.json(1));
+    assert.equal(await pending, 2);
+    await assert.rejects(sharedRead(path, 30_000, { fresh: true }), { status: 503 });
+    assert.equal(await sharedRead(path, 30_000), 4);
+  } finally {
+    invalidateSharedRead(path);
     restore();
   }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { briefMeta, contactPayload, dutyText, formFromServer, schedulePayload, toggleWorkday, validateForm } from './contactScheduleModel.js';
+import { briefAgeDays, briefMeta, contactPayload, dutyText, formFromServer, schedulePayload, toggleWorkday, validateForm } from './contactScheduleModel.js';
 
 // TD-6 / TD-5 F10：表单与后端字段的往返、校验。全部为构造数据。
 const SETTINGS = { channel: 'telegram', chat_id: 'tg-chat', user_id: 'tg-user', daily_limit: 100, urgent_per_day: 3, notify_pending: true };
@@ -52,5 +52,13 @@ test('duty and brief descriptions', () => {
   assert.equal(dutyText({ on_duty: false, next_work_start: '2026-11-02T01:00:00.000Z' }, () => '周一 09:00'), '现在下班值守，周一 09:00 恢复');
   assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'sent' }), '早报 · 事实清单 · 已发到联系我');
   assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'queued' }), '早报 · 事实清单 · 已排队，等待送达');
-  assert.equal(briefMeta({ kind: 'manual', generated_by: 'model', delivery_status: 'not_configured' }), '简报 · Pi 写的 · 尚未选择主联系会话，只在这里');
+  assert.equal(briefMeta({ kind: 'manual', generated_by: 'model', delivery_status: 'not_configured' }), '简报 · 玄武写的 · 尚未选择主联系会话，只在这里');
+});
+
+test('brief age counts completed 24-hour intervals and handles invalid dates', () => {
+  const now = Date.parse('2026-11-10T08:00:00Z');
+  assert.equal(briefAgeDays('2026-11-06T07:59:00Z', now), 4);
+  assert.equal(briefAgeDays('2026-11-09T08:00:00Z', now), 1);
+  assert.equal(briefAgeDays('2026-11-09T08:00:01Z', now), 0);
+  assert.equal(briefAgeDays('unknown', now), 0);
 });

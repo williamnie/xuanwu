@@ -13,7 +13,7 @@ export function taskRequestCards(items = [], t = key => key) {
     }
     if (item.source === 'failed_work') return {
       ...base, kind: 'failed', label: 'FAILED', tone: 'error', detail: t('inbox.failedDetail'),
-      retry: workRowActions(item.work?.status).find(action => action.id === 'retry'),
+      retry: workRowActions(item.work?.status, item.work).find(action => action.id === 'retry'),
     };
     return { ...base, kind: 'preparing', label: 'PREPARING', tone: 'idle', detail: t('inbox.preparing') };
   });

@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 export function PiSay({ children, muted = false }) {
   return (
     <div className={`onboarding-pi${muted ? ' muted' : ''}`}>
-      <span aria-hidden="true" className="onboarding-avatar">PI</span>
+      <span aria-hidden="true" className="onboarding-avatar">玄武</span>
       <div className="onboarding-pi-body">{children}</div>
     </div>
   );

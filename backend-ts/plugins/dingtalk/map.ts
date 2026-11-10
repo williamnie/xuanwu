@@ -227,7 +227,7 @@ export const GROUP_FALLBACK_PREFIX = "群聊 …";
  */
 export function groupTitleFromInfo(output: unknown): string {
   const root = obj(output);
-  for (const candidate of [root, obj(root.data), obj(root.result), obj(obj(root.data).conversation), obj(root.conversation)]) {
+  for (const candidate of [obj(obj(root.result).conversationInfo), root, obj(root.data), obj(root.result), obj(obj(root.data).conversation), obj(root.conversation)]) {
     for (const key of ["title", "name", "groupName", "group_name", "conversationTitle", "conversation_title", "chatName"]) {
       const value = str(candidate[key]);
       if (value !== "") return value.slice(0, 80);
@@ -265,7 +265,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   let label: string;
   let replyTarget: ReplyTarget | null = null;
   if (subscription.chat === "group") {
-    label = str(event.conversation_title) || str(event.conversation_name) || `${GROUP_FALLBACK_PREFIX}${conversationId.slice(-6)}`;
+    label = str(event.conversation_title) || str(event.conversation_name) || str(event.conversationTitle) || str(event.chat_name) || `${GROUP_FALLBACK_PREFIX}${conversationId.slice(-6)}`;
     replyTarget = { chat: "group", conversationId };
   } else if (!isSelf) {
     if (senderId !== "") {

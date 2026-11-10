@@ -1,5 +1,5 @@
 import { getProject } from "../../db/repositories/projects.ts";
-import { countRuns, getRun, listRuns, type RunDetail, type RunListFilter } from "../../db/repositories/runs.ts";
+import { countRuns, getRun, listRunItems, listRuns, type RunDetail, type RunListFilter } from "../../db/repositories/runs.ts";
 import { RunCommandConflictError, RunCommandValidationError } from "../../domain/run/lifecycleStore.ts";
 import { RUN_STATUSES, type RunID, type WorkID } from "../../domain/run/contracts.ts";
 import { json } from "../errors.ts";
@@ -81,7 +81,7 @@ export function listResponse(context: ReadApiContext, request: Request): Record<
       status: statuses,
       work_id: workIDFilter ?? ""
     },
-    items: listRuns(database, filter).map(publicRun),
+    items: params.get("view") === "summary" ? listRunItems(database, filter) : listRuns(database, filter).map(publicRun),
     page: page.page,
     page_size: page.page_size,
     sort: { field: sort, order },

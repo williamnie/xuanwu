@@ -29,7 +29,6 @@ export default function Assistant({ initialSection = 'projects', navigateTo, onS
       <header className="settings-header">
         <div className="settings-title-row">
           <div>
-            <div className="settings-eyebrow">06 CIRCLE · [PI: PEOPLE & PROJECTS]</div>
             <h1>{locale === 'en-US' ? 'Circle' : '圈子'}</h1>
           </div>
         </div>

@@ -36,7 +36,7 @@ test('PI Assistant page does not require a project selection for global chat', (
 });
 
 test('Ask Xuanwu page uses canonical Chat naming in visible copy', () => {
-  assert.match(pageSource, /PRODUCT_TERMS\.productLatin/);
+  assert.match(pageSource, /t\('chat\.assistantName'\)/);
   assert.match(pageSource, /t\('chat\.new'\)/);
   assert.match(pageSource, /t\('chat\.chats'\)/);
   assert.match(pageSource, /t\('chat\.placeholder'\)/);
@@ -126,7 +126,7 @@ test('PI Assistant composer supports @project activation without runtime diagnos
   assert.match(pageSource, /runtimeControls=\{<PiChatComposerMeta project=\{composerProject\(state\)\} supervisor=\{state\.supervisor\} \/>\}/);
   assert.match(pageSource, /if \(hasProjectReference\) return state\.selectedProject;\s*if \(!state\.prompt\.trim\(\)\) return null/);
   assert.match(composerMetaSource, /<RuntimePill icon=\{<FolderGit2/);
-  assert.match(composerMetaSource, /π · 玄武助手直连/);
+  assert.match(composerMetaSource, /t\('chat\.assistantName'\)/);
   assert.doesNotMatch(composerMetaSource, /chat\.context\.selectProject'\)/);
   assert.match(pageSource, /placeholder=\{t\('chat\.placeholder'\)\}/);
   assert.match(composerMetaSource, /supervisorModelLabel\(supervisor\)/);
@@ -138,7 +138,7 @@ test('PI Assistant composer supports @project activation without runtime diagnos
 test('Chat restores the designed message metadata and Supervisor header', () => {
   assert.match(pageSource, /className="pi-chat-bubble-time"/);
   assert.match(pageSource, /formatMessageTime\(item\.created_at, language\)/);
-  assert.match(pageSource, /PRODUCT_TERMS\.productLatin\} · Xuanwu assistant/);
+  assert.doesNotMatch(pageSource, /ASK_XUANWU/);
 });
 
 test('PI Assistant composer exposes an active stop control while sending', () => {
@@ -168,7 +168,7 @@ test('PI Assistant sidebar uses Codex-style unread and running indicators', () =
 
 test('Chat removes the Advanced gate and exposes direct Debug copying', () => {
   assert.doesNotMatch(pageSource, /setAdvanced|aria-pressed|pi-chat-advanced-toggle|settings\.advanced/);
-  assert.match(pageSource, /<Copy size=\{13\} \/> \{t\('chat\.copyConversationDebug'\)\}/);
+  assert.match(pageSource, /aria-label=\{t\('chat\.copyConversationDebug'\)\}/);
   assert.match(pageSource, /onContextMenu=\{\(event\) => copyConversationDebugInfo/);
   assert.match(pageSource, /onContextMenu=\{\(event\) => copyMessageDebugInfo/);
   assert.match(pageSource, /formatPiConversationDebugInfo/);
@@ -188,6 +188,6 @@ test('Chat renders user status, canonical Work links, and actionable empty and e
   assert.match(pageSource, /t\('chat\.start'\)/);
   assert.match(pageSource, /t\('chat\.startDescription'\)/);
   assert.match(pageSource, /formatPiErrorDebugInfo\(error\)/);
-  assert.match(pageSource, /item\.role === 'error' \? t\('chat\.turnIncomplete'\)/);
+  assert.match(pageSource, /assistant \? displayAgentText\(item\.text, language\) : item\.text/);
   assert.match(pageSource, /t\('chat\.turnIncomplete'\)/);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, History } from 'lucide-react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { eventsApi } from '../api/events.js';
 import { runsApi } from '../api/runs.js';
 import TurtleLoader from '../components/TurtleLoader';
@@ -30,7 +30,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
   const [surface, setSurface] = useState(selectedSessionId ? 'compat-session' : 'run');
   const [activeRunId, setActiveRunId] = useState(selectedRunId);
   const [runDetail, setRunDetail] = useState(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
   const [detailReloadToken, setDetailReloadToken] = useState(0);
   const listRequest = useRef(null);
   const listController = useRef(null);
@@ -149,7 +149,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
       return;
     }
     setSurface('run');
-    if (selectedRunId) setActiveRunId(selectedRunId);
+    setActiveRunId(selectedRunId);
   }, [selectedRunId, selectedSessionId]);
 
   useEffect(() => {
@@ -159,16 +159,15 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
     }
     const controller = new AbortController();
     let active = true;
-    setDetailLoading(true);
+    setDetailError('');
     runsApi.getRun(activeRunId, { signal: controller.signal })
       .then(response => {
-        if (active) setRunDetail(response?.run || null);
+        if (!active) return;
+        setRunDetail(response?.run || null);
+        if (!response?.run) setDetailError('找不到这条执行记录');
       })
       .catch(detailError => {
-        if (active && detailError?.name !== 'AbortError') toast.error(detailError.message || '读取执行详情失败');
-      })
-      .finally(() => {
-        if (active) setDetailLoading(false);
+        if (active && detailError?.name !== 'AbortError') setDetailError(detailError.message || '读取执行详情失败');
       });
     return () => {
       active = false;
@@ -179,8 +178,18 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
   const selectRun = useCallback((id) => {
     setSurface('run');
     setActiveRunId(id);
+    setDetailError('');
     navigateTo?.('runs', null, id);
-  }, [navigateTo]);
+    onMobileSidebarAction?.();
+  }, [navigateTo, onMobileSidebarAction]);
+
+  const showAllRuns = () => {
+    setSurface('run');
+    setActiveRunId('');
+    setRunDetail(null);
+    navigateTo?.('runs');
+    onMobileSidebarAction?.();
+  };
 
   const openNewProviderSession = useCallback(() => {
     setSurface('new-session');
@@ -192,12 +201,13 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
   const hasMore = page < totalPages;
 
   useEffect(() => {
+    const selectedDetail = surface === 'run' && runDetail?.id === activeRunId ? runDetail : null;
     onPageContextChange?.({
       page_id: 'runs',
-      project_id: surface === 'run' ? runDetail?.project_id || '' : '',
-      run_id: surface === 'run' ? runDetail?.id || activeRunId || '' : '',
-      session_id: surface === 'run' ? providerSessionRef : selectedSessionId,
-      work_id: surface === 'run' ? runDetail?.work_id || '' : '',
+      project_id: selectedDetail?.project_id || '',
+      run_id: surface === 'run' ? activeRunId : '',
+      session_id: selectedDetail ? providerSessionRef : selectedSessionId,
+      work_id: selectedDetail?.work_id || '',
       interaction_surface: surface !== 'run' ? 'provider-session' : '',
     });
   }, [activeRunId, onPageContextChange, providerSessionRef, runDetail, selectedSessionId, surface]);
@@ -206,6 +216,8 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
     <section className="runs-page-shell bg-grid-tech">
       {surface === 'run' ? (
         <RunSidebar
+          error={error}
+          fullPage={!activeRunId}
           hasMore={hasMore}
           loading={loading}
           loadingMore={loadingMore}
@@ -217,6 +229,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
           }}
           onRefresh={() => loadFirstPage()}
           onSelectRun={selectRun}
+          onShowAll={showAllRuns}
           runs={runs}
           selectedRunId={activeRunId}
         />
@@ -235,16 +248,13 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
         </div>
       ) : surface === 'new-session' ? (
         <div className="run-session-surface">
-          <NewProviderSessionNotice />
+          <NewProviderSessionNotice onBack={showAllRuns} />
           <Sessions autoSelectFirstSession={false} keepNewSessionRoute navigateTo={navigateTo} showEvidence={false} showSidebar />
         </div>
-      ) : error && runs.length === 0 ? (
-        <RunLoadError error={error} onRetry={() => loadFirstPage()} />
-      ) : detailLoading && !runDetail ? (
-        <div className="run-detail-loading"><TurtleLoader label="正在读取执行详情…" /></div>
-      ) : runDetail ? (
+      ) : !activeRunId ? null : runDetail?.id === activeRunId ? (
         <div className="run-detail-surface">
           <RunContextBar
+            onShowAll={showAllRuns}
             navigateTo={navigateTo}
             onRunChanged={(nextRun) => {
               setRunDetail(nextRun);
@@ -254,34 +264,34 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onPageContextC
             run={runDetail}
           />
           <RunDetail navigateTo={navigateTo} run={runDetail} />
+          {detailError ? <span role="alert">{detailError}</span> : null}
         </div>
+      ) : detailError ? (
+        <RunLoadError error={detailError} onBack={showAllRuns} onRetry={() => setDetailReloadToken(value => value + 1)} />
       ) : (
-        <div className="run-provider-empty">
-          <History size={16} />
-          <strong>{loading ? '正在读取执行记录…' : runs.length > 0 ? '选择一条执行记录查看详情' : '暂无执行记录'}</strong>
-          <span>{runs.length > 0 ? '查看这次执行的对话、进展和日志。' : '任务开始执行后，记录会显示在这里。'}</span>
-        </div>
+        <div className="run-detail-loading"><TurtleLoader label="正在读取执行详情…" /></div>
       )}
     </section>
   );
 }
 
-function NewProviderSessionNotice() {
+function NewProviderSessionNotice({ onBack }) {
   return (
     <div className="run-surface-notice">
-      <strong>新建对话</strong>
-      <span>在这里开始独立对话；任务的执行过程可在执行记录中查看。</span>
+      <button className="btn btn-secondary" onClick={onBack} type="button"><ArrowLeft size={14} />执行记录</button>
+      <strong>新建编程会话</strong>
     </div>
   );
 }
 
-function RunLoadError({ error, onRetry }) {
+function RunLoadError({ error, onBack, onRetry }) {
   return (
     <div className="run-load-error" role="alert">
       <AlertTriangle size={16} />
       <strong>执行记录暂不可用</strong>
       <span>{error}</span>
       <button onClick={onRetry} type="button">重试</button>
+      <button onClick={onBack} type="button">返回执行记录列表</button>
     </div>
   );
 }

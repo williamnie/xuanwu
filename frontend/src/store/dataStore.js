@@ -43,7 +43,7 @@ let nodesRevision = 0;
 
 const DATA_SLICE_CONFIG = {
   projects: {
-    fetch: () => projectsApi.getProjects(),
+    fetch: options => projectsApi.getProjects(options),
     same: sameProjects,
     fallback: [],
   },
@@ -103,7 +103,7 @@ export const useDataStore = create((set, get) => ({
     if (nodesRequest) return nodesRequest;
     if (!force && Date.now() - nodesFetchedAt < 60_000) return Promise.resolve();
     const revision = nodesRevision;
-    nodesRequest = nodesApi.listNodes()
+    nodesRequest = nodesApi.listNodes({ fresh: force })
       .then(result => {
         if (revision === nodesRevision) set({ nodesById: new Map((result?.nodes || []).map(node => [node.id, node])) });
       })
@@ -167,8 +167,10 @@ export const useDataStore = create((set, get) => ({
     }
 
     try {
+      // 离线重试必须触达后端，不能用缓存的项目列表宣告连接恢复。
+      const fresh = get().backendConnectionState !== 'online';
       const entries = await Promise.all(
-        selectedSlices.map(async key => [key, await DATA_SLICE_CONFIG[key].fetch()])
+        selectedSlices.map(async key => [key, await DATA_SLICE_CONFIG[key].fetch({ fresh })])
       );
       const current = get();
       const patch = {

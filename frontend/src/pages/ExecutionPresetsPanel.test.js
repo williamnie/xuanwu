@@ -7,7 +7,7 @@ const sections = readFileSync(new URL('./AssistantSettingsSections.jsx', import.
 
 test('presets mount through the shared lazy advanced section and retain drafts when collapsed', () => {
   assert.match(sections, /presets: <ExecutionPresetsPanel \/>/);
-  assert.match(sections, /visited\.has\(id\) \? <div[^>]*>\{content\[id\]\}/);
+  assert.match(sections, /visited\.has\(id\) \? <div[^>]*>\s*<Suspense[^\n]*>\{content\[id\]\}/);
   assert.match(sections, /element\.open = true/);
   assert.match(sections, /element\.scrollIntoView/);
 });

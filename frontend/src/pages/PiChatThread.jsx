@@ -1,11 +1,11 @@
 import { AlertTriangle, Bot, ChevronDown, ShieldCheck, UserRound } from 'lucide-react';
-import { PRODUCT_TERMS } from '../brand';
 import MarkdownPreview from '../components/editor/MarkdownPreview';
 import { copyPiDebugText, formatPiMessageDebugInfo } from './piChatDiagnostics';
 import { parsePiChatMessageContent, runnerContextModeLabel, runnerContextReferenceLabel } from './piChatMessageContent';
 import { useSmartAutoScroll } from './sessions/smartAutoScroll';
 import { useI18n } from '../i18n/context.js';
 import { openSupervisorSettings } from './piChatNavigation.js';
+import { displayAgentText } from '../utils/agentOutcome.js';
 import { withAppTimeZone } from '../utils/appTime.js';
 
 export function ChatThread({ embedded = false, navigateTo, state }) {
@@ -43,7 +43,6 @@ export function ChatThread({ embedded = false, navigateTo, state }) {
           {state.sending && (
             <div className="pi-chat-thinking" role="status">
               <span className="pi-chat-thinking-signal" aria-hidden="true" />
-              <span className="pi-chat-thinking-kicker">RUNNING</span>
               <span>{t('chat.processing')}</span>
             </div>
           )}
@@ -83,9 +82,9 @@ function EmptyChat({ hasRuntime, navigateTo, onPromptSelect }) {
 
 function ChatBubble({ conversation, item }) {
   const { language, t } = useI18n();
-  const displayText = item.role === 'error' ? t('chat.turnIncomplete') : item.text;
   const assistant = item.role === 'assistant';
   const error = item.role === 'error';
+  const displayText = error ? t('chat.turnIncomplete') : assistant ? displayAgentText(item.text, language) : item.text;
   return (
     <article
       className={`pi-chat-bubble ${item.role}`}
@@ -96,7 +95,7 @@ function ChatBubble({ conversation, item }) {
         <span className="pi-chat-bubble-avatar" aria-hidden="true">
           {assistant ? <Bot size={15} /> : error ? <AlertTriangle size={15} /> : <UserRound size={15} />}
         </span>
-        <span className="pi-chat-bubble-role">{assistant ? PRODUCT_TERMS.productLatin : error ? t('chat.incomplete') : t('chat.you')}</span>
+        <span className="pi-chat-bubble-role">{assistant ? t('chat.assistantName') : error ? t('chat.incomplete') : t('chat.you')}</span>
         {item.created_at && <time className="pi-chat-bubble-time" dateTime={item.created_at}>{formatMessageTime(item.created_at, language)}</time>}
       </header>
       <div className="pi-chat-bubble-content">

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, RefreshCw } from 'lucide-react';
 import { contactApi } from '../../api/contact.js';
 import { message } from '../../store/toastStore.js';
-import { BRIEF_KIND_LABELS, briefMeta } from '../contact/contactScheduleModel.js';
+import { BRIEF_KIND_LABELS, briefAgeDays, briefMeta } from '../contact/contactScheduleModel.js';
 import BriefMemories from './BriefMemories.jsx';
 import './BriefCard.css';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
@@ -55,20 +55,22 @@ export default function BriefCard() {
   };
   if (!loaded) return null;
   const title = brief ? `${BRIEF_KIND_LABELS[brief.kind] || '简报'} · ${formatTime(brief.created_at)}` : '还没有简报';
+  const days = briefAgeDays(brief?.created_at);
+  const age = days ? `历史简报 · ${days} 天前生成` : '';
   if (brief?.read_at && !expanded) {
     return (
       <div className="brief-card-read">
-        <span className="ds-mono-label">BRIEF · READ</span>
+        <span className="ds-mono-label">{age ? `已读 · ${age}` : '已读简报'}</span>
         <span className="brief-card-read-title">{title}</span>
         <button aria-expanded={false} className="brief-card-toggle" onClick={() => setExpanded(true)} type="button">展开</button>
       </div>
     );
   }
   return (
-    <article className="ds-request-card brief-card" data-tone="idle">
+    <article className="ds-request-card brief-card" data-tone={days ? 'warning' : 'idle'}>
       <span className="dot" />
       <div className="brief-card-content">
-        <div className="kind">{brief ? `BRIEF · ${String(brief.kind).toUpperCase()}` : 'BRIEF'}</div>
+        <div className="kind">{age || '简报'}</div>
         <div className="title">{title}</div>
         {brief ? <>
           <div className={expanded ? 'detail brief-card-body' : 'detail brief-card-body is-collapsed'}>{brief.body}</div>

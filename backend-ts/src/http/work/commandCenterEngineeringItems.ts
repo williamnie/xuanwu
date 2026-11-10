@@ -1,3 +1,4 @@
+import { isManualWork } from "../../domain/work/manualWork.ts";
 /**
  * 待我处理里的"工程活"卡片（docs/design/personal-agent-experience.md 5.1）：Pi 从消息里认出的工程活已经建成
  * triage issue（还没排队），卡片讲清楚来源（谁、哪个会话、原话）→ Pi 做到了哪一步 → 为什么是这个项目，
@@ -53,6 +54,7 @@ function engineeringItem(db: RunnerDatabase, row: IssueRow): InboxItem {
     project_id: row.project_id || null,
     inbox: {
       kind: "engineering",
+      ...(isManualWork(row) ? { manual_execution_only: true } : {}),
       issue_id: row.id,
       proposal_id: proposalId,
       title: row.title,

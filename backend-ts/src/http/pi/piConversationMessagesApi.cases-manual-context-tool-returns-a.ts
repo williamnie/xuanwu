@@ -93,7 +93,7 @@ export function registerManualContextToolReturnsACases(testScope: TestFixture) {
         toolUse("issue_enqueue_proposal", { issue_id: 386, rationale: "Feishu asked to start this explicit issue" }),
         fauxAssistantMessage("已开始 #386。")
       ]);
-      await open("feishu-global-before-issue", { title: "Feishu" });
+      await open("feishu-global-before-issue", { title: "Feishu · oc_fixture" });
   
       const result = await runPiConversationPrompt({ database, providers: { codex: executor } }, {
         conversationId: "feishu-global-before-issue",
@@ -105,7 +105,7 @@ export function registerManualContextToolReturnsACases(testScope: TestFixture) {
   
       const actions = listPiActions(database);
       expect(result).toMatchObject({ conversation_id: "feishu-global-before-issue", text: "已开始 #386。" });
-      expect(getPiConversation(database, "feishu-global-before-issue")).toMatchObject({ project_id: "" });
+      expect(getPiConversation(database, "feishu-global-before-issue")).toMatchObject({ project_id: "", title: "开始 386" });
       expect(sessionCwd(database, "feishu-global-before-issue")).not.toBe("/tmp/demo");
       expect(actions.filter((action) => action.status === "pending")).toEqual([]);
       expect(actions).toMatchObject([{

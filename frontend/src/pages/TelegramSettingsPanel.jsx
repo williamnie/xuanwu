@@ -129,7 +129,7 @@ function TelegramForm({ state }) {
         <div className={`feishu-settings__footer-status${missing.length ? ' is-warning' : ''}`}>
           {missing.length ? `缺少：${missing.join(', ')}` : <><CheckCircle2 aria-hidden="true" size={14} /> {configuredLabel}</>}
         </div>
-        <div className="connector-diagnostics__actions">
+        <div className="telegram-form-actions">
           <button className="btn btn-secondary" disabled={state.remote?.status !== 'configured' || state.testing || state.saving} onClick={state.test} type="button"><TestTube2 aria-hidden="true" size={14} />{state.testing ? '测试中…' : '测试连接'}</button>
           <button className="btn btn-primary" disabled={!state.remote || state.saving} type="submit">{state.saving ? '保存中…' : '保存 Telegram Bot'}</button>
         </div>

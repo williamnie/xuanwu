@@ -33,7 +33,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
   // 名片在后台批量起草：跑着的时候轮询进度。
   useEffect(() => {
     if (!view.profiles?.running) return undefined;
-    const timer = setTimeout(() => { onboardingApi.get().then(setView).catch(() => {}); }, PROFILE_POLL_MS);
+    const timer = setTimeout(() => { onboardingApi.get({ fresh: true }).then(setView).catch(() => {}); }, PROFILE_POLL_MS);
     return () => clearTimeout(timer);
   }, [view]);
 
@@ -97,7 +97,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
         <div>
           <BrandMark state="guarding" />
           <div className="onboarding-page-actions">
-            <span>PI ONBOARDING</span>
+            <span>上手引导</span>
             <button aria-label={theme === 'dark' ? '切换至浅色主题' : '切换至深色主题'} onClick={toggleTheme} title="切换主题" type="button">
               {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
             </button>
@@ -106,12 +106,12 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
         </div>
       </header>
 
-      {model.checking ? <main className="personal-onboarding-center"><Working>正在检查 Pi 的模型连接…</Working></main> : !model.ok ? (
+      {model.checking ? <main className="personal-onboarding-center"><Working>正在检查玄武的模型连接…</Working></main> : !model.ok ? (
         <main className="personal-onboarding-center">
           <section className="personal-onboarding-model" aria-labelledby="personal-onboarding-model-title">
             <span className="onboarding-label">先接上模型</span>
-            <h1 id="personal-onboarding-model-title">Pi 要说话，得先有一个模型</h1>
-            <p>本机登录过 Codex（ChatGPT 账号）就直接复用，不用填 Key。接上以后，剩下的事 Pi 在对话里带你做。</p>
+            <h1 id="personal-onboarding-model-title">玄武要说话，得先有一个模型</h1>
+            <p>本机登录过 Codex（ChatGPT 账号）就直接复用，不用填 Key。接上以后，剩下的事玄武在对话里带你做。</p>
             <OnboardingSupervisorConnection onComplete={async () => {
               const result = readFirstDeliveryConnectionTest();
               checkSavedConnection.remember?.(result);
@@ -143,7 +143,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
                 <div className="personal-onboarding-talk" key={item.id}>
                   <MeSay>{item.me}</MeSay>
                   <PiSay>
-                    {item.pi ? <p className="onboarding-say">{item.pi}</p> : <Working>Pi 在想…</Working>}
+                    {item.pi ? <p className="onboarding-say">{item.pi}</p> : <Working>玄武在想…</Working>}
                     {item.memory ? (
                       <p className="onboarding-note">
                         {item.undone ? `已撤销：${item.memory.content}` : <>我记下了：{item.memory.content} <button className="onboarding-link" onClick={() => undo(item)} type="button">撤销</button></>}
@@ -155,7 +155,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
             </div>
             <form className="personal-onboarding-composer" onSubmit={send}>
               <label>
-                <span className="onboarding-label">对 PI 说</span>
+                <span className="onboarding-label">对玄武说</span>
                 <input maxLength={500} onChange={event => setText(event.target.value)} placeholder="随时可以说，比如：我还用飞书 / 孟浩是做落地页的" ref={inputRef} value={text} />
               </label>
               <button aria-label="发送" className="btn btn-secondary" disabled={!text.trim() || sending} type="submit"><Send size={14} /></button>

@@ -6,11 +6,14 @@
 
 .telegram-onboarding__title,
 .telegram-discovery__bot,
+.telegram-form-actions,
 .telegram-source-summary {
   align-items: center;
   display: flex;
   gap: var(--space-2);
 }
+
+.telegram-form-actions { flex-wrap: wrap; }
 
 .telegram-onboarding__title {
   color: var(--text-primary);

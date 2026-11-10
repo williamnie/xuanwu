@@ -9,6 +9,7 @@ import {
   listEventSummaryProjectionForRead
 } from "../db/repositories/compactEventSummaryProjection.ts";
 import { ProjectNotFoundError } from "../db/repositories/projects.ts";
+import { listEventSummaryItemsForRead } from "../db/repositories/compactEventSummaryProjectionQueries.ts";
 import {
   EVENT_SUMMARY_PROJECTOR_VERSION,
   EVENT_SUMMARY_QUERY_SCHEMA_VERSION
@@ -33,20 +34,32 @@ export type PublicEventSummary = {
   type: string;
 };
 
-type EventSummaryQueryResult = {
-  items: PublicEventSummary[];
+type EventSummaryListItem = Pick<PublicEventSummary, "id" | "created_at" | "type" | "issue_id" | "project_id" | "run_id" | "summary">;
+
+type EventSummaryQueryResult<T> = {
+  items: T[];
   schema_version: typeof EVENT_SUMMARY_QUERY_SCHEMA_VERSION;
   source_of_truth: "issue_events";
   watermark: ReturnType<typeof eventProjectionStatusForRead>;
 };
 
 export function queryEventSummaries(
+  db: RunnerDatabase, filter?: EventSummaryProjectionFilter
+): EventSummaryQueryResult<PublicEventSummary>;
+export function queryEventSummaries(
+  db: RunnerDatabase, filter: EventSummaryProjectionFilter, summary: boolean
+): EventSummaryQueryResult<PublicEventSummary | EventSummaryListItem>;
+export function queryEventSummaries(
   db: RunnerDatabase,
-  filter: EventSummaryProjectionFilter = {}
-): EventSummaryQueryResult {
+  filter: EventSummaryProjectionFilter = {},
+  summary = false
+): EventSummaryQueryResult<PublicEventSummary | EventSummaryListItem> {
   if (filter.issueID !== undefined && !getIssue(db, filter.issueID)) throw new ProjectNotFoundError();
   return {
-    items: listEventSummaryProjectionForRead(db, filter).map(publicSummary),
+    items: summary ? listEventSummaryItemsForRead(db, filter).map(row => ({
+      id: row.source_event_id, created_at: row.event_created_at, type: row.event_type,
+      project_id: row.project_id, issue_id: row.issue_id, run_id: row.run_id, summary: row.summary
+    })) : listEventSummaryProjectionForRead(db, filter).map(publicSummary),
     schema_version: EVENT_SUMMARY_QUERY_SCHEMA_VERSION,
     source_of_truth: "issue_events",
     watermark: eventProjectionStatusForRead(db)

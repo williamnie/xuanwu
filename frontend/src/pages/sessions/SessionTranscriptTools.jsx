@@ -1,3 +1,4 @@
+import { displayAgentText } from '../../utils/agentOutcome.js';
 import { useState, useId } from 'react';
 import { isInspectableToolItem, toolDisplayForItem } from './sessionTranscriptItems';
 import { Loader2, CircleAlert, Pause, SlidersHorizontal, ChevronDown, FileCode } from 'lucide-react';
@@ -56,7 +57,7 @@ export function ToolsCollapsible({ tools, liveStatus }) {
         <div id={detailsId} className="tools-details-content">
           {detailItems.map((item, idx) => item.type === 'agentMessage' ? (
             <div className="session-process-note" key={item.id || idx}>
-              <MarkdownText text={item.text || ''} />
+              <MarkdownText text={displayAgentText(item.text)} />
             </div>
           ) : (
             <ToolDetailItem key={item.id || idx} tool={item} />

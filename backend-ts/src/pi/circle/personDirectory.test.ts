@@ -79,3 +79,18 @@ test("the circle groups people and shows relation, open items and what you have 
   expect(people.find((item) => item.person_key === "u-b")).toMatchObject({ relation: "other_department", group: "other_department" });
   expect(() => parseTopics("不是 JSON", [])).toThrow();
 });
+
+
+test("scheduled directory refresh recovers stored group titles and preserves known or concurrently renamed groups", async () => {
+  const db = await setup();
+  for (const [key, label] of [["cidABC123", "群聊 …ABC123"], ["cid空", ""], ["cidKnown", "既有群名"]]) {
+    db.sqlite.run("insert into inbox_chats(source,chat_key,chat_type,label) values ('dingtalk',?,'group',?)", [key!, label!]);
+  }
+  await refreshDirectory(db, { sources: ["dingtalk"], now: NOW, supportsGroupNames: () => true, lookup: async (_source, _keys, groups) => {
+    expect(groups?.sort()).toEqual(["cidABC123", "cid空"]);
+    db.sqlite.run("update inbox_chats set label='期间改名' where chat_key='cid空'");
+    return { ok: true, self: null, people: new Map(), groups: new Map([["cidABC123", "需求群"], ["cid空", "旧名"], ["cidKnown", "错误"]]) };
+  } });
+  expect(db.sqlite.query<{ label: string }, []>("select label from inbox_chats where chat_type='group' order by chat_key").all().map(row => row.label))
+    .toEqual(["需求群", "既有群名", "期间改名"]);
+});

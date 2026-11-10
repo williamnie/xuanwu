@@ -15,25 +15,29 @@ export type DirectoryEntry = {
   departments: Array<{ id: string; name: string }>;
   manager_user_id: string;
 };
-export type DirectoryResult = { ok: true; self: DirectoryEntry | null; people: Map<string, DirectoryEntry> } | { ok: false; error: string };
+export type DirectoryResult = { ok: true; self: DirectoryEntry | null; people: Map<string, DirectoryEntry>; groups?: Map<string, string> } | { ok: false; error: string };
 
-export async function runDirectory(host: PluginHost, spec: ActionCommand, keys: string[]): Promise<DirectoryResult> {
+export async function runDirectory(host: PluginHost, spec: ActionCommand, keys: string[], groupKeys: string[] = []): Promise<DirectoryResult> {
   const wanted = new Set(keys.slice(0, DIRECTORY_MAX_KEYS));
+  const requestedGroups = new Set(groupKeys.slice(0, DIRECTORY_MAX_KEYS));
+  const groups = new Map<string, string>();
   let self: DirectoryEntry | null = null;
   const people = new Map<string, DirectoryEntry>();
-  const result = await runOneShot(host, spec, `${JSON.stringify({ keys: [...wanted] })}\n`, (text) => {
+  const result = await runOneShot(host, spec, `${JSON.stringify({ keys: [...wanted], ...(requestedGroups.size ? { groups: [...requestedGroups] } : {}) })}\n`, (text) => {
     try {
       const line = JSON.parse(text) as Record<string, unknown>;
-      if (line.type === "self") self = entry(line);
+      if (line.type === "group" && typeof line.key === "string" && requestedGroups.has(line.key) && typeof line.name === "string" && line.name.trim()) {
+        groups.set(line.key, line.name.trim().slice(0, 80));
+      } else if (line.type === "self") self = entry(line);
       else if (line.type === "person" && typeof line.key === "string" && wanted.has(line.key)) people.set(line.key, entry(line));
     } catch { /* 不是 JSON 的行忽略 */ }
   });
   if (result.timedOut) return { ok: false, error: `directory timed out after ${spec.timeoutMs}ms` };
   if (result.exit.error) return { ok: false, error: `directory could not start: ${result.exit.error}` };
-  if (result.exit.code !== 0 && !self && people.size === 0) {
+  if (result.exit.code !== 0 && !self && people.size === 0 && groups.size === 0) {
     return { ok: false, error: result.stderr.trim().split("\n").at(-1) || `directory exited with code ${result.exit.code}` };
   }
-  return { ok: true, self, people };
+  return { ok: true, self, people, groups };
 }
 
 function entry(line: Record<string, unknown>): DirectoryEntry {

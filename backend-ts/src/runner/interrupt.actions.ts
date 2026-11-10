@@ -1,3 +1,4 @@
+import { assertAutomaticWork } from "../domain/work/manualWork.ts";
 import { cancelIssue, forceRetryIssue, requeueUnstartedIssueClaim, retryIssue, type IssueActionOptions } from "../db/repositories/issueActions.ts";
 import { completeRunInterrupt, failRunInterrupt } from "../domain/run/service.ts";
 import { getAgentSession } from "../db/repositories/agentSessions.ts";
@@ -46,6 +47,7 @@ export async function retryIssueWithInterrupt(
   const issue = issueWithLatestRun(db, mustGetIssue(db, issueID));
   const runtime = issueProjectRuntime(db, issue, projectRuntime);
   if (!isOpenRunningIssue(issue)) return retryIssue(db, issueID, options);
+  assertAutomaticWork(issue);
   if (linkedSessionIsTerminal(db, issue)) {
     reconcileTerminalSessionForRetry(db, issue, runtime);
     return forceRetryIssue(db, issueID, options);

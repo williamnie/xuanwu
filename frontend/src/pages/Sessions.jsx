@@ -8,6 +8,7 @@ import './sessions/SessionsClient.css';
 
 export default function Sessions({
   autoSelectFirstSession = true,
+  compactOnMobile = false,
   navigateTo,
   observationNotice = '',
   selectedSessionId = '',
@@ -126,6 +127,7 @@ export default function Sessions({
         loading={loading && sessions.length === 0}
         activeView={activeView}
         chatProps={{
+          compactOnMobile,
           detailLoading,
           detailError,
           hasOlderTurns: Boolean(turnCursor),

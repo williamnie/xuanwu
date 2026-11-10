@@ -6,6 +6,7 @@
  * 查不到的一天后再试。结果存 inbox_person_directory，本人记在 person_key='__self__'。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { fillInboxGroupName, unnamedGroupKeys } from "../../db/repositories/inbox/inboxChats.ts";
 import type { DirectoryEntry, DirectoryResult } from "../../integrations/sourcePlugins/pluginDirectory.ts";
 
 export const SELF_KEY = "__self__";
@@ -20,21 +21,29 @@ export const RELATION_LABELS: Record<Exclude<Relation, "">, string> = {
 };
 
 export type DirectoryRecord = DirectoryEntry & { fetched_at: string; error: string };
-export type DirectoryLookup = (source: string, keys: string[]) => Promise<DirectoryResult>;
+export type DirectoryLookup = (source: string, keys: string[], groups?: string[]) => Promise<DirectoryResult>;
+type GroupDirectoryOptions = { supportsGroupNames?: (source: string) => boolean; onGroupNamed?: (chatId: number) => void };
 
 /** 跑一轮：每个支持通讯录的来源最多查 20 个人。返回查到的人数。 */
-export async function refreshDirectory(db: RunnerDatabase, options: { sources: string[]; lookup: DirectoryLookup; now?: Date }): Promise<number> {
+export async function refreshDirectory(db: RunnerDatabase, options: GroupDirectoryOptions & { sources: string[]; lookup: DirectoryLookup; now?: Date }): Promise<number> {
   const now = options.now ?? new Date();
   let found = 0;
   for (const source of options.sources) {
     const keys = staleKeys(db, source, now);
     const selfStale = isStale(readDirectory(db, source, SELF_KEY), now);
-    if (keys.length === 0 && !selfStale) continue;
-    const result = await options.lookup(source, keys);
+    // 兼容旧插件留下的群 ID 尾缀；存量群即使一直没有新消息，也会补上真名。
+    const groups = options.supportsGroupNames?.(source)
+      ? unnamedGroupKeys(db, source, BATCH, Math.floor(now.getTime() / DIRECTORY_REFRESH_INTERVAL_MS)) : [];
+    if (keys.length === 0 && !selfStale && groups.length === 0) continue;
+    const result = await options.lookup(source, keys, groups);
     const at = now.toISOString();
     if (!result.ok) {
       for (const key of keys) write(db, source, key, null, at, result.error);
       continue;
+    }
+    for (const [key, name] of result.groups ?? []) {
+      if (!groups.includes(key) || !name) continue;
+      for (const id of fillInboxGroupName(db, source, key, name)) options.onGroupNamed?.(id);
     }
     if (result.self) write(db, source, SELF_KEY, result.self, at, "");
     for (const key of keys) {
@@ -98,14 +107,14 @@ export function relationTo(self: DirectoryEntry | null, person: DirectoryEntry |
 export const DIRECTORY_REFRESH_INTERVAL_MS = 6 * 3_600_000;
 
 /** 启动后 2 分钟查第一轮（等插件起来），之后每 6 小时一轮。返回停止函数。 */
-export function attachDirectoryRefresh(db: RunnerDatabase, sources: () => string[], lookup: DirectoryLookup): () => void {
+export function attachDirectoryRefresh(db: RunnerDatabase, sources: () => string[], lookup: DirectoryLookup, groups: GroupDirectoryOptions = {}): () => void {
   let running = false;
   const tick = () => {
     if (running) return;
     const list = sources();
     if (list.length === 0) return;
     running = true;
-    void refreshDirectory(db, { sources: list, lookup })
+    void refreshDirectory(db, { sources: list, lookup, ...groups })
       .catch((error) => console.warn("[circle] directory refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { running = false; });
   };

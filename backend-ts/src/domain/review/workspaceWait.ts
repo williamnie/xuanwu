@@ -1,3 +1,4 @@
+import { cancelUnstartedIssueRun } from "../../db/repositories/issueRuns.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -142,7 +143,7 @@ export async function validateReacquiredWorkspace(db: RunnerDatabase, issueID: n
       return true;
     }
     // 此 Run 尚未调用 Provider；撤销准备并恢复人类确认，不强行解锁、不处置文件。
-    if (!closeUnstartedRun(db, issueID, runID)) return false;
+    if (!cancelUnstartedIssueRun(db, issueID, runID, "workspace_resume_invalidated")) return false;
     updateIssue(db, issueID, { status: "needs_user" });
     const request = readIssueDecisionProjection(db, issueID).request;
     if (request) renewReview(db, issueID, request, null);
@@ -158,7 +159,7 @@ export function restoreUnstartedWorkspaceWait(db: RunnerDatabase, issueID: numbe
     const run = listIssueRuns(db, issueID).at(-1);
     if (getIssue(db, issueID)?.status !== "in_progress" || !run || run.ended_at
       || run.provider_session_id || run.provider_turn_id) return false;
-    if (!closeUnstartedRun(db, issueID, run.id)) return false;
+    if (!cancelUnstartedIssueRun(db, issueID, run.id, "workspace_resume_invalidated")) return false;
     updateIssue(db, issueID, { status: "needs_user" });
     const request = readIssueDecisionProjection(db, issueID).request;
     if (request) renewReview(db, issueID, request, null);
@@ -169,13 +170,6 @@ export function restoreUnstartedWorkspaceWait(db: RunnerDatabase, issueID: numbe
   }).immediate();
 }
 
-function closeUnstartedRun(db: RunnerDatabase, issueID: number, runID: string): boolean {
-  // 准备取消是 Run 机械事实；不能将 needs_user 写入 Attempt 的终态映射。
-  return db.sqlite.query(`update issue_runs set status='cancelled', ended_at=?,
-    exit_reason='workspace_resume_invalidated', error='' where id=? and issue_id=?
-    and ended_at='' and provider_session_id='' and provider_turn_id='' returning id`)
-    .get(new Date().toISOString(), runID, issueID) !== null;
-}
 
 function renewReview(db: RunnerDatabase, issueID: number, request: HumanReviewRequest,
   workspace: WaitWorkspace | null): void {

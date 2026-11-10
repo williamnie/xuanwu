@@ -1,3 +1,4 @@
+import { displayAgentText } from '../../utils/agentOutcome.js';
 import RunSummary from './RunSummary.jsx';
 import { RunLogs } from './RunEventPanels.jsx';
 import { EmptyState, ErrorState } from './RunDetailPrimitives.jsx';
@@ -108,6 +109,7 @@ function ProviderSessionDrillDown({ attempt, navigateTo, run, sessionRef }) {
       </header>
       <ProviderTranscriptBoundary key={sessionRef} sessionRef={sessionRef}>
         <Sessions
+          compactOnMobile
           autoSelectFirstSession={false}
           navigateTo={navigateTo}
           loadTranscriptPage={(attempt?.provider_ref?.provider || run.provider) === 'codex' ? loadTranscriptPage : undefined}
@@ -147,7 +149,7 @@ function RunAttention({ attempt, run }) {
   if (!notices.length && !waiting && !progress.stalled?.detected) return null;
   return (
     <div className="run-attention-card run-detail-attention" role="status">
-      {notices.map(notice => <span key={notice.scope}>{notice.scope === 'attempt' ? '所选尝试' : '整次执行'}：{runStatusLabel(notice.status)}{notice.reason ? ` · ${notice.reason}` : ''}</span>)}
+      {notices.map(notice => <span key={notice.scope}>{notice.scope === 'attempt' ? '所选尝试' : '整次执行'}：{runStatusLabel(notice.status)}{notice.reason ? ` · ${displayAgentText(notice.reason)}` : ''}</span>)}
       {waiting ? <strong>等待审批</strong> : null}
       {progress.stalled?.detected ? <strong>执行可能卡住{progress.stalled.since ? ` · 自 ${formatTime(progress.stalled.since)}` : ''}</strong> : null}
     </div>

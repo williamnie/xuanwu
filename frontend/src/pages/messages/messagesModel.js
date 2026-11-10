@@ -5,7 +5,7 @@ export const NARROW_QUERY = '(max-width: 760px)';
 export const RECENT_TRIAGE_COUNT = 20;
 
 /**
- * Pi 对这个会话的态度（档位，TD-1 3.2；人话见 personal-agent-experience 10.3）。
+ * 玄武对这个会话的态度（档位，TD-1 3.2；人话见 personal-agent-experience 10.3）。
  * '' 表示不在会话上设，按人 / 系统号 / 插件 / 系统默认解析。
  */
 export const TIER_OPTIONS = [
@@ -24,11 +24,11 @@ const TIER_FROM_LABELS = { chat: '你在这个会话上设的', person: '你对�
 
 /** 会话状态 → status-dot（TD-5 2.2）。tone 对应 spec 5.5 的状态色。 */
 const STATE_VIEWS = {
-  idle: { label: 'IDLE', tone: 'muted' },
-  collecting: { label: 'COLLECTING', tone: 'muted' },
-  triaging: { label: 'TRIAGING', tone: 'running' },
-  waiting_model: { label: 'WAITING MODEL', tone: 'warning' },
-  failed: { label: 'FAILED', tone: 'error' },
+  idle: { label: '已就绪', tone: 'muted' },
+  collecting: { label: '等待分拣', tone: 'muted' },
+  triaging: { label: '分拣中', tone: 'running' },
+  waiting_model: { label: '等待模型', tone: 'warning' },
+  failed: { label: '分拣失败', tone: 'error' },
 };
 
 /** 结论类型 → pill（TD-5 2.2）。reminder 未在 TD-5 列出：与待办同为"等用户处理"，取 warning。 */
@@ -56,6 +56,14 @@ export function sourceLabel(source) {
 }
 
 export function chatTitle(chat) {
+  if (chat?.chat_type === 'group') {
+    const key = String(chat.chat_key || '');
+    const label = String(chat.label || '').trim();
+    if (label && label !== key && label !== `群聊 …${key.slice(-6)}` && label !== `飞书群 …${key.slice(-6)}`) return label;
+    const last = chat.last_message;
+    const actor = last && !last.is_self && last.actor !== last.sender_key ? String(last.actor || '').trim() : '';
+    return actor ? `${actor}参与的群聊 · ${chat.id}` : `未命名群聊 · ${chat.id}`;
+  }
   return chat?.label || chat?.chat_key || `会话 ${chat?.id ?? ''}`.trim();
 }
 
@@ -208,10 +216,10 @@ export function detailFacts(detail, formatTime = defaultTime) {
   const lastRun = detail?.triage_runs?.[0];
   const state = stateView(chat.state);
   return [
-    { key: 'messages', label: 'MESSAGES', value: detail?.has_more ? `${loaded}+` : String(loaded) },
-    { key: 'pending', label: 'PENDING', value: String(Number(chat.pending_count) || 0), tone: Number(chat.pending_count) > 0 ? 'warning' : '' },
-    { key: 'last-triage', label: 'LAST TRIAGE', value: lastRun ? formatTime(lastRun.created_at) : '—', tone: lastRun?.status === 'failed' ? 'error' : '' },
-    { key: 'state', label: 'STATE', value: state.label, tone: state.tone === 'muted' ? '' : state.tone },
+    { key: 'messages', label: '消息数', value: detail?.has_more ? `${loaded}+` : String(loaded) },
+    { key: 'pending', label: '待分拣', value: String(Number(chat.pending_count) || 0), tone: Number(chat.pending_count) > 0 ? 'warning' : '' },
+    { key: 'last-triage', label: '上次分拣', value: lastRun ? formatTime(lastRun.created_at) : '—', tone: lastRun?.status === 'failed' ? 'error' : '' },
+    { key: 'state', label: '状态', value: state.label, tone: state.tone === 'muted' ? '' : state.tone },
   ];
 }
 

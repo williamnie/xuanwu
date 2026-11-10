@@ -54,7 +54,7 @@ const SECTION_COPY = {
     ai: { title: 'AI 连接', hint: '编程工具与玄武助手', description: '编程工具负责写代码；玄武助手负责理解任务、验收结果并和你对话。玄武助手未连接时，任务能执行，但无法自动验收。' },
     plugins: { title: '来源插件', hint: '哪些消息进入消息页', description: '启用、登录和配置钉钉、飞书、Gmail 等来源插件，并管理各来源的会话档位与放权规则。本地插件未经审查，启用前先确认来源可信。' },
     notifications: { title: '通知与外部连接', hint: '何时通知，连接哪些平台', description: '选择通知方式，并连接 GitHub、飞书、Telegram 等平台接收任务或发送通知。' },
-    preferences: { title: '你与 Pi', hint: 'Soul、语言、时区与主题', description: 'Soul 是全局的：Pi 在对话、分拣、写回复时都按它理解你。下面是界面语言、时区、主题与版本。想改什么，也可以直接在对话里跟 Pi 说。' },
+    preferences: { title: '你与玄武', hint: 'Soul、语言、时区与主题', description: 'Soul 是全局的：玄武在对话、分拣、写回复时都按它理解你。下面是界面语言、时区、主题与版本。想改什么，也可以直接在对话里跟玄武说。' },
     advanced: { title: '高级', hint: '排查、原始记忆、放权与维护', description: '日常使用通常不需要调整这里的内容。展开需要的部分即可。' },
   },
   'en-US': {
@@ -63,7 +63,7 @@ const SECTION_COPY = {
     ai: { title: 'AI connections', hint: 'Coding tools and the assistant', description: 'Coding tools write code; the Xuanwu assistant understands tasks, verifies results and talks with you. Without the assistant, tasks still run but cannot be verified automatically.' },
     plugins: { title: 'Source plugins', hint: 'What reaches Messages', description: 'Enable, sign in to and configure source plugins such as DingTalk, Feishu or Gmail, and manage chat tiers and autonomy rules per source. Local plugins are unreviewed; only enable ones you trust.' },
     notifications: { title: 'Notifications & connections', hint: 'When to notify, which platforms', description: 'Choose how you are notified and connect GitHub, Feishu or Telegram to receive tasks or send notifications.' },
-    preferences: { title: 'You & Pi', hint: 'Soul, language, time zone, theme', description: 'Soul is global: Pi reads it in chats, triage and replies. Below are interface language, time zone, theme and version. You can also just tell Pi in a chat.' },
+    preferences: { title: 'You & Xuanwu', hint: 'Soul, language, time zone, theme', description: 'Soul is global: Xuanwu reads it in chats, triage and replies. Below are interface language, time zone, theme and version. You can also just tell Xuanwu in a chat.' },
     advanced: { title: 'Advanced', hint: 'Review, raw memory, autonomy, upkeep', description: 'Everyday use rarely requires changes here. Expand only what you need.' },
   },
 };
@@ -75,7 +75,7 @@ const ADVANCED_SECTION_COPY = {
     skills: { title: '技能与工具', hint: '技能库、MCP 服务器与技能运行记录' },
     presets: { title: '执行预设', hint: '可复用的执行偏好与项目默认预设' },
     activity: { title: '处理记录', hint: '一条消息如何变成任务或动作' },
-    memory: { title: '原始记忆', hint: 'Pi 记住的每一条，排查用' },
+    memory: { title: '原始记忆', hint: '玄武记住的每一条，排查用' },
     'memory-import': { title: '导入记忆', hint: '从 Codex / Claude Code 逐条筛选' },
     triage: { title: '分拣排查', hint: '每次分拣看到了什么、判了什么' },
     autonomy: { title: '放权规则', hint: '哪些事可以不问你' },

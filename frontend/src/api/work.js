@@ -140,8 +140,8 @@ export const workApi = {
 
   getIssueEventSummaries: (id, { afterId = '', beforeId = '', excludeTypes = [], limit = 0, types = [] } = {}) => {
     const params = eventSummaryParams({ afterId, beforeId, excludeTypes, limit, types });
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return request(`/api/issues/${id}/event-summaries${query}`).then(result => result?.items || []);
+    params.set('view', 'summary');
+    return request(`/api/issues/${id}/event-summaries?${params}`).then(result => result?.items || []);
   },
 
   getIssueSupervisor: (id) => request(`/api/issues/${id}/supervisor`),

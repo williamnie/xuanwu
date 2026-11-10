@@ -1,3 +1,4 @@
+@import './assets/fonts/fonts.css';
 @import '../../docs/design-system/tokens.css';
 @import './index-styles/foundation.css';
 @import './index-styles/sidebar-brand.css';

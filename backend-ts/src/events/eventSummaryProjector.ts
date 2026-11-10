@@ -137,6 +137,10 @@ function logSummaryPayload(body: Record<string, unknown>, fallback: string): str
   return JSON.stringify({ text: boundedText(fallback, LOG_SUMMARY_FIELD_LIMIT) });
 }
 
+export function eventSummaryText(eventType: string, summaryPayload: string): string {
+  return eventSummary(eventType, jsonObject(summaryPayload), summaryPayload);
+}
+
 function eventSummary(eventType: string, body: Record<string, unknown>, summaryPayload: string): string {
   const candidate = [body.error, body.status, body.body, body.reason, body.text, body.command, body.raw_method, body.type]
     .map(cleanString)

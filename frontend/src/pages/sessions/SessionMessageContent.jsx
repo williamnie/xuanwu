@@ -1,3 +1,4 @@
+import { displayAgentText } from '../../utils/agentOutcome.js';
 import { textFromUserContent } from './sourceIssue';
 import MarkdownPreview from '../../components/editor/MarkdownPreview';
 
@@ -16,7 +17,7 @@ export function UserMessageBubble({ item, timestamp }) {
 }
 
 export function AgentMessageBubble({ item }) {
-  const text = item.text || '';
+  const text = displayAgentText(item.text);
   return (
     <div className="session-agent-copy animate-fade-in">
       <MarkdownText text={text} />

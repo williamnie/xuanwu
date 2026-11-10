@@ -249,6 +249,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", component: "im-receiver-runtime", error: safeError(error) }));
   });
   projectionWorker.start();
+  void import("../http/pi/piConversationTranscript.ts").then(({ backfillPiConversationTitles }) => backfillPiConversationTitles(database))
+    .catch(error => console.warn(JSON.stringify({ event: "pi.conversation_title_backfill_failed", error: safeError(error) })));
   // 每天凌晨按保留期清理历史日志与孤儿投影，库体积不随使用持续增长（定时器 unref，不阻止退出）。
   startDailyEventPrune(database);
   releaseUpdateMonitor.start();

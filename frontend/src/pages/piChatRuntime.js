@@ -1,7 +1,6 @@
 import { assistantApi } from '../api/assistant.js';
 import { eventsApi } from '../api/events.js';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { sortPiConversationsByActivity } from './piChatPresentation';
 import { applyPiConversationActivityEvent, isPiRuntimeEvent, isPiTerminalEvent, isPiTextDeltaEvent, piConversationDetailState } from './piChatRuntimeState';
 import { appendPiTurnDelta } from './piChatTurn';
 
@@ -14,7 +13,7 @@ export function applyConversationDetail(setters) {
   setters.setStopping(false);
 }
 
-export function usePiChatRuntime(state, turnManager) {
+export function usePiChatRuntime(state, turnManager, readConversations) {
   const {
     setConversations,
     setRunningConversationId,
@@ -25,16 +24,16 @@ export function usePiChatRuntime(state, turnManager) {
   const terminalReconcileTimerRef = useRef(0);
   const selectedConversationIdRef = useLatestRef(state.selectedConversationId);
   const runningConversationIdRef = useLatestRef(state.runningConversationId);
-  const reconcile = useCallback(async () => {
+  const reconcile = useCallback(async ({ afterChange = false, completedId = '' } = {}) => {
     try {
-      const conversations = sortPiConversationsByActivity(await assistantApi.getPiConversations());
-      setConversations(conversations);
+      const conversations = await readConversations({ ifStale: !afterChange, afterChange });
+      if (!conversations) return;
       const id = selectedConversationIdRef.current;
       if (!id) return;
       const current = conversations.find((conversation) => conversation.id === id);
       const ownsDirectStream = turnManager.current()?.conversationId === id;
       if (ownsDirectStream) return;
-      if (current?.runtime_status !== 'running' && runningConversationIdRef.current !== id) return;
+      if (current?.runtime_status !== 'running' && runningConversationIdRef.current !== id && completedId !== id) return;
       const detail = await assistantApi.getPiConversation(id);
       if (selectedConversationIdRef.current !== id || turnManager.current()?.conversationId === id) return;
       applyConversationDetail({
@@ -51,7 +50,7 @@ export function usePiChatRuntime(state, turnManager) {
   }, [
     runningConversationIdRef,
     selectedConversationIdRef,
-    setConversations,
+    readConversations,
     setRunningConversationId,
     setSending,
     setStopping,
@@ -59,6 +58,7 @@ export function usePiChatRuntime(state, turnManager) {
     turnManager,
   ]);
   const subscribe = useCallback(() => {
+    let disconnected = false;
     const unsubscribe = eventsApi.subscribeToEvents((event) => {
       if (event?.type !== 'pi.conversation.event' || !event.conversationId) return;
       setConversations((items) => applyPiConversationActivityEvent(items, event));
@@ -76,9 +76,12 @@ export function usePiChatRuntime(state, turnManager) {
         setSending(false);
         setStopping(false);
         window.clearTimeout(terminalReconcileTimerRef.current);
-        terminalReconcileTimerRef.current = window.setTimeout(reconcile, 120);
+        terminalReconcileTimerRef.current = window.setTimeout(() => reconcile({ afterChange: true, completedId: id }), 120);
       }
-    }, reconcile, reconcile);
+    }, () => { disconnected = true; }, () => {
+      void reconcile({ afterChange: disconnected });
+      disconnected = false;
+    });
     return () => {
       unsubscribe();
       window.clearTimeout(terminalReconcileTimerRef.current);

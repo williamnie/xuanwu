@@ -40,8 +40,14 @@ export function upsertAgentSession(db: RunnerDatabase, input: AgentSessionInput)
 }
 
 export function listAgentSessions(db: RunnerDatabase, filter: AgentSessionFilter = {}): AgentSession[] {
-  const query = buildSessionListQuery(filter);
+  const query = buildSessionListQuery(filter, SESSION_COLUMNS);
   return db.sqlite.query<AgentSessionRow, Array<number | string>>(query.sql).all(...query.args).map(mapAgentSessionRow);
+}
+
+export function listAgentSessionSummaries(db: RunnerDatabase, filter: AgentSessionFilter): Record<string, unknown>[] {
+  const query = buildSessionListQuery(filter, `session_key as id, provider, provider_session_id, project_id,
+    title as name, preview, status, unixepoch(created_at) as createdAt, unixepoch(updated_at) as updatedAt`);
+  return db.sqlite.query<Record<string, unknown>, Array<number | string>>(query.sql).all(...query.args);
 }
 
 export function getAgentSession(db: RunnerDatabase, sessionKey: string): AgentSession | null {
@@ -78,7 +84,7 @@ function normalizeSessionInput(input: AgentSessionInput): AgentSession {
   };
 }
 
-function buildSessionListQuery(filter: AgentSessionFilter): { args: Array<number | string>; sql: string } {
+function buildSessionListQuery(filter: AgentSessionFilter, columns: string): { args: Array<number | string>; sql: string } {
   const conditions: string[] = [];
   const args: Array<number | string> = [];
   addFilter(conditions, args, "provider=?", filter.provider);
@@ -89,7 +95,7 @@ function buildSessionListQuery(filter: AgentSessionFilter): { args: Array<number
   const limit = normalizedLimit(filter.limit);
   return {
     args,
-    sql: `select ${SESSION_COLUMNS} from agent_sessions${where} order by updated_at desc, session_key asc${limit > 0 ? ` limit ${limit}` : ""}`
+    sql: `select ${columns} from agent_sessions${where} order by updated_at desc, session_key asc${limit > 0 ? ` limit ${limit}` : ""}`
   };
 }
 

@@ -1,3 +1,4 @@
+import { displayAgentText } from '../../utils/agentOutcome.js';
 import { memo, useMemo } from 'react';
 import { isRenderableToolItem, parseLiveSessionEvents, liveActivityStatus } from './sessionTranscriptItems';
 import { UserMessageBubble, AgentMessageBubble, MessageHeader, MarkdownText } from './SessionMessageContent.jsx';
@@ -118,7 +119,7 @@ export function LiveTurnItem({ liveEvents, persistedTurns, provider }) {
 
       {agentMessageText && (
         <div className="session-agent-copy streaming">
-          <MarkdownText text={agentMessageText} />
+          <MarkdownText text={displayAgentText(agentMessageText)} />
         </div>
       )}
     </div>

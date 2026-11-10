@@ -9,6 +9,8 @@ import './SessionCommandReplay.css';
 import './SessionTranscript.css';
 
 export default function SessionTranscript({
+  compactOnMobile,
+  onOpenComposer,
   session,
   project,
   liveEvents,
@@ -61,7 +63,7 @@ export default function SessionTranscript({
 
   return (
     <div className="session-detail-body">
-      <SessionTranscriptHeader session={session} project={project} running={running} working={working} pendingApproval={pendingApproval} navigateTo={navigateTo} />
+      <SessionTranscriptHeader compactOnMobile={compactOnMobile} onOpenComposer={onOpenComposer} session={session} project={project} running={running} working={working} pendingApproval={pendingApproval} navigateTo={navigateTo} />
       <SessionCommandReplay history={session?.command_history || []} navigateTo={navigateTo} />
       <div className="session-transcript" ref={scrollRef} onScroll={handleScroll}>
         <div className="session-transcript-content" ref={contentRef}>

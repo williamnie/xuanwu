@@ -44,6 +44,27 @@ export function registerReturnsStableErrorsForIllegalCases(testScope: TestFixtur
       expect(rowCount(db, "issues")).toBe(1);
     });
   
+  test("manual tasks stay editable in triage and reject queue requests through Work and Issue controls", async () => {
+    const { db, api } = await workApi();
+    const manual = createIssue(db, { project_id: "demo", title: "人工验收：核对真机", status: "triage" });
+    expect(await api.post(`${work(manual.id)}/actions/enqueue`, {
+      audit: audit("manual-start", "user"), expected_revision: getIssueAsWork(db, manual.id)!.revision
+    })).toMatchObject({ status: 409 });
+    expect(await api.post(`/api/issues/${manual.id}/enqueue`, {})).toMatchObject({ status: 400 });
+    expect(await api.post("/api/works", {
+      audit: audit("manual-create", "user"), title: "人工：设备验收", goal: "检查设备", project_id: "demo", status: "todo",
+    })).toMatchObject({ status: 409, body: { code: "manual_work" } });
+    const plan = "## Goal\nRelease checklist\n## Scope\nReview on phone\n## Manual acceptance\nInspect device\n## Dependencies\nNone";
+    const planned = createIssue(db, { project_id: "demo", title: "Verify release", description: plan });
+    expect((await api.get(work(planned.id))).body.work.manual_execution_only).toBe(true);
+    expect(await api.post(`/api/issues/${planned.id}/retry`, {})).toMatchObject({ status: 400 });
+    const mixed = createIssue(db, { project_id: "demo", title: "Implement feature", description: plan + "\n## Automated validation\nRun tests.", status: "todo" });
+    expect((await api.get(work(mixed.id))).body.work.manual_execution_only).toBeUndefined();
+    expect(getIssue(db, manual.id)?.status).toBe("triage");
+    const regular = createIssue(db, { project_id: "demo", title: "实现设备支持", description: "## 人工验收\n最后在真机上检查", status: "todo" });
+    expect(regular.status).toBe("todo");
+  });
+
   test("declares audited readiness requirements without expanding Work Detail", async () => {
       const { db, api } = await workApi();
       const source = createIssue(db, { project_id: "demo", status: "done", title: "Source release" });

@@ -1,3 +1,4 @@
+import { isManualWork } from './workBoardModel.js';
 import { holdReasonLabel } from './projectHold.js';
 
 const STARTABLE_STATUSES = new Set(['triage']);
@@ -11,15 +12,15 @@ export const WORK_TIMELINE_KINDS = [
   'approval',
 ];
 
-export function workAvailableActions(status, decision = null) {
+export function workAvailableActions(status, decision = null, work = null) {
   return {
     cancel: CANCELLABLE_STATUSES.has(status),
     edit: status !== 'in_progress',
-    retry: RETRYABLE_STATUSES.has(status),
+    retry: RETRYABLE_STATUSES.has(status) && !isManualWork(work),
     review: status === 'needs_user'
       && decision?.owner === 'human'
       && decision?.request?.status === 'open',
-    start: STARTABLE_STATUSES.has(status),
+    start: STARTABLE_STATUSES.has(status) && !isManualWork(work),
   };
 }
 
@@ -36,7 +37,7 @@ export function defaultWorkDetailTab(status, { selectedHandoffId = '', selectedR
 
 // 未返回 schedule 的旧响应 / 创建草稿仍显示已有项目事实；新投影由共享组件呈现。
 export function workBlockReason(work, project) {
-  if (!work || !project || !['todo', 'triage'].includes(work.status)) return '';
+  if (!work || !project || !['todo', 'triage'].includes(work.status) || isManualWork(work)) return '';
   if (project.hold) return `项目已暂停（${holdReasonLabel(project.hold.reason)}），恢复后才会开始。`;
   if (work.status === 'todo' && Number(project.auto_run) !== 1) return '项目未开启自动执行，排队的任务不会自动开始。';
   return '';

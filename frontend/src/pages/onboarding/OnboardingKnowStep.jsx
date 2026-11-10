@@ -53,7 +53,7 @@ export default function OnboardingKnowStep({ view, onView, onSkip, onTalk }) {
   if (!card) {
     return (
       <PiSay>
-        <p className="onboarding-say">你好，我是 Pi。我先看看你在这台电脑上用 Codex 和 Claude Code 做过的项目，好认识你。<strong>只读，不改任何文件</strong>；别的目录我不会碰，除非你同意。</p>
+        <p className="onboarding-say">你好，我是玄武。我先看看你在这台电脑上用 Codex 和 Claude Code 做过的项目，好认识你。<strong>只读，不改任何文件</strong>；别的目录我不会碰，除非你同意。</p>
         {busy === 'scan' ? <Working>正在读 Codex 和 Claude Code 的记忆…</Working> : (
           <Actions>
             <button className="btn btn-primary" onClick={scan} type="button">开始看</button>

@@ -1,6 +1,5 @@
 .automations-page { display:flex; flex:1; flex-direction:column; gap:var(--space-4); min-height:0; padding:var(--space-6) 0; }
 .automations-hero { align-items:flex-start; display:flex; gap:var(--space-6); justify-content:space-between; }
-.automations-kicker { align-items:center; color:var(--primary); display:flex; font-size:var(--text-xs); font-weight:750; gap:var(--space-1-5); margin-bottom:var(--space-1-5); }
 .automations-hero h1 { font-size:var(--text-4xl); margin:0; }.automations-hero p { color:var(--text-muted); font-size:var(--text-base); line-height:1.5; margin:var(--space-1-5) 0 0; max-width:720px; }
 .automations-hero-actions,.automation-detail-actions { align-items:center; display:flex; flex-wrap:wrap; gap:var(--space-2); }
 .automations-filters { align-items:center; background:var(--surface-raised); border:1px solid var(--border-color); display:grid; gap:var(--space-2); grid-template-columns:minmax(210px,1.5fr) repeat(3,minmax(130px,.7fr)); padding:var(--space-2-5); }

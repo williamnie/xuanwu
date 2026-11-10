@@ -1,6 +1,6 @@
 import { projectOptionLabel } from '../../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
-import { BriefcaseBusiness, Columns3, List, Plus, RefreshCw, Search } from 'lucide-react';
+import { Columns3, List, Plus, RefreshCw, Search } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
 
 export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, onViewChange, projectId, projects, query, source, view }) {
@@ -9,11 +9,6 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
   return (
     <header className="work-ledger-header">
       <div className="work-ledger-title">
-        <div className="work-ledger-kicker font-mono">
-          <BriefcaseBusiness size={14} />
-          <span>02 WORK_LEDGER</span>
-          <span className="text-zinc-500">[BOARD: ACTIVE_TASKS]</span>
-        </div>
         <div className="work-ledger-heading-row">
           <h1>{t('work.board')}</h1>
         </div>

@@ -86,10 +86,15 @@ export function dutyText(view, formatTime = value => new Date(value).toLocaleStr
 
 export const BRIEF_KIND_LABELS = { morning: '早报', evening: '晚报', manual: '简报' };
 
+export function briefAgeDays(createdAt, now = Date.now()) {
+  const age = now - Date.parse(createdAt);
+  return Number.isFinite(age) ? Math.max(0, Math.floor(age / 86_400_000)) : 0;
+}
+
 export function briefMeta(brief) {
   if (!brief) return '';
   const kind = BRIEF_KIND_LABELS[brief.kind] || '简报';
-  const how = brief.generated_by === 'model' ? 'Pi 写的' : '事实清单';
+  const how = brief.generated_by === 'model' ? '玄武写的' : '事实清单';
   const delivered = brief.delivery_status === 'sent' ? '已发到联系我'
     : brief.delivery_status === 'queued' ? '已排队，等待送达'
       : brief.delivery_status === 'not_configured' ? '尚未选择主联系会话，只在这里' : brief.delivery_status || '未发送';

@@ -162,10 +162,10 @@ export class SourcePluginRuntime {
   }
 
   /** 查通讯录（personal-agent-experience 10.5）。 */
-  directory(id: string, keys: string[]): Promise<DirectoryResult> {
+  directory(id: string, keys: string[], groups?: string[]): Promise<DirectoryResult> {
     const supervisor = this.supervisors.get(id);
     if (!supervisor) return Promise.resolve({ ok: false, error: `source plugin ${id} is not running` });
-    return supervisor.directory(keys);
+    return supervisor.directory(keys, groups);
   }
 
   /** 正在运行、声明了某个能力的来源（附件 / 通讯录用）。 */

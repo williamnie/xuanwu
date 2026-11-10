@@ -1,3 +1,4 @@
+import { assertAutomaticWork } from "../../domain/work/manualWork.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getIssue, type Issue } from "./issues.ts";
 import { ProjectNotFoundError } from "./projects.ts";
@@ -98,6 +99,7 @@ function validateIssueForCreate(db: RunnerDatabase, issue: NormalizedIssueWrite)
   if (!projectExists(db, issue.project_id)) throw new ProjectNotFoundError();
   if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error("status 不合法");
   if (issue.title === "") throw new Error("issue 内容不能为空");
+  if (issue.status === "todo") assertAutomaticWork(issue);
   if (issue.dependency_declaration_error !== "") throw new Error(issue.dependency_declaration_error);
   for (const dependencyID of issue.dependency_issue_ids) {
     const dependency = getIssue(db, dependencyID);

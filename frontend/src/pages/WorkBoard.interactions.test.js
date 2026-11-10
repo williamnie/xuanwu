@@ -38,9 +38,9 @@ test('new task keeps the title optional and calls the executor choice a preset',
 test('Work Board cards restore drag and drop through guarded Issue actions', () => {
   assert.match(board, /draggable=\{!moving\}/);
   assert.match(board, /onDrop=\{event => onDrop\(event, status\)\}/);
-  assert.match(board, /workDropOperation\(work\.status, targetStatus\)/);
+  assert.match(board, /workDropOperation\(work\.status, targetStatus, work\)/);
   assert.match(board, /executeWorkMove\(work, targetStatus\)/);
-  assert.match(actions, /workDropOperation\(work\.status, targetStatus\)/);
+  assert.match(actions, /workDropOperation\(work\.status, targetStatus, work\)/);
   assert.match(actions, /operation === 'enqueue'[\s\S]*workApi\.enqueueIssue\(issueId\)/);
   assert.match(actions, /operation === 'retry'[\s\S]*workApi\.retryIssue\(issueId\)/);
   assert.match(actions, /operation === 'cancel'[\s\S]*workApi\.cancelIssue\(issueId\)/);
@@ -128,7 +128,7 @@ test('task source resets list and board pagination, carries through history lane
   assert.match(board, /<WorkKanban\s+key=\{`\$\{projectId\}:\$\{taskSource\}:\$\{query\}`\}/);
   assert.equal((board.match(/source \? \{ source, projectId, query \} : \{\}/g) || []).length, 3);
   assert.equal((list.match(/projectId,\s*source,\s*query: query\.trim\(\)/g) || []).length, 2);
-  assert.match(list, /source \? \(item\.id === scope \? total \?\? '' : ''\)/);
+  assert.match(list, /source \|\| query\.trim\(\) \? \(item\.id === scope \? total \?\? '' : ''\)/);
   assert.match(board, /if \(source\) return;/);
   assert.match(css, /\.work-header-source\s*\{[^}]*flex-shrink: 0;[^}]*white-space: nowrap;/);
   assert.match(css, /@media \(max-width: 760px\)\s*\{\s*\.work-header-search \{ flex-basis: 100%; \}/);

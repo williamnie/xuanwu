@@ -74,12 +74,12 @@ test('product navigation has one ordered Xuanwu identity and centralized labels'
   // 待我处理不再挂工程控制台的页码标签，只显示日期（personal-agent-experience 10.1）。
   assert.doesNotMatch(dashboardSource, /COMMAND_CENTER/);
   assert.match(dashboardSource, /todayLine\(\)/);
-  assert.match(workBoardSource, /02 WORK_LEDGER/);
+  assert.doesNotMatch(workBoardSource, /WORK_LEDGER|ACTIVE_TASKS/);
   assert.match(runSidebarSource, />执行记录</);
   assert.doesNotMatch(runSidebarSource, /RUN_INSPECTOR|TELEMETRY: RUNTIME/);
-  assert.match(piChatSource, /04 ASK_XUANWU/);
-  assert.match(automationsSource, /08 AUTOMATION_LOOPS/);
-  assert.match(analyticsSource, /07 TELEMETRY_ANALYTICS/);
+  assert.doesNotMatch(piChatSource, /04 ASK_XUANWU/);
+  assert.doesNotMatch(automationsSource, /08 AUTOMATION_LOOPS/);
+  assert.doesNotMatch(analyticsSource, /07 TELEMETRY_ANALYTICS/);
 });
 
 test('legacy page ids redirect into canonical product routes without replacing hidden detail routes', () => {

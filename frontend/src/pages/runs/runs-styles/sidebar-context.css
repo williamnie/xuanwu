@@ -8,54 +8,31 @@
   min-width: 0;
 }
 
-.runs-app-sidebar-panel .sidebar-shortcut-items {
-  margin-bottom: var(--space-3);
+.runs-list-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-4) var(--page-gutter);
 }
 
-.runs-new-session-button,
-[data-theme="dark"] .runs-new-session-button {
-  background: var(--primary-gradient);
-  border: 1px solid color-mix(in srgb, var(--primary) 72%, var(--primary-ink));
-  box-shadow: none;
-  color: var(--primary-ink);
-  font-weight: 700;
-}
-
-.runs-new-session-button .sidebar-shortcut-item-icon,
-[data-theme="dark"] .runs-new-session-button .sidebar-shortcut-item-icon {
-  color: currentColor;
-}
-
-.runs-new-session-button:hover,
-[data-theme="dark"] .runs-new-session-button:hover {
-  background: var(--primary-gradient);
-  border-color: color-mix(in srgb, var(--primary) 58%, var(--primary-ink));
-  box-shadow: none;
-  color: var(--primary-ink);
-  filter: brightness(1.035);
-  transform: none;
+.runs-sidebar-heading,
+.runs-list-actions {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
 }
 
 .runs-sidebar-heading {
-  align-items: center;
-  display: flex;
   justify-content: space-between;
   padding: 0 var(--space-1) var(--space-2);
 }
 
-.runs-sidebar-heading > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0-5);
-}
-
-.runs-sidebar-heading .sidebar-section-title {
+.runs-sidebar-heading h1 {
+  font-size: var(--text-page);
   margin: 0;
-}
-
-.runs-sidebar-heading small {
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
 }
 
 .runs-sidebar-refresh {
@@ -75,56 +52,63 @@
 }
 
 .runs-sidebar-scroll {
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .runs-sidebar-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-1) var(--space-2-5) 0;
 }
 
 .run-sidebar-row {
-  align-items: flex-start;
+  align-items: center;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  border-radius: var(--button-radius);
   color: var(--text-primary);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: minmax(0, 1fr) auto;
   padding: var(--space-2) var(--space-2-5);
   text-align: left;
   width: 100%;
 }
 
 .run-sidebar-row:hover,
-.run-sidebar-row.active {
-  background: var(--bg-card-hover);
-  border-color: var(--border-color);
-}
-
-.run-sidebar-row.active {
-  box-shadow: inset 2px 0 0 var(--primary);
-}
+.run-sidebar-row.active { background: var(--nav-hover); }
+.run-sidebar-row.active { box-shadow: inset 2px 0 0 var(--primary); }
 
 .run-sidebar-title {
   font-size: var(--text-md);
   font-weight: 650;
-  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .run-sidebar-work,
+.run-sidebar-time,
 .run-sidebar-meta {
   align-items: center;
   color: var(--text-muted);
   display: flex;
   font-size: var(--text-xs);
   gap: var(--space-1);
+}
+
+.run-sidebar-work,
+.run-sidebar-time { justify-self: end; }
+
+@media (min-width: 761px) {
+  .runs-list-page .run-sidebar-row {
+    grid-template-columns: minmax(0, 1fr) minmax(96px, auto) minmax(116px, auto) minmax(96px, auto);
+    min-height: 40px;
+  }
 }
 
 .run-status-dot {
@@ -272,10 +256,8 @@
 
 .run-surface-notice.compat { background: color-mix(in srgb, var(--warning) 8%, var(--bg-card)); }
 .run-surface-notice strong { font-size: var(--text-sm); }
-.run-surface-notice span { color: var(--text-muted); font-size: var(--text-xs); }
 
 .run-detail-loading,
-.run-provider-empty,
 .run-load-error {
   align-items: center;
   color: var(--text-muted);
@@ -288,9 +270,7 @@
   text-align: center;
 }
 
-.run-provider-empty strong,
 .run-load-error strong { color: var(--text-primary); }
-.run-provider-empty span,
 .run-load-error span { font-size: var(--text-md); max-width: 560px; }
 .run-load-error button { margin-top: var(--space-1); }
 

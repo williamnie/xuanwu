@@ -68,7 +68,7 @@ describe("generic IM Guardian alert delivery", () => {
     expect(fallback.calls).toBe(0);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ chatId: "-100901", messageThreadId: "17", replyToMessageId: "901" });
-    expect(sent[0]?.text).toContain("项目 PI Runtime 不可用");
+    expect(sent[0]?.text).toContain("项目助手运行环境 不可用");
     expect(listSyncOutbox(db, { source: "telegram" })).toMatchObject([
       expect.objectContaining({ status: "sent", target_chat_id: "-100901", target_thread_id: "17" })
     ]);

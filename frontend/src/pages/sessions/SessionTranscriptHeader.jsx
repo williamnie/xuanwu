@@ -1,5 +1,5 @@
 import { providerLabel } from './sessionPageRuntime';
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useId, useState } from 'react';
 import { codexAppThreadUrl } from './codexAppLink.js';
 import { buildSessionResumeCommand, markdownFilenameForSession, sessionToMarkdown } from './sessionMarkdownExport.js';
 import { message as toast } from '../../store/toastStore';
@@ -7,7 +7,9 @@ import { ExternalLink } from 'lucide-react';
 import { CreateSessionIssueButton, SessionInfoPopover } from './SessionInfoPanel';
 import { herdrResumeNote, sessionNativeTerminal } from '../nativeTerminalModel.js';
 
-export function SessionTranscriptHeader({ session, project, running, working, pendingApproval, navigateTo }) {
+export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, session, project, running, working, pendingApproval, navigateTo }) {
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolsId = useId();
   const provider = providerLabel(session?.provider);
   const providerSessionId = session?.provider_session_id || session?.sessionId || session?.id || '';
   const codexAppUrl = useMemo(() => codexAppThreadUrl(session), [session]);
@@ -32,10 +34,9 @@ export function SessionTranscriptHeader({ session, project, running, working, pe
   }, [provider, resume]);
 
   const continueInRunner = useCallback(() => {
-    const composer = document.querySelector('.session-composer textarea, .session-chat-workspace textarea');
-    if (composer instanceof HTMLElement) composer.focus();
+    onOpenComposer?.();
     toast.info(resume.note);
-  }, [resume.note]);
+  }, [onOpenComposer, resume.note]);
 
   const downloadMarkdown = useCallback(() => {
     try {
@@ -56,9 +57,9 @@ export function SessionTranscriptHeader({ session, project, running, working, pe
   }, [codexAppUrl]);
 
   return (
-      <div className="session-runtime-header">
+      <div className="session-runtime-header" data-tools-open={toolsOpen}>
         <div className="session-runtime-meta">
-          <span>Coding tool: {provider}</span>
+          <span>{provider}</span>
           <code title={providerSessionId}>{providerSessionId}</code>
           {native ? (
             <span title={native.hint}>
@@ -67,7 +68,12 @@ export function SessionTranscriptHeader({ session, project, running, working, pe
           ) : null}
         </div>
         <RuntimeStatusPill running={working} pendingApproval={pendingApproval} />
-        <div className="session-runtime-actions">
+        {compactOnMobile ? (
+          <button aria-controls={toolsId} aria-expanded={toolsOpen} className="btn btn-secondary run-mobile-toggle" onClick={() => setToolsOpen(!toolsOpen)} type="button">
+            {toolsOpen ? '收起工具' : '会话工具'}
+          </button>
+        ) : null}
+        <div className="session-runtime-actions" id={toolsId}>
           <div className="session-export-actions">
             {codexAppUrl ? (
               <button type="button" onClick={openCodexApp} title="在 Codex App 中打开当前 Session">

@@ -41,7 +41,7 @@ function shortTime(value) {
 export function digestSentence(digest, needsYou) {
   if (!digest) return '';
   const head = digest.new_messages > 0 ? `${sinceLabel(digest.window_start)}收到 ${digest.new_messages} 条消息` : `${sinceLabel(digest.window_start)}没有新消息`;
-  const need = needsYou > 0 ? `${needsYou} 件需要你` : '没有需要你决定的事';
+  const need = needsYou > 0 ? `${needsYou} 件收件事项需要你` : '收件箱暂无待处理事项';
   const rest = digest.new_messages > 0 && handledCount(digest) > 0 ? '，其余的我处理了' : '';
   const triaging = digest.triaging > 0 ? `还有 ${digest.triaging} 段对话在分拣。` : '';
   return `${head}，${need}${rest}。${triaging}`;

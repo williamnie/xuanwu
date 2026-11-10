@@ -1,3 +1,6 @@
+import { isManualWork } from "../../../backend-ts/src/domain/work/manualWork.ts";
+
+export { isManualWork };
 export const WORK_BOARD_STATUSES = [
   'triage',
   'todo',
@@ -62,8 +65,9 @@ export function groupWorksByStatus(works) {
   return groups;
 }
 
-export function workDropOperation(currentStatus, targetStatus) {
+export function workDropOperation(currentStatus, targetStatus, work = null) {
   if (currentStatus === targetStatus) return 'none';
+  if ((targetStatus === 'todo' || targetStatus === 'in_progress') && isManualWork(work)) return 'blocked';
   if (['done', 'failed', 'needs_user'].includes(targetStatus)) return 'blocked';
   if (['done', 'cancelled'].includes(currentStatus)) return 'blocked';
   if (currentStatus === 'needs_user') return targetStatus === 'cancelled' ? 'cancel' : 'blocked';

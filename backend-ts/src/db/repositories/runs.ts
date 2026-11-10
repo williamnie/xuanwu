@@ -34,6 +34,25 @@ export function listRuns(db: RunnerDatabase, filter: RunListFilter): RunView[] {
   }).map((row) => mapRunRow(db, row, "summary"));
 }
 
+type RunListItem = Pick<RunView,
+  "id" | "work_id" | "work_title" | "project_id" | "sequence" | "started_at" | "ended_at" |
+  "provider" | "status" | "attempt_count"
+>;
+
+export function listRunItems(db: RunnerDatabase, filter: RunListFilter): RunListItem[] {
+  const query = runBaseQuery(filter);
+  // 列表只展示任务、时间、状态和尝试次数。生命周期聚合及进度、链接留给详情查询。
+  return db.sqlite.query<RunListItem, Array<number | string>>(`
+    select run.run_id as id, run.work_id, issue.title as work_title, issue.project_id,
+      run.run_sequence as sequence, run.started_at, run.ended_at, run.provider,
+      ${CANDIDATE_RUN_STATUS_SQL} as status,
+      (select count(*) from run_attempts attempt where attempt.run_id=run.run_id) as attempt_count
+    from issue_runs run join issues issue on issue.id=run.issue_id
+    ${query.where}
+    ${candidateRunOrder(filter)} limit ? offset ?
+  `).all(...query.args, filter.limit, filter.offset);
+}
+
 export function countRuns(db: RunnerDatabase, filter: Omit<RunListFilter, "limit" | "offset">): number {
   const query = runBaseQuery(filter);
   return db.sqlite.query<{ count: number }, Array<number | string>>(`

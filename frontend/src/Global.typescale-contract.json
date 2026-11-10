@@ -76,6 +76,9 @@
     "pages/RunnerSettingsPanel.css",
     "pages/SessionHooksControl.css",
     "pages/Settings.css",
+    "pages/settings-styles/contact.css",
+    "pages/settings-styles/soul.css",
+    "pages/settings-styles/more-disclosure.css",
     "pages/SkillLibraryPanel.css",
     "pages/SkillsRuntimePanel.css",
     "pages/SourcePoliciesPanel.css",
@@ -587,13 +590,13 @@
       "reason": "Spec 4: 14 / 18px panel or page inset."
     },
     {
-      "file": "pages/Settings.css",
+      "file": "pages/settings-styles/soul.css",
       "selector": ".soul-settings-panel",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset."
     },
     {
-      "file": "pages/Settings.css",
+      "file": "pages/settings-styles/contact.css",
       "selector": ".contact-settings-panel",
       "property": "padding",
       "reason": "Spec 4: 14 / 18px panel or page inset."
@@ -681,20 +684,6 @@
       "property": "padding-left",
       "value": "calc(var(--button-height) + var(--space-4) * 2)",
       "reason": "Spec 4 structural geometry: existing 32px menu toggle plus its 16px left offset and 16px content clearance."
-    },
-    {
-      "file": "components/GlobalAskComposer.css",
-      "selector": ".main-content:not(:has(.prompt-editor-shell.composer)):has(~ .global-ask-composer-shell)",
-      "property": "padding-bottom",
-      "value": "calc(var(--space-8) + var(--space-4) + var(--space-4) + var(--space-2))",
-      "reason": "Spec 5.2 / 9: fixed 48px global launcher + existing 16px bottom offset + 8px clearance; keep last rows accessible."
-    },
-    {
-      "file": "components/GlobalAskComposer.css",
-      "selector": ".main-content:not(:has(.prompt-editor-shell.composer)):has(~ .global-ask-composer-shell)",
-      "property": "padding-bottom",
-      "value": "calc(var(--space-8) + var(--space-4) + max(var(--space-2), env(safe-area-inset-bottom)) + var(--space-2))",
-      "reason": "Spec 5.2 / 9: same 48px launcher + existing mobile safe-area offset + 8px clearance."
     }
   ],
   "microSpacing": [
@@ -1176,13 +1165,6 @@
     },
     {
       "file": "pages/runs/Runs.css",
-      "selector": ".runs-sidebar-heading > div",
-      "property": "gap",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/runs/Runs.css",
       "selector": ".run-detail-section-tabs",
       "property": "gap",
       "context": "compact-list",
@@ -1343,7 +1325,7 @@
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
-      "file": "pages/PiAgentSettingsPanel.css",
+      "file": "pages/settings-styles/more-disclosure.css",
       "selector": ".settings-more-disclosure > summary span, .prompt-debug-disclosure > summary span",
       "property": "gap",
       "context": "stacked-text",

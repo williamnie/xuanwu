@@ -2,7 +2,7 @@ import { request } from './base.js';
 
 export const runsApi = {
   getRuns: ({ page = 1, pageSize = 50, projectId = '', provider = '', status = '', workId = '' } = {}, options = {}) => {
-    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+    const params = new URLSearchParams({ page: String(page), page_size: String(pageSize), view: 'summary' });
     if (projectId) params.append('project_id', projectId);
     if (provider) params.append('provider', provider);
     if (status) params.append('status', status);
@@ -34,7 +34,7 @@ export const runsApi = {
   getIssueRuns: (id) => request(`/api/issues/${id}/runs`),
 
   getSessions: ({ limit = 50, cursor = '' } = {}) => {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ view: 'summary' });
     if (limit) params.append('limit', String(limit));
     if (cursor) params.append('cursor', cursor);
     const query = params.toString() ? `?${params.toString()}` : '';

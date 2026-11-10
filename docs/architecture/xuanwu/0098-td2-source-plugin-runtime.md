@@ -167,12 +167,20 @@
   "attachments": [{ "kind": "image", "name": "a.png", "ref": "…" }],
   "url": null }
 
+// 群资料晚于消息时，可用 chat.key 补全本插件实例内尚未命名的已有群聊
+{ "type": "chat_label", "key": "cidHRig...", "name": "项目讨论组" }
+
 // 游标（可选）
 { "type": "cursor", "cursor": "…opaque…" }
 
 // 状态（可选，stream 用）
 { "type": "status", "state": "connected" | "reconnecting" | "auth_required", "detail": "…" }
+
+// 群资料异步返回时补全名称（可选）
+{ "type": "chat_label", "key": "已有群的 chat.key", "name": "产品讨论组" }
 ```
+
+`chat_label` 仅补全当前插件实例中已入库且仍缺名称的群。宿主将名称截至 80 字，成功补全后通知消息页刷新。钉钉插件也接受 directory 请求中的可选 `groups`（最多 20 个已知群 key），每个查到的名称返回一行 `{"type":"group","key":"…","name":"…"}`，供后台补全历史会话。
 
 ### 5.2 必填与校验
 

@@ -3,6 +3,7 @@
  * 宿主按插件实例 id 填 source（插件不能冒充别的来源），trust_level 固定 untrusted（由 inboxIngest 写）。
  * 入库是同步事务，所以处理完一行即已落库；游标是否保存由 Supervisor 按 poll / stream 规则决定。
  */
+import { fillInboxGroupName } from "../../db/repositories/inbox/inboxChats.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { validateInboundEnvelope, type InboundEnvelope } from "../channelConnectorContracts.ts";
@@ -17,6 +18,7 @@ export type PluginStatusState = typeof PLUGIN_STATUS_STATES[number];
 
 export type SinkOutcome =
   | { kind: "event"; result: InboxIngestResult }
+  | { kind: "chat_label" }
   | { kind: "cursor"; cursor: string }
   | { kind: "status"; state: PluginStatusState; detail: string }
   | { kind: "invalid"; reason: string }
@@ -54,6 +56,17 @@ export class SourceEventSink {
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { kind: "invalid", reason: "not_an_object" };
     const line = parsed as Record<string, unknown>;
+    if (line.type === "chat_label") {
+      const key = typeof line.key === "string" ? line.key.trim() : "";
+      const name = typeof line.name === "string" ? line.name.trim().slice(0, 80) : "";
+      if (!key || !name || key.length > 512 || name === key) return { kind: "invalid", reason: "invalid_chat_label" };
+      try {
+        for (const id of fillInboxGroupName(this.options.db, this.options.source, key, name)) {
+          try { this.options.onChatChanged?.(id); } catch { /* 通知失败不影响入库 */ }
+        }
+        return { kind: "chat_label" };
+      } catch (error) { return { kind: "error", error: error instanceof Error ? error.message : String(error) }; }
+    }
     if (line.type === "cursor") return cursorLine(line.cursor);
     if (line.type === "status") return statusLine(line);
     if (line.type !== undefined && line.type !== "event") return { kind: "invalid", reason: "unknown_type" };

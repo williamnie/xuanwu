@@ -1,9 +1,41 @@
-import { authHeader } from './authToken.js';
+import { authHeader, getAuthToken } from './authToken.js';
 import { ApiError } from './errors.js';
 import { storedLanguage } from '../i18n/translations.js';
 
 const API_BASE = import.meta.env?.VITE_API_BASE_URL || '';
 const inflightGetRequests = new Map();
+const sharedReads = new Map();
+
+// 仅项目、节点和上手进度使用短期共享读取；详情和实时状态沿用普通 GET。
+export function sharedRead(path, maxAge, { fresh = false } = {}) {
+  const token = getAuthToken();
+  const language = storedLanguage();
+  const previous = sharedReads.get(path);
+  if (previous && previous.token === token && previous.language === language &&
+      (previous.pending || (!fresh && performance.now() < previous.expires))) {
+    return previous.result;
+  }
+  const entry = { token, language, pending: true };
+  sharedReads.set(path, entry);
+  entry.result = executeRequest(path, {}).then(value => {
+    if (token !== getAuthToken() || language !== storedLanguage()) {
+      throw new DOMException('读取上下文已切换', 'AbortError');
+    }
+    // 写入或 SSE 已使旧读失效时，迟到的响应也必须交付最新值。
+    if (sharedReads.get(path) !== entry) return sharedRead(path, maxAge);
+    entry.pending = false;
+    entry.expires = performance.now() + maxAge;
+    return value;
+  }).catch(error => {
+    if (sharedReads.get(path) === entry) sharedReads.delete(path);
+    throw error;
+  });
+  return entry.result;
+}
+
+export function invalidateSharedRead(path) {
+  sharedReads.delete(path);
+}
 
 /** @param {string} path @param {import('./types.js').ApiRequestOptions} [options] */
 export async function request(path, options = {}) {
@@ -13,7 +45,11 @@ export async function request(path, options = {}) {
     return inflightGetRequests.get(dedupeKey);
   }
   const pending = executeRequest(path, options);
-  if (!dedupeKey) return pending;
+  if (!dedupeKey) {
+    const result = await pending;
+    if (method !== 'GET' && method !== 'HEAD') sharedReads.clear();
+    return result;
+  }
   inflightGetRequests.set(dedupeKey, pending);
   try {
     return await pending;

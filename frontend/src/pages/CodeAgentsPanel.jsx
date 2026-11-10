@@ -25,7 +25,7 @@ export default function CodeAgentsPanel() {
   const load = useCallback(async (discover = false) => {
     setState(current => ({ ...current, error: '', loading: true }));
     // 节点列表单独加载，读取失败不影响本机工具。
-    nodesApi.listNodes()
+    nodesApi.listNodes({ fresh: discover })
       .then(result => setNodes({ error: '', items: Array.isArray(result?.nodes) ? result.nodes : [] }))
       .catch(error => setNodes({ error: error.message || '读取节点失败', items: [] }));
     try {

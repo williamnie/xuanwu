@@ -1,3 +1,4 @@
+import { useId, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import TurtleLoader from '../../components/TurtleLoader';
 import EvidencePanel from '../../components/EvidencePanel';
@@ -8,6 +9,7 @@ import { addSessionReference, removeSessionReference } from './sessionReferences
 import { clearSessionCommandState, createSessionCommandState } from './sessionCommands';
 
 export default function SessionChatWorkspace({
+  compactOnMobile,
   detailLoading,
   detailError,
   hasOlderTurns,
@@ -59,6 +61,14 @@ export default function SessionChatWorkspace({
   cancelQueuedMessage,
   retryQueuedMessage,
 }) {
+  const [replyOpen, setReplyOpen] = useState(false);
+  const composerId = useId();
+  const composerSection = useRef(null);
+  const keepComposerVisible = sending || commandExecuting || Boolean(messageCommand) || Boolean(currentQueuedMessages?.length);
+  const openReply = () => {
+    setReplyOpen(true);
+    requestAnimationFrame(() => composerSection.current?.querySelector('[contenteditable="true"], textarea')?.focus());
+  };
   return (
     <div className="active-session-shell">
       <div className="client-chat-area">
@@ -70,6 +80,8 @@ export default function SessionChatWorkspace({
           <>
             {detailError ? <div className="session-detail-error" role="alert">编程工具 session 刷新失败：{detailError}</div> : null}
             <SessionTranscript
+              compactOnMobile={compactOnMobile}
+              onOpenComposer={openReply}
               session={selectedSession}
               project={selectedSessionProject}
               liveEvents={liveEvents}
@@ -96,14 +108,26 @@ export default function SessionChatWorkspace({
         {observationNotice ? (
           <div className="session-read-only-notice"><Eye size={13} />{observationNotice}</div>
         ) : null}
-        <div className="client-chat-composer-section">
+        <div className="client-chat-composer-section" data-reply-open={replyOpen || keepComposerVisible} ref={composerSection}>
             <ApprovalDialog
               request={approvalRequest}
               submitting={approvalSubmitting}
               queueCount={currentApprovals.length}
               onResolve={resolveApproval}
             />
+            {compactOnMobile && !keepComposerVisible ? (
+              <button
+                aria-controls={composerId}
+                aria-expanded={replyOpen}
+                className="btn btn-secondary run-mobile-toggle"
+                onClick={replyOpen ? () => setReplyOpen(false) : openReply}
+                type="button"
+              >
+                {replyOpen ? '收起输入框' : message ? '继续编辑草稿' : '回复此会话'}
+              </button>
+            ) : null}
             <SessionComposer
+            id={composerId}
             value={message}
             onChange={setMessage}
             settings={messageSettings}

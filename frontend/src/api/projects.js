@@ -1,7 +1,7 @@
-import { request } from './base.js';
+import { request, sharedRead } from './base.js';
 
 export const projectsApi = {
-  getProjects: () => request('/api/projects'),
+  getProjects: options => sharedRead('/api/projects', 30_000, options),
 
   checkPath: (cwd, { nodeId = '', signal } = {}) => request(`/api/projects/path-check?${new URLSearchParams(nodeId ? { cwd, node_id: nodeId } : { cwd })}`, { signal }),
 

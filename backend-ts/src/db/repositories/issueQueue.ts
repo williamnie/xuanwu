@@ -1,3 +1,4 @@
+import { isManualWork } from "../../domain/work/manualWork.ts";
 import { evaluateQueueCandidate } from "../../runner/queueEligibility.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { issueTimestamp } from "./issueCreate.ts";
@@ -115,11 +116,15 @@ export function peekNextReadyIssue(
 export function peekNextTodoIssue(db: RunnerDatabase, projectID: string): Issue | null {
   const cleanProjectID = projectID.trim();
   if (cleanProjectID === "") return null;
-  const row = db.sqlite.query<ClaimedIssueRow, [string, string]>(`
+  const rows = db.sqlite.query<ClaimedIssueRow, [string, string]>(`
     select id from issues where project_id=? and status=?
-    order by priority desc, created_at asc, id asc limit 1
-  `).get(cleanProjectID, STATUS_TODO);
-  return row ? getIssue(db, row.id) : null;
+    order by priority desc, created_at asc, id asc
+  `).iterate(cleanProjectID, STATUS_TODO);
+  for (const row of rows) {
+    const issue = getIssue(db, row.id);
+    if (issue && !isManualWork(issue)) return issue;
+  }
+  return null;
 }
 
 function reserveNextIssueRecord(
@@ -169,7 +174,7 @@ function nextIssueRow(db: RunnerDatabase, projectID: string, filter: IssueClaimF
     if (!dependency || evaluateQueueCandidate({ dependency }).length > 0) return false;
     const issue = getIssue(db, row.id);
     if (evaluateQueueCandidate({ workspaceWaiting: readWorkspaceWait(db, row.id)?.state === "released" }).length > 0) return false;
-    return issue !== null && filter(issue);
+    return issue !== null && !isManualWork(issue) && filter(issue);
   }) ?? null;
 }
 

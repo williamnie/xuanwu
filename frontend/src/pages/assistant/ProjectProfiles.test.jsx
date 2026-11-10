@@ -23,7 +23,7 @@ test('circle project reads like an intro: guessed parts are marked, one ask at t
   const project = { project_id: 'web', name: 'web', local: true, drafted_at: PROFILE.drafted_at, fields: PROFILE.fields, guessed: ['aliases', 'environments', 'people'], suggestions: ['summary'], recent: [{ id: 7, title: '修导出', status: 'done' }], chats: 1 };
   const html = renderToStaticMarkup(<CircleProjectsView currentId="web" onSelect={() => {}} state={{ loading: false, projects: [project], needing: 2, batch: null, error: '' }} />);
   for (const text of ['还有 2 个项目没有介绍', '一次写好', '官网前端', '大家叫它', 'circle-guess', 'dev · https://dev.acme.test · ./deploy.sh dev', '甲（落地页）',
-    '#7 修导出（完成）', 'Pi 建议把「简介」改成：官网与落地页前端', '有 3 处是我猜的', '都对', '有不对的，改一下', '让我重新整理一遍']) {
+    '#7 修导出（完成）', '玄武建议把「简介」改成：官网与落地页前端', '有 3 处是我猜的', '都对', '有不对的，改一下', '让我重新整理一遍']) {
     expect(html).toContain(text);
   }
   expect(html.match(/btn-primary/g)).toHaveLength(1);

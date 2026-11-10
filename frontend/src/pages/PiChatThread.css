@@ -9,14 +9,6 @@
 }
 
 .pi-chat-title-group { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
-.pi-chat-title-group > span {
-  color: var(--primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 750;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-}
 .pi-chat-title-group > strong {
   color: var(--text-primary);
   font-family: var(--font-display);
@@ -262,11 +254,6 @@
   box-shadow: none;
   height: 7px;
   width: 7px;
-}
-.pi-chat-thinking-kicker {
-  color: var(--primary-strong);
-  font-size: var(--text-2xs);
-  font-weight: 800;
 }
 .pi-chat-scroll-bottom-button { align-items: center; background: var(--surface-overlay); border: 1px solid var(--border-color); bottom: 14px; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-xs); gap: var(--space-1); padding: var(--space-1-5) var(--space-2-5); position: absolute; right: 28px; z-index: 2; }
 

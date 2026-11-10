@@ -36,7 +36,7 @@ export function introOf(project) {
 export function suggestionLine(project, id) {
   const suggestion = project?.fields?.[id]?.suggestion;
   if (!suggestion) return '';
-  return `Pi 建议把「${fieldLabel(id)}」改成：${valueLines(fieldKind(id), suggestion.value).join('、') || '（空）'}`;
+  return `玄武建议把「${fieldLabel(id)}」改成：${valueLines(fieldKind(id), suggestion.value).join('、') || '（空）'}`;
 }
 
 const STATUS_LABELS = { triage: '待开始', todo: '排队中', in_progress: '进行中', needs_user: '等你', done: '完成', failed: '失败', cancelled: '取消' };

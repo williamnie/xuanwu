@@ -126,11 +126,6 @@ export default function Automations() {
   return <div className="automations-page bg-grid-tech animate-fade-in">
     <header className="automations-hero">
       <div>
-        <div className="automations-kicker font-mono">
-          <Bot size={15} />
-          <span>08 AUTOMATION_LOOPS</span>
-          <span className="text-zinc-500">[DISPATCH: CRON_EVENTS]</span>
-        </div>
         <h1>{t('nav.automations')}</h1>
         <p>{t('automations.description')}</p>
       </div>

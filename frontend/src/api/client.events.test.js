@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { eventsApi, isStreamingEvent } from './events.js';
+import { runsApi } from './runs.js';
+import { workApi } from './work.js';
 import { createBackendConnectionMonitor } from './backendConnectionMonitor.js';
 
 const assistantSource = readFileSync(new URL('./assistant.js', import.meta.url), 'utf8');
 const eventsSource = readFileSync(new URL('./events.js', import.meta.url), 'utf8');
-const workSource = readFileSync(new URL('./work.js', import.meta.url), 'utf8');
 
 test('api events client shares one EventSource across subscribers', () => {
   assert.match(eventsSource, /let sharedEventSource = null/);
@@ -27,11 +28,26 @@ test('api client sends PI messages through the dedicated POST SSE consumer', () 
   );
 });
 
-test('api client exposes global and issue-scoped event summary queries', () => {
-  assert.match(eventsSource, /getEventSummaries:/);
-  assert.match(eventsSource, /`\/api\/event-summaries\$\{query\}`/);
-  assert.match(workSource, /getIssueEventSummaries:/);
-  assert.match(workSource, /`\/api\/issues\/\$\{id\}\/event-summaries\$\{query\}`/);
+test('Web lists request summaries while detail and raw event requests keep their full views', async t => {
+  const urls = [];
+  const previous = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previous; });
+  globalThis.fetch = async path => {
+    urls.push(new URL(path, 'http://localhost'));
+    return Response.json({});
+  };
+  await eventsApi.getEventSummaries({ limit: 50 });
+  await workApi.getIssueEventSummaries(10, { beforeId: 20 });
+  await runsApi.getRuns({ page: 2 });
+  await runsApi.getSessions({ cursor: 'older' });
+  await workApi.getIssueEvents(10);
+  await runsApi.getRun('run');
+  await runsApi.getSession('session');
+  assert.deepEqual(urls.map(url => [url.pathname, url.searchParams.get('view')]), [
+    ['/api/event-summaries', 'summary'], ['/api/issues/10/event-summaries', 'summary'],
+    ['/api/runs', 'summary'], ['/api/sessions', 'summary'], ['/api/issues/10/events', null],
+    ['/api/runs/run', null], ['/api/sessions/session', null],
+  ]);
 });
 
 test('closed SSE reconnects once and resumes delivery to existing subscribers', t => {

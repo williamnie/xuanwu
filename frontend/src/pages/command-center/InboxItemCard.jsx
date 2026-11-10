@@ -14,7 +14,7 @@ const ACTION_ICONS = {
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
-// 卡片操作统一 secondary；"发送"二次确认；"驳回"用 danger 并要选原因（会写成分拣标注、让 Pi 少提这一类）。
+// 卡片操作统一 secondary；"发送"二次确认；"驳回"用 danger 并要选原因（会写成分拣标注、让玄武少提这一类）。
 export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHandled, failure }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(inbox?.draft || '');
@@ -93,7 +93,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
         {rejecting ? (
           <fieldset className="inbox-item-reject" aria-describedby={`inbox-reject-hint-${inbox.proposal_id}`}>
             <legend className="ds-mono-label">REJECT REASON</legend>
-            <small className="inbox-item-reject-hint" id={`inbox-reject-hint-${inbox.proposal_id}`}>驳回会让 Pi 少提这一类；原因会记下来，用来改进判断。只是你已经做完了，请点「已处理」。</small>
+            <small className="inbox-item-reject-hint" id={`inbox-reject-hint-${inbox.proposal_id}`}>驳回会让玄武少提这一类；原因会记下来，用来改进判断。只是你已经做完了，请点「已处理」。</small>
             {REJECT_REASONS.map(reason => (
               <label className="inbox-item-reject-option" key={reason.code}>
                 <input

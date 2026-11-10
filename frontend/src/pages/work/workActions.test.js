@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { WORK_BOARD_STATUSES, workDropOperation } from '../workBoardModel.js';
+import { workAvailableActions } from '../workDetailModel.js';
 import { workRowActions } from './workActions.js';
 
 test('every list row action is a drag the board already allows', () => {
@@ -31,4 +32,16 @@ test('destructive and interrupting actions require confirmation', () => {
       if (action.target === 'cancelled' || status === 'in_progress') assert.equal(action.confirm, true, `${status}:${action.id}`);
     }
   }
+});
+
+test('explicit manual tasks keep editing, cancellation and review while automatic actions and queue lanes disappear', () => {
+  for (const title of ['人工：真机操作', '人工验收：支付结果', 'Manual acceptance: review on device']) {
+    assert.deepEqual(workRowActions('triage', { title }).map(action => action.id), ['cancel']);
+    assert.deepEqual(workRowActions('failed', { title }).map(action => action.id), ['back-to-triage', 'cancel']);
+    for (const lane of ['todo', 'in_progress']) assert.equal(workDropOperation('triage', lane, { title }), 'blocked');
+    assert.equal(workAvailableActions('triage', null, { title }).start, false);
+    assert.equal(workAvailableActions('triage', null, { title }).edit, true);
+    assert.equal(workAvailableActions('needs_user', { owner: 'human', request: { status: 'open' } }, { title }).review, true);
+  }
+  assert.equal(workAvailableActions('triage', null, { title: '增加人工验收入口' }).start, true);
 });

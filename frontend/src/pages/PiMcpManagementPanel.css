@@ -1,4 +1,4 @@
-.pi-mcp-panel {
+:where(.pi-mcp-panel) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);

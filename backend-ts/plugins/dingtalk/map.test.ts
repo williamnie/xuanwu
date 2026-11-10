@@ -244,6 +244,7 @@ describe("send", () => {
 
 describe("群名查询（personal-agent-experience 10.3）", () => {
   test("finds the title under the usual keys and refuses unsafe conversation ids", () => {
+    expect(groupTitleFromInfo({ result: { conversationInfo: { title: "真实群名", ownerNick: "群主" } } })).toBe("真实群名");
     expect(groupTitleFromInfo({ title: "官网项目群" })).toBe("官网项目群");
     expect(groupTitleFromInfo({ data: { conversation: { conversationTitle: "安卓需求" } } })).toBe("安卓需求");
     expect(groupTitleFromInfo({ result: { name: "黑五活动" } })).toBe("黑五活动");

@@ -1,3 +1,4 @@
+import { workGoalSummary } from './taskListModel.js';
 import RemoteProjectBadge from '../../components/RemoteProjectBadge.jsx';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
 import WorkSchedule from '../work/WorkSchedule.jsx';
@@ -115,6 +116,7 @@ function WorkCard({ dragging, moving, navigateTo, onDragEnd, onDragStart, onEdit
   const { t } = useI18n();
   const issueId = issueIdFromWorkId(work.id);
   const needsAttention = workNeedsAttention(work);
+  const summary = workGoalSummary(work.goal);
   const project = useDataStore(state => state.projects.find(item => item.id === work.owner?.project_id));
   const nodesById = useProjectNodes();
   return (
@@ -134,7 +136,7 @@ function WorkCard({ dragging, moving, navigateTo, onDragEnd, onDragStart, onEdit
         {needsAttention ? <span className="work-attention-badge"><AlertTriangle size={13} /> {t('timeline.approval')}</span> : null}
       </div>
       <h3>{work.title}</h3>
-      <p>{work.goal}</p>
+      {summary ? <p>{summary}</p> : null}
       <WorkSchedule work={work} />
       <div className="work-card-project"><RemoteProjectBadge project={project} nodesById={nodesById} /> {projectName}</div>
       <div className="work-card-footer">

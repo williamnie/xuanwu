@@ -30,7 +30,7 @@ const LISTEN: Record<string, unknown[]> = {
     { type: "user_im_message_recall", message_id: "d1", conversation_id: "cid-direct-a", sender_open_dingtalk_id: "od-zhang", content: "评审改到周五？", create_time: T0 + 140_000 }
   ],
   "at-me": [
-    { type: "user_im_message_receive_group", message_id: "g1", conversation_id: "cid-group-1", conversation_title: "项目群", sender: "李四", sender_open_dingtalk_id: "od-li", content: "@我 报价呢", create_time: T0 + 180_000, quoted_message: { sender: "我", content: "在做了" } }
+    { type: "user_im_message_receive_group", message_id: "g1", conversation_id: "cid-group-1", sender: "李四", sender_open_dingtalk_id: "od-li", content: "@我 报价呢", create_time: T0 + 180_000, quoted_message: { sender: "我", content: "在做了" } }
   ]
 };
 
@@ -52,6 +52,9 @@ case "$1 $2" in
 ${listenCases}
     esac
     sleep 30 & wait
+    ;;
+  "chat +conversation-info")
+    printf '{"success":true,"result":{"conversationInfo":{"title":"项目群"}}}'
     ;;
   "chat +chat-messages")
     printf '%s\\n' "$@" > "${marks}/history-args"
@@ -98,6 +101,7 @@ describe("dingtalk plugin via the host", () => {
       runtime.registry.updateSettings("dingtalk", { values: { DWS_SELF_ID: SELF } });
       await runtime.enable("dingtalk");
       await waitFor(() => countRows(env.db, "select count(*) n from external_events where source='dingtalk'") >= 4, 10_000, "dingtalk events");
+      await waitFor(() => countRows(env.db, "select count(*) n from inbox_chats where label='项目群'") === 1, 10_000, "group title");
       await runtime.stop();
 
       const chats = env.db.sqlite.query<{ chat_key: string; chat_type: string; label: string; reply_target_json: string }, []>(
@@ -110,6 +114,7 @@ describe("dingtalk plugin via the host", () => {
       expect(JSON.parse(directA.reply_target_json)).toEqual({ chat: "direct", openDingtalkId: "od-zhang", conversationId: "cid-direct-a" });
       // Only my messages seen in this chat so far: no reply target yet (never my own ID).
       expect(JSON.parse(chats[1]!.reply_target_json || "{}")).toEqual({});
+      expect(chats[2]!.label).toBe("项目群");
       expect(JSON.parse(chats[2]!.reply_target_json)).toEqual({ chat: "group", conversationId: "cid-group-1" });
 
       const events = env.db.sqlite.query<{ external_id: string; chat_key: string; is_self: number; content: string }, []>(

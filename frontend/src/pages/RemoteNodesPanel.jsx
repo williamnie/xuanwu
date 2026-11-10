@@ -25,10 +25,10 @@ export default function RemoteNodesPanel() {
   const hubUrl = window.location.origin;
   const publicHub = !isPrivateHubHost(window.location.hostname);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     try {
-      const result = await nodesApi.listNodes();
+      const result = await nodesApi.listNodes({ fresh });
       setNodes(Array.isArray(result?.nodes) ? result.nodes : []);
       setError('');
     } catch (err) {
@@ -125,7 +125,7 @@ export default function RemoteNodesPanel() {
           <p>在其他机器上运行 Agent 端，玄武就能调度那台机器上的项目和编程工具。建议通过 Tailscale 等内网组网连接。</p>
         </div>
         <div className="remote-nodes-actions">
-          <button className="btn btn-secondary" disabled={loading || saving || Boolean(revokingId) || Boolean(editing) || Boolean(confirmRotateId) || Boolean(confirmRevokeId)} onClick={load} type="button" aria-label="刷新节点列表">
+          <button className="btn btn-secondary" disabled={loading || saving || Boolean(revokingId) || Boolean(editing) || Boolean(confirmRotateId) || Boolean(confirmRevokeId)} onClick={() => load(true)} type="button" aria-label="刷新节点列表">
             <RefreshCw className={loading ? 'spin-animation' : ''} size={14} />刷新
           </button>
           <button className="btn btn-secondary" disabled={actionsDisabled || Boolean(editing) || Boolean(confirmRotateId) || Boolean(confirmRevokeId)} onClick={() => setAdding(true)} type="button">

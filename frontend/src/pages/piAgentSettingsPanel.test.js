@@ -41,7 +41,7 @@ test('Supervisor settings drop the read-only prompt summary and keep instruction
 test('Soul replaces Persona: a global, revisioned panel in settings · you & Pi, no persona fields left in assistant saves', () => {
   const soulSource = readFileSync(new URL('./soul/SoulSettingsPanel.jsx', import.meta.url), 'utf8');
   const soulApiSource = readFileSync(new URL('../api/soul.js', import.meta.url), 'utf8');
-  const sections = readFileSync(new URL('./AssistantSettingsSections.jsx', import.meta.url), 'utf8');
+  const sections = readFileSync(new URL('./PreferencesTab.jsx', import.meta.url), 'utf8');
   const assistant = readFileSync(new URL('./assistant/Assistant.jsx', import.meta.url), 'utf8');
   assert.match(sections, /<div className="settings-preferences">\s*<SoulSettingsPanel \/>/);
   assert.doesNotMatch(assistant, /SoulSettingsPanel/);

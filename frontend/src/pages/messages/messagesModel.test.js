@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   buildTimeline, chatBadge, chatPreview, chatUpdateFromEvent, conclusionView, decisionActions, detailFacts, filterChats,
-  chatCounts, isSystemChat, paneMode, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
+  chatTitle, chatCounts, isSystemChat, paneMode, replaceChat, resolveSelection, sourceOptions, stateView, tierChangeNotice,
   triageProgress, triageResultText,
 } from './messagesModel.js';
 
@@ -87,7 +87,7 @@ test('fact strip: loaded count, pending, last triage and state', () => {
     triage_runs: [{ created_at: '2026-10-01T00:00:00Z', status: 'failed' }],
   }, () => 'T');
   assert.deepEqual(facts.map(fact => [fact.label, fact.value, fact.tone]), [
-    ['MESSAGES', '2+', undefined], ['PENDING', '3', 'warning'], ['LAST TRIAGE', 'T', 'error'], ['STATE', 'TRIAGING', 'running'],
+    ['消息数', '2+', undefined], ['待分拣', '3', 'warning'], ['上次分拣', 'T', 'error'], ['状态', '分拣中', 'running'],
   ]);
   assert.equal(detailFacts({ chat: { state: 'idle' }, messages: [], triage_runs: [] })[2].value, '—');
 });
@@ -125,4 +125,11 @@ test('pending messages are queued only when automatic triage or a manual request
   detail.chat.state = 'triaging';
   assert.equal(triageProgress(detail, false), '分拣中…');
   assert.equal(triageProgress({ chat: { state: 'idle' }, triage_runs: [{ status: 'invalid' }] }, false), '分拣完成，有消息需要复核');
+});
+
+test('known names win and missing group names are distinguishable without exposing the native ID', () => {
+  const group = { id: 42, chat_key: 'cidABC123', chat_type: 'group', label: '群聊 …ABC123', last_message: { actor: '甲', sender_key: 'person-key' } };
+  assert.equal(chatTitle(group), '甲参与的群聊 · 42');
+  assert.equal(chatTitle({ ...group, label: '官网项目' }), '官网项目');
+  assert.equal(chatTitle({ ...group, label: group.chat_key, last_message: null }), '未命名群聊 · 42');
 });

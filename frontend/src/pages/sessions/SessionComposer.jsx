@@ -8,6 +8,7 @@ import { ComposerActions } from './SessionComposerActions.jsx';
 import './SessionComposer.css';
 
 export default function SessionComposer({
+  id,
   value,
   onChange,
   settings,
@@ -77,7 +78,7 @@ export default function SessionComposer({
     ctrlKey: Boolean(event?.ctrlKey),
   });
   return (
-    <form className="session-composer" onSubmit={onSubmit}>
+    <form id={id} className="session-composer" onSubmit={onSubmit}>
       <QueueStatus
         queuedMessages={queuedMessages}
         onCancel={onCancelQueuedMessage}

@@ -1,3 +1,4 @@
+import { peekNextReadyIssue, peekNextTodoIssue, reserveNextIssue } from "../db/repositories/issueQueue.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,6 +51,23 @@ describe("startup reconciliation delegates recovery to PI", () => {
       "issue.pi_acceptance_requested.v1",
       "issue.recovery_terminal_reconciled.v1"
     ]));
+  });
+
+  test("restores an unstarted legacy manual claim and reserves ordinary work past a higher priority manual todo", async () => {
+    const db = await fixture();
+    const manual = insertIssue(db, "in_progress", "");
+    const queuedManual = insertIssue(db, "todo", "");
+    const normal = insertIssue(db, "in_progress", "");
+    db.sqlite.run("update issues set title='人工验收：检查设备', priority=99 where id in (?,?)", [manual, queuedManual]);
+    insertRun(db, manual, {});
+    insertRun(db, normal, {});
+    expect(await recoverInProgressIssues({ database: db })).toEqual({ reconciled: 1, requeued: 1, signaled: 0 });
+    expect(getIssue(db, manual)?.status).toBe("triage");
+    expect(listIssueRuns(db, manual)[0]).toMatchObject({ status: "cancelled", exit_reason: "manual_work_requires_operator" });
+    expect(peekNextTodoIssue(db, "demo")?.id).toBe(normal);
+    expect(peekNextReadyIssue(db, "demo")?.id).toBe(normal);
+    expect(reserveNextIssue(db, "demo")?.issue.id).toBe(normal);
+    expect(listIssueRuns(db, queuedManual)).toHaveLength(0);
   });
 
   test("only requeues a claim when no Provider Session was ever created", async () => {

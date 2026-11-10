@@ -69,7 +69,7 @@ export function piActionAttentionDetailsFromSources(
       historical: true,
       last_seen_at: target.updatedAt || item.updated_at,
       location,
-      pi_action: "PI 已根据当前 Issue 状态把它从用户待办中移出；原审计记录继续保留。",
+      pi_action: "玄武已根据当前 Issue 状态把它从用户待办中移出；原审计记录继续保留。",
       pi_can_handle: false,
       requires_user: false,
       state_label: "历史记录 · 目标已结束",
@@ -86,19 +86,19 @@ export function piActionAttentionDetailsFromSources(
   if (piWaiting) {
     return {
       active: true,
-      component: "PI 恢复调度器",
-      description: "恢复动作处于确定性冷却窗口，PI 会在窗口到期后重新评估。",
+      component: "玄武恢复调度器",
+      description: "恢复动作处于确定性冷却窗口，玄武会在窗口到期后重新评估。",
       diagnostic: item.summary,
       first_seen_at: item.created_at,
       handling: "pi_handling",
       historical: false,
       last_seen_at: item.updated_at,
       location,
-      pi_action: "PI 正在等待恢复冷却窗口，期间不会重复启动会话或打扰你。",
+      pi_action: "玄武正在等待恢复冷却窗口，期间不会重复启动会话或打扰你。",
       pi_can_handle: true,
       requires_user: false,
-      state_label: "当前事项 · PI 等待后重试",
-      title: "PI 已延后恢复动作",
+      state_label: "当前事项 · 玄武等待后重试",
+      title: "玄武已延后恢复动作",
       user_action: "当前无需操作。",
       source: "pi_actions"
     };
@@ -107,10 +107,10 @@ export function piActionAttentionDetailsFromSources(
     active: true,
     component: "Action Gate",
     description: notification.delivery === "sent"
-      ? `PI 请求执行 ${action.action_type}，审批已经推送到飞书；页面仅保留兜底入口。`
+      ? `玄武请求执行 ${action.action_type}，审批已经推送到飞书；页面仅保留兜底入口。`
       : notification.delivery === "failed"
-        ? `PI 请求执行 ${action.action_type}，但飞书审批通知未送达；请在页面处理或修复通知目标。`
-        : `PI 请求执行 ${action.action_type}，该动作需要你的明确决定。`,
+        ? `玄武请求执行 ${action.action_type}，但飞书审批通知未送达；请在页面处理或修复通知目标。`
+        : `玄武请求执行 ${action.action_type}，该动作需要你的明确决定。`,
     diagnostic: item.summary,
     first_seen_at: item.created_at,
     handling: "user_action_required",
@@ -118,7 +118,7 @@ export function piActionAttentionDetailsFromSources(
     last_seen_at: item.updated_at,
     location,
     notification,
-    pi_action: `PI 已在 Action Gate 停止执行；原因：${action.gate_reason || "等待人工决定"}。`,
+    pi_action: `玄武已在 Action Gate 停止执行；原因：${action.gate_reason || "等待人工决定"}。`,
     pi_can_handle: false,
     requires_user: true,
     state_label: notification.delivery === "sent"

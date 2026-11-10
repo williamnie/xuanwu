@@ -74,7 +74,7 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
       ...guardianAlertPresentation(guardian, now),
       diagnostic: item.summary,
       reason_code: item.reason_code,
-      source: "PI Guardian"
+      source: "玄武自动巡检"
     };
   }
   const actionRef = item.source_refs.find((ref) => ref.authority === "pi_actions");
@@ -93,7 +93,7 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
     historical: false,
     last_seen_at: item.updated_at,
     location: projectID ? `项目 ${projectID}` : "Runner 系统",
-    pi_action: "PI 已整理来源事实，并在你决定前保持业务状态不变。",
+    pi_action: "玄武已整理来源事实，并在你决定前保持业务状态不变。",
     pi_can_handle: false,
     requires_user: true,
     state_label: "当前事项 · 需要你处理",
@@ -112,7 +112,7 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
 
 export function attentionComponent(type: string): string {
   if (type === "approval_required") return "Action Gate";
-  if (type === "input_required") return "PI 对话";
+  if (type === "input_required") return "玄武对话";
   if (type === "verification_required") return "验收门禁";
   if (type === "connection_issue") return "连接与 Provider";
   return "Work Runtime";
@@ -120,15 +120,15 @@ export function attentionComponent(type: string): string {
 
 export function attentionDescription(type: string): string {
   if (type === "approval_required") return "有一项可能改变外部状态或执行结果的操作，必须由你决定。";
-  if (type === "input_required") return "PI 缺少继续执行所需的信息，无法安全地自行猜测。";
+  if (type === "input_required") return "玄武缺少继续执行所需的信息，无法安全地自行猜测。";
   if (type === "verification_required") return "工作已经产出结果，但还缺少你的验收或必要证据。";
-  if (type === "connection_issue") return "连接或 Provider 不可用，PI 已停止可能产生重复副作用的操作。";
+  if (type === "connection_issue") return "连接或 Provider 不可用，玄武已停止可能产生重复副作用的操作。";
   return "当前故障或阻塞无法在自动恢复预算内解决。";
 }
 
 export function attentionTitle(type: string, summary: string): string {
   if (type === "approval_required") return "需要你决定一项操作";
-  if (type === "input_required") return "PI 需要你补充信息";
+  if (type === "input_required") return "玄武需要你补充信息";
   if (type === "verification_required") return "结果等待你的验收";
   if (type === "connection_issue") return "连接问题需要人工处理";
   return boundedText(summary);
@@ -136,9 +136,9 @@ export function attentionTitle(type: string, summary: string): string {
 
 export function attentionUserAction(type: string): string {
   if (type === "approval_required") return "审阅操作内容和风险，然后批准或拒绝。";
-  if (type === "input_required") return "打开来源并回答 PI 提出的问题。";
+  if (type === "input_required") return "打开来源并回答玄武提出的问题。";
   if (type === "verification_required") return "查看交付证据并确认通过，或说明需要修改的内容。";
-  if (type === "connection_issue") return "检查对应连接配置；恢复后 PI 会继续执行。";
+  if (type === "connection_issue") return "检查对应连接配置；恢复后玄武会继续执行。";
   return "打开来源查看失败事实，决定重试、修改或停止。";
 }
 

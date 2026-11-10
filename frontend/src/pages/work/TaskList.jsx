@@ -10,8 +10,8 @@ import { workApi } from '../../api/work.js';
 import { message } from '../../store/toastStore.js';
 import { useI18n } from '../../i18n/context.js';
 import { workBlockReason } from '../workDetailModel.js';
-import { issueIdFromWorkId } from '../workBoardModel.js';
-import { TASK_SCOPES, scopeCount } from './taskListModel.js';
+import { isManualWork, issueIdFromWorkId } from '../workBoardModel.js';
+import { TASK_SCOPES, scopeCount, workGoalSummary } from './taskListModel.js';
 import { executeWorkMove, workRowActions } from './workActions.js';
 import './TaskList.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
@@ -141,7 +141,7 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
           {TASK_SCOPES.map(item => (
             <button aria-pressed={scope === item.id} key={item.id} onClick={() => onScopeChange(item.id)} type="button">
               {item.label}
-              <span>{source ? (item.id === scope ? total ?? '' : '') : scopeCount(item, counts)}</span>
+              <span>{source || query.trim() ? (item.id === scope ? total ?? '' : '') : scopeCount(item, counts)}</span>
             </button>
           ))}
         </div>
@@ -162,7 +162,7 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
       {!loading && !error && items.length === 0 ? (
         <div className="task-list-empty">
           <Inbox size={34} />
-          <p>{query || projectId || source ? '没有符合条件的任务' : scope === 'attention' ? '没有需要你处理的任务' : '这里还没有任务'}</p>
+          <p>{query || projectId || source ? '没有符合条件的任务' : scope === 'attention' ? '没有需要你处理的任务' : scope === 'active' ? '当前没有进行中的任务' : scope === 'done' ? '还没有已完成的任务' : '这里还没有任务'}</p>
           <button className="btn btn-secondary" onClick={onCreate} type="button">新建任务</button>
         </div>
       ) : null}
@@ -171,11 +171,12 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
         <ul className="task-list-rows" aria-busy={loading}>
           {items.map(work => {
             const project = projectById.get(work.owner?.project_id);
-            const actions = workRowActions(work.status);
+            const manualTriage = work.status === 'triage' && isManualWork(work);
+            const actions = workRowActions(work.status, work);
             const primary = actions.find(action => action.primary);
             const secondary = actions.filter(action => action !== primary);
             const issueId = issueIdFromWorkId(work.id);
-            const detail = isWaitingForProjectNode(work, project, nodesById) ? '等待节点上线' : workScheduleSummary(work, t) || workBlockReason(work, project) || firstLine(work.goal);
+            const detail = isWaitingForProjectNode(work, project, nodesById) ? '等待节点上线' : workScheduleSummary(work, t) || workBlockReason(work, project) || workGoalSummary(work.goal);
             const expanded = expandedId === work.id;
             const canEdit = work.status !== 'in_progress';
             return (
@@ -184,7 +185,7 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
                   <span className="task-list-dot" data-status={work.status} />
                   <span className="task-list-text">
                     <strong>{work.title}</strong>
-                    <small>{detail}</small>
+                    {detail ? <small>{detail}</small> : null}
                   </span>
                   <span className="task-list-meta">
                     <RemoteProjectBadge project={project} nodesById={nodesById} />
@@ -194,8 +195,8 @@ export default function TaskList({ counts = {}, navigateTo, onCreate, onEdit, pr
                   </span>
                 </button>
                 <div className="task-list-actions">
-                  {work.status === 'needs_user' ? (
-                    <button className="btn btn-secondary btn-sm" onClick={() => navigateTo('tasks', work.id)} type="button">去处理</button>
+                  {work.status === 'needs_user' || manualTriage ? (
+                    <button className="btn btn-secondary btn-sm" onClick={() => navigateTo('tasks', work.id)} type="button">{manualTriage ? t('work.manualInstructions') : '去处理'}</button>
                   ) : primary ? (
                     <button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => request(work, primary)} type="button">{primary.label}</button>
                   ) : null}
@@ -250,9 +251,6 @@ function mergeById(current, incoming) {
   return [...byId.values()];
 }
 
-function firstLine(value) {
-  return String(value || '').split('\n').map(line => line.trim()).find(Boolean) || '';
-}
 
 function relativeTime(value, language) {
   const time = Date.parse(value || '');

@@ -1,3 +1,4 @@
+import { invalidateSharedRead } from './api/base.js';
 import { eventsApi } from './api/events.js';
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -75,6 +76,7 @@ export function useAppReconciliation({ authReady, currentPage }) {
         if (WORK_SUMMARY_RECONCILE_EVENT_TYPES.has(event.type)) {
           refreshVisibleWorkSummary();
         } else if (PROJECT_RECONCILE_EVENT_TYPES.has(event.type)) {
+          invalidateSharedRead('/api/projects');
           refreshData(['projects']);
         }
       },

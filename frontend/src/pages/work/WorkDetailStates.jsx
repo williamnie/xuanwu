@@ -1,8 +1,9 @@
+import { isManualWork } from '../workBoardModel.js';
 import { workHumanReviewCopy } from '../workHumanReviewCopy';
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleDot, LoaderCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
 
-export function WorkStateSummary({ status, decision }) {
+export function WorkStateSummary({ status, decision, work }) {
   const { t } = useI18n();
   const pendingSummary = decision?.owner === 'human'
     ? [workHumanReviewCopy(decision?.request?.kind, t).pending, decision?.request?.question || t('work.state.reviewDetail')]
@@ -22,7 +23,7 @@ export function WorkStateSummary({ status, decision }) {
     in_progress: decision?.phase?.startsWith('pi_') ? pendingSummary : [t('work.state.runningTitle'), t('work.state.runningDetail')],
     needs_user: pendingSummary,
     todo: [t('work.state.queuedTitle'), t('work.state.queuedDetail')],
-    triage: [t('work.state.readyTitle'), t('work.state.readyDetail')],
+    triage: isManualWork(work) ? [t('work.state.manualTitle'), t('work.state.manualDetail')] : [t('work.state.readyTitle'), t('work.state.readyDetail')],
   }[status] || [status, t('work.state.unknownDetail')];
   const Icon = status === 'failed' ? AlertTriangle : status === 'done' ? CheckCircle2 : CircleDot;
   return <div className="work-state-summary" data-status={status}><Icon size={16} /><div><strong>{summary[0]}</strong><span>{summary[1]}</span></div></div>;

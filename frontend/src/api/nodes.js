@@ -1,7 +1,7 @@
-import { request } from './base.js';
+import { request, sharedRead } from './base.js';
 
 export const nodesApi = {
-  listNodes: () => request('/api/nodes'),
+  listNodes: options => sharedRead('/api/nodes', 10_000, options),
 
   createNode: (name) => request('/api/nodes', {
     method: 'POST',

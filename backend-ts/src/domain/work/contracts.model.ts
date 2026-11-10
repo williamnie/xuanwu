@@ -62,6 +62,7 @@ export type WorkAcceptanceContract = {
 
 export type WorkLedgerEntry = Omit<CoreWork, "acceptance_criteria" | "source_ref"> & {
   acceptance: WorkAcceptanceContract;
+  manual_execution_only?: true;
   agent_profile_id?: string;
   effective_agent_profile?: {
     id: string;

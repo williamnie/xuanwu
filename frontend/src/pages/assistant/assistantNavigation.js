@@ -7,12 +7,12 @@ export const ASSISTANT_SECTIONS = Object.freeze([
 
 const COPY = {
   'zh-CN': {
-    people: { title: '人', hint: 'Pi 从消息里认识的人', description: '同事发来消息后 Pi 记住的人：他做什么、在哪些项目里、你给他定的规则。Pi 猜的那条点"对"或"不对"。' },
-    projects: { title: '项目', hint: 'Pi 写的介绍，你点头或改一句', description: 'Pi 给每个项目写一段介绍：是什么、大家怎么称呼、环境与部署、相关的人。分拣靠它认出同事说的是哪个项目；你确认或改过的地方，Pi 之后只提建议。' },
+    people: { title: '人', hint: '玄武从消息里认识的人', description: '同事发来消息后玄武记住的人：他做什么、在哪些项目里、你给他定的规则。玄武猜的那条点"对"或"不对"。' },
+    projects: { title: '项目', hint: '玄武写的介绍，你点头或改一句', description: '玄武给每个项目写一段介绍：是什么、大家怎么称呼、环境与部署、相关的人。分拣靠它认出同事说的是哪个项目；你确认或改过的地方，玄武之后只提建议。' },
   },
   'en-US': {
-    people: { title: 'People', hint: 'People Pi met through messages', description: 'People Pi remembers from your messages: what they do, which projects they are in, and the rules you set. Mark Pi\'s guesses right or wrong.' },
-    projects: { title: 'Projects', hint: 'Written by Pi, confirmed by you', description: 'Pi writes a short intro for each project: what it is, what people call it, environments and deploys, people. Triage uses it to tell which project a message is about; once you confirm or edit something, Pi only suggests changes.' },
+    people: { title: 'People', hint: 'People Xuanwu met through messages', description: 'People Xuanwu remembers from your messages: what they do, which projects they are in, and the rules you set. Mark Xuanwu\'s guesses right or wrong.' },
+    projects: { title: 'Projects', hint: 'Written by Xuanwu, confirmed by you', description: 'Xuanwu writes a short intro for each project: what it is, what people call it, environments and deploys, people. Triage uses it to tell which project a message is about; once you confirm or edit something, Xuanwu only suggests changes.' },
   },
 };
 

@@ -1,6 +1,6 @@
 /* TD-5 第 7 节：处理记录 · 分拣调试。左列 run 列表（spec 5.4）+ 右侧详情（Fact Strip 5.6、细线分隔的小节）；
    pill 按 spec 5.5 的配方，只用既有令牌；不新增颜色、圆角、字号、阴影、图标或动效。 */
-.triage-debug { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+:where(.triage-debug) { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .triage-debug-head { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: space-between; }
 .triage-debug-head .settings-block-title { align-items: center; display: inline-flex; gap: var(--space-1-5); }
 .triage-debug-head-actions { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }

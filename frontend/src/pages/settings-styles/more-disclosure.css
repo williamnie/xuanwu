@@ -1,0 +1,55 @@
+.provider-saved-connections,
+.settings-more-disclosure,
+.prompt-debug-disclosure {
+  border-bottom: 1px solid var(--border-color);
+  border-top: 1px solid var(--border-color);
+  margin-top: var(--space-1);
+}
+
+.provider-saved-connections > summary,
+.settings-more-disclosure > summary,
+.prompt-debug-disclosure > summary {
+  align-items: center;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font-size: var(--text-xs);
+  gap: var(--space-2);
+  list-style: none;
+  min-height: 36px;
+  padding: var(--space-1-5) 0;
+}
+
+.provider-saved-connections > summary::after,
+.settings-more-disclosure > summary::after,
+.prompt-debug-disclosure > summary::after {
+  color: var(--text-muted);
+  content: '+';
+  font-family: var(--font-mono);
+  margin-left: auto;
+}
+
+.provider-saved-connections[open] > summary::after,
+.settings-more-disclosure[open] > summary::after,
+.prompt-debug-disclosure[open] > summary::after {
+  content: '−';
+}
+
+.settings-more-disclosure > summary span,
+.prompt-debug-disclosure > summary span {
+  display: grid;
+  gap: var(--space-0-5);
+}
+
+.settings-more-disclosure > summary strong,
+.prompt-debug-disclosure > summary strong,
+.prompt-debug-heading strong {
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.settings-more-disclosure > summary small,
+.prompt-debug-disclosure > summary small {
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+}

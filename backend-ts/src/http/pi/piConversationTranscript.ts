@@ -4,6 +4,9 @@ import { PiHistoryLimitError, piJsonlLines } from "../../providers/pi/sessionFil
 import type { PiConversation } from "../../db/repositories/pi.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import type { RunnerDatabase } from "../../db/database.ts";
+import { listPiConversations } from "../../db/repositories/pi/conversations.ts";
+import { ensureConversationTitle, isGeneratedConversationTitle } from "./piConversationView.ts";
 
 const LEGACY_APP_SUPPORT_SEGMENT = "/codex-issue-runner-bun-live/";
 const XUANWU_APP_SUPPORT_SEGMENT = "/xuanwu-bun-live/";
@@ -61,6 +64,30 @@ export function resolvePiConversationSessionFile(value: string): string {
   if (file === "" || existsSync(file)) return file;
   const migrated = file.replace(LEGACY_APP_SUPPORT_SEGMENT, XUANWU_APP_SUPPORT_SEGMENT);
   return migrated !== file && existsSync(migrated) ? migrated : file;
+}
+
+/** 只在 Core 启动后运行。按会话顺序扫描文件头，不在列表请求或写事务里读取转录。 */
+export async function backfillPiConversationTitles(db: RunnerDatabase): Promise<void> {
+  if (db.readonly) return;
+  for (const conversation of listPiConversations(db).filter(isGeneratedConversationTitle)) {
+    const path = resolvePiConversationSessionFile(conversation.session_file);
+    if (!path.endsWith(".jsonl")) continue;
+    let handle;
+    try {
+      handle = await open(path, "r");
+      const stat = await handle.stat();
+      if (!stat.isFile()) continue;
+      for await (const line of piJsonlLines(handle, Math.min(stat.size, 256 * 1024))) {
+        const row = parseJsonLine(line.text);
+        const message = objectValue(row.message);
+        if (row.type !== "message" || message.role !== "user") continue;
+        const text = collectMessageText(message.content);
+        if (text && ensureConversationTitle(db, conversation, text).title !== conversation.title) break;
+      }
+    } catch {
+      // 历史文件可能已迁走；保留可识别的列表后备，下一次真实输入仍可命名。
+    } finally { await handle?.close(); }
+  }
 }
 
 function transcriptItemFromLine(

@@ -10,11 +10,13 @@ type EventSummariesContext = { database: RunnerDatabase; readDatabase?: RunnerDa
 export function registerEventSummaryRoutes(router: Router, context: EventSummariesContext): void {
   router.get("/api/event-summaries", (request) => eventSummaryResponse(() => queryEventSummaries(
     context.readDatabase ?? context.database,
-    eventSummaryFilter(request, 100)
+    eventSummaryFilter(request, 100),
+    new URL(request.url).searchParams.get("view") === "summary"
   )));
   router.get("/api/issues/:id/event-summaries", (request) => eventSummaryResponse(() => queryEventSummaries(
     context.readDatabase ?? context.database,
-    { ...eventSummaryFilter(request), issueID: issueID(request) }
+    { ...eventSummaryFilter(request), issueID: issueID(request) },
+    new URL(request.url).searchParams.get("view") === "summary"
   )));
 }
 

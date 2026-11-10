@@ -15,7 +15,7 @@ export default function OnboardingResumeHint({ onOpen }) {
   return (
     <div className="onboarding-resume" role="status">
       <span className="status-dot personal-onboarding-dot" aria-hidden="true" />
-      <p>上手还差 {hint.left} 步{hint.step ? `：${stepLabel(hint.step)}` : ''}。Pi 知道得越多，替你分拣得越准。</p>
+      <p>上手还差 {hint.left} 步{hint.step ? `：${stepLabel(hint.step)}` : ''}。玄武知道得越多，替你分拣得越准。</p>
       <button className="btn btn-secondary" onClick={onOpen} type="button">继续</button>
     </div>
   );

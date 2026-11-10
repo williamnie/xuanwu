@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp, MessageCircleMore, Minimize2, Paperclip, Shield
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { assistantApi } from '../api/assistant.js';
 import { workApi } from '../api/work.js';
-import { PRODUCT_NAV_LABELS } from '../brand.js';
+import { useI18n } from '../i18n/context.js';
 import { selectProjects, useDataStore } from '../store/dataStore.js';
 import { message } from '../store/toastStore.js';
 import {
@@ -38,6 +38,7 @@ export default function GlobalAskComposer({
   selectedRunId = '',
   selectedSessionId = '',
 }) {
+  const { t } = useI18n();
   const projects = useDataStore(selectProjects);
   const [works, setWorks] = useState([]);
   const [prompt, setPrompt] = useState('');
@@ -101,10 +102,10 @@ export default function GlobalAskComposer({
       await assistantApi.sendPiConversationMessage(conversation.id, submission.message);
       setPrompt('');
       setReferences([pageReference]);
-      message.success('已发送给玄武助手');
+      message.success(t('chat.globalSent'));
       onConversationReady?.(conversation.id);
     } catch (error) {
-      message.error(error.message || '发送玄武助手消息失败');
+      message.error(error.message || t('chat.globalSendError'));
     } finally {
       setSending(false);
     }
@@ -122,7 +123,7 @@ export default function GlobalAskComposer({
 
   return (
     <aside
-      aria-label="Global Ask Xuanwu composer"
+      aria-label={t('chat.assistantName')}
       className={`global-ask-composer-shell ${expanded ? 'expanded' : 'collapsed'}`}
     >
       {expanded ? (
@@ -131,12 +132,12 @@ export default function GlobalAskComposer({
             <button className="global-ask-composer-brand" onClick={onOpenAskXuanwu} type="button">
               <span className="global-ask-composer-mark"><MessageCircleMore size={15} /></span>
               <span>
-                <strong>{PRODUCT_NAV_LABELS.askXuanwu}</strong>
-                <small>{prompt.trim() ? 'Draft retained across pages' : 'Context-aware Xuanwu assistant'}</small>
+                <strong>{t('nav.askXuanwu')}</strong>
+                {prompt.trim() && <small>{t('chat.draftRetained')}</small>}
               </span>
             </button>
             <button
-              aria-label="收起全局 Ask Xuanwu 输入框"
+              aria-label={t('chat.collapseInput')}
               className="global-ask-composer-toggle"
               onClick={() => setExpanded(false)}
               type="button"
@@ -156,7 +157,7 @@ export default function GlobalAskComposer({
             onSettingChange={() => {}}
             onStop={() => {}}
             onSubmit={handleSubmit}
-            placeholder="Ask Xuanwu… 输入 @ 选择项目或 Work"
+            placeholder={t('chat.globalPlaceholder')}
             referenceDetails={referenceDetails}
             requirePrompt
             running={false}
@@ -172,15 +173,15 @@ export default function GlobalAskComposer({
       ) : (
         <button
           aria-expanded="false"
-          aria-label="展开全局 Ask Xuanwu 输入框"
+          aria-label={t('chat.expandInput')}
           className="global-ask-composer-launcher"
           onClick={() => setExpanded(true)}
           type="button"
         >
           <span className="global-ask-composer-mark"><MessageCircleMore size={15} /></span>
           <span className="global-ask-composer-launcher-copy">
-            <strong>{PRODUCT_NAV_LABELS.askXuanwu}</strong>
-            <small>{prompt.trim() ? '草稿已保留' : '随时提问'}</small>
+            <strong>{t('nav.askXuanwu')}</strong>
+            {prompt.trim() && <small>{t('chat.draftRetained')}</small>}
           </span>
           <ChevronUp aria-hidden="true" size={15} />
         </button>
@@ -196,6 +197,7 @@ function GlobalComposerControls({
   onPermissionModeChange,
   permissionMode,
 }) {
+  const { t } = useI18n();
   const selected = GLOBAL_COMPOSER_PERMISSION_MODES.find(mode => mode.value === permissionMode)
     || GLOBAL_COMPOSER_PERMISSION_MODES[0];
   return (
@@ -203,22 +205,22 @@ function GlobalComposerControls({
       <button
         className={`global-composer-context-control ${attached && contextCurrent ? 'attached' : ''}`}
         onClick={onAttachPage}
-        title={attached && !contextCurrent ? '把草稿上下文更新到当前页面' : '附加当前页面上下文与 provenance'}
+        title={attached && !contextCurrent ? t('chat.updatePage') : t('chat.attachPage')}
         type="button"
       >
         <Paperclip size={13} />
-        <span>{attached ? (contextCurrent ? '页面已附加' : '更新页面') : '附加页面'}</span>
+        <span>{attached && contextCurrent ? t('chat.pageAttached') : attached ? t('chat.updatePage') : t('chat.attachPage')}</span>
       </button>
-      <label className="session-composer-select permission" title="玄武助手权限模式；确定性门禁仍是最终 authority">
+      <label className="session-composer-select permission" title={t('chat.permissions')}>
         <ShieldCheck size={14} />
-        <span className="session-composer-select-value">{selected.label}</span>
+        <span className="session-composer-select-value">{t(selected.value === 'read_only' ? 'chat.context.readOnly' : 'chat.context.controlled')}</span>
         <select
-          aria-label="玄武助手权限模式"
+          aria-label={t('chat.permissions')}
           onChange={event => onPermissionModeChange(event.target.value)}
           value={selected.value}
         >
           {GLOBAL_COMPOSER_PERMISSION_MODES.map(mode => (
-            <option key={mode.value} value={mode.value}>{mode.label}</option>
+            <option key={mode.value} value={mode.value}>{t(mode.value === 'read_only' ? 'chat.context.readOnly' : 'chat.context.controlled')}</option>
           ))}
         </select>
         <ChevronDown className="session-composer-chevron" size={13} />
