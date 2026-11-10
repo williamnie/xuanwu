@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import 'foreground_notice.dart';
 import '../contract/app_contract.dart';
 import '../data/feed_repository.dart';
 import '../data/hub_client.dart';
@@ -117,7 +118,20 @@ class FeedController extends Notifier<FeedState> {
         final items = [...page.items]..sort((a, b) => a.atTime.compareTo(b.atTime));
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
         _subscription = repo.events().listen(
-          (event) { if (isCurrent() && generation == _generation) state = applyStreamEvent(state, event); },
+          (event) {
+            if (!isCurrent() || generation != _generation) return;
+            final before = state;
+            state = applyStreamEvent(before, event);
+            if (event case FeedUpsert(:final item)) {
+              final previous = before.items.where((old) => old.id == item.id ||
+                  (item is CardItem && old is CardItem && old.card.id == item.card.id)).firstOrNull;
+              ref.read(foregroundNoticesProvider.notifier).fromFeed(item, previous);
+            } else if (event case FeedRemove(:final id)) {
+              ref.read(foregroundNoticesProvider.notifier).removed(
+                before.items.where((item) => item.id == id).firstOrNull,
+              );
+            }
+          },
           onError: (Object error) { if (isCurrent() && generation == _generation) _handleError(error); },
         );
         return;

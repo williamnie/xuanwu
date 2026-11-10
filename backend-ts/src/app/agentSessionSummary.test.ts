@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
+import { displayTitleLine, agentSessionHeadline, isInjectedAgentPrompt, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 test("session headline uses latest prompt first nonempty line, then title and agent/project fallback", () => {
   expect(agentSessionHeadline("  \n  把   滑动修好 \n后面是说明", "旧标题", "codex", "xuanwu")).toBe("把 滑动修好");
@@ -61,10 +61,9 @@ test("headline skips injected envelopes as a whole and falls back through recent
   expect(agentSessionHeadline(["[ocs wake] tool", "[来自 Claude]"], "[Cross-session message]", "claude", "")).toBe("claude 跑完了");
 });
 
-test("reply headline: the question when asking, otherwise the first conclusion line", async () => {
-  const { agentReplyHeadline } = await import("./agentSessionSummary.ts");
-  expect(agentReplyHeadline("## 结果\n\n已提交并推送。测试全过。")).toBe("已提交并推送");
-  expect(agentReplyHeadline("过程：\n改好了首页错位。\n\n要不要我再补测试？")).toBe("要不要我再补测试？");
-  expect(agentReplyHeadline("```\ncode\n```\n修好了，文件在 /home/x/secret/a.ts 里")).toBe("修好了，文件在 [redacted-path] 里");
-  expect(agentReplyHeadline("好")).toBe("");
+test("display titles recover the request behind an IDE preamble and sanitize paths", () => {
+  expect(displayTitleLine("# Files mentioned by the user:\n/a/b.txt\n# My request for Codex:\n检查 /private/project 的布局")).toBe("检查 [redacted-path] 的布局");
+  expect(displayTitleLine("# Files mentioned by the user:")).toBe("");
+  expect(displayTitleLine("# My request for Codex:\n[ocs wake] bot")).toBe("");
+  expect(displayTitleLine("[ocs wake] bot\n# My request for Codex:\nInjected")).toBe("");
 });

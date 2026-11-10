@@ -158,18 +158,33 @@ void main() {
                 ),
               ),
             ),
+            GoRoute(
+              path: '/session/:id',
+              builder: (_, state) => Scaffold(body: Text(state.pathParameters['id']!)),
+            ),
           ]),
         ),
       ),
     );
     await tester.pumpAndSettle();
     final question = tester.getRect(find.text('检查手机推送为什么一直没响'));
-    expect(question.top, lessThan(tester.getRect(find.text('把首页卡片间距对齐设计令牌')).top));
+    expect(question.top, lessThan(tester.getRect(find.text('xuanwu')).top));
     expect(find.text('回复'), findsOneWidget);
     expect(find.text('早一点的 xuanwu 会话'), findsNothing);
-    await tester.tap(find.textContaining('还有 1 个 xuanwu 会话'));
+    expect(find.text('把首页卡片间距对齐设计令牌'), findsNothing);
+    expect(find.text('2 个会话'), findsOneWidget);
+    expect(find.text('1 个会话'), findsOneWidget);
+    await tester.tap(find.text('xuanwu'));
     await tester.pumpAndSettle();
     expect(find.text('早一点的 xuanwu 会话'), findsOneWidget);
+    expect(tester.getCenter(find.text('把首页卡片间距对齐设计令牌')).dy,
+        lessThan(tester.getCenter(find.text('早一点的 xuanwu 会话')).dy));
+    await tester.tap(find.text('早一点的 xuanwu 会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('claude:oldest'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('把首页卡片间距对齐设计令牌'), findsOneWidget);
     await tester.tap(find.text('先不看'));
     await tester.pumpAndSettle();
     expect(find.text('检查手机推送为什么一直没响'), findsNothing);

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../design/theme.dart';
+import '../contract/app_contract.dart';
 import '../design/tokens.g.dart';
 import '../design/widgets.dart';
 import '../features/me/me_page.dart';
@@ -21,8 +22,15 @@ final _pairedProvider = Provider<bool>(
       : ref.watch(hubConnectionProvider) != null,
 );
 
-String _focusCard(String id) =>
-    Uri(path: '/', queryParameters: {'focus': id}).toString();
+String cardNotificationLocation(String id) {
+  if (id.startsWith(agentSessionCardPrefix)) {
+    final key = id.substring(agentSessionCardPrefix.length);
+    if (RegExp(r'^(?:claude|codex):[a-zA-Z0-9._:-]{1,200}$').hasMatch(key)) {
+      return '/session/${Uri.encodeComponent(key)}';
+    }
+  }
+  return Uri(path: '/', queryParameters: {'focus': id}).toString();
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
   final router = GoRouter(
@@ -37,9 +45,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         return '/pair';
       }
       if (path == '/pair') return '/';
+      final focus = state.uri.queryParameters['focus'];
+      if (path == '/' && focus != null && focus.startsWith(agentSessionCardPrefix)) {
+        final destination = cardNotificationLocation(focus);
+        if (destination.startsWith('/session/')) return destination;
+      }
       final legacyCard = state.uri.queryParameters['card'];
       if (path == '/' && legacyCard != null && legacyCard.isNotEmpty) {
-        return _focusCard(legacyCard);
+        return cardNotificationLocation(legacyCard);
       }
       return null;
     },
@@ -52,6 +65,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             if (!ref.watch(_pairedProvider)) return const _UnpairedHome();
             return ThreadScreen(
               initialCardId: state.uri.queryParameters['focus'],
+              openedSessionId: state.uri.pathSegments.firstOrNull == 'session'
+                  ? state.uri.pathSegments.elementAtOrNull(1) : null,
+              openChat: state.uri.queryParameters['pane'] == 'chat',
               focusRequest: state.extra is int ? state.extra as int : null,
             );
           },
@@ -59,7 +75,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: 'card/:id',
-            redirect: (_, state) => _focusCard(state.pathParameters['id']!),
+            redirect: (_, state) => cardNotificationLocation(state.pathParameters['id']!),
           ),
           GoRoute(
             path: 'pair',

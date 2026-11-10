@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/theme.dart';
 import '../features/approval/approval_sheet.dart';
+import '../features/notifications/foreground_notice_banner.dart';
 import 'router.dart';
 
 class XuanwuApp extends ConsumerStatefulWidget {
@@ -35,7 +36,9 @@ class _XuanwuAppState extends ConsumerState<XuanwuApp> with WidgetsBindingObserv
       themeMode: ref.watch(themeModeProvider),
       routerConfig: router,
       // coding agent 的权限请求在任何页面都主动弹出（ADR 2.10）。
-      builder: (context, child) => ApprovalGate(router: router, child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => ForegroundNoticeBanner(
+        child: ApprovalGate(router: router, child: child ?? const SizedBox.shrink()),
+      ),
     );
   }
 }

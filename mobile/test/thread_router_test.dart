@@ -27,6 +27,7 @@ import 'package:xuanwu_mobile/features/run/run_page.dart';
 import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
 import 'package:xuanwu_mobile/state/push_state.dart';
+import 'package:xuanwu_mobile/state/foreground_notice.dart';
 import 'package:xuanwu_mobile/state/run_state.dart';
 import 'package:xuanwu_mobile/state/thread_state.dart';
 import 'package:xuanwu_mobile/state/theme_mode_state.dart';
@@ -63,6 +64,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   WidgetTester tester, {
   String path = '/',
   bool paired = true,
+  Future<void> Function()? playSound,
   ThemeMode initialTheme = ThemeMode.system,
 }) async {
   tester.platformDispatcher.defaultRouteNameTestValue = path;
@@ -76,6 +78,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (playSound != null) foregroundSoundProvider.overrideWithValue(playSound),
         initialThemeModeProvider.overrideWithValue(initialTheme),
         initialConnectionProvider.overrideWithValue(
           paired
@@ -224,17 +227,34 @@ void main() {
     expect(container.read(threadControllerProvider).current?.id, 'zhou');
   });
 
-  testWidgets('通知中的普通卡与 agent 会话卡均聚焦新首页，推送自检返回首页', (tester) async {
+  for (final path in [
+    '/?focus=agent_session%3Acodex%3Acold',
+    '/card/agent_session%3Acodex%3Acold',
+  ]) {
+    testWidgets('会话通知冷启动直达详情 $path', (tester) async {
+      await _launch(tester, path: path);
+      expect(tester.widget<AgentSessionPage>(find.byType(AgentSessionPage)).sessionId, 'codex:cold');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ThreadScreen), findsOneWidget);
+    });
+  }
+
+  testWidgets('普通通知定位动态，未在 feed 的会话从其它页面直达详情，自检去个人中心', (tester) async {
     final (container, _) = await _launch(tester);
     final notifications = container.read(pushControllerProvider.notifier);
-    for (final target in ['work:42', '${agentSessionCardPrefix}claude:demo']) {
-      notifications.openNotification(RemoteMessage(data: {'card_id': target}));
+    notifications.openNotification(const RemoteMessage(data: {'card_id': 'work:42'}));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ThreadScreen>(find.byType(ThreadScreen)).initialCardId, 'work:42');
+    container.read(routerProvider).go('/me');
+    await tester.pumpAndSettle();
+    for (final key in ['claude:demo', 'codex:other:session']) {
+      final lifecycle = container.read(appForegroundProvider.notifier);
+      lifecycle.lifecycle(AppLifecycleState.paused);
+      notifications.openNotification(RemoteMessage(data: {'card_id': '$agentSessionCardPrefix$key'}));
+      lifecycle.lifecycle(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<ThreadScreen>(find.byType(ThreadScreen)).initialCardId,
-        target,
-      );
-      expect(find.byType(ConversationScreen), findsNothing);
+      expect(tester.widget<AgentSessionPage>(find.byType(AgentSessionPage)).sessionId, key);
     }
     notifications.openNotification(
       const RemoteMessage(data: {'card_id': 'push-test'}),
@@ -245,6 +265,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ThreadScreen), findsOneWidget);
   });
+  testWidgets('完成会话通知直达详情，返回时项目已经展开', (tester) async {
+    final (container, repo) = await _launch(tester);
+    final card = AppCard.fromJson(_fixture('agent_session_card'));
+    repo.updates.add(FeedUpsert(CardItem(id: card.id, at: card.updatedAt, card: card)));
+    await tester.pumpAndSettle();
+    expect(find.text(card.headline), findsOneWidget, reason: '新消息在前台横幅可见');
+    container.read(pushControllerProvider.notifier).openNotification(
+      RemoteMessage(data: {'card_id': card.id}),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<AgentSessionPage>(find.byType(AgentSessionPage)).sessionId, card.subject.id);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text(card.headline), findsOneWidget);
+  });
+  testWidgets('前台 SSE 提醒可从任意页进入提问会话，重复快照和 FCM 不再打扰', (tester) async {
+    var sounds = 0;
+    final (container, repo) = await _launch(tester, path: '/me', playSound: () async { sounds++; });
+    expect(find.byKey(const ValueKey('foreground-notice')), findsNothing);
+    final card = AppCard.fromJson({..._fixture('agent_session_question_card'), 'id': 'legacy-feed-card'});
+    final item = CardItem(id: card.id, at: card.updatedAt, card: card);
+    repo.updates.add(FeedUpsert(item));
+    await tester.pumpAndSettle();
+    expect(find.text('会话在问你'), findsOneWidget);
+    expect(sounds, 1);
+    await tester.tap(find.text('会话在问你'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<AgentSessionPage>(find.byType(AgentSessionPage)).sessionId, card.subject.id);
+    repo.updates.add(FeedUpsert(item));
+    container.read(foregroundNoticesProvider.notifier).fromPush('$agentSessionCardPrefix${card.subject.id}');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('foreground-notice')), findsNothing);
+    expect(sounds, 1);
+  });
+
+  testWidgets('自己的消息保持安静，玄武新回复的提示打开对话', (tester) async {
+    var sounds = 0;
+    final (_, repo) = await _launch(tester, playSound: () async { sounds++; });
+    repo.updates.add(const FeedUpsert(MessageItem(id: 'self', speaker: Speaker.user,
+        text: '查一下', at: '2026-11-09T20:00:00Z')));
+    await tester.pumpAndSettle();
+    expect(sounds, 0);
+    repo.updates.add(const FeedUpsert(MessageItem(id: 'reply', speaker: Speaker.xuanwu,
+        text: '检索结果', at: '2026-11-09T20:00:01Z')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('玄武有新回复'));
+    await tester.pumpAndSettle();
+    expect(find.text('检索结果').hitTestable(), findsOneWidget);
+    expect(sounds, 1);
+  });
+
   testWidgets('手动切到别件后，再点同一通知会再次聚焦且保留首页状态', (tester) async {
     final (container, repo) = await _launch(tester);
     for (final item in threadDemoItems(

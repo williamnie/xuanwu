@@ -204,8 +204,9 @@ void main() {
         initial:
             '/session/${Uri.encodeComponent('claude:5b1c2d3e-0000-4000-8000-000000000001')}',
       );
+      expect(find.text(_fixture('agent_session.json')['title'] as String), findsNWidgets(2));
       expect(
-        find.text('xuanwu · feat/mobile-app · xiaobei-linux'),
+        find.text('claude · xuanwu · feat/mobile-app · xiaobei-linux'),
         findsOneWidget,
       );
       expect(find.textContaining('会话开着'), findsOneWidget);

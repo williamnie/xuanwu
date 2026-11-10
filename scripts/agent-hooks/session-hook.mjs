@@ -6,7 +6,7 @@
 //
 // Never blocks or disturbs the agent: no stdout, always exit 0, sending happens in a detached child.
 import { spawn, execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, fstatSync, openSync, readSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { hostname, homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,6 +59,40 @@ function lastReplyFromTranscript(path) {
   return "";
 }
 
+// 只读取名称元数据。长日志的开头可能有首个名称，末尾可能有重命名。
+function sessionTitle(agent, input, sessionId) {
+  if (typeof input.session_title === "string" && input.session_title.trim()) return input.session_title;
+  const codex = agent === "codex";
+  const path = codex
+    ? join(process.env.CODEX_HOME || join(homedir(), ".codex"), "session_index.jsonl")
+    : input.transcript_path;
+  if (!path) return "";
+  let fd;
+  try {
+    fd = openSync(path, "r");
+    const size = fstatSync(fd).size;
+    const limit = codex ? 1024 * 1024 : 64 * 1024;
+    const offsets = size <= limit ? [0] : [0, Math.max(limit, size - limit)];
+    let custom = "", automatic = "";
+    for (const offset of offsets) {
+      const buf = Buffer.alloc(Math.min(size - offset, limit));
+      const length = readSync(fd, buf, 0, buf.length, offset);
+      for (const line of buf.toString("utf8", 0, length).split("\n")) {
+        if (!line.includes(codex ? sessionId : 'Title"')) continue;
+        let row; try { row = JSON.parse(line); } catch { continue; }
+        if (codex) {
+          if (row.id === sessionId && typeof row.thread_name === "string") custom = row.thread_name;
+        } else if (!row.sessionId || row.sessionId === sessionId) {
+          if (row.type === "custom-title" && typeof row.customTitle === "string") custom = row.customTitle;
+          if (row.type === "ai-title" && typeof row.aiTitle === "string") automatic = row.aiTitle;
+        }
+      }
+    }
+    return custom || automatic;
+  } catch { return ""; }
+  finally { if (fd !== undefined) closeSync(fd); }
+}
+
 function toReport(agent, input) {
   const name = input.hook_event_name;
   const event = name === "UserPromptSubmit" ? "prompt" : name === "Stop" ? "stop" : name === "SessionEnd" ? "end" : null;
@@ -67,7 +101,9 @@ function toReport(agent, input) {
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
   const text = event === "prompt" ? String(input.prompt ?? "")
     : event === "stop" ? String(input.last_assistant_message ?? "") || lastReplyFromTranscript(input.transcript_path) : undefined;
+  const title = sessionTitle(agent, input, sessionId).trim().slice(0, 500);
   return {
+    ...(title ? { session_title: title } : {}),
     agent, event, session_id: sessionId, at: new Date().toISOString(),
     ...(input.turn_id ? { turn_id: String(input.turn_id).slice(0, 200) } : {}),
     machine: hostname().slice(0, 120), cwd: cwd.slice(0, 1000), branch: branch(cwd).slice(0, 200),
@@ -118,11 +154,17 @@ async function flush() {
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (let i = 0; i < reports.length; i += 200) {
     try {
-      const response = await fetch(new URL("/api/agent-sessions/report", cfg.hub), {
+      const batch = reports.slice(i, i + 200);
+      const post = body => fetch(new URL("/api/agent-sessions/report", cfg.hub), {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
         headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
-        body: JSON.stringify(reports.slice(i, i + 200))
+        body: JSON.stringify(body)
       });
+      let response = await post(batch);
+      // 旧 hub 严格校验整个批次；去掉可选名称后仍可上报会话。
+      if (response.status === 400 && batch.some(report => report.session_title)) {
+        response = await post(batch.map(({ session_title, ...legacy }) => legacy));
+      }
       // 4xx: revoked token or a report the hub rejects; retrying would never succeed.
       if (response.status >= 500) { appendFileSync(SPOOL, reports.slice(i).map(r => `${JSON.stringify(r)}\n`).join(""), { mode: 0o600 }); break; }
     } catch {

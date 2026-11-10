@@ -11,7 +11,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppAgentSession, AppCard } from "./appContract.ts";
-import { agentSessionHeadline, isInjectedAgentPrompt, agentSessionProject, summarizeAgentReply, agentReplyAsksUser, agentReplyHeadline } from "./agentSessionSummary.ts";
+import { agentSessionHeadline, displayTitleLine, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 /** A finished turn becomes a card only after nobody answered it on the desktop for this long. */
 export const UNSEEN_AFTER_MS = 2 * 60_000;
@@ -30,6 +30,7 @@ export const AgentSessionReportSchema = Type.Object({
   machine: Type.Optional(short(120)),
   cwd: Type.Optional(short(1000)),
   branch: Type.Optional(short(200)),
+  session_title: Type.Optional(short(500)),
   /** prompt: what the user said; stop: the agent's last reply. Clipped and redacted here before storage. */
   text: Type.Optional(short(200_000))
 }, { additionalProperties: false });
@@ -68,6 +69,10 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
       machine=coalesce(nullif(?,''),machine), cwd=coalesce(nullif(?,''),cwd), branch=coalesce(nullif(?,''),branch),
       updated_at=max(updated_at,?) where id=?`,
     [deviceId, clip(report.machine ?? "", 120), report.cwd ?? "", report.branch ?? "", at, key]);
+    const nativeTitle = displayTitleLine(report.session_title ?? "");
+    if (nativeTitle && (!existing || at >= existing.updated_at)) {
+      db.sqlite.run("update external_agent_sessions set title=? where id=?", [nativeTitle, key]);
+    }
     if (reconcileContinuationReport(db, deviceId, report)) return;
     const last = db.sqlite.query<TurnRow, [string]>("select * from external_agent_turns where session_key=? order by seq desc limit 1").get(key);
     const nextSeq = (last?.seq ?? 0) + 1;
@@ -75,7 +80,7 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
       const text = clean(report.text, MAX_PROMPT);
       db.sqlite.run("insert into external_agent_turns(session_key,seq,user_text,prompted_at) values(?,?,?,?)", [key, nextSeq, text, at]);
       db.sqlite.run(`update external_agent_sessions set last_prompt_at=max(last_prompt_at,?), ended_at='',
-        title=case when title='' then ? else title end where id=?`, [at, isInjectedAgentPrompt(text) ? "" : clip(text.split("\n")[0] ?? "", 80), key]);
+        title=case when title='' then ? else title end where id=?`, [at, displayTitleLine(text), key]);
     } else if (report.event === "stop") {
       const text = clean(report.text, MAX_REPLY);
       if (last && !last.finished_at) {
@@ -98,6 +103,16 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
   }).immediate();
 }
 
+function sessionDisplayTitle(db: RunnerDatabase, row: SessionRow): string {
+  const title = displayTitleLine(row.title);
+  if (title) return title;
+  // 老版本可能存下了 IDE 上下文首行，尝试从保留的最早请求恢复。
+  const prompts = db.sqlite.query<{ user_text: string }, [string]>(
+    "select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq"
+  ).all(row.id);
+  return prompts.map(turn => displayTitleLine(turn.user_text)).find(Boolean) || `${row.agent} 会话`;
+}
+
 /** Finished turns nobody answered on the desktop for {@link UNSEEN_AFTER_MS} and not yet dismissed on the phone. */
 export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): Array<{ key: string; card: AppCard }> {
   const due = new Date(now.getTime() - UNSEEN_AFTER_MS).toISOString();
@@ -110,8 +125,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     const reply = turn?.assistant_text ?? "";
     const name = project(row.cwd);
     const question = agentReplyAsksUser(reply);
-    const headline = agentReplyHeadline(reply) || agentSessionPromptTitle(db, row.id);
-    // 问句就是标题时不再重复一遍正文。
+    const headline = sessionDisplayTitle(db, row);
     const summary = summarizeAgentReply(reply);
     const body = summary === headline ? "" : summary;
     const card: AppCard = {
@@ -119,6 +133,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
       subject_ref: { type: "agent_session", id: row.id },
       headline,
       ...(body ? { body } : {}),
+      ...(name && !(row.branch && row.machine) ? { facts: [{ label: "项目", value: name }] } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
       risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
       resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
@@ -133,7 +148,7 @@ export function agentSessionPromptTitle(db: RunnerDatabase, key: string): string
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return "";
   const prompts = db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(key);
-  return agentSessionHeadline(prompts.map(turn => turn.user_text), row.title, row.agent, project(row.cwd));
+  return agentSessionHeadline(prompts.map(turn => turn.user_text), "", row.agent, project(row.cwd));
 }
 
 export function markAgentSessionSeen(db: RunnerDatabase, key: string, now = new Date()): void {
@@ -148,7 +163,7 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
   const messageIds = new Map(messages.map(message => [message.turn_seq, message.id]));
   return {
     contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row.cwd), branch: row.branch,
-    machine: row.machine, title: agentSessionHeadline([...turns].reverse().map(turn => turn.user_text), row.title, row.agent, project(row.cwd)), open: !row.ended_at,
+    machine: row.machine, title: sessionDisplayTitle(db, row), open: !row.ended_at,
     last_active_at: [row.last_turn_at, row.last_prompt_at, row.updated_at].filter(Boolean).sort().at(-1)!,
     resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
     turns: turns.map(turn => ({

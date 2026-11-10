@@ -15,9 +15,11 @@ import 'thread_dock.dart';
 import 'thread_flow.dart';
 
 class ThreadScreen extends ConsumerStatefulWidget {
-  const ThreadScreen({super.key, this.initialCardId, this.focusRequest});
+  const ThreadScreen({super.key, this.initialCardId, this.focusRequest, this.openedSessionId, this.openChat = false});
   final String? initialCardId;
   final int? focusRequest;
+  final String? openedSessionId;
+  final bool openChat;
   @override
   ConsumerState<ThreadScreen> createState() => _ThreadScreenState();
 }
@@ -26,11 +28,14 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
   final _expanded = <String>{};
   String? _focusCard, _openedCard, _seenReply;
-  var _pane = ThreadPane.feed;
+  late var _pane = widget.openChat ? ThreadPane.chat : ThreadPane.feed;
 
   @override
   void didUpdateWidget(ThreadScreen old) {
     super.didUpdateWidget(old);
+    if (widget.openChat && (!old.openChat || widget.focusRequest != old.focusRequest)) {
+      _pane = ThreadPane.chat;
+    }
     if (widget.initialCardId != old.initialCardId || widget.focusRequest != old.focusRequest) {
       _openedCard = null;
     }
@@ -164,6 +169,8 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       if (item?.card.kind == CardKind.decide && item?.card.isAgentSession != true) {
         model.focusDecision(id);
       } else if (item != null) {
+        _showFlowCard(model, id);
+      } else if (model.feed.items.whereType<BriefItem>().any((brief) => brief.id == id)) {
         _showFlowCard(model, id);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -419,6 +426,15 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       builder: (context, _) {
         final p = context.xw;
         _focusNotification(model);
+        final session = widget.openedSessionId;
+        if (session != null) {
+          for (final item in model.feed.items.whereType<CardItem>()) {
+            if (item.card.isAgentSession && item.card.subject.id == session) {
+              _expanded.add('group:${item.card.sessionProject ?? '未归属项目'}');
+              break;
+            }
+          }
+        }
         final card = model.current;
         final reply = _latestReply(model);
         // 首次加载完的回复算已看过；之后在动态时新来的回复才点亮对话角标。

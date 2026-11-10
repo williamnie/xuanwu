@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
+import 'foreground_notice.dart';
 import '../app/router.dart';
 import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
@@ -15,6 +16,32 @@ Future<bool> initializePush() async {
   try { await Firebase.initializeApp(); return true; } catch (_) { return false; }
 }
 
+// 点击通知的订阅跟随配对，而非前后台心跳；冷启动的首条通知只能消费一次。
+final _pushMessagesProvider = Provider<void>((ref) {
+  if (!ref.watch(pushAvailableProvider) || ref.watch(hubConnectionProvider) == null) return;
+  var active = true;
+  void open(RemoteMessage message) {
+    if (active) ref.read(pushControllerProvider.notifier).openNotification(message);
+  }
+  final opened = FirebaseMessaging.onMessageOpenedApp.listen(open);
+  final foreground = FirebaseMessaging.onMessage.listen((message) {
+    final id = message.data['card_id'];
+    if (!active || id is! String || id.isEmpty || id.length > 512) return;
+    if (id == 'push-test') {
+      ref.read(pushTestReceiptProvider.notifier).received();
+    }
+    ref.read(foregroundNoticesProvider.notifier).fromPush(id);
+  });
+  unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) {
+    if (message != null) open(message);
+  }));
+  ref.onDispose(() {
+    active = false;
+    unawaited(opened.cancel());
+    unawaited(foreground.cancel());
+  });
+});
+
 class PushController extends Notifier<String> {
   Timer? _heartbeat;
   int _focusRequest = 0;
@@ -22,6 +49,7 @@ class PushController extends Notifier<String> {
   String build() {
     final available = ref.watch(pushAvailableProvider);
     final connection = ref.watch(hubConnectionProvider);
+    ref.watch(_pushMessagesProvider);
     final online = ref.watch(appForegroundProvider);
     if (!available || connection == null) return '推送暂不可用，对话仍会实时更新';
     final client = HubClient(connection);
@@ -48,25 +76,27 @@ class PushController extends Notifier<String> {
     unawaited(Future<void>(() async { await presence(); if (!disposed) await register(); }));
     if (online) _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(presence()); unawaited(register()); });
     final refresh = FirebaseMessaging.instance.onTokenRefresh.listen((_) => unawaited(register()));
-    final opened = FirebaseMessaging.onMessageOpenedApp.listen(openNotification);
-    final foreground = FirebaseMessaging.onMessage.listen((message) {
-      if (message.data['card_id'] == 'push-test') ref.read(pushTestReceiptProvider.notifier).received();
-    });
-    unawaited(FirebaseMessaging.instance.getInitialMessage().then((message) { if (!disposed && message != null) openNotification(message); }));
-    ref.onDispose(() { unawaited(refresh.cancel()); unawaited(opened.cancel()); unawaited(foreground.cancel()); });
+    ref.onDispose(() => unawaited(refresh.cancel()));
     return '正在连接推送';
   }
   void openNotification(RemoteMessage message) {
     final id = message.data['card_id'];
     if (id is! String || id.isEmpty || id.length > 512) return;
     final router = ref.read(routerProvider);
+    if (ref.read(foregroundNoticesProvider)?.id == id) ref.read(foregroundNoticesProvider.notifier).clear();
     if (id == 'push-test') {
       ref.read(pushTestReceiptProvider.notifier).received();
       router.go('/me');
       return;
     }
-    // 同一件事可能被多次点开；保留输入框的 widget，只通知首页重新定位。
-    router.go(Uri(path: '/', queryParameters: {'focus': id}).toString(), extra: ++_focusRequest);
+    // 普通卡可重复定位；会话直接打开详情。
+    router.go(cardNotificationLocation(id), extra: ++_focusRequest);
+  }
+  void openForegroundNotice(ForegroundNotice notice) {
+    ref.read(foregroundNoticesProvider.notifier).clear();
+    final location = notice.chat ? '/?pane=chat' :
+        notice.id == 'push-test' ? '/me' : cardNotificationLocation(notice.id);
+    ref.read(routerProvider).go(location, extra: ++_focusRequest);
   }
   Future<void> enable() async {
     if (!ref.read(pushAvailableProvider)) return;

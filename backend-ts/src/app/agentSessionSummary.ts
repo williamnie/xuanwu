@@ -65,26 +65,15 @@ export function agentSessionProject(cwd: string): string {
   return clipped(redactSensitiveText(cwd.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? ""), 80);
 }
 
-const SENTENCE = /[^。！？!?]+[。！？!?]?|[^。！？!?]+$/g;
-
-/**
- * 卡片标题写结果：问你时是最后那句问话，否则取回复里第一句像结论的话。
- * 这是回复正文，只用于 App 卡片；推送仍只用 prompt 标题（ADR 2.11），见 {@link agentSessionHeadline}。
- */
-export function agentReplyHeadline(reply: string): string {
-  const plain = plainReply(reply);
-  if (agentReplyAsksUser(reply)) {
-    const last = lastParagraph(reply).match(SENTENCE)?.map(part => part.trim()).filter(Boolean).at(-1) ?? "";
-    return clipped(redactSensitiveText(last).replace(PATH, "$1[redacted-path]"), 60);
-  }
-  for (const raw of plain.split("\n")) {
-    const line = raw.replace(/\s+/g, " ").trim();
-    // 跳过小标题、「结果：」这种引导行。
-    if (Array.from(line).length < 4 || /[:：]$/.test(line)) continue;
-    const first = line.match(SENTENCE)?.[0]?.trim() ?? line;
-    return clipped(redactSensitiveText(first.replace(/[。！!]$/, "")).replace(PATH, "$1[redacted-path]"), 60);
-  }
-  return "";
+/** 桌面名称和首次请求共用脱敏规则。IDE 附带的上下文不能充当会话名。 */
+export function displayTitleLine(value: string): string {
+  if (isInjectedAgentPrompt(value)) return "";
+  const request = value.match(/^#+\s*My request for Codex:\s*$/im);
+  const text = request ? value.slice(request.index! + request[0].length) : value;
+  const line = text.trim().split(/\r?\n/, 1)[0]?.replace(/^#+\s*/, "").trim() ?? "";
+  if (isInjectedAgentPrompt(line)) return "";
+  if (/^(?:Files mentioned by the user:|Context from my IDE|AGENTS\.md instructions for|<environment_context>|<INSTRUCTIONS>)/i.test(line)) return "";
+  return clipped(redactSensitiveText(line).replace(PATH, "$1[redacted-path]"), 80);
 }
 
 export function summarizeAgentReply(reply: string): string {

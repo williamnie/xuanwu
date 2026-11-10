@@ -59,12 +59,10 @@ List<_FlowRow> _chatRows(ThreadController model) {
   return rows.reversed.toList();
 }
 
-/// 同一项目连续跑完的会话合成一组：只露最新一条，其余收在里面。
-class SessionGroup {
-  SessionGroup(this.project, this.latest, this.older);
+class _SessionGroup {
+  _SessionGroup(this.project);
   final String project;
-  final CardItem latest;
-  final List<CardItem> older;
+  final sessions = <CardItem>[];
 }
 
 bool _question(Object o) => o is CardItem && o.card.kind == CardKind.decide && o.card.isAgentSession;
@@ -85,21 +83,21 @@ List<_FlowRow> _feedRows(ThreadController model) {
     final order = lane(b.$1) - lane(a.$1);
     return order != 0 ? order : b.$2.compareTo(a.$2);
   });
-  // 新到旧遍历：每个项目第一次出现的跑完会话当组头，后面同项目的并进去。
-  final groups = <String, SessionGroup>{};
+  final groups = <String, _SessionGroup>{};
   final grouped = <(Object, DateTime)>[];
   for (final entry in entries) {
     final item = entry.$1;
-    final project = item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered
-        ? item.card.sessionProject
-        : null;
-    if (project == null || project.isEmpty) {
-      grouped.add(entry);
-    } else if (groups[project] case final group?) {
-      group.older.add(item as CardItem);
+    if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
+      final project = item.card.sessionProject;
+      final label = project == null || project.isEmpty ? '未归属项目' : project;
+      final group = groups.putIfAbsent(label, () {
+        final group = _SessionGroup(label);
+        grouped.add((group, entry.$2));
+        return group;
+      });
+      group.sessions.add(item);
     } else {
-      final group = groups[project] = SessionGroup(project, item as CardItem, []);
-      grouped.add((group, entry.$2));
+      grouped.add(entry);
     }
   }
   final now = model.now();
@@ -107,7 +105,7 @@ List<_FlowRow> _feedRows(ThreadController model) {
   return [
     for (final (item, at) in grouped)
       (
-        item: item is SessionGroup && item.older.isEmpty ? item.latest : item,
+        item: item,
         when: lane(item) == 0 && !DateUtils.isSameDay(at, day) ? _dayLabel(day = at, now) : null,
       ),
   ];
@@ -191,6 +189,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
             (row) => switch (row.item) {
               CardItem(:final card) =>
                 card.id == selected,
+              BriefItem(:final id) => id == selected,
               _ => false,
             },
           );
@@ -241,14 +240,12 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                 ],
               ),
       CardItem() => _work(item),
-      SessionGroup() => _work(
-        item.latest,
-        footer: _GroupFooter(
-          group: item,
-          expanded: widget.expanded.contains('group:${item.project}'),
-          now: model.now(),
-          toggle: () => widget.onToggle?.call('group:${item.project}'),
-        ),
+      _SessionGroup() => _ProjectSessions(
+        group: item,
+        expanded: widget.expanded.contains('group:${item.project}'),
+        now: model.now(),
+        toggle: () => widget.onToggle?.call('group:${item.project}'),
+        dismissible: _dismissible,
       ),
       ThreadReceipt() => _ReceiptRow(
         receipt: item,
@@ -270,7 +267,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     return Padding(
       key: item is FeedItem
           ? ValueKey(item.id)
-          : item is SessionGroup
+          : item is _SessionGroup
           ? ValueKey('group:${item.project}')
           : ObjectKey(item),
       padding: const EdgeInsets.symmetric(vertical: XwSpace.gap / 2),
@@ -290,20 +287,28 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                 ),
               ),
             ),
-          if (item is FeedItem && model.mayDismiss(item) && model.online)
-            Dismissible(key: ValueKey('dismiss-${item.id}'), direction: DismissDirection.horizontal,
-              background: _swipeBackground(p, Alignment.centerLeft),
-              secondaryBackground: _swipeBackground(p, Alignment.centerRight),
-              // 由 controller 做乐观移除，避免 Dismissible 动画结束时误删 SSE 换入的新版。
-              confirmDismiss: (_) async { model.dismiss(item); return false; },
-              child: child)
-          else child,
+          if (item is FeedItem) _dismissible(item, child) else child,
         ],
       ),
     );
   }
 
-  Widget _work(CardItem item, {Widget? footer}) {
+  Widget _dismissible(FeedItem item, Widget child) {
+    final model = widget.model;
+    if (!model.mayDismiss(item) || !model.online) return child;
+    return Dismissible(
+      key: ValueKey('dismiss-${item.id}'),
+      background: _swipeBackground(context.xw, Alignment.centerLeft),
+      secondaryBackground: _swipeBackground(context.xw, Alignment.centerRight),
+      confirmDismiss: (_) async {
+        model.dismiss(item);
+        return false;
+      },
+      child: child,
+    );
+  }
+
+  Widget _work(CardItem item) {
     final model = widget.model;
     final card = item.card;
     return _WorkRow(
@@ -313,7 +318,6 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       onFollowup: () => _run(() => ref.read(feedControllerProvider.notifier).followup(card)),
       onToggle: () => widget.onToggle?.call(card.id),
       onDismiss: model.mayDismiss(item) && model.online && !model.locked ? () => model.dismiss(item) : null,
-      footer: footer,
     );
   }
 
@@ -385,7 +389,6 @@ class _WorkRow extends StatelessWidget {
     required this.expanded, required this.now, required this.onFollowup,
     required this.onToggle,
     this.onDismiss,
-    this.footer,
   });
   final AppCard card;
   final DateTime now;
@@ -393,7 +396,6 @@ class _WorkRow extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final VoidCallback? onDismiss;
-  final Widget? footer;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -480,6 +482,13 @@ class _WorkRow extends StatelessWidget {
               ),
             ),
           ),
+          if (card.cleanBody case final String questionText when question && !expanded && questionText.isNotEmpty)
+            Text(
+              questionText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: xwText(XwText.sub, color: p.tx2),
+            ),
           if (expanded) ...[
             if (card.cleanBody case final body? when body.isNotEmpty) XwMarkdown(data: body),
             for (final e in card.evidence ?? const <Evidence>[])
@@ -527,7 +536,6 @@ class _WorkRow extends StatelessWidget {
                 ThreadAction('先不看', onDismiss),
               ],
             ),
-          ?footer,
         ],
       ),
     );
@@ -605,64 +613,94 @@ class _ReceiptRow extends StatelessWidget {
   }
 }
 
-class _GroupFooter extends StatelessWidget {
-  const _GroupFooter({required this.group, required this.expanded, required this.now, required this.toggle});
-  final SessionGroup group;
+class _ProjectSessions extends StatelessWidget {
+  const _ProjectSessions({
+    required this.group,
+    required this.expanded,
+    required this.now,
+    required this.toggle,
+    required this.dismissible,
+  });
+
+  final _SessionGroup group;
   final bool expanded;
   final DateTime now;
   final VoidCallback toggle;
+  final Widget Function(FeedItem, Widget) dismissible;
+
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          button: true,
-          expanded: expanded,
-          child: InkWell(
-            onTap: toggle,
-            borderRadius: BorderRadius.circular(XwRadius.inner),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: XwSize.touch),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '还有 ${group.older.length} 个 ${group.project} 会话',
-                      style: xwText(XwText.sub, color: p.tx2, weight: FontWeight.w600),
-                    ),
-                  ),
-                  const SizedBox(width: XwSpace.gap / 2),
-                  Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: p.tx3),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (expanded)
-          for (final item in group.older)
-            InkWell(
-              onTap: () => context.push('/session/${Uri.encodeComponent(item.card.subject.id)}'),
+    return XwCard(
+      padding: const EdgeInsets.symmetric(horizontal: XwSpace.cardPad, vertical: XwSpace.gap / 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            expanded: expanded,
+            child: InkWell(
+              onTap: toggle,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: XwSize.touch),
                 child: Row(
                   children: [
+                    Icon(Icons.folder_outlined, color: p.run),
+                    const SizedBox(width: XwSpace.gap),
                     Expanded(
                       child: Text(
-                        streamTitle(item.card),
-                        maxLines: 1,
+                        group.project,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: xwText(XwText.sub, color: p.tx2),
+                        style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
                       ),
                     ),
                     const SizedBox(width: XwSpace.gap),
-                    Text(sessionRelativeTime(item.card.updatedAtTime, now), style: xwText(XwText.cap, color: p.tx3)),
+                    Text('${group.sessions.length} 个会话', style: xwText(XwText.cap, color: p.tx2)),
+                    Icon(
+                      expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                      color: p.tx3,
+                    ),
                   ],
                 ),
               ),
             ),
-      ],
+          ),
+          if (expanded)
+            for (final item in group.sessions)
+              dismissible(
+                item,
+                Semantics(
+                  button: true,
+                  child: InkWell(
+                    onTap: () =>
+                        context.push('/session/${Uri.encodeComponent(item.card.subject.id)}'),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: XwSize.touch),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              streamTitle(item.card),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: xwText(XwText.sub, color: p.tx),
+                            ),
+                          ),
+                          const SizedBox(width: XwSpace.gap),
+                          Text(
+                            sessionRelativeTime(item.card.updatedAtTime, now),
+                            style: xwText(XwText.cap, color: p.tx3),
+                          ),
+                          Icon(Icons.chevron_right_rounded, size: XwText.h, color: p.tx3),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        ],
+      ),
     );
   }
 }

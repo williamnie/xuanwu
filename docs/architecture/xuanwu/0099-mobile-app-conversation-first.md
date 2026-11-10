@@ -164,7 +164,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
 - **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
 - **卡片（方案 A）**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`。
-  标题按新到旧找人类 prompt 的首个非空行，约 40 字；集中谓词跳过 `[ocs wake]`、`[Cross-session…`、`‹cross-session-message…` / `<cross-session-message…`、`[来自…` 开头的整条注入消息，不把其后工具指令当标题。找不到时回退会话 title（同样过滤），再回退「codex 在 <项目> 跑完了」。会话页和推送标题同源，继续先脱敏再截断。
+  App 和会话详情优先显示 hook 上报的桌面会话名，缺少名称时使用首次可用的人类请求，只有回复时显示「<agent> 会话」。名称脱敏、去路径，最多 80 字。推送仍单独按新到旧取人类 prompt 首行，过滤工具注入消息。
   摘要移除 Markdown 的代码块、表格、标题/列表标记和链接地址，取最后一个非空段落，约 120 字。
   正常完成为 `kind=delivered`、`tone=done`、标签「<agent> · 跑完了」；完整末段明确向用户提问时才转为
   `kind=decide`、`tone=wait`、标签「<agent> · 在问你」，进入「等你」。示例、引用和已确认的陈述不当作提问，宁可漏判不误判。
@@ -178,7 +178,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **推送**：这是 2.5「只有 `decide` 卡推送」的例外：`agent_session` 卡在出卡时登记待推，同一会话合并（`session:<id>`）。
   **会话完成不受作息与免打扰 hold 限制**（2026-11-07 定），但不改变 urgent 的语义或其它渠道；
   App 在线时暂停，离线宽限 60 秒后补推，已看或已消失的卡片不补推。data 仍只有卡片 id/count。
-  用户选定的标题例外：notification.title 为「<agent> · <项目>」（无项目只显示 agent），body 为卡片同一标题加
+  用户选定的标题例外：notification.title 为「<agent> · <项目>」（无项目只显示 agent），body 为用户 prompt 标题加
   「— 跑完了 / — 在问你」；只取用户 prompt 的脱敏首行、最多约 40 字，同组 60 秒合并时使用最新一张卡的标题。
 - **会话页**（沿用 run 视图的版式）：`GET /api/app/agent-sessions/:id`，从卡片或推送进入，不做会话列表（2.9）。顶部是 agent、项目、分支、机器、最近活动时间；下面按轮显示「你说的」和 agent 的回复，回复里的代码块用等宽字；最新一轮在最下面；页面开着时每 5 秒重拉一次，新的一轮自己出现。底部为下述 P2 输入区，并保留可复制的恢复命令（`claude --resume <id>` / `codex resume <id>`）。
 - **色彩**：这类会话归 coding agent，沿用 run 蓝，和玄武的萤火绿区分开。

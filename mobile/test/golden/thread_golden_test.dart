@@ -5,9 +5,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
+import 'package:xuanwu_mobile/design/theme.dart';
+import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
+import 'package:xuanwu_mobile/app/providers.dart';
+import 'package:xuanwu_mobile/features/notifications/foreground_notice_banner.dart';
+import 'package:xuanwu_mobile/state/foreground_notice.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 
 import '../fixtures/agent_session_digest_page.dart';
@@ -50,10 +56,28 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final theme = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('前台新会话提醒 ($theme)', (tester) async {
+      tester.view..devicePixelRatio = 1..physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      final repo = _GroupedSessions();
+      addTearDown(repo.dispose);
+      await tester.pumpWidget(ProviderScope(overrides: [feedRepositoryProvider.overrideWithValue(repo)], child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: buildXwTheme(brightness),
+        home: const ForegroundNoticeBanner(child: ThreadScreen()),
+      )));
+      final item = (await repo.load()).items.whereType<CardItem>().last;
+      final container = ProviderScope.containerOf(tester.element(find.byType(ForegroundNoticeBanner)));
+      container.read(foregroundNoticesProvider.notifier).fromFeed(item, null);
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp),
+        matchesGoldenFile('goldens/26-foreground-notice-$theme.png'));
+    }, skip: cjk == null);
+
     testWidgets('同项目会话展开与收起 ($theme)', (tester) async {
       await pumpThread(tester, _GroupedSessions(), brightness: brightness);
       final group = find.byKey(const ValueKey('group:movo-web'));
-      final label = find.text('还有 1 个 movo-web 会话');
+      final label = find.text('movo-web');
       await expectLater(group, matchesGoldenFile('goldens/26-session-group-folded-$theme.png'));
       await tester.tap(label);
       await tester.pumpAndSettle();

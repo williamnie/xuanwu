@@ -125,7 +125,9 @@ void main() {
       addTearDown(repo.updates.close);
       await pumpThread(tester, repo);
       if (session) {
-        expect(find.textContaining('图片服务 · '), findsOneWidget);
+        await tester.tap(find.text('图片服务'));
+        await tester.pumpAndSettle();
+        expect(find.text('会话完成'), findsOneWidget);
         expect(find.textContaining('test.local'), findsNothing);
       }
       await _swipe(tester, item.id);

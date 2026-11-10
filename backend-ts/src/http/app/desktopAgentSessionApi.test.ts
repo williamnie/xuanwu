@@ -37,7 +37,7 @@ test("web questions and App waiting cards share titles, membership, counts and s
   const body=await(await f.call("/api/command-center/inbox?limit=1")).json() as any;
   expect(body).toMatchObject({total:1,counts:{agent_session_questions:1},complete:true});
   expect(body.items[0].agent_session).toEqual(app[0]!.card);
-  expect(body.items[0].agent_session).toMatchObject({headline:"需要我继续吗？",source:"project · test-node"});
+  expect(body.items[0].agent_session).toMatchObject({headline:"修复会话卡",body:"需要我继续吗？",source:"project · test-node"});
   expect(readAgentSession(f.db,"codex:question")?.title).toBe("修复会话卡");
   expect(JSON.stringify(body)).not.toContain("ocs wake");
   expect(pushMessage("fixture-token",app[0]!.card.id,1,"session:question",undefined,{agent:"codex",project:"project",headline:agentSessionPromptTitle(f.db,"codex:question"),question:true}).message.notification.body).toBe("修复会话卡 — 在问你");
@@ -46,6 +46,24 @@ test("web questions and App waiting cards share titles, membership, counts and s
   expect(seen.status).toBe(200);
   expect(unseenAgentSessionCards(f.db,now).some(item=>item.key==="codex:question")).toBe(false);
   expect(await(await f.call("/api/command-center/inbox")).json()).toMatchObject({total:0,counts:{agent_session_questions:0}});
+});
+
+test("a native rename updates both titles, ignores stale names, and stays out of pushes", async () => {
+  const f = await fixture();
+  const stop = (minute: number, title?: string) => recordAgentSessionReport(f.db, f.hook.device.id, {
+    agent: "codex", session_id: "renamed", event: "stop", text: "回复里的结论",
+    at: `2026-11-08T09:${minute}:00Z`, session_title: title,
+  }, now);
+  const readTitle = () => readAgentSession(f.db, "codex:renamed")?.title;
+  stop(50);
+  expect(readTitle()).toBe("codex 会话");
+  stop(51, "原名");
+  stop(53, "新会话名");
+  stop(52, "过期名称");
+  stop(54);
+  expect(readTitle()).toBe("新会话名");
+  expect(unseenAgentSessionCards(f.db, now)[0]?.card).toMatchObject({ headline: "新会话名", body: "回复里的结论" });
+  expect(agentSessionPromptTitle(f.db, "codex:renamed")).toBe("codex 跑完了");
 });
 
 test("desktop routes use the same continuation/idempotency and never broaden paired/report scopes",async()=>{

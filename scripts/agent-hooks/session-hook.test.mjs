@@ -140,3 +140,35 @@ test("换中心不能带走尚未上报的会话；重新安装保留同组的�
   assert.equal(cli(old, "first").status, 0);
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).hooks.Stop[0].hooks, [thirdParty]);
 });
+
+test("reports the matching desktop session name, including renames", async t => {
+  const hub = await fakeHub();
+  t.after(hub.close);
+  const dir = hookDir(hub.url);
+  const transcript = join(dir, "claude.jsonl");
+  writeFileSync(transcript, [
+    { type: "custom-title", customTitle: "旧名称", sessionId: "c1" },
+    { type: "custom-title", customTitle: "新版会话导航", sessionId: "c1" },
+    { type: "ai-title", aiTitle: "自动标题", sessionId: "c1" },
+    { type: "custom-title", customTitle: "另一个会话", sessionId: "c2" },
+  ].map(row => JSON.stringify(row)).join("\n"));
+  run(dir, "claude", { hook_event_name: "Stop", session_id: "c1", transcript_path: transcript, last_assistant_message: "已完成" });
+  await until(() => hub.received.length === 1);
+  writeFileSync(join(dir, "session_index.jsonl"), [
+    { id: "s1", thread_name: "旧名称" }, { id: "s1", thread_name: "项目动态" },
+    { id: "s10", thread_name: "另一个会话" }
+  ].map(row => JSON.stringify(row)).join("\n"));
+  run(dir, "codex", { hook_event_name: "Stop", session_id: "s1", last_assistant_message: "已完成" }, { CODEX_HOME: dir });
+  await until(() => hub.received.length === 2);
+  assert.deepEqual(hub.received.map(r => r.body[0].session_title), ["新版会话导航", "项目动态"]);
+});
+
+test("a hub rejecting title metadata still receives the original report", async t => {
+  const hub = await fakeHub(400);
+  t.after(hub.close);
+  run(hookDir(hub.url), "claude", { hook_event_name: "Stop", session_id: "old", session_title: "我的会话", last_assistant_message: "已完成" });
+  await until(() => hub.received.length === 2);
+  const { session_title, ...legacy } = hub.received[0].body[0];
+  assert.equal(session_title, "我的会话");
+  assert.deepEqual(hub.received[1].body, [legacy]);
+});

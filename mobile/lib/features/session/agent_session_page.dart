@@ -10,6 +10,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../design/markdown.dart';
 import '../../state/agent_session_state.dart';
+import '../../state/foreground_notice.dart';
 import '../../state/session_reply_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 import '../voice/voice_composer.dart';
@@ -68,8 +69,11 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
     final session = value.asData?.value;
     final reply = ref.watch(provider);
     final actions = ref.read(provider.notifier);
-    ref.listen(agentSessionProvider(widget.sessionId), (_, next) {
-      if (next.asData?.value case final session?) actions.reconcile(session);
+    ref.listen(agentSessionProvider(widget.sessionId), (previous, next) {
+      if (next.asData?.value case final session?) {
+        actions.reconcile(session);
+        ref.read(foregroundNoticesProvider.notifier).sessionUpdated(previous?.asData?.value, session);
+      }
     });
     ref.listen(provider, (_, next) {
       if (_text.text != next.draft) {
@@ -114,7 +118,9 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            session?.agent ?? 'agent',
+                            session?.title ?? '会话',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: xwText(
                               XwText.body,
                               weight: FontWeight.w800,
@@ -125,6 +131,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                             session == null
                                 ? '正在连接…'
                                 : [
+                                    session.agent,
                                     session.project,
                                     session.branch,
                                     session.machine,
