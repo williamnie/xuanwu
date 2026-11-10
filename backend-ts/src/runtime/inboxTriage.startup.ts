@@ -1,3 +1,5 @@
+import { runInboxProposalsAutonomy } from "../http/pi/piInboxAutonomyExecution.ts";
+import type { PiActionDecisionContext } from "../http/pi/piActionDecision.ts";
 import { dirname } from "node:path";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -14,10 +16,12 @@ const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
+  actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
   model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number
 } = {}) {
   const scheduler = createInboxScheduler(db, {
-    triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path) }),
+    triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
+      onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids) }),
     modelAvailable: options.modelAvailable ?? (() => piTriageModelConfigured(db)),
     autoEnabled: () => autoTriageEnabled(db),
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")

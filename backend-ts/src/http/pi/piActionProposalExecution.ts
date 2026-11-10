@@ -1,3 +1,4 @@
+import { createProposalPiAction, retryableProposal } from "./piActionProposalRetry.ts";
 import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
@@ -11,7 +12,7 @@ import {
   type ActionProposalRecord,
   type PiAction
 } from "../../db/repositories/pi.ts";
-import { createPendingPiAction, recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
+import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import { isInboxProposal, type InboxAutonomyCategory } from "../../pi/actions/inboxAutonomy.ts";
 import { recordInboxAutoRun } from "../../pi/actions/inboxAutonomyRecords.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
@@ -54,11 +55,15 @@ export async function approveAndExecuteActionProposal(
   const editable = existing.status === "proposed"
     ? updateActionProposalActions(context.database, existing.id, editedActions(existing, input.actionEdits))
     : existing;
-  const approved = editable.status === "approved"
+  const deferApproval = !!input.autonomy || (editable.status === "proposed" && retryableProposal(editable));
+  const approved = deferApproval || editable.status === "approved"
     ? editable
     : approveActionProposal(context.database, editable.id, cleanString(input.actor) || "user");
   const executions: ExecutionSummary[] = [];
   for (const action of approved.actions) executions.push(await executeProposalAction(context, approved, action, input));
+  if (deferApproval && executions.every(item => ["completed", "executing", "pending"].includes(item.execution_status))) {
+    approveActionProposal(context.database, approved.id, cleanString(input.actor) || "user");
+  }
   const updated = updateActionProposalActions(context.database, approved.id, withExecution(approved.actions, executions));
   markSourceItems(context.database, updated, executions);
   return { ...updated, executions };
@@ -93,19 +98,18 @@ async function executeProposalAction(
   // 用户手动批准的路径一律先进待批再由用户的批准放行。
   const permission = inbox ? undefined : sourcePermission(proposal, action, payload);
   const confirmation = inbox ? input.autonomy === undefined : requiresConfirmation(action, permission);
-  const created = createPendingPiAction(context.database, {
+  const created = createProposalPiAction(context.database, {
     bus: context.bus,
     source: "action_proposal"
   }, {
     actionType: action.type,
     authorization: undefined,
-    idempotencyKey: `action-proposal:${proposal.id}:${action.id}`,
     issueID: positiveID(payload.issue_id),
     payload,
     projectID: projectID(action, payload),
     rationale: action.rationale || proposal.summary,
     riskOverride: { requiresConfirmation: confirmation, riskLevel: action.risk }
-  }) as { action_id?: string };
+  }, proposal, action, !!input.autonomy, actor);
   const actionID = cleanString(created.action_id);
   recordSourcePolicyDecision(context.database, getPiAction(context.database, actionID), permission);
   if (input.autonomy) return summaryFromAction(await finishAutonomousAction(context, proposal, actionID, input.autonomy));

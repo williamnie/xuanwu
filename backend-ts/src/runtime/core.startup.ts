@@ -242,7 +242,7 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
     role
   });
   const sourcePlugins = startSourcePluginRuntime(sourcePluginRuntime.runtime);
-  const stopInboxTriage = startInboxTriageRuntime(database, bus);
+  const stopInboxTriage = startInboxTriageRuntime(database, bus, { actionContext: { config, providers, startProjectLoop } });
   installTerminationHandlers(providersRegistry, database, readDatabase, server, processGroupMemory, projectionWorker, imReceiverRuntime, releaseUpdateMonitor, githubIssueSync, sourcePlugins, stopInboxTriage);
   coldStartTrace("http_routes_registered");
   void imReceiverRuntime.start().catch((error) => {

@@ -45,7 +45,8 @@ export async function runInboxProposalAutonomy(
   const execution = result.executions[0];
   return {
     proposal_id: proposal.id,
-    status: execution?.execution_status === "pending" ? "auto_pending_gate" : "auto_executed",
+    status: execution?.execution_status === "pending" ? "auto_pending_gate"
+      : ["completed", "executing"].includes(execution?.execution_status ?? "") ? "auto_executed" : "asked",
     decision,
     pi_action_id: execution?.pi_action_id
   };

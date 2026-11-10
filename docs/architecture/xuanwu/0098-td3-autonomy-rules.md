@@ -188,10 +188,12 @@ TD-4 需要在记忆模型上支持：外部引用（`source_ref`）、只读标
 
 ## 12.1 A1–A6 实现说明（与上文的细化或偏离，2026-11-01）
 
+- **失败后的手动重试**：仅对仍为 proposed、且只有一条 issue.create（非批量）或 reminder.create 的提案开放。只有最近一次动作为 failed，且数据库中没有该次创建的落地结果，用户批准才创建新一代动作，重新经过 Action Gate；代次幂等键由前一次失败动作 ID 派生，新动作 proposal_retry 审计记录 retry_of。旧失败动作与审计保留，自动放权不分配新代次；pending / approved / executing / completed 均复用已有动作。再次失败时提案继续 proposed，可修正参数后再批准；成功或 Gate 待批时转 approved。issue 的写入与事件在事务内，reminder 与 automation 在同一事务内；还检查 issue 的 proposal 来源记录及 reminder/automation 落地记录，防止“创建已提交、之后审计或事件发布失败”被当作无副作用失败重试。来源追踪缺失、已有落地结果、批量 issue、其他动作类型和多动作提案不开放重试。
+
 代码：`db/schema/100_inbox_autonomy_rules.ts`、`db/repositories/pi/autonomyRules.ts`、`pi/actions/inboxAutonomy*.ts`、`http/pi/piAutonomyDecisions.ts`、`http/pi/piAutonomyApi.ts`、`http/pi/piInboxAutonomyExecution.ts`。
 
 - **提案来源**：迁移 100 给 `pi_action_proposals` 加 `origin` 列（`''` / `inbox`），只由 `triageApply` 写 `inbox`；`POST /api/pi/action-proposals` 不接受该字段。判定 Inbox 提案只看这一列。
-- **判定入口**：`runInboxProposalAutonomy`（分拣落地后经 `TriageRunnerOptions.onProposalsCreated` 调用）。`ask` 时提案保持 `proposed`，沿用现有"用户在提案上批准"的路径，不额外生成待批 PI 动作；`deny` 时提案以 `inbox_autonomy` 身份驳回（原因 `rule_deny`），不计入用户驳回；`auto` 时以 `inbox_autonomy` 身份批准并执行。分拣 runner 仍未挂到运行时（TD-1 7.3），所以自动执行要等 runner 接入时传入该回调才生效。
+- **判定入口**：`runInboxProposalAutonomy`（分拣落地后经 `TriageRunnerOptions.onProposalsCreated` 调用）。`ask` 时提案保持 `proposed`，沿用现有"用户在提案上批准"的路径，不额外生成待批 PI 动作；`deny` 时提案以 `inbox_autonomy` 身份驳回（原因 `rule_deny`），不计入用户驳回；`auto` 时以 `inbox_autonomy` 身份批准并执行。运行时 startInboxTriageRuntime 已传入该回调及动作执行依赖，分拣事务提交后立即按放权规则处理新提案；执行失败时提案保持 proposed；Gate 要求确认时提案以 inbox_autonomy 身份批准，仅由待批 PI 动作承接用户确认（返回 auto_pending_gate），动作幂等键防止重复执行。
 - **5.1 第 7 行"显式 mode"**：`updated_by = ''` 的行是第一次遇到类别时系统建的计数行，不算显式；用户写过的行（含被驳回改回 ask 的）都算显式。所以"整个来源放开"不会被系统计数行挡住，而"某个会话收回"（用户把会话级改成 ask）能挡住来源级 auto。
 - **5.1 第 2 行**：按白名单判定（只有 `reminder.create` 与 triage 状态的 `issue.create` 可放开）；`message.reply_draft` 也锁定为问。
 - **5.1 第 4 行**：TD-6 C1 已接入：调用方不传 `off_duty` 时按用户作息（`pi.user_schedule`）判定是否下班；"下班改为问"列表按 TD-6 4.3 第一版为空（代回复本来就锁定为问），所以下班照常自动执行已放开的类别。列表仍可由调用方传入（测试与以后的设置项用）。
