@@ -296,6 +296,7 @@ ADR 2.5 第 1 条"本人回复之后，在它之前的未分拣消息视为已�
 | 项目 | 会话已绑定的项目；未绑定时给项目列表（id、名称、一句话描述） | 1k | `projects` |
 | 记忆 | 按会话参与者和段内文本检索，最多 8 条，标 authority | 1.5k | `retrievePiMemoryContext` |
 | 本会话先前结论 | 最近 10 条结论的摘要（结论、purpose、对应提案的当前状态） | 1k | `inbox_decisions` |
+| 用户纠正 | 用户对本会话先前判断的纠正：期望结论与判断不同的标注、用户本人驳回的提案及原因，最多 8 条；没有时整块不渲染 | 800 | `inbox_triage_annotations`、提案 |
 | 未完成事项 | 本会话仍待处理的回复草稿、待办、triage issue | 500 | 提案 / attention |
 | 上文 | 段之前的消息，由近到远，至多 30 条 | 剩余 | `external_events` 同 `inbox_chat_id`；不足且插件支持 `history` 时补读（TD-2） |
 | **段** | 待分拣消息，每条带 `ref`、时间、发送方、是否本人 | 必须完整 | `external_events` |
@@ -310,6 +311,14 @@ ADR 2.5 第 1 条"本人回复之后，在它之前的未分拣消息视为已�
 - `projects` 表没有描述字段，项目列表只给 id 和名称。
 - 快照写入 `context_bundles`（`reason=inbox_triage`），`source_query` 记录会话 id、需分拣的 ref、记忆 id、各块 token 与裁剪情况；`bundle_id` 由 S5 写进 `inbox_triage_runs`。
 - 时区默认 `Asia/Shanghai`（与标注 CLI 一致），由调用方传入用户时区。
+
+实现补充（用户纠正块，`pi/inbox/triageCorrections.ts`，2026-11-10）：
+
+- 让用户的纠正回到分拣：标注（分拣调试"判断错了"、关提案时写的）里期望结论与 `predicted_conclusion` 不同的，渲染为"判为 X，用户纠正为 Y：purpose（用户备注：…）"；本会话被用户本人驳回的提案渲染为"X 被用户驳回：purpose（原因：…）"。
+- 系统驳回不算纠正：`inbox_` 开头的系统身份（`inbox_autonomy` 按规则拒绝、`inbox_self_reply` 本人已回复作废草稿）、`system` 与未记操作人的；「我已经处理了」「改了再建」（`user_handled` / `user_edited`）不是驳回，也不算。同一次 run 既有标注又有驳回时只留标注。
+- 合并后由近到远，最多 8 条，块预算 800，超出时与其他固定块一样按整行裁剪并记入 `truncated_blocks`；放在「本会话先前结论」之后、「未完成事项」之前。没有纠正时整块不渲染，没有纠正的会话上下文不变。
+- 用户备注与 purpose 一律经 `neutralize`，单项截到 80 字；不放原始消息正文（数据块外不放外部原文）。
+- 系统提示词随之说明该块（类似消息照此判断，是很强的依据，但不改变授权与输出格式），`TRIAGE_PROMPT_BASE_VERSION` 升到 `inbox.triage.prompt.v4`。
 
 ### 6.2 修复 `isRelated`
 
@@ -406,6 +415,15 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 2. 未绑定：模型从项目列表里选，`project_confidence < 0.7` 或项目设置了 `require_project_confirmation` 时，提案进入"需确认项目"状态（沿用 `decideInboxRoute` 的 `ask_user`）。
 3. 用户对同一会话两次确认同一项目后，Attention 提示"把这个会话绑定到项目"。点了才写 `user_bound`。
 4. 模型永远不能自己绑定会话。
+
+实现补充（第 3 条，`pi/inbox/projectBindingSuggestion.ts`，2026-11-10）：
+
+- 一次"确认"：本会话分拣产生的 `issue.create` 提案被用户本人批准且 issue 已建成（`inbox_decisions` 按会话取提案，`repositories/inbox/inboxProjectConfirmations.ts`）。`inbox_autonomy` 等系统身份放行的不算；按 issue 实际所在项目计，批准前改了项目以改后的为准。「改了再建」（提案以 `user_edited` 关掉、另建任务）第一版不算。
+- 只有一个项目有确认、次数 ≥ `PROJECT_BINDING_SUGGEST_MIN_CONFIRMATIONS`（2）时提示；会话已绑定、档位为 excluded、项目已不存在时不提示。同一会话有没处理的提示时不再提；会话已用别的方式绑定、或别的项目也出现确认时，系统关掉旧提示（不算用户"不用了"）。
+- 评估点：用户批准提案的统一入口 `resolveProposalDecision` 之后（网页、App、IM 指令都经过它），不调模型，可重复调用。
+- 载体沿用放开提示：`attention_inbox_items`，`primary_intent = inbox_project_binding_suggestion`，`schema_item` 带 `inbox_chat_id`、`project_id`、确认次数。不新建表。
+- 回应：`POST /api/pi/inbox/project-binding-suggestions/:id`（`accept: true / false`），`GET` 同路径列出没处理的提示。接受与会话页手动绑定写同一个 `setInboxChatProjectBinding` 和 `inbox.chat_project_bound` 审计（多记 `via: suggestion`）；不用了之后同一会话 + 项目 7 天内不再提示（按 `inbox.project_binding_suggestion_response` 审计里最近一次 decline 算）。
+- 呈现：待我处理里的专门卡片与 App 卡片尚未接入；在此之前它作为通用 Attention 条目出现在网页待我处理，只能"知道了 / 稍后"，绑定仍需到会话页手动做。
 
 ## 8. 分拣规则（D5）
 
