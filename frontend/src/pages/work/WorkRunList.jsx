@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, History, LoaderCircle } from 'lucide-react';
+import { ArrowUpRight, Check, History, LoaderCircle } from 'lucide-react';
 import { eventsApi } from '../../api/events.js';
 import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
@@ -97,24 +97,38 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
   }
 
   return (
-    <div className="work-run-list">
+    <div className={onSelectRun ? 'run-history-options' : 'work-run-list'}>
       {listError ? <div className="work-resource-error" role="alert">{listError}</div> : null}
-      <ul aria-label="执行列表">
-        {runs.map((run, index) => {
-          const error = run.status === 'failed' ? run.legacy?.error || '' : '';
-          return (
-            <li aria-current={run.id === selectedRunId || undefined} data-status={run.status || 'unknown'} key={run.id}>
-              <i aria-hidden="true" />
-              <div className="work-run-list-main">
-                <strong>第 {run.sequence || total - index} 次执行</strong>
-                <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} 次尝试 · {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
-                {error ? <p>{error}</p> : null}
-              </div>
-              <button onClick={() => onSelectRun ? onSelectRun(run.id) : navigateTo?.('runs', null, run.id)} type="button">查看执行记录 <ArrowUpRight size={13} /></button>
-            </li>
-          );
-        })}
-      </ul>
+      {onSelectRun ? runs.map((run, index) => (
+        <button
+          aria-current={run.id === selectedRunId || undefined}
+          className="run-history-option"
+          key={run.id}
+          onClick={() => onSelectRun(run.id)}
+          type="button"
+        >
+          <span>第 {run.sequence || total - index} 次执行</span>
+          <small>{runStatusLabel(run.status)} · {formatTime(run.started_at || run.created_at)}</small>
+          {run.id === selectedRunId && <Check aria-hidden="true" size={13} />}
+        </button>
+      )) : (
+        <ul aria-label="执行列表">
+          {runs.map((run, index) => {
+            const error = run.status === 'failed' ? run.legacy?.error || '' : '';
+            return (
+              <li aria-current={run.id === selectedRunId || undefined} data-status={run.status || 'unknown'} key={run.id}>
+                <i aria-hidden="true" />
+                <div className="work-run-list-main">
+                  <strong>第 {run.sequence || total - index} 次执行</strong>
+                  <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} 次尝试 · {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
+                  {error ? <p>{error}</p> : null}
+                </div>
+                <button onClick={() => navigateTo?.('runs', null, run.id)} type="button">查看执行记录 <ArrowUpRight size={13} /></button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {runs.length < total ? (
         <button className="work-run-list-more" disabled={loadingMore} onClick={loadMore} type="button">
           {loadingMore ? '加载中…' : `更早的 ${total - runs.length} 次`}

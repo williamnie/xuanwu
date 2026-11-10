@@ -1,7 +1,7 @@
 import { runPhaseLabel } from './runPhaseLabels.js';
 import { useState } from 'react';
-import { ChevronDown, ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
-import WorkRunList from '../work/WorkRunList.jsx';
+import { ArrowUpRight, CircleStop, Play, RotateCcw } from 'lucide-react';
+import RunHistoryPicker from './RunHistoryPicker.jsx';
 import { runsApi } from '../../api/runs.js';
 import { message as toast } from '../../store/toastStore';
 import {
@@ -15,7 +15,6 @@ import {
 // 执行记录页与任务详情共用的执行头部：状态、所属任务与受审计的中断 / 继续 / 重试。
 // 任务已有任务级“重试”时由调用方关闭执行级重试，避免同屏出现两个含义不同的重试。
 export default function RunContextBar({ allowRetry = true, navigateTo, onRunChanged, canSwitchRuns = false, run, showWorkLink = true }) {
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState('');
   const [resumePrompt, setResumePrompt] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -57,9 +56,7 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
         <div className="run-context-meta">
           <span>{providerLabel(run.provider)}</span>
           {canSwitchRuns && run.work_id ? (
-            <button aria-expanded={historyOpen} aria-label="切换执行记录" className="run-work-link" onClick={() => setHistoryOpen(open => !open)} type="button">
-              第 {run.sequence || '?'} 次执行 <ChevronDown size={13} />
-            </button>
+            <RunHistoryPicker run={run} onSelect={id => navigateTo?.('runs', null, id)} />
           ) : showWorkLink ? <span>第 {run.sequence || '?'} 次执行</span> : null}
           <span>尝试 {run.progress?.attempt_sequence || run.attempt_count || '?'}</span>
           <span>阶段：{runPhaseLabel(run.progress?.provider_phase || run.progress?.phase)}</span>
@@ -78,19 +75,6 @@ export default function RunContextBar({ allowRetry = true, navigateTo, onRunChan
           <button onClick={() => setPendingAction('retry')} type="button"><RotateCcw size={13} /> 重试</button>
         ) : null}
       </div>
-
-      {historyOpen && canSwitchRuns && (
-        <div className="run-history-panel">
-          <WorkRunList
-            onSelectRun={id => {
-              setHistoryOpen(false);
-              navigateTo?.('runs', null, id);
-            }}
-            selectedRunId={run.id}
-            workId={run.work_id}
-          />
-        </div>
-      )}
 
       {pendingAction ? (
         <div className="run-control-confirm" role="group" aria-label={`确认${actionLabel(pendingAction)}`}>

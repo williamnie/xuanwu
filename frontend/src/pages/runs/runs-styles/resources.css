@@ -235,10 +235,38 @@
 .run-progress-timeline p { overflow-wrap: anywhere; }
 .run-raw-event-list summary { overflow-wrap: anywhere; }
 
+.run-history-picker { position: relative; }
 
 .run-history-panel {
-  grid-column: 1 / -1;
-  max-height: 32dvh;
-  min-width: 0;
+  background: var(--surface-overlay);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  left: 0;
+  max-height: min(40dvh, 20rem);
+  max-width: calc(100vw - var(--space-8));
   overflow: auto;
+  padding: var(--space-1);
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  width: max-content;
+  z-index: 1;
 }
+
+.run-history-options { display: grid; }
+.run-history-option {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--text-primary);
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: auto 1fr 14px;
+  min-height: var(--button-height);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+.run-history-option small { color: var(--text-muted); font-size: var(--text-xs); }
+.run-history-option:hover, .run-history-option:focus-visible { background: var(--nav-hover); }
+.run-history-option[aria-current="true"] { background: var(--nav-active); }
+.run-history-option svg { color: var(--primary); }
