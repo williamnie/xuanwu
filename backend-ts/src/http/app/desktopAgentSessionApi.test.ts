@@ -86,3 +86,28 @@ test("desktop routes use the same continuation/idempotency and never broaden pai
   expect(detail.messages).toHaveLength(1);
   expect(detail.continuation.can_reply).toBe(true);
 });
+
+test("nested session cwd uses the closest registered project on its reporting node", async () => {
+  const { db } = await fixture();
+  const node = "node_first";
+  const device = createDeviceToken(db, "remote", "agent_report", `session-hook:${node}:${crypto.randomUUID()}`);
+  for (const [id, name, cwd] of [
+    ["parent", "remote parent", "node://node_first:/repo"],
+    ["project", "xuanwu", "node://node_first:/repo/xuanwu"],
+    ["local", "local same path", "/repo/xuanwu/backend-ts"],
+    ["other", "other node", "node://node_other:/repo/xuanwu/backend-ts"],
+  ] as const) {
+    db.sqlite.run("insert into projects(id,name,cwd,created_at,updated_at) values(?,?,?, ?,?)", [id,name,cwd,now.toISOString(),now.toISOString()]);
+  }
+  for (const [id, cwd, expected] of [
+    ["nested", "/repo/xuanwu/backend-ts", "xuanwu"],
+    ["neighbor", "/repo/xuanwu-copy/backend-ts", "remote parent"],
+    ["unregistered", "/unregistered/backend-ts", "backend-ts"],
+  ] as const) {
+    recordAgentSessionReport(db, device.device.id, { agent: "claude", event: "stop", session_id: id, cwd, at: "2026-11-08T09:00:00Z" }, now);
+    expect(readAgentSession(db, `claude:${id}`)?.project).toBe(expected);
+    const card = unseenAgentSessionCards(db, now).find(item => item.key === `claude:${id}`)!.card;
+    expect(card.facts).toContainEqual({label: "项目", value: expected});
+    expect(card.source).toBe(expected);
+  }
+});

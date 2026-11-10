@@ -7,7 +7,6 @@ import { projectAppFeed } from "./feedProjection.ts";
 import type { AppCard, AppFeedPage, AppPushTestResult } from "./appContract.ts";
 import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
 import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } from "./fcm.ts";
-import { agentSessionProject } from "./agentSessionSummary.ts";
 import { agentSessionPromptTitle } from "./externalAgentSessions.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
@@ -35,8 +34,8 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
   if (card.subject_ref.type !== "agent_session") return;
   const agent = card.subject_ref.id.split(":")[0];
   if (agent !== "codex" && agent !== "claude") return;
-  const row = db.sqlite.query<{ cwd: string }, [string]>("select cwd from external_agent_sessions where id=?").get(card.subject_ref.id);
-  return { agent, project: agentSessionProject(row?.cwd ?? ""), headline: agentSessionPromptTitle(db, card.subject_ref.id), question: card.kind === "decide" };
+  const project = card.facts?.find(fact => fact.label === "项目")?.value ?? "";
+  return { agent, project, headline: agentSessionPromptTitle(db, card.subject_ref.id), question: card.kind === "decide" };
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */

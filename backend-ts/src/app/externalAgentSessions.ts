@@ -4,6 +4,9 @@
  * A local hook reports each prompt and each finished turn; the hub keeps the last turns,
  * surfaces a card only when a finished turn went unanswered for a while, and serves a read-only view.
  */
+import { posix, win32 } from "node:path";
+import { projectLocation } from "../nodes/projectLocation.ts";
+import { sessionOwner } from "./sessionContinuationTypes.ts";
 import { createHash } from "node:crypto";
 import { reconcileContinuationReport } from "./sessionContinuationStore.ts";
 import { Type, type Static } from "@sinclair/typebox";
@@ -37,14 +40,34 @@ export const AgentSessionReportSchema = Type.Object({
 export type AgentSessionReport = Static<typeof AgentSessionReportSchema>;
 
 type SessionRow = {
-  id: string; agent: "claude" | "codex"; session_id: string; machine: string; cwd: string; branch: string; title: string;
+  id: string; device_id: string; agent: "claude" | "codex"; session_id: string; machine: string; cwd: string; branch: string; title: string;
   last_prompt_at: string; last_turn_at: string; seen_at: string; ended_at: string; updated_at: string;
 };
 type TurnRow = { seq: number; user_text: string; assistant_text: string; prompted_at: string; finished_at: string };
 
 const clip = (value: string, max: number) => value.length > max ? `${value.slice(0, max)}…` : value;
 const clean = (value: string | undefined, max: number) => clip(redactSensitiveText((value ?? "").trim()), max);
-const project = agentSessionProject;
+function projectRoots(db: RunnerDatabase) {
+  return db.sqlite.query<{ name: string; cwd: string }, []>("select name,cwd from projects").all()
+    .map(row => ({ ...projectLocation(row.cwd), name: row.name }))
+    .sort((a, b) => b.path.length - a.path.length);
+}
+
+/** 远端绝对路径只在上报节点的项目中匹配，优先选择最深的已登记目录。 */
+function project(row: Pick<SessionRow, "device_id" | "cwd">, roots: ReturnType<typeof projectRoots>) {
+  const owner = sessionOwner(row.device_id);
+  if (owner) {
+    const node = owner === "local" ? "" : owner;
+    const paths = /^[A-Za-z]:[\\/]|^\\\\/.test(row.cwd) ? win32 : posix;
+    const found = roots.find(root => {
+      if (root.nodeId !== node || !paths.isAbsolute(root.path) || !paths.isAbsolute(row.cwd)) return false;
+      const rel = paths.relative(root.path, row.cwd);
+      return !paths.isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${paths.sep}`);
+    });
+    if (found) return redactSensitiveText(found.name);
+  }
+  return agentSessionProject(row.cwd);
+}
 export const agentSessionCardId = (key: string) => `agent_session:${key}`;
 
 export function validAgentSessionReport(value: unknown): value is AgentSessionReport {
@@ -118,12 +141,13 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
   const due = new Date(now.getTime() - UNSEEN_AFTER_MS).toISOString();
   const rows = db.sqlite.query<SessionRow, [string]>(`select * from external_agent_sessions
     where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
+  const roots = rows.length ? projectRoots(db) : [];
   return rows.map(row => {
     const turn = db.sqlite.query<{ assistant_text: string; user_text: string }, [string]>(
       "select assistant_text,user_text from external_agent_turns where session_key=? and finished_at<>'' order by seq desc limit 1"
     ).get(row.id);
     const reply = turn?.assistant_text ?? "";
-    const name = project(row.cwd);
+    const name = project(row, roots);
     const question = agentReplyAsksUser(reply);
     const headline = sessionDisplayTitle(db, row);
     const summary = summarizeAgentReply(reply);
@@ -133,7 +157,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
       subject_ref: { type: "agent_session", id: row.id },
       headline,
       ...(body ? { body } : {}),
-      ...(name && !(row.branch && row.machine) ? { facts: [{ label: "项目", value: name }] } : {}),
+      ...(name ? { facts: [{ label: "项目", value: name }] } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
       risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
       resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
@@ -148,7 +172,7 @@ export function agentSessionPromptTitle(db: RunnerDatabase, key: string): string
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return "";
   const prompts = db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(key);
-  return agentSessionHeadline(prompts.map(turn => turn.user_text), "", row.agent, project(row.cwd));
+  return agentSessionHeadline(prompts.map(turn => turn.user_text), "", row.agent, project(row, projectRoots(db)));
 }
 
 export function markAgentSessionSeen(db: RunnerDatabase, key: string, now = new Date()): void {
@@ -162,7 +186,7 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
   const messages = db.sqlite.query<{ id: string; turn_seq: number }, [string]>("select id,turn_seq from external_agent_messages where session_key=? and turn_seq>0").all(key);
   const messageIds = new Map(messages.map(message => [message.turn_seq, message.id]));
   return {
-    contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row.cwd), branch: row.branch,
+    contract: "app.agent_session.v1", id: row.id, agent: row.agent, project: project(row, projectRoots(db)), branch: row.branch,
     machine: row.machine, title: sessionDisplayTitle(db, row), open: !row.ended_at,
     last_active_at: [row.last_turn_at, row.last_prompt_at, row.updated_at].filter(Boolean).sort().at(-1)!,
     resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
