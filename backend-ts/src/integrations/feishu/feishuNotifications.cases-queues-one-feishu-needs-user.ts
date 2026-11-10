@@ -90,7 +90,7 @@ export function registerQueuesOneFeishuNeedsUserCases(testScope: TestFixture) {
         issue_id: issueID,
         target_chat_id: "oc_group"
       });
-      expect(content).toContain(`你正在审批：${question}`);
+      expect(content).toContain(question);
       expect(content).toContain("不包含：安装数据库；启动完整程序");
       expect(content).toContain(`请求 ${request.id} · 版本 ${request.revision}`);
       expect(listPiNotificationIntents(db, { issueId: issueID })).toMatchObject([

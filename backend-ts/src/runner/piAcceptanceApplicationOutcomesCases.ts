@@ -198,4 +198,24 @@ export function registerPiAcceptanceApplicationOutcomesCases() {
       request: { kind: "decision", question: "需要在原 Session 补充明确工作。" }
     });
   });
+
+  test("shows the plain user_question to the human and keeps rationale for audit", async () => {
+    const db = await fixture();
+    const issue = completedIssue(db, "活动展示");
+    const card = await buildIssueCompletionCard(db, issue.id);
+    const texts: string[] = [];
+    await applyPiAcceptanceDecision(
+      { bus: { publish: (event: { text?: string }) => { texts.push(event.text ?? ""); } } as never, database: db },
+      card,
+      { ...decision("needs_user"), user_question: "活动展示做完了，但测试环境登录过期，没法验真实接口。请重新登录一下测试环境。" }
+    );
+
+    const request = readIssueDecisionProjection(db, issue.id).request!;
+    expect(request.question).toBe("活动展示做完了，但测试环境登录过期，没法验真实接口。请重新登录一下测试环境。");
+    expect(request.recommendation).toBe("");
+    const text = texts.find((item) => item.includes(request.question))!;
+    expect(text).toContain(`「活动展示」（#${issue.id}）需要你拿个主意`);
+    // 缺信息/缺授权时不套“接受 / 要求调整 / 拒绝”。
+    expect(text).not.toContain("要求调整");
+  });
 }

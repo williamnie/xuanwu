@@ -40,7 +40,9 @@ const PI_ACCEPTANCE_DECISION_SCHEMA = Type.Object({
     Type.Literal("acceptance"),
     Type.Literal("risk_acceptance")
   ])),
-  follow_up_prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 8_000 }))
+  follow_up_prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 8_000 })),
+  // 写给人看的问题：needs_user 时直接展示给用户；rationale 只留作审计。
+  user_question: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 }))
 }, { additionalProperties: false });
 
 export type PiAcceptanceDecision = Static<typeof PI_ACCEPTANCE_DECISION_SCHEMA>;
@@ -144,6 +146,15 @@ export function parseAcceptanceDecision(raw: string): PiAcceptanceDecision | nul
   }
 }
 
+// rationale 是审计理由；user_question 是原样展示给用户的话，两者读者不同，不能互相替代。
+const USER_QUESTION_RULES = [
+  "When decision=needs_user, also write user_question: the message shown as-is to the human, who has not followed this Run and remembers the Work only by what it is for. rationale stays the audit record; user_question is not a shorter rationale.",
+  "user_question is two to four plain sentences in this order: (1) which Work this is, named by what it does for the user rather than by number alone; (2) what is done and the one thing that is stuck, in everyday words; (3) exactly what you need from the human, as one question or one concrete request.",
+  "Leave out of user_question: test counts, command names, exit codes, snapshots, fingerprints, Run/Session/Turn/Provider/Evidence/Handoff vocabulary, and any fact the human does not need in order to answer. Name a technical detail only when it is the thing the human must decide or supply.",
+  "Do not append generic accept/request-changes/reject choices to user_question; the Host adds the reply options that fit human_review_kind. When you need information, access, or a credential rather than a verdict, ask for that and nothing else.",
+  "When needs_user, follow_up_prompt is your recommendation shown to the human after 'PI 建议': one plain sentence saying what you would do next and why, in the same everyday register."
+].join(" ");
+
 function acceptancePrompt(card: CompletionCard, language: string): string {
   return [
     "You are the Xuanwu PI accepting one completed Work on the user's behalf.",
@@ -153,12 +164,12 @@ function acceptancePrompt(card: CompletionCard, language: string): string {
     "Use durable_context.run_memory to trace this exact Run's snapshot. Historical memory verification is not current Run evidence; injection and citations alone never justify acceptance or progress.",
     "Return exactly one JSON object. No markdown, code fences, or prose outside JSON.",
     language === "zh-CN"
-      ? "rationale、unmet_requirements、progress.summary、follow_up_prompt 使用简体中文；schema key 和 decision 枚举保持英文。"
+      ? "rationale、unmet_requirements、progress.summary、follow_up_prompt、user_question 使用简体中文；schema key 和 decision 枚举保持英文。"
       : "Use English for natural-language fields; keep schema keys and decision enums unchanged.",
-    "Required fields: decision, confidence, rationale, evidence_refs, unmet_requirements, progress. follow_up_prompt is optional.",
+    "Required fields: decision, confidence, rationale, evidence_refs, unmet_requirements, progress. follow_up_prompt is optional. user_question is required when decision=needs_user.",
     `decision MUST be exactly one string literal from: ${PI_ACCEPTANCE_DECISIONS.join(", ")}.`,
     "confidence MUST be exactly one string literal: low, medium, or high. Never output a number, probability, percentage, or any other confidence form.",
-    "The exact JSON shape is: {\"decision\":\"accept|continue_same_session|retry|needs_user|failed\",\"confidence\":\"low|medium|high\",\"rationale\":\"...\",\"evidence_refs\":[\"...\"],\"unmet_requirements\":[\"...\"],\"progress\":{\"made_progress\":true|false,\"evidence_refs\":[\"...\"],\"summary\":\"...\"},\"human_review_kind\":\"decision|acceptance|risk_acceptance when needs_user\",\"follow_up_prompt\":\"optional...\"}.",
+    "The exact JSON shape is: {\"decision\":\"accept|continue_same_session|retry|needs_user|failed\",\"confidence\":\"low|medium|high\",\"rationale\":\"...\",\"evidence_refs\":[\"...\"],\"unmet_requirements\":[\"...\"],\"progress\":{\"made_progress\":true|false,\"evidence_refs\":[\"...\"],\"summary\":\"...\"},\"human_review_kind\":\"decision|acceptance|risk_acceptance when needs_user\",\"follow_up_prompt\":\"optional...\",\"user_question\":\"required when needs_user\"}.",
     "Judge whether the chronological facts satisfy the authoritative Issue goal and acceptance criteria.",
     "Before choosing accept, explain how the current delivered behavior or answer satisfies issue.goal and its acceptance criteria, incorporating applicable human_review decisions. Completing your previous follow_up_prompt is not sufficient. If an earlier PI instruction mistakenly removed the requested implementation, acknowledge the mistake and choose a bounded continuation to restore the authorized result, or needs_user when substantive authorization is genuinely unresolved; never redefine implementation success as rollback success.",
     "Judge progress for this Run separately from completion. Set progress.made_progress=true only when this Run produced a concrete new implementation, decision, verified fact, or validation result that materially reduced the remaining work. Repeated planning, repeated inspection, an empty assistant turn, or read-only commands that do not establish a new relevant fact are not progress. Cite only current Run/card facts in progress.evidence_refs.",
@@ -176,6 +187,7 @@ function acceptancePrompt(card: CompletionCard, language: string): string {
     "Choose retry only when the existing Provider Session cannot responsibly continue and a fresh Session is required; include an actionable follow_up_prompt.",
     "Choose needs_user only for a concrete product, scope, authorization, destructive-risk, visual, release, cost, or external-state decision that the system cannot responsibly make.",
     "When decision=needs_user, set human_review_kind. Use decision for missing information or a bounded product/scope choice, risk_acceptance for authorization, cost, credentials, release, destructive risk, or external effects, and acceptance only when the human is explicitly being asked whether to accept the current delivery as-is and stop the missing work. Never label a request for information or permission to continue as acceptance. When the executor reports the work completed and the only remaining gap is evidence PI cannot independently observe (missing command observations, an unreachable workspace, or a human-only check), use acceptance so the human can accept the delivery after inspecting it themselves.",
+    USER_QUESTION_RULES,
     "Choose failed only when the Issue is conclusively unrecoverable within its authorized scope. A Provider error, disconnect, missing command, or exhausted automatic-recovery counter is not by itself grounds for failed.",
     "Never create another Issue, never ask for a generic verifier, and never retry the same unchanged diagnosis.",
     "evidence_refs must reference concrete card facts such as command:<id>, git:<revision>, run:<id>, session:<turn-id>, or final_message.",

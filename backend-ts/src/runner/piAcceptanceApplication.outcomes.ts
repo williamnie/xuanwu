@@ -68,8 +68,9 @@ export function requestUser(
     evidence_refs: [`completion-card:${card.fingerprint}`, ...decision.evidence_refs],
     // 缺少结构化类型时按普通决策处理，绝不能把补充信息或授权误当成接受当前交付。
     kind: decision.human_review_kind ?? "decision",
-    question: decision.rationale,
-    recommendation: decision.follow_up_prompt || "请查看小结卡片并决定接受、要求调整或拒绝。"
+    // user_question 是写给人看的；模型没给时退回审计理由，保证问题不为空。
+    question: decision.user_question || decision.rationale,
+    recommendation: decision.follow_up_prompt ?? ""
   }, { bus: runtime.bus });
   recordIssueEvent(runtime.database, card.issue.id, PI_ACCEPTANCE_APPLIED_EVENT, {
     action: "needs_user",

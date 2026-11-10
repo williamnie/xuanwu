@@ -95,6 +95,15 @@ describe("Agent-first notification communication", () => {
       intents: listPiNotificationIntents(db, { issueId: issue.id }),
       now: new Date("2026-07-19T12:00:00.000Z")
     }, presentation)).toContain("Only ask for a decision that is still outstanding after considering prior Issue exchanges.");
+
+    // 带上标题与目标，模型才能说清是哪件事，而不是只报编号。
+    const withIssue = buildAgentCommunicationPrompt({
+      intents: listPiNotificationIntents(db, { issueId: issue.id }),
+      now: new Date("2026-07-19T12:00:00.000Z")
+    }, presentation, db);
+    expect(withIssue).toContain('"issue_title": "Approval needed"');
+    expect(withIssue).toContain("Never open with a bare Issue number.");
+    expect(withIssue).not.toContain("give short exact reply choices");
   });
 
   test("accepts schema-valid notification JSON returned only as model thinking", () => {

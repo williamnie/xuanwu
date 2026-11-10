@@ -41,6 +41,7 @@ export function deferLimitedAcceptance(
   const retryAt = signal.retry_after_at;
   if (!retryAt) return requestUser(runtime, card, { ...decision, decision: "needs_user",
     human_review_kind: "decision", rationale: `供应商额度耗尽，未提供可靠恢复时间，已停止自动续跑。${terminal.provider_reason}`,
+    user_question: `「${card.issue.title}」做到一半，执行账户的额度用完了，也查不到什么时候恢复，我先停了。额度恢复后跟我说一声继续，或者换一个可用的执行账户。`,
     follow_up_prompt: "请在额度恢复后继续，或选择可用的执行账户。" });
   if (Date.parse(retryAt) <= now.getTime()) return null;
   if (acceptanceProviderWait(runtime.database, card.issue.id) !== retryAt) {

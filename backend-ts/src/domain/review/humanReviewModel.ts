@@ -86,8 +86,8 @@ export function revisionPrompt(issue: Issue, request: HumanReviewRequest, feedba
 
 export function humanReviewNotificationText(issue: Issue, request: HumanReviewRequest): string {
   return [
-    `玄武 Supervisor：issue #${issue.id} 需要你的明确审批。`,
-    `你正在审批：${request.question}`,
+    `玄武 Supervisor：「${issue.title}」（#${issue.id}）${request.kind === "acceptance" ? "等你验收" : "需要你拿个主意"}。`,
+    request.question,
     request.recommendation ? `PI 建议：${request.recommendation}` : "",
     request.acceptance_summary.length
       ? `接受范围：${request.acceptance_summary.join("；")}`
@@ -96,8 +96,15 @@ export function humanReviewNotificationText(issue: Issue, request: HumanReviewRe
       ? `不包含：${request.excluded_scope.join("；")}`
       : "",
     request.consequences ? `决定影响：${request.consequences}` : "",
-    "可选操作：接受 / 要求调整 / 拒绝。要求调整时请直接填写意见，PI 会在同一个 Provider Session 的新 Run/Turn 中继续。"
+    humanReviewReplyHint(request.kind)
   ].filter(Boolean).join("\n");
+}
+
+/** 回复方式随审批类型变化：只有“是否接受当前交付”才是三选一，其余情况直接回答问题即可。 */
+export function humanReviewReplyHint(kind: HumanReviewRequest["kind"]): string {
+  if (kind === "acceptance") return "回复：接受 / 要求调整（直接写要改什么）/ 拒绝。";
+  if (kind === "risk_acceptance") return "回复：同意 / 不同意；也可以直接写你的条件。";
+  return "直接回复你的决定或要补充的信息即可；同意上面的建议就回“接受”。";
 }
 
 export function requestFromPayload(payload: Record<string, unknown>, fallbackCreatedAt: string): HumanReviewRequest | null {

@@ -64,6 +64,7 @@ export async function applyPiAcceptanceDecision(
       // 执行者已报完成、只是 PI 无法核验时，交给人判断是否接受当前交付；否则只能“确认决策/要求修改”，人工核验后无法收口。
       human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
       rationale: `连续 ${continuation.noProgressStreak} 个 Run 没有实质进展，Runner 已暂停自动 continue，避免原地循环和持续消耗资源。${effectiveDecision.rationale}`,
+      user_question: `「${card.issue.title}」连续 ${continuation.noProgressStreak} 轮返工都没有实质进展，我先停了，免得原地打转。卡住的地方：${stuckPoint(effectiveDecision)} 你想让它换个思路继续，还是先放一放？`,
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
         "需要人工检查当前 Provider Session，并决定继续、调整提示词、切换模型或终止。"
@@ -76,6 +77,7 @@ export async function applyPiAcceptanceDecision(
       decision: "needs_user",
       human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
       rationale: `自上次人工介入以来已自动续跑 ${continuation.continuationCount - 1} 次仍未验收，Runner 已暂停自动 continue，避免同一缺口反复续跑。${effectiveDecision.rationale}`,
+      user_question: `「${card.issue.title}」已经自动返工 ${continuation.continuationCount - 1} 次还没通过验收，我先停了。还差：${stuckPoint(effectiveDecision)} ${card.provider_outcome.outcome === "completed" ? "你看过觉得可以就接受，或者告诉我还要改什么。" : "要继续改，还是调整要求？"}`,
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
         "需要人工判断是否接受当前交付、补充验收证据，或调整要求后继续。"
@@ -83,4 +85,10 @@ export async function applyPiAcceptanceDecision(
     });
   }
   return continueSameSession(runtime, card, effectiveDecision);
+}
+
+/** Host 代为转人工时，给用户看的“卡在哪”：取第一条未满足项，没有则取验收理由，限长并补句号。 */
+function stuckPoint(decision: PiAcceptanceDecision): string {
+  const text = (decision.unmet_requirements[0] ?? decision.rationale).trim().slice(0, 300);
+  return /[。！？.!?]$/.test(text) ? text : `${text}。`;
 }

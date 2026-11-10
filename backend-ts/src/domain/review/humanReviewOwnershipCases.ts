@@ -95,7 +95,7 @@ export function registerHumanReviewOwnershipCases() {
       }
     });
     expect(notifications).toContainEqual(expect.objectContaining({
-      text: expect.stringContaining(`你正在审批：${request.question}`),
+      text: expect.stringContaining(request.question),
       type: "pi.needs_user"
     }));
     expect(JSON.parse(notifications.at(-1)?.payload ?? "{}")).toMatchObject({
