@@ -91,11 +91,19 @@ export function briefAgeDays(createdAt, now = Date.now()) {
   return Number.isFinite(age) ? Math.max(0, Math.floor(age / 86_400_000)) : 0;
 }
 
+const BRIEF_DELIVERY_TARGETS = new Map([['sent', '联系我'], ['app_delivered', '手机 App']]);
+
+export function briefGeneratedMessage(brief) {
+  const target = BRIEF_DELIVERY_TARGETS.get(brief?.delivery_status);
+  return target ? `简报已生成并发到${target}` : '简报已生成';
+}
+
 export function briefMeta(brief) {
   if (!brief) return '';
   const kind = BRIEF_KIND_LABELS[brief.kind] || '简报';
   const how = brief.generated_by === 'model' ? '玄武写的' : '事实清单';
-  const delivered = brief.delivery_status === 'sent' ? '已发到联系我'
+  const target = BRIEF_DELIVERY_TARGETS.get(brief.delivery_status);
+  const delivered = target ? `已发到${target}`
     : brief.delivery_status === 'queued' ? '已排队，等待送达'
       : brief.delivery_status === 'not_configured' ? '尚未选择主联系会话，只在这里' : brief.delivery_status || '未发送';
   return `${kind} · ${how} · ${delivered}`;

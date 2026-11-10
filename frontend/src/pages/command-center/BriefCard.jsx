@@ -3,7 +3,7 @@ import { Check, RefreshCw } from 'lucide-react';
 import { contactApi } from '../../api/contact.js';
 import { eventsApi } from '../../api/events.js';
 import { message } from '../../store/toastStore.js';
-import { BRIEF_KIND_LABELS, briefAgeDays, briefMeta } from '../contact/contactScheduleModel.js';
+import { BRIEF_KIND_LABELS, briefAgeDays, briefGeneratedMessage, briefMeta } from '../contact/contactScheduleModel.js';
 import BriefMemories from './BriefMemories.jsx';
 import './BriefCard.css';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
@@ -58,7 +58,7 @@ export default function BriefCard() {
       const data = await contactApi.createBrief();
       await load();
       if (data?.brief) setExpandedKey(`${data.brief.id}:${data.brief.read_at}`);
-      message.success(data?.brief?.delivery_status === 'sent' ? '简报已生成并发到联系我' : '简报已生成');
+      message.success(briefGeneratedMessage(data?.brief));
     } catch (error) {
       message.error(error.message || '生成简报失败');
     } finally {

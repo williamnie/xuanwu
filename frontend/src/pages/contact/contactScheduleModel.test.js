@@ -50,6 +50,7 @@ test('workday toggling keeps a sorted list', () => {
 test('duty and brief descriptions', () => {
   assert.equal(dutyText({ on_duty: true }), '现在是上班时间');
   assert.equal(dutyText({ on_duty: false, next_work_start: '2026-11-02T01:00:00.000Z' }, () => '周一 09:00'), '现在下班值守，周一 09:00 恢复');
+  assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'app_delivered' }), '早报 · 事实清单 · 已发到手机 App');
   assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'sent' }), '早报 · 事实清单 · 已发到联系我');
   assert.equal(briefMeta({ kind: 'morning', generated_by: 'facts_only', delivery_status: 'queued' }), '早报 · 事实清单 · 已排队，等待送达');
   assert.equal(briefMeta({ kind: 'manual', generated_by: 'model', delivery_status: 'not_configured' }), '简报 · 玄武写的 · 尚未选择主联系会话，只在这里');

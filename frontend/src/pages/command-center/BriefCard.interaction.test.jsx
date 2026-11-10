@@ -73,7 +73,7 @@ function backend() {
       return reply({ brief: state.brief });
     }
     if (path === '/api/pi/briefs' && method === 'POST') {
-      state.brief = brief(state.brief.id + 1);
+      state.brief = { ...brief(state.brief.id + 1), ...state.generated };
       return reply({ brief: state.brief }, 201);
     }
     if (path === '/api/pi/memory') return reply([]);
@@ -119,7 +119,7 @@ test('reconnect, focus, visible-page recovery and polling refresh the shared rea
     () => intervals.get(30_000)(),
   ];
   for (const recover of recoveries) {
-    state.brief = brief(state.brief.id + 1);
+    state.brief = { ...brief(state.brief.id + 1), ...state.generated };
     await feedChanged();
     expect(Boolean(button('已读'))).toBe(true);
     state.brief = { ...state.brief, read_at: '2026-11-10T04:00:00Z' };
@@ -197,4 +197,13 @@ test('unrelated events do not fetch and unmount cleans up pending reads and subs
   expect(intervals.size).toBe(0);
   expect(request.signal.aborted).toBe(true);
   await trigger(() => pending.resolve(reply({ briefs: [state.brief] })));
+});
+
+test('手动生成并投递到 App 时，成功提示写明投递目标', async () => {
+  const state = backend();
+  state.generated = { delivery_status: 'app_delivered' };
+  const { useToastStore } = await import('../../store/toastStore.js');
+  await mount();
+  await click('手动生成');
+  expect(useToastStore.getState().toasts.at(-1)?.content).toBe('简报已生成并发到手机 App');
 });
