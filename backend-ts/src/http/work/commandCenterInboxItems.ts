@@ -41,7 +41,8 @@ type AttentionRow = {
 export function readInboxPersonalItems(db: RunnerDatabase, now = new Date()): InboxItem[] {
   return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)].filter(item => {
     const proposalId = cleanString(item.inbox?.proposal_id);
-    const id = proposalId ? proposalCardId(db, proposalId) : `todo:${item.inbox?.attention_item_id}`;
+    const id = proposalId ? proposalCardId(db, proposalId)
+      : item.inbox?.kind === "project_binding_suggestion" ? `binding:${item.inbox?.attention_item_id}` : `todo:${item.inbox?.attention_item_id}`;
     return !cardSnoozed(db, id, now);
   });
 }

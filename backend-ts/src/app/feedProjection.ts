@@ -25,7 +25,7 @@ export function deliveryBody(summary: string): string {
     .trim();
 }
 
-export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "proposal" | "todo" | "binding" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -95,6 +95,23 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
         evidence: [{ label: "原消息", text: str(item.quote) }, { label: "我的理由", text: str(item.reason) }].filter(evidence => evidence.text),
         updated_at: issue.updated_at
       }, { kind: "engineering", id: String(issue.id) });
+      continue;
+    }
+    if (item?.kind === "project_binding_suggestion") {
+      // T6.2：会话绑定项目的提示。手机上只有「绑定」和「稍后」；「不用了」在网页上点（手机的驳回会弹分拣原因，不适用）。
+      const attentionId = Number(item.attention_item_id);
+      const attention = getAttentionInboxItem(db, attentionId);
+      if (!attention) continue;
+      const chat = object(item.chat);
+      add({ schema: "app.card.v1", id: `binding:${attentionId}`, kind: "decide", tone: "wait", label: "要你定 · 绑定项目",
+        subject_ref: { type: "action_proposal", id: String(attentionId) },
+        headline: str(item.title) || "把这个会话绑定到项目？",
+        body: str(item.summary).startsWith(str(item.title)) ? str(item.summary).slice(str(item.title).length).trim() || undefined : str(item.summary) || undefined,
+        source: str(chat.label) ? `${chat.label} · ${str(chat.source)}` : undefined,
+        risk: "low", primary: { label: "绑定", decision: "approve" },
+        secondary: secondary.filter(action => action.decision === "snooze"),
+        updated_at: attention.updated_at
+      }, { kind: "binding", id: String(attentionId) });
       continue;
     }
     if (!item || !["reply_draft", "reminder", "triage_issue", "todo"].includes(str(item.kind))) continue;
