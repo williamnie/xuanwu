@@ -12,6 +12,8 @@ import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositorie
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { InboxTriageHandler, InboxTriageJob, InboxTriageOutcome } from "./inboxScheduler.ts";
 import { recordTriageLedger } from "../brain/brainLedgerHooks.ts";
+import { reviewTriagePlan } from "../brain/inboxReview.ts";
+import type { InboxDeliberate } from "../brain/inboxDeliberation.ts";
 import { applyTriageDecisions, planPrefilterSkip, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
 import { getPiSoul } from "../../db/repositories/pi/soul.ts";
 import { soulTriageSummary } from "../soul/soul.ts";
@@ -63,6 +65,8 @@ export type TriageRunnerOptions = {
   projectsRequiringConfirmation?: () => Iterable<string>;
   /** TD-1 第 9 节 Jev 预分类；省略即 off */
   prefilter?: InboxPrefilterOptions;
+  /** R5：要动手的结论落地前交给玄武审议（受 pi.brain.inbox_review 开关控制）；回放与测试不传 */
+  deliberate?: InboxDeliberate;
   /**
    * TD-3：结论落地（事务提交）之后，把本段新建的提案交给放权判定（`runInboxProposalsAutonomy`）。
    * 失败只影响自动执行，不影响分拣结果；省略时提案全部等用户确认。
@@ -153,8 +157,13 @@ export async function runInboxTriage(
     return { status: "failed", error: message, runId: run.id };
   }
 
-  const plan = planTriageDecisions(output, context, { invalidReason, truncatedCount: job.truncatedEventIds.length });
-  if (repairs.length > 0) plan.notes.unshift(...repairs);
+  const planned = planTriageDecisions(output, context, { invalidReason, truncatedCount: job.truncatedEventIds.length });
+  if (repairs.length > 0) planned.notes.unshift(...repairs);
+  const plan = await reviewTriagePlan(db, { plan: planned, context, chat: job.chat, deliberate: options.deliberate, signal });
+  if (signal.aborted) {
+    updateInboxTriageRun(db, run.id, { ...usage, status: "failed", error: "interrupted: during brain review" }, clock());
+    signal.throwIfAborted();
+  }
   let applied: ReturnType<typeof applyTriageDecisions>;
   try {
     applied = applyTriageDecisions(db, {

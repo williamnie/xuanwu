@@ -16,3 +16,12 @@ function preference(db: RunnerDatabase, key: string): string {
 export function worldDigestEnabled(db: RunnerDatabase): boolean {
   return preference(db, WORLD_DIGEST_PREFERENCE_KEY) !== "off";
 }
+
+export const INBOX_REVIEW_PREFERENCE_KEY = "pi.brain.inbox_review";
+export type InboxReviewMode = "off" | "shadow" | "on";
+
+/** R5：收件箱审议。默认 off；shadow 只记录不改卡片；on 按审议结果改。 */
+export function inboxReviewMode(db: RunnerDatabase): InboxReviewMode {
+  const value = preference(db, INBOX_REVIEW_PREFERENCE_KEY);
+  return value === "shadow" || value === "on" ? value : "off";
+}

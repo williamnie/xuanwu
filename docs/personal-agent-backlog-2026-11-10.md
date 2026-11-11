@@ -1033,6 +1033,18 @@ cd backend-ts && bun test src/pi/brain src/pi/inbox src/runtime src/pi/tools src
 2. 攒够 30 次以上审议。用 `brain_events_list` 或直接查 `pi_brain_events` 里 `origin = 'inbox_review'` 的行，统计 `verdict` 分布，把所有不是 `keep` 的逐条看一遍：玄武拦对了几条、拦错了几条。
 3. 拦错的比例用户能接受，再设成 `on`。
 
+> **R5 实施记录（2026-11-10）**，和上文的差异：
+>
+> - **授权没有照抄恢复决策**：`piInternalReadAuthorization` 会把读取范围锁在单个 issue 上（`issue_read` 只能读那一个），审议要跨项目查重复任务，用不了。改用 `{ mode: "manual", allowedActions: 这 9 个工具对应的只读动作类型 }`：可信的只读动作直接执行，其他任何动作都会变成等用户批准。这个场景本来也没有写工具。
+> - **任务说明放在发给会话的提示里，不在系统提示词里**：系统提示词用内部结构化任务的通用版（`buildPiInternalSystemPrompt`，含共享的记忆和权限约束），R5.2 那段说明加上数据放在 prompt 里，和恢复决策的做法一样。版本号 `INBOX_DELIBERATION_PROMPT_VERSION = inbox.review.prompt.v1`。
+> - 审议场景也关掉了可选的 jev 技能（`createPiRuntimeResourceLoader.ts`），和简报、通知一样，保证不挂技能和 MCP。
+> - 名字常量：`INBOX_REVIEW_TOOL_NAMES` 放在 `pi/brain/brainToolNames.ts`，开关读写在 `pi/brain/brainSettings.ts`（`pi.brain.inbox_review`）。
+> - `reason` 是自由文本（`inbox_decisions.reason text`），没有命中停止条件。
+> - 分拣在审议期间被中断时，把这次分拣记为 `interrupted: during brain review` 后照原样抛出，和模型调用期间中断的处理一致。
+> - 网页设置接口会列出所有场景名，相应测试（`http/pi/piApi.test.ts`）补上了 `inbox_review`。前端不展示场景名，不受影响。
+> - 测试：新增 13 个（`inboxDeliberationApply.test.ts` 纯函数 4、`inboxDeliberation.test.ts` 审议回合 5、`inboxReview.test.ts` 分拣集成 4）。撤掉对现有文件的改动后，审议回合和分拣集成两组加载失败；纯函数那组只依赖新文件，不受影响。验收集 798 个全过；超长文件仍是原来那 14 个。
+> - **没做的**：审议回合本身没有在真实模型上跑过（测试用假的 `deliberate` 和"无模型时返回 keep"两条路径）。上线后先 `shadow`，第一批审议记录要人工看一遍输出是不是合法 JSON、有没有真的去查 issue。
+
 ---
 
 ### R6. 武器：技能、MCP、记忆

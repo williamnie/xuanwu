@@ -3,3 +3,9 @@ export const PI_BRAIN_READ_TOOL_NAMES = ["inbox_overview", "inbox_chat_read", "f
 
 /** R4：只出待确认卡片、改待确认卡片的两个工具。它们不执行任何动作，执行仍要用户在卡片上点。 */
 export const PI_BRAIN_WRITE_TOOL_NAMES = ["dispatch_plan_propose", "proposal_revise"] as const;
+
+/** R5：收件箱审议（inbox_review 场景）只给的只读工具。不给写工具、技能、MCP，也不给 R3 的全局工具。 */
+export const INBOX_REVIEW_TOOL_NAMES = [
+  "issue_list", "issue_read", "issue_status_summary", "work_list", "work_read",
+  "project_list", "project_status", "session_list", "memory_search"
+] as const;

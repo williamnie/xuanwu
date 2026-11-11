@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { INBOX_REVIEW_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import type {
   AssistantTool,
@@ -83,6 +83,7 @@ const ACCEPTANCE_TOOLS = new Set([
 const RECOVERY_TOOLS = new Set([
   "issue_read", "issue_state_diagnose", "session_read_summary", "project_status", "memory_search"
 ]);
+const INBOX_REVIEW_TOOLS = new Set<string>(INBOX_REVIEW_TOOL_NAMES);
 const MANAGER_CYCLE_TOOLS = new Set([
   "project_status", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
   "issue_comment", "issue_enqueue_next_triage", "issue_enqueue_batch_triage", "issue_state_diagnose",
@@ -192,6 +193,7 @@ function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolP
   if (ACCEPTANCE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("acceptance");
   if (RECOVERY_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("recovery");
   if (MANAGER_CYCLE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("manager_cycle");
+  if (INBOX_REVIEW_TOOLS.has(name)) profiles.push("inbox_review");
   return {
     aliases: TOOL_ALIASES[name] ?? [],
     family: toolFamily(name),

@@ -15,7 +15,8 @@ const PI_RUNTIME_TOOL_PROFILES = [
   "review",
   "acceptance",
   "recovery",
-  "manager_cycle"
+  "manager_cycle",
+  "inbox_review"
 ] as const;
 
 export type PiRuntimeToolProfile = (typeof PI_RUNTIME_TOOL_PROFILES)[number];

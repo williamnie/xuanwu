@@ -7,7 +7,9 @@ export const PI_RUNTIME_PROMPT_PROFILES = [
   "recovery",
   "manager_cycle",
   "notification",
-  "brief"
+  "brief",
+  // R5：收件箱审议（只读工具 + 固定 JSON 输出），见 pi/brain/inboxDeliberation.ts。
+  "inbox_review"
 ] as const;
 
 export type PiRuntimePromptProfile = typeof PI_RUNTIME_PROMPT_PROFILES[number];
