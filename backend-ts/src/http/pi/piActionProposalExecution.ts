@@ -1,4 +1,5 @@
 import { createProposalPiAction, retryableProposal } from "./piActionProposalRetry.ts";
+import { withIssueSourceText } from "../../pi/inbox/issueSourceText.ts";
 import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
@@ -162,7 +163,10 @@ function executablePayload(
   action: ActionProposalAction
 ): JsonObject {
   const payload = { ...action.payload };
-  if (action.type === "issue.create") return withIssueAttachmentList(db, issueCreatePayload(proposal, action, payload), [...action.evidence_refs, ...proposal.evidence_refs]);
+  if (action.type === "issue.create") {
+    const refs = [...action.evidence_refs, ...proposal.evidence_refs];
+    return withIssueAttachmentList(db, withIssueSourceText(db, issueCreatePayload(proposal, action, payload), refs), refs);
+  }
   if (action.type === "message.reply_draft" || action.type === "message.reply_send") {
     return replyPayload(db, proposal, action, payload);
   }

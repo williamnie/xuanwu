@@ -1,3 +1,4 @@
+import { neutralize } from "../pi/inbox/triageContext.ts";
 import { listIssueEvents } from "../db/repositories/issueEvents.ts";
 import { githubWorkExecutionContext } from "../integrations/github/issueWorkflow.ts";
 import { type Issue } from "../db/repositories/issues.ts";
@@ -21,7 +22,8 @@ export function buildIssuePromptForTest(project: Project, issue: Issue, database
 
 export function buildIssuePrompt(project: Project, issue: Issue, database?: RunnerDatabase): string {
   const title = issue.title.trim();
-  const description = issue.description.trim();
+  // 原文保持存储格式；仅在进入模型提示词时消除分拣控制标记。
+  const description = issue.description.trim().replace(/^## 原文[ \t]*\r?\n[\s\S]*?(?=^## |(?![\s\S]))/gm, neutralize);
   const base = description === "" || description === title
     ? title
     : [`# ${title}`, "", description].join("\n");
