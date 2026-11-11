@@ -27,10 +27,32 @@ export type ContactSettings = {
   urgent_per_day: number;
   /** 有新的待决事项时发汇总 */
   notify_pending: boolean;
+  /** R7 主动回合：叫醒玄武看一眼的频率（真正发出去的话仍受上面的上限约束） */
+  proactive: ProactiveSettings;
+};
+
+export type ProactiveSettings = {
+  /** 总开关：关掉后早晚报回到按事实清单写，不做午间和事件回合 */
+  enabled: boolean;
+  /** 要你定的事等了多少分钟才提醒 */
+  wait_minutes: number;
+  /** 事件回合每天最多几次；0 = 关掉事件回合 */
+  event_daily_limit: number;
+  /** 两次事件回合之间至少隔多少分钟 */
+  event_min_gap_minutes: number;
+  /** 午间回合 */
+  midday_enabled: boolean;
+  /** 午间回合时刻（HH:MM，用户时区） */
+  midday_at: string;
+};
+
+export const DEFAULT_PROACTIVE_SETTINGS: ProactiveSettings = {
+  enabled: true, wait_minutes: 60, event_daily_limit: 12, event_min_gap_minutes: 30, midday_enabled: true, midday_at: "12:30"
 };
 
 export const DEFAULT_CONTACT_SETTINGS: ContactSettings = {
-  channel: "", chat_id: "", user_id: "", daily_limit: 100, urgent_per_day: 3, notify_pending: true
+  channel: "", chat_id: "", user_id: "", daily_limit: 100, urgent_per_day: 3, notify_pending: true,
+  proactive: DEFAULT_PROACTIVE_SETTINGS
 };
 
 export class ContactSettingsError extends Error {
@@ -55,8 +77,45 @@ export function readContactSettings(db: RunnerDatabase): ContactSettings {
     user_id: configured ? userID : "",
     daily_limit: integerIn(stored.daily_limit, 1, 1000) ?? fallback.daily_limit,
     urgent_per_day: integerIn(stored.urgent_per_day, 0, 50) ?? fallback.urgent_per_day,
-    notify_pending: typeof stored.notify_pending === "boolean" ? stored.notify_pending : fallback.notify_pending
+    notify_pending: typeof stored.notify_pending === "boolean" ? stored.notify_pending : fallback.notify_pending,
+    proactive: readProactive(stored.proactive)
   };
+}
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function readProactive(value: unknown): ProactiveSettings {
+  const stored = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const fallback = DEFAULT_PROACTIVE_SETTINGS;
+  return {
+    enabled: typeof stored.enabled === "boolean" ? stored.enabled : fallback.enabled,
+    wait_minutes: integerIn(stored.wait_minutes, 10, 1440) ?? fallback.wait_minutes,
+    event_daily_limit: integerIn(stored.event_daily_limit, 0, 100) ?? fallback.event_daily_limit,
+    event_min_gap_minutes: integerIn(stored.event_min_gap_minutes, 0, 720) ?? fallback.event_min_gap_minutes,
+    midday_enabled: typeof stored.midday_enabled === "boolean" ? stored.midday_enabled : fallback.midday_enabled,
+    midday_at: typeof stored.midday_at === "string" && HHMM.test(stored.midday_at) ? stored.midday_at : fallback.midday_at
+  };
+}
+
+function patchProactive(before: ProactiveSettings, value: unknown): ProactiveSettings {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ContactSettingsError("proactive must be an object");
+  const patch = value as Record<string, unknown>;
+  const next = { ...before };
+  for (const key of Object.keys(patch)) if (!(key in DEFAULT_PROACTIVE_SETTINGS)) throw new ContactSettingsError(`unknown proactive setting: ${key}`);
+  for (const key of ["enabled", "midday_enabled"] as const) {
+    if (key in patch) {
+      if (typeof patch[key] !== "boolean") throw new ContactSettingsError(`proactive.${key} must be a boolean`);
+      next[key] = patch[key] as boolean;
+    }
+  }
+  if ("wait_minutes" in patch) next.wait_minutes = requiredInteger(patch.wait_minutes, 10, 1440, "proactive.wait_minutes");
+  if ("event_daily_limit" in patch) next.event_daily_limit = requiredInteger(patch.event_daily_limit, 0, 100, "proactive.event_daily_limit");
+  if ("event_min_gap_minutes" in patch) next.event_min_gap_minutes = requiredInteger(patch.event_min_gap_minutes, 0, 720, "proactive.event_min_gap_minutes");
+  if ("midday_at" in patch) {
+    if (typeof patch.midday_at !== "string" || !HHMM.test(patch.midday_at)) throw new ContactSettingsError("proactive.midday_at must be HH:MM");
+    next.midday_at = patch.midday_at;
+  }
+  return next;
 }
 
 /** 部分更新；`channel: ""` 或 null 清除联系我。非法值抛 ContactSettingsError。 */
@@ -89,6 +148,7 @@ function writeSettings(
     if (typeof patch.notify_pending !== "boolean") throw new ContactSettingsError("notify_pending must be a boolean");
     next.notify_pending = patch.notify_pending;
   }
+  if ("proactive" in patch) next.proactive = patchProactive(before.proactive, patch.proactive);
   if (next.channel === "") {
     next.chat_id = "";
     next.user_id = "";

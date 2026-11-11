@@ -1,6 +1,6 @@
 # 玄武主动回合（设计稿，R7）
 
-- 状态：设计稿，用户已于 2026-11-10 确认第 9 节（结论见第 9 节）；先做 T1，再另开任务实现。本文不改任何代码。
+- 状态：用户已于 2026-11-10 确认第 9 节；T1 已完成；2026-11-11 已实现，实现说明见第 10 节。
 - 日期：2026-11-10
 - 基线提交：`985db9a3`
 - 前置：`docs/personal-agent-backlog-2026-11-10.md` 第 3 节 R1–R6（统一入口、账本、现状摘要、只读工具）。路径相对 `backend-ts/src/`。
@@ -53,7 +53,7 @@ R3 之后，玄武在用户说话时能看到全局；但用户不说话时，"�
 | 定时 | 上班（作息里的上班时间，取代早报）、午间、下班前（取代晚报）。午间默认开，可在设置里关 | 每个时刻每天一次 |
 | 事件 | 账本里出现 `importance = needs_owner` 的行，并且该事项超过 N 分钟还在等用户 | 同一事项只叫醒一次；两次事件触发之间有最小间隔 |
 
-事件触发的三个数都做成设置（`GET/PATCH /api/pi/contact/settings` 里的 `proactive` 一组，网页和 App 设置页可改），不写死：
+事件触发的三个数都做成设置（`GET/PUT /api/pi/contact/settings` 里的 `proactive` 一组，网页和 App 设置页可改），不写死：
 
 | 设置 | 默认 | 可调范围 |
 |---|---|---|
@@ -133,3 +133,17 @@ R3 之后，玄武在用户说话时能看到全局；但用户不说话时，"�
 2. 事件触发的阈值：**做成设置，默认放宽**。原提案"等 120 分钟、每天 4 次"太少；改为第 4.1 节的四项设置，默认等 60 分钟、每天 12 次、间隔 30 分钟。
 3. 午间回合：**默认开**，设置里可关。
 4. 先做 T1，再实现本设计：**同意**。
+
+## 10. 实现说明（2026-11-11）
+
+代码：`backend-ts/src/pi/brain/proactiveTurn.ts`（+ test）、`pi/contact/contactSettings.ts`（`proactive` 设置）、`pi/briefs/briefs.ts`（`scheduledBriefWriter`）、`runner/piAutoManageScheduler.cycles.ts`（`proactive_turn` 阶段）。场景按 `docs/pi-brain-call-inventory.md` 问题 5 的表登记。
+
+与上文的细化或偏离：
+
+- **设置**：`proactive` 一组共六项：`enabled`（默认开，关掉后早晚报回到原写法，不做午间和事件回合）、`wait_minutes` 60、`event_daily_limit` 12、`event_min_gap_minutes` 30、`midday_enabled` 开、`midday_at` "12:30"。改设置用 `PUT /api/pi/contact/settings`，传 `{"proactive": {...}}` 部分更新，越界或未知字段返回 400。
+- **说话**：回合没有 `notify_user` 工具，也没有任何写工具。代码按输出 JSON 调 `sendContactMessage`（kind `pi_user_notice`），效果和 `notify_user` 相同：受每日上限、紧急次数、下班攒着约束；没有 IM 渠道时按 T1 写进 App。事件和午间回合的话截到 300 字。
+- **早晚报**：简报流水线的写手先跑主动回合（`speak` 必须为 true，正文必须保留每件待决事项的 `#编号` 和原摘要），拿不到合格输出时退回原来的无工具写手，再不行退回事实清单；`bodyCoversFacts` 校验不变。
+- **午间**：工作日、上班时间内、`midday_at` 之后两小时内跑一次，可以不说。
+- **事件**：看最近 24 小时账本里 `needs_owner` 的事项。`proposal:` 和 `pi_action:` 读权威表判断是否仍在等；其余引用看账本里之后有没有同一事项的新记录。一次回合最多带 5 件。"同一事项只叫醒一次"、每日上限、最小间隔都用 `origin = proactive` 的账本行判断（`detail.subject_refs`）。
+- **调度**：在 agentic 周期里 `contact_cycle` 之后的独立阶段 `proactive_turn`，一次最多一个回合（模块内互斥），120 秒超时，出错只记账本。
+- **数据隔离**：账本、对话、事件事项都用 `formatUntrustedContent` 包成数据块给模型。

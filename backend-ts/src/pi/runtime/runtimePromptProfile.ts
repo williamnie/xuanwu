@@ -9,7 +9,9 @@ export const PI_RUNTIME_PROMPT_PROFILES = [
   "notification",
   "brief",
   // R5：收件箱审议（只读工具 + 固定 JSON 输出），见 pi/brain/inboxDeliberation.ts。
-  "inbox_review"
+  "inbox_review",
+  // R7：主动回合（只读工具 + 固定 JSON 输出），见 pi/brain/proactiveTurn.ts。
+  "proactive"
 ] as const;
 
 export type PiRuntimePromptProfile = typeof PI_RUNTIME_PROMPT_PROFILES[number];

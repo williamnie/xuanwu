@@ -2,6 +2,7 @@ import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushSche
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";
 import { queuePendingImActionNotifications } from "../pi/actions/pendingActionNotifications.ts";
 import { runContactCycleOnce } from "../pi/contact/contactScheduler.ts";
+import { runProactiveCheckOnce } from "../pi/brain/proactiveTurn.ts";
 import { queueDailyNotificationDigests } from "../notifications/dailyDigest.ts";
 import { runAgentCommunicationGatewayOnce } from "../notifications/agentCommunicationGateway.ts";
 import { drainGuardianDecisionOrchestrator } from "../pi/guardian/guardianDecisionOrchestrator.ts";
@@ -143,6 +144,9 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
   await timedSchedulePhase(timing, "pending_action_notifications", () => queuePendingImActionNotifications(input.database));
   // TD-6：早晚报、下班转上班补发、待决汇总（联系我渠道，verbatim）。
   await timedSchedulePhase(timing, "contact_cycle", () => runContactCycleOnce(input.database, { now: optionalDate(input.watchdogNow) }));
+  // R7：午间和事件主动回合（早晚报回合在 contact_cycle 的简报里）。出错只记账本，不影响后续阶段。
+  await timedSchedulePhase(timing, "proactive_turn", () => runProactiveCheckOnce(input.database, { now: optionalDate(input.watchdogNow) })
+    .catch((error) => ({ status: "failed" as const, reason: String(error) })));
   const agentCommunications = await timedSchedulePhase(timing, "agent_communications", () => runAgentCommunicationGatewayOnce(input.database, {
     decide: input.agentCommunicationDecider,
     now: optionalDate(input.watchdogNow)
