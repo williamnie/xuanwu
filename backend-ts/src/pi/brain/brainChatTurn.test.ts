@@ -4,15 +4,16 @@ import { preparePiConversationTurn } from "../../http/pi/piConversationApi.prepa
 import { activePiRuns } from "../../http/pi/piConversationView.ts";
 import { createTestFixture } from "../../http/pi/piConversationMessagesApi.testFixture.ts";
 import { WORLD_DIGEST_PREFERENCE_KEY } from "./brainSettings.ts";
-import { PI_BRAIN_READ_TOOL_NAMES } from "./brainToolNames.ts";
+import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "./brainToolNames.ts";
+import { MOBILE_CONVERSATION_ID } from "./brainPromptSection.ts";
 
 const { piFixture } = createTestFixture();
 
-async function turn(body: Record<string, unknown>, setup?: (db: Awaited<ReturnType<typeof piFixture>>["database"]) => void) {
+async function turn(body: Record<string, unknown>, setup?: (db: Awaited<ReturnType<typeof piFixture>>["database"]) => void, conversationID = "feishu-chat-brain") {
   const { database, open } = await piFixture();
   setup?.(database);
-  await open("feishu-chat-brain");
-  const prepared = await preparePiConversationTurn({ database }, "feishu-chat-brain", body);
+  await open(conversationID);
+  const prepared = await preparePiConversationTurn({ database }, conversationID, body);
   try {
     return { prompt: prepared.runtime.session.systemPrompt, tools: prepared.runtime.session.getActiveToolNames() };
   } finally {
@@ -37,4 +38,14 @@ test("开关为 off 时不带摘要", async () => {
 test("评审意图的会话不带摘要", async () => {
   const { prompt } = await turn({ prompt: "帮我 review 一下", intent: "review" });
   expect(prompt).not.toContain("[玄武现状摘要");
+});
+
+test("R4：出计划卡、改卡片的规则只在手机对话里；两个工具在对话里都能用", async () => {
+  const mobile = await turn({ prompt: "让 codex 修一下登录页" }, undefined, MOBILE_CONVERSATION_ID);
+  expect(mobile.prompt).toContain("用 dispatch_plan_propose 出一张计划卡");
+  expect(mobile.prompt).toContain("你不能替用户点");
+  expect(mobile.tools).toEqual(expect.arrayContaining([...PI_BRAIN_WRITE_TOOL_NAMES]));
+  const im = await turn({ prompt: "让 codex 修一下登录页" });
+  expect(im.prompt).not.toContain("用 dispatch_plan_propose 出一张计划卡");
+  expect(im.tools).toEqual(expect.arrayContaining([...PI_BRAIN_WRITE_TOOL_NAMES]));
 });

@@ -10,7 +10,6 @@ export const BRAIN_PURPOSES = {
   person_topics: "triage",
   project_profile: "triage",
   card_revision: "triage",
-  mobile_plan: "triage",
   connection_test: "triage",
   onboarding_know: "triage",
   onboarding_say: "triage",

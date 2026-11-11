@@ -1,10 +1,10 @@
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
+import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
 import { registerAppPushRoutes } from "./appPushApi.ts";
 import { startAppPush } from "../../app/appPush.ts";
 import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
-import { planMobileMessage } from "../../app/appPlans.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
 import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
@@ -26,7 +26,6 @@ export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
   now?: () => Date;
   revisionModel?: TriageModel;
-  planModel?: TriageModel;
   conversationPrompt?: typeof runPiConversationPrompt;
 };
 
@@ -93,9 +92,9 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
     const text = (body as { text: string }).text.trim();
     if (!text) throw new HttpError(400, "empty message");
-    const planReply = await planMobileMessage(runtime,text);
-    const result = planReply !== null ? {text:planReply,conversation_id:"xuanwu-mobile"} : await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-      conversationId: "xuanwu-mobile", title: "手机上的玄武", prompt: text
+    // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_plan_propose 出计划卡。
+    const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+      conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
     });
     const at = new Date().toISOString();
     const turn = crypto.randomUUID();

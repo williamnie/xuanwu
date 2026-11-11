@@ -903,6 +903,16 @@ grep -rn "planMobileMessage" backend-ts/src   # 应无输出
 
 **停止条件**：如果 `chat` 场景已有的 `issue_create_proposal` 工具产出的东西在手机动态里也显示成计划卡、并且批准后会自动入队（即它已经能完成 `dispatch_plan_propose` 的全部工作），停下来汇报，由用户决定是否还需要新工具。
 
+> **R4 实施记录（2026-11-10）**，和上文的差异：
+>
+> - **停止条件没有命中**：计划卡要求 `app_plans` 有对应行，只有 `createAppPlan` 会写（见 `docs/pi-brain-call-inventory.md` 第 0 节第 6 条），`issue_create_proposal` 出不了计划卡。
+> - **R4.5 的三条提示词只给手机对话**（会话 id `xuanwu-mobile`，常量 `MOBILE_CONVERSATION_ID` 在 `pi/brain/brainPromptSection.ts`）。原因："出计划卡、等用户在手机上点开始"是手机端的流程，网页和 IM 原来派活走 `issue_create_proposal`，照原文写进所有对话会顺带改掉它们的行为。两个工具本身在所有对话里都能用。因此网页和 IM 的固定提示词开销没有再涨，R3 记录里担心的预算问题不存在。
+> - `proposal_revise` 的结果都以 `{ ok, message }` 返回给玄武，不抛错：卡片不存在、已处理、字段不允许、没给内容各有一句话。
+> - `reviseProposal` 拆成"调模型"和 `applyProposalRevision`（校验并写库）两半，允许改的字段表导出为 `REVISABLE_PROPOSAL_FIELDS`。模型调用期间卡片被处理掉时，仍返回原来的"卡片已更新，请重新查看"。
+> - 两个写工具和 `notify_user` 一样放进"不经 Action Gate"的豁免名单（`pi/tools/runtimeToolAuthorization.test.ts`）：它们只出或改待确认的卡片，真正执行要等用户批准，批准时仍走 Action Gate。对话工具数上限 45 → 47。
+> - 删掉了 `planMobileMessage`、`AppContext.planModel` 和统一入口里的 `mobile_plan` 用途；`app_chat_plan` 表保留不读写。原来的计划卡生命周期测试（`http/app/appPlans.test.ts`）改成从 `dispatch_plan_propose` 出卡开始，后面的开始、验收、部署计划断言不变。
+> - 测试：新增 7 个（`http/app/appMessagesToPi.test.ts` 1 个、`pi/brain/dispatchPlanTool.test.ts` 5 个、`brainChatTurn.test.ts` 加 1 个），改之前全部失败。验收集 880 个全过。
+
 ---
 
 ### R5. 要动手的消息交给玄武审议

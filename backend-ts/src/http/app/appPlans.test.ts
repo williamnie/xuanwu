@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
-import { createAppPlan, planMobileMessage } from "../../app/appPlans.ts";
+import { createAppPlan } from "../../app/appPlans.ts";
+import { createPiDispatchPlanTools } from "../../pi/brain/dispatchPlanTool.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
@@ -8,35 +9,15 @@ import { createHumanReviewRequest } from "../../domain/review/humanReview.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { decideAppCard } from "./appDecisions.ts";
 const setup = autonomyFixture("mobile-plan-");
-test("clarify project, produce high-risk plan, explicit start, same card through acceptance and separate deployment plan", async () => {
+test("Pi proposes a high-risk plan, explicit start, same card through acceptance and separate deployment plan", async () => {
   const f = await setup();
   f.db.sqlite.run("update projects set provider='codex'");
-  expect(
-    await planMobileMessage(
-      { ...f.context, planModel: async () => ({ output: { kind: "question", question: "哪个项目？" } }) },
-      "让 codex 修导出按钮",
-    ),
-  ).toBe("哪个项目？");
-  expect(f.db.sqlite.query("select * from app_plans").all()).toHaveLength(0);
-  await planMobileMessage(
-    {
-      ...f.context,
-      planModel: async (input) => {
-        expect(input.userPrompt).toContain("让 codex 修导出按钮");
-        return {
-          output: {
-            kind: "plan",
-            title: "修导出按钮",
-            body: "修复导出并加回归测试",
-            project_id: "demo-project",
-            provider: "codex",
-            acceptance: "导出成功，回归通过",
-          },
-        };
-      },
-    },
-    "Demo 项目",
-  );
+  // R4：手机上的派活由玄武在主回合里调 dispatch_plan_propose 出卡（旧的正则加一次性模型调用的旁路已删除）。
+  const tool = createPiDispatchPlanTools(f.db, { source: "runner_chat" }).find((item) => item.name === "dispatch_plan_propose")!;
+  const proposed = await tool.execute("t", {
+    title: "修导出按钮", body: "修复导出并加回归测试", project_id: "demo-project", provider: "codex", acceptance: "导出成功，回归通过"
+  } as never, undefined, undefined, {} as never);
+  expect(proposed.details).toMatchObject({ ok: true });
   const card = () => {
     const item = projectAppFeed(f.db).page.items.find((i) => i.type === "card");
     if (!item || item.type !== "card") throw Error("card missing");
