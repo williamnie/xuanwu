@@ -221,7 +221,7 @@ google-chrome --headless=new --hide-scrollbars --force-device-scale-factor=2 \
 ## 26 动态 + 对话（两个 Tab）
 
 ADR-XW-0099 2.1 修订（2026-11-09）。起因是真机试用：stop 通知和交付卡淹没了对话，最新的卡片紧贴输入框，分不清在跟谁说话。
-截图：`png/26-tabs-feed-{day,night}.png`（2026-11-11 取自已实现界面的 golden 基线 `mobile/test/golden/goldens/25-thread-*.png`，即「动态」页签与底部 Tab）。「对话」页签 `png/26-tabs-chat-{day,night}.png` 待测试手机连上后用真机截图补；不另画 HTML 稿，以已实现界面和本节文字为准。
+截图：`png/26-tabs-feed-{day,night}.png`（2026-11-11 取自已实现界面的 golden 基线 `mobile/test/golden/goldens/25-thread-*.png`，即「动态」页签与底部 Tab）。「对话」页签 `png/26-tabs-chat-{day,night}.png` 为 2026-11-11 真机截图（去掉系统状态栏和导航条）；不另画 HTML 稿，以已实现界面和本节文字为准。
 
 ### 底部 Tab
 
