@@ -15,6 +15,7 @@ test('actions per card kind; no approve-always on cards', () => {
   expect(ids({ kind: 'triage_issue', project_id: '' })).toEqual(['edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'triage_issue', project_id: 'demo', project_confirmation_required: true })).toEqual(['edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'autonomy_suggestion' })).toEqual(['accept', 'decline']);
+  expect(ids({ kind: 'project_binding_suggestion' })).toEqual(['bind', 'decline']);
   expect(ids({ kind: 'unknown' })).toEqual([]);
   expect(inboxCardActions({ kind: 'triage_issue' }).find(action => action.id === 'edit_issue').label).toBe('选项目并创建');
   expect(inboxCardActions({ kind: 'reminder' }).find(action => action.id === 'reject').danger).toBe(true);

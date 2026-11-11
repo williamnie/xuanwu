@@ -27,4 +27,6 @@ export const inboxItemsApi = {
   // 你的回复说明办完了、Pi 关掉的那几件：撤销。
   undoClosed: undoId => post('/api/pi/inbox/closed/undo', { undo_id: undoId }),
   respondSuggestion: (ruleId, accept) => post(`/api/pi/autonomy/rules/${encodeURIComponent(ruleId)}/suggestion`, { accept }),
+  // 会话绑定项目的提示（T6.2）：绑定 / 不用了。
+  respondBindingSuggestion: (id, accept) => post(`/api/pi/inbox/project-binding-suggestions/${encodeURIComponent(id)}`, { accept }),
 };
