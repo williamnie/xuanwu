@@ -33,6 +33,7 @@ function runnerChatAuthorization(
       { runner_resource: "issues" },
       { runner_resource: "runner_settings" },
       { runner_resource: "service_lifecycle" },
+      { runner_resource: "host_shell" },
       { project_id: project.id }
     ]
   };
@@ -45,7 +46,8 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
     "runner.settings_update",
     "system.restart",
     "workspace.make_directory",
-    "workspace.write_file"
+    "workspace.write_file",
+    "host.shell_exec"
   ];
   return {
     allowedActions: [...runnerChatActions],
@@ -60,6 +62,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "runner_settings" },
       { runner_resource: "service_lifecycle" },
       { runner_resource: "workspace" },
+      { runner_resource: "host_shell" },
       { runner_resource: "optional_skills" }
     ]
   };

@@ -124,7 +124,7 @@ export function piActionAttentionDetailsFromSources(
     state_label: notification.delivery === "sent"
       ? "已推送飞书 · 页面兜底"
       : notification.delivery === "failed" ? "飞书未送达 · 页面兜底" : "当前事项 · 需要你决定",
-    title: `是否允许 ${action.action_type}`,
+    title: action.action_type === "host.shell_exec" ? "玄武想在中心机器上运行一条命令" : `是否允许 ${action.action_type}`,
     user_action: "审阅动作范围、目标和风险，然后批准、拒绝或要求修改。",
     source: "pi_actions"
   };

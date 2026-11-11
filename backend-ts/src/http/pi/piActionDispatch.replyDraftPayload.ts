@@ -12,6 +12,7 @@ import { providersForProjectID } from "../../nodes/remoteExecution.ts";
 import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 
 export const PI_ACTION_DISPATCH_TYPES = new Set([
+  "host.shell_exec",
   "agent.executor_assign",
   "agent.workflow_request",
   "human_review.respond",

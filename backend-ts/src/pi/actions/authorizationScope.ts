@@ -91,6 +91,9 @@ function matchRunnerResourceScope(envelope: PiActionEnvelope, resource: string):
   if (resource === "workspace") return envelope.action_type.startsWith("workspace.")
     ? matched("scope matched local workspace")
     : denied(`runner workspace scope does not match action ${envelope.action_type}`);
+  if (resource === "host_shell") return envelope.action_type.startsWith("host.shell_")
+    ? matched("scope matched host shell")
+    : denied(`host shell scope does not match action ${envelope.action_type}`);
   if (resource === "runner_settings") return envelope.action_type.startsWith("runner.settings")
     ? matched("scope matched runner settings")
     : denied(`runner settings scope does not match action ${envelope.action_type}`);

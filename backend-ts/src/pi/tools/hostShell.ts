@@ -1,0 +1,123 @@
+import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
+import { redactSensitiveText } from "../../util/redact.ts";
+
+/**
+ * 玄武在中心所在机器（Mac mini）上跑 Shell 命令。
+ * 只读命令直接跑；其余命令先生成一张待批卡，用户在 App 或网页批准后才执行（见 hostShellTool.ts）。
+ */
+
+export const HOST_SHELL_READ_ACTION = "host.shell_read";
+export const HOST_SHELL_EXEC_ACTION = "host.shell_exec";
+export const HOST_SHELL_DEFAULT_TIMEOUT_SECONDS = 120;
+export const HOST_SHELL_MAX_TIMEOUT_SECONDS = 1800;
+export const HOST_SHELL_MAX_COMMAND_CHARS = 8000;
+const OUTPUT_LIMIT_CHARS = 32_000;
+
+export type HostShellRequest = { command: string; cwd: string; timeout_seconds: number };
+export type HostShellResult = {
+  command: string; cwd: string; exit_code: number | null; timed_out: boolean; duration_ms: number;
+  stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean;
+};
+
+/** 只读白名单：程序 → 允许的子命令（undefined 表示任意参数都只读）。 */
+const READ_ONLY_PROGRAMS: Record<string, readonly string[] | undefined> = {
+  ls: undefined, pwd: undefined, whoami: undefined, id: undefined, uname: undefined, date: undefined,
+  hostname: undefined, uptime: undefined, sw_vers: undefined, which: undefined, cat: undefined, head: undefined,
+  tail: undefined, wc: undefined, file: undefined, stat: undefined, du: undefined, df: undefined, ps: undefined,
+  grep: undefined, rg: undefined, find: undefined, tree: undefined, echo: undefined,
+  git: ["status", "log", "diff", "show", "branch", "rev-parse", "remote", "describe", "ls-files"],
+  brew: ["list", "info", "--version", "config", "outdated", "search"]
+};
+/** 这些程序只有查版本时算只读。 */
+const VERSION_ONLY_PROGRAMS = new Set([
+  "node", "bun", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "go", "cargo", "rustc",
+  "java", "ruby", "deno", "flutter", "dart", "claude", "codex", "chrome-use", "xuanwu", "docker", "uv"
+]);
+const VERSION_FLAGS = new Set(["--version", "-v", "-V", "version"]);
+const FIND_WRITE_FLAGS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
+/** 读到这些路径就不算只读：内容可能是凭据，要用户点头才给模型看。 */
+const SENSITIVE_ARG = /(^|[\/._-])(\.ssh|\.aws|\.gnupg|\.netrc|\.env|keychain|credential|credentials|password|passwd|secret|secrets|token|tokens|auth|private[-_]?key|id_rsa|id_ed25519)([\/._-]|$)/i;
+const SHELL_META = /[;&|<>`$(){}\\\n\r*?[\]!#]/;
+
+export function normalizeHostShellRequest(input: { command?: unknown; cwd?: unknown; timeout_seconds?: unknown }): HostShellRequest {
+  const command = typeof input.command === "string" ? input.command.trim() : "";
+  if (!command) throw new Error("command 不能为空");
+  if (command.length > HOST_SHELL_MAX_COMMAND_CHARS) throw new Error(`command 超过 ${HOST_SHELL_MAX_COMMAND_CHARS} 字符`);
+  const rawCwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
+  const cwd = rawCwd === "" || rawCwd === "~" ? homedir() : rawCwd.startsWith("~/") ? `${homedir()}${rawCwd.slice(1)}` : rawCwd;
+  if (!isAbsolute(cwd)) throw new Error("cwd 必须是绝对路径或以 ~/ 开头");
+  const timeout = Number(input.timeout_seconds);
+  const timeout_seconds = Number.isFinite(timeout) && timeout > 0
+    ? Math.min(Math.trunc(timeout), HOST_SHELL_MAX_TIMEOUT_SECONDS) : HOST_SHELL_DEFAULT_TIMEOUT_SECONDS;
+  return { command, cwd, timeout_seconds };
+}
+
+/** 保守判断：单条简单命令、无任何 Shell 元字符、程序和子命令在白名单里、不碰凭据路径。判不准一律算要批准。 */
+export function isReadOnlyHostCommand(command: string): boolean {
+  if (SHELL_META.test(command)) return false;
+  const tokens = splitSimpleWords(command);
+  if (!tokens || tokens.length === 0) return false;
+  const [program, ...args] = tokens as [string, ...string[]];
+  if (args.some(arg => SENSITIVE_ARG.test(arg))) return false;
+  if (VERSION_ONLY_PROGRAMS.has(program)) return args.length === 1 && VERSION_FLAGS.has(args[0]!);
+  if (!(program in READ_ONLY_PROGRAMS)) return false;
+  const subcommands = READ_ONLY_PROGRAMS[program];
+  if (program === "find" && args.some(arg => FIND_WRITE_FLAGS.test(arg))) return false;
+  if (program === "tree" && args.some(arg => arg === "-o" || arg.startsWith("-o"))) return false;
+  if (program === "hostname" && args.some(arg => !arg.startsWith("-"))) return false;
+  if (program === "date" && args.some(arg => !arg.startsWith("+") && arg !== "-u" && arg !== "-R")) return false;
+  if (program === "git" && args.some(arg => arg === "-c" || arg.startsWith("--output") || arg.startsWith("--exec"))) return false;
+  if (program === "git" && args[0] === "branch" && args.slice(1).some(arg => arg.startsWith("-") && !["-a", "-r", "-v", "-vv", "--list", "--show-current"].includes(arg))) return false;
+  if (program === "git" && args[0] === "remote" && args.slice(1).some(arg => arg !== "-v")) return false;
+  if (subcommands && (args.length === 0 || !subcommands.includes(args[0]!))) return false;
+  return true;
+}
+
+/** 只认空白分隔和成对的单/双引号；遇到别的写法返回 undefined。 */
+function splitSimpleWords(command: string): string[] | undefined {
+  const words: string[] = [];
+  const pattern = /\s*(?:'([^']*)'|"([^"]*)"|([^\s'"]+))/gy;
+  let match: RegExpExecArray | null;
+  let consumed = 0;
+  while ((match = pattern.exec(command)) !== null && match[0] !== "") {
+    words.push(match[1] ?? match[2] ?? match[3] ?? "");
+    consumed = pattern.lastIndex;
+  }
+  return command.slice(consumed).trim() === "" ? words : undefined;
+}
+
+export async function runHostShellCommand(request: HostShellRequest, signal?: AbortSignal): Promise<HostShellResult> {
+  const started = Date.now();
+  const shell = process.env.SHELL && isAbsolute(process.env.SHELL) ? process.env.SHELL : "/bin/sh";
+  const child = Bun.spawn([shell, "-lc", request.command], {
+    cwd: request.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe",
+    env: { ...process.env, CI: "1", NONINTERACTIVE: "1", HOMEBREW_NO_AUTO_UPDATE: "1" }
+  });
+  let timedOut = false;
+  const kill = () => { try { child.kill("SIGTERM"); setTimeout(() => { try { child.kill("SIGKILL"); } catch { /* 已退出 */ } }, 3000); } catch { /* 已退出 */ } };
+  const timer = setTimeout(() => { timedOut = true; kill(); }, request.timeout_seconds * 1000);
+  signal?.addEventListener("abort", kill, { once: true });
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited
+    ]);
+    const out = clip(stdout), err = clip(stderr);
+    return {
+      command: request.command, cwd: request.cwd, exit_code: timedOut ? null : exitCode, timed_out: timedOut,
+      duration_ms: Date.now() - started, stdout: out.text, stderr: err.text,
+      stdout_truncated: out.truncated, stderr_truncated: err.truncated
+    };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", kill);
+  }
+}
+
+/** 保留开头和结尾：安装脚本的错误通常在最后。 */
+function clip(text: string): { text: string; truncated: boolean } {
+  const redacted = redactSensitiveText(text);
+  if (redacted.length <= OUTPUT_LIMIT_CHARS) return { text: redacted, truncated: false };
+  const half = Math.floor(OUTPUT_LIMIT_CHARS / 2);
+  return { text: `${redacted.slice(0, half)}\n…（中间省略 ${redacted.length - OUTPUT_LIMIT_CHARS} 字符）…\n${redacted.slice(-half)}`, truncated: true };
+}

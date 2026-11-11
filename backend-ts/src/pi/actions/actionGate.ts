@@ -88,6 +88,7 @@ export type PiAuthorizationScope = {
 };
 
 export const PI_SAFE_ACTION_TYPES = [
+  "host.shell_read",
   "skill.library_list", "skill.inspect_source", "skill.verify", "skill.use",
   "agent.catalog_list",
   "agent.profile_recommend",
@@ -109,6 +110,7 @@ export const PI_SAFE_ACTION_TYPES = [
 ];
 
 export const PI_READ_ONLY_ACTION_TYPES = [
+  "host.shell_read",
   "skill.library_list", "skill.inspect_source", "skill.verify", "skill.use",
   "agent.catalog_list",
   "agent.profile_recommend",

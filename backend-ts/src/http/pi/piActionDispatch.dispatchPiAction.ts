@@ -17,6 +17,7 @@ import { updateRunnerSettings } from "../settings/runnerSettingsApi.ts";
 import { scheduleSystemRestart } from "../system/systemRestartApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { writePiNotificationPreference } from "../../pi/notifications/notificationPreferenceService.ts";
+import { normalizeHostShellRequest, runHostShellCommand } from "../../pi/tools/hostShell.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 import { parsePayload, issueCreatePayload, enqueueIssueAndStartAutoRun, positivePayloadID, updateIssueStatusesAndStartAutoRun, positiveIDList, issueStatusUpdateInput, lookupIssueStatus, replyDraftPayload, actionPayload, requiredPayloadText, positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
@@ -129,6 +130,8 @@ export async function dispatchPiAction(
     case "work.retry":
     case "work.cancel":
       return await dispatchWorkControlAction(context, action, payload);
+    case "host.shell_exec":
+      return await runHostShellCommand(normalizeHostShellRequest(payload));
     case "mcp.tool.call":
       return callMcpTool({
         auditContext: {

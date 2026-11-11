@@ -32,6 +32,7 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "system.restart",
   "workspace.make_directory",
   "workspace.write_file",
+  "host.shell_exec",
   ...SUPERVISOR_CONTROL_MUTATION_ACTION_TYPES
 ] as const;
 

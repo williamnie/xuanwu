@@ -3,6 +3,7 @@ import { createPiBrainReadTools, PI_BRAIN_READ_TOOL_NAMES } from "../../pi/brain
 import { createPiDispatchPlanTools, PI_BRAIN_WRITE_TOOL_NAMES } from "../../pi/brain/dispatchPlanTool.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
+import { createHostShellTools, HOST_SHELL_TOOL_NAMES } from "../../pi/tools/hostShellTool.ts";
 import { createSkillLibraryTools } from "../../pi/tools/skillLibraryTools.ts";
 import { SKILL_LIBRARY_TOOL_NAMES } from "../../pi/tools/skillLibraryContracts.ts";
 import { createPiMemoryTools, PI_MEMORY_TOOL_NAMES } from "../../pi/memory/memoryTools.ts";
@@ -35,7 +36,8 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_CONTACT_TOOL_NAMES,
   ...PI_BRAIN_READ_TOOL_NAMES,
   ...PI_BRAIN_WRITE_TOOL_NAMES,
-  ...PI_MCP_TOOL_NAMES
+  ...PI_MCP_TOOL_NAMES,
+  ...HOST_SHELL_TOOL_NAMES
 ] as const;
 
 export function createPiProjectTools(
@@ -47,6 +49,7 @@ export function createPiProjectTools(
     ...createSkillLibraryTools(db, project, context),
     ...createPiRunnerActionTools(createPiRunnerActions(db, { ...context, project })),
     ...createPiLocalWorkspaceTools(db, project, context),
+    ...createHostShellTools(db, context),
     ...createPiSupervisorControlTools(db, project, context),
     ...createPiMemoryTools(db, {
       authorization: context.authorization,
