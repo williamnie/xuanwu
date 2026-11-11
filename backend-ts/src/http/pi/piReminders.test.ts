@@ -9,6 +9,8 @@ import { createNativeAutomationExecutor } from "../../runner/automationRuntime.t
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { autonomyFixture, MANAGED, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 import { writeContactSettings } from "../../pi/contact/contactSettings.ts";
+import { createDeviceToken } from "../app/deviceTokens.ts";
+import { setAppPushActive } from "../../app/appPushRecipients.ts";
 
 // ADR-XW-0098 2.6：提醒到期只触达用户，不建 Issue、不启动 Run；未绑定项目的会话也能建提醒。全部为构造数据。
 const setup = autonomyFixture("xuanwu-reminders-");
@@ -24,6 +26,26 @@ async function approveReminder(f: AutonomyFixture, dueAt: string, payload: Recor
   const execution = approved.body.executions[0];
   expect(execution).toMatchObject({ execution_status: "completed" });
   return execution.result.automation_id as AutomationID;
+}
+
+function appPhone(f: AutonomyFixture) {
+  const device = createDeviceToken(f.db, "phone");
+  f.db.sqlite.run("update app_devices set push_token='fake' where id=?", [device.device.id]);
+  setAppPushActive(f.db, true);
+}
+
+function appMessages(f: AutonomyFixture) {
+  return f.db.sqlite.query<{ role: string; text: string }, []>("select role, text from app_messages order by created_at").all();
+}
+
+async function approveNoEvidenceReminder(f: AutonomyFixture): Promise<AutomationID> {
+  const created = createPendingPiAction(f.db, { source: "pi_tool" }, {
+    actionType: "reminder.create", payload: { title: "喝水", due_at: "2026-11-02T01:00:00.000Z" },
+    riskOverride: { requiresConfirmation: false, riskLevel: "low" }
+  }) as { action_id: string };
+  const { executeApprovedPiAction } = await import("./piActionDecision.ts");
+  const action = await executeApprovedPiAction({ database: f.db }, created.action_id);
+  return JSON.parse(action.result_json).automation_id as AutomationID;
 }
 
 function issueCount(f: AutonomyFixture): number {
@@ -103,6 +125,28 @@ describe("reminder.create carrier", () => {
     expect(reminderAttention(f)).toHaveLength(1);
 
     expect((await f.call("/api/pi/reminders/settings", { method: "PUT", json: { notify_route: null } })).body).toEqual({ notify_route: null });
+  });
+
+  test("App-only: a due reminder lands in the App thread once and counts as delivered", async () => {
+    const f = await setup();
+    appPhone(f);
+    const automationId = await approveNoEvidenceReminder(f);
+    expect(await runDue(f, new Date("2026-11-02T01:00:10.000Z"))).toMatchObject({ executed: 1, failed: 0 });
+    const reminder = getReminderByAutomation(f.db, automationId)!;
+    expect(reminder.status).toBe("delivered");
+    expect(reminder.delivery_detail).toContain("app_message=contact:reminder:");
+    expect(appMessages(f)).toEqual([{ role: "xuanwu", text: "提醒：喝水" }]);
+    await runDue(f, new Date("2026-11-03T01:00:10.000Z"));
+    expect(appMessages(f)).toHaveLength(1);
+  });
+
+  test("with a notify route the App gets no extra reminder message", async () => {
+    const f = await setup();
+    appPhone(f);
+    await f.call("/api/pi/reminders/settings", { method: "PUT", json: { notify_route: { channel: "telegram", chat_id: "self-dm" } } });
+    await approveNoEvidenceReminder(f);
+    await runDue(f, new Date("2026-11-02T01:00:10.000Z"));
+    expect(appMessages(f)).toHaveLength(0);
   });
 
   test("a reminder with no evidence and no notify route fails visibly as undeliverable", async () => {

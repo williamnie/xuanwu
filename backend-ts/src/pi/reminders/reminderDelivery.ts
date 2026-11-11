@@ -23,6 +23,8 @@ import { contactRoute, readContactSettings } from "../contact/contactSettings.ts
 
 import { REMINDER_NOTIFY_WORKFLOW_REF } from "./reminderContract.ts";
 
+import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
+import { deliverAppContactMessage } from "../contact/appContactDelivery.ts";
 export { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "./reminderContract.ts";
 export const REMINDER_DUE_INTENT = "reminder_due";
 export const REMINDER_SKILL_ID = "reminder.notify.v1";
@@ -69,11 +71,17 @@ export function deliverDueReminder(db: RunnerDatabase, automation: AutomationDef
   const late = Date.parse(reminder.due_at) < now.getTime() - 5 * 60_000;
   const attentionId = attentionFor(db, reminder, late, now);
   const outboxId = notify(db, reminder, late, now);
-  if (attentionId === 0 && outboxId === null) {
+  // T1 第 2 步：没有联系渠道、也没有 reminders.notify_route，但有 App 设备时，写进 App 对话流。
+  const appMessageId = outboxId === null && hasAppPushRecipient(db) ? deliverAppContactMessage(db, {
+    idempotencyKey: `reminder:${reminder.id}:${reminder.due_at}`, text: reminderText(reminder, late), sourceKind: "reminder_due",
+    summary: redactSensitiveText(`提醒到期：${reminder.title}`), projectID: reminder.project_id || undefined,
+    sourceEventID: `reminder:${reminder.id}`, payload: { reminder_id: reminder.id, automation_id: reminder.automation_id }, now
+  }).messageID : "";
+  if (attentionId === 0 && outboxId === null && !appMessageId) {
     markReminderDelivery(db, reminder.id, { status: "undeliverable", detail: "no evidence for Attention and no notify_route configured", at: now });
     throw new Error("reminder has no delivery surface: configure reminders.notify_route");
   }
-  const detail = [attentionId ? `attention=${attentionId}` : "", outboxId !== null ? `notification_outbox=${outboxId}` : "", late ? "late" : ""]
+  const detail = [attentionId ? `attention=${attentionId}` : "", outboxId !== null ? `notification_outbox=${outboxId}` : "", appMessageId ? `app_message=${appMessageId}` : "", late ? "late" : ""]
     .filter(Boolean).join("; ");
   markReminderDelivery(db, reminder.id, { status: "delivered", attention_item_id: attentionId, notification_outbox_id: outboxId ?? 0, detail, at: now });
   recordReminderLedger(db, reminder);
