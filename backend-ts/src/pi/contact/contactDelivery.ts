@@ -28,6 +28,8 @@ import { findValidContactRef } from "./contactRefs.ts";
 import { getPendingDecision } from "./pendingDecisions.ts";
 import { isOnDuty, readUserSchedule, type UserSchedule } from "./userSchedule.ts";
 import { markHeldAsInformed } from "./contactHeld.ts";
+import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
+import { deliverAppContactMessage } from "./appContactDelivery.ts";
 export { coveredContactIntentIDs, listHeldContactIntents, markHeldAsInformed, flushHeldContactIntents } from "./contactHeld.ts";
 
 export const CONTACT_KINDS = ["pi_user_notice", "pending_digest", "brief", "contact_test"] as const;
@@ -58,7 +60,8 @@ export type ContactMessageInput = {
 };
 
 export type ContactMessageResult = {
-  status: "sent" | "queued" | "held" | "capped" | "duplicate" | "not_configured";
+  /** app_delivered：没有 IM 渠道，已写进 App 信息流（不代表用户已读）。 */
+  status: "sent" | "queued" | "held" | "capped" | "duplicate" | "not_configured" | "app_delivered";
   intent: PiNotificationIntent | null;
   outboxID: number;
 };
@@ -75,7 +78,7 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
   return db.transaction(() => {
     const settings = readContactSettings(db);
     const route = contactRoute(settings);
-    if (!route) return { status: "not_configured" as const, intent: null, outboxID: 0 };
+    if (!route) return deliverToApp(db, input);
     const now = input.now ?? new Date();
     let text = redactSensitiveText(cleanString(input.text));
     if (text === "") throw new Error("contact message text is required");
@@ -104,6 +107,22 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
     if (intent.sent_outbox_id > 0 || intent.state !== "ready") return { status: existingStatus(db, intent), intent, outboxID: intent.sent_outbox_id };
     return deliverVerbatimIntent(db, intent, now);
   }).immediate();
+}
+
+/** T1：App 是兜底收件处。待决汇总（App 首页已有每张待决卡）和简报（走 appBriefDelivery）不发到这里。 */
+function deliverToApp(db: RunnerDatabase, input: ContactMessageInput): ContactMessageResult {
+  if (input.kind === "pending_digest" || input.kind === "brief" || !hasAppPushRecipient(db)) {
+    return { status: "not_configured", intent: null, outboxID: 0 };
+  }
+  const text = redactSensitiveText(cleanString(input.text));
+  if (text === "") throw new Error("contact message text is required");
+  const delivered = deliverAppContactMessage(db, {
+    idempotencyKey: `app:${input.idempotencyKey}`, text, sourceKind: input.kind, urgent: input.urgent,
+    summary: redactSensitiveText(cleanString(input.summary) || text.split("\n", 1)[0]!.slice(0, 200)),
+    conversationID: input.conversationID, issueID: input.issueID, projectID: input.projectID,
+    sourceEventID: input.sourceEventID, payload: input.payload, now: input.now
+  });
+  return { status: delivered.duplicate ? "duplicate" : "app_delivered", intent: delivered.intent, outboxID: 0 };
 }
 
 /** 原样消息仍经同一预算门；入队和真实送达分开，不据 intent.sent 推断收件人已看到。 */

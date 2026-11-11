@@ -186,6 +186,14 @@ T 系列剩余任务怎么排：
 
 **停止条件：** 如果问题 1 的答案是"信息流里的 message 只能来自用户和助手的对话记录，没有地方能写入一条独立的助手消息"，或者问题 2 的答案是"手机端要改界面才能显示"，停下来汇报，不要自己设计新的条目类型。
 
+### 第 0 步调查结论（2026-11-11，待用户确认）
+
+1. **信息流 message 条目的来源**：`backend-ts/src/app/feedProjection.ts:242-245` 读 `app_messages` 表（`db/schema/112_app_devices.ts:13`，列 id/role/text/created_at）的最近 100 条。这是一张独立的表，不是对话记录：`app/appRunNotes.ts:51` 已经在往里写独立的玄武消息（Run 备注）。助手主动说的话可以直接写成一行 `role = 'xuanwu'`、id 前缀 `contact:` 的记录。**停止条件不成立。**
+2. **手机端渲染**：`mobile/lib/features/thread/thread_flow.dart:231` 的 `MessageItem` 分支，玄武的消息按 Markdown 渲染（`XwMarkdown`），可选显示链接。不需要改界面。**停止条件不成立。**
+3. **推送候选**：`backend-ts/src/app/appPush.ts:43` 的 `reconcilePushCards` 先用卡片做候选，再在第 47-50 行把未读的 App 简报加进来。助手消息照这个做法加：只对 id 前缀 `contact:`、且确实由联系我写入（`pi_notification_intents` 有 `kind = 'app_contact'` 那一行）的消息加候选，`group = 'contact'`。已有行的对账按 id 匹配，新候选的 id 不会和卡片或简报冲突。消息掉出最近 100 条时会被标成 `absent`，这和简报的行为一样。
+4. **提醒的"已送达"**：`backend-ts/src/pi/reminders/reminderDelivery.ts:71-79`，只要写进了 Attention（`attentionId > 0`）或进了 IM 发件箱（`outboxId !== null`），就记为 `delivered`；两者都没有就记为 `undeliverable` 并抛错。只写进 App 时应当记为 `delivered`，`detail` 写 `app_message=<id>`，和"用户已读"分开。
+5. **下班攒着、上班补发**：`contactHeld.ts:42` 和 `deferredOwnerNotifications.ts:17` 都先取 `contactRoute(settings)`，按目标渠道筛记录。没有 IM 渠道时不会被触发，不用改。App 的下班免打扰由 `appPush.ts` 按作息处理。
+
 ### 第 1 步：`notify_user` 落到 App
 
 前提：第 0 步的结论已被用户确认可行。

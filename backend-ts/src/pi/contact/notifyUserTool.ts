@@ -135,6 +135,7 @@ function outcomeMessage(status: ContactMessageResult["status"], downgraded: bool
     case "queued": return `${note}消息已排队，等待渠道确认送达。`;
     case "held": return `${note}用户下班了，已攒着，上班或早报时告诉用户。`;
     case "capped": return `${note}今天给用户的消息已到上限，已暂存；有定时简报时汇总发送，否则次日按额度和作息恢复投递。`;
+    case "app_delivered": return "已发到用户的手机 App（写进 App 对话流，App 不在前台时会推送提醒）；不代表用户已读。";
     case "not_configured": return "尚未选择主联系会话，这条消息没有投递；现有通知仍按原配置发送，可以在对话里直接告诉用户。";
     default: return `${note}同样的消息已有发送记录，请查看投递状态，不要重复发送。`;
   }

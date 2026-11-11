@@ -9,6 +9,7 @@ import type { AppCard, AppFeedPage, AppPushTestResult } from "./appContract.ts";
 import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
 import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } from "./fcm.ts";
 import { agentSessionPromptTitle } from "./externalAgentSessions.ts";
+import { isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
@@ -40,13 +41,19 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
-function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage): void {
+function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage, now = new Date()): void {
   const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
   const byId = new Map(stored.map(row => [row.id, row]));
   const candidates = cards.map(card => ({ id: card.id, kind: card.kind as string, revision: card.updated_at, push: pushes(card), origin: pushOrigin(db, card) }));
   for (const item of page.items) {
     if (item.type !== "brief" || !db.sqlite.query("select 1 from pi_briefs where id=? and delivery_status='app_delivered' and read_at=''").get(item.brief_id)) continue;
     candidates.push({ id: item.id, kind: "brief", revision: item.at, push: true, origin: { group: "briefs", urgent: false } });
+  }
+  // T1：联系我写进信息流的玄武消息也推送（只推最近 24 小时的，避免历史消息首次对账时补推）。
+  const contactSince = now.getTime() - 86_400_000;
+  for (const item of page.items) {
+    if (item.type !== "message" || item.role !== "xuanwu" || Date.parse(item.at) < contactSince || !isAppContactMessage(db, item.id)) continue;
+    candidates.push({ id: item.id, kind: "contact", revision: item.at, push: true, origin: { group: "contact", urgent: isUrgentAppContactMessage(db, item.id) } });
   }
   const ids = new Set(candidates.map(card => card.id));
   const absent = stored.filter(row => !ids.has(row.id) && (row.kind !== "absent" || row.pending !== 0));
@@ -76,7 +83,7 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
   const started = performance.now();
   const currentTime = () => now.getTime() + performance.now() - started;
   const updatedCards = reconcileCards ? page.items.flatMap(item => item.type === "card" ? [item.card] : []) : null;
-  if (updatedCards) reconcilePushCards(db, updatedCards, page);
+  if (updatedCards) reconcilePushCards(db, updatedCards, page, now);
   const pending = db.sqlite.query<Pending, []>("select id,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
   if (!pending.length) return;
   const cards = updatedCards ?? page.items.flatMap(item => item.type === "card" ? [item.card] : []);
