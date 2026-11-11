@@ -8,6 +8,8 @@
 ## 0. 先看结论
 
 1. **浏览器工具到不了玄武手里。** 浏览器只读工具（`pi/tools/browserToolProvider.ts`）存在，但对话里直接挂载的外部只读工具只认 HTTP 类（`pi/tools/readOnlyRuntimeTools.ts:27` 的 `RUNTIME_READ_ONLY_PROVIDER_KINDS = {"http"}`）；`capability_search` 只搜已经挂上的工具定义（`pi/tools/capabilityTools.ts:142`），所以也搜不到。而且这个"浏览器"读的是环境变量 `XUANWU_BROWSER_SNAPSHOT_JSON` 里的快照，不是真浏览器。**玄武现在能联网的只有 HTTP 抓取一个网址。**
+
+   > **2026-11-11 更正**：本条只说的是内置的快照式浏览器工具。11-10 晚上线 `host_shell`（`94d426c4`）后，玄武可以在中心机器上跑命令，用户已经给玄武装了 `chrome-use` 技能，经技能操作真实 Chrome。所以"玄武不能用浏览器"的结论已过时；待 `docs/status-review-2026-11-11.md` 3.4 的冒烟确认。内置快照工具是否删除另议。
 2. **技能不是 86 个全给玄武。** 每回合只注入"已授权"的技能摘要，最多 5 个（`skills/promptContext.ts:56` 的 `MAX_INJECTED_SKILLS`）。授权来自：项目的 `default_skill_policy.allowed`、运行时或委派授权里的 `allowedSkillIntents`、技能库里被启用（managed enabled）的技能。手机对话没有绑定项目，只剩"技能库里被启用的"这一条来源。其余技能要玄武自己用 `skill_library_list` 查。
 3. **MCP 现在只有一个服务 `jev-assist`**（11-10 线上数字）。MCP 工具不在对话的直接可用清单里，要先 `capability_search` 找到，再经 `capability_invoke` 或 `mcp_tool_call` 调用，每次写操作都过 Action Gate。
 4. **使用记录早就有，只是没人统计。** 每次工具调用都写进 `pi_action_events`（`event_type = tool_call_audit`，见 `pi/actions/toolCallAudit.ts`）。R6.2 另外把"用了哪个技能、哪个 MCP"写进账本，方便玄武自己看。
@@ -132,7 +134,7 @@ curl -s -H "Authorization: Bearer $(cat ~/.xuanwu/hub_auth_token)" http://127.0.
 |---|---|---|
 | 查日程、约时间 | 没有 | 日历类 MCP 或技能（钉钉日历、Google Calendar 等，用户定哪家） |
 | 联网搜索 | 没有 | 搜索类 MCP（用户定哪家） |
-| 打开网页读内容 | 只有"抓一个网址"（HTTP 只读） | 真正的浏览器：现在的浏览器工具读的是快照、且不进对话。要么接一个浏览器 MCP，要么把浏览器类工具接进对话（要改代码，另开任务） |
+| 打开网页读内容 | 有：`chrome-use` 技能经 `host_shell` 操作真实 Chrome（2026-11-11 更正，待冒烟确认） | 不缺；内置的快照式浏览器工具可考虑删除 |
 | 读写表格和文档 | 技能库里有 `google-sheets` 一类，是否启用要看线上 | 用户确认启用哪几个；写操作要经 Action Gate |
 | 查代码仓库、CI 状态 | 仓库读取有（`repo_search` 等）；CI 只有 GitHub 直通链路 | 如果要玄武主动问 CI，需要 GitHub 类 MCP 或工具 |
 
