@@ -104,8 +104,8 @@ const ALERT_COPY: Record<string, AlertCopy> = {
     component: "项目助手运行环境",
     description: "项目的玄武助手、会话或运行配置不可用，自动处理可能已暂停。",
     piAction: "玄武会尝试恢复可恢复的会话；缺失或禁用 Agent 时不会自行修改配置。",
-    title: "项目助手运行环境 不可用",
-    userAction: "检查项目的玄武助手 是否存在并启用；必要时重新启动对应会话。",
+    title: "项目助手运行环境不可用",
+    userAction: "检查项目的玄武助手是否存在并启用；必要时重新启动对应会话。",
     userOwned: true
   },
   [PROCESS_GROUP_MEMORY_ALERT_TYPE]: {

@@ -26,7 +26,7 @@ export function formatGuardianAlertText(
     `${speaker}：${oneLine(presentation.title)}`,
     `发生了什么：${oneLine(presentation.description)}`,
     `影响位置：${oneLine(presentation.location)}`,
-    `PI 处理：${oneLine(presentation.pi_action)}`,
+    `玄武处理：${oneLine(presentation.pi_action)}`,
     `需要你处理：${oneLine(presentation.user_action)}`,
     `当前状态：${oneLine(presentation.state_label)}`,
     `首次发现：${beijingTime(presentation.first_seen_at)}`,

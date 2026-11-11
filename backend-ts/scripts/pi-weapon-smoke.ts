@@ -46,14 +46,16 @@ async function lastText(response: Response): Promise<string> {
 try {
   const started = new Date();
   const id = `pi-weapon-smoke-${started.getTime()}`;
+  // 用账本 id 而不是本机时钟划界：本机和 hub 的时钟可能差几十秒。
+  type LedgerEvent = { id: number; kind: string; subject_ref: string; title: string; created_at: string };
+  const before = await (await call("/api/pi/brain/events?origin=weapon&hours=24&limit=1")).json() as { events: LedgerEvent[] };
+  const baseline = before.events[0]?.id ?? 0;
   await call("/api/pi/conversations", { method: "POST", body: JSON.stringify({ id, title: "武器冒烟" }) });
   const reply = await lastText(await call(`/api/pi/conversations/${encodeURIComponent(id)}/messages`, {
     method: "POST", body: JSON.stringify({ prompt: say })
   }));
-  const ledger = await (await call("/api/pi/brain/events?origin=weapon&hours=1&limit=100")).json() as {
-    events: Array<{ kind: string; subject_ref: string; title: string; created_at: string }>
-  };
-  const used = ledger.events.filter((event) => Date.parse(event.created_at) >= started.getTime());
+  const ledger = await (await call("/api/pi/brain/events?origin=weapon&hours=24&limit=100")).json() as { events: LedgerEvent[] };
+  const used = ledger.events.filter((event) => event.id > baseline);
   const hit = used.find((event) => event.subject_ref === `skill:${expected}` || event.subject_ref === `mcp:${expected}`
     || event.subject_ref.endsWith(`/${expected}`));
   console.log(`这一轮用到的武器：${used.length ? used.map((event) => event.subject_ref).join("、") : "（没有）"}`);

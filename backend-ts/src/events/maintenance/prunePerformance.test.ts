@@ -18,7 +18,8 @@ test("real schema: indexed FK migration, dry-run file hashes, linear pruning and
   const database = await seedPruneDatabase(root(), 20_000), dbPath = database.path;
   const index = database.sqlite.query(`pragma index_info(idx_event_summary_projection_compact_payload)`).all();
   expect(index).toMatchObject([{ name: "payload_ref" }]);
-  expect(database.sqlite.query("select id from schema_migrations order by id desc limit 1").get())
+  // 116 建了这里要用的索引；之后的迁移照常追加，只要求 116 已经跑过。
+  expect(database.sqlite.query("select id from schema_migrations where id=?").get("116_projection_payload_ref_index"))
     .toEqual({ id: "116_projection_payload_ref_index" });
   database.close();
   const before = sha(dbPath), start = performance.now();

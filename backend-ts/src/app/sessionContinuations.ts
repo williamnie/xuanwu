@@ -135,6 +135,9 @@ export class SessionContinuations {
         const current = this.target(target.id);
         if (!current || current.device_id !== target.device_id || current.cwd !== target.cwd || this.owner(current) !== owner) throw new Error("会话归属已变化，请重新打开会话");
         const capability = await this.inspect(input, owner);
+        // inspect 期间会话可能被另一台机器接管或换了目录：先认归属，再看是否就绪 / 忙碌。
+        const after = this.target(target.id);
+        if (!after || after.device_id !== target.device_id || after.cwd !== target.cwd || this.owner(after) !== owner) throw new Error("会话归属已变化，请重新打开会话");
         if (!capability.can_reply) throw new Error(capability.reason || "此机器的 agent 未就绪");
         const latest = this.context.database.sqlite.query<{ seq: number }, [string]>("select seq from external_agent_turns where session_key=? order by seq desc limit 1").get(target.id);
         const bound = latest && this.context.database.sqlite.query("select 1 from external_agent_messages where session_key=? and turn_seq=? limit 1").get(target.id, latest.seq);

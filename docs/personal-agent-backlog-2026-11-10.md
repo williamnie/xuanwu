@@ -48,9 +48,12 @@ cd frontend && bun test                                  # 前端测试，必须
 | T4 只改项目的纠正 | 已提交 | `4e46305a` |
 | T5 回放载入纠正 | 已提交 | `2c25ca77` |
 | T6.1 简报状态文案 | 已提交 | `7b50b58b` |
-| T6.2 绑定建议入口 | 已提交（网页「绑定 / 不用了」；手机「绑定 / 稍后」，手机上的「不用了」需改 Dart，待用户定） | 第 1–3 步各一个提交 |
+| T6.2 绑定建议入口 | 已提交并部署（网页与手机均为「绑定 / 不用了」，手机另有「稍后」；不用了不问分拣原因） | `7ce6c5ec`、`e1fc6864`、`f3801957`、`e1da242b`，失效判断修复 `c4bf44eb` |
+| host_shell（玄武在中心机器上跑命令） | 已提交并部署：非只读命令出批准卡；「以后都允许 <程序>」；手机「我」可收回 | `94d426c4`、`c4bf44eb`、`e1da242b` |
+| R7 主动回合 | 已提交并部署；网页与手机「我」可调 | `e4626943`、`18480571`、`e1da242b` |
 | T1 App 接收联系我 | 已提交 | `69a11459`（notify_user）、`4ceca208`（提醒）、文档见 TD-6 "2026-11-11 只用手机 App 时的联系我" |
-| T2、T7 | 未做 | |
+| T2 | 并入 R6；第 3 步验证（chrome-use）进行中 | |
+| T7 | 不做（等触发条件） | |
 
 工作区干净，没有未提交改动。接手时先跑 `git status` 和 `git log --oneline -5` 确认仍是这样；不一样就停下来汇报。
 
@@ -140,7 +143,7 @@ cd backend-ts && bun test src/runtime src/pi src/http src/app src/db --timeout 6
 | T3 | 分拣 token 用量记录不对 | 小 | 已完成 · [cd7a7cde](https://github.com/williamnie/xuanwu/commit/cd7a7cde06c615c5e6ac6a9a9321cf8a116c9725) |
 | T4 | 纠正块补"只改了项目"的纠正 | 小 | 已完成 · [4e46305a](https://github.com/williamnie/xuanwu/commit/4e46305a4a77f4b7c04ae3dcafc18babdba98cc6) |
 | T5 | 回放评测看不到纠正块 | 小 | 已完成 · [2c25ca77](https://github.com/williamnie/xuanwu/commit/2c25ca77c232b4a194b4b26cdd797f8420ad79d6) |
-| T6 | 网页和 App 的界面补齐（简报状态文案、绑定建议入口） | 小到中 | T6.1 已完成 · [7b50b58b](https://github.com/williamnie/xuanwu/commit/7b50b58b66e243f159cb60a67faeca552c472ad4)；T6.2 待做 |
+| T6 | 网页和 App 的界面补齐（简报状态文案、绑定建议入口） | 小到中 | T6.1、T6.2 均已完成 |
 | T7 | 记忆检索升级 | 中 | **现在不做**，满足触发条件再做 |
 
 明确不在范围内（用户已决定后置）：iOS 构建、出局域网的转发/中继、多渠道同时接入的验证。

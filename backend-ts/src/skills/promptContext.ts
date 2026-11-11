@@ -212,6 +212,7 @@ function formatPromptSection(audit: SkillPromptContextAudit): string {
     "Skill metadata policy: only project/issue/delegation-authorized skill summaries above are visible in this prompt.",
     "Authorized injected skill ids:",
     JSON.stringify(audit.injected_skill_ids),
+    "Load skills via skill_use(id); read cannot open skill paths.",
     ...(audit.omitted_skill_count > 0
       ? [`${audit.omitted_skill_count} more authorized skills are not listed here; call skill_library_list to find one, then skill_use to load it.`]
       : [])
