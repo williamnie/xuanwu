@@ -6,7 +6,8 @@
  * | POST | /api/app/settings/host-shell/revoke  | 收回「以后都允许」的某个程序 |
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { checkAppContract, type AppSettings } from "../../app/appContract.ts";
+import { checkAppContract } from "../../app/appContract.ts";
+import type { AppSettings } from "../../app/appSettingsContract.ts";
 import { ContactSettingsError, readContactSettings, writeContactSettings } from "../../pi/contact/contactSettings.ts";
 import { listHostShellAllowedPrograms, revokeHostShellProgram } from "../../pi/tools/hostShellAllow.ts";
 import { HttpError, json } from "../errors.ts";

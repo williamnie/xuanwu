@@ -7,9 +7,10 @@ import { writeUserSchedule } from "../contact/userSchedule.ts";
 import { useProcessTimeZone } from "../../testing/timeZone.ts";
 import { listBrainEvents, recordBrainEvent } from "./brainLedger.ts";
 import {
-  buildProactivePrompt, eventItemsDue, middayDue, parseProactiveOutput, proactiveBriefWriter, runProactiveCheckOnce,
+  buildProactivePrompt, eventItemsDue, middayDue, parseProactiveOutput, runProactiveCheckOnce,
   type ProactiveDecide, type ProactiveOutput
 } from "./proactiveTurn.ts";
+import { proactiveBriefWriter } from "./proactiveBriefWriter.ts";
 
 useProcessTimeZone("Asia/Shanghai");
 const setup = contactFixture("proactive-");

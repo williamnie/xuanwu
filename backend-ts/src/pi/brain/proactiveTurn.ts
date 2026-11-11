@@ -2,7 +2,7 @@
  * R7：玄武主动回合（设计稿 docs/design/pi-proactive-turn.md）。
  *
  * 玄武被定时或事件叫醒，看一眼现状，自己决定要不要找用户、说什么。
- * - 定时：早报、晚报（由简报流水线调用 proactiveBriefWriter，正文必须说）；午间（可以不说）。
+ * - 定时：早报、晚报（简报写手见 proactiveBriefWriter.ts，正文必须说）；午间（可以不说）。
  * - 事件：账本里 needs_owner 的事项等了 wait_minutes 还没处理。同一事项只叫醒一次，有最小间隔和每日上限。
  * - 场景 proactive：只读工具，固定 JSON 输出；说话由代码经 sendContactMessage 投递（沿用每日上限、紧急次数、
  *   下班攒着、App 兜底），不建任务、不发外部消息、不批准任何东西。
@@ -20,7 +20,6 @@ import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { readContactSettings, contactRoute, type ProactiveSettings } from "../contact/contactSettings.ts";
 import { isOnDuty, isWorkday, localDateKey, readUserSchedule, todayAt } from "../contact/userSchedule.ts";
 import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
-import type { BriefWriter } from "../briefs/briefs.ts";
 import { PROACTIVE_TOOL_NAMES } from "./brainToolNames.ts";
 import { listBrainEvents, recordBrainEvent, type BrainEvent } from "./brainLedger.ts";
 import { buildWorldDigest } from "./worldDigest.ts";
@@ -162,25 +161,6 @@ function triggerDetail(trigger: ProactiveTrigger): string[] {
   if (trigger.kind === "event") return ["", "## 在等用户的事",
     formatUntrustedContent(trigger.items.map(item => ({ ref: item.subject_ref, since: item.created_at, title: item.title })), "tool_output")];
   return [];
-}
-
-// ---- 定时：早晚报 ----
-
-/** 简报流水线的正文写手：主动回合版本。拿不到合格输出时抛错，简报流水线退回事实清单。 */
-export function proactiveBriefWriter(db: RunnerDatabase, decide: ProactiveDecide = defaultProactiveDecide): BriefWriter {
-  return async ({ facts, factsText }) => {
-    const output = await decide(db, buildProactivePrompt(db, { kind: "brief", brief_kind: facts.kind, facts_text: factsText }));
-    recordBrainEvent(db, {
-      origin: "proactive", kind: "brief_turn", title: `${facts.kind === "evening" ? "晚报" : "早报"}回合${output?.speak ? "写好了正文" : "没有合格输出"}`,
-      detail: { trigger: "brief", brief_kind: facts.kind, ok: Boolean(output?.speak), reason: output?.reason ?? "" }
-    });
-    if (!output?.speak) throw new Error("proactive brief turn returned no text");
-    return output.text;
-  };
-}
-
-export function proactiveEnabled(db: RunnerDatabase): boolean {
-  return readContactSettings(db).proactive.enabled;
 }
 
 // ---- 午间与事件 ----

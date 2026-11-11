@@ -28,6 +28,7 @@ import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import { registerPiBrainRoutes } from "./piBrainApi.ts";
+import { registerPiHostShellRoutes } from "./piHostShellApi.ts";
 
 export type PiInboxItemsApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
 
@@ -42,6 +43,7 @@ export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsA
   router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
   router.get("/api/pi/inbox/digest", () => json({ digest: inboxDigest(context.database) }));
   registerPiBrainRoutes(router, context);
+  registerPiHostShellRoutes(router, context);
   router.post("/api/pi/inbox/closed/undo", async (request) => {
     const actor = requireAutonomyUser(request);
     try {

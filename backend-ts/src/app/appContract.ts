@@ -6,6 +6,7 @@
  * 改动任何字段：改这里 → 重新导出 → 更新 fixtures → 改 Dart 模型，同一个 PR 完成。
  */
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
+import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { Value } from "@sinclair/typebox/value";
 
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
@@ -264,27 +265,8 @@ export const AppPresenceSchema = Type.Object({ online: Type.Boolean() }, {$id: "
 export const AppPushTestSchema = Type.Object({ result: literals(["OK", "NOT_CONFIGURED", "UNREGISTERED", "INVALID_ARGUMENT", "UNAVAILABLE", "AUTH_ERROR", "UNKNOWN"] as const) }, { $id: "app.push_test.v1", additionalProperties: false });
 export type AppPushTestResult = Static<typeof AppPushTestSchema>;
 
-/** 「我」里的设置（ADR-0099 2.7 修订 2026-11-11）：玄武主动回合的频率、以后都允许的命令程序（可收回）。 */
-const proactiveFields = {
-  enabled: Type.Boolean(),
-  wait_minutes: Type.Integer({ minimum: 10, maximum: 1440 }),
-  event_daily_limit: Type.Integer({ minimum: 0, maximum: 100 }),
-  event_min_gap_minutes: Type.Integer({ minimum: 0, maximum: 720 }),
-  midday_enabled: Type.Boolean(),
-  midday_at: Type.String({ pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" })
-};
-export const AppSettingsSchema = Type.Object({
-  proactive: Type.Object(proactiveFields, { additionalProperties: false }),
-  host_shell_allowed: Type.Array(Type.Object({ program: text, granted_at: isoTime }, { additionalProperties: false }))
-}, { $id: "app.settings.v1", additionalProperties: false });
-export const AppProactiveUpdateSchema = Type.Partial(Type.Object(proactiveFields), { $id: "app.proactive_update.v1", additionalProperties: false });
-export const AppHostShellRevokeSchema = Type.Object({ program: text }, { $id: "app.host_shell_revoke.v1", additionalProperties: false });
-export type AppSettings = Static<typeof AppSettingsSchema>;
-
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
-  "app.settings.v1": AppSettingsSchema,
-  "app.proactive_update.v1": AppProactiveUpdateSchema,
-  "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
+  "app.settings.v1": AppSettingsSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
   "app.brief.v1": AppBriefSchema,
   "app.push_test.v1": AppPushTestSchema,
   "app.push_health.v1": AppPushHealthSchema,

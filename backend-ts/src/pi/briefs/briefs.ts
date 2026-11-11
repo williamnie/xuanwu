@@ -9,7 +9,7 @@
  */
 import { appBriefForSlot, recordAppBriefDelivery } from "./appBriefDelivery.ts";
 import { recordBriefLedger } from "../brain/brainLedgerHooks.ts";
-import { proactiveBriefWriter, proactiveEnabled } from "../brain/proactiveTurn.ts";
+import { scheduledBriefWriter } from "../brain/proactiveBriefWriter.ts";
 import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
@@ -57,7 +57,7 @@ export async function createBrief(
   const factsText = formatFacts(facts);
   let body = "";
   let generatedBy: BriefRecord["generated_by"] = "facts_only";
-  const write = input.write ?? scheduledBriefWriter(db);
+  const write = input.write ?? scheduledBriefWriter(db, defaultBriefWriter(db));
   try {
     const written = redactSensitiveText(cleanString(await write({ facts, factsText, prompt: buildBriefPrompt(facts) })));
     if (written !== "") {
@@ -162,16 +162,6 @@ export function buildBriefPrompt(facts: BriefFacts): string {
     "清单为空时直接说这段时间没有新的事。只输出正文，不要标题以外的格式说明。",
     formatUntrustedContent(facts, "tool_output")
   ].join("\n\n");
-}
-
-/** R7：主动回合写正文；它拿不到合格输出时退回原来的无工具写手，再不行由 createBrief 退回事实清单。 */
-function scheduledBriefWriter(db: RunnerDatabase): BriefWriter {
-  const fallback = defaultBriefWriter(db);
-  if (!proactiveEnabled(db)) return fallback;
-  const proactive = proactiveBriefWriter(db);
-  return async (input) => {
-    try { return await proactive(input); } catch { return await fallback(input); }
-  };
 }
 
 export function defaultBriefWriter(db: RunnerDatabase): BriefWriter {
