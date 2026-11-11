@@ -128,3 +128,14 @@ export function recordReminderLedger(db: RunnerDatabase, reminder: { id: string 
     title: `提醒：${reminder.title}`, importance: "notice"
   });
 }
+
+/** 任务交付（Handoff 新建且为 ready / delivered）。由调用方在事务提交后调用。 */
+export function recordHandoffLedger(
+  db: RunnerDatabase, input: { issueId: number; projectId?: string; handoff: { id: string; status: string; summary: string } }
+): void {
+  recordBrainEvent(db, {
+    origin: "handoff", kind: `handoff_${input.handoff.status}`, subjectRef: `issue:${input.issueId}`, projectId: input.projectId,
+    title: `任务 #${input.issueId} 交付：${input.handoff.summary}`, importance: "notice",
+    detail: { handoff_id: input.handoff.id, status: input.handoff.status }
+  });
+}

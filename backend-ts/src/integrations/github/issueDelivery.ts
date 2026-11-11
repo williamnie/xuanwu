@@ -1,4 +1,5 @@
 import { readFile, lstat, readlink, realpath } from "node:fs/promises";
+import { recordHandoffLedger } from "../../pi/brain/brainLedgerHooks.ts";
 import { resolve, dirname, sep } from "node:path";
 import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { readRemoteDeliveryFiles } from "../../nodes/remoteDeliveryFiles.ts";
@@ -116,6 +117,7 @@ export class GitHubIssueDelivery {
     }
     if (object(pr.head).sha !== manifest.commit) throw new Error("PR head does not match verified delivery");
     const number = positiveID(pr.number);
+    let recordedHandoff: HandoffRecord | null = null;
     db.transaction(() => {
       this.assertCurrent(record, policy);
       const event = recordIssueEvent(db, record.issue_id!, "github.pull_request_delivered.v1", {
@@ -136,11 +138,13 @@ export class GitHubIssueDelivery {
         ], review: { required: true, state: "pending", reviewer_refs: [], review_ref: String(pr!.html_url) } };
       if (!listStoredHandoffs(db, { work_id: `xw:work:issues:${record.issue_id}`, limit: 100 }).items.some(item => item.handoff.id === delivered.id)) {
         recordHandoff(db, record.issue_id!, delivered, { recorded_at: now, source: "github-issue-delivery" });
+        recordedHandoff = delivered;
       }
       updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { pull_request_number: number, head_sha: manifest.commit!, stage: "review", last_error: "" });
       queueGitHubWrite(db, record, { kind: "progress", repository: record.repository, issueNumber: record.issue_number,
         issueNodeId: record.issue_node_id, sourceRevision: record.source_revision, body: `修复与回归已完成，草稿 PR：${String(pr!.html_url)}\n\n等待评审和合并，尚未上线。` }, `pr:${record.issue_node_id}:${manifest.commit}`);
     }).immediate();
+    if (recordedHandoff) recordHandoffLedger(db, { issueId: record.issue_id!, handoff: recordedHandoff });
   }
 
   private async review(record: GitHubIssueCase, policy: GitHubIssueRepository, client: GitHubIssueClient): Promise<void> {

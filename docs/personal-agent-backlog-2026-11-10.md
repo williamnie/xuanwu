@@ -673,7 +673,7 @@ cd backend-ts && bun test src/pi/brain src/pi/inbox src/pi/briefs src/pi/reminde
 > - **记忆**：分拣推断的记忆在分拣那一行之后逐条记（分拣在一个事务里写记忆，不能在事务里记账）；对话里 `memory_remember` 写入成功（created / updated）才记，被拒绝的不记。
 > - **简报**只记新生成的，同一时段已有简报直接返回时不记。
 > - **先调查、未挂的两类**（等用户确认）：
->   - 任务交付：写入点是 `notifications/handoffNotifier.ts:43` 的 `recordHandoffDelivery`（事务内调用 `recordHandoff`），可在事务提交后、`created` 为真时记一行。
+>   - ~~任务交付~~ **已挂（用户 2026-11-10 确认）**：`origin = handoff`、`kind = handoff_ready / handoff_delivered`、`importance = notice`。`recordHandoffDelivery` 在验收的外层事务里被调用，所以挂在两个调用方的事务提交之后：`runner/piAcceptanceApplication.outcomes.ts`（验收通过生成交付）和 `integrations/github/issueDelivery.ts`（发草稿 PR）。重放不重复记。
 >   - 运行失败或中断：状态变更分散在 runner 和 `domain/run/`（`service.ts` 的 `failRunAttemptStart`、`serviceInterrupt.ts`），没有单一入口，需要另做调查再定。
 > - 测试：新增 15 个（`pi/brain/brainLedger.test.ts`、`brainLedgerFlows.test.ts`）。撤掉挂钩时其中 9 个失败，恢复后全过。验收集 1291 过、1 失败，失败的是审查文档第一节列过的旧账（预期表清单缺 17 张 `app_*` 表），改之前同样失败。
 

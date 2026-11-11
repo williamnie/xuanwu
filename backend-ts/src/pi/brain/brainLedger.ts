@@ -10,7 +10,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 
 export const BRAIN_EVENT_ORIGINS = [
-  "inbox_triage", "inbox_autonomy", "owner_decision", "supervisor_recovery", "acceptance", "brief", "reminder", "memory"
+  "inbox_triage", "inbox_autonomy", "owner_decision", "supervisor_recovery", "acceptance", "handoff", "brief", "reminder", "memory"
 ] as const;
 export type BrainEventOrigin = typeof BRAIN_EVENT_ORIGINS[number];
 export type BrainEventImportance = "info" | "notice" | "needs_owner";

@@ -9,6 +9,7 @@ import { getIssue } from "../../db/repositories/issues.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { listStoredHandoffs } from "../../db/repositories/handoffs.ts";
 import { listStoredEvidence } from "../../db/repositories/evidence.ts";
+import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
 import { createDefaultRouter } from "../../http/server.ts";
 import { buildDeliveryEffectiveness } from "../../observability/deliveryEffectiveness.ts";
 import { applyPiAcceptanceDecision } from "../../runner/piAcceptanceApplication.ts";
@@ -43,6 +44,8 @@ test("ordinary acceptance publishes one linked receipt and evidence through the 
   const records = receipts(db, issueID);
   expect(records).toHaveLength(1);
   const handoff = records[0]!.handoff;
+  // R2：交付进玄武账本，重放不重复记。
+  expect(listBrainEvents(db, { origin: "handoff" }).map(item => [item.kind, item.subject_ref])).toEqual([["handoff_ready", `issue:${issueID}`]]);
   expect(handoff).toMatchObject({ status: "ready", changed_files: ["feature.txt"], delivery: { mode: "local_changes" }, delivery_actions: [] });
   expect(handoff.run_ids).toEqual([`xw:run:issue_runs:${run.id}`]);
   const evidence = listStoredEvidence(db, { work_id: handoff.work_id, limit: 100 }).items.map(item => item.evidence);
