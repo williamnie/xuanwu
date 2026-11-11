@@ -1,3 +1,4 @@
+import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
@@ -43,6 +44,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   });
   registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
+  registerAppSettingsRoutes(router, active.database);
   const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   startAppPush(active.database, updates);

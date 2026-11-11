@@ -22,7 +22,7 @@ enum Risk { low, high }
 
 enum ProgressStepState { done, active, pending, failed }
 
-enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession }
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession, projectBindingSuggestion }
 
 enum Speaker { xuanwu, user }
 
@@ -306,6 +306,12 @@ class AppCard {
   /// 「等你」筛选：所有 decide 卡，以及等你验收的交付卡（tone=wait）。
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
   bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
+
+  /// 建议卡（放权建议、会话绑定项目）：「不用了」就是不采纳，不问 Inbox 分拣原因。
+  bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.projectBindingSuggestion;
+
+  /// 拒绝时不收集分拣原因：agent 权限请求与建议卡。
+  bool get rejectsWithoutReason => isAgentPermission || isSuggestion;
 
   /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
   bool get isAgentSession => subject.type == SubjectType.agentSession;
@@ -620,4 +626,45 @@ class PushHealth {
     'auth_error' => 'hub 推送鉴权失败，请检查电脑上的配置',
     _ => 'hub 最近推送失败',
   };
+}
+
+/// 「我」里的设置（app.settings.v1，ADR-0099 2.7 修订 2026-11-11）。
+class ProactiveSettings {
+  const ProactiveSettings({
+    required this.enabled, required this.waitMinutes, required this.eventDailyLimit,
+    required this.eventMinGapMinutes, required this.middayEnabled, required this.middayAt,
+  });
+  final bool enabled, middayEnabled;
+  final int waitMinutes, eventDailyLimit, eventMinGapMinutes;
+  final String middayAt;
+  factory ProactiveSettings.fromJson(Json json) => ProactiveSettings(
+    enabled: json['enabled']! as bool,
+    waitMinutes: json['wait_minutes']! as int,
+    eventDailyLimit: json['event_daily_limit']! as int,
+    eventMinGapMinutes: json['event_min_gap_minutes']! as int,
+    middayEnabled: json['midday_enabled']! as bool,
+    middayAt: json['midday_at']! as String,
+  );
+  Json toJson() => {
+    'enabled': enabled, 'wait_minutes': waitMinutes, 'event_daily_limit': eventDailyLimit,
+    'event_min_gap_minutes': eventMinGapMinutes, 'midday_enabled': middayEnabled, 'midday_at': middayAt,
+  };
+}
+
+class AllowedProgram {
+  const AllowedProgram(this.program, this.grantedAt);
+  final String program, grantedAt;
+  factory AllowedProgram.fromJson(Json json) => AllowedProgram(json['program']! as String, json['granted_at']! as String);
+  Json toJson() => {'program': program, 'granted_at': grantedAt};
+}
+
+class AppSettings {
+  const AppSettings(this.proactive, this.hostShellAllowed);
+  final ProactiveSettings proactive;
+  final List<AllowedProgram> hostShellAllowed;
+  factory AppSettings.fromJson(Json json) => AppSettings(
+    ProactiveSettings.fromJson(json['proactive']! as Json),
+    [for (final item in json['host_shell_allowed']! as List) AllowedProgram.fromJson(item as Json)],
+  );
+  Json toJson() => {'proactive': proactive.toJson(), 'host_shell_allowed': [for (final item in hostShellAllowed) item.toJson()]};
 }

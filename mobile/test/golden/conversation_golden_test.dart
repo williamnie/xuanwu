@@ -22,6 +22,7 @@ import 'package:xuanwu_mobile/features/pairing/pair_page.dart';
 import 'package:xuanwu_mobile/features/me/me_page.dart';
 import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
 import 'package:xuanwu_mobile/state/voice_state.dart';
+import 'package:xuanwu_mobile/state/settings_state.dart';
 import 'package:xuanwu_mobile/features/run/run_page.dart';
 import 'package:xuanwu_mobile/contract/run_contract.dart';
 import 'package:xuanwu_mobile/data/run_repository.dart';
@@ -119,6 +120,17 @@ void main() {
       await tester.pumpWidget(ProviderScope(child: MaterialApp(theme: buildXwTheme(brightness), home: const MePage())));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MePage), matchesGoldenFile('goldens/13-me-$name.png'));
+    }, skip: cjk == null);
+    testWidgets('13 me settings: proactive and always-allowed commands ($name)', (tester) async {
+      tester.view..physicalSize = const Size(390, 1500)..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final settings = AppSettings.fromJson(jsonDecode(File('contract/fixtures/app_settings.json').readAsStringSync()) as Json);
+      await tester.pumpWidget(ProviderScope(
+        overrides: [appSettingsApiProvider.overrideWithValue(_GoldenSettingsApi(settings))],
+        child: MaterialApp(theme: buildXwTheme(brightness), home: const MePage()),
+      ));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MePage), matchesGoldenFile('goldens/13-me-settings-$name.png'));
     }, skip: cjk == null);
     testWidgets('15 run and 16 run conversation ($name)', (tester) async {
       tester.view..physicalSize = const Size(390, 844)..devicePixelRatio = 1;
@@ -287,4 +299,15 @@ void main() {
       await expectLater(find.byType(PairPage), matchesGoldenFile('goldens/07-pair-$name.png'));
     }, skip: cjk == null);
   }
+}
+
+class _GoldenSettingsApi implements AppSettingsApi {
+  _GoldenSettingsApi(this.settings);
+  final AppSettings settings;
+  @override
+  Future<AppSettings> load() async => settings;
+  @override
+  Future<AppSettings> updateProactive(Json patch) async => settings;
+  @override
+  Future<AppSettings> revokeProgram(String program) async => settings;
 }

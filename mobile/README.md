@@ -152,7 +152,8 @@ HTTP 没有传输加密，只应在受信任局域网使用。
   计划 → 开始确认 → 在跑 → 交付沿用同一张卡。
 - 决定携带 `expected_updated_at`；过期/重复操作返回 409，手机不乐观删除卡片。
   处理走既有提案、Action Gate、人工验收与任务生命周期服务，记录审计；关联分拣结论写标注。
-  「稍后」延后一小时，桌面 Inbox 同步隐藏。手机不提供 `approve_always`，尤其不能放开回复发送。
+  「稍后」延后一小时，桌面 Inbox 同步隐藏。手机不提供 `approve_always`，尤其不能放开回复发送；
+  唯一例外是玄武在中心机器上跑命令的 Gate 卡「以后都允许 <程序>」（ADR 2026-11-11 修订）。
 - 「改一下」在主输入框附卡片引用，模型无工具，只可修改内容白名单字段；不能改变回复目标、授权或风险。
   回复始终要求再次确认。低风险动作只有现有自治规则明确允许时才自动继续。
 - SSE 使用 EventBus 和有界输出流。连接/重连先获取完整快照，清除断线期间消失的卡片；
@@ -404,3 +405,13 @@ repository 只随配对连接重建，controller 单独监听前后台状态，F
 Hub 本机默认只允许服务用户 HOME 内的目录（含未登记项目）；可在 runner-settings.local.json 中设置
 `{"runner":{"sessionContinuationRoots":["/Users/example/Documents"]}}` 收窄。根目录、HOME 外及符号链接逃逸均拒绝，节点仍执行管理员配置的 allowed roots。
 Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查，10 分钟仍未空闲则返回明确失败原因。
+
+## 「我」里的设置与绑定建议卡（2026-11-11）
+
+- `MeSettingsSection`（`lib/features/me/me_settings.dart`）：「玄武主动找你」五行分段胶囊（开关、等多久、每天最多、最小间隔、午间），
+  当前值不在选项里（电脑上改过）时追加一个显示当前值的分段；「以后都允许的命令」列表，每行「收回」。
+  状态在 `lib/state/settings_state.dart`（`AppSettingsApi` 可在测试替换），经 `HubClient` 调 `/api/app/settings*`；
+  提交中禁用，失败保留原值并显示「没改成：原因」。演示模式不显示。复用主题选择的分段样式和 `XwCard`，无新令牌。
+  golden `13-me-settings-{day,night}`；与设计稿 13 的差异：设计稿没有这两块，按 ADR 2026-11-11 修订新增。
+- 绑定建议卡 `subject_ref.type = project_binding_suggestion`，`AppCard.isSuggestion` / `rejectsWithoutReason`：
+  「不用了」直接提交 reject，不弹「我已处理 / 分错了 / 记成待办」。合同样例 `contract/fixtures/project_binding_card.json`、`app_settings.json`。

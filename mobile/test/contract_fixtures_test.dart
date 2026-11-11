@@ -83,6 +83,24 @@ void main() {
     expect(AppCard.fromJson(legacy).sessionSeenAction?.toJson(), {'label': '先不看', 'decision': 'approve'});
   });
 
+  test('project binding suggestion card round-trips and rejects without a triage reason', () {
+    final card = fixture('project_binding_card.json')! as Json;
+    final parsed = AppCard.fromJson(card);
+    expect(parsed.toJson(), equals(card));
+    expect(parsed.subject.type, SubjectType.projectBindingSuggestion);
+    expect(parsed.isSuggestion, isTrue);
+    expect(parsed.rejectsWithoutReason, isTrue);
+    expect(parsed.isAgentPermission, isFalse);
+  });
+
+  test('app settings fixture round-trips through Dart models', () {
+    final json = fixture('app_settings.json')! as Json;
+    final settings = AppSettings.fromJson(json);
+    expect(settings.toJson(), equals(json));
+    expect(settings.proactive.waitMinutes, 60);
+    expect(settings.hostShellAllowed.single.program, 'chrome-use');
+  });
+
   test('review kind fixtures round-trip through Dart models', () {
     for (final json in (fixture('review_cards.json')! as List).cast<Map<String, Object?>>()) {
       expect(AppCard.fromJson(json).toJson(), equals(json));

@@ -482,6 +482,7 @@ class ThreadController extends ChangeNotifier {
           'handled' => '你已处理 · ${card.shortTitle}',
           'ignore' => '不用${card.isReply ? '回' : '做'} · ${card.shortTitle}',
           'todo' => '记成待办 · ${card.shortTitle}',
+          _ when card.isSuggestion => '不用了 · ${card.shortTitle}',
           _ => '已拒绝 · ${card.shortTitle}',
         },
         Decision.snooze => '稍后再提醒 · ${card.shortTitle}',

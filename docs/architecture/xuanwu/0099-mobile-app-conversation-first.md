@@ -377,3 +377,11 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 - hub：迁移 `115_external_agent_sessions`（`external_agent_sessions`、`external_agent_turns`，`app_devices.scope`）；`backend-ts/src/app/externalAgentSessions.ts`（入库、2 分钟没人接才出卡、读会话）；`backend-ts/src/http/app/agentSessionApi.ts`（`POST /api/agent-sessions/tokens`、`POST /api/agent-sessions/report`、`GET /api/app/agent-sessions/:id`）；`server.ts` 限制上报令牌只能调上报接口；推送对这类卡用「<agent> 跑完了，等你看看」，按 `session:<id>` 合并。
 - 合同：`subject_ref.type` 新增 `agent_session`，新增 `app.agent_session.v1`；共用样例 `mobile/contract/fixtures/agent_session_card.json`、`agent_session.json`。
 - App：`mobile/lib/features/session/agent_session_page.dart`（路由 `/session/:id`）；卡片上「看会话」；点推送直接进会话页。截图基线 `goldens/18-session-*.png`、`18-session-card-*.png`。
+
+### 2026-11-11 「我」里的设置、命令的「以后都允许」、绑定建议卡（用户要求）
+
+用户明确要求，以下三处修订 2.6、2.7 和 M1「手机不提供 approve_always」的约定：
+
+- **2.7「我」里的设置**：增加两块。①「玄武主动找你」：主动回合（`docs/design/pi-proactive-turn.md`）的开关、事情等多久提醒、每天最多、最小间隔、午间时刻，与网页「联系我与通知 · PROACTIVE」是同一份设置。②「以后都允许的命令」：玄武在中心机器上跑命令（`host_shell`）时用户点过「以后都允许」的程序，每个可收回，属于 2.7 的"玄武学会的规则（可撤销）"。接口 `GET /api/app/settings`、`POST /api/app/settings/proactive`、`POST /api/app/settings/host-shell/revoke`，合同 `app.settings.v1` 等。其余设置仍在对话里说或回电脑改。
+- **`approve_always` 只开放给玄武的命令卡**：`host.shell_exec` 的 Gate 卡在单条简单命令、程序不在禁止名单（shell、sudo、rm、脚本解释器、git 等）时，次动作多一个「以后都允许 <程序>」。2.10 的 coding agent 权限卡不变：手机上仍然只有「仅这一次允许」和「拒绝」；回复发送仍不能放开。
+- **会话绑定项目的建议卡**：`subject_ref.type` 新增 `project_binding_suggestion`（`app.v1` 内扩展；旧 App 逐项跳过未知卡）。动作「绑定」(approve) /「不用了」(reject) /「稍后」(snooze)。建议卡（含 `autonomy_suggestion`）的「不用了」不收集 Inbox 分拣原因。

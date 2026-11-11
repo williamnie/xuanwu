@@ -1,0 +1,16 @@
+{
+  "proactive": {
+    "enabled": true,
+    "wait_minutes": 60,
+    "event_daily_limit": 12,
+    "event_min_gap_minutes": 30,
+    "midday_enabled": true,
+    "midday_at": "12:30"
+  },
+  "host_shell_allowed": [
+    {
+      "program": "chrome-use",
+      "granted_at": "2026-11-11T05:28:03.000Z"
+    }
+  ]
+}

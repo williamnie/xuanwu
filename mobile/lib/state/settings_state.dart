@@ -1,0 +1,76 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../app/providers.dart';
+import '../contract/app_contract.dart';
+import '../data/hub_client.dart';
+
+/// 「我」里的设置：玄武主动回合的频率、以后都允许的命令程序（ADR-0099 2.7 修订 2026-11-11）。
+/// 页面不直接发请求：经这里的 [AppSettingsApi]，测试可替换。
+abstract class AppSettingsApi {
+  Future<AppSettings> load();
+  Future<AppSettings> updateProactive(Json patch);
+  Future<AppSettings> revokeProgram(String program);
+}
+
+class HubAppSettingsApi implements AppSettingsApi {
+  HubAppSettingsApi(this.connection);
+  final HubConnection connection;
+
+  Future<AppSettings> _run(Future<Json> Function(HubClient client) call) async {
+    final client = HubClient(connection);
+    try {
+      return AppSettings.fromJson(await call(client));
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Future<AppSettings> load() => _run((client) => client.getJson('/api/app/settings'));
+  @override
+  Future<AppSettings> updateProactive(Json patch) => _run((client) => client.postJson('/api/app/settings/proactive', patch));
+  @override
+  Future<AppSettings> revokeProgram(String program) =>
+      _run((client) => client.postJson('/api/app/settings/host-shell/revoke', {'program': program}));
+}
+
+final appSettingsApiProvider = Provider<AppSettingsApi?>((ref) {
+  final connection = ref.watch(hubConnectionProvider);
+  return connection == null ? null : HubAppSettingsApi(connection);
+});
+
+/// 页面看到的状态：最近一次成功读到的设置、是否在提交、最近一次失败（失败时保留原设置）。
+class SettingsView {
+  const SettingsView(this.settings, {this.busy = false, this.error});
+  final AppSettings settings;
+  final bool busy;
+  final Object? error;
+}
+
+class AppSettingsController extends AsyncNotifier<SettingsView?> {
+  @override
+  Future<SettingsView?> build() async {
+    final api = ref.watch(appSettingsApiProvider);
+    final settings = await api?.load();
+    return settings == null ? null : SettingsView(settings);
+  }
+
+  Future<void> _apply(Future<AppSettings> Function(AppSettingsApi api) call) async {
+    final api = ref.read(appSettingsApiProvider);
+    final view = state.value;
+    if (api == null || view == null || view.busy) return;
+    state = AsyncData(SettingsView(view.settings, busy: true));
+    try {
+      final next = await call(api);
+      if (ref.mounted) state = AsyncData(SettingsView(next));
+    } catch (error) {
+      if (ref.mounted) state = AsyncData(SettingsView(view.settings, error: error));
+    }
+  }
+
+  Future<void> updateProactive(Json patch) => _apply((api) => api.updateProactive(patch));
+  Future<void> revokeProgram(String program) => _apply((api) => api.revokeProgram(program));
+}
+
+final appSettingsControllerProvider =
+    AsyncNotifierProvider<AppSettingsController, SettingsView?>(AppSettingsController.new);

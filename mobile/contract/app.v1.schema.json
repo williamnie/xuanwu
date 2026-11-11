@@ -2,6 +2,123 @@
   "$comment": "生成文件，勿手改。来源 backend-ts/src/app/appContract.ts；运行 bun run scripts/export-app-contract.ts 重新生成。",
   "contract": "app.v1",
   "schemas": {
+    "app.settings.v1": {
+      "$id": "app.settings.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "proactive",
+        "host_shell_allowed"
+      ],
+      "properties": {
+        "proactive": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "enabled",
+            "wait_minutes",
+            "event_daily_limit",
+            "event_min_gap_minutes",
+            "midday_enabled",
+            "midday_at"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "wait_minutes": {
+              "minimum": 10,
+              "maximum": 1440,
+              "type": "integer"
+            },
+            "event_daily_limit": {
+              "minimum": 0,
+              "maximum": 100,
+              "type": "integer"
+            },
+            "event_min_gap_minutes": {
+              "minimum": 0,
+              "maximum": 720,
+              "type": "integer"
+            },
+            "midday_enabled": {
+              "type": "boolean"
+            },
+            "midday_at": {
+              "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            }
+          }
+        },
+        "host_shell_allowed": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "program",
+              "granted_at"
+            ],
+            "properties": {
+              "program": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "granted_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "app.proactive_update.v1": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "wait_minutes": {
+          "minimum": 10,
+          "maximum": 1440,
+          "type": "integer"
+        },
+        "event_daily_limit": {
+          "minimum": 0,
+          "maximum": 100,
+          "type": "integer"
+        },
+        "event_min_gap_minutes": {
+          "minimum": 0,
+          "maximum": 720,
+          "type": "integer"
+        },
+        "midday_enabled": {
+          "type": "boolean"
+        },
+        "midday_at": {
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "type": "string"
+        }
+      },
+      "$id": "app.proactive_update.v1",
+      "additionalProperties": false
+    },
+    "app.host_shell_revoke.v1": {
+      "$id": "app.host_shell_revoke.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "program"
+      ],
+      "properties": {
+        "program": {
+          "minLength": 1,
+          "type": "string"
+        }
+      }
+    },
     "app.brief.v1": {
       "$id": "app.brief.v1",
       "additionalProperties": false,
@@ -434,6 +551,10 @@
                       },
                       {
                         "const": "agent_session",
+                        "type": "string"
+                      },
+                      {
+                        "const": "project_binding_suggestion",
                         "type": "string"
                       }
                     ]
@@ -1314,6 +1435,10 @@
                           {
                             "const": "agent_session",
                             "type": "string"
+                          },
+                          {
+                            "const": "project_binding_suggestion",
+                            "type": "string"
                           }
                         ]
                       },
@@ -1790,6 +1915,10 @@
                 },
                 {
                   "const": "agent_session",
+                  "type": "string"
+                },
+                {
+                  "const": "project_binding_suggestion",
                   "type": "string"
                 }
               ]
@@ -2345,6 +2474,10 @@
                         },
                         {
                           "const": "agent_session",
+                          "type": "string"
+                        },
+                        {
+                          "const": "project_binding_suggestion",
                           "type": "string"
                         }
                       ]
@@ -3009,6 +3142,10 @@
                               },
                               {
                                 "const": "agent_session",
+                                "type": "string"
+                              },
+                              {
+                                "const": "project_binding_suggestion",
                                 "type": "string"
                               }
                             ]
@@ -3678,6 +3815,10 @@
                                 },
                                 {
                                   "const": "agent_session",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "project_binding_suggestion",
                                   "type": "string"
                                 }
                               ]

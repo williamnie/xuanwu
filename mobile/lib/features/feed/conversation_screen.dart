@@ -79,8 +79,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
       setState(() => _busy = true);
       try {
         String? reason;
-        // 权限请求不问 Inbox 原因；其余拒绝在卡片飞出前确认。
-        if (decision == Decision.reject && !card.isAgentPermission) {
+        // 权限请求和建议卡不问 Inbox 原因；其余拒绝在卡片飞出前确认。
+        if (decision == Decision.reject && !card.rejectsWithoutReason) {
           reason = await _rejectReason(context);
           if (reason == null || !mounted) return false;
         }

@@ -167,7 +167,7 @@ class _ThreadDockState extends State<ThreadDock> {
                 if (reason != null) await model.act(card, Decision.reject, instruction: reason);
               }),
             );
-          } else if (card.isAgentPermission) {
+          } else if (card.rejectsWithoutReason) {
             secondary.add(chip(action.label, () => model.act(card, Decision.reject)));
           } else {
             for (final reason in {

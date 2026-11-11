@@ -1,0 +1,30 @@
+{
+  "schema": "app.card.v1",
+  "id": "binding:7",
+  "kind": "decide",
+  "tone": "wait",
+  "label": "要你定 · 绑定项目",
+  "subject_ref": {
+    "type": "project_binding_suggestion",
+    "id": "7"
+  },
+  "headline": "把「演示会话」绑定到项目 Demo？",
+  "body": "以后这个会话的工程活都归这个项目。你已经 2 次把这个会话的 issue 批准建在 Demo。",
+  "source": "演示会话 · demo-im",
+  "risk": "low",
+  "primary": {
+    "label": "绑定",
+    "decision": "approve"
+  },
+  "secondary": [
+    {
+      "label": "不用了",
+      "decision": "reject"
+    },
+    {
+      "label": "稍后",
+      "decision": "snooze"
+    }
+  ],
+  "updated_at": "2026-11-11T00:00:00.000Z"
+}

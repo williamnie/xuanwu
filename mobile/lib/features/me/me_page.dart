@@ -9,8 +9,9 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../data/hub_client.dart' show userFacingError;
+import 'me_settings.dart';
 
-/// 我：连着哪台、玄武学会的规则、断开（ADR 2.7，设计稿 13）。规则列表在第二版接入。
+/// 我：连着哪台、玄武主动找你的频率、以后都允许的命令（可收回）、断开（ADR 2.7 及 2026-11-11 修订，设计稿 13）。
 class MePage extends ConsumerWidget {
   const MePage({super.key});
 
@@ -98,6 +99,11 @@ class MePage extends ConsumerWidget {
               if (pushTest.hasError)
                 Text(userFacingError(pushTest.error!), key: const ValueKey('push-test-error'), style: xwText(XwText.sub, color: p.bad)),
             ])),
+            if (!demoMode) ...[
+              const SizedBox(height: XwSpace.gutter),
+              const MeSettingsSection(),
+            ],
+            const SizedBox(height: XwSpace.gutter),
             const Spacer(),
             if (!demoMode)
               SizedBox(
