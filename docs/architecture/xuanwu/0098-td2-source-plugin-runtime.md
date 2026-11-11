@@ -473,11 +473,23 @@ P1、P5 与 TD-1 的 S1 / S2 互不依赖，可以并行。
 ## 14. 待决
 
 - [x] **中心部署在哪台机器**（2026-10-31 定）：中心跑在 Mac mini 上，`dws` 也在 Mac mini 上授权。钉钉插件用 `LocalPluginHost`，P6（节点宿主）不是钉钉上线的前置条件，推后到有第二台机器的渠道需求时再做；第 8 节的设计保留。开发在 Linux 机器上进行（这里 `dws` 不可用），钉钉相关的单测用录制样本，实测（P7）在 Mac mini 上进行。
-- [ ] `dws event +listen-im` 断线后能否续传（决定钉钉的 `catch_up` 是 `cursor` 还是 `history`），P7 实测。
-- [ ] `dws chat +chat-messages` 的时间参数与返回字段（朱雀 DESIGN 里标为待验证），P7 实测。
+- [x] `dws event +listen-im` 断线后能否续传：不能，`catch_up` 用 `history`（2026-11-11 实测，见第 15 节）。
+- [x] `dws chat +chat-messages` 的时间参数与返回字段：见第 15 节（2026-11-11 实测）。
 - [ ] 本地自定义插件是否第一版就开放，还是只允许官方插件。
 - [x] 审计落 `pi_action_events`（P2 定）：现有 settings 审计（GitHub 设置、secret 变更）都写 `pi_action_events`，插件审计沿用，`event_type = source_plugin.<动作>`，秘密只记被修改的 key。
 
 ## 15. 实测记录
 
-（P7 起填写）
+### 2026-11-11 钉钉（P7），Mac mini，DWS v1.0.63
+
+用户此前已在线上实际使用钉钉插件（11-05 到 11-10 共 100 次分拣，消息收取、本人消息归属正常）。本次由 Mac mini 上的 codex 做只读核对，不发消息、不改数据；完整脱敏记录在 Mac mini `/tmp/xw-dws-check-report.md`。
+
+| 项目 | 结果 |
+| --- | --- |
+| 引用回复 | `+messages-mget` 返回 `messages[].quotedMessage`，含 `messageId`（与回复本身不同）、`conversationId`、`createTime`、`sender`、`text`。`messages[].messageId` 与库中 `external_events.external_id` 逐字相同 |
+| `+chat-messages` | `--group <CID> --start <RFC3339> --end <RFC3339> --order asc\|desc`，窗口左闭右开，也支持本地日期时间和日期；另有 `--time` 配 `--direction older\|newer`。可翻页（`--page-all`、`--page-limit`、`--page-token`，后者需重复原筛选）；返回 `messages`、`queryRange`、`pagesFetched`、`complete`、`hasMore`、`stopReason`、`truncated`、`failures`。历史 messageId 与实时事件 message_id 是同一种 id，可按 id 去重 |
+| 断线续传 | `+listen-im` 没有 cursor、since 或按时间恢复的参数（只有 `--duration`、`--max-events`）。**`catch_up` 维持 `history`**（manifest 现状），断档靠 `+chat-messages` 按时间补拉 |
+| 附件下载 | `+messages-mget --download-resources --output-dir` **只接受相对路径**；文件落在输出目录根部；返回 `resourceDownloads.downloads[].localPath / sizeBytes`，结构化文件名在 `messages[].resourceRefs[].name`。文件消息正文为 `[文件] <文件名> fileId: <资源ID>`。插件原先传绝对路径，线上 55 个附件无一缓存成功，修复见 Issue #1085 |
+| 通讯录 | `get-self` 与 `user get --ids` 均返回 `result[].orgEmployeeModel`：`userId`、`orgUserId`、`orgMasterUserId`（主管）、`orgMasterDisplayName`、`depts[].{deptId,deptName,deptPathName}`；`user get` 另有 `orgTitle`（职位）、`positions`。插件原先不认 `orgTitle` / `orgMasterUserId`，修复见 Issue #1086 |
+
+结论：钉钉插件的收取、本人识别、history 能力为 `tested`；附件下载与通讯录字段在 #1085、#1086 修复并部署验证后再标 `tested`。send 仍未实测。
