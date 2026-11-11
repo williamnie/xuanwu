@@ -3,7 +3,7 @@
 本文写给接手的执行者（Codex 或其他模型）。每个任务都写了：现状、要改哪里、怎么改、不能做什么、怎么验收。
 **照着写的做，不要自己扩大范围。写着"先调查"的任务，调查结论没写出来之前不许改代码。**
 
-- 基线：分支 `docs/adr-0098-technical-designs`，基于提交 `c330791f`，工作区里有未提交的改动（见第 1 节）。
+- 基线：分支 `docs/adr-0098-technical-designs`，交接起点为 `c330791f`。本文记录已推送至 `7b50b58b` 的实现与本地验收。
 - **2026-11-10 晚更新**：第 1 节列的改动已全部提交，最新提交 `7b50b58b`，工作区干净。新增第 3 节「大脑收拢重构（R 系列）」，这是现在的主线，优先级高于 T 系列。先读 1.0，再读第 3 节。
 - 相关背景：`docs/architecture/xuanwu/0098-*.md`（收件箱、放权、记忆、联系我）、`docs/architecture/xuanwu/0099-mobile-app-conversation-first.md`（手机 App）、`docs/repository-audit-2026-11-10.md`（仓库审查，另一份待办，不在本文范围）。
 - 产品定位：工程师的个人助手。用户通常只用一个消息渠道（现在是钉钉）；主要入口是手机 App（Android，局域网直连 hub）。
@@ -54,21 +54,21 @@ cd frontend && bun test                                  # 前端测试，必须
 
 工作区干净，没有未提交改动。接手时先跑 `git status` 和 `git log --oneline -5` 确认仍是这样；不一样就停下来汇报。
 
-2026-11-10 这一天做了 5 个任务，全部**未提交**。前 3 个已经人工 review 通过，后 2 个代码已经写进工作区但**没有 review**。
+A–E 均已提交并推送。D、E 的复核结果及已知遗留见 1.1、1.2 节。
 
 | 代号 | 内容 | 状态 | 主要文件 |
 |---|---|---|---|
-| A | 放权接入运行时：分拣产生提案后按规则自动执行 / 驳回 / 询问 | 已 review 通过 | `backend-ts/src/runtime/inboxTriage.startup.ts`、`runtime/core.startup.ts`、`runtime/inboxTriage.startup.test.ts`、`http/pi/piActionProposalExecution.ts`、`http/pi/piInboxAutonomyExecution.ts`、TD-3 文档 12.1 |
-| B | 纠正回流：用户标注和驳回原因进入分拣上下文，提示词升到 v4 | 已 review 通过 | `pi/inbox/triageCorrections.ts`(+test)、`db/repositories/inbox/inboxRejectedProposals.ts`、`db/repositories/inbox/inboxTriageAnnotations.ts`、`pi/inbox/triageContext.ts`、`pi/inbox/triagePrompt.ts`、TD-1 文档 |
-| C | 只有手机 App 也能按点收早晚报 | 已 review 通过 | `pi/briefs/briefs.ts`、`pi/briefs/appBriefDelivery.ts`、`pi/briefs/appBriefs.test.ts`、`app/appPush.ts`、`app/appPushRecipients.ts`、`app/fcm.ts`、TD-6 文档 |
-| D | 会话绑定项目的建议（同一会话多次被用户确认归同一项目时，提示一键绑定） | **未 review** | `pi/inbox/projectBindingSuggestion.ts`(+test、testFixture)、`db/repositories/inbox/inboxProjectConfirmations.ts`、`http/pi/piInboxBindingSuggestionApi.ts`(+test)、`http/pi/piInboxApi.ts`、`http/work/attentionDecisionService.ts` |
-| E | 自动执行失败后，用户手动批准能真的重试 | **未 review** | `http/pi/piActionProposalRetry.ts`(+test)，可能还有 `piActionProposalExecution.ts`、`pi/actions/actionEngine.ts` |
+| A | 放权接入运行时：分拣产生提案后按规则自动执行 / 驳回 / 询问 | 已 review · [3f5c6c4d](https://github.com/williamnie/xuanwu/commit/3f5c6c4ddeb71de25b842b946bb59084ba60b27b) | `backend-ts/src/runtime/inboxTriage.startup.ts`、`runtime/core.startup.ts`、`runtime/inboxTriage.startup.test.ts`、`http/pi/piActionProposalExecution.ts`、`http/pi/piInboxAutonomyExecution.ts`、TD-3 文档 12.1 |
+| B | 纠正回流：用户标注和驳回原因进入分拣上下文，提示词升到 v4 | 已 review · [4872167f](https://github.com/williamnie/xuanwu/commit/4872167fca139eddcd445f4f70fc0f294703a4ba) | `pi/inbox/triageCorrections.ts`(+test)、`db/repositories/inbox/inboxRejectedProposals.ts`、`db/repositories/inbox/inboxTriageAnnotations.ts`、`pi/inbox/triageContext.ts`、`pi/inbox/triagePrompt.ts`、TD-1 文档 |
+| C | 只有手机 App 也能按点收早晚报 | 已 review · [22cea05c](https://github.com/williamnie/xuanwu/commit/22cea05c76c73be33d51a33174bd9751ef879628) | `pi/briefs/briefs.ts`、`pi/briefs/appBriefDelivery.ts`、`pi/briefs/appBriefs.test.ts`、`app/appPush.ts`、`app/appPushRecipients.ts`、`app/fcm.ts`、TD-6 文档 |
+| D | 会话绑定项目的建议（同一会话多次被用户确认归同一项目时，提示一键绑定） | 已复核 · 实现 [d8e84b63](https://github.com/williamnie/xuanwu/commit/d8e84b63d11472a9d9a79a205917558facf3f7fa)，修复 [eaa508f4](https://github.com/williamnie/xuanwu/commit/eaa508f4a69b7d6dd183fe30a195c4b1b9c8413b) | `pi/inbox/projectBindingSuggestion.ts`(+test、testFixture)、`db/repositories/inbox/inboxProjectConfirmations.ts`、`http/pi/piInboxBindingSuggestionApi.ts`(+test)、`http/pi/piInboxApi.ts`、`http/work/attentionDecisionService.ts` |
+| E | 自动执行失败后，用户手动批准能真的重试 | 已复核 · 实现 [3f5c6c4d](https://github.com/williamnie/xuanwu/commit/3f5c6c4ddeb71de25b842b946bb59084ba60b27b)，修复 [eaa508f4](https://github.com/williamnie/xuanwu/commit/eaa508f4a69b7d6dd183fe30a195c4b1b9c8413b) | `http/pi/piActionProposalExecution.ts`、`http/pi/piActionProposalRetry.ts`(+test)、`http/pi/piAutonomyDecisions.ts`、`http/app/appDecisions.ts` |
 
-注意：A 和 E 都改 `piActionProposalExecution.ts`，提交时 A、E 放同一个提交；B、C、D 各一个提交。D 可能也在 TD-1 或 TD-3 文档里加了说明，按内容归到 D。
+A、E 共用实现提交 `3f5c6c4d`。TD-1 的实现说明随 [e5324ae1](https://github.com/williamnie/xuanwu/commit/e5324ae10d6bded8b4da4b1838502950d9319e46) 提交。
 
-### 1.1 D 的 review 清单（做完才能提交）
+### 1.1 D 的 review 清单
 
-逐条核对，任何一条不满足就改到满足：
+**复核结果（`eaa508f4`）**　托管请求和 App 改稿后的自动执行已排除在用户确认之外。建议创建在同一写事务内完成，两个连接并发评估只生成一条。会话被排除或绑定后，列表隐藏旧建议，接受旧卡时会再次校验。第 9 项验收 964 项通过、2 项失败，空库迁移表清单和调度查询索引断言均在修复前复现。
 
 1. 只统计**用户本人**批准且执行成功的 `issue.create`；`approved_by = 'inbox_autonomy'` 的不算。
 2. 阈值是命名常量（默认 2）。同一会话里只要出现过第二个项目的确认，就不建议。
@@ -80,16 +80,18 @@ cd frontend && bun test                                  # 前端测试，必须
 8. 如果新增了表：迁移编号接在 `backend-ts/src/db/schema/` 最新编号之后，在 `schema/index.ts` 注册，并把表名加进 `backend-ts/src/db/databaseTestSchema.ts` 的预期清单。
 9. 跑：`cd backend-ts && bun test src/pi/inbox src/pi/circle src/http/pi src/http/work src/http/app src/db --timeout 60000`。
 
-D 的作者（Opus 子代理）自己汇报的要点，review 时核对：
+原始实现（`d8e84b63`）和复核备注：
 
 - 没有新增表。建议存在 `attention_inbox_items` 里，`primary_intent = inbox_project_binding_suggestion`，和放权建议用同一个载体。
 - 评估挂在 `http/work/attentionDecisionService.ts` 的 `resolveProposalDecision` 里（用户批准提案的统一入口），多了 2 行；`http/pi/piInboxApi.ts` 多了 3 行路由注册。
 - 接口：`GET /api/pi/inbox/project-binding-suggestions` 列出未处理的建议；`POST /api/pi/inbox/project-binding-suggestions/:id`，请求体 `{accept: true|false}`。
 - **用户现在还不能在界面上接受建议**：网页上它只显示成一张通用提醒卡，按钮只有"知道了 / 稍后"，都不会绑定；手机 App 首页完全不显示。要补的界面见 T6.2。在 T6.2 做完之前，这个功能对用户等于不存在。
 - 没算进去的情况："改了再建"（提案被用户关掉、另建任务到指定项目）不计入确认次数。
-- 用户手动绑定后，已经弹出的建议要等该会话下一次批准时才自动关闭。
+- 手动绑定后，旧建议立即从列表隐藏；该会话下次评估时会关闭相应记录。
 
 ### 1.2 E 的 review 清单
+
+**复核结果（`eaa508f4`）**　失败的手动批准不会增加 `streak`；重试成功只计一次，「批准，以后同类自动」能找到原 Inbox 提案。App 的提案卡、Gate 待批卡在创建失败时返回失败原因。第 6 项验收 502 项通过，Flutter 相关测试 20 项通过。
 
 1. 只有"提案仍是 `proposed` 且该幂等键下的动作是 `failed`"才允许重试。`pending` / `approved` / `executing` / `completed` 的动作，重复批准仍然是重放旧结果，不产生第二次执行。
 2. 重试仍然经过 Action Gate，没有任何绕过确认的分支。
@@ -98,14 +100,16 @@ D 的作者（Opus 子代理）自己汇报的要点，review 时核对：
 5. 测试覆盖：自动失败 → 用户批准 → 成功且只有一份 issue；已完成动作重复批准仍是重放。
 6. 跑：`cd backend-ts && bun test src/runtime src/pi/actions src/http/pi --timeout 60000`。
 
-7. **已发现的问题，必须先修：** `http/pi/piActionProposalRetry.test.ts` 单独跑 10 个全过，但和别的目录一起跑时有 4 个失败（命令：`cd backend-ts && bun test src/pi/inbox src/pi/circle src/http/pi src/http/work src/http/app src/db --timeout 60000`）。这是测试之间互相影响（共享了全局状态、临时目录或时钟），不是偶发。找出它依赖了什么全局状态并隔离掉，修到上面这条命令里它稳定通过为止。只改这个测试文件和它的夹具，不要为了让测试过去改实现。
+7. 原交接曾报告 `piActionProposalRetry.test.ts` 合跑时有 4 个失败。修复前复核时，该文件单跑 10/10，在 Bun 1.3.10、1.3.14 的 1.1 节六目录合跑中也均为 10/10；原失败原因未确认。
 
-E 的作者（Codex）自己汇报的要点，review 时重点核对，不要直接相信：
+第 1 条仍有一处语义差异：实测再次批准 `pending` / `approved` 动作可推进其首次执行，复用原动作 ID；`completed` 重放原结果。
+
+原始实现（`3f5c6c4d`）和复核备注：
 
 - 实际改了 4 个文件：`http/pi/piActionProposalExecution.ts`、新增 `http/pi/piActionProposalRetry.ts`、新增 `http/pi/piActionProposalRetry.test.ts`、TD-3 文档 12.1。没有改 `actionEngine.ts`。
 - 重试用的幂等键是 `action-proposal:<proposal>:<action>:retry:<失败动作 id>`，只对单动作的 `issue.create`（非批量）和 `reminder.create` 放开。回复发送、回复草稿、MCP、记忆、批量 issue、多动作提案都不重试。
 - 重试前会检查上一次失败有没有其实已经落地（已经建出了 issue 或提醒），已落地就拒绝重试、返回原失败。**这种"已落地但标成失败"的卡片会一直停在待批，没有自动修复**，是已知遗留。
-- **超出原要求的行为变化**：单动作 `issue.create` / `reminder.create` 在用户**第一次手动批准就失败**时，提案现在也保持 `proposed`（以前会变成 `approved`）。review 时要确认：网页和 App 上这张卡失败后显示的是失败原因，而不是没有任何反馈地留在原地；并且放权统计（连续批准次数 `streak`）没有因为失败的批准被多算。如果确认不了，把这一条行为改回去，只保留"自动失败后手动重试"。
+- 单动作 `issue.create` / `reminder.create` 首次手动批准失败后保留 `proposed` 供重试。网页收件箱卡片读取执行错误；App 返回 HTTP 422 和失败原因。
 
 ### 1.3 全部提交后、部署前的总检查
 
@@ -114,6 +118,8 @@ cd backend-ts && bun test src/runtime src/pi src/http src/app src/db --timeout 6
 ```
 
 失败数应只包含审查文档第一节列的旧失败。多出来的要查清楚再部署。
+
+截至 `7b50b58b`，本命令 2210 项通过、3 项失败。空库迁移表清单、调度查询索引、Guardian 飞书告警文案三项，在修改前的 `eaa508f4` 均已复现。
 
 ### 1.4 部署后要在真实数据上验证的事（用户或有权限的会话来做）
 
@@ -127,14 +133,14 @@ cd backend-ts && bun test src/runtime src/pi src/http src/app src/db --timeout 6
 
 ## 2. 待办任务总表
 
-| 任务 | 内容 | 大小 | 能不能直接做 |
+| 任务 | 内容 | 大小 | 状态与提交 |
 |---|---|---|---|
 | T1 | 手机 App 接收"联系我"消息（助手主动找你、提醒） | 大 | 先调查，再分三步做 |
 | T2 | 助手实际使用技能和 MCP（日历、浏览器、搜索） | 中 | 第一步只调查；装哪些技能要用户定 |
-| T3 | 分拣 token 用量记录不对 | 小 | 可以直接做 |
-| T4 | 纠正块补"只改了项目"的纠正 | 小 | 可以直接做 |
-| T5 | 回放评测看不到纠正块 | 小 | 可以直接做 |
-| T6 | 网页和 App 的界面补齐（简报状态文案、绑定建议入口） | 小到中 | D review 完再做 |
+| T3 | 分拣 token 用量记录不对 | 小 | 已完成 · [cd7a7cde](https://github.com/williamnie/xuanwu/commit/cd7a7cde06c615c5e6ac6a9a9321cf8a116c9725) |
+| T4 | 纠正块补"只改了项目"的纠正 | 小 | 已完成 · [4e46305a](https://github.com/williamnie/xuanwu/commit/4e46305a4a77f4b7c04ae3dcafc18babdba98cc6) |
+| T5 | 回放评测看不到纠正块 | 小 | 已完成 · [2c25ca77](https://github.com/williamnie/xuanwu/commit/2c25ca77c232b4a194b4b26cdd797f8420ad79d6) |
+| T6 | 网页和 App 的界面补齐（简报状态文案、绑定建议入口） | 小到中 | T6.1 已完成 · [7b50b58b](https://github.com/williamnie/xuanwu/commit/7b50b58b66e243f159cb60a67faeca552c472ad4)；T6.2 待做 |
 | T7 | 记忆检索升级 | 中 | **现在不做**，满足触发条件再做 |
 
 明确不在范围内（用户已决定后置）：iOS 构建、出局域网的转发/中继、多渠道同时接入的验证。
@@ -277,56 +283,25 @@ T 系列剩余任务怎么排：
 
 ## T3. 分拣 token 用量记录不对
 
-### 现状
+**已完成 · `cd7a7cde`**　Pi SDK 1.4.0 将未缓存输入、缓存读取和缓存写入分开上报。分拣现按 `usage.input + usage.cacheRead + usage.cacheWrite` 记录输入，输出单独计数。历史记录缺少缓存明细，无法从分拣表回填。
 
-线上 100 次分拣（`GET /api/pi/inbox/triage-runs?limit=200`）的 `input_tokens` 平均只有约 3，`output_tokens` 平均约 341。一次分拣的上下文预算是 12000，输入不可能只有 3。结果是分拣成本没法统计。
-
-读取位置：`backend-ts/src/pi/inbox/triageModel.ts:62-67`，从 `response.usage.input` / `response.usage.output` 取数；累加在 `backend-ts/src/pi/inbox/triageRunner.ts:135-137`。
-
-### 要做的事
-
-1. 先查清原因。最可能的情况是：模型接口把命中缓存的输入单独放在别的字段里（例如 `cacheRead`、`cacheWrite` 之类），`usage.input` 只是未命中缓存的部分。打开内置 Pi SDK（版本 1.4.0，在 `backend-ts/node_modules` 里）里 `usage` 的类型定义，确认有哪些字段。**以类型定义为准，不要猜字段名。**
-2. 如果确实是缓存字段没算进去：`input_tokens` 改成"未缓存输入 + 缓存读取 + 缓存写入"的总和。如果表里已经有单独的缓存列就分开存；没有就只存总和，不要加迁移。
-3. 如果不是这个原因，停下来汇报你查到的字段和实际值，不要改。
-4. 测试：在 `backend-ts/src/pi/inbox/triageModel.test.ts`（没有就新建）里，用带缓存字段的假响应，断言记录下来的输入数是总和。
-
-验收：`cd backend-ts && bun test src/pi/inbox --timeout 60000`。
+回归用例经实际分拣路径落库，修复前记录 3 个输入 token，修复后记录 1155（3 + 1024 + 128），输出均为 341。`cd backend-ts && bun test src/pi/inbox --timeout 60000` 在该提交上 144 项通过。
 
 ---
 
 ## T4. 纠正块补"只改了项目"的纠正
 
-### 现状
+**已完成 · `4e46305a`**　结论同为 `triage_issue` 时，分拣会把用户更换项目的标注带入下一次上下文。优先按标注覆盖的消息匹配原结论，写出原项目、新项目和用途；原项目为空时显示「（未选）」，项目相同则跳过。沿用提示词 v4、8 条上限和 800 token 预算。
 
-任务 B 的纠正块（`backend-ts/src/pi/inbox/triageCorrections.ts`）只收"结论改了"的标注（`expected_conclusion <> predicted_conclusion`，查询在 `inboxTriageAnnotations.ts` 的 `listInboxChatAnnotationCorrections`）。用户关提案时选"改了再建"并换了项目（结论对、项目错）时，`backend-ts/src/pi/inbox/proposalCloseReason.ts` 会写一条标注，期望结论仍是 `triage_issue`，项目写在 `expected_project` 里，所以不会进纠正块。助手下次还会选错项目。
-
-### 要做的事
-
-1. 先确认数据在哪：读 `proposalCloseReason.ts` 的 `recordProposalClose`，它在审计事件 `inbox.proposal_closed` 的 payload 里记了 `predicted_project` 和 `project_id`（用户改成的项目）。标注表里只有 `expected_project`，没有判断出的项目。
-2. 在 `listInboxChatAnnotationCorrections` 的查询里增加一种情况：`expected_conclusion = predicted_conclusion` 且 `expected_project <> ''`，并且这次 run 对应结论的项目（`inbox_decisions.project_id`，按 `triage_run_id` 和结论找）不等于 `expected_project`。
-3. `triageCorrections.ts` 里这种行渲染成：`- <时间> triage_issue 的项目判为 <旧项目>，用户改为 <新项目>：<purpose>`。项目 id 经过 `clip` 和 `neutralize`。
-4. 条数上限（8）、预算（800）、排序都不变。
-5. 测试加在 `triageCorrections.test.ts`：只改项目的标注会出现；项目没变的不出现；判断出的项目为空时显示"（未选）"。
-
-验收：`cd backend-ts && bun test src/pi/inbox src/http/pi --timeout 60000`。提示词正文没变，**不要**升 `TRIAGE_PROMPT_BASE_VERSION`。
+新增用例在修复前失败，修复后 `cd backend-ts && bun test src/pi/inbox src/http/pi --timeout 60000` 共 541 项通过。
 
 ---
 
 ## T5. 回放评测看不到纠正块
 
-### 现状
+**已完成 · `2c25ca77`**　回放在临时库运行真实分拣调度器，由 `buildTriageContext` 构建上下文。`inbox-replay.ts run --with-corrections` 会读取 `labels.jsonl`；只有同会话、同线程的历史标注才可进入当前段。被标消息及标注时间都必须严格早于当前段开始。离线标注缺少标注时间时，以最后一条被标消息的时间为准。
 
-回放评测在 `backend-ts/src/pi/inbox/replay/`，用录好的消息重跑分拣来比较提示词前后的效果。它不从数据库构建上下文，所以任务 B 加的纠正块在回放里永远是空的，没法用回放衡量"纠正回流有没有让判断变准"。
-
-### 要做的事
-
-1. 先读 `backend-ts/src/pi/inbox/replay/` 下的全部文件，写清楚：回放是怎么构建上下文的，有没有调用 `buildTriageContext`，标注数据从哪里来。
-2. 如果回放调用了 `buildTriageContext` 并且用的是一个临时数据库：在回放开始前，把标注集里属于该会话、时间早于当前这段消息的标注写进临时库，让纠正块自然出现。**时间早于当前段**这一条必须做，否则等于把答案提前告诉了模型。
-3. 如果回放完全不走 `buildTriageContext`：停下来汇报，不要改。
-4. 加一个开关（命令行参数或选项），默认关闭，这样旧的回放结果仍然可比。
-5. 测试：开关打开时，后一段消息的上下文里出现前一段的纠正；当前段自己的标注不出现；开关关闭时上下文和现在完全一样。
-
-验收：`cd backend-ts && bun test src/pi/inbox --timeout 60000`。
+开关默认关闭。启用后的结果写入带 `-corrections` 后缀的目录，可与原回放并排评分。两项新增用例在修复前失败，修复后 `cd backend-ts && bun test src/pi/inbox --timeout 60000` 共 147 项通过。
 
 ---
 
@@ -336,9 +311,9 @@ T 系列剩余任务怎么排：
 
 ### T6.1 简报投递状态文案（网页）
 
-- 位置：`frontend/src` 下的 `contactScheduleModel.js`（用 `grep -rn "尚未选择主联系会话，只在这里" frontend/src` 找），大约第 98 行，按 `brief.delivery_status` 显示文案。现在 `app_delivered` 没有对应文案，会原样显示英文。
-- 改法：加一档 `app_delivered` → `已发到手机 App`。再 `grep -rn "delivery_status" frontend/src` 找到简报卡片组件，里面只认 `sent` 的地方同样加上 `app_delivered`。
-- 只改文案，不改样式。补对应的前端测试，跑 `cd frontend && bun test`。
+**已完成 · `7b50b58b`**　网页简报卡将 `app_delivered` 显示为「已发到手机 App」，手动生成成功提示为「简报已生成并发到手机 App」。
+
+修复前复现 2 项文案断言失败，修复后 `cd frontend && bun test` 共 999 项通过。浏览器已核对浅色、深色主题及 390、760、980、1280 px 四个宽度。
 
 ### T6.2 绑定建议的入口
 

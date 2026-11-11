@@ -342,9 +342,9 @@ void main() {
     }
   });
 
-  testWidgets('自己的消息保持安静，玄武新回复的提示打开对话', (tester) async {
+  testWidgets('对话内实时显示玄武回复，不弹提醒也不响铃', (tester) async {
     var sounds = 0;
-    final (_, repo) = await _launch(tester, playSound: () async { sounds++; });
+    final (_, repo) = await _launch(tester, path: '/?pane=chat', playSound: () async { sounds++; });
     repo.updates.add(const FeedUpsert(MessageItem(id: 'self', speaker: Speaker.user,
         text: '查一下', at: '2026-11-09T20:00:00Z')));
     await tester.pumpAndSettle();
@@ -352,10 +352,10 @@ void main() {
     repo.updates.add(const FeedUpsert(MessageItem(id: 'reply', speaker: Speaker.xuanwu,
         text: '检索结果', at: '2026-11-09T20:00:01Z')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('玄武有新回复'));
+    expect(find.text('玄武有新回复'), findsNothing);
     await tester.pumpAndSettle();
     expect(find.text('检索结果').hitTestable(), findsOneWidget);
-    expect(sounds, 1);
+    expect(sounds, 0);
   });
 
   testWidgets('手动切到别件后，再点同一通知会再次聚焦且保留首页状态', (tester) async {

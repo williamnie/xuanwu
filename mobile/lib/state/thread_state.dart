@@ -615,7 +615,7 @@ class ThreadController extends ChangeNotifier {
       // 这张卡收不了意见（例如风险确认），话仍交给玄武，但带上是哪件事，免得变成没头没尾的闲聊。
       final text = aboutCard ? '关于「${card.shortTitle}」：${entry.text}' : entry.text;
       try {
-        await _feed.say(text).timeout(const Duration(seconds: 30));
+        await _feed.say(text);
       } catch (error) {
         generalError = '发言未获确认，请先查看对话。';
         _changed();

@@ -46,10 +46,11 @@ export async function sendPiConversationMessage(
   context: PiConversationContext,
   id: string,
   body: Record<string, unknown>,
-  trusted: { channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {}
+  trusted: { channelContext?: string; channelContextProjection?: ImConversationPromptProjection; continuationContext?: string; targetIssueId?: number } = {},
+  onEvent?: (event: PiTurnSessionEvent) => void
 ): Promise<PiConversationTurnResult> {
   const turn = await preparePiConversationTurn(context, id, body, trusted);
-  return executePiConversationTurn(context, turn);
+  return executePiConversationTurn(context, turn, onEvent);
 }
 
 export async function executePiConversationTurn(

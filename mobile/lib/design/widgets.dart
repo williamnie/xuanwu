@@ -243,13 +243,13 @@ class XwFilterBar extends StatelessWidget {
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false, this.enabled = true});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false, this.voiceSending = false});
 
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
   final FocusNode? focusNode;
   final bool revising;
-  final bool enabled;
+  final bool enabled, chat, voiceSending;
   final bool run;
 
   /// 按住说话（M3）；为空时右侧按钮只负责发送。
@@ -282,10 +282,11 @@ class _XwComposerState extends State<XwComposer> {
     if (text.isEmpty || _sending || !widget.enabled) return;
     setState(() => _sending = true);
     try {
+      if (widget.chat) _controller.clear();
       await widget.onSubmit(text);
-      if (mounted) _controller.clear();
+      if (mounted && !widget.chat) _controller.clear();
     } on Object {
-      // Keep the draft on failure; the owning controller displays the error.
+      if (mounted && widget.chat) _controller.text = text;
     } finally { if (mounted) setState(() => _sending = false); }
   }
 
@@ -294,6 +295,7 @@ class _XwComposerState extends State<XwComposer> {
     final p = context.xw;
     final actionBg = widget.run ? p.run : p.accent;
     final actionFg = widget.run ? p.onRun : p.onAccent;
+    final waiting = widget.chat && (_sending || widget.voiceSending);
     final voice = widget.enabled && widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
@@ -314,7 +316,7 @@ class _XwComposerState extends State<XwComposer> {
             style: xwText(XwText.body, color: p.tx),
             cursorColor: widget.run ? p.run : p.spark,
             decoration: InputDecoration(
-              hintText: widget.hint,
+              hintText: waiting ? '正在等待回复…' : widget.hint,
               hintStyle: xwText(XwText.body, color: p.tx3),
               border: InputBorder.none,
               isCollapsed: true,
@@ -333,7 +335,7 @@ class _XwComposerState extends State<XwComposer> {
               onPressed: _sending || !widget.enabled ? null : voice ? () {} : _submit,
               tooltip: voice ? null : '发送',
               style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
-              icon: Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
+              icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
             ),
           )),
         ),

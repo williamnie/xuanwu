@@ -93,17 +93,36 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const text = (body as { text: string }).text.trim();
     if (!text) throw new HttpError(400, "empty message");
     // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_plan_propose 出计划卡。
-    const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-      conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
-    });
-    const at = new Date().toISOString();
     const turn = crypto.randomUUID();
-    active.database.transaction(() => {
-      active.database.sqlite.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, at]);
-      if (result.text) active.database.sqlite.run("insert into app_messages values(?,?,?,?)", [`${turn}:1`, "xuanwu", result.text, new Date().toISOString()]);
-    }).immediate();
-    bus.publish({ type: "app.feed_changed" });
-    return json({ ok: true, conversation_id: result.conversation_id });
+    const db = active.database.sqlite;
+    const changed = () => bus.publish({ type: "app.feed_changed" });
+    db.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, new Date().toISOString()]);
+    changed();
+    const replyId = `${turn}:1`;
+    let partial = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const at = new Date().toISOString();
+    const publishReply = (value: string) => {
+      if (value) db.run("insert or replace into app_messages values(?,?,?,?)", [replyId, "xuanwu", value, at]);
+      else db.run("delete from app_messages where id=?", [replyId]);
+      changed();
+    };
+    try {
+      const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+        conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
+      }, event => {
+        if (event.type !== "assistant_text_delta") return;
+        partial += event.delta;
+        if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100);
+      });
+      publishReply(result.text);
+      return json({ ok: true, conversation_id: result.conversation_id });
+    } catch (error) {
+      publishReply([partial, "回复中断，请稍后重试。"].filter(Boolean).join("\n\n"));
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   });
 }
 

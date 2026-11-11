@@ -45,9 +45,7 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
   void fromFeed(FeedItem item, FeedItem? previous) {
     switch (item) {
       case MessageItem():
-        if (item.speaker == Speaker.xuanwu && previous == null) {
-          _show(ForegroundNotice(item.id, '玄武有新回复', chat: true));
-        }
+        return;
       case CardItem(:final card):
         if (card.kind == CardKind.running) return;
         if (previous is CardItem &&

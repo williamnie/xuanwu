@@ -1,3 +1,4 @@
+import type { PiTurnSessionEvent } from "./piSessionEvents.ts";
 import { getPiConversation, updatePiConversation } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
 import { isContextOverflow, resolveImContextRollover } from "./piConversationRollover.ts";
@@ -7,22 +8,24 @@ import { resetConversationProjectRuntime, sendPiConversationMessage } from "./pi
 
 export async function runPiConversationPrompt(
   context: PiConversationContext,
-  input: PiConversationPromptInput
+  input: PiConversationPromptInput,
+  onEvent?: (event: PiTurnSessionEvent) => void
 ) {
   const createChild = (body: Record<string, unknown>) => createConversationWithRuntime(context, body);
   let effective = await resolveImContextRollover(context, input, createChild);
   try {
-    return await dispatchPiConversationPrompt(context, effective);
+    return await dispatchPiConversationPrompt(context, effective, onEvent);
   } catch (error) {
     if (!effective.channelContextProjection || !isContextOverflow(error)) throw error;
     effective = await resolveImContextRollover(context, effective, createChild, "provider_context_overflow");
-    return await dispatchPiConversationPrompt(context, effective);
+    return await dispatchPiConversationPrompt(context, effective, onEvent);
   }
 }
 
 export async function dispatchPiConversationPrompt(
   context: PiConversationContext,
-  input: PiConversationPromptInput
+  input: PiConversationPromptInput,
+  onEvent?: (event: PiTurnSessionEvent) => void
 ) {
   const id = cleanString(input.conversationId) || crypto.randomUUID();
   const projectID = cleanString(input.projectId);
@@ -50,5 +53,5 @@ export async function dispatchPiConversationPrompt(
     channelContextProjection: input.channelContextProjection,
     continuationContext: input.continuationContext,
     targetIssueId: input.targetIssueId
-  });
+  }, onEvent);
 }

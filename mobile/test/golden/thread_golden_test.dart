@@ -2,6 +2,8 @@
 library;
 
 import 'dart:convert';
+import 'dart:async';
+import 'package:xuanwu_mobile/design/widgets.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -56,6 +58,20 @@ void main() {
 
   for (final brightness in Brightness.values) {
     final theme = brightness == Brightness.dark ? 'night' : 'day';
+    testWidgets('对话发送中 ($theme)', (tester) async {
+      final reply = Completer<void>();
+      await tester.pumpWidget(MaterialApp(theme: buildXwTheme(brightness),
+        home: Scaffold(body: Center(child: XwComposer(chat: true, hint: '对玄武说点什么', onSubmit: (_) => reply.future)))));
+      await tester.enterText(find.byType(TextField), '你好');
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      await expectLater(find.byType(XwComposer), matchesGoldenFile('goldens/chat-sending-$theme.png'));
+      reply.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    }, skip: cjk == null);
+
     testWidgets('前台新会话提醒 ($theme)', (tester) async {
       tester.view..devicePixelRatio = 1..physicalSize = const Size(320, 640);
       addTearDown(tester.view.reset);

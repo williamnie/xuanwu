@@ -320,6 +320,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           ),
           position: DecorationPosition.foreground,
           child: VoiceComposer(
+            chat: !aboutCard,
             hint: !model.online
                 ? '连上电脑后交给玄武'
                 : model.editing
