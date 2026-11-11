@@ -1,4 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { buildWorldDigest } from "../../pi/brain/worldDigest.ts";
+import { worldDigestEnabled } from "../../pi/brain/brainSettings.ts";
 import { failImContextProjectionReservation, reserveImContextProjection, type ImContextProjectionReservation } from "../../db/repositories/imContextLifecycle.ts";
 import { updatePiConversation, type PiConversation } from "../../db/repositories/pi.ts";
 import { startProjectLoop } from "../../runner/projectLoopManager.ts";
@@ -68,7 +70,8 @@ export async function preparePiConversationTurn(
       channelContext = "";
     }
   }
-  channelContext = [cleanString(trusted.continuationContext), channelContext].filter(Boolean).join("\n");
+  const worldDigest = review || !worldDigestEnabled(context.database) ? "" : buildWorldDigest(context.database);
+  channelContext = [cleanString(trusted.continuationContext), channelContext, worldDigest].filter(Boolean).join("\n");
   if (targetProjectId !== "") optionalConversationProject(context.database, targetProjectId);
   const supervisorContext = resolveSupervisorContext(context.database, {
     conversationID: titledConversation.id,

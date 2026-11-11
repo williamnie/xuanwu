@@ -1,4 +1,5 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { createPiBrainReadTools, PI_BRAIN_READ_TOOL_NAMES } from "../../pi/brain/brainReadTools.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { createSkillLibraryTools } from "../../pi/tools/skillLibraryTools.ts";
@@ -31,6 +32,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_MEMORY_TOOL_NAMES,
   ...PI_NOTIFICATION_PREFERENCE_TOOL_NAMES,
   ...PI_CONTACT_TOOL_NAMES,
+  ...PI_BRAIN_READ_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES
 ] as const;
 
@@ -62,6 +64,7 @@ export function createPiProjectTools(
       projectID: project?.id,
       source: context.source
     }),
+    ...createPiBrainReadTools(db, { source: context.source }),
     ...createPiContactTools(db, {
       conversationID: context.conversationID,
       delegationID: context.delegationID,

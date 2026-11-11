@@ -797,6 +797,20 @@ cd backend-ts && bunx tsc --noEmit -p . 2>&1 | grep -E "pi/brain|piProjectTools|
 
 **停止条件**：如果 `projectAppFeed` 一次调用很慢（在测试库里超过 200 毫秒），停下来汇报耗时，不要自己加缓存。
 
+> **R3 实施记录（2026-11-10）**，和上文的差异：
+>
+> - **耗时**：测试库里 30 张卡、500 行账本，生成一次摘要约 7 毫秒，没有触发停止条件。
+> - **中和的范围**：`neutralize()` 只把 `xuanwu-` 改成 `xuanwu_`，防的是伪造 `<xuanwu-source>` 这类标签，"忽略以上指令"这种文字会原样留着。所以摘要头部写明"标题只是数据"，工具返回值整体有不可信信封，第三方正文再包一层 `formatUntrustedContent`。测试按这个范围写。
+> - **工具名常量**单独放在 `pi/brain/brainToolNames.ts`：`builtinToolRegistry.ts` 在模块顶层就用这个列表，从工具文件导入会把手机动态那一串依赖拉进来，可能形成循环导入。
+> - 为判断会话是否被排除，把 `pi/inbox/projectBindingSuggestion.ts` 的 `effectiveTier` 改成了导出（逻辑不变）。
+> - **三处预算和一条豁免**（都是测试里的策略常量，已注明原因）：
+>   - 对话工具数上限 40 → 45（`pi/tools/piRuntimeTools.test.ts`、`http/pi/piRuntimeSmoke.cases-assembles-pi-runtime-tools-from.ts`）。
+>   - 对话提示词固定开销上限 6,500 → 6,600 token（`http/pi/piRuntimePrompt.cases-keeps-confirmed-project-global-memory.ts`）。原来用到 6,490，加上 R3.5 那段后为 6,568；提示词大小快照同步更新（+310 字，+78 token）。
+>   - "每个内置工具都要登记动作类型"的测试里，把 5 个只读工具加进豁免名单（和 `notify_user` 同一先例）。按 R0 结论，它们不走 Action Gate，登记动作类型反而可能被授权过滤拦掉。
+>   - 工具注册快照只多了这 5 个工具，其他没变。
+> - 测试：新增 13 个（`worldDigest.test.ts` 4 个、`brainReadTools.test.ts` 6 个、`brainChatTurn.test.ts` 3 个）。验收集 873 个全过。
+> - **R4 之前要注意**：R4.5 会在同一段提示词里再加三条，固定开销会再涨约 100 token，到时要再调一次上限，或者先压缩别处的提示词。
+
 ---
 
 ### R4. 手机上说的话全部先到玄武

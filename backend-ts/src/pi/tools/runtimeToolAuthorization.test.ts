@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { PI_BRAIN_READ_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
@@ -61,7 +62,8 @@ test("manager tools and capability routes exclude unauthorized actions while ret
 });
 
 test("all builtin action-gated tools have explicit mappings, including aliases and composite tools", () => {
-  const exempt = new Set(["manual_context_intake", "notify_user"]);
+  // 不经 Action Gate 的工具：notify_user（受每日上限约束）和 R3 的只读全局工具。
+  const exempt = new Set(["manual_context_intake", "notify_user", ...PI_BRAIN_READ_TOOL_NAMES]);
   expect(listBuiltinAssistantTools().filter(tool => !ACTION_TOOL_TYPES[tool.name] && !exempt.has(tool.name)).map(tool => tool.name)).toEqual([]);
   expect(ACTION_TOOL_TYPES.executor_issue_create_proposal).toEqual(["agent.workflow_request"]);
   expect(ACTION_TOOL_TYPES.skill_template_draft).toEqual(["skill.inspect_source"]);

@@ -207,7 +207,7 @@ function bindingCandidate(db: RunnerDatabase, chat: InboxChatRecord): { project:
 }
 
 /** 与会话列表的生效档位同一解析（不含插件默认档位：被插件默认排除的会话本来就不会有分拣提案）。 */
-function effectiveTier(db: RunnerDatabase, chat: InboxChatRecord): string {
+export function effectiveTier(db: RunnerDatabase, chat: InboxChatRecord): string {
   const counterpart = chat.chat_type === "direct" ? latestCounterpartSenderKey(db, chat.id) : "";
   const person = counterpart ? findInboxPerson(db, chat.source, counterpart) : null;
   return resolveInboxTier({

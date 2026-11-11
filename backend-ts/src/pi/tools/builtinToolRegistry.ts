@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { PI_BRAIN_READ_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import type {
   AssistantTool,
@@ -47,6 +48,7 @@ const READ_TOOL_NAMES = new Set<string>([
   "mcp_resource_read",
   "memory_search",
   "notification_preference_read",
+  ...PI_BRAIN_READ_TOOL_NAMES,
   ...SUPERVISOR_CONTROL_READ_TOOL_NAMES
 ]);
 const DANGEROUS_TOOL_NAMES = new Set<string>([
@@ -66,7 +68,8 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
   "notification_preference_read", "notification_preference_update",
   "session_list", "session_read_summary", "work_list", "work_read", "memory_search",
-  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "notify_user"
+  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "notify_user",
+  ...PI_BRAIN_READ_TOOL_NAMES
 ]);
 const REVIEW_TOOLS = new Set([
   "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",

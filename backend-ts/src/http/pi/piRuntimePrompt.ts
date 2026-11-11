@@ -1,4 +1,5 @@
 import { ISSUE_PLANNING_POLICY } from "../../pi/issues/issuePlanningPolicy.ts";
+import { brainChatPromptSection } from "../../pi/brain/brainPromptSection.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSoul, type PiAgent } from "../../db/repositories/pi.ts";
 import { parseMcpPolicy } from "../../mcp/policy.ts";
@@ -50,6 +51,7 @@ function buildPiChatSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase)
     localWorkspaceWorkflow(),
     workToolWorkflow(),
     issueManagementWorkflow(),
+    brainChatPromptSection(),
     "Retry diagnosis: before recommending or calling retry, read issue_execution_status and the latest Provider Session. If completion.state is acceptance_pending, do not retry mechanically: PI must first decide accept, continue_same_session, retry, needs_user, or failed. issue_acceptance_request only schedules that PI decision. Retry a failed dependent only when its dependencies are ready and issue_execution_status recommends retry.",
     "Token economy: prefer bounded issue, Run, Session, and repository reads. Use issue_read, issue_execution_status, session_read_summary, repo_search, and repo_read_excerpt to establish current facts; Evidence and Handoff are optional historical artifacts and never lifecycle gates.",
     publicUrlSourceWorkflow(),
