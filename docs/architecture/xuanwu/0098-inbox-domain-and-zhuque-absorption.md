@@ -115,7 +115,8 @@
 
 - 提醒复用 `reminder.create`，触达复用通知 outbox 和对话入口。
   - 实现补充（2026-11-01）：原实现把提醒建成项目下的 investigate Automation，到期会在项目里物化 Issue Work/Run，且没有项目就无法创建，与本条不符，已改为专门的提醒载体：`reminder.create` 仍建 native Automation（触发与租约的权威，`workflow_ref = workflow:xuanwu.reminder.notify@1`），内容与证据存 `pi_reminders`（迁移 101）；有项目时归属项目，没有项目时归属本机控制面。到期由提醒执行器（`pi/reminders/reminderDelivery.ts`）只做触达：一定写一条 Attention（`primary_intent = reminder_due`），用户配置了个人通知路由（`GET/PUT /api/pi/reminders/settings` 的 `notify_route`，例如自己和玄武机器人的单聊）时经统一通知管线立即推送；**永远不发到引起提醒的外部会话**。不建 Issue、不启动 Run。错过时间（玄武未运行）也补发并注明，不按普通自动化的错过即跳过策略处理。两个触达面都没有（无证据消息且未配置路由）时记为 undeliverable，自动化运行记失败。
-- 日历是来源插件的能力：读日历走 `source`；建会议、接受邀请走 `send`，一律经提案和 Action Gate，且永远需要确认。
+- ~~日历是来源插件的能力：读日历走 `source`；建会议、接受邀请走 `send`，一律经提案和 Action Gate，且永远需要确认。~~
+  - 2026-11-11 改：**玄武不内置日历**。日历和工程师自己的工具挂钩，由用户给玄武装对应的技能；技能里的写操作照常经 Action Gate。表格、文档类同理。
 
 ### 2.7 来自 Inbox 的 issue 完成后回复来源
 

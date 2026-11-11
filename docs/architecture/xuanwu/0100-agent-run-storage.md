@@ -1,6 +1,6 @@
 # ADR-XW-0100：coding agent 运行数据的存储——Core 只存事实与摘要，过程以 agent 原生会话为准
 
-- 状态：Proposed（待讨论）
+- 状态：Accepted（2026-11-11，采纳方案 B，决定见第 6 节；实施按 4.4 节，第一步只做 codex）
 - 日期：2026-11-07
 - 决策范围：Core 跑 codex / claude 等 coding agent 时，运行过程写进 Core 数据库的内容、保留期、读取方式，以及与桌面会话 hooks（ADR-XW-0099 §2.11）的关系
 - 相关：ADR-XW-0009（事件摘要投影）、ADR-XW-0099（手机 App，`external_agent_turns`）、`docs/claude-herdr.md`（Claude herdr 原生终端模式）
@@ -136,7 +136,17 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 - app-server 的 thread API 是 codex 的外部契约，版本变化需要适配（已有 adapter 层与版本握手）。
 - 验收证据从「完整日志」变成「命令摘要 + 输出末尾」，需要确认验收和 Supervisor 的判断不依赖完整输出。
 
-## 6. 待讨论
+## 6. 决定（2026-11-11 用户确认）
+
+1. 轮次表与 `external_agent_turns` **合成一张**，用 `origin`（`core_run` / `desktop_hook`）区分。
+2. 命令输出：成功的命令留末尾 2KB，失败的命令留末尾 8KB。它是核对 agent 说法的旁证（命令与退出码来自 provider 事件流，不是 agent 自报），不是功能正确的证明；"项目配验证命令、玄武自己跑一遍"暂不做。
+3. 原生会话不可用时：**只显示摘要**，并提示"完整过程在 <机器> 上，现在读不到"；不在中心另存完整副本。
+4. 事件摘要投影（ADR-0009）这次不动，0100 只处理 `issue.log`。
+5. 保留 debug 模式（全量过程落库），用环境变量开，默认关。
+6. 第一步只做 codex；claude 之后再定。
+
+原待讨论问题（保留作记录）：
+
 
 1. 轮次表与 `external_agent_turns` 合并为一张，还是共用字段结构、各自一张？
 2. 命令输出保留多少：末尾 2KB 是否够验收和排查？是否需要对失败命令多保留一些？

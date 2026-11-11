@@ -443,7 +443,7 @@ C6（钉钉指定会话当联系渠道）、P6（远程节点跑插件）、M4 i
 | CI | 项目用 GitHub Actions，只在打 tag 时触发，由你人工处理。**玄武不看 CI** |
 | 手机第二版 | "TA 名片"和离线缓存都不做 |
 | 消息时间线（2.8 f） | 不做 |
-| 浏览器 | 已有 `chrome-use` 技能，不另接。`docs/pi-skill-usage-investigation.md` 已加更正，待 3.4 冒烟确认 |
+| 浏览器 | 已有 `chrome-use` 技能，不另接；你已实测可用，3.4 不再跑浏览器冒烟。`docs/pi-skill-usage-investigation.md` 已更正 |
 | 日历、表格和文档 | 不内置，用户自己给玄武装技能 |
 | 记忆梳理 | 先调查：参考开源 agent memory（如 mem0、Letta/MemGPT、Zep、LangMem）和 Codex、Claude Code 的记忆设计，加上玄武现有的信息源与工具清单，交给你看后再设计 |
 | 远程节点记忆导入 | 每天 23:00，记成"推断、待确认"，早报里确认 |

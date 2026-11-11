@@ -411,6 +411,8 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 ### 7.4 项目归属
 
+> **2026-11-11 决定：会话不绑定项目。** 会话和项目没有天然关系，同一个人可能对接好几个项目。下面第 1、3 条和绑定建议整段作废：分拣只按每件事的上下文、记忆和项目介绍判断项目，拿不准就进"需确认项目"；已有的 `user_bound` 清掉，不转成记忆。实现见 `docs/status-review-2026-11-11.md` 第 5.4 节与对应 issue。
+
 1. 会话 `project_binding='user_bound'`：直接用 `project_id`，模型输出的 `project_id` 被忽略。
 2. 未绑定：模型从项目列表里选，`project_confidence < 0.7` 或项目设置了 `require_project_confirmation` 时，提案进入"需确认项目"状态（沿用 `decideInboxRoute` 的 `ask_user`）。
 3. 用户对同一会话两次确认同一项目后，Attention 提示"把这个会话绑定到项目"。点了才写 `user_bound`。
