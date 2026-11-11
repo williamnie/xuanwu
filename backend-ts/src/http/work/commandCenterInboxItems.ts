@@ -16,7 +16,8 @@ import { listActionProposals, type ActionProposalRecord } from "../../db/reposit
 import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import { isInboxProposal, isReleasableInboxAction, proposalChat } from "../../pi/actions/inboxAutonomy.ts";
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
-import { INBOX_PROJECT_BINDING_SUGGESTION_INTENT } from "../../pi/inbox/projectBindingSuggestion.ts";
+import { INBOX_PROJECT_BINDING_SUGGESTION_INTENT, isStaleProjectBindingSuggestion } from "../../pi/inbox/projectBindingSuggestion.ts";
+import { getAttentionInboxItem } from "../../db/repositories/intakeRuns.ts";
 import { cleanString } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
@@ -115,13 +116,17 @@ function attentionItems(db: RunnerDatabase): InboxItem[] {
       where status='new' and (kind='todo' or primary_intent in (?, ?))
       order by created_at desc, id desc`
   ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, INBOX_PROJECT_BINDING_SUGGESTION_INTENT);
-  return rows.map((row) => {
+  return rows.flatMap((row): InboxItem[] => {
     const schema = parseObject(row.schema_item_json);
-    if (row.primary_intent === INBOX_PROJECT_BINDING_SUGGESTION_INTENT) return bindingSuggestionItem(db, row, schema);
+    if (row.primary_intent === INBOX_PROJECT_BINDING_SUGGESTION_INTENT) {
+      // 会话已绑定、被排除或项目没了：旧建议不再出卡（与 GET /api/pi/inbox/project-binding-suggestions 一致）。
+      const record = getAttentionInboxItem(db, row.id);
+      return record && !isStaleProjectBindingSuggestion(db, record) ? [bindingSuggestionItem(db, row, schema)] : [];
+    }
     const suggestion = row.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT;
     const chatId = Number(schema.inbox_chat_id ?? 0);
     const chat = Number.isSafeInteger(chatId) && chatId > 0 ? getInboxChat(db, chatId) : null;
-    return {
+    return [{
       key: `inbox:${suggestion ? "suggestion" : "todo"}:${row.id}`,
       source: "inbox" as const,
       actionable: true,
@@ -140,7 +145,7 @@ function attentionItems(db: RunnerDatabase): InboxItem[] {
         action_type: cleanString(schema.action_type),
         chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
       }
-    };
+    }];
   });
 }
 

@@ -125,6 +125,7 @@ export function piActionAttentionDetailsFromSources(
       ? "已推送飞书 · 页面兜底"
       : notification.delivery === "failed" ? "飞书未送达 · 页面兜底" : "当前事项 · 需要你决定",
     title: action.action_type === "host.shell_exec" ? "玄武想在中心机器上运行一条命令" : `是否允许 ${action.action_type}`,
+    ...(action.action_type === "host.shell_exec" ? alwaysAllowField(action.payload_json) : {}),
     user_action: "审阅动作范围、目标和风险，然后批准、拒绝或要求修改。",
     source: "pi_actions"
   };
@@ -200,4 +201,12 @@ export function safeRecord(value: string): Record<string, unknown> {
 export function positiveID(value: unknown): number {
   const number = Number(value);
   return Number.isSafeInteger(number) && number > 0 ? number : 0;
+}
+
+/** host_shell 待批卡：能「以后都允许」时带上程序名，卡片投影直接用，不再逐条查动作。 */
+function alwaysAllowField(payloadJSON: string): { always_allow_program?: string } {
+  try {
+    const program = (JSON.parse(payloadJSON) as Record<string, unknown>).always_allow_program;
+    return typeof program === "string" && program ? { always_allow_program: program } : {};
+  } catch { return {}; }
 }

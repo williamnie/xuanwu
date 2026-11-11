@@ -6,6 +6,8 @@ import { readMcpCapability, readMcpServer } from "../../mcp/registry.ts";
 import { mcpCapabilityFingerprint } from "../../mcp/approvalPolicy.ts";
 import { getPiMcpCapability } from "../../db/repositories/piMcpCapabilities.ts";
 import { cleanString } from "../../util/values.ts";
+import { alwaysAllowableProgram } from "../../pi/tools/hostShell.ts";
+import { grantHostShellProgram } from "../../pi/tools/hostShellAllow.ts";
 import type { PiActionDecisionContext, PiActionResolveInput } from "./piActionDecision.model.ts";
 import { applyInboxApproval, applyInboxRejection, grantInboxApproveAlways, inboxActionLink, type InboxActionLink } from "./piAutonomyDecisions.ts";
 import { approveAction, actor, requireCurrentApprovableAction, isTerminal, assertApprovableGate, parsePayload, requireAction, writeAction, statusResult } from "./piActionDecision.assertFreshPiAction.ts";
@@ -20,6 +22,9 @@ export async function resolvePiActionDecision(
   }
   if (input.decision === "approve") return approveAction(context, input.actionID, actor(input.actor));
   if (input.decision === "approve_always") {
+    if (getPiAction(context.database, input.actionID)?.action_type === "host.shell_exec") {
+      return approveAlwaysHostShellAction(context, input.actionID, actor(input.actor));
+    }
     return approveAlwaysMcpAction(context, input.actionID, actor(input.actor), input.reason);
   }
   if (input.decision === "reject") return rejectAction(context, input.actionID, actor(input.actor), input.reason);
@@ -52,6 +57,19 @@ async function resolveInboxActionDecision(
   const approved = await approveAction(context, input.actionID, actorID);
   if (decidable && (approved.status === "completed" || approved.status === "executing")) applyInboxApproval(context.database, link);
   return approved;
+}
+
+/** host_shell：批准这一次，并把这个程序加进"以后都允许"名单。只有单条简单命令、且不在禁止名单的程序才行。 */
+async function approveAlwaysHostShellAction(context: PiActionDecisionContext, id: string, actorID: string): Promise<PiAction> {
+  const action = requireCurrentApprovableAction(context.database, id);
+  if (isTerminal(action) || action.status === "executing") return action;
+  assertApprovableGate(action);
+  const command = cleanString(parsePayload(action.payload_json).command);
+  const program = alwaysAllowableProgram(command);
+  if (!program) throw new HttpError(400, "这条命令不能设为以后都允许（不是单条简单命令，或程序不允许长期放行）");
+  grantHostShellProgram(context.database, { program, grantedBy: actorID, example: command });
+  recordPiActionAuditEvent(context.database, action, "host_shell_always_allow_granted", { actor: actorID, decision: "approve_always", payload: { program } });
+  return await approveAction(context, id, actorID);
 }
 
 export async function approveAlwaysMcpAction(

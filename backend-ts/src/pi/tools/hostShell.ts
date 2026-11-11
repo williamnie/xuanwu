@@ -34,7 +34,19 @@ const VERSION_ONLY_PROGRAMS = new Set([
   "node", "bun", "npm", "npx", "pnpm", "yarn", "python", "python3", "pip", "pip3", "go", "cargo", "rustc",
   "java", "ruby", "deno", "flutter", "dart", "claude", "codex", "chrome-use", "xuanwu", "docker", "uv"
 ]);
-const VERSION_FLAGS = new Set(["--version", "-v", "-V", "version"]);
+const VERSION_FLAGS = new Set(["--version", "-v", "-V", "version", "--help", "-h"]);
+/** 有只读子命令的工具：参数前缀完全匹配其中一条才算只读。 */
+const READ_ONLY_PREFIXES: Record<string, readonly (readonly string[])[]> = {
+  "chrome-use": [["extension", "status"], ["skills", "list"], ["skills", "get"], ["status"], ["doctor"]]
+};
+/** 这些目录里的程序按名字认（安装脚本常放在 ~/.local/bin）；其他路径一律不认。 */
+const TRUSTED_BIN_DIRS = ["/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "~/.local/bin/", `${homedir()}/.local/bin/`];
+/** 永远不能"以后都允许"：能执行任意代码或删改大量东西的程序。 */
+const NEVER_ALWAYS_ALLOW = new Set([
+  "sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "sudo", "su", "doas", "env", "xargs", "eval", "exec", "nohup", "time",
+  "rm", "rmdir", "dd", "mkfs", "diskutil", "chmod", "chown", "mv", "kill", "killall", "pkill", "launchctl", "systemctl", "crontab",
+  "osascript", "python", "python3", "node", "bun", "deno", "perl", "ruby", "php", "lua", "npx", "bunx", "ssh", "scp", "git"
+]);
 const FIND_WRITE_FLAGS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
 /** 读到这些路径就不算只读：内容可能是凭据，要用户点头才给模型看。 */
 const SENSITIVE_ARG = /(^|[\/._-])(\.ssh|\.aws|\.gnupg|\.netrc|\.env|keychain|credential|credentials|password|passwd|secret|secrets|token|tokens|auth|private[-_]?key|id_rsa|id_ed25519)([\/._-]|$)/i;
@@ -58,8 +70,13 @@ export function isReadOnlyHostCommand(command: string): boolean {
   if (SHELL_META.test(command)) return false;
   const tokens = splitSimpleWords(command);
   if (!tokens || tokens.length === 0) return false;
-  const [program, ...args] = tokens as [string, ...string[]];
+  const [rawProgram, ...args] = tokens as [string, ...string[]];
+  const program = programName(rawProgram);
+  if (!program) return false;
   if (args.some(arg => SENSITIVE_ARG.test(arg))) return false;
+  const prefixes = READ_ONLY_PREFIXES[program];
+  if (prefixes && args.length === 1 && VERSION_FLAGS.has(args[0]!)) return true;
+  if (prefixes) return prefixes.some(prefix => prefix.every((word, index) => args[index] === word)) && !args.some(arg => /^--?(output|out|o|file|write)\b/.test(arg));
   if (VERSION_ONLY_PROGRAMS.has(program)) return args.length === 1 && VERSION_FLAGS.has(args[0]!);
   if (!(program in READ_ONLY_PROGRAMS)) return false;
   const subcommands = READ_ONLY_PROGRAMS[program];
@@ -72,6 +89,28 @@ export function isReadOnlyHostCommand(command: string): boolean {
   if (program === "git" && args[0] === "remote" && args.slice(1).some(arg => arg !== "-v")) return false;
   if (subcommands && (args.length === 0 || !subcommands.includes(args[0]!))) return false;
   return true;
+}
+
+/** 裸名字，或可信 bin 目录下的路径 → 程序名；其他路径返回 ""。 */
+function programName(token: string): string {
+  if (!token.includes("/")) return token;
+  const dir = TRUSTED_BIN_DIRS.find(prefix => token.startsWith(prefix));
+  const name = dir ? token.slice(dir.length) : "";
+  return name && !name.includes("/") ? name : "";
+}
+
+/**
+ * 能不能"以后都允许"：必须是单条简单命令（没有任何 Shell 元字符），程序在可信位置，且不在永远禁止的名单里。
+ * 返回程序名；不能时返回 ""。
+ */
+export function alwaysAllowableProgram(command: string): string {
+  if (SHELL_META.test(command)) return "";
+  const tokens = splitSimpleWords(command);
+  if (!tokens?.length) return "";
+  const program = programName(tokens[0]!);
+  if (!program || NEVER_ALWAYS_ALLOW.has(program)) return "";
+  if (tokens.slice(1).some(arg => SENSITIVE_ARG.test(arg))) return "";
+  return program;
 }
 
 /** 只认空白分隔和成对的单/双引号；遇到别的写法返回 undefined。 */

@@ -5,7 +5,7 @@ import { createAttentionInboxItem, createIntakeRun, getAttentionInboxItem } from
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
-import { INBOX_PROJECT_BINDING_SUGGESTION_INTENT } from "../../pi/inbox/projectBindingSuggestion.ts";
+import { approveAsUser, bindingSuggestions, issueProposal } from "../../pi/inbox/projectBindingSuggestion.testFixture.ts";
 import { audits, autonomyFixture, MANAGED, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 
 // TD-5 第 3 节：待我处理里的 Inbox 事项。全部为构造数据。
@@ -88,10 +88,10 @@ describe("TD-5 3 inbox source in the command-center inbox", () => {
 
   test("an open project binding suggestion gets exactly one card of its own and leaves the generic attention list", async () => {
     const f = await setup();
-    const suggestion = attentionItem(f, {
-      intent: INBOX_PROJECT_BINDING_SUGGESTION_INTENT, title: "把「chat-a-label」绑定到项目 Demo？",
-      schema: { inbox_chat_id: f.chats["chat-a"], project_id: "demo-project", project_name: "Demo", confirmations: 3, proposal_ids: [] }
-    });
+    // 用户两次把这个会话的 issue 批准建在同一项目，系统自己提出绑定建议（与线上同一条路径）。
+    for (let i = 0; i < 2; i++) await approveAsUser(f, issueProposal(f).id);
+    const [suggestion] = bindingSuggestions(f, "new");
+    if (!suggestion) throw new Error("no binding suggestion");
     const items = await feed(f);
     const cards = inboxItems(items).filter((item) => item.inbox?.kind === "project_binding_suggestion");
     expect(cards).toHaveLength(1);
