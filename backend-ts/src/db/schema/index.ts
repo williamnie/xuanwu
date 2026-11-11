@@ -1,3 +1,4 @@
+import { piBrainEventsMigration } from "./122_pi_brain_events.ts";
 import { deliveryRangeIndexMigration } from "./121_delivery_range_index.ts";
 import { appHiddenDeliveriesMigration } from "./120_app_hidden_deliveries.ts";
 import { sessionHookReplacementsMigration } from "./119_session_hook_replacements.ts";
@@ -246,4 +247,5 @@ export const migrations = [
   sessionHookReplacementsMigration,
   appHiddenDeliveriesMigration,
   deliveryRangeIndexMigration,
+  piBrainEventsMigration,
 ];

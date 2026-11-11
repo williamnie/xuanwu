@@ -1,4 +1,5 @@
 import { jsonObject } from "../../db/repositories/intakeRunSupport.ts";
+import { recordOwnerDecisionLedger } from "../../pi/brain/brainLedgerHooks.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { sayToAppRun } from "./appRunService.ts";
 import { createReadApiDomainHandlers } from "../readApiDomain.ts";
@@ -131,6 +132,8 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       on conflict(id) do update set updated_at=excluded.updated_at`,
       [id, new Date(Math.max(Date.now(), Date.parse(card.updated_at) + 1)).toISOString()]);
     createPiActionEvent(db, { action_id: id, actor, event_type: "app.card_decision", decision: body.decision, reason: body.reason ?? "" });
+    recordOwnerDecisionLedger(db, { subjectRef: target.kind === "review" ? `issue:${target.issueId}` : `${target.kind}:${target.id}`,
+      decision: body.decision, title: card.headline, reason: body.reason, channel: "mobile" });
   } finally { locks.delete(id); }
 }
 

@@ -1,4 +1,7 @@
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
+import { recordOwnerDecisionLedger } from "../../pi/brain/brainLedgerHooks.ts";
+// 手机端的卡片处理由 http/app/appDecisions.ts 统一记账，这里跳过，免得记两行。
+const MOBILE_ACTOR = "user:mobile";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   getActionProposal,
@@ -79,6 +82,7 @@ export async function resolveProposalDecision(
       approveAlways: always ? { scopeKind: cleanString(body.scope_kind ?? body.scopeKind) || "chat", reason: cleanString(body.reason) } : undefined
     });
     recordProposalAudit(context.database, result, "action_proposal.approved", actor, cleanString(body.reason));
+    if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${result.id}`, decision: action, title: result.summary, channel: "web" });
     suggestProjectBindingAfterApproval(context.database, result.id);
     for (const [index, execution] of result.executions.entries()) {
       const child = getPiAction(context.database, execution.pi_action_id);
@@ -110,6 +114,7 @@ export async function resolveProposalDecision(
     if (id > 0) updateAttentionInboxItemStatus(context.database, id, neutral ? "actioned" : "ignored");
   }
   recordProposalAudit(context.database, rejected, neutral ? "action_proposal.closed_by_user" : "action_proposal.rejected", actor, reason);
+  if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${rejected.id}`, decision: neutral ? "close" : "reject", title: rejected.summary, reason, channel: "web" });
   return rejected;
 }
 

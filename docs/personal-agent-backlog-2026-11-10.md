@@ -666,6 +666,17 @@ create index if not exists idx_pi_brain_events_subject on pi_brain_events(subjec
 cd backend-ts && bun test src/pi/brain src/pi/inbox src/pi/briefs src/pi/reminders src/pi/supervisor src/pi/issues src/pi/memory src/http/pi src/http/app src/http/work src/db src/runtime --timeout 60000
 ```
 
+> **R2 实施记录（2026-11-10）**，和上表的差异：
+>
+> - **放权记 4 类**，不是 2 类：`auto_executed`（notice）、`auto_pending_gate`（Gate 仍要确认，needs_owner）、`auto_failed`（规则是 auto 但没执行成功，needs_owner）、`auto_denied`（按规则驳回，info）。规则是 ask 的不记。挂在批量入口 `runInboxProposalsAutonomy`，分拣后的自动执行都走这里。
+> - **用户处理卡片不重复记**：手机端所有卡片在 `http/app/appDecisions.ts` 记（`channel: mobile`）；网页端在 `resolveProposalDecision` 记，但身份是 `user:mobile` 时跳过，因为手机端批准、驳回提案也会走到这个函数。网页上"我已经处理了 / 改了再建"记为 `closed`，不算驳回。网页上的回复发送、待办完成等其他按钮没有挂（不在 `resolveProposalDecision` 里）。
+> - **记忆**：分拣推断的记忆在分拣那一行之后逐条记（分拣在一个事务里写记忆，不能在事务里记账）；对话里 `memory_remember` 写入成功（created / updated）才记，被拒绝的不记。
+> - **简报**只记新生成的，同一时段已有简报直接返回时不记。
+> - **先调查、未挂的两类**（等用户确认）：
+>   - 任务交付：写入点是 `notifications/handoffNotifier.ts:43` 的 `recordHandoffDelivery`（事务内调用 `recordHandoff`），可在事务提交后、`created` 为真时记一行。
+>   - 运行失败或中断：状态变更分散在 runner 和 `domain/run/`（`service.ts` 的 `failRunAttemptStart`、`serviceInterrupt.ts`），没有单一入口，需要另做调查再定。
+> - 测试：新增 15 个（`pi/brain/brainLedger.test.ts`、`brainLedgerFlows.test.ts`）。撤掉挂钩时其中 9 个失败，恢复后全过。验收集 1291 过、1 失败，失败的是审查文档第一节列过的旧账（预期表清单缺 17 张 `app_*` 表），改之前同样失败。
+
 ---
 
 ### R3. 玄武看得见全局：现状摘要 + 只读工具

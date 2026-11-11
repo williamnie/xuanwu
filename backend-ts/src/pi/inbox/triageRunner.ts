@@ -11,6 +11,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { InboxTriageHandler, InboxTriageJob, InboxTriageOutcome } from "./inboxScheduler.ts";
+import { recordTriageLedger } from "../brain/brainLedgerHooks.ts";
 import { applyTriageDecisions, planPrefilterSkip, planTriageDecisions, type TriagePlan } from "./triageApply.ts";
 import { getPiSoul } from "../../db/repositories/pi/soul.ts";
 import { soulTriageSummary } from "../soul/soul.ts";
@@ -106,10 +107,11 @@ export async function runInboxTriage(
       chitchat: prefilter.chitchat ?? 0, reason: PREFILTER_SKIP_REASON, truncatedCount: job.truncatedEventIds.length
     });
     try {
-      applyTriageDecisions(db, {
+      const skipped = applyTriageDecisions(db, {
         job, context, runId: run.id, bundleId: bundle.id, plan, now: clock(),
         runPatch: { output_json: JSON.stringify({ output: null, notes: plan.notes }) }
       });
+      recordTriageLedger(db, job.chat, skipped.decisions, skipped.memoryIds);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       updateInboxTriageRun(db, run.id, { status: "failed", error: redactSensitiveText(`apply failed: ${message}`) }, clock());
@@ -169,6 +171,7 @@ export async function runInboxTriage(
     updateInboxTriageRun(db, run.id, { ...usage, status: "failed", error: redactSensitiveText(`apply failed: ${message}`) }, clock());
     return { status: "failed", error: message, runId: run.id, plan };
   }
+  recordTriageLedger(db, job.chat, applied.decisions, applied.memoryIds);
   const proposalIds = applied.decisions.map((decision) => decision.proposal_id).filter(Boolean);
   if (proposalIds.length > 0 && options.onProposalsCreated) {
     try { await options.onProposalsCreated(proposalIds); } catch { /* 自动执行失败时提案仍等用户确认 */ }

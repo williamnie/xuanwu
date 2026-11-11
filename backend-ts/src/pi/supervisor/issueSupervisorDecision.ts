@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { recordRecoveryLedger } from "../brain/brainLedgerHooks.ts";
 import { type PiAgent } from "../../db/repositories/pi.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { piInternalReadAuthorization } from "../actions/internalReadAuthorization.ts";
@@ -79,6 +80,7 @@ export async function runPiSupervisorDecision(
     if (!parsed.valid) {
       const fallback = fallbackDecision(input.context, parsed.error, language);
       recordDecisionFailure(input.database, input.context, raw, parsed, fallback);
+      recordRecoveryLedger(input.database, issueID(input.context), input.project.id, String(fallback.decision), false);
       return {
         decision: fallback,
         error: parsed.error,
@@ -88,6 +90,7 @@ export async function runPiSupervisorDecision(
       };
     }
     recordDecisionSuccess(input.database, input.context, parsed.decision);
+    recordRecoveryLedger(input.database, issueID(input.context), input.project.id, String(parsed.decision.decision), true);
     return { decision: parsed.decision, raw_text: raw, valid: true };
   } finally {
     runtime.dispose();

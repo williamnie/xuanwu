@@ -13,7 +13,7 @@ export const TABLES = words(`
   feishu_conversation_state feishu_project_selections git_repo_mapping_events git_repo_mappings github_issue_cases
   im_context_cursors im_context_event_bindings im_context_rollovers im_conversation_state im_interaction_bindings
   im_project_selections im_reply_drafts inbox_chats inbox_decisions inbox_people inbox_person_directory inbox_person_topics inbox_reply_shadow inbox_triage_annotations inbox_triage_runs intake_runs issue_events issue_runs issue_supervisor_events issues
-  nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations pi_autonomy_rules
+  nodes notifications pi_action_events pi_action_proposals pi_actions pi_agents pi_approval_requests pi_automations pi_autonomy_rules pi_brain_events
   pi_briefs pi_contact_refs pi_conversations pi_delegations pi_guardian_alerts pi_guardian_decisions pi_guardian_event_inbox
   pi_guardian_watchdog_status pi_heartbeat_controls pi_heartbeat_events pi_heartbeat_runs
   pi_issue_completion_watch_items pi_issue_completion_watches pi_mcp_approval_grants pi_mcp_capabilities
@@ -58,7 +58,7 @@ export const MIGRATIONS = words(`
   109_inbox_own_line_and_system_accounts 110_inbox_person_directory 111_pi_brief_read
   112_app_devices 113_app_runs 114_app_push 115_external_agent_sessions 116_projection_payload_ref_index
   117_app_push_offline_grace 118_session_continuations 119_session_hook_replacements 120_app_hidden_deliveries
-  121_delivery_range_index
+  121_delivery_range_index 122_pi_brain_events
 `);
 
 export const COLUMNS: Record<string, string[]> = {

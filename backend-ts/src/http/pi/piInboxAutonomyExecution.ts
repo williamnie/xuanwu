@@ -13,6 +13,7 @@ import { evaluateInboxAutonomy, isInboxProposal, type InboxAutonomyDecision } fr
 import { approveAndExecuteActionProposal } from "./piActionProposalExecution.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
+import { recordAutonomyLedger } from "../../pi/brain/brainLedgerHooks.ts";
 
 export const INBOX_AUTONOMY_ACTOR = "inbox_autonomy";
 
@@ -63,6 +64,7 @@ export async function runInboxProposalsAutonomy(
     } catch {
       results.push({ proposal_id: id, status: "asked" });
     }
+    recordAutonomyLedger(context.database, results.at(-1)!);
   }
   return results;
 }

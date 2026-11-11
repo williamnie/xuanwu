@@ -8,6 +8,7 @@
  * 早报 / 晚报发出后：攒着的 Pi 找你和待决事项标为已告知。手动简报（manual）不改变"已告知"以外的任何东西。
  */
 import { appBriefForSlot, recordAppBriefDelivery } from "./appBriefDelivery.ts";
+import { recordBriefLedger } from "../brain/brainLedgerHooks.ts";
 import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
@@ -66,7 +67,8 @@ export async function createBrief(
     // 无模型或生成失败：直接发事实清单。
   }
   if (body === "") body = factsText;
-  return db.transaction(() => {
+  let insertedId = 0;
+  const brief = db.transaction(() => {
     const currentTarget = contactRoute(readContactSettings(db));
     const targetChanged = JSON.stringify(currentTarget) !== JSON.stringify(target) || (appTarget && !hasAppPushRecipient(db));
     const slot = input.kind === "manual" ? "" : briefSlot(db, input.kind, now, target);
@@ -90,6 +92,7 @@ export async function createBrief(
     // 模型可能省略成员或被长度上限截断；不得据生成prompt就把整份事实标为已告知。
     if (!bodyCoversFacts(body, facts)) { body = formatFacts(facts); generatedBy = "facts_only"; }
     const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
+    insertedId = id;
     let deliveryStatus = targetChanged ? "target_changed" : "not_delivered";
     if (input.deliver !== false && !targetChanged && appTarget) {
       recordAppBriefDelivery(db, id, slot, now);
@@ -111,6 +114,9 @@ export async function createBrief(
     db.sqlite.run("update pi_briefs set delivery_status=? where id=?", [deliveryStatus, id]);
     return getBrief(db, id)!;
   }).immediate();
+  // 只记新生成的；同一时段已有的简报直接返回时不记。
+  if (insertedId === brief.id) recordBriefLedger(db, brief);
+  return brief;
 }
 
 function briefSlot(db: RunnerDatabase, kind: "morning" | "evening", now: Date, target: ReturnType<typeof contactRoute>): string {

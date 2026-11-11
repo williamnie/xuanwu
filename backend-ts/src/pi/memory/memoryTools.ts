@@ -1,5 +1,6 @@
 import { Type, type Static, type TSchema } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { recordMemoryLedger } from "../brain/brainLedgerHooks.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiMemoryItemByKey, rememberPiMemoryItem, type PiMemoryItem } from "../../db/repositories/pi.ts";
@@ -89,7 +90,7 @@ export function executePiMemoryRemember(db: RunnerDatabase, context: MemoryConte
   }
   let writeResult = "unknown";
   let elapsedMs: number | null = null;
-  return executeSafePiAction(db, { ...context, source: context.source || "pi_memory_tool" }, {
+  const outcome = executeSafePiAction(db, { ...context, source: context.source || "pi_memory_tool" }, {
     actionType: "memory.remember", payload: params, projectID: actionProjectID(params, context),
     issueID: context.issueID,
     execute: () => {
@@ -110,6 +111,9 @@ export function executePiMemoryRemember(db: RunnerDatabase, context: MemoryConte
     },
     resultForAudit: result => ({ ...(result as object), diagnostics: { write_result: writeResult, elapsed_ms: elapsedMs } })
   });
+  const written = outcome as { id?: unknown };
+  if ((writeResult === "created" || writeResult === "updated") && typeof written?.id === "string") recordMemoryLedger(db, written.id);
+  return outcome;
 }
 
 function searchMemory(

@@ -11,6 +11,7 @@
  * - 两个触达面都没有时，提醒记为 undeliverable，自动化运行记失败，便于在运行记录里看到。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { recordReminderLedger } from "../brain/brainLedgerHooks.ts";
 import type { AutomationDefinition } from "../../domain/automation/contracts.ts";
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
@@ -75,6 +76,7 @@ export function deliverDueReminder(db: RunnerDatabase, automation: AutomationDef
   const detail = [attentionId ? `attention=${attentionId}` : "", outboxId !== null ? `notification_outbox=${outboxId}` : "", late ? "late" : ""]
     .filter(Boolean).join("; ");
   markReminderDelivery(db, reminder.id, { status: "delivered", attention_item_id: attentionId, notification_outbox_id: outboxId ?? 0, detail, at: now });
+  recordReminderLedger(db, reminder);
   return { outcome: "succeeded", detail: `reminder ${reminder.id} delivered: ${detail}` };
 }
 

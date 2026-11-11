@@ -1,4 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
+import { recordAcceptanceLedger } from "../brain/brainLedgerHooks.ts";
 import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiAgent } from "../../db/repositories/pi.ts";
@@ -99,7 +100,9 @@ export async function runPiIssueAcceptance(input: {
   runtime.session.setActiveToolsByName(toolNames);
   try {
     await promptWithTimeout(runtime.session, acceptancePrompt(input.card, appLanguage(input.database)));
-    return interpretAcceptanceSession(runtime.session);
+    const result = interpretAcceptanceSession(runtime.session);
+    recordAcceptanceLedger(input.database, input.card.issue.id, input.project.id, result.valid ? result.decision.decision : "");
+    return result;
   } finally {
     runtime.dispose();
   }
