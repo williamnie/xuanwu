@@ -272,3 +272,14 @@ create table if not exists pi_briefs (
 - 没有任何工作日的下班暂存也有次日恢复出口。普通新消息先暂存，次日恢复的原消息不再因“找不到下一次上班”无限顺延，仍受每日上限约束。
 - 恢复阶段复用原 intent、目标、审批引用和幂等键；只恢复主联系会话中明确的策略暂存。已送达、结果未知、正在投递的消息及被汇总快照覆盖的成员不另发。已暂存的汇总与其成员也不会同时恢复。
 - 绑定识别仅接受完整的“绑定玄武 + 32 位十六进制口令”；“绑定玄武 是什么／怎么弄”等咨询按正常聊天处理。完整口令仍隔离于模型和群聊回复。
+
+#### 2026-11-11 只用手机 App 时的联系我（T1）
+
+代码：`pi/contact/appContactDelivery.ts`、`pi/contact/contactDelivery.ts`（`deliverToApp`）、`pi/reminders/reminderDelivery.ts`、`app/appPush.ts`、`app/fcm.ts`。
+
+- **App 是兜底收件处，不是联系我渠道。** `CONTACT_CHANNELS` 不变、设置页不变。只有 `contactRoute(...)` 为空、且 `hasAppPushRecipient(db)` 为真（有未撤销、登记了推送 token 的设备，推送 worker 已启动）时才走 App。配了飞书或 Telegram 的用户行为完全不变。
+- **发哪些**：`notify_user`（`pi_user_notice`）、测试消息 `contact_test`，以及到点提醒（没有 `reminders.notify_route` 时）。**不发**：待决汇总（App 首页已有每张待决卡并各自推送）、简报（走 `appBriefDelivery.ts`）。
+- **怎么发**：内容（经 `redactSensitiveText`）写成 `app_messages` 一行（`role = xuanwu`，id 为 `contact:<幂等键>`），同一事务写一条 `pi_notification_intents`（`kind = app_contact`、`target_channel = app`、`state = sent`），同一幂等键只写一次。提醒的幂等键是 `reminder:<id>:<到期时间>`，提醒记为 `delivered`，`delivery_detail` 带 `app_message=…`。
+- **状态 `app_delivered`**：`sendContactMessage` 的新状态，表示"已写进 App 对话流"，不表示 FCM 已送达，也不表示用户已读。`notify_user` 收到它时告诉玄武"已发到用户的手机 App"。
+- **推送**：推送 worker 把最近 24 小时的这类消息加进候选（`group = contact`），标题"玄武有话跟你说"，载荷只有标识，不含正文、人名、项目名。紧急的（`notify_user` 的 `urgent`）下班也推，其余沿用 appPush 的作息、在线宽限、合并、重试和结果未知不重发逻辑。
+- **上限**：IM 的 `daily_limit`、`urgent_per_day` 不套用到 App（App 消息的 intent kind 是 `app_contact`，不计入 `pi_user_notice` 的计数）。下班攒着、上班补发（`contactHeld.ts`、`deferredOwnerNotifications.ts`）按目标渠道筛选，没有 IM 渠道时不触发。

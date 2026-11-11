@@ -49,7 +49,8 @@ cd frontend && bun test                                  # 前端测试，必须
 | T5 回放载入纠正 | 已提交 | `2c25ca77` |
 | T6.1 简报状态文案 | 已提交 | `7b50b58b` |
 | T6.2 绑定建议入口 | **未做**（`commandCenterInboxItems.ts`、`feedProjection.ts` 里还没有这类卡） | |
-| T1、T2、T7 | 未做 | |
+| T1 App 接收联系我 | 已提交 | `69a11459`（notify_user）、`4ceca208`（提醒）、文档见 TD-6 "2026-11-11 只用手机 App 时的联系我" |
+| T2、T7 | 未做 | |
 
 工作区干净，没有未提交改动。接手时先跑 `git status` 和 `git log --oneline -5` 确认仍是这样；不一样就停下来汇报。
 
