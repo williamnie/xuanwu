@@ -1127,6 +1127,8 @@ cd backend-ts && bun test src/pi/brain src/pi/tools src/pi/mcp src/pi/actions sr
 
 **验收**：文档写完交给用户。用户确认后另开任务实现。
 
+> **R7 已完成（2026-11-10）**：设计稿在 `docs/design/pi-proactive-turn.md`。和本节预想不同的两点：项目巡检（`manager_cycle`）和心跳都不是定时跑的，只在显式调用时运行，所以不在合并范围；通知措辞路径量大、要低延迟，建议第二阶段再并入。第 9 节列了 4 个要用户确认的问题，确认前不实现。
+
 ---
 
 ### 3.6 R 系列全部完成后，怎么判断达到目标
