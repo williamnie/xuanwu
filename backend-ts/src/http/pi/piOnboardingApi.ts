@@ -31,11 +31,16 @@ export type PiOnboardingApiContext = {
   database: RunnerDatabase;
   /** 整理汇总卡、回答"对 Pi 说"用的模型；undefined 表示还没接上模型 */
   model?: () => TriageModel | undefined;
+  /** "对 Pi 说"和批量起草项目名片各自的用途；不传时用 model */
+  sayModel?: () => TriageModel | undefined;
+  profileModel?: () => TriageModel | undefined;
 };
 
 export function registerPiOnboardingRoutes(router: Router, context: PiOnboardingApiContext): void {
   const db = context.database;
   const model = () => context.model?.();
+  const sayModel = () => (context.sayModel ?? context.model)?.();
+  const profileModel = () => (context.profileModel ?? context.model)?.();
   router.get("/api/pi/onboarding", () => json(onboardingView(db, Boolean(model()))));
   router.post("/api/pi/onboarding/steps/:step", async (request) => {
     const actor = requireUser(request);
@@ -72,13 +77,13 @@ export function registerPiOnboardingRoutes(router: Router, context: PiOnboarding
     const input = await body(request);
     const result = acceptKnowCard(db, { about: input.about, habits: input.habits, addPaths: input.add_paths, actor });
     audit(db, actor, "onboarding.know_accepted", { memories: result.memories.length, created: result.created.map((project) => project.id) });
-    startProfileBatch(db, { model: model(), actor });
+    startProfileBatch(db, { model: profileModel(), actor });
     return json({ memories: result.memories.length, created: result.created.map((project) => project.id), ...onboardingView(db, Boolean(model())) });
   }));
   router.get("/api/pi/onboarding/report", () => json({ report: firstReport(db) }));
   router.post("/api/pi/onboarding/say", async (request) => guarded(async () => {
     const actor = requireUser(request);
-    const result = await onboardingSay(db, { text: (await body(request)).text, actor, model: model(), signal: request.signal });
+    const result = await onboardingSay(db, { text: (await body(request)).text, actor, model: sayModel(), signal: request.signal });
     audit(db, actor, "onboarding.said", { action: result.action, step: result.step, memory_id: result.memory?.id ?? "" });
     return json(result);
   }));

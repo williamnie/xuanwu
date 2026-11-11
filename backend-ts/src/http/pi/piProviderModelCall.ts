@@ -3,7 +3,7 @@
  * （例如 ChatGPT 账号登录的 Codex 列出 gpt-5.4 却不让调）。发一句很短的话，最多 16 个 token。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { createPiTriageModel } from "../../pi/inbox/triageModel.ts";
+import { createBrainModel } from "../../pi/brain/brainModel.ts";
 import { cleanString } from "../../util/values.ts";
 
 export type ModelCallResult = { ok: true; latency_ms: number } | { ok: false; error: string; message: string };
@@ -64,7 +64,7 @@ async function providerErrorText(response: Response, apiKey: string): Promise<st
 export const callOAuthModelWithRuntime: OAuthModelCall = async (db, providerId, modelId) => {
   const started = Date.now();
   try {
-    const model = createPiTriageModel(db, { pick: () => ({ model_provider: providerId, model_id: modelId }), timeoutMs: CALL_TIMEOUT_MS, maxTokens: 64 });
+    const model = createBrainModel(db, "connection_test", { pick: () => ({ model_provider: providerId, model_id: modelId }), timeoutMs: CALL_TIMEOUT_MS, maxTokens: 64 });
     await model({ systemPrompt: "只回复 ok。", userPrompt: PROMPT, schema: {}, schemaId: "connection.ping", attempt: 1, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
     return { ok: true, latency_ms: Date.now() - started };
   } catch (error) {

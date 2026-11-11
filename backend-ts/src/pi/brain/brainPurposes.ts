@@ -1,0 +1,22 @@
+/**
+ * R1：直接调模型（不开 Pi 会话）的每一种用途，以及它用 `pi.model_policy` 的哪一档模型。
+ * 清单见 docs/pi-brain-call-inventory.md 表 1.2。新增用途在这里登记；不要借用别的用途的名字。
+ */
+import type { ModelPurpose } from "../runtime/modelPolicy.ts";
+
+export const BRAIN_PURPOSES = {
+  inbox_triage: "triage",
+  self_reply_review: "triage",
+  person_topics: "triage",
+  project_profile: "triage",
+  card_revision: "triage",
+  mobile_plan: "triage",
+  connection_test: "triage",
+  onboarding_know: "triage",
+  onboarding_say: "triage",
+  tell: "triage",
+  // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
+  session_title: "chat"
+} as const satisfies Record<string, ModelPurpose>;
+
+export type BrainPurpose = keyof typeof BRAIN_PURPOSES;

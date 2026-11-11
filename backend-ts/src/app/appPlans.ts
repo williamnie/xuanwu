@@ -2,7 +2,7 @@ import type { AppContext } from "../http/app/appApi.ts";
 import { listProjects, getProject } from "../db/repositories/projects.ts";
 import { listAgentProfiles } from "../db/repositories/agentProfiles.ts";
 import { createActionProposal } from "../db/repositories/pi/actionProposals.ts";
-import { createPiTriageModel } from "../pi/inbox/triageModel.ts";
+import { createBrainModel } from "../pi/brain/brainModel.ts";
 import { HttpError } from "../http/errors.ts";
 export type MobilePlan = {
   title: string;
@@ -73,7 +73,7 @@ export async function planMobileMessage(context: AppContext, text: string): Prom
   )
     return null;
   const prompt = previous ? `${previous}\n用户补充：${text}` : text;
-  const result = await (context.planModel ?? createPiTriageModel(db))({
+  const result = await (context.planModel ?? createBrainModel(db, "mobile_plan"))({
     systemPrompt:
       "你是玄武，只拟计划，不执行。根据用户请求和现有项目输出 JSON：kind=plan 或 question 或 cancel。plan 包含 title,body,project_id,provider(codex/claude),acceptance。项目不明确时输出 question 字符串。不要猜项目，不得执行命令、合并或部署。",
     userPrompt: JSON.stringify({

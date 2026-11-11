@@ -6,6 +6,7 @@ import type { EventBus } from "../events/bus.ts";
 import { publishInboxChatUpdated } from "../http/pi/piInboxApi.ts";
 import { createInboxScheduler } from "../pi/inbox/inboxScheduler.ts";
 import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triageModel.ts";
+import { createBrainModel, type BrainPurpose } from "../pi/brain/brainModel.ts";
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
@@ -28,13 +29,14 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   });
   scheduler.start(options.intervalMs);
   // 你回过之后，看看会话里开着的待办 / 工程活是不是已经办完（personal-agent-experience 5.1）。
-  const model = options.model ?? createPiTriageModel(db);
+  // 三个后台用途各记各的调用；测试注入的 options.model 仍然优先。
+  const model = (purpose: BrainPurpose) => options.model ?? createBrainModel(db, purpose);
   const available = options.modelAvailable ?? (() => piTriageModelConfigured(db));
   const reviewAbort = new AbortController();
   let reviewing: Promise<unknown> | null = null;
   const reviewTimer = setInterval(() => {
     if (reviewing || !available() || !autoTriageEnabled(db)) return;
-    reviewing = reviewSelfReplies(db, model, new Date(), reviewAbort.signal)
+    reviewing = reviewSelfReplies(db, model("self_reply_review"), new Date(), reviewAbort.signal)
       .catch((error) => console.warn("[inbox] self-reply review failed:", error instanceof Error ? error.message : error))
       .finally(() => { reviewing = null; });
   }, SELF_REPLY_REVIEW_INTERVAL_MS);
@@ -43,8 +45,8 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   const refreshTimer = setInterval(() => {
     if (refreshing || !available()) return;
     // 顺带给常联系的人写"最近在聊"（personal-agent-experience 10.5）。
-    refreshing = refreshStaleProfiles(db, { model, signal: reviewAbort.signal })
-      .then(() => refreshPersonTopics(db, model, new Date(), reviewAbort.signal))
+    refreshing = refreshStaleProfiles(db, { model: model("project_profile"), signal: reviewAbort.signal })
+      .then(() => refreshPersonTopics(db, model("person_topics"), new Date(), reviewAbort.signal))
       .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
   }, PROFILE_REFRESH_INTERVAL_MS);
