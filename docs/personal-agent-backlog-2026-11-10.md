@@ -1101,6 +1101,14 @@ cd backend-ts && bun test src/pi/brain src/pi/inbox src/runtime src/pi/tools src
 cd backend-ts && bun test src/pi/brain src/pi/tools src/pi/mcp src/pi/actions src/http/pi --timeout 60000
 ```
 
+> **R6 实施记录（2026-11-10）**：
+>
+> - **R6.1 调查**：结论在 `docs/pi-skill-usage-investigation.md`。最重要的一条：**浏览器工具到不了玄武手里**（对话里直接挂载的外部只读工具只认 HTTP 类，`capability_search` 也搜不到；而且它读的是环境变量里的快照，不是真浏览器），玄武现在能联网的只有"抓一个网址"。第 7 节是给用户决定的"缺什么武器"表。86 个技能的逐个分类需要读线上技能列表，按约定没做，报告第 4 节给了在 Mac mini 上执行的命令。
+> - **R6.2 使用记录没有放在统一审计函数这一个地方**：同一次 MCP 调用在 SDK 层和 MCP 执行层各审计一次，放在一处会记两行。所以分开挂，每次真实调用正好一行：`skill_use` 在 `pi/actions/toolCallAudit.ts` 按工具名记（直接调用时 SDK 层记 `skill_use`；经 `capability_invoke` 调用时，SDK 层记的是 `capability_invoke`，内层记 `skill_use`，所以都只有一行）；MCP 在 `pi/mcp/mcpToolCall.ts` 真正执行处记。`jev-assist` 走自己的路径（`invokeJevSkill`），不记。账本 `origin = weapon`，`subject_ref` 为 `skill:<id>` 或 `mcp:<服务>/<工具>`，只记名字和成败。
+> - **R6.3**：新增只读接口 `GET /api/pi/brain/events?hours=&origin=&limit=`（`http/pi/piBrainApi.ts`，注册在 `piInboxItemsApi.ts` 里，因为 `piApi.ts` 已经 299 行）和冒烟脚本 `backend-ts/scripts/pi-weapon-smoke.ts`（地址和令牌只从环境变量读，单独开一个会话，退出码 0/1/2）。脚本还没对线上跑过：线上 hub 还是旧版本，没有账本接口。
+> - R6.5 确认：现状摘要的"最近发生"里已经包含 `owner_decision` 的行，不用加代码。
+> - 测试：新增 3 个（`weaponLedger.test.ts` 2 个、`piBrainApi.test.ts` 1 个）。验收集（再加 `src/mcp`、`src/skills`）702 个全过。
+
 ---
 
 ### R7. 玄武主动回合（只写设计，不实现）

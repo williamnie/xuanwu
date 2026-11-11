@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { recordWeaponLedger } from "../brain/brainLedgerHooks.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { redactAuditJsonText, redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { RUNNER_BUILTIN_PROVIDER_ID } from "../tools/builtinToolRegistry.ts";
@@ -47,6 +48,10 @@ export function recordToolCallAuditEvent(
     project_id: context.projectID,
     reason: `${payload.provider_id}:${payload.tool} ${payload.status}`
   });
+  if (payload.tool === "skill_use") {
+    const skill = input.args && typeof input.args === "object" ? (input.args as Record<string, unknown>).id : "";
+    recordWeaponLedger(db, { kind: "skill_used", name: cleanString(skill), ok: input.status === "succeeded", projectId: context.projectID });
+  }
 }
 
 function toolCallAuditEnvelope(context: ToolCallAuditContext, input: ToolCallAuditInput) {

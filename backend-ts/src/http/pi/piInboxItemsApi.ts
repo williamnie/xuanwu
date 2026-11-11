@@ -5,6 +5,7 @@
  * | POST /api/pi/inbox/todos/:id/complete     待办"完成" |
  * | POST /api/pi/inbox/todos/:id/dismiss      待办"忽略" |
  * | GET  /api/pi/inbox/digest                 顶部汇报与"我替你处理了"（只读）     |
+ * | GET  /api/pi/brain/events                  玄武账本（只读，见 piBrainApi.ts）    |
  * | POST /api/pi/inbox/closed/undo            { undo_id }：撤销一次"办完了"的关闭  |
  *
  * 丢弃草稿、批准 / 驳回提醒与 triage issue、"批准，以后同类自动"沿用 `/api/pi/action-proposals/:id/*`；
@@ -26,6 +27,7 @@ import type { Router } from "../router.ts";
 import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
+import { registerPiBrainRoutes } from "./piBrainApi.ts";
 
 export type PiInboxItemsApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
 
@@ -39,6 +41,7 @@ export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsA
   router.post("/api/pi/inbox/todos/:id/complete", (request) => updateTodo(context, request, "actioned"));
   router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
   router.get("/api/pi/inbox/digest", () => json({ digest: inboxDigest(context.database) }));
+  registerPiBrainRoutes(router, context);
   router.post("/api/pi/inbox/closed/undo", async (request) => {
     const actor = requireAutonomyUser(request);
     try {

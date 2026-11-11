@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { recordWeaponLedger } from "../brain/brainLedgerHooks.ts";
 import {
   isMcpServerAuthorized,
   readMcpCapability,
@@ -135,6 +136,9 @@ function auditResult(
     status: result.status,
     toolCallID: result.invocation_id,
     toolName: cleanString(request.auditToolName) || (capability?.name ?? request.capabilityID)
+  });
+  recordWeaponLedger(request.db, {
+    kind: "mcp_used", name: `${server?.id ?? "unknown"}/${capability?.name ?? request.capabilityID}`, ok: result.status === "succeeded"
   });
   return result;
 }

@@ -139,3 +139,18 @@ export function recordHandoffLedger(
     detail: { handoff_id: input.handoff.id, status: input.handoff.status }
   });
 }
+
+/**
+ * R6.2：玄武用了一次技能或 MCP（武器使用记录）。只记名字和成败，不记参数和返回内容。
+ * 技能在统一工具审计里按 skill_use 记；MCP 只在真正执行 MCP 的地方记（SDK 层的审计会再记一遍，那里不挂）。
+ */
+export function recordWeaponLedger(
+  db: RunnerDatabase, input: { kind: "skill_used" | "mcp_used"; name: string; ok: boolean; projectId?: string }
+): void {
+  const name = Array.from(input.name || "unknown").slice(0, 60).join("");
+  recordBrainEvent(db, {
+    origin: "weapon", kind: input.kind, subjectRef: input.kind === "skill_used" ? `skill:${name}` : `mcp:${name}`,
+    projectId: input.projectId, title: `${input.kind === "skill_used" ? "用了技能" : "用了 MCP"} ${name}${input.ok ? "" : "（失败）"}`,
+    detail: { ok: input.ok }
+  });
+}
