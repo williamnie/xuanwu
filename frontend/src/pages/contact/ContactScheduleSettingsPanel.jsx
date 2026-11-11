@@ -87,6 +87,24 @@ export function ContactScheduleSettingsView({ state }) {
         <p className="contact-settings-status">只在工作日发；到点 3 小时内没发出就不补发。尚未选择主联系会话时不按点生成，可以在待我处理里手动生成。</p>
       </section>
 
+      <section className="contact-settings-section" aria-labelledby="proactive-section-title">
+        <span className="ds-mono-label" id="proactive-section-title">PROACTIVE</span>
+        <Toggle checked={form.proactiveEnabled} label="让玄武主动看一眼：早晚报由玄武结合账本和对话写，事情等太久会提醒你" onChange={value => update('proactiveEnabled', value)} />
+        <div className="contact-settings-grid">
+          <Field hint="要你定的事等了多久才提醒" label="等多久（分钟）">
+            <input className="form-control" disabled={!form.proactiveEnabled} max={1440} min={10} onChange={event => update('proactiveWaitMinutes', event.target.value)} type="number" value={form.proactiveWaitMinutes} />
+          </Field>
+          <Field hint="0 表示不因等待提醒" label="每天最多（次）">
+            <input className="form-control" disabled={!form.proactiveEnabled} max={100} min={0} onChange={event => update('proactiveEventDailyLimit', event.target.value)} type="number" value={form.proactiveEventDailyLimit} />
+          </Field>
+          <Field hint="两次提醒之间" label="至少间隔（分钟）">
+            <input className="form-control" disabled={!form.proactiveEnabled} max={720} min={0} onChange={event => update('proactiveEventMinGap', event.target.value)} type="number" value={form.proactiveEventMinGap} />
+          </Field>
+          <BriefClock checked={form.proactiveMiddayEnabled} label="午间" onChecked={value => update('proactiveMiddayEnabled', value)} onTime={value => update('proactiveMiddayAt', value)} time={form.proactiveMiddayAt} />
+        </div>
+        <p className="contact-settings-status">这些只决定玄武多久看一眼；看过觉得不值得打扰就不说，说出来的话仍受上面的每日上限和下班安排约束。</p>
+      </section>
+
       <div className="contact-settings-save">
         <span>{state.dirty ? '有未保存的修改' : '已保存'}</span>
         <button className="btn btn-secondary" disabled={!state.dirty || state.saving} onClick={state.reset} type="button"><RotateCcw size={14} />放弃修改</button>

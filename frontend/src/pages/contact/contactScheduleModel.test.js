@@ -3,7 +3,8 @@ import test from 'node:test';
 import { briefAgeDays, briefMeta, contactPayload, dutyText, formFromServer, schedulePayload, toggleWorkday, validateForm } from './contactScheduleModel.js';
 
 // TD-6 / TD-5 F10：表单与后端字段的往返、校验。全部为构造数据。
-const SETTINGS = { channel: 'telegram', chat_id: 'tg-chat', user_id: 'tg-user', daily_limit: 100, urgent_per_day: 3, notify_pending: true };
+const PROACTIVE = { enabled: true, wait_minutes: 45, event_daily_limit: 8, event_min_gap_minutes: 20, midday_enabled: false, midday_at: '13:00' };
+const SETTINGS = { channel: 'telegram', chat_id: 'tg-chat', user_id: 'tg-user', daily_limit: 100, urgent_per_day: 3, notify_pending: true, proactive: PROACTIVE };
 const SCHEDULE = {
   timezone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5], work_start: '09:00', work_end: '19:00',
   morning_brief: '08:45', evening_brief: null,
@@ -34,6 +35,11 @@ test('validation mirrors the backend rules', () => {
   assert.equal(validateForm({ ...base, userId: '' }), ''); // 接收通知不要求文字审批身份
   assert.match(validateForm({ ...base, chatId: ' ' }), /主联系会话/);
   assert.match(validateForm({ ...base, dailyLimit: '0' }), /每日上限/);
+  assert.match(validateForm({ ...base, proactiveWaitMinutes: '5' }), /等多久/);
+  assert.match(validateForm({ ...base, proactiveEventDailyLimit: '101' }), /每天提醒/);
+  assert.match(validateForm({ ...base, proactiveEventMinGap: '-1' }), /间隔/);
+  assert.match(validateForm({ ...base, proactiveMiddayEnabled: true, proactiveMiddayAt: '1300' }), /午间/);
+  assert.equal(validateForm({ ...base, proactiveMiddayAt: 'bad' }), ''); // 午间关闭时不校验时间
   assert.match(validateForm({ ...base, urgentPerDay: '2.5' }), /紧急/);
   assert.match(validateForm({ ...base, workStart: '9:00' }), /上班时间/);
   assert.match(validateForm({ ...base, workEnd: '09:00' }), /不能相同/);
@@ -62,4 +68,11 @@ test('brief age counts completed 24-hour intervals and handles invalid dates', (
   assert.equal(briefAgeDays('2026-11-09T08:00:00Z', now), 1);
   assert.equal(briefAgeDays('2026-11-09T08:00:01Z', now), 0);
   assert.equal(briefAgeDays('unknown', now), 0);
+});
+
+test('proactive defaults match the backend when the server omits them', () => {
+  const form = formFromServer({ ...SETTINGS, proactive: undefined }, SCHEDULE);
+  assert.deepEqual(contactPayload(form).proactive, {
+    enabled: true, wait_minutes: 60, event_daily_limit: 12, event_min_gap_minutes: 30, midday_enabled: true, midday_at: '12:30',
+  });
 });

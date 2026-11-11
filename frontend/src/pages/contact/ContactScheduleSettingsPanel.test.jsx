@@ -55,3 +55,10 @@ test('binding instructions expose only the one-time command and require a delibe
   expect(html).toContain('不要转发给其他人');
   expect(html).toContain('不包含聊天回复、操作回执、定时提醒、简报和关键告警');
 });
+
+test('proactive section shows the four adjustable settings and disables them when switched off', () => {
+  const html = render(state());
+  for (const text of ['PROACTIVE', '等多久（分钟）', '每天最多（次）', '至少间隔（分钟）', '午间', 'value="60"', 'value="12"', 'value="30"', 'value="12:30"']) expect(html).toContain(text);
+  const off = state({ proactive: { enabled: false } });
+  expect(render(off)).toMatch(/disabled=""[^>]*value="60"/);
+});

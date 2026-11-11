@@ -140,7 +140,7 @@ R3 之后，玄武在用户说话时能看到全局；但用户不说话时，"�
 
 与上文的细化或偏离：
 
-- **设置**：`proactive` 一组共六项：`enabled`（默认开，关掉后早晚报回到原写法，不做午间和事件回合）、`wait_minutes` 60、`event_daily_limit` 12、`event_min_gap_minutes` 30、`midday_enabled` 开、`midday_at` "12:30"。改设置用 `PUT /api/pi/contact/settings`，传 `{"proactive": {...}}` 部分更新，越界或未知字段返回 400。
+- **设置**：`proactive` 一组共六项：`enabled`（默认开，关掉后早晚报回到原写法，不做午间和事件回合）、`wait_minutes` 60、`event_daily_limit` 12、`event_min_gap_minutes` 30、`midday_enabled` 开、`midday_at` "12:30"。改设置用 `PUT /api/pi/contact/settings`，传 `{"proactive": {...}}` 部分更新，越界或未知字段返回 400。网页在「设置 · 通知与外部连接 · 联系我与通知」的 PROACTIVE 一节可改（`frontend/src/pages/contact/`）；App 设置页暂未加。
 - **说话**：回合没有 `notify_user` 工具，也没有任何写工具。代码按输出 JSON 调 `sendContactMessage`（kind `pi_user_notice`），效果和 `notify_user` 相同：受每日上限、紧急次数、下班攒着约束；没有 IM 渠道时按 T1 写进 App。事件和午间回合的话截到 300 字。
 - **早晚报**：简报流水线的写手先跑主动回合（`speak` 必须为 true，正文必须保留每件待决事项的 `#编号` 和原摘要），拿不到合格输出时退回原来的无工具写手，再不行退回事实清单；`bodyCoversFacts` 校验不变。
 - **午间**：工作日、上班时间内、`midday_at` 之后两小时内跑一次，可以不说。
