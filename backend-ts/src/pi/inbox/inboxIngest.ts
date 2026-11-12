@@ -11,6 +11,7 @@ import type { InboxEventOrigin, InboxEventStatus, InboxTier } from "../../db/rep
 import { resolveInboxTier, verifyIsSelf, type PluginDefaultTiers, type TierResolution } from "./inboxTier.ts";
 import { isSystemAccountChat } from "./systemAccounts.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
+import { promoteDuplicateMention } from "./inboxDuplicateMention.ts";
 import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
 export const DEFAULT_QUIET_SEC = 120;
@@ -61,8 +62,13 @@ export function ingestInboxEvent(db: RunnerDatabase, event: SourceEventLine, opt
 function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: InboxIngestOptions, now: Date): InboxIngestResult {
   const existing = findExternalEventByDedupe(db, options.source, event.id);
   if (existing) {
-    const row = db.sqlite.query<{ inbox_chat_id: number }, [number]>("select inbox_chat_id from external_events where id=?").get(existing.id);
-    return { status: "duplicate", eventId: existing.id, inboxChatId: row?.inbox_chat_id ?? 0 };
+    const { inboxChatId, promoted } = promoteDuplicateMention(db, existing.id, event, options);
+    if (promoted) updateInboxChatActivity(db, inboxChatId, nextChatActivity(promoted.chat, {
+      at: clampTime(promoted.occurredAt, now), isSelf: false, pending: true,
+      quietSec: options.quietSec ?? DEFAULT_QUIET_SEC,
+      maxWaitSec: options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC
+    }), now);
+    return { status: "duplicate", eventId: existing.id, inboxChatId };
   }
 
   const self = verifyIsSelf(event.is_self, event.sender.key, options.selfIds ?? []);
@@ -115,7 +121,8 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
   }, now);
   const origin = options.origin ?? "";
   const allowPending = options.allowPending ?? origin !== "history";
-  const inboxStatus: "pending" | "context" = allowPending && tier.tier === "triage" && !self.isSelf ? "pending" : "context";
+  const shouldTriage = tier.tier === "triage" || (tier.tier === "context_only" && event.hints?.mentions_self === true);
+  const inboxStatus: "pending" | "context" = allowPending && shouldTriage && !self.isSelf ? "pending" : "context";
   setExternalEventInboxFields(db, stored.id, {
     inbox_chat_id: chat.id, sender_key: event.sender.key, is_self: self.isSelf, inbox_status: inboxStatus, origin
   });
@@ -146,7 +153,7 @@ export type ChatActivityInput = {
   /** 消息时间（ISO），已按时钟上限截断 */
   at: string;
   isSelf: boolean;
-  /** 本条入库为 pending（triage 档位的他人消息） */
+  /** 本条入库为 pending（triage 或 context_only 中 @ 本人的他人消息） */
   pending: boolean;
   quietSec: number;
   maxWaitSec: number;
