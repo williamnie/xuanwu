@@ -56,10 +56,35 @@ export function directoryPerson(node: unknown): DirectoryPerson {
   return {
     user_id: findString(node, ["userId", "user_id", "userid", "staffId"]),
     name: findString(node, ["orgUserName", "name", "nick", "userName"]),
-    title: findString(node, ["title", "position", "jobTitle", "job_title"]),
+    title: findString(node, ["orgTitle"]) || positionTitle(node) || findString(node, ["title", "position", "jobTitle", "job_title"]),
     departments: departments(node),
-    manager_user_id: findString(node, ["managerUserId", "manager_userid", "managerUserid", "leaderUserId", "supervisorUserId"]),
+    manager_user_id: findString(node, ["orgMasterUserId"]) || findString(node, ["managerUserId", "manager_userid", "managerUserid", "leaderUserId", "supervisorUserId"]),
   };
+}
+
+/** positions 可为字符串或带名字的对象数组；跳过空项及只有 ID 的项。 */
+function positionTitle(root: unknown): string {
+  let level: unknown[] = [root];
+  for (let depth = 0; depth < 5 && level.length; depth++) {
+    const next: unknown[] = [];
+    for (const node of level) {
+      if (Array.isArray(node)) { next.push(...node); continue; }
+      if (!node || typeof node !== "object") continue;
+      for (const [key, value] of Object.entries(node as Json)) {
+        if (key === "positions" && Array.isArray(value)) {
+          for (const item of value) {
+            const name = typeof item === "string" ? item.trim()
+              : item && typeof item === "object"
+                ? ["name", "positionName", "title", "position"].map((key) => (item as Json)[key])
+                  .find((value) => typeof value === "string" && value.trim()) : "";
+            if (typeof name === "string" && name.trim()) return name.trim();
+          }
+        } else if (value && typeof value === "object") next.push(value);
+      }
+    }
+    level = next;
+  }
+  return "";
 }
 
 function departments(node: unknown): DirectoryPerson["departments"] {
