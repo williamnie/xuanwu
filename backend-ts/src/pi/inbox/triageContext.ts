@@ -24,6 +24,8 @@ import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 import { correctionsText } from "./triageCorrections.ts";
 import { message, headerText, selfParts, autonomyText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
 
+import { quotedContext } from "./quotedMessages.ts";
+
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
 
 export type TriageContextBudgets = {
@@ -76,7 +78,7 @@ export type TriageContextMessage = {
   text: string;
 };
 
-export type TriageContextBlockName = "self" | "rules" | "projects" | "memory" | "decisions" | "corrections" | "open_items" | "prior" | "segment";
+export type TriageContextBlockName = "self" | "rules" | "projects" | "memory" | "decisions" | "corrections" | "open_items" | "prior" | "quoted" | "segment";
 
 export type TriageContext = {
   inbox_chat_id: number;
@@ -88,6 +90,7 @@ export type TriageContext = {
   segment: TriageContextMessage[];
   /** 保留下来的上文，按时间先后 */
   prior: TriageContextMessage[];
+  quoted: TriageContextMessage[];
   /** 段内必须被结论覆盖的 ref */
   triage_refs: string[];
   memory_ids: string[];
@@ -140,11 +143,12 @@ export function buildTriageContext(
     beforeId: firstSegmentId, limit: PRIOR_MESSAGE_LIMIT, newestFirst: true
   }).map((event) => message(event, false, timeZone));
 
+  const quoted = quotedContext(db, segmentEvents, prior, timeZone);
   const header = headerText(chat, now, timeZone);
   let memoryBlock = memoryText(memoryItems);
   let priorBlock = priorText(prior);
   const render = () => [header, selfBlock, rulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), memoryBlock, decisionsBlock,
-    ...(correctionsBlock ? [correctionsBlock] : []), openBlock, priorBlock, segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
+    ...(correctionsBlock ? [correctionsBlock] : []), openBlock, priorBlock, ...(quoted.text ? [quoted.text] : []), segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
   const trimmed = { prior_messages: 0, memory_items: 0 };
   // 6.1：超预算时由远到近裁掉上文，然后裁记忆；段本身不裁。按渲染后的全文计，和返回的 tokens.total 同一口径。
   while (estimateTokens(render()) > budgets.total && prior.length > 0) {
@@ -160,7 +164,7 @@ export function buildTriageContext(
 
   const blocks: Record<TriageContextBlockName, string> = {
     self: selfBlock, rules: rulesBlock, projects: projectsBlock, memory: memoryBlock,
-    decisions: decisionsBlock, corrections: correctionsBlock, open_items: openBlock, prior: priorBlock, segment: segmentBlock
+    decisions: decisionsBlock, corrections: correctionsBlock, open_items: openBlock, prior: priorBlock, quoted: quoted.text, segment: segmentBlock
   };
   const text = render();
   const tokens = Object.fromEntries(Object.entries(blocks).map(([name, value]) => [name, estimateTokens(value)])) as Record<TriageContextBlockName, number>;
@@ -174,10 +178,11 @@ export function buildTriageContext(
     project: { mode: "choose", project_ids: projectInfo.projectIds },
     segment,
     prior,
+    quoted: quoted.messages,
     triage_refs: segment.filter((item) => item.to_triage).map((item) => item.ref),
     memory_ids: memoryItems.map((item) => item.id),
     autonomy_auto_actions: autonomyActions,
-    event_ids: [...prior, ...segment].map((item) => item.event_id),
+    event_ids: [...new Set([...prior, ...quoted.messages, ...segment].map((item) => item.event_id))],
     blocks,
     tokens: { ...tokens, total: totalTokens, budget: budgets.total },
     trimmed: { ...trimmed, truncated_blocks: truncatedBlocks, over_budget: totalTokens > budgets.total },
@@ -189,7 +194,8 @@ export function buildTriageContext(
 export function saveTriageContextSnapshot(
   db: RunnerDatabase, context: TriageContext, trigger: InboxTriageJob["trigger"] | "replay", timestamp = new Date()
 ): ContextBundleRecord {
-  const all = [...context.prior, ...context.segment];
+  const all = [...new Map([...context.prior, ...context.quoted, ...context.segment].map(item => [item.event_id, item])).values()]
+    .sort((a, b) => a.event_id - b.event_id);
   return createContextBundle(db, {
     source: context.source,
     created_by: "system",

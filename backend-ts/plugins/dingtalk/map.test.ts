@@ -284,3 +284,14 @@ describe("附件（personal-agent-experience 10.4）", () => {
   expect(JSON.parse(file!.ref)).toEqual({ message_id: "msg-1", conversation_id: "cid-1", file_id: "resource-123", index: 0 });
   expect(mediaArgs(parseMediaRequest(JSON.stringify({ ref: file!.ref, out_dir: "/tmp/files" })))).toHaveLength(1);
 });
+
+for (const outer of ["quoted_message", "quotedMessage"]) {
+  test(`${outer} preserves quote text and selects the first nonempty string id`, () => {
+    for (const quote of [{ messageId: "old", id: "fallback" }, { messageId: "", message_id: "old" }, { messageId: 1, msg_id: "old" }, { id: "old" }, {}]) {
+      const event = line(mapEvent({ message_id: "reply", conversation_id: "chat", sender: "张三", content: "回复", create_time: T0,
+        [outer]: { sender: "我", content: "原话", ...quote } }, DIRECT, [], new PeerBook()));
+      expect(event.text).toBe("回复\n> 引用 我：原话");
+      expect(event.hints.quoted_message_id).toBe(Object.keys(quote).length ? "old" : undefined);
+    }
+  });
+}

@@ -12,6 +12,7 @@
  * `+chat-messages` 的时间参数与返回字段尚待 P7 实测（TD-2 第 14 节）。
  */
 
+import { messageText } from "./messageText.ts";
 import { extractAttachments, type Attachment } from "./attachmentMap.ts";
 export { extractAttachments, type Attachment } from "./attachmentMap.ts";
 
@@ -141,22 +142,6 @@ function nonMessageReason(event: Json): string {
   return "";
 }
 
-function nestedLine(message: Json): string {
-  return `${str(message.sender) || str(message.sender_open_dingtalk_id) || "unknown"}：${str(message.content)}`;
-}
-
-function messageText(content: string, event: Json): { text: string; quoted: boolean; forwarded: number } {
-  let text = content;
-  const quoted = obj(event.quoted_message);
-  const hasQuote = Object.keys(quoted).length > 0;
-  if (hasQuote) text += `\n> 引用 ${nestedLine(quoted)}`;
-  const forwards = Array.isArray(event.forward_messages) ? event.forward_messages : [];
-  if (forwards.length > 0) {
-    text += `\n[合并转发 ${forwards.length} 条]\n${forwards.map((item) => `- ${nestedLine(obj(item))}`).join("\n")}`;
-  }
-  return { text, quoted: hasQuote, forwarded: forwards.length };
-}
-
 /** dws 在媒体消息正文后附的下载提示（"注意：如需下载使用dws chat message download-media命令下载"）对人和模型都没用。 */
 export function cleanDownloadHints(text: string): string {
   return text.replace(/\s*注意：如需下载使用\s*dws[^\n]*命令下载/g, "");
@@ -262,6 +247,7 @@ export function mapEvent(event: Json, subscription: Pick<Subscription, "chat" | 
   const attachments = extractAttachments(content, id, conversationId);
   const hints: Json = { mentions_self: subscription.mentionsSelf };
   if (body.quoted) hints.quoted = true;
+  if (body.quotedId) hints.quoted_message_id = body.quotedId;
   if (body.forwarded > 0) hints.forwarded_count = body.forwarded;
   return {
     kind: "event",

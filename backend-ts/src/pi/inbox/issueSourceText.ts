@@ -1,11 +1,14 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
+import { quotedOriginal } from "./quotedMessages.ts";
+import { neutralize } from "./triageContext.ts";
+
 const HEADING = "## 原文";
 const INTRO = `${HEADING}\n以下是这件事相关的原消息，未经改写。`;
 const TRUNCATED = "（已截断，全文见玄武「消息」页）";
 const TOTAL_LIMIT = 8000;
-type SourceMessage = { actor: string; occurred_at: string; content: string };
+type SourceMessage = { id: number; actor: string; occurred_at: string; content: string };
 
 /** 只列证据引用的消息；保留原始时区下的分钟，不改写正文。 */
 export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[]): string {
@@ -14,16 +17,14 @@ export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[
     .filter(Boolean).map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
   if (!ids.length) return "";
   const rows = db.sqlite.query<SourceMessage, number[]>(
-    `select actor, occurred_at, content from external_events
+    `select id, actor, occurred_at, content from external_events
      where id in (${ids.map(() => "?").join(",")}) order by occurred_at asc, id asc`
   ).all(...ids).filter(row => row.content.trim() !== "");
   if (!rows.length) return "";
   let section = INTRO;
   for (const [index, row] of rows.entries()) {
-    const chars = Array.from(redactSensitiveText(row.content));
-    const content = chars.slice(0, 2000).join("") + (chars.length > 2000 ? TRUNCATED : "");
-    const block = `\n\n**${row.actor}** · ${row.occurred_at.slice(0, 16).replace("T", " ")}\n`
-      + content.split(/\r?\n/).map(line => `> ${line}`).join("\n");
+    const original = quotedOriginal(db, row.id);
+    const block = sourceBlock(row) + (original ? "\n\n被引用的原消息：" + sourceBlock(original) : "");
     const remaining = rows.length - index - 1;
     const reserve = remaining ? omitted(remaining).length : 0;
     if (section.length + block.length + reserve > TOTAL_LIMIT) {
@@ -32,6 +33,13 @@ export function issueSourceTextSection(db: RunnerDatabase, evidenceRefs: string[
     section += block;
   }
   return section;
+}
+
+function sourceBlock(row: SourceMessage): string {
+  const chars = Array.from(neutralize(redactSensitiveText(row.content)));
+  const content = chars.slice(0, 2000).join("") + (chars.length > 2000 ? TRUNCATED : "");
+  return `\n\n**${neutralize(row.actor)}** · ${neutralize(row.occurred_at.slice(0, 16).replace("T", " "))}\n`
+    + content.split(/\r?\n/).map(line => `> ${line}`).join("\n");
 }
 
 function omitted(count: number): string {
