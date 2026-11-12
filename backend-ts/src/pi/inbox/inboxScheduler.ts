@@ -19,7 +19,8 @@ import {
   countInboxChatEvents, earliestPendingOccurredAt, firstPendingInboxEventId, listInboxChatMessages, maxInboxChatEventId, type InboxMessageRow
 } from "../../db/repositories/inbox/inboxEvents.ts";
 import type { InboxTriageTrigger } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import { computeDueAt, DEFAULT_MAX_WAIT_SEC, DEFAULT_QUIET_SEC } from "./inboxIngest.ts";
+import { computeDueAt } from "./inboxIngest.ts";
+import { effectiveQuietWindow, type QuietWindow } from "./quietWindow.ts";
 
 export const INBOX_SCHEDULER_INTERVAL_MS = 5000;
 export const DEFAULT_TRIAGE_CONCURRENCY = 2;
@@ -90,8 +91,6 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
   const concurrency = Math.max(1, Math.floor(options.concurrency ?? DEFAULT_TRIAGE_CONCURRENCY));
   const maxAttempts = Math.max(1, Math.floor(options.maxAttempts ?? DEFAULT_TRIAGE_MAX_ATTEMPTS));
   const backoff = options.backoffSec?.length ? options.backoffSec : TRIAGE_BACKOFF_SEC;
-  const quietSec = options.quietSec ?? DEFAULT_QUIET_SEC;
-  const maxWaitSec = options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC;
   const segmentMax = Math.max(1, Math.floor(options.segmentMaxMessages ?? SEGMENT_MAX_MESSAGES));
   const report = options.onError ?? ((error: unknown) => console.warn("[inbox] scheduler error:", error instanceof Error ? error.message : error));
   const running = new Map<number, Promise<void>>();
@@ -147,7 +146,7 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
     const signal = controller.signal;
     let outcome: InboxTriageOutcome;
     try {
-      const job = buildTriageJob(db, chat, claimedAt, { quietSec, maxWaitSec, segmentMax });
+      const job = buildTriageJob(db, chat, claimedAt, { ...options, segmentMax });
       outcome = job.pendingEventIds.length ? await options.triage(job, signal) : { status: "applied" };
     } catch (error) {
       if (signal.aborted) {
@@ -158,7 +157,7 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
       outcome = { status: "failed", error: error instanceof Error ? error.message : String(error) };
     }
     const now = clock();
-    if (outcome.status === "applied") finishApplied(db, chat.id, now, quietSec, maxWaitSec);
+    if (outcome.status === "applied") finishApplied(db, chat.id, now, options);
     else if (outcome.status === "model_unavailable") {
       transitionInboxChat(db, chat.id, "triaging", {
         state: "waiting_model", due_at: addSeconds(now, MODEL_RECHECK_SEC), last_error: outcome.reason ?? "model unavailable"
@@ -194,6 +193,7 @@ export function buildTriageJob(
   db: RunnerDatabase, chat: InboxChatRecord, claimedAt: Date,
   options: { quietSec?: number; maxWaitSec?: number; segmentMax?: number } = {}
 ): InboxTriageJob {
+  const { quietSec, maxWaitSec } = effectiveQuietWindow(db, chat, options);
   const cutoff = maxInboxChatEventId(db, chat.id);
   const firstPending = firstPendingInboxEventId(db, chat.id);
   const window = firstPending > 0 ? listInboxChatMessages(db, chat.id, { afterId: firstPending - 1, uptoId: cutoff }) : [];
@@ -204,7 +204,7 @@ export function buildTriageJob(
   const firstId = kept[0]?.id ?? cutoff + 1;
   return {
     chat,
-    trigger: triageTrigger(chat, claimedAt, options.quietSec ?? DEFAULT_QUIET_SEC, options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC),
+    trigger: triageTrigger(chat, claimedAt, quietSec, maxWaitSec),
     claimedAt: claimedAt.toISOString(),
     cutoffEventId: cutoff,
     events: window.filter((event) => event.id >= firstId),
@@ -223,7 +223,7 @@ export function triageTrigger(chat: InboxChatRecord, now: Date, quietSec: number
 }
 
 /** 分拣完成：仍有 pending（分拣期间新到的消息）则回到 collecting 并重算 due_at，否则 idle。 */
-function finishApplied(db: RunnerDatabase, chatId: number, now: Date, quietSec: number, maxWaitSec: number): void {
+function finishApplied(db: RunnerDatabase, chatId: number, now: Date, options: Partial<QuietWindow>): void {
   db.transaction(() => {
     const chat = getInboxChat(db, chatId);
     if (!chat || chat.state !== "triaging") return;
@@ -231,6 +231,7 @@ function finishApplied(db: RunnerDatabase, chatId: number, now: Date, quietSec: 
       transitionInboxChat(db, chatId, "triaging", { state: "idle", manual_queued: false, due_at: "", pending_since: "", attempts: 0, last_error: "" }, now);
       return;
     }
+    const { quietSec, maxWaitSec } = effectiveQuietWindow(db, chat, options);
     const pendingSince = clampIso(earliestPendingOccurredAt(db, chatId), now);
     const lastEventAt = chat.last_event_at === "" ? pendingSince : chat.last_event_at;
     transitionInboxChat(db, chatId, "triaging", {

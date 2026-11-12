@@ -42,7 +42,7 @@ test("context_only mentions enter pending while ordinary group messages stay con
   expect(plain.inboxStatus).toBe("context");
   expect(mention.inboxStatus).toBe("pending");
   expect(getInboxChat(db, mention.inboxChatId)).toMatchObject({ state: "collecting",
-    pending_since: line("mention", true, "other", 1).occurred_at, due_at: "2026-11-01T09:52:01.000Z" });
+    pending_since: line("mention", true, "other", 1).occurred_at, due_at: "2026-11-01T09:51:31.000Z" });
 }));
 
 for (const firstMention of [false, true]) {
@@ -54,7 +54,7 @@ for (const firstMention of [false, true]) {
     expect(listInboxChatEvents(db, first.inboxChatId).map(e => e.inbox_status)).toEqual(["pending", "context"]);
     expect(normalized(db, first.eventId)).toMatchObject({ hints: { mentions_self: true }, sender: { key: "other" } });
     expect(getInboxChat(db, first.inboxChatId)).toMatchObject({ state: "collecting",
-      pending_since: line("same").occurred_at, due_at: "2026-11-01T09:52:30.000Z" });
+      pending_since: line("same").occurred_at, due_at: "2026-11-01T09:52:00.000Z" });
     const before = getInboxChat(db, first.inboxChatId);
     ingestInboxEvent(db, line("same", true, "other", 99), options);
     expect(getInboxChat(db, first.inboxChatId)).toEqual(before);

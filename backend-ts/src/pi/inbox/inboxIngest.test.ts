@@ -36,7 +36,7 @@ async function withDb(run: (db: RunnerDatabase) => void | Promise<void>): Promis
 }
 
 const options = (extra: Partial<InboxIngestOptions> = {}): InboxIngestOptions =>
-  ({ source: SOURCE, selfIds: [SELF], now: FAR_FUTURE, ...extra });
+  ({ source: SOURCE, selfIds: [SELF], now: FAR_FUTURE, quietSec: 120, maxWaitSec: 600, ...extra });
 
 test("two interleaved direct chats with self messages: chats, context and pending are counted correctly", async () => {
   await withDb((db) => {

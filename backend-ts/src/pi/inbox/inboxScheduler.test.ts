@@ -37,7 +37,7 @@ function line(id: string, sec: number, chat: string, sender: string, isSelf = fa
 }
 
 function ingest(db: RunnerDatabase, event: SourceEventLine, nowSec: number) {
-  const result = ingestInboxEvent(db, event, { source: SOURCE, selfIds: [SELF], now: new Date(BASE + nowSec * 1000) });
+  const result = ingestInboxEvent(db, event, { source: SOURCE, selfIds: [SELF], now: new Date(BASE + nowSec * 1000), quietSec: 120, maxWaitSec: 600 });
   if (result.status !== "stored") throw new Error(`expected stored, got ${result.status}`);
   return result;
 }
@@ -77,7 +77,7 @@ describe("TD-1 5.2 quiet window and max_wait under a virtual clock", () => {
     await withDb(async (db) => {
       const time = clock();
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const a = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       const reply = ingest(db, line("m2", 30, "chat-a", SELF, true), 30);
       const b = ingest(db, line("m3", 60, "chat-a", "u-alice"), 60);
@@ -105,7 +105,7 @@ describe("TD-1 5.2 quiet window and max_wait under a virtual clock", () => {
     await withDb(async (db) => {
       const time = clock();
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       for (let sec = 0; sec <= 600; sec += 60) {
         time.set(sec);
         ingest(db, line(`m${sec}`, sec, "chat-a", sec % 120 === 0 ? "u-alice" : SELF, sec % 120 !== 0), sec);
@@ -124,7 +124,7 @@ describe("TD-1 5.2 quiet window and max_wait under a virtual clock", () => {
       const time = clock();
       const gate = deferred<InboxTriageOutcome>();
       const { jobs, triage } = recorder(db, (job) => jobs.length === 1 ? gate.promise : { status: "applied" });
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const first = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
 
       time.set(120);
@@ -159,7 +159,7 @@ describe("TD-1 5.2 quiet window and max_wait under a virtual clock", () => {
     await withDb(async (db) => {
       const time = clock(200);
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const first = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       ingest(db, line("x1", 5, "chat-b", "u-bob"), 5);
       scheduler.tick();
@@ -178,7 +178,7 @@ describe("TD-1 5.3 claiming, concurrency and recovery", () => {
       const time = clock();
       const gates = [deferred<InboxTriageOutcome>(), deferred<InboxTriageOutcome>(), deferred<InboxTriageOutcome>()];
       const { jobs, triage } = recorder(db, () => gates[jobs.length - 1]!.promise);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       for (const chat of ["chat-a", "chat-b", "chat-c"]) ingest(db, line(`${chat}-1`, 0, chat, `u-${chat}`), 0);
       time.set(200);
       expect(scheduler.tick()).toBe(2);
@@ -202,8 +202,8 @@ describe("TD-1 5.3 claiming, concurrency and recovery", () => {
       const right = recorder(db);
       ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       time.set(200);
-      const a = createInboxScheduler(db, { triage: left.triage, now: time.now });
-      const b = createInboxScheduler(db, { triage: right.triage, now: time.now });
+      const a = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage: left.triage, now: time.now });
+      const b = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage: right.triage, now: time.now });
       expect(a.tick() + b.tick()).toBe(1);
       await Promise.all([a.idle(), b.idle()]);
       expect(left.jobs.length + right.jobs.length).toBe(1);
@@ -220,7 +220,7 @@ describe("TD-1 5.3 claiming, concurrency and recovery", () => {
         trigger: "quiet_window", prompt_version: "test"
       });
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       time.set(200);
       expect(scheduler.tick()).toBe(0);
       expect(scheduler.recover()).toBe(1);
@@ -239,7 +239,7 @@ describe("TD-1 5.3 claiming, concurrency and recovery", () => {
       const ids: number[] = [];
       for (let index = 0; index < 45; index++) ids.push(ingest(db, line(`m${index}`, index, "chat-a", "u-alice"), index).eventId);
       time.set(1000);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       scheduler.tick();
       await scheduler.idle();
       expect(jobs[0]!.pendingEventIds).toEqual(ids.slice(5));
@@ -252,7 +252,7 @@ describe("TD-1 5.3 claiming, concurrency and recovery", () => {
     await withDb(async (db) => {
       const time = clock();
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       time.set(10);
       expect(scheduler.tick()).toBe(0);
@@ -270,7 +270,7 @@ describe("TD-1 5.3 failures and model availability", () => {
     await withDb(async (db) => {
       const time = clock();
       const { jobs, triage } = recorder(db, () => { throw new Error("model output invalid"); });
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
 
       time.set(600);
@@ -313,7 +313,7 @@ describe("TD-1 5.3 failures and model availability", () => {
       const time = clock();
       let available = false;
       const { jobs, triage } = recorder(db);
-      const scheduler = createInboxScheduler(db, { triage, now: time.now, modelAvailable: () => available });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now, modelAvailable: () => available });
       const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       time.set(120);
       expect(scheduler.tick()).toBe(0);
@@ -336,7 +336,7 @@ describe("TD-1 5.3 failures and model availability", () => {
     await withDb(async (db) => {
       const time = clock();
       const { jobs, triage } = recorder(db, () => jobs.length === 1 ? { status: "model_unavailable", reason: "quota" } : { status: "applied" });
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       time.set(120);
       scheduler.tick();
@@ -356,7 +356,7 @@ describe("TD-1 5.3 failures and model availability", () => {
       const triage: InboxSchedulerOptions["triage"] = (_job, signal) => new Promise((_, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       });
-      const scheduler = createInboxScheduler(db, { triage, now: time.now });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
       const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
       time.set(120);
       expect(scheduler.tick()).toBe(1);
@@ -378,7 +378,7 @@ describe("自动开关与手动队列", () => {
       let available = false;
       const states: string[] = [];
       const { jobs, triage } = recorder(db);
-      const create = () => createInboxScheduler(db, {
+      const create = () => createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600,
         triage, now: time.now, autoEnabled: () => auto, modelAvailable: () => available,
         onChatChanged: id => states.push(getInboxChat(db, id)!.state)
       });
@@ -415,7 +415,7 @@ describe("自动开关与手动队列", () => {
       const time = clock();
       const id = ingest(db, line("m1", 0, "manual", "alice"), 0).inboxChatId;
       const { triage } = recorder(db, () => ({ status: "failed", error: "bad model output" }));
-      const scheduler = createInboxScheduler(db, { triage, now: time.now, autoEnabled: () => false, maxAttempts: 2 });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now, autoEnabled: () => false, maxAttempts: 2 });
       requestInboxTriageNow(db, id, time.now());
       expect(scheduler.tick()).toBe(1);
       await scheduler.idle();

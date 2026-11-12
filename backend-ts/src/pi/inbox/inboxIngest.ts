@@ -14,8 +14,8 @@ import type { SourceEventLine } from "./sourceEvent.ts";
 import { promoteDuplicateMention } from "./inboxDuplicateMention.ts";
 import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
-export const DEFAULT_QUIET_SEC = 120;
-export const DEFAULT_MAX_WAIT_SEC = 600;
+import { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC, effectiveQuietWindow } from "./quietWindow.ts";
+export { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC } from "./quietWindow.ts";
 
 export type InboxIngestOptions = {
   /** 插件实例 id，写入 external_events.source 与 inbox_chats.source */
@@ -65,8 +65,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     const { inboxChatId, promoted } = promoteDuplicateMention(db, existing.id, event, options);
     if (promoted) updateInboxChatActivity(db, inboxChatId, nextChatActivity(promoted.chat, {
       at: clampTime(promoted.occurredAt, now), isSelf: false, pending: true,
-      quietSec: options.quietSec ?? DEFAULT_QUIET_SEC,
-      maxWaitSec: options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC
+      ...effectiveQuietWindow(db, promoted.chat, options)
     }), now);
     return { status: "duplicate", eventId: existing.id, inboxChatId };
   }
@@ -131,8 +130,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     at: clampTime(event.occurred_at, now),
     isSelf: self.isSelf,
     pending: inboxStatus === "pending",
-    quietSec: options.quietSec ?? DEFAULT_QUIET_SEC,
-    maxWaitSec: options.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC
+    ...effectiveQuietWindow(db, chat, options)
   });
   updateInboxChatActivity(db, chat.id, patch, now);
   if (self.isSelf) supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now));
