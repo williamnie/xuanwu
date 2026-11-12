@@ -12,6 +12,9 @@
  * `+chat-messages` 的时间参数与返回字段尚待 P7 实测（TD-2 第 14 节）。
  */
 
+import { extractAttachments, type Attachment } from "./attachmentMap.ts";
+export { extractAttachments, type Attachment } from "./attachmentMap.ts";
+
 type Json = Record<string, unknown>;
 
 export type ChatType = "direct" | "group";
@@ -154,32 +157,6 @@ function messageText(content: string, event: Json): { text: string; quoted: bool
   return { text, quoted: hasQuote, forwarded: forwards.length };
 }
 
-/** 消息正文里的媒体占位 → 附件元数据（personal-agent-experience 10.4）。下载时 media.ts 按消息 id 让 dws 取。 */
-export type Attachment = { kind: "image" | "video" | "audio" | "file" | "other"; name: string; ref: string };
-
-const MEDIA_KINDS: Array<[RegExp, Attachment["kind"]]> = [
-  [/^图片/, "image"], [/^(视频|短视频)/, "video"], [/^语音/, "audio"], [/^文件/, "file"], [/^表情/, "other"]
-];
-const MEDIA_PLACEHOLDER = /\[([^\[\]\n]{1,16})\](?:\(([^)\s]*)\))?(?:[ \t]*([^\s\[\]]{1,120}\.[A-Za-z0-9]{1,8}))?/g;
-
-export function extractAttachments(content: string, messageId: string, conversationId: string): Attachment[] {
-  const attachments: Attachment[] = [];
-  // 引用里的图片属于被引用的那条消息，按这条消息的 id 取不到，不算。
-  const own = content.split(/\s*>\s*引用/)[0] ?? "";
-  for (const match of own.matchAll(MEDIA_PLACEHOLDER)) {
-    const label = match[1] ?? "";
-    const kind = MEDIA_KINDS.find(([pattern]) => pattern.test(label))?.[1];
-    if (!kind || kind === "other") continue;
-    const params = new URLSearchParams((match[2] ?? "").replace(/,/g, "&"));
-    const mediaId = params.get("mediaId") ?? "";
-    const name = params.get("fileName") ?? params.get("name") ?? match[3] ?? "";
-    const ref = JSON.stringify({ message_id: messageId, conversation_id: conversationId, ...(mediaId ? { media_id: mediaId } : {}), index: attachments.length });
-    attachments.push({ kind, name: name.slice(0, 200), ref });
-    if (attachments.length >= 10) break;
-  }
-  return attachments;
-}
-
 /** dws 在媒体消息正文后附的下载提示（"注意：如需下载使用dws chat message download-media命令下载"）对人和模型都没用。 */
 export function cleanDownloadHints(text: string): string {
   return text.replace(/\s*注意：如需下载使用\s*dws[^\n]*命令下载/g, "");
@@ -210,10 +187,10 @@ function mediaIdValue(value: string): string {
 
 /** 依次尝试的 dws 参数：先按消息取全部附件，有 mediaId 时再直接取那一个。 */
 export function mediaArgs(request: MediaRequest): string[][] {
-  const attempts = [["chat", "+messages-mget", `--msg-ids=${request.messageId}`, "--download-resources", `--output-dir=${request.outDir}`, "--format", "json"]];
+  const attempts = [["chat", "+messages-mget", `--msg-ids=${request.messageId}`, "--download-resources", "--output-dir=.", "--format", "json"]];
   if (request.mediaId !== "" && request.conversationId !== "") {
     attempts.push(["chat", "+messages-resource-download", "--type", "mediaId", `--resource-id=${request.mediaId}`,
-      `--message-id=${request.messageId}`, `--open-conversation-id=${request.conversationId}`, `--output=${request.outDir}/`]);
+      `--message-id=${request.messageId}`, `--open-conversation-id=${request.conversationId}`, "--output=./"]);
   }
   return attempts;
 }

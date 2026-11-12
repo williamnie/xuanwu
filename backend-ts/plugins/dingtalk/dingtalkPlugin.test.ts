@@ -192,3 +192,49 @@ describe("dingtalk send.ts", () => {
     expect(() => readFileSync(join(marks, "send-args"))).toThrow();
   }, 30_000);
 });
+
+
+describe("dingtalk media.ts", () => {
+  for (const mode of ["localPath", "fallback", "outside", "symlink", "resource"]) {
+    test(`media uses relative output and outDir cwd: ${mode}`, async () => {
+      const outDir = join(marks, "downloads");
+      writeFileSync(join(bin, "dws"), `#!/bin/sh
+[ "$PWD" = "${outDir}" ] || exit 21
+case "$2" in
+  +messages-mget)
+    case " $* " in *" --output-dir=. "*) ;; *) exit 22 ;; esac
+    ${mode === "resource" ? "exit 1" : ""}
+    ;;
+  +messages-resource-download)
+    case " $* " in *" --output=./ "*) ;; *) exit 23 ;; esac
+    ;;
+esac
+printf data > 'chosen file.txt'
+printf unrelated > stray.txt
+${mode === "symlink" ? "ln -s ../outside.txt link.txt" : ""}
+printf '%s' '${JSON.stringify(mode === "fallback" || mode === "resource" ? {} : {
+        resourceDownloads: { downloads: [{ localPath: mode === "outside" ? "../outside.txt" : mode === "symlink" ? "link.txt" : "chosen file.txt", sizeBytes: 4 }] },
+        messages: [{ resourceRefs: [{ name: "chosen file.txt" }] }]
+      })}'
+`);
+      writeFileSync(join(marks, "outside.txt"), "outside");
+      const proc = Bun.spawn([process.execPath, join(PLUGIN_DIR, "media.ts")], {
+        env: { ...process.env, PATH: `${bin}:${previousPath ?? ""}` },
+        cwd: PLUGIN_DIR, stdin: "pipe", stdout: "pipe", stderr: "pipe"
+      });
+      proc.stdin.write(JSON.stringify({ ref: { message_id: "msg-1", conversation_id: "cid-1", ...(mode === "resource" ? { media_id: "@abc" } : {}) }, out_dir: outDir }));
+      proc.stdin.end();
+      const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+      if (mode === "outside" || mode === "symlink") {
+        expect(code).toBe(1);
+        expect(stdout).toBe("");
+        expect(stderr).toBe("dws 没有下载到文件\n");
+      } else {
+        expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+        const files = stdout.trim().split("\n").map((line) => JSON.parse(line));
+        expect(files.map((file) => file.path).sort()).toEqual(mode === "localPath" ? ["chosen file.txt"] : ["chosen file.txt", "stray.txt"]);
+        expect(readFileSync(join(outDir, files[0].path), "utf8")).toBeTruthy();
+      }
+    });
+  }
+});

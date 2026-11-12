@@ -5,8 +5,8 @@
  * 先按消息 id 取（`dws chat +messages-mget --msg-ids <id> --download-resources --output-dir <dir>`）；取不到文件、
  * 而事件里带了 mediaId 时，再用 `+messages-resource-download` 直接取一次。退出码：0 至少取到一个文件；1 失败。
  */
-import { mkdirSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { dwsErrorSummary, mediaArgs, parseMediaRequest } from "./map.ts";
 
 const input = (await new Response(Bun.stdin.stream()).text()).trim();
@@ -21,10 +21,10 @@ mkdirSync(request.outDir, { recursive: true });
 
 let lastError = "";
 for (const args of mediaArgs(request)) {
-  const proc = Bun.spawn(["dws", ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["dws", ...args], { cwd: request.outDir, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) { lastError = dwsErrorSummary(stderr, stdout, code); continue; }
-  const files = listFiles(request.outDir);
+  const files = downloadedFiles(stdout, request.outDir) ?? listFiles(request.outDir);
   if (files.length === 0) { lastError = "dws 没有下载到文件"; continue; }
   for (const path of files) process.stdout.write(`${JSON.stringify({ type: "file", path: relative(request.outDir, path), name: path.split("/").at(-1) ?? "" })}\n`);
   process.exit(0);
@@ -43,4 +43,25 @@ function listFiles(dir: string): string[] {
   };
   walk(dir, 0);
   return found.sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
+}
+
+/** localPath 存在时只认返回的文件；拒绝越界（包括符号链接），不回退到其他文件。 */
+function downloadedFiles(stdout: string, outDir: string): string[] | null {
+  let output;
+  try { output = JSON.parse(stdout); } catch { return null; }
+  const downloads = output?.resourceDownloads?.downloads;
+  if (!Array.isArray(downloads) || !downloads.some((item) => item && typeof item === "object" && "localPath" in item)) return null;
+  const root = resolve(outDir);
+  const realRoot = realpathSync(root);
+  const inside = (path: string, base = root) => {
+    const rel = relative(base, path);
+    return rel !== ".." && !rel.startsWith("../") && !isAbsolute(rel);
+  };
+  return [...new Set(downloads.flatMap((item): string[] => {
+    if (typeof item?.localPath !== "string" || !item.localPath) return [];
+    const path = resolve(root, item.localPath);
+    try {
+      return inside(path) && inside(realpathSync(path), realRoot) && statSync(path).isFile() ? [path] : [];
+    } catch { return []; }
+  }))];
 }

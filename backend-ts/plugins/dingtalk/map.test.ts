@@ -269,10 +269,18 @@ describe("附件（personal-agent-experience 10.4）", () => {
     const ref = JSON.stringify({ message_id: "msg-1", conversation_id: "cid-1", media_id: "@lQLPabc", index: 0 });
     const request = parseMediaRequest(JSON.stringify({ ref, out_dir: "/data/attachments/7/0" }));
     const [first, second] = mediaArgs(request);
-    expect(first).toEqual(["chat", "+messages-mget", "--msg-ids=msg-1", "--download-resources", "--output-dir=/data/attachments/7/0", "--format", "json"]);
+    expect(first).toEqual(["chat", "+messages-mget", "--msg-ids=msg-1", "--download-resources", "--output-dir=.", "--format", "json"]);
     expect(second).toContain("--resource-id=@lQLPabc");
+    expect(second).toContain("--output=./");
     expect(mediaArgs({ ...request, mediaId: "" })).toHaveLength(1);
     expect(() => parseMediaRequest(JSON.stringify({ ref, out_dir: "relative" }))).toThrow("absolute");
     expect(() => parseMediaRequest(JSON.stringify({ ref: JSON.stringify({ message_id: "a b" }), out_dir: "/x" }))).toThrow();
   });
+});
+
+ test("file placeholder preserves spaces and records fileId without using it for download", () => {
+  const [file] = extractAttachments("[文件] 项目 排期 v2.xlsx fileId: resource-123", "msg-1", "cid-1");
+  expect(file?.name).toBe("项目 排期 v2.xlsx");
+  expect(JSON.parse(file!.ref)).toEqual({ message_id: "msg-1", conversation_id: "cid-1", file_id: "resource-123", index: 0 });
+  expect(mediaArgs(parseMediaRequest(JSON.stringify({ ref: file!.ref, out_dir: "/tmp/files" })))).toHaveLength(1);
 });
