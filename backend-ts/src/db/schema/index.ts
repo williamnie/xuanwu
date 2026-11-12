@@ -1,3 +1,4 @@
+import { clearInboxChatProjectBindingsMigration } from "./123_clear_inbox_chat_project_bindings.ts";
 import { piBrainEventsMigration } from "./122_pi_brain_events.ts";
 import { deliveryRangeIndexMigration } from "./121_delivery_range_index.ts";
 import { appHiddenDeliveriesMigration } from "./120_app_hidden_deliveries.ts";
@@ -248,4 +249,5 @@ export const migrations = [
   appHiddenDeliveriesMigration,
   deliveryRangeIndexMigration,
   piBrainEventsMigration,
+  clearInboxChatProjectBindingsMigration,
 ];

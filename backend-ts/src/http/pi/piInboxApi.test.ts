@@ -150,7 +150,7 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
     const direct = body.find((chat: { id: number }) => chat.id === fixture.chats["chat-a"]);
     expect(direct).toMatchObject({
       source: SOURCE, chat_type: "direct", label: "chat-a-label", state: "collecting", pending_count: 1,
-      tier: { effective: "triage", from: "system", override: "" }, project_binding: "none",
+      tier: { effective: "triage", from: "system", override: "" },
       last_message: { id: fixture.ids.a3, content: "在吗", is_self: false, sender_key: "u-alice" }
     });
     expect(JSON.stringify(direct)).not.toContain("reply_target");
@@ -186,37 +186,6 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
 
     expect((await call(fixture, "/api/pi/inbox/chats/9999")).status).toBe(404);
     expect((await call(fixture, "/api/pi/inbox/chats/abc")).status).toBe(400);
-  });
-
-  test("PATCH /chats/:id changes tier and binds / unbinds a project with audit and SSE", async () => {
-    const fixture = await setup();
-    const id = fixture.chats["group-x"]!;
-    const tier = await call(fixture, `/api/pi/inbox/chats/${id}`, { method: "PATCH", body: JSON.stringify({ tier: "triage" }) });
-    expect(tier.status).toBe(200);
-    expect(tier.body).toMatchObject({ changed: ["tier"], tier_applies_to_future_only: true, chat: { tier: { effective: "triage", from: "chat" } } });
-    expect(getInboxChat(fixture.db, id)!.tier_override).toBe("triage");
-
-    const bound = await call(fixture, `/api/pi/inbox/chats/${id}`, { method: "PATCH", body: JSON.stringify({ project_id: "demo-project" }) });
-    expect(bound.body).toMatchObject({ changed: ["project"], chat: { project_id: "demo-project", project_binding: "user_bound" } });
-    const unbound = await call(fixture, `/api/pi/inbox/chats/${id}`, { method: "PATCH", body: JSON.stringify({ project_id: null, tier: "" }) });
-    expect(unbound.body).toMatchObject({ changed: ["tier", "project"], chat: { project_id: "", project_binding: "none", tier: { override: "" } } });
-
-    const noop = await call(fixture, `/api/pi/inbox/chats/${id}`, { method: "PATCH", body: JSON.stringify({ tier: "" }) });
-    expect(noop.body.changed).toEqual([]);
-
-    expect(audits(fixture.db, "inbox.chat_tier_changed").map((event) => JSON.parse(event.payload_json)))
-      .toEqual([expect.objectContaining({ chat_id: id, before: "", after: "triage" }), expect.objectContaining({ before: "triage", after: "" })]);
-    expect(audits(fixture.db, "inbox.chat_project_bound")).toHaveLength(1);
-    expect(audits(fixture.db, "inbox.chat_project_unbound")[0]!.actor).toBe("operator");
-    const sse = fixture.events.filter((event) => event.type === "inbox.chat_updated").map((event) => JSON.parse(event.payload!));
-    expect(sse).toEqual([
-      { chat_id: id, reason: "tier" }, { chat_id: id, reason: "project" }, { chat_id: id, reason: "tier,project" }
-    ]);
-
-    for (const body of [{}, { tier: "loud" }, { project_id: "missing" }, { project_id: 7 }]) {
-      expect((await call(fixture, `/api/pi/inbox/chats/${id}`, { method: "PATCH", body: JSON.stringify(body) })).status).toBe(400);
-    }
-    expect((await call(fixture, "/api/pi/inbox/chats/9999", { method: "PATCH", body: JSON.stringify({ tier: "triage" }) })).status).toBe(404);
   });
 
   test("POST /chats/:id/triage schedules now, optionally reopening recent context messages", async () => {

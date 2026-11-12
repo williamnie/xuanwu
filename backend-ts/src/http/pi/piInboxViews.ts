@@ -9,7 +9,7 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatProjectBinding, setInboxChatTier,
+  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
   type InboxChatRecord, type InboxChatSummary
 } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -57,7 +57,6 @@ export function chatView(context: PiInboxApiContext, chat: InboxChatSummary): Js
     label: chat.label,
     tier: { effective: resolved.tier, from: resolved.from, override: chat.tier_override },
     project_id: chat.project_id,
-    project_binding: chat.project_binding,
     state: chat.state,
     manual_queued: Boolean(chat.manual_queued),
     pending_count: chat.pending_count,

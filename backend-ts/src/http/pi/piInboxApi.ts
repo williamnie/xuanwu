@@ -17,7 +17,7 @@ import { archiveInboxBacklogBefore, requestInboxTriageNow } from "../../db/repos
 import { zonedDayStart } from "../../pi/actions/inboxAutonomySettings.ts";
 import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
 import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatProjectBinding, setInboxChatTier,
+  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
   type InboxChatRecord, type InboxChatSummary
 } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -49,7 +49,7 @@ import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
 import { registerPiInboxBindingSuggestionRoutes } from "./piInboxBindingSuggestionApi.ts";
 import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
-import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, projectValue, recentValue, requireChat, requireChatById, dataDir, clock, objectBody, optionalObjectBody, pathID, positiveInt, cleanParam } from "./piInboxRequest.ts";
+import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, rejectProjectBinding, recentValue, requireChat, requireChatById, dataDir, clock, objectBody, optionalObjectBody, pathID, positiveInt, cleanParam } from "./piInboxRequest.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -134,10 +134,9 @@ async function patchChat(context: PiInboxApiContext, request: Request): Promise<
   const chat = requireChat(context, request);
   const body = await objectBody(request);
   const hasTier = Object.hasOwn(body, "tier");
-  const hasProject = Object.hasOwn(body, "project_id");
-  if (!hasTier && !hasProject) throw new HttpError(400, "需要 tier 或 project_id");
+  rejectProjectBinding(body);
+  if (!hasTier) throw new HttpError(400, "需要 tier");
   const tier = hasTier ? tierValue(body.tier) : undefined;
-  const projectId = hasProject ? projectValue(context.database, body.project_id) : undefined;
   const now = clock(context);
   const changes: string[] = [];
   context.database.transaction(() => {
@@ -147,14 +146,6 @@ async function patchChat(context: PiInboxApiContext, request: Request): Promise<
         chat_id: chat.id, source: chat.source, before: chat.tier_override, after: tier
       }, request);
       changes.push("tier");
-    }
-    if (projectId !== undefined && (projectId !== chat.project_id || (projectId !== "" && chat.project_binding !== "user_bound"))) {
-      setInboxChatProjectBinding(context.database, chat.id, projectId, now);
-      audit(context.database, actor, projectId === "" ? "inbox.chat_project_unbound" : "inbox.chat_project_bound", `inbox-chat:${chat.id}`, {
-        chat_id: chat.id, source: chat.source, before: { project_id: chat.project_id, binding: chat.project_binding },
-        after: { project_id: projectId, binding: projectId === "" ? "none" : "user_bound" }
-      }, request);
-      changes.push("project");
     }
   }).immediate();
   if (changes.length > 0) publishInboxChatUpdated(context.bus, chat.id, changes.join(","));

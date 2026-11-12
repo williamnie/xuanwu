@@ -27,7 +27,7 @@ import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMem
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, boundProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 
 /** 7.2 第 5 条：单段提案上限。 */
@@ -187,7 +187,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       let proposalId = "";
       let attentionId = 0;
-      const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? boundProject(input.context.project), now);
+      const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
       memoryIds.push(...writtenMemories);
       const base = basePayload(chat, input.runId, evidence);
       switch (decision.conclusion) {
@@ -208,8 +208,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             title: redactSensitiveText(decision.reminder!.text),
             summary: redactSensitiveText(decision.reminder!.text),
             due_at: decision.reminder!.due_at,
-            // 会话绑定了项目时归入该项目；未绑定时提醒归属本机控制面（ADR 2.6：提醒只触达用户，不需要项目）。
-            ...(boundProject(input.context.project) ? { project_id: boundProject(input.context.project) } : {})
+            // 只使用这件事解析出的项目；没有项目时提醒归属本机控制面。
+            ...(projectId?.project_id ? { project_id: projectId.project_id } : {})
           }, redactSensitiveText(decision.reminder!.text), now);
           break;
         case "triage_issue":

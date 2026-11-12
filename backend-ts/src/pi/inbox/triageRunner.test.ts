@@ -384,32 +384,6 @@ describe("TD-1 S5 triage runner and apply", () => {
     });
   });
 
-  test("a user-bound chat ignores the model's project; an unbound low-confidence pick needs confirmation", async () => {
-    await withDb(async (db) => {
-      const { ids, chatId } = seedSegment(db);
-      const job = buildTriageJob(db, getInboxChat(db, chatId)!, NOW);
-      const context = buildTriageContext(db, job, { now: NOW });
-      const output: TriageOutput = { summary: "", decisions: [
-        { event_refs: [e(ids.m1!), e(ids.m3!)], conclusion: "triage_issue", reason: "r", risk: "low", confidence: 0.9,
-          issue: { title: "白屏", body: "b", project_id: "proj-b", project_confidence: 0.6 } }
-      ] };
-      const insertRun = () => Number(db.sqlite.run(`insert into inbox_triage_runs (inbox_chat_id, first_event_id, last_event_id, trigger, prompt_version)
-        values (?, 0, 0, 'manual', 'test')`, [chatId]).lastInsertRowid);
-      const payloadOf = (project: typeof context.project) => {
-        const reset = "update external_events set inbox_status='pending', inbox_decision_id=0 where id in (?, ?)";
-        db.sqlite.run(reset, [ids.m1!, ids.m3!]);
-        const ctx = { ...context, project };
-        const result = applyTriageDecisions(db, { job, context: ctx, runId: insertRun(), bundleId: 0, plan: planTriageDecisions(output, ctx), now: NOW });
-        return { decision: result.decisions[0]!, payload: getActionProposal(db, result.decisions[0]!.proposal_id)!.actions[0]!.payload };
-      };
-      const bound = payloadOf({ mode: "bound", project_id: "proj-a" });
-      expect(bound.payload).toMatchObject({ project_id: "proj-a", project_confirmation_required: false });
-      expect(bound.decision.project_id).toBe("proj-a");
-      const lowConfidence = payloadOf({ mode: "choose", project_ids: ["proj-a", "proj-b"] });
-      expect(lowConfidence.payload).toMatchObject({ project_id: "proj-b", project_confirmation_required: true });
-    });
-  });
-
   test("model unavailable is reported to the scheduler without consuming attempts", async () => {
     await withDb(async (db) => {
       const { chatId } = seedSegment(db);

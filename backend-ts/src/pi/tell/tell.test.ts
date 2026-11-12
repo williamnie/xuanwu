@@ -7,6 +7,7 @@ import { getIssue } from "../../db/repositories/issues.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { ingestInboxEvent } from "../inbox/inboxIngest.ts";
 import { SELF } from "../../http/pi/piInboxAutonomy.testFixture.ts";
+import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getPiMemoryItem } from "../../db/repositories/pi.ts";
 import { createProject } from "../../db/repositories/projects.ts";
 import { runInboxProposalAutonomy } from "../../http/pi/piInboxAutonomyExecution.ts";
@@ -39,7 +40,7 @@ describe("告诉 Pi", () => {
     expect((await tellPi(f.db, { text: "她是做落地页的", chatId, actor: "owner", model: say({ action: "remember_person", text: "u-alice 负责落地页开发" }) })).receipt).toContain("我记下了");
   });
 
-  test("not this project: rebinds the chat and moves its not-yet-started engineering issue; undo restores both", async () => {
+  test("not this project: moves only its not-yet-started engineering issue without binding; undo restores the issue", async () => {
     const f = await setup();
     const repo = join(dirname(f.db.path), "other-repo");
     mkdirSync(repo, { recursive: true });
@@ -51,14 +52,40 @@ describe("告诉 Pi", () => {
     const issueId = Number(f.db.sqlite.query<{ id: number }, [string]>("select id from issues where source_turn_id=?").get(`inbox_chat:${chatId}`)?.id);
     expect(getIssue(f.db, issueId!)?.project_id).toBe("demo-project");
     const result = await tellPi(f.db, { text: "不是 demo，是 other", chatId, actor: "owner", model: say({ action: "bind_project", project_id: "other-project" }) });
-    expect(result.receipt).toBe("改好了：这个会话归到 Other，1 件还没开始的工程活也改过去了");
-    expect(getInboxChat(f.db, chatId)).toMatchObject({ project_id: "other-project", project_binding: "user_bound" });
+    expect(result.receipt).toBe("改好了：这个会话里 1 件还没开始的工程活已改到 Other");
+    expect(getInboxChat(f.db, chatId)).toMatchObject({ project_id: "", project_binding: "none" });
     expect(getIssue(f.db, issueId!)?.project_id).toBe("other-project");
     undoTell(f.db, result.undo_id, "owner");
     expect(getInboxChat(f.db, chatId)).toMatchObject({ project_id: "", project_binding: "none" });
     expect(getIssue(f.db, issueId!)?.project_id).toBe("demo-project");
     // 不存在的项目：只回答，不改
     expect((await tellPi(f.db, { text: "是 nope", chatId, actor: "owner", model: say({ action: "bind_project", project_id: "nope" }) })).action).toBe("none");
+  });
+
+  test("undoing a historical bind event never restores its old chat binding", async () => {
+    const f = await setup();
+    const chatId = f.chats["chat-a"]!;
+    const id = `tell:${crypto.randomUUID()}`;
+    createPiActionEvent(f.db, { action_id: id, actor: "owner", event_type: "tell.applied", payload_json: JSON.stringify({
+      change: { kind: "bind_project", chat_id: chatId, before: { project_id: "demo-project", binding: "user_bound" }, after: "other-project", issues: [] }
+    }) });
+    undoTell(f.db, id, "owner");
+    expect(getInboxChat(f.db, chatId)).toMatchObject({ project_id: "", project_binding: "none" });
+  });
+
+  test("moving projects leaves started engineering work alone", async () => {
+    const f = await setup();
+    createProject(f.db, { id: "other-project", name: "Other", cwd: dirname(f.db.path) });
+    const chatId = f.chats["chat-a"]!;
+    const proposal = f.inboxProposal({ type: "issue.create", event: "a2" });
+    await runInboxProposalAutonomy(f.context, proposal.id);
+    const issueId = Number(f.db.sqlite.query<{ id: number }, [string]>("select id from issues where source_turn_id=?").get(`inbox_chat:${chatId}`)?.id);
+    f.db.sqlite.run("update issues set status='running' where id=?", [issueId]);
+    const result = await tellPi(f.db, { text: "改到 other", chatId, actor: "owner", model: say({ action: "bind_project", project_id: "other-project" }) });
+    expect(getIssue(f.db, issueId)?.project_id).toBe("demo-project");
+    expect(getInboxChat(f.db, chatId)).toMatchObject({ project_id: "", project_binding: "none" });
+    undoTell(f.db, result.undo_id, "owner");
+    expect(getIssue(f.db, issueId)?.project_id).toBe("demo-project");
   });
 
   test("person rules and group chats: no counterpart means no person changes", async () => {

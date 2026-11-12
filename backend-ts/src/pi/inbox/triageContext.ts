@@ -84,7 +84,7 @@ export type TriageContext = {
   chat: { label: string; chat_type: string };
   time_zone: string;
   now_local: string;
-  project: { mode: "bound"; project_id: string } | { mode: "choose"; project_ids: string[] };
+  project: { mode: "choose"; project_ids: string[] };
   segment: TriageContextMessage[];
   /** 保留下来的上文，按时间先后 */
   prior: TriageContextMessage[];
@@ -124,7 +124,7 @@ export function buildTriageContext(
 
   const selfBlock = fitBlock(selfParts(options.self), budgets.self, "self", truncatedBlocks);
   const rulesBlock = fitBlock(rulesParts(options.rules), budgets.rules, "rules", truncatedBlocks);
-  const projectInfo = projectParts(db, chat);
+  const projectInfo = projectParts(db);
   const projectsBlock = fitBlock(projectInfo.parts, budgets.projects, "projects", truncatedBlocks);
   const decisions = listInboxDecisions(db, chat.id, DECISION_LIMIT * 3).filter((decision) => decision.status === "active");
   const decisionsBlock = fitBlock(decisionParts(db, decisions.slice(0, DECISION_LIMIT), timeZone), budgets.decisions, "decisions", truncatedBlocks);
@@ -134,7 +134,7 @@ export function buildTriageContext(
   const autonomyActions = autoReleasedInboxActions(db, chat);
   const autonomyBlock = autonomyText(autonomyActions);
 
-  let memoryItems = memoryFor(db, chat, segment, projectInfo.boundProjectId, budgets.memory);
+  let memoryItems = memoryFor(db, chat, segment, "", budgets.memory);
   const firstSegmentId = segmentEvents[0]?.id;
   let prior = firstSegmentId === undefined ? [] : listInboxChatMessages(db, chat.id, {
     beforeId: firstSegmentId, limit: PRIOR_MESSAGE_LIMIT, newestFirst: true
@@ -171,9 +171,7 @@ export function buildTriageContext(
     chat: { label: chat.label, chat_type: chat.chat_type },
     time_zone: timeZone,
     now_local: localDateTime(now.toISOString(), timeZone, true),
-    project: projectInfo.boundProjectId
-      ? { mode: "bound", project_id: projectInfo.boundProjectId }
-      : { mode: "choose", project_ids: projectInfo.projectIds },
+    project: { mode: "choose", project_ids: projectInfo.projectIds },
     segment,
     prior,
     triage_refs: segment.filter((item) => item.to_triage).map((item) => item.ref),

@@ -389,7 +389,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | --- | --- | --- |
 | `reply_draft` | `pi_action_proposals`，动作 `message.reply_draft`；用户在界面上点发送才生成 `message.reply_send` | 引擎：会话的 `reply_target_json` + 最后一条被覆盖的消息 |
 | `todo` | `attention_inbox_items(kind='todo')` | — |
-| `reminder` | 提案 `reminder.create`，等确认（TD-3 放开后可自动）；会话绑定项目时带 `project_id`，未绑定时提醒归属本机控制面；到期只触达用户（ADR 2.6 实现补充） | — |
+| `reminder` | 提案 `reminder.create`，等确认（TD-3 放开后可自动）；仅在这件事解析出项目时带 `project_id`，否则提醒归属本机控制面；到期只触达用户（ADR 2.6 实现补充） | — |
 | `triage_issue` | 提案 `issue.create`（triage 状态），附原消息与会话链接（`external_links` 的 issue ↔ event 关系），满足 ADR 2.7 的回复来源 | 项目见 7.4 |
 | `remember` | `memory.create` | — |
 | `ignore` | 无 | — |
@@ -582,7 +582,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 | --- | --- | --- |
 | GET | `/api/pi/inbox/chats` | 会话列表：档位、状态、最近消息、待处理数 |
 | GET | `/api/pi/inbox/chats/:id` | 会话详情：消息与每条的结论 |
-| PATCH | `/api/pi/inbox/chats/:id` | 改档位、绑定或解绑项目 |
+| PATCH | `/api/pi/inbox/chats/:id` | 改档位；传 `project_id` / `project_binding` 返回 400「会话不再绑定项目」 |
 | POST | `/api/pi/inbox/chats/:id/triage` | 立即分拣 |
 | GET | `/api/pi/inbox/people?source=` | 某来源下的人（显式档位在前；TD-5 插件详情"会话"Tab 用，2026-11-01 补） |
 | PATCH | `/api/pi/inbox/people/:id` | 改人的档位 |
@@ -603,7 +603,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - SSE：会话变化经 `/api/events` 推 `type = inbox.chat_updated`，`payload = {chat_id, reason}`；HTTP 写入（`tier` / `project` / `triage_requested`）和插件新消息入库（`message`，经 `PluginSupervisor.onInboxChatChanged`）都会推。调度器领取和完成时推 `triage_state`，设置变化推 `inbox.triage_settings_updated`。
 - `GET /chats`：`tier = {effective, from, override}`，生效档位按 3.2 解析（单聊的人档位取对方；插件默认档位由调用方经 `inboxDefaultTiers` 提供，未提供时跳过这一级）；可按 `source`、`state` 过滤，按最近活动倒序。不返回 `reply_target`。
 - `GET /chats/:id`：消息按 id 升序分页（`limit` 默认 100、上限 500，`before` 取更早的一页），每条带覆盖它的结论；另返回参与者（供改人的档位）、结论列表（含提案 / 待办 / 记忆链接）与最近 5 次 run。
-- `PATCH /chats/:id`：`tier`（`''` 或 `null` 清除）与 `project_id`（`null` / `''` 解绑为 `none`，其他须是已存在的项目，写 `user_bound`）。改成 `triage` 时响应带 `tier_applies_to_future_only = true`。
+- `PATCH /chats/:id`：`tier`（`''` 或 `null` 清除）；不再接受 `project_id` / `project_binding`（包括 `null` / `''`），传入返回 400「会话不再绑定项目」。改成 `triage` 时响应带 `tier_applies_to_future_only = true`。
 - `POST /chats/:id/triage`：复用 `requestInboxTriageNow`；可选 `recent`（≤ 40，即单段上限）实现 3.2 的"立即分拣最近 N 条"：会话最近 N 条里尚未被结论覆盖的他人 `context` 消息改回 `pending`。结果 `scheduled`（202）/ `nothing_pending`（200）；正在分拣返回 409。
 - `POST /decisions/:id/chitchat-rule`：发送方取结论覆盖消息里唯一的他人发送方；覆盖多个发送方时须传 `sender_key`。已有相同规则行时不追加（200，`appended = false`）。
 - 规则文件的数据目录：缺省取数据库所在目录（与 `triageModel.ts` 一致，默认即 `stateDir`）。

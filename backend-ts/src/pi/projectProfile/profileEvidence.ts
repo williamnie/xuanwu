@@ -2,7 +2,7 @@
  * TD-10 第 3 节第 1 步：名片证据的确定性收集（不调模型）。
  *
  * 来源：本机仓库（git remote、README、package.json、部署脚本 / CI 文件名、域名）、该项目的记忆、
- * 导入候选（project_hint 末段等于仓库目录名）、绑定到该项目的会话里出现的人。
+ * 导入候选（project_hint 末段等于仓库目录名）。
  * 每条证据有编号（E1、E2…），模型整理时按编号引用；repo_url 与域名在这里就能确定。
  */
 import { spawnSync } from "node:child_process";
@@ -77,8 +77,6 @@ export function collectProfileEvidence(db: RunnerDatabase, project: Project): Pr
 
   for (const memory of projectMemories(db, project)) add(memory);
   for (const candidate of importCandidates(db, project)) add(candidate);
-  const people = boundChatPeople(db, project.id);
-  if (people.length) add({ kind: "inbox", label: "绑定到本项目的会话里的人", ref: project.id, text: people.join("\n") });
   return { evidence, repo_url: repoUrl, domains, notes };
 }
 
@@ -174,13 +172,4 @@ function importCandidates(db: RunnerDatabase, project: Project): Omit<ProfileEvi
   const history = rows.filter((row) => row.section.startsWith("历史任务")).slice(0, IMPORT_HISTORY_LIMIT)
     .map((row) => `- ${row.section.replace(/^历史任务 · /, "")}`);
   return history.length ? [...core, { kind: "import", label: "Codex 在这个仓库做过的事（标题）", ref: dir, text: history.join("\n") }] : core;
-}
-
-function boundChatPeople(db: RunnerDatabase, projectId: string): string[] {
-  return db.sqlite.query<{ name: string }, [string]>(
-    `select distinct coalesce(nullif(p.display_name,''), e.actor) as name from inbox_chats c
-     join external_events e on e.inbox_chat_id=c.id and e.is_self=0
-     left join inbox_people p on p.source=e.source and p.person_key=e.sender_key
-     where c.project_id=? and c.project_binding='user_bound' limit 20`
-  ).all(projectId).map((row) => row.name).filter(Boolean);
 }

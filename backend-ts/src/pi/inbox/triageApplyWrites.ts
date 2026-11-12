@@ -119,11 +119,10 @@ export function proposal(
   return record.id;
 }
 
-/** 7.4：绑定的会话直接用绑定项目；未绑定时只接受项目列表里的项目，低置信或项目要求确认时标记需确认。 */
+/** 7.4：只接受这件事从项目列表里选出的项目，低置信或项目要求确认时标记需确认。 */
 export function resolveProject(
   decision: PlannedDecision, project: TriageContext["project"], requiring: Set<string>
 ): { project_id: string; confidence: number; confirmation_required: boolean } {
-  if (project.mode === "bound") return { project_id: project.project_id, confidence: 1, confirmation_required: false };
   const candidate = decision.issue?.project_id ?? "";
   const projectId = project.project_ids.includes(candidate) ? candidate : "";
   const confidence = projectId ? decision.issue?.project_confidence ?? 0 : 0;
@@ -132,10 +131,6 @@ export function resolveProject(
     confidence,
     confirmation_required: projectId === "" || confidence < PROJECT_CONFIDENCE_THRESHOLD || requiring.has(projectId)
   };
-}
-
-export function boundProject(project: TriageContext["project"]): string {
-  return project.mode === "bound" ? project.project_id : "";
 }
 
 /** 回复草稿把最后一条被覆盖的消息放在最前，执行侧据此定位回复的消息。 */

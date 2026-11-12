@@ -12,7 +12,7 @@ import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMem
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, boundProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
 import type { PlannedDecision, TriagePlan } from "./triageApply.ts";
 import { TRIAGE_DRAFT_MAX_CHARS, TRIAGE_MEMORY_LIMIT, isSensitiveText } from "./triageApply.ts";
 

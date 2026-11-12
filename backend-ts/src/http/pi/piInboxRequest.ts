@@ -9,7 +9,7 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatProjectBinding, setInboxChatTier,
+  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
   type InboxChatRecord, type InboxChatSummary
 } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -88,13 +88,10 @@ export function tierValue(value: unknown): InboxTierOverride {
   }
 }
 
-export function projectValue(db: RunnerDatabase, value: unknown): string {
-  if (value === null || value === "") return "";
-  if (typeof value !== "string") throw new HttpError(400, "project_id 必须是字符串或 null");
-  const id = value.trim();
-  if (id === "") return "";
-  if (!getProject(db, id)) throw new HttpError(400, `project "${id}" 不存在`);
-  return id;
+export function rejectProjectBinding(body: JsonObject): void {
+  if (Object.hasOwn(body, "project_id") || Object.hasOwn(body, "project_binding")) {
+    throw new HttpError(400, "会话不再绑定项目");
+  }
 }
 
 export function recentValue(value: unknown): number {

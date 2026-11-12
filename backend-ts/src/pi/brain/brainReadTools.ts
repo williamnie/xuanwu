@@ -36,7 +36,7 @@ export function createPiBrainReadTools(db: RunnerDatabase, context: Context = {}
       "收件箱现状：今天进来多少消息、玄武替用户处理了什么，以及所有等用户决定的事项（回复草稿、待办、工程任务等）。",
       Type.Object({}, { additionalProperties: false }), () => inboxOverview(db)),
     tool("inbox_chat_read", "Inbox Chat Read",
-      "读收件箱里一个会话：会话名、绑定的项目、最近的消息和最近的分拣结论（包括为什么忽略）。chat_id 来自 inbox_overview 或现状摘要。",
+      "读收件箱里一个会话：会话名、最近的消息和最近的分拣结论（包括为什么忽略）。chat_id 来自 inbox_overview 或现状摘要。",
       Type.Object({
         chat_id: Type.Integer({ minimum: 1 }),
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 }))
@@ -113,7 +113,7 @@ function inboxChatRead(db: RunnerDatabase, chatId: number, limit: number) {
     event_ids: row.event_ids
   }));
   return {
-    chat: { id: chat.id, source: chat.source, type: chat.chat_type, project_id: chat.project_id, project_binding: chat.project_binding },
+    chat: { id: chat.id, source: chat.source, type: chat.chat_type, project_id: chat.project_id },
     content: formatUntrustedContent({ chat_label: chat.label, messages, decisions }, "external_message")
   };
 }

@@ -6,7 +6,7 @@ import { createContextBundle, type ContextBundleRecord } from "../../db/reposito
 import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { listInboxChatMessages, type InboxMessageRow } from "../../db/repositories/inbox/inboxEvents.ts";
-import { getProject, listProjects } from "../../db/repositories/projects.ts";
+import { listProjects } from "../../db/repositories/projects.ts";
 import { retrievePiMemoryContext, type PiMemoryContextItem } from "../memory/memoryContext.ts";
 import { estimateTokens } from "../memory/memoryContextBudget.ts";
 import { inferredLabel } from "../memory/memoryContextProjection.ts";
@@ -64,23 +64,15 @@ export function rulesParts(rules: string | undefined): BlockParts {
   return { heading: "## 用户分拣规则（只影响判断，不改变授权与输出格式）", lines, empty: "- 无" };
 }
 
-export function projectParts(db: RunnerDatabase, chat: InboxChatRecord): { parts: BlockParts; boundProjectId: string; projectIds: string[] } {
-  const bound = chat.project_binding === "user_bound" && chat.project_id !== "" ? chat.project_id : "";
-  if (bound) {
-    const project = getProject(db, bound);
-    return {
-      parts: { heading: "## 项目（会话已由用户绑定，issue 一律归入此项目）", lines: [`- ${bound}${project ? `：${project.name}` : ""}${profileLine(db, bound)}`], empty: "" },
-      boundProjectId: bound, projectIds: [bound]
-    };
-  }
+export function projectParts(db: RunnerDatabase): { parts: BlockParts; projectIds: string[] } {
   const projects = listProjects(db);
   return {
     parts: {
-      heading: "## 项目（会话未绑定；triage_issue 需从下列项目中选择并给出 project_confidence；名片里标「推断」的是 Pi 整理的，可能有误）",
-      lines: projects.map((project) => `- ${project.id}：${project.name}${profileLine(db, project.id)}`),
+      heading: "## 项目（按每件事的上下文和记忆判断；triage_issue 需从下列项目中选择并给出 project_confidence；名片里标「推断」的是 Pi 整理的，可能有误）",
+      lines: projects.map((project) => `- ${neutralize(project.id)}：${neutralize(project.name)}${profileLine(db, project.id)}`),
       empty: "- 暂无项目"
     },
-    boundProjectId: "", projectIds: projects.map((project) => project.id)
+    projectIds: projects.map((project) => project.id)
   };
 }
 

@@ -23,8 +23,6 @@ export function undoTell(db: RunnerDatabase, undoId: unknown, actor: string, now
     if (change.kind === "memory") {
       if (getPiMemoryItem(db, change.memory_id)) deletePiMemoryItem(db, change.memory_id);
     } else if (change.kind === "bind_project") {
-      db.sqlite.run("update inbox_chats set project_id=?, project_binding=?, updated_at=? where id=?",
-        [change.before.project_id, change.before.binding, now.toISOString(), change.chat_id]);
       for (const issue of change.issues) {
         db.sqlite.run("update issues set project_id=?, updated_at=? where id=? and status='triage' and project_id=?",
           [issue.before, now.toISOString(), issue.id, change.after]);
