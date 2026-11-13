@@ -21,10 +21,10 @@ export type ContactSettings = {
   chat_id: string;
   /** 用户本人在该渠道里的 id（飞书 open_id / user_id，Telegram user id） */
   user_id: string;
-  /** 每日上限（按用户时区自然日） */
-  daily_limit: number;
-  /** 同一会话每天最多几次紧急 */
-  urgent_per_day: number;
+  /** 每日上限（按用户时区自然日）；null 表示不限 */
+  daily_limit: number | null;
+  /** 同一会话每天最多几次紧急；null 表示不限 */
+  urgent_per_day: number | null;
   /** 有新的待决事项时发汇总 */
   notify_pending: boolean;
   /** R7 主动回合：叫醒玄武看一眼的频率（真正发出去的话仍受上面的上限约束） */
@@ -51,7 +51,7 @@ export const DEFAULT_PROACTIVE_SETTINGS: ProactiveSettings = {
 };
 
 export const DEFAULT_CONTACT_SETTINGS: ContactSettings = {
-  channel: "", chat_id: "", user_id: "", daily_limit: 100, urgent_per_day: 3, notify_pending: true,
+  channel: "", chat_id: "", user_id: "", daily_limit: null, urgent_per_day: null, notify_pending: true,
   proactive: DEFAULT_PROACTIVE_SETTINGS
 };
 
@@ -142,8 +142,8 @@ function writeSettings(
   // 新目标不能继承旧身份；内部可信调用仍可显式写入已验证的身份。
   if (targetChanged) next.user_id = "";
   if ("user_id" in patch) next.user_id = cleanString(patch.user_id);
-  if ("daily_limit" in patch) next.daily_limit = requiredInteger(patch.daily_limit, 1, 1000, "daily_limit");
-  if ("urgent_per_day" in patch) next.urgent_per_day = requiredInteger(patch.urgent_per_day, 0, 50, "urgent_per_day");
+  if ("daily_limit" in patch) next.daily_limit = patch.daily_limit === null ? null : requiredInteger(patch.daily_limit, 1, 1000, "daily_limit");
+  if ("urgent_per_day" in patch) next.urgent_per_day = patch.urgent_per_day === null ? null : requiredInteger(patch.urgent_per_day, 0, 50, "urgent_per_day");
   if ("notify_pending" in patch) {
     if (typeof patch.notify_pending !== "boolean") throw new ContactSettingsError("notify_pending must be a boolean");
     next.notify_pending = patch.notify_pending;

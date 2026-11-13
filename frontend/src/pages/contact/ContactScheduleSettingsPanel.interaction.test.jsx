@@ -115,3 +115,24 @@ test('binding waits for an explicit inbound confirmation, refreshes via GET, and
   await click(button('发送测试'));
   expect(toast.getState().toasts.at(-1).content).toBe('测试消息已排队，等待送达');
 });
+
+test('unlimited limits disable numeric inputs and round trip through Save', async () => {
+  const { state } = fakeBackend({ contact: { channel: '', daily_limit: null, urgent_per_day: null } });
+  await mount();
+  const numbers = () => [...container.querySelectorAll('input[type="number"]')].slice(0, 2);
+  const toggles = () => ['每日上限不限', '紧急次数不限'].map(label => container.querySelector(`input[aria-label="${label}"]`));
+  expect(toggles().every(input => input?.checked)).toBe(true);
+  expect(numbers().every(input => input.disabled)).toBe(true);
+  for (const input of toggles()) await click(input);
+  expect(numbers().every(input => !input.disabled)).toBe(true);
+  await save();
+  expect(state.contact).toMatchObject({ daily_limit: 100, urgent_per_day: 3 });
+  for (const input of toggles()) await click(input);
+  await save();
+  expect(state.contact).toMatchObject({ daily_limit: null, urgent_per_day: null });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await mount();
+  expect(toggles().every(input => input.checked)).toBe(true);
+  expect(numbers().every(input => input.disabled)).toBe(true);
+});

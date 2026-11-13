@@ -16,7 +16,7 @@ export function resumeDeferredOwnerNotifications(db: RunnerDatabase, now = new D
     const settings = readContactSettings(db);
     const target = contactRoute(settings);
     if (!target) return 0;
-    if (ownerNotificationCount(db, now) >= settings.daily_limit) return 0;
+    if (settings.daily_limit !== null && ownerNotificationCount(db, now) >= settings.daily_limit) return 0;
     const schedule = readUserSchedule(db);
     const pending = db.sqlite.query<PiNotificationIntent, [string, string]>(`
       select * from pi_notification_intents where state='aggregated' and sent_outbox_id=0

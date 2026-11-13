@@ -31,12 +31,12 @@ export function ContactScheduleSettingsView({ state }) {
         <span className="ds-mono-label" id="contact-section-title">CONTACT</span>
         <ContactTargetSettings state={state} />
         <div className="contact-settings-grid">
-          <Field hint="普通主动通知，按你的时区计自然日" label="每日上限">
-            <input className="form-control" max={1000} min={1} onChange={event => update('dailyLimit', event.target.value)} type="number" value={form.dailyLimit} />
-          </Field>
-          <Field hint="同一会话每天，超出按非紧急" label="紧急次数">
-            <input className="form-control" max={50} min={0} onChange={event => update('urgentPerDay', event.target.value)} type="number" value={form.urgentPerDay} />
-          </Field>
+          <ContactLimit label="每日上限" hint="普通主动通知，按你的时区计自然日" min={1} max={1000}
+            unlimited={form.dailyUnlimited} value={form.dailyLimit}
+            onUnlimited={value => update('dailyUnlimited', value)} onValue={value => update('dailyLimit', value)} />
+          <ContactLimit label="紧急次数" hint="同一会话每天的紧急次数，超出后按普通消息处理" min={0} max={50}
+            unlimited={form.urgentUnlimited} value={form.urgentPerDay}
+            onUnlimited={value => update('urgentUnlimited', value)} onValue={value => update('urgentPerDay', value)} />
         </div>
         <p className="contact-settings-status">每日上限不包含聊天回复、操作回执、定时提醒、简报和关键告警。</p>
         <div className="contact-settings-row">
@@ -201,6 +201,21 @@ function BriefClock({ checked, label, onChecked, onTime, time }) {
         <span className="ds-mono-label">{label}</span>
       </label>
       <input aria-label={`${label}时间`} className="form-control" disabled={!checked} onChange={event => onTime(event.target.value)} type="time" value={time} />
+    </div>
+  );
+}
+
+function ContactLimit({ label, hint, min, max, unlimited, value, onUnlimited, onValue }) {
+  return (
+    <div className="contact-field">
+      <label className="contact-toggle">
+        <span className="ds-mono-label">{label}</span>
+        <input aria-label={`${label}不限`} checked={unlimited} onChange={event => onUnlimited(event.target.checked)} type="checkbox" />
+        <span>不限</span>
+      </label>
+      <input aria-label={label} className="form-control" disabled={unlimited} max={max} min={min}
+        onChange={event => onValue(event.target.value)} type="number" value={value} />
+      <small>{hint}</small>
     </div>
   );
 }

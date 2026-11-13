@@ -5,7 +5,7 @@ import { runAgentCommunicationGatewayOnce } from "../../notifications/agentCommu
 import { quietResumeAt } from "../../notifications/unifiedNotificationPipeline.presentation.ts";
 import { routeNotification } from "../../notifications/unifiedNotificationPipeline.ts";
 import { createBrief } from "../../pi/briefs/briefs.ts";
-import { CAP_NOTICE, flushHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
+import { flushHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
 import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { runPendingDigestOnce } from "../../pi/contact/pendingDigest.ts";
 import { writeUserSchedule } from "../../pi/contact/userSchedule.ts";
@@ -55,14 +55,14 @@ describe("verbatim delivery (3.5)", () => {
 });
 
 describe("daily limit (3.5)", () => {
-  test("the last allowed message says so, later ones wait for the brief, briefs still go out", async () => {
+  test("numeric limits keep message text intact, later ones wait for the brief, briefs still go out", async () => {
     const f = await setup();
     configure(f, { daily_limit: 3 });
     const statuses = [1, 2, 3, 4].map((n) =>
       sendContactMessage(f.db, { kind: "pi_user_notice", text: `第 ${n} 条`, idempotencyKey: `cap-${n}`, now: ON_DUTY }).status);
     expect(statuses).toEqual(["queued", "queued", "queued", "capped"]);
     const contents = outbox(f).map((row) => row.content);
-    expect(contents[2]).toBe(`第 3 条\n\n${CAP_NOTICE}`);
+    expect(contents[2]).toBe("第 3 条");
     expect(contents).toHaveLength(3);
     const capped = listPiNotificationIntents(f.db, { state: "aggregated" });
     expect(capped.map((intent) => [intent.kind, intent.error])).toEqual([["pi_user_notice", "daily_cap_reached"]]);

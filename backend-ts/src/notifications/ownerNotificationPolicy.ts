@@ -44,7 +44,7 @@ export function ownerNotificationHold(db: RunnerDatabase, input: {
   const pending = input.kind === "pending_digest" || input.kind === "pi_action_pending" || input.kind === "pi_needs_user";
   const holdOffDuty = pending ? schedule.off_duty.hold_pending_digest : schedule.off_duty.hold_notices;
   // 有简报时汇总告知；没有自动出口则在次日重新按额度及有效作息检查。
-  if (input.checkCap !== false && ownerNotificationCount(db, input.now) >= settings.daily_limit) {
+  if (input.checkCap !== false && settings.daily_limit !== null && ownerNotificationCount(db, input.now) >= settings.daily_limit) {
     return { reason: "daily_cap_reached", until: hasScheduledOwnerBrief(schedule) ? "" : nextOwnerDay(input.now, schedule.timezone) };
   }
   if (holdOffDuty && !isOnDuty(schedule, input.now)) {

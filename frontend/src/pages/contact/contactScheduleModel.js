@@ -16,6 +16,8 @@ export function formFromServer(settings = {}, schedule = {}) {
     channel: settings.channel || '',
     chatId: settings.chat_id || '',
     userId: settings.user_id || '',
+    dailyUnlimited: settings.daily_limit == null,
+    urgentUnlimited: settings.urgent_per_day == null,
     dailyLimit: String(settings.daily_limit ?? 100),
     urgentPerDay: String(settings.urgent_per_day ?? 3),
     notifyPending: settings.notify_pending !== false,
@@ -47,8 +49,8 @@ export function toggleWorkday(workdays, day) {
 /** 返回第一条校验错误（中文），没有错误返回 ''。 */
 export function validateForm(form) {
   if (form.channel && !form.chatId.trim()) return '请选择或填写主联系会话';
-  if (!integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
-  if (!integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
+  if (!form.dailyUnlimited && !integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
+  if (!form.urgentUnlimited && !integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
   if (!integerIn(form.proactiveWaitMinutes, 10, 1440)) return '等多久提醒要是 10 到 1440 的整数（分钟）';
   if (!integerIn(form.proactiveEventDailyLimit, 0, 100)) return '每天提醒次数要是 0 到 100 的整数';
   if (!integerIn(form.proactiveEventMinGap, 0, 720)) return '提醒间隔要是 0 到 720 的整数（分钟）';
@@ -68,8 +70,8 @@ export function contactPayload(form) {
   return {
     channel,
     chat_id: channel ? form.chatId.trim() : '',
-    daily_limit: Number(form.dailyLimit),
-    urgent_per_day: Number(form.urgentPerDay),
+    daily_limit: form.dailyUnlimited ? null : Number(form.dailyLimit),
+    urgent_per_day: form.urgentUnlimited ? null : Number(form.urgentPerDay),
     notify_pending: Boolean(form.notifyPending),
     proactive: {
       enabled: Boolean(form.proactiveEnabled),

@@ -1,3 +1,4 @@
+import { contactUnlimitedMigration } from "./125_contact_unlimited.ts";
 import { retireInboxProjectSuggestionsMigration } from "./124_retire_inbox_project_suggestions.ts";
 import { clearInboxChatProjectBindingsMigration } from "./123_clear_inbox_chat_project_bindings.ts";
 import { piBrainEventsMigration } from "./122_pi_brain_events.ts";
@@ -252,4 +253,5 @@ export const migrations = [
   piBrainEventsMigration,
   clearInboxChatProjectBindingsMigration,
   retireInboxProjectSuggestionsMigration,
+  contactUnlimitedMigration,
 ];

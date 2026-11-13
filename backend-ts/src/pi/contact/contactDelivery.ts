@@ -6,7 +6,7 @@
  *   通知 Agent 网关遇到 verbatim intent 也直接放行（agentCommunicationGateway.dispatch.ts）。
  * - 值守（下班）：待决汇总、非紧急的 Pi 找你攒着（intent 决策 aggregate，`flush_after_at` = 下一个上班开始时间）；
  *   紧急照发；简报本身就是出口，照发。
- * - 每日上限：联系我渠道每天（用户时区自然日）最多 `daily_limit` 条，第 `daily_limit` 条附一句"今天先不发了"，
+ * - 每日上限：联系我渠道每天（用户时区自然日）最多 `daily_limit` 条，null 表示不限，
  *   之后的攒到下一份简报；没有可运行简报时，次日重新检查预算和作息。简报不受上限约束。
  * - 下班转上班：仅真实送达快照内的成员算已告知；其余值守内容发补充汇总；没有简报出口的超限内容由次日恢复阶段处理。
  */
@@ -21,7 +21,7 @@ import {
 import { queueNotificationOutbox } from "../../notifications/notificationOutbox.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import { bypassOwnerPolicy, ownerNotificationCount, ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
+import { ownerNotificationCount, ownerNotificationHold } from "../../notifications/ownerNotificationPolicy.ts";
 import { notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { contactRoute, readContactSettings, type ContactSettings } from "./contactSettings.ts";
 import { findValidContactRef } from "./contactRefs.ts";
@@ -38,7 +38,6 @@ export type ContactKind = typeof CONTACT_KINDS[number];
 export const HELD_CONTACT_KINDS: readonly string[] = ["pi_user_notice", "pending_digest"];
 export const VERBATIM = "verbatim";
 export const DAILY_CAP_ERROR = "daily_cap_reached";
-export const CAP_NOTICE = "（今天先不发了，后续消息会按通知设置汇总或在次日额度恢复后继续投递。）";
 export const HELD_LIST_MAX = 10;
 
 export type ContactMessageInput = {
@@ -80,12 +79,9 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
     const route = contactRoute(settings);
     if (!route) return deliverToApp(db, input);
     const now = input.now ?? new Date();
-    let text = redactSensitiveText(cleanString(input.text));
+    const text = redactSensitiveText(cleanString(input.text));
     if (text === "") throw new Error("contact message text is required");
     const severity = input.urgent ? "urgent" : "info";
-    if (!bypassOwnerPolicy(input.kind, severity) && ownerNotificationCount(db, now) === settings.daily_limit - 1) {
-      text = `${text}\n\n${CAP_NOTICE}`;
-    }
     const hold = ownerNotificationHold(db, { kind: input.kind, severity, channel: route.channel, chatID: route.chatID, now });
     let intent = createPiNotificationIntent(db, {
       conversation_id: cleanString(input.conversationID),

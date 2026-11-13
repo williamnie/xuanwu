@@ -203,7 +203,7 @@ describe("HTTP (7)", () => {
     const f = await setup();
     const put = await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "telegram", chat_id: CHAT } });
     expect(put.status).toBe(200);
-    expect(put.body.settings).toMatchObject({ channel: "telegram", chat_id: CHAT, user_id: "", daily_limit: 100, urgent_per_day: 3 });
+    expect(put.body.settings).toMatchObject({ channel: "telegram", chat_id: CHAT, user_id: "", daily_limit: null, urgent_per_day: null });
     expect(put.body.commands_enabled).toBe(false);
     expect((await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "dingtalk" } })).status).toBe(400);
     expect((await f.call("/api/pi/contact/settings", { method: "PUT", json: { channel: "feishu", chat_id: "", user_id: "" } })).status).toBe(400);

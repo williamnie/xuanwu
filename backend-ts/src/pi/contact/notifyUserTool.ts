@@ -4,7 +4,7 @@
  * - 对话会话、分拣之外的 Pi 会话（如 supervisor）可用；**分拣不可用**：分拣会话不创建本工具，
  *   执行时也再校验一次来源（第 8 节第 5 条：第三方消息不能直接触发"找你"）。
  * - 不需要授权（找用户本身不是外部写操作），受每日上限约束；值守时非紧急的攒着、紧急的照发。
- * - `urgent` 由 Pi 判断，同一会话每天最多 `urgent_per_day`（默认 3）次紧急，超出降为非紧急。
+ * - `urgent` 由 Pi 判断，同一会话每天最多 `urgent_per_day`（默认不限）次紧急，超出降为非紧急。
  */
 import { Type, type Static } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -78,7 +78,7 @@ export function notifyUser(
   const conversationID = cleanString(context.conversationID);
   const requestedUrgent = input.urgent === true;
   const settings = readContactSettings(db);
-  const downgraded = requestedUrgent && urgentCountToday(db, conversationID, now) >= settings.urgent_per_day;
+  const downgraded = requestedUrgent && settings.urgent_per_day !== null && urgentCountToday(db, conversationID, now) >= settings.urgent_per_day;
   const urgent = requestedUrgent && !downgraded;
   const issueID = positiveInteger(input.related?.issue_id) || positiveInteger(context.issueID);
   const prefix = [urgent ? "紧急：" : "", issueID > 0 ? `（任务 #${issueID}）` : ""].join("");
