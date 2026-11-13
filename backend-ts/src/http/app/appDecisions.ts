@@ -21,7 +21,6 @@ import type { AppContext } from "./appApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { resolveInternalActionDecision, resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
 import { markAgentSessionSeen } from "../../app/externalAgentSessions.ts";
-import { ProjectBindingSuggestionError, respondProjectBindingSuggestion } from "../../pi/inbox/projectBindingSuggestion.ts";
 
 const inFlight = new WeakMap<object, Set<string>>();
 export async function decideAppCard(context: AppContext, id: string, body: AppCardDecisionRequest): Promise<void> {
@@ -48,7 +47,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     }
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
     if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
-    if (!["review", "approval", "binding"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    if (!["review", "approval"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
     const now = new Date().toISOString();
@@ -87,12 +86,6 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
           review_request_id: target.id, review_revision: target.revision, comment: body.instruction?.trim() ?? ""
         }, context);
       } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "验收失败"); }
-    } else if (target.kind === "binding") {
-      try { respondProjectBindingSuggestion(db, Number(target.id), body.decision === "approve", actor); }
-      catch (error) {
-        if (error instanceof ProjectBindingSuggestionError) throw new HttpError(error.status, error.message);
-        throw error;
-      }
     } else if (target.kind === "todo") {
       const router = createRouter(); registerPiInboxItemRoutes(router, context);
       const response = await router.handle(internal(`/api/pi/inbox/todos/${target.id}/${body.decision === "approve" ? "complete" : "dismiss"}`, {}));

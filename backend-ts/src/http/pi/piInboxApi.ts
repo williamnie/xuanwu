@@ -47,7 +47,6 @@ import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
-import { registerPiInboxBindingSuggestionRoutes } from "./piInboxBindingSuggestionApi.ts";
 import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
 import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, rejectProjectBinding, recentValue, requireChat, requireChatById, dataDir, clock, objectBody, optionalObjectBody, pathID, positiveInt, cleanParam } from "./piInboxRequest.ts";
 
@@ -81,8 +80,6 @@ export function registerPiInboxRoutes(router: Router, context: PiInboxApiContext
   router.post("/api/pi/inbox/decisions/:id/chitchat-rule", (request) => appendChitchatRule(context, request));
   // TD-5 第 7 节：处理记录 · 分拣调试（run 输入 / 输出 / 校验 / token 与标注）。
   registerPiInboxTriageDebugRoutes(router, { database: context.database, now: context.now });
-  // TD-1 7.4 第 3 条：会话绑定项目提示的回应。
-  registerPiInboxBindingSuggestionRoutes(router, context);
 }
 
 /** 会话变化推给前端；ingest / 调度器侧也可复用。 */

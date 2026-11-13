@@ -18,7 +18,7 @@ import { circlePeople } from "../circle/circleView.ts";
 import { actionLabel, listPendingDecisions } from "../contact/pendingDecisions.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { inboxDigest } from "../inbox/inboxDigest.ts";
-import { effectiveTier } from "../inbox/projectBindingSuggestion.ts";
+import { effectiveTier } from "../inbox/effectiveInboxTier.ts";
 import { listBrainEvents } from "./brainLedger.ts";
 
 import { PI_BRAIN_READ_TOOL_NAMES } from "./brainToolNames.ts";

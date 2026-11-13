@@ -1,24 +1,5 @@
-// 会话绑定项目提示的测试夹具。全部为构造数据，不含任何真实会话、联系人或私人导出。
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { listAttentionInboxItems } from "../../db/repositories/intakeRuns.ts";
-import { createProject } from "../../db/repositories/projects.ts";
-import { autonomyFixture, type AutonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
-import { INBOX_PROJECT_BINDING_SUGGESTION_INTENT } from "./projectBindingSuggestion.ts";
-
-export const OTHER_PROJECT = "other-project";
-
-export function bindingFixture(prefix = "xuanwu-binding-suggestion-") {
-  const setup = autonomyFixture(prefix);
-  return async () => {
-    const f = await setup();
-    const repo = join(dirname(f.db.path), "other-repo");
-    mkdirSync(repo, { recursive: true });
-    createProject(f.db, { id: OTHER_PROJECT, name: "Other", cwd: repo });
-    return f;
-  };
-}
+import type { AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 
 /** 按分拣落地的形状造一个 triage issue 提案：提案加一条指向它的结论。 */
 export function issueProposal(f: AutonomyFixture, projectId = "demo-project", chat = "chat-a") {
@@ -41,7 +22,3 @@ export async function approveAsUser(f: AutonomyFixture, id: string, body: Record
   return response.body;
 }
 
-export function bindingSuggestions(f: AutonomyFixture, status?: string) {
-  return listAttentionInboxItems(f.db, { limit: 100, ...(status ? { status } : {}) })
-    .filter((item) => item.primary_intent === INBOX_PROJECT_BINDING_SUGGESTION_INTENT);
-}

@@ -21,7 +21,6 @@ import { executeApprovedPiAction, resolvePiActionDecision } from "../pi/piAction
 import { approveAndExecuteActionProposal, type ExecutionSummary } from "../pi/piActionProposalExecution.ts";
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
-import { suggestProjectBindingAfterApproval } from "../../pi/inbox/projectBindingSuggestion.ts";
 import { closeDecisionReason, isNeutralClose, parseProposalClose, recordProposalClose, type ProposalClose } from "../../pi/inbox/proposalCloseReason.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
@@ -83,7 +82,6 @@ export async function resolveProposalDecision(
     });
     recordProposalAudit(context.database, result, "action_proposal.approved", actor, cleanString(body.reason));
     if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${result.id}`, decision: action, title: result.summary, channel: "web" });
-    suggestProjectBindingAfterApproval(context.database, result.id);
     for (const [index, execution] of result.executions.entries()) {
       const child = getPiAction(context.database, execution.pi_action_id);
       if (child) recordProposalAuditOnAction(

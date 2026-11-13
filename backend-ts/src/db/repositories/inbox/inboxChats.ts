@@ -137,16 +137,6 @@ export function setInboxChatTier(db: RunnerDatabase, id: number, tier: InboxTier
     [inboxTierOverride(tier), timestamp.toISOString(), id]);
 }
 
-/**
- * 用户绑定 / 解绑项目（TD-1 7.4）：给 project_id 即 `user_bound`，空串即解绑回 `none`。
- * 只有用户操作走这里；模型永远不能绑定会话。
- */
-export function setInboxChatProjectBinding(db: RunnerDatabase, id: number, projectId: string, timestamp = new Date()): void {
-  const clean = cleanString(projectId);
-  db.sqlite.run("update inbox_chats set project_id=?, project_binding=?, updated_at=? where id=?",
-    [clean, clean === "" ? "none" : "user_bound", timestamp.toISOString(), id]);
-}
-
 /** 会话列表行：会话本身加最近一条消息与待分拣数（TD-1 11.3）。 */
 export type InboxChatSummary = InboxChatRecord & {
   pending_count: number;

@@ -16,21 +16,19 @@ import { listActionProposals, type ActionProposalRecord } from "../../db/reposit
 import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import { isInboxProposal, isReleasableInboxAction, proposalChat } from "../../pi/actions/inboxAutonomy.ts";
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
-import { INBOX_PROJECT_BINDING_SUGGESTION_INTENT, isStaleProjectBindingSuggestion } from "../../pi/inbox/projectBindingSuggestion.ts";
-import { getAttentionInboxItem } from "../../db/repositories/intakeRuns.ts";
 import { cleanString } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
 import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
 
-export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "project_binding_suggestion" | "engineering";
+export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering";
 
 const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
   "message.reply_draft": "reply_draft",
   "reminder.create": "reminder",
   "issue.create": "triage_issue"
 };
-const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, INBOX_PROJECT_BINDING_SUGGESTION_INTENT]);
+const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT]);
 const QUOTE_LIMIT = 600;
 
 type JsonObject = Record<string, unknown>;
@@ -43,7 +41,7 @@ export function readInboxPersonalItems(db: RunnerDatabase, now = new Date()): In
   return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)].filter(item => {
     const proposalId = cleanString(item.inbox?.proposal_id);
     const id = proposalId ? proposalCardId(db, proposalId)
-      : item.inbox?.kind === "project_binding_suggestion" ? `binding:${item.inbox?.attention_item_id}` : `todo:${item.inbox?.attention_item_id}`;
+      : `todo:${item.inbox?.attention_item_id}`;
     return !cardSnoozed(db, id, now);
   });
 }
@@ -110,19 +108,14 @@ function quoteText(db: RunnerDatabase, chatId: number, proposal: ActionProposalR
 }
 
 function attentionItems(db: RunnerDatabase): InboxItem[] {
-  const rows = db.sqlite.query<AttentionRow, [string, string]>(
+  const rows = db.sqlite.query<AttentionRow, [string]>(
     `select id, title, summary, kind, primary_intent, evidence_refs_json, schema_item_json, status, created_at, updated_at, source
        from attention_inbox_items
-      where status='new' and (kind='todo' or primary_intent in (?, ?))
+      where status='new' and (kind='todo' or primary_intent = ?)
       order by created_at desc, id desc`
-  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, INBOX_PROJECT_BINDING_SUGGESTION_INTENT);
+  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT);
   return rows.flatMap((row): InboxItem[] => {
     const schema = parseObject(row.schema_item_json);
-    if (row.primary_intent === INBOX_PROJECT_BINDING_SUGGESTION_INTENT) {
-      // 会话已绑定、被排除或项目没了：旧建议不再出卡（与 GET /api/pi/inbox/project-binding-suggestions 一致）。
-      const record = getAttentionInboxItem(db, row.id);
-      return record && !isStaleProjectBindingSuggestion(db, record) ? [bindingSuggestionItem(db, row, schema)] : [];
-    }
     const suggestion = row.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT;
     const chatId = Number(schema.inbox_chat_id ?? 0);
     const chat = Number.isSafeInteger(chatId) && chatId > 0 ? getInboxChat(db, chatId) : null;
@@ -147,31 +140,6 @@ function attentionItems(db: RunnerDatabase): InboxItem[] {
       }
     }];
   });
-}
-
-/** T6.2：会话绑定项目的建议（任务 D），照放开提示的卡片输出。 */
-function bindingSuggestionItem(db: RunnerDatabase, row: AttentionRow, schema: JsonObject): InboxItem {
-  const chatId = Number(schema.inbox_chat_id ?? 0);
-  const chat = Number.isSafeInteger(chatId) && chatId > 0 ? getInboxChat(db, chatId) : null;
-  const projectId = cleanString(schema.project_id);
-  return {
-    key: `inbox:binding:${row.id}`,
-    source: "inbox" as const,
-    actionable: true,
-    occurred_at: row.created_at,
-    work_id: null,
-    attention_id: null,
-    project_id: projectId || null,
-    inbox: {
-      kind: "project_binding_suggestion",
-      attention_item_id: row.id,
-      title: row.title,
-      summary: row.summary,
-      project_id: projectId,
-      project_name: cleanString(schema.project_name),
-      chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
-    }
-  };
 }
 
 function parseObject(value: string): JsonObject {

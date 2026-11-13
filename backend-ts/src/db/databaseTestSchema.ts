@@ -61,7 +61,7 @@ export const MIGRATIONS = words(`
   109_inbox_own_line_and_system_accounts 110_inbox_person_directory 111_pi_brief_read
   112_app_devices 113_app_runs 114_app_push 115_external_agent_sessions 116_projection_payload_ref_index
   117_app_push_offline_grace 118_session_continuations 119_session_hook_replacements 120_app_hidden_deliveries
-  121_delivery_range_index 122_pi_brain_events 123_clear_inbox_chat_project_bindings
+  121_delivery_range_index 122_pi_brain_events 123_clear_inbox_chat_project_bindings 124_retire_inbox_project_suggestions
 `);
 
 export const COLUMNS: Record<string, string[]> = {

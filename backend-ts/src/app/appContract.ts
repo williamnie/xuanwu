@@ -30,7 +30,7 @@ export const APP_CARD_KINDS = ["decide", "running", "delivered"] as const;
  * `agent_session` 是桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）：`delivered` 或提问 `decide` 卡，导航「看会话」+ 已读「先不看」，
  * id 为 `agent_session:<agent>:<session_id>`，点开是只读会话页。
  */
-export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion", "agent_session", "project_binding_suggestion"] as const;
+export const APP_SUBJECT_TYPES = ["inbox_decision", "action_proposal", "handoff", "work", "run", "autonomy_suggestion", "agent_session", /* 已停用，不再产生；保留手机端兼容类型。 */ "project_binding_suggestion"] as const;
 /** 与 Action Gate 的决策一一对应（ADR 2.6）。 */
 export const APP_DECISIONS = ["approve", "request_changes", "reject", "snooze", "approve_always"] as const;
 export const APP_CARD_TONES = ["wait", "run", "problem", "done", "xuanwu"] as const;
