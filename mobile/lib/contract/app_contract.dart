@@ -22,7 +22,7 @@ enum Risk { low, high }
 
 enum ProgressStepState { done, active, pending, failed }
 
-enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession, projectBindingSuggestion }
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession }
 
 enum Speaker { xuanwu, user }
 
@@ -307,8 +307,8 @@ class AppCard {
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
   bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
 
-  /// 建议卡（放权建议、会话绑定项目）：「不用了」就是不采纳，不问 Inbox 分拣原因。
-  bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.projectBindingSuggestion;
+  /// 放权建议卡：「不用了」就是不采纳，不问 Inbox 分拣原因。
+  bool get isSuggestion => subject.type == SubjectType.autonomySuggestion;
 
   /// 拒绝时不收集分拣原因：agent 权限请求与建议卡。
   bool get rejectsWithoutReason => isAgentPermission || isSuggestion;

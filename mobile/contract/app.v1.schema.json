@@ -552,10 +552,6 @@
                       {
                         "const": "agent_session",
                         "type": "string"
-                      },
-                      {
-                        "const": "project_binding_suggestion",
-                        "type": "string"
                       }
                     ]
                   },
@@ -1435,10 +1431,6 @@
                           {
                             "const": "agent_session",
                             "type": "string"
-                          },
-                          {
-                            "const": "project_binding_suggestion",
-                            "type": "string"
                           }
                         ]
                       },
@@ -1915,10 +1907,6 @@
                 },
                 {
                   "const": "agent_session",
-                  "type": "string"
-                },
-                {
-                  "const": "project_binding_suggestion",
                   "type": "string"
                 }
               ]
@@ -2474,10 +2462,6 @@
                         },
                         {
                           "const": "agent_session",
-                          "type": "string"
-                        },
-                        {
-                          "const": "project_binding_suggestion",
                           "type": "string"
                         }
                       ]
@@ -3142,10 +3126,6 @@
                               },
                               {
                                 "const": "agent_session",
-                                "type": "string"
-                              },
-                              {
-                                "const": "project_binding_suggestion",
                                 "type": "string"
                               }
                             ]
@@ -3815,10 +3795,6 @@
                                 },
                                 {
                                   "const": "agent_session",
-                                  "type": "string"
-                                },
-                                {
-                                  "const": "project_binding_suggestion",
                                   "type": "string"
                                 }
                               ]

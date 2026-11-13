@@ -406,12 +406,24 @@ Hub 本机默认只允许服务用户 HOME 内的目录（含未登记项目）�
 `{"runner":{"sessionContinuationRoots":["/Users/example/Documents"]}}` 收窄。根目录、HOME 外及符号链接逃逸均拒绝，节点仍执行管理员配置的 allowed roots。
 Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查，10 分钟仍未空闲则返回明确失败原因。
 
-## 「我」里的设置与绑定建议卡（2026-11-11）
+## 「我」里的设置（2026-11-11）
 
 - `MeSettingsSection`（`lib/features/me/me_settings.dart`）：「玄武主动找你」五行分段胶囊（开关、等多久、每天最多、最小间隔、午间），
   当前值不在选项里（电脑上改过）时追加一个显示当前值的分段；「以后都允许的命令」列表，每行「收回」。
   状态在 `lib/state/settings_state.dart`（`AppSettingsApi` 可在测试替换），经 `HubClient` 调 `/api/app/settings*`；
   提交中禁用，失败保留原值并显示「没改成：原因」。演示模式不显示。复用主题选择的分段样式和 `XwCard`，无新令牌。
   golden `13-me-settings-{day,night}`；与设计稿 13 的差异：设计稿没有这两块，按 ADR 2026-11-11 修订新增。
-- 绑定建议卡 `subject_ref.type = project_binding_suggestion`，`AppCard.isSuggestion` / `rejectsWithoutReason`：
-  「不用了」直接提交 reject，不弹「我已处理 / 分错了 / 记成待办」。合同样例 `contract/fixtures/project_binding_card.json`、`app_settings.json`。
+
+会话绑定项目建议卡已从 App 合同移除（#1058）。旧 hub 发来的该卡片在分页和 SSE 中按未知类型跳过；
+兼容性负例放在 `test/fixtures/legacy_binding_card.json`，不再作为当前合同样例。放权建议卡的行为不变。
+
+#1058 验证记录（`issue-1058-attempt-2`）：
+
+- `flutter test test/retired_binding_card_test.dart`：改实现前 3 失败，改后 3 通过；覆盖导出合同、分页跳过和 SSE 跳过后继续收消息。
+- `bun run scripts/export-app-contract.ts --check` 通过；`bun test src/app src/http/app`：146 通过、0 失败。
+- `flutter analyze` 无问题；`flutter test`：248 通过、1 跳过、2 失败。
+  失败为 `25-thread-swiping-{day,night}.png`：日间 390px、夜间 386px 差异。
+  临时使用 HEAD 的未修改 Dart 合同实现复测这两项，仍出现相同差异；已恢复本次实现，未更新无关 golden。
+- `bunx tsc --noEmit -p .` 有 180 项既有错误，本次修改的两个 TypeScript 文件无诊断。
+  `bun test src/sourceSize.test.ts` 因 14 个未修改文件超限失败；本次两个 TypeScript 文件为 299 / 56 行。
+- 零匹配检查仅命中已批准保留的历史迁移及对应测试中的旧 intent；其他生产代码无匹配。
