@@ -104,7 +104,7 @@ export function decideInboxAutonomy(action: InboxAutonomyAction, context: InboxA
     return stop("ask", "off_duty");
   }
   // 5. 今日自动上限
-  if (context.auto_runs_today >= context.settings.daily_cap) return stop("ask", "daily_cap_reached");
+  if (context.settings.daily_cap !== null && context.auto_runs_today >= context.settings.daily_cap) return stop("ask", "daily_cap_reached");
   // 6. 任一级 deny
   const deny = ordered.find((rule) => rule.mode === "deny");
   if (deny) return stop("deny", "rule_deny", deny.id);

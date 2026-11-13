@@ -62,3 +62,18 @@ test('model: sorting, labels, settings payload and merge', () => {
   expect(settingsDirty({ enabled: true, daily_cap: '30' }, null)).toBe(false);
   expect(replaceRule(RULES, { id: 1, mode: 'deny' }).find(rule => rule.id === 1).mode).toBe('deny');
 });
+
+test('unlimited is the default, round trips null and remains distinct from zero', () => {
+  expect(settingsDraft(null).daily_cap).toBe('unlimited');
+  expect(settingsDraft({ daily_cap: null }).daily_cap).toBe('unlimited');
+  expect(settingsPayload({ enabled: true, daily_cap: 'unlimited' })).toEqual({ payload: { enabled: true, daily_cap: null } });
+  expect(settingsPayload({ enabled: true, daily_cap: '0' }).payload.daily_cap).toBe(0);
+  expect(settingsDirty(settingsDraft({ daily_cap: null }), { daily_cap: null })).toBe(false);
+  expect(settingsDirty({ enabled: true, daily_cap: '0' }, { daily_cap: null })).toBe(true);
+});
+
+test('settings bar offers unlimited with a disabled numeric input', () => {
+  const html = renderToStaticMarkup(<AutonomySettingsBar {...barProps} draft={{ enabled: true, daily_cap: 'unlimited' }} />);
+  expect(html).toContain('不限');
+  expect(html).toMatch(/aria-label="每日自动上限"[^>]*disabled=""/);
+});

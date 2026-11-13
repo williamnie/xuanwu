@@ -1,3 +1,4 @@
+import { inboxAutonomyUnlimitedMigration } from "./126_inbox_autonomy_unlimited.ts";
 import { contactUnlimitedMigration } from "./125_contact_unlimited.ts";
 import { retireInboxProjectSuggestionsMigration } from "./124_retire_inbox_project_suggestions.ts";
 import { clearInboxChatProjectBindingsMigration } from "./123_clear_inbox_chat_project_bindings.ts";
@@ -254,4 +255,5 @@ export const migrations = [
   clearInboxChatProjectBindingsMigration,
   retireInboxProjectSuggestionsMigration,
   contactUnlimitedMigration,
+  inboxAutonomyUnlimitedMigration,
 ];

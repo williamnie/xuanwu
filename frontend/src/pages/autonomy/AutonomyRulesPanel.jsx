@@ -99,9 +99,13 @@ export function AutonomySettingsBar({
           <input checked={Boolean(draft.enabled)} disabled={!ready || Boolean(busy)} onChange={event => onChange({ enabled: event.target.checked })} type="checkbox" />
           <span>允许按规则自动执行</span>
         </label>
+        <label className="autonomy-rules-switch">
+          <input checked={draft.daily_cap === 'unlimited'} disabled={!ready || Boolean(busy)} onChange={event => onChange({ daily_cap: event.target.checked ? 'unlimited' : '0' })} type="checkbox" />
+          <span>不限</span>
+        </label>
         <label className="autonomy-rules-cap">
           <span className="ds-mono-label">DAILY CAP</span>
-          <input aria-label="每日自动上限" className="form-control" disabled={!ready || Boolean(busy)} inputMode="numeric" max={1000} min={0} onChange={event => onChange({ daily_cap: event.target.value })} type="number" value={draft.daily_cap} />
+          <input aria-label="每日自动上限" className="form-control" disabled={!ready || Boolean(busy) || draft.daily_cap === 'unlimited'} inputMode="numeric" max={1000} min={0} onChange={event => onChange({ daily_cap: event.target.value })} type="number" value={draft.daily_cap === 'unlimited' ? '' : draft.daily_cap} />
         </label>
         <button className="btn btn-secondary" disabled={!ready || !dirty || Boolean(busy)} onClick={onSave} type="button">
           <Save size={14} />{busy === 'settings' ? '保存中…' : '保存'}

@@ -36,12 +36,13 @@ export function lastRunText(rule) {
 
 /** 设置表单草稿（总开关、每日上限）。 */
 export function settingsDraft(settings) {
-  return { enabled: settings?.enabled !== false, daily_cap: String(settings?.daily_cap ?? 30) };
+  return { enabled: settings?.enabled !== false, daily_cap: String(settings?.daily_cap ?? 'unlimited') };
 }
 
 /** 校验并生成 PUT 载荷；只发本页管理的两个字段，其他设置（提示阈值、时区）保持不变。 */
 export function settingsPayload(draft) {
   const raw = String(draft?.daily_cap ?? '').trim();
+  if (raw === 'unlimited') return { payload: { enabled: Boolean(draft.enabled), daily_cap: null } };
   const cap = Number(raw);
   if (raw === '' || !Number.isInteger(cap) || cap < 0 || cap > 1000) return { error: '每日上限须是 0–1000 的整数' };
   return { payload: { enabled: Boolean(draft.enabled), daily_cap: cap } };

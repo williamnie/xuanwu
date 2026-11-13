@@ -10,8 +10,8 @@ export const INBOX_AUTONOMY_SETTINGS_KEY = "inbox.autonomy.settings";
 export type InboxAutonomySettings = {
   /** 总开关 `inbox.autonomy.enabled`，默认开 */
   enabled: boolean;
-  /** 每日自动执行上限，按 time_zone 的自然日，默认 30 */
-  daily_cap: number;
+  /** 每日自动执行上限，按 time_zone 的自然日，默认不限（null） */
+  daily_cap: number | null;
   /** 连续批准达到该值时提示一次"以后同类自动？"，默认 5 */
   suggest_streak: number;
   /** 计日时区：只读，等于用户时区（设置 · 通用），这里不再单独保存 */
@@ -21,7 +21,7 @@ export type InboxAutonomySettings = {
 };
 
 export const DEFAULT_INBOX_AUTONOMY_SETTINGS: InboxAutonomySettings = {
-  enabled: true, daily_cap: 30, suggest_streak: 5, get time_zone() { return systemTimeZone(); }, default_auto_triage_issue: true
+  enabled: true, daily_cap: null, suggest_streak: 5, get time_zone() { return systemTimeZone(); }, default_auto_triage_issue: true
 };
 
 /** 同一规则放开提示的冷却期（第 6 节：7 天内不重复提示）。 */
@@ -51,7 +51,7 @@ export function writeInboxAutonomySettings(
     if (typeof patch.enabled !== "boolean") throw new InboxAutonomySettingsError("enabled must be a boolean");
     next.enabled = patch.enabled;
   }
-  if ("daily_cap" in patch) next.daily_cap = integerIn(patch.daily_cap, 0, 1000, "daily_cap");
+  if ("daily_cap" in patch) next.daily_cap = patch.daily_cap === null ? null : integerIn(patch.daily_cap, 0, 1000, "daily_cap");
   if ("suggest_streak" in patch) next.suggest_streak = integerIn(patch.suggest_streak, 1, 1000, "suggest_streak");
   if ("default_auto_triage_issue" in patch) {
     if (typeof patch.default_auto_triage_issue !== "boolean") throw new InboxAutonomySettingsError("default_auto_triage_issue must be a boolean");
