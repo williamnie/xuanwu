@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, Check, CheckCheck, Link2, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCheck, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
@@ -10,7 +10,7 @@ import './InboxItemCard.css';
 
 const ACTION_ICONS = {
   create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
-  approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X, bind: Link2,
+  approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
@@ -169,10 +169,7 @@ function submit(inbox, action, { text, rejectCode, rejectNote }) {
     case 'complete': return inboxItemsApi.completeTodo(inbox.attention_item_id);
     case 'dismiss': return inboxItemsApi.dismissTodo(inbox.attention_item_id);
     case 'accept': return inboxItemsApi.respondSuggestion(inbox.rule_id, true);
-    case 'decline': return inbox.kind === 'project_binding_suggestion'
-      ? inboxItemsApi.respondBindingSuggestion(inbox.attention_item_id, false)
-      : inboxItemsApi.respondSuggestion(inbox.rule_id, false);
-    case 'bind': return inboxItemsApi.respondBindingSuggestion(inbox.attention_item_id, true);
+    case 'decline': return inboxItemsApi.respondSuggestion(inbox.rule_id, false);
     default: return Promise.reject(new Error(`unknown inbox action ${action}`));
   }
 }

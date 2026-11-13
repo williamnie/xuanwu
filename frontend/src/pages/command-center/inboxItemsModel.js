@@ -28,7 +28,6 @@ const KIND_VIEWS = {
   reminder: { label: 'REMINDER', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', tone: 'warning' },
   autonomy_suggestion: { label: 'AUTONOMY', tone: 'idle' },
-  project_binding_suggestion: { label: 'PROJECT BINDING', tone: 'idle' },
 };
 
 /** 每种卡片的操作。全部为 secondary（spec 5.8.1 的 2026-10-15 补充）；锁定为问的动作不给"以后同类自动"。 */
@@ -58,8 +57,6 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
         : [{ id: 'edit_issue', label: '选项目并创建' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
     case 'autonomy_suggestion':
       return [{ id: 'accept', label: '以后自动' }, { id: 'decline', label: '不用了' }];
-    case 'project_binding_suggestion':
-      return [{ id: 'bind', label: '绑定' }, { id: 'decline', label: '不用了' }];
     default:
       return [];
   }
@@ -129,11 +126,6 @@ function inboxDetail(inbox) {
       ].filter(Boolean).join(' · ');
     case 'autonomy_suggestion':
       return inbox.summary || '';
-    // 后端摘要以标题开头，详情里不重复标题。
-    case 'project_binding_suggestion': {
-      const summary = inbox.summary || '';
-      return inbox.title && summary.startsWith(inbox.title) ? summary.slice(inbox.title.length).trim() : summary;
-    }
     default:
       return inbox?.reason || '';
   }
@@ -169,7 +161,6 @@ export function inboxActionSuccess(kind, action) {
     handled: '好的，记为你已处理',
     reject: '已驳回，原因已记下',
     accept: '以后同类自动执行',
-    bind: '已绑定，以后这个会话的工程活归这个项目',
-    decline: kind === 'project_binding_suggestion' ? '好的，不绑定' : '好的，继续问你',
+    decline: '好的，继续问你',
   })[action] || '已处理';
 }

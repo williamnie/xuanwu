@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import InboxItemCard from './InboxItemCard.jsx';
+import { inboxItemsApi } from '../../api/inboxItems.js';
 import { taskRequestCards } from './taskRequestsModel.js';
 
 // TD-5 第 3 节：待我处理里的 Inbox 事项卡。全部为构造数据。
@@ -11,10 +12,6 @@ const CARDS = {
   reminder: { kind: 'reminder', proposal_id: 'p-2', title: '明早九点交周报', due_at: '2026-11-02T01:00:00.000Z', chat: CHAT, releasable: true },
   triage_issue: { kind: 'triage_issue', proposal_id: 'p-3', title: '导出按钮没反应', project_id: 'demo', chat: CHAT, releasable: true },
   autonomy_suggestion: { kind: 'autonomy_suggestion', attention_item_id: 12, rule_id: 7, title: '以后同类自动？演示会话', summary: '你已经连续批准了 5 次。', chat: CHAT },
-  project_binding_suggestion: {
-    kind: 'project_binding_suggestion', attention_item_id: 13, title: '把「演示会话」绑定到项目 Demo？',
-    summary: '把「演示会话」绑定到项目 Demo？以后这个会话的工程活都归这个项目。你已经 3 次把这个会话的 issue 批准建在 Demo。', project_id: 'demo', project_name: 'Demo', chat: CHAT,
-  },
 };
 
 const render = inbox => renderToStaticMarkup(<InboxItemCard inbox={inbox} />);
@@ -74,12 +71,11 @@ test('todo shows title and due date with complete / ignore; suggestion shows acc
   expect(suggestion).toContain('data-tone="idle"');
 });
 
-test('project binding suggestion shows its summary with bind / decline', () => {
-  const html = render(CARDS.project_binding_suggestion);
-  for (const text of ['PROJECT BINDING · demo-im · 演示会话', '把「演示会话」绑定到项目 Demo？', '你已经 3 次', '绑定', '不用了']) expect(html).toContain(text);
-  expect(html).toContain('data-action="bind"');
-  expect(html.split('把「演示会话」绑定到项目 Demo？').length - 1).toBe(1);
-  expect(html).toContain('data-tone="idle"');
+test('inbox API exposes only supported card operations', () => {
+  expect(Object.keys(inboxItemsApi).sort()).toEqual([
+    'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo',
+    'markHandled', 'reject', 'respondSuggestion', 'sendReply', 'undoClosed',
+  ]);
 });
 
 test('the inbox source maps to inbox cards without regrouping', () => {

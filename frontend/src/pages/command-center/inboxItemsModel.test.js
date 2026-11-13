@@ -15,7 +15,6 @@ test('actions per card kind; no approve-always on cards', () => {
   expect(ids({ kind: 'triage_issue', project_id: '' })).toEqual(['edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'triage_issue', project_id: 'demo', project_confirmation_required: true })).toEqual(['edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'autonomy_suggestion' })).toEqual(['accept', 'decline']);
-  expect(ids({ kind: 'project_binding_suggestion' })).toEqual(['bind', 'decline']);
   expect(ids({ kind: 'unknown' })).toEqual([]);
   expect(inboxCardActions({ kind: 'triage_issue' }).find(action => action.id === 'edit_issue').label).toBe('选项目并创建');
   expect(inboxCardActions({ kind: 'reminder' }).find(action => action.id === 'reject').danger).toBe(true);
@@ -75,4 +74,10 @@ test('issue and cron drafts carry the original todo, deadline and source even wi
   const draft = inboxTodoDraft({ title: '交周报', summary: '列出发布结果', attention_item_id: 5, due_at: '2026-11-03', chat: { label: '产品群', source: 'ding' } });
   expect(draft).toMatchObject({ id: 'todo-5', title: '交周报' });
   for (const text of ['交周报', '列出发布结果', '原待办到期', '待办 #5', 'ding', '产品群']) expect(draft.goal).toContain(text);
+});
+
+test('only autonomy suggestions retain accept / decline success messages', () => {
+  expect(inboxActionSuccess('autonomy_suggestion', 'accept')).toBe('以后同类自动执行');
+  expect(inboxActionSuccess('autonomy_suggestion', 'decline')).toBe('好的，继续问你');
+  expect(inboxActionSuccess('unknown', 'bind')).toBe('已处理');
 });
