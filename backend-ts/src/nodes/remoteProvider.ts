@@ -142,6 +142,18 @@ function nodePathInput<T>(input: T): T {
   return typeof cwd === "string" && cwd !== "" ? { ...input, cwd: projectLocation(cwd).path } : input;
 }
 
+/**
+ * 台账只服务于中心或节点重启后的接回，写库失败（如 "database is locked"）不能影响运行本身：
+ * 否则运行会被摘掉事件监听且永不收口，节点回传的事件被确认后丢弃，队列随之卡死（Issue #1060）。
+ */
+function recordLedger(step: "finished" | "started", write: () => void): void {
+  try {
+    write();
+  } catch (error) {
+    console.warn(JSON.stringify({ event: "nodes.remote_run_ledger_failed", step, error: error instanceof Error ? error.message : String(error) }));
+  }
+}
+
 function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, session?: SessionRef): Promise<ProviderRunResult> {
   const { hub, nodeId, provider } = options;
   const runRef = `rr_${randomUUID()}`;
@@ -165,7 +177,7 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
       if (!subscribed) return;
       subscribed = false;
       stopListening();
-      options.ledger?.finished(runRef);
+      recordLedger("finished", () => options.ledger?.finished(runRef));
     };
     const stopListening = hub.subscribeRun(runRef, (payload) => {
       const message = payload as NodeRunEvent;
@@ -204,7 +216,7 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
       };
       return hub.request(nodeId, "run.start", params, RUN_START_TIMEOUT_MS);
     }).then(() => {
-      if (subscribed) options.ledger?.started(runRef, input, provider.id);
+      if (subscribed) recordLedger("started", () => options.ledger?.started(runRef, input, provider.id));
     }).catch((error: unknown) => {
       unsubscribe();
       settle(error instanceof Error ? error : new Error(String(error)));

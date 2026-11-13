@@ -138,6 +138,18 @@ describe("remote executor provider", () => {
     expect(fake.received).toHaveLength(1);
   });
 
+  // Issue #1060：台账写库遇到 "database is locked" 时，运行曾被摘掉监听且永不收口，整个队列卡死。
+  test("a failing run ledger never detaches or hangs the run", async () => {
+    const fixture = await startNodeHub();
+    const node = getRemoteNode(fixture.database, fixture.nodeId)!;
+    const locked = () => { throw new Error("database is locked"); };
+    const remote = remoteProvidersForNode(fixture.hub, node, { ledger: { finished: locked, started: locked } }).codex!;
+    const events: ProviderEvent[] = [];
+    await remote.run(runInput(join(fixture.allowed, "repo"), "[[late]]", events));
+    await waitFor(() => events.some((event) => event.type === "turn.completed"));
+    expect(events.map((event) => event.text ?? event.type)).toEqual(["turn.started", "hello from node", "late message", "turn.completed"]);
+  });
+
   test("fails a run whose node stays offline past the grace period", async () => {
     const { agent, allowed, fake, hub, nodeId, remote } = await connectNode({ offlineGraceMs: 100 });
     const running = remote.run(runInput(join(allowed, "repo"), "[[wait]]", []));
