@@ -94,12 +94,12 @@ export function ContactScheduleSettingsView({ state }) {
           <Field hint="要你定的事等了多久才提醒" label="等多久（分钟）">
             <input className="form-control" disabled={!form.proactiveEnabled} max={1440} min={10} onChange={event => update('proactiveWaitMinutes', event.target.value)} type="number" value={form.proactiveWaitMinutes} />
           </Field>
-          <Field hint="0 表示不因等待提醒" label="每天最多（次）">
-            <input className="form-control" disabled={!form.proactiveEnabled} max={100} min={0} onChange={event => update('proactiveEventDailyLimit', event.target.value)} type="number" value={form.proactiveEventDailyLimit} />
-          </Field>
-          <Field hint="两次提醒之间" label="至少间隔（分钟）">
-            <input className="form-control" disabled={!form.proactiveEnabled} max={720} min={0} onChange={event => update('proactiveEventMinGap', event.target.value)} type="number" value={form.proactiveEventMinGap} />
-          </Field>
+          <ContactLimit label="每天最多（次）" hint="0 表示不因等待提醒" min={0} max={100} disabled={!form.proactiveEnabled}
+            unlimited={form.proactiveDailyUnlimited} value={form.proactiveEventDailyLimit}
+            onUnlimited={value => update('proactiveDailyUnlimited', value)} onValue={value => update('proactiveEventDailyLimit', value)} />
+          <ContactLimit label="至少间隔（分钟）" hint="不限或 0 表示没有间隔" min={0} max={720} disabled={!form.proactiveEnabled}
+            unlimited={form.proactiveGapUnlimited} value={form.proactiveEventMinGap}
+            onUnlimited={value => update('proactiveGapUnlimited', value)} onValue={value => update('proactiveEventMinGap', value)} />
           <BriefClock checked={form.proactiveMiddayEnabled} label="午间" onChecked={value => update('proactiveMiddayEnabled', value)} onTime={value => update('proactiveMiddayAt', value)} time={form.proactiveMiddayAt} />
         </div>
         <p className="contact-settings-status">这些只决定玄武多久看一眼；看过觉得不值得打扰就不说，说出来的话仍受上面的每日上限和下班安排约束。</p>
@@ -205,15 +205,15 @@ function BriefClock({ checked, label, onChecked, onTime, time }) {
   );
 }
 
-function ContactLimit({ label, hint, min, max, unlimited, value, onUnlimited, onValue }) {
+function ContactLimit({ label, hint, min, max, unlimited, value, onUnlimited, onValue, disabled = false }) {
   return (
     <div className="contact-field">
       <label className="contact-toggle">
         <span className="ds-mono-label">{label}</span>
-        <input aria-label={`${label}不限`} checked={unlimited} onChange={event => onUnlimited(event.target.checked)} type="checkbox" />
+        <input aria-label={`${label}不限`} checked={unlimited} disabled={disabled} onChange={event => onUnlimited(event.target.checked)} type="checkbox" />
         <span>不限</span>
       </label>
-      <input aria-label={label} className="form-control" disabled={unlimited} max={max} min={min}
+      <input aria-label={label} className="form-control" disabled={disabled || unlimited} max={max} min={min}
         onChange={event => onValue(event.target.value)} type="number" value={value} />
       <small>{hint}</small>
     </div>

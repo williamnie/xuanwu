@@ -36,10 +36,10 @@ export type ProactiveSettings = {
   enabled: boolean;
   /** 要你定的事等了多少分钟才提醒 */
   wait_minutes: number;
-  /** 事件回合每天最多几次；0 = 关掉事件回合 */
-  event_daily_limit: number;
-  /** 两次事件回合之间至少隔多少分钟 */
-  event_min_gap_minutes: number;
+  /** 事件回合每天最多几次；null = 不限，0 = 关掉事件回合 */
+  event_daily_limit: number | null;
+  /** 两次事件回合之间至少隔多少分钟；null 或 0 表示没有间隔 */
+  event_min_gap_minutes: number | null;
   /** 午间回合 */
   midday_enabled: boolean;
   /** 午间回合时刻（HH:MM，用户时区） */
@@ -47,7 +47,7 @@ export type ProactiveSettings = {
 };
 
 export const DEFAULT_PROACTIVE_SETTINGS: ProactiveSettings = {
-  enabled: true, wait_minutes: 60, event_daily_limit: 12, event_min_gap_minutes: 30, midday_enabled: true, midday_at: "12:30"
+  enabled: true, wait_minutes: 60, event_daily_limit: null, event_min_gap_minutes: null, midday_enabled: true, midday_at: "12:30"
 };
 
 export const DEFAULT_CONTACT_SETTINGS: ContactSettings = {
@@ -109,8 +109,8 @@ function patchProactive(before: ProactiveSettings, value: unknown): ProactiveSet
     }
   }
   if ("wait_minutes" in patch) next.wait_minutes = requiredInteger(patch.wait_minutes, 10, 1440, "proactive.wait_minutes");
-  if ("event_daily_limit" in patch) next.event_daily_limit = requiredInteger(patch.event_daily_limit, 0, 100, "proactive.event_daily_limit");
-  if ("event_min_gap_minutes" in patch) next.event_min_gap_minutes = requiredInteger(patch.event_min_gap_minutes, 0, 720, "proactive.event_min_gap_minutes");
+  if ("event_daily_limit" in patch) next.event_daily_limit = patch.event_daily_limit === null ? null : requiredInteger(patch.event_daily_limit, 0, 100, "proactive.event_daily_limit");
+  if ("event_min_gap_minutes" in patch) next.event_min_gap_minutes = patch.event_min_gap_minutes === null ? null : requiredInteger(patch.event_min_gap_minutes, 0, 720, "proactive.event_min_gap_minutes");
   if ("midday_at" in patch) {
     if (typeof patch.midday_at !== "string" || !HHMM.test(patch.midday_at)) throw new ContactSettingsError("proactive.midday_at must be HH:MM");
     next.midday_at = patch.midday_at;

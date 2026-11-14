@@ -32,14 +32,28 @@
               "type": "integer"
             },
             "event_daily_limit": {
-              "minimum": 0,
-              "maximum": 100,
-              "type": "integer"
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "maximum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "event_min_gap_minutes": {
-              "minimum": 0,
-              "maximum": 720,
-              "type": "integer"
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "maximum": 720,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "midday_enabled": {
               "type": "boolean"
@@ -85,14 +99,28 @@
           "type": "integer"
         },
         "event_daily_limit": {
-          "minimum": 0,
-          "maximum": 100,
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "maximum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "event_min_gap_minutes": {
-          "minimum": 0,
-          "maximum": 720,
-          "type": "integer"
+          "anyOf": [
+            {
+              "minimum": 0,
+              "maximum": 720,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "midday_enabled": {
           "type": "boolean"

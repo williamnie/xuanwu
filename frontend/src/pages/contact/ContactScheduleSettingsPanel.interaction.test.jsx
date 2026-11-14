@@ -136,3 +136,21 @@ test('unlimited limits disable numeric inputs and round trip through Save', asyn
   expect(toggles().every(input => input.checked)).toBe(true);
   expect(numbers().every(input => input.disabled)).toBe(true);
 });
+
+
+test('proactive unlimited defaults, numeric choices and null survive Save and reload', async () => {
+  const { state } = fakeBackend();
+  await mount();
+  const toggles = () => ['每天最多（次）不限', '至少间隔（分钟）不限'].map(label => container.querySelector(`input[aria-label="${label}"]`));
+  expect(toggles().every(input => input?.checked)).toBe(true);
+  for (const input of toggles()) await click(input);
+  await save();
+  expect(state.contact.proactive).toMatchObject({ event_daily_limit: 12, event_min_gap_minutes: 30 });
+  for (const input of toggles()) await click(input);
+  await save();
+  expect(state.contact.proactive).toMatchObject({ event_daily_limit: null, event_min_gap_minutes: null });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await mount();
+  expect(toggles().every(input => input.checked)).toBe(true);
+});

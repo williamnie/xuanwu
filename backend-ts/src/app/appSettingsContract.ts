@@ -7,8 +7,8 @@ const isoTime = Type.String({ format: "date-time" });
 const proactiveFields = {
   enabled: Type.Boolean(),
   wait_minutes: Type.Integer({ minimum: 10, maximum: 1440 }),
-  event_daily_limit: Type.Integer({ minimum: 0, maximum: 100 }),
-  event_min_gap_minutes: Type.Integer({ minimum: 0, maximum: 720 }),
+  event_daily_limit: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()]),
+  event_min_gap_minutes: Type.Union([Type.Integer({ minimum: 0, maximum: 720 }), Type.Null()]),
   midday_enabled: Type.Boolean(),
   midday_at: Type.String({ pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" })
 };

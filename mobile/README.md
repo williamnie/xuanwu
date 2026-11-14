@@ -92,6 +92,9 @@ test/
 
 破坏性变化升到 `app.v2`，hub 的 `/api/app/meta` 在过渡期同时声明两个版本。
 
+#1061 经用户于 2026-11-14 明确批准例外，手机与后端同步升级，在现有 `app.v1` 中将
+`event_daily_limit` 和 `event_min_gap_minutes` 改为可空，`null` 表示不限。该次升级的旧版手机设置解析不兼容。
+
 `app.v1` 新增可跳过的 `brief` 信息流条目（`id`、`brief_id`、`kind`、`body`、`read_at`、`at`）。
 Hub 只投影最新一份且未读的简报；已读后不回退历史未读简报，下一份生成后重新显示。
 旧 App 的 `_knownItems` 捕获未知 type 的 `FormatException`，SSE 也跳过未知条目，因此仍可加载其它卡片与消息，
@@ -412,6 +415,7 @@ Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查�
   当前值不在选项里（电脑上改过）时追加一个显示当前值的分段；「以后都允许的命令」列表，每行「收回」。
   状态在 `lib/state/settings_state.dart`（`AppSettingsApi` 可在测试替换），经 `HubClient` 调 `/api/app/settings*`；
   提交中禁用，失败保留原值并显示「没改成：原因」。演示模式不显示。复用主题选择的分段样式和 `XwCard`，无新令牌。
+  每天最多和最小间隔增加「不限」，默认选中，数字选项和电脑上设置的自定义值继续可选。
   golden `13-me-settings-{day,night}`；与设计稿 13 的差异：设计稿没有这两块，按 ADR 2026-11-11 修订新增。
 
 会话绑定项目建议卡已从 App 合同移除（#1058）。旧 hub 发来的该卡片在分页和 SSE 中按未知类型跳过；
@@ -427,3 +431,14 @@ Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查�
 - `bunx tsc --noEmit -p .` 有 180 项既有错误，本次修改的两个 TypeScript 文件无诊断。
   `bun test src/sourceSize.test.ts` 因 14 个未修改文件超限失败；本次两个 TypeScript 文件为 299 / 56 行。
 - 零匹配检查仅命中已批准保留的历史迁移及对应测试中的旧 intent；其他生产代码无匹配。
+
+## #1061 验证记录（issue-1061-attempt-2）
+
+- 主动回合默认不限次数和间隔，旧默认 12 / 30 由迁移 127 一次性转为 null，自定义值保留。网页和手机均可切换不限与数字。
+- 定向测试在实现前后分别为后端 6 失败 → 13 通过、网页 2 失败 → 12 通过、手机 2 失败 → 5 通过。补充浅深主题 320px 自定义值检查后手机定向共 7 通过。
+- `cd backend-ts && bun test src/pi/brain src/pi/contact src/http/pi src/app --timeout 60000` 为 606 通过、0 失败。`bun test src/app src/http/app` 为 146 通过、0 失败。
+- `cd frontend && bun test` 为 1007 通过、0 失败，`bun run lint`、`bun run build` 通过。隔离组件夹具检查浅深主题各 980 / 760 / 390px，均无横向溢出，760px 及以下单列。
+- `cd mobile && flutter analyze` 无问题。`flutter test` 为 252 通过、1 跳过、2 失败，失败是既有的 `25-thread-swiping-{night,day}`，分别差异 424 / 426 像素。临时使用 HEAD 的原始合同、设置组件和样例复测同样失败，随后恢复本次实现。
+- `13-me-settings-{day,night}` 截图基线已更新并通过，复用设计稿 13 的现有设置组件，增加两个「不限」选项。原静态稿没有主动设置区，结构沿用 2026-11-11 修订。
+- `cd backend-ts && bun run scripts/export-app-contract.ts --check` 通过。`bunx tsc --noEmit -p .` 有 180 项既有错误，本次改动的 TypeScript 文件没有诊断。
+- 本轮日志与网页截图位于 `/tmp/issue1061/`。

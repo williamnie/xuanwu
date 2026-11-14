@@ -635,13 +635,14 @@ class ProactiveSettings {
     required this.eventMinGapMinutes, required this.middayEnabled, required this.middayAt,
   });
   final bool enabled, middayEnabled;
-  final int waitMinutes, eventDailyLimit, eventMinGapMinutes;
+  final int waitMinutes;
+  final int? eventDailyLimit, eventMinGapMinutes;
   final String middayAt;
   factory ProactiveSettings.fromJson(Json json) => ProactiveSettings(
     enabled: json['enabled']! as bool,
     waitMinutes: json['wait_minutes']! as int,
-    eventDailyLimit: json['event_daily_limit']! as int,
-    eventMinGapMinutes: json['event_min_gap_minutes']! as int,
+    eventDailyLimit: json['event_daily_limit'] as int?,
+    eventMinGapMinutes: json['event_min_gap_minutes'] as int?,
     middayEnabled: json['midday_enabled']! as bool,
     middayAt: json['midday_at']! as String,
   );

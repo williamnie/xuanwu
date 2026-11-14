@@ -36,10 +36,10 @@ class _FakeApi implements AppSettingsApi {
   }
 }
 
-Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = Brightness.light}) async {
+Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = Brightness.light, double width = 390}) async {
   tester.view
     ..devicePixelRatio = 1
-    ..physicalSize = const Size(390, 1400);
+    ..physicalSize = Size(width, 1400);
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [appSettingsApiProvider.overrideWithValue(api)],
@@ -52,6 +52,46 @@ Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = B
 }
 
 void main() {
+  testWidgets('不限可读取并在数字和不限之间保存', (tester) async {
+    final api = _FakeApi();
+    api.settings = AppSettings(ProactiveSettings.fromJson({
+      ...api.settings.proactive.toJson(), 'event_daily_limit': 12, 'event_min_gap_minutes': 30,
+    }), api.settings.hostShellAllowed);
+    await _pump(tester, api);
+    for (final (key, field, numeric) in [
+      ('proactive-limit', 'event_daily_limit', '4 次'),
+      ('proactive-gap', 'event_min_gap_minutes', '15 分'),
+    ]) {
+      final row = find.byKey(ValueKey(key));
+      await tester.tap(find.descendant(of: row, matching: find.text('不限')));
+      await tester.pumpAndSettle();
+      expect(api.patches.last, {field: null});
+      expect(api.settings.proactive.toJson()[field], isNull);
+      await tester.tap(find.descendant(of: row, matching: find.text(numeric)));
+      await tester.pumpAndSettle();
+      expect(api.settings.proactive.toJson()[field], field == 'event_daily_limit' ? 4 : 15);
+    }
+  });
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets('小屏显示不限和自定义数字 $brightness', (tester) async {
+      final api = _FakeApi();
+      api.settings = AppSettings(ProactiveSettings.fromJson({
+        ...api.settings.proactive.toJson(), 'event_daily_limit': 100, 'event_min_gap_minutes': 0,
+      }), api.settings.hostShellAllowed);
+      await _pump(tester, api, brightness: brightness, width: 320);
+      expect(find.text('不限'), findsNWidgets(2));
+      expect(find.text('100 次'), findsOneWidget);
+      expect(find.text('0 分钟'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  test('可空主动回合设置合同无损往返', () {
+    final json = {..._FakeApi().settings.proactive.toJson(), 'event_daily_limit': null, 'event_min_gap_minutes': null};
+    expect(ProactiveSettings.fromJson(json).toJson(), json);
+  });
+
   testWidgets('显示当前设置，点分段即提交对应字段', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api);

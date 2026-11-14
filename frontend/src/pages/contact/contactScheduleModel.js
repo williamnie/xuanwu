@@ -23,6 +23,8 @@ export function formFromServer(settings = {}, schedule = {}) {
     notifyPending: settings.notify_pending !== false,
     proactiveEnabled: settings.proactive?.enabled !== false,
     proactiveWaitMinutes: String(settings.proactive?.wait_minutes ?? 60),
+    proactiveDailyUnlimited: settings.proactive?.event_daily_limit == null,
+    proactiveGapUnlimited: settings.proactive?.event_min_gap_minutes == null,
     proactiveEventDailyLimit: String(settings.proactive?.event_daily_limit ?? 12),
     proactiveEventMinGap: String(settings.proactive?.event_min_gap_minutes ?? 30),
     proactiveMiddayEnabled: settings.proactive?.midday_enabled !== false,
@@ -52,8 +54,8 @@ export function validateForm(form) {
   if (!form.dailyUnlimited && !integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
   if (!form.urgentUnlimited && !integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
   if (!integerIn(form.proactiveWaitMinutes, 10, 1440)) return '等多久提醒要是 10 到 1440 的整数（分钟）';
-  if (!integerIn(form.proactiveEventDailyLimit, 0, 100)) return '每天提醒次数要是 0 到 100 的整数';
-  if (!integerIn(form.proactiveEventMinGap, 0, 720)) return '提醒间隔要是 0 到 720 的整数（分钟）';
+  if (!form.proactiveDailyUnlimited && !integerIn(form.proactiveEventDailyLimit, 0, 100)) return '每天提醒次数要是 0 到 100 的整数';
+  if (!form.proactiveGapUnlimited && !integerIn(form.proactiveEventMinGap, 0, 720)) return '提醒间隔要是 0 到 720 的整数（分钟）';
   if (form.proactiveMiddayEnabled && !CLOCK.test(form.proactiveMiddayAt)) return '午间时间要写成 HH:MM';
   if (!form.timezone.trim()) return '时区不能为空';
   for (const [label, value] of [['上班时间', form.workStart], ['下班时间', form.workEnd]]) {
@@ -76,8 +78,8 @@ export function contactPayload(form) {
     proactive: {
       enabled: Boolean(form.proactiveEnabled),
       wait_minutes: Number(form.proactiveWaitMinutes),
-      event_daily_limit: Number(form.proactiveEventDailyLimit),
-      event_min_gap_minutes: Number(form.proactiveEventMinGap),
+      event_daily_limit: form.proactiveDailyUnlimited ? null : Number(form.proactiveEventDailyLimit),
+      event_min_gap_minutes: form.proactiveGapUnlimited ? null : Number(form.proactiveEventMinGap),
       midday_enabled: Boolean(form.proactiveMiddayEnabled),
       midday_at: form.proactiveMiddayAt,
     },

@@ -1,3 +1,4 @@
+import { proactiveUnlimitedMigration } from "./127_proactive_unlimited.ts";
 import { inboxAutonomyUnlimitedMigration } from "./126_inbox_autonomy_unlimited.ts";
 import { contactUnlimitedMigration } from "./125_contact_unlimited.ts";
 import { retireInboxProjectSuggestionsMigration } from "./124_retire_inbox_project_suggestions.ts";
@@ -256,4 +257,5 @@ export const migrations = [
   retireInboxProjectSuggestionsMigration,
   contactUnlimitedMigration,
   inboxAutonomyUnlimitedMigration,
+  proactiveUnlimitedMigration,
 ];

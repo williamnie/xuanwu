@@ -73,6 +73,6 @@ test('brief age counts completed 24-hour intervals and handles invalid dates', (
 test('proactive defaults match the backend when the server omits them', () => {
   const form = formFromServer({ ...SETTINGS, proactive: undefined }, SCHEDULE);
   assert.deepEqual(contactPayload(form).proactive, {
-    enabled: true, wait_minutes: 60, event_daily_limit: 12, event_min_gap_minutes: 30, midday_enabled: true, midday_at: '12:30',
+    enabled: true, wait_minutes: 60, event_daily_limit: null, event_min_gap_minutes: null, midday_enabled: true, midday_at: '12:30',
   });
 });

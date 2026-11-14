@@ -22,15 +22,26 @@ test("手机「我」读写主动回合设置、收回以后都允许的程序�
 
   const initial = await (await call("/api/app/settings")).json() as AppSettings;
   expect(checkAppContract("app.settings.v1", initial)).toEqual([]);
-  expect(initial.proactive).toEqual({ enabled: true, wait_minutes: 60, event_daily_limit: 12, event_min_gap_minutes: 30, midday_enabled: true, midday_at: "12:30" });
+  expect(initial.proactive).toEqual({ enabled: true, wait_minutes: 60, event_daily_limit: null, event_min_gap_minutes: null, midday_enabled: true, midday_at: "12:30" });
   expect(initial.host_shell_allowed.map(item => item.program)).toEqual(["chrome-use"]);
 
   const updated = await call("/api/app/settings/proactive", { wait_minutes: 90, midday_enabled: false });
   expect(updated.status).toBe(200);
-  expect(readContactSettings(f.db).proactive).toMatchObject({ wait_minutes: 90, midday_enabled: false, event_daily_limit: 12 });
+  expect(readContactSettings(f.db).proactive).toMatchObject({ wait_minutes: 90, midday_enabled: false, event_daily_limit: null });
   expect((await call("/api/app/settings/proactive", { wait_minutes: 1 })).status).toBe(400);
   expect((await call("/api/app/settings/proactive", { channel: "telegram" })).status).toBe(400);
   expect(readContactSettings(f.db).channel).toBe("");
+
+  for (const limits of [{ event_daily_limit: 12, event_min_gap_minutes: 30 }, { event_daily_limit: null, event_min_gap_minutes: null }, { event_daily_limit: 0, event_min_gap_minutes: 0 }]) {
+    const response = await call("/api/app/settings/proactive", limits);
+    expect(response.status).toBe(200);
+    const settings = await (await call("/api/app/settings")).json() as AppSettings;
+    expect(settings.proactive).toMatchObject(limits);
+    expect(checkAppContract("app.settings.v1", settings)).toEqual([]);
+  }
+  for (const patch of [{ event_daily_limit: -1 }, { event_daily_limit: 101 }, { event_daily_limit: "12" }, { event_min_gap_minutes: 721 }, { event_min_gap_minutes: 0.5 }]) {
+    expect((await call("/api/app/settings/proactive", patch)).status).toBe(400);
+  }
 
   const revoked = await (await call("/api/app/settings/host-shell/revoke", { program: "chrome-use" })).json() as AppSettings;
   expect(revoked.host_shell_allowed).toEqual([]);

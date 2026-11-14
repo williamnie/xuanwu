@@ -201,14 +201,14 @@ export function middayDue(db: RunnerDatabase, settings: ProactiveSettings, now: 
 
 /** 等了足够久、还没叫醒过、仍然在等的 needs_owner 事项；受每日上限和最小间隔约束。 */
 export function eventItemsDue(db: RunnerDatabase, settings: ProactiveSettings, now: Date): ProactiveEventItem[] {
-  if (settings.event_daily_limit <= 0) return [];
+  if (settings.event_daily_limit === 0) return [];
   const schedule = readUserSchedule(db);
   const today = localDateKey(now, schedule.timezone);
   const turns = listBrainEvents(db, { origin: "proactive", sinceTime: new Date(now.getTime() - EVENT_LOOKBACK_MS * 2), limit: 100 })
     .filter(event => event.kind === "event_turn");
-  if (turns.filter(event => localDateKey(new Date(event.created_at), schedule.timezone) === today).length >= settings.event_daily_limit) return [];
+  if (settings.event_daily_limit !== null && turns.filter(event => localDateKey(new Date(event.created_at), schedule.timezone) === today).length >= settings.event_daily_limit) return [];
   const last = turns[0];
-  if (last && now.getTime() - Date.parse(last.created_at) < settings.event_min_gap_minutes * 60_000) return [];
+  if (settings.event_min_gap_minutes !== null && last && now.getTime() - Date.parse(last.created_at) < settings.event_min_gap_minutes * 60_000) return [];
   const woken = new Set(listBrainEvents(db, { origin: "proactive", sinceTime: new Date(now.getTime() - EVENT_LOOKBACK_MS * 2), limit: 100 })
     .flatMap(event => Array.isArray(event.detail.subject_refs) ? event.detail.subject_refs.map(String) : []));
   const cutoff = now.getTime() - settings.wait_minutes * 60_000;

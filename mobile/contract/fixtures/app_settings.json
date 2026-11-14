@@ -2,8 +2,8 @@
   "proactive": {
     "enabled": true,
     "wait_minutes": 60,
-    "event_daily_limit": 12,
-    "event_min_gap_minutes": 30,
+    "event_daily_limit": null,
+    "event_min_gap_minutes": null,
     "midday_enabled": true,
     "midday_at": "12:30"
   },

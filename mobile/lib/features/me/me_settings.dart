@@ -43,14 +43,14 @@ class MeSettingsSection extends ConsumerWidget {
             options: const [(30, '半小时'), (60, '1 小时'), (120, '2 小时'), (240, '4 小时')],
             format: (value) => '$value 分钟', onChanged: (value) => update({'wait_minutes': value}),
           ),
-          _Choice<int>(
+          _Choice<int?>(
             key: const ValueKey('proactive-limit'), label: '每天最多提醒', value: proactive.eventDailyLimit, enabled: !busy,
-            options: const [(0, '不提醒'), (4, '4 次'), (12, '12 次'), (24, '24 次')],
+            options: const [(null, '不限'), (0, '不提醒'), (4, '4 次'), (12, '12 次'), (24, '24 次')],
             format: (value) => '$value 次', onChanged: (value) => update({'event_daily_limit': value}),
           ),
-          _Choice<int>(
+          _Choice<int?>(
             key: const ValueKey('proactive-gap'), label: '两次之间至少隔', value: proactive.eventMinGapMinutes, enabled: !busy,
-            options: const [(15, '15 分'), (30, '30 分'), (60, '1 小时'), (120, '2 小时')],
+            options: const [(null, '不限'), (15, '15 分'), (30, '30 分'), (60, '1 小时'), (120, '2 小时')],
             format: (value) => '$value 分钟', onChanged: (value) => update({'event_min_gap_minutes': value}),
           ),
           _Choice<String>(
