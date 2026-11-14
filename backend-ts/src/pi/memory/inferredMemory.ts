@@ -7,8 +7,6 @@ import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, reusableMemoryRejection, type
 
 /** TD-1 7.2 第 5 条：单段最多写 5 条推断记忆。 */
 export const INFERRED_MEMORY_SEGMENT_LIMIT = 5;
-/** TD-4 3.2 第 2 条：每个来源每天（按实际写入时间的 UTC 自然日）最多 50 条，超出丢弃并计数。 */
-export const INFERRED_MEMORY_DAILY_LIMIT = 50;
 /** TD-4 第 6 节：commitment 未给 valid_until 时默认 30 天到期。 */
 export const COMMITMENT_DEFAULT_TTL_DAYS = 30;
 
@@ -38,7 +36,7 @@ export type InferredMemorySegment = {
   sourceLabel?: string;
   /** 这条结论覆盖的段内消息 ref。 */
   eventRefs?: string[];
-  /** 到期计算的基准时间；回放时可传段内消息时间。当日额度始终按实际写入时间计。 */
+  /** 到期计算的基准时间；回放时可传段内消息时间。 */
   now?: Date;
 };
 
@@ -47,7 +45,7 @@ export type InferredMemoryRejection = { index: number; reason: string };
 export type InferredMemoryResult = {
   written: PiMemoryItem[];
   rejected: InferredMemoryRejection[];
-  dropped: { segment_limit: number; daily_limit: number };
+  dropped: { segment_limit: number };
 };
 
 /**
@@ -57,7 +55,7 @@ export type InferredMemoryResult = {
 export function rememberInferredMemory(
   db: RunnerDatabase, segment: InferredMemorySegment, candidates: InferredMemoryCandidate[]
 ): InferredMemoryResult {
-  const result: InferredMemoryResult = { written: [], rejected: [], dropped: { segment_limit: 0, daily_limit: 0 } };
+  const result: InferredMemoryResult = { written: [], rejected: [], dropped: { segment_limit: 0 } };
   const source = cleanString(segment.source);
   const chatID = cleanString(String(segment.inboxChatID ?? ""));
   const now = segment.now ?? new Date();
@@ -66,7 +64,6 @@ export function rememberInferredMemory(
     return result;
   }
   result.dropped.segment_limit = Math.max(0, candidates.length - INFERRED_MEMORY_SEGMENT_LIMIT);
-  let todayCount = inferredWritesToday(db, source, new Date());
   candidates.slice(0, INFERRED_MEMORY_SEGMENT_LIMIT).forEach((candidate, index) => {
     const kind = cleanString(candidate.kind);
     const content = cleanString(candidate.text);
@@ -83,9 +80,7 @@ export function rememberInferredMemory(
       authority: "source_inferred", confidence, content, kind, memoryKey, scope, source: INBOX_TRIAGE_SOURCE
     });
     if (rejection) { result.rejected.push({ index, reason: rejection }); return; }
-    if (todayCount >= INFERRED_MEMORY_DAILY_LIMIT) { result.dropped.daily_limit++; return; }
     try {
-      const before = historyWatermark(db);
       const item = rememberPiMemoryItem(db, {
         id: crypto.randomUUID(),
         scope, scope_id: scopeID, kind, content, memory_key: memoryKey,
@@ -100,8 +95,6 @@ export function rememberInferredMemory(
         authorized_by: "", authorized_at: "",
         expires_at: expiresAt
       });
-      // 完全相同的重放不写历史，也不占当日额度。
-      if (historyWatermark(db) > before) todayCount++;
       result.written.push(item);
     } catch (error) {
       if (!(error instanceof PiMemoryWriteError)) throw error;
@@ -144,19 +137,6 @@ function inferredConfidence(value: string | number | undefined): string {
   if (typeof value === "number" && Number.isFinite(value)) return value < 0.5 ? "low" : value < 0.8 ? "medium" : "high";
   const text = cleanString(value);
   return ["low", "medium", "high"].includes(text) ? text : "medium";
-}
-
-function inferredWritesToday(db: RunnerDatabase, source: string, now: Date): number {
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString();
-  // 历史表在遗忘后仍保留 source_type/source_id，额度不会因遗忘被刷新。
-  return db.sqlite.query<{ count: number }, [string, string, string]>(`select count(*) as count from pi_memory_history
-    where operation in ('create', 'remember') and recorded_at >= ?
-      and json_extract(snapshot_json, '$.source_type')=? and json_extract(snapshot_json, '$.source_id')=?`)
-    .get(dayStart, INBOX_TRIAGE_SOURCE, source)!.count;
-}
-
-function historyWatermark(db: RunnerDatabase): number {
-  return db.sqlite.query<{ id: number }, []>("select coalesce(max(rowid), 0) as id from pi_memory_history").get()!.id;
 }
 
 function shortHash(value: string, length: number): string {

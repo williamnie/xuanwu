@@ -15,7 +15,7 @@ import { listSkillLibrary, readLibrarySkillResource } from "./libraryService.ts"
 import { importLocalSkill, listLocalSkillImportCandidates } from "./localImport.ts";
 import { normalizeSkillSource } from "./managedSource.ts";
 import { currentSkillRevision, installManagedSkill, readSkillCatalog, revisionPath } from "./managedStore.ts";
-import { buildSkillPromptContext, MAX_INJECTED_SKILLS } from "./promptContext.ts";
+import { buildSkillPromptContext } from "./promptContext.ts";
 import { readSkillRegistry } from "./registry.ts";
 
 const roots: string[] = [];
@@ -101,15 +101,14 @@ describe("K2 注入上限", () => {
     }
   }
 
-  test("对话最多注入 5 个技能摘要，其余仍授权、可按需 skill_use", async () => {
+  test("对话注入全部 8 个已授权技能摘要", async () => {
     const { db, stateDir, project } = await fixture();
-    await installMany(stateDir, 7);
+    await installMany(stateDir, 8);
     const context = buildSkillPromptContext(db, { promptProfile: "chat" });
-    expect(context.audit.authorized_skill_ids).toHaveLength(7);
-    expect(context.audit.injected_skill_ids).toEqual(["note-01", "note-02", "note-03", "note-04", "note-05"]);
-    expect(context.audit.injected_skill_ids.length).toBeLessThanOrEqual(MAX_INJECTED_SKILLS);
-    expect(context.audit.omitted_skill_count).toBe(2);
-    expect(context.promptSection).not.toContain("note-06");
+    expect(context.audit.authorized_skill_ids).toHaveLength(8);
+    expect(context.audit.injected_skill_ids).toEqual(["note-01", "note-02", "note-03", "note-04", "note-05", "note-06", "note-07", "note-08"]);
+    expect(context.audit.omitted_skill_count).toBe(0);
+    expect(context.promptSection).toContain("Synthetic note-08 guidance for tests.");
     expect(context.promptSection).toMatchSnapshot();
 
     const tools = createSkillLibraryTools(db, project, { source: "runner_chat" });
@@ -119,11 +118,11 @@ describe("K2 注入上限", () => {
 
   test("显式请求的 intent 排在前面；触发词匹配其次", async () => {
     const { db, stateDir, project } = await fixture();
-    await installMany(stateDir, 7);
+    await installMany(stateDir, 8);
     db.sqlite.run("update projects set default_skill_policy_json=? where id=?", [JSON.stringify({ recommended: ["note-07"] }), project.id]);
     const withIntent = buildSkillPromptContext(db, { promptProfile: "chat", project: getProject(db, project.id)! });
     expect(withIntent.audit.injected_skill_ids[0]).toBe("note-07");
-    expect(withIntent.audit.injected_skill_ids).toHaveLength(MAX_INJECTED_SKILLS);
+    expect(withIntent.audit.injected_skill_ids).toHaveLength(8);
     const withQuery = buildSkillPromptContext(db, { promptProfile: "chat", query: "please use note-06" });
     expect(withQuery.audit.injected_skill_ids[0]).toBe("note-06");
   });
@@ -135,6 +134,7 @@ describe("K2 注入上限", () => {
       const context = buildSkillPromptContext(db, { promptProfile });
       expect(context.audit.injected_skill_ids).toEqual([]);
       expect(context.audit.authorized_skill_ids).toHaveLength(3);
+      expect(context.audit.omitted_skill_count).toBe(0);
       expect(context.promptSection).not.toContain("note-01");
     }
     expect(triageSystemPrompt()).not.toContain("Relevant Skill Metadata");

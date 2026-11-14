@@ -42,7 +42,7 @@ type SkillPromptContextAudit = {
   injected_skill_ids: string[];
   injected_skills: SkillPromptSummary[];
   issue_id: number;
-  /** 已授权但因上限没有注入提示词的技能数，靠 skill_library_list 按需查。 */
+  /** 保留审计字段，取消数量上限后恒为 0。 */
   omitted_skill_count: number;
   missing_skill_intents: string[];
   project_id: string;
@@ -52,8 +52,6 @@ type SkillPromptContextAudit = {
 
 type AllowSource = { ids: string[]; name: string };
 
-/** TD-8 B3：对话最多注入的技能摘要数。 */
-export const MAX_INJECTED_SKILLS = 5;
 const INJECTING_PROFILES = new Set(["chat", "manager_cycle"]);
 type SkillPromptSummary = Pick<SkillMetadata,
   "allowed_roles" | "description" | "disable_model_invocation" | "id" | "name" | "risk_level" | "source_path" | "summary" | "trigger_rules"
@@ -141,7 +139,7 @@ function delegationAllowedSkills(db: RunnerDatabase, id: string | undefined): st
 }
 
 /**
- * 从已授权技能里挑出注入提示词的少数几个：显式请求的 intent 在前（按请求顺序），其次可选的 Jev，
+ * 对已授权且注入提示词的技能排序：显式请求的 intent 在前（按请求顺序），其次可选的 Jev，
  * 再按与当前任务文本的触发词匹配度，最后按 id。disable-model-invocation 的技能不进提示词。
  */
 function selectInjectedSkills(authorized: SkillMetadata[], input: SkillPromptContextInput, requested: string[], optionalJev: boolean): SkillMetadata[] {
@@ -156,7 +154,6 @@ function selectInjectedSkills(authorized: SkillMetadata[], input: SkillPromptCon
   return authorized.filter(skill => !skill.disable_model_invocation)
     .map(skill => ({ skill, rank: rank(skill), score: triggerScore(skill, terms) }))
     .sort((left, right) => left.rank - right.rank || right.score - left.score || left.skill.id.localeCompare(right.skill.id))
-    .slice(0, MAX_INJECTED_SKILLS)
     .map(item => item.skill);
 }
 
@@ -198,7 +195,7 @@ function promptContextAudit(
     injected_skills: injected.map(skillPromptSummary),
     issue_id: issueID,
     missing_skill_intents: filtered.authorized.filter((id) => !authorizedIDs.includes(id)),
-    omitted_skill_count: authorizedIDs.length - injectedIDs.length,
+    omitted_skill_count: 0,
     project_id: input.project?.id ?? "",
     requested_skill_intents: requested,
     unauthorized_skill_intents: filtered.unauthorized
@@ -212,10 +209,7 @@ function formatPromptSection(audit: SkillPromptContextAudit): string {
     "Skill metadata policy: only project/issue/delegation-authorized skill summaries above are visible in this prompt.",
     "Authorized injected skill ids:",
     JSON.stringify(audit.injected_skill_ids),
-    "Load skills via skill_use(id); read cannot open skill paths.",
-    ...(audit.omitted_skill_count > 0
-      ? [`${audit.omitted_skill_count} more authorized skills are not listed here; call skill_library_list to find one, then skill_use to load it.`]
-      : [])
+    "Load skills via skill_use(id); read cannot open skill paths."
   ].join("\n");
 }
 
@@ -253,17 +247,22 @@ function scopedIssue(db: RunnerDatabase, input: SkillPromptContextInput) {
 function skillPromptSummary(skill: SkillMetadata): SkillPromptSummary {
   return {
     allowed_roles: skill.allowed_roles,
-    description: skill.description,
+    description: truncatePromptText(skill.description),
     disable_model_invocation: skill.disable_model_invocation,
     id: skill.id,
     name: skill.name,
     risk_level: skill.risk_level,
     source_path: skill.source_path,
-    summary: skill.summary,
-    trigger_rules: skill.trigger_rules
+    summary: truncatePromptText(skill.summary),
+    trigger_rules: truncatePromptText(skill.trigger_rules)
   };
 }
 
 function truncate(value: string): string {
   return value.length > 180 ? `${value.slice(0, 177)}...` : value;
+}
+
+function truncatePromptText(value: string): string {
+  const characters = Array.from(value);
+  return characters.length > 300 ? `${characters.slice(0, 300).join("")}…` : value;
 }

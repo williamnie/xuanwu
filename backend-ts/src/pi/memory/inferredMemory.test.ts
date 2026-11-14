@@ -9,7 +9,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import {
-  COMMITMENT_DEFAULT_TTL_DAYS, INFERRED_MEMORY_DAILY_LIMIT, INFERRED_MEMORY_SEGMENT_LIMIT,
+  COMMITMENT_DEFAULT_TTL_DAYS,
   inferredMemoryKey, rememberInferredMemory, type InferredMemorySegment
 } from "./inferredMemory.ts";
 import { buildPiMemoryPromptContext, retrievePiMemoryContext } from "./memoryContext.ts";
@@ -110,38 +110,6 @@ describe("TD-4 3.2 rule 1: only inbox_triage writes source_inferred, without app
         memory_key: inferredMemoryKey("person_fact", "41", "x"), scope: "global", user_authorized: true }, undefined, undefined, {} as never);
       expect(result.details).toEqual({ rejected: true, reason: "inbox_triage memory authority must be source_inferred" });
       expect(listPiMemoryItems(db)).toEqual([]);
-    });
-  });
-});
-
-describe("TD-4 3.2 rule 2: per-segment and per-source daily limits", () => {
-  test(`at most ${INFERRED_MEMORY_SEGMENT_LIMIT} memories per segment; extras are dropped and counted`, async () => {
-    await withDatabase((db) => {
-      const result = rememberInferredMemory(db, SEGMENT,
-        Array.from({ length: 7 }, (_, i) => ({ text: `第 ${i} 件事已经约好`, kind: "episode" })));
-      expect(result.written).toHaveLength(INFERRED_MEMORY_SEGMENT_LIMIT);
-      expect(result.dropped).toEqual({ segment_limit: 2, daily_limit: 0 });
-    });
-  });
-
-  test(`at most ${INFERRED_MEMORY_DAILY_LIMIT} writes per source per day; other sources are independent`, async () => {
-    await withDatabase((db) => {
-      let written = 0;
-      let dropped = 0;
-      for (let segment = 0; segment < 11; segment++) {
-        const result = rememberInferredMemory(db, { ...SEGMENT, inboxChatID: 100 + segment },
-          Array.from({ length: 5 }, (_, i) => ({ text: `段 ${segment} 事件 ${i}`, kind: "episode" })));
-        written += result.written.length;
-        dropped += result.dropped.daily_limit;
-      }
-      expect(written).toBe(INFERRED_MEMORY_DAILY_LIMIT);
-      expect(dropped).toBe(5);
-      // 完全相同的重放不占额度也不报错。
-      const other = rememberInferredMemory(db, { ...SEGMENT, source: "mail-test" }, [{ text: "另一个来源", kind: "episode" }]);
-      expect(other.written).toHaveLength(1);
-      // 遗忘不会刷新当日额度。
-      deletePiMemoryItem(db, listPiMemoryItems(db, { scope: "inbox_chat", scopeId: "100" })[0]!.id);
-      expect(rememberInferredMemory(db, { ...SEGMENT, inboxChatID: 200 }, [{ text: "再来一条", kind: "episode" }]).dropped.daily_limit).toBe(1);
     });
   });
 });

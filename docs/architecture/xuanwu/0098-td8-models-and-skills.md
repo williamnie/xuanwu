@@ -125,7 +125,7 @@ L4 的取舍：
 | 技能库 | `skills/managedStore.ts`：`<数据目录>/skill-library`，来源 `local` / `git` / `inline`，带 revision 与 digest，范围 `instance` / `project`，可启停 [已核] |
 | 可执行 | `skills/runtime*`、`runtimeManifest.ts`：有 runtime manifest 的技能走 0058 的 handler 与 capability gateway [已核] |
 | 读取 | `pi/tools/skillLibraryTools.ts`：`skill_list`、`skill_read`（经 `readLibrarySkillResource`，按库内路径读）[已核] |
-| 注入 | `skills/promptContext.ts` `buildSkillPromptContext`：按请求的 intent 与授权来源选出注入的技能摘要并记审计 [已核]。对话会话在没有 intent 时会注入全部已启用技能的摘要，并把它们全部交给 Pi SDK 加载 [已核，K2 已改为上限 5] |
+| 注入 | `skills/promptContext.ts` `buildSkillPromptContext`：按请求的 intent 与授权来源选出注入的技能摘要并记审计 [已核]。对话会话在没有 intent 时会注入全部已启用技能的摘要，并把它们全部交给 Pi SDK 加载 [已核，2026-11-11 用户决定去掉 K2 的 5 个上限] |
 | 导入 | 无从本机 agent 目录导入的流程 |
 
 现状里，没有 runtime manifest 的技能实际上已经是"知识型"，只是没有在模型和界面上区分。
@@ -149,7 +149,7 @@ L4 的取舍：
 
 **注入**：
 
-- 对话：最多注入 5 个技能摘要（名称 + 一句描述），按 intent 与触发规则选择；其余靠 `skill_list` 工具按需查。若 B2 的待核项确认现在会全量注入，改为这个上限。
+- 2026-11-11 用户决定去掉对话注入 5 个技能摘要的上限。对话及项目管理周期注入全部已授权、允许模型调用的技能摘要，按 intent 与触发规则排序。每个技能的摘要、描述和触发说明超过 300 字时截取前 300 字并加「…」，审计日志沿用更严格的 180 字截断。
 - 分拣：不注入任何技能（ADR 2.5 第 4 条）。
 - 简报、通知改写：不注入。
 
@@ -160,7 +160,7 @@ L4 的取舍：
 | 步 | 内容 | 验收 |
 | --- | --- | --- |
 | K1 | 分类字段与 `skill_read` 的知识型读取限制 | 越界路径、非文字文件被拒的测试 |
-| K2 | 核实注入行为并加上限 | 提示词快照测试 |
+| K2 | 全量注入已授权且允许模型调用的技能，截断摘要文字 | 提示词快照测试 |
 | K3 | 导入扫描、候选、复制、秘密拦截 | 脚本被丢弃、秘密被拦的测试 |
 | K4 | 前端技能页分区与导入（TD-5） | — |
 
@@ -171,7 +171,7 @@ L4 的取舍：
 | `skills/skillKind.ts` | `SkillKind`、文字文件扩展名白名单、`isKnowledgeTextPath`、严格 UTF-8 解码 |
 | `skills/registry.ts` | `SkillMetadata.skill_kind`；`resolveSkillEntry` 同时返回文件与元数据 |
 | `skills/libraryService.ts` | `skill_use` 读取（`readLibrarySkillResource`）对知识型技能的限制；`skill-library` 列表的 `installed` 与 `discovered` 都带 `skill_kind` |
-| `skills/promptContext.ts` | 授权集合与注入集合分开；注入上限 `MAX_INJECTED_SKILLS = 5`；非对话用途不注入 |
+| `skills/promptContext.ts` | 授权集合与注入集合分开，取消注入数量上限，摘要文字截断，按用途过滤 |
 | `skills/localImport.ts` | 扫描候选、筛选复制、秘密拦截、安装或更新为 inline 托管技能、审计 `skill_local_imported` |
 | `skills/managedSource.ts`、`managedTypes.ts` | inline 来源增加 `files`（SKILL.md 以外的文字文件）与 `origin`（导入来源与 digest） |
 | `http/settings/skillLibraryApi.ts` | `GET /api/pi/skill-library/local-import`（候选）、`POST /api/pi/skill-library/local-import`（导入） |
@@ -180,7 +180,7 @@ L4 的取舍：
 
 1. **字段名用 `skill_kind`，不用 `kind`**：注册表与 `/api/pi/skills` 里的 `kind` 已经表示 runtime manifest 的 `intake | domain`，`SkillsRuntimePanel` 在用。新字段 `skill_kind = executable | knowledge`。推导规则："有**有效** runtime manifest"才算可执行；manifest 无效的按知识型处理（读取限制更严，不会放宽）。
 2. **`skill_read` 即 `skill_use`**：玄武里读取技能说明与资源的工具叫 `skill_use`。知识型技能经它读取时：路径先按字面判越界（不存在的越界路径也报 400），再要求每段都不是隐藏文件、扩展名在 `.md .txt .yaml .yml .json` 内，内容须是合法 UTF-8 且不含 NUL。可执行技能沿用原规则。
-3. **注入（K2）**：`buildSkillPromptContext` 的审计多了 `authorized_skill_ids`（已授权且找得到的全部技能）和 `omitted_skill_count`；`injected_skill_ids` 现在只表示进提示词的那几个（≤ 5）。`skill_use` 与技能库列表的"实际生效"按 `authorized_skill_ids` 判断，所以没注入的技能仍可经 `skill_library_list` 查到后 `skill_use` 读取；提示词里有一行提示还有几个没列出。Pi SDK 资源加载器只加载注入的那几个。排序：项目/Issue 显式请求的 intent（按请求顺序）→ 可选的 Jev → 与 `query` 的触发词匹配度 → id；`disable-model-invocation` 的不进提示词。`query` 入参已就绪，但对话会话的系统提示词在第一条消息之前生成，目前调用方不传。`promptProfile` 不是 `chat` / `manager_cycle` 时一律不注入；分拣（TD-1）本来就不经过技能注入，测试固定了这一点。
+3. 2026-11-11 用户决定取消 K2 的 5 个技能注入上限。`buildSkillPromptContext` 的 `authorized_skill_ids` 表示已授权且找得到的全部技能，`injected_skill_ids` 表示经过用途和模型调用许可过滤后注入的全部技能，`omitted_skill_count` 保留且恒为 0。`skill_use` 与技能库列表的"实际生效"按 `authorized_skill_ids` 判断。Pi SDK 资源加载器加载注入的技能。排序：项目/Issue 显式请求的 intent（按请求顺序）→ 可选的 Jev → 与 `query` 的触发词匹配度 → id；`disable-model-invocation` 的不进提示词。`query` 入参已就绪，但对话会话的系统提示词在第一条消息之前生成，目前调用方不传。`promptProfile` 不是 `chat` / `manager_cycle` 时一律不注入；分拣（TD-1）本来就不经过技能注入，测试固定了这一点。
 4. **导入（K3）的来源与接口**：只按"来源 + 目录名"导入，不接受任意路径；目录名不含 `/`、`\`，且必须是扫描到的直接子目录（允许指向目录的符号链接，技能内部的符号链接一律丢弃）。接口只允许本机访问（与 A3 的本机 Pi 导入同一判定），远程 403。导入后的状态：同一范围内有从同一目录导入的同名技能且 digest 相同为"已导入"，不同为"有更新"，再次导入走 update（保留旧版本）；同名但不是从这个目录导入的拒绝（409）。
 5. **丢弃与拦截规则**：丢弃隐藏文件/目录、符号链接、脚本（按扩展名）、非白名单扩展名、非 UTF-8 内容、单个超过 256KB 的文件、`node_modules` 等依赖目录、根目录 `manifest.json`（runtime manifest，同时返回"可执行版本需按 0058 的流程安装"提示）。白名单内的文件合计超过 2MB 时整个技能不能导入。秘密扫描用 `redactionRegistry` 的**秘密值**规则（私钥、Bearer、`XXX_KEY=值`、云厂商与 GitHub 令牌、JWT）和已登记的秘密，加上凭据文件名（`auth.json`、`credentials.*` 等）；没有用 `redactSensitiveText` 里"token is …"这类自然语言短语规则，那条对技能说明误报太多。命中的文件列在 `blocked`，整技能拒绝导入，直到源文件改掉。
 6. **存储**：导入的技能是 `inline` 来源，`content` 是 SKILL.md，其余文字文件放在 `files`，`origin` 记来源与筛选后文件的 digest。`files` / `origin` 只能由导入流程生成：`skill_install` 工具与安装接口的 schema 不接受这两个字段；对外返回的 `source` 不含 `content` 与 `files`。带 `files` 的 inline 来源 SKILL.md 上限放宽到 256KB（与导入单文件上限一致），普通 inline 仍是 128KB。
@@ -188,5 +188,5 @@ L4 的取舍：
 
 ## 待决
 
-- [ ] 对话注入上限 5 是否合适。
+- [x] 2026-11-11 用户决定去掉对话注入 5 个技能摘要的上限，改用每技能摘要文字截断。
 - [ ] 导入是否也支持 git 来源的知识型技能（现有库已支持 git 来源，可能不需要另做）。
