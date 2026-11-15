@@ -1,5 +1,6 @@
 import { deferLimitedAcceptance } from "./piAcceptanceProviderWait.ts";
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
+import { resumeCompletionReply } from "../pi/inbox/completionReply.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getIssue, type Issue } from "../db/repositories/issues.ts";
 import { assertCompletionCardIntegrity, type CompletionCard } from "../domain/acceptance/completionCard.ts";
@@ -23,6 +24,7 @@ export async function applyPiAcceptanceDecision(
   assertCompletionCardIntegrity(card);
   const replay = getIssue(runtime.database, card.issue.id);
   if (replay?.status === "done" && applied(runtime.database, card.issue.id, card.fingerprint)) {
+    await resumeCompletionReply(runtime.database, replay, card.fingerprint);
     safelyRequestMemoryReflection(runtime.database, card.issue.id);
     return replay;
   }

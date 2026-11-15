@@ -1,0 +1,31 @@
+import { expect, test } from "bun:test";
+import { fixture, completedIssue, decision } from "./piAcceptanceApplicationTestFixtures.ts";
+import { applyPiAcceptanceDecision } from "./piAcceptanceApplication.ts";
+import { buildIssueCompletionCard } from "../domain/acceptance/completionCard.ts";
+import { createActionProposal, listActionProposals } from "../db/repositories/pi/actionProposals.ts";
+import { createExternalEvent } from "../db/repositories/externalEvents.ts";
+import { upsertInboxChat } from "../db/repositories/inbox/inboxChats.ts";
+import { setExternalEventInboxFields } from "../db/repositories/inbox/inboxEvents.ts";
+
+for (const storageFailure of [false, true]) test(`acceptance drafts once and recovers a partial write (${storageFailure})`, async () => {
+  const db = await fixture();
+  const issue = completedIssue(db, "导出修复");
+  const chat = upsertInboxChat(db, { source: "dingtalk-test", chat_key: "chat" });
+  const event = createExternalEvent(db, { source: chat.source, dedupe_key: "message-1", content: "请修好导出", raw_json: { reply_target: { chat: "chat" } } });
+  setExternalEventInboxFields(db, event.id, { inbox_chat_id: chat.id, sender_key: "sender", is_self: false, inbox_status: "covered" });
+  createActionProposal(db, { id: "source", origin: "inbox", skill_run_id: "triage:1", summary: issue.title,
+    source_item_ids: [`inbox_chat:${chat.id}`], evidence_refs: [`external_event:${event.id}`],
+    actions: [{ type: "issue.create", payload: { title: issue.title } }] });
+  db.sqlite.run("update issues set source_turn_id=?, source_excerpt=? where id=?", [`inbox_chat:${chat.id}`, "proposal:source", issue.id]);
+  const card = await buildIssueCompletionCard(db, issue.id);
+  if (storageFailure) {
+    db.sqlite.run("create trigger fail_completion_reply before insert on pi_action_proposals begin select raise(abort, 'draft storage unavailable'); end");
+    await expect(applyPiAcceptanceDecision({ database: db }, card, decision("accept"))).rejects.toThrow("draft storage unavailable");
+    db.sqlite.run("drop trigger fail_completion_reply");
+  }
+  expect((await applyPiAcceptanceDecision({ database: db }, card, decision("accept"))).status).toBe("done");
+  await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
+  const drafts = listActionProposals(db).filter(p => p.actions[0]?.type === "message.reply_draft");
+  expect(drafts).toHaveLength(1);
+  expect(drafts[0]?.status).toBe("proposed");
+});

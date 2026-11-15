@@ -5,6 +5,7 @@
 import type { ModelPurpose } from "../runtime/modelPolicy.ts";
 
 export const BRAIN_PURPOSES = {
+  completion_reply: "chat",
   inbox_triage: "triage",
   self_reply_review: "triage",
   person_topics: "triage",

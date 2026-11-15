@@ -1,5 +1,6 @@
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
 import { recordHandoffLedger } from "../pi/brain/brainLedgerHooks.ts";
+import { draftCompletionReply } from "../pi/inbox/completionReply.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { type Issue } from "../db/repositories/issues.ts";
 import { recordIssueCompletionCard, type CompletionCard } from "../domain/acceptance/completionCard.ts";
@@ -45,6 +46,7 @@ export async function acceptIssue(
   }).immediate();
   const write = result.issue;
   if ("handoff" in result && result.handoff) recordHandoffLedger(db, { issueId: write.id, projectId: write.project_id, handoff: result.handoff });
+  await draftCompletionReply(db, write, delivery.handoff);
   safelyRequestMemoryReflection(db, write.id);
   if (result.notification) runtime.bus?.publish({ issueId: write.id, projectId: write.project_id,
     type: "handoff.notification", status: delivery.handoff.status, payload: result.notification.payload });
