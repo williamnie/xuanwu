@@ -442,3 +442,13 @@ Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查�
 - `13-me-settings-{day,night}` 截图基线已更新并通过，复用设计稿 13 的现有设置组件，增加两个「不限」选项。原静态稿没有主动设置区，结构沿用 2026-11-11 修订。
 - `cd backend-ts && bun run scripts/export-app-contract.ts --check` 通过。`bunx tsc --noEmit -p .` 有 180 项既有错误，本次改动的 TypeScript 文件没有诊断。
 - 本轮日志与网页截图位于 `/tmp/issue1061/`。
+
+## Soul 提议确认卡（#1073）
+
+动态里的 Soul 提议增加 `soul_change` 展示字段：修改理由、提议所基于的旧版本、新正文和逐行差异。
+使用现有代码块的 mono/sub、s2 和 tool 圆角，以 `−` / `+` 区分删除／新增，原文按纯文本显示。
+正文可滚动，动作区继续固定在卡底；「批准一次」沿用 approve，「拒绝」展开既有原因选项后提交 reject。
+后端仍核对原 revision；旧版本缺失时明确提示，不将当前 Soul 冒充旧版本。
+
+用户已明确同意本次仅处理 Soul 卡；其他通用卡片正文与 Markdown 文档的历史差异不在本次改造范围。
+与设计稿 25 的差异仅是 Soul 专用理由和代码对比区域，无新令牌；夜／晨基线为 `27-soul-{night,day}.png`。

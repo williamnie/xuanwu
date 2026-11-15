@@ -1,5 +1,6 @@
 {
   "migratedFiles": [
+    "pages/command-center/SoulChange.css",
     "App.css",
     "GeekWorkbench.css",
     "GeekWorkbenchPages.css",

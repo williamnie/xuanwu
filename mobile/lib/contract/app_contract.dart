@@ -7,6 +7,8 @@
 /// - 时间字段保留原始 RFC 3339 字符串，避免往返时丢失时区写法；需要比较时用 `*Time` getter。
 library;
 
+import 'soul_change.dart';
+
 const String appContract = 'app.v1';
 
 // ---------------------------------------------------------------------------
@@ -223,6 +225,7 @@ class AppCard {
     this.resumeCommand,
     this.body,
     this.previousBody,
+    this.soulChange,
     this.evidence,
     this.facts,
     this.choices,
@@ -252,6 +255,7 @@ class AppCard {
       resumeCommand: _optStr(json, 'resume_command'),
       body: _optStr(json, 'body'),
       previousBody: _optStr(json, 'previous_body'),
+      soulChange: json['soul_change'] == null ? null : SoulChange.fromJson(_map(json['soul_change'])),
       evidence: _optList(json['evidence'], Evidence.fromJson),
       facts: _optList(json['facts'], Fact.fromJson),
       choices: _optList(json['choices'], CardChoice.fromJson),
@@ -282,6 +286,7 @@ class AppCard {
   final String? resumeCommand;
   final String? body;
   final String? previousBody;
+  final SoulChange? soulChange;
   final List<Evidence>? evidence;
   final List<Fact>? facts;
   final List<CardChoice>? choices;
@@ -335,6 +340,7 @@ class AppCard {
         'resume_command': resumeCommand,
         'body': body,
         'previous_body': previousBody,
+        'soul_change': soulChange?.toJson(),
         'evidence': evidence?.map((e) => e.toJson()).toList(),
         'facts': facts?.map((e) => e.toJson()).toList(),
         'choices': choices?.map((e) => e.toJson()).toList(),

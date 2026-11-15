@@ -603,6 +603,66 @@
               "body": {
                 "type": "string"
               },
+              "soul_change": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "reason",
+                  "before",
+                  "after",
+                  "lines"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "before": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "after": {
+                    "type": "string"
+                  },
+                  "lines": {
+                    "type": "array",
+                    "items": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "text"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "anyOf": [
+                            {
+                              "const": "context",
+                              "type": "string"
+                            },
+                            {
+                              "const": "added",
+                              "type": "string"
+                            },
+                            {
+                              "const": "removed",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
               "previous_body": {
                 "type": "string"
               },
@@ -1482,6 +1542,66 @@
                   "body": {
                     "type": "string"
                   },
+                  "soul_change": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "reason",
+                      "before",
+                      "after",
+                      "lines"
+                    ],
+                    "properties": {
+                      "reason": {
+                        "type": "string"
+                      },
+                      "before": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "after": {
+                        "type": "string"
+                      },
+                      "lines": {
+                        "type": "array",
+                        "items": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "kind",
+                            "text"
+                          ],
+                          "properties": {
+                            "kind": {
+                              "anyOf": [
+                                {
+                                  "const": "context",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "added",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "removed",
+                                  "type": "string"
+                                }
+                              ]
+                            },
+                            "text": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
                   "previous_body": {
                     "type": "string"
                   },
@@ -1958,6 +2078,66 @@
         },
         "body": {
           "type": "string"
+        },
+        "soul_change": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "reason",
+            "before",
+            "after",
+            "lines"
+          ],
+          "properties": {
+            "reason": {
+              "type": "string"
+            },
+            "before": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "after": {
+              "type": "string"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "kind",
+                  "text"
+                ],
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "const": "context",
+                        "type": "string"
+                      },
+                      {
+                        "const": "added",
+                        "type": "string"
+                      },
+                      {
+                        "const": "removed",
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
         "previous_body": {
           "type": "string"
@@ -2513,6 +2693,66 @@
                 },
                 "body": {
                   "type": "string"
+                },
+                "soul_change": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "reason",
+                    "before",
+                    "after",
+                    "lines"
+                  ],
+                  "properties": {
+                    "reason": {
+                      "type": "string"
+                    },
+                    "before": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "after": {
+                      "type": "string"
+                    },
+                    "lines": {
+                      "type": "array",
+                      "items": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "kind",
+                          "text"
+                        ],
+                        "properties": {
+                          "kind": {
+                            "anyOf": [
+                              {
+                                "const": "context",
+                                "type": "string"
+                              },
+                              {
+                                "const": "added",
+                                "type": "string"
+                              },
+                              {
+                                "const": "removed",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
                 },
                 "previous_body": {
                   "type": "string"
@@ -3177,6 +3417,66 @@
                       },
                       "body": {
                         "type": "string"
+                      },
+                      "soul_change": {
+                        "additionalProperties": false,
+                        "type": "object",
+                        "required": [
+                          "reason",
+                          "before",
+                          "after",
+                          "lines"
+                        ],
+                        "properties": {
+                          "reason": {
+                            "type": "string"
+                          },
+                          "before": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "after": {
+                            "type": "string"
+                          },
+                          "lines": {
+                            "type": "array",
+                            "items": {
+                              "additionalProperties": false,
+                              "type": "object",
+                              "required": [
+                                "kind",
+                                "text"
+                              ],
+                              "properties": {
+                                "kind": {
+                                  "anyOf": [
+                                    {
+                                      "const": "context",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "added",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "const": "removed",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
                       },
                       "previous_body": {
                         "type": "string"
@@ -3846,6 +4146,66 @@
                         },
                         "body": {
                           "type": "string"
+                        },
+                        "soul_change": {
+                          "additionalProperties": false,
+                          "type": "object",
+                          "required": [
+                            "reason",
+                            "before",
+                            "after",
+                            "lines"
+                          ],
+                          "properties": {
+                            "reason": {
+                              "type": "string"
+                            },
+                            "before": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "after": {
+                              "type": "string"
+                            },
+                            "lines": {
+                              "type": "array",
+                              "items": {
+                                "additionalProperties": false,
+                                "type": "object",
+                                "required": [
+                                  "kind",
+                                  "text"
+                                ],
+                                "properties": {
+                                  "kind": {
+                                    "anyOf": [
+                                      {
+                                        "const": "context",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "added",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "const": "removed",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  }
+                                }
+                              }
+                            }
+                          }
                         },
                         "previous_body": {
                           "type": "string"

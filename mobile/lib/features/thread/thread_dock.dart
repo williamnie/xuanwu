@@ -1,3 +1,4 @@
+import 'soul_change_view.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -22,6 +23,7 @@ class ThreadDock extends StatefulWidget {
 
 class _ThreadDockState extends State<ThreadDock> {
   double _drag = 0;
+  bool _soulRejecting = false;
   final _scroll = ScrollController();
   Object? _lastContent;
   @override
@@ -95,7 +97,7 @@ class _ThreadDockState extends State<ThreadDock> {
     } else if (stagedChange && (model.editing || n.pendingInstruction != null)) {
       actionLabel = changeLabel;
     } else {
-      actionLabel = card.primaryLabel;
+      actionLabel = card.soulChange == null ? card.primaryLabel : '批准一次';
     }
     final VoidCallback? primaryTap;
     if (unknown != null || revisionPending) {
@@ -170,6 +172,10 @@ class _ThreadDockState extends State<ThreadDock> {
           } else if (card.rejectsWithoutReason) {
             secondary.add(chip(action.label, () => model.act(card, Decision.reject)));
           } else {
+            if (card.soulChange != null && !_soulRejecting) {
+              secondary.add(chip('拒绝', () => setState(() => _soulRejecting = true)));
+              break;
+            }
             for (final reason in {
               'handled': '我已处理',
               'ignore': card.isReply ? '不用回 · 闲聊或分错了' : '不用做 · 分错了',
@@ -277,7 +283,8 @@ class _ThreadDockState extends State<ThreadDock> {
                         style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
                       ),
                       const SizedBox(height: 8),
-                      if (draft != null || card.fact('范围') != null)
+                      if (card.soulChange case final change?) SoulChangeView(change: change),
+                      if (card.soulChange == null && (draft != null || card.fact('范围') != null))
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(

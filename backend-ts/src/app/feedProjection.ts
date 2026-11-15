@@ -1,3 +1,4 @@
+import type { SoulChange } from "./soulChangeContract.ts";
 import { readFeedCardStates, type FeedCardState } from "./feedCardStates.ts";
 import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
 import { getRun, listLatestRunsForWorkIDs } from "../db/repositories/runs.ts";
@@ -162,6 +163,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const program = str(details.always_allow_program);
     add({ schema: "app.card.v1", id, kind: "decide", tone: "wait", label: "要你定 · 操作",
       subject_ref: { type: "action_proposal", id: str(action.local_id) }, headline: str(details.title) || str(item.summary),
+      soul_change: details.soul_change as SoulChange | undefined,
       body: str(item.summary), risk: "high", primary: { label: "同意", decision: "approve" },
       secondary: program ? [{ label: `以后都允许 ${program}`, decision: "approve_always" as const }, ...secondary] : secondary,
       updated_at: str(item.updated_at)

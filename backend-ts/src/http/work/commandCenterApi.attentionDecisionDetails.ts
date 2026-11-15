@@ -1,3 +1,4 @@
+import { soulChangeFields } from "../../app/soulChangeProjection.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPersistedAttention, persistAttentionCommand } from "../../domain/attention/persistence.ts";
 import { getActionProposal, getPiAction, getPiApprovalRequest } from "../../db/repositories/pi.ts";
@@ -105,6 +106,7 @@ export function attentionDecisionDetails(db: RunnerDatabase, attention: Attentio
         const payload = safeRecord(action.payload_json);
         details.push({
         action_type: action.action_type,
+        ...soulChangeFields(db, action),
         ...(cleanString(payload.always_allow_program) ? { always_allow_program: cleanString(payload.always_allow_program) } : {}),
         capability_id: cleanString(payload.capability_id),
         expires_at: action.lease_expires_at,

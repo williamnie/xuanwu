@@ -1,3 +1,4 @@
+import SoulChange from './SoulChange.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUpRight, Bot, Check, CheckCircle2, Clock3, History, MapPin, RefreshCw, ShieldCheck, ShieldX, TimerReset, Wrench, X } from 'lucide-react';
 import { commandCenterApi } from '../../api/commandCenter.js';
@@ -90,6 +91,7 @@ export function AttentionCard({ item, onReviewApproval, onSubmit, submitting }) 
       <div className="kind">{view.typeLabel} · {details.state_label || view.statusLabel}</div>
       <div className="title">{details.title || item.summary}</div>
       <div className="detail">{details.description || view.actionLabel}</div>
+      <SoulChange change={details.soul_change} />
       {details.notification?.delivery === 'sent' ? <div className="detail">{t('inbox.sent')}</div> : null}
       <details className="attention-request-facts"><summary>{t('inbox.details')}</summary>
         <div className="attention-request-facts-body">
@@ -162,6 +164,7 @@ export function ApprovalDetail({ approval, onClose, onResolve, submitting }) {
             <ApprovalFact label="Freshness" value={gateFreshnessLabel(gate.freshness)} />
             <ApprovalFact label="Expires" value={formatGateExpiry(gate.expires_at)} />
           </div>
+          <SoulChange change={target.soul_change} />
           <p>{gate.reason || target.summary}</p>
           <p>{gate.user_action || '核对当前状态和审计记录后再决定。'}</p>
           {target.actions?.length ? <div className="proposal-actions-list">{target.actions.map(action => <div className="proposal-action-row" key={action.id}><strong>{action.type}</strong><small>{action.risk} · {action.status}</small><span>{action.summary}</span></div>)}</div> : null}

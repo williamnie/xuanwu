@@ -1,3 +1,4 @@
+import { soulChangeFields } from "../../app/soulChangeProjection.ts";
 import { loadAttentionDetailSources, type AttentionDetailSources } from "./attentionDetailSources.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPersistedAttention } from "../../domain/attention/persistence.ts";
@@ -79,9 +80,9 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
   }
   const actionRef = item.source_refs.find((ref) => ref.authority === "pi_actions");
   const action = actionRef ? (sources ? sources.actions.get(actionRef.local_id) ?? null : getPiAction(db, actionRef.local_id)) : null;
-  if (action) return sources
+  if (action) return { ...soulChangeFields(db, action), ...(sources
     ? piActionAttentionDetailsFromSources(action, item, now, sources.targets.get(action.id)!, sources.notifications.get(action.id)!)
-    : piActionAttentionDetails(db, action, item, now);
+    : piActionAttentionDetails(db, action, item, now)) };
   const projectID = item.owner.kind === "project" ? item.owner.project_id : "";
   return {
     active: item.status !== "resolved" && item.status !== "dismissed",

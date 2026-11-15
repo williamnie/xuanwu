@@ -5,16 +5,15 @@
  * `mobile/contract/app.v1.schema.json`，Dart 模型照此实现，并用 `mobile/contract/fixtures/` 双向校验。
  * 改动任何字段：改这里 → 重新导出 → 更新 fixtures → 改 Dart 模型，同一个 PR 完成。
  */
+import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
 import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { Value } from "@sinclair/typebox/value";
-
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 if (!FormatRegistry.Has("date-time")) {
   FormatRegistry.Set("date-time", (value) => RFC3339.test(value) && !Number.isNaN(Date.parse(value)));
 }
-
 /** 合同版本。只增不改：破坏性变化必须升到 app.v2，并在 `APP_SUPPORTED_CONTRACTS` 里并存一段时间。 */
 export const APP_CONTRACT = "app.v1";
 export const APP_SUPPORTED_CONTRACTS = [APP_CONTRACT] as const;
@@ -68,6 +67,7 @@ export const AppCardSchema = Type.Object({
   resume_command: Type.Optional(text),
   /** 草稿正文、交付摘要等。 */
   body: Type.Optional(Type.String()),
+  soul_change: Type.Optional(SoulChangeSchema),
   /** 被用户改过之前的正文（「改一下」后划线显示）。 */
   previous_body: Type.Optional(Type.String()),
   evidence: Type.Optional(Type.Array(Type.Object({

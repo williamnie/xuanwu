@@ -1,0 +1,12 @@
+{
+  "schema": "app.card.v1", "id": "action:soul-demo", "kind": "decide", "tone": "wait",
+  "label": "要你定 · 操作", "subject_ref": {"type": "action_proposal", "id": "soul-demo"},
+  "headline": "是否允许 soul.update", "body": "提议修改 Soul", "risk": "high",
+  "primary": {"label": "同意", "decision": "approve"},
+  "secondary": [{"label": "不用", "decision": "reject"}, {"label": "稍后", "decision": "snooze"}],
+  "updated_at": "2026-11-15T10:00:00.000Z",
+  "soul_change": {
+    "reason": "记住用户希望先看结论", "before": "# Soul\n先解释过程", "after": "# Soul\n先给结论",
+    "lines": [{"kind": "context", "text": "# Soul"}, {"kind": "removed", "text": "先解释过程"}, {"kind": "added", "text": "先给结论"}]
+  }
+}
