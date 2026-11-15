@@ -3,6 +3,8 @@ import { mkdir, readFile, writeFile, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanString, objectValue } from "../util/values.ts";
 
+import type { WebSearchSettings } from "../pi/tools/webSearch/client.ts";
+
 const LOCAL_SETTINGS_FILENAME = "runner-settings.local.json";
 
 type PiLocalSettings = {
@@ -31,6 +33,7 @@ export type RunnerLocalSettings = {
     github?: Record<string, unknown>;
     gitlab?: Record<string, unknown>;
     telegram?: Record<string, unknown>;
+    webSearch?: WebSearchSettings;
   };
   providers?: {
     codex?: {
@@ -109,6 +112,7 @@ function normalizeLocalSettings(value: unknown): RunnerLocalSettings {
   const gitlab = objectValue(integrations.gitlab);
   const telegram = objectValue(integrations.telegram);
   const normalizedIntegrations = {
+    ...(integrations.webSearch ? { webSearch: integrations.webSearch as WebSearchSettings } : {}),
     ...(Object.keys(feishu).length === 0 ? {} : { feishu }),
     ...(Object.keys(github).length === 0 ? {} : { github }),
     ...(Object.keys(gitlab).length === 0 ? {} : { gitlab }),

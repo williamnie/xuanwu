@@ -1,3 +1,4 @@
+import { registerIntegrationSettingsRoutes } from "./settings/integrationSettingsRoutes.ts";
 import { appPushHealth } from "../app/appPush.ts";
 import type { RunnerConfig } from "../config/env.ts";
 import type { AgenticWorkerClient } from "../agentic/protocol.ts";
@@ -19,14 +20,11 @@ import { attachFeishuNotificationObservers } from "../integrations/feishu/feishu
 import { json, jsonError } from "./errors.ts";
 import { registerExternalEventRoutes } from "./ingress/externalEventsApi.ts";
 import { registerFeishuEventRoutes } from "./ingress/feishuEventsApi.ts";
-import { registerFeishuSettingsRoutes } from "./settings/feishuSettingsApi.ts";
-import { registerTelegramSettingsRoutes } from "./settings/telegramSettingsApi.ts";
 import { registerImReplyOutboxRoutes } from "./ingress/imReplyOutboxApi.ts";
 import { registerWebhookEventRoutes } from "./ingress/webhookEventsApi.ts";
 import { registerGitEventRoutes } from "./ingress/gitEventsApi.ts";
 import { registerTrackerEventRoutes } from "./ingress/trackerEventsApi.ts";
 import { registerSourcePluginRoutes, type SourcePluginsApiContext } from "./settings/sourcePluginsApi.ts";
-import { registerGitHubSettingsRoutes } from "./settings/githubSettingsApi.ts";
 import type { FeishuMessageSender } from "../integrations/feishu/feishuOutboxDispatcherCompat.ts";
 import type { createFeishuAgentBridge } from "../integrations/feishu/feishuAgentBridge.ts";
 import type { PiOAuthContextOptions, PiOpenAICodexModelDiscovery } from "./pi/piOAuthApi.ts";
@@ -34,7 +32,6 @@ import type { EventRouterSourcePolicy } from "../pi/intake/eventRouter.ts";
 import type { LlmIntakeModel } from "../pi/intake/llmIntake.ts";
 import { registerReadApiRoutes } from "./readApi.ts";
 import { instrumentLegacyCompatibilityResponse } from "./projects/legacyCompatibilityApi.ts";
-import { registerRunnerSettingsRoutes } from "./settings/runnerSettingsApi.ts";
 import { registerI18nRoutes } from "./i18nApi.ts";
 import { registerPersonalAgentRoutes } from "./pi/personalAgentRoutes.ts";
 import { registerNodesRoutes } from "./nodes/nodesApi.ts";
@@ -47,7 +44,6 @@ import { buildPiGuardianSystemStatus } from "./pi/piGuardianStatus.ts";
 import { buildCompactSystemStatus, buildRuntimeDoctor, buildSystemStatus } from "./system/systemStatus.ts";
 import { registerSystemRestartRoute, type SystemRestartAuditEvent } from "./system/systemRestartApi.ts";
 import { registerProvidersCatalogRoute } from "./settings/providersCatalogApi.ts";
-import { registerCodeAgentsRoutes } from "./settings/codeAgentsApi.ts";
 import { setProjectLoopMaxParallelProjects } from "../runner/projectLoopManager.ts";
 import type { FeishuConnectorConfig } from "../integrations/feishu/feishu.ts";
 import type { FeishuReceiverStatus } from "../integrations/feishu/feishuReceiver.ts";
@@ -147,14 +143,6 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     });
   }
   if (runtime.database) {
-    if (runtime.config && runtime.providers && runtime.providersRegistry) {
-      registerCodeAgentsRoutes(router, {
-        config: runtime.config,
-        database: runtime.database,
-        providers: runtime.providers,
-        providersRegistry: runtime.providersRegistry
-      });
-    }
     if (!runtime.imChannels) {
       attachFeishuNotificationObservers({
         bus,
@@ -163,22 +151,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
         sender: runtime.feishuSender
       });
     }
-    registerFeishuSettingsRoutes(router, {
-      config: runtime.config,
-      database: runtime.database,
-      onConfigChanged: runtime.onFeishuConfigChanged
-    });
-    registerTelegramSettingsRoutes(router, {
-      config: runtime.config,
-      database: runtime.database,
-      onConfigChanged: runtime.onTelegramConfigChanged
-    });
-    registerRunnerSettingsRoutes(router, {
-      bus,
-      config: runtime.config,
-      database: runtime.database,
-      providers: runtime.providers
-    });
+    registerIntegrationSettingsRoutes(router, { ...runtime, database: runtime.database, bus });
     registerI18nRoutes(router, { database: runtime.database });
     registerPersonalAgentRoutes(router, runtime.database);
     registerNodesRoutes(router, { database: runtime.database, hub: nodeHub, addr: runtime.config?.addr });
@@ -189,7 +162,6 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     });
     registerGitEventRoutes(router, { database: runtime.database });
     registerTrackerEventRoutes(router, { database: runtime.database, githubIssueSync: runtime.githubIssueSync });
-    registerGitHubSettingsRoutes(router, { config: runtime.config, database: runtime.database, githubIssueSync: runtime.githubIssueSync });
     if (runtime.sourcePlugins) {
       registerSourcePluginRoutes(router, { database: runtime.database, runtime: runtime.sourcePlugins, secrets: runtime.sourcePluginSecrets });
     }
