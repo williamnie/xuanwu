@@ -8,6 +8,7 @@ export const BRAIN_PURPOSES = {
   completion_reply: "chat",
   inbox_triage: "triage",
   self_reply_review: "triage",
+  reply_shadow_judge: "triage",
   person_topics: "triage",
   project_profile: "triage",
   card_revision: "triage",

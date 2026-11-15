@@ -13,6 +13,7 @@ import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
+import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
@@ -30,6 +31,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")
   });
   scheduler.start(options.intervalMs);
+  const stopReplyShadow = startReplyShadowRuntime(db);
   // 你回过之后，看看会话里开着的待办 / 工程活是不是已经办完（personal-agent-experience 5.1）。
   // 三个后台用途各记各的调用；测试注入的 options.model 仍然优先。
   const model = (purpose: BrainPurpose) => options.model ?? createBrainModel(db, purpose);
@@ -56,9 +58,11 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     clearInterval(reviewTimer);
     clearInterval(refreshTimer);
     reviewAbort.abort();
+    const shadowStopped = stopReplyShadow();
     scheduler.stop();
     await scheduler.idle();
     await reviewing;
     await refreshing;
+    await shadowStopped;
   };
 }

@@ -542,7 +542,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 - 确定性结果 `outcome`：`both_replied`（有草稿、本人回了）/ `draft_unneeded`（有草稿、本人没回）/ `missed_reply`（无草稿、本人回了）/ `both_silent`；窗口未到且没看到本人消息时为 `pending`。设计只要求"出现本人消息时比对"，实现把窗口到期没回复的情况也记下来，否则"该不该回"只能统计一半。
 - 只有 `both_replied` 才调用一次小模型（`ReplyShadowJudge`，`createModelReplyShadowJudge` 可包装 `createPiTriageModel` 并选小模型），输出 `intent`（same / partial / different）和 `fact_conflict`。判断失败记 `judge_status=failed`，不影响确定性结果；未注入判断器记 `skipped`。
 - `user_handling`：本人回复是代发回声（`origin=xuanwu_sent`）时按文本相似度判 `sent_as_is` / `minor_edit`（字符二元组 Dice ≥ 0.8）/ `major_edit`；提案被拒为 `discarded`；其余 `unhandled`。审批与编辑流程可以用 `setReplyShadowHandling` 直接覆盖。
-- 入口：`scanReplyShadows(db, { now, judge })` 幂等，先登记新 run 再结算；`summarizeReplyShadows` 按"来源 + 会话 + 人 + 结论"汇总。影子统计的周期调用暂未挂到运行时。
+- 入口：`scanReplyShadows(db, { now, judge })` 幂等，先登记新 run 再结算；`summarizeReplyShadows` 按"来源 + 会话 + 人 + 结论"汇总。已挂到运行时（2026-11-11）。
 
 ## 11. 模块与接口
 
