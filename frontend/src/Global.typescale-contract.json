@@ -74,7 +74,7 @@
     "pages/ProjectSettingsEditor.css",
     "pages/Projects.css",
     "pages/ReleaseUpdatePanel.css",
-    "pages/RunnerSettingsPanel.css",
+    "pages/RunnerSettingsPanel.css", "pages/WebSearchSettingsPanel.css",
     "pages/SessionHooksControl.css",
     "pages/Settings.css",
     "pages/settings-styles/contact.css",

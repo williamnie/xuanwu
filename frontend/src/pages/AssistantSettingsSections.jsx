@@ -21,6 +21,7 @@ const ExecutionPresetsPanel = lazy(() => import('./ExecutionPresetsPanel'));
 const RemoteAccessTokenPanel = lazy(() => import('./RemoteAccessTokenPanel'));
 const MobilePairingPanel = lazy(() => import('./MobilePairingPanel.jsx'));
 const RemoteNodesPanel = lazy(() => import('./RemoteNodesPanel'));
+const WebSearchSettingsPanel = lazy(() => import('./WebSearchSettingsPanel.jsx'));
 const PiAgentSettingsPanel = lazy(() => import('./PiAgentSettingsPanel'));
 const PiMemoryPanel = lazy(() => import('./PiMemoryPanel'));
 const MemoryImportPanel = lazy(() => import('./memory/MemoryImportPanel.jsx'));
@@ -67,6 +68,7 @@ function AiConnectionsTab() {
     <div className="settings-ai-page">
       <CodeAgentsPanel />
       <PiAgentSettingsPanel />
+      <WebSearchSettingsPanel />
     </div>
   );
 }
