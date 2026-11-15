@@ -152,7 +152,7 @@ export const RESEARCH_WORKFLOW_MANIFEST: WorkflowManifest = {
   description: "Bound the question, collect trusted source Evidence, map every claim to its sources, and deliver a read-only research Handoff.",
   stages: [
     researchStage("scope", "Bound the research question", "reporter"),
-    researchStage("collect", "Collect source Evidence", "executor", ["http-readonly:url_fetch", "browser-readonly:read_page_context"]),
+    researchStage("collect", "Collect source Evidence", "executor", ["http-readonly:url_fetch"]),
     researchStage("synthesize", "Synthesize only source-backed claims", "reviewer"),
     researchStage("handoff", "Deliver the cited research report", "reporter")
   ]

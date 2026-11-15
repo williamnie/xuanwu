@@ -9,14 +9,10 @@ import { createDatabaseSecretService } from "../../security/secrets/service.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const FIXTURE_TOKEN = "FIXTURE_CONNECTOR_TOKEN";
-const BROWSER_SNAPSHOT_ENV = "XUANWU_BROWSER_SNAPSHOT_JSON";
-const previousBrowserSnapshot = process.env[BROWSER_SNAPSHOT_ENV];
 const tempRoots: string[] = [];
 
 afterEach(async () => {
   delete process.env[FIXTURE_TOKEN];
-  if (previousBrowserSnapshot === undefined) delete process.env[BROWSER_SNAPSHOT_ENV];
-  else process.env[BROWSER_SNAPSHOT_ENV] = previousBrowserSnapshot;
   while (tempRoots.length > 0) {
     const path = tempRoots.pop();
     if (path) await rm(path, { recursive: true, force: true });
@@ -77,40 +73,20 @@ describe("PI connector health API", () => {
     }
   });
 
-  test("reports browser read-only connector unavailable without fabricating browser verification", async () => {
-    const { db, dir } = await openFixtureRuntime();
-    delete process.env[BROWSER_SNAPSHOT_ENV];
-    try {
-      const config = buildConfig({ cliConnectorDirs: [dir] });
-      const router = createDefaultRouter({ config, database: db });
-
-      const response = await router.handle(new Request(`${BASE_URL}/api/pi/connectors`));
-      const body = await response.json() as ConnectorHealthBody;
-      const connector = body.connectors.find((item) => item.id === "browser-readonly");
-
-      expect(response.status).toBe(200);
-      expect(connector).toMatchObject({
-        enabled: false,
-        kind: "browser",
-        missing_required: [BROWSER_SNAPSHOT_ENV],
-        status: "disabled",
-        health: {
-          checked: false,
-          ok: false,
-          status: "skipped",
-          error: { code: "browser_unavailable" }
-        },
-        summary: expect.objectContaining({
-          configured: false,
-          read_only: true,
-          tool: "read_page_context",
-          unavailable_diagnostic: "browser_unavailable"
-        })
-      });
-    } finally {
-      db.close();
-    }
-  });
+  for (const endpoint of ["connectors", "connectors/health", "connectors/diagnostics"]) {
+    test(`omits the removed snapshot connector from ${endpoint}`, async () => {
+      const { db, dir } = await openFixtureRuntime();
+      try {
+        const config = buildConfig({ cliConnectorDirs: [dir] });
+        const router = createDefaultRouter({ config, database: db });
+        const response = await router.handle(new Request(`${BASE_URL}/api/pi/${endpoint}`));
+        expect(response.status).toBe(200);
+        expect(await response.text()).not.toContain("browser-readonly");
+      } finally {
+        db.close();
+      }
+    });
+  }
 
   test("tests a local webhook connection and audits the result", async () => {
     const { db } = await openFixtureRuntime();

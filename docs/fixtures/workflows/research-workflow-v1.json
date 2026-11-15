@@ -61,8 +61,7 @@
           "runner-builtin:repo_read_excerpt",
           "runner-builtin:work_read",
           "runner-builtin:run_read",
-          "http-readonly:url_fetch",
-          "browser-readonly:read_page_context"
+          "http-readonly:url_fetch"
         ],
         "allowed_actions": []
       },

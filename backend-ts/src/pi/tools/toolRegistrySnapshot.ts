@@ -4,7 +4,6 @@ import {
   listStoredToolProviders
 } from "../../db/repositories/toolRegistry.ts";
 import { listBuiltinAssistantTools, listBuiltinToolProviders } from "./builtinToolRegistry.ts";
-import { listBrowserAssistantTools, listBrowserToolProviders } from "./browserToolProvider.ts";
 import { loadCliConnectorRegistry } from "../intake/cliConnectorProvider.ts";
 import { listHttpAssistantTools, listHttpToolProviders } from "./httpToolProvider.ts";
 import { loadMcpToolProviderRegistry } from "../mcp/mcpToolProvider.ts";
@@ -28,10 +27,10 @@ export function loadAssistantToolRegistrySnapshot(
   const mcp = loadMcpToolProviderRegistry({ database: db, registryJson: options.env?.XUANWU_MCP_REGISTRY_JSON });
   return {
     providers: mergeProviders([
-      ...listBuiltinToolProviders(), ...listBrowserToolProviders(), ...listHttpToolProviders(), ...listStoredToolProviders(db), ...cli.providers, ...mcp.providers
+      ...listBuiltinToolProviders(), ...listHttpToolProviders(), ...listStoredToolProviders(db), ...cli.providers, ...mcp.providers
     ]),
     tools: mergeTools([
-      ...listBuiltinAssistantTools(), ...listBrowserAssistantTools(), ...listHttpAssistantTools(), ...listStoredAssistantTools(db), ...cli.tools, ...mcp.tools
+      ...listBuiltinAssistantTools(), ...listHttpAssistantTools(), ...listStoredAssistantTools(db), ...cli.tools, ...mcp.tools
     ])
   };
 }

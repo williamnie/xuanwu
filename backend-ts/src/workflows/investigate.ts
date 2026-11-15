@@ -58,8 +58,7 @@ export const INVESTIGATE_WORKFLOW_MANIFEST: WorkflowManifest = {
       "runner-builtin:repo_tree",
       "runner-builtin:repo_search",
       "runner-builtin:repo_read_excerpt",
-      "http-readonly:url_fetch",
-      "browser-readonly:read_page_context"
+      "http-readonly:url_fetch"
     ]),
     stage("root-cause", "Establish the root cause", "executor", [
       "runner-builtin:read",
@@ -74,8 +73,7 @@ export const INVESTIGATE_WORKFLOW_MANIFEST: WorkflowManifest = {
       "runner-builtin:issue_read",
       "runner-builtin:issue_execution_status",
       "runner-builtin:session_read_summary",
-      "http-readonly:url_fetch",
-      "browser-readonly:read_page_context"
+      "http-readonly:url_fetch"
     ]),
     stage("report", "Produce the handoff report", "reporter", [
       "runner-builtin:work_read",

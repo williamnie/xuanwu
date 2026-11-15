@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { listBrowserAssistantTools } from "../pi/tools/browserToolProvider.ts";
 import { listBuiltinAssistantTools } from "../pi/tools/builtinToolRegistry.ts";
 import { listHttpAssistantTools } from "../pi/tools/httpToolProvider.ts";
 import { validateWorkflowManifest } from "./manifest.ts";
@@ -46,7 +45,6 @@ describe("Release, Research, and Migrate Workflows", () => {
       tools: [
         ...listBuiltinAssistantTools(),
         ...listHttpAssistantTools(),
-        ...listBrowserAssistantTools()
       ],
       verification_policies: contributions.verification_policies
     });

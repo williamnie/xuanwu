@@ -8,7 +8,6 @@ import {
   probeConnectorConnection,
   type ConnectorProbeResult
 } from "../../integrations/connectorDiagnostics.ts";
-import { browserConnectorHealth } from "../../pi/tools/browserConnectorHealth.ts";
 import { checkCliConnectorHealth } from "../../pi/intake/cliConnectorHealth.ts";
 import { SecretStoreError } from "../../security/secrets/contracts.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
@@ -46,7 +45,6 @@ async function connectorDiagnosticResponse(context: PiConnectorHealthContext): P
     probe: false
   });
   return json(buildConnectorDiagnosticBundle(requiredContext(context), [
-    browserConnectorHealth(context.env),
     ...cli.connectors.map((item) => withAuditBackoff(context, item))
   ], cli.diagnostics));
 }
@@ -99,8 +97,8 @@ async function connectorReport(context: PiConnectorHealthContext, probe: boolean
     probe
   });
   const connectors = context.config
-    ? [...buildStaticConnectorDiagnostics(requiredContext(context)), browserConnectorHealth(context.env), ...cli.connectors.map((item) => withAuditBackoff(context, item))]
-    : [browserConnectorHealth(context.env), ...cli.connectors.map((item) => withAuditBackoff(context, item))];
+    ? [...buildStaticConnectorDiagnostics(requiredContext(context)), ...cli.connectors.map((item) => withAuditBackoff(context, item))]
+    : [...cli.connectors.map((item) => withAuditBackoff(context, item))];
   return {
     schema_version: "xuanwu.connector-health.v1",
     connectors,
