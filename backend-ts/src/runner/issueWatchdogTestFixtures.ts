@@ -5,7 +5,7 @@ import { listIssueEvents } from "../db/repositories/issueEvents.ts";
 
 import { getIssueAsWork, issueIDToWorkID } from "../domain/work/issueAdapter.ts";
 import type { DependencyRelation } from "../domain/work/contracts.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../test-support/workLedger.ts";
 import type { ExecutorProvider, ProviderRunInput } from "../providers/types.ts";
 import { runAutoRunIssueWatchdogOnce } from "./issueWatchdog.ts";
 import { setProjectLoopMaxParallelProjects } from "./projectLoopManager.ts";

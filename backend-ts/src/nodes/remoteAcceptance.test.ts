@@ -9,7 +9,7 @@ import { readIssueDecisionProjection, reviewHumanIssue } from "../domain/review/
 import { runPiAcceptanceCoordinatorOnce } from "../runner/piAcceptanceCoordinator.ts";
 import { runProjectLoopOnce } from "../runner/projectLoop.ts";
 import { FIXTURE_TIME, insertIssue } from "../testing/harness.ts";
-import { adminFetch, useTestNodeHub, waitUntil } from "./testing.ts";
+import { adminFetch, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

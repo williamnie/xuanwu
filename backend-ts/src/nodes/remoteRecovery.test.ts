@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { realpath } from "node:fs/promises";
 import type { RunnerDatabase } from "../db/database.ts";
-import { adminFetch, useNodeHubProcesses, waitUntil } from "./testing.ts";
+import { adminFetch, useNodeHubProcesses, waitUntil } from "../../test-support/nodes/testing.ts";
 import { join } from "node:path";
 import { listIssueEvents } from "../db/repositories/issueEvents.ts";
 import { listIssueRuns } from "../db/repositories/issues.ts";

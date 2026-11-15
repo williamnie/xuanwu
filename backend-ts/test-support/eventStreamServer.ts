@@ -1,8 +1,8 @@
-import { EventBus } from "../../events/bus.ts";
-import { createBoundedEventStream } from "../boundedEventStream.ts";
-import { registerEventRoutes } from "../events.ts";
-import { createRouter } from "../router.ts";
-import { createWebGatewayHandler } from "../webGateway.ts";
+import { EventBus } from "../src/events/bus.ts";
+import { createBoundedEventStream } from "../src/http/boundedEventStream.ts";
+import { registerEventRoutes } from "../src/http/events.ts";
+import { createRouter } from "../src/http/router.ts";
+import { createWebGatewayHandler } from "../src/http/webGateway.ts";
 
 export type EventStreamFixtureAddresses = { core: string; web: string; pid: number };
 

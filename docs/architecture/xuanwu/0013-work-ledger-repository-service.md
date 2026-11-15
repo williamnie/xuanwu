@@ -4,7 +4,7 @@
 - 日期：2026-07-16
 - 路线 issue：XW P02.03 / Runner #649
 - 依赖：[ADR-XW-0011](0011-work-ledger-domain-contract.md)、[ADR-XW-0012](0012-work-ledger-schema.md)
-- 实现：`backend-ts/src/db/repositories/workLedger.ts`、`backend-ts/src/domain/work/service.ts`
+- 实现：`backend-ts/test-support/workLedger.ts`、`backend-ts/src/domain/work/service.ts`
 
 ## 1. 边界与 authority
 

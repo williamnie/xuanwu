@@ -1,4 +1,4 @@
-import { readSessionTranscriptSource } from './sessionTestSources.js';
+import { readSessionTranscriptSource } from '../../../test-support/sessionTestSources.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';

@@ -7,7 +7,7 @@ import { recordEvidenceRecords } from "../../db/repositories/evidence.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { claimNextIssue } from "../../db/repositories/issueQueue.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-support/workLedger.ts";
 import type { EvidenceRecord } from "../evidence/contracts.ts";
 import type { DependencyRelation } from "../work/contracts.ts";
 import { getIssueAsWork, issueIDToWorkID } from "../work/issueAdapter.ts";

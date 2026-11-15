@@ -1,4 +1,4 @@
-import { readSessionTranscriptSource, readSessionComposerSource } from './sessionTestSources.js';
+import { readSessionTranscriptSource, readSessionComposerSource } from '../../../test-support/sessionTestSources.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

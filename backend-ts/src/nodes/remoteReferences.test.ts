@@ -5,7 +5,7 @@ import { searchProjectReferences } from "../http/projects/projectReferences.ts";
 import { withRemoteReferencePrompt } from "../http/projects/remoteReferencePrompt.ts";
 import { installCoreNodeReadProxy } from "./coreNodeReadProxy.ts";
 import { remoteProjectCwd } from "./projectLocation.ts";
-import { adminFetch, TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "./testing.ts";
+import { adminFetch, TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 import { insertIssue, insertProject } from "../testing/harness.ts";
 import { issueIDToWorkID } from "../domain/work/issueAdapter.ts";
 

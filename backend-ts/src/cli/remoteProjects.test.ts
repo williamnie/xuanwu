@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { createProject } from "../db/repositories/projects.ts";
 import { createRemoteNode } from "../db/repositories/nodes.ts";
-import { TEST_ADMIN_TOKEN, useTestNodeHub } from "../nodes/testing.ts";
+import { TEST_ADMIN_TOKEN, useTestNodeHub } from "../../test-support/nodes/testing.ts";
 import { runCli } from "./command.ts";
 
 const start = useTestNodeHub();

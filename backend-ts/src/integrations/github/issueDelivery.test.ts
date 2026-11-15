@@ -4,7 +4,7 @@ import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { remoteProjectCwd } from "../../nodes/projectLocation.ts";
-import { useTestNodeHub, waitUntil } from "../../nodes/testing.ts";
+import { useTestNodeHub, waitUntil } from "../../../test-support/nodes/testing.ts";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { insertIssueRunRecord } from "../../db/repositories/issueRuns.ts";

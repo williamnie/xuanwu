@@ -1,11 +1,11 @@
-import type { RunnerDatabase } from "../database.ts";
-import type { DomainActor } from "../../xuanwu/coreDomainContracts.ts";
+import type { RunnerDatabase } from "../src/db/database.ts";
+import type { DomainActor } from "../src/xuanwu/coreDomainContracts.ts";
 import {
   type WorkLedgerEntry,
   type WorkLedgerSnapshot,
   type WorkRelation,
   type WorkTransitionGate
-} from "../../domain/work/contracts.ts";
+} from "../src/domain/work/contracts.ts";
 import { mapWork, mapRelation, mapEvent } from "./workLedgerMapping.ts";
 
 export type WorkRow = {

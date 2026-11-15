@@ -6,7 +6,7 @@ import { createProject, getProject, listProjects } from "../db/repositories/proj
 import { cancelIssueWithInterrupt } from "../runner/interrupt.ts";
 import { projectLoopDecision, runProjectLoopOnce } from "../runner/projectLoop.ts";
 import { FIXTURE_TIME, insertIssue } from "../testing/harness.ts";
-import { adminFetch, useTestNodeHub, waitUntil } from "./testing.ts";
+import { adminFetch, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 import { providersForProjectCwd } from "./remoteExecution.ts";
 import { createRemoteNode, getRemoteNode, recordRemoteNodeHello, revokeRemoteNode } from "../db/repositories/nodes.ts";
 import { asProviderId } from "../providers/types.ts";

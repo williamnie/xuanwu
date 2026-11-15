@@ -5,7 +5,7 @@ import { listIssueRuns } from "../db/repositories/issues.ts";
 import { createRemoteNode } from "../db/repositories/nodes.ts";
 import { setProjectLoopMaxParallelProjects, startProjectLoop } from "../runner/projectLoopManager.ts";
 import { FIXTURE_TIME, insertIssue, insertProject } from "../testing/harness.ts";
-import { adminFetch, fakeNodeProvider, useNodeHubProcesses, waitUntil } from "./testing.ts";
+import { adminFetch, fakeNodeProvider, useNodeHubProcesses, waitUntil } from "../../test-support/nodes/testing.ts";
 
 const { startHub, startNode, tempDir } = useNodeHubProcesses();
 

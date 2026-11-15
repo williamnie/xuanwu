@@ -12,7 +12,7 @@ import {
 import { NodeOfflineError } from "./hub.ts";
 import { NODE_SKILL_ROOT_TOKEN } from "./protocol.ts";
 import { remoteProvidersForNode } from "./remoteProvider.ts";
-import { useTestNodeHub, waitUntil as waitFor } from "./testing.ts";
+import { useTestNodeHub, waitUntil as waitFor } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

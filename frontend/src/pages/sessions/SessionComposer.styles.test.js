@@ -1,5 +1,5 @@
 import { readStylesheet } from '../../../test-support/readStylesheet.js';
-import { readSessionPageSource, readSessionComposerSource } from './sessionTestSources.js';
+import { readSessionPageSource, readSessionComposerSource } from '../../../test-support/sessionTestSources.js';
 import assert from 'node:assert/strict';
 
 import test from 'node:test';

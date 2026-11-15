@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { adminFetch, useTestNodeHub, waitUntil } from "./testing.ts";
+import { adminFetch, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

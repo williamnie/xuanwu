@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { getIssueAsWork, issueIDToWorkID, listIssueBackedWorks } from "../../domain/work/issueAdapter.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-support/workLedger.ts";
 import { readProjectIssueDependencies } from "../../domain/work/issueDependency.ts";
 import { declareIssueReadinessRequirements } from "../../domain/readiness/contracts.ts";
 import { recordWorkspaceWait } from "../../db/repositories/workspaceWaits.ts";

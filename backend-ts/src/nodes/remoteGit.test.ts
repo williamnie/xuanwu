@@ -8,7 +8,7 @@ import { observeGitWorkspaceBaseline } from "../domain/run/gitWorkspaceObservati
 import { runProjectLoopOnce } from "../runner/projectLoop.ts";
 import { FIXTURE_TIME, insertIssue } from "../testing/harness.ts";
 import { remoteProjectCwd } from "./projectLocation.ts";
-import { adminFetch, useTestNodeHub, waitUntil } from "./testing.ts";
+import { adminFetch, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

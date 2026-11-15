@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-support/workLedger.ts";
 import type { EvidenceRecord } from "../../domain/evidence/contracts.ts";
 import type { DependencyRelation } from "../../domain/work/contracts.ts";
 import { getIssueAsWork } from "../../domain/work/issueAdapter.ts";

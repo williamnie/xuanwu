@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { createConnection } from "node:net";
 import { fileURLToPath } from "node:url";
-import type { EventStreamFixtureAddresses } from "./fixtures/eventStreamServer.ts";
+import type { EventStreamFixtureAddresses } from "../../test-support/eventStreamServer.ts";
 
 test("HTTP SSE disconnects and overflows preserve the Core process and other clients", async () => {
-  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("./fixtures/eventStreamServer.ts", import.meta.url))], {
+  const child = Bun.spawn([process.execPath, fileURLToPath(new URL("../../test-support/eventStreamServer.ts", import.meta.url))], {
     stdout: "pipe", stderr: "pipe"
   });
   const stderr = new Response(child.stderr).text();

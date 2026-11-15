@@ -96,7 +96,7 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 - 改法：
   1. 先在 `scripts/repository-hygiene-audit.test.mjs` 加测试：一个被 CSS `@import` 引入的 CSS 文件不算孤儿，一个没人引入的 CSS 文件算孤儿。现有测试只覆盖后端。
   2. 再让审计跟踪 CSS 的 `@import`。注意 `index.css` 里有一条指向 `../../docs/design-system/tokens.css` 的导入，在 `frontend/src` 之外，解析不到时跳过即可。
-  3. 把 `frontend/src/pages/sessions/sessionTestSources.js` 移到 `frontend/test-support/`，并更新 9 个引用它的测试文件。它是只被测试引用的辅助文件，是这次唯一的真孤儿。
+  3. Issue #1067 已将会话源码测试辅助文件移至 `frontend/test-support/sessionTestSources.js`，并更新 9 个引用它的测试文件。
 - 验收：`node scripts/repository-hygiene-audit.mjs` 退出码 0，`cd frontend && bun test` 仍然全过。
 
 ### 4. `redeploy.sh` 把失败的 API 校验当成成功
@@ -116,10 +116,9 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 - 改法：先补测试。现有的 redeploy 测试只对脚本文本做正则匹配，不执行脚本。加一个用假 `curl`（放进临时 `PATH`，返回非零）实际执行 `curl_api` 的测试，确认它失败，然后把写法改成 `curl ... || curl_status=$?` 这类能拿到真实退出码的形式。
 - 注意：`redeploy.sh` 开头会 `source scripts/assert-external-deploy-context.sh` 并操作真实部署目录，测试里必须用临时目录和假命令，不能碰真实环境。
 
-### 5. `deploy-bun-preview.sh` 指向不存在的脚本
+### 5. 失效的预览部署入口（Issue #1067 已删除）
 
-- `deploy-bun-preview.sh:5` 执行 `scripts/deploy-bun-preview.sh`，这个文件不存在，仓库里也没有任何地方引用根目录的 `deploy-bun-preview.sh`。
-- 建议删除，需要用户确认。
+- 审计时根目录 `deploy-bun-preview.sh` 转发到不存在的 `scripts/deploy-bun-preview.sh`，且没有调用方。Issue #1067 已删除该入口。
 
 ### 6. 类型检查 180 个错误，没有任何门禁跑 `tsc`
 
@@ -225,11 +224,11 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 
 | 对象 | 理由 | 风险和正确做法 |
 |---|---|---|
-| `deploy-bun-preview.sh` | 目标脚本不存在，零引用 | 无风险，可删 |
+| 原根目录 `deploy-bun-preview.sh` | 目标脚本不存在，零引用 | Issue #1067 已删除 |
 | `backend-ts/src/pi/inbox/replyShadow.ts`、`backend-ts/src/db/repositories/inbox/inboxReplyShadow.ts` | 只被 `replyShadow.test.ts` 引用 | `docs/architecture/xuanwu/0098-td1-inbox-domain-and-triage.md:525` 写明"影子统计的周期调用暂未挂到运行时"，是有意预留。由用户决定接线还是删除。无论如何，迁移 `099_inbox_reply_shadow` 和表要保留 |
-| `backend-ts/src/db/repositories/workLedger.ts`、`workLedgerMapping.ts` | 生产代码不可达 | 7 个测试和夹具靠 `insertWorkRecord`、`insertWorkRelationRecord` 造数据。应挪到测试支持目录，不是删除 |
-| `frontend/src/pages/sessions/sessionTestSources.js` | 测试辅助文件放在生产目录 | 移到 `frontend/test-support/`，见第 3 项 |
-| `backend-ts/src/integrations/tracker/fakeIssueAdapter.ts`、`backend-ts/src/nodes/testing.ts`、`backend-ts/src/http/fixtures/eventStreamServer.ts` | 测试替身放在生产目录 | 位置问题，可移到测试支持目录，不是删除。`fakeIssueAdapter.ts` 引用了 `issueSync.ts`，移动时保持导入正确 |
+| `backend-ts/test-support/workLedger.ts`、`workLedgerMapping.ts` | 测试和夹具用于造数据 | Issue #1067 已迁移至测试支持目录并更新引用 |
+| `frontend/test-support/sessionTestSources.js` | 会话源码测试辅助文件 | Issue #1067 已迁移，见第 3 项 |
+| `backend-ts/test-support/fakeIssueAdapter.ts`、`backend-ts/test-support/nodes/testing.ts`、`backend-ts/test-support/eventStreamServer.ts` | 测试替身 | Issue #1067 已迁移并更新引用，包括 `fakeIssueAdapter.ts` 对生产 `issueSync.ts` 的导入 |
 
 ### 不要删除的路由
 
@@ -294,7 +293,7 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 |---|---|---|---|
 | 1 | 第 2 项：补发布安装测试夹具 | 否 | 否 |
 | 2 | 第 1 项：修 4 个过时的测试断言（行数预算除外） | 否 | 否 |
-| 3 | 第 3 项：hygiene 审计跟踪 CSS `@import`，移动 `sessionTestSources.js` | 否 | 否（只改审计脚本和测试） |
+| 3 | 第 3 项：hygiene 审计跟踪 CSS `@import`（测试辅助文件已迁移） | 否 | 否（只改审计脚本和测试） |
 | 4 | 第 10 项：修当前文档里的失效路径 | 否 | 否 |
 | 5 | 第 6 项：清类型错误，先夹具后生产 | 否 | 只改类型标注 |
 | 6 | 第 4 项：先补测试，再修 `redeploy.sh` | 否 | 是 |

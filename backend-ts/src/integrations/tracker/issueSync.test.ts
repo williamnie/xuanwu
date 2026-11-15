@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
-import { createFakeTrackerIssueAdapter } from "./fakeIssueAdapter.ts";
+import { createFakeTrackerIssueAdapter } from "../../../test-support/fakeIssueAdapter.ts";
 import { pollTrackerIssues, syncTrackerIssueEvent } from "./issueSync.ts";
 import { createDefaultRouter, createRequestHandler } from "../../http/server.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";

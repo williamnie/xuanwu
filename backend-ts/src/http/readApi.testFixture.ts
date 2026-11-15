@@ -4,7 +4,7 @@ import { type RunnerDatabase } from "../db/database.ts";
 import { createDefaultRouter } from "./server.ts";
 import { isProjectLoopActive } from "../runner/projectLoopManager.ts";
 import { getIssueAsWork, issueIDToWorkID } from "../domain/work/issueAdapter.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../test-support/workLedger.ts";
 import type { ExecutorProvider, ExecutorProviderId, ProviderRunInput } from "../providers/types.ts";
 import { apiClient, FIXTURE_TIME, insertIssue, insertProject, useTempDirs, useTestDatabase, waitFor } from "../testing/harness.ts";
 

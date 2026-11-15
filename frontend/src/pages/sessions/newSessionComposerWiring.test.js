@@ -1,4 +1,4 @@
-import { readSessionPageSource } from './sessionTestSources.js';
+import { readSessionPageSource } from '../../../test-support/sessionTestSources.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

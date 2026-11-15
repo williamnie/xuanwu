@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { installCoreNodeReadProxy } from "./coreNodeReadProxy.ts";
 import { remoteProjectCwd } from "./projectLocation.ts";
 import { readRemoteDeliveryFiles } from "./remoteDeliveryFiles.ts";
-import { TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "./testing.ts";
+import { TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

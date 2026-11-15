@@ -4,7 +4,7 @@ import { getProject } from "../db/repositories/projects.ts";
 import { listIssueRuns } from "../db/repositories/issues.ts";
 import { insertIssue } from "../testing/harness.ts";
 import { runProjectLoopOnce } from "../runner/projectLoop.ts";
-import { adminFetch, useTestNodeHub } from "./testing.ts";
+import { adminFetch, useTestNodeHub } from "../../test-support/nodes/testing.ts";
 
 const startNodeHub = useTestNodeHub();
 

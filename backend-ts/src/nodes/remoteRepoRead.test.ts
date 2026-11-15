@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createPiRepoReadActions } from "../pi/tools/repoReadActionTools.ts";
 import { remoteProjectCwd } from "./projectLocation.ts";
 import { readRemoteRepo } from "./remoteRepoRead.ts";
-import { TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "./testing.ts";
+import { TEST_ADMIN_TOKEN, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
 import { installCoreNodeReadProxy } from "./coreNodeReadProxy.ts";
 import { runRemoteGit } from "./remoteGit.ts";
 

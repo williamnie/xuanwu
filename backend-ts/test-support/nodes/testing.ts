@@ -2,11 +2,11 @@ import { afterEach } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDatabase, type RunnerDatabase } from "../db/database.ts";
-import { EventBus } from "../events/bus.ts";
-import { createRemoteNode } from "../db/repositories/nodes.ts";
-import { recordRequestPeerAddress } from "../http/peerAddress.ts";
-import { createDefaultRouter, createRequestHandler } from "../http/server.ts";
+import { openDatabase, type RunnerDatabase } from "../../src/db/database.ts";
+import { EventBus } from "../../src/events/bus.ts";
+import { createRemoteNode } from "../../src/db/repositories/nodes.ts";
+import { recordRequestPeerAddress } from "../../src/http/peerAddress.ts";
+import { createDefaultRouter, createRequestHandler } from "../../src/http/server.ts";
 import {
   asProviderId,
   ProviderInterruptedError,
@@ -17,16 +17,16 @@ import {
   type SessionCreateInput,
   type SessionMessageInput,
   type SessionRef
-} from "../providers/types.ts";
-import { providerSessionDetail, providerSessionSummary, type ProviderSessionTurn } from "../providers/core/sessionView.ts";
-import { normalizedRunEvent } from "../providers/runEvents.ts";
-import { NodeAgent } from "./agent.ts";
-import type { NodeHub } from "./hub.ts";
-import { startNodeHubRuntime } from "./hubRuntime.ts";
-import { nodeExecutionHandlers, nodeProviderInfo } from "./nodeExecutor.ts";
-import { nodeGitHandlers } from "./nodeGit.ts";
-import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
-import { nodeDeliveryFilesHandlers } from "./nodeDeliveryFiles.ts";
+} from "../../src/providers/types.ts";
+import { providerSessionDetail, providerSessionSummary, type ProviderSessionTurn } from "../../src/providers/core/sessionView.ts";
+import { normalizedRunEvent } from "../../src/providers/runEvents.ts";
+import { NodeAgent } from "../../src/nodes/agent.ts";
+import type { NodeHub } from "../../src/nodes/hub.ts";
+import { startNodeHubRuntime } from "../../src/nodes/hubRuntime.ts";
+import { nodeExecutionHandlers, nodeProviderInfo } from "../../src/nodes/nodeExecutor.ts";
+import { nodeGitHandlers } from "../../src/nodes/nodeGit.ts";
+import { nodeRepoReadHandlers } from "../../src/nodes/nodeRepoRead.ts";
+import { nodeDeliveryFilesHandlers } from "../../src/nodes/nodeDeliveryFiles.ts";
 
 export const TEST_ADMIN_TOKEN = "admin";
 

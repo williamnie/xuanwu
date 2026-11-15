@@ -1,5 +1,5 @@
 import { type RunnerDatabase } from "../../db/database.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "../../db/repositories/workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-support/workLedger.ts";
 import { getIssueAsWork, issueIDToWorkID } from "../../domain/work/issueAdapter.ts";
 import { createDefaultRouter, createRequestHandler } from "../server.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";

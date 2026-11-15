@@ -1,12 +1,12 @@
-import type { DomainActor } from "../../xuanwu/coreDomainContracts.ts";
+import type { DomainActor } from "../src/xuanwu/coreDomainContracts.ts";
 import {
   validateWorkLedger,
   type WorkAcceptanceContract,
   type WorkLedgerEntry,
   type WorkProvenance,
   type WorkRelation
-} from "../../domain/work/contracts.ts";
-import { errorMessage } from "../../util/values.ts";
+} from "../src/domain/work/contracts.ts";
+import { errorMessage } from "../src/util/values.ts";
 import { type WorkRow, type WorkRelationRow, type WorkEventRow, type WorkEvent } from "./workLedger.ts";
 
 export function mapWork(row: WorkRow): WorkLedgerEntry {

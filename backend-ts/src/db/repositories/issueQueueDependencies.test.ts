@@ -7,7 +7,7 @@ import { deleteIssue } from "./issueActions.ts";
 import { createIssue } from "./issueCreate.ts";
 import { claimNextIssue } from "./issueQueue.ts";
 import { getIssue, listIssueRuns } from "./issues.ts";
-import { insertWorkRecord, insertWorkRelationRecord } from "./workLedger.ts";
+import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-support/workLedger.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 
 const NOW = "2026-07-20T00:00:00Z";
