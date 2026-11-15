@@ -16,6 +16,7 @@ const CONTRACTS: PiActionContract[] = [
   ...["install", "enable", "disable", "update", "rollback", "uninstall"].map(action => contract(`skill.${action}`, "confirm", "project", "ttl_only", "inline_current_turn")),
   contract("agent.executor_assign", "confirm", "issue", "ttl_only"),
   contract("agent.workflow_request", "confirm", "issue", "ttl_only"),
+  contract("soul.update", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("host.shell_exec", "high", "project", "ttl_only", "dispatch", "none"),
   contract("human_review.request", "safe", "issue", "ttl_only", "inline_current_turn"),
   contract("human_review.respond", "confirm", "issue", "required"),

@@ -1,7 +1,7 @@
 /**
  * TD-7 第 4 节：Soul 存数据库（单行 `pi_soul` + `pi_soul_history`）。
  * 保存带 `expected_revision`，不一致抛 `PiSoulRevisionConflictError`（HTTP 409）；每次保存写历史；回滚产生新 revision。
- * 从未保存过时返回默认模板，revision 为 0。只有用户能写（HTTP 接口），Pi 不提议修改 Soul（第一版不做）。
+ * 从未保存过时返回默认模板，revision 为 0。2026-11-11 起允许 Pi 提议修改 Soul，每次经 Action Gate 用户确认后写入。
  */
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../database.ts";

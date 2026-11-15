@@ -41,6 +41,7 @@ export const ACTION_TOOL_TYPES: Readonly<Record<string, readonly string[]>> = {
   project_create: ["project.create"], workspace_make_directory: ["workspace.make_directory"], workspace_write_file: ["workspace.write_file"],
   skill_library_list: ["skill.library_list"], skill_inspect_source: ["skill.inspect_source"], skill_template_draft: ["skill.inspect_source"],
   skill_install: ["skill.install"], skill_verify: ["skill.verify"], skill_use: ["skill.use"],
+  soul_propose: ["soul.update"],
   host_shell: ["host.shell_read", "host.shell_exec"],
   memory_search: ["memory.search"], memory_remember: ["memory.remember"],
   notification_preference_read: ["notification.preference.read"], notification_preference_update: ["notification.preference.update"]

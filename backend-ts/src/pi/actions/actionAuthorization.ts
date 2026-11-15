@@ -55,6 +55,7 @@ export function decidePiAuthorization(
     }
     return { decision: "execute", reason: withScopeReason("trusted read-only action is allowed by gate", scopeDecision.reason) };
   }
+  if (envelope.action_type === "soul.update") return { decision: "ask", reason: "Soul 修改每次都需要用户确认" };
   const mode = policy.mode ?? "attended";
   const contract = piActionContract(envelope.action_type);
   if (mode === "manual") return contract?.resolution === "inline_current_turn"

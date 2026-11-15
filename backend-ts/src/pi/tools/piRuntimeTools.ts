@@ -148,7 +148,8 @@ function registryToolKit(
   const authorization = runtimeToolAuthorization(context, new Map(snapshot.tools
     .filter(tool => tool.metadata?.optional_skill === "jev-assist")
     .map(tool => [tool.name, ["skill.optional.call"]])));
-  const originalTools = [...customTools, ...readOnlyTools.tools];
+  const originalTools = [...customTools, ...readOnlyTools.tools].filter(tool =>
+    tool.name !== "soul_propose" || (selection.promptProfile === "chat" && selection.chatToolMode !== "review"));
   const baseCustomTools = authorization.definitions(originalTools);
   const narrowedSchemas = new Map(baseCustomTools.filter(tool => !originalTools.includes(tool))
     .map(tool => [tool.name, JSON.parse(JSON.stringify(tool.parameters))]));

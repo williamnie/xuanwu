@@ -64,6 +64,7 @@ const SUPERVISOR_CONTROL_TOOLS = new Set<string>(SUPERVISOR_CONTROL_TOOL_NAMES);
 const LOCAL_WORKSPACE_TOOLS = new Set<string>(PI_LOCAL_WORKSPACE_TOOL_NAMES);
 const CHAT_BOOTSTRAP_TOOLS = new Set([
   "web_search",
+  "soul_propose",
   "skill_use",
   "agent_catalog_list",
   "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",

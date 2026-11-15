@@ -74,7 +74,7 @@ create table if not exists pi_soul_history (
 
 - 保存时带 `expected_revision`，冲突返回 409。
 - 每次保存写历史，页面可以查看和回滚到任一历史版本。
-- 只有用户能写。Pi 提议修改 Soul 第一版不做（朱雀也标为"以后"）。
+- 2026-11-11 起允许 Pi 在对话中通过 `soul_propose` 提议完整的新 Soul，`soul.update` 经 Action Gate 每次请求用户确认，不能设为自动。批准后以提议时的 revision 保存，`updated_by = pi_proposal`；revision 冲突时提议失败并提示「Soul 已经被你改过，这次提议作废」。
 
 ## 5. 注入
 
@@ -162,4 +162,4 @@ create table if not exists pi_soul_history (
 
 ## 11. 待决
 
-- [ ] 是否允许 Pi 提议修改 Soul（一种永远要问用户的动作），第一版不做。
+- [x] 2026-11-11 用户决定允许 Pi 提议修改 Soul，每次都要确认。工具仅供对话使用，分拣、主动回合等后台场景不提供。

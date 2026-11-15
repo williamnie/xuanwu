@@ -1,3 +1,4 @@
+import { executeSoulProposal } from "../../pi/tools/soulProposalTool.ts";
 import { deleteIssues } from "../../db/repositories/issueActions.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { createIssueComment } from "../../db/repositories/issueEvents.ts";
@@ -130,6 +131,8 @@ export async function dispatchPiAction(
     case "work.retry":
     case "work.cancel":
       return await dispatchWorkControlAction(context, action, payload);
+    case "soul.update":
+      return executeSoulProposal(context.database, payload);
     case "host.shell_exec":
       return await runHostShellCommand(normalizeHostShellRequest(payload));
     case "mcp.tool.call":

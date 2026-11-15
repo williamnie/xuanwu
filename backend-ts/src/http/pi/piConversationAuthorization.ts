@@ -34,6 +34,7 @@ function runnerChatAuthorization(
       { runner_resource: "runner_settings" },
       { runner_resource: "service_lifecycle" },
       { runner_resource: "host_shell" },
+      { runner_resource: "soul" },
       { project_id: project.id }
     ]
   };
@@ -63,6 +64,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "service_lifecycle" },
       { runner_resource: "workspace" },
       { runner_resource: "host_shell" },
+      { runner_resource: "soul" },
       { runner_resource: "optional_skills" }
     ]
   };

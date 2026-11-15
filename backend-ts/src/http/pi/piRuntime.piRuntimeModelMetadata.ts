@@ -33,6 +33,7 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "workspace.make_directory",
   "workspace.write_file",
   "host.shell_exec",
+  "soul.update",
   ...SUPERVISOR_CONTROL_MUTATION_ACTION_TYPES
 ] as const;
 

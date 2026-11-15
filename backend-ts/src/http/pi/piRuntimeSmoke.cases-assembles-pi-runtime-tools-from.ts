@@ -125,7 +125,7 @@ export function registerAssemblesPiRuntimeToolsFromCases(testScope: TestFixture)
         );
         expect(preflight?.counts.active_tools).toBe(activeToolCount);
         expect(activeToolCount).toBeGreaterThan(0);
-        expect(activeToolCount).toBeLessThanOrEqual(48); // TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
+        expect(activeToolCount).toBeLessThanOrEqual(49); // soul_propose；TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
         expect(preflight?.hashes.effective_system_prompt_sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(preflight?.hashes.tool_definitions_sha256).toMatch(/^[a-f0-9]{64}$/);
         if (fixture.channelContext === "") {
