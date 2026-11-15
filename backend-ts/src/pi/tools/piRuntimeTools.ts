@@ -1,3 +1,4 @@
+import { createChatWebSearchTools } from "./webSearch/tool.ts";
 import { createMemoryReflectionTools } from "../memory/memoryReflectionTools.ts";
 import type { ReflectionLease } from "../memory/memoryReflectionQueue.ts";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -135,7 +136,7 @@ function registryToolKit(
   const provider = snapshot.providers.find((item) => item.id === RUNNER_BUILTIN_PROVIDER_ID);
   if (!provider || provider.status === "disabled") throw new Error("builtin tool provider is unavailable");
   const registryTools = snapshot.tools.filter((tool) => tool.provider_id === RUNNER_BUILTIN_PROVIDER_ID);
-  const customTools = createPiProjectTools(db, project, context);
+  const customTools = [...createPiProjectTools(db, project, context), ...createChatWebSearchTools(db, selection, project?.id)];
   const readOnlyTools = createReadOnlyRuntimeTools({
     context,
     db,

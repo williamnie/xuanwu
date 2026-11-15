@@ -18,9 +18,12 @@ import {
 import { PI_LOCAL_WORKSPACE_TOOL_NAMES } from "./localWorkspaceTools.ts";
 import { SKILL_LIBRARY_READ_TOOLS } from "./skillLibraryContracts.ts";
 
+import { createWebSearchTool } from "./webSearch/tool.ts";
+
 export const RUNNER_BUILTIN_PROVIDER_ID = "runner-builtin";
 const PRIMITIVE_READ_TOOL_NAMES = ["read", "grep", "find", "ls"] as const;
 const READ_TOOL_NAMES = new Set<string>([
+  "web_search",
   ...SKILL_LIBRARY_READ_TOOLS,
   ...PRIMITIVE_READ_TOOL_NAMES,
   "agent_catalog_list",
@@ -60,6 +63,7 @@ const DANGEROUS_TOOL_NAMES = new Set<string>([
 const SUPERVISOR_CONTROL_TOOLS = new Set<string>(SUPERVISOR_CONTROL_TOOL_NAMES);
 const LOCAL_WORKSPACE_TOOLS = new Set<string>(PI_LOCAL_WORKSPACE_TOOL_NAMES);
 const CHAT_BOOTSTRAP_TOOLS = new Set([
+  "web_search",
   "skill_use",
   "agent_catalog_list",
   "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
@@ -135,7 +139,7 @@ export function listBuiltinAssistantTools(): AssistantTool[] {
 }
 
 function piActionTools(): AssistantTool[] {
-  const tools = createPiProjectTools({} as RunnerDatabase);
+  const tools = [...createPiProjectTools({} as RunnerDatabase), createWebSearchTool({} as RunnerDatabase)];
   return tools.map((tool) => {
     const permission = builtinToolPermission(tool.name);
     return {

@@ -1,0 +1,55 @@
+import { dirname } from "node:path";
+import { Type } from "@earendil-works/pi-ai";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { RunnerDatabase } from "../../../db/database.ts";
+import { readLocalSettingsSync } from "../../../config/localSettings.ts";
+import { createDatabaseSecretService } from "../../../security/secrets/service.ts";
+import { formatUntrustedContent } from "../../../security/promptInjectionDefense.ts";
+import { recordBrainEvent } from "../../brain/brainLedger.ts";
+import { searchWeb } from "./client.ts";
+
+function searchConfig(db: RunnerDatabase) {
+  const stateDir = dirname(db.path);
+  const settings = readLocalSettingsSync(stateDir).integrations?.webSearch;
+  if (!settings?.enabled) return undefined;
+  if (!["tavily", "brave", "searxng", "custom"].includes(settings.provider)) return undefined;
+  if (["searxng", "custom"].includes(settings.provider) && !settings.endpoint) return undefined;
+  const secrets = createDatabaseSecretService(db, { stateDir });
+  if (settings.apiKeyRef && secrets.describe(settings.apiKeyRef)?.status !== "active") return undefined;
+  const apiKey = secrets.resolveOptional(settings.apiKeyRef || "");
+  if (["tavily", "brave"].includes(settings.provider) && !apiKey) return undefined;
+  return { ...settings, apiKey };
+}
+
+export function createChatWebSearchTools(
+  db: RunnerDatabase, selection: { promptProfile: string; chatToolMode?: string }, projectId?: string
+): ToolDefinition[] {
+  if (selection.promptProfile !== "chat" || selection.chatToolMode === "review" || !searchConfig(db)) return [];
+  return [createWebSearchTool(db, projectId)];
+}
+
+export function createWebSearchTool(db: RunnerDatabase, projectId?: string): ToolDefinition {
+  return {
+    name: "web_search", label: "联网搜索",
+    description: "需要最新信息、网上资料时使用 web_search，返回网页标题、链接和摘要；打开具体网页用浏览器技能。",
+    parameters: Type.Object({ query: Type.String({ minLength: 1 }), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10, default: 5 })) }),
+    async execute(_id, params) {
+      let ok = false;
+      try {
+        const config = searchConfig(db);
+        if (!config) throw new Error("web search is not configured or enabled");
+        const { query, limit = 5 } = params as { query: string; limit?: number };
+        if (typeof query !== "string" || !query.trim() || !Number.isFinite(limit) || limit < 1) throw new Error("invalid search arguments");
+        const results = (await searchWeb(config, query)).slice(0, Math.min(10, Math.floor(limit)));
+        const text = formatUntrustedContent(results, "web");
+        ok = true;
+        return { content: [{ type: "text", text }], details: { ok, results: text } };
+      } catch {
+        return { content: [{ type: "text", text: "联网搜索失败，请检查搜索配置或稍后重试。" }], details: { ok: false, status: "failed" } };
+      } finally {
+        recordBrainEvent(db, { origin: "weapon", kind: "tool_used", subjectRef: "tool:web_search", projectId,
+          title: ok ? "联网搜索成功" : "联网搜索失败", detail: { ok } });
+      }
+    }
+  };
+}
