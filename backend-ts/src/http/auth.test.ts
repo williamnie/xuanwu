@@ -98,6 +98,23 @@ describe("Bun HTTP bearer auth", () => {
     expect(untrustedForwarder.status).toBe(403);
   });
 
+  test("allows PUT in cross-origin preflight with existing methods preserved", async () => {
+    const handle = createRequestHandler(protectedRouter(), "fixture-bearer-secret");
+    const origin = "http://127.0.0.1:3568";
+    const preflight = await handle(new Request(`${BASE_URL}/api/protected`, {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "Authorization, Content-Type"
+      }
+    }));
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+    expect(preflight.headers.get("access-control-allow-methods")).toBe("GET,POST,PUT,PATCH,DELETE,OPTIONS");
+  });
+
   test("accepts same-origin cookie auth for browser SSE compatibility", async () => {
     const secret = "fixture-cookie-secret";
     const handle = createRequestHandler(protectedRouter(), secret);
