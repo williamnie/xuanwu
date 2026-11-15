@@ -7,8 +7,12 @@ import { createExternalEvent } from "../db/repositories/externalEvents.ts";
 import { upsertInboxChat } from "../db/repositories/inbox/inboxChats.ts";
 import { setExternalEventInboxFields } from "../db/repositories/inbox/inboxEvents.ts";
 
+import { writeContactSettings } from "../pi/contact/contactSettings.ts";
+
 for (const storageFailure of [false, true]) test(`acceptance drafts once and recovers a partial write (${storageFailure})`, async () => {
   const db = await fixture();
+  writeContactSettings(db, { channel: "telegram", chat_id: "owner" });
+  const notices = () => db.sqlite.query("select * from pi_notification_intents where kind='pi_user_notice'").all();
   const issue = completedIssue(db, "导出修复");
   const chat = upsertInboxChat(db, { source: "dingtalk-test", chat_key: "chat" });
   const event = createExternalEvent(db, { source: chat.source, dedupe_key: "message-1", content: "请修好导出", raw_json: { reply_target: { chat: "chat" } } });
@@ -21,6 +25,7 @@ for (const storageFailure of [false, true]) test(`acceptance drafts once and rec
   if (storageFailure) {
     db.sqlite.run("create trigger fail_completion_reply before insert on pi_action_proposals begin select raise(abort, 'draft storage unavailable'); end");
     await expect(applyPiAcceptanceDecision({ database: db }, card, decision("accept"))).rejects.toThrow("draft storage unavailable");
+    expect(notices()).toHaveLength(0);
     db.sqlite.run("drop trigger fail_completion_reply");
   }
   expect((await applyPiAcceptanceDecision({ database: db }, card, decision("accept"))).status).toBe("done");
@@ -28,4 +33,5 @@ for (const storageFailure of [false, true]) test(`acceptance drafts once and rec
   const drafts = listActionProposals(db).filter(p => p.actions[0]?.type === "message.reply_draft");
   expect(drafts).toHaveLength(1);
   expect(drafts[0]?.status).toBe("proposed");
+  expect(notices()).toHaveLength(1);
 });

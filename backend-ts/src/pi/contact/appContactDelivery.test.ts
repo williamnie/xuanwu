@@ -79,3 +79,14 @@ test("text is redacted before it reaches the feed", async () => {
   sendContactMessage(f.db, notice("s", "token: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"));
   expect(feedMessages(f)[0]!.text).not.toContain("sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789");
 });
+
+
+test("completion contact push opens its draft card without exposing the notice body", async () => {
+  const f = await setup();
+  const { sender, sent } = phone(f);
+  sendContactMessage(f.db, { ...notice("completion"), payload: { card_id: "proposal:inbox-completion-reply:issue:101" } });
+  await flushAppPush(f.db, sender, now);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.message.data.card_id).toBe("proposal:inbox-completion-reply:issue:101");
+  expect(sent[0]!.message.notification).toEqual({ title: "玄武有话跟你说" });
+});

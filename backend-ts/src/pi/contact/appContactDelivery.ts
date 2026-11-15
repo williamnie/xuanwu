@@ -63,6 +63,15 @@ export function isAppContactMessage(db: RunnerDatabase, messageID: string): bool
   ).get(APP_CONTACT_KIND, messageID));
 }
 
+/** 联系消息可指定待处理卡；推送回执仍按原消息计数，点击才定位到草稿。 */
+export function appContactCardTarget(db: RunnerDatabase, messageID: string): string {
+  const row = db.sqlite.query<{ card_id: string | null }, [string, string]>(
+    "select json_extract(payload_json,'$.card_id') as card_id from pi_notification_intents where kind=? and json_extract(payload_json,'$.app_message_id')=? limit 1"
+  ).get(APP_CONTACT_KIND, messageID);
+  return typeof row?.card_id === "string" && row.card_id.startsWith("proposal:inbox-completion-reply:issue:")
+    ? row.card_id : messageID;
+}
+
 /** 推送作息用：紧急的联系我消息下班也推。 */
 export function isUrgentAppContactMessage(db: RunnerDatabase, messageID: string): boolean {
   return Boolean(db.sqlite.query(

@@ -9,8 +9,13 @@ import { listBrainEvents } from "../brain/brainLedger.ts";
 import { BRAIN_PURPOSES } from "../brain/brainPurposes.ts";
 import { INBOX_AUTONOMY_LOCKED_ACTIONS } from "../actions/inboxAutonomy.ts";
 import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.ts";
-import { ingestInboxEvent } from "./inboxIngest.ts";
-import type { TriageModel } from "./triageRunner.ts";
+import { ingestInboxEvent } from "../inbox/inboxIngest.ts";
+import type { TriageModel } from "../inbox/triageRunner.ts";
+
+import { writeContactSettings } from "../contact/contactSettings.ts";
+import { createDeviceToken } from "../../http/app/deviceTokens.ts";
+import { setAppPushActive } from "../../app/appPushRecipients.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
 
 const open = useTestDatabase("completion-reply-");
 async function fixture() {
@@ -80,6 +85,7 @@ for (const mode of ["unconfigured", "failure", "empty"] as const) test(`fallback
 
 for (const mode of ["manual", "excluded", "missing_chat", "not_done"] as const) test(`skip ${mode}`, async () => {
   const f = await fixture();
+  enablePhone(f.db);
   if (mode === "manual") f.issue.source_turn_id = "";
   if (mode === "not_done") f.issue.status = "in_progress";
   if (mode === "excluded") f.db.sqlite.run("update inbox_chats set tier_override='excluded' where id=?", [f.chatId]);
@@ -87,6 +93,7 @@ for (const mode of ["manual", "excluded", "missing_chat", "not_done"] as const) 
   let calls = 0;
   expect(await f.run(async () => { calls++; return { output: "已完成" }; })).toBeNull();
   expect(calls).toBe(0);
+  expect(notices(f.db)).toHaveLength(0);
   expect(listActionProposals(f.db)).toHaveLength(1);
 });
 
@@ -145,4 +152,72 @@ test("model receives neutralized Soul summary and delivery prose with technical 
   expect(prompt).toContain("语气简洁");
   expect(prompt).toContain("导出恢复。");
   for (const text of ["privateCode", "privateLog", "/home/internal/file.ts", "internalCode()"]) expect(prompt).not.toContain(text);
+});
+
+const notices = (db: Awaited<ReturnType<typeof fixture>>["db"]) =>
+  db.sqlite.query<{ payload_json: string; kind: string }, []>("select payload_json,kind from pi_notification_intents").all();
+
+function enablePhone(db: Awaited<ReturnType<typeof fixture>>["db"]) {
+  const device = createDeviceToken(db, "phone");
+  db.sqlite.run("update app_devices set push_token='fake' where id=?", [device.device.id]);
+  setAppPushActive(db, true);
+}
+
+test("completion notice contains issue and recipient, and concurrent repeats notify once", async () => {
+  const f = await fixture();
+  writeContactSettings(f.db, { channel: "telegram", chat_id: "owner" });
+  await Promise.all([f.run(async () => ({ output: "已完成" })), f.run(async () => ({ output: "已完成" }))]);
+  await f.run();
+  expect(notices(f.db)).toHaveLength(1);
+  expect(notices(f.db)[0]?.kind).toBe("pi_user_notice");
+  expect(JSON.parse(notices(f.db)[0]!.payload_json)).toMatchObject({
+    content: `#${f.issue.id} 修好导出 做完了，要不要给 同事 回一句？草稿在待我处理里。`,
+    card_id: `proposal:inbox-completion-reply:issue:${f.issue.id}`
+  });
+});
+
+test("App-only group notice and draft purpose survive database reopening", async () => {
+  const f = await fixture();
+  enablePhone(f.db);
+  f.db.sqlite.run("update inbox_chats set chat_type='group',label='研发群' where id=?", [f.chatId]);
+  const draft = await f.run(async () => ({ output: "已完成" }));
+  const page = projectAppFeed(f.db).page;
+  expect(page.items.filter(item => item.type === "message")).toMatchObject([
+    { text: `#${f.issue.id} 修好导出 做完了，要不要给 研发群 回一句？草稿在待我处理里。` }
+  ]);
+  expect(page.items.find(item => item.type === "card" && item.card.id === `proposal:${draft!.id}`)).toMatchObject({
+    card: { headline: `告诉对方 #${f.issue.id} 已经做完` }
+  });
+  expect(readInboxPersonalItems(f.db).find(item => item.inbox?.proposal_id === draft!.id)?.inbox?.purpose)
+    .toBe(`告诉对方 #${f.issue.id} 已经做完`);
+  const reopened = await openDatabase({ stateDir: dirname(f.db.path) });
+  try {
+    enablePhone(reopened);
+    const { draftCompletionReply } = await import("./completionReply.ts");
+    await draftCompletionReply(reopened, f.issue, { summary: "完成" });
+    expect(notices(reopened)).toHaveLength(1);
+  } finally { reopened.close(); }
+});
+
+test("failed draft persistence leaves no notice", async () => {
+  const f = await fixture();
+  enablePhone(f.db);
+  f.db.sqlite.run(`create trigger reject_completion before insert on pi_action_proposals
+    when new.id like 'inbox-completion-reply:%' begin select raise(abort, 'draft failed'); end`);
+  await expect(f.run(async () => ({ output: "已完成" }))).rejects.toThrow("draft failed");
+  expect(notices(f.db)).toHaveLength(0);
+  expect(f.db.sqlite.query("select * from app_messages").all()).toHaveLength(0);
+});
+
+test("failed notification persistence rolls back draft so retry can create both", async () => {
+  const f = await fixture();
+  enablePhone(f.db);
+  f.db.sqlite.run(`create trigger reject_notice before insert on pi_notification_intents
+    begin select raise(abort, 'notice failed'); end`);
+  await expect(f.run(async () => ({ output: "已完成" }))).rejects.toThrow("notice failed");
+  expect(listActionProposals(f.db)).toHaveLength(1);
+  expect(f.db.sqlite.query("select * from app_messages").all()).toHaveLength(0);
+  f.db.sqlite.run("drop trigger reject_notice");
+  await f.run(async () => ({ output: "已完成" }));
+  expect(notices(f.db)).toHaveLength(1);
 });

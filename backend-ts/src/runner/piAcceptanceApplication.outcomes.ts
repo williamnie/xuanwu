@@ -1,6 +1,6 @@
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
 import { recordHandoffLedger } from "../pi/brain/brainLedgerHooks.ts";
-import { draftCompletionReply } from "../pi/inbox/completionReply.ts";
+import { draftCompletionReply } from "../pi/issues/completionReply.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { type Issue } from "../db/repositories/issues.ts";
 import { recordIssueCompletionCard, type CompletionCard } from "../domain/acceptance/completionCard.ts";

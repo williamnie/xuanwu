@@ -9,7 +9,7 @@ import type { AppCard, AppFeedPage, AppPushTestResult } from "./appContract.ts";
 import { appIsOnline, appOfflineGraceUntil, subscribeAppPresence } from "./appPresence.ts";
 import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } from "./fcm.ts";
 import { agentSessionPromptTitle } from "./externalAgentSessions.ts";
-import { isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
+import { appContactCardTarget, isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
@@ -115,8 +115,10 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       attempted = true;
       // Claim before the network request: a crash or unknown outcome must not resend.
       for (const row of activeRows) db.sqlite.run("insert or ignore into app_push_deliveries values(?,?)", [row.id, device.id]);
-      const result: PushResult = await sender.send(device.push_token, rows.at(-1)!.id, page.status.waiting,
-        createHash("sha256").update(group).digest("hex").slice(0, 24), undefined, sessionNotice);
+      const messageID = rows.at(-1)!.id;
+      const contact = messageID.startsWith("contact:");
+      const result: PushResult = await sender.send(device.push_token, contact ? appContactCardTarget(db, messageID) : messageID, page.status.waiting,
+        createHash("sha256").update(group).digest("hex").slice(0, 24), contact ? "玄武有话跟你说" : undefined, sessionNotice);
       testHealth.delete(db);
       for (const row of activeRows) {
         db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", [row.id, device.id, result, now.toISOString()]);

@@ -1,6 +1,6 @@
 import { deferLimitedAcceptance } from "./piAcceptanceProviderWait.ts";
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
-import { resumeCompletionReply } from "../pi/inbox/completionReply.ts";
+import { resumeCompletionReply } from "../pi/issues/completionReply.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getIssue, type Issue } from "../db/repositories/issues.ts";
 import { assertCompletionCardIntegrity, type CompletionCard } from "../domain/acceptance/completionCard.ts";

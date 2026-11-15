@@ -1,3 +1,4 @@
+/** 验收后的完成回复编排；仅由 Runner 验收入口调用，不属于消息分拣。 */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Issue } from "../../db/repositories/issues.ts";
 import { getStoredHandoff } from "../../db/repositories/handoffs.ts";
@@ -11,10 +12,11 @@ import { createBrainModel } from "../brain/brainModel.ts";
 import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { soulTriageSummary } from "../soul/soul.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { effectiveTier } from "./effectiveInboxTier.ts";
-import { INBOX_SOURCE_POLICY } from "./triageApply.ts";
-import { neutralize } from "./triageContext.ts";
-import type { TriageModel } from "./triageRunner.ts";
+import { effectiveTier } from "../inbox/effectiveInboxTier.ts";
+import { INBOX_SOURCE_POLICY } from "../inbox/triageApply.ts";
+import { neutralize } from "../inbox/triageContext.ts";
+import type { TriageModel } from "../inbox/triageRunner.ts";
+import { sendContactMessage } from "../contact/contactDelivery.ts";
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
 export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string) {
@@ -68,6 +70,12 @@ export async function draftCompletionReply(
           external_event_id: latest.id, target_chat_key: chat.chat_key, target_thread_key: chat.thread_key
         }
       }]
+    });
+    sendContactMessage(db, {
+      kind: "pi_user_notice", idempotencyKey: `completion-reply:issue:${issue.id}`,
+      text: `#${issue.id} ${issue.title} 做完了，要不要给 ${currentChat.label || currentChat.chat_key} 回一句？草稿在待我处理里。`,
+      issueID: issue.id, projectID: issue.project_id,
+      payload: { card_id: `proposal:${id}`, proposal_id: id }
     });
     return { proposal, created: true };
   }).immediate();
