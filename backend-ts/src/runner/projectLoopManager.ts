@@ -14,6 +14,7 @@ import type { EventBus } from "../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import { refreshSafeWorkspaceWaits } from "../domain/review/workspaceWait.ts";
 import { workspaceWaitIssueIDs } from "../db/repositories/workspaceWaits.ts";
+import { logProjectLoopError } from "../observability/issueRunDiagnostics.ts";
 
 export type ProjectLoopRuntime = {
   bus?: Pick<EventBus, "publish">;
@@ -95,7 +96,7 @@ async function runWorker(runtime: ProjectLoopRuntime, project: RunnableProject):
   try {
     await runProject(runtime, project.id);
   } catch (error) {
-    runtime.onError?.(error, project.id);
+    (runtime.onError ?? logProjectLoopError)(error, project.id);
   } finally {
     state.activeLockKeys.delete(project.lockKey);
     state.workerCount = Math.max(0, state.workerCount - 1);
@@ -111,7 +112,7 @@ async function runProject(runtime: ProjectLoopRuntime, projectID: string): Promi
     shouldRequeue = await runProjectLoop(runtime, projectID);
   } catch (error) {
     shouldRequeue = false;
-    runtime.onError?.(error, projectID);
+    (runtime.onError ?? logProjectLoopError)(error, projectID);
   } finally {
     state.forcedProjects.delete(projectID);
     deleteActiveLoop(state, projectID);
@@ -170,7 +171,7 @@ function startQueuedWorkers(runtime: ProjectLoopRuntime, errorProjectID = "proje
   try {
     drainQueuedWorkers(runtime);
   } catch (error) {
-    runtime.onError?.(error, errorProjectID);
+    (runtime.onError ?? logProjectLoopError)(error, errorProjectID);
   }
 }
 

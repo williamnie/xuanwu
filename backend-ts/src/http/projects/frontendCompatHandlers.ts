@@ -107,8 +107,7 @@ function startProjectLoop(context: FrontendCompatContext, projectID: string): vo
   startManagedProjectLoop({
     bus: context.bus,
     database: context.database,
-    providers: context.providers,
-    onError: logProjectLoopError
+    providers: context.providers
   }, projectID);
 }
 
@@ -117,15 +116,6 @@ function projectLoopStatus(db: RunnerDatabase, projectID: string): string {
   if (!project) throw new HttpError(404, "资源不存在");
   if (isProjectLoopActive(projectID)) return "running";
   return loopStates.get(projectID) ?? (project.auto_run === 1 ? "running" : "stopped");
-}
-
-function logProjectLoopError(error: unknown, projectID: string): void {
-  console.error(JSON.stringify({
-    ok: false,
-    service: "xuanwu backend-ts",
-    projectId: projectID,
-    error: error instanceof Error ? error.message : String(error)
-  }));
 }
 
 async function projectReferences(

@@ -27,6 +27,7 @@ import {
 import { NodeOfflineError, type NodeHub } from "./hub.ts";
 import { projectLocation } from "./projectLocation.ts";
 import { packRunAttachments } from "./runAttachments.ts";
+import { redactedUserVisibleText } from "../util/redact.ts";
 import { isTerminalProviderEvent, type NodeRunEvent, type NodeRunStartParams } from "./protocol.ts";
 
 /** 节点断线后，在途运行等待其重连的时长；超时按节点离线失败。 */
@@ -146,11 +147,12 @@ function nodePathInput<T>(input: T): T {
  * 台账只服务于中心或节点重启后的接回，写库失败（如 "database is locked"）不能影响运行本身：
  * 否则运行会被摘掉事件监听且永不收口，节点回传的事件被确认后丢弃，队列随之卡死（Issue #1060）。
  */
-function recordLedger(step: "finished" | "started", write: () => void): void {
+function recordLedger(runRef: string, step: "finished" | "started", write: () => void): void {
   try {
     write();
   } catch (error) {
-    console.warn(JSON.stringify({ event: "nodes.remote_run_ledger_failed", step, error: error instanceof Error ? error.message : String(error) }));
+    console.warn(JSON.stringify({ event: "nodes.remote_run_ledger_failed", run_ref: runRef, step,
+      error: redactedUserVisibleText(error instanceof Error ? error.message : String(error)).slice(0, 500) }));
   }
 }
 
@@ -158,6 +160,10 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
   const { hub, nodeId, provider } = options;
   const runRef = `rr_${randomUUID()}`;
   const graceMs = options.offlineGraceMs ?? DEFAULT_OFFLINE_GRACE_MS;
+  const trace = { issue_id: input.issueId, run_ref: runRef, node_id: nodeId, provider: provider.id, mode: session ? "recover" : "run" };
+  const dispatchLog = (stage: string) => console.info(JSON.stringify({
+    event: "nodes.remote_run_dispatch", timestamp: new Date().toISOString(), ...trace, stage
+  }));
   return new Promise<ProviderRunResult>((resolve, reject) => {
     let offlineTimer: ReturnType<typeof setTimeout> | undefined;
     let settled = false;
@@ -177,11 +183,16 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
       if (!subscribed) return;
       subscribed = false;
       stopListening();
-      recordLedger("finished", () => options.ledger?.finished(runRef));
+      recordLedger(runRef, "finished", () => options.ledger?.finished(runRef));
     };
+    let receivedProviderEvent = false;
     const stopListening = hub.subscribeRun(runRef, (payload) => {
       const message = payload as NodeRunEvent;
       if (message.type === "event") {
+        if (!receivedProviderEvent) {
+          receivedProviderEvent = true;
+          dispatchLog("first_provider_event");
+        }
         input.onEvent?.(message.event);
         if (!isTerminalProviderEvent(message.event)) return;
         terminal = true;
@@ -206,6 +217,7 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
     const { session: _session, ...remoteInput } = remoteFields as typeof remoteFields & { session?: SessionRef };
     // 中心内部以 node:// 形式标识远程项目，发往节点时换成节点上的真实路径；
     // 中心本机的图片与托管 Skill 目录改为随指令下发内容。
+    dispatchLog("packing_attachments");
     packRunAttachments(input).then((attachments) => {
       const params: NodeRunStartParams = {
         ...attachments,
@@ -214,10 +226,14 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
         runRef,
         ...(session ? { mode: "recover" as const, session } : {})
       };
+      dispatchLog("requesting_start");
       return hub.request(nodeId, "run.start", params, RUN_START_TIMEOUT_MS);
     }).then(() => {
-      if (subscribed) recordLedger("started", () => options.ledger?.started(runRef, input, provider.id));
+      dispatchLog("start_acknowledged");
+      if (subscribed) recordLedger(runRef, "started", () => options.ledger?.started(runRef, input, provider.id));
     }).catch((error: unknown) => {
+      console.warn(JSON.stringify({ event: "nodes.remote_run_dispatch_failed", timestamp: new Date().toISOString(), ...trace,
+        error: redactedUserVisibleText(error instanceof Error ? error.message : String(error)).slice(0, 500) }));
       unsubscribe();
       settle(error instanceof Error ? error : new Error(String(error)));
     });

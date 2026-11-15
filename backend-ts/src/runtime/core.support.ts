@@ -6,6 +6,7 @@ import { BackgroundProjectionWorker } from "../events/projectionWorker.ts";
 import { createBuiltinImChannelRegistry } from "../integrations/feishu/feishuChannelModule.ts";
 import { type ImReceiverRuntime } from "../integrations/im/imChannelContracts.ts";
 import { ProcessGroupMemoryObserver } from "../observability/processGroupMemory.ts";
+import { logProjectLoopError } from "../observability/issueRunDiagnostics.ts";
 import type { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { type ProviderProcessLease, type ProviderRegistry, type RegisteredProvider } from "../providers/core/registry.ts";
 import { reconcileStaleCodexProcessOwnership } from "../providers/codex/processLifecycle.ts";
@@ -138,9 +139,7 @@ export async function startAutoRunLoops(
   createPiAgenticScheduler({ ...schedulerInput, initialDelayMs: AGENTIC_INITIAL_DELAY_MS }).start();
 }
 
-export function logProjectLoopError(error: unknown, projectId: string): void {
-  console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", projectId, error: safeError(error) }));
-}
+export { logProjectLoopError };
 
 export function safeError(error: unknown): string {
   return redactSensitiveText(error instanceof Error ? error.message : String(error));

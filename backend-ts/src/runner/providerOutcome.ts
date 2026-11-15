@@ -10,6 +10,8 @@ import {
   TERMINAL_COMMAND_OBSERVATION_CONTRACT
 } from "../domain/acceptance/completionCard.ts";
 import { cleanString, objectValue } from "../util/values.ts";
+import { isSqliteContention } from "../http/errors.ts";
+import { logIssueRunError } from "../observability/issueRunDiagnostics.ts";
 
 export type ProviderReportedOutcome = {
   outcome: "completed" | "failed" | "needs_user" | "unknown";
@@ -58,14 +60,28 @@ export async function reconcileProviderOutcome(
     }).immediate();
     return current;
   }
-  const applied = input.database.transaction(() => {
+  const failedBeforeSession = reported.outcome === "failed" && !currentRun.provider_session_id && !currentRun.provider_turn_id;
+  const latestAttemptID = () => input.database.sqlite.query<{ attempt_id: string }, [string]>(
+    "select attempt_id from run_attempts where issue_run_id=? order by sequence desc limit 1"
+  ).get(currentRun.id)?.attempt_id;
+  const startupAttemptID = failedBeforeSession ? latestAttemptID() : undefined;
+  const closeRun = input.database.transaction(() => {
     const latest = listIssueRuns(input.database, current.id).at(-1);
     if (getIssue(input.database, current.id)?.status !== "in_progress" || latest?.id !== input.issueRunID ||
       latest.ended_at !== "" || (input.providerTurnID && latest.provider_turn_id !== input.providerTurnID)) return false;
+    if (startupAttemptID && (latest.provider_session_id || latest.provider_turn_id || latestAttemptID() !== startupAttemptID)) return false;
     closeReportedTerminalRun(input.database, input.issueRunID, reported, now.toISOString());
     input.database.sqlite.run("update issues set auto_retry_next_at='', auto_retry_reason='' where id=?", [current.id]);
     return true;
-  }).immediate();
+  });
+  let applied: boolean;
+  try {
+    applied = closeRun.immediate();
+  } catch (error) {
+    if (!startupAttemptID || !isSqliteContention(error)) throw error;
+    logIssueRunError(current.id, input.issueRunID, "startup_failure_close_busy", error);
+    applied = await retryStartupFailureClose(input, () => closeRun.immediate());
+  }
   if (!applied) return getIssue(input.database, current.id);
   // getIssue 是精简投影，不附带 latest_run；终态快照必须读取 canonical Run。
   const terminalRun = listIssueRuns(input.database, current.id).at(-1);
@@ -92,6 +108,21 @@ export async function reconcileProviderOutcome(
   const finalized = getIssue(input.database, current.id);
   if (finalized) publishIssueStatus(input, finalized);
   return finalized;
+}
+
+/** 只重试已经回滚的收口事务；每次重新核对 Run，不再次调用 provider。 */
+async function retryStartupFailureClose(input: ReconcileProviderOutcomeInput, closeRun: () => boolean): Promise<boolean> {
+  let lastError: unknown;
+  for (const delay of [100, 250, 500, 1_000, 2_000]) {
+    await Bun.sleep(delay);
+    try { return closeRun(); }
+    catch (error) {
+      lastError = error;
+      if (!isSqliteContention(error)) break;
+    }
+  }
+  logIssueRunError(input.issueID, input.issueRunID, "startup_failure_close_failed", lastError);
+  throw lastError;
 }
 
 function closeReportedTerminalRun(

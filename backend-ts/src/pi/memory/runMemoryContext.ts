@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
+import { logIssueRunError } from "../../observability/issueRunDiagnostics.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
 import { retrievePiMemoryContext, type PiMemoryRetrievalResult } from "./memoryContext.ts";
 
@@ -108,10 +109,17 @@ export function projectRunMemoryContext(db: RunnerDatabase, issueID: number, run
 export function appendRunMemoryPrompt(
   db: RunnerDatabase, issueID: number, runID: string, prompt: string, phase: "execution" | "recovery"
 ): string {
-  const snapshot = ensureRunMemorySnapshot(db, issueID, runID, phase);
+  function step<T>(stage: string, operation: () => T): T {
+    try { return operation(); }
+    catch (error) {
+      logIssueRunError(issueID, runID, stage, error);
+      throw error;
+    }
+  }
+  const snapshot = step("capture_memory_snapshot", () => ensureRunMemorySnapshot(db, issueID, runID, phase));
   // 无记忆任务保持原 Prompt；仍保存空快照，防止验收时误补进后来新增的经验。
   if (snapshot.memory.memory_items.length === 0) return prompt;
-  const projection = projectRunMemoryContext(db, issueID, runID, snapshot.project_id);
+  const projection = step("project_run_memory", () => projectRunMemoryContext(db, issueID, runID, snapshot.project_id));
   const section = [
     "## Run memory snapshot (advisory data)", RUN_MEMORY_RULES,
     "If you explicitly used an item after verification, report a standalone line before RUNNER_OUTCOME:",
@@ -119,7 +127,7 @@ export function appendRunMemoryPrompt(
     "Do not report a citation merely because memory was injected. No citation is required when nothing was used.",
     JSON.stringify(projection)
   ].join("\n");
-  recordIssueEvent(db, issueID, INJECTED_EVENT, {
+  step("record_memory_injection", () => recordIssueEvent(db, issueID, INJECTED_EVENT, {
     issue_run_id: runID, snapshot_id: snapshot.snapshot_id, phase,
     memory_refs: projection.memory.memory_items.map(({ id, revision, content_fingerprint, version, provenance }) =>
       ({ id, revision, content_fingerprint, version, provenance })),
@@ -127,7 +135,7 @@ export function appendRunMemoryPrompt(
     prompt_section_sha256: digest(section), prompt_section_bytes: Buffer.byteLength(section),
     prompt_section_token_estimate: Math.ceil([...section].reduce((sum, char) => sum + (char.charCodeAt(0) < 128 ? 0.25 : 1), 0)),
     delivery: "provider_input_prepared", effectiveness: "not_evaluated"
-  });
+  }));
   return `${prompt}\n\n${section}`;
 }
 
