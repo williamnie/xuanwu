@@ -25,7 +25,7 @@ export default function MemoryImportPanel({ onImported }) {
       const blocked = await piMemoryImportApi.candidates('blocked');
       setState({
         loading: false, error: '', candidates: result?.candidates || [], blocked: blocked?.candidates || [],
-        counts: result?.counts || null, serverLocal: result?.server_local !== false,
+        machines: result?.machines || [], counts: result?.counts || null, serverLocal: result?.server_local !== false,
       });
       setSelected(new Set());
     } catch (error) {
@@ -129,7 +129,13 @@ export function MemoryImportView({
         别的 agent 的记忆里有不少是写给它自己的指令，所以每一条都要过你的手：收进来的记成"我说的"并带上出处，忽略的以后不再出现。
         「历史任务」是 Codex 每次干活的回顾，通常只值得留下少数几条。
       </p>
-      {!state.serverLocal ? <p className="pi-memory-notice"><AlertTriangle size={14} />读取的是服务器上的目录，不是你当前这台电脑。</p> : null}
+      {!state.serverLocal ? <p className="pi-memory-notice"><AlertTriangle size={14} />本机读取的是服务器上的目录，同时扫描在线节点。</p> : null}
+      {state.machines?.map(machine => (
+        <p className={machine.errors.length ? 'pi-memory-notice' : 'pi-memory-muted'} key={machine.machine}>
+          {machine.machine_name} · {machine.count} 条{machine.truncated ? '（结果已截断）' : ''}
+          {machine.errors.length ? ` · ${machine.errors.join('；')}` : ''}
+        </p>
+      ))}
       {state.error ? <p className="pi-memory-error" role="alert">{state.error}</p> : null}
       {state.candidates.length > 0 ? (
         <div className="pi-memory-filters">
@@ -207,6 +213,7 @@ function CandidateHead({ candidate, checked, disabled, onSelect }) {
         <input aria-label="勾选这条候选" checked={Boolean(checked)} disabled={disabled} onChange={event => onSelect(candidate.id, event.target.checked)} type="checkbox" />
       ) : null}
       <span className="pi-memory-pill">{originLabel(candidate.origin)}</span>
+      <span className="pi-memory-muted" title={candidate.machine || 'local'}>{candidate.machine_name || (candidate.machine && candidate.machine !== 'local' ? candidate.machine : '本机')}</span>
       {candidate.section ? <span className="pi-memory-card__path">{candidate.section}</span> : null}
       {project ? <span className="pi-memory-muted" title={candidate.project_hint}>项目 {project}</span> : null}
       <span className="pi-memory-muted" title={candidate.file}>{candidate.file}</span>

@@ -1,4 +1,6 @@
-// TD-9 第 3.4、4、5 节：记忆 Markdown 导出与导入本机其他 agent 的记忆（逐条筛选）。
+// TD-9 第 3.4、4、5 节及 #1075：记忆导出与本机、节点记忆导入（逐条筛选）。
+import type { NodeHub } from "../../nodes/hub.ts";
+import { scanMemoryImportMachines } from "../../pi/memory/memoryImportMachines.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPiMemoryItems, type PiMemoryItemFilter } from "../../db/repositories/pi.ts";
 import { exportMemoryMarkdown, filterMemoryPageItems, MEMORY_PAGE_CATEGORIES, MEMORY_PAGE_STATUSES } from "../../pi/memory/memoryExport.ts";
@@ -8,8 +10,7 @@ import {
   ignoreMemoryImportCandidate,
   listMemoryImportCandidates,
   MemoryImportError,
-  memoryImportCounts,
-  scanMemoryImportCandidates
+  memoryImportCounts
 } from "../../pi/memory/memoryImport.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
@@ -17,18 +18,18 @@ import type { Router } from "../router.ts";
 import { isLocalRequest } from "./piLocalPiImportApi.ts";
 
 // localSkillHomeDir：本机用户目录（测试注入）；导入扫描读其下的 .codex/memories 与 .claude/projects。
-export type PiMemoryPageContext = { database: RunnerDatabase; localSkillHomeDir?: string };
+export type PiMemoryPageContext = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string };
 
 export function registerPiMemoryPageRoutes(router: Router, context: PiMemoryPageContext): void {
   router.get("/api/pi/memory", (request) => json(listMemoryPageItems(context, request)
     .map((item) => ({ ...item, category: memoryCategory(item.kind) }))));
   router.get("/api/pi/memory/export", (request) => exportMemoryResponse(context, request));
   // 不提供不经筛选的批量入库入口：别的 agent 的指令不能绕过用户进库。
-  router.post("/api/pi/memory/import/scan", (request) => importResponse(() => ({
-    ...scanMemoryImportCandidates(context.database, { home: context.localSkillHomeDir }),
+  router.post("/api/pi/memory/import/scan", async (request) => json({
+    ...await scanMemoryImportMachines(context),
     // 4.4：读取的是运行玄武那台机器上的用户目录；远程访问时页面据此提示。
     server_local: isLocalRequest(request)
-  })));
+  }));
   router.get("/api/pi/memory/import/candidates", (request) => importResponse(() => ({
     candidates: listMemoryImportCandidates(context.database, { status: new URL(request.url).searchParams.get("status") ?? "new" }),
     counts: memoryImportCounts(context.database)

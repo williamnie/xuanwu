@@ -1,7 +1,7 @@
 // TD-9 第 4.2、4.3 节：导入候选的扫描、忽略与"收进来"。
 // 每一条都要用户逐条（或多选）点过才入库，不提供不经筛选的批量入库入口：
 // 别的 agent 的记忆里有不少"对它自己的指令"，不经用户确认进库就绕过了铁律。
-import { memoryImportContentHash, memoryImportSecretReason } from "./memoryImportSafety.ts";
+import { memoryImportSecretReason } from "./memoryImportSafety.ts";
 export { memoryImportContentHash, memoryImportSecretReason } from "./memoryImportSafety.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiMemoryItemByKey, rememberPiMemoryItem, type PiMemoryItem } from "../../db/repositories/pi.ts";
@@ -17,11 +17,16 @@ import {
   type MemoryImportSourceResult
 } from "./memoryImportSources.ts";
 
+import { storeMemoryImportScan } from "./memoryImportScanStore.ts";
+import { getRemoteNode } from "../../db/repositories/nodes.ts";
+
 export const MEMORY_IMPORT_STATUSES = ["new", "imported", "ignored", "blocked"] as const;
 export type MemoryImportStatus = (typeof MEMORY_IMPORT_STATUSES)[number];
 
 export type MemoryImportCandidate = {
   id: number;
+  machine: string;
+  machine_name: string;
   origin: MemoryImportOrigin;
   file: string;
   section: string;
@@ -54,52 +59,15 @@ export function memoryImportKey(origin: MemoryImportOrigin, contentHash: string)
 /**
  * 重新读一遍源（只读），合并进候选表：
  * - 同一次扫描里同来源、同内容只留第一条（memory_summary 常从 MEMORY.md 摘抄）；
- * - 新出现的内容如果同来源同哈希已被忽略 / 收过，沿用那个决定（"已忽略的同一内容不再出现"）；
+ * - 同来源同哈希跨机器只保留首次候选，沿用已忽略 / 收过的决定；
  * - 像秘密的标 blocked；
- * - 源里已经没有的 new / blocked 行删掉，imported / ignored 行永久保留。
+ * - 完整扫描后清理该机器已消失的 new / blocked 行，imported / ignored 行永久保留。
  */
 export function scanMemoryImportCandidates(
   db: RunnerDatabase, options: MemoryImportSourceOptions & { now?: Date } = {}
 ): MemoryImportScanResult {
   const sources = readMemoryImportSources(options);
-  const scannedAt = (options.now ?? new Date()).toISOString();
-  db.transaction(() => {
-    const seen = new Set<string>();
-    // 本次扫描实际见到的行。按 id 判断，不能按 scanned_at：两次扫描落在同一毫秒时时间戳相同，消失的候选会删不掉。
-    const touched: number[] = [];
-    for (const source of sources) {
-      for (const item of source.items) {
-        const hash = memoryImportContentHash(item.content);
-        const dedupe = `${source.origin}\0${hash}`;
-        if (seen.has(dedupe)) continue;
-        seen.add(dedupe);
-        const existing = db.sqlite.query<{ id: number }, [string, string, string, string]>(
-          "select id from pi_memory_import_candidates where origin=? and file=? and section=? and content_hash=?"
-        ).get(source.origin, item.file, item.section, hash);
-        if (existing) {
-          db.sqlite.run("update pi_memory_import_candidates set scanned_at=?, suggested_kind=?, project_hint=? where id=?",
-            [scannedAt, item.kind, item.project, existing.id]);
-          touched.push(existing.id);
-          continue;
-        }
-        const decided = db.sqlite.query<{ status: string; memory_id: string }, [string, string]>(
-          `select status, memory_id from pi_memory_import_candidates
-           where origin=? and content_hash=? and status in ('imported','ignored') order by id limit 1`
-        ).get(source.origin, hash);
-        const blockReason = decided ? "" : memoryImportSecretReason(item.content);
-        const status = decided?.status ?? (blockReason ? "blocked" : "new");
-        db.sqlite.run(`insert into pi_memory_import_candidates
-          (origin, file, section, content_hash, content, suggested_kind, project_hint, status, block_reason, memory_id, scanned_at)
-          values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [source.origin, item.file, item.section, hash, item.content, item.kind, item.project, status, blockReason,
-          decided?.memory_id ?? "", scannedAt]);
-        touched.push(Number(db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get()!.id));
-      }
-    }
-    // 源里已经没有的待筛选 / 拦下行删掉；用户的决定（imported / ignored）不删。
-    db.sqlite.run(`delete from pi_memory_import_candidates where status in ('new','blocked')
-      and id not in (select value from json_each(?))`, [JSON.stringify(touched)]);
-  }).immediate();
+  storeMemoryImportScan(db, [{ machine: "local", sources, complete: sources.every(source => source.errors.length === 0) }], options.now);
   return {
     sources: sources.map(({ items, ...source }) => ({ ...source, items: items.length })),
     candidates: listMemoryImportCandidates(db, { status: "new" }),
@@ -115,7 +83,7 @@ export function listMemoryImportCandidates(db: RunnerDatabase, filter: { status?
   const rows = status
     ? db.sqlite.query<Record<string, unknown>, [string]>("select * from pi_memory_import_candidates where status=? order by origin, file, id").all(status)
     : db.sqlite.query<Record<string, unknown>, []>("select * from pi_memory_import_candidates order by origin, file, id").all();
-  return rows.map(mapCandidate);
+  return rows.map(row => mapCandidate(db, row));
 }
 
 export function memoryImportCounts(db: RunnerDatabase): Record<MemoryImportStatus, number> {
@@ -130,7 +98,7 @@ export function memoryImportCounts(db: RunnerDatabase): Record<MemoryImportStatu
 
 export function getMemoryImportCandidate(db: RunnerDatabase, id: number): MemoryImportCandidate | null {
   const row = db.sqlite.query<Record<string, unknown>, [number]>("select * from pi_memory_import_candidates where id=?").get(id);
-  return row ? mapCandidate(row) : null;
+  return row ? mapCandidate(db, row) : null;
 }
 
 /** 忽略：同来源同内容以后扫描都不再作为待筛选出现。已收进来的不能忽略（去记忆页停用或遗忘）。 */
@@ -226,9 +194,11 @@ function mustGetCandidate(db: RunnerDatabase, id: number): MemoryImportCandidate
   return candidate;
 }
 
-function mapCandidate(row: Record<string, unknown>): MemoryImportCandidate {
+function mapCandidate(db: RunnerDatabase, row: Record<string, unknown>): MemoryImportCandidate {
   return {
     id: Number(row.id),
+    machine: String(row.machine),
+    machine_name: row.machine === "local" ? "本机" : getRemoteNode(db, String(row.machine))?.name ?? String(row.machine),
     origin: String(row.origin) as MemoryImportOrigin,
     file: String(row.file),
     section: String(row.section ?? ""),

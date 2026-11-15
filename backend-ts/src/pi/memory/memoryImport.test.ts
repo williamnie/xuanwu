@@ -78,7 +78,18 @@ describe("memory import candidates", () => {
     await writeFile(join(codex, "MEMORY.md"), "# Task Group: g\n## Reusable knowledge\n- 不想要的一条\n");
     const moved = scanMemoryImportCandidates(db, { home });
     expect(moved.candidates.map((item) => item.content)).toEqual(["留着的一条"]);
-    expect(listMemoryImportCandidates(db, { status: "ignored" }).map((item) => item.content)).toEqual(["不想要的一条", "不想要的一条"]);
+    expect(listMemoryImportCandidates(db, { status: "ignored" }).map((item) => item.content)).toEqual(["不想要的一条"]);
+  });
+
+  test("rescanning the same machine and source refreshes suggested metadata", async () => {
+    const { db, home, claude } = await setup();
+    const file = join(claude, "preference.md");
+    await writeFile(file, "---\nname: preference\ntype: user\n---\n使用中文回复。\n");
+    const first = scanMemoryImportCandidates(db, { home }).candidates[0]!;
+    await writeFile(file, "---\nname: preference\ntype: feedback\n---\n使用中文回复。\n");
+    const second = scanMemoryImportCandidates(db, { home }).candidates[0]!;
+    expect(second.id).toBe(first.id);
+    expect(second.suggested_kind).toBe("workflow");
   });
 
   test("secret-like content is blocked, cannot be imported, and becomes new only after the source is fixed", async () => {
