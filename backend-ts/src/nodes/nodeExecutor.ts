@@ -1,3 +1,5 @@
+import { nodeMemoryScanHandler } from "./nodeMemories.ts";
+import type { MemoryImportSourceOptions } from "../pi/memory/memoryImportSources.ts";
 import { NativeSessionContinuationExecutor } from "../app/sessionContinuationExecutor.ts";
 import { SESSION_CONTINUATION_VERSION, type ContinuationInput, type SessionTarget } from "../app/sessionContinuationTypes.ts";
 import { NODE_PROVIDER_READ_METHODS, NODE_PROVIDER_SESSION_METHODS, type NodeProviderInfo } from "../db/repositories/nodes.ts";
@@ -30,7 +32,7 @@ type ProviderSource = () => Record<string, ExecutorProvider>;
 /** workDir：节点缓存托管 Skill、存放运行附件的目录。 */
 export function nodeExecutionHandlers(
   providers: ProviderSource,
-  options: { workDir?: string } = {}
+  options: { workDir?: string; memorySources?: MemoryImportSourceOptions } = {}
 ): Record<string, NodeCommandHandler> {
   const workDir = options.workDir ?? join(tmpdir(), "xuanwu-node");
   const activeRuns = new Set<string>();
@@ -40,6 +42,7 @@ export function nodeExecutionHandlers(
     if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error("需升级节点后才能续聊");
   };
   return {
+    "memory.scan": nodeMemoryScanHandler(options.memorySources),
     "sessions.status": async (params, agent) => {
       version(params);
       return { version: SESSION_CONTINUATION_VERSION, update: await continuation(agent).status((params as { message_id: string }).message_id) };

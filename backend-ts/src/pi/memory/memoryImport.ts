@@ -1,12 +1,13 @@
 // TD-9 第 4.2、4.3 节：导入候选的扫描、忽略与"收进来"。
 // 每一条都要用户逐条（或多选）点过才入库，不提供不经筛选的批量入库入口：
 // 别的 agent 的记忆里有不少"对它自己的指令"，不经用户确认进库就绕过了铁律。
-import { createHash } from "node:crypto";
+import { memoryImportContentHash, memoryImportSecretReason } from "./memoryImportSafety.ts";
+export { memoryImportContentHash, memoryImportSecretReason } from "./memoryImportSafety.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiMemoryItemByKey, rememberPiMemoryItem, type PiMemoryItem } from "../../db/repositories/pi.ts";
 import { listProjects } from "../../db/repositories/projects.ts";
 import { cleanString } from "../../util/values.ts";
-import { containsSensitiveMemoryContent, reusableMemoryRejection, USER_IMPORT_SOURCE } from "./memoryPolicy.ts";
+import { reusableMemoryRejection, USER_IMPORT_SOURCE } from "./memoryPolicy.ts";
 import {
   isMemoryImportKind,
   MEMORY_IMPORT_KINDS,
@@ -44,29 +45,6 @@ export class MemoryImportError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
   }
-}
-
-// 朱雀 looksSecret 的规则：宁可多拦，拦下的用户改掉源文件再扫。
-const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/,
-  /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
-  /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
-  /(?:password|passwd|pwd|api[_-]?key|secret|token|密码|口令)\s*(?:[:：=]|是)\s*["'`]?[^\s"'`，。]{6,}/i
-];
-
-/** 看着像密钥、密码：朱雀 looksSecret 的规则 + 玄武记忆写入的敏感内容规则（入库时同样会拒绝）。 */
-export function memoryImportSecretReason(text: string): string {
-  if (SECRET_PATTERNS.some((pattern) => pattern.test(text))) return "looks like a secret (key, token or password)";
-  if (containsSensitiveMemoryContent(text)) return "memory content contains sensitive data";
-  return "";
-}
-
-/** 正文归一化（折叠空白）后的 sha256；同一内容在不同文件里哈希相同。 */
-export function memoryImportContentHash(content: string): string {
-  return createHash("sha256").update(content.replace(/\s+/g, " ").trim()).digest("hex");
 }
 
 export function memoryImportKey(origin: MemoryImportOrigin, contentHash: string): string {
