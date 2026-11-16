@@ -53,6 +53,16 @@ Use these sections, translated for the active output language. Preserve their or
 
 For manual work replace `自动验证` with `人工验收`. English headings: Goal, Scope, Non-goals, Acceptance criteria, Automated validation / Manual acceptance, Dependencies. The goal explains the outcome; acceptance explains how to prove it. Do not fill optional sections with empty boilerplate.
 
+## Executor Drift and Baseline Rules
+
+Issue bodies are written before execution, so paths, line numbers, and current-state descriptions drift. Every implementation Issue, directly or through a shared working agreement, must give the executor these rules:
+
+- When a cited path, line number, symbol, or current-state description is wrong but the `一句话目标` is still unambiguous, continue with the conservative choice: keep existing behavior, reuse the equivalent existing implementation, and follow the code's actual location. Record each deviation and its handling in the final report.
+- Stop with `needs_user` only when following the body would change user-visible behavior the Issue does not mention, widen scope to unlisted paths, interfaces, or data, delete data or take an irreversible action, or when the goal itself has more than one reasonable reading. Include a recommended option.
+- For whole-suite validation commands, record failures on a clean baseline before editing. Require no new failures and passing new or affected tests; report pre-existing failures without fixing them or treating them as blockers. Do not write acceptance that requires an already-failing suite to become fully green unless fixing it is the Issue's goal.
+
+Before creating Issues, verify cited paths, symbols, and line numbers on the target branch, and prefer symbols over line numbers. Never cite draft labels such as `M2` or “step 4” in place of real `Issue #<id>` references.
+
 ## Dependency Contract
 
 Always keep `依赖`/Dependencies: `无`/None or exact `Issue #<id>` references matching structured dependency IDs. Non-goals and evidence references are provenance, not hard dependencies.

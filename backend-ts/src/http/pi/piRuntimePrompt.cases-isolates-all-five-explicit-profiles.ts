@@ -36,6 +36,17 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
         const sharedPolicy = readFileSync(new URL("../../../../skills/xuanwu/references/issue-planning.md", import.meta.url), "utf8").trim();
         expect(ISSUE_PLANNING_POLICY).toBe(sharedPolicy);
         expect(chat.split(sharedPolicy)).toHaveLength(2);
+        for (const rule of [
+          "## Executor Drift and Baseline Rules",
+          "continue with the conservative choice: keep existing behavior",
+          "Stop with `needs_user` only when",
+          "Require no new failures and passing new or affected tests",
+          "report pre-existing failures without fixing them or treating them as blockers",
+          "Before creating Issues, verify cited paths, symbols, and line numbers on the target branch",
+          "Never cite draft labels such as `M2` or “step 4” in place of real `Issue #<id>` references."
+        ]) {
+          expect(chat).toContain(rule);
+        }
         expect(chat).not.toContain("The created triage issue must include sections: 需求理解");
         expect(chat.split(PI_SOUL_PROMPT_HEADER)).toHaveLength(2);
         for (const marker of ["CHANNEL_SENTINEL", "Supervisor commitment context", "Reusable Supervisor memory"]) {

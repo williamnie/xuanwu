@@ -95,7 +95,8 @@ export function registerKeepsConfirmedProjectGlobalMemoryCases(testScope: TestFi
         expect(benchmark).toMatchSnapshot();
         expect(benchmark.role_estimated_tokens).toBeLessThanOrEqual(1_000);
         // 保留原有提示词预算，另列共享规范和内部工具适配的固定开销。
-        expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_000);
+        // Issue #1105：共享合同补充执行偏差与既有测试失败规则，约增加 366 token。
+        expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_200);
         // R3 加入「掌握全局」一段（pi/brain/brainPromptSection.ts，约 80 token）后从 6,500 调到 6,600。
         expect(benchmark.assembled_estimated_tokens - benchmark.planning_estimated_tokens - benchmark.soul_estimated_tokens).toBeLessThanOrEqual(6_600);
       });
