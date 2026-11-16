@@ -23,10 +23,11 @@ export function registerListsSkillsWithDiagnosticsAndCases(testScope: TestFixtur
         ]));
         expect(JSON.stringify(listBody)).not.toContain(fixture.root);
         expect(listBody.skills.find((skill: { id: string }) => skill.id === "local-fixture")).toMatchObject({
-          availability_status: "ready",
+          availability_status: "not_installed",
+          enabled: false,
           discovery_status: "discovered",
           lifecycle: {
-            availability: "ready",
+            availability: "not_installed",
             discovery: "discovered",
             execution: "not_executed",
             load: "not_loaded"
@@ -42,7 +43,7 @@ export function registerListsSkillsWithDiagnosticsAndCases(testScope: TestFixtur
             instructions: expect.stringContaining("name: local-fixture"),
             id: "local-fixture",
             lifecycle: {
-              availability: "ready",
+              availability: "not_installed",
               discovery: "discovered",
               execution: "not_executed",
               load: "loaded"
@@ -72,8 +73,8 @@ export function registerListsSkillsWithDiagnosticsAndCases(testScope: TestFixtur
   
         expect(listed.status).toBe(200);
         expect(skill).toMatchObject({
-          availability_status: "ready",
-          enabled: true,
+          availability_status: "not_installed",
+          enabled: false,
           required_tools: ["docs:tool:search"],
           resolved_tools: [{
             capability_id: "docs:tool:search",
@@ -111,7 +112,7 @@ export function registerListsSkillsWithDiagnosticsAndCases(testScope: TestFixtur
           output_objects: ["inbox_items", "ignored_groups"]
         });
         expect(byID.get("fixture-domain")).toMatchObject({
-          availability_status: "blocked",
+          availability_status: "not_installed",
           executable: true,
           execution: {
             handler: "builtin:pi-domain-proposal",

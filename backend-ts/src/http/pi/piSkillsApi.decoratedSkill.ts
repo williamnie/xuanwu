@@ -65,7 +65,8 @@ export function decoratedSkill(
   });
   const missingCapabilities = skill.required_tools.filter((grant) => !resolveTool(registry.tools, grant));
   const disabled = registry.disabled?.includes(skill.id) === true;
-  const availability = disabled ? "disabled" : diagnostics.length > 0 || manifestOnly ? "blocked" : "ready";
+  const installed = registry.installed?.includes(skill.id) === true;
+  const availability = !installed ? "not_installed" : disabled ? "disabled" : diagnostics.length > 0 || manifestOnly ? "blocked" : "ready";
   const { instructions, ...metadata } = skill;
   return {
     ...metadata,
@@ -73,7 +74,7 @@ export function decoratedSkill(
     availability_status: availability,
     diagnostics,
     discovery_status: "discovered",
-    enabled: !disabled && (skill.kind ? diagnostics.length === 0 && !manifestOnly : true),
+    enabled: installed && !disabled && (skill.kind ? diagnostics.length === 0 && !manifestOnly : true),
     executable,
     lifecycle: {
       availability,
@@ -107,7 +108,8 @@ export function readRegistry(context?: SkillRouteContext): SkillRegistryView {
     permission: tool.permission,
     provider_id: tool.provider_id
   }));
-  return { ...readSkillRegistry({ ...libraryRegistryOptions(context.database), availableTools }), disabled: managedSkillPolicy(context.database).disabled, tools: snapshot.tools, jev: publicJevSkillSettings(context.database) };
+  const policy = managedSkillPolicy(context.database);
+  return { ...readSkillRegistry({ ...libraryRegistryOptions(context.database), availableTools }), installed: [...policy.enabled, ...policy.disabled], disabled: policy.disabled, tools: snapshot.tools, jev: publicJevSkillSettings(context.database) };
 }
 
 export function resolveTool(tools: AssistantTool[], grant: string): AssistantTool | undefined {

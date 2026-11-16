@@ -42,7 +42,7 @@ function fakeBackend(state) {
     calls.push({ method, path: url.pathname, search: url.search, body });
     const reply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.pathname === '/api/pi/skill-library/local-import' && method === 'GET') {
-      return state.scanError ? reply(403, { message: state.scanError }) : reply(200, { candidates: state.candidates, sources: SOURCES });
+      return state.scanError ? reply(403, { message: state.scanError }) : reply(200, { candidates: state.candidates, sources: SOURCES, server_local: false });
     }
     if (url.pathname === '/api/pi/skill-library/local-import' && method === 'POST') {
       if (state.importError) return reply(409, { message: state.importError });
@@ -83,7 +83,7 @@ test('opening the import panel scans; importing one candidate sends source + dir
 
   expect(importCalls(calls)).toEqual([{ method: 'GET', path: '/api/pi/skill-library/local-import', search: '', body: undefined }]);
   expect(container.textContent).toContain('2 个候选 · 1 个可导入');
-  expect(candidateItem('review-notes').textContent).toContain('未导入');
+  expect(candidateItem('review-notes').textContent).toContain('未安装');
   expect(importButton('review-notes').disabled).toBe(false);
   expect(importButton('leaky').disabled).toBe(true);
   expect(candidateItem('leaky').textContent).toContain('疑似私钥');
@@ -125,14 +125,14 @@ test('a failed import shows the backend reason and keeps the candidate importabl
   expect(importButton('dup').disabled).toBe(false);
 });
 
-test('a remote (403) scan is reported and lists no candidates', async () => {
+test('a denied scan is reported and lists no candidates', async () => {
   fakeBackend({ candidates: [], installed: [], scanError: '只能在玄武所在的这台机器上本机访问时从本机 agent 目录导入技能' });
   await mount(<SkillLocalImportPanel />);
   expect(container.querySelector('[role="alert"]').textContent).toContain('只能在玄武所在的这台机器上本机访问');
   expect(container.querySelectorAll('.skill-import-candidate')).toHaveLength(0);
 });
 
-test('skill page: import entry opens the scan in the knowledge section; a successful import refreshes the library and selects the skill', async () => {
+test('skill page: candidates are expanded by default; installation moves the row into the installed section', async () => {
   const state = { candidates: [candidate('review-notes')], installed: [managed('ticket-intake', { skill_kind: 'executable', source: { kind: 'git', location: 'https://example.test/repo.git' } })] };
   const calls = fakeBackend(state);
   await mount(<SkillLibraryPanel />);
@@ -141,14 +141,10 @@ test('skill page: import entry opens the scan in the knowledge section; a succes
   const executable = () => container.querySelector('[data-kind="executable"]');
   expect(knowledge().textContent).toContain('还没有知识型技能');
   expect(executable().textContent).toContain('ticket-intake');
-  expect(importCalls(calls)).toEqual([]);
-
-  const entry = buttonByText('从本机导入');
-  expect(entry.getAttribute('aria-expanded')).toBe('false');
-  await click(entry);
   expect(importCalls(calls)).toHaveLength(1);
-  expect(knowledge().querySelector('.skill-import')).not.toBeNull();
-  expect(executable().querySelector('.skill-import')).toBeNull();
+  expect(container.textContent).toContain('读取的是玄武所在机器上的目录');
+  expect(buttonByText('从本机导入')).toBeUndefined();
+  expect(importButton('review-notes').textContent).toContain('安装');
 
   const libraryLoads = () => calls.filter(call => call.path === '/api/pi/skill-library' && call.method === 'GET').length;
   const before = libraryLoads();
@@ -164,6 +160,21 @@ test('skill page: import entry opens the scan in the knowledge section; a succes
   expect(buttonByText('编辑内容')).toBeUndefined();
   expect(executable().textContent).not.toContain('review-notes');
 
-  await click(buttonByText('收起导入'));
-  expect(knowledge().querySelector('.skill-import')).toBeNull();
+  expect(candidateItem('review-notes')).toBeUndefined();
+});
+
+test('selected candidates install sequentially and blocked candidates cannot be selected', async () => {
+  const state = { candidates: [candidate('first'), candidate('second'), candidate('secret', { blocked: [{ path: 'key.md', reason: '秘密' }] })], installed: [] };
+  const calls = fakeBackend(state);
+  await mount(<SkillLibraryPanel />);
+  const checkbox = name => candidateItem(name).querySelector('input[type="checkbox"]');
+  expect(checkbox('secret').disabled).toBe(true);
+  await click(checkbox('first'));
+  await click(checkbox('second'));
+  await click(buttonByText('安装所选（2）'));
+  expect(importCalls(calls).filter(call => call.method === 'POST').map(call => call.body.name)).toEqual(['first', 'second']);
+  expect(candidateItem('first')).toBeUndefined();
+  expect(candidateItem('second')).toBeUndefined();
+  expect(container.querySelector('[aria-label="已安装的知识型技能"]').textContent).toContain('first');
+  expect(container.querySelector('[aria-label="已安装的知识型技能"]').textContent).toContain('second');
 });

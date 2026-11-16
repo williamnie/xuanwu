@@ -266,7 +266,7 @@ describe("K3 本机导入", () => {
     expect(normalizeSkillSource({ ...base, files: { "references/a.md": "ok" } }).files).toEqual({ "references/a.md": "ok" });
   });
 
-  test("HTTP：远程访问 403，本机访问可列出候选", async () => {
+  test("HTTP：远程和本机均可扫描安装，并标明 server_local", async () => {
     const { db, home } = await fixture();
     await seedClaudeSkill(home);
     const router = createDefaultRouter({ database: db, localSkillHomeDir: home });
@@ -277,11 +277,11 @@ describe("K3 本机导入", () => {
       recordRequestPeerAddress(value, { requestIP: () => ({ address: peer }) });
       return value;
     };
-    expect((await router.handle(request("GET", "192.168.1.20"))).status).toBe(403);
-    expect((await router.handle(request("POST", "192.168.1.20", { agent: "claude", name: "writer" }))).status).toBe(403);
+    expect(await (await router.handle(request("GET", "192.168.1.20"))).json()).toMatchObject({ server_local: false });
+    expect(await (await router.handle(request("POST", "192.168.1.20", { agent: "claude", name: "writer" }))).json()).toMatchObject({ server_local: false, operation: "installed" });
     const forwarded = new Request("http://127.0.0.1:3008/api/pi/skill-library/local-import", { headers: { [PEER_ADDRESS_HEADER]: "10.0.0.8" } });
     recordRequestPeerAddress(forwarded, { requestIP: () => ({ address: "127.0.0.1" }) });
-    expect((await router.handle(forwarded)).status).toBe(403);
+    expect(await (await router.handle(forwarded)).json()).toMatchObject({ server_local: false });
     const listed = await router.handle(request("GET", "127.0.0.1"));
     expect(listed.status).toBe(200);
     expect((await listed.json() as { candidates: Array<{ id: string }> }).candidates.map(item => item.id)).toEqual(["writer"]);

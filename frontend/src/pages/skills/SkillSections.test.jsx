@@ -26,7 +26,7 @@ const SECRET = candidate('leaky', { agent: 'codex', source: '~/.codex/skills', b
 const MANIFEST = candidate('runner', { agent: 'pi', source: '~/.pi/agent/skills', has_runtime_manifest: true, notices: ['源技能带 runtime manifest；已去掉 manifest 作为知识型导入。可执行版本需按 ADR-0058 的流程安装。'], dropped: [{ path: 'manifest.json', reason: 'runtime manifest 不导入' }] });
 const PROJECT = candidate('proj-rules', { agent: 'project-claude', source: 'demo/.claude/skills', scope: 'project', project_id: 'p1' });
 
-const sections = props => renderToStaticMarkup(<SkillLibrarySections groups={splitSkillsByKind([KNOWLEDGE, EXECUTABLE, LEGACY])} onSelect={() => {}} onToggleImport={() => {}} {...props} />);
+const sections = props => renderToStaticMarkup(<SkillLibrarySections groups={splitSkillsByKind([KNOWLEDGE, EXECUTABLE, LEGACY])} onSelect={() => {}} {...props} />);
 const importView = (props = {}) => renderToStaticMarkup(<SkillLocalImportView onImport={() => {}} onRescan={() => {}} state={{ loading: false, error: '', candidates: [NEW, UPDATE, IMPORTED, SECRET, MANIFEST], sources: [{ agent: 'claude', display: '~/.claude/skills' }] }} {...props} />);
 const sectionOf = (html, kind) => html.slice(html.indexOf(`data-kind="${kind}"`), kind === 'knowledge' ? html.indexOf('data-kind="executable"') : undefined);
 
@@ -48,23 +48,18 @@ test('library page renders two sections, import entry only in the knowledge sect
   expect(knowledge).toContain('old-note');
   expect(knowledge).toContain('直接编写 · 从本机导入');
   expect(knowledge).not.toContain('ticket-intake');
-  expect(knowledge).toContain('从本机导入</button>');
+  expect(knowledge).not.toContain('从本机导入</button>');
   expect(executable).toContain('02 · EXECUTABLE · 1');
   expect(executable).toContain('ticket-intake');
   expect(executable).not.toContain('从本机导入</button>');
   expect(html).not.toMatch(/class="btn"|btn-primary/);
 });
 
-test('import entry toggles the inline candidate list and empty sections explain how to add skills', () => {
-  const open = sections({ importing: true, importPanel: <div data-testid="import-panel" /> });
-  expect(open).toContain('aria-expanded="true"');
-  expect(open).toContain('收起导入');
-  expect(sectionOf(open, 'knowledge')).toContain('data-testid="import-panel"');
-  expect(sectionOf(open, 'executable')).not.toContain('data-testid="import-panel"');
-  const empty = renderToStaticMarkup(<SkillLibrarySections groups={{ knowledge: [], executable: [] }} onSelect={() => {}} onToggleImport={() => {}} />);
+test('empty sections explain how to add skills', () => {
+  const empty = renderToStaticMarkup(<SkillLibrarySections groups={{ knowledge: [], executable: [] }} onSelect={() => {}} />);
   expect(empty).toContain('还没有知识型技能');
   expect(empty).toContain('ADR-0058');
-  expect(renderToStaticMarkup(<SkillLibrarySections groups={{ knowledge: [], executable: [] }} loading onSelect={() => {}} onToggleImport={() => {}} />)).toContain('正在读取技能库');
+  expect(renderToStaticMarkup(<SkillLibrarySections groups={{ knowledge: [], executable: [] }} loading onSelect={() => {}} />)).toContain('正在读取技能库');
 });
 
 test('selected skill detail renders only in its own section', () => {
@@ -75,11 +70,11 @@ test('selected skill detail renders only in its own section', () => {
 });
 
 test('import candidates show source, status, dropped files, secret blocks and manifest notice', () => {
-  expect(candidateStatus(NEW).text).toBe('未导入');
+  expect(candidateStatus(NEW).text).toBe('未安装');
   expect(candidateStatus(UPDATE)).toEqual({ text: '有更新', tone: 'warning' });
   expect(candidateStatus(IMPORTED)).toEqual({ text: '已导入', tone: 'success' });
   const html = importView();
-  for (const text of ['Claude Code', 'Codex', 'Pi', '~/.claude/skills/review-notes', '2 个文件 · 2.0 KB', '未导入', '有更新', '已导入', 'review-notes 的说明']) expect(html).toContain(text);
+  for (const text of ['Claude Code', 'Codex', 'Pi', '~/.claude/skills/review-notes', '2 个文件 · 2.0 KB', '未安装', '有更新', '已导入', 'review-notes 的说明']) expect(html).toContain(text);
   expect(html).toContain('丢弃的文件（1）');
   expect(html).toContain('scripts/run.sh');
   expect(html).toContain('脚本不导入');
@@ -95,7 +90,7 @@ test('each candidate is imported one by one; blocked, problematic and up-to-date
   expect(candidateBlocker(SECRET)).toContain('秘密');
   expect(candidateBlocker(IMPORTED)).toContain('已是最新');
   expect(candidateBlocker(candidate('bad', { problems: ['SKILL.md 的 name 无效'], importable: false }))).toBe('SKILL.md 的 name 无效');
-  expect(candidateActionLabel(UPDATE)).toBe('导入更新');
+  expect(candidateActionLabel(UPDATE)).toBe('安装更新');
   const html = importView();
   const buttons = [...html.matchAll(/<button class="btn btn-secondary" data-action="import"( disabled="")?/g)].map(match => Boolean(match[1]));
   expect(buttons).toEqual([false, false, true, true, false]);

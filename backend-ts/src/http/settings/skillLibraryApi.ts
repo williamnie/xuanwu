@@ -24,19 +24,15 @@ const localImportSchema = Type.Object({
 
 export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase, options: SkillLibraryRouteOptions = {}): void {
   router.get("/api/pi/skill-library", request => response(() => listSkillLibrary(db, new URL(request.url).searchParams.get("project_id") || undefined)));
-  // TD-8 B3：从本机 agent 目录导入知识型技能。读的是这台机器上的用户目录，所以只允许本机访问。
-  const localImportGuard = (request: Request) => {
-    if (!isLocalRequest(request)) throw new HttpError(403, "只能在玄武所在的这台机器上本机访问时从本机 agent 目录导入技能");
-  };
-  router.get("/api/pi/skill-library/local-import", request => {
-    localImportGuard(request);
-    return response(() => listLocalSkillImportCandidates(db, { project_id: new URL(request.url).searchParams.get("project_id") || undefined }, { home: options.localHomeDir }));
-  });
+  // 与记忆导入一致，沿用 HTTP 登录鉴权，目录始终属于玄武服务器。
+  router.get("/api/pi/skill-library/local-import", request => response(async () => ({
+    ...await listLocalSkillImportCandidates(db, { project_id: new URL(request.url).searchParams.get("project_id") || undefined }, { home: options.localHomeDir }),
+    server_local: isLocalRequest(request)
+  })));
   router.post("/api/pi/skill-library/local-import", async request => {
-    localImportGuard(request);
     const body = await parseJsonBody(request);
     if (!Value.Check(localImportSchema, body)) throw new HttpError(400, "导入请求需要 agent 与技能目录名");
-    return response(() => importLocalSkill(db, body, { home: options.localHomeDir }));
+    return response(async () => ({ ...await importLocalSkill(db, body, { home: options.localHomeDir }), server_local: isLocalRequest(request) }));
   });
   router.get("/api/pi/skill-library/:key", request => response(async () => {
     const key = new URL(request.url).pathname.split("/").at(-1)!;

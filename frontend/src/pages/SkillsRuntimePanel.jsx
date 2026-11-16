@@ -73,7 +73,7 @@ function SkillList({ onSelect, selectedId, skills }) {
         <button aria-current={skill.id === selectedId ? 'true' : undefined} className={skill.id === selectedId ? 'active' : ''} key={skill.id} onClick={() => onSelect(skill.id)} type="button">
           <span className={`skills-kind ${skill.optional ? 'optional' : skill.kind}`}>{skill.optional ? '可选辅助' : KIND_LABEL[skill.kind]}</span>
           <strong>{skill.name || skill.id}</strong>
-          <small>{skill.availability_status || (skill.enabled ? 'ready' : 'blocked')} · {skill.optional ? '按需调用' : `tools ${(skill.required_tools || []).length}`}</small>
+          <small>{skill.availability_status === 'not_installed' ? '未安装' : skill.availability_status || (skill.enabled ? 'ready' : 'blocked')} · {skill.optional ? '按需调用' : `tools ${(skill.required_tools || []).length}`}</small>
         </button>
       ))}
     </aside>
@@ -91,7 +91,7 @@ function SkillDetail({ form, onJevStatus, onRun, runs, selected, setForm }) {
           <p>{selected.description}</p>
         </div>
         <span className={`skills-enabled ${selected.availability_status === 'ready' ? 'ok' : 'warn'}`}>
-          {[selected.load_status, selected.availability_status].filter(Boolean).join(' · ')}
+          {[selected.load_status, selected.availability_status === 'not_installed' ? '未安装' : selected.availability_status].filter(Boolean).join(' · ')}
         </span>
       </div>
       {selected.optional ? (

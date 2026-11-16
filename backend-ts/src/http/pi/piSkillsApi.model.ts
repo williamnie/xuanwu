@@ -8,6 +8,7 @@ export type SkillRouteContext = { config?: RunnerConfig; database: RunnerDatabas
 export type JsonObject = Record<string, unknown>;
 
 export type SkillRegistryView = {
+  installed?: string[];
   disabled?: string[];
   jev?: Record<string, unknown>;
   diagnostics: SkillRegistryDiagnostic[];

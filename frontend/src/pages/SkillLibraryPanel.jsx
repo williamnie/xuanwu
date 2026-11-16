@@ -1,7 +1,7 @@
 import { projectOptionLabel } from '../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../store/useProjectNodes.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, Download, FolderInput, LoaderCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, Download, LoaderCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
 import { skillLibraryApi } from '../api/skillLibrary.js';
 import { projectsApi } from '../api/projects.js';
 import SkillLocalImportPanel from './skills/SkillLocalImportPanel.jsx';
@@ -22,7 +22,6 @@ export default function SkillLibraryPanel() {
   const [selectedKey, setSelectedKey] = useState('');
   const [detail, setDetail] = useState(null);
   const [installing, setInstalling] = useState(false);
-  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -76,7 +75,6 @@ export default function SkillLibraryPanel() {
   };
   const manage = (skill, operation, source) => mutate(OPERATIONS[operation], () => skillLibraryApi.manage({ key: skill.key, expected_revision: skill.revision, operation, ...(source ? { source } : {}) }), operation === 'uninstall' ? '' : skill.key);
   const items = library.installed.filter(item => `${item.id} ${item.source.location || ''}`.toLowerCase().includes(query.toLowerCase()));
-  const otherSkills = library.discovered.filter(item => !library.installed.some(skill => skill.id === item.id));
   const selected = library.installed.find(item => item.key === selectedKey);
   useEffect(() => {
     if (selected && detail && (detail.skill.revision !== selected.revision || detail.skill.enabled !== selected.enabled)) select(selected.key);
@@ -104,23 +102,18 @@ export default function SkillLibraryPanel() {
         busy={Boolean(busy)}
         detail={selected ? <SkillDetail key={selected.key} detail={detail} skill={selected} busy={Boolean(busy)} onManage={manage} onVerify={() => mutate('验证', () => skillLibraryApi.verify(selected.key), selected.key)} /> : null}
         groups={splitSkillsByKind(items)}
-        importPanel={importing ? <SkillLocalImportPanel projectId={projectId} onImported={result => { setNotice(''); return load().then(() => result?.skill?.key && select(result.skill.key)); }} /> : null}
-        importing={importing}
         loading={loading}
         onSelect={select}
-        onToggleImport={() => setImporting(value => !value)}
         query={query}
         selectedKey={selected?.key || ''}
       />
-      <details className="skill-library-discovered"><summary>已发现的其他技能（{otherSkills.length}）</summary><p>这些目录中的技能可供查询；要在对话中使用，需要安装到技能库或配置项目允许列表。</p>
-        <ul>{otherSkills.map(item => <li key={item.id}><strong>{item.name}</strong><span>{item.description}</span><code>{item.source_path}</code></li>)}</ul>
-      </details>
+      <SkillLocalImportPanel key={projectId} projectId={projectId} installed={library.installed} discovered={library.discovered} query={query} onImported={result => { setNotice(''); return load().then(() => result?.skill?.key && select(result.skill.key)); }} />
     </section>
   );
 }
 
-/** TD-5 第 7 节：技能库分"知识型""可执行"两个区块；知识型区块带"从本机导入"入口。 */
-export function SkillLibrarySections({ busy = false, detail = null, groups, importPanel = null, importing = false, loading = false, onSelect, onToggleImport, query = '', selectedKey = '' }) {
+/** TD-5 第 7 节：技能库分"知识型""可执行"两个区块；候选安装列表统一展示。 */
+export function SkillLibrarySections({ busy = false, detail = null, groups, loading = false, onSelect, query = '', selectedKey = '' }) {
   return SKILL_SECTIONS.map(section => {
     const skills = groups[section.kind] || [];
     const selectedHere = skills.some(skill => skill.key === selectedKey);
@@ -132,9 +125,7 @@ export function SkillLibrarySections({ busy = false, detail = null, groups, impo
             <h3>{section.title}</h3>
             <p>{section.hint}</p>
           </div>
-          {section.kind === 'knowledge' && <button type="button" className="btn btn-secondary" aria-expanded={importing} disabled={busy} onClick={onToggleImport}><FolderInput size={14} />{importing ? '收起导入' : '从本机导入'}</button>}
         </div>
-        {section.kind === 'knowledge' && importPanel}
         {loading ? <p className="skill-library-empty" role="status">正在读取技能库…</p> : (
           <div className="skill-library-grid">
             <div className="skill-library-list" aria-label={`已安装的${section.title}技能`}>
@@ -200,7 +191,7 @@ function SkillDetail({ detail, skill, busy, onManage, onVerify }) {
       <button type="button" className="btn btn-secondary" disabled={busy || skill.revisions.length < 2} onClick={() => onManage(skill, 'rollback')}>回滚版本</button>
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmRemove(value => !value)}>卸载</button>
     </div>
-    {skill.source.origin && <p>从本机导入的技能不在这里编辑：改源目录里的文件后，到"从本机导入"里导入更新（附带的参考文件会一起更新）。</p>}
+    {skill.source.origin && <p>从本机导入的技能不在这里编辑：改源目录里的文件后，到下方已发现技能列表安装更新（附带的参考文件会一起更新）。</p>}
     {confirmRemove && <div className="skill-library-confirm"><p>卸载 {skill.id} 后，新的对话任务将不再加载它。</p><div className="skill-library-actions"><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => onManage(skill, 'uninstall')}>确认卸载</button><button type="button" className="btn btn-secondary" disabled={busy} onClick={() => setConfirmRemove(false)}>取消</button></div></div>}
     {editing && <form className="skill-library-form" onSubmit={async event => { event.preventDefault(); const result = await onManage({ ...skill, revision: editRevision }, 'update', { kind: 'inline', content }); if (result) setEditing(false); }}><label><span className="ds-mono-label">SKILL.md</span><textarea rows={12} value={content} onChange={event => setContent(event.target.value)} disabled={busy} required /></label><button type="submit" className="btn btn-secondary" disabled={busy}>保存新版本</button></form>}
     {!detail ? <p role="status">正在读取详情…</p> : <>

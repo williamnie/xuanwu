@@ -9,7 +9,7 @@
  * - 单独开一个会话（id 以 pi-weapon-smoke- 开头），不碰手机上那条对话。
  * - 只调三个接口：建会话、发一句话、读账本（GET /api/pi/brain/events）。不调任何批准、发送、执行接口。
  *   注意：玄武在这一轮里仍可能按授权调用工具或出待确认卡片，和平时对话一样经 Action Gate。
- * - 退出码：0 用上了，1 没用上，2 用法或网络错误。
+ * - 退出码：0 用上了，1 没用上或调用失败，2 用法或网络错误。
  */
 const hub = (process.env.XUANWU_HUB_URL ?? "").replace(/\/+$/, "");
 const token = process.env.XUANWU_HUB_TOKEN ?? "";
@@ -47,7 +47,7 @@ try {
   const started = new Date();
   const id = `pi-weapon-smoke-${started.getTime()}`;
   // 用账本 id 而不是本机时钟划界：本机和 hub 的时钟可能差几十秒。
-  type LedgerEvent = { id: number; kind: string; subject_ref: string; title: string; created_at: string };
+  type LedgerEvent = { id: number; kind: string; subject_ref: string; title: string; created_at: string; detail?: { ok?: boolean } };
   const before = await (await call("/api/pi/brain/events?origin=weapon&hours=24&limit=1")).json() as { events: LedgerEvent[] };
   const baseline = before.events[0]?.id ?? 0;
   await call("/api/pi/conversations", { method: "POST", body: JSON.stringify({ id, title: "武器冒烟" }) });
@@ -56,12 +56,14 @@ try {
   }));
   const ledger = await (await call("/api/pi/brain/events?origin=weapon&hours=24&limit=100")).json() as { events: LedgerEvent[] };
   const used = ledger.events.filter((event) => event.id > baseline);
-  const hit = used.find((event) => event.subject_ref === `skill:${expected}` || event.subject_ref === `mcp:${expected}`
+  const hits = used.filter((event) => event.subject_ref === `skill:${expected}` || event.subject_ref === `mcp:${expected}`
     || event.subject_ref.endsWith(`/${expected}`));
+  const failed = hits.some(event => event.detail?.ok === false);
+  const hit = hits.length > 0;
   console.log(`这一轮用到的武器：${used.length ? used.map((event) => event.subject_ref).join("、") : "（没有）"}`);
-  console.log(`预期 ${expected}：${hit ? "用上了" : "没用上"}`);
+  console.log(`预期 ${expected}：${failed ? "调用了但失败" : hit ? "用上了" : "没用上"}`);
   console.log(`玄武的回复（前 200 字）：${Array.from(reply).slice(0, 200).join("") || "（空）"}`);
-  process.exit(hit ? 0 : 1);
+  process.exit(hit && !failed ? 0 : 1);
 } catch (error) {
   console.error(`冒烟失败：${error instanceof Error ? error.message : String(error)}`);
   process.exit(2);

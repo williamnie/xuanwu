@@ -20,7 +20,7 @@ export function splitSkillsByKind(skills = []) {
 export const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', 'project-claude': '项目 · Claude Code' };
 
 const STATUS = {
-  new: { text: '未导入', tone: 'muted' },
+  new: { text: '未安装', tone: 'muted' },
   imported: { text: '已导入', tone: 'success' },
   update_available: { text: '有更新', tone: 'warning' },
 };
@@ -38,7 +38,7 @@ export function candidateBlocker(candidate) {
 }
 
 export function candidateActionLabel(candidate) {
-  return candidate.status === 'update_available' ? '导入更新' : '导入';
+  return candidate.status === 'update_available' ? '安装更新' : '安装';
 }
 
 export function candidateKey(candidate) {
