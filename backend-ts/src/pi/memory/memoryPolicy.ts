@@ -25,7 +25,10 @@ const REUSABLE_MEMORY_KINDS = [
 export const INBOX_INFERRED_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 export type InboxInferredKind = (typeof INBOX_INFERRED_KINDS)[number];
 export const INBOX_TRIAGE_SOURCE = "inbox_triage";
-// TD-9 4.3：从本机其他 agent 的记忆目录导入（用户逐条选中）。
+// #1076：自动导入使用专门的来源与分类，原分类保留在候选表。
+export const AGENT_IMPORT_SOURCE = "agent_memory_import";
+export const AGENT_IMPORT_KIND = "agent_memory";
+// TD-9 4.3：人工逐条选中导入。
 export const USER_IMPORT_SOURCE = "user_import";
 /** 用户在"告诉 Pi"里亲口说的（personal-agent-experience 5.4）：user_explicit，可以是关于人或项目的事实。 */
 export const USER_TELL_SOURCE = "user_tell";
@@ -37,7 +40,7 @@ export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
 export type MemoryCategory = "fact" | "episode" | "procedure" | "";
 const MEMORY_CATEGORY_BY_KIND: Record<string, Exclude<MemoryCategory, "">> = {
   user_preference: "fact", project_preference: "fact", constraint: "fact", person_fact: "fact", project_fact: "fact",
-  decision: "episode", episode: "episode", commitment: "episode",
+  agent_memory: "episode", decision: "episode", episode: "episode", commitment: "episode",
   workflow: "procedure", debugging_pattern: "procedure", resolution: "procedure"
 };
 export function memoryCategory(kind: string): MemoryCategory {
@@ -82,6 +85,13 @@ export function containsSensitiveMemoryContent(content: string): boolean {
 export function reusableMemoryRejection(input: ReusableMemoryWrite): string | undefined {
   if (cleanString(input.content) === "") return "memory content is required";
   if (cleanString(input.source) === INBOX_TRIAGE_SOURCE) return inboxTriageMemoryRejection(input);
+  if (cleanString(input.source) === AGENT_IMPORT_SOURCE) {
+    if (input.authority !== "source_inferred" || input.kind !== AGENT_IMPORT_KIND) return "agent import requires dedicated inferred memory";
+    if (!/^agent\.[a-f0-9]{64}$/.test(input.memoryKey)) return "agent import key must be engine-generated";
+    if (input.confidence === "low") return "low-confidence observations are not memory";
+    if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
+    return undefined;
+  }
   if (cleanString(input.authority) === "source_inferred") return "only inbox_triage can write source_inferred memory";
   if (cleanString(input.source) === USER_IMPORT_SOURCE) return userImportMemoryRejection(input);
   if (cleanString(input.source) === USER_TELL_SOURCE) return userTellMemoryRejection(input);
@@ -105,7 +115,7 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
 
 export function retrievableMemoryKind(kind: string): boolean {
   const normalized = cleanString(kind).toLowerCase();
-  return isReusableMemoryKind(normalized) || isInboxInferredKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
+  return normalized === AGENT_IMPORT_KIND || isReusableMemoryKind(normalized) || isInboxInferredKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
 }
 
 export function isInboxInferredKind(kind: string): kind is InboxInferredKind {

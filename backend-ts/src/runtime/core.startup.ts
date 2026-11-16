@@ -274,16 +274,11 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   }, 30_000);
   threadFollowupTimer.unref?.();
   void startAutoRunLoops(
-    database,
-    providers,
-    bus,
-    config.codexSessionsDir,
-    config,
-    processReconciliation,
+    database, providers, bus, config.codexSessionsDir, config, processReconciliation,
     agenticClient,
     processGroupMemory,
     imChannels,
-    guardianAlertDelivery
+    guardianAlertDelivery, nodeHubRuntime.hub
   );
   coldStartTrace("scheduler_watchdog_initialized");
 

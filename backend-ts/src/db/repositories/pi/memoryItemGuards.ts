@@ -35,13 +35,20 @@ import {
   normalizeUpdate,
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
-import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
+import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE, INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import type { PiMemoryItem, PiMemoryItemInput } from "./memoryItems.ts";
 import { confirmInferredMemory, getPiMemoryItem } from "./memoryItems.ts";
 
-// TD-4 3.2：source_inferred 只能由 inbox_triage 写入，且只能用推断 kind。
+// TD-4 3.2 + #1076：Inbox 与 agent 导入各自限制来源和分类，不互相放宽。
 export function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority" | "source_type" | "kind">): void {
+  if (record.source_type === AGENT_IMPORT_SOURCE && record.authority !== "source_inferred") {
+    throw new PiMemoryWriteError("agent import authority changes only through explicit user confirmation");
+  }
   if (record.authority !== "source_inferred") return;
+  if (record.source_type === AGENT_IMPORT_SOURCE) {
+    if (record.kind !== AGENT_IMPORT_KIND) throw new PiMemoryWriteError("agent import requires agent_memory kind");
+    return;
+  }
   if (record.source_type !== INBOX_TRIAGE_SOURCE) throw new PiMemoryWriteError("source_inferred memory may only be written by inbox_triage");
   if (!isInboxInferredKind(record.kind)) throw new PiMemoryWriteError("source_inferred memory kind must be person_fact, project_fact, commitment or episode");
 }

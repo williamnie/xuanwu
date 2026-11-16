@@ -7,7 +7,7 @@ import { MEMORY_IMPORT_ORIGINS, readMemoryImportSources, type MemoryImportSource
 import { storeMemoryImportScan, type MachineMemorySources } from "./memoryImportScanStore.ts";
 
 type MachineResult = { machine: string; machine_name: string; count: number; errors: string[]; truncated: boolean };
-type ScanContext = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string };
+type ScanContext = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string; onlineOnly?: boolean };
 const pending = new WeakMap<RunnerDatabase, Promise<unknown>>();
 
 /** 同一个数据库的扫描串行合并，防止较早的慢请求删除新扫描的数据。 */
@@ -21,7 +21,7 @@ export function scanMemoryImportMachines(context: ScanContext) {
   return result;
 }
 
-async function scan({ database: db, nodeHub, localSkillHomeDir }: ScanContext) {
+async function scan({ database: db, nodeHub, localSkillHomeDir, onlineOnly }: ScanContext) {
   const batches: MachineMemorySources[] = [];
   const local: MachineResult = { machine: "local", machine_name: "本机", count: 0, errors: [], truncated: false };
   let sources: ReturnType<typeof readMemoryImportSources> = [];
@@ -34,7 +34,7 @@ async function scan({ database: db, nodeHub, localSkillHomeDir }: ScanContext) {
   } catch (error) {
     local.errors.push(error instanceof Error ? error.message : String(error));
   }
-  const remote = await Promise.all(listRemoteNodes(db).map(async node => {
+  const remote = await Promise.all(listRemoteNodes(db).filter(node => !onlineOnly || nodeHub?.isOnline(node.id)).map(async node => {
     const machine: MachineResult = { machine: node.id, machine_name: node.name, count: 0, errors: [], truncated: false };
     if (!nodeHub?.isOnline(node.id)) {
       machine.errors.push("节点离线，未扫描");

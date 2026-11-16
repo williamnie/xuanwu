@@ -185,3 +185,7 @@ create table if not exists pi_memory_import_candidates (
 
 - [ ] 是否也支持导入 Pi（`~/.pi/agent`）的记忆：朱雀没做，先不做。
 - [ ] Claude Code `project` 类型映射为 `decision` 是否合适：它常是"项目当前在做什么"的状态，可能更适合 `project_fact`。导入时让用户可改。
+
+## 自动导入补充（Issue #1076）
+
+人工导入仍逐条确认后写 `user_explicit`。2026-11-15 用户选择为每晚自动导入建立专门分类；该路径写 `agent_memory_import / agent_memory / source_inferred`，原候选分类保留供追溯，次日早报确认。调度、去重、失败与确认保护见 [TD-4 §3.3](0098-td4-memory-authority.md#33-code-agent-自动导入issue-10762026-11-15-用户确认专门分类)。

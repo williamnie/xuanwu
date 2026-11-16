@@ -5,6 +5,8 @@ import type { PiMemoryItem } from "./memoryItems.ts";
 
 type PiMemoryCorrection = { expected_revision: number; disposition: "narrow" | "disable"; reason: string };
 export type PiMemoryWriteOptions = {
+  /** 引擎时钟，供定时导入与回放记录创建时间。 */
+  now?: Date;
   reenable?: boolean;
   expectedRevision?: number;
   correction?: PiMemoryCorrection;

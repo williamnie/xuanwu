@@ -9,12 +9,12 @@ const RECENT_LIMIT = 8;
 export type BriefMemory = { id: string; content: string; about: string };
 
 export function newMemoryFacts(db: RunnerDatabase, from: string, to: string): BriefMemory[] {
-  const rows = db.sqlite.query<{ id: string; content: string; scope: string; scope_id: string }, [string, string]>(`
-    select id, content, scope, scope_id from pi_memory_items
+  const rows = db.sqlite.query<{ id: string; content: string; scope: string; scope_id: string; citation_label: string; source_type: string }, [string, string]>(`
+    select id, content, scope, scope_id, citation_label, source_type from pi_memory_items
     where authority='source_inferred' and disabled=0 and authorized_by=''
       and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)
     order by created_at desc limit ${RECENT_LIMIT}`).all(from, to);
-  return rows.map((row) => ({ id: row.id, content: row.content.slice(0, 200), about: aboutLabel(db, row.scope, row.scope_id) }));
+  return rows.map((row) => ({ id: row.id, content: row.content.slice(0, 200), about: row.source_type === "agent_memory_import" ? row.citation_label : aboutLabel(db, row.scope, row.scope_id) }));
 }
 
 function aboutLabel(db: RunnerDatabase, scope: string, scopeId: string): string {

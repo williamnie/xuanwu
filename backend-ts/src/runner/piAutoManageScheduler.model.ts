@@ -71,6 +71,8 @@ export type PiAutoManageCycleInput = {
   agentCommunicationDecider?: AgentCommunicationDecider;
   bus?: EventBus;
   codexSessionsDir?: string;
+  nodeHub?: import("../nodes/hub.ts").NodeHub;
+  localSkillHomeDir?: string;
   config?: RunnerConfig;
   database: RunnerDatabase;
   decideIssueAcceptance?: PiIssueAcceptanceRunner;

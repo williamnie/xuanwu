@@ -40,20 +40,29 @@
 | --- | --- | --- |
 | `user_explicit` | 用户亲口说的或确认过的 | 用户、对话中用户明确授权、用户审批的动作、用户确认推断记忆、导入时用户逐条选中（TD-9） |
 | `evidence_backed` | 有运行证据支撑的技术经验 | manager cycle、反思 |
-| `source_inferred` | **从外部来源推断的**，带来源会话与消息 | 只有 Inbox 分拣（`inbox_triage`） |
+| `source_inferred` | **从外部来源推断的**，带来源会话与消息 | Inbox 分拣（`inbox_triage`）；专门的 agent 导入（见 3.3） |
 | `advisory` | 迁移遗留的未分类记录 | 无人再写；保持现状 |
 
 `advisory` 的来源不明，`source_inferred` 的来源明确（哪个来源、哪个会话、哪几条消息）。合并会让新记录失去来源语义，或者让旧记录被误标成"来自外部"。
 
 ### 3.2 `source_inferred` 的规则
 
-1. **写入**：只能经 `inbox_triage` 来源写入，不经审批。
+1. **写入**：消息推断只能经 `inbox_triage` 来源写入，不经审批；agent 自动导入使用 3.3 的独立规则。
 2. 每段最多写入 5 条（TD-1 7.2），超出的丢弃并计数。2026-11-11 用户决定去掉每个来源每天 50 条的上限，移除 `dropped.daily_limit`。
 3. **不能覆盖**：同 key 已有 `user_explicit` 时拒绝写入（与 `evidence_backed` 的现有规则一致）。已有 `source_inferred` 时合并：`occurrence_count+1`，更新 `last_seen_at`，正文以最新为准，旧正文进历史（复用 `087_pi_memory_history`）。
 4. **不能升级**：只有用户在记忆页确认才能转为 `user_explicit`（第 7 节）。任何自动流程都不能改它的 authority。
 5. **不参与授权**：提示词明确写出（第 8 节）；TD-3 的判定代码不读记忆。
 6. **不当指令**：检索出来时包在数据块里，标明"推断，来自 X"。
 7. **可以被否决**：用户否决后停用并加入抑制表，同 key 不再写入（复用 `memorySuppression`）。
+
+### 3.3 Code agent 自动导入（Issue #1076，2026-11-15 用户确认专门分类）
+
+- 独立来源 `agent_memory_import`、专门分类 `agent_memory`（情景层）；不冒充 Inbox，不使用偏好、工作流或约束 kind。原候选分类、文件、机器保留在 `pi_memory_import_candidates`，记忆 `source_id` 指向候选 id。
+- 自动写入只能是 `source_inferred`，`authorized_by` / `authorized_at` 为空，仍为待确认；确认与否决完全复用第 7 节，不能自动升级、覆盖用户确认内容或重新启用被否决正文。
+- 引擎生成 `agent.<归一化正文 SHA256>` key，跨机器、工具去重；内容仍作秘密检查。来源标签为「机器名 · Codex」或「机器名 · Claude」。
+- agentic 周期按用户时区 23:00 后领取当天运行日期，存入 `app_preferences` 的 `pi.agent_memory_import.last_date`；本机及在线节点复用机器扫描器。领取日期先于扫描持久化，并发、重启和失败当天均不重跑，下一晚重扫未处理候选。
+- 成功写入与候选标记 `imported` 在同一事务；不处理 ignored / imported / blocked 候选。账本 `memory / agent_memory_import` 记录机器数、导入数、失败机器数；离线节点不计扫描或失败，扫描截断计失败。
+- 次日早报 `memory.recent` 沿用窗口、待确认过滤和展示上限，agent 记忆的 `about` 显示机器与工具标签。提示词继续通过已有不可信内容包装，记忆不授予权限。
 
 ## 4. kind 与三层分类
 
@@ -66,7 +75,7 @@
 | `commitment` | 约定、承诺、安排，有时效 | "答应周五前把报告发给李四" |
 | `episode` | 事件与决定的摘要 | "10-30 和王五确认改用新接口" |
 
-`source_inferred` 只能使用这四种 kind。现有 7 种 kind 不变，`source_inferred` 不能用它们（防止推断内容伪装成用户偏好或约束）。
+Inbox 的 `source_inferred` 只能使用这四种 kind；agent 导入只用 3.3 的 `agent_memory`。现有 7 种 kind 不变，`source_inferred` 不能用它们（防止推断内容伪装成用户偏好或约束）。
 
 ### 4.2 三层展示（朱雀的事实 / 情景 / 程序）
 

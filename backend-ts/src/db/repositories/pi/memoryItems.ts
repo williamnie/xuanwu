@@ -95,7 +95,7 @@ function createMemory(db: RunnerDatabase, input: PiMemoryItemInput, options: PiM
     throw new PiMemoryWriteError("memory is suppressed; explicit user re-enable required");
   }
   requireCreateFields(record, ["id", "scope", "kind", "content"]);
-  const timestamp = now();
+  const timestamp = options.now?.toISOString() ?? now();
   const revision = db.sqlite.query<{ revision: number }, [string]>(
     "select coalesce(max(revision), 0) + 1 as revision from pi_memory_history where memory_id=?"
   ).get(record.id)!.revision;

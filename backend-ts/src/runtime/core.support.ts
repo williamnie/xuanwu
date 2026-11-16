@@ -105,7 +105,8 @@ export async function startAutoRunLoops(
   agenticClient: AgenticWorkerClient,
   processGroupMemory: ProcessGroupMemoryObserver,
   imChannels: ReturnType<typeof createBuiltinImChannelRegistry>,
-  guardianAlertDelivery: import("../pi/guardian/guardianAlertDelivery.ts").GuardianAlertDelivery
+  guardianAlertDelivery: import("../pi/guardian/guardianAlertDelivery.ts").GuardianAlertDelivery,
+  nodeHub?: import("../nodes/hub.ts").NodeHub
 ): Promise<void> {
   await recoverInProgressIssues({ database }).catch((error) => {
     console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", error: safeError(error) }));
@@ -128,6 +129,7 @@ export async function startAutoRunLoops(
     providers,
     imChannels,
     guardianAlertDelivery,
+    nodeHub,
     onError: (error) => {
       console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", error: safeError(error) }));
     },

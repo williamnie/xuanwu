@@ -18,7 +18,7 @@ export function storeMemoryImportScan(db: RunnerDatabase, batches: MachineMemory
           if (existing) {
             db.sqlite.run("update pi_memory_import_candidates set scanned_at=? where id=?", [now.toISOString(), existing.id]);
             if (existing.machine === batch.machine && existing.file === item.file && !touched.has(existing.id)) {
-              db.sqlite.run("update pi_memory_import_candidates set section=?, suggested_kind=?, project_hint=? where id=?",
+              db.sqlite.run("update pi_memory_import_candidates set section=?, suggested_kind=?, project_hint=? where id=? and status<>'imported'",
                 [item.section, item.kind, item.project, existing.id]);
             }
             touched.add(existing.id);
