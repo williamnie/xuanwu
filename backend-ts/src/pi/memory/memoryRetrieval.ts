@@ -4,7 +4,7 @@ import { parseMemoryExperience } from "./memoryExperience.ts";
 import { memoryAuthorityRank } from "../../db/repositories/pi/memoryItemsModel.ts";
 import { containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
 
-// 利用已有 scope 索引取有界窗口，不扫描 history、不建第二套索引或存储。
+// 利用 scope 索引与跨会话部分索引取有界窗口，不扫描 history。
 export const MEMORY_SCAN_LIMIT = 512;
 const MEMORY_CANDIDATE_LIMIT = 24;
 const MEMORY_SCOPE_LIMIT = 10;
@@ -14,6 +14,8 @@ const MAX_QUERY_CHARS = 4096;
 const MAX_TERMS = 32;
 
 export type MemoryTaskContext = {
+  /** 仅 chat / proactive 开启跨会话最近 inbox_chat / person 窗口。 */
+  includeRecentSocialMemory?: boolean;
   query?: string;
   taskDescription?: string;
   errorText?: string;
@@ -139,11 +141,16 @@ export function rankMemoryCandidates(
   // 旧全局偏好曾用空 scope_id，仍按 runner 全局偏好读取。
   const windows = scopes.flatMap((scope) => scope.scope === "global" && (!scope.scopeId || scope.scopeId === "runner")
     ? [{ scope: "global", scopeId: "runner" }, { scope: "global", scopeId: "" }] : [scope]);
-  for (const scope of windows.slice(0, MEMORY_SCOPE_LIMIT)) {
+  const selectedWindows: Array<MemoryScope | null> = windows.slice(0, MEMORY_SCOPE_LIMIT);
+  if (input.includeRecentSocialMemory) selectedWindows.push(null);
+  const seen = new Set<string>();
+  for (const scope of selectedWindows) {
+    const windowSQL = scope
+      ? "select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_scope where scope=? and scope_id=? order by updated_at desc, rowid desc limit ?"
+      : "select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_recent_social where scope in ('inbox_chat', 'person') order by updated_at desc, rowid desc limit ?";
     // LIMIT 位于排序/文本匹配之前，查询工作量不随历史条数增长。超出窗口通过元数据明确告知。
-    const pool = db.sqlite.query<PiMemoryItem & { suppressed: number }, [string, string, number]>(`with window as materialized (
-      select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_scope
-      where scope=? and scope_id=? order by updated_at desc, rowid desc limit ?)
+    const pool = db.sqlite.query<PiMemoryItem & { suppressed: number }, [string, string, number] | [number]>(`with window as materialized (
+      ${windowSQL})
       select m.id, m.scope, m.scope_id, m.kind,
         case when length(m.content)<=${MAX_CONTENT_CHARS} then m.content else '' end as content,
         m.source_type, m.source_id, m.confidence, m.pinned, m.disabled, m.memory_type, m.layer,
@@ -151,10 +158,13 @@ export function rankMemoryCandidates(
         m.expires_at, m.managed_by, m.citation_type, m.citation_id, m.citation_label, m.citation_url, m.revision, m.created_at, m.updated_at,
         exists(select 1 from pi_memory_suppressions s where s.scope=m.scope and s.scope_id=m.scope_id and s.memory_key=m.memory_key) as suppressed
       from window w join pi_memory_items m on m.rowid=w.memory_rowid order by m.updated_at desc, m.rowid desc`)
-      .all(scope.scope, scope.scopeId ?? "runner", MEMORY_SCAN_LIMIT + 1);
+      .all(...(scope ? [scope.scope, scope.scopeId ?? "runner", MEMORY_SCAN_LIMIT + 1] as [string, string, number]
+        : [MEMORY_SCAN_LIMIT + 1] as [number]));
     scanLimited ||= pool.length > MEMORY_SCAN_LIMIT;
     scanned += Math.min(pool.length, MEMORY_SCAN_LIMIT);
     for (const item of pool.slice(0, MEMORY_SCAN_LIMIT)) {
+      if (!scope && seen.has(item.id)) continue;
+      seen.add(item.id);
       // TD-4 第 6 节：到期记忆不进入检索，但仍保留给记忆页和整理流程。
       if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
         !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
@@ -171,6 +181,7 @@ export function rankMemoryCandidates(
       if (!technical && input.query?.trim() && searchable.toLowerCase().includes(input.query.trim().toLowerCase())) {
         hits.push(input.query.trim().slice(0, 128));
       }
+      if (!scope && hits.length === 0) { excluded.unrelated++; continue; }
       // 上下文投影保留作用域策略语义；显式 query 则仍是纯文本查询。
       if (task && hits.length === 0 && (technical || input.query?.trim())) { excluded.unrelated++; continue; }
       const score = hits.length + (experience ? matches(experience.symptom, needles).length * 2 : 0);

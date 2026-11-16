@@ -1,3 +1,4 @@
+import { piMemoryRecentSocialMigration } from "./132_pi_memory_recent_social.ts";
 import { agentTurnProgressMigration } from "./131_agent_turn_progress.ts";
 import { desktopTurnSequenceMigration } from "./130_desktop_turn_sequence.ts";
 import { agentTurnsMigration } from "./129_agent_turns.ts";
@@ -266,4 +267,5 @@ export const migrations = [
   agentTurnsMigration,
   desktopTurnSequenceMigration,
   agentTurnProgressMigration,
+  piMemoryRecentSocialMigration,
 ];

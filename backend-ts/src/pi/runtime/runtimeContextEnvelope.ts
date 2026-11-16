@@ -1,3 +1,5 @@
+import { runtimeMemoryTask } from "./runtimeMemoryTask.ts";
+import { neutralize } from "../inbox/triageContext.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
@@ -19,7 +21,8 @@ export function buildPiRuntimeContextEnvelope(db: RunnerDatabase, input: Runtime
   const memory = runMemory?.memory ?? retrievePiMemoryContext(db, {
     conversationID: input.conversationID,
     issueID: input.issueID,
-    taskDescription: input.sourceTurn?.userPrompt,
+    taskDescription: runtimeMemoryTask(db, input),
+    includeRecentSocialMemory: ["chat", "proactive"].includes(input.promptProfile),
     projectID: project?.id,
     sourceID: input.source || input.sourceTurn?.source
   });
@@ -97,7 +100,12 @@ export function piRuntimeContextEnvelopePrompt(envelope: PiRuntimeContextEnvelop
   const { retrieval: _diagnostics, ...durableContext } = envelope.durable_context;
   return [
     "Shared PI runtime context envelope (one logical PI identity; profile-scoped execution):",
-    JSON.stringify({ ...envelope, durable_context: durableContext }),
+    JSON.stringify({ ...envelope, durable_context: { ...durableContext,
+      memory_items: durableContext.memory_items.map(item => ({ ...item,
+        content: neutralize(item.content), selection_reason: neutralize(item.selection_reason),
+        provenance: { ...item.provenance, citation_label: neutralize(item.provenance.citation_label) }
+      }))
+    } }),
     "Apply only the projection relevant to this profile. This envelope shares durable user policy and exact target identity across PI call sites; it does not merge their conversational histories, tool permissions, or output schemas."
   ].join("\n");
 }

@@ -11,7 +11,7 @@ export type PiMemorySelection = { id: string; revision: number; content_fingerpr
 export type PiMemoryPromptContextInput = MemoryTaskContext & {
   conversationID?: string;
   inboxItemID?: number | string;
-  /** TD-4 第 5 节：inbox_chat / person scope 只在调用方显式给出时纳入，不默认纳入。 */
+  /** TD-4 第 5 节：精确 inbox_chat / person scope；chat / proactive 另有跨会话最近窗口。 */
   inboxChatID?: number | string;
   personScopeIDs?: string[];
   issueID?: number;
