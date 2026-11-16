@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAutomation } from "../../db/repositories/automations.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
+import { issueScheduleEnqueueNamespace, type AutomationID } from "../../domain/automation/contracts.ts";
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { createPendingPiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import { scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";
@@ -46,7 +47,7 @@ export function createIssueEnqueueCron(
   const id = `automation:issue-${issue.id}-${crypto.randomUUID()}` as const;
   const automation = createAutomation(db, {
     id,
-    idempotency_namespace: `issue.schedule_enqueue:${issue.id}:${id}`,
+    idempotency_namespace: issueScheduleEnqueueNamespace(issue.id, id),
     mode: "execute_allowed",
     name: automationName(issue, payload.name),
     next_run_at: requiredString(payload.next_run_at, "next_run_at"),
@@ -69,7 +70,7 @@ export function createIssueEnqueueCron(
 }
 
 type ScheduledIssueEnqueueResult = {
-  automation_id: string;
+  automation_id: AutomationID;
   issue_id: number;
   next_run_at: string;
   status: string;

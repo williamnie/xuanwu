@@ -6,6 +6,10 @@ export type AutomationStatus = typeof AUTOMATION_STATUSES[number];
 export type AutomationMode = typeof AUTOMATION_MODES[number];
 export type AutomationRunStatus = typeof AUTOMATION_RUN_STATUSES[number];
 export type AutomationID = `automation:${string}`;
+export function issueScheduleEnqueueNamespace(issueID: number, automationID: AutomationID): string {
+  return `issue.schedule_enqueue:${issueID}:${automationID}`;
+}
+
 export type AutomationScope =
   | { kind: "project"; project_id: string }
   | { control_plane_id: "local"; kind: "control_plane" };

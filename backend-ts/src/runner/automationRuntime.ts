@@ -10,7 +10,7 @@ import { isExecutorProviderId } from "../providers/types.ts";
 import { listSkillRegistry } from "../skills/registry.ts";
 import { libraryRegistryOptions, managedSkillPolicy } from "../skills/libraryContext.ts";
 import { workIDToIssueID } from "../domain/work/issueAdapter.ts";
-import { implementWorkflowRegistryContributions } from "../workflows/implement.ts";
+import { IMPLEMENT_WORKFLOW_REF, implementWorkflowRegistryContributions } from "../workflows/implement.ts";
 import { investigateWorkflowRegistryContributions } from "../workflows/investigate.ts";
 import { repairWorkflowRegistryContributions, REPAIR_RECOVERY_ACTIONS } from "../workflows/repair.ts";
 import { longRunningWorkflowRegistryContributions } from "../workflows/releaseResearchMigrate.ts";
@@ -24,6 +24,8 @@ import { prepareStandingOrderExecution } from "./standingOrderRuntime.ts";
 import { deliverDueReminder, isReminderAutomation } from "../pi/reminders/reminderDelivery.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
+import { issueScheduleEnqueueNamespace } from "../domain/automation/contracts.ts";
+import { enqueueScheduledIssue } from "./scheduledIssueEnqueue.ts";
 
 type NativeAutomationRuntimeOptions = {
   bus?: Pick<EventBus, "publish">;
@@ -46,10 +48,17 @@ export function createNativeAutomationExecutor(options: NativeAutomationRuntimeO
     prepare: prepareStandingOrderExecution,
     workflow_registry: createNativeWorkflowRegistry(options.database)
   });
-  // ADR-XW-0098 2.6：提醒到期只触达用户，不物化 Issue Work/Run。
-  return async (input) => isReminderAutomation(input.automation)
-    ? deliverDueReminder(input.database, input.automation, input.now)
-    : await workRun(input);
+  return async (input) => {
+    const { automation, trigger } = input;
+    if (isReminderAutomation(automation)) return deliverDueReminder(input.database, automation, input.now);
+    const issueID = trigger.type === "manual" && trigger.config.target_issue_id;
+    // PI 保存的一次性入队指令（含已有记录）由项目队列执行；其他 Workflow 仍使用自己的 Run。
+    if (issueID && automation.mode === "execute_allowed" && automation.workflow_ref === IMPLEMENT_WORKFLOW_REF &&
+        automation.idempotency_namespace === issueScheduleEnqueueNamespace(issueID, automation.id)) {
+      return enqueueScheduledIssue(input, issueID, options);
+    }
+    return workRun(input);
+  };
 }
 
 function createNativeWorkflowRegistry(database: RunnerDatabase): WorkflowRegistry {
