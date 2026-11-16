@@ -1,3 +1,4 @@
+import { activeWorkCounts, isQueuedWork } from "./queuedWork.ts";
 import { ruleSuggestionCard } from "./ruleSuggestionCard.ts";
 import type { SoulChange } from "./soulChangeContract.ts";
 import { readFeedCardStates, type FeedCardState } from "./feedCardStates.ts";
@@ -181,15 +182,16 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   for (const raw of readers.active_work(input).items ?? []) {
     const item = object(raw), run = object(item.latest_run);
     const detail = str(run.id) ? getRun(db,str(run.id) as RunID) : null;
-    const interrupted = detail?.attempts.at(-1)?.status === "interrupted";
+    const queued = isQueuedWork(item.status, run.status);
+    const interrupted = !queued && detail?.attempts.at(-1)?.status === "interrupted";
     if (!["running", "recovering"].includes(str(run.status)) && item.status !== "todo" && !interrupted) continue;
     const id = workCardId(str(item.id));
-    add({ schema: "app.card.v1", id, kind: interrupted ? "decide" : "running", tone: interrupted ? "problem" : "run", label: interrupted ? "已停下 · 跟 agent 说一句继续" : "在跑",
+    add({ schema: "app.card.v1", id, kind: interrupted ? "decide" : "running", tone: interrupted ? "problem" : "run", label: interrupted ? "已停下 · 跟 agent 说一句继续" : queued ? "排队中" : "在跑",
       subject_ref: { type: "work", id: str(item.id) }, headline: str(item.title), risk: "low", secondary: interrupted ? [{label:"稍后",decision:"snooze"}] : [],
       primary: interrupted ? {label:"就这样",decision:"approve"} : undefined,
       choices: interrupted ? [{id:"continue",label:"继续当前任务",detail:"保留已有要求，接着做"},{id:"stay_stopped",label:"先停在这里"}] : undefined,
       default_choice: interrupted ? "stay_stopped" : undefined,
-      progress: { stage: item.status === "todo" ? "已排队，等待执行" : str(run.phase) || "正在执行" },
+      progress: { stage: queued ? "已排队，等待执行" : str(run.phase) || "正在执行" },
       run_ref: str(run.id) ? { run_id: str(run.id), agent: str(run.provider) || "agent" } : undefined, updated_at: str(run.updated_at) || str(item.updated_at)
     }, { kind: "work", id: str(item.id) });
   }
@@ -258,7 +260,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("messages");
   return { page: { contract: "app.v1", items, status: {
     waiting: [...cards.values()].filter(card => card.kind === "decide").length,
-    running: [...cards.values()].filter(card => card.kind === "running").length,
+    ...activeWorkCounts(cards.values()),
     state_text: "已连接"
   } }, targets, timings };
 }

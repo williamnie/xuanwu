@@ -445,10 +445,11 @@ final class BriefItem extends FeedItem {
 }
 
 class AppStatus {
-  const AppStatus({required this.waiting, required this.running, this.stateText});
+  const AppStatus({required this.waiting, required this.running, this.queued, this.stateText});
   factory AppStatus.fromJson(Json json) => AppStatus(
         waiting: (json['waiting'] as num).toInt(),
         running: (json['running'] as num).toInt(),
+        queued: (json['queued'] as num?)?.toInt(),
         stateText: _optStr(json, 'state_text'),
       );
 
@@ -456,9 +457,10 @@ class AppStatus {
 
   final int waiting;
   final int running;
+  final int? queued;
   final String? stateText;
 
-  Json toJson() => _compact({'waiting': waiting, 'running': running, 'state_text': stateText});
+  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'state_text': stateText});
 }
 
 /// 逐项解析信息流；新版 hub 增加的卡片类型（旧 App 不认识的枚举值）只跳过那一项，不让整页加载失败。

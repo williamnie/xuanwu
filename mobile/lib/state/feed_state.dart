@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import 'foreground_notice.dart';
+import 'queued_work.dart';
 import '../contract/app_contract.dart';
 import '../data/feed_repository.dart';
 import '../data/hub_client.dart';
@@ -32,7 +33,7 @@ class FeedState {
   List<FeedItem> get visible => switch (filter) {
         FeedFilter.all => items,
         FeedFilter.waiting => [for (final i in items) if (i is CardItem && i.card.needsYou) i],
-        FeedFilter.running => [for (final i in items) if (i is CardItem && i.card.kind == CardKind.running) i],
+        FeedFilter.running => runningWorkItems(items),
       };
 
   FeedState copyWith({List<FeedItem>? items, AppStatus? status, FeedFilter? filter, bool? loading, Object? error, Set<int>? readingBriefs}) => FeedState(

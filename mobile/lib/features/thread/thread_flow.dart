@@ -9,6 +9,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
+import '../../state/queued_work.dart';
 import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
@@ -65,12 +66,13 @@ class _SessionGroup {
   final sessions = <CardItem>[];
 }
 
-bool _question(Object o) => o is CardItem && o.card.kind == CardKind.decide && o.card.isAgentSession;
-bool _running(Object o) => o is CardItem && o.card.kind == CardKind.running;
-
 /// 动态：会话在问你的在最前，其次在跑，其余按新到旧；今天不加分隔，更早的按天加「昨天」「11月7日」。
 List<_FlowRow> _feedRows(ThreadController model) {
-  int lane(Object o) => _question(o) ? 2 : _running(o) ? 1 : 0;
+  int lane(Object item) => switch (item) {
+    CardItem(:final card) when card.kind == CardKind.decide && card.isAgentSession => 3,
+    CardItem(:final card) when card.kind == CardKind.running => card.isQueued ? 1 : 2,
+    _ => 0,
+  };
   final entries = <(Object, DateTime)>[
     for (final item in model.feed.items)
       if (item is! MessageItem &&
@@ -405,7 +407,7 @@ class _WorkRow extends StatelessWidget {
     final subtitle = running
         ? [
             if (run != null) run.agent,
-            switch (progress?.stage ?? card.label) {
+            switch (card.isQueued ? card.label : progress?.stage ?? card.label) {
               'running' => '在跑',
               'queued' => '排队中',
               final other => other,

@@ -1,0 +1,107 @@
+{
+  "contract": "app.v1",
+  "items": [
+    {
+      "type": "card",
+      "id": "queue-0",
+      "at": "2026-11-16T10:00:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "queue-0",
+        "kind": "running",
+        "tone": "run",
+        "label": "排队中",
+        "subject_ref": {
+          "type": "work",
+          "id": "77"
+        },
+        "headline": "排队任务 1",
+        "risk": "low",
+        "secondary": [],
+        "progress": {
+          "stage": "已排队，等待执行"
+        },
+        "updated_at": "2026-11-16T10:00:00Z"
+      }
+    },
+    {
+      "type": "card",
+      "id": "queue-1",
+      "at": "2026-11-16T10:01:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "queue-1",
+        "kind": "running",
+        "tone": "run",
+        "label": "排队中",
+        "subject_ref": {
+          "type": "work",
+          "id": "77"
+        },
+        "headline": "排队任务 2",
+        "risk": "low",
+        "secondary": [],
+        "progress": {
+          "stage": "已排队，等待执行"
+        },
+        "updated_at": "2026-11-16T10:01:00Z"
+      }
+    },
+    {
+      "type": "card",
+      "id": "queue-2",
+      "at": "2026-11-16T10:02:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "queue-2",
+        "kind": "running",
+        "tone": "run",
+        "label": "排队中",
+        "subject_ref": {
+          "type": "work",
+          "id": "77"
+        },
+        "headline": "排队任务 3",
+        "risk": "low",
+        "secondary": [],
+        "progress": {
+          "stage": "已排队，等待执行"
+        },
+        "updated_at": "2026-11-16T10:02:00Z"
+      }
+    },
+    {
+      "type": "card",
+      "id": "queue-3",
+      "at": "2026-11-16T10:03:00Z",
+      "card": {
+        "schema": "app.card.v1",
+        "id": "queue-3",
+        "kind": "running",
+        "tone": "run",
+        "label": "在跑",
+        "subject_ref": {
+          "type": "work",
+          "id": "77"
+        },
+        "headline": "执行任务",
+        "risk": "low",
+        "secondary": [],
+        "progress": {
+          "stage": "正在执行"
+        },
+        "run_ref": {
+          "run_id": "run-3051",
+          "agent": "codex"
+        },
+        "updated_at": "2026-11-16T10:03:00Z"
+      }
+    }
+  ],
+  "status": {
+    "waiting": 0,
+    "running": 1,
+    "queued": 3,
+    "state_text": "已连接"
+  }
+}

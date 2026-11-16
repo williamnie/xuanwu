@@ -138,11 +138,11 @@ export const AppFeedItemSchema = Type.Union([
   }, { additionalProperties: false }),
   AppBriefSchema
 ], { $id: "app.feed_item.v1" });
-
 /** 顶部状态条（ADR 2.1）。 */
 export const AppStatusSchema = Type.Object({
   waiting: Type.Integer({ minimum: 0 }),
   running: Type.Integer({ minimum: 0 }),
+  queued: Type.Optional(Type.Integer({ minimum: 0 })),
   /** 玄武名字旁的一句状态，如「刚汇报完」。 */
   state_text: Type.Optional(Type.String())
 }, { $id: "app.status.v1", additionalProperties: false });

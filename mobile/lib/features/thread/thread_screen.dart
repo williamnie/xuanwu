@@ -9,6 +9,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
+import '../../state/queued_work.dart';
 import '../voice/voice_composer.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
@@ -108,13 +109,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                   model.locked || !model.online ? null : () => model.check(pending.key),
                 ),
               ),
-            for (final item in model.feed.items.whereType<CardItem>().where(
-              (i) => i.card.kind == CardKind.running,
-            ))
+            for (final item in runningWorkItems(model.feed.items))
               ThreadRow(
                 item.card.headline,
                 () => Navigator.pop(sheet, (id: item.card.id, run: true)),
-                subtitle: item.card.progress?.stage ?? '在跑',
+                subtitle: item.card.isQueued ? item.card.label : item.card.progress?.stage ?? '在跑',
                 leading: Icon(Icons.timelapse, color: context.xw.run),
               ),
           ],
@@ -192,10 +191,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         : model.unknown.isNotEmpty
         ? '送达待确认'
         : model.status ?? model.feed.status.stateText ?? '刚汇报完';
-    final running = model.feed.items
-        .whereType<CardItem>()
-        .where((i) => i.card.kind == CardKind.running)
-        .length;
+    final queued = model.feed.status.queued ?? 0;
+    final running = model.feed.status.queued != null
+        ? model.feed.status.running
+        : runningWorkItems(model.feed.items).length;
     return Row(
       children: [
         if (model.repo case final ThreadDemoRepository repo)
@@ -227,9 +226,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           ),
         ),
         ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .43),
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (queued > 0 ? .55 : .43)),
           child: ThreadAction(
-            '${model.waiting} 件等你 · $running 个在跑',
+            '${model.waiting} 件等你 · $running 个在跑${queued > 0 ? ' · $queued 个排队' : ''}',
             model.locked ? null : () => _directory(model),
             pill: true,
           ),
