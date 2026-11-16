@@ -1,3 +1,4 @@
+import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushScheduler.ts";
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";
@@ -143,6 +144,7 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     started: acceptance.started
   };
   await timedSchedulePhase(timing, "pending_action_notifications", () => queuePendingImActionNotifications(input.database));
+  await timedSchedulePhase(timing, "memory_digest", () => refreshMemoryDigestIfDue(input.database, optionalDate(input.watchdogNow)));
   // TD-6：早晚报、下班转上班补发、待决汇总（联系我渠道，verbatim）。
   await timedSchedulePhase(timing, "contact_cycle", () => runContactCycleOnce(input.database, { now: optionalDate(input.watchdogNow) }));
   await timedSchedulePhase(timing, "agent_memory_import", () => runAgentMemoryImportOnce(input, { now: optionalDate(input.watchdogNow) }));

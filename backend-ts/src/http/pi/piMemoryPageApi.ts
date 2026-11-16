@@ -1,3 +1,4 @@
+import { refreshMemoryDigestIfDue } from "../../pi/memory/memoryDigest.ts";
 // TD-9 第 3.4、4、5 节及 #1075：记忆导出与本机、节点记忆导入（逐条筛选）。
 import type { NodeHub } from "../../nodes/hub.ts";
 import { scanMemoryImportMachines } from "../../pi/memory/memoryImportMachines.ts";
@@ -23,6 +24,7 @@ export type PiMemoryPageContext = { database: RunnerDatabase; nodeHub?: NodeHub;
 export function registerPiMemoryPageRoutes(router: Router, context: PiMemoryPageContext): void {
   router.get("/api/pi/memory", (request) => json(listMemoryPageItems(context, request)
     .map((item) => ({ ...item, category: memoryCategory(item.kind) }))));
+  router.get("/api/pi/memory/digest-card", () => json(refreshMemoryDigestIfDue(context.database)));
   router.get("/api/pi/memory/export", (request) => exportMemoryResponse(context, request));
   // 不提供不经筛选的批量入库入口：别的 agent 的指令不能绕过用户进库。
   router.post("/api/pi/memory/import/scan", async (request) => json({

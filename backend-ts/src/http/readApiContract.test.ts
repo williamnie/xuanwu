@@ -69,6 +69,7 @@ describe("read API route contracts", () => {
       "GET /api/pi/memory",
       "GET /api/pi/memory/:id/history",
       "GET /api/pi/memory/digest",
+      "GET /api/pi/memory/digest-card",
       "GET /api/pi/memory/export",
       "GET /api/pi/memory/import/candidates",
       "GET /api/projects/:id/pi/memory-diagnostics",

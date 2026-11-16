@@ -1,3 +1,4 @@
+import { MemoryDigestCard } from './memory/MemoryDigestCard.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FileInput, Plus, RefreshCw } from 'lucide-react';
 import { piMemoryApi, piMemoryImportApi } from '../api/piMemoryClient';
@@ -36,6 +37,7 @@ export default function PiMemoryPanel({ navigateTo, onOpenImport }) {
         </div>
       </header>
       <div className="pi-memory-panel__body">
+        <MemoryDigestCard refreshKey={state.items} />
         <div className="pi-memory-panel__intro">
           <p className="pi-memory-panel__description">
             玄武会记住可复用的偏好、决策、工作方法、问题根因、修复方式和验证经验；同一条记忆会更新而不是重复追加。

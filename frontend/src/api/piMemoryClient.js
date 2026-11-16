@@ -6,6 +6,7 @@ const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.str
 const memoryPath = (id, suffix = '') => `/api/pi/memory/${encodeURIComponent(id)}${suffix}`;
 
 export const piMemoryApi = {
+  digestCard: () => request('/api/pi/memory/digest-card'),
   batch: ({ action, ids }) => post('/api/pi/memory/batch', { action, ids }),
   create: (memory) => post('/api/pi/memory', memory),
   disable: (id) => post(memoryPath(id, '/disable')),
