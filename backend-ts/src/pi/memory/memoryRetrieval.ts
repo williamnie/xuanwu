@@ -24,7 +24,7 @@ export type MemoryTaskContext = {
   kind?: string;
 };
 export type MemoryScope = { scope: string; scopeId?: string };
-type RankedMemory = { item: PiMemoryItem; score: number; reason: string };
+export type RankedMemory = { item: PiMemoryItem; score: number; reason: string };
 
 // 小型词汇归一化用于候选召回；复杂适用性由同一 Pi 会话再筛选。
 const SYNONYMS = [
@@ -129,7 +129,8 @@ function negatedTerm(task: string, term: string): boolean {
 }
 
 export function rankMemoryCandidates(
-  db: RunnerDatabase, scopes: MemoryScope[], input: MemoryTaskContext, projectID?: string
+  db: RunnerDatabase, scopes: MemoryScope[], input: MemoryTaskContext, projectID?: string,
+  filter: (item: PiMemoryItem) => boolean = () => true
 ) {
   const task = memoryTaskText(input);
   const needles = terms(task);
@@ -169,6 +170,7 @@ export function rankMemoryCandidates(
       if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
         !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
         containsSensitiveMemoryContent(item.content) || (input.kind && item.kind !== input.kind)) { excluded.ineligible++; continue; }
+      if (!filter(item)) continue;
       const experience = parseMemoryExperience(item.content);
       const technical = technicalMemory(item);
       if (technical && (!projectID || item.scope !== "project" || item.scope_id !== projectID ||
@@ -191,9 +193,14 @@ export function rankMemoryCandidates(
     }
   }
   // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
-  ranked.sort((a, b) => memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
-    Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) || b.score - a.score ||
-    b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id));
+  ranked.sort(compareRankedMemory);
   return { candidates: ranked.slice(0, MEMORY_CANDIDATE_LIMIT), scanned, scanLimited, excluded,
     omittedByCandidateLimit: Math.max(0, ranked.length - MEMORY_CANDIDATE_LIMIT) };
+}
+
+/** 统一查询跨 scope 合并时沿用同一排序。 */
+export function compareRankedMemory(a: RankedMemory, b: RankedMemory): number {
+  return memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+    Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) || b.score - a.score ||
+    b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id);
 }

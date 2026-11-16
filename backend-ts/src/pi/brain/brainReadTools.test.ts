@@ -1,4 +1,4 @@
-// R3.3：5 个只读工具。全部为构造数据。
+// R3.3：6 个只读工具。全部为构造数据。
 import { expect, test } from "bun:test";
 import { autonomyFixture, type AutonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
 import { setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
@@ -17,12 +17,12 @@ async function call(f: AutonomyFixture, name: string, input: Record<string, unkn
   return { details: result.details as Record<string, any>, text };
 }
 
-test("对话场景有 5 个工具，分拣和收件箱审议拿不到；创建时不碰数据库", async () => {
+test("对话场景有 6 个工具，分拣和收件箱审议拿不到；创建时不碰数据库", async () => {
   const f = await setup();
   expect(createPiBrainReadTools(f.db, { source: "runner_chat" }).map((tool) => tool.name)).toEqual([...PI_BRAIN_READ_TOOL_NAMES]);
   expect(createPiBrainReadTools(f.db, { source: "inbox_triage" })).toEqual([]);
   expect(createPiBrainReadTools(f.db, { source: "inbox_triage_review" })).toEqual([]);
-  expect(createPiBrainReadTools({} as never).length).toBe(5);
+  expect(createPiBrainReadTools({} as never).length).toBe(6);
 });
 
 test("inbox_overview 列出等用户决定的事项，第三方内容带不可信标记", async () => {

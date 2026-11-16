@@ -21,6 +21,7 @@ import { inboxDigest } from "../inbox/inboxDigest.ts";
 import { effectiveTier } from "../inbox/effectiveInboxTier.ts";
 import { listBrainEvents } from "./brainLedger.ts";
 
+import { knowLookup, knowLookupParameters, knowLookupResult } from "./knowLookup.ts";
 import { PI_BRAIN_READ_TOOL_NAMES } from "./brainToolNames.ts";
 
 export { PI_BRAIN_READ_TOOL_NAMES };
@@ -59,6 +60,9 @@ export function createPiBrainReadTools(db: RunnerDatabase, context: Context = {}
         }).map(({ id, origin, kind, subject_ref, project_id, title, importance, created_at }) =>
           ({ id, origin, kind, subject_ref, project_id, title, importance, created_at }))
       })),
+    tool("know_lookup", "Know Lookup",
+      "按项目、人或关键词一次查询相关记忆、项目介绍、通讯录与最近在聊、最近 30 天任务和账本。至少提供一个条件，每组默认最多 8 条。",
+      knowLookupParameters, (input) => knowLookup(db, input)),
     tool("person_lookup", "Person Lookup",
       "按名字找用户常联系的人：来源、所在组织、关联项目、记下的事和最近在聊的话题。",
       Type.Object({ query: Type.String({ minLength: 1, maxLength: 60 }) }, { additionalProperties: false }),
@@ -76,7 +80,7 @@ function tool<T extends TSchema>(
       let details: unknown;
       try { details = run((input ?? {}) as Record<string, any>); }
       catch (error) { details = { error: `读取失败：${error instanceof Error ? error.message : String(error)}` }; }
-      return toolResult(details);
+      return name === "know_lookup" ? knowLookupResult(details) : toolResult(details);
     }
   } as ToolDefinition;
 }
