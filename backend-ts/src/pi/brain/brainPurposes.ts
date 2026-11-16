@@ -16,6 +16,7 @@ export const BRAIN_PURPOSES = {
   onboarding_know: "triage",
   onboarding_say: "triage",
   tell: "triage",
+  rule_learn: "memory",
   memory_extract: "memory",
   memory_consolidate: "memory",
   memory_digest: "memory",

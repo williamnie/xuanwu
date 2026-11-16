@@ -24,7 +24,7 @@ enum Risk { low, high }
 
 enum ProgressStepState { done, active, pending, failed }
 
-enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, agentSession }
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, ruleSuggestion, agentSession }
 
 enum Speaker { xuanwu, user }
 
@@ -313,7 +313,7 @@ class AppCard {
   bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
 
   /// 放权建议卡：「不用了」就是不采纳，不问 Inbox 分拣原因。
-  bool get isSuggestion => subject.type == SubjectType.autonomySuggestion;
+  bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.ruleSuggestion;
 
   /// 拒绝时不收集分拣原因：agent 权限请求与建议卡。
   bool get rejectsWithoutReason => isAgentPermission || isSuggestion;

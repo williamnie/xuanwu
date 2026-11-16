@@ -5,6 +5,7 @@ const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.str
 const proposalPath = id => `/api/pi/action-proposals/${encodeURIComponent(id)}`;
 
 export const inboxItemsApi = {
+  respondRule: (id, accept) => post(`/api/pi/inbox/rules/${encodeURIComponent(id)}/respond`, { accept }),
   // 回复草稿：发送 / 改了再发（content 为最终正文）；丢弃 = 驳回提案。
   sendReply: (proposalId, content) => post(`/api/pi/inbox/proposals/${encodeURIComponent(proposalId)}/send`, { content }),
   discard: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason: 'user discarded inbox reply draft' }),

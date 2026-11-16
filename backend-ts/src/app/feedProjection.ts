@@ -1,3 +1,4 @@
+import { ruleSuggestionCard } from "./ruleSuggestionCard.ts";
 import type { SoulChange } from "./soulChangeContract.ts";
 import { readFeedCardStates, type FeedCardState } from "./feedCardStates.ts";
 import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
@@ -26,7 +27,7 @@ export function deliveryBody(summary: string): string {
     .trim();
 }
 
-export type CardTarget = { kind: "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "rule_suggestion" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -86,6 +87,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("approved_origins");
   for (const row of readInboxPersonalItems(db, now)) {
     const item = row.inbox;
+    if (item?.kind === "rule_suggestion") {
+      const card = ruleSuggestionCard(db, Number(item.attention_item_id));
+      if (card) add(card, { kind: "rule_suggestion", id: String(item.attention_item_id) });
+      continue;
+    }
     if (item?.kind === "engineering") {
       const issue = getIssue(db, Number(item.issue_id));
       if (!issue || !row.work_id) continue;

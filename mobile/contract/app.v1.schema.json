@@ -602,6 +602,10 @@
                         "type": "string"
                       },
                       {
+                        "const": "rule_suggestion",
+                        "type": "string"
+                      },
+                      {
                         "const": "agent_session",
                         "type": "string"
                       }
@@ -1638,6 +1642,10 @@
                             "type": "string"
                           },
                           {
+                            "const": "rule_suggestion",
+                            "type": "string"
+                          },
+                          {
                             "const": "agent_session",
                             "type": "string"
                           }
@@ -2172,6 +2180,10 @@
                 },
                 {
                   "const": "autonomy_suggestion",
+                  "type": "string"
+                },
+                {
+                  "const": "rule_suggestion",
                   "type": "string"
                 },
                 {
@@ -2787,6 +2799,10 @@
                         },
                         {
                           "const": "autonomy_suggestion",
+                          "type": "string"
+                        },
+                        {
+                          "const": "rule_suggestion",
                           "type": "string"
                         },
                         {
@@ -3511,6 +3527,10 @@
                               },
                               {
                                 "const": "autonomy_suggestion",
+                                "type": "string"
+                              },
+                              {
+                                "const": "rule_suggestion",
                                 "type": "string"
                               },
                               {
@@ -4240,6 +4260,10 @@
                                 },
                                 {
                                   "const": "autonomy_suggestion",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "rule_suggestion",
                                   "type": "string"
                                 },
                                 {

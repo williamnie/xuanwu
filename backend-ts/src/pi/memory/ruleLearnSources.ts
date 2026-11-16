@@ -1,0 +1,36 @@
+import type { RunnerDatabase } from "../../db/database.ts";
+export type RuleEvidence = { source: string; text: string; correction_key: string };
+/** Only corrections count, never approvals or extracted candidates themselves. */
+export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
+  return db.sqlite.query<RuleEvidence, [string, string]>(`select source,substr(text,1,2000) as text,correction_key from (
+    select 'brain_event:'||b.id as source,
+      b.created_at||' '||b.title||' '||b.detail_json||' project:'||b.project_id||' subject:'||b.subject_ref as text,
+      b.created_at as at, coalesce((select 'triage:'||d.triage_run_id||':'||d.inbox_chat_id from inbox_decisions d
+        where 'proposal:'||d.proposal_id=b.subject_ref and d.proposal_id<>'' limit 1),
+        nullif(b.subject_ref,''),'brain_event:'||b.id) as correction_key
+      from pi_brain_events b where b.origin='owner_decision' and b.kind in ('rejected','revised','reject')
+    union all select 'triage_annotation:'||id,
+      updated_at||' inbox_chat:'||inbox_chat_id||' project:'||expected_project||' '||expected_conclusion||' '||note,updated_at,
+      'triage:'||triage_run_id||':'||inbox_chat_id from inbox_triage_annotations
+    union all select 'tell_event:'||id,created_at||' '||payload_json,created_at,'tell_event:'||id
+      from pi_action_events where event_type='tell.applied'
+  ) where julianday(at) between julianday(?) and julianday(?) order by at desc,source desc limit 350`)
+    .all(new Date(+now - 7 * 86400000).toISOString(), now.toISOString());
+}
+export function ruleScopeExists(db: RunnerDatabase, scope: string, id: string): boolean {
+  if (scope === "global") return id === "runner";
+  if (!id) return false;
+  if (scope === "project") return !!db.sqlite.query("select 1 from projects where id=?").get(id);
+  if (scope === "inbox_chat") return /^\d+$/.test(id) && !!db.sqlite.query("select 1 from inbox_chats where id=?").get(Number(id));
+  if (scope === "person") return !!db.sqlite.query(`select 1 from external_events where source||':'||sender_key=?
+    union all select 1 from inbox_people where source||':'||person_key=? limit 1`).get(id, id);
+  return false;
+}
+
+export function ruleScopeLabel(db: RunnerDatabase, scope: string, id: string): string {
+  if (scope === "global") return "全局";
+  if (scope === "project") return `项目 · ${db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(id)?.name || id}`;
+  if (scope === "inbox_chat") return `会话 · ${db.sqlite.query<{ label: string }, [string]>("select label from inbox_chats where id=?").get(id)?.label || id}`;
+  const person = db.sqlite.query<{ display_name: string }, [string]>("select display_name from inbox_people where source||':'||person_key=?").get(id);
+  return `联系人 · ${person?.display_name || id}`;
+}

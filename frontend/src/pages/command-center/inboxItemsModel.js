@@ -23,6 +23,7 @@ export function rejectReasonError(code, note) {
 }
 
 const KIND_VIEWS = {
+  rule_suggestion: { label: 'RULE', tone: 'warning' },
   reply_draft: { label: 'REPLY DRAFT', tone: 'warning' },
   todo: { label: 'TODO', tone: 'warning' },
   reminder: { label: 'REMINDER', tone: 'warning' },
@@ -55,6 +56,8 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
           { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true },
         ]
         : [{ id: 'edit_issue', label: '选项目并创建' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
+    case 'rule_suggestion':
+      return [{ id: 'accept', label: '记下这条规矩' }, { id: 'decline', label: '不对' }];
     case 'autonomy_suggestion':
       return [{ id: 'accept', label: '以后自动' }, { id: 'decline', label: '不用了' }];
     default:
@@ -124,6 +127,7 @@ function inboxDetail(inbox) {
         inbox.project_confirmation_required ? '需确认项目' : '',
         '建为 triage，不入队',
       ].filter(Boolean).join(' · ');
+    case 'rule_suggestion':
     case 'autonomy_suggestion':
       return inbox.summary || '';
     default:
@@ -152,6 +156,7 @@ export function proposalExecutionError(result) {
 }
 
 export function inboxActionSuccess(kind, action) {
+  if (kind === 'rule_suggestion') return action === 'accept' ? '已记下这条规矩' : '七天内不再提这条规矩';
   return ({
     send: '已交给来源插件发送',
     discard: '已丢弃草稿',

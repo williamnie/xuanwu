@@ -10,6 +10,8 @@ import { collectExtractMaterials } from "./memoryExtractSources.ts";
 import { rewriteMemoryDigest } from "./memoryDigestModel.ts";
 import { runMemoryConsolidate } from "./memoryConsolidate.ts";
 
+import { runRuleLearn } from "./ruleLearn.ts";
+
 const text = Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" });
 const candidateSchema = Type.Object({
   type: Type.Union([Type.Literal("fact"), Type.Literal("preference"), Type.Literal("episode"), Type.Literal("rule_candidate")]),
@@ -25,7 +27,7 @@ function preference(db: RunnerDatabase, key: string) {
 }
 
 /** Claim before awaiting the model so concurrent cycles and restarts cannot duplicate the night. */
-export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: Date; model?: TriageModel; consolidateModel?: TriageModel; digestModel?: TriageModel } = {}) {
+export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: Date; model?: TriageModel; consolidateModel?: TriageModel; digestModel?: TriageModel; ruleModel?: TriageModel } = {}) {
   const now = options.now ?? new Date();
   const timezone = readUserSchedule(db).timezone;
   const date = localDateKey(now, timezone);
@@ -77,6 +79,7 @@ export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: 
   recordBrainEvent(db, { origin: "memory", kind: "memory_extract", now,
     title: `每日记忆提炼 ${result.status}，候选 ${result.candidates} 条`,
     detail: { date, timezone, materials: counts, ...result } });
+  await runRuleLearn(db, { now, model: options.ruleModel });
   const summary = await runMemoryConsolidate(db, { date, now, model: options.consolidateModel });
   await rewriteMemoryDigest(db, { now, summary, model: options.digestModel });
   return result;

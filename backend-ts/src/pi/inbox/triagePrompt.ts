@@ -13,7 +13,7 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v4";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v5";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 

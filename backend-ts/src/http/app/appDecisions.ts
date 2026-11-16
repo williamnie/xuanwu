@@ -1,3 +1,4 @@
+import { respondRuleSuggestion } from "../pi/piRuleSuggestions.ts";
 import { jsonObject } from "../../db/repositories/intakeRunSupport.ts";
 import { recordOwnerDecisionLedger } from "../../pi/brain/brainLedgerHooks.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -47,14 +48,17 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     }
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
     if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
-    if (!["review", "approval"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    if (!["review", "approval", "rule_suggestion"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
     const now = new Date().toISOString();
     const internal = (path: string, value: unknown) => new Request(`http://internal${path}`, {
       method: "POST", headers: { "content-type": "application/json", "x-runner-actor": actor }, body: JSON.stringify(value)
     });
-    if (target.kind === "agent_session") {
+    if (target.kind === "rule_suggestion") {
+      respondRuleSuggestion(db, Number(target.id), body.decision === "approve", actor, context.now?.());
+      context.bus?.publish({ type: "attention.rule_updated" });
+    } else if (target.kind === "agent_session") {
       // 「先不看」 only marks the finished turn as seen; the session itself lives on the desktop.
       markAgentSessionSeen(db, target.id, context.now?.());
       context.bus?.publish({ type: "agent_session.changed" });

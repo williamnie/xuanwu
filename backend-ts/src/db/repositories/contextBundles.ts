@@ -91,7 +91,10 @@ function normalizeCreate(input: ContextBundleInput, timestamp: Date): ContextBun
   const attachmentRefs = uniqueStrings(input.attachment_refs);
   const evidenceRefs = uniqueStrings(input.evidence_refs);
   const context = Array.isArray(input.context) ? input.context : [];
-  requireSourceAndRefs(source, eventRefs);
+  // Rule learning cites owner corrections, not external messages. Keep other callers unchanged.
+  const correctionBundle = source === "memory" && input.reason === "rule_suggestion" && evidenceRefs.length >= 2
+    && evidenceRefs.every(ref => /^(brain_event|triage_annotation|tell_event):[1-9]\d*$/.test(ref));
+  if (!correctionBundle) requireSourceAndRefs(source, eventRefs);
   return {
     id: 0,
     source,

@@ -30,6 +30,8 @@ import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import { registerPiBrainRoutes } from "./piBrainApi.ts";
 import { registerPiHostShellRoutes } from "./piHostShellApi.ts";
 
+import { registerRuleSuggestionRoutes } from "./piRuleSuggestions.ts";
+
 export type PiInboxItemsApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
 
 type JsonObject = Record<string, unknown>;
@@ -42,6 +44,7 @@ export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsA
   router.post("/api/pi/inbox/todos/:id/complete", (request) => updateTodo(context, request, "actioned"));
   router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
   router.get("/api/pi/inbox/digest", () => json({ digest: inboxDigest(context.database) }));
+  registerRuleSuggestionRoutes(router, context);
   registerPiBrainRoutes(router, context);
   registerPiHostShellRoutes(router, context);
   router.post("/api/pi/inbox/closed/undo", async (request) => {

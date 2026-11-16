@@ -1,0 +1,18 @@
+{
+  "schema": "app.card.v1",
+  "id": "rule:1",
+  "kind": "decide",
+  "tone": "wait",
+  "label": "要你定 · 规矩",
+  "subject_ref": { "type": "rule_suggestion", "id": "1" },
+  "headline": "以后支付值班群的部署通知不用建任务",
+  "body": "适用范围：支付值班群",
+  "evidence": [
+    { "label": "纠正依据", "text": "11 月 14 日：这是部署通知，不用建任务。", "source_ref": "brain_event:1" },
+    { "label": "纠正依据", "text": "11 月 15 日：同类通知不用管。", "source_ref": "brain_event:2" }
+  ],
+  "risk": "low",
+  "primary": { "label": "记下这条规矩", "decision": "approve" },
+  "secondary": [{ "label": "不对", "decision": "reject" }],
+  "updated_at": "2026-11-16T07:30:00Z"
+}

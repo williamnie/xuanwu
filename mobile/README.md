@@ -469,3 +469,11 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
 节点离线、会话删除或旧节点不支持时显示机器名和原因，可「重试读取」。旧 hub 的 `available=false` 不显示入口。
 与设计稿 15 的差异是摘要下增加次要文字入口与不可用说明，无新令牌；
 `15-run-summary-{day,night}` 更新，新增 `15-run-detail-unavailable-{day,night}` golden。
+
+## 从纠正学习规矩（#1095）
+
+动态卡新增 `rule_suggestion` subject：展示规则原文、范围和可展开依据，按钮「记下这条规矩」/「不对」。
+「不对」直接提交 reject，不收集无关的 Inbox 原因；其余状态、防重复与离线处理复用现有链路。
+合同、共享 fixture 与 Dart 同步；旧 App 跳过未知卡片，需升级才显示。
+复用现行动态卡，未增加颜色、字阶、圆角或动效；与设计 06 的差异是使用设计 26 的动态 Tab。
+日夜 golden 为 `28-rule-{dark,light}.png`，320px 原文、依据、按钮及拒绝提交由 widget 测试覆盖。

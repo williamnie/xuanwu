@@ -160,6 +160,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
 }
 
 function submit(inbox, action, { text, rejectCode, rejectNote }) {
+  if (inbox.kind === 'rule_suggestion') return inboxItemsApi.respondRule(inbox.attention_item_id, action === 'accept');
   switch (action) {
     case 'send': return inboxItemsApi.sendReply(inbox.proposal_id, text.trim());
     case 'discard': return inboxItemsApi.discard(inbox.proposal_id);
