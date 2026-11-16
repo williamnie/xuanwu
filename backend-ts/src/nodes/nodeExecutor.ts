@@ -1,3 +1,4 @@
+import { readNativeTurnDetail, TURN_DETAIL_VERSION } from "../providers/codex/nativeTurnDetail.ts";
 import { nodeMemoryScanHandler } from "./nodeMemories.ts";
 import type { MemoryImportSourceOptions } from "../pi/memory/memoryImportSources.ts";
 import { NativeSessionContinuationExecutor } from "../app/sessionContinuationExecutor.ts";
@@ -42,6 +43,12 @@ export function nodeExecutionHandlers(
     if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error("需升级节点后才能续聊");
   };
   return {
+    "sessions.turnDetail": async (params) => {
+      const input = params as { version?: number; session_id?: string; turn_id?: string };
+      if (input?.version !== TURN_DETAIL_VERSION) throw new Error("unsupported turn detail version");
+      if (!input.session_id || !input.turn_id) throw new Error("session_id and turn_id required");
+      return { version: TURN_DETAIL_VERSION, ...await readNativeTurnDetail(providers().codex, input.session_id, input.turn_id) };
+    },
     "memory.scan": nodeMemoryScanHandler(options.memorySources),
     "sessions.status": async (params, agent) => {
       version(params);

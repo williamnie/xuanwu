@@ -230,6 +230,7 @@ describe("read API route contracts", () => {
       "GET /api/runs",
       "GET /api/runs/:id",
       "GET /api/runs/:id/transcript",
+      "GET /api/runs/:id/turns/:turnId/detail",
       "POST /api/runs/:id/actions/:action"
     ]);
     expect(RUN_READ_AUTHORITY).toBe("issue_runs");

@@ -1,3 +1,4 @@
+import 'run_turn_detail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -273,7 +274,10 @@ class _RunPageState extends ConsumerState<RunPage> {
   Widget _entry(RunEntry entry, RunActions actions) {
     final p = context.xw;
     if (entry.kind == 'agent') {
-      return XwMarkdown(data: entry.text);
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        XwMarkdown(data: entry.text),
+        if (entry.turnSummary?['available'] == true) RunTurnDetailView(key: ValueKey('${widget.runId}:${entry.id}'), runId: widget.runId, reference: entry.turnSummary!),
+      ]);
     }
     if (entry.kind == 'system') {
       return Center(

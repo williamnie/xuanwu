@@ -182,4 +182,4 @@ export function cleanText(value: unknown): string {
 }
 
 /** Native process entry is reserved; this release only serves summaries. */
-export type TurnSummaryReference = { session_id: string; turn_id: string; node_id: string; available: false };
+export type TurnSummaryReference = { session_id: string; turn_id: string; node_id: string; available: boolean };

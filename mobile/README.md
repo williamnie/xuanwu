@@ -461,3 +461,11 @@ Codex/Claude 忙碌时先登记消息，按 3 秒起、15 秒封顶退避检查�
 SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘要替代的过程消息，旧 hub 不传时保持原合并行为。
 与设计稿 15 的差异仅是已结束轮次内容改为四项摘要；复用现有消息组件，无新令牌或操作。
 新增夜/晨基线 `15-run-summary-{night,day}.png`；既有截图基线不改。
+
+## Codex Run 按需完整过程（#1083）
+
+摘要引用 `available=true` 时显示「看完整过程」。展开经 `RunRepository` 调用 App 的按轮详情接口，
+`state/run_turn_detail_state.dart` 管理读取状态；只在展开时读取，保留本轮摘要。原生消息用 Markdown，命令与文件变更可展开完整内容。
+节点离线、会话删除或旧节点不支持时显示机器名和原因，可「重试读取」。旧 hub 的 `available=false` 不显示入口。
+与设计稿 15 的差异是摘要下增加次要文字入口与不可用说明，无新令牌；
+`15-run-summary-{day,night}` 更新，新增 `15-run-detail-unavailable-{day,night}` golden。

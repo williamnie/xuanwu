@@ -1,4 +1,4 @@
-import { TurnSummaryReferenceSchema } from "./runSummaryContract.ts";
+import { RunTurnDetailSchema, TurnSummaryReferenceSchema } from "./runSummaryContract.ts";
 /**
  * ADR-XW-0099 第 3 节：手机 App 与 hub 之间的合同 `app.v1`。
  *
@@ -273,7 +273,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.push_health.v1": AppPushHealthSchema,
   "app.push_token.v1": AppPushTokenSchema,
   "app.presence.v1": AppPresenceSchema,
-  "app.run_timeline.v1": AppRunTimelineSchema,
+  "app.run_timeline.v1": AppRunTimelineSchema, "app.run_turn_detail.v1": RunTurnDetailSchema,
   "app.agent_session.v1": AppAgentSessionSchema,
   "app.session_message.v1": AppSessionMessageSchema,
   "app.session_say.v1": AppSessionSaySchema,

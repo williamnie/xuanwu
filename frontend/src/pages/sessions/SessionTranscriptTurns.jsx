@@ -1,3 +1,4 @@
+import RunTurnDetail from '../runs/RunTurnDetail.jsx';
 import { displayAgentText } from '../../utils/agentOutcome.js';
 import { memo, useMemo } from 'react';
 import { isRenderableToolItem, parseLiveSessionEvents, liveActivityStatus } from './sessionTranscriptItems';
@@ -49,6 +50,7 @@ export const TurnItem = memo(function TurnItem({ turn, turnIndex, provider, mode
   return (
     <div className="turn-container animate-fade-in">
       {elements}
+      {turn.runId && turn.items?.some(item => item.turn_summary?.available) ? <RunTurnDetail key={`${turn.runId}:${turn.id}`} runId={turn.runId} reference={turn.items.find(item => item.turn_summary).turn_summary} /> : null}
     </div>
   );
 });

@@ -1,3 +1,4 @@
+import { runTurnDetail } from "../work/runTurnDetail.ts";
 import { createAppPlan } from "../../app/appPlans.ts";
 import { readRunEntries, newRunLogCursor, type RunLogCursor } from "./appRunEntries.ts";
 export { newRunLogCursor, type RunLogCursor } from "./appRunEntries.ts";
@@ -89,6 +90,10 @@ export function registerAppRunRoutes(router: Router, context: AppContext, update
     projectAppFeed(context.database);
     return requireAppRun(context.database, id(r));
   };
+  router.get("/api/app/runs/:id/turns/:turnId/detail", async r => {
+    const url = new URL(r.url);
+    return json(await runTurnDetail(context, scope(r), decodeURIComponent(url.pathname.split("/")[6]!), url.searchParams.get("session_id") || undefined), { headers: { "cache-control": "no-store" } });
+  });
   router.get("/api/app/runs/:id", (r) =>
     json(readAppRun(context, id(r), updates.readCachedPage), { headers: { "cache-control": "no-store" } }),
   );

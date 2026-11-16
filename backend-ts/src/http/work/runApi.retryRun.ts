@@ -1,3 +1,4 @@
+import { runTurnDetail } from "./runTurnDetail.ts";
 import { type RunDetail } from "../../db/repositories/runs.ts";
 import { requestNewRun } from "../../domain/run/service.ts";
 import { json } from "../errors.ts";
@@ -8,6 +9,10 @@ import { detailResponse, transcriptResponse, runID, actionInput, objectBody, ass
 import { interruptRun, resumeRun, kickProject, mutationResponse } from "./runApi.resumeRun.ts";
 
 export function registerRunRoutes(router: Router, context: ReadApiContext): void {
+  router.get("/api/runs/:id/turns/:turnId/detail", async request => {
+    const url = new URL(request.url);
+    return json(await runTurnDetail(context, requireRun(context, runID(request)), decodeURIComponent(url.pathname.split("/")[5]!), url.searchParams.get("session_id") || undefined), { headers: { "cache-control": "no-store" } });
+  });
   router.get("/api/runs", (request) => runResponse(() => listResponse(context, request), request));
   router.get("/api/runs/:id", (request) => runResponse(() => detailResponse(context, request)));
   router.get("/api/runs/:id/transcript", (request) => runResponse(() => transcriptResponse(context, request)));

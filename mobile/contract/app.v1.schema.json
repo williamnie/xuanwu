@@ -489,7 +489,6 @@
                     "type": "string"
                   },
                   "available": {
-                    "const": false,
                     "type": "boolean"
                   }
                 }
@@ -1034,6 +1033,72 @@
         }
       }
     },
+    "app.run_turn_detail.v1": {
+      "$id": "app.run_turn_detail.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "available",
+        "machine",
+        "session_id",
+        "turn_id",
+        "items"
+      ],
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "patternProperties": {
+              "^(.*)$": {}
+            }
+          }
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "const": "unsupported",
+              "type": "string"
+            },
+            {
+              "const": "session_unavailable",
+              "type": "string"
+            },
+            {
+              "const": "turn_not_found",
+              "type": "string"
+            },
+            {
+              "const": "read_failed",
+              "type": "string"
+            },
+            {
+              "const": "node_offline",
+              "type": "string"
+            },
+            {
+              "const": "node_upgrade_required",
+              "type": "string"
+            }
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
     "app.agent_session.v1": {
       "$id": "app.agent_session.v1",
       "additionalProperties": false,
@@ -1427,7 +1492,6 @@
                       "type": "string"
                     },
                     "available": {
-                      "const": false,
                       "type": "boolean"
                     }
                   }

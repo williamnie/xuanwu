@@ -56,6 +56,9 @@ void main() {
         find.byType(RunPage),
         matchesGoldenFile('goldens/15-run-summary-$name.png'),
       );
+      await tester.tap(find.text('看完整过程'));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(RunPage), matchesGoldenFile('goldens/15-run-detail-unavailable-$name.png'));
     }, skip: cjk == null);
   }
 }

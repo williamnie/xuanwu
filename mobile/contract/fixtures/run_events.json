@@ -22,7 +22,7 @@
         "session_id": "s",
         "turn_id": "t",
         "node_id": "n",
-        "available": false
+        "available": true
       }
     }
   },

@@ -1,3 +1,5 @@
+import '../contract/run_turn_detail.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -8,12 +10,23 @@ import 'hub_client.dart';
 
 abstract interface class RunRepository {
   Stream<RunTimeline> watch(String id);
+  Future<RunTurnDetail> turnDetail(String id, String session, String turn);
   Future<void> action(String id, String action, Json body);
 }
 
 class HubRunRepository implements RunRepository {
   HubRunRepository(this.client);
   final HubClient client;
+  @override
+  Future<RunTurnDetail> turnDetail(
+    String id,
+    String session,
+    String turn,
+  ) async => RunTurnDetail.fromJson(
+    await client.getJson(
+      '${path(id)}/turns/${Uri.encodeComponent(turn)}/detail?session_id=${Uri.encodeComponent(session)}',
+    ),
+  );
   String path(String id) => '/api/app/runs/${Uri.encodeComponent(id)}';
   @override
   Stream<RunTimeline> watch(String id) async* {
@@ -51,6 +64,16 @@ class HubRunRepository implements RunRepository {
 class DemoRunRepository implements RunRepository {
   DemoRunRepository({this.timeline});
   final RunTimeline? timeline;
+  @override
+  Future<RunTurnDetail> turnDetail(
+    String id,
+    String session,
+    String turn,
+  ) async => const RunTurnDetail({
+    'available': false,
+    'items': [],
+    'message': '完整过程在 演示机器 上，现在读不到：演示会话没有原生记录',
+  });
   @override
   Stream<RunTimeline> watch(String id) async* {
     yield timeline ??

@@ -105,7 +105,8 @@ function ProviderSessionConversation({ attempt, navigateTo, run, sessionRef }) {
       runsApi.getSessionTurns(sessionId, input),
       runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', limit: 200 }),
     ]);
-    return mergeRunTranscriptPage(page, transcript);
+    const merged = mergeRunTranscriptPage(page, transcript);
+    return { ...merged, data: merged.data.map(turn => ({ ...turn, runId: run.id })) };
   }, [attempt?.id, run.id]);
   if (!sessionRef) {
     return <EmptyState icon={Terminal} text="这次尝试暂无可查看的对话，可在概览或日志中查看执行情况。" />;

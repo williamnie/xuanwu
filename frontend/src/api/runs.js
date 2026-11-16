@@ -1,6 +1,7 @@
 import { request } from './base.js';
 
 export const runsApi = {
+  getRunTurnDetail: (id, turnId, sessionId = '') => request(`/api/runs/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/detail?${new URLSearchParams({ session_id: sessionId })}`),
   getRuns: ({ page = 1, pageSize = 50, groupByWork = false, projectId = '', provider = '', status = '', workId = '' } = {}, options = {}) => {
     const params = new URLSearchParams({ page: String(page), page_size: String(pageSize), view: 'summary' });
     if (groupByWork) params.set('group_by', 'work');

@@ -179,3 +179,13 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 - 经用户确认，“进行中走内存总线不变”指保持当前实时实现：网页沿用现有会话/实时事件，手机仍由总线通知后增量读取 `issue.log`。本 Issue 不迁移实时链路。
 - 已结束轮次以会话、轮次和 Attempt 身份替换旧过程条目；网页已结束尝试的摘要视图只读 Run 接口，不依赖原生会话在线。摘要接口分页保留旧字段，摘要分页的 `before_id` 可接受带 `summary:` 前缀的游标，旧 Run 保留数字游标。
 - 新增可选 `turn_summary: {session_id, turn_id, node_id, available: false}`；完整过程入口隐藏，本次不实现原生会话按需读取。手机 SSE `run.state` 可选携带 `entry_ids`，供新客户端移除已被摘要替代的过程条目；旧客户端忽略该字段，重新打开时间线即可取得去重快照。
+
+### Issue #1083：按需展开 Codex 原生轮次
+
+- `GET /api/runs/:id/turns/:turnId/detail` 与 `GET /api/app/runs/:id/turns/:turnId/detail` 共用读取器。只接受属于该 Run 的已结束 Core Codex 轮次；可用 `session_id` 消歧，App 保留现有 Run 访问期限检查。完整 items 只在请求中返回，响应禁止缓存，不写中心数据库。
+- 本机用现有 provider 的 `listSessionTurns(itemsView=full)` 逐页寻找目标轮次；远程使用 `sessions.turnDetail` RPC（版本 1），由所属节点执行同一读取器，不回退到中心读取远程会话。
+- 结果区分节点离线、旧节点需升级、会话不存在/已删、轮次不存在、不支持读取、读取失败。不可用时返回机器名及说明，界面保留摘要并允许重试。摘要引用的 `available=true` 表示有按需读取入口，不保证原生会话仍在；旧 hub 的 `false` 继续隐藏入口。
+- 网页复用会话消息、工具与 diff 组件；手机复用 Markdown、文字按钮与折叠输出。手机合同新增 `app.run_turn_detail.v1`，原生 items 保留字段；新客户端连接旧 hub 时保留旧摘要行为。Claude 不改。
+- 测试先红后绿：原生读取 3 条、节点 RPC 1 条、Web API 3 条、网页展开 1 条、手机展开 1 条，共 9 条均先确认失败后通过。另补 App 访问控制/合同、网页成功展示、手机浅深主题 320px 完整输出测试。
+- 验证：后端 `bun test src/providers/codex src/nodes src/http src/app --timeout 60000` 1156 通过；前端 `bun test` 1022 通过、build 通过；Flutter analyze 通过，完整测试 267 通过/1 跳过/2 既有失败（thread golden「25 交付卡划走中」day/night）。网页隔离夹具浅深 × 390/760/980px 检查，手机摘要与不可用提示浅深 golden 更新并通过。
+- 既有检查失败保留：前端 lint 的 `RunCompletedTranscript.jsx` 两条 `react-hooks/preserve-manual-memoization`，用 HEAD 原文复测一致；后端 tsc 177 条既有诊断，本次文件无诊断；sourceSize 检查有 12 个未修改文件超限，本次后端文件均在限额内。不部署、不重启服务、不连 Mac mini；原生读取用本机 provider 夹具和节点处理器夹具验证，没有删除真实会话做试验。

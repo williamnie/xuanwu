@@ -34,13 +34,13 @@ export default function RunCompletedTranscript({ run, attempt, children }) {
     <div className="session-transcript">
       {page.nextCursor ? <button type="button" disabled={loading} onClick={loadMore}>{loading ? '加载中…' : '加载更早'}</button> : null}
       {error ? <ErrorState error={error} onRetry={loadMore} /> : null}
-      <CompletedTurnList data={page.data} provider="codex" />
+      <CompletedTurnList runId={run.id} data={page.data} provider="codex" />
     </div>
   </section>;
 }
 
-export function CompletedTurnList({ data, provider }) {
+export function CompletedTurnList({ data, provider, runId }) {
   return <div className="session-transcript-content">{data.map((message, index) =>
-    <TurnItem key={message.id} turn={{ id: message.id, items: [message], completedAt: message.created_at }} turnIndex={index} provider={provider} />,
+    <TurnItem key={message.id} turn={{ id: message.id, runId, items: [message], completedAt: message.created_at }} turnIndex={index} provider={provider} />,
   )}</div>;
 }

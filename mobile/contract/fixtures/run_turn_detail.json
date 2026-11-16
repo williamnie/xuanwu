@@ -1,0 +1,1 @@
+{"available":true,"machine":"开发机","session_id":"s","turn_id":"t","items":[{"id":"msg","type":"agentMessage","text":"完整回复"},{"id":"cmd","type":"commandExecution","command":"bun test","aggregatedOutput":"完整输出","exitCode":0},{"id":"file","type":"fileChange","changes":[{"path":"a.ts","diff":"+新增"}]}]}

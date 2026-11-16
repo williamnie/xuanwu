@@ -1,3 +1,4 @@
+import 'package:xuanwu_mobile/contract/run_turn_detail.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,10 @@ import 'package:xuanwu_mobile/contract/agent_session_contract.dart';
 Object? fixture(String name) => jsonDecode(File('contract/fixtures/$name').readAsStringSync());
 
 void main() {
+  test('native turn detail round trips full items', () {
+    final json = fixture('run_turn_detail.json')! as Json;
+    expect(RunTurnDetail.fromJson(json).toJson(), json);
+  });
   test('brief page and SSE upsert round-trip with kind and read state', () {
     final json = fixture('brief_page.json')! as Json;
     final page = FeedPage.fromJson(json);

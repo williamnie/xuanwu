@@ -1,3 +1,4 @@
+import 'package:xuanwu_mobile/contract/run_turn_detail.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,6 +16,8 @@ import 'package:xuanwu_mobile/state/run_state.dart';
 class RecordingRunRepository implements RunRepository {
   RecordingRunRepository(this.run);
   final RunTimeline run;
+  @override
+  Future<RunTurnDetail> turnDetail(String id, String session, String turn) async => const RunTurnDetail({'available': false, 'items': []});
   final calls = <(String, Json)>[];
   @override
   Stream<RunTimeline> watch(String id) => Stream.value(run);

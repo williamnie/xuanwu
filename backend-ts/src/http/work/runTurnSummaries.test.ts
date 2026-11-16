@@ -40,14 +40,14 @@ async function setup(provider = "codex") {
   return { db, id, issue, turn, log, transcript, app };
 }
 
-test("completed Codex turns replace process logs with four-part summaries and unavailable native references", async () => {
+test("completed Codex turns replace process logs with four-part summaries and on-demand native references", async () => {
   const f = await setup();
   f.turn("one"); f.turn("two", "failed", { ended_at: fixture.timestamp(4), error: "失败原因" });
   f.log("one", "old process"); f.log("two", "old final");
   const page = f.transcript();
   expect(page.data).toHaveLength(2);
   expect(page.data.map(x => x.turn_summary?.turn_id)).toEqual(["one", "two"]);
-  expect(page.data[0]!.turn_summary).toMatchObject({ session_id: "session", node_id: "node-1", available: false });
+  expect(page.data[0]!.turn_summary).toMatchObject({ session_id: "session", node_id: "node-1", available: true });
   for (const text of ["你说的", "输入 one", "最后回复", "回复 one", "bun test", "src/a.ts", "+2", "−1"]) expect(page.data[0]!.text).toContain(text);
   expect(JSON.stringify(page)).not.toContain("old process");
 });
@@ -98,7 +98,7 @@ test("Work timeline projects completed turn summaries without duplicate issue.lo
   const summaries = page.items.filter(x => x.source.authority === ("agent_turns" as string));
   expect(summaries).toHaveLength(1);
   expect(summaries[0]!.summary).toContain("输入 one");
-  expect(summaries[0]!.payload.turn_summary).toMatchObject({ turn_id: "one", available: false });
+  expect(summaries[0]!.payload.turn_summary).toMatchObject({ turn_id: "one", available: true });
   expect(page.items.some(x => x.summary.includes("old process"))).toBe(false);
 });
 

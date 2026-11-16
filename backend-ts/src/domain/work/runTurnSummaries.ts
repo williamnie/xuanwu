@@ -11,7 +11,7 @@ export function completedRunTurns(db: RunnerDatabase, run: RunDetail, attemptId?
 }
 
 export function turnReference(turn: AgentTurn): TurnSummaryReference {
-  return { session_id: turn.session_id, turn_id: turn.turn_id, node_id: turn.node_id, available: false };
+  return { session_id: turn.session_id, turn_id: turn.turn_id, node_id: turn.node_id, available: true };
 }
 
 export function turnSummaryMessage(turn: AgentTurn) {
