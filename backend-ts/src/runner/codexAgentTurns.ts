@@ -1,4 +1,5 @@
 import { projectLocation } from "../nodes/projectLocation.ts";
+import { releaseLiveRunEntries } from "../app/liveRunEntries.ts";
 import { spawnSync } from "node:child_process";
 import type { AgentTurn } from "../db/repositories/agentTurns.ts";
 import { listAgentTurnsByRun } from "../db/repositories/agentTurns.ts";
@@ -14,6 +15,7 @@ export function interruptCodexAgentTurns(db: RunnerDatabase, runId: string, now:
     duration_ms=max(0, round((julianday(?) - julianday(started_at))*86400000))
     where run_id=? and origin='core_run' and provider='codex' and status='running'`,
   [now.toISOString(), now.toISOString(), runId]);
+  releaseLiveRunEntries(db, runId);
 }
 
 export function createCodexAgentTurns(

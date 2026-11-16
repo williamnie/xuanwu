@@ -5,6 +5,7 @@ import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.
 import { completedRunTurns, summarizedLog, summaryIdentities, turnSummaryMessage, unsummarizedLogSQL } from "../../domain/work/runTurnSummaries.ts";
 import { projectRunLog } from "../../app/runTimeline.ts";
 import type { AppRunEntry } from "../../app/appContract.ts";
+import { readLiveRunEntries } from "../../app/liveRunEntries.ts";
 
 const RUN_LOG_ROW_LIMIT = 2000;
 export type RunLogCursor = { afterId: number; rows: Array<{ id: number; identity: string; entries: AppRunEntry[] }> };
@@ -28,7 +29,8 @@ export function readRunEntries(db: RunnerDatabase, run: RunDetail, cursor: RunLo
   const transcript = transcriptResponse({ database: db }, new Request(`http://internal/api/runs/${encodeURIComponent(run.id)}/transcript?limit=200`));
   const messages = (transcript.data as Array<{ id: string; created_at: string; text: string; turn_summary?: unknown }>).filter(item => !item.turn_summary)
     .map(item => ({ id: item.id, at: item.created_at, kind: "agent" as const, text: item.text, state: "completed" as const }));
-  return [...cursor.rows.flatMap(row => row.entries), ...messages, ...turns.map(turn => {
+  return [...cursor.rows.flatMap(row => row.entries), ...messages,
+    ...(run.provider === "codex" ? readLiveRunEntries(db, run.legacy.id) : []), ...turns.map(turn => {
     const message = turnSummaryMessage(turn);
     return { id: message.id, at: message.created_at, kind: "agent" as const, text: message.text,
       state: turn.status === "failed" ? "failed" as const : "completed" as const, turn_summary: message.turn_summary };

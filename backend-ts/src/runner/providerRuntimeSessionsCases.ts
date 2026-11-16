@@ -1,3 +1,4 @@
+import { withRunLogDebug } from "./issueLogPersistenceTestFixtures.ts";
 import { expect, test } from "bun:test";
 
 import { getAgentSession } from "../db/repositories/agentSessions.ts";
@@ -53,7 +54,7 @@ export function registerProviderRuntimeSessionsCases() {
     });
   });
 
-  test("keeps completed PTY output as an artifact without synthesizing verification Evidence", async () => {
+  test("keeps completed PTY output as an artifact without synthesizing verification Evidence", () => withRunLogDebug(async () => {
     const { db, issueId, run } = await runtimeFixture();
     const [threadId, turnId, itemId, processId] = ["thread-verification", "turn-verification", "command-verification", "process-verification"];
 
@@ -91,7 +92,7 @@ export function registerProviderRuntimeSessionsCases() {
     expect(JSON.parse(completed?.payload ?? "{}")).toMatchObject({
       issue_log_artifact: { schema_version: "issue-log-payload-artifact.v1" }
     });
-  });
+  }));
 
   test("persists normalized provider evidence and projects audited usage without acting on unknown events", async () => {
     const { db, issueId, run } = await runtimeFixture();
@@ -124,7 +125,7 @@ export function registerProviderRuntimeSessionsCases() {
     `).get(issueId);
     const cost = JSON.parse(attempt?.cost_json ?? "{}") as Record<string, unknown>;
 
-    expect(unknown?.payload.run_event).toMatchObject({ kind: "unknown", outcome: "unknown", terminal: false, unknown: { policy: "preserve" } });
+    expect(unknown).toBeUndefined();
     expect(attempt).toMatchObject({ status: "succeeded", revision: 1 });
     expect(cost).toMatchObject({
       money: { amount_micros: null, basis: "unavailable", currency: "" },

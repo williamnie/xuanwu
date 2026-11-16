@@ -1,6 +1,7 @@
 import { createCodexProgressRecorder, type ProgressWrite } from "./codexProgressRecorder.ts";
+import { observeLiveRunEntries, releaseLiveRunEntries } from "../app/liveRunEntries.ts";
 import type { TurnTelemetry } from "../db/repositories/runTelemetryModel.ts";
-import { persistTurnTelemetry, releaseTurnTelemetry } from "../db/repositories/codexRunTelemetry.ts";
+import { persistTurnTelemetry, releaseTurnTelemetry, usesCodexTelemetry } from "../db/repositories/codexRunTelemetry.ts";
 import { createCodexAgentTurns } from "./codexAgentTurns.ts";
 import { upsertAgentTurn, type AgentTurn } from "../db/repositories/agentTurns.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -66,7 +67,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     `).get(input.issueId);
     return current?.status === "in_progress" && current.id === activeRunID && current.sequence === activeAttempt;
   };
-  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn" | "progress"; serialized: string }>(async (task) => {
+  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn" | "progress" | "citation"; serialized: string }>(async (task) => {
     if (!currentAttempt()) return;
     if (task.kind === "progress") {
       if (!input.database) return;
@@ -85,6 +86,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
           if (snapshot) persistTurnTelemetry(input.database!, activeRunID, row.id, snapshot);
         })();
         if (snapshot) releaseTurnTelemetry(input.database, activeRunID, row.id);
+        if (row.status !== "running") releaseLiveRunEntries(input.database, activeRunID, row.id);
       }
       return;
     }
@@ -92,6 +94,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     if ((event.type === "provider.message" || event.type === "text") && !event.command && event.text && input.database) {
       recordExecutorMemoryCitations(input.database, input.issueId, activeRunID, event.text);
     }
+    if (task.kind === "citation") return;
     if (task.kind === "log") {
       await persistRuntimeEvent(input, event, activeRunID, activeAttempt);
     } else if (task.kind === "marker") {
@@ -100,7 +103,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       await reconcileTerminalEvent(input, event, activeRunID);
     }
   });
-  const enqueue = (kind: "log" | "terminal" | "marker", event: ProviderEvent) => {
+  const enqueue = (kind: "log" | "terminal" | "marker" | "citation", event: ProviderEvent) => {
     try {
       const serialized = JSON.stringify(event);
       queue.push({ kind, serialized }, Buffer.byteLength(serialized));
@@ -114,9 +117,18 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     queue.push({ kind: "progress", serialized }, Buffer.byteLength(serialized));
   });
   const persistence = createIssueLogPersistence((event) => {
-    progress.observe(event);
     enqueue("log", event);
-  }, { mode });
+  }, { mode,
+    // ADR-0100 #1081 pins already-started pre-migration Runs to their legacy reader.
+    preserveLegacyCodex: () => Boolean(input.database && !usesCodexTelemetry(input.database, activeRunID)),
+    onObservation(event) {
+      if (!currentAttempt()) return;
+      progress.observe(event);
+      if (input.database) observeLiveRunEntries(input.database, activeRunID, activeAttempt, event);
+      if (event.provider === "codex" && !event.command && event.text?.includes("MEMORY_REF:") &&
+          (event.type === "provider.message" || event.type === "text")) enqueue("citation", event);
+    }
+  });
   const accumulateTurn = createCodexAgentTurns(input, activeRunID, activeAttempt, row => {
     const snapshot = row.status === "running" ? undefined : progress.snapshot(row.id);
     const serialized = JSON.stringify({ row, snapshot });

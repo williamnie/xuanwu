@@ -45,3 +45,16 @@ test("normalized fact payloads omit raw provider bodies and survive reader reope
   f.db.sqlite.run("delete from issue_events where type='issue.log'");
   expect(rebuildRunProgressProjection({ ...f.db }, `xw:run:issue_runs:${run.id}`)?.provider_phase).toBe("interrupted");
 });
+
+test("pre-migration Codex reattach retains the legacy reader and its command logs", async () => {
+  const f = await runtimeFixture("normal");
+  const run = createIssueRun(f.db, f.issueId);
+  f.db.sqlite.run(`insert into issue_events (issue_id,type,payload,created_at) values (?,'issue.log',?,?)`,
+    [f.issueId, JSON.stringify({ provider: "codex", type: "text", text: "old progress" }), new Date().toISOString()]);
+  const sink = providerEventSink({ database: f.db, issueId: f.issueId, projectId: "demo", cwd: "/tmp/project", prompt: "" }, run.id, 1);
+  sink.push(normalizeCodexEvent({ method: "item/completed", params: { threadId: "old-session", turnId: "old-turn",
+    item: { id: "new-command", type: "commandExecution", command: "bun test new", exitCode: 0, aggregatedOutput: "ok" } } }));
+  await sink.flush();
+  expect(observeSessionProgress(f.db, "codex:old-session").recent_events.some(event => event.summary.endsWith(": ok"))).toBe(true);
+  expect(f.db.sqlite.query("select count(*) as count from issue_events where type='issue.log'").get()).toEqual({ count: 2 });
+});

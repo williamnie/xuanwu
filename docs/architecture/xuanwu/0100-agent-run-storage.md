@@ -189,3 +189,14 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 - 测试先红后绿：原生读取 3 条、节点 RPC 1 条、Web API 3 条、网页展开 1 条、手机展开 1 条，共 9 条均先确认失败后通过。另补 App 访问控制/合同、网页成功展示、手机浅深主题 320px 完整输出测试。
 - 验证：后端 `bun test src/providers/codex src/nodes src/http src/app --timeout 60000` 1156 通过；前端 `bun test` 1022 通过、build 通过；Flutter analyze 通过，完整测试 267 通过/1 跳过/2 既有失败（thread golden「25 交付卡划走中」day/night）。网页隔离夹具浅深 × 390/760/980px 检查，手机摘要与不可用提示浅深 golden 更新并通过。
 - 既有检查失败保留：前端 lint 的 `RunCompletedTranscript.jsx` 两条 `react-hooks/preserve-manual-memoization`，用 HEAD 原文复测一致；后端 tsc 177 条既有诊断，本次文件无诊断；sourceSize 检查有 12 个未修改文件超限，本次后端文件均在限额内。不部署、不重启服务、不连 Mac mini；原生读取用本机 provider 夹具和节点处理器夹具验证，没有删除真实会话做试验。
+
+### Issue #1084：Codex 过程日志与手机实时读取
+
+- Codex 默认 `issue.log` 只保存规范化终态、错误、审批请求/结果、中断和用量。过程 `item/*`、delta、diff、状态通知等只进入实时总线与内存投影。用量保留最近一条，在事实边界或 flush 时写入；事实记录省略 `raw_payload` 和 provider `payload`，保留关联字段及 `run_event`。
+- `XUANWU_RUN_LOG_DEBUG=1` 在 Runner Core 创建事件接收器时读取，恢复原 debug 全量事件路径及已有合并、采样、预算、附件机制。默认关闭，其他值均不启用；Issue 的 `issue_log_mode=debug` 单独设置不会恢复 Codex 过程落库。Claude 仍走原先按 Issue 模式选择的日志管线，不受此环境变量影响。
+- 按本 Issue 已认证人类决定，将手机进行中时间线迁移纳入范围。复用原条目投影，按数据库、Run、Attempt、轮次在内存中维护最多 2000 个条目/轮次；首次 GET、SSE 更新及客户端重连读取同一内存状态。终态摘要事务提交后释放对应内存，SSE `entry_ids` 继续替换旧过程条目。启动恢复和已结束轮次重放也清理旧条目。客户端合同不变。
+- 进度、Supervisor 的原裁剪回调保留为内存观察器，停止过程落库不改变统计；显式 memory 引用的记录也从日志落库中独立出来。验收卡、完成后对话记录和时间线继续使用轮次表。历史日志、裁剪/附件/投影实现及 `external_agent_turns` 均保留。
+- 保守兼容偏差：#1081 明确把迁移前已开始且没有 `run.telemetry_started.v1` 的旧 Run 固定在旧读取器。此类 Run 恢复时沿用原日志写入直至结束，避免进度/Supervisor 丢失后续命令。新 Run 与已采用轮次遥测的 Run 执行本次默认事实过滤；不批量迁移或修改历史数据。
+- Codex 同一夹具的 `issue.log` 行数为旧 normal 82、旧 debug 124、新默认 2、新 debug 124；新 debug 与旧 debug 的完整 payload 数组一致。手机首次读取、更新、重连和摘要替换，以及 Claude 路径均有回归覆盖。
+- 运行中缓存随 Core 进程退出丢失，客户端重连同一 Core 可恢复当前条目。Core 重启后仍以已持久化轮次摘要和重新接入后的事件为准，不新增过程持久化副本。
+- 验证记录：干净基线指定后端套件 1971 通过/0 失败；首批新增测试在改实现前 3 失败/1 通过，改后 4 通过/0 失败。完整后端套件 1977 通过/0 失败；最后补充无 item ID、终态重放和 SSE 检查后，受影响运行时、手机与 memory 测试 31 通过/0 失败；App 与 sessionObserver 等补充套件 108 通过/0 失败。tsc 仍有 177 条既有诊断，修改文件无诊断。sourceSize 的 `backend modules stay within their line budget` 仍因 12 个未修改文件超限失败，本次文件符合各自上限。

@@ -1,3 +1,4 @@
+import { withRunLogDebug } from "./issueLogPersistenceTestFixtures.ts";
 import { expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -20,7 +21,7 @@ import {
 } from "./providerRuntimeTestFixtures.ts";
 
 export function registerProviderRuntimeRuntimeCases() {
-  test("flushes artifact logs in source order before terminal reconciliation and snapshots mutable inputs", async () => {
+  test("flushes artifact logs in source order before terminal reconciliation and snapshots mutable inputs", () => withRunLogDebug(async () => {
     const { db, issueId, run } = await runtimeFixture();
     const source: ProviderEvent = { provider: "codex", type: "raw", text: "original".repeat(12_000), raw: { method: "custom/large" } };
     const original = source.text;
@@ -39,9 +40,9 @@ export function registerProviderRuntimeRuntimeCases() {
     const acceptance = events.find((event) => event.type === "issue.pi_acceptance_requested.v1");
     expect(acceptance).toBeDefined();
     expect(acceptance!.id).toBeGreaterThan(logs.at(-1)!.id);
-  });
+  }));
 
-  test("artifact I/O failure rejects Run flush and prevents success reconciliation", async () => {
+  test("artifact I/O failure rejects Run flush and prevents success reconciliation", () => withRunLogDebug(async () => {
     const { db, issueId, run } = await runtimeFixture();
     const root = join(dirname(db.path), "artifacts");
     await mkdir(root, { recursive: true });
@@ -58,7 +59,7 @@ export function registerProviderRuntimeRuntimeCases() {
     expect(listIssueEvents(db, issueId).filter((event) => event.type === "issue.pi_acceptance_requested.v1")).toHaveLength(0);
     expect(listIssueRuns(db, issueId).at(-1)?.ended_at).toBe("");
     expect(getIssue(db, issueId)?.issue_log_mode).toBe("normal");
-  });
+  }));
 
   test("P10: Pi 已是 executor provider id（RPC adapter 注册后）", () => {
     expect(isExecutorProviderId("pi")).toBe(true);

@@ -88,9 +88,9 @@ describe("PI supervisor resume follow-up idempotency", () => {
       .toEqual([{ sequence: 1, status: "interrupted" }, { sequence: 2, status: "succeeded" }]);
     const events = listIssueEvents(db, 321);
     expect(events.map((event) => event.type)).toContain("issue.pi_acceptance_requested.v1");
-    const command = events.map((event) => JSON.parse(event.payload || "{}"))
-      .find((event) => event.command === "bun test");
-    expect(command.runtime_evidence_correlation.attempt_id).toEndWith("~attempt:2");
+    const turn = db.sqlite.query<{ attempt_id: string; commands_json: string }, []>("select attempt_id,commands_json from agent_turns where turn_id='turn-recovered'").get()!;
+    expect(JSON.parse(turn.commands_json)).toContainEqual(expect.objectContaining({ command: "bun test", exit_code: 0 }));
+    expect(turn.attempt_id).toEndWith("~attempt:2");
   });
 
   test("a completed native turn is reconciled without sending another follow-up", async () => {

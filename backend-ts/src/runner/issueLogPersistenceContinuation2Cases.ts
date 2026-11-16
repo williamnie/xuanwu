@@ -1,10 +1,10 @@
+import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
 import { expect, test } from "bun:test";
 import type { ProviderEvent } from "../providers/types.ts";
 import {
   ISSUE_LOG_BUDGET_MARKER_METHOD,
   ISSUE_LOG_LIFECYCLE_ROWS_PER_TYPE,
   ISSUE_LOG_PROTECTED_ROWS_PER_METHOD,
-  createIssueLogPersistence
 } from "./issueLogPersistence.ts";
 import { session } from "./issueLogPersistenceTestFixtures.ts";
 

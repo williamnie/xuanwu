@@ -1,12 +1,12 @@
 import { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { FakeCodexIssueAdapter, FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts";
-import { createIssueLogPersistence } from "./issueLogPersistence.ts";
+import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
 import { persistRuntimeEvent } from "./providerRuntime.persistence.ts";
 import { recordRemoteRunStart } from "../db/repositories/remoteRuns.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import { expect, test } from "bun:test";
 import { codexNotifications, runtimeFixture, fakeProvider } from "./providerRuntimeTestFixtures.ts";
-import { session, costEvent } from "./issueLogPersistenceTestFixtures.ts";
+import { session, costEvent, withRunLogDebug } from "./issueLogPersistenceTestFixtures.ts";
 import { listAgentTurnsByRun } from "../db/repositories/agentTurns.ts";
 import { listIssueRuns } from "../db/repositories/issues.ts";
 import { recoverInProgressIssues } from "./recovery.ts";
@@ -78,7 +78,7 @@ test("startup recovery interrupts unfinished codex turns", async () => {
 });
 
 for (const mode of ["normal", "debug"] as const) {
-  test(`dual write preserves legacy issue.log payloads in ${mode} mode`, async () => {
+  test(`debug environment restores legacy issue.log for Issue ${mode} mode`, () => withRunLogDebug(async () => {
     const actual = await runtimeFixture(mode);
     const baseline = await runtimeFixture(mode);
     const actualRun = createIssueRun(actual.db, actual.issueId);
@@ -93,7 +93,7 @@ for (const mode of ["normal", "debug"] as const) {
     const original = structuredClone(events);
     const sink = providerEventSink(input, actualRun.id, 1);
     const persisted: ProviderEvent[] = [];
-    const legacy = createIssueLogPersistence(event => { persisted.push(event); }, { mode });
+    const legacy = createIssueLogPersistence(event => { persisted.push(event); }, { mode: "debug" });
     for (const event of events) { sink.push(event); legacy.push(event); }
     legacy.flush();
     await sink.flush();
@@ -108,7 +108,7 @@ for (const mode of ["normal", "debug"] as const) {
     const completed = listAgentTurnsByRun(actual.db, actualRun.id);
     await recoverInProgressIssues({ database: actual.db });
     expect(listAgentTurnsByRun(actual.db, actualRun.id)).toEqual(completed);
-  });
+  }));
 }
 
 test("claude events continue writing logs without agent turns", async () => {

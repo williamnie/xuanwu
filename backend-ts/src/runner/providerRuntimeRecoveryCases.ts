@@ -1,3 +1,4 @@
+import { withRunLogDebug } from "./issueLogPersistenceTestFixtures.ts";
 import { expect, test } from "bun:test";
 
 import { getAgentSession } from "../db/repositories/agentSessions.ts";
@@ -37,7 +38,7 @@ export function registerProviderRuntimeRecoveryCases() {
     expect(JSON.parse(session?.raw_ref ?? "{}")).toMatchObject({ provider_turn_id: "turn-long" });
   });
 
-  test("replays a long Session from aggregated logs with fewer rows and bytes", async () => {
+  test("replays a long Session from aggregated logs with fewer rows and bytes", () => withRunLogDebug(async () => {
     const { db, issueId, run } = await runtimeFixture();
     const runtimeEvents: ProviderEvent[] = [];
     const liveEvents: Array<{ type?: string }> = [];
@@ -69,7 +70,7 @@ export function registerProviderRuntimeRecoveryCases() {
     expect(payloads.at(-1)).toMatchObject({ type: "done", raw_method: "turn/completed", status: "completed" });
     expect(getIssue(db, issueId)?.issue_log_mode).toBe("normal");
     expect(storedBytes).toBeLessThan(baselineBytes * 0.35);
-  });
+  }));
 
   test("P1: execution-only Provider 完成 Attempt 不写 Session", async () => {
     const { db, issueId, run } = await runtimeFixture();

@@ -1,9 +1,9 @@
+import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
 import { expect, test } from "bun:test";
 import type { ProviderEvent } from "../providers/types.ts";
 import {
   RUN_COST_OBSERVATION_SCHEMA_VERSION,
   TOOL_OBSERVATION_SCHEMA_VERSION,
-  createIssueLogPersistence
 } from "./issueLogPersistence.ts";
 import { session, costEvent } from "./issueLogPersistenceTestFixtures.ts";
 

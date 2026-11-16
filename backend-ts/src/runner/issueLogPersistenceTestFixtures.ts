@@ -2,6 +2,16 @@ import type { ProviderEvent } from "../providers/types.ts";
 
 export const session = { provider: "codex" as const, sessionId: "thread-long", turnId: "turn-long" };
 
+export async function withRunLogDebug(body: () => Promise<void>): Promise<void> {
+  const previous = process.env.XUANWU_RUN_LOG_DEBUG;
+  process.env.XUANWU_RUN_LOG_DEBUG = "1";
+  try { await body(); }
+  finally {
+    if (previous === undefined) delete process.env.XUANWU_RUN_LOG_DEBUG;
+    else process.env.XUANWU_RUN_LOG_DEBUG = previous;
+  }
+}
+
 export function costEvent(totalTokens: number): ProviderEvent {
   return {
     provider: "codex",

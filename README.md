@@ -140,6 +140,16 @@ The GitHub repository, release assets, binary, CLI, Skill, environment variables
 and default state directories all use **Xuanwu**: the command is `xuanwu`, and environment
 variables use the `XUANWU_*` prefix.
 
+Codex Runs using turn telemetry store only normalized terminal, error, approval, interruption,
+and usage facts in `issue.log` by default. To troubleshoot provider traffic, set
+`XUANWU_RUN_LOG_DEBUG=1` in the Runner Core process environment before starting or reattaching
+the Run. The setting is captured when the event sink is created. It restores the previous debug
+logging pipeline, including its existing chunking, sampling, budgets, and artifact handling.
+Unset it or use any value other than `1` to return subsequent event sinks to fact-only logging.
+The per-Issue debug setting alone does not enable Codex process persistence. Claude keeps its
+existing per-Issue logging behavior. Pre-migration Codex Runs already pinned to legacy readers
+retain their original logging for compatibility until they finish.
+
 ## Install Xuanwu and its Skill
 
 Xuanwu ships with an issue-management Skill. Once installed, Codex or Claude Code can register

@@ -9,16 +9,21 @@ import { observeSessionProgress } from "../pi/runnerTools/sessionObserver.ts";
 import { eventErrors } from "../pi/reports/projectSnapshotErrors.ts";
 import { providerReportedOutcome } from "./providerOutcome.ts";
 import { normalizedRunEvent } from "../providers/runEvents.ts";
+import { createIssueLogPersistence as legacyPersistence } from "./issueLogPersistence.buffer.ts";
+import { recordIssueLogEvent } from "../db/repositories/issueEvents.ts";
+import { runtimeEvidenceCorrelation } from "./providerRuntime.persistence.ts";
 
 const session = { provider: "codex" as const, sessionId: "progress-thread", turnId: "progress-turn" };
 const now = new Date("2026-11-16T12:00:00Z");
 afterEach(() => setSystemTime());
 
-async function fixture() {
+async function fixture(mirrorLegacy = false) {
   setSystemTime(new Date("2026-11-16T11:00:00Z"));
   const f = await runtimeFixture("normal");
   const run = createIssueRun(f.db, f.issueId);
-  const sink = providerEventSink({ database: f.db, issueId: f.issueId, projectId: "demo", cwd: "/tmp/project", prompt: "input" }, run.id, 1);
+  const legacy = legacyPersistence(event => recordIssueLogEvent(f.db, f.issueId, event, runtimeEvidenceCorrelation(event, run.id, 1)), { mode: "normal" });
+  const sink = providerEventSink({ database: f.db, issueId: f.issueId, projectId: "demo", cwd: "/tmp/project", prompt: "input",
+    onRuntimeEvent: mirrorLegacy ? event => legacy.push(event) : undefined }, run.id, 1);
   let sequence = 0;
   const emit = (method: string, extra: Record<string, unknown> = {}) => sink.push(normalizeCodexEvent({
     method, params: { threadId: session.sessionId, turnId: session.turnId, ...extra }
@@ -157,7 +162,7 @@ test("failed terminal fact supplies the terminal phase and project error after r
 });
 
 test("Codex turn readers match legacy progress, watch counts and recent summaries", async () => {
-  const f = await fixture();
+  const f = await fixture(true);
   for (const minute of [10, 45, 46, 47, 48]) {
     f.command(minute);
     await f.sink.flush();
