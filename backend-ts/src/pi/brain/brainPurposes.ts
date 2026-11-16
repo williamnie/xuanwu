@@ -18,6 +18,7 @@ export const BRAIN_PURPOSES = {
   tell: "triage",
   memory_extract: "memory",
   memory_consolidate: "memory",
+  memory_digest: "memory",
   // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
   session_title: "chat"
 } as const satisfies Record<string, ModelPurpose>;

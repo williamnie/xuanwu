@@ -38,7 +38,7 @@ test("validates candidates and provenance, neutralizes materials, stores pending
   expect(db.sqlite.query("select run_date,type,text,status,sources_json from pi_memory_candidates").all()).toEqual([
     { run_date: "2026-11-15", type: "fact", text: "example", status: "pending", sources_json: '["inbox_decision:1"]' }
   ]);
-  expect(listBrainEvents(db, { origin: "memory" })[0]!.detail).toMatchObject({ candidates: 1, materials: { decisions: 1 } });
+  expect(listBrainEvents(db, { origin: "memory" }).find(event => event.kind === "memory_extract")!.detail).toMatchObject({ candidates: 1, materials: { decisions: 1 } });
 });
 test("missing model and malformed JSON write no candidates and record reasons", async () => {
   for (const model of [undefined, async () => ({ output: "invalid json" })]) {
@@ -46,7 +46,7 @@ test("missing model and malformed JSON write no candidates and record reasons", 
     const result = await (await api()).runMemoryExtractOnce(db, { now: night, model });
     expect(result.status).toBe(model ? "failed" : "skipped");
     expect(db.sqlite.query("select * from pi_memory_candidates").all()).toHaveLength(0);
-    expect(listBrainEvents(db, { origin: "memory" })[0]!.detail.reason).toBeTruthy();
+    expect(listBrainEvents(db, { origin: "memory" }).find(event => event.kind === "memory_extract")!.detail.reason).toBeTruthy();
   }
 });
 
@@ -93,7 +93,7 @@ test("agentic cycle orders extraction after import and resumes on the following 
     await runAgenticCycle({ database: db, localSkillHomeDir: home, watchdogNow: night, runSupervisor: false,
       runProjectCycle: async () => {}, scheduleTimingObserver: timing => { phases.push(timing.phase); } });
     expect(phases.indexOf('memory_extract')).toBeGreaterThan(phases.indexOf('agent_memory_import'));
-    expect(listBrainEvents(db, { origin: 'memory' }).map(event => event.kind)).toEqual(['memory_extract','agent_memory_import']);
+    expect(listBrainEvents(db, { origin: 'memory' }).map(event => event.kind)).toEqual(['memory_digest','memory_extract','agent_memory_import']);
     const tomorrow = new Date(+night + 86400000);
     const { runMemoryExtractOnce } = await api();
     expect((await runMemoryExtractOnce(db, { now: tomorrow, model: async () => ({ output: [] }) })).status).toBe('waiting');

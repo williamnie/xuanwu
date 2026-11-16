@@ -24,19 +24,11 @@ export function readMemoryDigest(db: RunnerDatabase): MemoryDigest | null {
 }
 
 /** Nightly consolidation can call this directly. A recent model rewrite remains authoritative. */
-export function refreshMemoryDigest(db: RunnerDatabase, now = new Date()): MemoryDigest {
+export function refreshMemoryDigest(db: RunnerDatabase, now = new Date(), forceRule = false): MemoryDigest {
   return db.sqlite.transaction(() => {
     const current = readMemoryDigest(db);
-    if (current?.generated_by === "model" && now.getTime() - Date.parse(current.generated_at) < 24 * HOUR) return current;
-    const memories = listPiMemoryItems(db, { disabled: 0, authority: "user_explicit" })
-      .filter(item => !memoryExpired(item, now.toISOString()));
-    const preferences = memories.filter(item => item.kind === "user_preference" && item.scope === "global");
-    const about = [soulTriageSummary(getPiSoul(db).content, 150), ...preferences.map(item => item.content)].filter(Boolean).join("\n");
-    // Reserve room for headings and separators inside the 1500-character total.
-    const about_you = section(about, 290);
-    const projects = section(digestProjects(db, now), 580);
-    const people = section(digestPeople(db, now), 290);
-    const rules = section(memories.filter(item => item.kind === "workflow").map(item => item.content).join("\n"), 290);
+    if (!forceRule && current?.generated_by === "model" && now.getTime() - Date.parse(current.generated_at) < 24 * HOUR) return current;
+    const { about_you, projects, people, rules } = collectDigestMaterials(db, now);
     const content = `关于你\n${about_you}\n\n最近在忙\n${projects}\n\n常找你的人\n${people}\n\n你定的规矩\n${rules}`;
     db.sqlite.run(`insert into pi_memory_digest
       (id,content,about_you,projects,people,rules,revision,generated_at,generated_by)
@@ -67,4 +59,18 @@ function section(text: string, limit: number): string {
   let clipped = value.slice(0, limit - 1);
   if (/[\uD800-\uDBFF]$/.test(clipped)) clipped = clipped.slice(0, -1);
   return `${clipped}…`;
+}
+
+/** Same sources as the rule digest; nightly rewriting gets twice the material budget. */
+export function collectDigestMaterials(db: RunnerDatabase, now: Date, multiplier = 1) {
+  const memories = listPiMemoryItems(db, { disabled: 0, authority: "user_explicit" })
+    .filter(item => !memoryExpired(item, now.toISOString()));
+  const preferences = memories.filter(item => item.kind === "user_preference" && item.scope === "global");
+  const about = [soulTriageSummary(getPiSoul(db).content, 150 * multiplier), ...preferences.map(item => item.content)].filter(Boolean).join("\n");
+  // Reserve room for headings and separators inside the 1500-character total.
+  const about_you = section(about, 290 * multiplier);
+  const projects = section(digestProjects(db, now), 580 * multiplier);
+  const people = section(digestPeople(db, now, 6 * multiplier), 290 * multiplier);
+  const rules = section(memories.filter(item => item.kind === "workflow").map(item => item.content).join("\n"), 290 * multiplier);
+  return { about_you, projects, people, rules };
 }

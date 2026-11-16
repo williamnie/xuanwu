@@ -30,7 +30,7 @@ export function digestProjects(db: RunnerDatabase, now: Date): string {
   }).join("\n");
 }
 
-export function digestPeople(db: RunnerDatabase, now: Date): string {
+export function digestPeople(db: RunnerDatabase, now: Date, limit = 6): string {
   const rows = db.sqlite.query<{ source: string; sender_key: string; name: string; content: string }, [string]>(`
     select e.source,e.sender_key,coalesce(nullif(p.display_name,''),nullif(e.actor,''),e.sender_key) as name,
       (select latest.content from external_events latest where latest.source=e.source
@@ -42,7 +42,7 @@ export function digestPeople(db: RunnerDatabase, now: Date): string {
       and coalesce(c.tier_override,'')<>'excluded' and coalesce(p.tier_override,'')<>'excluded'
       and julianday(coalesce(nullif(e.occurred_at,''),e.received_at))>=julianday(?)
     group by e.source,e.sender_key order by count(*) desc,e.source,e.sender_key`
-  ).all(since(now)).filter(row => !isSystemAccountName(row.name)).slice(0, 6);
+  ).all(since(now)).filter(row => !isSystemAccountName(row.name)).slice(0, limit);
   return rows.map(person => {
     const org = personOrg(db, person.source, person.sender_key, now);
     const topics = Date.parse(org.topics_at) >= Date.parse(since(now)) ? org.topics.map(topic => topic.text).join("、") : "";
