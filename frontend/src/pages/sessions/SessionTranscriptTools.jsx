@@ -70,6 +70,10 @@ export function ToolsCollapsible({ tools, liveStatus }) {
 
 export function ToolDetailItem({ tool }) {
   if (tool.type === 'commandExecution') {
+    // Native Codex items carry output separately; older log items use text.
+    const output = typeof tool.aggregatedOutput === 'string'
+      ? tool.aggregatedOutput
+      : tool.text !== tool.command ? tool.text : '';
     return (
       <div className="tool-detail-item command">
         <div className="terminal-window">
@@ -86,8 +90,8 @@ export function ToolDetailItem({ tool }) {
               <span className="terminal-prompt">macbook %</span>{' '}
               <span className="terminal-command-text">{tool.command || tool.text}</span>
             </div>
-            {tool.text && tool.text !== tool.command && (
-              <pre className="terminal-output">{tool.text}</pre>
+            {output && (
+              <pre className="terminal-output">{output}</pre>
             )}
           </div>
         </div>

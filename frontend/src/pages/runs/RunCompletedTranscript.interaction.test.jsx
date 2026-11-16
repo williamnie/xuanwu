@@ -56,3 +56,44 @@ test('native messages and command/file items render after expansion', async () =
   expect(host.textContent).toContain('本轮摘要 one');
   expect(host.textContent).toContain('收起过程');
 });
+
+async function expandNativeItems(items) {
+  runsApi.getRunTranscript = async () => ({ summary_mode: true, data: [message('one')] });
+  runsApi.getRunTurnDetail = async () => ({ available: true, items });
+  await mount();
+  await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '看完整过程').click());
+  expect(host.querySelector('.terminal-output')).toBeNull();
+  const details = host.querySelector('.tools-trigger-btn');
+  expect(details.getAttribute('aria-expanded')).toBe('false');
+  await act(async () => details.click());
+  expect(details.getAttribute('aria-expanded')).toBe('true');
+}
+
+for (const [name, output] of [
+  ['plain native output', '原生命令完整输出\n第二行\n'],
+  ['long native output', `开头\n${'完整输出 <tag> & 保留空白  \n'.repeat(2000)}末尾标记\n`],
+  ['output matching the command', 'bun test'],
+]) {
+  test(`${name} is visible in expanded command details without text`, async () => {
+    await expandNativeItems([{ id: 'c', type: 'commandExecution', command: 'bun test', aggregatedOutput: output, exitCode: 0 }]);
+    expect(host.querySelector('.terminal-command-text').textContent).toBe('bun test');
+    expect(host.querySelector('.terminal-output')?.textContent).toBe(output);
+    expect(host.querySelector('.terminal-output')?.closest('[hidden]')).toBeNull();
+  });
+}
+
+test('expanded file changes retain every native diff line', async () => {
+  const diff = '@@ -1 +1 @@\n-old value\n+new value\n context';
+  await expandNativeItems([{ id: 'f', type: 'fileChange', changes: [{ path: 'src/a.ts', kind: 'update', diff }] }]);
+  expect(host.querySelector('.diff-file-path').getAttribute('title')).toBe('src/a.ts');
+  expect([...host.querySelectorAll('.diff-line')].map(line => line.textContent).join('\n')).toBe(diff);
+  expect(host.querySelector('.diff-file-body').closest('[hidden]')).toBeNull();
+});
+
+test('legacy text output and command-only items retain their display behavior', async () => {
+  await expandNativeItems([
+    { id: 'legacy', type: 'commandExecution', command: 'bun test', text: '旧格式输出\n完整保留' },
+    { id: 'command-only', type: 'commandExecution', command: 'pwd', text: 'pwd' },
+  ]);
+  expect([...host.querySelectorAll('.terminal-output')].map(node => node.textContent)).toEqual(['旧格式输出\n完整保留']);
+});
