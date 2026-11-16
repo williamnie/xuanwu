@@ -73,7 +73,7 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
   "notification_preference_read", "notification_preference_update",
   "session_list", "session_read_summary", "work_list", "work_read", "memory_search",
-  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "notify_user", "host_shell",
+  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "memory_update", "memory_forget", "notify_user", "host_shell",
   ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES
 ]);
 const REVIEW_TOOLS = new Set([
@@ -94,7 +94,7 @@ const MANAGER_CYCLE_TOOLS = new Set([
   "project_status", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
   "issue_comment", "issue_enqueue_next_triage", "issue_enqueue_batch_triage", "issue_state_diagnose",
   "work_list", "work_read", "work_control", "run_list", "run_read",
-  "memory_search", "memory_remember", "review_workflow_request", "report_workflow_request", "notify_user", "host_shell"
+  "memory_search", "memory_remember", "memory_update", "memory_forget", "review_workflow_request", "report_workflow_request", "notify_user", "host_shell"
 ]);
 const TOOL_ALIASES: Record<string, string[]> = {
   skill_install: ["安装技能", "install skill", "添加 skill", "安装 skills"],

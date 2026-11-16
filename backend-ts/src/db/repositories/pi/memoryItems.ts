@@ -196,7 +196,7 @@ function writeMemoryUpdate(
   const item = mustGetPiMemoryItem(db, current.id);
   if (item.disabled) suppressMemory(db, item, "disabled");
   else clearMemorySuppression(db, item);
-  recordMemoryHistory(db, item, operation, options.correction);
+  recordMemoryHistory(db, item, operation, options.correction ?? (options.historyReason ? { reason: options.historyReason } : undefined));
   return item;
 }
 

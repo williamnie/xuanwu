@@ -7,7 +7,11 @@ import { writeFauxModelsConfig } from "../../testing/fauxPi.ts";
 import type { TestFixture } from "./piRuntimeSmoke.testFixture.ts";
 
 export function registerAssemblesPiRuntimeToolsFromCases(testScope: TestFixture) {
-  const { openFixtureDatabase, SMOKE_PROVIDER, agentRecord, projectRecord } = testScope;
+  const { openFixtureDatabase, SMOKE_PROVIDER } = testScope;
+  const agentRecord = () => ({ ...testScope.agentRecord(), credential_source: "stored" as const });
+  const projectRecord = (id: string) => ({ ...testScope.projectRecord(id), pi_managed: 0,
+    execution_policy: { contract: "xw.execution-policy.v1" as const, access: "provider-native-development" as const, approval: "unattended" as const },
+    execution_policy_json: "", execution_policy_source: "legacy", execution_policy_warnings: [] });
   test("assembles PI runtime tools from registry and audits the source", async () => {
       const database = await openFixtureDatabase();
       writeFauxModelsConfig(database, SMOKE_PROVIDER);
@@ -125,7 +129,7 @@ export function registerAssemblesPiRuntimeToolsFromCases(testScope: TestFixture)
         );
         expect(preflight?.counts.active_tools).toBe(activeToolCount);
         expect(activeToolCount).toBeGreaterThan(0);
-        expect(activeToolCount).toBeLessThanOrEqual(49); // soul_propose；TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
+        expect(activeToolCount).toBeLessThanOrEqual(51); // memory_update / memory_forget； soul_propose；TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
         expect(preflight?.hashes.effective_system_prompt_sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(preflight?.hashes.tool_definitions_sha256).toMatch(/^[a-f0-9]{64}$/);
         if (fixture.channelContext === "") {

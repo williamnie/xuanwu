@@ -16,6 +16,8 @@ const CONTRACTS: PiActionContract[] = [
   ...["install", "enable", "disable", "update", "rollback", "uninstall"].map(action => contract(`skill.${action}`, "confirm", "project", "ttl_only", "inline_current_turn")),
   contract("agent.executor_assign", "confirm", "issue", "ttl_only"),
   contract("agent.workflow_request", "confirm", "issue", "ttl_only"),
+  contract("memory.update", "confirm", "project", "ttl_only", "dispatch", "none"),
+  contract("memory.forget", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("soul.update", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("host.shell_exec", "high", "project", "ttl_only", "dispatch", "none"),
   contract("human_review.request", "safe", "issue", "ttl_only", "inline_current_turn"),
@@ -50,7 +52,7 @@ const CONTRACTS: PiActionContract[] = [
 
 const BY_TYPE = new Map(CONTRACTS.map((item) => [item.action_type, item]));
 
-export const PI_ACTION_CONTRACTS: readonly PiActionContract[] = Object.freeze(CONTRACTS.map(Object.freeze));
+export const PI_ACTION_CONTRACTS: readonly PiActionContract[] = Object.freeze(CONTRACTS.map(item => Object.freeze(item)));
 
 export function piActionContract(actionType: string): PiActionContract | undefined {
   return BY_TYPE.get(actionType);

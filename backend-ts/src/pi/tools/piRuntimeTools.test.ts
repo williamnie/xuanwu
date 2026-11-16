@@ -43,10 +43,10 @@ describe("PI runtime tool registry adapter", () => {
       "agent_catalog_list", "capability_invoke", "capability_search", "context_status", "issue_read",
       "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
       "notification_preference_read", "notification_preference_update",
-      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME, "notify_user"
+      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME, "notify_user", "memory_update", "memory_forget"
     ]));
-    // TD-6 增加 notify_user 后对话工具面为 40 个；R3 加 5 个看全局的只读工具、R4 加 2 个出 / 改卡片的工具（brainToolNames.ts）后为 47 个；加 host_shell（在中心机器上跑命令，非只读要批准）后为 48 个；启用 web_search 后最多 49 个。
-    expect(kit.tools.length).toBeLessThanOrEqual(49);
+    // TD-6 增加 notify_user 后对话工具面为 40 个；R3 加 5 个看全局的只读工具、R4 加 2 个出 / 改卡片的工具（brainToolNames.ts）后为 47 个；加 host_shell（在中心机器上跑命令，非只读要批准）后为 48 个；启用 web_search 后最多 49 个；记忆修改/遗忘增加 2 个后最多 51 个。
+    expect(kit.tools.length).toBeLessThanOrEqual(51);
     expect(kit.tools).not.toContain("issue_delete");
     const customToolNames = kit.customTools.map((tool) => tool.name).sort();
     expect(customToolNames).toEqual(expect.arrayContaining([
@@ -187,7 +187,7 @@ describe("PI runtime tool registry adapter", () => {
     expect(acceptance.audit.tool_names).not.toContain("memory_remember");
     expect(recovery.audit.tool_names).toEqual(expect.arrayContaining(["issue_state_diagnose", "memory_search"]));
     expect(recovery.audit.tool_names).not.toContain("work_control");
-    expect(manager.audit.tool_names).toEqual(expect.arrayContaining(["work_control", "memory_remember"]));
+    expect(manager.audit.tool_names).toEqual(expect.arrayContaining(["work_control", "memory_remember", "memory_update", "memory_forget"]));
     expect(manager.audit.tool_names).not.toContain("workspace_write_file");
     expect(notification.tools).toEqual([]);
     expect(notification.customTools).toEqual([]);

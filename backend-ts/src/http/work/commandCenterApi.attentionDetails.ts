@@ -52,7 +52,7 @@ export function attentionSummaryFromDetails(item: AttentionRecord, details: Reco
     snoozed_until: item.snoozed_until,
     source_refs: item.source_refs,
     status: item.status,
-    summary: boundedText(item.summary),
+    summary: details.memory_mutation === true ? item.summary : boundedText(item.summary),
     type: item.type,
     updated_at: item.updated_at,
     severity: item.severity

@@ -29,6 +29,7 @@ function managerAuthorizedActions(projectID: string): NonNullable<PiGatePolicy["
     { action_type: "project.status", project_id: projectID }, { action_type: "session.list", project_id: projectID },
     { action_type: "session.read_summary", project_id: projectID }, { action_type: "memory.search", project_id: projectID },
     { action_type: "memory.remember", project_id: projectID },
+    { action_type: "memory.update", project_id: projectID }, { action_type: "memory.forget", project_id: projectID },
     { action_type: "skill.list" }, { action_type: "skill.read" }, { action_type: "skill.recommend" },
     { action_type: "skill.intent_audit", project_id: projectID },
     { action_type: "sdk.read", project_id: projectID }, { action_type: "sdk.grep", project_id: projectID },

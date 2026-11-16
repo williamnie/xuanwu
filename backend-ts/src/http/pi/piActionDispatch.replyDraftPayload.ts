@@ -14,6 +14,8 @@ import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 export const PI_ACTION_DISPATCH_TYPES = new Set([
   "host.shell_exec",
   "soul.update",
+  "memory.update",
+  "memory.forget",
   "agent.executor_assign",
   "agent.workflow_request",
   "human_review.respond",

@@ -21,7 +21,7 @@ function runnerChatAuthorization(
   project: Project,
   runnerChatActions: readonly string[]
 ) {
-  const actions = [...runnerChatActions];
+  const actions = [...runnerChatActions, "memory.update", "memory.forget"];
   return {
     allowedActions: actions,
     allowedMcpCapabilities: parseMcpPolicy(project.default_mcp_policy).allowed,
@@ -35,6 +35,7 @@ function runnerChatAuthorization(
       { runner_resource: "service_lifecycle" },
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
+      { runner_resource: "memory_mutations" },
       { project_id: project.id }
     ]
   };
@@ -48,10 +49,11 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
     "system.restart",
     "workspace.make_directory",
     "workspace.write_file",
+    "memory.update", "memory.forget",
     "host.shell_exec"
   ];
   return {
-    allowedActions: [...runnerChatActions],
+    allowedActions: [...runnerChatActions, "memory.update", "memory.forget"],
     askOnMissingAuthorization: true,
     authorizedActions: runnerChatAuthorizedActions(directlyAuthorizedActions),
     mode: "delegated" as const,
@@ -65,6 +67,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "workspace" },
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
+      { runner_resource: "memory_mutations" },
       { runner_resource: "optional_skills" }
     ]
   };

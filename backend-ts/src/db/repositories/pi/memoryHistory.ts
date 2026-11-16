@@ -8,6 +8,7 @@ export type PiMemoryWriteOptions = {
   /** 引擎时钟，供定时导入与回放记录创建时间。 */
   now?: Date;
   reenable?: boolean;
+  historyReason?: string;
   expectedRevision?: number;
   correction?: PiMemoryCorrection;
   // TD-4 第 9 节：只有受管记忆的所有者（规则同步）带上自己的标识才能写受管记忆。
@@ -65,7 +66,7 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
-export function recordMemoryHistory(db: RunnerDatabase, item: PiMemoryItem, operation: string, correction?: PiMemoryCorrection): void {
+export function recordMemoryHistory(db: RunnerDatabase, item: PiMemoryItem, operation: string, correction?: Partial<PiMemoryCorrection>): void {
   db.sqlite.run(`insert into pi_memory_history
     (memory_id, revision, operation, snapshot_json, correction_json, recorded_at) values (?, ?, ?, ?, ?, ?)`,
   [item.id, item.revision, operation, JSON.stringify(item), JSON.stringify(correction || {}), item.updated_at]);

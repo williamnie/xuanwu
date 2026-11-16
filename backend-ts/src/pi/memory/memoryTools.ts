@@ -13,7 +13,9 @@ import { memoryEvidenceRejection } from "./memoryEvidence.ts";
 import { PiMemoryWriteError } from "../../db/repositories/pi/memoryHistory.ts";
 import { cleanString } from "../../util/values.ts";
 
-export const PI_MEMORY_TOOL_NAMES = ["memory_search", "memory_remember"] as const;
+import { createMemoryMutationTools } from "./memoryMutationTools.ts";
+
+export const PI_MEMORY_TOOL_NAMES = ["memory_search", "memory_remember", "memory_update", "memory_forget"] as const;
 
 type MemoryToolName = (typeof PI_MEMORY_TOOL_NAMES)[number];
 type MemoryContext = PiActionContext & { projectID?: string; issueID?: number };
@@ -68,6 +70,7 @@ const memoryWriteCandidateParams = Type.Object({
 
 export function createPiMemoryTools(db: RunnerDatabase, context: MemoryContext = {}): ToolDefinition[] {
   return [
+    ...createMemoryMutationTools(db, context),
     memoryTool("memory_search", "Memory Search", "Search bounded active memory using query or task_description, error_text, file_paths and version. Technical experience requires matching project, applies_when and version; at most 3 text candidates, within token_budget. Check all applicability conditions, version and counterexamples using the current Pi model. Optionally repeat the same search context with selection [{id,revision,content_fingerprint,reason}] to select applicable candidates (or [] for none). Host rechecks scope, revision and suppression. User policy retains its authority. Current Work, Run, Issue status and permissions are never memory.",
       memorySearchParams, (params) => executeSafePiAction(db, { ...context, source: context.source || "pi_memory_tool" }, {
         actionType: "memory.search",

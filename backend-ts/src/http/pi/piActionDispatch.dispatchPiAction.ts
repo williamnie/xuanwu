@@ -1,3 +1,4 @@
+import { executeMemoryMutation } from "../../pi/memory/memoryMutationTools.ts";
 import { executeSoulProposal } from "../../pi/tools/soulProposalTool.ts";
 import { deleteIssues } from "../../db/repositories/issueActions.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
@@ -131,6 +132,10 @@ export async function dispatchPiAction(
     case "work.retry":
     case "work.cancel":
       return await dispatchWorkControlAction(context, action, payload);
+    case "memory.update":
+      return executeMemoryMutation(context.database, "update", payload);
+    case "memory.forget":
+      return executeMemoryMutation(context.database, "forget", payload);
     case "soul.update":
       return executeSoulProposal(context.database, payload);
     case "host.shell_exec":
