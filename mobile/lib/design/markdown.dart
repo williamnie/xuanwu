@@ -5,6 +5,7 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:url_launcher/url_launcher.dart';
 
 import 'theme.dart';
+import 'chinese_emphasis.dart';
 import 'tokens.g.dart';
 import 'widgets.dart';
 
@@ -16,12 +17,15 @@ class XwMarkdown extends StatefulWidget {
     this.fontSize = XwText.say,
     this.openLink,
     this.collapsible = true,
+    this.compactHeadings = false,
   });
   final String data;
   final double fontSize;
   final Future<bool> Function(Uri)? openLink;
+
   /// Parent disclosures (briefs) own their full-text toggle.
   final bool collapsible;
+  final bool compactHeadings;
   static const collapseAfter = 4000;
   static const previewLength = 1200;
 
@@ -58,7 +62,8 @@ class _XwMarkdownState extends State<XwMarkdown> {
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
-    final long = widget.collapsible && widget.data.length > XwMarkdown.collapseAfter;
+    final long =
+        widget.collapsible && widget.data.length > XwMarkdown.collapseAfter;
     final source = long && !_expanded
         ? '${widget.data.substring(0, XwMarkdown.previewLength)}\n\n…'
         : widget.data;
@@ -70,15 +75,40 @@ class _XwMarkdownState extends State<XwMarkdown> {
         MarkdownBody(
           data: source,
           extensionSet: md.ExtensionSet.gitHubFlavored,
+          inlineSyntaxes: [ChineseEmphasisSyntax()],
           styleSheet: MarkdownStyleSheet(
             p: body,
             a: sub.copyWith(color: p.run, fontWeight: FontWeight.w600),
-            h1: xwText(XwText.title, weight: FontWeight.w800, color: p.tx),
-            h2: xwText(XwText.hQueue, weight: FontWeight.w800, color: p.tx),
-            h3: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
-            h4: xwText(XwText.body, weight: FontWeight.w700, color: p.tx),
-            h5: xwText(XwText.sub, weight: FontWeight.w700, color: p.tx),
-            h6: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx),
+            h1: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.title,
+              weight: FontWeight.w800,
+              color: p.tx,
+            ),
+            h2: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.hQueue,
+              weight: FontWeight.w800,
+              color: p.tx,
+            ),
+            h3: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.h,
+              weight: FontWeight.w700,
+              color: p.tx,
+            ),
+            h4: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.body,
+              weight: FontWeight.w700,
+              color: p.tx,
+            ),
+            h5: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.sub,
+              weight: FontWeight.w700,
+              color: p.tx,
+            ),
+            h6: xwText(
+              widget.compactHeadings ? widget.fontSize : XwText.cap,
+              weight: FontWeight.w700,
+              color: p.tx,
+            ),
             strong: xwText(
               widget.fontSize,
               weight: FontWeight.w700,

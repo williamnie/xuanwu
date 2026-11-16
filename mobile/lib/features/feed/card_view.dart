@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
+import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../design/markdown.dart';
@@ -166,7 +167,7 @@ class _Facts extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(width: 56, child: Text(fact.label, style: xwText(13, weight: FontWeight.w700, color: p.tx3))),
             const SizedBox(width: 12),
-            Expanded(child: Text(fact.value, style: xwText(15, color: p.tx))),
+            Expanded(child: FactValue(value: fact.value, style: xwText(15, color: p.tx))),
           ]),
         ),
     ]);

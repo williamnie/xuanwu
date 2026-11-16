@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
+import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
@@ -341,7 +342,7 @@ class _ThreadDockState extends State<ThreadDock> {
                         ),
                       for (final fact in card.facts ?? const <Fact>[])
                         if (!const {'短标题', '回执', '范围', '去向', '截止'}.contains(fact.label))
-                          Text('${fact.label} · ${fact.value}', style: xwText(XwText.sub, color: p.tx2)),
+                          FactValue(label: fact.label, value: fact.value, style: xwText(XwText.sub, color: p.tx2)),
                       if (card.choices case final choices?)
                         for (final c in choices)
                           ThreadRow(

@@ -6,6 +6,7 @@ import '../../contract/app_contract.dart';
 import '../../data/hub_client.dart';
 import '../../design/markdown.dart';
 import '../../design/theme.dart';
+import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
@@ -496,7 +497,7 @@ class _WorkRow extends StatelessWidget {
             for (final e in card.evidence ?? const <Evidence>[])
               Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
             for (final f in card.facts ?? const <Fact>[])
-              Text('${f.label} · ${f.value}', style: xwText(XwText.sub, color: p.tx2)),
+              FactValue(label: f.label, value: f.value, style: xwText(XwText.sub, color: p.tx2)),
             if (card.followupAvailable == true)
               Padding(
                 padding: const EdgeInsets.only(top: XwSpace.gap),
