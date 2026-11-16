@@ -40,6 +40,9 @@ export async function runAgentMemoryImportOnce(context: Context, options: { now?
     result.status = "failed";
     result.failed = Math.max(1, result.failed);
   }
+  db.sqlite.run(`insert into app_preferences (key,value,updated_at) values (?,?,?)
+    on conflict(key) do update set value=excluded.value,updated_at=excluded.updated_at`,
+    ["pi.agent_memory_import.finished_date", date, now.toISOString()]);
   recordBrainEvent(db, { origin: "memory", kind: "agent_memory_import", now,
     title: `记忆扫描 ${result.machines} 台机器，导入 ${result.imported} 条，${result.failed} 台失败`,
     detail: { date, timezone, ...result } });
