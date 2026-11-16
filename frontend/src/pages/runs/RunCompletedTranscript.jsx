@@ -1,0 +1,46 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Terminal } from 'lucide-react';
+import { runsApi } from '../../api/runs.js';
+import { TurnItem } from '../sessions/SessionTranscriptTurns.jsx';
+import { EmptyState, ErrorState } from './RunDetailPrimitives.jsx';
+
+/** Completed attempts can be read even when their native session is unavailable. */
+export default function RunCompletedTranscript({ run, attempt, children }) {
+  const [page, setPage] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', limit: 200 })
+      .then(result => { if (active) { setPage(result); setError(''); } })
+      .catch(reason => { if (active) setError(reason.message || '读取轮次摘要失败'); });
+    return () => { active = false; };
+  }, [run.id, attempt?.id, revision]);
+  const loadMore = useCallback(async () => {
+    setLoading(true);
+    try {
+      const older = await runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', beforeId: page.nextCursor, limit: 200 });
+      setPage(current => ({ ...older, data: [...older.data, ...current.data] }));
+      setError('');
+    } catch (reason) { setError(reason.message || '读取轮次摘要失败'); }
+    finally { setLoading(false); }
+  }, [attempt?.id, page?.nextCursor, run.id]);
+  if (!page) return error ? <ErrorState error={error} onRetry={() => setRevision(value => value + 1)} />
+    : <EmptyState icon={Terminal} text="正在读取轮次摘要…" />;
+  if (!page.summary_mode) return children;
+  return <section className="run-provider-drilldown client-chat-area">
+    <header><div><Terminal size={15} /><strong>Codex 对话</strong></div><span>已结束轮次摘要</span></header>
+    <div className="session-transcript">
+      {page.nextCursor ? <button type="button" disabled={loading} onClick={loadMore}>{loading ? '加载中…' : '加载更早'}</button> : null}
+      {error ? <ErrorState error={error} onRetry={loadMore} /> : null}
+      <CompletedTurnList data={page.data} provider="codex" />
+    </div>
+  </section>;
+}
+
+export function CompletedTurnList({ data, provider }) {
+  return <div className="session-transcript-content">{data.map((message, index) =>
+    <TurnItem key={message.id} turn={{ id: message.id, items: [message], completedAt: message.created_at }} turnIndex={index} provider={provider} />,
+  )}</div>;
+}

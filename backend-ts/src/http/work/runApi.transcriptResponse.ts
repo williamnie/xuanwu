@@ -1,3 +1,5 @@
+import { completedRunTurns } from "../../domain/work/runTurnSummaries.ts";
+import { turnTranscript } from "./runApi.turnTranscript.ts";
 import { type RunAttemptView, type RunDetail } from "../../db/repositories/runs.ts";
 import { type RunID, type RunTransitionAudit, type WorkID } from "../../domain/run/contracts.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
@@ -20,8 +22,10 @@ export function transcriptResponse(context: ReadApiContext, request: Request): R
     ? run.attempts.find((candidate) => candidate.id === requestedAttemptID)
     : run.attempts.at(-1);
   if (!attempt) throw runError(400, "invalid_request", "attempt_id does not belong to this Run");
-  const beforeID = optionalPositiveInteger(params.get("before_id"), "before_id");
   const limit = positiveIntegerParam(params.get("limit"), "limit", 100, 200);
+  const turns = completedRunTurns(database, run, attempt.id);
+  if (turns.length) return turnTranscript(database, run, attempt, turns, limit, params.get("before_id"));
+  const beforeID = optionalPositiveInteger(params.get("before_id"), "before_id");
   const clauses = [
     "issue_id=?",
     "type='issue.log'",
@@ -44,7 +48,7 @@ export function transcriptResponse(context: ReadApiContext, request: Request): R
   `).all(...args);
   const page = rows.slice(0, limit);
   return {
-    data: page.reverse().map((row) => transcriptMessage(row, attempt.provider_ref.turn_ref)),
+    data: page.reverse().map((row) => transcriptMessage(row, attempt.provider_ref.turn_ref ?? "")),
     nextCursor: rows.length > limit ? String(page[0]?.id ?? "") : ""
   };
 }

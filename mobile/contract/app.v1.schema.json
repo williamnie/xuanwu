@@ -468,6 +468,31 @@
               },
               "retractable": {
                 "type": "boolean"
+              },
+              "turn_summary": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "session_id",
+                  "turn_id",
+                  "node_id",
+                  "available"
+                ],
+                "properties": {
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "turn_id": {
+                    "type": "string"
+                  },
+                  "node_id": {
+                    "type": "string"
+                  },
+                  "available": {
+                    "const": false,
+                    "type": "boolean"
+                  }
+                }
               }
             }
           }
@@ -1381,6 +1406,31 @@
                 },
                 "retractable": {
                   "type": "boolean"
+                },
+                "turn_summary": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "session_id",
+                    "turn_id",
+                    "node_id",
+                    "available"
+                  ],
+                  "properties": {
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "turn_id": {
+                      "type": "string"
+                    },
+                    "node_id": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "const": false,
+                      "type": "boolean"
+                    }
+                  }
                 }
               }
             }
@@ -1400,6 +1450,13 @@
             "type": {
               "const": "run.state",
               "type": "string"
+            },
+            "entry_ids": {
+              "type": "array",
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              }
             },
             "status": {
               "minLength": 1,

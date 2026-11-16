@@ -9,6 +9,7 @@ class RunEntry {
     required this.state,
     this.detail,
     this.summary,
+    this.turnSummary,
     this.retractable = false,
   });
   factory RunEntry.fromJson(Json json) => RunEntry(
@@ -19,11 +20,15 @@ class RunEntry {
     state: json['state'] as String,
     detail: json['detail'] as String?,
     summary: json['summary'] as String?,
+    turnSummary: json['turn_summary'] == null
+        ? null
+        : Map<String, Object?>.from(json['turn_summary'] as Map),
     retractable: json['retractable'] as bool? ?? false,
   );
   final String id, at, kind, text, state;
   final String? detail, summary;
   final bool retractable;
+  final Json? turnSummary;
   Json toJson() => {
     'id': id,
     'at': at,
@@ -32,6 +37,7 @@ class RunEntry {
     'state': state,
     if (detail != null) 'detail': detail,
     if (summary != null) 'summary': summary,
+    if (turnSummary != null) 'turn_summary': turnSummary,
     if (retractable) 'retractable': true,
   };
 }
@@ -91,6 +97,14 @@ class RunTimeline {
         ..sort((a, b) => a.at.compareTo(b.at));
       next['entries'] = all.map((e) => e.toJson()).toList();
     } else if (event['type'] == 'run.state') {
+      final ids = event['entry_ids'];
+      if (ids is List) {
+        final keep = ids.toSet();
+        next['entries'] = entries
+            .where((e) => keep.contains(e.id))
+            .map((e) => e.toJson())
+            .toList();
+      }
       next['active'] = event['active'];
       next['closed'] = event['closed'];
       next['status'] = event['status'];

@@ -1,3 +1,4 @@
+import { TurnSummaryReferenceSchema } from "./runSummaryContract.ts";
 /**
  * ADR-XW-0099 第 3 节：手机 App 与 hub 之间的合同 `app.v1`。
  *
@@ -197,7 +198,7 @@ export const AppRunEntrySchema = Type.Object({
   id: text, at: isoTime, kind: literals(["agent", "user", "system", "command", "file"] as const),
   text: Type.String(), detail: Type.Optional(Type.String()), summary: Type.Optional(Type.String()),
   state: literals(["running", "completed", "failed", "queued", "cancelled"] as const),
-  retractable: Type.Optional(Type.Boolean())
+  retractable: Type.Optional(Type.Boolean()), turn_summary: Type.Optional(TurnSummaryReferenceSchema)
 }, { additionalProperties: false });
 export const AppRunTimelineSchema = Type.Object({
   contract: Type.Literal("app.run_timeline.v1"), run_id: text, title: text, provider: text,
@@ -205,7 +206,7 @@ export const AppRunTimelineSchema = Type.Object({
 }, { $id: "app.run_timeline.v1", additionalProperties: false });
 export const AppRunEventSchema = Type.Union([
   Type.Object({type:Type.Literal("run.upsert"),entry:AppRunEntrySchema},{additionalProperties:false}),
-  Type.Object({type:Type.Literal("run.state"),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
+  Type.Object({type:Type.Literal("run.state"),entry_ids:Type.Optional(Type.Array(text)),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
 ],{$id:"app.run_event.v1"});
 export const AppSessionMessageSchema = Type.Object({
   message_id: text, client_message_id: text,

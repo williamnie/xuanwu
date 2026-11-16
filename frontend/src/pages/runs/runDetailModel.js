@@ -99,9 +99,12 @@ export function mergeRunTranscriptPage(page = {}, transcript = {}) {
   const turns = (Array.isArray(page?.data) ? page.data : []).map((turn) => {
     const supplemental = byTurn.get(text(turn?.id)) || [];
     byTurn.delete(text(turn?.id));
+    const summary = supplemental.find(item => item.turn_summary);
+    if (summary) return { ...turn, items: [summary], turn_summary: summary.turn_summary, status: summary.status || turn.status };
     return supplemental.length > 0 ? { ...turn, items: mergeTranscriptItems(turn?.items, supplemental) } : turn;
   });
-  for (const [turnID, supplemental] of [...byTurn].reverse()) turns.unshift({ id: turnID, items: supplemental });
+  const missing = [...byTurn].sort((a, b) => text(a[1][0]?.created_at).localeCompare(text(b[1][0]?.created_at)));
+  for (const [turnID, supplemental] of missing) turns.unshift({ id: turnID, items: supplemental, ...(supplemental[0]?.turn_summary ? { turn_summary: supplemental[0].turn_summary, status: supplemental[0].status } : {}) });
   return { ...page, data: turns };
 }
 

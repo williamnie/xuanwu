@@ -178,3 +178,20 @@ test('unknown cost stays unknown while reported zero and partial usage remain di
   assert.equal(partial.money, 'USD 0.000000');
   assert.equal(partial.completenessLabel, '用量统计不完整');
 });
+
+test('completed summary replaces native process items while the live turn stays unchanged', () => {
+  const live = { id: 'live', items: [{ id: 'working', type: 'agentMessage', text: 'working' }] };
+  const summary = { id: 'summary', provider_turn_id: 'done', type: 'agentMessage', text: '本轮摘要',
+    turn_summary: { session_id: 'session', turn_id: 'done', node_id: 'node', available: false } };
+  const page = { data: [{ id: 'done', items: [{ id: 'old', type: 'agentMessage', text: 'old process' }] }, live] };
+  const merged = mergeRunTranscriptPage(page, { data: [summary] });
+  assert.deepEqual(merged.data[0].items, [summary]);
+  assert.deepEqual(merged.data[0].turn_summary, summary.turn_summary);
+  assert.deepEqual(merged.data[1], live);
+});
+
+test('summary-only pages keep newest-first ordering expected by the session viewer', () => {
+  const data = ['one', 'two'].map((id, index) => ({ id, provider_turn_id: id, type: 'agentMessage', text: id,
+    created_at: `2026-11-16T00:00:0${index}Z`, turn_summary: { turn_id: id, available: false } }));
+  assert.deepEqual(mergeRunTranscriptPage({ data: [] }, { data }).data.map(turn => turn.id), ['two', 'one']);
+});

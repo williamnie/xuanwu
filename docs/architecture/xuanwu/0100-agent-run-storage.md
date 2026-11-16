@@ -172,3 +172,10 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 - 进行中数据保存在按数据库、Run 和轮次隔离的内存状态中。终态、错误、审批和中断以 `run.provider_fact.v1` 保存规范化字段与有界摘要，不保存 provider raw body。终态轮次摘要持久化成功后释放对应内存，重放已结束轮次不会覆盖原统计。
 - Run 进度、活跃卡住观察、执行结果、Supervisor 近期进度和项目错误快照使用上述数据。进度摘要的 `source_event_id=0` 表示来自轮次投影，`source_ref` 保留 provider 引用，事实事件继续使用实际事件 ID。
 - 本步骤继续双写既有 `issue.log`，以支持旧读取方。进程丢失后的进行中内存统计不可恢复时，只能读取已经持久化的轮次和事实。
+
+### Issue #1082：Core Codex 轮次摘要展示
+
+- 网页 Run 对话记录、手机 Run 时间线和 Work 时间线按 `core_run`、Codex、Run、Attempt 筛选已结束的 `agent_turns`，显示本轮输入、最后回复、命令/退出码/耗时和文件增删行数。没有适用摘要的旧 Run、Claude 和进行中轮次保留原读取路径。空摘要也不重新展示旧过程日志。
+- 经用户确认，“进行中走内存总线不变”指保持当前实时实现：网页沿用现有会话/实时事件，手机仍由总线通知后增量读取 `issue.log`。本 Issue 不迁移实时链路。
+- 已结束轮次以会话、轮次和 Attempt 身份替换旧过程条目；网页已结束尝试的摘要视图只读 Run 接口，不依赖原生会话在线。摘要接口分页保留旧字段，摘要分页的 `before_id` 可接受带 `summary:` 前缀的游标，旧 Run 保留数字游标。
+- 新增可选 `turn_summary: {session_id, turn_id, node_id, available: false}`；完整过程入口隐藏，本次不实现原生会话按需读取。手机 SSE `run.state` 可选携带 `entry_ids`，供新客户端移除已被摘要替代的过程条目；旧客户端忽略该字段，重新打开时间线即可取得去重快照。

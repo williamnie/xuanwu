@@ -18,6 +18,7 @@ export type WorkTimelineSourceAuthority =
   | "work_events"
   | "issue_events"
   | "issue_runs"
+  | "agent_turns"
   | "pi_action_events"
   | "pi_approval_requests";
 
@@ -57,6 +58,7 @@ export type WorkTimelineResult = {
   next_cursor: string;
   schema_version: typeof WORK_TIMELINE_SCHEMA_VERSION;
   source_of_truth: {
+    agent_turns?: "agent_turns";
     approval: "pi_approval_requests";
     evidence: "issue_events+pi_action_events";
     handoff: "derived-from-authoritative-events";
@@ -178,3 +180,6 @@ export function jsonObject(value: unknown): Record<string, unknown> {
 export function cleanText(value: unknown): string {
   return redactAuditText(typeof value === "string" ? value.trim() : "");
 }
+
+/** Native process entry is reserved; this release only serves summaries. */
+export type TurnSummaryReference = { session_id: string; turn_id: string; node_id: string; available: false };

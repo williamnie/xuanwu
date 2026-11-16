@@ -1,3 +1,4 @@
+import { timelineTurns } from "./timelineTurns.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
 import { queryEventSummaries } from "../../events/eventSummaryQuery.ts";
@@ -36,9 +37,12 @@ export function queryWorkTimeline(
   const limit = timelineLimit(input.limit);
   const cursor = input.cursor ? decodeWorkTimelineCursor(input.cursor) : undefined;
   const issueProjection = queryEventSummaries(db, { issueID });
+  const runs = listIssueRuns(db, issueID);
+  const summaries = timelineTurns(db, workID, issueID, runs);
   const candidates = dedupeNodes([
-    ...issueProjection.items.flatMap((event) => issueEventNodes(workID, issueID, event)),
-    ...listIssueRuns(db, issueID).flatMap((run) => runNodes(workID, issueID, run)),
+    ...summaries.nodes,
+    ...issueProjection.items.filter(event => !summaries.hidden.has(event.source_event_id)).flatMap((event) => issueEventNodes(workID, issueID, event)),
+    ...runs.flatMap((run) => runNodes(workID, issueID, run)),
     ...piActionEventNodes(db, workID, issueID),
     ...approvalNodes(db, workID, issueID)
   ]).sort(compareTimelineNodes);
@@ -54,6 +58,7 @@ export function queryWorkTimeline(
     next_cursor: hasMore && items.length > 0 ? encodeWorkTimelineCursor(items.at(-1)!) : "",
     schema_version: WORK_TIMELINE_SCHEMA_VERSION,
     source_of_truth: {
+      ...(summaries.nodes.length ? { agent_turns: "agent_turns" as const } : {}),
       approval: "pi_approval_requests",
       evidence: "issue_events+pi_action_events",
       handoff: "derived-from-authoritative-events",

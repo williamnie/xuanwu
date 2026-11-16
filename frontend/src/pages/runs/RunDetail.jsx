@@ -1,3 +1,4 @@
+import RunCompletedTranscript from "./RunCompletedTranscript.jsx";
 import { displayAgentText } from '../../utils/agentOutcome.js';
 import RunSummary from './RunSummary.jsx';
 import { RunLogs } from './RunEventPanels.jsx';
@@ -90,7 +91,15 @@ function RunDetailContent({ navigateTo, run }) {
   );
 }
 
-function ProviderSessionDrillDown({ attempt, navigateTo, run, sessionRef }) {
+function ProviderSessionDrillDown(props) {
+  const { run, attempt } = props;
+  const legacy = <ProviderSessionConversation {...props} />;
+  return (attempt?.provider_ref?.provider || run.provider) === 'codex' &&
+    ['succeeded', 'failed', 'interrupted', 'cancelled'].includes(attempt?.status)
+    ? <RunCompletedTranscript key={attempt.id} run={run} attempt={attempt}>{legacy}</RunCompletedTranscript> : legacy;
+}
+
+function ProviderSessionConversation({ attempt, navigateTo, run, sessionRef }) {
   const loadTranscriptPage = useCallback(async (sessionId, input) => {
     const [page, transcript] = await Promise.all([
       runsApi.getSessionTurns(sessionId, input),

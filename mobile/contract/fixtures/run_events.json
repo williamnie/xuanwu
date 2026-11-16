@@ -11,10 +11,29 @@
     }
   },
   {
+    "type": "run.upsert",
+    "entry": {
+      "id": "summary",
+      "at": "2026-11-06T00:01:00.000Z",
+      "kind": "agent",
+      "state": "completed",
+      "text": "本轮摘要\n\n你说的：修复\n\n最后回复：完成\n\n跑了哪些命令：bun test · 退出码 0\n\n改了哪些文件：a.ts · +2 −1",
+      "turn_summary": {
+        "session_id": "s",
+        "turn_id": "t",
+        "node_id": "n",
+        "available": false
+      }
+    }
+  },
+  {
     "type": "run.state",
     "status": "interrupted",
     "active": false,
     "approvals": [],
-    "closed": false
+    "closed": false,
+    "entry_ids": [
+      "e"
+    ]
   }
 ]

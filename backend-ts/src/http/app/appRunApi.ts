@@ -1,16 +1,16 @@
 import { createAppPlan } from "../../app/appPlans.ts";
-import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
+import { readRunEntries, newRunLogCursor, type RunLogCursor } from "./appRunEntries.ts";
+export { newRunLogCursor, type RunLogCursor } from "./appRunEntries.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import type { AppFeedUpdates } from "../../app/appFeedUpdates.ts";
 import { appRunApprovals, requireAppRun, runIsActive } from "../../app/appRunAccess.ts";
-import { projectRunLog, mergeRunEntries } from "../../app/runTimeline.ts";
+import { mergeRunEntries } from "../../app/runTimeline.ts";
 import { noteRunMessages, undoRunNote, type RunMessageRow } from "../../app/appRunNotes.ts";
-import type { AppRunEntry, AppRunTimeline } from "../../app/appContract.ts";
+import type { AppRunTimeline } from "../../app/appContract.ts";
 import type { AppContext } from "./appApi.ts";
 import type { Router } from "../router.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
-import { transcriptResponse } from "../work/runApi.transcriptResponse.ts";
 import { resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
 import { createBoundedEventStream } from "../boundedEventStream.ts";
 import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
@@ -22,11 +22,6 @@ import {
   recoverAppRunMessages,
 } from "./appRunService.ts";
 
-const RUN_LOG_ROW_LIMIT = 2000;
-/** 一条 Run SSE 连接已经读过的日志行。日志行写入后不再变化，只需要读新行。 */
-export type RunLogCursor = { afterId: number; rows: Array<{ id: number; entries: AppRunEntry[] }> };
-export const newRunLogCursor = (): RunLogCursor => ({ afterId: 0, rows: [] });
-
 export function readAppRun(
   context: AppContext,
   id: string,
@@ -37,29 +32,7 @@ export function readAppRun(
   // 信息流投影会登记手机可访问的 Run。复用投影后仍需逐次检查当前 Run 的访问期限。
   readFeed();
   const run = requireAppRun(db, id);
-  // 日志正文可能在磁盘附件里（读盘 + 解压 + 校验），每次只读游标之后的新行。
-  const fresh = db.sqlite
-    .query<{ id: number; payload: string; created_at: string }, [number, string, number, number]>(
-      `select id,payload,created_at from issue_events where issue_id=? and type='issue.log'
-   and json_valid(payload) and json_extract(payload,'$.runtime_evidence_correlation.run_id')=? and id>? order by id desc limit ?`,
-    )
-    .all(Number(run.work_id.split(":").at(-1)), id, cursor.afterId, RUN_LOG_ROW_LIMIT)
-    .reverse();
-  for (const row of fresh) {
-    cursor.rows.push({
-      id: row.id,
-      entries: projectRunLog(row.id, row.created_at, JSON.parse(hydrateStoredIssueLogPayload(db, row.payload))),
-    });
-    cursor.afterId = row.id;
-  }
-  if (cursor.rows.length > RUN_LOG_ROW_LIMIT) cursor.rows.splice(0, cursor.rows.length - RUN_LOG_ROW_LIMIT);
-  const entries = cursor.rows.flatMap((row) => row.entries);
-  const transcript = transcriptResponse(
-    context,
-    new Request(`http://internal/api/runs/${encodeURIComponent(id)}/transcript?limit=200`),
-  );
-  for (const item of transcript.data as Array<{ id: string; created_at: string; text: string }>)
-    entries.push({ id: item.id, at: item.created_at, kind: "agent", text: item.text, state: "completed" });
+  const entries = readRunEntries(db, run, cursor);
   for (const row of db.sqlite
     .query<RunMessageRow, [string]>("select * from app_run_messages where run_id=? order by created_at,id")
     .all(id)) {
@@ -251,6 +224,7 @@ function runEvents(context: AppContext, r: Request, id: string, updates: AppFeed
       }
       const state = {
         type: "run.state",
+        entry_ids: timeline.entries.map(entry => entry.id),
         status: timeline.status,
         active: timeline.active,
         closed: timeline.closed,

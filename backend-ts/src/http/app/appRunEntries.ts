@@ -1,0 +1,36 @@
+import { transcriptResponse } from "../work/runApi.transcriptResponse.ts";
+import type { RunnerDatabase } from "../../db/database.ts";
+import type { RunDetail } from "../../db/repositories/runs.ts";
+import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
+import { completedRunTurns, summarizedLog, summaryIdentities, turnSummaryMessage, unsummarizedLogSQL } from "../../domain/work/runTurnSummaries.ts";
+import { projectRunLog } from "../../app/runTimeline.ts";
+import type { AppRunEntry } from "../../app/appContract.ts";
+
+const RUN_LOG_ROW_LIMIT = 2000;
+export type RunLogCursor = { afterId: number; rows: Array<{ id: number; identity: string; entries: AppRunEntry[] }> };
+export const newRunLogCursor = (): RunLogCursor => ({ afterId: 0, rows: [] });
+
+export function readRunEntries(db: RunnerDatabase, run: RunDetail, cursor: RunLogCursor): AppRunEntry[] {
+  const turns = completedRunTurns(db, run);
+  const fresh = db.sqlite.query<{ id: number; payload: string; created_at: string }, (string | number)[]>(
+    `select id,payload,created_at from issue_events where issue_id=? and type='issue.log'
+    and json_valid(payload) and json_extract(payload,'$.runtime_evidence_correlation.run_id')=? and id>?
+    and ${unsummarizedLogSQL} order by id desc limit ?`
+  ).all(Number(run.work_id.split(":").at(-1)), run.id, cursor.afterId, summaryIdentities(turns), RUN_LOG_ROW_LIMIT).reverse();
+  for (const row of fresh) {
+    const payload = JSON.parse(hydrateStoredIssueLogPayload(db, row.payload));
+    cursor.rows.push({ id: row.id, identity: JSON.stringify({ runtime_evidence_correlation: payload.runtime_evidence_correlation }),
+      entries: projectRunLog(row.id, row.created_at, payload) });
+    cursor.afterId = row.id;
+  }
+  cursor.rows = cursor.rows.filter(row => !summarizedLog(row.identity, turns));
+  if (cursor.rows.length > RUN_LOG_ROW_LIMIT) cursor.rows.splice(0, cursor.rows.length - RUN_LOG_ROW_LIMIT);
+  const transcript = transcriptResponse({ database: db }, new Request(`http://internal/api/runs/${encodeURIComponent(run.id)}/transcript?limit=200`));
+  const messages = (transcript.data as Array<{ id: string; created_at: string; text: string; turn_summary?: unknown }>).filter(item => !item.turn_summary)
+    .map(item => ({ id: item.id, at: item.created_at, kind: "agent" as const, text: item.text, state: "completed" as const }));
+  return [...cursor.rows.flatMap(row => row.entries), ...messages, ...turns.map(turn => {
+    const message = turnSummaryMessage(turn);
+    return { id: message.id, at: message.created_at, kind: "agent" as const, text: message.text,
+      state: turn.status === "failed" ? "failed" as const : "completed" as const, turn_summary: message.turn_summary };
+  })];
+}
