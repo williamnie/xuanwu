@@ -74,7 +74,7 @@ export async function recoveredRolloutCommands(run: IssueRun): Promise<CommandOb
   }
 }
 
-function commandObservation(
+export function commandObservation(
   item: Record<string, unknown>,
   observedAt: string,
   source: CommandObservation["source"]

@@ -21,6 +21,7 @@ import { commandsFromIssueLogs, recoveredRolloutCommands, uniqueCommands } from 
 import { hasCompleteTerminalObservationContract, humanReviewResolution } from "./completionCardReview.ts";
 import { gitRunSummary, completionWarnings } from "./completionCardGit.ts";
 import { completionSession, latestFinalMessage, providerOutcome } from "./completionCardSession.ts";
+import { completionCardTurns, commandsFromTurns, filesFromTurns } from "./completionCardTurns.ts";
 
 export async function buildIssueCompletionCard(
   db: RunnerDatabase,
@@ -35,10 +36,11 @@ export async function buildIssueCompletionCard(
   const run = runs.at(-1);
   if (!run || run.ended_at === "") throw new Error("completion card requires an ended canonical Run");
   const work = projectIssueAsWork(db, issue);
+  const turns = completionCardTurns(db, run);
   const events = listIssueEvents(db, issueID, {
     limit: 500,
     types: [
-      "issue.log",
+      ...(turns ? [] : ["issue.log"]),
       "issue.runner_outcome",
       "issue.pi_acceptance_requested.v1",
       "issue.completion_card.v1",
@@ -48,8 +50,8 @@ export async function buildIssueCompletionCard(
       COMPLETION_GIT_OBSERVATION_EVENT_TYPE
     ]
   });
-  const logCommands = commandsFromIssueLogs(events, run);
-  const rolloutCommands = hasCompleteTerminalObservationContract(events, run)
+  const logCommands = turns ? commandsFromTurns(turns) : commandsFromIssueLogs(events, run);
+  const rolloutCommands = turns || hasCompleteTerminalObservationContract(events, run)
     ? []
     : await recoveredRolloutCommands(run);
   const allCommands = uniqueCommands([...logCommands, ...rolloutCommands]);
@@ -75,7 +77,8 @@ export async function buildIssueCompletionCard(
       total: allCommands.length
     },
     contract: COMPLETION_CARD_CONTRACT,
-    final_message: latestFinalMessage(events, run),
+    final_message: latestFinalMessage(events, run, turns),
+    ...(turns ? { turn_files_changed: filesFromTurns(turns) } : {}),
     git,
     human_review: humanReviewResolution(events, runs),
     issue: {

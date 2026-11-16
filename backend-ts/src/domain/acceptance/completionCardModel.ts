@@ -24,7 +24,7 @@ export type CompletionCardCommand = {
   observed_at: string;
   output_excerpt: string;
   sequence: number;
-  source: "issue_log" | "rollout_recovery";
+  source: "issue_log" | "rollout_recovery" | "agent_turn";
   status: "completed" | "failed";
 };
 
@@ -117,6 +117,8 @@ export type CompletionCardHumanReview = {
 };
 
 export type CompletionCard = {
+  /** Codex-reported file operations within this Run; Git delivery facts remain in git. */
+  turn_files_changed?: Array<{ path: string; additions: number; deletions: number }>;
   prior_evidence?: PriorExecutionEvidence;
   acceptance: {
     criteria: Array<{ description: string; id: string; required: boolean }>;

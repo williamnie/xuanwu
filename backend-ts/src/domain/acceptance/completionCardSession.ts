@@ -1,4 +1,5 @@
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
+import type { AgentTurn } from "../../db/repositories/agentTurns.ts";
 import { type IssueRun } from "../../db/repositories/issues.ts";
 import { codexDynamicExecObservation } from "../../providers/codex/dynamicExec.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -125,7 +126,11 @@ function sessionItemText(item: Record<string, unknown>): string {
   }).filter(Boolean).join("\n");
 }
 
-export function latestFinalMessage(events: ReturnType<typeof listIssueEvents>, run: IssueRun): string {
+export function latestFinalMessage(events: ReturnType<typeof listIssueEvents>, run: IssueRun, turns: AgentTurn[] | null = null): string {
+  if (turns) {
+    const latest = [...turns].reverse().find(turn => cleanString(turn.final_message) !== "");
+    return boundedUtf8(cleanString(latest?.final_message), MAX_FINAL_MESSAGE_BYTES);
+  }
   const messages = events.flatMap((event) => {
     if (event.type !== "issue.log") return [];
     const payload = objectValue(parseJson(event.payload));

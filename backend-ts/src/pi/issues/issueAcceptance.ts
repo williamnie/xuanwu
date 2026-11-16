@@ -1,4 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
+import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { recordAcceptanceLedger } from "../brain/brainLedgerHooks.ts";
 import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -158,7 +159,7 @@ const USER_QUESTION_RULES = [
   "When needs_user, follow_up_prompt is your recommendation shown to the human after 'PI 建议': one plain sentence saying what you would do next and why, in the same everyday register."
 ].join(" ");
 
-function acceptancePrompt(card: CompletionCard, language: string): string {
+export function acceptancePrompt(card: CompletionCard, language: string): string {
   return [
     "You are the Xuanwu PI accepting one completed Work on the user's behalf.",
     "This is a semantic acceptance decision, not a shell-command classifier and not a project manager meeting.",
@@ -177,6 +178,7 @@ function acceptancePrompt(card: CompletionCard, language: string): string {
     "Before choosing accept, explain how the current delivered behavior or answer satisfies issue.goal and its acceptance criteria, incorporating applicable human_review decisions. Completing your previous follow_up_prompt is not sufficient. If an earlier PI instruction mistakenly removed the requested implementation, acknowledge the mistake and choose a bounded continuation to restore the authorized result, or needs_user when substantive authorization is genuinely unresolved; never redefine implementation success as rollback success.",
     "Judge progress for this Run separately from completion. Set progress.made_progress=true only when this Run produced a concrete new implementation, decision, verified fact, or validation result that materially reduced the remaining work. Repeated planning, repeated inspection, an empty assistant turn, or read-only commands that do not establish a new relevant fact are not progress. Cite only current Run/card facts in progress.evidence_refs.",
     "Commands are observations, not pre-classified proof. Read their command, exit_code, order, output excerpt, changed files, commits, final message, and warnings together.",
+    "Optional turn_files_changed contains Codex-reported file operations during this Run, including operations later reverted. Use git for Git delivery facts and the existing acceptance checks.",
     "prior_evidence contains original observations from earlier Runs of this same Work, never current-Run tests or long-term memory. Reuse only status=reusable, cite source_event_ref and source_run_id, and independently judge whether the recorded repository_and_host scope covers the command's inputs and environment. It does not prove remote services, external files, ignored dependencies, or a provider's private shell/toolchain stayed unchanged. If any relevant condition is outside that scope or cannot be confirmed, require fresh verification. Never infer current progress from historical tests. For report-only corrections do not repeat covered, unchanged verification; for revalidation_required follow reasons and revalidation_commands. Historical success never overrides a later failure.",
     "The session field is a live bounded read of the Provider Session. If latest_turn_matches_run is false, treat latest_turn_items and session.current_git as later facts that supersede a stale canonical Run card when they clearly belong to this Issue.",
     "When human_review is present, human_review.request is the exact request snapshot and its explicit response is authoritative for that stated product, scope, risk, cost, or external-verification choice. Judge the current workspace together with origin_completion and intervening_runs. If action=accept and request.kind=acceptance, do not choose needs_user for the same criterion or any paraphrase of it; choose accept unless the facts require a concrete technical continuation or failure. An intentionally interrupted mistaken retry is not by itself an implementation failure and must not cause another retry or Provider Session.",
@@ -195,7 +197,7 @@ function acceptancePrompt(card: CompletionCard, language: string): string {
     "Never create another Issue, never ask for a generic verifier, and never retry the same unchanged diagnosis.",
     "evidence_refs must reference concrete card facts such as command:<id>, git:<revision>, run:<id>, session:<turn-id>, or final_message.",
     "Completion card JSON:",
-    JSON.stringify(card, null, 2)
+    formatUntrustedContent(card, "tool_output")
   ].join("\n");
 }
 
