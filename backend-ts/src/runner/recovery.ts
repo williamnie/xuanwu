@@ -1,3 +1,4 @@
+import { interruptCodexAgentTurns } from "./codexAgentTurns.ts";
 import { isManualWork } from "../domain/work/manualWork.ts";
 import { cancelUnstartedIssueRun } from "../db/repositories/issueRuns.ts";
 import { updateIssue } from "../db/repositories/issueUpdate.ts";
@@ -44,6 +45,7 @@ async function reconcileIssueOnStartup(
     recordRecoverySignal(db, issue, null, "missing_run");
     return "signaled";
   }
+  if (!hasActiveRemoteRun(db, run.id)) interruptCodexAgentTurns(db, run.id, now);
   if (run.ended_at !== "") {
     requestIssuePiAcceptance(db, issue.id, {
       reason: "Runner restarted after Provider Run reached terminal state",

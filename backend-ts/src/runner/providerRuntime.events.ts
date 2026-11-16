@@ -1,3 +1,5 @@
+import { createCodexAgentTurns } from "./codexAgentTurns.ts";
+import { upsertAgentTurn, type AgentTurn } from "../db/repositories/agentTurns.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { EventBus } from "../events/bus.ts";
 import { type ProviderEvent } from "../providers/types.ts";
@@ -61,8 +63,12 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     `).get(input.issueId);
     return current?.status === "in_progress" && current.id === activeRunID && current.sequence === activeAttempt;
   };
-  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker"; serialized: string }>(async (task) => {
+  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn"; serialized: string }>(async (task) => {
     if (!currentAttempt()) return;
+    if (task.kind === "turn") {
+      if (input.database) upsertAgentTurn(input.database, JSON.parse(task.serialized) as AgentTurn);
+      return;
+    }
     const event = JSON.parse(task.serialized) as ProviderEvent;
     if ((event.type === "provider.message" || event.type === "text") && !event.command && event.text && input.database) {
       recordExecutorMemoryCitations(input.database, input.issueId, activeRunID, event.text);
@@ -87,6 +93,10 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
   const persistence = createIssueLogPersistence((event) => {
     enqueue("log", event);
   }, { mode });
+  const accumulateTurn = createCodexAgentTurns(input, activeRunID, activeAttempt, row => {
+    const serialized = JSON.stringify(row);
+    queue.push({ kind: "turn", serialized }, Buffer.byteLength(serialized));
+  });
   let failure = false;
   let sessionObserved = false;
   return {
@@ -110,6 +120,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       processRuntimeEvent(input, event, activeRunID, persistSession);
       if (event.session) sessionObserved = true;
       if (parseProviderOutcomeMarker(event.text)) enqueue("marker", event);
+      accumulateTurn(event);
       persistence.push(event);
       const terminalOutcome = providerTerminalOutcome(event);
       if (terminalOutcome && input.database) {
