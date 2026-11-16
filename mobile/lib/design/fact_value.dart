@@ -51,16 +51,19 @@ class _FactValueState extends State<FactValue> {
       final overflow = _scroll.position.maxScrollExtent > 0;
       if (overflow != _overflow) setState(() => _overflow = overflow);
     });
+    // A one-line value (e.g. `Issue #1105`) keeps the `label · value` row.
+    final inline = label != null && !widget.value.contains('\n');
     final body = XwMarkdown(
-      data: widget.value,
+      data: inline ? '${_escape(label)} · ${widget.value}' : widget.value,
       fontSize: size,
+      color: style.color,
       compactHeadings: true,
       collapsible: false,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (label != null) Text(label, style: style),
+        if (label != null && !inline) Text(label, style: style),
         if (_expanded)
           body
         else
@@ -87,3 +90,8 @@ class _FactValueState extends State<FactValue> {
     );
   }
 }
+
+String _escape(String text) => text.replaceAllMapped(
+  RegExp(r'[\\`*_{}\[\]()#+\-.!|<>~]'),
+  (m) => '\\${m[0]}',
+);

@@ -18,6 +18,7 @@ class XwMarkdown extends StatefulWidget {
     this.openLink,
     this.collapsible = true,
     this.compactHeadings = false,
+    this.color,
   });
   final String data;
   final double fontSize;
@@ -26,6 +27,9 @@ class XwMarkdown extends StatefulWidget {
   /// Parent disclosures (briefs) own their full-text toggle.
   final bool collapsible;
   final bool compactHeadings;
+
+  /// Text colour for secondary surfaces (fact rows); defaults to `tx`.
+  final Color? color;
   static const collapseAfter = 4000;
   static const previewLength = 1200;
 
@@ -62,13 +66,14 @@ class _XwMarkdownState extends State<XwMarkdown> {
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
+    final tx = widget.color ?? p.tx;
     final long =
         widget.collapsible && widget.data.length > XwMarkdown.collapseAfter;
     final source = long && !_expanded
         ? '${widget.data.substring(0, XwMarkdown.previewLength)}\n\n…'
         : widget.data;
-    final body = xwText(widget.fontSize, color: p.tx, height: 1.55);
-    final sub = xwText(XwText.sub, color: p.tx);
+    final body = xwText(widget.fontSize, color: tx, height: 1.55);
+    final sub = xwText(XwText.sub, color: tx);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -82,37 +87,37 @@ class _XwMarkdownState extends State<XwMarkdown> {
             h1: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.title,
               weight: FontWeight.w800,
-              color: p.tx,
+              color: tx,
             ),
             h2: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.hQueue,
               weight: FontWeight.w800,
-              color: p.tx,
+              color: tx,
             ),
             h3: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.h,
               weight: FontWeight.w700,
-              color: p.tx,
+              color: tx,
             ),
             h4: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.body,
               weight: FontWeight.w700,
-              color: p.tx,
+              color: tx,
             ),
             h5: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.sub,
               weight: FontWeight.w700,
-              color: p.tx,
+              color: tx,
             ),
             h6: xwText(
               widget.compactHeadings ? widget.fontSize : XwText.cap,
               weight: FontWeight.w700,
-              color: p.tx,
+              color: tx,
             ),
             strong: xwText(
               widget.fontSize,
               weight: FontWeight.w700,
-              color: p.tx,
+              color: tx,
               height: 1.55,
             ),
             em: body.copyWith(fontStyle: FontStyle.italic),
@@ -120,7 +125,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
             code: xwText(
               XwText.sub,
               mono: true,
-              color: p.tx,
+              color: tx,
             ).copyWith(backgroundColor: p.s2),
             blockSpacing: XwSpace.gap,
             listIndent: XwSpace.cardPad,
@@ -131,7 +136,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
               color: p.s2,
               borderRadius: BorderRadius.circular(XwRadius.inner),
             ),
-            tableHead: xwText(XwText.sub, weight: FontWeight.w700, color: p.tx),
+            tableHead: xwText(XwText.sub, weight: FontWeight.w700, color: tx),
             tableBody: sub,
             tableBorder: TableBorder.all(color: p.s3),
             tableCellsPadding: const EdgeInsets.all(XwSpace.gap / 2),

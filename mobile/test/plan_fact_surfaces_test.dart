@@ -98,4 +98,36 @@ void main() {
     expect(find.byType(XwMarkdown), findsOneWidget);
     expect(find.text('展开全文'), findsNothing);
   });
+
+  testWidgets('one-line Markdown fact keeps label inline and caller colour', (
+    tester,
+  ) async {
+    const grey = Color(0xFF777777);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildXwTheme(Brightness.light),
+        home: const Scaffold(
+          body: FactValue(
+            label: '范围',
+            value: 'Issue #1105 和 **手机**',
+            style: TextStyle(fontSize: 13, color: grey),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('范围'), findsNothing);
+    final rich = find.byWidgetPredicate(
+      (w) => w is RichText && w.text.toPlainText() == '范围 · Issue #1105 和 手机',
+    );
+    expect(rich, findsOneWidget);
+    final colors = <Color?>{};
+    tester.widget<RichText>(rich).text.visitChildren((span) {
+      if (span is TextSpan && (span.text ?? '').isNotEmpty) {
+        colors.add(span.style?.color);
+      }
+      return true;
+    });
+    expect(colors, {grey});
+  });
 }
