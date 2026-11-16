@@ -5,7 +5,8 @@ import type { Project } from "../db/repositories/projects.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { issuePromptImages } from "./issuePromptImages.ts";
 import { resolveExecutorSelection, type AgentRecommendation } from "../pi/runtime/agentOrchestration.ts";
-import { isExecutorProviderId, isProviderInterruptedError, type ProviderRunResult } from "../providers/types.ts";
+import { asProviderId, isExecutorProviderId, isProviderInterruptedError, type ExecutorProviderId } from "../providers/types.ts";
+import { logIssueRunError } from "../observability/issueRunDiagnostics.ts";
 import { reconcileProviderOutcome } from "./providerOutcome.ts";
 import { prepareReservedIssueRun } from "../domain/run/runPreparation.ts";
 import { refreshSafeWorkspaceWaits } from "../domain/review/workspaceWait.ts";
@@ -29,13 +30,7 @@ export async function runProjectLoopOnce(loopInput: ProjectLoopInput): Promise<P
     issueProviderAvailable(input.database, project, candidate, input.providers, input.now)
   ), input.now);
   if (!claim) return { claimed: false };
-  const prepared = await prepareReservedIssueRun(input.database, claim.reservation);
-  if (prepared.status !== "ready") return { claimed: false };
-  const issue = claim.issue;
-  recordProjectLoopDecision(input.database, { ...decision, issue });
-  publishIssueStatus(input, issue);
-  const run = await runClaimedIssue(input, project, issue, claim.reservation.run_id);
-  return { claimed: true, issue, run };
+  return runReservedIssue(input, project, claim, decision);
 }
 
 export function projectLoopDecision(loopInput: ProjectLoopInput, forceOnce: boolean): ProjectLoopDecision {
@@ -69,19 +64,28 @@ export function projectLoopDecision(loopInput: ProjectLoopInput, forceOnce: bool
   return decision(true, "work_relations(kind=depends_on)+issues.status+readiness-evidence-projection", runnable, provider, "ready", `issue:${runnable.id}`);
 }
 
-export async function runClaimedIssue(
+async function runReservedIssue(
   input: ProjectLoopInput,
   project: Project,
-  issue: Issue,
-  issueRunID: string
-): Promise<ProviderRunResult> {
-  const claimedRunID = issueRunID;
-  const selection = resolveExecutorSelection(input.database, project, issue);
-  const provider = selectedProvider(project, selection, input.providers);
-  const prompt = buildIssuePrompt(project, issue, input.database);
+  { issue, reservation }: NonNullable<ReturnType<typeof reserveNextIssue>>,
+  decision: ProjectLoopDecision
+): Promise<ProjectLoopResult> {
+  const claimedRunID = reservation.run_id;
+  let stage = "prepare_reserved_run";
+  let providerID: ExecutorProviderId = asProviderId(decision.provider);
   try {
+    const prepared = await prepareReservedIssueRun(input.database, reservation);
+    if (prepared.status !== "ready") return { claimed: false };
+    stage = "record_dispatch_decision";
+    recordProjectLoopDecision(input.database, { ...decision, issue });
+    publishIssueStatus(input, issue);
+    stage = "prepare_provider_input";
+    const selection = resolveExecutorSelection(input.database, project, issue);
+    const provider = selectedProvider(project, selection, input.providers);
+    providerID = provider.id;
+    const prompt = buildIssuePrompt(project, issue, input.database);
     const serviceTier = resolveServiceTier(issue, selection, project);
-    const result = await runIssueWithProvider(provider, {
+    const providerInput = {
       agentProfileId: selection.profile_id,
       agentRole: selection.agent_role,
       bus: input.bus,
@@ -104,7 +108,9 @@ export async function runClaimedIssue(
       serviceTier: serviceTier.value,
       serviceTierSource: serviceTier.source,
       selectionReason: selection.selection_reason
-    });
+    };
+    stage = "dispatch_provider";
+    const result = await runIssueWithProvider(provider, providerInput);
     await reconcileProviderOutcome({
       bus: input.bus,
       database: input.database,
@@ -114,8 +120,10 @@ export async function runClaimedIssue(
       providerID: provider.id,
       providerRunID: result.runId
     });
-    return result;
+    return { claimed: true, issue, run: result };
   } catch (error) {
+    const unstartedOnly = stage !== "dispatch_provider";
+    if (unstartedOnly) logIssueRunError(issue.id, claimedRunID, stage, error);
     if (!isProviderInterruptedError(error) && !issueExecutionNoLongerCurrent(input.database, issue.id, claimedRunID)) {
       await reconcileProviderOutcome({
         bus: input.bus,
@@ -123,14 +131,15 @@ export async function runClaimedIssue(
         issueID: issue.id,
         issueRunID: claimedRunID,
         now: optionalDate(input.now),
-        providerID: provider.id,
+        providerID,
+        unstartedOnly,
         reportedOutcome: {
           outcome: "failed",
           reason: error instanceof Error ? error.message : String(error)
         }
       });
     }
-    return { runId: "provider_terminal" };
+    return { claimed: true, issue, run: { runId: "provider_terminal" } };
   }
 }
 

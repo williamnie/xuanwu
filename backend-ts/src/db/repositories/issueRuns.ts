@@ -7,6 +7,7 @@ import {
 import { issueTimestamp } from "./issueCreate.ts";
 import { listIssueRuns, type IssueRun } from "./issues.ts";
 import { assertWorkspaceWaitCanStart, readWorkspaceWait } from "./workspaceWaits.ts";
+import { hasActiveRemoteRun } from "./remoteRuns.ts";
 import { cleanString } from "../../util/values.ts";
 
 type IssueRunRuntimeInput = {
@@ -83,7 +84,7 @@ export function finalizeIssueRunPreparation(
 ): RunPreparationResult {
   const finalize = db.transaction((): RunPreparationResult => {
     const current = currentReservedRun(db, reservation);
-    if (!current) return { status: "claim_invalidated", run: null };
+    if (!current || !isUnstartedIssueRun(db, current)) return { status: "claim_invalidated", run: null };
     if (!baseline) return { baseline_recorded: false, status: "ready", run: current };
     const update = db.sqlite.run(`update issue_runs set git_base_revision=?
       where id=? and issue_id=? and attempt=? and ended_at='' and git_base_revision=''
@@ -105,6 +106,14 @@ export function finalizeIssueRunPreparation(
     };
   });
   return finalize.immediate();
+}
+
+/** 在写事务内判定：已派发、已建立会话或已被后续 Attempt 接管时，准备方必须让出 Run。 */
+export function isUnstartedIssueRun(db: RunnerDatabase, run: IssueRun): boolean {
+  return !run.ended_at && !run.provider_session_id && !run.provider_turn_id && !run.codex_thread_id &&
+    !run.codex_turn_id && !hasActiveRemoteRun(db, run.id) && !db.sqlite.query(
+      "select 1 from run_attempts where issue_run_id=? and sequence>1 limit 1"
+    ).get(run.id);
 }
 
 export function mustGetCurrentOpenIssueRun(db: RunnerDatabase, issueID: number, runID: string): IssueRun {

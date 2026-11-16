@@ -3,6 +3,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getIssue, listIssueRuns, type Issue } from "../db/repositories/issues.ts";
 import { getProject } from "../db/repositories/projects.ts";
+import { isUnstartedIssueRun } from "../db/repositories/issueRuns.ts";
 import { restoreOpenHumanReviewAfterTerminalRun } from "../domain/review/humanReview.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { ExecutorProviderId } from "../providers/types.ts";
@@ -28,6 +29,8 @@ type ReconcileProviderOutcomeInput = {
   providerID: ExecutorProviderId;
   providerRunID?: string;
   providerTurnID?: string;
+  /** 领取后、派发前的异常只能关闭本次预留的初始 Attempt。 */
+  unstartedOnly?: boolean;
   reportedOutcome?: ProviderReportedOutcome;
 };
 
@@ -70,6 +73,7 @@ export async function reconcileProviderOutcome(
     const latest = listIssueRuns(input.database, current.id).at(-1);
     if (getIssue(input.database, current.id)?.status !== "in_progress" || latest?.id !== input.issueRunID ||
       latest.ended_at !== "" || (input.providerTurnID && latest.provider_turn_id !== input.providerTurnID)) return false;
+    if (input.unstartedOnly && !isUnstartedIssueRun(input.database, latest)) return false;
     if (startupAttemptID && (latest.provider_session_id || latest.provider_turn_id || latestAttemptID() !== startupAttemptID)) return false;
     closeReportedTerminalRun(input.database, input.issueRunID, reported, now.toISOString());
     input.database.sqlite.run("update issues set auto_retry_next_at='', auto_retry_reason='' where id=?", [current.id]);
@@ -114,8 +118,10 @@ export async function reconcileProviderOutcome(
 /** 只重试已经回滚的收口事务；每次重新核对 Run，不再次调用 provider。 */
 async function retryStartupFailureClose(input: ReconcileProviderOutcomeInput, closeRun: () => boolean): Promise<boolean> {
   let lastError: unknown;
-  for (const delay of [100, 250, 500, 1_000, 2_000]) {
-    await Bun.sleep(delay);
+  const delays = [100, 250, 500, 1_000, 2_000];
+  // 尚未派发的 Run 由当前 worker 负责收尾。锁长时间未释放时保持低频重试，避免留下无人接管的运行。
+  for (let attempt = 0; input.unstartedOnly || attempt < delays.length; attempt++) {
+    await Bun.sleep(delays[Math.min(attempt, delays.length - 1)]!);
     try { return closeRun(); }
     catch (error) {
       lastError = error;
