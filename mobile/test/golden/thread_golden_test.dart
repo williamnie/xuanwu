@@ -34,7 +34,10 @@ DemoFeedRepository _replyFeed() {
   // 旧合同夹具没有稍后；当前 hub 为 inbox 回复同时提供修改、拒绝、稍后。
   (reply['secondary'] as List).add({'label': '稍后', 'decision': 'snooze'});
   reply['source'] = 'Mobile QA · 支付值班群 · 钉钉';
-  return DemoFeedRepository(page: FeedPage.fromJson(page));
+  return DemoFeedRepository(
+    page: FeedPage.fromJson(page),
+    clock: () => DateTime.utc(2026, 11, 11, 12),
+  );
 }
 
 class _GroupedSessions extends ThreadDemoRepository {
@@ -137,6 +140,7 @@ void main() {
         tester,
         DemoFeedRepository(
           page: FeedPage.fromJson(_fixture('delivered_group_page')),
+          clock: () => DateTime.utc(2026, 11, 11, 12),
         ),
         brightness: brightness,
       );
@@ -144,6 +148,10 @@ void main() {
       final title = find.descendant(of: row, matching: find.text('登录超时已修好'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.textContaining('4 天前')),
+        findsOneWidget,
+      );
       final before = tester.getCenter(title);
       final drag = await tester.startGesture(tester.getCenter(row));
       await drag.moveBy(const Offset(-24, 0));

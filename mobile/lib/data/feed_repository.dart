@@ -147,7 +147,10 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
 /// 用 `--dart-define=XUANWU_DEMO=true` 启动，也用于 widget / golden 测试。
 class DemoFeedRepository implements FeedRepository {
   /// [page] 供测试直接注入；为空时从 assets 读取。
-  DemoFeedRepository({FeedPage? page, this.script = const []}) : _page = page; // ignore: prefer_initializing_formals
+  DemoFeedRepository({FeedPage? page, this.script = const [], this.clock}) : _page = page; // ignore: prefer_initializing_formals
+
+  /// 可选的展示时钟，供测试固定相对时间。
+  final DateTime Function()? clock;
 
   @override
   Future<void> followup(AppCard card) async {}

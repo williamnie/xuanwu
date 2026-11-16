@@ -142,6 +142,7 @@ class ThreadController extends ChangeNotifier {
   final FeedRepository repo;
   DateTime now() => switch (repo) {
     final ThreadDemoRepository demo => demo.now(),
+    DemoFeedRepository(:final clock) => clock?.call() ?? DateTime.now(),
     _ => DateTime.now(),
   };
   final FeedController _feed;
