@@ -1,3 +1,4 @@
+import { projectObservationEvents } from "../../db/repositories/runObservationEvents.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -48,12 +49,7 @@ export function runErrors(db: RunnerDatabase, projectID: string): ProjectErrorSn
 }
 
 export function eventErrors(db: RunnerDatabase, projectID: string): ProjectErrorSnapshot[] {
-  return db.sqlite.query<EventRow, [string]>(`
-    select e.issue_id, e.type, e.payload, e.created_at from issue_events e
-    join issues i on i.id=e.issue_id
-    where i.project_id=? and e.type in ('issue.log', 'issue.error', 'runner.hold')
-    order by e.created_at desc, e.id desc limit ${PROJECT_STATUS_LIMIT}
-  `).all(projectID).map((row) => mapEventError(db, row))
+  return projectObservationEvents(db, projectID, PROJECT_STATUS_LIMIT).map(row => mapEventError(db, row))
     .filter((item): item is ProjectErrorSnapshot => item !== null);
 }
 

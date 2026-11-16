@@ -164,3 +164,11 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 - 迁移 130 添加可空 `desktop_seq` 与桌面会话序号唯一索引，保留原 `seq`（包括间隙）以及 `external_agent_messages.turn_seq` 关联。迁移 129 后旧代码仍可能更新旧表，因此切换时以旧表为准重建 **仅 Codex 的 desktop_hook 副本**，同步期间新增、完成和已清理的轮次；不重复展示 129 的副本，不修改 Core 或 Claude 新表记录，也不修改旧表。
 - 新轮次在 prompt 时保存 `running`，stop 时保存 `completed`、最终回复和可计算的耗时；原生 turn ID 缺失时以 seq 定位，ID 冲突时添加序号后缀。外部会话接口、原有截断与脱敏、20 轮/7 天保留规则及续聊关联保持不变。
 - 回滚旧程序前需另行处理切换后仅存在于新表的 Codex 轮次；本次不实现反向同步，也不迁移 Core Claude 的日志链路。
+
+### Issue #1081：Core Codex 进度与 Supervisor 读取
+
+- 新 Codex Run 以 `run.telemetry_started.v1` 标识读取切换。已有轮次或过程日志的历史 Run，以及 Claude Run，继续使用原读取路径。
+- 迁移 131 增加 `agent_turns.progress_json`。完成轮次保存进度投影、命令观察时间与退出码、按发生时间聚合的文件变更事件数，以及最多 20 条近期摘要。命令统计沿用当前日志筛选的结果，文件统计保留事件次数，支持原有时间窗口与重复失败后成功的判断。
+- 进行中数据保存在按数据库、Run 和轮次隔离的内存状态中。终态、错误、审批和中断以 `run.provider_fact.v1` 保存规范化字段与有界摘要，不保存 provider raw body。终态轮次摘要持久化成功后释放对应内存，重放已结束轮次不会覆盖原统计。
+- Run 进度、活跃卡住观察、执行结果、Supervisor 近期进度和项目错误快照使用上述数据。进度摘要的 `source_event_id=0` 表示来自轮次投影，`source_ref` 保留 provider 引用，事实事件继续使用实际事件 ID。
+- 本步骤继续双写既有 `issue.log`，以支持旧读取方。进程丢失后的进行中内存统计不可恢复时，只能读取已经持久化的轮次和事实。

@@ -1,3 +1,5 @@
+import { legacyObservationPredicate } from "./runObservationEvents.ts";
+import { codexAttemptProjections } from "./codexProgressProjection.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { type RunID } from "../../domain/run/contracts.ts";
 import { NORMALIZED_RUN_EVENT_CONTRACT } from "../../providers/types.ts";
@@ -34,10 +36,11 @@ export function rebuildRunProgressProjection(
   const run = projectionRun(db, runID);
   if (!run) return null;
   const attempts = projectionAttempts(db, run.legacy_id);
-  const rows = projectionEventRows(db, run);
+  const codex = codexAttemptProjections(db, run, attempts);
+  const rows = codex ? [] : projectionEventRows(db, run);
   const parsed = parseProjectionEvents(rows, attempts);
   const timelineLimit = nonNegativeInteger(options.timelineLimit ?? RUN_PROGRESS_TIMELINE_LIMIT, "timelineLimit");
-  const projections = attempts.map((attempt) => projectRunAttemptProgress({
+  const projections = codex ?? attempts.map((attempt) => projectRunAttemptProgress({
     events: parsed.events.filter((event) => event.attempt_id === attempt.attempt_id),
     initialPhase: attemptInitialPhase(run, attempt),
     timelineLimit
@@ -63,14 +66,14 @@ export function rebuildRunProgressProjection(
     replay: {
       duplicate_event_count: sum(projections.map((projection) => projection.duplicate_event_count)),
       ignored_event_count: sum(projections.map((projection) => projection.ignored_event_count)),
-      source_event_count: parsed.sourceCount,
-      source_event_truncated: parsed.sourceTruncated,
+      source_event_count: codex ? sum(projections.map(projection => projection.source_event_count)) : parsed.sourceCount,
+      source_event_truncated: codex ? codex.some(projection => projection.source_event_truncated) : parsed.sourceTruncated,
       timeline_truncated: sum(projections.map((projection) => projection.timeline_truncated)) + combinedTruncated,
       unique_event_count: sum(projections.map((projection) => projection.unique_event_count)),
       unmapped_event_count: parsed.unmapped
     },
     source_event_range: parsed.firstID > 0 ? { first_id: parsed.firstID, last_id: parsed.lastID } : null,
-    source_of_truth: "issue_runs+run_attempts+issue_events",
+    source_of_truth: codex ? "issue_runs+run_attempts+agent_turns+run_facts" : "issue_runs+run_attempts+issue_events",
     stalled: stalledSignal(authoritativeRunPhase(run, latestAttempt), providerPhase, updatedAt, now, stalledAfterMs),
     timeline,
     updated_at: updatedAt
@@ -96,12 +99,15 @@ export function runProgressProjectionStatus(db: RunnerDatabase, now = new Date()
     // `max(id)` makes SQLite evaluate the JSON predicate across the complete
     // issue_events table. Walking the integer primary key backwards can stop
     // at the first matching normalized event and is equivalent.
-    latest_source_event_id: db.sqlite.query<{ id: number }, []>(`
-      select id from issue_events indexed by idx_issue_events_run_event_v1_id_desc
+    latest_source_event_id: Math.max(db.sqlite.query<{ id: number }, []>(`
+      select e.id from issue_events e indexed by idx_issue_events_run_event_v1_id_desc
       where type='issue.log' and json_valid(payload)
         and json_extract(payload, '$.run_event.contract')='${NORMALIZED_RUN_EVENT_CONTRACT}'
-      order by id desc limit 1
-    `).get()?.id ?? 0,
+        and ${legacyObservationPredicate}
+      order by e.id desc limit 1
+    `).get()?.id ?? 0, db.sqlite.query<{ id: number }, []>(
+      "select id from issue_events where type='run.provider_fact.v1' order by id desc limit 1"
+    ).get()?.id ?? 0),
     projection_id: "run_progress_read_projection_v1",
     projection_mode: "read_through_rebuild",
     projector_version: RUN_PROGRESS_PROJECTOR_VERSION,

@@ -1,3 +1,4 @@
+import { readCodexTelemetry } from "../db/repositories/codexRunTelemetry.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 
@@ -76,14 +77,18 @@ function runSignal(
   since: string,
   config: typeof DEFAULTS
 ): ActiveNoProgressSignal | null {
-  const commands = db.sqlite.query<{ command: string; exit_code: number | null }, [number, string]>(
+  const telemetry = readCodexTelemetry(db, runID);
+  const commands = telemetry ? telemetry.flatMap(turn => turn.commands)
+    .filter(command => Date.parse(command.occurred_at) >= Date.parse(since))
+    .sort((a, b) => a.occurred_at.localeCompare(b.occurred_at)) : db.sqlite.query<{ command: string; exit_code: number | null }, [number, string]>(
     `select coalesce(json_extract(payload, '$.command'), '') as command,
             json_extract(payload, '$.payload.exit_code') as exit_code
        from issue_events
       where issue_id=? and type='issue.log' and created_at>=? and json_valid(payload)
         and json_extract(payload, '$.payload.representation')='terminal_tool_observation'`
   ).all(issueID, since);
-  const fileChanges = db.sqlite.query<{ count: number }, [number, string]>(
+  const fileChanges = telemetry ? telemetry.flatMap(turn => turn.files)
+    .filter(file => Date.parse(file.occurred_at) >= Date.parse(since)).reduce((count, file) => count + file.count, 0) : db.sqlite.query<{ count: number }, [number, string]>(
     `select count(*) as count from issue_events
       where issue_id=? and type='issue.log' and created_at>=? and json_valid(payload) and (
         json_extract(payload, '$.raw_method') in ('item/fileChange/outputDelta', 'turn/diff/updated') or

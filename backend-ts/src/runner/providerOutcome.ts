@@ -1,3 +1,4 @@
+import { codexFinalMessages, usesCodexTelemetry } from "../db/repositories/codexRunTelemetry.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getIssue, listIssueRuns, type Issue } from "../db/repositories/issues.ts";
@@ -179,7 +180,8 @@ export function providerReportedOutcome(
   issueID: number,
   issueRunID: string
 ): ProviderReportedOutcome {
-  const events = listIssueEvents(db, issueID, { limit: 100 });
+  const codex = usesCodexTelemetry(db, issueRunID);
+  const events = listIssueEvents(db, issueID, { limit: 100, ...(codex ? { types: ["issue.runner_outcome"] } : {}) });
   for (const event of [...events].reverse()) {
     const payload = parseEventPayload(event.payload);
     if (event.type === "issue.runner_outcome") {
@@ -194,6 +196,12 @@ export function providerReportedOutcome(
     if (cleanString(correlation.issue_run_id) !== issueRunID) continue;
     const parsed = parseProviderOutcomeMarker(payload.text);
     if (parsed) return parsed;
+  }
+  if (codex) {
+    for (const message of codexFinalMessages(db, issueRunID)) {
+      const outcome = parseProviderOutcomeMarker(message);
+      if (outcome) return outcome;
+    }
   }
   return { outcome: "unknown", reason: "" };
 }

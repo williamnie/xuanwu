@@ -1,3 +1,4 @@
+import { issueObservationEvents } from "../../db/repositories/runObservationEvents.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
   getAgentSessionByReference,
@@ -103,10 +104,7 @@ function listSessionRuns(db: RunnerDatabase, session: AgentSession, limit: numbe
 
 function listSessionEvents(db: RunnerDatabase, issueID: number, limit: number): SessionProgressEvent[] {
   if (issueID <= 0) return [];
-  return db.sqlite.query<EventRow, [number, number]>(`
-    select issue_id, type, payload, created_at from issue_events
-    where issue_id=? order by created_at desc, id desc limit ?
-  `).all(issueID, limit).map((row) => mapIssueEvent(db, row));
+  return issueObservationEvents(db, issueID, limit).map(row => mapIssueEvent(db, row));
 }
 
 function mapRunRow(row: RunRow) {

@@ -40,7 +40,7 @@ export type RunProgressProjection = {
     unmapped_event_count: number;
   };
   source_event_range: { first_id: number; last_id: number } | null;
-  source_of_truth: "issue_runs+run_attempts+issue_events";
+  source_of_truth: "issue_runs+run_attempts+issue_events" | "issue_runs+run_attempts+agent_turns+run_facts";
   stalled: RunProgressStalledSignal;
   timeline: RunProgressTimelineItem[];
   updated_at: string;

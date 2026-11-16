@@ -40,7 +40,8 @@ export function createCodexAgentTurns(
     const turnId = event.session?.turnId;
     if (!sessionId || !turnId) return;
     const method = event.raw?.method ?? event.runEvent?.source.method;
-    if (!["turn/start", "turn/started", "turn/completed", "item/completed", "thread/tokenUsage/updated"].includes(method ?? "")) return;
+    const terminal = method === "turn/completed" || event.runEvent?.terminal === true;
+    if (!terminal && !["turn/start", "turn/started", "turn/completed", "item/completed", "thread/tokenUsage/updated"].includes(method ?? "")) return;
     const id = `codex:${sessionId}:${turnId}`;
     let row = rows.get(id);
     if (row && row.status !== "running") return;
@@ -76,7 +77,7 @@ export function createCodexAgentTurns(
       const usage = objectValue(raw.tokenUsage);
       row.usage_json = JSON.stringify(usage.last ?? event.runEvent?.cost ?? usage);
     }
-    if (method === "turn/completed") {
+    if (terminal) {
       const outcome = event.runEvent?.outcome ?? event.status;
       row.status = ["completed", "succeeded", "success"].includes(outcome ?? "") ? "completed"
         : ["interrupted", "cancelled", "canceled"].includes(outcome ?? "") ? "interrupted" : "failed";
@@ -85,7 +86,7 @@ export function createCodexAgentTurns(
       row.error = boundedText(event.error ?? "");
     }
     // A durable start identifies a process-lost turn. Summaries remain in memory until completion.
-    if (isNew || method === "turn/completed") persist({ ...row });
+    if (isNew || terminal) persist({ ...row });
   };
 }
 

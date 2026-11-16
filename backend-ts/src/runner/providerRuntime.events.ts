@@ -1,3 +1,6 @@
+import { createCodexProgressRecorder, type ProgressWrite } from "./codexProgressRecorder.ts";
+import type { TurnTelemetry } from "../db/repositories/runTelemetryModel.ts";
+import { persistTurnTelemetry, releaseTurnTelemetry } from "../db/repositories/codexRunTelemetry.ts";
 import { createCodexAgentTurns } from "./codexAgentTurns.ts";
 import { upsertAgentTurn, type AgentTurn } from "../db/repositories/agentTurns.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -63,10 +66,26 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
     `).get(input.issueId);
     return current?.status === "in_progress" && current.id === activeRunID && current.sequence === activeAttempt;
   };
-  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn"; serialized: string }>(async (task) => {
+  const queue = createBoundedPersistenceQueue<{ kind: "log" | "terminal" | "marker" | "turn" | "progress"; serialized: string }>(async (task) => {
     if (!currentAttempt()) return;
+    if (task.kind === "progress") {
+      if (!input.database) return;
+      const progress = JSON.parse(task.serialized) as ProgressWrite;
+      input.database.sqlite.run(
+        "insert into issue_events (issue_id, type, payload, created_at) values (?, ?, ?, ?)",
+        [input.issueId, progress.type, progress.payload, progress.created_at]
+      );
+      return;
+    }
     if (task.kind === "turn") {
-      if (input.database) upsertAgentTurn(input.database, JSON.parse(task.serialized) as AgentTurn);
+      if (input.database) {
+        const { row, snapshot } = JSON.parse(task.serialized) as { row: AgentTurn; snapshot?: TurnTelemetry };
+        input.database.transaction(() => {
+          upsertAgentTurn(input.database!, row);
+          if (snapshot) persistTurnTelemetry(input.database!, activeRunID, row.id, snapshot);
+        })();
+        if (snapshot) releaseTurnTelemetry(input.database, activeRunID, row.id);
+      }
       return;
     }
     const event = JSON.parse(task.serialized) as ProviderEvent;
@@ -90,11 +109,17 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       queue.fail(error);
     }
   };
+  const progress = createCodexProgressRecorder(input.database, input.issueId, activeRunID, activeAttempt, mode, task => {
+    const serialized = JSON.stringify(task);
+    queue.push({ kind: "progress", serialized }, Buffer.byteLength(serialized));
+  });
   const persistence = createIssueLogPersistence((event) => {
+    progress.observe(event);
     enqueue("log", event);
   }, { mode });
   const accumulateTurn = createCodexAgentTurns(input, activeRunID, activeAttempt, row => {
-    const serialized = JSON.stringify(row);
+    const snapshot = row.status === "running" ? undefined : progress.snapshot(row.id);
+    const serialized = JSON.stringify({ row, snapshot });
     queue.push({ kind: "turn", serialized }, Buffer.byteLength(serialized));
   });
   let failure = false;
@@ -120,8 +145,10 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       processRuntimeEvent(input, event, activeRunID, persistSession);
       if (event.session) sessionObserved = true;
       if (parseProviderOutcomeMarker(event.text)) enqueue("marker", event);
-      accumulateTurn(event);
+      progress.fact(event);
       persistence.push(event);
+      accumulateTurn(event);
+      progress.complete(event);
       const terminalOutcome = providerTerminalOutcome(event);
       if (terminalOutcome && input.database) {
         enqueue("terminal", event);
