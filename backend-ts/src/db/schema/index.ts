@@ -1,3 +1,4 @@
+import { agentTurnsMigration } from "./129_agent_turns.ts";
 import { piMemoryImportMachineMigration } from "./128_pi_memory_import_machine.ts";
 import { proactiveUnlimitedMigration } from "./127_proactive_unlimited.ts";
 import { inboxAutonomyUnlimitedMigration } from "./126_inbox_autonomy_unlimited.ts";
@@ -260,4 +261,5 @@ export const migrations = [
   inboxAutonomyUnlimitedMigration,
   proactiveUnlimitedMigration,
   piMemoryImportMachineMigration,
+  agentTurnsMigration,
 ];

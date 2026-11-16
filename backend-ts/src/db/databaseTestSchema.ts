@@ -3,7 +3,7 @@ export function words(text: string): string[] {
 }
 
 export const TABLES = words(`
-  agent_profiles agent_sessions app_card_state app_chat_plan app_devices app_followups app_messages app_plans app_preferences
+  agent_profiles agent_sessions agent_turns app_card_state app_chat_plan app_devices app_followups app_messages app_plans app_preferences
   app_push_audit app_push_cards app_push_deliveries app_push_groups app_run_access app_run_deferred_outcomes app_run_messages
   assistant_tool_providers assistant_tools attention_command_events
   attention_inbox_items automation_definitions automation_events automation_execution_links automation_run_events
@@ -62,7 +62,7 @@ export const MIGRATIONS = words(`
   112_app_devices 113_app_runs 114_app_push 115_external_agent_sessions 116_projection_payload_ref_index
   117_app_push_offline_grace 118_session_continuations 119_session_hook_replacements 120_app_hidden_deliveries
   121_delivery_range_index 122_pi_brain_events 123_clear_inbox_chat_project_bindings 124_retire_inbox_project_suggestions
-  125_contact_unlimited 126_inbox_autonomy_unlimited 127_proactive_unlimited 128_pi_memory_import_machine
+  125_contact_unlimited 126_inbox_autonomy_unlimited 127_proactive_unlimited 128_pi_memory_import_machine 129_agent_turns
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -105,6 +105,7 @@ export const COLUMNS: Record<string, string[]> = {
 };
 
 export const INDEXES: Record<string, string[]> = {
+  agent_turns: words("idx_agent_turns_run idx_agent_turns_session"),
   issue_events: words(`
     idx_issue_events_issue_type idx_issue_events_issue_id_desc idx_issue_events_type_id
     idx_issue_events_run_event_v1_id_desc
