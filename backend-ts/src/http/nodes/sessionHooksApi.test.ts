@@ -116,7 +116,7 @@ test("远程按钮经节点通道安装，实际 hook 用专属令牌向同一 h
       stdin: new Blob([JSON.stringify({ hook_event_name: "Stop", session_id: "remote-test", last_assistant_message: "ok" })])
     });
     expect(await run.exited).toBe(0);
-    const turn = () => db.sqlite.query("select assistant_text from external_agent_turns where session_key='codex:remote-test'").get();
+    const turn = () => db.sqlite.query("select final_message as assistant_text from agent_turns where provider='codex' and origin='desktop_hook' and session_id='remote-test'").get();
     for (let i = 0; !turn() && i < 200; i++) await Bun.sleep(10);
     expect(turn()).toEqual({ assistant_text: "ok" });
     expect((await fetch(`${origin}/api/nodes/${node.id}`, { method: "DELETE", headers: auth })).status).toBe(200);

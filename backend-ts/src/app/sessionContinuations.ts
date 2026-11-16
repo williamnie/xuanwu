@@ -1,3 +1,4 @@
+import { latestDesktopTurn } from "./desktopTurnStore.ts";
 import { resolveSessionHookDevice } from "./sessionHookDevices.ts";
 import { homedir } from "node:os";
 import { readLocalSettingsFile, localSettingsPath } from "../config/localSettings.ts";
@@ -139,7 +140,7 @@ export class SessionContinuations {
         const after = this.target(target.id);
         if (!after || after.device_id !== target.device_id || after.cwd !== target.cwd || this.owner(after) !== owner) throw new Error("会话归属已变化，请重新打开会话");
         if (!capability.can_reply) throw new Error(capability.reason || "此机器的 agent 未就绪");
-        const latest = this.context.database.sqlite.query<{ seq: number }, [string]>("select seq from external_agent_turns where session_key=? order by seq desc limit 1").get(target.id);
+        const latest = latestDesktopTurn(this.context.database, target.id);
         const bound = latest && this.context.database.sqlite.query("select 1 from external_agent_messages where session_key=? and turn_seq=? limit 1").get(target.id, latest.seq);
         const waiting = capability.busy || target.agent === "claude" && !bound && current.last_prompt_at > current.last_turn_at;
         if (!waiting) {

@@ -1,3 +1,4 @@
+import { desktopTurns, latestDesktopTurn, insertDesktopTurn, finishDesktopTurn, pruneDesktopTurns } from "./desktopTurnStore.ts";
 /**
  * ADR-XW-0099 2.11: claude / codex sessions the user starts directly on a dev machine.
  *
@@ -43,7 +44,6 @@ type SessionRow = {
   id: string; device_id: string; agent: "claude" | "codex"; session_id: string; machine: string; cwd: string; branch: string; title: string;
   last_prompt_at: string; last_turn_at: string; seen_at: string; ended_at: string; updated_at: string;
 };
-type TurnRow = { seq: number; user_text: string; assistant_text: string; prompted_at: string; finished_at: string };
 
 const clip = (value: string, max: number) => value.length > max ? `${value.slice(0, max)}…` : value;
 const clean = (value: string | undefined, max: number) => clip(redactSensitiveText((value ?? "").trim()), max);
@@ -97,30 +97,26 @@ export function recordAgentSessionReport(db: RunnerDatabase, deviceId: string, r
       db.sqlite.run("update external_agent_sessions set title=? where id=?", [nativeTitle, key]);
     }
     if (reconcileContinuationReport(db, deviceId, report)) return;
-    const last = db.sqlite.query<TurnRow, [string]>("select * from external_agent_turns where session_key=? order by seq desc limit 1").get(key);
+    const last = latestDesktopTurn(db, key);
     const nextSeq = (last?.seq ?? 0) + 1;
     if (report.event === "prompt") {
       const text = clean(report.text, MAX_PROMPT);
-      db.sqlite.run("insert into external_agent_turns(session_key,seq,user_text,prompted_at) values(?,?,?,?)", [key, nextSeq, text, at]);
+      insertDesktopTurn(db, key, nextSeq, text, at);
       db.sqlite.run(`update external_agent_sessions set last_prompt_at=max(last_prompt_at,?), ended_at='',
         title=case when title='' then ? else title end where id=?`, [at, displayTitleLine(text), key]);
     } else if (report.event === "stop") {
       const text = clean(report.text, MAX_REPLY);
       if (last && !last.finished_at) {
-        db.sqlite.run("update external_agent_turns set assistant_text=?,finished_at=?,turn_id=? where session_key=? and seq=?",
-          [text, at, report.turn_id ?? "", key, last.seq]);
+        finishDesktopTurn(db, key, last.seq, text, at, report.turn_id ?? "");
       } else {
-        db.sqlite.run("insert into external_agent_turns(session_key,seq,turn_id,assistant_text,finished_at) values(?,?,?,?,?)",
-          [key, nextSeq, report.turn_id ?? "", text, at]);
+        insertDesktopTurn(db, key, nextSeq, "", "", text, at, report.turn_id ?? "");
       }
       db.sqlite.run("update external_agent_sessions set last_turn_at=max(last_turn_at,?) where id=?", [at, key]);
     } else {
       db.sqlite.run("update external_agent_sessions set ended_at=? where id=?", [at, key]);
     }
-    db.sqlite.run(`delete from external_agent_turns where session_key=? and seq <= (select max(seq) from external_agent_turns where session_key=?) - ?`,
-      [key, key, KEEP_TURNS]);
     const cutoff = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
-    db.sqlite.run("delete from external_agent_turns where session_key in (select id from external_agent_sessions where updated_at < ?)", [cutoff]);
+    pruneDesktopTurns(db, key, KEEP_TURNS, cutoff);
     db.sqlite.run("delete from external_agent_sessions where updated_at < ?", [cutoff]);
     db.sqlite.run("delete from external_agent_messages where session_key not in (select id from external_agent_sessions)");
   }).immediate();
@@ -130,9 +126,7 @@ function sessionDisplayTitle(db: RunnerDatabase, row: SessionRow): string {
   const title = displayTitleLine(row.title);
   if (title) return title;
   // 老版本可能存下了 IDE 上下文首行，尝试从保留的最早请求恢复。
-  const prompts = db.sqlite.query<{ user_text: string }, [string]>(
-    "select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq"
-  ).all(row.id);
+  const prompts = desktopTurns(db, row.id).filter(turn => turn.user_text);
   return prompts.map(turn => displayTitleLine(turn.user_text)).find(Boolean) || `${row.agent} 会话`;
 }
 
@@ -143,9 +137,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
   const roots = rows.length ? projectRoots(db) : [];
   return rows.map(row => {
-    const turn = db.sqlite.query<{ assistant_text: string; user_text: string }, [string]>(
-      "select assistant_text,user_text from external_agent_turns where session_key=? and finished_at<>'' order by seq desc limit 1"
-    ).get(row.id);
+    const turn = desktopTurns(db, row.id).filter(turn => turn.finished_at).at(-1);
     const reply = turn?.assistant_text ?? "";
     const name = project(row, roots);
     const question = agentReplyAsksUser(reply);
@@ -171,7 +163,7 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
 export function agentSessionPromptTitle(db: RunnerDatabase, key: string): string {
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return "";
-  const prompts = db.sqlite.query<{ user_text: string }, [string]>("select user_text from external_agent_turns where session_key=? and user_text<>'' order by seq desc").all(key);
+  const prompts = desktopTurns(db, key).filter(turn => turn.user_text).reverse();
   return agentSessionHeadline(prompts.map(turn => turn.user_text), "", row.agent, project(row, projectRoots(db)));
 }
 
@@ -182,7 +174,7 @@ export function markAgentSessionSeen(db: RunnerDatabase, key: string, now = new 
 export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSession | null {
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return null;
-  const turns = db.sqlite.query<TurnRow, [string]>("select * from external_agent_turns where session_key=? order by seq").all(key);
+  const turns = desktopTurns(db, key);
   const messages = db.sqlite.query<{ id: string; turn_seq: number }, [string]>("select id,turn_seq from external_agent_messages where session_key=? and turn_seq>0").all(key);
   const messageIds = new Map(messages.map(message => [message.turn_seq, message.id]));
   return {

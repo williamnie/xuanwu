@@ -154,3 +154,13 @@ codex 自己在 `~/.codex/sessions/*.jsonl` 里保存了完整会话（rollout�
 4. 事件摘要投影（ADR-XW-0009）对 `issue.log` 以外的事件是否还有价值，还是一并简化？
 5. 是否保留 debug 模式（全量过程落库），仅用于排查 provider 问题？
 6. 第一步只做 codex，还是 codex 和 claude 同时做？
+
+## 7. 实现记录
+
+### Issue #1079：桌面 Codex 轮次切换
+
+- 按本 Issue 的已认证人类决定，本次仅迁移桌面 Codex：hooks、手机续聊及其 hooks 去重、会话详情、卡片与推送标题统一读写 `agent_turns`，限定 `provider=codex`、`origin=desktop_hook`。Core Run 不参与桌面读取或保留期清理。
+- 桌面 Claude 暂时继续读写 `external_agent_turns`；它原本就走该表，而非 Core Claude 的 `issue.log`。本次“旧表不再新增记录”验收仅适用于 Codex。旧表保留，Codex 历史行也不再由桌面清理逻辑改写。
+- 迁移 130 添加可空 `desktop_seq` 与桌面会话序号唯一索引，保留原 `seq`（包括间隙）以及 `external_agent_messages.turn_seq` 关联。迁移 129 后旧代码仍可能更新旧表，因此切换时以旧表为准重建 **仅 Codex 的 desktop_hook 副本**，同步期间新增、完成和已清理的轮次；不重复展示 129 的副本，不修改 Core 或 Claude 新表记录，也不修改旧表。
+- 新轮次在 prompt 时保存 `running`，stop 时保存 `completed`、最终回复和可计算的耗时；原生 turn ID 缺失时以 seq 定位，ID 冲突时添加序号后缀。外部会话接口、原有截断与脱敏、20 轮/7 天保留规则及续聊关联保持不变。
+- 回滚旧程序前需另行处理切换后仅存在于新表的 Codex 轮次；本次不实现反向同步，也不迁移 Core Claude 的日志链路。

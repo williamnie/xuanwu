@@ -1,3 +1,4 @@
+import { desktopTurnSequenceMigration } from "./130_desktop_turn_sequence.ts";
 import { agentTurnsMigration } from "./129_agent_turns.ts";
 import { piMemoryImportMachineMigration } from "./128_pi_memory_import_machine.ts";
 import { proactiveUnlimitedMigration } from "./127_proactive_unlimited.ts";
@@ -262,4 +263,5 @@ export const migrations = [
   proactiveUnlimitedMigration,
   piMemoryImportMachineMigration,
   agentTurnsMigration,
+  desktopTurnSequenceMigration,
 ];

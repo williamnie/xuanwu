@@ -1,3 +1,4 @@
+import { desktopTurns, latestDesktopTurn, insertDesktopTurn, finishDesktopTurn } from "./desktopTurnStore.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AgentSessionReport } from "./externalAgentSessions.ts";
@@ -26,8 +27,8 @@ export function publicContinuation(row: ContinuationRow) {
 
 function ensureTurn(db: RunnerDatabase, row: ContinuationRow): number {
   if (row.turn_seq) return row.turn_seq;
-  const seq = (db.sqlite.query<{ n: number }, [string]>("select coalesce(max(seq),0)+1 as n from external_agent_turns where session_key=?").get(row.session_key)?.n ?? 1);
-  db.sqlite.run("insert into external_agent_turns(session_key,seq,user_text,prompted_at) values(?,?,?,?)", [row.session_key, seq, row.text, row.created_at]);
+  const seq = (latestDesktopTurn(db, row.session_key)?.seq ?? 0) + 1;
+  insertDesktopTurn(db, row.session_key, seq, row.text, row.created_at);
   db.sqlite.run("update external_agent_messages set turn_seq=? where id=?", [seq, row.id]);
   db.sqlite.run("update external_agent_sessions set last_prompt_at=?,updated_at=max(updated_at,?),ended_at='' where id=?", [row.created_at, row.created_at, row.session_key]);
   row.turn_seq = seq;
@@ -44,9 +45,9 @@ export function applyContinuationUpdate(db: RunnerDatabase, update: Continuation
     if (["delivered", "sending"].includes(update.status) && ["running", "waiting_approval"].includes(row.status)) return;
     if (update.status !== "sending" && update.status !== "failed") ensureTurn(db, row);
     if (update.status === "completed") {
-      const existing = db.sqlite.query<{ assistant_text: string }, [string, number]>("select assistant_text from external_agent_turns where session_key=? and seq=?").get(row.session_key, row.turn_seq);
+      const existing = desktopTurns(db, row.session_key).find(turn => turn.seq === row.turn_seq);
       const text = redactSensitiveText(update.text?.trim() || existing?.assistant_text || "").slice(-16_000);
-      db.sqlite.run("update external_agent_turns set assistant_text=?,finished_at=?,turn_id=? where session_key=? and seq=?", [text, at, update.turn_id || row.native_turn_id, row.session_key, row.turn_seq]);
+      finishDesktopTurn(db, row.session_key, row.turn_seq, text, at, update.turn_id || row.native_turn_id);
       db.sqlite.run("update external_agent_sessions set last_turn_at=?,updated_at=max(updated_at,?) where id=?", [at, at, row.session_key]);
     }
     db.sqlite.run("update external_agent_messages set status=?,reason=?,native_turn_id=coalesce(nullif(?,''),native_turn_id),updated_at=? where id=?",
@@ -69,16 +70,16 @@ export function reconcileContinuationReport(db: RunnerDatabase, deviceId: string
       db.sqlite.run("update external_agent_messages set native_prompt_seen=1 where id=?", [row.id]);
       return true;
     }
-    const latest = db.sqlite.query<{ seq: number }, [string]>("select seq from external_agent_turns where session_key=? order by seq desc limit 1").get(key);
+    const latest = latestDesktopTurn(db, key);
     if (!row.turn_seq || latest?.seq !== row.turn_seq) continue;
     if (report.turn_id && row.native_turn_id && report.turn_id !== row.native_turn_id) continue;
     if (row.native_stop_seen) {
-      const existing = db.sqlite.query<{ assistant_text: string }, [string, number]>("select assistant_text from external_agent_turns where session_key=? and seq=?").get(key, row.turn_seq);
+      const existing = desktopTurns(db, key).find(turn => turn.seq === row.turn_seq);
       if (existing?.assistant_text === redactSensitiveText((report.text ?? "").trim()).slice(-16_000)) return true;
       continue;
     }
     if (!row.native_prompt_seen && !report.turn_id) continue;
-    db.sqlite.run("update external_agent_turns set assistant_text=?,finished_at=?,turn_id=? where session_key=? and seq=?", [redactSensitiveText((report.text ?? "").trim()).slice(-16_000), report.at, report.turn_id ?? row.native_turn_id, key, row.turn_seq]);
+    finishDesktopTurn(db, key, row.turn_seq, redactSensitiveText((report.text ?? "").trim()).slice(-16_000), report.at, report.turn_id ?? row.native_turn_id);
     db.sqlite.run("update external_agent_messages set native_stop_seen=1 where id=?", [row.id]);
     // Completion is still confirmed by provider Stop + idle (or Codex terminal event).
     return true;

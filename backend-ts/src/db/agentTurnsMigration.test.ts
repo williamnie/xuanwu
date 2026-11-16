@@ -7,12 +7,12 @@ const databases: Database[] = [];
 function legacyDatabase(): Database {
   const db = new Database(":memory:");
   databases.push(db);
-  runMigrations(db, migrations.filter(m => m.id !== "129_agent_turns"));
+  runMigrations(db, migrations.filter(m => m.id < "129"));
   return db;
 }
 function migrate(db: Database): void {
   expect(migrations.some(m => m.id === "129_agent_turns")).toBe(true);
-  runMigrations(db);
+  runMigrations(db, migrations.filter(m => m.id <= "129_agent_turns"));
 }
 function session(db: Database, provider = "codex", id = "session"): string {
   const key = `${provider}:${id}`;
@@ -81,7 +81,7 @@ test("agent turns migration preserves duplicate IDs and avoids native and genera
     expect(new Set(result.map(row => row.id)).size).toBe(ids.length);
     expect(result.map(row => row.turn_id)).toEqual(ids);
     snapshots.push(result);
-    runMigrations(db);
+    runMigrations(db, migrations.filter(m => m.id <= "129_agent_turns"));
     expect(db.query("select count(*) n from agent_turns").get()).toEqual({ n: ids.length });
   }
   expect(snapshots[0]).toEqual(snapshots[1]);

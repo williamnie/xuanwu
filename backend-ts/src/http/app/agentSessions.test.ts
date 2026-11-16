@@ -98,11 +98,11 @@ test("secrets are redacted, long replies clipped, only the last 20 turns kept", 
   const post = (body: unknown) => f.call("/api/agent-sessions/report", { method: "POST", headers: { authorization: `Bearer ${hook.token}` }, json: body });
   await post(report("prompt", ago(60_000), "token is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789"));
   await post(report("stop", ago(50_000), "x".repeat(20_000)));
-  const turn = f.db.sqlite.query<{ user_text: string; assistant_text: string }, []>("select * from external_agent_turns").get()!;
+  const turn = f.db.sqlite.query<{ user_text: string; assistant_text: string }, []>("select user_text,final_message as assistant_text from agent_turns where origin='desktop_hook' and provider='codex'").get()!;
   expect(turn.user_text).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
   expect(turn.assistant_text.length).toBeLessThanOrEqual(16_001);
   for (let i = 0; i < 25; i++) await post(report("prompt", ago(40_000 - i), `q${i}`));
-  expect(f.db.sqlite.query<{ n: number }, []>("select count(*) n from external_agent_turns").get()!.n).toBe(20);
+  expect(f.db.sqlite.query<{ n: number }, []>("select count(*) n from agent_turns where origin='desktop_hook' and provider='codex'").get()!.n).toBe(20);
 });
 
 test("a direct final question enters waiting, preserves revision, and can be dismissed without Inbox reasons", async () => {
@@ -128,7 +128,7 @@ test("session kind transitions reset push delivery once; same-kind edits do not 
   writeUserSchedule(f.db,{off_duty:{hold_notices:false}});
   const post=(body:unknown)=>f.call("/api/agent-sessions/report",{method:"POST",headers:{authorization:`Bearer ${hook.token}`},json:body});
   const now=new Date();
-  const lines:string[]=[];
+  const lines:Array<string | undefined>=[];
   const sender={send:async(token:string,card:string,count:number,group:string,line?:string,session?:SessionPushNotice)=>{lines.push(pushMessage(token,card,count,group,line,session).message.notification.body);return "OK" as const;}};
   await post([report("prompt",ago(20*60_000),"帮我修复"),report("stop",ago(19*60_000),"已完成。")]);
   await flushAppPush(f.db,sender,now);
@@ -169,7 +169,7 @@ test("coalesced session notifications use the latest turn title with redaction a
   f.db.sqlite.run("update app_devices set push_token='fake' where scope='app'");
   writeUserSchedule(f.db,{off_duty:{hold_notices:false}});
   const post=(body:unknown)=>f.call("/api/agent-sessions/report",{method:"POST",headers:{authorization:`Bearer ${hook.token}`},json:body});
-  const notifications:Array<{title:string;body:string}>=[];
+  const notifications:Array<{title:string;body?:string}>=[];
   const sender={send:async(token:string,card:string,count:number,group:string,line?:string,session?:SessionPushNotice)=>{
     notifications.push(pushMessage(token,card,count,group,line,session).message.notification);return "OK" as const;
   }};
