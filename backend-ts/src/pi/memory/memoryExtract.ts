@@ -7,6 +7,7 @@ import { localDateKey, readUserSchedule, todayAt } from "../contact/userSchedule
 import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
 import { collectExtractMaterials } from "./memoryExtractSources.ts";
+import { runMemoryConsolidate } from "./memoryConsolidate.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" });
 const candidateSchema = Type.Object({
@@ -23,7 +24,7 @@ function preference(db: RunnerDatabase, key: string) {
 }
 
 /** Claim before awaiting the model so concurrent cycles and restarts cannot duplicate the night. */
-export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: Date; model?: TriageModel } = {}) {
+export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: Date; model?: TriageModel; consolidateModel?: TriageModel } = {}) {
   const now = options.now ?? new Date();
   const timezone = readUserSchedule(db).timezone;
   const date = localDateKey(now, timezone);
@@ -75,5 +76,6 @@ export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: 
   recordBrainEvent(db, { origin: "memory", kind: "memory_extract", now,
     title: `每日记忆提炼 ${result.status}，候选 ${result.candidates} 条`,
     detail: { date, timezone, materials: counts, ...result } });
+  await runMemoryConsolidate(db, { date, now, model: options.consolidateModel });
   return result;
 }
