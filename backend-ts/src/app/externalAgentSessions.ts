@@ -17,8 +17,8 @@ import { redactSensitiveText } from "../util/redact.ts";
 import type { AppAgentSession, AppCard } from "./appContract.ts";
 import { agentSessionHeadline, displayTitleLine, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
-/** A finished turn becomes a card only after nobody answered it on the desktop for this long. */
-export const UNSEEN_AFTER_MS = 2 * 60_000;
+import { sessionNotifyMode, sessionUnseenDelayMs, UNSEEN_AFTER_MS } from "./sessionNotifyMode.ts";
+export { UNSEEN_AFTER_MS };
 const KEEP_TURNS = 20;
 const KEEP_DAYS = 7;
 const MAX_PROMPT = 4000;
@@ -130,9 +130,9 @@ function sessionDisplayTitle(db: RunnerDatabase, row: SessionRow): string {
   return prompts.map(turn => displayTitleLine(turn.user_text)).find(Boolean) || `${row.agent} 会话`;
 }
 
-/** Finished turns nobody answered on the desktop for {@link UNSEEN_AFTER_MS} and not yet dismissed on the phone. */
+/** Finished turns nobody answered on the desktop for the session-notify delay (default {@link UNSEEN_AFTER_MS}) and not yet dismissed on the phone. */
 export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): Array<{ key: string; card: AppCard }> {
-  const due = new Date(now.getTime() - UNSEEN_AFTER_MS).toISOString();
+  const due = new Date(now.getTime() - sessionUnseenDelayMs(sessionNotifyMode(db))).toISOString();
   const rows = db.sqlite.query<SessionRow, [string]>(`select * from external_agent_sessions
     where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
   const roots = rows.length ? projectRoots(db) : [];

@@ -8,7 +8,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/settings_state.dart';
 
-/// 「我」里的两块设置（ADR-0099 2.7 修订 2026-11-11）：玄武多久主动看一眼、以后都允许的命令程序。
+/// 「我」里的设置（ADR-0099 2.7 修订 2026-11-11、2.11 修订 2026-11-16）：会话跑完怎么提醒、玄武多久主动看一眼、以后都允许的命令程序。
 /// 只复用主题选择用的分段胶囊和 XwCard，不新增令牌。
 class MeSettingsSection extends ConsumerWidget {
   const MeSettingsSection({super.key});
@@ -28,6 +28,23 @@ class MeSettingsSection extends ConsumerWidget {
     final proactive = settings.proactive;
     void update(Json patch) => controller.updateProactive(patch);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (settings.sessionNotifySupported) ...[
+        Text('电脑上的会话跑完', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+        const SizedBox(height: 8),
+        XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(switch (settings.sessionNotify) {
+            SessionNotify.immediate => '跑完就推送，即使你还在电脑前。',
+            SessionNotify.unseen => '跑完 2 分钟里你没在电脑上接着说，才推送。',
+            SessionNotify.off => '不推送；回到 App 仍能在信息流里看到。',
+          }, key: const ValueKey('session-notify-hint'), style: xwText(XwText.sub, color: p.tx2)),
+          _Choice<SessionNotify>(
+            key: const ValueKey('session-notify'), label: '提醒我', value: settings.sessionNotify, enabled: !busy,
+            options: const [(SessionNotify.immediate, '立即'), (SessionNotify.unseen, '没看到再提醒'), (SessionNotify.off, '不推送')],
+            onChanged: controller.updateSessionNotify,
+          ),
+        ])),
+        const SizedBox(height: XwSpace.gutter),
+      ],
       Text('玄武主动找你', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

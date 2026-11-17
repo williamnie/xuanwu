@@ -667,13 +667,31 @@ class AllowedProgram {
   Json toJson() => {'program': program, 'granted_at': grantedAt};
 }
 
+/// 会话完成提醒（ADR-0099 2.11 修订 2026-11-16）：立即 / 桌面上 2 分钟没人接再提醒（默认）/ 不推送。
+enum SessionNotify {
+  immediate('immediate'), unseen('unseen'), off('off');
+  const SessionNotify(this.wire);
+  final String wire;
+  /// 旧 hub 没有这个字段，按默认档处理。
+  static SessionNotify parse(Object? value) => values.firstWhere((mode) => mode.wire == value, orElse: () => unseen);
+}
+
 class AppSettings {
-  const AppSettings(this.proactive, this.hostShellAllowed);
+  const AppSettings(this.proactive, this.hostShellAllowed, {this.sessionNotify = SessionNotify.unseen, this.sessionNotifySupported = true});
   final ProactiveSettings proactive;
   final List<AllowedProgram> hostShellAllowed;
+  final SessionNotify sessionNotify;
+  /// 旧 hub 不认这个设置时，「我」里不显示这一块。
+  final bool sessionNotifySupported;
   factory AppSettings.fromJson(Json json) => AppSettings(
     ProactiveSettings.fromJson(json['proactive']! as Json),
     [for (final item in json['host_shell_allowed']! as List) AllowedProgram.fromJson(item as Json)],
+    sessionNotify: SessionNotify.parse(json['session_notify']),
+    sessionNotifySupported: json.containsKey('session_notify'),
   );
-  Json toJson() => {'proactive': proactive.toJson(), 'host_shell_allowed': [for (final item in hostShellAllowed) item.toJson()]};
+  Json toJson() => {
+    'proactive': proactive.toJson(),
+    if (sessionNotifySupported) 'session_notify': sessionNotify.wire,
+    'host_shell_allowed': [for (final item in hostShellAllowed) item.toJson()],
+  };
 }

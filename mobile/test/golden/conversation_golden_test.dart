@@ -310,4 +310,6 @@ class _GoldenSettingsApi implements AppSettingsApi {
   Future<AppSettings> updateProactive(Json patch) async => settings;
   @override
   Future<AppSettings> revokeProgram(String program) async => settings;
+  @override
+  Future<AppSettings> updateSessionNotify(SessionNotify mode) async => settings;
 }

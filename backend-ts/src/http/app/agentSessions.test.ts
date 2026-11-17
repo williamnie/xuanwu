@@ -189,3 +189,41 @@ test("coalesced session notifications use the latest turn title with redaction a
   const text=JSON.stringify(notifications);
   for(const forbidden of [secret,"PRIVATE ASSISTANT REPLY","feat/mobile-app","xiaobei-linux","/home/xiaobei/xuanwu","中间标题"]) expect(text).not.toContain(forbidden);
 });
+
+test("session notify mode: immediate pushes at once and skips the leave-app grace, off never pushes, unseen waits two minutes", async () => {
+  const f = await setup();
+  const hook = createDeviceToken(f.db, "hook", "agent_report");
+  const phone = createDeviceToken(f.db, "phone");
+  f.db.sqlite.run("update app_devices set push_token='fake' where scope='app'");
+  writeUserSchedule(f.db, { off_duty: { hold_notices: false } });
+  const handle = createRequestHandler(f.router, "master", { database: f.db });
+  const setMode = async (mode: unknown) => (await handle(new Request("http://localhost/api/app/settings/session-notify", {
+    method: "POST", headers: { authorization: `Bearer ${phone.token}`, "content-type": "application/json" }, body: JSON.stringify({ session_notify: mode })
+  })));
+  const post = (body: unknown) => f.call("/api/agent-sessions/report", { method: "POST", headers: { authorization: `Bearer ${hook.token}` }, json: body });
+  const sent: string[] = [];
+  const sender = { send: async (_token: string, card: string) => { sent.push(card); return "OK" as const; } };
+
+  // 默认：刚跑完 10 秒不出卡、不推送。
+  await post([report("prompt", ago(60_000), "修一下"), report("stop", ago(10_000), "好了。")]);
+  await flushAppPush(f.db, sender);
+  expect(sent).toEqual([]);
+
+  expect((await setMode("soon")).status).toBe(400);
+  const updated = await (await setMode("immediate")).json() as { session_notify: string };
+  expect(updated.session_notify).toBe("immediate");
+  // 刚离开 App（还在 60 秒宽限期内）也立即推送会话卡。
+  const now = Date.now();
+  f.db.sqlite.run("update app_devices set online_until=0, offline_since=? where scope='app'", [now - 5_000]);
+  await flushAppPush(f.db, sender, new Date(now));
+  expect(sent).toEqual(["agent_session:codex:sess-1"]);
+
+  // 不推送：新会话照常（2 分钟后）出卡，但不推送。
+  expect((await setMode("off")).status).toBe(200);
+  await post([report("prompt", ago(5 * 60_000), "再看看", "sess-2"), report("stop", ago(4 * 60_000), "看完了。", "sess-2")]);
+  const page = await f.call("/api/app/feed");
+  expect(JSON.stringify(page.body)).toContain("agent_session:codex:sess-2");
+  await flushAppPush(f.db, sender, new Date(now + 120_000));
+  expect(sent).toEqual(["agent_session:codex:sess-1"]);
+  expect(checkAppContract("app.settings.v1", (await (await handle(new Request("http://localhost/api/app/settings", { headers: { authorization: `Bearer ${phone.token}` } }))).json()))).toEqual([]);
+});

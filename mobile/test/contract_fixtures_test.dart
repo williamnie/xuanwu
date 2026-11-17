@@ -94,6 +94,11 @@ void main() {
     expect(settings.toJson(), equals(json));
     expect(settings.proactive.waitMinutes, 60);
     expect(settings.hostShellAllowed.single.program, 'chrome-use');
+    expect(settings.sessionNotify, SessionNotify.unseen);
+    final legacy = AppSettings.fromJson({...json}..remove('session_notify'));
+    expect((legacy.sessionNotify, legacy.sessionNotifySupported), (SessionNotify.unseen, false));
+    expect(legacy.toJson().containsKey('session_notify'), isFalse);
+    expect(SessionNotify.parse('later'), SessionNotify.unseen);
   });
 
   test('review kind fixtures round-trip through Dart models', () {

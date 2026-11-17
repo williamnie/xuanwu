@@ -8,7 +8,7 @@ import { RunTurnDetailSchema, TurnSummaryReferenceSchema } from "./runSummaryCon
  */
 import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
-import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
+import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -268,6 +268,7 @@ export type AppPushTestResult = Static<typeof AppPushTestSchema>;
 
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.settings.v1": AppSettingsSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
+  "app.session_notify_update.v1": AppSessionNotifyUpdateSchema,
   "app.brief.v1": AppBriefSchema,
   "app.push_test.v1": AppPushTestSchema,
   "app.push_health.v1": AppPushHealthSchema,

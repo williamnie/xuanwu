@@ -7,6 +7,7 @@
     "midday_enabled": true,
     "midday_at": "12:30"
   },
+  "session_notify": "unseen",
   "host_shell_allowed": [
     {
       "program": "chrome-use",

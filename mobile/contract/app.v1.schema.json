@@ -8,6 +8,7 @@
       "type": "object",
       "required": [
         "proactive",
+        "session_notify",
         "host_shell_allowed"
       ],
       "properties": {
@@ -63,6 +64,22 @@
               "type": "string"
             }
           }
+        },
+        "session_notify": {
+          "anyOf": [
+            {
+              "const": "immediate",
+              "type": "string"
+            },
+            {
+              "const": "unseen",
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "type": "string"
+            }
+          ]
         },
         "host_shell_allowed": {
           "type": "array",
@@ -144,6 +161,32 @@
         "program": {
           "minLength": 1,
           "type": "string"
+        }
+      }
+    },
+    "app.session_notify_update.v1": {
+      "$id": "app.session_notify_update.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "session_notify"
+      ],
+      "properties": {
+        "session_notify": {
+          "anyOf": [
+            {
+              "const": "immediate",
+              "type": "string"
+            },
+            {
+              "const": "unseen",
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "type": "string"
+            }
+          ]
         }
       }
     },

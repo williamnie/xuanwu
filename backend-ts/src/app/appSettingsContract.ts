@@ -12,11 +12,15 @@ const proactiveFields = {
   midday_enabled: Type.Boolean(),
   midday_at: Type.String({ pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" })
 };
+/** 会话完成提醒（ADR-0099 2.11 修订 2026-11-16）：立即 / 桌面上 2 分钟没人接再提醒（默认）/ 不推送。 */
+const sessionNotify = Type.Union([Type.Literal("immediate"), Type.Literal("unseen"), Type.Literal("off")]);
 export const AppSettingsSchema = Type.Object({
   proactive: Type.Object(proactiveFields, { additionalProperties: false }),
+  session_notify: sessionNotify,
   host_shell_allowed: Type.Array(Type.Object({ program: text, granted_at: isoTime }, { additionalProperties: false }))
 }, { $id: "app.settings.v1", additionalProperties: false });
 export const AppProactiveUpdateSchema = Type.Partial(Type.Object(proactiveFields), { $id: "app.proactive_update.v1", additionalProperties: false });
+export const AppSessionNotifyUpdateSchema = Type.Object({ session_notify: sessionNotify }, { $id: "app.session_notify_update.v1", additionalProperties: false });
 export const AppHostShellRevokeSchema = Type.Object({ program: text }, { $id: "app.host_shell_revoke.v1", additionalProperties: false });
 export type AppSettings = Static<typeof AppSettingsSchema>;
 

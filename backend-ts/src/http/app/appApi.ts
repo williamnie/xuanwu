@@ -44,7 +44,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   });
   registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
-  registerAppSettingsRoutes(router, active.database);
+  registerAppSettingsRoutes(router, active.database, bus);
   const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   startAppPush(active.database, updates);

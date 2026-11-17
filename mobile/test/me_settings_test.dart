@@ -15,6 +15,7 @@ class _FakeApi implements AppSettingsApi {
   AppSettings settings;
   final patches = <Json>[];
   final revoked = <String>[];
+  final modes = <SessionNotify>[];
   bool fail = false;
 
   @override
@@ -32,6 +33,14 @@ class _FakeApi implements AppSettingsApi {
   Future<AppSettings> revokeProgram(String program) async {
     revoked.add(program);
     settings = AppSettings(settings.proactive, settings.hostShellAllowed.where((item) => item.program != program).toList());
+    return settings;
+  }
+
+  @override
+  Future<AppSettings> updateSessionNotify(SessionNotify mode) async {
+    modes.add(mode);
+    if (fail) throw Exception('hub 拒绝了');
+    settings = AppSettings(settings.proactive, settings.hostShellAllowed, sessionNotify: mode);
     return settings;
   }
 }
@@ -52,6 +61,35 @@ Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = B
 }
 
 void main() {
+  testWidgets('会话跑完提醒三档：默认没看到再提醒，切换后保存并更新说明', (tester) async {
+    final api = _FakeApi();
+    await _pump(tester, api);
+    final row = find.byKey(const ValueKey('session-notify'));
+    expect(find.text('跑完 2 分钟里你没在电脑上接着说，才推送。'), findsOneWidget);
+    await tester.tap(find.descendant(of: row, matching: find.text('立即')));
+    await tester.pumpAndSettle();
+    expect(api.modes, [SessionNotify.immediate]);
+    expect(find.text('跑完就推送，即使你还在电脑前。'), findsOneWidget);
+    await tester.tap(find.descendant(of: row, matching: find.text('不推送')));
+    await tester.pumpAndSettle();
+    expect(api.modes.last, SessionNotify.off);
+    expect(find.text('不推送；回到 App 仍能在信息流里看到。'), findsOneWidget);
+    api.fail = true;
+    await tester.tap(find.descendant(of: row, matching: find.text('立即')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-error')), findsOneWidget);
+    expect(find.text('不推送；回到 App 仍能在信息流里看到。'), findsOneWidget);
+  });
+
+  testWidgets('旧 hub 没有会话提醒设置时不显示这一块', (tester) async {
+    final api = _FakeApi();
+    final json = api.settings.toJson()..remove('session_notify');
+    api.settings = AppSettings.fromJson(json);
+    await _pump(tester, api);
+    expect(find.byKey(const ValueKey('session-notify')), findsNothing);
+    expect(find.byKey(const ValueKey('proactive-enabled')), findsOneWidget);
+  });
+
   testWidgets('不限可读取并在数字和不限之间保存', (tester) async {
     final api = _FakeApi();
     api.settings = AppSettings(ProactiveSettings.fromJson({

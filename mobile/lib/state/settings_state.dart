@@ -10,6 +10,7 @@ abstract class AppSettingsApi {
   Future<AppSettings> load();
   Future<AppSettings> updateProactive(Json patch);
   Future<AppSettings> revokeProgram(String program);
+  Future<AppSettings> updateSessionNotify(SessionNotify mode);
 }
 
 class HubAppSettingsApi implements AppSettingsApi {
@@ -32,6 +33,9 @@ class HubAppSettingsApi implements AppSettingsApi {
   @override
   Future<AppSettings> revokeProgram(String program) =>
       _run((client) => client.postJson('/api/app/settings/host-shell/revoke', {'program': program}));
+  @override
+  Future<AppSettings> updateSessionNotify(SessionNotify mode) =>
+      _run((client) => client.postJson('/api/app/settings/session-notify', {'session_notify': mode.wire}));
 }
 
 final appSettingsApiProvider = Provider<AppSettingsApi?>((ref) {
@@ -70,6 +74,7 @@ class AppSettingsController extends AsyncNotifier<SettingsView?> {
 
   Future<void> updateProactive(Json patch) => _apply((api) => api.updateProactive(patch));
   Future<void> revokeProgram(String program) => _apply((api) => api.revokeProgram(program));
+  Future<void> updateSessionNotify(SessionNotify mode) => _apply((api) => api.updateSessionNotify(mode));
 }
 
 final appSettingsControllerProvider =

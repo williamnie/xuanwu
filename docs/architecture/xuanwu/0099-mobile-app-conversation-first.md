@@ -163,6 +163,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **鉴权**：hub 给每台开发机发一个单独的上报令牌，只能写 `POST /api/agent-sessions/report`，不能读对话流或别的接口。令牌和手机一样记在设备表里（`scope = agent_report`），在桌面端「连接玄武手机 App」的设备列表里显示为「开发机 hook · 机器名」，可以单独吊销。
 - **存储**：hub 一张会话表（一行一个 `agent + session_id`：项目、分支、机器、首句、最近一轮时间、是否已看）加一张轮次表，每个会话只留最近 20 轮，会话 7 天无活动后删除。
 - **没看到才推**：`Stop` 到达后不立即出卡，而是等 2 分钟；这期间同一会话来了 `UserPromptSubmit`（用户在桌面上接着说了）就作废。2 分钟后仍没动静才出卡、按 2.5 推送。之后用户在桌面上接着说，卡片自动消失。
+  2026-11-16 起这是「会话完成提醒」的默认档，用户可在「我」里改成「立即」或「不推送」，见文末修订记录。
 - **卡片（方案 A）**：一个会话一张，原地更新，id `agent_session:<agent>:<session_id>`，`subject_ref.type = agent_session`。
   App 和会话详情优先显示 hook 上报的桌面会话名，缺少名称时使用首次可用的人类请求，只有回复时显示「<agent> 会话」。名称脱敏、去路径，最多 80 字。推送仍单独按新到旧取人类 prompt 首行，过滤工具注入消息。
   摘要移除 Markdown 的代码块、表格、标题/列表标记和链接地址，取最后一个非空段落，约 120 字。
@@ -385,3 +386,16 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 - **2.7「我」里的设置**：增加两块。①「玄武主动找你」：主动回合（`docs/design/pi-proactive-turn.md`）的开关、事情等多久提醒、每天最多、最小间隔、午间时刻，与网页「联系我与通知 · PROACTIVE」是同一份设置。②「以后都允许的命令」：玄武在中心机器上跑命令（`host_shell`）时用户点过「以后都允许」的程序，每个可收回，属于 2.7 的"玄武学会的规则（可撤销）"。接口 `GET /api/app/settings`、`POST /api/app/settings/proactive`、`POST /api/app/settings/host-shell/revoke`，合同 `app.settings.v1` 等。其余设置仍在对话里说或回电脑改。
 - **`approve_always` 只开放给玄武的命令卡**：`host.shell_exec` 的 Gate 卡在单条简单命令、程序不在禁止名单（shell、sudo、rm、脚本解释器、git 等）时，次动作多一个「以后都允许 <程序>」。2.10 的 coding agent 权限卡不变：手机上仍然只有「仅这一次允许」和「拒绝」；回复发送仍不能放开。
 - **会话绑定项目的建议卡**：`subject_ref.type` 新增 `project_binding_suggestion`（`app.v1` 内扩展；旧 App 逐项跳过未知卡）。动作「绑定」(approve) /「不用了」(reject) /「稍后」(snooze)。建议卡（含 `autonomy_suggestion`）的「不用了」不收集 Inbox 分拣原因。
+
+### 2026-11-16 会话完成提醒三档（用户要求，修订 2.11「没看到才推」）
+
+实测 Mac mini 三天的推送记录：会话卡从 `Stop` 到 hub 发出推送的时间，绝大多数为 120–134 秒，正是 2 分钟等待加最多 15 秒的投影兜底周期；FCM 返回成功 94/96。用户感到的延迟主要来自这条规则，不是 FCM 积压。用户要求让这段等待可选：
+
+- **三档**，存 `app_preferences` 的 `app.session_notify`：
+  - `unseen`（默认，原行为）：跑完 2 分钟没人在桌面上接着说才出卡、推送；
+  - `immediate`：跑完就出卡并推送，并跳过刚离开 App 的 60 秒宽限期（仅会话卡；其它卡仍等）。同一会话 60 秒内再跑完仍合并成一条；
+  - `off`：照常（2 分钟后）出卡进信息流，但会话卡（含「在问你」）不推送。
+- 出卡等待同时作用于网页指挥中心的 `agent_session_questions`，两边保持一致。
+- 接口：`GET /api/app/settings` 增加 `session_notify`；`POST /api/app/settings/session-notify`（合同 `app.session_notify_update.v1`），保存后发布 `app.feed_changed` 立即重投影。`app.v1` 内向后兼容扩展：旧 App 忽略新字段；新 App 连旧 hub 时字段缺失，「我」里不显示这一块。
+- App：「我」新增「电脑上的会话跑完」一块，复用 2.7 设置的分段胶囊：立即 / 没看到再提醒 / 不推送。
+- 实现：`backend-ts/src/app/sessionNotifyMode.ts`、`externalAgentSessions.ts`（`unseenAgentSessionCards` 等待随档位）、`appPush.ts`（推送与宽限期）、`http/app/appSettingsApi.ts`；`mobile/lib/features/me/me_settings.dart`。
