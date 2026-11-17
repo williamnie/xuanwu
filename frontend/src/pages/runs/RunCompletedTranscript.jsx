@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Terminal } from 'lucide-react';
 import { runsApi } from '../../api/runs.js';
 import { TurnItem } from '../sessions/SessionTranscriptTurns.jsx';
@@ -17,7 +17,8 @@ export default function RunCompletedTranscript({ run, attempt, children }) {
       .catch(reason => { if (active) setError(reason.message || '读取轮次摘要失败'); });
     return () => { active = false; };
   }, [run.id, attempt?.id, revision]);
-  const loadMore = useCallback(async () => {
+  // React Compiler 负责记忆化；手写 useCallback 的依赖与 page.nextCursor 不一致会让 lint 失败。
+  const loadMore = async () => {
     setLoading(true);
     try {
       const older = await runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', beforeId: page.nextCursor, limit: 200 });
@@ -25,7 +26,7 @@ export default function RunCompletedTranscript({ run, attempt, children }) {
       setError('');
     } catch (reason) { setError(reason.message || '读取轮次摘要失败'); }
     finally { setLoading(false); }
-  }, [attempt?.id, page?.nextCursor, run.id]);
+  };
   if (!page) return error ? <ErrorState error={error} onRetry={() => setRevision(value => value + 1)} />
     : <EmptyState icon={Terminal} text="正在读取轮次摘要…" />;
   if (!page.summary_mode) return children;

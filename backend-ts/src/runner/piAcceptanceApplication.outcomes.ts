@@ -46,11 +46,12 @@ export async function acceptIssue(
   }).immediate();
   const write = result.issue;
   if ("handoff" in result && result.handoff) recordHandoffLedger(db, { issueId: write.id, projectId: write.project_id, handoff: result.handoff });
-  await draftCompletionReply(db, write, delivery.handoff);
   safelyRequestMemoryReflection(db, write.id);
   if (result.notification) runtime.bus?.publish({ issueId: write.id, projectId: write.project_id,
     type: "handoff.notification", status: delivery.handoff.status, payload: result.notification.payload });
   publishStatus(runtime, write);
+  // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
+  await draftCompletionReply(db, write, delivery.handoff);
   return write;
 }
 

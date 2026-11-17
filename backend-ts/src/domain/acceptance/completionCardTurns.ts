@@ -13,6 +13,16 @@ export function completionCardTurns(db: RunnerDatabase, run: IssueRun): AgentTur
   return turns.length ? turns : null;
 }
 
+/**
+ * 轮次摘要只在 turn/completed 时写入；进程重启打断的当前轮没有命令，
+ * 仍按旧路径从 Codex 原生会话补读（只覆盖 provider_turn_id 这一轮，不与已完成轮重复）。
+ */
+export function turnNeedsRollout(turns: AgentTurn[], run: IssueRun): boolean {
+  if (!run.provider_turn_id) return false;
+  const current = turns.find(turn => turn.turn_id === run.provider_turn_id);
+  return !current || current.status === "interrupted" || current.status === "running";
+}
+
 export function commandsFromTurns(turns: AgentTurn[]): CommandObservation[] {
   return turns.flatMap(turn => jsonItems(turn.commands_json).flatMap((command, index) => {
     // The persisted format has turn-level time/cwd and no provider command item ID.

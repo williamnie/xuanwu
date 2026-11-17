@@ -4,12 +4,14 @@ import { localSettingsPath, readLocalSettingsFile, updateLocalSettingsFile } fro
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createDatabaseSecretService } from "../../security/secrets/service.ts";
 import { searchWeb, type WebSearchSettings } from "../../pi/tools/webSearch/client.ts";
+import { configureWebSearchStateDirectory } from "../../pi/tools/webSearch/tool.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 
 const defaults: WebSearchSettings = { enabled: false, provider: "tavily", endpoint: "", apiKeyRef: "" };
 export function registerWebSearchSettingsRoutes(router: Router, context: { config?: RunnerConfig; database: RunnerDatabase }): void {
   const stateDir = context.config?.stateDir || dirname(context.database.path);
+  configureWebSearchStateDirectory(context.database, stateDir);
   const path = localSettingsPath(stateDir);
   const secrets = createDatabaseSecretService(context.database, { stateDir });
   const read = async () => ({ ...defaults, ...(await readLocalSettingsFile(path)).integrations?.webSearch });

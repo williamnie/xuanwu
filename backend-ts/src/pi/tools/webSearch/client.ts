@@ -4,7 +4,7 @@ export type WebSearchResult = { title: string; url: string; snippet: string };
 type SearchConfig = { provider: WebSearchProvider; endpoint?: string; apiKey?: string };
 
 /** endpoint overrides also allow local proxies and offline provider contract tests. */
-export async function searchWeb(config: SearchConfig, query: string): Promise<WebSearchResult[]> {
+export async function searchWeb(config: SearchConfig, query: string, limit = 10): Promise<WebSearchResult[]> {
   const endpoint = config.endpoint || (config.provider === "tavily" ? "https://api.tavily.com/search"
     : config.provider === "brave" ? "https://api.search.brave.com/res/v1/web/search" : "");
   if (!endpoint) throw new Error("web search endpoint is required");
@@ -15,10 +15,13 @@ export async function searchWeb(config: SearchConfig, query: string): Promise<We
   if (config.provider === "tavily") {
     init.method = "POST";
     headers.set("content-type", "application/json");
-    init.body = JSON.stringify({ query, api_key: config.apiKey ?? "" });
+    init.body = JSON.stringify({ query, api_key: config.apiKey ?? "", max_results: limit });
   } else {
     url.searchParams.set("q", query);
-    if (config.provider === "brave") headers.set("X-Subscription-Token", config.apiKey ?? "");
+    if (config.provider === "brave") {
+      headers.set("X-Subscription-Token", config.apiKey ?? "");
+      url.searchParams.set("count", String(limit));
+    }
     else url.searchParams.set("format", "json");
   }
   const response = await fetch(url, init);

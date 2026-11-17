@@ -100,7 +100,7 @@ export function AutonomySettingsBar({
           <span>允许按规则自动执行</span>
         </label>
         <label className="autonomy-rules-switch">
-          <input checked={draft.daily_cap === 'unlimited'} disabled={!ready || Boolean(busy)} onChange={event => onChange({ daily_cap: event.target.checked ? 'unlimited' : '0' })} type="checkbox" />
+          <input checked={draft.daily_cap === 'unlimited'} disabled={!ready || Boolean(busy)} onChange={event => onChange({ daily_cap: event.target.checked ? 'unlimited' : '30' })} type="checkbox" />
           <span>不限</span>
         </label>
         <label className="autonomy-rules-cap">

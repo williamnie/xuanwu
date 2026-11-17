@@ -177,3 +177,14 @@ test("native codex adapter start and asynchronous terminal events persist throug
     command: "bun test", exit_code: 0, duration_ms: 23, output_tail: "Script completed\nOutput:\nok"
   }]);
 });
+
+test("long final messages keep the closing report and outcome marker", async () => {
+  const { boundedFinalMessage } = await import("./codexAgentTurns.ts");
+  const text = `${"开头".repeat(3000)}\n测试：12 pass\nRUNNER_OUTCOME: completed`;
+  const bounded = boundedFinalMessage(text);
+  expect(Array.from(bounded).length).toBeLessThan(4100);
+  expect(bounded.startsWith("开头")).toBe(true);
+  expect(bounded).toContain("（中间省略）");
+  expect(bounded.endsWith("RUNNER_OUTCOME: completed")).toBe(true);
+  expect(boundedFinalMessage("短汇报")).toBe("短汇报");
+});

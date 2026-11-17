@@ -115,3 +115,14 @@ for (const provider of ["codex", "claude"] as const) {
     } finally { await f.close(); }
   });
 }
+
+test("an interrupted or missing current turn still recovers commands from the Codex rollout", async () => {
+  const { turnNeedsRollout } = await import("./completionCardTurns.ts");
+  const row = (turn_id: string, status: AgentTurn["status"]) => ({ turn_id, status }) as AgentTurn;
+  const run = (provider_turn_id: string) => ({ provider_turn_id }) as Parameters<typeof turnNeedsRollout>[1];
+  expect(turnNeedsRollout([row("t1", "completed"), row("t2", "completed")], run("t2"))).toBe(false);
+  expect(turnNeedsRollout([row("t1", "completed"), row("t2", "interrupted")], run("t2"))).toBe(true);
+  expect(turnNeedsRollout([row("t1", "completed"), row("t2", "running")], run("t2"))).toBe(true);
+  expect(turnNeedsRollout([row("t1", "completed")], run("t2"))).toBe(true);
+  expect(turnNeedsRollout([row("t1", "interrupted")], run(""))).toBe(false);
+});

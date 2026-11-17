@@ -21,7 +21,7 @@ import { commandsFromIssueLogs, recoveredRolloutCommands, uniqueCommands } from 
 import { hasCompleteTerminalObservationContract, humanReviewResolution } from "./completionCardReview.ts";
 import { gitRunSummary, completionWarnings } from "./completionCardGit.ts";
 import { completionSession, latestFinalMessage, providerOutcome } from "./completionCardSession.ts";
-import { completionCardTurns, commandsFromTurns, filesFromTurns } from "./completionCardTurns.ts";
+import { completionCardTurns, commandsFromTurns, filesFromTurns, turnNeedsRollout } from "./completionCardTurns.ts";
 
 export async function buildIssueCompletionCard(
   db: RunnerDatabase,
@@ -51,7 +51,7 @@ export async function buildIssueCompletionCard(
     ]
   });
   const logCommands = turns ? commandsFromTurns(turns) : commandsFromIssueLogs(events, run);
-  const rolloutCommands = turns || hasCompleteTerminalObservationContract(events, run)
+  const rolloutCommands = (turns ? !turnNeedsRollout(turns, run) : hasCompleteTerminalObservationContract(events, run))
     ? []
     : await recoveredRolloutCommands(run);
   const allCommands = uniqueCommands([...logCommands, ...rolloutCommands]);

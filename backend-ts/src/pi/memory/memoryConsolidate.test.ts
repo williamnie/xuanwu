@@ -2,11 +2,20 @@ import { expect, test } from "bun:test";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createPiMemoryItem, getPiMemoryItem, listPiMemoryHistory } from "../../db/repositories/pi/memoryItems.ts";
 import { newMemoryFacts } from "../briefs/briefMemories.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createProject, getProject } from "../../db/repositories/projects.ts";
 const open = useTestDatabase("memory-consolidate-");
 const now = new Date();
 const date = "2026-11-15";
 const api = () => import("./memoryConsolidate.ts");
+function seedSubjects(db: Awaited<ReturnType<typeof open>>) {
+  if (!getProject(db, "p")) createProject(db, { id: "p", name: "Project P", cwd: mkdtempSync(join(tmpdir(), "consolidate-p-")) });
+  db.sqlite.run("insert or ignore into inbox_people(source,person_key,display_name) values('chat','alice','Alice')");
+}
 function candidate(db: Awaited<ReturnType<typeof open>>, text = "server owner new", type = "fact", person: string | null = null) {
+  seedSubjects(db);
   db.sqlite.run(`insert into pi_memory_candidates(run_date,type,about_project,about_person,text,may_expire,sources_json,created_at)
     values(?,?,?, ?,?,'until owner changes','["issue:1"]',?)`, [date, type, person ? null : "p", person, text, now.toISOString()]);
 }
@@ -104,4 +113,20 @@ test("nightly extraction immediately consolidates newly extracted candidates and
     consolidateModel: async () => ({ output: { operation: "add", reason: "new fact" } }) });
   expect(db.sqlite.query("select status from pi_memory_candidates").get()).toEqual({ status: "consolidated" });
   expect(listBrainEvents(db, { origin: "memory" }).find(e => e.kind === "memory_consolidate")!.detail).toMatchObject({ added: 1, updated: 0, expired: 0, suggested: 0 });
+});
+
+test("free-text subjects resolve to real person and project scopes, unknown names fall back to global", async () => {
+  const db = await open(); seedSubjects(db);
+  const insert = (text: string, project: string | null, person: string | null) => db.sqlite.run(`insert into pi_memory_candidates(run_date,type,about_project,about_person,text,may_expire,sources_json,created_at)
+    values(?,'fact',?,?,?,null,'["issue:1"]',?)`, [date, project, person, text, now.toISOString()]);
+  insert("prefers short replies", null, "Alice");
+  insert("deploys on fridays", "project p", null);
+  insert("owns the billing service", null, "Nobody Known");
+  await (await api()).runMemoryConsolidate(db, { date, now, model: async () => ({ output: { operation: "add", reason: "new" } }) });
+  const rows = db.sqlite.query<{ scope: string; scope_id: string; content: string }, []>("select scope, scope_id, content from pi_memory_items order by scope").all();
+  expect(rows).toEqual([
+    { scope: "global", scope_id: "runner", content: "关于 Nobody Known：owns the billing service" },
+    { scope: "person", scope_id: "chat:alice", content: "prefers short replies" },
+    { scope: "project", scope_id: "p", content: "deploys on fridays" }
+  ]);
 });

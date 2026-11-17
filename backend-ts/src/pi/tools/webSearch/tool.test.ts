@@ -85,3 +85,18 @@ test("web_search requires active credentials for keyed providers and rechecks di
   expect(result.details).toMatchObject({ ok: false, status: "failed" });
   expect(db.sqlite.query("select * from pi_brain_events where subject_ref = 'tool:web_search'").all()).toHaveLength(1);
 });
+
+test("web_search reads settings from the configured state directory, not only the database directory", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { configureWebSearchStateDirectory } = await import("./tool.ts");
+  const db = await openFixture();
+  const stateDir = mkdtempSync(join(tmpdir(), "web-search-state-"));
+  await updateLocalSettingsFile(localSettingsPath(stateDir), current => ({ ...current,
+    integrations: { webSearch: { enabled: true, provider: "custom", endpoint: "https://search.example", apiKeyRef: "" } }
+  }));
+  expect(createPiRuntimeToolKit(db).tools).not.toContain("web_search");
+  configureWebSearchStateDirectory(db, stateDir);
+  expect(createPiRuntimeToolKit(db).tools).toContain("web_search");
+});

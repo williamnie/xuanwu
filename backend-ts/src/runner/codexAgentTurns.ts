@@ -93,7 +93,7 @@ export function createCodexAgentTurns(
 }
 
 function accumulateItem(row: AgentTurn, item: Record<string, unknown>): void {
-  if (item.type === "agentMessage") row.final_message = boundedText(typeof item.text === "string" ? item.text : "");
+  if (item.type === "agentMessage") row.final_message = boundedFinalMessage(typeof item.text === "string" ? item.text : "");
   const command = item.type === "commandExecution" ? item : codexDynamicExecObservation(item);
   if (command) {
     const commands = JSON.parse(row.commands_json) as unknown[];
@@ -118,6 +118,15 @@ function accumulateItem(row: AgentTurn, item: Record<string, unknown>): void {
     }
     row.files_changed_json = JSON.stringify(files);
   }
+}
+
+/** 汇报的结论、测试结果和 RUNNER_OUTCOME 在末尾：超长时保留开头与结尾 1000 字，总长仍为 4000 字。 */
+export function boundedFinalMessage(value: string): string {
+  const chars = Array.from(redactSensitiveText(value));
+  if (chars.length <= 4000) return chars.join("");
+  const marker = "\n…（中间省略）…\n";
+  const tail = chars.slice(-1000).join("");
+  return `${chars.slice(0, 4000 - 1000 - Array.from(marker).length).join("")}${marker}${tail}`;
 }
 
 function boundedText(value: string): string {

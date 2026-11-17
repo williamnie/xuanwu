@@ -8,8 +8,15 @@ import { formatUntrustedContent } from "../../../security/promptInjectionDefense
 import { recordBrainEvent } from "../../brain/brainLedger.ts";
 import { searchWeb } from "./client.ts";
 
+const stateDirs = new WeakMap<RunnerDatabase, string>();
+
+/** 设置接口按 config.stateDir 读写；工具须用同一目录，XUANWU_DB 不在 stateDir 时也一致。 */
+export function configureWebSearchStateDirectory(db: RunnerDatabase, stateDir?: string): void {
+  if (stateDir) stateDirs.set(db, stateDir);
+}
+
 function searchConfig(db: RunnerDatabase) {
-  const stateDir = dirname(db.path);
+  const stateDir = stateDirs.get(db) ?? dirname(db.path);
   const settings = readLocalSettingsSync(stateDir).integrations?.webSearch;
   if (!settings?.enabled) return undefined;
   if (!["tavily", "brave", "searxng", "custom"].includes(settings.provider)) return undefined;
@@ -40,7 +47,8 @@ export function createWebSearchTool(db: RunnerDatabase, projectId?: string): Too
         if (!config) throw new Error("web search is not configured or enabled");
         const { query, limit = 5 } = params as { query: string; limit?: number };
         if (typeof query !== "string" || !query.trim() || !Number.isFinite(limit) || limit < 1) throw new Error("invalid search arguments");
-        const results = (await searchWeb(config, query)).slice(0, Math.min(10, Math.floor(limit)));
+        const count = Math.min(10, Math.floor(limit));
+        const results = (await searchWeb(config, query, count)).slice(0, count);
         const text = formatUntrustedContent(results, "web");
         ok = true;
         return { content: [{ type: "text", text }], details: { ok, results: text } };
