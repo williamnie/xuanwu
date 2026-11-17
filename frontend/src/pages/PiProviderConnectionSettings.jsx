@@ -6,6 +6,8 @@ import { ConnectionProgress } from './PiProviderConnectionProgress.jsx';
 import { connectionDisplayName } from './piProviderConnectionLabels.js';
 import { isOAuthApi } from './piSubscriptionLogin.js';
 
+import { Field } from './PiSettingsFields.jsx';
+
 export function ProviderConnectionSettings({ state }) {
   const oauthMode = isOAuthApi(state.form.api);
   return (
@@ -94,7 +96,18 @@ function ModelSelection({ state }) {
         </button>
       </div>
       <RemoteModelField key={state.form.modelProvider} state={state} />
+      <ThinkingField form={state.form} updateField={state.updateField} />
     </section>
+  );
+}
+
+function ThinkingField({ form, updateField }) {
+  return (
+    <Field label="思考强度">
+      <select className="form-control" value={form.thinkingLevel} onChange={(event) => updateField('thinkingLevel', event.target.value)}>
+        {['off', 'minimal', 'low', 'medium', 'high', 'xhigh'].map((level) => <option key={level} value={level}>{level}</option>)}
+      </select>
+    </Field>
   );
 }
 
@@ -131,7 +144,7 @@ function ConnectionActions({ state }) {
   const busy = state.connectionTest.busy && state.connectionTest.providerId === state.form.modelProvider;
   return (
     <footer className="provider-connection-actions">
-      <p>保存后，玄武助手会使用这里选定的连接和默认模型。</p>
+      <p>保存后，玄武助手会使用这里选定的连接、默认模型和思考强度。</p>
       <div>
         <button className="btn btn-secondary" disabled={busy} onClick={state.testConnection} type="button">
           {busy ? <Loader2 size={14} className="spin-animation" /> : <PlugZap size={14} />} 测试连接

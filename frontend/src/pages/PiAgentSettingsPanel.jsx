@@ -27,7 +27,7 @@ function SupervisorSettingsForm({ state }) {
     <>
       <SupervisorReadiness state={state} />
       <ConfigurationStage
-        description="填写模型服务提供的 API 地址和 Key，或使用账号快捷登录。获取并选择模型后，保存为默认模型。"
+        description="填写模型服务提供的 API 地址和 Key，或使用账号快捷登录。选择模型和思考强度后，保存为默认配置。"
         index="01"
         title="连接助手模型"
       >
@@ -41,7 +41,7 @@ function SupervisorSettingsForm({ state }) {
         <ModelPolicySettings state={state} />
       </ConfigurationStage>
       <ConfigurationStage
-        description="设置玄武的名称、思考强度、工作指令，以及对话和通知的表达方式。"
+        description="设置玄武助手的启用状态和长期说明。"
         index="03"
         title="助手偏好"
       >
