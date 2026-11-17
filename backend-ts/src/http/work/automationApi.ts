@@ -12,7 +12,7 @@ import {
   type AutomationDefinitionPatch,
   type AutomationListFilter
 } from "../../db/repositories/automations.ts";
-import { enqueueAutomationRunNow, nextCronOccurrence } from "../../db/repositories/automationScheduler.ts";
+import { enqueueAutomationRunNow } from "../../db/repositories/automationScheduler.ts";
 import type {
   AutomationAudit,
   AutomationDefinition,
@@ -24,6 +24,7 @@ import type {
 import type { EventBus } from "../../events/bus.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { registerScheduleRoutes } from "./scheduleApi.ts";
 import { cleanString } from "../../util/values.ts";
 
 type AutomationApiContext = { bus?: EventBus; database: RunnerDatabase };
@@ -48,6 +49,8 @@ export function registerAutomationRoutes(router: Router, context: AutomationApiC
   router.patch("/api/automations/:id/trigger", (request) => triggerResponse(context, request));
   router.post("/api/automations/:id/status", (request) => statusResponse(context, request));
   router.post("/api/automations/:id/run-now", (request) => runNowResponse(context, request));
+  // 定时（一次性入队 / 周期新建 Issue / 提醒）走 /api/schedules，底层仍是同一套 native Automation。
+  registerScheduleRoutes(router, context);
 }
 
 function listResponse(db: RunnerDatabase, request: Request): Response {
@@ -114,8 +117,7 @@ async function triggerResponse(context: AutomationApiContext, request: Request):
   const current = getAutomation(context.database, id);
   if (!current) throw new HttpError(404, "automation 不存在");
   if (current.revision !== expectedRevision) throw new HttpError(409, "automation revision conflict");
-  const previous = getAutomationTrigger(context.database, id);
-  const trigger = triggerInput(body.trigger, previous?.type === "cron" ? previous.config.task_goal : undefined);
+  const trigger = triggerInput(body.trigger);
   const now = new Date();
   const nextRunAt = cleanString(body.next_run_at) || initialNextRun(trigger, now);
   return writeResponse(() => {
@@ -177,27 +179,17 @@ function definitionPatch(body: JsonObject): AutomationDefinitionPatch {
   return patch;
 }
 
-function triggerInput(value: unknown, previousCronGoal?: string): AutomationTriggerConfig {
+// 定时只走 /api/schedules：到点的内容一律是 Issue，这里只保留持续检查与事件触发。
+function triggerInput(value: unknown): AutomationTriggerConfig {
   const input = objectValue(value, "trigger");
   const type = triggerType(input.type);
   const config = objectValue(input.config ?? {}, "trigger.config");
-  if (type === "cron") {
-    const goal = config.task_goal === undefined ? previousCronGoal : config.task_goal;
-    if (goal !== undefined && typeof goal !== "string") throw new HttpError(400, "task_goal 必须是文本");
-    return { type, config: {
-      expression: requiredText(config.expression, "cron expression"),
-      timezone: requiredText(config.timezone, "cron timezone"),
-      ...(goal?.trim() ? { task_goal: goal.trim() } : {})
-    } };
-  }
   if (type === "continuous") return { type, config: { poll_interval_seconds: positiveInteger(config.poll_interval_seconds, "poll_interval_seconds") } };
   if (type === "webhook") return { type, config: { event_type: requiredText(config.event_type, "event_type"), ...(cleanString(config.secret_ref) ? { secret_ref: cleanString(config.secret_ref) } : {}) } };
-  const targetIssueID = Number(config.target_issue_id);
-  return { type: "manual", config: Number.isSafeInteger(targetIssueID) && targetIssueID > 0 ? { target_issue_id: targetIssueID } : {} };
+  throw new HttpError(400, "定时任务请使用 /api/schedules（定时执行 Issue 或周期任务）");
 }
 
 function initialNextRun(trigger: AutomationTriggerConfig, now: Date): string | null {
-  if (trigger.type === "cron") return nextCronOccurrence(trigger.config.expression, trigger.config.timezone, now)?.toISOString() ?? null;
   if (trigger.type === "continuous") return new Date(now.getTime() + trigger.config.poll_interval_seconds * 1000).toISOString();
   return null;
 }

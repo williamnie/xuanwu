@@ -30,7 +30,7 @@ test('native metadata field names are separate from controls and option values',
 });
 
 test('automation field names and fact labels share metadata styling while hints stay prose', () => {
-  const automation = source('pages/Automations.jsx');
+  const automation = source('pages/schedules/ScheduleEditor.jsx');
   assert.match(automation, /<span className="ds-mono-label">\{label\}<\/span>\{children\}<small>\{hint\}<\/small>/);
   for (const selector of [
     '.automation-fact small', '.automation-row small', '.automation-timeline small',

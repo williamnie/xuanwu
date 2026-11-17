@@ -33,16 +33,16 @@ describe("native Automation API", () => {
         name: "Daily review",
         project_id: "demo",
         status: "active",
-        trigger: { type: "cron", config: { expression: "0 9 * * *", timezone: "Asia/Shanghai" } },
+        trigger: { type: "continuous", config: { poll_interval_seconds: 300 } },
         workflow_ref: "workflow:investigate@1"
       });
       expect(created.response.status).toBe(201);
       expect(created.body.automation).toMatchObject({ id: "automation:daily-review", revision: 0, status: "active" });
 
-      const listed = await router.handle(new Request(`${BASE}/api/automations?project_id=demo&status=active&trigger_type=cron`));
+      const listed = await router.handle(new Request(`${BASE}/api/automations?project_id=demo&status=active&trigger_type=continuous`));
       expect((await listed.json()) as Record<string, any>).toMatchObject({
         authority: { definition: "automation_definitions", runs: "automation_runs" },
-        automations: [{ id: "automation:daily-review", trigger: { type: "cron" } }]
+        automations: [{ id: "automation:daily-review", trigger: { type: "continuous" } }]
       });
 
       const updated = await jsonRequest(router, "/api/automations/automation%3Adaily-review", "PATCH", {
@@ -82,25 +82,23 @@ describe("native Automation API", () => {
     }
   });
 
-  test("cron 任务目标能新增、修订和清空；只改时间的旧客户端保留目标", async () => {
+  test("定时与一次性定义只能走 /api/schedules，通用 Automation API 拒绝创建或改成 cron/manual", async () => {
     const root = await mkdtemp(join(tmpdir(), "automation-api-"));
     roots.push(root);
     const db = await openDatabase({ stateDir: root }).then(trackDatabase);
     const router = createDefaultRouter({ database: db });
-    const trigger = (config = {}) => ({ type: "cron", config: { expression: "0 9 * * *", timezone: "UTC", ...config } });
-    const path = "/api/automations/automation%3Acron-goal";
-    const update = (rev: number, config = {}) => jsonRequest(router, path + "/trigger", "PATCH", {
-      expected_revision: rev, trigger: trigger(config)
+    for (const trigger of [{ type: "cron", config: { expression: "0 9 * * *", timezone: "UTC" } }, { type: "manual", config: {} }]) {
+      const created = await jsonRequest(router, "/api/automations", "POST", { id: `legacy-${trigger.type}`, name: "x", trigger, workflow_ref: "workflow:investigate@1" });
+      expect(created.response.status).toBe(400);
+      expect(created.body.message).toContain("/api/schedules");
+    }
+    await jsonRequest(router, "/api/automations", "POST", {
+      id: "standing", name: "Standing", trigger: { type: "continuous", config: { poll_interval_seconds: 60 } }, workflow_ref: "workflow:investigate@1"
     });
-    const goal = "检查任务\n汇总异常";
-    expect((await jsonRequest(router, "/api/automations", "POST", {
-      id: "cron-goal", name: "Daily review", workflow_ref: "workflow:investigate@1", trigger: trigger({ task_goal: goal })
-    })).response.status).toBe(201);
-    expect((await update(0, { expression: "30 12 * * *" })).body.trigger.config.task_goal).toBe(goal);
-    expect((await update(1, { task_goal: 1 })).response.status).toBe(400);
-    expect((await update(1, { task_goal: "a".repeat(16_001) })).response.status).toBe(400);
-    expect((await update(1, { task_goal: "新目标" })).body.trigger.config.task_goal).toBe("新目标");
-    expect((await update(2, { task_goal: "" })).body.trigger.config).not.toHaveProperty("task_goal");
+    const revised = await jsonRequest(router, "/api/automations/automation%3Astanding/trigger", "PATCH", {
+      expected_revision: 0, trigger: { type: "cron", config: { expression: "0 9 * * *", timezone: "UTC" } }
+    });
+    expect(revised.response.status).toBe(400);
   });
 
   test("rejects stale and inactive run-now requests", async () => {
@@ -110,7 +108,7 @@ describe("native Automation API", () => {
     const router = createDefaultRouter({ database: db });
     await jsonRequest(router, "/api/automations", "POST", {
       id: "manual-review", name: "Manual review", status: "draft",
-      trigger: { type: "manual", config: {} }, workflow_ref: "workflow:investigate@1"
+      trigger: { type: "continuous", config: { poll_interval_seconds: 60 } }, workflow_ref: "workflow:investigate@1"
     });
     const inactive = await jsonRequest(router, "/api/automations/automation%3Amanual-review/run-now", "POST", { expected_revision: 0 });
     expect(inactive.response.status).toBe(409);

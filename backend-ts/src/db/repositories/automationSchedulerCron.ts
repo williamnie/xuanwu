@@ -8,6 +8,13 @@ export function nextRunAfter(trigger: VersionedAutomationTrigger, after: Date): 
   return null;
 }
 
+/** 一次 Run 结束后的下一次时间。cron 从「原定时间」与「现在」较晚者往后算，补跑后不会连环追赶。 */
+export function nextRunAfterTerminal(trigger: VersionedAutomationTrigger, scheduledFor: string, now: Date): string | null {
+  const scheduled = new Date(scheduledFor);
+  if (trigger.type !== "cron") return nextRunAfter(trigger, scheduled);
+  return nextRunAfter(trigger, new Date(Math.max(scheduled.getTime(), now.getTime())));
+}
+
 export function nextCronOccurrence(expression: string, timezone: string, after: Date): Date | null {
   const fields = cronFields(expression);
   const start = new Date(Math.floor(after.getTime() / 60_000) * 60_000 + 60_000);

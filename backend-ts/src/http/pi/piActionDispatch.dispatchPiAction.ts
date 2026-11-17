@@ -5,7 +5,7 @@ import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { createIssueComment } from "../../db/repositories/issueEvents.ts";
 import { approveImReplyDraft, createImReplyDraft } from "../../db/repositories/imReplyOutbox.ts";
 import { applyIssueStateRepair } from "../../pi/issues/issueStateManager.ts";
-import { createIssueEnqueueCron } from "../../pi/runnerTools/runnerIssueScheduleActions.ts";
+import { cancelScheduleFromPayload, createIssueEnqueueCron, createRecurringScheduleFromPayload } from "../../pi/runnerTools/runnerIssueScheduleActions.ts";
 import { askUserActionResult, createMemoryFromAction, createReminderFromAction, createWatchThreadFromAction, noActionResult } from "../../pi/actions/nonIssueProposalActions.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
 import { enqueueInboxReplySend, isInboxReplyPayload } from "../../pi/inbox/inboxReplySend.ts";
@@ -89,6 +89,10 @@ export async function dispatchPiAction(
       ).id);
     case "issue.schedule_enqueue":
       return createIssueEnqueueCron(context.database, payload);
+    case "schedule.recurring_create":
+      return createRecurringScheduleFromPayload(context.database, payload);
+    case "schedule.cancel":
+      return cancelScheduleFromPayload(context.database, payload);
     case "ask_user":
       return askUserActionResult(action, payload);
     case "watch_thread":

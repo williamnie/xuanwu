@@ -188,13 +188,10 @@ describe("read API route contracts", () => {
 
   test("locks native Automation methods and single-authority contract", () => {
     expect(captureRoutes(registerAutomationRoutes)).toEqual([
-      "GET /api/automations",
-      "GET /api/automations/:id",
-      "PATCH /api/automations/:id",
-      "PATCH /api/automations/:id/trigger",
-      "POST /api/automations",
-      "POST /api/automations/:id/run-now",
-      "POST /api/automations/:id/status"
+      "GET /api/automations", "GET /api/automations/:id", "GET /api/schedules", "GET /api/schedules/:id",
+      "PATCH /api/automations/:id", "PATCH /api/automations/:id/trigger", "PATCH /api/schedules/:id",
+      "POST /api/automations", "POST /api/automations/:id/run-now", "POST /api/automations/:id/status",
+      "POST /api/schedules/:id/run-now", "POST /api/schedules/:id/status", "POST /api/schedules/issue-once", "POST /api/schedules/recurring"
     ]);
     expect(AUTOMATION_API_AUTHORITY).toMatchObject({
       definition: "automation_definitions",

@@ -1,4 +1,4 @@
-import { REMINDER_NOTIFY_WORKFLOW_REF } from "../../pi/reminders/reminderContract.ts";
+import { catchesUpMissedRuns } from "../../domain/automation/scheduleKinds.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getAutomation, getAutomationTrigger, recordAutomationEvent } from "./automations.ts";
 import type { AutomationAudit, AutomationDefinition, AutomationID, AutomationRun } from "../../domain/automation/contracts.ts";
@@ -61,8 +61,10 @@ export function materializeDueRuns(db: RunnerDatabase, now: Date): number {
     const trigger = mapTrigger(row, definition.id, definition.active_trigger_version);
     const scheduledFor = definition.next_run_at!;
     const run = queuedRun(definition, scheduledFor, now);
-    // 提醒错过时间也补发（迟到的提醒比丢掉的提醒有用）；其他自动化按原策略跳过。
-    if (Date.parse(scheduledFor) < now.getTime() - MISFIRE_GRACE_MS && definition.workflow_ref !== REMINDER_NOTIFY_WORKFLOW_REF) {
+    // 提醒、定时入队、周期任务错过时间也补一次（服务重启或休眠不该让用户的安排静默消失）；
+    // 周期任务补跑后从当前时间算下一次，不会把错过的每个周期都补一遍。其他自动化按原策略跳过。
+    const late = Date.parse(scheduledFor) < now.getTime() - MISFIRE_GRACE_MS;
+    if (late && !catchesUpMissedRuns(definition.workflow_ref)) {
       insertRun(db, { ...run, completed_at: now.toISOString(), status: "skipped" }, {
         detail: "missed run skipped by deterministic policy", outcome: "misfire_skipped"
       });
@@ -73,8 +75,11 @@ export function materializeDueRuns(db: RunnerDatabase, now: Date): number {
       skipped += 1;
       continue;
     }
-    if (!insertRun(db, run, { detail: "automation run queued", misfire_policy: "skip" })) continue;
-    appendRunEvent(db, run, "automation.run_queued.v1", now, "due scan queued automation run");
+    const summary = late
+      ? { detail: `late catch-up for ${scheduledFor}`, misfire_policy: "catch_up_once" }
+      : { detail: "automation run queued", misfire_policy: catchesUpMissedRuns(definition.workflow_ref) ? "catch_up_once" : "skip" };
+    if (!insertRun(db, run, summary)) continue;
+    appendRunEvent(db, run, "automation.run_queued.v1", now, late ? `late catch-up for ${scheduledFor}` : "due scan queued automation run");
   }
   return skipped;
 }

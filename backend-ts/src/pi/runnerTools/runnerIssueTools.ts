@@ -125,7 +125,7 @@ export function issueActionTools(actions: PiRunnerActionLayer): ToolDefinition[]
       "Select and enqueue exactly one next triage issue in the requested/default Runner issue project when the user asks to continue the next/current-group task.",
       Type.Object({ project_id: optionalString, rationale: optionalString }, objectOptions), actions.enqueueNextTriageIssue),
     actionTool("issue_schedule_enqueue", "Issue Schedule Enqueue",
-      "Create a real one-time cron to enqueue exactly one issue at next_run_at (RFC3339). Use this when the user chooses a specific later time in chat.",
+      "One-time schedule: at next_run_at, enqueue one existing triage/todo Issue through the normal project queue (project and node come from the Issue). next_run_at is RFC3339 with offset, or local wall time like '2026-11-17 09:00' interpreted in timezone (default: the user's timezone). Scheduling the same Issue again replaces its pending schedule. To run something every day/week, use schedule_recurring_create instead.",
       Type.Object({
         issue_id: positiveID,
         name: optionalString,
@@ -133,6 +133,28 @@ export function issueActionTools(actions: PiRunnerActionLayer): ToolDefinition[]
         rationale: optionalString,
         timezone: optionalString
       }, objectOptions), actions.scheduleIssueEnqueue),
+    actionTool("schedule_recurring_create", "Recurring Schedule Create",
+      "Recurring schedule: on each cron slot (5-field cron, e.g. '0 9 * * 1-5' = weekdays 09:00, in timezone; default the user's timezone) create a new Issue in project_id from title + goal and enqueue it through the normal project queue. If the previous Issue from this schedule is still open, that slot is skipped. Minimum interval 10 minutes; title at most 36 characters (a date suffix is added). Use for 'every day/week/hour do X'.",
+      Type.Object({
+        cron: requiredText,
+        goal: requiredText,
+        name: optionalString,
+        project_id: optionalString,
+        rationale: optionalString,
+        timezone: optionalString,
+        title: requiredText
+      }, objectOptions), actions.createRecurringSchedule),
+    actionTool("schedule_list", "Schedule List",
+      "List schedules (one-time Issue enqueue, recurring, reminders) with next_run_at and the latest run result: status, detail, attempts, next_retry_at. Read this before rescheduling, retrying, or answering what is scheduled; never re-enqueue an Issue whose schedule is still queued or retrying.",
+      Type.Object({
+        include_archived: Type.Optional(Type.Boolean()),
+        issue_id: Type.Optional(positiveID),
+        kind: optionalString,
+        project_id: optionalString
+      }, objectOptions), actions.listSchedules),
+    actionTool("schedule_cancel", "Schedule Cancel",
+      "Cancel (archive) one schedule by schedule_id from schedule_list. Use when the user no longer wants a pending one-time or recurring schedule.",
+      Type.Object({ reason: optionalString, schedule_id: requiredText }, objectOptions), actions.cancelSchedule),
     completionWatchCreateTool(actions),
     actionTool("issue_completion_watch_list", "Issue Completion Watch List",
       "Read active or selected persistent issue completion watches. Use watch_id to inspect one watch.",

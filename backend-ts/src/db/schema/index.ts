@@ -1,4 +1,5 @@
 import { piMemoryCandidatesMigration } from "./134_pi_memory_candidates.ts";
+import { scheduleKindsMigration } from "./135_schedule_kinds.ts";
 import { piMemoryDigestMigration } from "./133_pi_memory_digest.ts";
 import { piMemoryRecentSocialMigration } from "./132_pi_memory_recent_social.ts";
 import { agentTurnProgressMigration } from "./131_agent_turn_progress.ts";
@@ -272,4 +273,5 @@ export const migrations = [
   piMemoryRecentSocialMigration,
   piMemoryDigestMigration,
   piMemoryCandidatesMigration,
+  scheduleKindsMigration,
 ];

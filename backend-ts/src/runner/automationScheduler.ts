@@ -6,10 +6,11 @@ import {
   skipAutomationRun,
   type ClaimedAutomationRun
 } from "../db/repositories/automationScheduler.ts";
-import { getAutomation, getAutomationTrigger } from "../db/repositories/automations.ts";
+import { getAutomation, getAutomationTrigger, transitionAutomationStatus } from "../db/repositories/automations.ts";
 import type { AutomationDefinition, VersionedAutomationTrigger } from "../domain/automation/contracts.ts";
 
-type AutomationExecutionResult = { detail?: string; outcome?: "skipped" | "succeeded" } | void;
+// archive：一次性定时任务执行完（成功或跳过）后自动归档，列表不再堆积。
+type AutomationExecutionResult = { archive?: boolean; detail?: string; outcome?: "skipped" | "succeeded" } | void;
 export type AutomationExecutor = (input: {
   automation: AutomationDefinition;
   run: ClaimedAutomationRun;
@@ -56,11 +57,15 @@ export async function runDueAutomations(input: AutomationSchedulerInput): Promis
     }
     try {
       const output = await input.executeAutomation({ automation, database: input.database, now, run, trigger });
+      let finished = false;
       if (output?.outcome === "skipped") {
-        if (skipAutomationRun(input.database, run, now, output.detail)) result.skipped += 1;
-      } else if (completeAutomationRun(input.database, run, now, output?.detail)) {
-        result.executed += 1;
+        finished = skipAutomationRun(input.database, run, now, output.detail);
+        if (finished) result.skipped += 1;
+      } else {
+        finished = completeAutomationRun(input.database, run, now, output?.detail);
+        if (finished) result.executed += 1;
       }
+      if (finished && output?.archive) archiveFinishedAutomation(input.database, run.automation_id, now);
     } catch (error) {
       const outcome = failAutomationRun(input.database, run, now, error);
       if (outcome === "dead_lettered") result.deadLettered += 1;
@@ -68,4 +73,26 @@ export async function runDueAutomations(input: AutomationSchedulerInput): Promis
     }
   }
   return result;
+}
+
+function archiveFinishedAutomation(database: RunnerDatabase, id: AutomationDefinition["id"], now: Date): void {
+  const current = getAutomation(database, id);
+  if (!current || current.status === "archived") return;
+  try {
+    transitionAutomationStatus(database, id, {
+      expected_revision: current.revision,
+      status: "archived",
+      audit: {
+        actor_id: "automation-scheduler",
+        actor_kind: "system",
+        correlation_id: `automation-finished:${id}`,
+        event_id: `automation-event:finished:${crypto.randomUUID()}`,
+        gate: { authority: "deterministic_policy", decision: "allow", policy_ref: "schedule-once-finished:v1" },
+        occurred_at: now.toISOString(),
+        reason: "one-time schedule finished"
+      }
+    });
+  } catch {
+    // 同时有人改了定义（revision 冲突）时保留原状态，下次由用户处理。
+  }
 }

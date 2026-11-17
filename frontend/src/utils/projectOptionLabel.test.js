@@ -18,12 +18,12 @@ test('项目选项保留本机名称，远程名称包含节点名，未知节�
   assert.equal(projectOptionLabel({ id: 'local', name: '' }, nodes), 'local');
 });
 
-test('所有项目选项共用标签函数和节点缓存，包括自动化的两处选择器', () => {
+test('所有项目选项共用标签函数和节点缓存，包括定时任务的筛选与编辑器', () => {
   const expected = new Map([
     ['work/WorkEditorDialog.jsx', 1], ['work/WorkBoardHeader.jsx', 1],
     ['command-center/DeliveryEffectivenessSection.jsx', 1], ['command-center/EngineeringCard.jsx', 1],
     ['ExecutionPresetsPanel.jsx', 1], ['Handoffs.jsx', 1], ['GitHubSettingsPanel.jsx', 1],
-    ['SkillLibraryPanel.jsx', 1], ['Automations.jsx', 2], ['TelegramProjectMappings.jsx', 1],
+    ['SkillLibraryPanel.jsx', 1], ['Automations.jsx', 1], ['schedules/ScheduleEditor.jsx', 1], ['TelegramProjectMappings.jsx', 1],
     ['sessions/NewSessionWorkspace.jsx', 1], ['triage-debug/TriageAnnotationForm.jsx', 1],
   ]);
   for (const [file, count] of expected) {

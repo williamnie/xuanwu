@@ -14,6 +14,7 @@ export const RUNNER_TOOL_ACTION_TYPES = {
   issue_state_diagnose: ["issue.state_diagnose"], issue_state_repair_proposal: ["issue.state_repair"],
   issue_comment: ["issue.comment"], issue_enqueue_batch_triage: ["issue.enqueue"],
   issue_enqueue_proposal: ["issue.enqueue"], issue_enqueue_next_triage: ["issue.enqueue"], issue_schedule_enqueue: ["issue.schedule_enqueue"],
+  schedule_recurring_create: ["schedule.recurring_create"], schedule_list: ["schedule.list"], schedule_cancel: ["schedule.cancel"],
   issue_completion_watch_create: ["issue_completion_watch.create"], issue_completion_watch_list: ["issue_completion_watch.list"],
   issue_completion_watch_cancel: ["issue_completion_watch.cancel"],
   repo_search: ["repo.search"], repo_read_excerpt: ["repo.read_excerpt"], repo_tree: ["repo.tree"],

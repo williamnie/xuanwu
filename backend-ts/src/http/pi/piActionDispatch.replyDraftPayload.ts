@@ -26,6 +26,8 @@ export const PI_ACTION_DISPATCH_TYPES = new Set([
   "issue.delete",
   "issue.enqueue",
   "issue.schedule_enqueue",
+  "schedule.recurring_create",
+  "schedule.cancel",
   "issue.state_repair",
   "issue.status_update",
   "issue_completion_watch.cancel",

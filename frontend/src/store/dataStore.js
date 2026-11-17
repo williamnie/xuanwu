@@ -1,7 +1,7 @@
 import { nodesApi } from '../api/nodes.js';
 import { projectsApi } from '../api/projects.js';
 import { workApi } from '../api/work.js';
-import { nativeAutomationsApi } from '../api/nativeAutomations.js';
+import { schedulesApi } from '../api/schedules.js';
 import { create } from 'zustand';
 import { clearAuthToken } from '../api/authToken.js';
 import { boundedSummaryFetcher } from './summaryRefreshCoordinator.js';
@@ -53,7 +53,7 @@ const DATA_SLICE_CONFIG = {
     fallback: emptyWorkSummary(),
   },
   automations: {
-    fetch: async () => (await nativeAutomationsApi.list()).automations || [],
+    fetch: async () => (await schedulesApi.list()).schedules || [],
     same: (left, right) => JSON.stringify(left) === JSON.stringify(right),
     fallback: [],
   },

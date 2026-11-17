@@ -3,64 +3,91 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  automationCreatePayload, automationForm, automationUpdatePayload, filterAutomations, inboxCronForm,
-  triggerChanged, triggerUpdatePayload
+  cronFromForm, describeFrequency, emptyScheduleForm, filterSchedules, frequencyFromCron, issueScheduleForm,
+  localInputValue, scheduleCreateRequest, scheduleFormFromView, scheduleUpdatePayload, todoScheduleForm, validateScheduleForm
 } from './automationsModel.js';
 
-const DETAIL = {
-  automation: {
-    id: 'automation:weekday-review', mode: 'propose', name: 'Weekday review', next_run_at: '2026-07-20T01:00:00.000Z',
-    owner: { kind: 'project', project_id: 'demo' }, permission_policy_ref: 'project-policy:demo', revision: 3,
-    status: 'active', workflow_ref: 'workflow:investigate@1'
-  },
-  trigger: { type: 'cron', config: { expression: '0 9 * * 1-5', timezone: 'Asia/Shanghai' } }
+const t = (key, values = {}) => `${key}${Object.keys(values).length ? JSON.stringify(values) : ''}`;
+
+const RECURRING = {
+  expression: '30 8 * * 1-5', goal: '检查 CI', id: 'automation:recurring-1', issue_id: 0, kind: 'recurring_issue',
+  name: '每日 CI', next_run_at: '2026-11-17T00:30:00.000Z', project_id: 'demo', recent_issue_ids: [], recent_issues: [],
+  status: 'active', timezone: 'Asia/Shanghai', title: '每日 CI 巡检'
 };
 
-test('builds native create/update/trigger payloads without legacy cron or pi fields', () => {
-  const form = automationForm(DETAIL);
-  assert.deepEqual(automationCreatePayload(form).trigger, DETAIL.trigger);
-  assert.equal(automationCreatePayload({ ...form, id: '' }).id, 'weekday-review');
-  assert.deepEqual(automationUpdatePayload({ ...form, name: 'Edited' }, 3), {
-    expected_revision: 3, mode: 'propose', name: 'Edited', next_run_at: '2026-07-20T01:00:00.000Z',
-    permission_policy_ref: 'project-policy:demo', workflow_ref: 'workflow:investigate@1'
+test('frequency presets round-trip through cron', () => {
+  assert.equal(cronFromForm({ frequency: 'daily', time: '09:05' }), '5 9 * * *');
+  assert.equal(cronFromForm({ frequency: 'weekdays', time: '18:00' }), '0 18 * * 1-5');
+  assert.equal(cronFromForm({ frequency: 'weekly', time: '10:30', weekday: '5' }), '30 10 * * 5');
+  assert.equal(cronFromForm({ frequency: 'hourly', minute: '15' }), '15 * * * *');
+  assert.equal(cronFromForm({ expression: ' 0  */2 * * * ', frequency: 'custom' }), '0 */2 * * *');
+  assert.deepEqual(frequencyFromCron('30 8 * * 1-5'), { expression: '30 8 * * 1-5', frequency: 'weekdays', time: '08:30' });
+  assert.deepEqual(frequencyFromCron('0 10 * * 0'), { expression: '0 10 * * 0', frequency: 'weekly', time: '10:00', weekday: '0' });
+  assert.equal(frequencyFromCron('0 9 1 * *').frequency, 'custom');
+  assert.equal(describeFrequency(RECURRING, t), 'schedules.freqText.weekdays{"time":"08:30"}');
+});
+
+test('one-time schedule only needs an Issue and a local time; project follows the Issue', () => {
+  const form = { ...issueScheduleForm(42), run_at: '2026-11-17T09:00', timezone: 'Asia/Shanghai' };
+  assert.equal(validateScheduleForm(form), '');
+  assert.deepEqual(scheduleCreateRequest(form), {
+    kind: 'issue_once', payload: { issue_id: 42, name: undefined, run_at: '2026-11-17T09:00', timezone: 'Asia/Shanghai' }
   });
-  assert.equal(triggerChanged(form, DETAIL), false);
-  assert.deepEqual(triggerUpdatePayload({ ...form, trigger_type: 'continuous', trigger_interval: '60' }, 4), {
-    expected_revision: 4, next_run_at: '2026-07-20T01:00:00.000Z',
-    trigger: { type: 'continuous', config: { poll_interval_seconds: 60 } }
+  assert.equal(validateScheduleForm({ ...form, issue_id: '' }), 'schedules.invalid.issue');
+  assert.equal('project_id' in scheduleCreateRequest(form).payload, false);
+});
+
+test('recurring schedule requires project, short title, goal and a valid frequency', () => {
+  const form = { ...emptyScheduleForm('recurring_issue', 'demo'), goal: '检查 CI', title: '每日 CI 巡检', timezone: 'UTC' };
+  assert.equal(validateScheduleForm(form), '');
+  assert.deepEqual(scheduleCreateRequest(form).payload, {
+    expression: '0 9 * * 1-5', goal: '检查 CI', name: undefined, project_id: 'demo', timezone: 'UTC', title: '每日 CI 巡检'
+  });
+  assert.equal(validateScheduleForm({ ...form, project_id: '' }), 'schedules.invalid.project');
+  assert.equal(validateScheduleForm({ ...form, title: 'x'.repeat(37) }), 'schedules.invalid.title');
+  assert.equal(validateScheduleForm({ ...form, goal: ' ' }), 'schedules.invalid.goal');
+  assert.equal(validateScheduleForm({ ...form, expression: '0 9 *', frequency: 'custom' }), 'schedules.invalid.cron');
+});
+
+test('editing a recurring schedule restores the preset and sends only template fields', () => {
+  const form = scheduleFormFromView(RECURRING);
+  assert.equal(form.frequency, 'weekdays');
+  assert.equal(form.time, '08:30');
+  assert.equal(form.run_at, '2026-11-17T08:30');
+  assert.deepEqual(scheduleUpdatePayload({ ...form, title: '工作日巡检' }), {
+    expression: '30 8 * * 1-5', goal: '检查 CI', name: '每日 CI', timezone: 'Asia/Shanghai', title: '工作日巡检'
   });
 });
 
-test('filters list by user-visible identity', () => {
-  const items = [DETAIL.automation, { id: 'automation:release', name: 'Release', owner: { project_id: 'web' }, workflow_ref: 'workflow:release@1' }];
-  assert.deepEqual(filterAutomations(items, 'demo').map(item => item.id), ['automation:weekday-review']);
-  assert.deepEqual(filterAutomations(items, 'release').map(item => item.id), ['automation:release']);
+test('to-do opens a recurring draft with its title and goal but no project', () => {
+  const form = todoScheduleForm({ goal: '整理摘要', id: 'todo-12', title: '周报' });
+  assert.equal(form.kind, 'recurring_issue');
+  assert.equal(form.project_id, '');
+  assert.equal(form.goal, '整理摘要');
+  assert.equal(validateScheduleForm(form), 'schedules.invalid.project');
 });
 
-test('top-level Automations page exposes editor, history, run-now, filters, realtime refresh, and states', () => {
+test('filters by kind and user-visible identity, and formats local input in the app timezone', () => {
+  const items = [RECURRING, { id: 'automation:issue-7-x', issue: { id: 7, title: 'Release' }, issue_id: 7, kind: 'issue_once', name: '定时执行 #7', project_id: 'web' }];
+  assert.deepEqual(filterSchedules(items, { kind: 'issue_once' }).map(item => item.id), ['automation:issue-7-x']);
+  assert.deepEqual(filterSchedules(items, { query: '#7' }).map(item => item.id), ['automation:issue-7-x']);
+  assert.deepEqual(filterSchedules(items, { query: 'demo' }).map(item => item.id), ['automation:recurring-1']);
+  assert.equal(localInputValue(new Date('2026-11-17T01:00:00.000Z'), 'Asia/Shanghai'), '2026-11-17T09:00');
+});
+
+test('schedules page uses the schedule API, not Workflow/mode/policy fields', () => {
   const page = readFileSync(new URL('./Automations.jsx', import.meta.url), 'utf8');
+  const editor = readFileSync(new URL('./schedules/ScheduleEditor.jsx', import.meta.url), 'utf8');
   const app = readAppSource();
-  for (const token of ['AutomationEditor', 'History', 'runNow', 'AutomationFilters', 'subscribeToEvents', 'AutomationState']) assert.match(page, new RegExp(token));
-  assert.match(page, /createPortal\([\s\S]*document\.body/);
-  assert.match(page, /useI18n\(\)/);
-  assert.match(page, /automations\.field\.workflowHint/);
+  for (const token of ['schedulesApi', 'ScheduleEditor', 'History', 'runNow', 'subscribeToEvents', 'ScheduleState', 'confirmCancel']) assert.match(page, new RegExp(token));
+  assert.match(editor, /createPortal\([\s\S]*document\.body/);
+  for (const source of [page, editor]) {
+    assert.doesNotMatch(source, /workflow_ref|permission_policy_ref|execute_allowed|nativeAutomationsApi/);
+  }
   assert.match(app, /currentPage === 'automations'[\s\S]*<Automations/);
-  assert.doesNotMatch(app, /currentPage === 'automations'[\s\S]{0,80}<Cron/);
 });
 
-test('todo opens an unscheduled draft until project, workflow and recurrence are chosen', () => {
-  const draft = inboxCronForm({ id: 'todo-12', title: '周报', goal: '整理摘要和证据' });
-  assert.equal(draft.status, 'draft');
-  assert.equal(draft.project_id, '');
-  assert.equal(draft.workflow_ref, '');
-  assert.equal(draft.trigger_expression, '');
-  const form = { ...draft, project_id: 'demo', workflow_ref: 'workflow:investigate@1', trigger_expression: '0 17 * * 5' };
-  const saved = automationCreatePayload(form);
-  assert.equal(saved.id, 'todo-12');
-  assert.equal(saved.trigger.config.task_goal, '整理摘要和证据');
-  const detail = { ...DETAIL, trigger: saved.trigger };
-  const editing = automationForm(detail);
-  assert.equal(editing.task_goal, form.task_goal);
-  assert.equal(triggerChanged(editing, detail), false);
-  assert.equal(triggerUpdatePayload({ ...editing, task_goal: '' }, 4).trigger.config.task_goal, '');
+test('Issue detail offers a 定时执行 control for triage/todo Issues', () => {
+  const detail = readFileSync(new URL('./WorkDetail.jsx', import.meta.url), 'utf8');
+  assert.match(detail, /<IssueScheduleControl[^>]*canSchedule=/);
 });

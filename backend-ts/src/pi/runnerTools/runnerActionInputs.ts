@@ -4,7 +4,7 @@ import { listProjects, type Project } from "../../db/repositories/projects.ts";
 import { type PiMcpActionLayer } from "../mcp/mcpActionTools.ts";
 import { type PiActionContext } from "../actions/actionEngine.ts";
 import { createIssueStateRepairProposal, type IssueStateDiagnosisInput, type IssueStateRepairProposalInput } from "./runnerIssueStateActions.ts";
-import { type IssueScheduleEnqueueInput } from "./runnerIssueScheduleActions.ts";
+import { type IssueScheduleEnqueueInput, type RecurringScheduleCreateInput, type ScheduleCancelInput, type ScheduleListInput } from "./runnerIssueScheduleActions.ts";
 import { type PiAgentOrchestrationActionLayer } from "../runtime/agentOrchestrationActions.ts";
 import { type PiRepoReadActionLayer } from "../tools/repoReadActionTools.ts";
 import { type BatchTriageIssueInput, type NextTriageIssueInput } from "./runnerNextTriageActions.ts";
@@ -46,6 +46,9 @@ export type PiRunnerActionLayer = PiMcpActionLayer & PiAgentOrchestrationActionL
   issueStatusSummary(input: IssueStatusSummaryInput): unknown;
   runManualContextIntake(input: ManualContextIntakeInput): unknown;
   scheduleIssueEnqueue(input: IssueScheduleEnqueueInput): unknown;
+  createRecurringSchedule(input: RecurringScheduleCreateInput): unknown;
+  listSchedules(input: ScheduleListInput): unknown;
+  cancelSchedule(input: ScheduleCancelInput): unknown;
   listIssues(input: IssueListInput): unknown;
   listProjects(input: ProjectListInput): unknown;
   listSessions(input: SessionListInput): unknown;

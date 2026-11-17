@@ -86,24 +86,18 @@ export function registerAutomationRuntimeSchedulingCases() {
     expect(listStoredHandoffs(db, { work_id: link.work_id, limit: 10 }).items).toEqual([]);
   });
 
-  test("到期 cron 按目标物化 Work，仅执行模式把相同目标交给 provider", async () => {
+  test("旧版 cron 定义不再直接建 Work/Run，到点只记一次带说明的跳过", async () => {
     const db = await fixture();
     const provider = new FixtureProvider();
-    const goal = "检查所有待分拣消息。\n按会话汇总并注明原因。";
-    const config = { expression: "0 10 * * *", timezone: "UTC", task_goal: goal };
-    const automations = (["propose", "execute_allowed"] as const).map(mode => createFixture(db, mode, mode, {
-      commitment: false, trigger: { type: "cron", config }
-    }));
-    await cycle(db, provider, NOW);
-    for (const automation of automations) {
-      const run = listAutomationRuns(db, automation.id)[0]!;
-      const link = getAutomationExecutionLink(db, run.run_id)!;
-      expect(getIssueAsWork(db, link.issue_id)?.goal).toBe(goal);
-    }
-    expect(provider.inputs).toHaveLength(1);
-    expect(provider.inputs[0]!.prompt).toContain(goal);
-    expect(provider.inputs[0]!.prompt).toContain("Automation mode: execute_allowed");
-    expect(provider.inputs[0]!.prompt).toContain("deterministic approval gate");
+    const config = { expression: "0 10 * * *", timezone: "UTC", task_goal: "检查所有待分拣消息。" };
+    const automation = createFixture(db, "legacy-cron", "execute_allowed", { commitment: false, trigger: { type: "cron", config } });
+    const result = await cycle(db, provider, NOW);
+    const run = listAutomationRuns(db, automation.id)[0]!;
+    expect(result.automationCore).toMatchObject({ executed: 0, skipped: 1 });
+    expect(run.status).toBe("skipped");
+    expect(String(run.summary.detail)).toContain("旧版定时任务已停用");
+    expect(getAutomationExecutionLink(db, run.run_id)).toBeNull();
+    expect(provider.inputs).toHaveLength(0);
   });
 
   test("maps observe mode to an audited skip without invoking a provider", async () => {

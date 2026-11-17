@@ -34,7 +34,7 @@ export function createTestFixture() {
     {
       kind: "automation",
       user: "每天巡检失败的 Run，需要我时通知我",
-      expected: "5. Automate: distinguish a one-time schedule or completion watch from a recurring Automation/Standing Order"
+      expected: "5. Automate: a schedule only decides when; what runs is always a normally queued Issue."
     }
   ] as const;
 

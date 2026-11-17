@@ -10,7 +10,7 @@ import { isExecutorProviderId } from "../providers/types.ts";
 import { listSkillRegistry } from "../skills/registry.ts";
 import { libraryRegistryOptions, managedSkillPolicy } from "../skills/libraryContext.ts";
 import { workIDToIssueID } from "../domain/work/issueAdapter.ts";
-import { IMPLEMENT_WORKFLOW_REF, implementWorkflowRegistryContributions } from "../workflows/implement.ts";
+import { implementWorkflowRegistryContributions } from "../workflows/implement.ts";
 import { investigateWorkflowRegistryContributions } from "../workflows/investigate.ts";
 import { repairWorkflowRegistryContributions, REPAIR_RECOVERY_ACTIONS } from "../workflows/repair.ts";
 import { longRunningWorkflowRegistryContributions } from "../workflows/releaseResearchMigrate.ts";
@@ -24,8 +24,9 @@ import { prepareStandingOrderExecution } from "./standingOrderRuntime.ts";
 import { deliverDueReminder, isReminderAutomation } from "../pi/reminders/reminderDelivery.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
-import { issueScheduleEnqueueNamespace } from "../domain/automation/contracts.ts";
+import { scheduledIssueID, scheduleKind } from "../domain/automation/scheduleKinds.ts";
 import { enqueueScheduledIssue } from "./scheduledIssueEnqueue.ts";
+import { createScheduledRecurringIssue } from "./scheduledRecurringIssue.ts";
 
 type NativeAutomationRuntimeOptions = {
   bus?: Pick<EventBus, "publish">;
@@ -51,11 +52,14 @@ export function createNativeAutomationExecutor(options: NativeAutomationRuntimeO
   return async (input) => {
     const { automation, trigger } = input;
     if (isReminderAutomation(automation)) return deliverDueReminder(input.database, automation, input.now);
-    const issueID = trigger.type === "manual" && trigger.config.target_issue_id;
-    // PI 保存的一次性入队指令（含已有记录）由项目队列执行；其他 Workflow 仍使用自己的 Run。
-    if (issueID && automation.mode === "execute_allowed" && automation.workflow_ref === IMPLEMENT_WORKFLOW_REF &&
-        automation.idempotency_namespace === issueScheduleEnqueueNamespace(issueID, automation.id)) {
-      return enqueueScheduledIssue(input, issueID, options);
+    // 定时任务只决定时间；做什么一律交给 Issue 与项目队列，不再直接建 Run。
+    const kind = scheduleKind(automation, trigger);
+    if (kind === "issue_once") {
+      return { ...enqueueScheduledIssue(input, scheduledIssueID(trigger), options), archive: true };
+    }
+    if (kind === "recurring_issue") return createScheduledRecurringIssue(input, options);
+    if (trigger.type === "cron" || trigger.type === "manual") {
+      return { outcome: "skipped", detail: "旧版定时任务已停用：请在「定时任务」页重新创建为定时执行或周期任务" };
     }
     return workRun(input);
   };

@@ -16,7 +16,7 @@ import {
   mapClaimedRun
 } from "./automationSchedulerStorage.ts";
 import { materializeDueRuns, claimQueuedRuns } from "./automationSchedulerQueue.ts";
-import { nextRunAfter } from "./automationSchedulerCron.ts";
+import { nextRunAfterTerminal } from "./automationSchedulerCron.ts";
 
 // It intentionally never reads or mutates cron_tasks, pi_automations, watches, or heartbeats.
 export function claimDueAutomationRuns(
@@ -42,7 +42,7 @@ export function completeAutomationRun(
   const definition = getAutomation(db, run.automation_id);
   const trigger = definition && getAutomationTrigger(db, run.automation_id, run.trigger_version);
   if (!definition || !trigger) return false;
-  const nextRunAt = nextRunAfter(trigger, new Date(run.scheduled_for));
+  const nextRunAt = nextRunAfterTerminal(trigger, run.scheduled_for, now);
   const updated = db.transaction(() => {
     db.sqlite.run(`update automation_runs set status='succeeded', completed_at=?, summary_json=?,
       lease_token='', lease_expires_at='', next_attempt_at=?
@@ -68,7 +68,7 @@ export function skipAutomationRun(
   const definition = getAutomation(db, run.automation_id);
   const trigger = definition && getAutomationTrigger(db, run.automation_id, run.trigger_version);
   if (!definition || !trigger) return false;
-  const nextRunAt = nextRunAfter(trigger, new Date(run.scheduled_for));
+  const nextRunAt = nextRunAfterTerminal(trigger, run.scheduled_for, now);
   const updated = db.transaction(() => {
     db.sqlite.run(`update automation_runs set status='skipped', completed_at=?, summary_json=?,
       lease_token='', lease_expires_at='', next_attempt_at=?

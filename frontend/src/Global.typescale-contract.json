@@ -1061,13 +1061,6 @@
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },
     {
-      "file": "pages/Automations.css",
-      "selector": ".automation-form-section>header p",
-      "property": "margin",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
       "file": "pages/Dashboard.css",
       "selector": ".dashboard-intro-titlegroup",
       "property": "gap",

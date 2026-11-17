@@ -15,7 +15,8 @@ export type AutomationScope =
   | { control_plane_id: "local"; kind: "control_plane" };
 
 export const CRON_TASK_GOAL_MAX_LENGTH = 16_000;
-type CronTriggerConfig = { expression: string; timezone: string; task_goal?: string };
+export const CRON_TASK_TITLE_MAX_LENGTH = 50;
+type CronTriggerConfig = { expression: string; timezone: string; task_goal?: string; task_title?: string };
 type ManualTriggerConfig = { target_issue_id?: number };
 type WebhookTriggerConfig = { event_type: string; secret_ref?: string };
 type ContinuousTriggerConfig = { poll_interval_seconds: number };
@@ -109,6 +110,10 @@ export function validateVersionedAutomationTrigger(trigger: VersionedAutomationT
     const goal = trigger.config.task_goal;
     if (goal !== undefined && (typeof goal !== "string" || !goal.trim() || goal.length > CRON_TASK_GOAL_MAX_LENGTH)) {
       errors.push(`task_goal must be nonblank text up to ${CRON_TASK_GOAL_MAX_LENGTH} characters`);
+    }
+    const title = trigger.config.task_title;
+    if (title !== undefined && (typeof title !== "string" || !title.trim() || [...title].length > CRON_TASK_TITLE_MAX_LENGTH)) {
+      errors.push(`task_title must be nonblank text up to ${CRON_TASK_TITLE_MAX_LENGTH} characters`);
     }
     if (!isTimeZone(trigger.config.timezone)) errors.push("cron timezone must be an IANA timezone");
   } else if (trigger.type === "webhook") {

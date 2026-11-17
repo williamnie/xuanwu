@@ -76,7 +76,7 @@ export default Object.freeze({
   'nav.assistant': '圈子',
   'nav.work': '任务',
   'nav.runs': '执行记录',
-  'nav.automations': '自动化',
+  'nav.automations': '定时任务',
   'nav.projects': '项目',
   'projects.viewTasks': '查看任务',
   'nav.settings': '设置',

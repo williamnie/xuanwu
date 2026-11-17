@@ -51,6 +51,9 @@ export const VALID_ARGUMENTS: Array<[string, Record<string, unknown>]> = [
   ["issue_state_diagnose", { project_id: "demo" }],
   ["issue_state_repair_proposal", { diagnosis_code: "done_missing_verification_evidence", issue_id: 1, operation: "patch_status" }],
   ["issue_schedule_enqueue", { issue_id: 1, next_run_at: "2999-01-01T00:00:00.000Z" }],
+  ["schedule_recurring_create", { cron: "0 9 * * 1-5", goal: "检查 CI", project_id: "demo", title: "每日 CI 巡检" }],
+  ["schedule_list", { project_id: "demo" }],
+  ["schedule_cancel", { reason: "不需要了", schedule_id: "automation:recurring-1" }],
   ["repo_search", { query: "Accordion", max_results: 3 }],
   ["repo_read_excerpt", { path: "src/App.tsx", start_line: 2, max_lines: 4 }],
   ["repo_tree", { path: "src", max_depth: 2 }],
@@ -89,6 +92,9 @@ export const DELEGATED_CALLS: Array<[string, keyof PiRunnerActionLayer, Record<s
   ["repo_read_excerpt", "readRepoExcerpt", { path: "src/App.tsx" }],
   ["repo_tree", "readRepoTree", { path: "src" }],
   ["issue_schedule_enqueue", "scheduleIssueEnqueue", { issue_id: 3, next_run_at: "2999-01-01T00:00:00.000Z" }],
+  ["schedule_recurring_create", "createRecurringSchedule", { cron: "0 9 * * 1-5", goal: "检查 CI", project_id: "demo", title: "每日 CI 巡检" }],
+  ["schedule_list", "listSchedules", { project_id: "demo" }],
+  ["schedule_cancel", "cancelSchedule", { schedule_id: "automation:recurring-1" }],
   ["session_steer_proposal", "createSessionSteerProposal", { session_key: "codex:thread-1", prompt: "adjust" }]
 ];
 
@@ -148,6 +154,9 @@ export function fakeActions(calls: Array<[string, unknown]>): PiRunnerActionLaye
     readSessionSummary: record("readSessionSummary"),
     readSkill: record("readSkill"),
     scheduleIssueEnqueue: record("scheduleIssueEnqueue"),
+    createRecurringSchedule: record("createRecurringSchedule"),
+    listSchedules: record("listSchedules"),
+    cancelSchedule: record("cancelSchedule"),
     searchRepo: record("searchRepo"),
     recommendExecutorProfile: record("recommendExecutorProfile"),
     recommendMcpRequirements: record("recommendMcpRequirements"),

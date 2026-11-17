@@ -1,6 +1,7 @@
 import { isWaitingForProjectNode } from '../utils/remoteProjectStatus.js';
 import RemoteProjectBadge from '../components/RemoteProjectBadge.jsx';
 import WorkSchedule from './work/WorkSchedule.jsx';
+import IssueScheduleControl from './work/IssueScheduleControl.jsx';
 import WorkFeedback from './work/WorkFeedback.jsx';
 import { AlertTriangle, ArrowLeft, CircleDot, Copy, LoaderCircle, Pencil, Play, RefreshCw, RotateCw, Square } from 'lucide-react';
 import MarkdownPreview from '../components/editor/MarkdownPreview.jsx';
@@ -46,6 +47,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
         <div className="work-detail-actions">
           {availableActions.start ? <button className="primary" disabled={submitting} onClick={() => submitAction('enqueue')} type="button"><Play size={14} /> {t('work.start')}</button> : null}
           {availableActions.retry ? <button className="primary" disabled={submitting} onClick={() => submitAction('retry')} type="button"><RotateCw size={14} /> {t('work.retry')}</button> : null}
+          <IssueScheduleControl canSchedule={Boolean(availableActions.start) && ['triage', 'todo'].includes(work.status)} issueId={issueId} projectId={work.owner?.project_id || ''} />
           {availableActions.edit ? <button onClick={() => setEditorOpen(true)} type="button"><Pencil size={14} /> {t('work.edit')}</button> : null}
           {availableActions.cancel ? <button className="danger" disabled={submitting} onClick={() => setPendingAction('cancel')} type="button"><Square size={13} /> {t('work.cancel')}</button> : null}
           <button aria-label={t('work.copyId')} className="icon" onClick={copyWorkId} title={t('work.copyId')} type="button"><Copy size={14} /></button>

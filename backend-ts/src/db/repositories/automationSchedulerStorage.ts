@@ -2,7 +2,7 @@ import type { RunnerDatabase } from "../database.ts";
 import { getAutomation, getAutomationTrigger } from "./automations.ts";
 import { upsertPiGuardianAlert } from "./pi.ts";
 import type { AutomationDefinition, AutomationID, AutomationRun, VersionedAutomationTrigger } from "../../domain/automation/contracts.ts";
-import { nextRunAfter } from "./automationSchedulerCron.ts";
+import { nextRunAfterTerminal } from "./automationSchedulerCron.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -73,7 +73,7 @@ export function advanceAfterTerminalRun(db: RunnerDatabase, run: ClaimedAutomati
   const trigger = definition && getAutomationTrigger(db, run.automation_id, run.trigger_version);
   if (!trigger) return;
   db.sqlite.run("update automation_definitions set next_run_at=?, updated_at=? where id=?", [
-    nextRunAfter(trigger, new Date(run.scheduled_for)), now.toISOString(), run.automation_id
+    nextRunAfterTerminal(trigger, run.scheduled_for, now), now.toISOString(), run.automation_id
   ]);
 }
 

@@ -29,6 +29,8 @@ const CONTRACTS: PiActionContract[] = [
   contract("issue.delete", "high", "issue_batch", "required"),
   contract("issue.enqueue", "confirm", "issue", "required"),
   contract("issue.schedule_enqueue", "confirm", "issue", "ttl_only"),
+  contract("schedule.cancel", "confirm", "project", "ttl_only"),
+  contract("schedule.recurring_create", "confirm", "project", "ttl_only"),
   contract("issue.state_repair", "confirm", "issue", "domain"),
   contract("issue.status_update", "confirm", "issue_batch", "required"),
   contract("issue_completion_watch.cancel", "confirm", "project", "ttl_only"),

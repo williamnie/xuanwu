@@ -76,7 +76,7 @@ export default Object.freeze({
   'nav.assistant': 'Circle',
   'nav.work': 'Tasks',
   'nav.runs': 'Execution logs',
-  'nav.automations': 'Automations',
+  'nav.automations': 'Schedules',
   'nav.projects': 'Projects',
   'projects.viewTasks': 'View tasks',
   'nav.settings': 'Settings',

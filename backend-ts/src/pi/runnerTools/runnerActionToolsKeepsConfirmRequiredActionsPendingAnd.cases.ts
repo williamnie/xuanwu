@@ -99,7 +99,7 @@ test("delegated runner chat can schedule one issue enqueue through a real once c
       owner: { kind: "project", project_id: fixture.project.id },
       status: "active"
     });
-    expect(automation?.workflow_ref).toBe("workflow:implement@1");
+    expect(automation?.workflow_ref).toBe("workflow:issue-enqueue@1");
     expect(getIssue(fixture.db, issueID)?.status).toBe("triage");
   });
 
