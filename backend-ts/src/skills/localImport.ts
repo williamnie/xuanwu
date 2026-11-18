@@ -16,6 +16,7 @@ import { changeManagedSkill, currentSkillRevision, installManagedSkill, readSkil
 import { SkillLibraryError, type ManagedSkill, type SkillScope } from "./managedTypes.ts";
 import { normalizeID, parseFrontMatter } from "./registry.ts";
 import { decodeKnowledgeText, isImportableSkillPath, isSkillScriptPath, KNOWLEDGE_TEXT_EXTENSIONS } from "./skillKind.ts";
+import { scriptSecretLine } from "./scriptSecretScan.ts";
 import { cleanString } from "../util/values.ts";
 
 export type LocalSkillAgent = "claude" | "codex" | "pi" | "project-claude";
@@ -239,7 +240,7 @@ async function planFile(plan: ImportPlan, path: string, rel: string, size: numbe
   const text = decodeKnowledgeText(await readFile(path));
   if (text === undefined) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }
   const name = rel.split("/").at(-1)!;
-  const secret = isSecretFileName(name) ? "凭据文件" : secretLine(text);
+  const secret = isSecretFileName(name) ? "凭据文件" : isSkillScriptPath(rel) ? scriptSecretLine(text) : secretLine(text);
   if (secret) { plan.blocked.push({ path: rel, reason: secret }); return; }
   plan.files[rel] = text;
   plan.total_bytes += Buffer.byteLength(text);

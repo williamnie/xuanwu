@@ -210,3 +210,5 @@
 ### 12.4 本机 agent 技能导入保留脚本（2026-11-18）
 
 Mac mini 上 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills` 共 66 个可导入候选，24 个在导入时被丢掉文件，其中钉钉日历、邮件、通讯录、AI 表格、会议纪要等技能的 `scripts/*.py` 全被丢弃，导入后不能用。既然技能脚本已改由玄武经 `host_shell` 运行（第 2 节），导入改为保留脚本与 `LICENSE` / `NOTICE`（仍是文字、≤ 256KB、过秘密扫描，含密钥的脚本拦下整个技能），脚本装成可执行；导入前候选上提示「带 N 个脚本…非只读命令仍要你批准」。导入哪些由用户自己选，玄武不代选。TD-8 B3 同步修订。
+
+脚本改用 `skills/scriptSecretScan.ts` 扫描：私钥、AWS / GitHub / sk-live 密钥、JWT 照旧一律拦；名字像秘密的赋值和 Bearer 只在右边是像真值的字面量时才拦，`data.get(...)`、环境变量、模板插值、URL 常量、字段名不算。起因：Mac mini 上 `dingtalk-aitable/scripts/upload_attachment.py` 的 `file_token = data.get("…", "")` 被通用规则误判。文字文件仍用通用规则；`security/redactionRegistry.ts` 不变。
