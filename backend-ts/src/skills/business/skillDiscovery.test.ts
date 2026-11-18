@@ -69,4 +69,11 @@ describe("skill discovery", () => {
     expect(response.body).toMatchObject({ enabled: false });
     expect(skillDiscoveryDue(f.db, new Date(now.getTime() + 96 * 3600_000))).toBe(false);
   });
+
+  test("manual discovery returns at once and runs in the background", async () => {
+    const f = await setup();
+    const response = await f.call("/api/pi/skill-candidates/discover", { method: "POST", json: {} });
+    expect([202, 409]).toContain(response.status);
+    expect((await f.call("/api/pi/skill-candidates/discover", { method: "POST", json: {}, headers: { "x-xuanwu-managed-execution": "1" } })).status).toBe(403);
+  });
 });

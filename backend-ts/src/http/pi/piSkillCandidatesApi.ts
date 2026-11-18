@@ -24,7 +24,9 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 
-export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel };
+export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel; awaitDiscovery?: boolean };
+
+let discovering: Promise<unknown> | null = null;
 
 export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillCandidatesContext): void {
   router.get("/api/pi/skill-candidates", (request) => {
@@ -48,7 +50,13 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
     requireAutonomyUser(request);
     const model = context.skillDiscoveryModel ?? (brainModelConfigured(context.database, "skill_discovery") ? createBrainModel(context.database, "skill_discovery") : null);
     if (!model) throw new HttpError(409, "还没有配置玄武的对话模型");
-    return json(await runSkillDiscovery(context.database, model));
+    // 模型起草要几十秒到几分钟，超过网关的等待时间：后台跑，结果写进候选与账本（origin=skill）。
+    if (discovering) return json({ status: "running" }, { status: 202 });
+    discovering = runSkillDiscovery(context.database, model)
+      .catch((error) => console.warn("[skills] manual discovery failed:", error instanceof Error ? error.message : error))
+      .finally(() => { discovering = null; });
+    if (context.awaitDiscovery) await discovering;
+    return json({ status: "started" }, { status: 202 });
   });
   router.post("/api/pi/skill-candidates/:id/restore", (request) => {
     requireAutonomyUser(request);

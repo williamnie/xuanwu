@@ -68,7 +68,7 @@ export default function BusinessSkillsPanel() {
             </select>
           </label>
           <small>{lastRunLabel(settings, formatTime)}</small>
-          <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => act('discover', skillCandidatesApi.discover, result => result?.candidate_ids?.length ? `总结出 ${result.candidate_ids.length} 个候选` : '这次没有新的候选')} type="button">
+          <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => act('discover', skillCandidatesApi.discover, result => result?.status === 'running' ? '正在总结，稍后刷新看候选' : '开始总结了，通常一两分钟后候选会出现在这里')} type="button">
             {busy === 'discover' ? <LoaderCircle className="spin-animation" size={14} /> : <Sparkles size={14} />}立即总结
           </button>
         </div>
