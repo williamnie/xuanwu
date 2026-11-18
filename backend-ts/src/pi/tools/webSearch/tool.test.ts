@@ -30,7 +30,7 @@ test("web_search requires enabled configuration and stays out of background prof
   expect(createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "chat", chatToolMode: "review" }).tools).not.toContain("web_search");
   const kit = createPiRuntimeToolKit(db);
   expect(kit.tools).toContain("web_search");
-  expect(kit.tools.length).toBeLessThanOrEqual(56); // 包含 soul_propose、memory_update / memory_forget、定时任务 3 个
+  expect(kit.tools.length).toBeLessThanOrEqual(57); // 包含 skill_candidate_propose、soul_propose、memory_update / memory_forget、定时任务 3 个
   expect(kit.readOnlyToolNames).toContain("web_search");
   for (const promptProfile of ["acceptance", "recovery", "manager_cycle", "inbox_review", "proactive", "notification", "brief"] as const) {
     expect(createPiRuntimeToolKit(db, undefined, {}, { promptProfile }).tools).not.toContain("web_search");

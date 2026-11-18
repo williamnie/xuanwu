@@ -9,7 +9,7 @@ import { Value } from "@sinclair/typebox/value";
 
 export const TRIAGE_SCHEMA_ID = "inbox.triage.v1";
 
-export const TRIAGE_MODEL_CONCLUSIONS = ["ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue"] as const;
+export const TRIAGE_MODEL_CONCLUSIONS = ["ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "run_skill"] as const;
 export type TriageModelConclusion = typeof TRIAGE_MODEL_CONCLUSIONS[number];
 export const TRIAGE_MEMORY_KINDS = ["person_fact", "project_fact", "commitment", "episode"] as const;
 
@@ -36,6 +36,7 @@ const decisionSchema = Type.Object({
     title: text, body: text, project_id: optionalText,
     project_confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
   })),
+  skill: Type.Optional(Type.Object({ id: text, params: Type.Optional(Type.Record(Type.String(), Type.String())) })),
   memories: Type.Optional(Type.Array(memorySchema)),
   risk: literals(["low", "high"] as const),
   confidence: Type.Number({ minimum: 0, maximum: 1 })

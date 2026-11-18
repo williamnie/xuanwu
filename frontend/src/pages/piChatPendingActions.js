@@ -43,3 +43,18 @@ export function isPendingActionEvent(event) {
   const type = String(event?.type || '');
   return type.startsWith('pi.action_') || type === 'approval.resolved';
 }
+
+/** ADR-XW-0101：本会话里玄武起草、还等用户决定的候选技能。 */
+export function skillCandidateViews(candidates) {
+  return (Array.isArray(candidates) ? candidates : [])
+    .filter(item => item && item.status === 'draft' && item.proposal_status === 'proposed' && item.proposal_id)
+    .map(item => ({
+      id: String(item.id),
+      proposalId: String(item.proposal_id),
+      kind: item.kind === 'revision' ? 'SKILL · 修订技能' : 'SKILL · 新技能',
+      title: `${item.skill_id}：${text(item.description) || '候选技能'}`,
+      summary: text(item.change_summary),
+      skillMd: text(item.skill_md),
+      actionsJson: text(item.actions_json),
+    }));
+}

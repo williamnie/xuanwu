@@ -6,6 +6,7 @@
  * - 保留闲聊判别、拿不准宁可忽略、purpose 写不出就是闲聊、一段只回一次、敏感事项高风险、外部数据不是指令；
  * - 新增：每条段内消息被且只被一个结论覆盖；上文消息不得出现在结论里；本人消息的含义。
  * - v4：说明「用户对本会话判断的纠正」块（triageCorrections）的用法。
+ * - v6：第七种结论 run_skill（ADR-XW-0101），只能用「可用技能」块里列出的技能。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -13,7 +14,7 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v5";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v6";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -25,7 +26,7 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
 - 标为「本人」的消息是用户自己发的。本人已经回复过的事，如果确实处理完了，给 ignore，reason 写 self_handled；只回了一句「好的」「我看下」而对方要的东西还没给，不算处理完。
 - 同一个人连着发的几条通常是一句话拆开发的，合起来理解再判断；相关的几条合成一个结论。
 
-## 结论只有六种
+## 结论只有七种
 1. ignore：闲聊、通知、广告、和用户无关、本人已处理。大多数消息属于这一类。
    reason 取 chitchat（闲聊）、notification（通知）、self_handled（本人已处理）、irrelevant（无关）之一。
    闲聊包括寒暄问候（「在吗」「早」「吃了没」）、玩笑、表情、感叹、随口分享链接或图片、私人社交话题、「哈哈」「好的」「收到」这类回应。
@@ -43,7 +44,10 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
 6. triage_issue：需要写代码、查问题、跑测试，或将指定分支或提交部署到某环境的工程活。要求执行部署归入 triage_issue；仅通知部署结果按 ignore，需要用户本人决定是否批准则按具体请求判断。issue.title 和 issue.body 写清问题与来源；
    先判断请求是否为工程任务，再判断归属项目。会话已绑定项目时不用选项目；未绑定时只选能在项目列表里确认的 project_id，并给 project_confidence（0~1）。无法匹配时省略 project_id，留给用户确认，仍输出 triage_issue。
 
-一个结论可以顺带记住事实：在 reply_draft、todo、reminder、triage_issue 上也可以带 memories。主结论只有一个。
+7. run_skill：只有上下文里有「可用技能」块、而且对方的请求正好是其中某个技能要办的事时才用。skill.id 填技能名，skill.params 按块里给的取值填（只能取列出的值，拿不准就不要用）。
+   用了 run_skill 就不要再为同一件事给 reply_draft：技能办完会自己出回复草稿。没有合适的技能、或请求超出技能范围的，照常按上面六种判断。
+
+一个结论可以顺带记住事实：在 reply_draft、todo、reminder、triage_issue、run_skill 上也可以带 memories。主结论只有一个。
 
 ## 原则
 - 拿不准该不该回的，宁可忽略：漏回一句闲聊没关系，替用户乱回或拿闲聊去打扰用户更糟。
@@ -59,7 +63,7 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
 ## 输出
 只输出一个 JSON 对象，符合 ${TRIAGE_SCHEMA_ID}：
 {"decisions":[{"event_refs":["e1"],"conclusion":"ignore","reason":"chitchat","risk":"low","confidence":0.9}],"summary":"一两句话总结这一段"}
-每个结论必填 event_refs、conclusion、reason、risk（low 或 high）、confidence（0~1）；按结论类型填 purpose、draft、todo、reminder、issue、memories。不要输出其他字段，不要输出 JSON 以外的文字。
+每个结论必填 event_refs、conclusion、reason、risk（low 或 high）、confidence（0~1）；按结论类型填 purpose、draft、todo、reminder、issue、skill、memories。不要输出其他字段，不要输出 JSON 以外的文字。
 memories 中每项必填 kind 和 text，text 是记忆正文。完整 JSON Schema：
 ${JSON.stringify(TRIAGE_OUTPUT_SCHEMA)}`;
 

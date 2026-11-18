@@ -51,6 +51,11 @@ export function normalizeDecision(planned: PlannedDecision, source: TriageOutput
         }
       };
     }
+    case "run_skill": {
+      const id = clean(source.skill?.id);
+      if (!id) return downgrade(planned, "missing_skill", index, notes);
+      return { ...planned, skill: { id, params: { ...(source.skill?.params ?? {}) } } };
+    }
     case "remember":
       if (planned.memories.length === 0) notes.push(`decision ${index}: remember without memories`);
       return planned;

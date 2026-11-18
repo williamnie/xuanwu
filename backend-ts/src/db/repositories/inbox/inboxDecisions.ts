@@ -1,9 +1,9 @@
 import type { RunnerDatabase } from "../../database.ts";
 import { lastInsertID } from "../../sql.ts";
 
-/** TD-1 3.3：六种结论加两个系统结论。 */
+/** TD-1 3.3：六种结论加两个系统结论；ADR-XW-0101 加 run_skill（按已授权的业务技能办）。 */
 export const INBOX_CONCLUSIONS = [
-  "ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "needs_review", "superseded"
+  "ignore", "remember", "reply_draft", "todo", "reminder", "triage_issue", "run_skill", "needs_review", "superseded"
 ] as const;
 export type InboxConclusion = typeof INBOX_CONCLUSIONS[number];
 

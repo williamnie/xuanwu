@@ -52,6 +52,7 @@
     "pages/messages/Messages.css",
     "pages/source-plugins/SourcePlugins.css",
     "pages/command-center/InboxItemCard.css",
+    "pages/skills/BusinessSkillsPanel.css",
     "pages/command-center/HomeProgress.css",
     "pages/autonomy/AutonomyRules.css",
     "pages/triage-debug/TriageDebug.css",

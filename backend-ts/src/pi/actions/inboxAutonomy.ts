@@ -22,6 +22,7 @@ import {
 import { isSensitiveText } from "../inbox/triageApply.ts";
 import { cleanString } from "../../util/values.ts";
 import { readInboxAutonomySettings, zonedDayStart, type InboxAutonomySettings } from "./inboxAutonomySettings.ts";
+import { inboxAutonomyActionType, skillRunLimits } from "./inboxAutonomySkill.ts";
 import { isOnDuty, readUserSchedule } from "../contact/userSchedule.ts";
 
 /** 第 1 节：第一版可放开的动作。其他一律 `action_locked_to_ask`。 */
@@ -39,7 +40,8 @@ export function isInboxAutonomySensitive(...texts: (string | undefined)[]): bool
 }
 
 export function isReleasableInboxAction(actionType: string): boolean {
-  return (INBOX_AUTONOMY_RELEASABLE_ACTIONS as readonly string[]).includes(actionType);
+  // ADR-XW-0101：按技能办的每个技能单独一类（skill.run:<技能名>），都可以放开。
+  return (INBOX_AUTONOMY_RELEASABLE_ACTIONS as readonly string[]).includes(actionType) || /^skill\.run:[a-z0-9-]+$/.test(actionType);
 }
 
 export type InboxAutonomyResult = "ask" | "auto" | "deny";
@@ -142,7 +144,7 @@ export function isInboxProposal(proposal: Pick<ActionProposalRecord, "origin"> |
 
 /** 从提案的引擎字段推出类别。会话找不到时返回 null（判定方按问用户处理）。 */
 export function inboxAutonomyCategory(
-  db: RunnerDatabase, proposal: ActionProposalRecord, action: Pick<ActionProposalAction, "type" | "evidence_refs">
+  db: RunnerDatabase, proposal: ActionProposalRecord, action: Pick<ActionProposalAction, "type" | "evidence_refs"> & { payload?: Record<string, unknown> }
 ): InboxAutonomyCategory | null {
   const chat = proposalChat(db, proposal);
   if (!chat) return null;
@@ -150,7 +152,7 @@ export function inboxAutonomyCategory(
   const personKey = actionPersonKey(db, chat, eventIds);
   const person = personKey ? findInboxPerson(db, chat.source, personKey) : null;
   return {
-    action_type: action.type,
+    action_type: inboxAutonomyActionType({ type: action.type, payload: action.payload ?? {} }),
     source: chat.source,
     chat_id: chat.id,
     chat_label: chat.label || chat.chat_key,
@@ -226,15 +228,16 @@ export function evaluateInboxAutonomy(
   const category = inboxAutonomyCategory(db, proposal, action);
   if (category) ensureChatAutonomyRule(db, category, now);
   const rules = category ? inboxAutonomyRules(db, category) : { chat: null, person: null, source: null };
+  const actionType = inboxAutonomyActionType(action), skillLimits = skillRunLimits(db, action, settings.time_zone, now);
   const decided = decideInboxAutonomy({
-    action_type: action.type,
+    action_type: actionType,
     risk: action.risk,
     texts: autonomyTexts(proposal, action),
     issue_status: action.type === "issue.create" ? cleanString(action.payload.status) || "triage" : undefined,
     project_ready: action.type === "issue.create" && cleanString(action.payload.project_id) !== "" && action.payload.project_confirmation_required !== true
   }, {
-    settings, rules, auto_runs_today: countInboxAutoRunsToday(db, settings.time_zone, now),
-    off_duty: options.offDuty ?? !isOnDuty(readUserSchedule(db), now), off_duty_ask_actions: options.offDutyAskActions
+    settings: skillLimits.capReached ? { ...settings, daily_cap: 0 } : settings, rules, auto_runs_today: countInboxAutoRunsToday(db, settings.time_zone, now),
+    off_duty: options.offDuty ?? !isOnDuty(readUserSchedule(db), now), off_duty_ask_actions: skillLimits.offDutyOnly ? [...(options.offDutyAskActions ?? INBOX_AUTONOMY_OFF_DUTY_ASK_ACTIONS), actionType] : options.offDutyAskActions
   });
   // 找不到会话时无法确定类别：不管规则怎么写，都问用户。
   const decision: InboxAutonomyDecision = category || decided.result !== "auto" ? decided : { ...decided, result: "ask", reason: "rule_ask", rule_id: 0 };

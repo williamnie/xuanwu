@@ -38,6 +38,8 @@ const BUILT_IN_ACTION_TYPES = new Set([
   "message.reply_send",
   "no_action",
   "reminder.create",
+  "skill.candidate.adopt",
+  "skill.run",
   "watch_thread"
 ]);
 
@@ -94,6 +96,8 @@ function validateTypedPayload(type: string, payload: JsonObject): void {
   if (type === "memory.create") requireAnyText(payload, ["content", "summary", "title"], "action payload for memory.create requires content");
   if (type === "reminder.create") requireAnyText(payload, ["title", "summary"], "action payload for reminder.create requires title");
   if (type === "no_action") requireText(payload.reason, "action payload for no_action requires reason");
+  if (type === "skill.candidate.adopt") requireText(payload.candidate_id, "action payload for skill.candidate.adopt requires candidate_id");
+  if (type === "skill.run") requireText(payload.skill_key, "action payload for skill.run requires skill_key");
 }
 
 function requireStatusLookupPayload(payload: JsonObject): void {

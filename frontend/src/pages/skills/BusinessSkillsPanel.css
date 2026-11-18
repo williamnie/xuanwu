@@ -1,0 +1,11 @@
+/* ADR-XW-0101：业务技能面板沿用 .skill-library 与 .ds-request-card（spec 5.8.1），只补正文排版。 */
+.business-skills { border-top: 1px solid var(--border-color); margin-top: var(--space-6); padding-top: var(--space-6); }
+.business-skills-settings { align-items: center; }
+.skill-library .business-skills-interval { align-items: center; display: flex; gap: var(--space-2); }
+.skill-library .business-skills-interval select { width: auto; }
+.business-skills-body { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.business-skills-body pre { background: var(--control-bg); border: 1px solid var(--border-light); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); max-height: 320px; overflow: auto; padding: var(--space-2); white-space: pre-wrap; }
+.business-skills-meta { align-items: baseline; color: var(--text-secondary); display: flex; flex-wrap: wrap; font-size: var(--text-sm); gap: var(--space-1-5); }
+.business-skills-meta code { font-family: var(--font-mono); font-size: var(--text-sm); }
+.business-skills-skill { border-top: 1px solid var(--border-light); display: grid; gap: var(--space-2); padding-top: var(--space-3); }
+.business-skills-closed { display: flex; flex-direction: column; gap: var(--space-2); }

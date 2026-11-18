@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createPiBrainReadTools, PI_BRAIN_READ_TOOL_NAMES } from "../../pi/brain/brainReadTools.ts";
 import { createPiDispatchPlanTools, PI_BRAIN_WRITE_TOOL_NAMES } from "../../pi/brain/dispatchPlanTool.ts";
+import { createSkillCandidateTools, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../../pi/brain/skillCandidateTool.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { createSoulProposalTools } from "../../pi/tools/soulProposalTool.ts";
@@ -37,6 +38,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_CONTACT_TOOL_NAMES,
   ...PI_BRAIN_READ_TOOL_NAMES,
   ...PI_BRAIN_WRITE_TOOL_NAMES,
+  ...PI_SKILL_CANDIDATE_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES,
   "soul_propose",
   ...HOST_SHELL_TOOL_NAMES
@@ -74,6 +76,7 @@ export function createPiProjectTools(
     }),
     ...createPiBrainReadTools(db, { source: context.source }),
     ...createPiDispatchPlanTools(db, { source: context.source }),
+    ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
     ...createPiContactTools(db, {
       conversationID: context.conversationID,
       delegationID: context.delegationID,

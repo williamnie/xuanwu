@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
@@ -63,8 +63,8 @@ test("manager tools and capability routes exclude unauthorized actions while ret
 
 test("all builtin action-gated tools have explicit mappings, including aliases and composite tools", () => {
   // 不经 Action Gate 的工具：notify_user（受每日上限约束）、R3 的只读全局工具、
-  // R4 只出 / 改待确认卡片的工具（执行要等用户在卡片上批准，批准时仍走 Action Gate）。
-  const exempt = new Set(["web_search", "manual_context_intake", "notify_user", ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES]);
+  // R4 只出 / 改待确认卡片的工具与 ADR-XW-0101 的候选技能卡（执行要等用户在卡片上批准，批准时仍走 Action Gate）。
+  const exempt = new Set(["web_search", "manual_context_intake", "notify_user", ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES, ...PI_SKILL_CANDIDATE_TOOL_NAMES]);
   expect(listBuiltinAssistantTools().filter(tool => !ACTION_TOOL_TYPES[tool.name] && !exempt.has(tool.name)).map(tool => tool.name)).toEqual([]);
   expect(ACTION_TOOL_TYPES.executor_issue_create_proposal).toEqual(["agent.workflow_request"]);
   expect(ACTION_TOOL_TYPES.skill_template_draft).toEqual(["skill.inspect_source"]);

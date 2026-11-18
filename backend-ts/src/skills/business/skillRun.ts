@@ -1,0 +1,129 @@
+/**
+ * ADR-XW-0101 第 6 节：按技能办（`skill.run`）。
+ *
+ * - planSkillRun：分拣给出 run_skill 后，宿主核对授权、触发范围与参数，算出提案 payload（命令只预览）；
+ * - executeSkillRun：动作被批准（或按放权规则自动）后执行。执行时按已安装技能重新展开命令、重新核对授权与
+ *   revision，不使用 payload 里的命令文本；命令逐条跑，任一失败即停。
+ * - 回复一律生成回复草稿提案，由用户发送（第 9 节）。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
+import { basePayload, replyTarget } from "../../pi/inbox/triageApplyWrites.ts";
+import { normalizeHostShellRequest, runHostShellCommand, type HostShellResult } from "../../pi/tools/hostShell.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
+import { parseCommandOutput, renderSkillCommands, renderSkillReply, validateSkillParams } from "./skillActions.ts";
+import { authorizedBusinessSkills, skillTriggerMatches, verifiedBusinessSkill } from "./skillGrants.ts";
+
+export const SKILL_RUN_ACTION = "skill.run";
+export const SKILL_RUN_STARTED_EVENT = "skill_runtime.started";
+export { SKILL_RUN_COMPLETED_EVENT, skillRunsToday } from "../../pi/actions/inboxAutonomySkill.ts";
+import { SKILL_RUN_COMPLETED_EVENT } from "../../pi/actions/inboxAutonomySkill.ts";
+
+/** 放权规则里的类别：每个技能单独一类，规则范围仍是会话 / 人 / 来源。 */
+export function skillRunAutonomyType(skillId: string): string {
+  return `${SKILL_RUN_ACTION}:${skillId}`;
+}
+
+export type SkillRunRequest = {
+  skill_id: string; params: unknown; chat: { id: number; source: string }; sender_keys: string[];
+  triage_run_id: number; evidence_refs: string[]; external_event_id: number;
+};
+export type SkillRunPlan = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; reason: string };
+
+export function planSkillRun(db: RunnerDatabase, input: SkillRunRequest): SkillRunPlan {
+  const found = authorizedBusinessSkills(db).find((item) => item.skill.id === input.skill_id);
+  if (!found) return { ok: false, reason: `skill_not_authorized:${input.skill_id}` };
+  if (!skillTriggerMatches(found.actions, { source: input.chat.source, chat_id: input.chat.id, sender_keys: input.sender_keys })) {
+    return { ok: false, reason: `skill_trigger_mismatch:${input.skill_id}` };
+  }
+  let params: Record<string, string>;
+  try { params = validateSkillParams(found.actions, input.params); }
+  catch (error) { return { ok: false, reason: `skill_params_invalid:${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }; }
+  const commands = renderSkillCommands(found.actions, params, found.directory);
+  return {
+    ok: true,
+    summary: `按技能「${found.skill.id}」办：${found.actions.trigger.summary}`.slice(0, 300),
+    payload: {
+      skill_id: found.skill.id, skill_key: found.skill.key, revision: found.skill.revision, actions_digest: found.digest,
+      params, trigger_summary: found.actions.trigger.summary, inbox_chat_id: input.chat.id, inbox_triage_run_id: input.triage_run_id,
+      external_event_id: input.external_event_id, evidence_refs: input.evidence_refs,
+      on_duty_only: found.actions.limits.on_duty_only, daily_cap: found.actions.limits.daily_cap,
+      // 只给人看：执行时按已安装技能重新展开，不使用这里的文本。
+      commands_preview: commands.map((command) => ({ id: command.id, command: command.command, cwd: command.cwd })),
+      replies_preview: found.actions.replies.map((reply) => ({ id: reply.id, template: reply.template }))
+    }
+  };
+}
+
+export type SkillRunResult = {
+  skill_id: string; status: "succeeded" | "failed"; commands: { id: string; command: string; exit_code: number | null; timed_out: boolean; duration_ms: number; output_tail: string }[];
+  reply_proposal_ids: string[]; missing_reply_fields: string[]; error?: string;
+};
+
+export async function executeSkillRun(db: RunnerDatabase, payload: Record<string, unknown>, actionId: string, run = runHostShellCommand): Promise<SkillRunResult> {
+  const skillKey = String(payload.skill_key ?? "");
+  const found = await verifiedBusinessSkill(db, skillKey);
+  if (found.skill.revision !== payload.revision || found.digest !== payload.actions_digest) throw new Error("技能在出卡之后有了新版本，请让玄武重新分拣这条消息");
+  const params = validateSkillParams(found.actions, payload.params);
+  const commands = renderSkillCommands(found.actions, params, found.directory);
+  const event = (type: string, extra: Record<string, unknown>) => createPiActionEvent(db, {
+    action_id: actionId, actor: "skill_runtime", event_type: type, decision: String(extra.status ?? "started"), reason: found.skill.id,
+    payload_json: JSON.stringify({ schema_version: "xw.skill-run.v1", skill_id: found.skill.id, skill_key: skillKey, revision: found.skill.revision, params, ...extra })
+  });
+  event(SKILL_RUN_STARTED_EVENT, { commands: commands.map((command) => command.id) });
+  const result: SkillRunResult = { skill_id: found.skill.id, status: "succeeded", commands: [], reply_proposal_ids: [], missing_reply_fields: [] };
+  let output: Record<string, string> = {};
+  for (const command of commands) {
+    const executed: HostShellResult = await run(normalizeHostShellRequest({ command: command.command, cwd: command.cwd, timeout_seconds: command.timeout_seconds }));
+    result.commands.push({
+      id: command.id, command: command.command, exit_code: executed.exit_code, timed_out: executed.timed_out, duration_ms: executed.duration_ms,
+      output_tail: redactSensitiveText(`${executed.stdout}\n${executed.stderr}`.trim()).slice(-2000)
+    });
+    if (executed.exit_code !== 0 || executed.timed_out) {
+      result.status = "failed";
+      result.error = executed.timed_out ? `命令 ${command.id} 超时` : `命令 ${command.id} 退出码 ${executed.exit_code}`;
+      break;
+    }
+    output = { ...output, ...parseCommandOutput(executed.stdout) };
+  }
+  if (result.status === "succeeded") {
+    for (const reply of found.actions.replies) {
+      const rendered = renderSkillReply(reply.template, params, output);
+      result.missing_reply_fields.push(...rendered.missing);
+      const id = createReplyDraft(db, payload, actionId, reply.id, rendered.text, found.skill.id);
+      if (id) result.reply_proposal_ids.push(id);
+    }
+  }
+  event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), reply_proposal_ids: result.reply_proposal_ids });
+  recordBrainEvent(db, {
+    origin: "skill", kind: result.status === "succeeded" ? "skill_run_succeeded" : "skill_run_failed", subjectRef: `pi_action:${actionId}`,
+    title: `${result.status === "succeeded" ? "按技能办完" : "按技能办失败"}：${found.skill.id}`, importance: result.status === "succeeded" ? "info" : "needs_owner",
+    detail: { skill_id: found.skill.id, error: result.error ?? "", reply_proposal_ids: result.reply_proposal_ids }
+  });
+  if (result.status === "failed") throw Object.assign(new Error(`${result.error}；技能 ${found.skill.id} 没有执行完`), { skillRun: result });
+  return result;
+}
+
+function createReplyDraft(db: RunnerDatabase, payload: Record<string, unknown>, actionId: string, replyId: string, text: string, skillId: string): string {
+  const chat = getInboxChat(db, Number(payload.inbox_chat_id));
+  if (!chat || !text.trim()) return "";
+  const evidence = Array.isArray(payload.evidence_refs) ? payload.evidence_refs.map(String) : [];
+  const draft = redactSensitiveText(text);
+  const purpose = `技能「${skillId}」办完后回复请求人`;
+  const record = createActionProposal(db, {
+    id: `skill-run-reply-${actionId}-${replyId}`, origin: "inbox", skill_run_id: `skill_run:${actionId}`,
+    source_item_ids: [`inbox_chat:${chat.id}`], summary: purpose, evidence_refs: evidence, confidence: 1, status: "proposed",
+    actions: [{
+      id: "action-1-message-reply-draft", type: "message.reply_draft", risk: "high", requires_approval: true, confidence: 1,
+      rationale: purpose, summary: purpose, evidence_refs: evidence,
+      payload: {
+        ...basePayload(chat, Number(payload.inbox_triage_run_id) || 0, evidence), draft, purpose, reply_target: replyTarget(chat),
+        external_event_id: Number(payload.external_event_id) || 0, target_chat_key: chat.chat_key, target_thread_key: chat.thread_key, skill_id: skillId
+      }
+    }]
+  });
+  return record.id;
+}

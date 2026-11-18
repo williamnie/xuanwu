@@ -4,6 +4,7 @@ import { Boxes, Play, RefreshCw, Sparkles } from 'lucide-react';
 import { message } from '../store/toastStore';
 import JevSkillSettings from './JevSkillSettings.jsx';
 import SkillLibraryPanel from './SkillLibraryPanel.jsx';
+import BusinessSkillsPanel from './skills/BusinessSkillsPanel.jsx';
 import './SkillsRuntimePanel.css';
 
 const KIND_LABEL = { domain: '处理事项', intake: '入箱识别' };
@@ -46,6 +47,7 @@ export default function SkillsRuntimePanel() {
         <SkillList selectedId={selected?.id} skills={skills} onSelect={setSelectedId} />
         <SkillDetail form={form} runs={runsForSkill(state, selected)} selected={selected} setForm={setForm} onRun={runSelected} onJevStatus={updateJevStatus} />
       </div>
+      <BusinessSkillsPanel />
     </section>
   );
 }

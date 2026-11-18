@@ -16,6 +16,7 @@ import {
 import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import { isInboxProposal, type InboxAutonomyCategory } from "../../pi/actions/inboxAutonomy.ts";
 import { recordInboxAutoRun } from "../../pi/actions/inboxAutonomyRecords.ts";
+import { revertSkillRuleAfterFailure } from "./piAutonomyDecisions.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
@@ -148,6 +149,7 @@ async function finishAutonomousAction(
   if (final.status === "completed" || final.status === "executing") {
     recordInboxAutoRun(context.database, { rule_id: autonomy.ruleId, pi_action_id: final.id, proposal_id: proposal.id, category: autonomy.category });
   }
+  if (final.status === "failed") revertSkillRuleAfterFailure(context.database, autonomy.ruleId, final); // ADR-XW-0101：按技能自动办失败回到每次问
   return final;
 }
 

@@ -10,7 +10,7 @@ const DECISIONS = "src/http/pi/piAutonomyDecisions.ts";
 const MODE_WRITERS = ["setAutonomyRuleMode", "upsertAutonomyRuleMode", "resetAutonomyRulesToAsk"];
 const DECISION_MODE_WRITERS = [
   "grantInboxApproveAlways", "changeAutonomyRuleMode", "resetAllInboxAutonomy", "flagInboxAutoAction",
-  "respondInboxAutonomySuggestion", "applyInboxRejection", "applyInboxProposalRejection"
+  "respondInboxAutonomySuggestion", "applyInboxRejection", "applyInboxProposalRejection", "revertSkillRuleAfterFailure"
 ];
 
 function sourceFiles(dir: string): string[] {

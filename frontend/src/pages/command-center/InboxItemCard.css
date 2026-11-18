@@ -52,3 +52,5 @@
 .inbox-item-reject-option input { accent-color: var(--error); margin: 0; }
 .inbox-item-reject .form-control { font-size: var(--text-sm); max-width: 360px; }
 .inbox-item-reject > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); justify-content: flex-end; }
+/* ADR-XW-0101：按技能办的卡片正文是要跑的命令，保留换行、用等宽字体。 */
+.inbox-item-card[data-kind='skill_run'] .detail { font-family: var(--font-mono); white-space: pre-wrap; }

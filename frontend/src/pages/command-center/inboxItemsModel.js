@@ -29,6 +29,7 @@ const KIND_VIEWS = {
   reminder: { label: 'REMINDER', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', tone: 'warning' },
   autonomy_suggestion: { label: 'AUTONOMY', tone: 'idle' },
+  skill_run: { label: 'SKILL RUN', tone: 'warning' },
 };
 
 /** 每种卡片的操作。全部为 secondary（spec 5.8.1 的 2026-10-15 补充）；锁定为问的动作不给"以后同类自动"。 */
@@ -56,6 +57,9 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
           { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true },
         ]
         : [{ id: 'edit_issue', label: '选项目并创建' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
+    // ADR-XW-0101：按技能办。执行会跑技能里写好的命令，办完出回复草稿；同类连续批准 3 次后会出放开提示。
+    case 'skill_run':
+      return [{ id: 'approve', label: '执行' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
     case 'rule_suggestion':
       return [{ id: 'accept', label: '记下这条规矩' }, { id: 'decline', label: '不对' }];
     case 'autonomy_suggestion':
@@ -130,6 +134,8 @@ function inboxDetail(inbox) {
     case 'rule_suggestion':
     case 'autonomy_suggestion':
       return inbox.summary || '';
+    case 'skill_run':
+      return inbox.body || inbox.reason || '';
     default:
       return inbox?.reason || '';
   }
@@ -162,7 +168,7 @@ export function inboxActionSuccess(kind, action) {
     discard: '已丢弃草稿',
     complete: '已完成',
     dismiss: '已忽略',
-    approve: kind === 'reminder' ? '已建提醒' : '已建 triage issue',
+    approve: kind === 'reminder' ? '已建提醒' : kind === 'skill_run' ? '已按技能办完，回复草稿在待我处理里' : '已建 triage issue',
     handled: '好的，记为你已处理',
     reject: '已驳回，原因已记下',
     accept: '以后同类自动执行',

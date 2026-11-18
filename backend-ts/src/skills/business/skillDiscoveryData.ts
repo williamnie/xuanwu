@@ -1,0 +1,129 @@
+/**
+ * ADR-XW-0101 第 3、7 节：每 2 天总结时给模型看的依据。只读数据库，不调模型。
+ *
+ * - 分组：最近 2 天里被分拣出、且用户本人处理过（批准、发送、自己回复、自己办了）的请求，
+ *   按发送人（没有发送人时按会话）分组；同一组 ≥ 2 次才算一类事情。
+ * - 命令：同期玄武经 host_shell 替用户跑过、已完成的命令（技能命令只能照这些写）。
+ * - 修订：已授权业务技能在同期的失败、被拒、被标"做错了"。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import { findInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
+import { redactSensitiveText } from "../../util/redact.ts";
+import { authorizedBusinessSkills } from "./skillGrants.ts";
+
+export const SKILL_DISCOVERY_WINDOW_MS = 2 * 86_400_000;
+export const SKILL_DISCOVERY_MIN_OCCURRENCES = 2;
+
+export type DiscoveryItem = { at: string; request: string; conclusion: string; handled: string; self_reply: string };
+export type DiscoveryGroup = {
+  key: string; source: string; chat_id: number; chat_label: string; sender_key: string; sender_label: string; items: DiscoveryItem[];
+};
+export type DiscoveryCommand = { at: string; command: string; cwd: string; reason: string };
+export type DiscoveryRevision = { skill_key: string; skill_id: string; problems: { at: string; kind: string; detail: string }[] };
+export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
+
+type DecisionRow = { id: number; inbox_chat_id: number; conclusion: string; reason: string; purpose: string; event_ids_json: string; proposal_id: string; created_at: string };
+type EventRow = { id: number; sender_key: string; is_self: number; content: string; occurred_at: string };
+
+export function collectDiscoveryInput(db: RunnerDatabase, now = new Date()): DiscoveryInput {
+  const since = new Date(now.getTime() - SKILL_DISCOVERY_WINDOW_MS).toISOString();
+  const groups = new Map<string, DiscoveryGroup>();
+  const decisions = db.sqlite.query<DecisionRow, [string]>(
+    `select id, inbox_chat_id, conclusion, reason, purpose, event_ids_json, proposal_id, created_at from inbox_decisions
+     where created_at>=? and status<>'superseded' and conclusion not in ('remember','superseded','needs_review')
+       and not (conclusion='ignore' and reason<>'self_handled') order by id`
+  ).all(since);
+  for (const decision of decisions) {
+    const chat = getInboxChat(db, decision.inbox_chat_id);
+    if (!chat) continue;
+    const ids = parseIds(decision.event_ids_json);
+    const events = ids.length ? db.sqlite.query<EventRow, number[]>(
+      `select id, sender_key, is_self, content, occurred_at from external_events where id in (${ids.map(() => "?").join(",")}) order by id`
+    ).all(...ids) : [];
+    const request = events.find((event) => !event.is_self);
+    const selfReply = firstSelfReplyAfter(db, chat.id, Math.max(0, ...ids));
+    const handled = handledBy(db, decision, selfReply);
+    if (!request || !handled) continue;
+    const senderKey = request.sender_key;
+    const key = senderKey ? `person:${chat.source}:${senderKey}` : `chat:${chat.id}`;
+    const group = groups.get(key) ?? {
+      key, source: chat.source, chat_id: chat.id, chat_label: chat.label || chat.chat_key, sender_key: senderKey,
+      sender_label: senderKey ? findInboxPerson(db, chat.source, senderKey)?.display_name || senderKey : "", items: []
+    };
+    group.items.push({
+      at: decision.created_at, request: clip(request.content, 300), conclusion: `${decision.conclusion}${decision.purpose ? `：${clip(decision.purpose, 120)}` : ""}`,
+      handled, self_reply: clip(selfReply, 300)
+    });
+    groups.set(key, group);
+  }
+  return {
+    since,
+    groups: [...groups.values()].filter((group) => group.items.length >= SKILL_DISCOVERY_MIN_OCCURRENCES).slice(0, 12),
+    commands: db.sqlite.query<{ created_at: string; payload_json: string }, [string]>(
+      "select created_at, payload_json from pi_actions where action_type='host.shell_exec' and status='completed' and created_at>=? order by created_at limit 40"
+    ).all(since).map((row) => {
+      const payload = parseObject(row.payload_json);
+      return { at: row.created_at, command: clip(String(payload.command ?? ""), 400), cwd: clip(String(payload.cwd ?? ""), 200), reason: clip(String(payload.reason ?? ""), 200) };
+    }).filter((item) => item.command),
+    revisions: collectRevisionProblems(db, since),
+    installed: authorizedBusinessSkills(db).map(({ skill, actions }) => ({ id: skill.id, summary: actions.trigger.summary }))
+  };
+}
+
+/** 某个分组键在某时刻之后又出现了几次（删除后要有 2 次新依据才再提）。 */
+export function groupOccurrencesSince(input: DiscoveryInput, key: string, iso: string): number {
+  return input.groups.find((group) => group.key === key)?.items.filter((item) => item.at > iso).length ?? 0;
+}
+
+function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRevision[] {
+  const result: DiscoveryRevision[] = [];
+  for (const { skill } of authorizedBusinessSkills(db)) {
+    const problems: DiscoveryRevision["problems"] = [];
+    const runs = db.sqlite.query<{ id: string; status: string; result_json: string; created_at: string; payload_json: string }, [string, string]>(
+      `select id, status, result_json, created_at, payload_json from pi_actions where action_type='skill.run' and created_at>=?
+         and json_valid(payload_json) and json_extract(payload_json,'$.skill_key')=?`
+    ).all(since, skill.key);
+    for (const run of runs) {
+      if (run.status === "failed") problems.push({ at: run.created_at, kind: "failed", detail: clip(String(parseObject(run.result_json).error ?? "执行失败"), 300) });
+      if (run.status === "rejected" || run.status === "denied") problems.push({ at: run.created_at, kind: "rejected", detail: "用户没有批准这次执行" });
+      const flagged = db.sqlite.query<{ reason: string }, [string]>("select reason from pi_action_events where action_id=? and event_type='inbox.autonomy_flagged'").get(run.id);
+      if (flagged) problems.push({ at: run.created_at, kind: "flagged", detail: clip(flagged.reason, 300) });
+    }
+    const rejected = db.sqlite.query<{ decision_reason: string; updated_at: string }, [string, string]>(
+      `select decision_reason, updated_at from pi_action_proposals where status='rejected' and updated_at>=? and actions_json like ?`
+    ).all(since, `%"skill_key":"${skill.key}"%`);
+    for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || "用户驳回了按技能办的卡片", 300) });
+    if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10) });
+  }
+  return result;
+}
+
+/** 用户本人怎么处理的；没处理返回空串。 */
+function handledBy(db: RunnerDatabase, decision: DecisionRow, selfReply: string): string {
+  if (decision.conclusion === "ignore") return "用户自己处理了";
+  const proposal = decision.proposal_id ? getActionProposal(db, decision.proposal_id) : null;
+  if (proposal?.status === "approved") return proposal.actions[0]?.type === "message.reply_draft" ? "用户发送了回复草稿" : "用户批准了卡片";
+  if (proposal?.status === "rejected" && ["handled", "user_handled", "user_replied", "edited"].includes(proposal.decision_reason)) return "用户自己处理了";
+  return selfReply ? "用户自己回复了" : "";
+}
+
+function firstSelfReplyAfter(db: RunnerDatabase, chatId: number, afterId: number): string {
+  if (!afterId) return "";
+  return db.sqlite.query<{ content: string }, [number, number]>(
+    "select content from external_events where inbox_chat_id=? and id>? and is_self=1 order by id limit 1"
+  ).get(chatId, afterId)?.content ?? "";
+}
+
+function parseIds(text: string): number[] {
+  try { const value = JSON.parse(text); return Array.isArray(value) ? value.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0) : []; } catch { return []; }
+}
+
+function parseObject(text: string): Record<string, unknown> {
+  try { const value = JSON.parse(text); return value && typeof value === "object" && !Array.isArray(value) ? value : {}; } catch { return {}; }
+}
+
+function clip(text: string | null | undefined, max: number): string {
+  return redactSensitiveText(String(text ?? "").replace(/\s+/g, " ").trim()).slice(0, max);
+}

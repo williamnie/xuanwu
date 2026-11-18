@@ -71,7 +71,8 @@ export function maybeSuggestInboxAutonomy(
 ): number {
   const settings = readInboxAutonomySettings(db);
   if (!settings.enabled || !isReleasableInboxAction(rule.action_type) || rule.scope_kind !== "chat") return 0;
-  if (rule.streak < settings.suggest_streak) return 0;
+  const threshold = rule.action_type.startsWith("skill.run:") ? settings.skill_suggest_streak : settings.suggest_streak;
+  if (rule.streak < threshold) return 0;
   if (rule.suggested_at && now.getTime() - Date.parse(rule.suggested_at) < AUTONOMY_SUGGEST_COOLDOWN_MS) return 0;
   const rules = inboxAutonomyRules(db, category);
   const ordered = [rules.chat, rules.person, rules.source].filter((item): item is AutonomyRuleRecord => item !== null);
@@ -103,7 +104,7 @@ export function maybeSuggestInboxAutonomy(
     actor: "inbox_autonomy",
     event_type: INBOX_AUTONOMY_SUGGESTION_SHOWN_EVENT,
     decision: "suggest",
-    reason: `streak ${rule.streak} >= ${settings.suggest_streak}`,
+    reason: `streak ${rule.streak} >= ${threshold}`,
     payload_json: JSON.stringify({ schema_version: "xw.inbox-autonomy.v1", rule_id: rule.id, attention_item_id: item.id, streak: rule.streak })
   });
   return item.id;

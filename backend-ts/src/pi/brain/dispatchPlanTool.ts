@@ -33,7 +33,10 @@ const reviseParams = Type.Object({
   title: Type.Optional(Type.String({ minLength: 1, maxLength: 12000 })),
   body: Type.Optional(Type.String({ minLength: 1, maxLength: 12000 })),
   project_id: Type.Optional(Type.String({ minLength: 1 })),
-  due_at: Type.Optional(Type.String({ minLength: 1, description: "带时区的 ISO 时间" }))
+  due_at: Type.Optional(Type.String({ minLength: 1, description: "带时区的 ISO 时间" })),
+  skill_md: Type.Optional(Type.String({ minLength: 1, maxLength: 64000, description: "候选技能：完整的新 SKILL.md" })),
+  actions_json: Type.Optional(Type.String({ minLength: 1, maxLength: 64000, description: "候选技能：完整的新 actions.json 文本" })),
+  change_summary: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: "候选技能：一句话说这次改了什么" }))
 }, { additionalProperties: false });
 
 export function createPiDispatchPlanTools(db: RunnerDatabase, context: { source?: string } = {}): ToolDefinition[] {
@@ -43,7 +46,7 @@ export function createPiDispatchPlanTools(db: RunnerDatabase, context: { source?
       "把工程活交给 coding agent（codex 或 claude）之前，出一张计划卡等用户在手机上点「开始」。只出卡，不建任务、不执行；用户点开始后才建任务并交给 coding agent。",
       planParams, (input) => proposePlan(db, input as MobilePlan)),
     tool("proposal_revise", "Proposal Revise",
-      "按用户的话修改一张待确认的卡片：回复草稿只能改 draft；工程任务能改 title、body、project_id；提醒能改 title、due_at。不能批准或发送。",
+      "按用户的话修改一张待确认的卡片：回复草稿只能改 draft；工程任务能改 title、body、project_id；提醒能改 title、due_at；候选技能能改 skill_md、actions_json、change_summary（给完整新内容，改完会重新校验）。不能批准或发送。",
       reviseParams, (input) => revise(db, input))
   ];
 }
@@ -69,7 +72,7 @@ function proposePlan(db: RunnerDatabase, plan: MobilePlan) {
   return { ok: true, proposal_id: proposal.id, message: `计划卡已生成（proposal:${proposal.id}），等用户在手机上点开始。在用户点开始之前不会执行。` };
 }
 
-const REVISE_FIELDS = ["draft", "title", "body", "project_id", "due_at"] as const;
+const REVISE_FIELDS = ["draft", "title", "body", "project_id", "due_at", "skill_md", "actions_json", "change_summary"] as const;
 
 function revise(db: RunnerDatabase, input: Record<string, unknown>) {
   const id = String(input.proposal_id ?? "");

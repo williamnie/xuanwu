@@ -1,0 +1,96 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, Trash2 } from 'lucide-react';
+import { skillCandidatesApi } from '../api/skillCandidates.js';
+import { message } from '../store/toastStore.js';
+import { skillCandidateViews } from './piChatPendingActions.js';
+import './command-center/TaskRequestsSection.css';
+
+const ACTIVE_POLL_MS = 3_000;
+const IDLE_POLL_MS = 15_000;
+
+/** ADR-XW-0101：玄武在本会话起草的候选技能。留下 = 安装并授权；删除 = 驳回；要改就继续跟玄武说。 */
+export function PiChatSkillCandidates({ conversationId, sending }) {
+  const { candidates, decide, busyId } = useSkillCandidates(conversationId, sending);
+  if (!conversationId || candidates.length === 0) return null;
+  return (
+    <section className="pi-chat-pending-actions" aria-label="候选技能">
+      {candidates.map(item => <SkillCandidateCard busy={busyId === item.id} candidate={item} disabled={Boolean(busyId)} key={item.id} onDecide={decide} />)}
+    </section>
+  );
+}
+
+export function SkillCandidateCard({ candidate, busy = false, disabled = false, onDecide }) {
+  return (
+    <article className="ds-request-card pi-chat-pending-action">
+      <span className="dot" aria-hidden="true" />
+      <div className="pi-chat-pending-action-content">
+        <div className="kind">{candidate.kind}</div>
+        <div className="title">{candidate.title}</div>
+        {candidate.summary ? <div className="detail">{candidate.summary}</div> : null}
+        <details className="pi-chat-candidate-details">
+          <summary>查看技能内容</summary>
+          <code className="pi-chat-pending-action-command">{candidate.skillMd}</code>
+          {candidate.actionsJson ? <code className="pi-chat-pending-action-command">{candidate.actionsJson}</code> : <div className="pi-chat-pending-action-meta"><span className="kind">TYPE</span><span>说明型技能，不自动执行</span></div>}
+        </details>
+        <div className="pi-chat-pending-action-meta"><span className="kind">TIP</span><span>要改就直接在下面跟玄武说</span></div>
+      </div>
+      <div className="actions">
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'remove')} type="button"><Trash2 size={14} />删除</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'keep')} type="button"><Check size={14} />{busy ? '处理中…' : '留下'}</button>
+      </div>
+    </article>
+  );
+}
+
+function useSkillCandidates(conversationId, sending) {
+  const [candidates, setCandidates] = useState([]);
+  const [busyId, setBusyId] = useState('');
+  const loadingRef = useRef(false);
+  const currentRef = useRef(conversationId);
+  useEffect(() => { currentRef.current = conversationId; }, [conversationId]);
+
+  const load = useCallback(async () => {
+    if (!conversationId || loadingRef.current) return;
+    loadingRef.current = true;
+    try {
+      const response = await skillCandidatesApi.list({ status: 'draft', conversationId });
+      if (currentRef.current === conversationId) setCandidates(skillCandidateViews(response?.candidates));
+    } catch {
+      // 读失败不打扰对话；下一次轮询会重试。
+    } finally {
+      loadingRef.current = false;
+    }
+  }, [conversationId]);
+
+  useEffect(() => {
+    setCandidates([]);
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (!conversationId) return undefined;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, sending ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    return () => window.clearInterval(interval);
+  }, [conversationId, load, sending]);
+
+  const decide = useCallback(async (candidate, action) => {
+    if (busyId) return;
+    setBusyId(candidate.id);
+    try {
+      const result = action === 'keep' ? await skillCandidatesApi.keep(candidate.proposalId) : await skillCandidatesApi.remove(candidate.proposalId);
+      const failed = (result?.executions || []).find(item => item?.execution_status === 'failed');
+      if (failed) message.error(failed.error || '安装没有成功');
+      else message.success(action === 'keep' ? '已留下，技能生效了' : '已删除这个候选');
+      setCandidates(current => current.filter(item => item.id !== candidate.id));
+    } catch (error) {
+      message.error(error?.message || '暂时无法处理，请重试');
+    } finally {
+      setBusyId('');
+      load();
+    }
+  }, [busyId, load]);
+
+  return { candidates, busyId, decide };
+}

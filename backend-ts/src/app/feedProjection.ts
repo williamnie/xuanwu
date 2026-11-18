@@ -1,3 +1,5 @@
+import { skillCandidateCard } from "./skillCards.ts";
+import { SKILL_CANDIDATE_ACTION } from "../skills/business/skillCandidates.ts";
 import { activeWorkCounts, isQueuedWork } from "./queuedWork.ts";
 import { ruleSuggestionCard } from "./ruleSuggestionCard.ts";
 import type { SoulChange } from "./soulChangeContract.ts";
@@ -105,7 +107,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       }, { kind: "engineering", id: String(issue.id) });
       continue;
     }
-    if (!item || !["reply_draft", "reminder", "triage_issue", "todo"].includes(str(item.kind))) continue;
+    if (!item || !["reply_draft", "reminder", "triage_issue", "todo", "skill_run"].includes(str(item.kind))) continue;
     const proposalId = str(item.proposal_id);
     const proposal = proposalId ? getActionProposal(db, proposalId) : null;
     const decision = proposalId ? getInboxDecisionByProposal(db, proposalId) : null;
@@ -118,7 +120,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const reply = item.kind === "reply_draft";
     add({
       schema: "app.card.v1", id, kind: "decide", tone: "wait",
-      label: `要你定 · ${{ reply_draft: "回复", reminder: "提醒", triage_issue: "任务", todo: "待办" }[str(item.kind)]}`,
+      label: `要你定 · ${{ reply_draft: "回复", reminder: "提醒", triage_issue: "任务", todo: "待办", skill_run: "按技能办" }[str(item.kind)]}`,
       subject_ref: { type: decision ? "inbox_decision" : "action_proposal", id: String(decision?.id ?? proposal?.id ?? todoId) },
       headline: str(item.title) || str(item.summary) || "有一件事要你定",
       body: str(item.draft) || str(item.body) || str(item.summary) || undefined,
@@ -128,7 +130,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
         ...(str(item.reason) ? [{ label: "我的理由", text: str(item.reason) }] : [])
       ],
       risk: reply || item.risk !== "low" ? "high" : "low",
-      primary: { label: reply ? "发送" : todo ? "完成" : "同意", decision: "approve" },
+      primary: { label: reply ? "发送" : todo ? "完成" : item.kind === "skill_run" ? "执行" : "同意", decision: "approve" },
       secondary: todo ? secondary.filter(action => action.decision !== "request_changes") : secondary,
       updated_at: proposal?.updated_at ?? todo!.updated_at
     }, { kind: proposal ? "proposal" : "todo", id: proposal?.id ?? String(todoId) });
@@ -136,6 +138,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("personal_items");
   for (const proposal of listActionProposals(db, { status: "proposed" })) {
     if (seen.has(proposal.id)) continue;
+    if (proposal.actions[0]?.type === SKILL_CANDIDATE_ACTION) { add(skillCandidateCard(proposal, proposalCardId(db, proposal.id)), { kind: "proposal", id: proposal.id }); continue; }
     const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
     const payload=proposal.actions[0]?.payload;
 

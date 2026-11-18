@@ -330,7 +330,7 @@ describe("TD-3 第 6 节 mode 的写入途径", () => {
 describe("TD-3 第 11 节接口", () => {
   test("settings GET/PUT validates values and audits changes; managed executors cannot write", async () => {
     const f = await setup();
-    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: null, suggest_streak: 5, time_zone: "Asia/Shanghai", default_auto_triage_issue: true });
+    expect((await f.call("/api/pi/autonomy/settings")).body).toEqual({ enabled: true, daily_cap: null, suggest_streak: 5, skill_suggest_streak: 3, time_zone: "Asia/Shanghai", default_auto_triage_issue: true });
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { daily_cap: -1 } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { enabled: "no" } })).status).toBe(400);
     expect((await f.call("/api/pi/autonomy/settings", { method: "PUT", json: { default_auto_triage_issue: "yes" } })).status).toBe(400);

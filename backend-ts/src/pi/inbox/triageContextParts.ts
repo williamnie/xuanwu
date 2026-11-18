@@ -2,6 +2,7 @@
  * 分拣提示词各段的拼装（从 triageContext.ts 拆出）：消息行、本人、规则、项目、结论、开着的事、记忆、预算裁剪。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { authorizedBusinessSkills, skillTriggerMatches } from "../../skills/business/skillGrants.ts";
 import { createContextBundle, type ContextBundleRecord } from "../../db/repositories/contextBundles.ts";
 import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -57,6 +58,22 @@ export function autonomyText(actions: string[]): string {
   if (actions.length === 0) return "";
   return ["## 本会话已由用户放开的动作（由引擎按规则自动执行；你照常给出结论，不要因此改变判断）",
     ...actions.map((action) => `- ${action}`)].join("\n");
+}
+
+/** ADR-XW-0101：本段可用的业务技能（授权有效、且这个会话或段内发送人在触发范围内）。没有时不出这一块。 */
+export function skillsText(db: RunnerDatabase, chat: { id: number; source: string }, senderKeys: string[]): string {
+  const skills = authorizedBusinessSkills(db).filter((item) => skillTriggerMatches(item.actions, { source: chat.source, chat_id: chat.id, sender_keys: senderKeys }));
+  if (skills.length === 0) return "";
+  return ["## 可用技能（run_skill 只能用这里列出的；参数只能取给定的值）",
+    ...skills.slice(0, 10).map(({ skill, actions }) => {
+      const params = Object.entries(actions.params).map(([name, param]) =>
+        `${name}${param.description ? `（${neutralizeLine(param.description)}）` : ""}=${param.enum ? param.enum.join(" | ") : param.pattern}`).join("；");
+      return `- ${skill.id}：${neutralizeLine(actions.trigger.summary)}${params ? `。参数：${params}` : "。无参数"}`;
+    })].join("\n");
+}
+
+function neutralizeLine(text: string): string {
+  return text.replace(/[\r\n<>]/g, " ").slice(0, 200);
 }
 
 export function rulesParts(rules: string | undefined): BlockParts {

@@ -28,6 +28,7 @@ import {
   changeAutonomyRuleMode, flagInboxAutoAction, resetAllInboxAutonomy, respondInboxAutonomySuggestion
 } from "./piAutonomyDecisions.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
+import { registerPiSkillCandidateRoutes } from "./piSkillCandidatesApi.ts";
 
 export type PiAutonomyApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
 
@@ -42,6 +43,8 @@ export function registerPiAutonomyRoutes(router: Router, context: PiAutonomyApiC
   router.put("/api/pi/autonomy/settings", (request) => putSettings(context, request));
   router.post("/api/pi/actions/:id/flag", (request) => flagAction(context, request));
   router.post("/api/pi/actions/:id/decision", (request) => actionDecision(context, request));
+  // ADR-XW-0101：候选技能与业务技能（按技能办的放权等级也在这里看）。
+  registerPiSkillCandidateRoutes(router, context);
 }
 
 /** 写操作的操作者；托管执行者 403。 */

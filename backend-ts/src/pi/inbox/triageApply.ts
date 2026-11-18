@@ -29,6 +29,7 @@ import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
 import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
+import { planSkillRun } from "../../skills/business/skillRun.ts";
 
 /** 7.2 第 5 条：单段提案上限。 */
 export const TRIAGE_PROPOSAL_LIMIT = 5;
@@ -54,7 +55,7 @@ export const INBOX_SOURCE_POLICY = {
   issue_policy: { auto_create_triage_issue: false, auto_enqueue: false }
 } as const;
 
-const ACTIONABLE = new Set<InboxConclusion>(["reply_draft", "todo", "reminder", "triage_issue"]);
+const ACTIONABLE = new Set<InboxConclusion>(["reply_draft", "todo", "reminder", "triage_issue", "run_skill"]);
 
 export type PlannedDecision = {
   conclusion: InboxConclusion;
@@ -68,6 +69,7 @@ export type PlannedDecision = {
   todo?: { title: string; due_at: string };
   reminder?: { text: string; due_at: string };
   issue?: { title: string; body: string; project_id: string; project_confidence: number };
+  skill?: { id: string; params: Record<string, string> };
   memories: TriageOutputMemory[];
 };
 
@@ -182,8 +184,14 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     }, now).id;
     const records: InboxDecisionRecord[] = [];
     const memoryIds: string[] = [];
-    input.plan.decisions.forEach((decision, index) => {
-      const evidence = evidenceRefs(decision);
+    input.plan.decisions.forEach((planned, index) => {
+      const evidence = evidenceRefs(planned);
+      // ADR-XW-0101：run_skill 由宿主重新核对授权、触发范围与参数；不过关的改为需人工查看并写明原因。
+      const skillPlan = planned.conclusion === "run_skill" ? planSkillRun(db, {
+        skill_id: planned.skill?.id ?? "", params: planned.skill?.params ?? {}, chat, sender_keys: segmentSenders,
+        triage_run_id: input.runId, evidence_refs: evidence, external_event_id: Math.max(0, ...planned.event_ids)
+      }) : null;
+      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? { ...planned, conclusion: "needs_review", reason: skillPlan.reason } : planned;
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       let proposalId = "";
       let attentionId = 0;
@@ -211,6 +219,9 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             // 只使用这件事解析出的项目；没有项目时提醒归属本机控制面。
             ...(projectId?.project_id ? { project_id: projectId.project_id } : {})
           }, redactSensitiveText(decision.reminder!.text), now);
+          break;
+        case "run_skill":
+          if (skillPlan?.ok) proposalId = proposal(db, input.runId, index, chat, decision, evidence, "skill.run", { ...base, ...skillPlan.payload }, skillPlan.summary, now);
           break;
         case "triage_issue":
           proposalId = proposal(db, input.runId, index, chat, decision, evidence, "issue.create",

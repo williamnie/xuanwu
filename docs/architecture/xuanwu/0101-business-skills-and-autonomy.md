@@ -178,3 +178,21 @@
 - 工程任务的分拣本身准确（7/8），问题出在回复草稿：用户基本自己回复。
 - 对本 ADR 的影响：P3 的 `run_skill` **不依赖 R5 作为闸门**，安全只靠第 6 节宿主核对 1–3 条与第 8 节边界；R5 保持 shadow。
 - 后续另行处理（不属于本 ADR）：审议输入加入该会话近期草稿的处理结果（例如连续被丢弃），回复草稿按会话降频；之后再复盘一次。
+
+### 12.2 P1–P5 实施（2026-11-18）
+
+| 阶段 | 落地位置 |
+| --- | --- |
+| 数据 | 迁移 `136_pi_skill_business`：`pi_skill_candidates`、`pi_skill_grants` |
+| 行动清单 | `skills/business/skillActions.ts`：校验、规范化摘要、参数白名单、argv 展开与逐个转义、回复模板 |
+| 候选与授权 | `skills/business/skillCandidates.ts`、`skillGrants.ts`；候选 = `skill.candidate.adopt` 提案（origin 为空，不走 Inbox 放权）。留下时重新校验并以 inline 来源装成实例级技能（`actions.json` 随包），授权绑定 key + revision + 清单摘要；修订走 `changeManagedSkill update`，清单被删则撤销授权 |
+| 讨论 | `REVISABLE_PROPOSAL_FIELDS` 加 `skill_md / actions_json / change_summary`，改完重新校验；手机「改一下」和对话里 `proposal_revise` 共用 |
+| 用户驱动 | 对话工具 `skill_candidate_propose`（`pi/brain/skillCandidateTool.ts`，分拣会话拿不到），对话提示词加一句 |
+| Pi 发现 | `skills/business/skillDiscoveryData.ts`、`skillDiscovery.ts`、`runtime/skillDiscovery.startup.ts`：每 30 分钟检查，满设置天数（默认 2 天）跑一次；模型用途 `skill_discovery`（对话模型档）；每次最多 5 张；`POST /api/pi/skill-candidates/discover` 可立即跑。第 3 节「汇成一张卡」实现为每个候选一张卡（留下 / 删除 / 讨论需要逐个点），单次上限仍是 5 |
+| 分拣 | 结论加 `run_skill`（`inbox.triage.prompt.v6`）；上下文只列授权有效、且会话或段内发送人在触发范围内的技能；落地时 `planSkillRun` 再核对，不过关改 `needs_review` 并写原因 |
+| 执行 | `skills/business/skillRun.ts`：执行时按已安装技能重新展开命令、核对 revision 与摘要与整树校验值，逐条经 `runHostShellCommand` 运行，任一失败即停；成功后每条回复生成一张 `message.reply_draft` 提案 |
+| 放权 | 类别动作类型 `skill.run:<技能名>`，可放开；阈值 `skill_suggest_streak` 默认 3；`limits` 让判定更严（`pi/actions/inboxAutonomySkill.ts`）；自动执行失败时 `revertSkillRuleAfterFailure`（HTTP 层，已登记进 mode 写入方扫描测试）把规则改回 ask 并记账本 |
+| 修订（P5） | 发现时收集已授权技能同期的失败、被拒、被标「做错了」，由模型出修订候选（`kind=revision`），卡上带旧内容与改动说明 |
+| 展示 | 手机：`app/skillCards.ts`（新技能 / 修订技能卡：留下、改一下、删除、稍后；按技能办卡：执行）。网页：「待我处理」加 `skill_run` 卡；对话页显示本会话的候选卡；「设置 → 高级 → 技能与工具」加业务技能区（候选、在用技能与各处等级、撤销授权、自动总结开关与间隔、找回） |
+
+验证：`bun test src/skills/business src/http/pi/skillBusiness.test.ts`（行动清单越权写法、留下即授权、触发范围与参数核对、L1 执行出回复草稿、连续 3 次出放开提示、L2 自动、失败回到 L1、修订后旧卡不能执行、讨论修改校验、撤销授权、分拣 run_skill 与降级、每 2 天总结与删除后不再提）。

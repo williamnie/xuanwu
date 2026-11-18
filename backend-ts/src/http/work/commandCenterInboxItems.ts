@@ -15,6 +15,8 @@ import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEven
 import { listActionProposals, type ActionProposalRecord } from "../../db/repositories/pi/actionProposals.ts";
 import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import { isInboxProposal, isReleasableInboxAction, proposalChat } from "../../pi/actions/inboxAutonomy.ts";
+import { inboxAutonomyActionType } from "../../pi/actions/inboxAutonomySkill.ts";
+import { skillRunBody } from "../../app/skillCards.ts";
 import { RULE_SUGGESTION_INTENT } from "../../pi/memory/ruleSuggestions.ts";
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
 import { cleanString } from "../../util/values.ts";
@@ -22,12 +24,14 @@ import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
 import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
 
-export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering" | "rule_suggestion";
+export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering" | "rule_suggestion" | "skill_run";
 
 const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
   "message.reply_draft": "reply_draft",
   "reminder.create": "reminder",
-  "issue.create": "triage_issue"
+  "issue.create": "triage_issue",
+  // ADR-XW-0101：分拣命中业务技能后的「按技能办」。
+  "skill.run": "skill_run"
 };
 const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT]);
 const QUOTE_LIMIT = 600;
@@ -78,13 +82,13 @@ function proposalItems(db: RunnerDatabase): InboxItem[] {
         purpose: cleanString(payload.purpose),
         draft: cleanString(payload.draft),
         // triage issue 的正文，用户"编辑"时预填到新建任务的目标里。
-        body: kind === "triage_issue" ? cleanString(payload.body) : "",
+        body: kind === "triage_issue" ? cleanString(payload.body) : kind === "skill_run" ? skillRunBody(payload) : "",
         due_at: cleanString(payload.due_at),
         risk: action.risk,
         project_id: projectId,
         project_confirmation_required: payload.project_confirmation_required === true,
         // TD-3 第 1 节：锁定为问的动作（回复、非 triage 的 issue 等）不给"批准，以后同类自动"。
-        releasable: releasable(action.type, payload),
+        releasable: releasable(inboxAutonomyActionType(action), payload),
         chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null,
         quote: kind === "reply_draft" && chat ? quoteText(db, chat.id, proposal) : ""
       }

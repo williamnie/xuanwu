@@ -100,6 +100,39 @@ POST /api/pi/skill-library/verify
 
 管理动作经过现有 Action Gate 和 PI Action 审计；对话中的实际调用另有工具审计。权限拒绝、版本冲突和缺失依赖都会显式返回，不会自动扩大工具或委派权限。
 
+## 业务技能：从经验到自动执行（ADR-XW-0101）
+
+业务技能是玄武替你总结的、处理某一类请求的技能，可以带一份行动清单 `actions.json`，让分拣遇到同类请求时按技能出卡、执行。
+
+**怎么来**
+
+- 对话里说「把这件事总结成技能」，玄武用 `skill_candidate_propose` 出一张候选技能卡。
+- 玄武每 2 天（「设置 → 高级 → 技能 → 业务技能」可改间隔或关掉）回看这 2 天的分拣和对话：同一个人或同一个会话出现 2 次相近的请求、你也做了相近的处理，就起草候选。每次最多 5 张。已授权技能出过问题（失败、被驳回、被标「做错了」）时，同样会提修订。
+
+**候选卡**：留下 = 安装为实例级技能并授权；删除 = 丢弃，同一类事情要再发生 2 次才会再提；改一下 = 讨论修改（手机上点「改一下」，或在对话里直接说，玄武用 `proposal_revise` 改），改完重新校验。14 天没处理的候选自动归档，可在业务技能区找回。
+
+**行动清单**（`xw.skill-actions.v1`）
+
+```json
+{
+  "schema_version": "xw.skill-actions.v1",
+  "trigger": { "summary": "有人请我上线服务", "people": [{ "source": "dingtalk", "sender_key": "…", "label": "张三" }], "chats": [] },
+  "params": { "service": { "enum": ["order-service"] }, "env": { "pattern": "^(staging|prod)$" } },
+  "commands": [{ "id": "deploy", "argv": ["./deploy.sh", "{service}", "--env={env}"], "cwd": "~/work/ops", "timeout_seconds": 600 }],
+  "replies": [{ "id": "done", "to": "requester", "template": "{service} 已上线到 {env}，版本 {output.version}" }],
+  "limits": { "on_duty_only": true, "daily_cap": 5 }
+}
+```
+
+- 触发范围必须写明人或会话；不在范围内的人发来同样的话，最多得到一张回复草稿。
+- 命令是 argv 模板，参数只能取 `enum` 或锚定正则里的值，取值不能含空白、Shell 元字符、`..`，也不能以 `-` 开头；解释器带 `-c` / `-e` 时不许用参数。`{skill_dir}` 是技能目录。
+- 回复只能发给请求人，`{output.<键>}` 取命令最后一行 JSON 输出。**回复永远只出草稿**，由你发送。
+- 授权绑定技能版本和清单摘要；技能更新、停用或清单变了，授权失效，要重新留下。
+
+**放权等级**：分拣命中技能后出「按技能办」卡（L1，每次问）。同一会话连续批准 3 次后会问「以后这种直接办？」，同意后是 L2：直接跑命令，结果进消息流，回复草稿仍等你发。自动执行失败、你标「做错了」都会立刻回到 L1。规则沿用收件箱放权（每日上限、值守时间、敏感词升级），技能自己的 `limits` 只会更严。在业务技能区可以看到每个技能在各处的等级，也可以撤销授权。
+
+接口：`GET /api/pi/skill-candidates`、`POST /api/pi/skill-candidates/:id/restore`、`POST /api/pi/skill-candidates/discover`、`GET|PUT /api/pi/skill-candidates/settings`、`GET /api/pi/business-skills`、`POST /api/pi/business-skills/:key/revoke`；留下 / 删除用 `/api/pi/action-proposals/:id/approve|reject`。
+
 ## 从稳定经验提出模板
 
 Pi 可以通过 `memory_search` 选择值得复用的经验，再调用 `skill_template_draft`。不会为每条记忆自动生成技能，也没有新的 Workflow 或 Skill 运行时。

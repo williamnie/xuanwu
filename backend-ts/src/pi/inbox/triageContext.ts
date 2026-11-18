@@ -22,7 +22,7 @@ import { readUserTimeZone } from "../contact/userSchedule.ts";
 import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
 import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 import { correctionsText } from "./triageCorrections.ts";
-import { message, headerText, selfParts, autonomyText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
+import { message, headerText, selfParts, autonomyText, skillsText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
 
 import { userRuleParts } from "./triageUserRules.ts";
 import { quotedContext } from "./quotedMessages.ts";
@@ -139,6 +139,7 @@ export function buildTriageContext(
   const segmentBlock = segmentText(segment);
   const autonomyActions = autoReleasedInboxActions(db, chat);
   const autonomyBlock = autonomyText(autonomyActions);
+  const skillsBlock = skillsText(db, chat, [...new Set(segment.filter((item) => item.to_triage).map((item) => item.sender_key).filter(Boolean))]);
 
   let memoryItems = memoryFor(db, chat, segment, "", budgets.memory);
   const firstSegmentId = segmentEvents[0]?.id;
@@ -150,7 +151,7 @@ export function buildTriageContext(
   const header = headerText(chat, now, timeZone);
   let memoryBlock = memoryText(memoryItems);
   let priorBlock = priorText(prior);
-  const render = () => [header, selfBlock, rulesBlock, userRulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), memoryBlock, decisionsBlock,
+  const render = () => [header, selfBlock, rulesBlock, userRulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), ...(skillsBlock ? [skillsBlock] : []), memoryBlock, decisionsBlock,
     ...(correctionsBlock ? [correctionsBlock] : []), openBlock, priorBlock, ...(quoted.text ? [quoted.text] : []), segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
   const trimmed = { prior_messages: 0, memory_items: 0 };
   // 6.1：超预算时由远到近裁掉上文，然后裁记忆；段本身不裁。按渲染后的全文计，和返回的 tokens.total 同一口径。

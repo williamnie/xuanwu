@@ -20,6 +20,8 @@ export const BRAIN_PURPOSES = {
   memory_extract: "memory",
   memory_consolidate: "memory",
   memory_digest: "memory",
+  // ADR-XW-0101：每 2 天把反复处理的事总结成候选技能（要写可执行的清单，用对话模型）。
+  skill_discovery: "chat",
   // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
   session_title: "chat"
 } as const satisfies Record<string, ModelPurpose>;

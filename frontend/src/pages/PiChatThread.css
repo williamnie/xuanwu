@@ -262,6 +262,9 @@
 .pi-chat-pending-action-content { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .pi-chat-pending-action-meta { align-items: baseline; color: var(--text-muted); display: flex; font-family: var(--font-mono); font-size: var(--text-xs); gap: var(--space-1-5); min-width: 0; overflow-wrap: anywhere; }
 .pi-chat-pending-action-program { text-transform: none; }
+.pi-chat-candidate-details { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.pi-chat-candidate-details summary { color: var(--text-muted); cursor: pointer; font-size: var(--text-xs); }
+.pi-chat-candidate-details[open] summary { margin-bottom: var(--space-1); }
 .pi-chat-pending-action-command { background: var(--control-bg); border: 1px solid var(--border-light); border-radius: var(--radius-xs); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; padding: var(--space-1) var(--space-2); white-space: pre-wrap; }
 
 .pi-chat-composer {
