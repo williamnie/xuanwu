@@ -100,7 +100,8 @@ export function registerKeepsConfirmedProjectGlobalMemoryCases(testScope: TestFi
         expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_600);
         // R3 加入「掌握全局」一段（pi/brain/brainPromptSection.ts，约 80 token）后从 6,500 调到 6,600。
         // PI 自行裁决 Issue 与代码偏差的一句（约 30 token）后从 6,600 调到 6,640。
-        expect(benchmark.assembled_estimated_tokens - benchmark.planning_estimated_tokens - benchmark.soul_estimated_tokens).toBeLessThanOrEqual(6_640);
+        // ADR-XW-0101 P0：技能脚本经 host_shell 运行、业务技能默认实例级（约 55 token）后从 6,640 调到 6,700。
+        expect(benchmark.assembled_estimated_tokens - benchmark.planning_estimated_tokens - benchmark.soul_estimated_tokens).toBeLessThanOrEqual(6_700);
       });
     });
 }

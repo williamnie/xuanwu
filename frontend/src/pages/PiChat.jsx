@@ -7,6 +7,7 @@ import { usePiChatState } from './piChatState';
 import { useI18n } from '../i18n/context.js';
 import { PiChatSidebar } from './PiChatSidebar.jsx';
 import { ChatComposer } from './PiChatComposer.jsx';
+import { PiChatPendingActions } from './PiChatPendingActions.jsx';
 import { openSupervisorSettings, copyConversationDebugInfo } from './piChatNavigation.js';
 import './PiChat.css';
 import './PiChatDiagnostics.css';
@@ -43,6 +44,7 @@ function PiChatMain({ embedded = false, navigateTo, state }) {
           <ChatHeader state={state} />
           {!embedded ? <ChatContextBar navigateTo={navigateTo} project={state.selectedProject} transcript={state.transcript} /> : null}
           <ChatThread embedded={embedded} navigateTo={navigateTo} state={state} />
+          <PiChatPendingActions conversationId={state.runningConversationId || state.selectedConversationId} sending={state.sending} />
           <ChatComposer state={state} />
         </>
       )}

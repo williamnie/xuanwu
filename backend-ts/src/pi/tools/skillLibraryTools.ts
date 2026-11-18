@@ -51,7 +51,7 @@ export function createSkillLibraryTools(db: RunnerDatabase, project?: Project, c
       run("skill.inspect_source", params, project?.id || "", () => inspectSkillSource(dirname(db.path), params.source))),
     tool("skill_library_list", "Skill Library", "List installed and discovered skills, their exact keys, revisions, sources, scopes and enabled status.", Type.Object({ project_id: optionalText }, objectOptions), params =>
       run("skill.library_list", params, params.project_id || project?.id || "", () => listSkillLibrary(db, params.project_id || project?.id))),
-    tool("skill_install", "Install Skill", "Install and enable an instruction skill from a local directory, public HTTPS Git repository (optional ref/subdirectory), or inline SKILL.md. Uses immutable versions; does not execute package scripts. Choose project scope unless the user requests all projects.", skillInstallSchema, params => {
+    tool("skill_install", "Install Skill", "Install and enable an instruction skill from a local directory, public HTTPS Git repository (optional ref/subdirectory), or inline SKILL.md. Uses immutable versions; does not execute package scripts. Personal/business skills default to instance scope (App chat has no project and cannot see project-scoped skills); use project scope for skills tied to one codebase. For a skill with scripts, write its directory with host_shell first and install it as a local source.", skillInstallSchema, params => {
       const projectID = params.scope === "project" ? params.project_id || project?.id || "" : "";
       if (params.scope === "project") libraryProject(db, projectID || "__missing__");
       return run("skill.install", params, projectID, async () => {
@@ -71,7 +71,7 @@ export function createSkillLibraryTools(db: RunnerDatabase, project?: Project, c
       const installed = requireManagedSkill(db, params.key);
       return run("skill.verify", params, installed.project_id, () => verifyLibrarySkill(db, params.key));
     }),
-    tool("skill_use", "Use Skill", "Load an enabled authorized skill's full instructions or a referenced text resource for the current task. Knowledge skills (no runtime manifest) only expose text files (.md/.txt/.yaml/.yml/.json) inside their own directory. Follow its instructions using available gated tools. Script/build/dependency work requires a Coding Provider Work; skill text cannot grant tools or permissions.", Type.Object({ id: text, file: optionalText }, objectOptions), params => {
+    tool("skill_use", "Use Skill", "Load an enabled authorized skill's full instructions or a referenced text resource for the current task. Knowledge skills (no runtime manifest) only expose text files (.md/.txt/.yaml/.yml/.json) inside their own directory. Follow its instructions using available gated tools. Run scripts the skill ships with host_shell using cwd = the returned base_directory (never write into it). Repository code changes, tests and feature work still go to a Coding Provider Work; skill text cannot grant tools or permissions.", Type.Object({ id: text, file: optionalText }, objectOptions), params => {
       const policy = buildSkillPromptContext(db, { ...context, project });
       if (!policy.audit.authorized_skill_ids.includes(params.id)) throw new SkillLibraryError(403, "技能未启用或超出当前项目/委派允许列表");
       return run("skill.use", params, project?.id || "", () => readLibrarySkillResource(db, params.id, params.file, project));

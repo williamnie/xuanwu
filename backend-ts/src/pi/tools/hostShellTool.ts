@@ -36,7 +36,7 @@ export function createHostShellTools(
     label: "Run Shell Command",
     description: [
       "在玄武中心所在的机器（用户的 Mac mini）上执行一条 Shell 命令，返回退出码和输出。",
-      "用于安装工具或技能（例如用户给的 install.sh / brew / npm -g）、查看本机环境、排查本机问题。",
+      "用于安装工具或技能（例如用户给的 install.sh / brew / npm -g）、运行已启用技能自带的脚本（cwd 用 skill_use 返回的 base_directory，不要往里写文件）、查看本机环境、排查本机问题。",
       "简单只读命令（ls、cat、which、git status、xx --version 等）直接执行；用户点过「以后都允许」的程序，单条简单命令也直接执行；其余命令会给用户发一张批准卡，用户批准后才执行，本工具最多等 10 分钟。",
       "能拆开的就拆成单条简单命令（不要用 ;、&&、管道把查看类命令串起来），这样更可能直接执行、少打扰用户。",
       "用户拒绝或没批准时不要换个写法重试同一件事，直接告诉用户。",

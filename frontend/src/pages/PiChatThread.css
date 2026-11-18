@@ -257,6 +257,13 @@
 }
 .pi-chat-scroll-bottom-button { align-items: center; background: var(--surface-overlay); border: 1px solid var(--border-color); bottom: 14px; color: var(--text-secondary); cursor: pointer; display: inline-flex; font-size: var(--text-xs); gap: var(--space-1); padding: var(--space-1-5) var(--space-2-5); position: absolute; right: 28px; z-index: 2; }
 
+/* 本会话待批动作：复用 .ds-request-card（spec 5.8.1），只补容器与命令行。 */
+.pi-chat-pending-actions { display: flex; flex-direction: column; gap: var(--space-1-5); margin: 0 auto; max-width: var(--composer-max-width); padding: var(--space-3) var(--page-gutter) 0; width: 100%; }
+.pi-chat-pending-action-content { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.pi-chat-pending-action-meta { align-items: baseline; color: var(--text-muted); display: flex; font-family: var(--font-mono); font-size: var(--text-xs); gap: var(--space-1-5); min-width: 0; overflow-wrap: anywhere; }
+.pi-chat-pending-action-program { text-transform: none; }
+.pi-chat-pending-action-command { background: var(--control-bg); border: 1px solid var(--border-light); border-radius: var(--radius-xs); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; padding: var(--space-1) var(--space-2); white-space: pre-wrap; }
+
 .pi-chat-composer {
   background: transparent;
   border-top: 0;
@@ -307,5 +314,6 @@
   .pi-chat-thread { padding: var(--space-5) var(--space-3-5) var(--space-6); }
   .pi-chat-bubble { max-width: 94%; }
   .pi-chat-composer { padding: var(--space-5) var(--space-3-5) var(--space-3-5); }
+  .pi-chat-pending-actions { padding-inline: var(--space-3); }
   .pi-chat-starters { grid-template-columns: 1fr; }
 }
