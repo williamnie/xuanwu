@@ -9,16 +9,20 @@ import { parseListenAddress } from "../config/listenAddress.ts";
 import { decideAgentCommunicationWithRuntime } from "../notifications/agentCommunicationGateway.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
 import { runPiIssueAcceptance } from "../pi/issues/issueAcceptance.ts";
+import { runPiIssueDispatchReview } from "../pi/issues/issueDispatchReview.ts";
+import { getIssue } from "../db/repositories/issues.ts";
 import { assertCompletionCardIntegrity } from "../domain/acceptance/completionCard.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import {
   AGENTIC_COMMUNICATION_DECISION_PATH,
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
+  AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
   AGENTIC_PROJECT_CYCLE_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
   type AgenticCommunicationDecisionRequest,
   type AgenticIssueAcceptanceRequest,
+  type AgenticIssueDispatchReviewRequest,
   type AgenticProjectCycleRequest,
   type AgenticRpcResponse,
   type AgenticSupervisorDecisionRequest
@@ -91,6 +95,19 @@ export async function routeAgenticRequest(db: RunnerDatabase, request: Request):
     const project = getProject(db, projectID);
     if (!project) throw new HttpError(404, `Acceptance project is unavailable: ${projectID}`);
     const result = await runPiIssueAcceptance({ agent, card, database: db, project });
+    return rpcResponse({ ok: true, result });
+  }
+  if (path === AGENTIC_ISSUE_DISPATCH_REVIEW_PATH) {
+    const input = await requestBody<AgenticIssueDispatchReviewRequest>(request);
+    const issueID = typeof input.issue_id === "number" && Number.isSafeInteger(input.issue_id) && input.issue_id > 0 ? input.issue_id : 0;
+    const fingerprint = requiredString(input.fingerprint, "fingerprint");
+    if (issueID === 0) throw new HttpError(400, "issue_id is required");
+    const agent = getPiSupervisor(db);
+    if (!agent || agent.enabled !== 1) throw new HttpError(503, "configured Supervisor is unavailable");
+    const issue = getIssue(db, issueID);
+    const project = issue ? getProject(db, issue.project_id) : null;
+    if (!issue || !project) throw new HttpError(404, `Dispatch review Issue is unavailable: ${issueID}`);
+    const result = await runPiIssueDispatchReview({ agent, database: db, project, request: { issue_id: issueID, fingerprint } });
     return rpcResponse({ ok: true, result });
   }
   if (path === AGENTIC_SUPERVISOR_DECISION_PATH) {

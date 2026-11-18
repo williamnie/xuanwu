@@ -6,6 +6,7 @@ import { insertIssueRunRecord, type ReservedIssueRun } from "./issueRuns.ts";
 import { getIssue, type Issue } from "./issues.ts";
 import { readProjectIssueDependencies } from "../../domain/work/issueDependency.ts";
 import { canonicalWorkspace, isWorkspaceWaitReleased, readWorkspaceWait } from "./workspaceWaits.ts";
+import { dispatchReviewPending } from "../../domain/work/dispatchReview.ts";
 
 const STATUS_TODO = "todo";
 const STATUS_IN_PROGRESS = "in_progress";
@@ -174,7 +175,7 @@ function nextIssueRow(db: RunnerDatabase, projectID: string, filter: IssueClaimF
     if (!dependency || evaluateQueueCandidate({ dependency }).length > 0) return false;
     const issue = getIssue(db, row.id);
     if (evaluateQueueCandidate({ workspaceWaiting: readWorkspaceWait(db, row.id)?.state === "released" }).length > 0) return false;
-    return issue !== null && !isManualWork(issue) && filter(issue);
+    return issue !== null && !isManualWork(issue) && !dispatchReviewPending(db, issue) && filter(issue);
   }) ?? null;
 }
 

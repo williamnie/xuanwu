@@ -2,11 +2,13 @@ import {
   AGENTIC_COMMUNICATION_DECISION_PATH,
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
+  AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
   AGENTIC_PROJECT_CYCLE_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
   type AgenticCommunicationDecisionRequest,
   type AgenticCommunicationDecisionResult,
   type AgenticIssueAcceptanceResult,
+  type AgenticIssueDispatchReviewResult,
   type AgenticProjectCycleRequest,
   type AgenticProjectCycleResult,
   type AgenticRpcResponse,
@@ -37,6 +39,9 @@ export function createHttpAgenticWorkerClient(input: {
     )),
     decideIssueAcceptance: (card) => activity.run(() => post<AgenticIssueAcceptanceResult>(
       baseUrl, AGENTIC_ISSUE_ACCEPTANCE_PATH, { card }, authToken(input), timeoutMs, activity.observeWorker
+    )),
+    reviewIssueDispatch: (request) => activity.run(() => post<AgenticIssueDispatchReviewResult>(
+      baseUrl, AGENTIC_ISSUE_DISPATCH_REVIEW_PATH, request, authToken(input), timeoutMs, activity.observeWorker
     )),
     decideSupervisor: (context) => activity.run(() => post<AgenticSupervisorDecisionResult>(
       baseUrl, AGENTIC_SUPERVISOR_DECISION_PATH, { context }, authToken(input), timeoutMs, activity.observeWorker

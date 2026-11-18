@@ -125,6 +125,9 @@ export async function startAutoRunLoops(
       if (!agenticClient.decideIssueAcceptance) throw new Error("Agentic Worker does not support issue acceptance");
       return agenticClient.decideIssueAcceptance(card);
     },
+    reviewIssueDispatch: agenticClient.reviewIssueDispatch
+      ? (request) => agenticClient.reviewIssueDispatch!(request)
+      : undefined,
     agentCommunicationDecider: (input) => agenticClient.decideCommunication(input),
     providers,
     imChannels,

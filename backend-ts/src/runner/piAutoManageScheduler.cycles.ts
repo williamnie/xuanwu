@@ -1,4 +1,5 @@
 import { runMemoryExtractOnce } from "../pi/memory/memoryExtract.ts";
+import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushScheduler.ts";
@@ -139,6 +140,16 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
       })
     ))
     : { failed: 0, issues: 0, projects: 0, skipped: 0, started: 0 };
+  // 派发前审查：依赖已就绪的待派发 Issue 先由 PI 读代码核对，再开始第一次 Run。
+  const dispatchReview = input.reviewIssueDispatch
+    ? await timedSchedulePhase(timing, "pi_dispatch_review", () => runIssueDispatchReviewOnce({
+      bus: input.bus,
+      database: input.database,
+      now: optionalDate(input.watchdogNow),
+      providers: input.providers,
+      review: input.reviewIssueDispatch!
+    }))
+    : undefined;
   const projects: PiAutoManageCycleResult = {
     projects: acceptance.projects,
     skipped: acceptance.skipped,
@@ -177,6 +188,7 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     ...projects,
     agentCommunications,
     supervisor,
-    acceptance
+    acceptance,
+    ...(dispatchReview ? { dispatchReview } : {})
   };
 }

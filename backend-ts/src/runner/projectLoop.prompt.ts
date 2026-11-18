@@ -15,6 +15,7 @@ import { issueExecutionContext } from "../domain/work/issueExecutionAuthority.ts
 import { isRemoteProjectCwd } from "../nodes/projectLocation.ts";
 import { NODE_SKILL_ROOT_TOKEN } from "../nodes/protocol.ts";
 import { withThreadFollowupContext } from "../domain/work/threadFollowups.ts";
+import { dispatchReviewPromptSection } from "../domain/work/dispatchReview.ts";
 
 export function buildIssuePromptForTest(project: Project, issue: Issue, database?: RunnerDatabase): string {
   return buildIssuePrompt(project, issue, database);
@@ -28,7 +29,8 @@ export function buildIssuePrompt(project: Project, issue: Issue, database?: Runn
     ? title
     : [`# ${title}`, "", description].join("\n");
   const humanDecisions = database && issue.source_session_id.startsWith("github:") ? githubWorkExecutionContext(database, issue.id) : "";
-  return withRunnerContext(project, issue, [base, humanDecisions, "", issueExecutionContext(issue.id)].filter(Boolean).join("\n"), database);
+  const dispatchReview = database ? dispatchReviewPromptSection(database, issue) : "";
+  return withRunnerContext(project, issue, [base, humanDecisions, dispatchReview, "", issueExecutionContext(issue.id)].filter(Boolean).join("\n"), database);
 }
 
 export function withRunnerContext(project: Project, issue: Issue, prompt: string, database?: RunnerDatabase): string {

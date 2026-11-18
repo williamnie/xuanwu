@@ -1,6 +1,7 @@
 import { evaluateQueueCandidate } from "./queueEligibility.ts";
 import { reserveNextIssue, peekNextReadyIssue, peekNextTodoIssue } from "../db/repositories/issueQueue.ts";
 import { type Issue } from "../db/repositories/issues.ts";
+import { dispatchReviewPending } from "../domain/work/dispatchReview.ts";
 import type { Project } from "../db/repositories/projects.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 import { issuePromptImages } from "./issuePromptImages.ts";
@@ -46,6 +47,10 @@ export function projectLoopDecision(loopInput: ProjectLoopInput, forceOnce: bool
     return decision(false, "projects.auto_run", firstQueued, project.provider, "user_pause", `project:${project.id}`);
   }
   if (!firstReady) {
+    // PI 派发前审查尚未完成：沿用依赖等待语义（看门狗不告警），authority/scope 标明真实原因。
+    if (firstQueued && dispatchReviewPending(input.database, firstQueued)) {
+      return decision(false, "issue.pi_dispatch_review.v1", firstQueued, "", "dependency_blocker", "pi_dispatch_review");
+    }
     return firstQueued
       ? decision(false, "work_relations(kind=depends_on)+issues.status+readiness-evidence-projection", firstQueued, "", "dependency_blocker", "dependency_subgraph")
       : decision(false, "issues.status", null, "", "no_work", `project:${project.id}`);

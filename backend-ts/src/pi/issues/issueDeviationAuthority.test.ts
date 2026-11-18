@@ -30,7 +30,7 @@ test("continuation tells the executor that PI's deviation decision resolves stop
   const prompt = continuationPrompt(issue, {
     confidence: "high", decision: "continue_same_session", evidence_refs: [], follow_up_prompt: "PI 决定：按实际位置实现",
     progress: { evidence_refs: [], made_progress: false, summary: "" }, rationale: "偏差不改变行为", unmet_requirements: []
-  }, undefined);
+  }, null);
   expect(prompt).toContain("即满足 Issue 里「发现不一致就停下确认」类条款");
   expect(prompt).toContain("PI 决定：按实际位置实现");
 });

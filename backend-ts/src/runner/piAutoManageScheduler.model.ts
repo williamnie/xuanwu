@@ -65,7 +65,10 @@ export type GuardianControlPlaneCycleResult = Pick<ScheduleLayerCycleResult,
 
 export type AgenticCycleResult = PiAutoManageCycleResult & Pick<ScheduleLayerCycleResult,
   "agentCommunications" | "supervisor"
-> & { acceptance: PiAcceptanceCoordinatorResult };
+> & {
+  acceptance: PiAcceptanceCoordinatorResult;
+  dispatchReview?: import("./issueDispatchReviewCoordinator.ts").IssueDispatchReviewCycleResult;
+};
 
 export type PiAutoManageCycleInput = {
   agentCommunicationDecider?: AgentCommunicationDecider;
@@ -76,6 +79,7 @@ export type PiAutoManageCycleInput = {
   config?: RunnerConfig;
   database: RunnerDatabase;
   decideIssueAcceptance?: PiIssueAcceptanceRunner;
+  reviewIssueDispatch?: import("./issueDispatchReviewCoordinator.ts").PiIssueDispatchReviewer;
   guardianAlertDelivery?: GuardianAlertDelivery;
   imChannels?: ImChannelRegistry;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;

@@ -49,12 +49,18 @@ XUANWU_CLAUDE_TIMEOUT_MS
 XUANWU_PI_ENABLED
 XUANWU_PI_CMD
 XUANWU_PI_CHAT_TOOL_SURFACE
+XUANWU_PI_DISPATCH_REVIEW
 ```
 
 `XUANWU_PI_CHAT_TOOL_SURFACE` 默认是 `bootstrap_v2`：普通 PI 对话只预装高频工具，
 长尾工具通过 `capability_search` / `capability_invoke` 按需调用。紧急回滚时可设为
 `legacy_full` 恢复完整 chat 工具面并重新运行 installer / `./redeploy.sh`；该回滚不改变
 review profile、Action Gate、permission 或审计边界。
+
+`XUANWU_PI_DISPATCH_REVIEW` 控制 PI 派发前审查，默认开启：Issue 第一次 Run 前（依赖已完成时），PI 只读核对
+正文与代码（路径、读写方、搜索类验收、基线、数据约束、条款自洽、跨单前提）。能自己定的写成核对结论交给执行器；
+真要人决定的移回 Triage 并留评论，评论写下决定后重新入队即可开始。审查者未运行或对同一正文连续失败两次时直接放行。
+设为 `off` 关闭。
 
 `Connections → Code Agents` 会自动重新探测已注册执行器，并把启用状态写入
 `${XUANWU_STATE_DIR}/runner-settings.local.json`。只有 `enabled && ready` 的 Code Agent
