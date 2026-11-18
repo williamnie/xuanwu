@@ -33,12 +33,14 @@ extension ThreadCard on AppCard {
   /// 正文去掉给机器看的尾巴：「## 来源」段、inbox_chat / external_event 编号。
   String? get cleanBody => cleanCardText(body);
   // 低风险提案的改稿可能自动执行，review 的 request_changes 会派发返工。
+  // 候选技能改完只是新的候选，不执行任何东西，所以也是说一句就原地改。
   bool get canReviseDraft =>
       offers(Decision.requestChanges) &&
       risk == Risk.high &&
       reviewKind == null &&
-      (subject.type == SubjectType.inboxDecision || subject.type == SubjectType.actionProposal) &&
-      (label.contains('回复') || label.contains('审查'));
+      (isSkillCandidate ||
+          (subject.type == SubjectType.inboxDecision || subject.type == SubjectType.actionProposal) &&
+              (label.contains('回复') || label.contains('审查')));
   // 旧 hub 会省略空字段。少于三段时，第一段也可能是分支或机器名。
   String? get sessionProject {
     final parts = source?.split(' · ');

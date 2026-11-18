@@ -399,3 +399,9 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 - 接口：`GET /api/app/settings` 增加 `session_notify`；`POST /api/app/settings/session-notify`（合同 `app.session_notify_update.v1`），保存后发布 `app.feed_changed` 立即重投影。`app.v1` 内向后兼容扩展：旧 App 忽略新字段；新 App 连旧 hub 时字段缺失，「我」里不显示这一块。
 - App：「我」新增「电脑上的会话跑完」一块，复用 2.7 设置的分段胶囊：立即 / 没看到再提醒 / 不推送。
 - 实现：`backend-ts/src/app/sessionNotifyMode.ts`、`externalAgentSessions.ts`（`unseenAgentSessionCards` 等待随档位）、`appPush.ts`（推送与宽限期）、`http/app/appSettingsApi.ts`；`mobile/lib/features/me/me_settings.dart`。
+
+### 2026-11-18 候选技能卡（ADR-XW-0101，用户反馈）
+
+真机上用户把候选技能卡当成待办点了「我已处理」：卡片沿用通用提案的 `action_proposal`，App 按 Inbox 卡给出三个驳回原因。
+`subject_ref.type` 新增 `skill_candidate`（`app.v1` 内扩展，旧 App 跳过）：`tone: xuanwu`、标签「玄武想学 · 新技能 / 修订技能」，
+动作「留下」(approve) /「改一下」(request_changes) /「删除」(reject，不问原因) /「稍后」(snooze)；这类卡不推送。

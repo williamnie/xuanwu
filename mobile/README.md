@@ -477,3 +477,14 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
 合同、共享 fixture 与 Dart 同步；旧 App 跳过未知卡片，需升级才显示。
 复用现行动态卡，未增加颜色、字阶、圆角或动效；与设计 06 的差异是使用设计 26 的动态 Tab。
 日夜 golden 为 `28-rule-{dark,light}.png`，320px 原文、依据、按钮及拒绝提交由 widget 测试覆盖。
+
+## 候选技能卡（ADR-XW-0101）
+
+动态卡新增 `skill_candidate` subject：玄武从你反复的处理里总结出的做法，不是等你办的事。
+状态胶囊用 `xuanwu` 色调「玄武想学 · 新技能 / 修订技能」（与「已按你说的改」同一用法），正文先说明「不是要你办的事」，
+技能内容放在 `s2` / inner 底的「玄武想学会的做法」区（`SkillCandidateView`），下方一行说明三个按钮的含义。
+按钮只有「留下」(approve)、「改一下」(request_changes，说一句原地改)、「删除」(reject，不收集 Inbox 原因)、「稍后」；
+不再出现「我已处理 / 不用做 / 记成待办」。Hub 不为这类卡推送「有 N 件等你」。
+合同、共享样例 `contract/fixtures/skill_candidate_card.json` 与 Dart 同步；旧 App 把它当作未知 subject 跳过。
+起因：2026-11-18 真机上用户把两张候选卡当成待办点了「我已处理」。复用 Soul 卡的区域语言，无新令牌；
+夜/晨 golden 为 `29-skill-{dark,light}`，320px 按钮与删除提交由 widget 测试覆盖。

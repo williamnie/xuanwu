@@ -649,6 +649,10 @@
                         "type": "string"
                       },
                       {
+                        "const": "skill_candidate",
+                        "type": "string"
+                      },
+                      {
                         "const": "agent_session",
                         "type": "string"
                       }
@@ -1689,6 +1693,10 @@
                             "type": "string"
                           },
                           {
+                            "const": "skill_candidate",
+                            "type": "string"
+                          },
+                          {
                             "const": "agent_session",
                             "type": "string"
                           }
@@ -2227,6 +2235,10 @@
                 },
                 {
                   "const": "rule_suggestion",
+                  "type": "string"
+                },
+                {
+                  "const": "skill_candidate",
                   "type": "string"
                 },
                 {
@@ -2846,6 +2858,10 @@
                         },
                         {
                           "const": "rule_suggestion",
+                          "type": "string"
+                        },
+                        {
+                          "const": "skill_candidate",
                           "type": "string"
                         },
                         {
@@ -3578,6 +3594,10 @@
                               },
                               {
                                 "const": "rule_suggestion",
+                                "type": "string"
+                              },
+                              {
+                                "const": "skill_candidate",
                                 "type": "string"
                               },
                               {
@@ -4315,6 +4335,10 @@
                                 },
                                 {
                                   "const": "rule_suggestion",
+                                  "type": "string"
+                                },
+                                {
+                                  "const": "skill_candidate",
                                   "type": "string"
                                 },
                                 {

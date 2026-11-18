@@ -1,0 +1,23 @@
+{
+  "schema": "app.card.v1",
+  "id": "proposal:skill-candidate-1",
+  "kind": "decide",
+  "tone": "xuanwu",
+  "label": "玄武想学 · 新技能",
+  "subject_ref": { "type": "skill_candidate", "id": "skill-candidate-1" },
+  "headline": "release-landing-pages：小周发来页面分支请求上 Dev 或正式时，锁定版本、核对页面并反馈发布状态",
+  "body": "小周这两天三次请你上页面，你都先确认提交、部署 Dev 再请他验收。\n\n## 步骤\n1. 整理页面、分支、提交号和目标环境。\n2. 先上 Dev，请对方验收。\n3. 验收通过后再上正式。",
+  "facts": [{ "label": "类型", "value": "说明型技能（不自动执行）" }],
+  "evidence": [
+    { "label": "11-16 10:19 小周", "text": "页面推送过去了，有时间上下 dev → 你批准了卡片：部署好了" },
+    { "label": "11-17 10:23 小周", "text": "又更新了个页面，麻烦上下 dev → 你自己回复了：已部署到 Dev" }
+  ],
+  "risk": "high",
+  "primary": { "label": "留下", "decision": "approve" },
+  "secondary": [
+    { "label": "改一下", "decision": "request_changes" },
+    { "label": "删除", "decision": "reject" },
+    { "label": "稍后", "decision": "snooze" }
+  ],
+  "updated_at": "2026-11-18T08:00:00Z"
+}

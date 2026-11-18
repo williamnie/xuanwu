@@ -33,7 +33,7 @@ export function pushOrigin(db: RunnerDatabase, card: AppCard) {
 }
 /** 会话完成提醒选「不推送」时，会话卡（含在问你的）只进信息流。 */
 const pushes = (card: AppCard, mode: SessionNotifyMode) =>
-  card.subject_ref.type === "agent_session" ? mode !== "off" : card.kind === "decide";
+  card.subject_ref.type === "agent_session" ? mode !== "off" : card.kind === "decide" && card.subject_ref.type !== "skill_candidate";
 /** Session title only: never pass body/source (reply, branch, machine) to FCM. */
 function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefined {
   if (card.subject_ref.type !== "agent_session") return;

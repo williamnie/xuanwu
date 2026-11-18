@@ -24,7 +24,7 @@ enum Risk { low, high }
 
 enum ProgressStepState { done, active, pending, failed }
 
-enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, ruleSuggestion, agentSession }
+enum SubjectType { inboxDecision, actionProposal, handoff, work, run, autonomySuggestion, ruleSuggestion, skillCandidate, agentSession }
 
 enum Speaker { xuanwu, user }
 
@@ -315,8 +315,11 @@ class AppCard {
   /// 放权建议卡：「不用了」就是不采纳，不问 Inbox 分拣原因。
   bool get isSuggestion => subject.type == SubjectType.autonomySuggestion || subject.type == SubjectType.ruleSuggestion;
 
-  /// 拒绝时不收集分拣原因：agent 权限请求与建议卡。
-  bool get rejectsWithoutReason => isAgentPermission || isSuggestion;
+  /// 玄武总结的候选技能（ADR-XW-0101）：不是等你办的事，留下 / 改一下 / 删除 / 稍后。
+  bool get isSkillCandidate => subject.type == SubjectType.skillCandidate;
+
+  /// 拒绝时不收集分拣原因：agent 权限请求、建议卡与候选技能（「删除」就是不要）。
+  bool get rejectsWithoutReason => isAgentPermission || isSuggestion || isSkillCandidate;
 
   /// 桌面上直接开的 claude / codex 会话跑完且没看到（ADR 2.11）；点开是只读会话页。
   bool get isAgentSession => subject.type == SubjectType.agentSession;

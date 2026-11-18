@@ -139,7 +139,7 @@ describe("ADR-XW-0101 business skills", () => {
     const revised = applyProposalRevision(f.db, proposal.id, { change_summary: "只给 staging", actions_json: actions(OK).replace("^(staging|prod)$", "^staging$") }, proposal.updated_at);
     expect(String(revised.actions[0]!.payload.actions_json)).toContain("^staging$");
     const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.subject_ref.id === proposal.id);
-    expect(card).toMatchObject({ card: { label: "要你定 · 新技能", primary: { label: "留下" }, secondary: [{ label: "改一下" }, { label: "删除" }, { label: "稍后" }] } });
+    expect(card).toMatchObject({ card: { label: "玄武想学 · 新技能", tone: "xuanwu", subject_ref: { type: "skill_candidate" }, primary: { label: "留下" }, secondary: [{ label: "改一下" }, { label: "删除" }, { label: "稍后" }] } });
     const rejected = await f.call(`/api/pi/action-proposals/${proposal.id}/reject`, { method: "POST", json: { reason: "不需要" } });
     expect(rejected.status).toBe(200);
     expect(listSkillCandidates(f.db)[0]).toMatchObject({ status: "deleted" });

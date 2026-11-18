@@ -1,4 +1,5 @@
 import 'soul_change_view.dart';
+import 'skill_candidate_view.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -246,6 +247,8 @@ class _ThreadDockState extends State<ThreadDock> {
                               child: XwStatusPill(
                                 tone: card.isAgentPermission || card.isAgentSession
                                     ? CardTone.run
+                                    : card.isSkillCandidate
+                                    ? CardTone.xuanwu
                                     : CardTone.wait,
                                 label: card.label,
                               ),
@@ -285,7 +288,8 @@ class _ThreadDockState extends State<ThreadDock> {
                       ),
                       const SizedBox(height: 8),
                       if (card.soulChange case final change?) SoulChangeView(change: change),
-                      if (card.soulChange == null && (draft != null || card.fact('范围') != null))
+                      if (card.isSkillCandidate) SkillCandidateView(card: card),
+                      if (card.soulChange == null && !card.isSkillCandidate && (draft != null || card.fact('范围') != null))
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(

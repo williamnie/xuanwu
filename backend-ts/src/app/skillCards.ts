@@ -15,10 +15,11 @@ export function skillCandidateCard(proposal: ActionProposalRecord, id: string): 
   const revision = payload.kind === "revision";
   const evidence = Array.isArray(payload.evidence) ? (payload.evidence as Payload[]).slice(0, 6).map((item) => ({ label: String(item.label || "依据"), text: String(item.text || "—") })) : [];
   return {
-    schema: "app.card.v1", id, kind: "decide", tone: "wait", label: revision ? "要你定 · 修订技能" : "要你定 · 新技能",
-    subject_ref: { type: "action_proposal", id: proposal.id },
+    schema: "app.card.v1", id, kind: "decide", tone: "xuanwu", label: revision ? "玄武想学 · 修订技能" : "玄武想学 · 新技能",
+    subject_ref: { type: "skill_candidate", id: proposal.id },
     headline: `${String(payload.skill_id ?? "")}：${String(payload.description ?? proposal.summary)}`.slice(0, 200),
     body: [String(payload.change_summary ?? "").trim(), stripFrontMatter(String(payload.skill_md ?? ""))].filter(Boolean).join("\n\n").slice(0, 4000),
+    // 不是等着你办的事：留下后玄武遇到同类请求照这个做，不留也没关系。
     facts: actionFacts(String(payload.actions_json ?? "")),
     evidence, risk: "high",
     primary: { label: "留下", decision: "approve" },
