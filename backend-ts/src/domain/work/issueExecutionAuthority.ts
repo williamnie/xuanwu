@@ -8,14 +8,29 @@ export const ISSUE_EXECUTION_AUTHORITY_RULES = [
   "If substantive authorization is genuinely ambiguous, preserve the workspace and request a human decision (needs_user); do not order or execute a rollback solely to resolve that ambiguity. Do not reopen a question already answered by an applicable authenticated human decision."
 ].join("\n");
 
+// Issue 正文写于执行前，路径、现状描述和既有失败必然漂移。偏差先按影响判断，只有真会改变行为、数据或验收结论时才找人。
+export const ISSUE_DEVIATION_AUTHORITY_RULES = [
+  "## Deviation authority",
+  "Issue bodies are written before execution. A wrong path, line number, or symbol, an outdated current-state description, a planner assumption the code contradicts, or a check that already fails on the baseline is expected drift, not new scope. A clause such as `发现不一致就停下确认` or `stop on any mismatch` means the deviation must be surfaced and decided before continuing; PI is the decision-maker for it unless the impact test requires a human.",
+  "Impact test: if work continues with the conservative option (keep existing behavior, reuse the equivalent existing implementation, follow where the code actually does the work, keep compatibility for existing clients and data, judge checks against a clean baseline), what user-visible behavior, persisted data, external effect, or acceptance verdict changes beyond what the Issue already asks for?",
+  "- Nothing beyond the Issue's goal: no human is needed. The executor continues on its own, or PI decides and continues the same Session. Record the deviation and its handling.",
+  "- Failures that a clean baseline shows already existed and that this change did not worsen are not regressions and do not block delivery, even when a criterion was worded as `all green` or `no output`, unless fixing them is the Issue's goal. Report them; do not fix them unasked.",
+  "- Keeping an old identifier only in historical migrations, their tests, or compatibility shims, or updating the real call site the Issue missed inside the same feature, is not a scope change.",
+  "- A human decision is required only when the honest answer names a real change: user-visible behavior the Issue does not describe, data loss or an irreversible migration or deletion, scope widened into unlisted subsystems, interfaces, or writers, a breaking change for existing clients without an agreed compatibility plan, cost, credentials, release, or external communication, or a goal with more than one reasonable reading. State that impact and a recommended option.",
+  "A PI deviation decision is PI's own decision, not a human approval; never present it as one."
+].join("\n");
+
 export function issueExecutionContext(issueID: number): string {
   return [
     "## Xuanwu execution context (authoritative)",
     `You are executing the existing, already claimed Issue #${issueID}. The Runner and PI own its lifecycle.`,
     "- Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue, and do not stop its current Run through Xuanwu CLI/API calls.",
     ISSUE_EXECUTION_AUTHORITY_RULES,
+    ISSUE_DEVIATION_AUTHORITY_RULES,
+    "- Before editing, record failures of whole-suite tests, type checks, lint, or screenshot suites you will use for validation on the clean workspace, so you can show which failures are new.",
+    "- When the Issue and the code disagree, apply the impact test yourself first and continue when the conservative option changes nothing. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation; do not report needs_user for it again.",
     "- Report `completed` when you have satisfied the Issue goal, including answers or explanations that require no code or tool use.",
-    "- Report `needs_user` only when progress is blocked on new user input, authorization, credentials, or a decision. Do not use it merely because the Issue is conversational or requires no repository changes.",
+    "- Report `needs_user` only when progress is blocked on new user input, authorization, credentials, or a decision that the impact test says needs a human; include the impact and your recommended option. PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
     "- End the final response with exactly one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`. The Host will reconcile the Run and PI will decide the Issue status."
   ].join("\n");
 }

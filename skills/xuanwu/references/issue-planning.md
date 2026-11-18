@@ -61,7 +61,21 @@ Issue bodies are written before execution, so paths, line numbers, and current-s
 - Stop with `needs_user` only when following the body would change user-visible behavior the Issue does not mention, widen scope to unlisted paths, interfaces, or data, delete data or take an irreversible action, or when the goal itself has more than one reasonable reading. Include a recommended option.
 - For whole-suite validation commands, record failures on a clean baseline before editing. Require no new failures and passing new or affected tests; report pre-existing failures without fixing them or treating them as blockers. Do not write acceptance that requires an already-failing suite to become fully green unless fixing it is the Issue's goal.
 
-Before creating Issues, verify cited paths, symbols, and line numbers on the target branch, and prefer symbols over line numbers. Never cite draft labels such as `M2` or “step 4” in place of real `Issue #<id>` references.
+Do not write “停下确认 / stop on any mismatch” style clauses; they turn ordinary drift into human waits. Name the specific condition that must stop the work instead.
+
+## Pre-creation Verification
+
+Most runtime stops are facts the planner could have checked. Before creating Issues, check the target branch and write the results into the body:
+
+- **Locations**: every cited path and symbol exists and is where the behavior actually lives (follow the call chain). Prefer symbols over line numbers; cite real `Issue #<id>`, never draft labels such as `M2` or “step 4”.
+- **Readers and writers**: when removing, stop-writing, renaming, or migrating a table, log, field, event, or API, list every current reader and writer found by search, and say which move here, which stay, and which Issue moves the rest.
+- **Search-style acceptance** (“搜索无匹配”, “只剩一处”): run the search now and list allowed remaining hits such as historical migrations and their tests.
+- **Baselines**: for whole-suite tests, type checks, lint, or screenshot suites, run them on the current branch and record known failures in the body.
+- **Data and contracts**: before fixing a key, uniqueness rule, enum, or wire shape, check existing data and constraints (duplicates, nulls, old clients); state the conflict rule and whether old clients stay compatible.
+- **Consistency**: no two acceptance criteria may be unsatisfiable together.
+- **Cross-Issue preconditions**: when an Issue relies on a fact another Issue establishes (all readers moved, a field already written), name that Issue and make the fact part of its acceptance; an upstream Issue being done proves only its own acceptance.
+
+Settle real product, scope, or data choices during planning or hold that Issue in triage. Before enqueueing, reread each body against these checks and fix gaps while it is still in triage.
 
 ## Dependency Contract
 

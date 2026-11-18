@@ -126,4 +126,11 @@ log "building and restarting Bun live service..."
 url="$(service_url)"
 log "verifying live service at $url ..."
 verify_live_service "$url"
+# 建单规则随仓库演进；部署时同步本机 agent skill，避免 Codex/Claude 建单入口停在旧规则。
+skill_target="${XUANWU_AGENT_SKILL_TARGET:-all}"
+if [[ "$skill_target" == "none" ]]; then
+  log "skipped agent skill sync (XUANWU_AGENT_SKILL_TARGET=none)"
+else
+  "$ROOT_DIR/scripts/install-agent-skill.sh" "$skill_target" | sed 's/^/[redeploy] /'
+fi
 log "done: $url"

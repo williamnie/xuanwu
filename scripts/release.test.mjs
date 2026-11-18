@@ -35,6 +35,8 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
     const env = {
       ...process.env,
       HOME: home,
+      // 只改 HOME 不够：在 Codex 里跑测试时 CODEX_HOME 指向真实目录，安装器会把假 skill 写进去。
+      ...isolatedSkillDirs(home),
       PATH: `${fakeBin}:${process.env.PATH}`,
       CALL_LOG: calls,
       XUANWU_INSTALL_DIR: install,
@@ -70,6 +72,7 @@ test('fresh install, update check, upgrade, and release-owned rollback preserve 
       env: {
         ...env,
         HOME: legacyHome,
+        ...isolatedSkillDirs(legacyHome),
         XUANWU_INSTALL_DIR: join(temp, 'legacy-install'),
         XUANWU_STATE_DIR: join(temp, 'legacy-state'),
         FIXTURE_RELEASE_DIR: releaseWithoutSkill
@@ -216,6 +219,8 @@ test('independent updater performs backup rehearsal before applying a queued rel
     const env = {
       ...process.env,
       HOME: home,
+      // 只改 HOME 不够：在 Codex 里跑测试时 CODEX_HOME 指向真实目录，安装器会把假 skill 写进去。
+      ...isolatedSkillDirs(home),
       PATH: `${fakeBin}:${process.env.PATH}`,
       XUANWU_ADDR: '127.0.0.1:3999',
       XUANWU_INSTALL_DIR: install,
@@ -396,4 +401,13 @@ async function sha256(path) {
 async function writeExecutable(path, content) {
   await writeFile(path, content);
   await chmod(path, 0o755);
+}
+
+function isolatedSkillDirs(home) {
+  return {
+    CODEX_HOME: join(home, '.codex'),
+    XUANWU_CODEX_SKILLS_DIR: undefined,
+    XUANWU_CLAUDE_SKILLS_DIR: undefined,
+    XUANWU_AGENTS_SKILLS_DIR: undefined
+  };
 }

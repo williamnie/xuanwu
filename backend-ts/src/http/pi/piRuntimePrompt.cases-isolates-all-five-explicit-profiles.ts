@@ -42,8 +42,12 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
           "Stop with `needs_user` only when",
           "Require no new failures and passing new or affected tests",
           "report pre-existing failures without fixing them or treating them as blockers",
-          "Before creating Issues, verify cited paths, symbols, and line numbers on the target branch",
-          "Never cite draft labels such as `M2` or “step 4” in place of real `Issue #<id>` references."
+          "## Pre-creation Verification",
+          "list every current reader and writer found by search",
+          "run them on the current branch and record known failures in the body",
+          "cite real `Issue #<id>`, never draft labels such as `M2` or “step 4”",
+          "make the fact part of its acceptance",
+          "Do not write “停下确认 / stop on any mismatch” style clauses"
         ]) {
           expect(chat).toContain(rule);
         }

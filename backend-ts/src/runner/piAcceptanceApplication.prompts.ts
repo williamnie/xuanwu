@@ -15,6 +15,7 @@ export function continuationPrompt(
     issue.description.trim() || issue.title,
     "",
     "这是 PI 对上一 Run 小结卡片的验收结论。必须在同一个 Provider Session 的新 Run/Turn 中继续，不得创建新的业务 Issue 或 Verifier Issue。",
+    "PI 在理由或具体后续中对执行偏差作出的决定，即满足 Issue 里「发现不一致就停下确认」类条款；按该决定继续，不要就同一偏差再次报告 needs_user。",
     humanReviewContext(humanReview),
     `验收动作：${decision.decision}`,
     `理由：${decision.rationale}`,

@@ -6,7 +6,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiAgent } from "../../db/repositories/pi.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import type { CompletionCard } from "../../domain/acceptance/completionCard.ts";
-import { ISSUE_EXECUTION_AUTHORITY_RULES } from "../../domain/work/issueExecutionAuthority.ts";
+import { ISSUE_DEVIATION_AUTHORITY_RULES, ISSUE_EXECUTION_AUTHORITY_RULES } from "../../domain/work/issueExecutionAuthority.ts";
 import { appLanguage } from "../../i18n/language.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { piInternalReadAuthorization } from "../actions/internalReadAuthorization.ts";
@@ -71,7 +71,8 @@ const ACCEPTANCE_TOOL_NAMES = [
   "find",
   "ls"
 ];
-const ACCEPTANCE_TIMEOUT_MS = 75_000;
+// PI 需要自己读代码裁决执行偏差，75 秒只够看完卡片，留足独立核查时间。
+const ACCEPTANCE_TIMEOUT_MS = 180_000;
 
 export async function runPiIssueAcceptance(input: {
   agent: PiAgent;
@@ -164,6 +165,7 @@ export function acceptancePrompt(card: CompletionCard, language: string): string
     "You are the Xuanwu PI accepting one completed Work on the user's behalf.",
     "This is a semantic acceptance decision, not a shell-command classifier and not a project manager meeting.",
     ISSUE_EXECUTION_AUTHORITY_RULES,
+    ISSUE_DEVIATION_AUTHORITY_RULES,
     RUN_MEMORY_RULES,
     "Use durable_context.run_memory to trace this exact Run's snapshot. Historical memory verification is not current Run evidence; injection and citations alone never justify acceptance or progress.",
     "Return exactly one JSON object. No markdown, code fences, or prose outside JSON.",
@@ -187,10 +189,12 @@ export function acceptancePrompt(card: CompletionCard, language: string): string
     "Do not require test/lint/build for every task. Require evidence appropriate to this Issue's actual requested outcome and risk.",
     "Choose accept when the bounded facts are sufficient. Every normal completed Work must receive this PI judgment; do not defer merely because deterministic code did not label a command.",
     "A provider usage limit is not a code or verification failure. Do not broaden previously identified defects or discard earlier observed successful results merely because later Runs hit a usage limit. revalidation_required restricts reuse as current proof; it does not mean the historical tests failed. Request only verification needed for the concrete remaining defect; never replay all historical commands mechanically. The Host defers continuation until a known provider reset time and pauses when that time is unknown.",
-    "Choose continue_same_session when the same executor should fix a concrete defect or produce missing proof; include an actionable follow_up_prompt.",
+    "Choose continue_same_session when the same executor should fix a concrete defect or produce missing proof; include an actionable follow_up_prompt. Before choosing it, decide which earlier observations still count and list every remaining gap in that one follow_up_prompt; do not ask for one missing item per round.",
+    "When the executor stopped (needs_user or no implementation) because the Issue and the code disagree, you own that deviation: read the code yourself, apply the impact test, and when the conservative option changes nothing beyond the Issue's goal, choose continue_same_session. Its follow_up_prompt states your decision as PI's (for example `PI 决定：按实际位置 X 实现，保持现有行为`) and the remaining work. An Issue clause asking to stop and confirm on mismatch is satisfied by your decision; the lack of a human decision is not by itself a reason for needs_user.",
+    "When the executor reports done and the only gap is a failure that a baseline or parent revision shows already existed and is unchanged, treat it as pre-existing and judge the rest; do not escalate it as a needs_user acceptance question.",
     "Use the available read-only repository and Session tools before deciding; code review and independent checks are PI work, not separate lifecycle states.",
     "Choose retry only when the existing Provider Session cannot responsibly continue and a fresh Session is required; include an actionable follow_up_prompt.",
-    "Choose needs_user only for a concrete product, scope, authorization, destructive-risk, visual, release, cost, or external-state decision that the system cannot responsibly make.",
+    "Choose needs_user only for a concrete product, scope, authorization, destructive-risk, visual, release, cost, or external-state decision that the system cannot responsibly make. Before choosing it, state in rationale what concretely changes (behavior, data, external effect, or acceptance verdict) if work continued under the conservative option; if you cannot name such a change, do not choose needs_user. user_question must carry your recommended option.",
     "When decision=needs_user, set human_review_kind. Use decision for missing information or a bounded product/scope choice, risk_acceptance for authorization, cost, credentials, release, destructive risk, or external effects, and acceptance only when the human is explicitly being asked whether to accept the current delivery as-is and stop the missing work. Never label a request for information or permission to continue as acceptance. When the executor reports the work completed and the only remaining gap is evidence PI cannot independently observe (missing command observations, an unreachable workspace, or a human-only check), use acceptance so the human can accept the delivery after inspecting it themselves.",
     USER_QUESTION_RULES,
     "Choose failed only when the Issue is conclusively unrecoverable within its authorized scope. A Provider error, disconnect, missing command, or exhausted automatic-recovery counter is not by itself grounds for failed.",
