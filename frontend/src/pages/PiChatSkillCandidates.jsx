@@ -3,23 +3,26 @@ import { Check, Trash2 } from 'lucide-react';
 import { skillCandidatesApi } from '../api/skillCandidates.js';
 import { message } from '../store/toastStore.js';
 import { skillCandidateViews } from './piChatPendingActions.js';
+import { SkillCandidateReviseButton, SkillCandidateReviseForm, SkillCandidateRevisionNote } from './skills/SkillCandidateRevise.jsx';
 import './command-center/TaskRequestsSection.css';
+import './skills/BusinessSkillsPanel.css';
 
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 15_000;
 
 /** ADR-XW-0101：玄武在本会话起草的候选技能。留下 = 安装并授权；删除 = 驳回；要改就继续跟玄武说。 */
 export function PiChatSkillCandidates({ conversationId, sending }) {
-  const { candidates, decide, busyId } = useSkillCandidates(conversationId, sending);
+  const { candidates, decide, busyId, reload } = useSkillCandidates(conversationId, sending);
   if (!conversationId || candidates.length === 0) return null;
   return (
     <section className="pi-chat-pending-actions" aria-label="候选技能">
-      {candidates.map(item => <SkillCandidateCard busy={busyId === item.id} candidate={item} disabled={Boolean(busyId)} key={item.id} onDecide={decide} />)}
+      {candidates.map(item => <SkillCandidateCard busy={busyId === item.id} candidate={item} disabled={Boolean(busyId)} key={item.id} onDecide={decide} onRevised={reload} />)}
     </section>
   );
 }
 
-export function SkillCandidateCard({ candidate, busy = false, disabled = false, onDecide }) {
+export function SkillCandidateCard({ candidate, busy = false, disabled = false, onDecide, onRevised }) {
+  const [revising, setRevising] = useState(false);
   return (
     <article className="ds-request-card pi-chat-pending-action">
       <span className="dot" aria-hidden="true" />
@@ -32,9 +35,11 @@ export function SkillCandidateCard({ candidate, busy = false, disabled = false, 
           <code className="pi-chat-pending-action-command">{candidate.skillMd}</code>
           {candidate.actionsJson ? <code className="pi-chat-pending-action-command">{candidate.actionsJson}</code> : <div className="pi-chat-pending-action-meta"><span className="kind">TYPE</span><span>说明型技能，不自动执行</span></div>}
         </details>
-        <div className="pi-chat-pending-action-meta"><span className="kind">TIP</span><span>要改就直接在下面跟玄武说</span></div>
+        <SkillCandidateRevisionNote revision={candidate.revision} />
+        {revising ? <SkillCandidateReviseForm candidateId={candidate.id} onCancel={() => setRevising(false)} onSubmitted={() => { setRevising(false); onRevised?.(); }} /> : null}
       </div>
       <div className="actions">
+        <SkillCandidateReviseButton disabled={disabled || candidate.revision?.status === 'revising'} onToggle={() => setRevising(value => !value)} open={revising} />
         <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'remove')} type="button"><Trash2 size={14} />删除</button>
         <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'keep')} type="button"><Check size={14} />{busy ? '处理中…' : '留下'}</button>
       </div>
@@ -71,9 +76,9 @@ function useSkillCandidates(conversationId, sending) {
     if (!conversationId) return undefined;
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') load();
-    }, sending ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    }, sending || candidates.some(item => item.revision?.status === 'revising') ? ACTIVE_POLL_MS : IDLE_POLL_MS);
     return () => window.clearInterval(interval);
-  }, [conversationId, load, sending]);
+  }, [candidates, conversationId, load, sending]);
 
   const decide = useCallback(async (candidate, action) => {
     if (busyId) return;
@@ -92,5 +97,5 @@ function useSkillCandidates(conversationId, sending) {
     }
   }, [busyId, load]);
 
-  return { candidates, busyId, decide };
+  return { candidates, busyId, decide, reload: load };
 }

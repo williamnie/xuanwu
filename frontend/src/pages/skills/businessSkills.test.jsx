@@ -4,6 +4,7 @@ import { SkillCandidateCard } from '../PiChatSkillCandidates.jsx';
 import { skillCandidateViews } from '../piChatPendingActions.js';
 import { candidateOriginLabel, commandLabel, groupCandidates, ruleLevelLabel, ruleScopeLabel, triggerLabel } from './businessSkillsModel.js';
 import { inboxCardActions, inboxCardView } from '../command-center/inboxItemsModel.js';
+import { SkillCandidateReviseForm, SkillCandidateRevisionNote } from './SkillCandidateRevise.jsx';
 
 const candidate = {
   id: 'c1', proposal_id: 'skill-candidate-c1', status: 'draft', proposal_status: 'proposed', kind: 'new', origin: 'discovery',
@@ -14,7 +15,7 @@ test('candidate cards in chat offer keep and delete only as secondary actions', 
   const views = skillCandidateViews([candidate, { ...candidate, id: 'c2', status: 'kept' }, { ...candidate, id: 'c3', proposal_status: 'rejected' }]);
   expect(views.map(view => view.id)).toEqual(['c1']);
   const html = renderToStaticMarkup(<SkillCandidateCard candidate={views[0]} />);
-  for (const text of ['SKILL · 新技能', 'deploy-order：上线 order-service', 'Alice 两次请我上线', '查看技能内容', '留下', '删除', '跟玄武说']) expect(html).toContain(text);
+  for (const text of ['SKILL · 新技能', 'deploy-order：上线 order-service', 'Alice 两次请我上线', '查看技能内容', '留下', '改一下', '删除']) expect(html).toContain(text);
   expect(html).not.toContain('btn-primary');
   expect(renderToStaticMarkup(<SkillCandidateCard candidate={{ ...views[0], actionsJson: '' }} />)).toContain('说明型技能');
 });
@@ -34,4 +35,14 @@ test('skill_run inbox cards execute, mark handled or reject, and show the comman
   const inbox = { kind: 'skill_run', title: '按技能「deploy-order」办', body: '技能：deploy-order\n$ ./deploy.sh order-service', chat: { source: 'dingtalk', label: 'Alice' } };
   expect(inboxCardActions(inbox).map(action => action.label)).toEqual(['执行', '已处理', '驳回']);
   expect(inboxCardView(inbox)).toMatchObject({ label: 'SKILL RUN · dingtalk · Alice', detail: inbox.body });
+});
+
+test('revise form and status note tell the user what is happening', () => {
+  const form = renderToStaticMarkup(<SkillCandidateReviseForm candidateId="c1" />);
+  for (const text of ['要改什么', '交给玄武改', '取消']) expect(form).toContain(text);
+  expect(form).not.toContain('btn-primary');
+  expect(renderToStaticMarkup(<SkillCandidateRevisionNote revision={{ status: 'revising', instruction: '只允许 staging' }} />)).toContain('玄武正在按「只允许 staging」改');
+  expect(renderToStaticMarkup(<SkillCandidateRevisionNote revision={{ status: 'failed', instruction: '用 bash', error: '解释器' }} />)).toContain('没改成「用 bash」：解释器');
+  expect(renderToStaticMarkup(<SkillCandidateRevisionNote revision={null} />)).toBe('');
+  expect(skillCandidateViews([{ ...candidate, revision: { status: 'revising', instruction: 'x' } }])[0].revision).toMatchObject({ status: 'revising' });
 });

@@ -6,6 +6,7 @@ import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 import {
   candidateOriginLabel, candidateStatusLabel, commandLabel, DISCOVERY_INTERVALS, groupCandidates, lastRunLabel, ruleLevelLabel, ruleScopeLabel, triggerLabel,
 } from './businessSkillsModel.js';
+import { SkillCandidateReviseButton, SkillCandidateReviseForm, SkillCandidateRevisionNote } from './SkillCandidateRevise.jsx';
 import '../command-center/TaskRequestsSection.css';
 import './BusinessSkillsPanel.css';
 
@@ -16,6 +17,7 @@ export default function BusinessSkillsPanel() {
   const [state, setState] = useState({ loading: true, error: '', candidates: [], skills: [], settings: null });
   const [busy, setBusy] = useState('');
   const [confirmRevoke, setConfirmRevoke] = useState('');
+  const [revisingId, setRevisingId] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -26,6 +28,13 @@ export default function BusinessSkillsPanel() {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  // 有候选正在后台改写时，每 3 秒刷新一次，改完就能看到新内容。
+  const revising = state.candidates.some(item => item.revision?.status === 'revising');
+  useEffect(() => {
+    if (!revising) return undefined;
+    const timer = window.setInterval(load, 3000);
+    return () => window.clearInterval(timer);
+  }, [load, revising]);
 
   const act = async (id, run, success) => {
     if (busy) return;
@@ -84,9 +93,11 @@ export default function BusinessSkillsPanel() {
             {candidate.change_summary ? <div className="detail">{candidate.change_summary}</div> : null}
             {(candidate.evidence || []).map((item, index) => <div className="business-skills-meta" key={index}><span className="kind">{item.label}</span><span>{item.text}</span></div>)}
             <details><summary>查看技能内容</summary><pre>{candidate.skill_md}</pre>{candidate.actions_json ? <pre>{candidate.actions_json}</pre> : <small>说明型技能，不自动执行</small>}</details>
-            <small>要改：在对话里跟玄武说，或在手机上点「改一下」。</small>
+            <SkillCandidateRevisionNote revision={candidate.revision} />
+            {revisingId === candidate.id ? <SkillCandidateReviseForm candidateId={candidate.id} onCancel={() => setRevisingId('')} onSubmitted={() => { setRevisingId(''); load(); }} /> : null}
           </div>
           <div className="actions">
+            <SkillCandidateReviseButton disabled={Boolean(busy) || candidate.revision?.status === 'revising'} onToggle={() => setRevisingId(current => current === candidate.id ? '' : candidate.id)} open={revisingId === candidate.id} />
             <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => act(candidate.id, () => skillCandidatesApi.remove(candidate.proposal_id), '已删除这个候选')} type="button"><Trash2 size={14} />删除</button>
             <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => act(candidate.id, () => skillCandidatesApi.keep(candidate.proposal_id), '已留下，技能生效了')} type="button"><Check size={14} />{busy === candidate.id ? '处理中…' : '留下'}</button>
           </div>

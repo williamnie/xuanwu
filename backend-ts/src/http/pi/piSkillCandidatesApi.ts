@@ -15,7 +15,10 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { listAutonomyRules } from "../../db/repositories/pi/autonomyRules.ts";
 import { brainModelConfigured, createBrainModel } from "../../pi/brain/brainModel.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
-import { listSkillCandidates, restoreSkillCandidate } from "../../skills/business/skillCandidates.ts";
+import { getSkillCandidate, listSkillCandidates, restoreSkillCandidate } from "../../skills/business/skillCandidates.ts";
+import { candidateRevisionState, startCandidateRevision } from "../../skills/business/skillCandidateRevision.ts";
+import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { reviseProposal } from "../../app/reviseProposal.ts";
 import { readSkillDiscoverySettings, runSkillDiscovery, writeSkillDiscoverySettings } from "../../skills/business/skillDiscovery.ts";
 import { authorizedBusinessSkills, revokeSkillGrant } from "../../skills/business/skillGrants.ts";
 import { SkillLibraryError } from "../../skills/managedTypes.ts";
@@ -24,7 +27,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 
-export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel; awaitDiscovery?: boolean };
+export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel; skillRevisionModel?: TriageModel; awaitDiscovery?: boolean };
 
 let discovering: Promise<unknown> | null = null;
 
@@ -57,6 +60,16 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
       .finally(() => { discovering = null; });
     if (context.awaitDiscovery) await discovering;
     return json({ status: "started" }, { status: 202 });
+  });
+  router.post("/api/pi/skill-candidates/:id/revise", async (request) => {
+    requireAutonomyUser(request);
+    const candidate = getSkillCandidate(context.database, routeParam(request, "skill-candidates"));
+    if (!candidate) throw new HttpError(404, "没有这个候选技能");
+    if (getActionProposal(context.database, candidate.proposal_id)?.status !== "proposed") throw new HttpError(409, "这张候选卡已经处理过了");
+    const instruction = cleanString((await objectBody(request)).instruction);
+    if (!instruction) throw new HttpError(400, "说一句要改什么");
+    const started = startCandidateRevision(context.database, candidate.proposal_id, instruction, reviseProposal, context.skillRevisionModel);
+    return json({ status: started ? "revising" : "already_revising" }, { status: 202 });
   });
   router.post("/api/pi/skill-candidates/:id/restore", (request) => {
     requireAutonomyUser(request);
@@ -94,7 +107,7 @@ function candidateView(row: ReturnType<typeof listSkillCandidates>[number]) {
     proposal_id: row.proposal_id, proposal_status: row.proposal?.status ?? "", proposal_updated_at: row.proposal?.updated_at ?? "",
     description: payload.description ?? "", change_summary: payload.change_summary ?? "", skill_md: payload.skill_md ?? "", actions_json: payload.actions_json ?? "",
     previous_skill_md: payload.previous_skill_md ?? "", previous_actions_json: payload.previous_actions_json ?? "",
-    result: action?.result ?? null, error: action?.error ?? ""
+    result: action?.result ?? null, error: action?.error ?? "", revision: candidateRevisionState(row.proposal_id)
   };
 }
 

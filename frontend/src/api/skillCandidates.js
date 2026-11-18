@@ -15,6 +15,8 @@ export const skillCandidatesApi = {
   keep: proposalId => post(`${proposalPath(proposalId)}/approve`),
   remove: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason: 'user deleted skill candidate' }),
   restore: id => post(`/api/pi/skill-candidates/${encodeURIComponent(id)}/restore`),
+  // 改一下：说一句话，玄武在后台改写这张候选卡（改完卡片版本变化）。
+  revise: (id, instruction) => post(`/api/pi/skill-candidates/${encodeURIComponent(id)}/revise`, { instruction }),
   discover: () => post('/api/pi/skill-candidates/discover'),
   settings: () => request('/api/pi/skill-candidates/settings'),
   saveSettings: patch => request('/api/pi/skill-candidates/settings', { method: 'PUT', body: JSON.stringify(patch) }),

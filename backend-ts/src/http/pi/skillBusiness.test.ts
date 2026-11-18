@@ -15,6 +15,9 @@ import { createSkillCandidate, getSkillCandidate, listSkillCandidates } from "..
 import { planSkillRun } from "../../skills/business/skillRun.ts";
 import { authorizedBusinessSkills } from "../../skills/business/skillGrants.ts";
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
+import { settleCandidateRevision } from "../../skills/business/skillCandidateRevision.ts";
+import { createRouter } from "../router.ts";
+import { registerPiSkillCandidateRoutes } from "./piSkillCandidatesApi.ts";
 import { buildTriageJob } from "../../pi/inbox/inboxScheduler.ts";
 import { runInboxTriage, type TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -48,6 +51,20 @@ function skillRunProposal(f: AutonomyFixture, params: Record<string, string> = {
   });
   if (!plan.ok) throw new Error(plan.reason);
   return f.inboxProposal({ type: "skill.run", payload: { inbox_chat_id: f.chats["chat-a"], source: SOURCE, ...plan.payload }, summary: plan.summary });
+}
+
+/** 只注册候选技能路由，并注入改写用的假模型。 */
+function setSkillRevisionModel(f: AutonomyFixture, model: TriageModel) {
+  const router = createRouter();
+  registerPiSkillCandidateRoutes(router, { database: f.db, skillRevisionModel: model });
+  f.call = async (path, init = {}) => {
+    const response = await router.handle(new Request(`http://127.0.0.1:3008${path}`, {
+      ...init, body: init.json === undefined ? init.body : JSON.stringify(init.json),
+      headers: { "content-type": "application/json", "x-runner-actor": "owner", ...(init.headers ?? {}) }
+    }));
+    const text = await response.text();
+    return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+  };
 }
 
 function replyDrafts(f: AutonomyFixture) {
@@ -175,5 +192,24 @@ describe("ADR-XW-0101 business skills", () => {
         expect(decision).toMatchObject({ conclusion: "needs_review", reason: "skill_not_authorized:deploy-everything", proposal_id: "" });
       }
     }
+  });
+
+  test("web revise runs in the background; bad rewrites are reported and leave the card unchanged", async () => {
+    const f = await setup();
+    const { candidate, proposal } = createSkillCandidate(f.db, { skill_id: "deploy-order", skill_md: SKILL_MD, actions_json: actions(OK), origin: "user" });
+    let answer: Record<string, string> = { change_summary: "只给 staging", actions_json: actions(OK).replace("^(staging|prod)$", "^staging$") };
+    setSkillRevisionModel(f, async () => ({ output: answer }));
+    const started = await f.call(`/api/pi/skill-candidates/${candidate.id}/revise`, { method: "POST", json: { instruction: "只允许 staging" } });
+    expect(started).toMatchObject({ status: 202, body: { status: "revising" } });
+    await settleCandidateRevision(proposal.id);
+    expect(String(getActionProposal(f.db, proposal.id)!.actions[0]!.payload.actions_json)).toContain("^staging$");
+    answer = { actions_json: actions(["bash", "-c", "{env}"]) };
+    const before = getActionProposal(f.db, proposal.id)!.updated_at;
+    await f.call(`/api/pi/skill-candidates/${candidate.id}/revise`, { method: "POST", json: { instruction: "直接用 bash 跑" } });
+    await settleCandidateRevision(proposal.id);
+    expect(getActionProposal(f.db, proposal.id)!.updated_at).toBe(before);
+    const listed = await f.call("/api/pi/skill-candidates");
+    expect(listed.body.candidates[0].revision).toMatchObject({ status: "failed", instruction: "直接用 bash 跑" });
+    expect((await f.call(`/api/pi/skill-candidates/${candidate.id}/revise`, { method: "POST", json: { instruction: "" } })).status).toBe(400);
   });
 });

@@ -9,3 +9,8 @@
 .business-skills-meta code { font-family: var(--font-mono); font-size: var(--text-sm); }
 .business-skills-skill { border-top: 1px solid var(--border-light); display: grid; gap: var(--space-2); padding-top: var(--space-3); }
 .business-skills-closed { display: flex; flex-direction: column; gap: var(--space-2); }
+.skill-candidate-revise { display: flex; flex-direction: column; gap: var(--space-1-5); min-width: 0; }
+.skill-candidate-revise textarea { font-size: var(--text-base); line-height: 1.5; resize: vertical; width: 100%; }
+.skill-candidate-revise > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.skill-candidate-revision { color: var(--text-secondary); font-size: var(--text-sm); }
+.skill-candidate-revision[data-state='failed'] { color: var(--error); }

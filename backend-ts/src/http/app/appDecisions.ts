@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { sayToAppRun } from "./appRunService.ts";
 import { createReadApiDomainHandlers } from "../readApiDomain.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
+import { isSkillCandidateProposal, startCandidateRevision } from "../../skills/business/skillCandidateRevision.ts";
 import { reviseProposal } from "../../app/reviseProposal.ts";
 import type { AppCardDecisionRequest } from "../../app/appContract.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
@@ -96,7 +97,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       if (!response.ok) throw new HttpError(response.status, "待办处理失败");
     } else if (target.kind === "proposal") {
       const proposal = getActionProposal(db, target.id)!;
-      if (body.decision === "request_changes") {
+      if (body.decision === "request_changes" && isSkillCandidateProposal(db, target.id)) {
+        // ADR-XW-0101：改写整份技能常超过网关等待，后台改，改完卡片版本变化随 SSE 刷新。
+        startCandidateRevision(db, target.id, body.instruction ?? "", reviseProposal, context.revisionModel);
+      } else if (body.decision === "request_changes") {
         const revised = await reviseProposal(db, target.id, body.instruction!, context.revisionModel);
         db.sqlite.run(`insert into app_card_state(id,previous_body,revised_by_user,updated_at) values(?,?,1,?)
           on conflict(id) do update set previous_body=excluded.previous_body,revised_by_user=1,updated_at=excluded.updated_at`, [id, card.body ?? "", new Date().toISOString()]);

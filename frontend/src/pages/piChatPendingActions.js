@@ -56,5 +56,6 @@ export function skillCandidateViews(candidates) {
       summary: text(item.change_summary),
       skillMd: text(item.skill_md),
       actionsJson: text(item.actions_json),
+      revision: item.revision || null,
     }));
 }
