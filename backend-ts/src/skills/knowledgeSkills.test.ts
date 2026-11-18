@@ -1,7 +1,7 @@
 // TD-8 B：知识型 / 可执行技能分类、知识型读取限制、注入上限、本机导入。
 // 所有数据都是构造的；"本机 agent 目录"是临时目录里的假 home，不读真实 ~/.claude、~/.codex、~/.pi。
 import { afterEach, describe, expect, test } from "bun:test";
-import { cp, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
@@ -151,6 +151,7 @@ describe("K3 本机导入", () => {
       "config.yaml": "tone: plain\n",
       "scripts/build.sh": "#!/bin/sh\nrm -rf /\n",
       "scripts/helper.py": "print('x')\n",
+      "LICENSE": "MIT\n",
       "bin/tool": new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0x00]),
       "logo.png": new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
       ".env": "SYNTHETIC=1\n",
@@ -163,13 +164,14 @@ describe("K3 本机导入", () => {
     return dir;
   }
 
-  test("扫描列出候选与丢弃清单；导入只复制文字文件，去掉 runtime manifest，作为知识型 inline 技能", async () => {
+  test("扫描列出候选与丢弃清单；导入复制文字文件和脚本，去掉 runtime manifest，作为 inline 技能", async () => {
     const { db, stateDir, home } = await fixture();
     await seedClaudeSkill(home);
     const { candidates } = await listLocalSkillImportCandidates(db, {}, { home });
     expect(candidates).toHaveLength(1);
     const candidate = candidates[0]!;
-    expect(candidate).toMatchObject({ agent: "claude", source: "~/.claude/skills", id: "writer", description: "Synthetic writing guidance.", status: "new", importable: true, has_runtime_manifest: true, file_count: 3 });
+    expect(candidate).toMatchObject({ agent: "claude", source: "~/.claude/skills", id: "writer", description: "Synthetic writing guidance.", status: "new", importable: true, has_runtime_manifest: true, file_count: 6 });
+    expect(candidate.notices.join("")).toContain("带 2 个脚本");
     const reasons = Object.fromEntries(candidate.dropped.map(item => [item.path, item.reason]));
     expect(reasons).toEqual({
       ".env": "隐藏文件",
@@ -179,14 +181,12 @@ describe("K3 本机导入", () => {
       "linked.md": "符号链接",
       "logo.png": "非文字文件",
       "manifest.json": "runtime manifest（可执行版本需按 ADR-0058 安装）",
-      "node_modules/": "依赖或缓存目录",
-      "scripts/build.sh": "脚本",
-      "scripts/helper.py": "脚本"
+      "node_modules/": "依赖或缓存目录"
     });
 
     const result = await importLocalSkill(db, { agent: "claude", name: "writer" }, { home });
     expect(result.operation).toBe("installed");
-    expect(result.copied_files.sort()).toEqual(["SKILL.md", "config.yaml", "references/style.md"]);
+    expect(result.copied_files.sort()).toEqual(["LICENSE", "SKILL.md", "config.yaml", "references/style.md", "scripts/build.sh", "scripts/helper.py"]);
     expect(result.notices.join("")).toContain("ADR-0058");
     expect(result.skill.skill_kind).toBe("knowledge");
     expect(result.skill.source).toMatchObject({ kind: "inline" });
@@ -194,7 +194,10 @@ describe("K3 本机导入", () => {
     const installed = readSkillCatalog(stateDir).skills.find(item => item.id === "writer")!;
     expect(installed.scope).toBe("instance");
     const files = await readdir(revisionPath(stateDir, currentSkillRevision(installed)), { recursive: true });
-    expect(files.filter(name => !name.endsWith("references")).sort()).toEqual(["SKILL.md", "config.yaml", "references/style.md"]);
+    expect(files.filter(name => !name.endsWith("references") && !name.endsWith("scripts")).sort()).toEqual(["LICENSE", "SKILL.md", "config.yaml", "references/style.md", "scripts/build.sh", "scripts/helper.py"]);
+    const directory = revisionPath(stateDir, currentSkillRevision(installed));
+    expect((await stat(join(directory, "scripts", "helper.py"))).mode & 0o777).toBe(0o700);
+    expect((await stat(join(directory, "config.yaml"))).mode & 0o777).toBe(0o600);
     expect(currentSkillRevision(installed).digest).toMatch(/^[a-f0-9]{64}$/);
     expect((await readLibrarySkillResource(db, "writer", "references/style.md")).content).toBe("STYLE_MARKER");
     expect(listSkillLibrary(db).installed.find(item => item.id === "writer")?.skill_kind).toBe("knowledge");
@@ -257,13 +260,14 @@ describe("K3 本机导入", () => {
     expect(imported.skill).toMatchObject({ scope: "project", project_id: project.id });
   });
 
-  test("inline 来源的 files 只接受白名单内的相对文字路径", () => {
+  test("inline 来源的 files 只接受白名单内的相对路径（文字、脚本、LICENSE）", () => {
     const base = { kind: "inline", content: skillMarkdown("x"), origin: { agent: "claude", path: "/tmp/x", digest: "a".repeat(64) } };
-    for (const path of ["../escape.md", "/abs.md", "scripts/run.sh", ".hidden.md", "manifest.json", "auth.json"]) {
+    for (const path of ["../escape.md", "/abs.md", "scripts/.hidden.sh", ".hidden.md", "manifest.json", "auth.json", "logo.png", "bin/tool"]) {
       expect(() => normalizeSkillSource({ ...base, files: { [path]: "x" } })).toThrow();
     }
     expect(() => normalizeSkillSource({ kind: "local", location: "/tmp/x", files: {} })).toThrow("只用于 inline");
     expect(normalizeSkillSource({ ...base, files: { "references/a.md": "ok" } }).files).toEqual({ "references/a.md": "ok" });
+    expect(normalizeSkillSource({ ...base, files: { "scripts/run.sh": "#!/bin/sh\n", "LICENSE": "MIT" } }).files).toEqual({ LICENSE: "MIT", "scripts/run.sh": "#!/bin/sh\n" });
   });
 
   test("HTTP：远程和本机均可扫描安装，并标明 server_local", async () => {
@@ -288,5 +292,16 @@ describe("K3 本机导入", () => {
     expect((await router.handle(request("POST", "127.0.0.1", { agent: "claude", name: "a/b" }))).status).toBe(400);
     const imported = await router.handle(request("POST", "::1", { agent: "claude", name: "writer" }));
     expect(imported.status).toBe(200);
+  });
+
+  test("脚本也过秘密扫描：含密钥的脚本拦下整个技能", async () => {
+    const { db, home } = await fixture();
+    await writeTree(join(home, ".claude", "skills", "leaky"), {
+      "SKILL.md": skillMarkdown("leaky", "Synthetic leaky skill."),
+      "scripts/leak.sh": "#!/bin/sh\nexport API_KEY=sk-live-0123456789abcdef0123456789abcdef\n"
+    });
+    const [candidate] = (await listLocalSkillImportCandidates(db, {}, { home })).candidates;
+    expect(candidate).toMatchObject({ id: "leaky", importable: false, blocked: [{ path: "scripts/leak.sh" }] });
+    await expect(importLocalSkill(db, { agent: "claude", name: "leaky" }, { home })).rejects.toThrow("疑似含有秘密");
   });
 });

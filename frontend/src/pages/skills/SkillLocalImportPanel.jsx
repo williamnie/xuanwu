@@ -74,7 +74,7 @@ export function SkillLocalImportView({ busy = '', onImport, onRescan, result = n
         </button>
       </header>
       {state.server_local === false && <p>读取的是玄武所在机器上的目录</p>}
-      <p>只复制 .md / .txt / .yaml / .yml / .json 文字文件（单个 ≤ 256KB，整个 ≤ 2MB）；脚本、二进制和隐藏文件不会导入。导入后是知识型技能。</p>
+      <p>复制文字文件（.md / .txt / .yaml / .yml / .json）、脚本和 LICENSE（单个 ≤ 256KB，整个 ≤ 2MB）；二进制和隐藏文件不会导入。脚本由玄武用到时在这台机器上运行，非只读命令仍要你批准。导入哪些由你选。</p>
       {state.sources.length > 0 && <p className="skill-import-sources"><span className="ds-mono-label">SOURCES</span>{state.sources.map(source => <code key={source.agent}>{source.display}</code>)}</p>}
       {state.error && <p className="skill-library-error" role="alert">{state.error}</p>}
       {result && <div className={result.ok ? 'skill-import-result' : 'skill-import-result is-error'} role={result.ok ? 'status' : 'alert'}>

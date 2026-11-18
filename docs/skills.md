@@ -32,6 +32,7 @@
 
 - **Git**：支持 GitHub、GitLab、Bitbucket 的 HTTPS 仓库，以及 GitHub 的 `tree/<ref>/<子目录>` 链接。可单独填写分支、标签或 commit SHA 及技能子目录。分支名含 `/` 时，优先分别填写仓库地址、ref 和子目录。私有或其他托管来源可先检出到本地，再使用本地目录安装。
 - **本地目录**：复制包含 `SKILL.md` 的目录，保留 `references/`、`scripts/`、`assets/` 等资源。
+- **从本机 agent 导入**（「从本机 agent 目录导入」）：扫描 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills` 与项目里的 `.claude/skills`，由你逐个选择。文字文件、脚本和 `LICENSE` 一起导入（单个 ≤ 256KB、整个 ≤ 2MB、过秘密扫描）；二进制、隐藏文件、符号链接不导入。脚本由玄武用到时运行，非只读命令要你批准。
 - **直接编写**：提供带 YAML front matter 的 `SKILL.md`，支持多行描述。技能名称必须与 `name` 一致，为不超过 64 位的小写字母、数字和连字符。
 
 ```markdown

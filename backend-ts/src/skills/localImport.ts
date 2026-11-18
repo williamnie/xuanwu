@@ -15,7 +15,7 @@ import { IMPORT_MAX_FILE_BYTES, IMPORT_MAX_TOTAL_BYTES, isSecretFileName } from 
 import { changeManagedSkill, currentSkillRevision, installManagedSkill, readSkillCatalog } from "./managedStore.ts";
 import { SkillLibraryError, type ManagedSkill, type SkillScope } from "./managedTypes.ts";
 import { normalizeID, parseFrontMatter } from "./registry.ts";
-import { decodeKnowledgeText, KNOWLEDGE_TEXT_EXTENSIONS } from "./skillKind.ts";
+import { decodeKnowledgeText, isImportableSkillPath, isSkillScriptPath, KNOWLEDGE_TEXT_EXTENSIONS } from "./skillKind.ts";
 import { cleanString } from "../util/values.ts";
 
 export type LocalSkillAgent = "claude" | "codex" | "pi" | "project-claude";
@@ -38,7 +38,6 @@ type ImportPlan = {
 const MAX_CANDIDATES_PER_ROOT = 200;
 const MAX_DEPTH = 6;
 const MAX_ENTRIES = 512;
-const SCRIPT_EXTENSIONS = new Set([".sh", ".bash", ".zsh", ".fish", ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".tsx", ".jsx", ".rb", ".pl", ".php", ".ps1", ".bat", ".cmd", ".lua", ".go", ".rs", ".java", ".swift", ".applescript"]);
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "__pycache__", "venv"]);
 export const EXECUTABLE_IMPORT_NOTICE = "源技能带 runtime manifest；已去掉 manifest 作为知识型导入。可执行版本需按 ADR-0058 的流程安装。";
 
@@ -109,7 +108,7 @@ export async function importLocalSkill(
       operation = "updated";
     }
   }
-  const notices = plan.has_runtime_manifest ? [EXECUTABLE_IMPORT_NOTICE] : [];
+  const notices = importNotices(plan);
   createPiActionEvent(db, {
     action_id: `skill-local-import:${crypto.randomUUID()}`,
     actor: "user",
@@ -150,7 +149,7 @@ function candidateView(root: ImportRoot, name: string, plan: ImportPlan, catalog
     status,
     ...(installed && !conflict ? { installed_key: installed.key } : {}),
     has_runtime_manifest: plan.has_runtime_manifest,
-    notices: plan.has_runtime_manifest ? [EXECUTABLE_IMPORT_NOTICE] : [],
+    notices: importNotices(plan),
     dropped: plan.dropped,
     blocked: plan.blocked,
     problems,
@@ -222,11 +221,20 @@ async function buildImportPlan(entry: string): Promise<ImportPlan | undefined> {
   return plan;
 }
 
+/** 导入前后给用户看的说明：带 runtime manifest 的去掉了 manifest；带脚本的说明脚本怎么运行。 */
+function importNotices(plan: ImportPlan): string[] {
+  const scripts = Object.keys(plan.files).filter(isSkillScriptPath).length;
+  return [
+    ...(plan.has_runtime_manifest ? [EXECUTABLE_IMPORT_NOTICE] : []),
+    ...(scripts ? [`带 ${scripts} 个脚本，一起导入；玄武用到时在这台机器上运行，非只读命令仍要你批准。`] : [])
+  ];
+}
+
 async function planFile(plan: ImportPlan, path: string, rel: string, size: number): Promise<void> {
   const extension = extname(rel).toLowerCase();
   if (rel === "manifest.json") { plan.has_runtime_manifest = true; plan.dropped.push({ path: rel, reason: "runtime manifest（可执行版本需按 ADR-0058 安装）" }); return; }
-  if (SCRIPT_EXTENSIONS.has(extension)) { plan.dropped.push({ path: rel, reason: "脚本" }); return; }
-  if (!KNOWLEDGE_TEXT_EXTENSIONS.has(extension)) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }
+  // ADR-XW-0101：脚本与 LICENSE / NOTICE 随技能一起导入（仍要求是文字、过秘密扫描）；运行时经 host_shell，非只读命令要批准。
+  if (!KNOWLEDGE_TEXT_EXTENSIONS.has(extension) && !isImportableSkillPath(rel)) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }
   if (size > IMPORT_MAX_FILE_BYTES) { plan.dropped.push({ path: rel, reason: "超过 256KB" }); return; }
   const text = decodeKnowledgeText(await readFile(path));
   if (text === undefined) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }

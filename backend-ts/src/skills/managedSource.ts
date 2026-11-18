@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { SkillLibraryError, type SkillImportOrigin, type SkillSource } from "./managedTypes.ts";
-import { isKnowledgeTextPath } from "./skillKind.ts";
+import { isImportableSkillPath, isSkillScriptPath } from "./skillKind.ts";
 
 const MAX_FILES = 512;
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -58,7 +58,7 @@ function normalizeInlineFiles(value: unknown, skillBytes: number): Record<string
   const files: Record<string, string> = {};
   for (const [path, content] of entries.sort(([left], [right]) => left.localeCompare(right))) {
     if (typeof content !== "string") throw new SkillLibraryError(400, "files 的内容必须是字符串");
-    if (isAbsolute(path) || path.includes("\\") || path.includes("\0") || path.split("/").length > 12 || !isKnowledgeTextPath(path) || path === "SKILL.md" || path === "manifest.json" || path.split("/").some(isSecretFileName)) {
+    if (isAbsolute(path) || path.includes("\\") || path.includes("\0") || path.split("/").length > 12 || !isImportableSkillPath(path) || path === "SKILL.md" || path === "manifest.json" || path.split("/").some(isSecretFileName)) {
       throw new SkillLibraryError(400, `不允许的技能文件路径：${path}`);
     }
     const bytes = Buffer.byteLength(content);
@@ -112,7 +112,8 @@ export async function stageSkillSource(source: SkillSource, destination: string,
       const target = resolve(destination, path);
       if (!within(destination, target)) throw new SkillLibraryError(400, "技能文件路径越界");
       await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-      await writeFile(target, content, { flag: "wx", mode: 0o600 });
+      // 脚本可执行（技能目录不可变，运行仍经 host_shell 批准）。
+      await writeFile(target, content, { flag: "wx", mode: isSkillScriptPath(path) ? 0o700 : 0o600 });
     }
   } else {
     const resolved = await resolveSkillSourceRoot(source, scratch);
