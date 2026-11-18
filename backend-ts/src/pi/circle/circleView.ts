@@ -72,12 +72,12 @@ const PERSON_SQL = `
   from inbox_people p
   left join external_events e on e.source=p.source and e.sender_key=p.person_key and e.is_self=0 and e.inbox_chat_id>0`;
 
-export function circlePeople(db: RunnerDatabase): CirclePerson[] {
+export function circlePeople(db: RunnerDatabase, now = new Date()): CirclePerson[] {
   // 钉钉电话这类系统号不是人（personal-agent-experience 10.3）
   const rows = db.sqlite.query<PersonRow, []>(`${PERSON_SQL} group by p.id order by last_at desc limit ${PEOPLE_LIMIT}`).all()
     .filter((row) => !isSystemAccountName(row.display_name));
   const roster = projectRoster(db);
-  return rows.map((row) => personView(db, row, roster));
+  return rows.map((row) => personView(db, row, roster, now));
 }
 
 export function circlePerson(db: RunnerDatabase, source: string, personKey: string): CirclePerson | null {
@@ -85,10 +85,10 @@ export function circlePerson(db: RunnerDatabase, source: string, personKey: stri
   return row ? personView(db, row, projectRoster(db)) : null;
 }
 
-function personView(db: RunnerDatabase, row: PersonRow, roster: ReturnType<typeof projectRoster>): CirclePerson {
+function personView(db: RunnerDatabase, row: PersonRow, roster: ReturnType<typeof projectRoster>, now = new Date()): CirclePerson {
   const name = row.display_name || row.person_key;
   return {
-    ...personOrg(db, row.source, row.person_key),
+    ...personOrg(db, row.source, row.person_key, now),
     source: row.source, person_key: row.person_key, name, tier_override: row.tier_override,
     chats: Number(row.chats), messages: Number(row.messages), last_at: row.last_at ?? "",
     memories: listPiMemoryItems(db, { scope: "person", scopeId: `${row.source}:${row.person_key}`, disabled: 0 }).map((memory) => ({

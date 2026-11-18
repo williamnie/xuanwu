@@ -71,7 +71,7 @@ test("the circle groups people and shows relation, open items and what you have 
   expect(await refreshPersonTopics(db, model, NOW)).toBe(1); // 李四只有一条消息，不写
   expect(prompts[0]).toContain("用户：部署好了");
   expect(await refreshPersonTopics(db, model, NOW)).toBe(0); // 没有新消息
-  const people = circlePeople(db);
+  const people = circlePeople(db, NOW);
   const meng = people.find((item) => item.person_key === "u-a")!;
   expect(meng).toMatchObject({ relation: "reports_to_you", relation_label: "汇报给你", title: "前端", group: "frequent", week_messages: 3 });
   expect(meng.topics.map((topic) => topic.text)).toEqual(["工具页推正式"]);

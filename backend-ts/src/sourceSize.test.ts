@@ -32,7 +32,20 @@ const retainedLimits: Record<string, number> = {
   "providers/core/registry.test.ts": 308,
   "providers/core/registry.ts": 308,
   "providers/codex/events.ts": 322,
-  "providers/pi/rpcTransport.ts": 317
+  "providers/pi/rpcTransport.ts": 317,
+  // 2026-11-11 用户决定这批已超 300 行的文件先不拆：按当时长度冻结，不能再变长。
+  "app/appContract.ts": 301,
+  "skills/registry.ts": 302,
+  "pi/inbox/triageRunner.test.ts": 411,
+  "pi/inbox/replyShadow.ts": 308,
+  "pi/inbox/inboxScheduler.test.ts": 431,
+  "pi/memory/inferredMemory.test.ts": 323,
+  "providers/claude/herdrProvider.test.ts": 303,
+  "providers/claude/herdrProvider.ts": 308,
+  "providers/claude/herdrTerminals.ts": 311,
+  "http/pi/piInboxApi.test.ts": 346,
+  "http/pi/piInboxAutonomy.test.ts": 372,
+  "integrations/github/issueDelivery.test.ts": 301
 };
 
 test("backend modules stay within their line budget", () => {
