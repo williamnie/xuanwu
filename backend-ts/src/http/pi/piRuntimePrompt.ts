@@ -17,6 +17,7 @@ import type { RuntimeSessionInput } from "./piRuntime.ts";
 import { appLanguage, piLanguageContract, type AppLanguage } from "../../i18n/language.ts";
 import { chatLanguageMode, chatLanguageModePrompt } from "../../i18n/chatLanguageMode.ts";
 import { soulPrompt } from "../../pi/soul/soul.ts";
+import { PI_TURN_CONTEXT_HEADER } from "../../pi/runtime/turnContextPrompt.ts";
 import { cleanString } from "../../util/values.ts";
 
 export function buildPiRuntimeSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase): string {
@@ -59,14 +60,16 @@ function buildPiChatSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase)
     publicUrlSourceWorkflow(),
     ISSUE_PLANNING_POLICY,
     repoAwareIssueProposalWorkflow(),
-    `Current runner time: ${new Date().toISOString()} timezone=${Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}.`,
-    skillContext.promptSection,
     "MCP Capability Registry metadata:",
     JSON.stringify(publicMcpRegistry().slice(0, 24), null, 2),
     "Project default skill policy:",
     JSON.stringify(parseSkillPolicy(promptProject?.default_skill_policy), null, 2),
     "Project default MCP policy:",
     JSON.stringify(parseMcpPolicy(promptProject?.default_mcp_policy), null, 2),
+    // 以上是固定规则；以下每回合重新生成，见 pi/runtime/turnContextPrompt.ts。
+    PI_TURN_CONTEXT_HEADER,
+    `Current runner time: ${new Date().toISOString()} timezone=${Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}.`,
+    skillContext.promptSection,
     ...(input.supervisorContext ? [supervisorContextPrompt(input.supervisorContext)] : []),
     ...(cleanString(input.channelContext) ? [cleanString(input.channelContext)] : []),
     buildSupervisorCommitmentPromptContext(db, {

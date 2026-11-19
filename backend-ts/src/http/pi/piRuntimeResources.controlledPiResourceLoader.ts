@@ -8,6 +8,7 @@ import type { ControlledPiResourceOptions, PiRuntimeResourceSnapshot, AllowedRoo
 import { splitFinalSoulPrompt, coreOnlyLoader, resourcePromptSummary, safeMessage, notAllowedDiagnostic, publicPath } from "./piRuntimeResources.piManifest.ts";
 import { discoverResources, sortedDiagnostics, sdkDiagnostic, resourceDiagnostic, namedPaths, sortedNames, normalizeID, sanitizeExtensions } from "./piRuntimeResources.discoverResources.ts";
 import { pathAllowed } from "./piRuntimeResources.validExtensionFile.ts";
+import { splitTurnContextPrompt } from "../../pi/runtime/turnContextPrompt.ts";
 
 export async function createControlledPiResourceLoader(
   sdk: SmokeRuntime,
@@ -25,10 +26,13 @@ export class ControlledPiResourceLoader implements ResourceLoader {
   private generation = 0;
   private outcome: PiRuntimeResourceSnapshot["outcome"] = "loaded";
   private sources: ResourcePackage[] = [];
-  private readonly promptParts: { base: string; final: string };
+  private readonly promptParts: { base: string; turn: string; final: string };
 
   constructor(private readonly sdk: SmokeRuntime, private readonly options: ControlledPiResourceOptions) {
-    this.promptParts = splitFinalSoulPrompt(options.systemPrompt);
+    const soulSplit = splitFinalSoulPrompt(options.systemPrompt);
+    // 固定规则做 preamble；本回合上下文和 Soul 放进 addendum，每回合只重发 addendum。
+    const turnSplit = splitTurnContextPrompt(soulSplit.base);
+    this.promptParts = { base: turnSplit.stable, turn: turnSplit.turn, final: soulSplit.final };
     this.active = coreOnlyLoader(sdk, this.promptParts.base);
   }
 
@@ -45,6 +49,7 @@ export class ControlledPiResourceLoader implements ResourceLoader {
     return [
       ...this.active.getAppendSystemPrompt(),
       resourcePromptSummary(this.snapshot()),
+      this.promptParts.turn,
       this.promptParts.final,
       this.promptParts.final ? `Current date: ${new Date().toISOString().slice(0, 10)}` : ""
     ].filter(Boolean);
