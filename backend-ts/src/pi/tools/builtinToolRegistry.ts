@@ -24,6 +24,7 @@ export const RUNNER_BUILTIN_PROVIDER_ID = "runner-builtin";
 const PRIMITIVE_READ_TOOL_NAMES = ["read", "grep", "find", "ls"] as const;
 const READ_TOOL_NAMES = new Set<string>([
   "web_search",
+  "playbook_read",
   ...SKILL_LIBRARY_READ_TOOLS,
   ...PRIMITIVE_READ_TOOL_NAMES,
   "agent_catalog_list",
@@ -77,7 +78,7 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "session_read_summary", "work_read",
   "repo_search", "repo_read_excerpt", "repo_tree",
   "memory_search", "memory_remember",
-  "host_shell",
+  "host_shell", "playbook_read",
   ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES
 ]);
 /** 对话常驻的 SDK 基础工具：只留 read（读技能文件）；grep / find / ls 用 host_shell 或按需搜索。 */

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { savePiSoul } from "../../db/repositories/pi.ts";
-import { ISSUE_PLANNING_POLICY } from "../../pi/issues/issuePlanningPolicy.ts";
 import { createPiRuntimeSession } from "./piRuntime.ts";
 import { writeFauxModelsConfig } from "../../testing/fauxPi.ts";
 import type { TestFixture } from "./piRuntimeSmoke.testFixture.ts";
+
+/** 对话提示词固定规则里的一段，用来认出固定规则被重发。 */
+const STABLE_RULE_MARKER = "Everyday tool rules:";
 
 type SystemMessage = { role: "system"; content?: unknown; sections?: Record<string, string | null> };
 
@@ -39,7 +41,7 @@ export function registerKeepsStableRulesOutOfTurnUpdatesCases(testScope: TestFix
         systemMessages = runtime.session.state.messages
           .filter((message) => message.role === "system") as SystemMessage[];
         expect(runtime.session.systemPrompt).toContain(marker);
-        expect(runtime.session.systemPrompt).toContain(ISSUE_PLANNING_POLICY);
+        expect(runtime.session.systemPrompt).toContain(STABLE_RULE_MARKER);
       } finally {
         runtime.dispose();
       }
@@ -48,7 +50,7 @@ export function registerKeepsStableRulesOutOfTurnUpdatesCases(testScope: TestFix
       .filter((value): value is string => typeof value === "string").join("\n"));
     expect(texts.length).toBe(3);
     // 固定规则只在第一条 system 消息里出现一次。
-    expect(texts.filter((text) => text.includes(ISSUE_PLANNING_POLICY))).toHaveLength(1);
+    expect(texts.filter((text) => text.includes(STABLE_RULE_MARKER))).toHaveLength(1);
     for (const update of systemMessages.slice(1)) {
       expect(Object.keys(update.sections ?? {})).not.toContain("preamble");
     }

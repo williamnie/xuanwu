@@ -6,6 +6,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { createSoulProposalTools } from "../../pi/tools/soulProposalTool.ts";
 import { createHostShellTools, HOST_SHELL_TOOL_NAMES } from "../../pi/tools/hostShellTool.ts";
+import { createPlaybookTools, PI_PLAYBOOK_TOOL_NAMES } from "../../pi/tools/playbookTool.ts";
 import { createSkillLibraryTools } from "../../pi/tools/skillLibraryTools.ts";
 import { SKILL_LIBRARY_TOOL_NAMES } from "../../pi/tools/skillLibraryContracts.ts";
 import { createPiMemoryTools, PI_MEMORY_TOOL_NAMES } from "../../pi/memory/memoryTools.ts";
@@ -41,7 +42,8 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_SKILL_CANDIDATE_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES,
   "soul_propose",
-  ...HOST_SHELL_TOOL_NAMES
+  ...HOST_SHELL_TOOL_NAMES,
+  ...PI_PLAYBOOK_TOOL_NAMES
 ] as const;
 
 export function createPiProjectTools(
@@ -54,6 +56,7 @@ export function createPiProjectTools(
     ...createPiRunnerActionTools(createPiRunnerActions(db, { ...context, project })),
     ...createPiLocalWorkspaceTools(db, project, context),
     ...createHostShellTools(db, context),
+    ...createPlaybookTools(),
     ...createSoulProposalTools(db, context),
     ...createPiSupervisorControlTools(db, project, context),
     ...createPiMemoryTools(db, {

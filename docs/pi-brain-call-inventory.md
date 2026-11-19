@@ -62,6 +62,8 @@
 
 ## 2. 表 2：对话场景的工具
 
+> 2026-11-19 更新：常驻工具从 56 个减到 33 个（含 `playbook_read`），名单以 `pi/tools/builtinToolRegistry.ts` 的 `CHAT_BOOTSTRAP_TOOLS` 为准。其余工具照常注册与授权，经 `capability_search` 找到、`capability_invoke` 调用。对话系统提示词里的 issue 规划、issue 生命周期、工作控制、本地工作区、技能/MCP 规程改为手册（`pi/runtime/chatPlaybooks.ts`），玄武做那类事前用 `playbook_read` 读。下表是 R0 时的记录。
+
 来源：`pi/tools/builtinToolRegistry.ts:60-70` 的 `CHAT_BOOTSTRAP_TOOLS`，加上 `pi/tools/piRuntimeTools.ts:219-221` 总是附上的 `capability_search`、`capability_invoke`、`context_status`。
 
 **直接可用：**

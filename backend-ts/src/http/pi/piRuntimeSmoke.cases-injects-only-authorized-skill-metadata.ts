@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { piChatPlaybook } from "../../pi/runtime/chatPlaybooks.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { createPiDelegation, createPiMemoryItem, listPiActionEvents } from "../../db/repositories/pi.ts";
 import { createPiRuntimeSession } from "./piRuntime.ts";
@@ -62,11 +63,12 @@ export function registerInjectsOnlyAuthorizedSkillMetadataCases(testScope: TestF
       runtime.dispose();
   
       expect(prompt).toContain("Relevant Skill Metadata:");
-      expect(prompt).toContain("Repo-aware issue proposal workflow:");
+      // 带仓库上下文的 issue 提案规程在 issue_planning 手册里，提示词只放索引。
+      expect(prompt).toContain("- issue_planning: before");
       expect(prompt).toContain("repo_search");
-      expect(prompt).toContain("repo_context_pack");
-      expect(prompt).toContain("issue_create_proposal");
-      expect(prompt).toContain("最多追问一个关键问题");
+      expect(piChatPlaybook("issue_planning")).toContain("issue_create_proposal");
+      expect(piChatPlaybook("issue_planning")).toContain("repo_context_pack");
+      expect(piChatPlaybook("issue_planning")).toContain("最多追问一个关键问题");
       expect(prompt).toContain('"id": "xuanwu"');
       expect(prompt).not.toContain('"id": "verification-before-completion"');
       expect(prompt).toContain("Controlled Supervisor resource summary:");

@@ -9,6 +9,7 @@ import { buildPiRuntimeSystemPrompt, xuanwuPiRoleContractPrompt, xuanwuSuperviso
 import { PI_SOUL_PROMPT_HEADER, PI_SOUL_PROMPT_STATEMENT } from "../../pi/soul/soul.ts";
 import { PI_RUNTIME_PROMPT_PROFILES } from "../../pi/runtime/runtimePromptProfile.ts";
 import { ISSUE_PLANNING_POLICY } from "../../pi/issues/issuePlanningPolicy.ts";
+import { allPiChatPlaybooks, piChatPlaybook } from "../../pi/runtime/chatPlaybooks.ts";
 import { readFileSync } from "node:fs";
 import type { TestFixture } from "./piRuntimePrompt.testFixture.ts";
 
@@ -35,7 +36,10 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
         }, db);
         const sharedPolicy = readFileSync(new URL("../../../../skills/xuanwu/references/issue-planning.md", import.meta.url), "utf8").trim();
         expect(ISSUE_PLANNING_POLICY).toBe(sharedPolicy);
-        expect(chat.split(sharedPolicy)).toHaveLength(2);
+        // 规划契约不再每回合放进对话提示词，放在 issue_planning 手册里，建 issue 前用 playbook_read 读。
+        expect(chat).not.toContain(sharedPolicy);
+        const planning = piChatPlaybook("issue_planning");
+        expect(planning.split(sharedPolicy)).toHaveLength(2);
         for (const rule of [
           "## Executor Drift and Baseline Rules",
           "continue with the conservative choice: keep existing behavior",
@@ -49,9 +53,9 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
           "make the fact part of its acceptance",
           "Do not write “停下确认 / stop on any mismatch” style clauses"
         ]) {
-          expect(chat).toContain(rule);
+          expect(planning).toContain(rule);
         }
-        expect(chat).not.toContain("The created triage issue must include sections: 需求理解");
+        expect(planning).not.toContain("The created triage issue must include sections: 需求理解");
         expect(chat.split(PI_SOUL_PROMPT_HEADER)).toHaveLength(2);
         for (const marker of ["CHANNEL_SENTINEL", "Supervisor commitment context", "Reusable Supervisor memory"]) {
           expect(chat.indexOf(marker)).toBeLessThan(chat.indexOf(PI_SOUL_PROMPT_HEADER));
@@ -195,16 +199,18 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
   
   test("defines PI authority, vocabulary, language, and deterministic gates", () => {
       const prompt = xuanwuPiRoleContractPrompt();
+      const lifecycle = piChatPlaybook("issue_lifecycle");
   
-      expect(prompt).toContain("Xuanwu PI");
+      expect(prompt).toContain("玄武 (Xuanwu; called PI in code and logs), the user's personal assistant");
+      expect(prompt).toContain("semantic owner of every Runner Issue");
       for (const term of ["Issue", "Run", "Provider Session", "Supervisor", "Host", "Evidence", "Handoff"]) {
-        expect(prompt).toContain(term);
+        expect(lifecycle).toContain(term);
       }
       expect(prompt).toContain("current system-language contract");
       expect(prompt).toContain("every state mutation, external write, and destructive action");
       expect(prompt).toContain("deterministic tool permission/approval gate");
       expect(prompt).toContain("cannot select the source of truth");
-      expect(prompt).toContain("a terminal Run is only a signal");
+      expect(lifecycle).toContain("a terminal Run is only a signal");
     });
   
   for (const fixture of DECISION_FIXTURES) {
@@ -214,7 +220,9 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
     }
   
   test("keeps legacy tools as bounded compatibility adapters instead of the Supervisor identity", async () => {
-      await withRuntimePrompt("compatibility", (prompt) => {
+      await withRuntimePrompt("compatibility", (chatPrompt) => {
+        // 这些规程在手册里：对话提示词只放索引，做那类事前用 playbook_read 读。
+        const prompt = `${chatPrompt}\n${allPiChatPlaybooks()}`;
         expect(prompt).toContain("Compatibility prompt (temporary adapter, not a second product model)");
         expect(prompt).toContain("issues/issue_events and existing issue_* actions remain the authoritative write path");
         expect(prompt).toContain("issue_runs is the Run lifecycle authority");
@@ -237,7 +245,9 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
     });
   
   test("keeps investigation, repo proposal, memory, and repair boundaries", async () => {
-      await withRuntimePrompt("boundaries", (prompt) => {
+      await withRuntimePrompt("boundaries", (chatPrompt) => {
+        // 这些规程在手册里：对话提示词只放索引，做那类事前用 playbook_read 读。
+        const prompt = `${chatPrompt}\n${allPiChatPlaybooks()}`;
         expect(prompt).toContain("Manual context trigger workflow:");
         expect(prompt).toContain("Images attached directly to the current user message are current message input");
         expect(prompt).toContain("never call manual_context_intake to refetch them");
@@ -276,7 +286,9 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
     });
   
   test("keeps capability discovery, notification freshness, and IM query scope explicit", async () => {
-      await withRuntimePrompt("tool-routing", (prompt) => {
+      await withRuntimePrompt("tool-routing", (chatPrompt) => {
+        // 这些规程在手册里：对话提示词只放索引，做那类事前用 playbook_read 读。
+        const prompt = `${chatPrompt}\n${allPiChatPlaybooks()}`;
         expect(prompt).toContain("Retry the exact name once before reporting unavailable");
         expect(prompt).toContain("Unqualified runner-wide counts require issue_status_summary scope='global'");
         expect(prompt).toContain("call issue_execution_status per target first");
