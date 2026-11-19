@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PiRunnerActionLayer } from "./runnerActions.ts";
 import { positiveNumber, optionalString, issueQueryScope, objectOptions, positiveID, requiredText, repoContextPack, evidenceList, relevantFile, textList, skillIntentList, mcpCapabilityList, evidenceValue } from "./runnerActionToolSchemas.ts";

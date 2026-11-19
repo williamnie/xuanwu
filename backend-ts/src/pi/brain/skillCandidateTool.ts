@@ -4,7 +4,7 @@
  * 只出卡，不安装、不启用、不授权；留下 / 删除由用户在卡片上点，讨论修改用 proposal_revise。
  * 分拣与收件箱审议拿不到这个工具。
  */
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";

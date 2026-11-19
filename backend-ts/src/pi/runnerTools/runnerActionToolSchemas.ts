@@ -1,4 +1,4 @@
-import { Type, type Static, type TSchema } from "@earendil-works/pi-ai";
+import { Type, type Static, type TSchema } from "typebox";
 import { PI_MCP_TOOL_NAMES } from "../mcp/mcpToolDefinitions.ts";
 
 export const PI_RUNNER_ACTION_TOOL_NAMES = [

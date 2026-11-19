@@ -1,4 +1,4 @@
-import { type TSchema } from "@earendil-works/pi-ai";
+import { type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import type { RunnerDatabase } from "../../db/database.ts";

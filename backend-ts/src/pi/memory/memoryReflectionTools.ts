@@ -1,4 +1,5 @@
-import { Type, validateToolArguments, type Static } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai";
+import { Type, type Static } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiGatePolicy } from "../actions/actionGate.ts";

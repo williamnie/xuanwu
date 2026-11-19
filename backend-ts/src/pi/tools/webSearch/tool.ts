@@ -1,5 +1,5 @@
 import { dirname } from "node:path";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../../db/database.ts";
 import { readLocalSettingsSync } from "../../../config/localSettings.ts";

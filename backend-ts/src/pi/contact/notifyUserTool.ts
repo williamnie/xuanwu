@@ -6,7 +6,7 @@
  * - 不需要授权（找用户本身不是外部写操作），受每日上限约束；值守时非紧急的攒着、紧急的照发。
  * - `urgent` 由 Pi 判断，同一会话每天最多 `urgent_per_day`（默认不限）次紧急，超出降为非紧急。
  */
-import { Type, type Static } from "@earendil-works/pi-ai";
+import { Type, type Static } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";

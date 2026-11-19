@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PiRunnerActionLayer } from "./runnerActions.ts";
 import { objectOptions, optionalString, positiveNumber, requiredText, positiveID, skillIntentList } from "./runnerActionToolSchemas.ts";
@@ -64,9 +64,7 @@ export function issueStateRepairTool(actions: PiRunnerActionLayer): ToolDefiniti
       operation: Type.Union([
         Type.Literal("comment"),
         Type.Literal("enqueue"),
-        Type.Literal("move_status"),
-        Type.Literal("patch_status"),
-        Type.Literal("retry")
+        Type.Literal("request_pi_decision")
       ]),
       rationale: optionalString
     }, objectOptions), actions.createIssueStateRepairProposal);

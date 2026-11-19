@@ -1,4 +1,4 @@
-import { Type, type Static, type TSchema } from "@earendil-works/pi-ai";
+import { Type, type Static, type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { recordMemoryLedger } from "../brain/brainLedgerHooks.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";

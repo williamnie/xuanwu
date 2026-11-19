@@ -1,4 +1,4 @@
-import { Type, type Static } from "@earendil-works/pi-ai";
+import { Type, type Static } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createPiMcpActionTools } from "../mcp/mcpToolDefinitions.ts";
 import type { PiRunnerActionLayer } from "./runnerActions.ts";

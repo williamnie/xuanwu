@@ -6,7 +6,7 @@
  * - 返回值经 formatModelVisibleToolOutput；消息正文、卡片正文等第三方内容再用 formatUntrustedContent 包一层。
  * - 找不到对象时返回一句话，不抛错；被用户排除的会话不返回任何内容。
  */
-import { Type, type TSchema } from "@earendil-works/pi-ai";
+import { Type, type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";

@@ -1,4 +1,4 @@
-import { type Static, type TSchema } from "@earendil-works/pi-ai";
+import { type Static, type TSchema } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { copyFile, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";

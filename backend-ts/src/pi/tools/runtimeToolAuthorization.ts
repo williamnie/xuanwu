@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { PiActionContext } from "../actions/actionEngine.ts";
 import { classifyPiActionRisk } from "../actions/actionGate.ts";

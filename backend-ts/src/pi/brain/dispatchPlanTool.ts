@@ -6,7 +6,7 @@
  * - proposal_revise：调 applyProposalRevision，只能改该类卡片白名单里的字段（REVISABLE_PROPOSAL_FIELDS）。
  * - 都不能替用户批准；分拣与收件箱审议会话拿不到；创建时不访问数据库。
  */
-import { Type, type TSchema } from "@earendil-works/pi-ai";
+import { Type, type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";

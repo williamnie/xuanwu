@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listProjects } from "../../db/repositories/projects.ts";
 import { getOrEmptyProjectProfile } from "../../db/repositories/projectProfiles.ts";

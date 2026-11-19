@@ -1,4 +1,4 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSoul, savePiSoul, PiSoulRevisionConflictError } from "../../db/repositories/pi/soul.ts";
