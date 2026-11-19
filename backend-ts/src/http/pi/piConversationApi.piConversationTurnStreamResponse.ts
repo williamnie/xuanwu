@@ -12,6 +12,7 @@ import { type ImConversationPromptProjection } from "../../integrations/im/imCon
 import { cleanString } from "../../util/values.ts";
 import { PI_TURN_HEARTBEAT_MS, activePiRuns, lastAssistantErrorMessage, recordActivePiTurnEvent } from "./piConversationView.ts";
 import { MAX_LATE_STEER_ROUNDS } from "./piConversationSteer.ts";
+import { resetPiConversationSession } from "./piConversationReset.ts";
 import type { PiConversationContext, PiConversationTurnResult, PiConversationTurn } from "./piConversationApi.model.ts";
 import { piConversationListResponse, piConversationCreateResponse, piConversationResponse, parseObjectBody, pathPart, writeResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER } from "./piConversationApi.createConversationWithRuntime.ts";
 import { preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.preparePiConversationTurn.ts";
@@ -22,6 +23,8 @@ export function registerPiConversationRoutes(router: Router, context: PiConversa
   router.get("/api/pi/conversations/:id", (request) => piConversationResponse(context, request));
   router.post("/api/pi/conversations/:id/messages", async (request) => piConversationMessageResponse(context, request));
   router.post("/api/pi/conversations/:id/interrupt", (request) => piConversationInterruptResponse(context, request));
+  router.post("/api/pi/conversations/:id/reset", (request) =>
+    writeResponse(() => resetPiConversationSession(context.database, pathPart(request, "conversations"))));
 }
 
 export async function piConversationMessageResponse(context: PiConversationContext, request: Request): Promise<Response> {
