@@ -31,4 +31,11 @@ export function registerKeepsPlaybooksOutOfChatPromptCases(testScope: TestFixtur
       }
       await expect(tool!.execute("read", { topic: "nope" }, undefined, undefined, undefined as never)).rejects.toThrow("unknown playbook");
     });
+
+  test("the skills playbook carries the actions.json format, including issues", () => {
+      const skills = piChatPlaybook("skills");
+      for (const marker of ["xw.skill-actions.v1", "issues 是派给 coding agent 的任务", "{issue.<id>}", "target_skill_key", "Do not read Xuanwu's source code"]) {
+        expect(skills).toContain(marker);
+      }
+    });
 }

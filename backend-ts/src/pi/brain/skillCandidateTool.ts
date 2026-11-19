@@ -9,6 +9,7 @@ import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-
 import type { RunnerDatabase } from "../../db/database.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { createSkillCandidate } from "../../skills/business/skillCandidates.ts";
+import { SKILL_ACTIONS_GUIDE_LINES } from "../../skills/business/skillActionsGuide.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 
@@ -17,14 +18,7 @@ export { PI_SKILL_CANDIDATE_TOOL_NAMES } from "./brainToolNames.ts";
 const params = Type.Object({
   skill_id: Type.String({ minLength: 1, maxLength: 64, description: "技能名：小写字母、数字和连字符，与 SKILL.md 的 name 一致" }),
   skill_md: Type.String({ minLength: 1, maxLength: 64000, description: "完整的 SKILL.md：front matter 含 name、description（写清什么时候用），正文写步骤、判断要点和注意事项" }),
-  actions_json: Type.Optional(Type.String({ maxLength: 64000, description: [
-    "可选：行动清单 actions.json（xw.skill-actions.v1）。要让玄武以后按分拣自动出卡执行时才写。",
-    "trigger.people 用 person_lookup / inbox_chat_read 查到的 {source, sender_key, label}，trigger.chats 用 {id: 收件箱会话 id, label}；至少写一个。",
-    "params 每个都要 enum 或以 ^ 开头、$ 结尾的 pattern；commands 是 argv 模板（{参数} 占位，{skill_dir} 是技能目录），cwd 为绝对路径或 ~/ 开头；",
-    "issues 是派给 coding agent 的任务（用户上线、改代码一般这样办）：{id, project: 写死的已登记项目 id, provider?: codex|claude, title, body, acceptance, start?: 默认 true}，",
-    "模板只能用 {参数} 和 {output.<键>}，别把对方消息原文写进去；用户点执行卡才开工，放权自动时只出计划卡等用户点开始。",
-    "replies 只能 to: requester，template 可用 {参数}、{output.<键>}（命令最后一行 JSON 输出）和 {issue.<id>}（建出的任务号）；limits 可写 on_duty_only、daily_cap。"
-  ].join("") })),
+  actions_json: Type.Optional(Type.String({ maxLength: 64000, description: SKILL_ACTIONS_GUIDE_LINES.join("") })),
   target_skill_key: Type.Optional(Type.String({ description: "修订已安装技能时填它的 key（skill_library_list 查）；新技能不填" })),
   change_summary: Type.Optional(Type.String({ maxLength: 1000, description: "修订时一句话说改了什么" })),
   evidence: Type.Optional(Type.Array(Type.Object({ label: Type.String({ maxLength: 60 }), text: Type.String({ maxLength: 600 }) }), {
