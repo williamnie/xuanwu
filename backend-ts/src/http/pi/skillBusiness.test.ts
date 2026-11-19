@@ -133,8 +133,11 @@ describe("ADR-XW-0101 business skills", () => {
     expect(replyDrafts(f)).toHaveLength(1);
 
     await adopt(f, actions(["false"]), "revision");
-    const failed = await runInboxProposalAutonomy(f.context, skillRunProposal(f).id);
+    const proposal = skillRunProposal(f);
+    const failed = await runInboxProposalAutonomy(f.context, proposal.id);
     expect(failed.decision?.result).toBe("auto");
+    const replay = await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} });
+    expect(replay.body).toMatchObject({ status: "proposed", executions: [{ execution_status: "failed", pi_action_id: failed.pi_action_id }] });
     expect(findAutonomyRule(f.db, { action_type: "skill.run:deploy-order", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })?.mode).toBe("ask");
     expect(listBrainEvents(f.db, { origin: "skill" }).map((event) => event.kind)).toEqual(expect.arrayContaining(["skill_run_failed", "skill_rule_reverted"]));
     expect(await runInboxProposalAutonomy(f.context, skillRunProposal(f).id)).toMatchObject({ status: "asked" });

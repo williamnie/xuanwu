@@ -82,7 +82,7 @@ function proposalItems(db: RunnerDatabase): InboxItem[] {
         purpose: cleanString(payload.purpose),
         draft: cleanString(payload.draft),
         // triage issue 的正文，用户"编辑"时预填到新建任务的目标里。
-        body: kind === "triage_issue" ? cleanString(payload.body) : kind === "skill_run" ? skillRunBody(payload) : "",
+        body: kind === "triage_issue" ? cleanString(payload.body) : kind === "skill_run" ? skillRunBody(payload, action.error) : "",
         due_at: cleanString(payload.due_at),
         risk: action.risk,
         project_id: projectId,

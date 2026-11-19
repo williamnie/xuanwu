@@ -63,7 +63,9 @@ export async function approveAndExecuteActionProposal(
     : approveActionProposal(context.database, editable.id, cleanString(input.actor) || "user");
   const executions: ExecutionSummary[] = [];
   for (const action of approved.actions) executions.push(await executeProposalAction(context, approved, action, input));
-  if (deferApproval && executions.every(item => ["completed", "executing", "pending"].includes(item.execution_status))) {
+  if (deferApproval && executions.every((item, index) => approved.actions[index]?.type === "skill.run"
+    ? item.execution_status === "completed"
+    : ["completed", "executing", "pending"].includes(item.execution_status))) {
     approveActionProposal(context.database, approved.id, cleanString(input.actor) || "user");
   }
   const updated = updateActionProposalActions(context.database, approved.id, withExecution(approved.actions, executions));

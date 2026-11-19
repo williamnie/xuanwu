@@ -97,15 +97,17 @@ export async function executeSkillRun(
     output = { ...output, ...parseCommandOutput(executed.stdout) };
   }
   let issueRefs: Record<string, string> = {};
+  let retrySafe = false;
   if (result.status === "succeeded" && found.actions.issues.length) {
     try {
       if (!issueOps) throw new Error("这里不能派活（缺少建任务的执行环境）");
-      const issued = runSkillIssues(db, found, params, output, payload, issueOps);
-      result.issues = issued.outcomes;
-      issueRefs = issued.refs;
+      issueRefs = runSkillIssues(db, found, params, output, payload, issueOps, result.issues);
     } catch (error) {
       result.status = "failed";
+      // 这一步在回复草稿之前。只有尚未跑命令、也没有提交任何任务才可重试。
+      retrySafe = commands.length === 0 && result.issues.length === 0;
       result.error = `派活失败：${error instanceof Error ? error.message : String(error)}`;
+      if (result.issues.length) result.error += `。已建任务 ${result.issues.map(issue => `#${issue.issue_id}`).join("、")}，请核对任务状态`;
     }
   }
   if (result.status === "succeeded") {
@@ -116,7 +118,7 @@ export async function executeSkillRun(
       if (id) result.reply_proposal_ids.push(id);
     }
   }
-  event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), issues: result.issues, reply_proposal_ids: result.reply_proposal_ids });
+  event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, retry_safe: retrySafe, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), issues: result.issues, reply_proposal_ids: result.reply_proposal_ids });
   recordBrainEvent(db, {
     origin: "skill", kind: result.status === "succeeded" ? "skill_run_succeeded" : "skill_run_failed", subjectRef: `pi_action:${actionId}`,
     title: `${result.status === "succeeded" ? "按技能办完" : "按技能办失败"}：${found.skill.id}`, importance: result.status === "succeeded" ? "info" : "needs_owner",

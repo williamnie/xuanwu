@@ -29,12 +29,12 @@ export function skillCandidateCard(proposal: ActionProposalRecord, id: string): 
 }
 
 /** 按技能办的卡片正文：要跑的命令和办完后的回复（回复只出草稿）。 */
-export function skillRunBody(payload: Payload): string {
+export function skillRunBody(payload: Payload, error?: string): string {
   const commands = Array.isArray(payload.commands_preview) ? (payload.commands_preview as Payload[]).map((item) => `$ ${String(item.command ?? "")}  （${String(item.cwd ?? "")}）`) : [];
   const issues = Array.isArray(payload.issues_preview) ? (payload.issues_preview as Payload[]).map((item) =>
     `派活（${String(item.project ?? "")}）：${String(item.title ?? "")}${item.start === false ? "（只建不开工）" : "（建好就开工）"}`) : [];
   const replies = Array.isArray(payload.replies_preview) ? (payload.replies_preview as Payload[]).map((item) => `回复草稿：${String(item.template ?? "")}`) : [];
-  return [`技能：${String(payload.skill_id ?? "")}`, ...commands, ...issues, ...replies].join("\n");
+  return [...(error ? [`上次执行失败：${error}`] : []), `技能：${String(payload.skill_id ?? "")}`, ...commands, ...issues, ...replies].join("\n");
 }
 
 function actionFacts(text: string): AppCard["facts"] {

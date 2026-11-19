@@ -21,7 +21,7 @@ const actionsJson = (project = "demo-project", extra: Record<string, unknown> = 
   params: { branch: { pattern: "^[A-Za-z0-9._/-]{1,100}$" }, commit: { pattern: "^[0-9a-f]{7,40}$" } },
   issues: [{
     id: "dev", project, title: "部署 {branch}@{commit} 到 Dev",
-    body: "把 {branch} 上已确认的提交 {commit} 合并到 app-dev，并部署 Dev。", acceptance: "Dev 上能看到 {commit} 的改动", ...extra
+    body: "把 {branch} 上已确认的提交 {commit} 合并到 app-dev，并部署 Dev。\n\n## 依赖\n- 无。", acceptance: "Dev 上能看到 {commit} 的改动", ...extra
   }],
   replies: [{ id: "ack", to: "requester", template: "收到，已安排部署，任务 {issue.dev}" }]
 });
@@ -72,6 +72,8 @@ describe("business skills dispatch issues to coding agents", () => {
     const [issue] = listIssues(f.db, { projectId: "demo-project" });
     expect(issue).toMatchObject({ title: "部署 codex/new-landing@ecf29ce 到 Dev" });
     expect(issue!.status).not.toBe("triage");
+    const detail = await f.call(`/api/issues/${issue!.id}`);
+    expect(detail.body.dependency.direct_dependencies).toEqual([]);
     expect(issue!.description).toContain("把 codex/new-landing 上已确认的提交 ecf29ce 合并到 app-dev");
     expect(issue!.description).toContain("只合并已确认的提交到 app-dev。");
     expect(issue!.description).toContain("验收：Dev 上能看到 ecf29ce 的改动");
@@ -80,7 +82,7 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(plans(f)).toEqual([]);
     const listed = await f.call("/api/pi/business-skills");
     expect(listed.body.skills[0]).toMatchObject({ id: "deploy-pages", issues: [{ id: "dev", project: "demo-project" }] });
-    expect(listed.body.skills[0].rules).toEqual(expect.arrayContaining([expect.objectContaining({ scope_kind: "person", mode: "auto" })]));
+    expect(listed.body.skills[0].rules).toContainEqual(expect.objectContaining({ scope_kind: "person", mode: "auto", auto_runs: 1 }));
   });
 
   test("after the user turns the rule back to ask, the run is a card and the user's tap in the App starts it", async () => {
@@ -115,6 +117,51 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(String(getActionProposal(g.db, failing.id)!.actions[0]!.error)).toContain("项目 not-registered 没有登记");
     expect(drafts(g)).toEqual([]);
     expect(findAutonomyRule(g.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })?.mode).toBe("ask");
+  });
+
+  test("派活建单失败后刷新仍见报错，修复后同一卡片只建一个任务", async () => {
+    const f = await setup();
+    await adopt(f);
+    const proposal = runCard(f);
+    f.db.sqlite.run("create temp trigger refuse_issue before insert on issues begin select raise(abort, 'fixture create failure'); end");
+    expect((await runInboxProposalAutonomy(f.context, proposal.id)).status).toBe("asked");
+    const card = () => {
+      const entry = projectAppFeed(f.db).page.items.find(item => item.type === "card" && item.card.label === "要你定 · 按技能办");
+      if (entry?.type !== "card") throw new Error("missing skill card");
+      return entry.card;
+    };
+    const approve = () => {
+      const current = card();
+      return f.call(`/api/app/cards/${encodeURIComponent(current.id)}/decision`, {
+        method: "POST", json: { decision: "approve", expected_updated_at: current.updated_at }
+      });
+    };
+    expect((await approve()).status).toBe(422);
+    expect(card().body).toContain("fixture create failure");
+    expect(getActionProposal(f.db, proposal.id)?.status).toBe("proposed");
+    f.db.sqlite.run("drop trigger refuse_issue");
+    expect((await approve()).status).toBe(200);
+    expect(getActionProposal(f.db, proposal.id)?.status).toBe("approved");
+    await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} });
+    expect(listIssues(f.db, { projectId: "demo-project" })).toHaveLength(1);
+    expect(drafts(f)).toHaveLength(1);
+  });
+
+  test("建单后入队失败，手动批准保留卡片且不重复建单", async () => {
+    const f = await setup();
+    await adopt(f);
+    const proposal = runCard(f);
+    f.db.sqlite.run("create temp trigger refuse_enqueue before update of status on issues when new.status='todo' begin select raise(abort, 'fixture enqueue failure'); end");
+    const failed = await runInboxProposalAutonomy(f.context, proposal.id);
+    expect(failed.status).toBe("asked");
+    f.db.sqlite.run("drop trigger refuse_enqueue");
+    const response = await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} });
+    expect(response.body).toMatchObject({ status: "proposed", executions: [{ execution_status: "failed", pi_action_id: failed.pi_action_id }] });
+    const issues = listIssues(f.db, { projectId: "demo-project" });
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.status).toBe("triage");
+    expect(response.body.executions[0].error).toContain(`已建任务 #${issues[0]!.id}`);
+    expect(drafts(f)).toEqual([]);
   });
 
   test("text-only params may contain spaces (real page names do); params that reach commands stay strict", () => {

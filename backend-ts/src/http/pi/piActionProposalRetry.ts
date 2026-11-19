@@ -2,14 +2,19 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal, getPiAction, getPiActionByIdempotencyKey, type ActionProposalAction, type ActionProposalRecord, type PiAction } from "../../db/repositories/pi.ts";
 import { createPendingPiAction, recordPiActionAuditEvent, type PiActionContext, type PiActionRequest } from "../../pi/actions/actionEngine.ts";
 
-/** Only synchronous, local database creations with an inspectable durable result can be retried. */
+/** 这些单动作提案延后确认；重试还需逐次核对是否有已执行的副作用。 */
 export function retryableProposal(proposal: ActionProposalRecord): boolean {
   const action = proposal.actions[0];
   return proposal.actions.length === 1 && !!action &&
-    (action.type === "reminder.create" || (action.type === "issue.create" && !Array.isArray(action.payload.batch_items)));
+    (action.type === "skill.run" || action.type === "reminder.create" || (action.type === "issue.create" && !Array.isArray(action.payload.batch_items)));
 }
 
 function noCreationSurvived(db: RunnerDatabase, failed: PiAction, proposal: ActionProposalRecord): boolean {
+  if (failed.action_type === "skill.run") {
+    return !!db.sqlite.query(`select 1 from pi_action_events where action_id=? and actor='skill_runtime'
+      and event_type='skill_runtime.completed' and decision='failed' and json_valid(payload_json)
+      and json_extract(payload_json,'$.retry_safe')=1 limit 1`).get(failed.id);
+  }
   let payload: Record<string, unknown>;
   try { payload = JSON.parse(failed.payload_json); } catch { return false; }
   if (failed.action_type === "issue.create" && !Array.isArray(payload.batch_items)) {

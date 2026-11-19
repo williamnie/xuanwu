@@ -44,32 +44,36 @@ export function renderSkillIssue(db: RunnerDatabase, issue: SkillIssue, params: 
 
 export function runSkillIssues(
   db: RunnerDatabase, found: BusinessSkill, params: Record<string, string>, output: Record<string, string>,
-  payload: Record<string, unknown>, ops: SkillIssueOps
-): { outcomes: SkillIssueOutcome[]; refs: Record<string, string> } {
-  const outcomes: SkillIssueOutcome[] = [];
+  payload: Record<string, unknown>, ops: SkillIssueOps, outcomes: SkillIssueOutcome[]
+): Record<string, string> {
   const refs: Record<string, string> = {};
   const rendered = found.actions.issues.map((issue) => renderSkillIssue(db, issue, params, output));
   for (const issue of rendered) {
     const body = [issue.body, provenance(found, payload)].join("\n\n");
     const plan: MobilePlan = { title: issue.title, body, project_id: issue.project, provider: issue.provider, acceptance: issue.acceptance };
     const { project, profile } = validateAppPlan({ database: db }, plan);
-    const created = ops.createIssue({
+    // 返回任务号才提交；建单抛错时，外层可以据此确认此次建单已回滚。
+    const created = db.transaction(() => ops.createIssue({
       title: issue.title, description: `${body}\n\n验收：${issue.acceptance}`, status: "triage", project_id: project.id,
       ...(project.provider !== issue.provider && profile ? { agent_profile_id: profile.id } : {})
-    });
-    if (issue.start) ops.enqueue(created.id);
+    }))();
+    const outcome = { id: issue.id, project: project.id, title: issue.title, issue_id: created.id, started: false };
+    outcomes.push(outcome);
+    if (issue.start) {
+      ops.enqueue(created.id);
+      outcome.started = true;
+    }
     refs[issue.id] = `#${created.id}`;
-    outcomes.push({ id: issue.id, project: project.id, title: issue.title, issue_id: created.id, started: issue.start });
   }
-  return { outcomes, refs };
+  return refs;
 }
 
 function provenance(found: BusinessSkill, payload: Record<string, unknown>): string {
   const refs = Array.isArray(payload.evidence_refs) ? payload.evidence_refs.map(String).slice(0, 5) : [];
   return [
-    "---",
+    "## 技能执行说明",
     `按业务技能「${found.skill.id}」办（版本 ${found.skill.revision}）。下面是用户采纳过的做法，照着做，结果以实际执行和验证为准：`,
-    skillSteps(found.directory),
+    skillSteps(found.directory).split("\n").map(line => `> ${line}`).join("\n"),
     `触发：收件箱会话 #${Number(payload.inbox_chat_id) || 0}${refs.length ? `，消息 ${refs.join("、")}` : ""}（原文不在这里，需要时让玄武查）。`
   ].join("\n");
 }
