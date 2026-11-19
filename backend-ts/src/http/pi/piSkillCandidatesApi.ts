@@ -83,7 +83,7 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
     const rules = listAutonomyRules(context.database).filter((rule) => rule.action_type.startsWith("skill.run:"));
     return json({ skills: authorizedBusinessSkills(context.database).map(({ skill, grant, actions, digest }) => ({
       key: skill.key, id: skill.id, revision: skill.revision, actions_digest: digest, granted_by: grant.granted_by, granted_at: grant.granted_at,
-      trigger: actions.trigger, params: actions.params, commands: actions.commands, replies: actions.replies, limits: actions.limits,
+      trigger: actions.trigger, params: actions.params, commands: actions.commands, issues: actions.issues, replies: actions.replies, limits: actions.limits,
       rules: rules.filter((rule) => rule.action_type === `skill.run:${skill.id}`).map((rule) => ({
         id: rule.id, scope_kind: rule.scope_kind, label: rule.label, mode: rule.mode, level: rule.mode === "auto" ? "L2" : rule.mode === "deny" ? "off" : "L1",
         streak: rule.streak, approved_count: rule.approved_count, auto_runs: rule.auto_runs
