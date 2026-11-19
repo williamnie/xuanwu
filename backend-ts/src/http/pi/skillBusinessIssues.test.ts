@@ -50,6 +50,11 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(() => parseSkillActions(actionsJson("{branch}"))).toThrow("必须写死一个已登记的项目 id");
     expect(() => parseSkillActions(actionsJson("demo-project", { body: "看 {message}" }))).toThrow("未声明的变量 message");
     expect(() => parseSkillActions(actionsJson("demo-project", { provider: "gpt" }))).toThrow("只能是 codex 或 claude");
+    // 线上玄武写成 dispatches / project_id：要报错并指出正确写法，不能静默忽略。
+    const misnamed = JSON.parse(actionsJson()) as Record<string, unknown>;
+    misnamed.dispatches = misnamed.issues; delete misnamed.issues;
+    expect(() => parseSkillActions(JSON.stringify(misnamed))).toThrow("dispatches（应为 issues）");
+    expect(() => parseSkillActions(actionsJson("demo-project", { project_id: "demo-project" }))).toThrow("project_id（应为 project）");
     const old = JSON.parse(actionsJson()) as Record<string, unknown>;
     delete old.issues;
     old.replies = [{ id: "ack", to: "requester", template: "收到" }];

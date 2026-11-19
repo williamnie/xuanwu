@@ -47,6 +47,8 @@ export function parseSkillActions(text: string): SkillActions {
   try { raw = JSON.parse(text); } catch { return fail("不是合法的 JSON"); }
   const input = object(raw, "顶层");
   if (input.schema_version !== SKILL_ACTIONS_SCHEMA) fail(`schema_version 必须是 ${SKILL_ACTIONS_SCHEMA}`);
+  // 不认识的字段直接拒：线上 2026-11-19 玄武写成 dispatches / project_id，旧解析器静默忽略，卡片看着合规、留下后派活却没了。
+  onlyKeys(input, "顶层", ["schema_version", "trigger", "params", "commands", "issues", "replies", "limits"], { dispatches: "issues" });
   const params = parseParams(input.params);
   const actions: SkillActions = {
     schema_version: SKILL_ACTIONS_SCHEMA,
@@ -189,6 +191,7 @@ const PROJECT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 function parseIssue(value: unknown, index: number, params: Record<string, SkillParam>): SkillIssue {
   const label = `issues[${index}]`;
   const input = object(value, label);
+  onlyKeys(input, label, ["id", "project", "provider", "title", "body", "acceptance", "start"], { project_id: "project" });
   const id = text(input.id, `${label}.id`, 32);
   if (!NAME.test(id)) fail(`${label}.id 不合法`);
   const project = text(input.project, `${label}.project`, 64);
@@ -223,6 +226,11 @@ function parseLimits(value: unknown): SkillActions["limits"] {
   const cap = input.daily_cap === undefined || input.daily_cap === null ? null : Number(input.daily_cap);
   if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 100)) fail("limits.daily_cap 须在 1–100");
   return { on_duty_only: input.on_duty_only === true, daily_cap: cap };
+}
+
+function onlyKeys(input: Record<string, unknown>, label: string, allowed: string[], hints: Record<string, string> = {}): void {
+  const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
+  if (unknown.length) fail(`${label} 有不认识的字段 ${unknown.map((key) => hints[key] ? `${key}（应为 ${hints[key]}）` : key).join("、")}`);
 }
 
 function placeholders(value: string): string[] {
