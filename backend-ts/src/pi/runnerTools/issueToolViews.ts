@@ -5,8 +5,10 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { readIssueDecisionProjection } from "../../domain/review/humanReview.ts";
 import { cleanString } from "../../util/values.ts";
 
-const DEFAULT_ISSUE_LIST_LIMIT = 50;
-const MAX_ISSUE_LIST_LIMIT = 50;
+// 模型看到的每条约 280 字符（带缩进的 JSON），工具输出上限 8192：25 条以内不会被截断。
+// 线上原来默认 50 条，多半被截断，模型还看不到"后面还有"。更多的用 status / project 过滤。
+const DEFAULT_ISSUE_LIST_LIMIT = 20;
+const MAX_ISSUE_LIST_LIMIT = 25;
 
 type IssueScope = {
   projectId?: string;
@@ -39,16 +41,17 @@ const ABSOLUTE_PATH_PATTERN = /(?:\/(?:Users|home|private|var|tmp)\/[^\s"'`,;)]*
 export function createCompactIssueList(db: RunnerDatabase, input: IssueListInput) {
   const issues = listIssues(db, { projectId: input.projectId, status: input.status });
   const limit = issueListLimit(input.limit);
+  // 总数、计数和"是否还有更多"放在列表前面：输出被截断时丢的是列表尾部，不是这些。
   return {
-    detail_hint: "Use issue_read for full issue body; use issue_execution_status for run/log status.",
-    included_fields: ["id", "project_id", "title", "status", "priority", "service_tier", "comment_count", "updated_at"],
-    items: issues.slice(0, limit).map(issueSummary),
+    total: issues.length,
+    truncated: issues.length > limit,
     limit,
+    status_counts: countStatuses(issues),
     scope: issueScope(input),
     source: "issue_list",
-    status_counts: countStatuses(issues),
-    total: issues.length,
-    truncated: issues.length > limit
+    detail_hint: "Use issue_read for full issue body; use issue_execution_status for run/log status.",
+    included_fields: ["id", "project_id", "title", "status", "priority", "service_tier", "comment_count", "updated_at"],
+    items: issues.slice(0, limit).map(issueSummary)
   };
 }
 

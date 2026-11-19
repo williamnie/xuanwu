@@ -135,7 +135,7 @@ test("returns compact issue list and status summary without full issue details",
     };
 
     expect(list).toMatchObject({
-      limit: 50,
+      limit: 20,
       status_counts: { done: 1, todo: 2 },
       total: 3,
       truncated: false

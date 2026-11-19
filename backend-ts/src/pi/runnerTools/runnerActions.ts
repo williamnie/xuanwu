@@ -95,7 +95,13 @@ export function createPiRunnerActions(
     listProjects: () => executeSafePiAction(db, context, {
       actionType: "project.list",
       payload: {},
-      execute: () => ({ items: listProjects(db) })
+      // 只给模型认项目要用的字段；整行（各种策略、配置 JSON）会超过工具输出上限被截断。
+      execute: () => {
+        const items = listProjects(db).map((project) => ({
+          cwd: project.cwd, id: project.id, loop_status: project.loop_status, name: project.name, provider: project.provider
+        }));
+        return { items, total: items.length };
+      }
     }),
     listSessions: (input) => safeListSessions(db, context, input),
     projectStatus: (input) => safeProjectStatus(db, context, input),

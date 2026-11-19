@@ -7,7 +7,7 @@ import { actionTool } from "./runnerActionToolResult.ts";
 
 export function issueActionTools(actions: PiRunnerActionLayer): ToolDefinition[] {
   return [
-    actionTool("issue_list", "Issue List", "List runner issues through the action layer. Use scope=global for runner-wide questions and scope=project with project_id for one Project.",
+    actionTool("issue_list", "Issue List", "List runner issues through the action layer. Use scope=global for runner-wide questions and scope=project with project_id for one Project. Returns at most 25 items (default 20); total and status_counts always cover every match, so filter by status to see the rest.",
       Type.Object({ limit: Type.Optional(positiveNumber), project_id: optionalString, scope: issueQueryScope, status: optionalString }, objectOptions),
       actions.listIssues),
     actionTool("issue_status_summary", "Issue Status Summary",

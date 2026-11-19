@@ -118,7 +118,11 @@ export function safeProjectStatus(db: RunnerDatabase, context: PiRunnerActionCon
     actionType: "project.status",
     payload: { project_id: projectID },
     projectID,
-    execute: () => createProjectStatusSnapshot(db, projectID)
+    // compact_summary 和计数放在前面：完整快照常超过工具输出上限，截断时丢的是后面的明细。
+    execute: () => {
+      const { compact_summary, issue_status_counts, total_issues, active_holds, ...details } = createProjectStatusSnapshot(db, projectID);
+      return { compact_summary, total_issues, issue_status_counts, active_holds, ...details };
+    }
   });
 }
 
