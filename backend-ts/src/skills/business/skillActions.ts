@@ -33,8 +33,13 @@ export type SkillActions = {
 export type RenderedCommand = { id: string; argv: string[]; command: string; cwd: string; timeout_seconds: number };
 
 const NAME = /^[a-z][a-z0-9_]{0,31}$/;
-/** 参数值：字母（含中文）、数字和少量符号；没有空白、引号、Shell 元字符。 */
+/** 参数值：字母（含中文）、数字和少量符号；没有空白、引号、Shell 元字符。进命令的参数用这个。 */
 const SAFE_VALUE = /^[\p{L}\p{N}._:@/+=,%-]{1,128}$/u;
+/**
+ * 只进任务 / 回复文字、不进命令的参数：另外允许空格和括号（真实页面名多带空格，如 "TikTok to GIF"）。
+ * 仍不许换行、引号、反引号和 $ ; | & < > 等 Shell 元字符。
+ */
+const SAFE_TEXT_VALUE = /^[\p{L}\p{N}._:@/+=,%() （）-]{1,128}$/u;
 const PLACEHOLDER = /\{([a-z][a-z0-9_.]{0,63})\}/g;
 const INTERPRETERS = new Set(["sh", "bash", "zsh", "fish", "dash", "python", "python3", "node", "bun", "deno", "perl", "ruby", "php", "osascript", "eval", "env", "xargs", "sudo"]);
 const INLINE_CODE_FLAGS = new Set(["-c", "-e", "--eval", "-command", "--command", "-p", "--print"]);
@@ -59,6 +64,9 @@ export function parseSkillActions(text: string): SkillActions {
     replies: [],
     limits: parseLimits(input.limits)
   };
+  for (const name of commandParams(actions)) {
+    if (params[name]?.enum?.some((value) => !safeValue(value))) fail(`params.${name} 用在命令里，enum 的取值不能有空格或括号`);
+  }
   actions.issues = list(input.issues ?? [], "issues", 0, 3).map((item, index) => parseIssue(item, index, params));
   const issueIds = new Set(actions.issues.map((issue) => issue.id));
   if (issueIds.size !== actions.issues.length) fail("issues 的 id 不能重复");
@@ -79,10 +87,12 @@ export function validateSkillParams(actions: SkillActions, input: unknown): Reco
   const values = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const extra = Object.keys(values).filter((key) => !(key in actions.params));
   if (extra.length) fail(`未声明的参数 ${extra.join(", ")}`);
+  const inCommands = commandParams(actions);
   const result: Record<string, string> = {};
   for (const [name, param] of Object.entries(actions.params)) {
     const value = values[name];
-    if (typeof value !== "string" || !safeValue(value)) fail(`参数 ${name} 缺失或含不允许的字符`);
+    const safe = inCommands.has(name) ? safeValue : safeTextValue;
+    if (typeof value !== "string" || !safe(value)) fail(`参数 ${name} 缺失或含不允许的字符`);
     const text = value as string;
     if (param.enum && !param.enum.includes(text)) fail(`参数 ${name} 只能取 ${param.enum.join(" / ")}`);
     if (param.pattern && !new RegExp(param.pattern, "u").test(text)) fail(`参数 ${name} 不符合 ${param.pattern}`);
@@ -154,7 +164,7 @@ function parseParams(value: unknown): Record<string, SkillParam> {
     const param = object(raw, `params.${name}`);
     const result: SkillParam = { description: optionalText(param.description, 200) };
     if (param.enum !== undefined) {
-      const values = list(param.enum, `params.${name}.enum`, 1, 50).map((item) => typeof item === "string" && safeValue(item) ? item : fail(`params.${name}.enum 的取值不安全`));
+      const values = list(param.enum, `params.${name}.enum`, 1, 50).map((item) => typeof item === "string" && safeTextValue(item) ? item : fail(`params.${name}.enum 的取值不安全`));
       result.enum = values;
     }
     if (param.pattern !== undefined) {
@@ -239,6 +249,15 @@ function placeholders(value: string): string[] {
 
 function safeValue(value: string): boolean {
   return SAFE_VALUE.test(value) && !value.startsWith("-") && !value.includes("..");
+}
+
+function safeTextValue(value: string): boolean {
+  return SAFE_TEXT_VALUE.test(value) && value.trim() === value && !value.startsWith("-");
+}
+
+/** 出现在任一命令 argv 里的参数名（cwd 不能用参数，见 parseCommand）。 */
+function commandParams(actions: Pick<SkillActions, "commands">): Set<string> {
+  return new Set(actions.commands.flatMap((command) => command.argv.flatMap(placeholders)));
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {

@@ -8,7 +8,7 @@ import { getActionProposal, listActionProposals } from "../../db/repositories/pi
 import { findAutonomyRule } from "../../db/repositories/pi/autonomyRules.ts";
 import { listIssues } from "../../db/repositories/issues.ts";
 import { createSkillCandidate } from "../../skills/business/skillCandidates.ts";
-import { parseSkillActions, skillActionsDigest } from "../../skills/business/skillActions.ts";
+import { parseSkillActions, skillActionsDigest, validateSkillParams } from "../../skills/business/skillActions.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
 import { skillRunBody } from "../../app/skillCards.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
@@ -125,5 +125,25 @@ describe("business skills dispatch issues to coding agents", () => {
     const [issue] = listIssues(f.db, { projectId: "demo-project" });
     expect(issue?.status).not.toBe("triage");
     expect(plans(f)).toEqual([]);
+  });
+
+  test("text-only params may contain spaces (real page names do); params that reach commands stay strict", () => {
+    // 线上 2026-11-19 修订卡：页面名 "Hashtag Generator" 被拒，参数一律不许空格，技能每次都会失败。
+    const actions = parseSkillActions(JSON.stringify({
+      ...JSON.parse(actionsJson()),
+      params: { page: { pattern: "^[A-Za-z0-9 ._()-]{1,80}$" }, branch: { pattern: "^[A-Za-z0-9._/-]{1,100}$" }, commit: { pattern: "^[0-9a-f]{7,40}$" } },
+      commands: [{ id: "show", argv: ["git", "show", "{commit}"], cwd: "~" }],
+      issues: [{ id: "dev", project: "demo-project", title: "将 {page} 更新 {commit} 部署到 Dev", body: "{branch}", acceptance: "Dev 上能看到 {commit}" }]
+    }));
+    expect(validateSkillParams(actions, { page: "AI Anime Video Generator", branch: "codex/x", commit: "5915ec5" }))
+      .toMatchObject({ page: "AI Anime Video Generator" });
+    for (const bad of ["a\nb", "x`id`", "a; rm", "$(x)", "a|b", "\"q\""]) {
+      expect(() => validateSkillParams(actions, { page: bad, branch: "codex/x", commit: "5915ec5" })).toThrow("page");
+    }
+    expect(() => validateSkillParams(actions, { page: "ok", branch: "codex/x", commit: "59 15ec5" })).toThrow("commit");
+    expect(() => parseSkillActions(JSON.stringify({
+      ...JSON.parse(actionsJson()), params: { env: { enum: ["dev env"] } }, issues: [],
+      commands: [{ id: "deploy", argv: ["./deploy.sh", "{env}"], cwd: "~" }], replies: []
+    }))).toThrow("用在命令里");
   });
 });
