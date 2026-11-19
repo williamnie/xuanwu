@@ -9,13 +9,13 @@ import { FIXTURE_TIME, insertIssue, insertRow, waitFor } from "../../testing/har
 import type { TestFixture } from "./piConversationMessagesApi.testFixture.ts";
 
 export function registerDerivesTelegramRunnerChatAuthorityCases(testScope: TestFixture) {
-  const { piFixture, post, getJson, toolUse, firstActionEventPayload } = testScope;
+  const { piFixture, post, getJson, toolUse, firstActionEventPayload, capabilityInvoke } = testScope;
   test("derives Telegram runner-chat authority from connector projection instead of conversation id", async () => {
       const { database, faux } = await piFixture();
       insertIssue(database, { id: 720, project_id: "demo", title: "Telegram watch" });
       faux.setResponses([
         toolUse("issue_execution_status", { id: 720 }),
-        toolUse("issue_completion_watch_create", {
+        capabilityInvoke("issue_completion_watch_create", {
           issue_ids: [720],
           project_id: "demo",
           target_channel: "feishu_runner_chat",

@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { INBOX_REVIEW_TOOL_NAMES, PROACTIVE_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { INBOX_REVIEW_TOOL_NAMES, PROACTIVE_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import type {
   AssistantTool,
@@ -63,21 +63,25 @@ const DANGEROUS_TOOL_NAMES = new Set<string>([
 ]);
 const SUPERVISOR_CONTROL_TOOLS = new Set<string>(SUPERVISOR_CONTROL_TOOL_NAMES);
 const LOCAL_WORKSPACE_TOOLS = new Set<string>(PI_LOCAL_WORKSPACE_TOOL_NAMES);
+/**
+ * 对话里常驻的工具：个人助理每天会用到的。其余工具（定时、完成提醒、工作区写文件、批量建 issue、
+ * 通知偏好、记忆修改、Soul / 技能候选提案等）照常注册、照常授权，用 capability_search 找到后经
+ * capability_invoke 调用。常驻工具的定义每次请求都会发给模型，名单变长会挤占上下文。
+ */
 const CHAT_BOOTSTRAP_TOOLS = new Set([
   "web_search",
-  "soul_propose",
   "skill_use",
-  "agent_catalog_list",
-  "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
-  "project_create", "workspace_make_directory", "workspace_write_file", "manual_context_intake",
-  "issue_create_proposal", "issue_create_batch_proposal", "issue_enqueue_proposal", "issue_schedule_enqueue", "issue_status_update",
-  "schedule_recurring_create", "schedule_list", "schedule_cancel",
-  "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
-  "notification_preference_read", "notification_preference_update",
-  "session_list", "session_read_summary", "work_list", "work_read", "memory_search",
-  "repo_search", "repo_read_excerpt", "repo_tree", "memory_remember", "memory_update", "memory_forget", "notify_user", "host_shell",
-  ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES, ...PI_SKILL_CANDIDATE_TOOL_NAMES
+  "project_status", "project_list",
+  "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
+  "issue_create_proposal", "issue_enqueue_proposal", "issue_schedule_enqueue", "issue_status_update",
+  "session_read_summary", "work_read",
+  "repo_search", "repo_read_excerpt", "repo_tree",
+  "memory_search", "memory_remember",
+  "host_shell",
+  ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES
 ]);
+/** 对话常驻的 SDK 基础工具：只留 read（读技能文件）；grep / find / ls 用 host_shell 或按需搜索。 */
+const CHAT_PRIMITIVE_TOOL_NAMES = new Set<string>(["read"]);
 const REVIEW_TOOLS = new Set([
   "project_status", "project_list", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
   "project_create", "workspace_make_directory", "workspace_write_file", "manual_context_intake",
@@ -200,7 +204,7 @@ function toolRiskLevel(permission: ToolPermission): "high" | "low" | "medium" {
 
 function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolPolicy {
   const profiles: PiRuntimeToolProfile[] = [];
-  if (CHAT_BOOTSTRAP_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("chat");
+  if (CHAT_BOOTSTRAP_TOOLS.has(name) || CHAT_PRIMITIVE_TOOL_NAMES.has(name)) profiles.push("chat");
   if (REVIEW_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("review");
   if (ACCEPTANCE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("acceptance");
   if (RECOVERY_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("recovery");

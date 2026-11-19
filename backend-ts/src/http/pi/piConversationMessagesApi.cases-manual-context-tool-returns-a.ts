@@ -9,12 +9,12 @@ import { insertIssue, waitFor } from "../../testing/harness.ts";
 import type { TestFixture } from "./piConversationMessagesApi.testFixture.ts";
 
 export function registerManualContextToolReturnsACases(testScope: TestFixture) {
-  const { piFixture, toolUse, actionEvents, firstActionEventPayload, sessionCwd, seedManualContextEvents, FakeExecutorProvider } = testScope;
+  const { piFixture, toolUse, actionEvents, firstActionEventPayload, sessionCwd, seedManualContextEvents, FakeExecutorProvider, capabilityInvoke } = testScope;
   test("manual context tool returns a bundle for PI to interpret without hardcoded proposals", async () => {
       const { database, faux, open, ask } = await piFixture();
       const prompt = "看看刚刚群里的截图和消息，是个 bug，创建 issue";
       faux.setResponses([
-        toolUse("manual_context_intake", { now: "2026-07-06T01:10:00Z", require_attachments: true, source: "fixture-im" }),
+        capabilityInvoke("manual_context_intake", { now: "2026-07-06T01:10:00Z", require_attachments: true, source: "fixture-im" }),
         fauxAssistantMessage("我已读取上下文；下一步由我根据 bundle 决定。")
       ]);
       seedManualContextEvents(database);

@@ -196,8 +196,8 @@ export function registerGlobalChatInvokesHumanAcceptanceCases(testScope: TestFix
       const { database, faux, open, ask } = await piFixture({ projects: [] });
       const projectRoot = join(database.path, "..", "fashion-studio");
       faux.setResponses([
-        toolUse("project_create", { cwd: projectRoot, id: "fashion-studio", name: "Fashion Studio" }),
-        toolUse("workspace_write_file", {
+        capabilityInvoke("project_create", { cwd: projectRoot, id: "fashion-studio", name: "Fashion Studio" }),
+        capabilityInvoke("workspace_write_file", {
           content: "# Fashion Studio PRD\n\n## MVP\n服装模特图与首屏图。\n",
           path: "PRD.md",
           project_id: "fashion-studio"

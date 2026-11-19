@@ -10,6 +10,18 @@ import { finalPiConversationSseData } from "../../http/pi/piConversationSse.test
 import { createDefaultRouter } from "../../http/server.ts";
 import { apiClient, insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { useFauxPi, type FauxPi } from "../../testing/fauxPi.ts";
+import { createHash } from "node:crypto";
+import { listBuiltinAssistantTools } from "../tools/builtinToolRegistry.ts";
+
+/** 非常驻工具要经 capability_invoke 调用，参数照 capability_search 返回的 tool_id 与 schema_hash。 */
+function capabilityArguments(name: string, args: Parameters<typeof fauxToolCall>[1]): Parameters<typeof fauxToolCall>[1] {
+  const tool = listBuiltinAssistantTools().find((candidate) => candidate.name === name)!;
+  return {
+    arguments: args,
+    schema_hash: createHash("sha256").update(JSON.stringify(tool.input_schema)).digest("hex"),
+    tool_id: `${tool.provider_id}:${name}`
+  };
+}
 
 const openFixtureDatabase = useTestDatabase("xuanwu-pi-planner-smoke-");
 const fauxPi = useFauxPi("pi-planner");
@@ -85,7 +97,7 @@ describe("PI read-only planner turn smoke", () => {
         fauxToolCall("repo_read_excerpt", { path: PRD_FILE, start_line: 6, max_lines: 20 }, { id: "prd-read-2" })
       ], { stopReason: "toolUse" }),
       fauxAssistantMessage([
-        fauxToolCall("issue_create_batch_proposal", {
+        fauxToolCall("capability_invoke", capabilityArguments("issue_create_batch_proposal", {
           project_id: "demo",
           rationale: "按 PRD 建立可 review 的 MVP DAG，不启动执行",
           items: [
@@ -94,7 +106,7 @@ describe("PI read-only planner turn smoke", () => {
             { ...prdBatchItem("provider", "接入真实图片 Provider"), depends_on_refs: ["contract"] },
             { ...prdBatchItem("journey", "完成真实端到端验收"), depends_on_refs: ["api", "provider"] }
           ]
-        }, { id: "prd-batch" })
+        }), { id: "prd-batch" })
       ], { stopReason: "toolUse" }),
       fauxAssistantMessage("已按 PRD 创建 4 个 triage Issue 和依赖 DAG，未 enqueue。")
     ]);

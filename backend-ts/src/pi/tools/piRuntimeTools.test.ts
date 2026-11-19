@@ -40,13 +40,16 @@ describe("PI runtime tool registry adapter", () => {
     });
     expect(kit.source).toBe("registry");
     expect(kit.tools).toEqual(expect.arrayContaining([
-      "agent_catalog_list", "capability_invoke", "capability_search", "context_status", "issue_read",
-      "issue_completion_watch_create", "issue_completion_watch_list", "issue_completion_watch_cancel",
-      "notification_preference_read", "notification_preference_update",
-      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME, "notify_user", "memory_update", "memory_forget"
+      "capability_invoke", "capability_search", "context_status", "issue_read",
+      "project_status", "session_read_summary", URL_FETCH_TOOL_NAME, "memory_search", "memory_remember"
     ]));
-    // TD-6 增加 notify_user 后对话工具面为 40 个；R3 加 5 个看全局的只读工具、R4 加 2 个出 / 改卡片的工具（brainToolNames.ts）后为 47 个；加 host_shell（在中心机器上跑命令，非只读要批准）后为 48 个；启用 web_search 后最多 49 个；记忆修改/遗忘增加 2 个后最多 51 个；定时任务补上周期创建、列表、取消 3 个后最多 55 个；ADR-XW-0101 加出候选技能卡 1 个后最多 56 个。
-    expect(kit.tools.length).toBeLessThanOrEqual(56);
+    // 常驻工具的定义每次请求都发给模型。只常驻个人助理每天会用的工具，其余经 capability_search 找到后用
+    // capability_invoke 调用（builtinToolRegistry.ts 的 CHAT_BOOTSTRAP_TOOLS）。加常驻工具前先看线上用量。
+    for (const name of ["agent_catalog_list", "issue_completion_watch_create", "notification_preference_update",
+      "notify_user", "memory_update", "memory_forget", "schedule_recurring_create", "workspace_write_file", "grep"]) {
+      expect(kit.tools).not.toContain(name);
+    }
+    expect(kit.tools.length).toBeLessThanOrEqual(34);
     expect(kit.tools).not.toContain("issue_delete");
     const customToolNames = kit.customTools.map((tool) => tool.name).sort();
     expect(customToolNames).toEqual(expect.arrayContaining([
@@ -63,14 +66,14 @@ describe("PI runtime tool registry adapter", () => {
       "issue_enqueue_proposal",
       "memory_search",
       "session_read_summary",
-      "work_list"
+      "work_read"
     ]));
     expect(kit.audit.custom_tool_names).toContain(URL_FETCH_TOOL_NAME);
     expect(kit.audit.provider_ids).toEqual(expect.arrayContaining(["runner-builtin", HTTP_READONLY_PROVIDER_ID]));
     expect(kit.auditTargets.issue_status_summary).toEqual({ permission: "read", providerID: "runner-builtin" });
-    expect(kit.auditTargets.issue_completion_watch_create).toEqual({ permission: "write", providerID: "runner-builtin" });
+    expect(kit.auditTargets.issue_create_proposal).toEqual({ permission: "write", providerID: "runner-builtin" });
     expect(kit.readOnlyToolNames).toEqual(expect.arrayContaining([
-      "agent_catalog_list", "read", "issue_list", "memory_search", "session_read_summary", "work_list", URL_FETCH_TOOL_NAME
+      "read", "issue_list", "memory_search", "session_read_summary", "work_read", URL_FETCH_TOOL_NAME
     ]));
     for (const name of [
       "issue_create_proposal", "manual_context_intake", "memory_remember",

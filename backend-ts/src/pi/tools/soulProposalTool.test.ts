@@ -84,9 +84,16 @@ test("Soul always requires confirmation even under autonomous exact authorizatio
 
 test("Soul tool is available only in conversation profiles", async () => {
   const { db, context } = await fixture();
-  expect(listBuiltinAssistantTools().find(tool => tool.name === "soul_propose")?.metadata?.xuanwu_runtime).toMatchObject({ profiles: ["chat"] });
-  expect(createPiRuntimeToolKit(db, undefined, context, { promptProfile: "chat" }).tools).toContain("soul_propose");
+  // 不常驻：对话里经 capability_search 找到、capability_invoke 调用；其他场景根本不注册。
+  expect(listBuiltinAssistantTools().find(tool => tool.name === "soul_propose")?.metadata?.xuanwu_runtime).toMatchObject({ profiles: [] });
+  const chat = createPiRuntimeToolKit(db, undefined, context, { promptProfile: "chat" });
+  expect(chat.tools).not.toContain("soul_propose");
+  const search = chat.customTools.find(tool => tool.name === "capability_search")!;
+  const found = await search.execute("search-soul", { query: "soul_propose" }, undefined, undefined, undefined as never);
+  expect(JSON.stringify(found.details)).toContain("runner-builtin:soul_propose");
   for (const promptProfile of ["inbox_review", "proactive", "manager_cycle", "acceptance", "recovery"] as const) {
-    expect(createPiRuntimeToolKit(db, undefined, context, { promptProfile }).tools).not.toContain("soul_propose");
+    const kit = createPiRuntimeToolKit(db, undefined, context, { promptProfile });
+    expect(kit.tools).not.toContain("soul_propose");
+    expect(kit.customTools.map(tool => tool.name)).not.toContain("soul_propose");
   }
 });
