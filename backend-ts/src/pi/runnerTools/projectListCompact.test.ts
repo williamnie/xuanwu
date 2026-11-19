@@ -40,3 +40,15 @@ test("issue_list and project_status put totals and summaries before long lists",
   expect(status.indexOf('"compact_summary"')).toBeGreaterThan(-1);
   expect(status.indexOf('"compact_summary"')).toBeLessThan(status.indexOf('"latest_issues"'));
 });
+
+// issue_read：整行 issue（含长正文）在前，执行状态和待决事项在后，正文一长就把"现在怎么样了"截掉。
+test("issue_read keeps status, execution and decision ahead of a long description", async () => {
+  const db = await openFixtureDatabase();
+  insertProject(db, "demo");
+  const id = insertIssue(db, { description: `## 目标\n${"很长的正文。".repeat(3000)}`, status: "in_progress", title: "长正文的任务" });
+  const tool = createPiRunnerActionTools(createPiRunnerActions(db, { source: "runner_chat" })).find((candidate) => candidate.name === "issue_read")!;
+  const result = await tool.execute("read", { id }, undefined, undefined, undefined as never);
+  const text = result.content.map((block) => block.type === "text" ? block.text : "").join("");
+  for (const key of ['"status"', '"execution"', '"decision"', '"allowed_status_targets"']) expect(text).toContain(key);
+  expect(text.indexOf('"execution"')).toBeLessThan(text.indexOf('"description"'));
+});

@@ -14,6 +14,7 @@ import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { listInboxChatMessages } from "../../db/repositories/inbox/inboxEvents.ts";
 import { formatModelVisibleToolOutput, formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
+import { activeInboxChats } from "./inboxActiveChats.ts";
 import { circlePeople } from "../circle/circleView.ts";
 import { actionLabel, listPendingDecisions } from "../contact/pendingDecisions.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
@@ -34,7 +35,7 @@ export function createPiBrainReadTools(db: RunnerDatabase, context: Context = {}
   if (isTriageSource(context.source)) return [];
   return [
     tool("inbox_overview", "Inbox Overview",
-      "收件箱现状：今天进来多少消息、玄武替用户处理了什么，以及所有等用户决定的事项（回复草稿、待办、工程任务等）。",
+      "收件箱现状：今天进来多少消息、玄武替用户处理了什么、所有等用户决定的事项（回复草稿、待办、工程任务等），以及今天活跃的会话（谁、最近几句、分拣结论）。多数「今天有什么」「谁找过我」一次就能答；要看某个会话全文再用 inbox_chat_read。",
       Type.Object({}, { additionalProperties: false }), () => inboxOverview(db)),
     tool("inbox_chat_read", "Inbox Chat Read",
       "读收件箱里一个会话：会话名、最近的消息和最近的分拣结论（包括为什么忽略）。chat_id 来自 inbox_overview 或现状摘要。",
@@ -98,10 +99,16 @@ function inboxOverview(db: RunnerDatabase) {
     ref: item.ref, kind: item.action_types.map(actionLabel).join("、"), created_at: item.created_at,
     issue_id: item.issue_id || undefined, project_id: item.project_id || undefined, summary: item.summary
   }));
+  const active = activeInboxChats(db, { from: digest.window_start, to: new Date().toISOString() });
   return {
     today: { since: digest.window_start, new_messages: digest.new_messages, chats: digest.chats, still_triaging: digest.triaging },
     handled_for_user: digest.handled,
-    waiting_for_user: { count: pending.length, items: formatUntrustedContent(pending.slice(0, 40), "external_message") }
+    waiting_for_user: { count: pending.length, items: formatUntrustedContent(pending.slice(0, 20), "external_message") },
+    active_chats: {
+      shown: active.length, of: digest.chats,
+      hint: "按最近活跃排序；recent 是每个会话最近几句（截短），看全文用 inbox_chat_read(chat_id)",
+      items: formatUntrustedContent(active, "external_message")
+    }
   };
 }
 

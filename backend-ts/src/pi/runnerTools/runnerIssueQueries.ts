@@ -150,14 +150,19 @@ export function safeReadIssue(db: RunnerDatabase, context: PiRunnerActionContext
     issueID: issue.id,
     payload: { id: issue.id },
     projectID: issue.project_id,
-    execute: () => ({
-      ...issue,
-      allowed_status_targets: allowedIssueStatusTargets(issue.status),
-      decision: readIssueDecisionProjection(db, issue.id),
-      dependency: readIssueDependency(db, issue.id),
-      execution: createIssueExecutionStatus(db, issue.id),
-      source: "issue_read"
-    })
+    // 正文放最后：工具输出超过上限时截掉的是尾部，状态、执行情况、待决事项要先保住。
+    execute: () => {
+      const { description, ...meta } = issue;
+      return {
+        ...meta,
+        allowed_status_targets: allowedIssueStatusTargets(issue.status),
+        execution: createIssueExecutionStatus(db, issue.id),
+        decision: readIssueDecisionProjection(db, issue.id),
+        dependency: readIssueDependency(db, issue.id),
+        source: "issue_read",
+        description
+      };
+    }
   });
 }
 
