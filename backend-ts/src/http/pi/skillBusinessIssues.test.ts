@@ -62,13 +62,13 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(skillActionsDigest(parseSkillActions(JSON.stringify(withEmpty)))).toBe(skillActionsDigest(parseSkillActions(JSON.stringify(old))));
   });
 
-  test("L1: the user's tap creates and starts the issue; the body carries the skill steps, not the message", async () => {
+  test("a kept skill runs on the first matching message: issue created and started, reply draft carries the number", async () => {
+    // 用户 2026-11-19 定：留下的技能直接办，不用先点「按技能办」，也不用先批准 3 次。
     const f = await setup();
     await adopt(f);
     const card = runCard(f);
-    expect(skillRunBody(getActionProposal(f.db, card.id)!.actions[0]!.payload)).toContain("派活（demo-project）：部署 codex/new-landing@ecf29ce 到 Dev（点执行后开工）");
-    expect(await runInboxProposalAutonomy(f.context, card.id)).toMatchObject({ status: "asked" });
-    expect((await f.call(`/api/pi/action-proposals/${card.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+    expect(skillRunBody(getActionProposal(f.db, card.id)!.actions[0]!.payload)).toContain("派活（demo-project）：部署 codex/new-landing@ecf29ce 到 Dev（建好就开工）");
+    expect(await runInboxProposalAutonomy(f.context, card.id)).toMatchObject({ status: "auto_executed" });
     const [issue] = listIssues(f.db, { projectId: "demo-project" });
     expect(issue).toMatchObject({ title: "部署 codex/new-landing@ecf29ce 到 Dev" });
     expect(issue!.status).not.toBe("triage");
@@ -80,51 +80,38 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(plans(f)).toEqual([]);
   });
 
-  test("L2: an automatic run never starts a coding agent; it leaves a plan card for the user", async () => {
+  test("after the user turns the rule back to ask, the run is a card and the user's tap in the App starts it", async () => {
     const f = await setup();
     await adopt(f);
-    await runInboxProposalAutonomy(f.context, runCard(f).id);
-    const rule = findAutonomyRule(f.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "chat", scope_key: String(f.chats["chat-a"]) })!;
-    expect((await f.call(`/api/pi/autonomy/rules/${rule.id}`, { method: "PATCH", json: { mode: "auto" } })).status).toBe(200);
-    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "auto_executed" });
-    expect(listIssues(f.db, { projectId: "demo-project" })).toEqual([]);
-    const [plan] = plans(f);
-    expect(getActionProposal(f.db, plan!.proposal_id)).toMatchObject({ status: "proposed", summary: "部署 codex/new-landing@ecf29ce 到 Dev" });
-    expect(drafts(f).at(-1)!.actions[0]!.payload).toMatchObject({ draft: "收到，已安排部署，任务 （计划卡待你确认）" });
-  });
-
-  test("start: false only creates the issue; an unregistered project fails the run and sends no reply", async () => {
-    const f = await setup();
-    await adopt(f, actionsJson("demo-project", { start: false }));
-    const card = runCard(f);
-    await runInboxProposalAutonomy(f.context, card.id);
-    expect((await f.call(`/api/pi/action-proposals/${card.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
-    expect(listIssues(f.db, { projectId: "demo-project" })[0]!.status).toBe("triage");
-
-    const g = await setup();
-    await adopt(g, actionsJson("not-registered"));
-    const failing = runCard(g);
-    await runInboxProposalAutonomy(g.context, failing.id);
-    await g.call(`/api/pi/action-proposals/${failing.id}/approve`, { method: "POST", json: {} });
-    expect(getActionProposal(g.db, failing.id)!.actions[0]).toMatchObject({ execution_status: "failed" });
-    expect(String(getActionProposal(g.db, failing.id)!.actions[0]!.error)).toContain("项目 not-registered 没有登记");
-    expect(drafts(g)).toEqual([]);
-  });
-
-  test("L1 from the phone: tapping the run card in the App also counts as the user's confirmation", async () => {
-    const f = await setup();
-    await adopt(f);
+    const rule = findAutonomyRule(f.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })!;
+    expect(rule).toMatchObject({ mode: "auto" });
+    expect((await f.call(`/api/pi/autonomy/rules/${rule.id}`, { method: "PATCH", json: { mode: "ask" } })).status).toBe(200);
     const proposal = runCard(f);
-    await runInboxProposalAutonomy(f.context, proposal.id);
+    expect(await runInboxProposalAutonomy(f.context, proposal.id)).toMatchObject({ status: "asked" });
+    expect(listIssues(f.db, { projectId: "demo-project" })).toEqual([]);
     const item = projectAppFeed(f.db).page.items.find((entry) => entry.type === "card" && entry.card.label === "要你定 · 按技能办");
     if (item?.type !== "card") throw new Error("missing skill run card");
     const response = await f.call(`/api/app/cards/${encodeURIComponent(item.card.id)}/decision`, {
       method: "POST", json: { decision: "approve", expected_updated_at: item.card.updated_at }
     });
     expect(response.status).toBe(200);
-    const [issue] = listIssues(f.db, { projectId: "demo-project" });
-    expect(issue?.status).not.toBe("triage");
-    expect(plans(f)).toEqual([]);
+    expect(listIssues(f.db, { projectId: "demo-project" })[0]?.status).not.toBe("triage");
+  });
+
+  test("start: false only creates the issue; an unregistered project fails the run, reverts the rule and sends no reply", async () => {
+    const f = await setup();
+    await adopt(f, actionsJson("demo-project", { start: false }));
+    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "auto_executed" });
+    expect(listIssues(f.db, { projectId: "demo-project" })[0]!.status).toBe("triage");
+
+    const g = await setup();
+    await adopt(g, actionsJson("not-registered"));
+    const failing = runCard(g);
+    await runInboxProposalAutonomy(g.context, failing.id);
+    expect(getActionProposal(g.db, failing.id)!.actions[0]).toMatchObject({ execution_status: "failed" });
+    expect(String(getActionProposal(g.db, failing.id)!.actions[0]!.error)).toContain("项目 not-registered 没有登记");
+    expect(drafts(g)).toEqual([]);
+    expect(findAutonomyRule(g.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })?.mode).toBe("ask");
   });
 
   test("text-only params may contain spaces (real page names do); params that reach commands stay strict", () => {

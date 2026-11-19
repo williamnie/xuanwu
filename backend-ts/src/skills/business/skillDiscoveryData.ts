@@ -6,6 +6,7 @@
  * - 命令：同期玄武经 host_shell 替用户跑过、已完成的命令（技能命令只能照这些写）。
  * - 任务：同期建出、交给 coding agent 的任务（用户的「上线」多半是这样办的；技能派活照这些写）。
  * - 修订：已授权业务技能在同期的失败、被拒、被标"做错了"。
+ * - 只有说明的技能：用户留下了、但没有行动清单的技能；任务里能对上时玄武给它补派活（用户 2026-11-19 要求玄武自己做）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
@@ -13,6 +14,7 @@ import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { findInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { authorizedBusinessSkills } from "./skillGrants.ts";
+import { installedByID, installedContent } from "./skillCandidates.ts";
 
 export const SKILL_DISCOVERY_WINDOW_MS = 2 * 86_400_000;
 export const SKILL_DISCOVERY_MIN_OCCURRENCES = 2;
@@ -24,7 +26,8 @@ export type DiscoveryGroup = {
 export type DiscoveryCommand = { at: string; command: string; cwd: string; reason: string };
 export type DiscoveryIssue = { at: string; issue_id: number; project_id: string; title: string; body: string; status: string };
 export type DiscoveryRevision = { skill_key: string; skill_id: string; problems: { at: string; kind: string; detail: string }[] };
-export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; issues: DiscoveryIssue[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
+export type DiscoveryKnowledgeSkill = { skill_key: string; skill_id: string; description: string; skill_md: string };
+export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; issues: DiscoveryIssue[]; knowledge_only: DiscoveryKnowledgeSkill[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
 
 type DecisionRow = { id: number; inbox_chat_id: number; conclusion: string; reason: string; purpose: string; event_ids_json: string; proposal_id: string; created_at: string };
 type EventRow = { id: number; sender_key: string; is_self: number; content: string; occurred_at: string };
@@ -74,9 +77,23 @@ export function collectDiscoveryInput(db: RunnerDatabase, now = new Date()): Dis
     ).all(since).map((row) => ({
       at: row.created_at, body: clip(row.description, 400), issue_id: row.id, project_id: row.project_id, status: row.status, title: clip(row.title, 120)
     })),
+    knowledge_only: knowledgeOnlySkills(db),
     revisions: collectRevisionProblems(db, since),
     installed: authorizedBusinessSkills(db).map(({ skill, actions }) => ({ id: skill.id, summary: actions.trigger.summary }))
   };
+}
+
+/** 用户留下了、但还没有行动清单的技能（每个技能取最近一次留下的候选）。 */
+function knowledgeOnlySkills(db: RunnerDatabase): DiscoveryKnowledgeSkill[] {
+  const ids = db.sqlite.query<{ skill_id: string }, []>("select distinct skill_id from pi_skill_candidates where status='kept' order by skill_id").all();
+  return ids.flatMap(({ skill_id }) => {
+    const skill = installedByID(db, skill_id);
+    if (!skill || !skill.enabled) return [];
+    const content = installedContent(db, skill);
+    if (content.actions_json.trim()) return [];
+    const description = /^description:\s*(.+)$/m.exec(content.skill_md)?.[1]?.trim() ?? "";
+    return [{ skill_key: skill.key, skill_id: skill.id, description: clip(description, 200), skill_md: clip(content.skill_md, 3000) }];
+  }).slice(0, 10);
 }
 
 /** 某个分组键在某时刻之后又出现了几次（删除后要有 2 次新依据才再提）。 */

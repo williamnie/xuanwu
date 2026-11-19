@@ -4,6 +4,7 @@
  * 模型只起草；每个候选都经 createSkillCandidate 校验后出卡，不安装、不授权。被删除的模式没有新依据不再提，
  * 同一技能已有待处理的修订不再提。单次最多 5 张卡。
  */
+import { autoApplySkillRevision } from "./skillAutoRevision.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
@@ -47,6 +48,8 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
 
 ## 修订（revisions）
 - 只给「修订依据」里出过问题的技能出修订，给完整的新 skill_md 和 actions_json（不改就原样给），change_summary 一句话说改了什么。看不出怎么改就不出。
+- 「只有说明的技能」还不能自动办：如果「任务」里有用户为这类请求交给 coding agent 的任务（内容、项目对得上），给它出修订补上 actions_json（trigger 照说明里写的人，issues 照那些任务写），skill_md 原样给，change_summary 写依据了哪几个任务。对不上就不出。
+- 修订会直接生效（用户已同意），所以拿不准就不出。
 
 最多一共 ${SKILL_DISCOVERY_MAX_CARDS} 个。没有就输出 {"candidates":[],"revisions":[]}。`;
 
@@ -86,7 +89,8 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
       detail: { groups: result.groups, revisions: result.revisions, candidate_ids: result.candidate_ids, rejected: result.rejected.slice(0, 5) }, now });
     return result;
   };
-  if (input.groups.length === 0 && input.revisions.length === 0) return finish({ status: "nothing", candidate_ids: [], rejected: [], groups: 0, revisions: 0 });
+  const canUpgrade = input.knowledge_only.length > 0 && input.issues.length > 0;
+  if (input.groups.length === 0 && input.revisions.length === 0 && !canUpgrade) return finish({ status: "nothing", candidate_ids: [], rejected: [], groups: 0, revisions: 0 });
   const response = await model({ systemPrompt: SYSTEM_PROMPT, userPrompt: discoveryPrompt(input), schema: SCHEMA, schemaId: SKILL_DISCOVERY_SCHEMA_ID, attempt: 1, signal });
   const output = parseOutput(response.output);
   const candidateIds: string[] = [], rejected: string[] = [];
@@ -105,14 +109,22 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
     }, now), item.skill_id);
   }
   for (const item of output.revisions) {
-    const revision = input.revisions.find((entry) => entry.skill_key === item.skill_key);
+    const knowledge = input.knowledge_only.find((entry) => entry.skill_key === item.skill_key);
+    const revision = input.revisions.find((entry) => entry.skill_key === item.skill_key)
+      ?? (knowledge ? { skill_key: knowledge.skill_key, skill_id: knowledge.skill_id, problems: [{ at: now.toISOString(), kind: "可以派活", detail: item.change_summary.slice(0, 300) }] } : undefined);
     if (!revision) { rejected.push(`${item.skill_key}: 不在修订依据里`); continue; }
+    if (knowledge && !item.actions_json.trim()) { rejected.push(`${knowledge.skill_id}: 补派活的修订没有行动清单`); continue; }
     if (candidatePatternBlocked(db, `revision:${revision.skill_key}`, (iso) => revision.problems.filter((problem) => problem.at > iso).length)) { rejected.push(`${revision.skill_id}: 已有待处理的修订，或删除后没有新问题`); continue; }
     propose(() => createSkillCandidate(db, {
       skill_id: revision.skill_id, skill_md: item.skill_md, actions_json: item.actions_json, change_summary: item.change_summary, origin: "revision",
       kind: "revision", target_skill_key: revision.skill_key, pattern_key: `revision:${revision.skill_key}`,
       evidence: revision.problems.map((problem) => ({ label: `${problem.at.slice(0, 16)} ${problem.kind}`, text: problem.detail }))
     }, now), revision.skill_id);
+  }
+  // 用户 2026-11-19 定：已留下技能的修订直接生效；不合规的留卡等用户看。
+  for (const id of candidateIds) {
+    const applied = await autoApplySkillRevision(db, id);
+    if (!applied.applied && applied.reason !== "not_a_pending_revision") rejected.push(`${id}: 修订没能自动生效（${applied.reason}），留卡等用户看`.slice(0, 300));
   }
   return finish({ status: candidateIds.length ? "proposed" : "nothing", candidate_ids: candidateIds, rejected, groups: input.groups.length, revisions: input.revisions.length });
 }
@@ -124,7 +136,8 @@ function discoveryPrompt(input: DiscoveryInput): string {
     `## 分组\n${formatUntrustedContent(input.groups, "external_message")}`,
     `## 命令（玄武替用户跑过的）\n${formatUntrustedContent(input.commands, "tool_output")}`,
     `## 任务（同期交给 coding agent 的）\n${formatUntrustedContent(input.issues, "tool_output")}`,
-    `## 修订依据\n${formatUntrustedContent(input.revisions, "tool_output")}`
+    `## 修订依据\n${formatUntrustedContent(input.revisions, "tool_output")}`,
+    `## 只有说明的技能\n${formatUntrustedContent(input.knowledge_only, "tool_output")}`
   ].join("\n\n");
 }
 

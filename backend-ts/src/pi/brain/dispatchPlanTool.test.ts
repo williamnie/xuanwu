@@ -1,8 +1,7 @@
-// R4.1 / R4.2：玄武出计划卡、改待确认卡片的两个工具。全部为构造数据。
+// R4.1 / R4.2：玄武派活、改待确认卡片的两个工具。全部为构造数据。
 import { expect, test } from "bun:test";
 import { autonomyFixture, type AutonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { projectAppFeed } from "../../app/feedProjection.ts";
 import { listBrainEvents } from "./brainLedger.ts";
 import { createPiDispatchPlanTools } from "./dispatchPlanTool.ts";
 import { PI_BRAIN_WRITE_TOOL_NAMES } from "./brainToolNames.ts";
@@ -24,27 +23,29 @@ test("工具只在对话里有；分拣与收件箱审议拿不到；创建时�
   expect(createPiDispatchPlanTools({} as never).length).toBe(2);
 });
 
-test("dispatch_plan_propose 出一张等用户点开始的计划卡，不建 issue，账本记一行", async () => {
+test("dispatch_start 直接建任务并入队开工，启动项目循环，账本记一行（用户 2026-11-19 定：不再出计划卡）", async () => {
   const f = await setup();
   f.db.sqlite.run("update projects set provider='codex'");
-  const before = issues(f).length;
-  const { details } = await call(f, "dispatch_plan_propose", PLAN);
-  expect(details.ok).toBe(true);
-  const proposal = getActionProposal(f.db, details.proposal_id)!;
-  expect(proposal).toMatchObject({ status: "proposed", actions: [{ type: "issue.create", risk: "high", requires_approval: true }] });
-  expect(f.db.sqlite.query("select proposal_id from app_plans").all()).toEqual([{ proposal_id: proposal.id }]);
-  expect(issues(f)).toHaveLength(before);
-  const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.subject_ref.id === proposal.id);
-  expect(card).toMatchObject({ card: { kind: "decide", primary: { label: "开始" } } });
-  expect(listBrainEvents(f.db, { origin: "owner_turn" }).map((event) => [event.kind, event.subject_ref, event.importance]))
-    .toEqual([["dispatch_plan_proposed", `proposal:${proposal.id}`, "needs_owner"]]);
+  const started: string[] = [];
+  const tool = createPiDispatchPlanTools(f.db, { source: "runner_chat", onIssueEnqueued: (id) => started.push(id) }).find((item) => item.name === "dispatch_start")!;
+  const result = await tool.execute("t", PLAN as never, undefined, undefined, {} as never);
+  const details = result.details as Record<string, any>;
+  expect(details).toMatchObject({ ok: true, project_id: "demo-project" });
+  const issue = f.db.sqlite.query<{ status: string; title: string; description: string }, [number]>("select status, title, description from issues where id=?").get(details.issue_id)!;
+  expect(issue).toMatchObject({ status: "todo", title: "修导出按钮" });
+  expect(issue.description).toContain("验收：导出成功，回归通过");
+  expect(started).toEqual(["demo-project"]);
+  expect(f.db.sqlite.query("select * from app_plans").all()).toEqual([]);
+  expect(listBrainEvents(f.db, { origin: "owner_turn" }).map((event) => [event.kind, event.subject_ref]))
+    .toEqual([["dispatch_started", `issue:${details.issue_id}`]]);
 });
 
-test("dispatch_plan_propose 项目不存在时返回原因，不建任何东西", async () => {
+test("dispatch_start 项目不存在时返回原因，不建任何东西", async () => {
   const f = await setup();
-  const { details } = await call(f, "dispatch_plan_propose", { ...PLAN, project_id: "nope" });
+  const before = issues(f).length;
+  const { details } = await call(f, "dispatch_start", { ...PLAN, project_id: "nope" });
   expect(details).toEqual({ ok: false, message: "计划需要一个已存在的项目" });
-  expect(f.db.sqlite.query("select * from app_plans").all()).toEqual([]);
+  expect(issues(f)).toHaveLength(before);
 });
 
 test("proposal_revise 只能改这类卡片允许的字段", async () => {

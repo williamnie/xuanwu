@@ -11,6 +11,8 @@
  * | 对自动执行的动作标"做错了" | `flagInboxAutoAction` |
  * | "全部改回问我" | `resetAllInboxAutonomy` |
  */
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import type { SkillActions } from "../../skills/business/skillActions.ts";
 import { proposalActionRef } from "../../db/repositories/pi/proposalActionRef.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
@@ -31,7 +33,7 @@ import { cleanString } from "../../util/values.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import { HttpError } from "../errors.ts";
 
-export type AutonomyChangeVia = "approve_always" | "suggestion" | "manual" | "reject" | "flag" | "reset" | "skill_run_failure";
+export type AutonomyChangeVia = "approve_always" | "suggestion" | "manual" | "reject" | "flag" | "reset" | "skill_run_failure" | "skill_adopted";
 
 export const INBOX_AUTONOMY_RULE_CHANGED_EVENT = "inbox.autonomy_rule_changed";
 export const INBOX_AUTONOMY_FLAGGED_EVENT = "inbox.autonomy_flagged";
@@ -201,6 +203,31 @@ function suggestionAttentionIds(db: RunnerDatabase, ruleId: number): number[] {
     `select id from attention_inbox_items where primary_intent=? and status in ('new','proposal_created','failed')
        and json_valid(schema_item_json) and json_extract(schema_item_json, '$.autonomy_rule_id')=${Number(ruleId)}`
   ).all(INBOX_AUTONOMY_SUGGESTION_INTENT).map((row) => row.id).filter((id) => getAttentionInboxItem(db, id) !== null);
+}
+
+/**
+ * 用户 2026-11-19 定：留下的业务技能直接办。用户点「留下」（或在技能设置里打开）就是这次授权：
+ * 按技能声明的触发人 / 触发会话把 skill.run:<技能名> 设为自动，写入者是这位用户。
+ * 失败、"做错了"仍按原来的规则回到每次问；用户可在放权设置里逐条收回。
+ */
+export function grantAdoptedSkillAutonomy(
+  db: RunnerDatabase, skill: { id: string; actions: SkillActions }, actor: string
+): AutonomyModeChange[] {
+  const user = userActor(actor);
+  const actionType = `skill.run:${skill.id}`;
+  if (!isReleasableInboxAction(actionType)) throw new HttpError(400, `${actionType} cannot be set to auto`);
+  const keys = [
+    ...skill.actions.trigger.people.map((person) => ({ key: { action_type: actionType, source: person.source, scope_kind: "person" as const, scope_key: person.sender_key }, label: person.label })),
+    ...skill.actions.trigger.chats.flatMap((chat) => {
+      const record = getInboxChat(db, chat.id);
+      return record ? [{ key: { action_type: actionType, source: record.source, scope_kind: "chat" as const, scope_key: String(chat.id) }, label: chat.label || record.label }] : [];
+    })
+  ];
+  return keys.map(({ key, label }) => {
+    const change = upsertAutonomyRuleMode(db, key, "auto", user, label);
+    afterModeChange(db, change, actor, "skill_adopted", `user kept business skill ${skill.id}`);
+    return change;
+  });
 }
 
 function afterModeChange(

@@ -78,7 +78,7 @@ export function createPiProjectTools(
       source: context.source
     }),
     ...createPiBrainReadTools(db, { source: context.source }),
-    ...createPiDispatchPlanTools(db, { source: context.source }),
+    ...createPiDispatchPlanTools(db, { source: context.source, onIssueEnqueued: context.onIssueEnqueued }),
     ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
     ...createPiContactTools(db, {
       conversationID: context.conversationID,

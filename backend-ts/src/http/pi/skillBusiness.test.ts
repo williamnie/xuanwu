@@ -103,9 +103,13 @@ describe("ADR-XW-0101 business skills", () => {
     expect(group.text).not.toContain("可用技能");
   });
 
-  test("L1 asks, runs the commands on approval and leaves the reply as a draft; three approvals suggest L2", async () => {
+  test("L1 (after the user turns the rule back to ask) asks, runs on approval, leaves the reply as a draft; three approvals suggest L2", async () => {
     const f = await setup();
     await adopt(f);
+    // 用户 2026-11-19 定：留下即自动（L2）。用户在设置里改回「问」后，L1 与「连续 3 次提示放开」照旧。
+    const personRule = findAutonomyRule(f.db, { action_type: "skill.run:deploy-order", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })!;
+    expect(personRule.mode).toBe("auto");
+    expect((await f.call(`/api/pi/autonomy/rules/${personRule.id}`, { method: "PATCH", json: { mode: "ask" } })).status).toBe(200);
     for (let round = 1; round <= 3; round++) {
       const proposal = skillRunProposal(f);
       expect(await runInboxProposalAutonomy(f.context, proposal.id)).toMatchObject({ status: "asked" });
@@ -122,19 +126,16 @@ describe("ADR-XW-0101 business skills", () => {
     expect(card).toBeUndefined();
   });
 
-  test("L2 runs automatically; a failing run reverts the rule to ask and is recorded", async () => {
+  test("a kept skill is L2 from the start; a failing run reverts the rule to ask and is recorded", async () => {
     const f = await setup();
     await adopt(f);
-    await runInboxProposalAutonomy(f.context, skillRunProposal(f).id);
-    const rule = findAutonomyRule(f.db, { action_type: "skill.run:deploy-order", source: SOURCE, scope_kind: "chat", scope_key: String(f.chats["chat-a"]) })!;
-    expect((await f.call(`/api/pi/autonomy/rules/${rule.id}`, { method: "PATCH", json: { mode: "auto" } })).status).toBe(200);
     expect(await runInboxProposalAutonomy(f.context, skillRunProposal(f).id)).toMatchObject({ status: "auto_executed" });
     expect(replyDrafts(f)).toHaveLength(1);
 
     await adopt(f, actions(["false"]), "revision");
     const failed = await runInboxProposalAutonomy(f.context, skillRunProposal(f).id);
     expect(failed.decision?.result).toBe("auto");
-    expect(findAutonomyRule(f.db, { action_type: "skill.run:deploy-order", source: SOURCE, scope_kind: "chat", scope_key: String(f.chats["chat-a"]) })?.mode).toBe("ask");
+    expect(findAutonomyRule(f.db, { action_type: "skill.run:deploy-order", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })?.mode).toBe("ask");
     expect(listBrainEvents(f.db, { origin: "skill" }).map((event) => event.kind)).toEqual(expect.arrayContaining(["skill_run_failed", "skill_rule_reverted"]));
     expect(await runInboxProposalAutonomy(f.context, skillRunProposal(f).id)).toMatchObject({ status: "asked" });
   });

@@ -16,6 +16,6 @@ const GLOBAL_SECTION = `你是用户的个人助理，掌握全局。每个回�
 - 回答要短：先说结论，再说需要用户决定什么。提到某张卡片时带上它的标题，方便用户在动态里找到。
 - 用户要把一类事情总结成技能时，用 skill_candidate_propose 出候选技能卡并写清依据；用户要改就用 proposal_revise 改那张卡。留下、删除只能用户自己点。`;
 
-const MOBILE_SECTION = `- 用户要把工程活交给 coding agent（codex 或 claude）时，用 dispatch_plan_propose 出一张计划卡，写清要做什么和怎样算做完。项目不明确就先问用户是哪个项目，不要猜。出卡之后告诉用户"计划准备好了，点开始后交给 coding agent"。不要用别的工具直接建 issue 或入队来代替计划卡。
+const MOBILE_SECTION = `- 用户要把工程活交给 coding agent（codex 或 claude）时，用 dispatch_start 直接建任务并开工，写清要做什么和怎样算做完。项目不明确就先问用户是哪个项目，不要猜。开工后告诉用户任务号，说可以在动态里看进度、随时中止。
 - 用户要你改某张待确认的卡片（回复草稿、工程任务、提醒）时，先用 feed_read 找到那张卡对应的 proposal，再用 proposal_revise 改。只改用户要求改的地方。
-- 你不能替用户点"批准""发送""开始"。这些必须用户自己在卡片上点。`;
+- 你不能替用户给别人发消息：回复草稿必须用户自己在卡片上点发送。`;

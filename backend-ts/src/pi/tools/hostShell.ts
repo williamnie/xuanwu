@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { isSafeDevHostCommand } from "./hostShellDev.ts";
 
 /**
  * 玄武在中心所在机器（Mac mini）上跑 Shell 命令。
@@ -65,9 +66,28 @@ export function normalizeHostShellRequest(input: { command?: unknown; cwd?: unkn
   return { command, cwd, timeout_seconds };
 }
 
-/** 保守判断：单条简单命令、无任何 Shell 元字符、程序和子命令在白名单里、不碰凭据路径。判不准一律算要批准。 */
+/**
+ * 引号外有没有 Shell 元字符。命令经 `$SHELL -lc` 执行：单引号里全是字面文字；双引号里只要没有 $ ` \ ! 也是字面文字。
+ * 2026-11-19：原来对整串查，`rg -n --glob '*.ts' 'a|b'` 这种只读搜索也要批准，玄武在对话里卡了 10 分钟。
+ */
+export function hasUnquotedShellMeta(command: string): boolean {
+  const unquoted = command.replace(/'[^']*'/g, "''").replace(/"[^"$`\\!]*"/g, '""');
+  return SHELL_META.test(unquoted.replace(/''|""/g, ""));
+}
+
+/** 「常见开发命令」：构建、测试、检查，不改远端、不删东西（hostShellDev.ts）。 */
+export function isSafeDevCommand(command: string): boolean {
+  if (hasUnquotedShellMeta(command)) return false;
+  const tokens = splitSimpleWords(command);
+  if (!tokens?.length) return false;
+  const program = programName(tokens[0]!);
+  if (!program || tokens.slice(1).some(arg => SENSITIVE_ARG.test(arg))) return false;
+  return isSafeDevHostCommand([program, ...tokens.slice(1)]);
+}
+
+/** 保守判断：单条简单命令、引号外无 Shell 元字符、程序和子命令在白名单里、不碰凭据路径。判不准一律算要批准。 */
 export function isReadOnlyHostCommand(command: string): boolean {
-  if (SHELL_META.test(command)) return false;
+  if (hasUnquotedShellMeta(command)) return false;
   const tokens = splitSimpleWords(command);
   if (!tokens || tokens.length === 0) return false;
   const [rawProgram, ...args] = tokens as [string, ...string[]];
@@ -81,6 +101,8 @@ export function isReadOnlyHostCommand(command: string): boolean {
   if (!(program in READ_ONLY_PROGRAMS)) return false;
   const subcommands = READ_ONLY_PROGRAMS[program];
   if (program === "find" && args.some(arg => FIND_WRITE_FLAGS.test(arg))) return false;
+  // rg --pre 会对每个文件跑一个外部程序，不算只读。
+  if (program === "rg" && args.some(arg => arg === "--pre" || arg.startsWith("--pre=") || arg.startsWith("--pre-glob"))) return false;
   if (program === "tree" && args.some(arg => arg === "-o" || arg.startsWith("-o"))) return false;
   if (program === "hostname" && args.some(arg => !arg.startsWith("-"))) return false;
   if (program === "date" && args.some(arg => !arg.startsWith("+") && arg !== "-u" && arg !== "-R")) return false;
@@ -104,7 +126,7 @@ function programName(token: string): string {
  * 返回程序名；不能时返回 ""。
  */
 export function alwaysAllowableProgram(command: string): string {
-  if (SHELL_META.test(command)) return "";
+  if (hasUnquotedShellMeta(command)) return "";
   const tokens = splitSimpleWords(command);
   if (!tokens?.length) return "";
   const program = programName(tokens[0]!);

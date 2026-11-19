@@ -26,6 +26,7 @@ import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
+import { grantAdoptedSkillAutonomy } from "./piAutonomyDecisions.ts";
 
 export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel; skillRevisionModel?: TriageModel; awaitDiscovery?: boolean };
 
@@ -88,6 +89,15 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
         streak: rule.streak, approved_count: rule.approved_count, auto_runs: rule.auto_runs
       }))
     })) });
+  });
+  // 用户 2026-11-19 定：留下的技能直接办。给在这之前已留下的技能补上自动规则，也可在设置里重新打开。
+  router.post("/api/pi/business-skills/:key/autonomy", (request) => {
+    const actor = requireAutonomyUser(request);
+    const key = routeParam(request, "business-skills");
+    const found = authorizedBusinessSkills(context.database).find((item) => item.skill.key === key);
+    if (!found) throw new HttpError(404, "没有这个已授权的技能");
+    const changes = grantAdoptedSkillAutonomy(context.database, { id: found.skill.id, actions: found.actions }, actor);
+    return json({ key, rules: changes.map((change) => ({ id: change.after.id, scope_kind: change.after.scope_kind, mode: change.after.mode })) });
   });
   router.post("/api/pi/business-skills/:key/revoke", async (request) => {
     const actor = requireAutonomyUser(request);

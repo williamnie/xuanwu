@@ -1,0 +1,86 @@
+// 用户 2026-11-19 定：已留下技能的修订直接生效；只有说明的技能，玄武看到同类任务会自己补派活。全部为构造数据。
+import { describe, expect, test } from "bun:test";
+import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
+import { autonomyFixture, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
+import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { findAutonomyRule } from "../../db/repositories/pi/autonomyRules.ts";
+import { createIssue } from "../../db/repositories/issueCreate.ts";
+import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
+import { createSkillCandidateTools } from "../../pi/brain/skillCandidateTool.ts";
+import { createSkillCandidate, getSkillCandidate } from "../../skills/business/skillCandidates.ts";
+import { collectDiscoveryInput } from "../../skills/business/skillDiscoveryData.ts";
+import { runSkillDiscovery } from "../../skills/business/skillDiscovery.ts";
+import { authorizedBusinessSkills } from "../../skills/business/skillGrants.ts";
+import { planSkillRun } from "../../skills/business/skillRun.ts";
+import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
+
+const setup = autonomyFixture("xuanwu-skill-auto-revision-");
+const SKILL_MD = "---\nname: deploy-pages\ndescription: 有人请我把页面部署到 Dev 时交给 coding agent\n---\n只合并已确认的提交，部署后核对。\n";
+const ACTIONS = JSON.stringify({
+  schema_version: "xw.skill-actions.v1",
+  trigger: { summary: "有人请我部署页面到 Dev", people: [{ source: SOURCE, sender_key: "u-alice", label: "Alice" }], chats: [] },
+  params: { page: { pattern: "^[A-Za-z0-9 ._-]{1,60}$" } },
+  issues: [{ id: "dev", project: "demo-project", title: "将 {page} 部署到 Dev", body: "部署 {page}", acceptance: "Dev 上能看到 {page}" }]
+});
+
+/** 用户先留下一个只有说明的技能（没有行动清单）。 */
+async function keepKnowledgeSkill(f: AutonomyFixture) {
+  const { proposal } = createSkillCandidate(f.db, { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: "", origin: "user", kind: "new" });
+  expect((await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+  expect(authorizedBusinessSkills(f.db)).toEqual([]);
+}
+
+function runCard(f: AutonomyFixture) {
+  const plan = planSkillRun(f.db, {
+    skill_id: "deploy-pages", params: { page: "TikTok to GIF" }, chat: { id: f.chats["chat-a"]!, source: SOURCE }, sender_keys: ["u-alice"],
+    triage_run_id: 0, evidence_refs: [], external_event_id: f.ids.a1!
+  });
+  if (!plan.ok) throw new Error(plan.reason);
+  return f.inboxProposal({ type: "skill.run", payload: { inbox_chat_id: f.chats["chat-a"], source: SOURCE, ...plan.payload }, summary: plan.summary });
+}
+
+describe("revisions to kept skills take effect without the user", () => {
+  test("玄武's revision via skill_candidate_propose applies at once, is recorded, and does not widen autonomy by itself", async () => {
+    const f = await setup();
+    await keepKnowledgeSkill(f);
+    const key = (await f.call("/api/pi/skill-candidates")).body.candidates.find((item: { status: string }) => item.status === "kept").result.skill_key;
+    const tool = createSkillCandidateTools(f.db, { source: "runner_chat" })[0]!;
+    const result = await tool.execute("t", { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: ACTIONS, target_skill_key: key, change_summary: "补上派活" } as never, undefined, undefined, {} as never);
+    expect(result.details).toMatchObject({ ok: true, applied: true });
+    expect(authorizedBusinessSkills(f.db).map((item) => item.skill.id)).toEqual(["deploy-pages"]);
+    expect(listBrainEvents(f.db, { origin: "skill" }).map((event) => event.kind)).toContain("skill_revision_auto_applied");
+    // 自动生效的修订不写放权规则：第一次命中仍问用户。
+    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "asked" });
+    // 用户打开（或给在这之前留下的技能补上）：之后直接办。
+    expect((await f.call(`/api/pi/business-skills/${encodeURIComponent(key)}/autonomy`, { method: "POST", json: {} })).status).toBe(200);
+    expect(findAutonomyRule(f.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "person", scope_key: "u-alice" })?.mode).toBe("auto");
+    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "auto_executed" });
+  });
+
+  test("an invalid revision is not applied and stays as a card for the user", async () => {
+    const f = await setup();
+    await keepKnowledgeSkill(f);
+    const key = authorizedBusinessSkills(f.db)[0]?.skill.key ?? (await f.call("/api/pi/skill-candidates")).body.candidates.find((item: { status: string }) => item.status === "kept").result.skill_key;
+    const tool = createSkillCandidateTools(f.db, { source: "runner_chat" })[0]!;
+    const bad = JSON.stringify({ ...JSON.parse(ACTIONS), dispatches: [] });
+    const result = await tool.execute("t", { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: bad, target_skill_key: key } as never, undefined, undefined, {} as never);
+    expect(result.details).toMatchObject({ ok: false });
+    expect(String((result.details as { message: string }).message)).toContain("dispatches（应为 issues）");
+  });
+
+  test("discovery upgrades an instruction-only skill when the user handed matching work to coding agents", async () => {
+    const f = await setup();
+    await keepKnowledgeSkill(f);
+    createIssue(f.db, { project_id: "demo-project", title: "将 TikTok to GIF 页面部署到 Dev", description: "部署", status: "triage" });
+    const input = collectDiscoveryInput(f.db);
+    expect(input.knowledge_only.map((item) => item.skill_id)).toEqual(["deploy-pages"]);
+    const key = input.knowledge_only[0]!.skill_key;
+    const model = (async () => ({ output: { candidates: [], revisions: [{ skill_key: key, skill_md: SKILL_MD, actions_json: ACTIONS, change_summary: "依据任务补派活" }] } })) as unknown as TriageModel;
+    const result = await runSkillDiscovery(f.db, model);
+    expect(result.candidate_ids).toHaveLength(1);
+    expect(getSkillCandidate(f.db, result.candidate_ids[0]!)?.status).toBe("kept");
+    expect(getActionProposal(f.db, getSkillCandidate(f.db, result.candidate_ids[0]!)!.proposal_id)?.status).toBe("approved");
+    expect(authorizedBusinessSkills(f.db).map((item) => item.skill.id)).toEqual(["deploy-pages"]);
+    expect(collectDiscoveryInput(f.db).knowledge_only).toEqual([]);
+  });
+});

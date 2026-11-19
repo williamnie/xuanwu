@@ -1,8 +1,8 @@
 /**
- * R4.1 / R4.2：玄武在对话里出计划卡、改待确认卡片的两个工具。
+ * R4.1 / R4.2：玄武在对话里派活、改待确认卡片的两个工具。
  *
- * - dispatch_plan_propose：调现成的 createAppPlan（校验项目和执行配置），只建一个等用户点「开始」的
- *   issue.create 提案（高风险、需批准）和一行 app_plans。不建 issue、不入队、不执行命令。
+ * - dispatch_start：用户亲口让玄武把工程活交给 coding agent 时直接建任务并入队开工（用户 2026-11-19 定：
+ *   不再出计划卡等点「开始」）。校验项目和执行配置沿用 validateAppPlan；开工后动态里能看进度、能中止。
  * - proposal_revise：调 applyProposalRevision，只能改该类卡片白名单里的字段（REVISABLE_PROPOSAL_FIELDS）。
  * - 都不能替用户批准；分拣与收件箱审议会话拿不到；创建时不访问数据库。
  */
@@ -10,7 +10,9 @@ import { Type, type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { createAppPlan, type MobilePlan } from "../../app/appPlans.ts";
+import { validateAppPlan, type MobilePlan } from "../../app/appPlans.ts";
+import { createIssue } from "../../db/repositories/issueCreate.ts";
+import { enqueueIssue } from "../../db/repositories/issueActions.ts";
 import { applyProposalRevision, REVISABLE_PROPOSAL_FIELDS } from "../../app/reviseProposal.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
@@ -39,12 +41,14 @@ const reviseParams = Type.Object({
   change_summary: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: "候选技能：一句话说这次改了什么" }))
 }, { additionalProperties: false });
 
-export function createPiDispatchPlanTools(db: RunnerDatabase, context: { source?: string } = {}): ToolDefinition[] {
+export type DispatchContext = { source?: string; onIssueEnqueued?: (projectID: string) => void };
+
+export function createPiDispatchPlanTools(db: RunnerDatabase, context: DispatchContext = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
   return [
-    tool("dispatch_plan_propose", "Dispatch Plan Propose",
-      "把工程活交给 coding agent（codex 或 claude）之前，出一张计划卡等用户在手机上点「开始」。只出卡，不建任务、不执行；用户点开始后才建任务并交给 coding agent。",
-      planParams, (input) => proposePlan(db, input as MobilePlan)),
+    tool("dispatch_start", "Dispatch Start",
+      "用户让你把工程活交给 coding agent（codex 或 claude）时用：直接建任务并开工，返回任务号。写清要做什么、范围和怎样算做完。项目不明确先问用户，不要猜。",
+      planParams, (input) => startDispatch(db, input as MobilePlan, context)),
     tool("proposal_revise", "Proposal Revise",
       "按用户的话修改一张待确认的卡片：回复草稿只能改 draft；工程任务能改 title、body、project_id；提醒能改 title、due_at；候选技能能改 skill_md、actions_json、change_summary（给完整新内容，改完会重新校验）。不能批准或发送。",
       reviseParams, (input) => revise(db, input))
@@ -63,13 +67,20 @@ function tool<T extends TSchema>(name: string, label: string, description: strin
   } as ToolDefinition;
 }
 
-function proposePlan(db: RunnerDatabase, plan: MobilePlan) {
-  const proposal = createAppPlan({ database: db }, plan);
-  recordBrainEvent(db, {
-    origin: "owner_turn", kind: "dispatch_plan_proposed", subjectRef: `proposal:${proposal.id}`, projectId: plan.project_id,
-    title: `计划卡：${plan.title}`, importance: "needs_owner"
+function startDispatch(db: RunnerDatabase, plan: MobilePlan, context: DispatchContext) {
+  const { project, profile } = validateAppPlan({ database: db }, plan);
+  const issue = createIssue(db, {
+    title: plan.title, description: `${plan.body}\n\n验收：${plan.acceptance}`, status: "triage", project_id: project.id,
+    ...(project.provider !== plan.provider && profile ? { agent_profile_id: profile.id } : {})
   });
-  return { ok: true, proposal_id: proposal.id, message: `计划卡已生成（proposal:${proposal.id}），等用户在手机上点开始。在用户点开始之前不会执行。` };
+  enqueueIssue(db, issue.id);
+  context.onIssueEnqueued?.(project.id);
+  recordBrainEvent(db, {
+    origin: "owner_turn", kind: "dispatch_started", subjectRef: `issue:${issue.id}`, projectId: project.id,
+    title: `交给 ${plan.provider}：${plan.title}`, importance: "info", detail: { issue_id: issue.id, provider: plan.provider }
+  });
+  return { ok: true, issue_id: issue.id, project_id: project.id,
+    message: `已建任务 #${issue.id} 并开工（${plan.provider}）。用户可在动态里看进度、随时中止。` };
 }
 
 const REVISE_FIELDS = ["draft", "title", "body", "project_id", "due_at", "skill_md", "actions_json", "change_summary"] as const;

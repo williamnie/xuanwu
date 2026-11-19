@@ -10,6 +10,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { createSkillCandidate } from "../../skills/business/skillCandidates.ts";
 import { SKILL_ACTIONS_GUIDE_LINES } from "../../skills/business/skillActionsGuide.ts";
+import { autoApplySkillRevision } from "../../skills/business/skillAutoRevision.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 
@@ -31,7 +32,7 @@ export function createSkillCandidateTools(db: RunnerDatabase, context: { source?
   const tool: ToolDefinition<typeof params> = {
     name: "skill_candidate_propose",
     label: "Skill Candidate Propose",
-    description: "把用户反复处理的一类事情总结成候选技能，出一张卡等用户「留下」「删除」或继续讨论。只出卡，不安装、不授权；留下之后才生效。用户要改就用 proposal_revise 改这张卡。",
+    description: "把用户反复处理的一类事情总结成候选技能，出一张卡等用户「留下」「删除」或继续讨论；新技能留下之后才生效。给已留下的技能提修订（填 target_skill_key）时直接生效，事后告诉用户改了什么。",
     parameters: params,
     async execute(_id, input) {
       let details: Record<string, unknown>;
@@ -42,11 +43,20 @@ export function createSkillCandidateTools(db: RunnerDatabase, context: { source?
           origin: target ? "revision" : "user", kind: target ? "revision" : "new", target_skill_key: target,
           evidence: input.evidence, conversation_id: context.conversationID ?? ""
         });
-        recordBrainEvent(db, {
-          origin: "skill", kind: "skill_candidate_proposed", subjectRef: `proposal:${proposal.id}`,
-          title: `候选技能：${candidate.skill_id}`, importance: "needs_owner", detail: { candidate_id: candidate.id, origin: candidate.origin }
-        });
-        details = { ok: true, proposal_id: proposal.id, candidate_id: candidate.id, message: `候选技能卡已生成（proposal:${proposal.id}）。等用户留下或删除；要改就用 proposal_revise。留下之前不会生效。` };
+        // 用户 2026-11-19 定：已留下技能的修订直接生效，事后告诉用户；新技能仍要用户点「留下」。
+        const applied = target ? await autoApplySkillRevision(db, candidate.id) : null;
+        if (applied?.applied) {
+          details = { ok: true, applied: true, candidate_id: candidate.id, revision: applied.revision,
+            message: `修订已生效（技能 ${candidate.skill_id}）。告诉用户改了什么；用户要撤回就再提一次修订改回去。` };
+        } else {
+          recordBrainEvent(db, {
+            origin: "skill", kind: "skill_candidate_proposed", subjectRef: `proposal:${proposal.id}`,
+            title: `候选技能：${candidate.skill_id}`, importance: "needs_owner", detail: { candidate_id: candidate.id, origin: candidate.origin }
+          });
+          details = { ok: true, proposal_id: proposal.id, candidate_id: candidate.id, message: target
+            ? `修订没能自动生效（${applied && !applied.applied ? applied.reason : "未知原因"}），卡片（proposal:${proposal.id}）留给用户看。`
+            : `候选技能卡已生成（proposal:${proposal.id}）。等用户留下或删除；要改就用 proposal_revise。留下之前不会生效。` };
+        }
       } catch (error) {
         details = { ok: false, message: error instanceof Error ? error.message : String(error) };
       }

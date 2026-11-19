@@ -22,7 +22,9 @@ import { writePiNotificationPreference } from "../../pi/notifications/notificati
 import { normalizeHostShellRequest, runHostShellCommand } from "../../pi/tools/hostShell.ts";
 import { adoptSkillCandidate, SKILL_CANDIDATE_ACTION } from "../../skills/business/skillCandidates.ts";
 import { executeSkillRun, SKILL_RUN_ACTION } from "../../skills/business/skillRun.ts";
-import { INBOX_AUTONOMY_ACTOR } from "./piInboxAutonomyExecution.ts";
+import { grantAdoptedSkillAutonomy } from "./piAutonomyDecisions.ts";
+import { authorizedBusinessSkills } from "../../skills/business/skillGrants.ts";
+import { isAutoAdoptActor } from "../../skills/business/skillCandidates.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 import { parsePayload, issueCreatePayload, enqueueIssueAndStartAutoRun, positivePayloadID, updateIssueStatusesAndStartAutoRun, positiveIDList, issueStatusUpdateInput, lookupIssueStatus, replyDraftPayload, actionPayload, requiredPayloadText, positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
@@ -148,13 +150,19 @@ export async function dispatchPiAction(
     case "host.shell_exec":
       return await runHostShellCommand(normalizeHostShellRequest(payload));
     // ADR-XW-0101：候选技能「留下」与按技能办。两者都在执行时重新校验，不信任 payload 里的授权。
-    case SKILL_CANDIDATE_ACTION:
-      return await adoptSkillCandidate(context.database, payload, cleanString(action.approved_by) || cleanString(action.decided_by) || "user");
+    case SKILL_CANDIDATE_ACTION: {
+      const actor = cleanString(action.approved_by) || cleanString(action.decided_by) || "user";
+      const adopted = await adoptSkillCandidate(context.database, payload, actor);
+      // 用户 2026-11-19 定：留下的技能直接办。只在用户点「留下」时授权（玄武自动生效的修订不扩大放权）。
+      const installed = authorizedBusinessSkills(context.database).find((item) => item.skill.key === adopted.skill_key);
+      if (installed && adopted.granted === true && !isAutoAdoptActor(actor)) {
+        grantAdoptedSkillAutonomy(context.database, { id: installed.skill.id, actions: installed.actions }, actor);
+      }
+      return adopted;
+    }
     case SKILL_RUN_ACTION:
-      // 派活：只有明确由人批准（approved_by 是人）才直接建任务开工；放权自动执行的 approved_by 为空或
-      // inbox_autonomy，一律只出计划卡，等用户点「开始」。拿不准时按自动处理。
+      // 派活：建任务并按 start 开工（用户 2026-11-19 定：留下的技能直接办，自动执行也一样）。
       return await executeSkillRun(context.database, payload, action.id, undefined, {
-        userApproved: cleanString(action.approved_by) !== "" && cleanString(action.approved_by) !== INBOX_AUTONOMY_ACTOR,
         createIssue: (input) => createIssue(context.database, issueCreatePayload(input)),
         enqueue: (issueId) => { enqueueIssueAndStartAutoRun(context, action, issueId); }
       });

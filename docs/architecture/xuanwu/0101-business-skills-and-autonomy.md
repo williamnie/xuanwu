@@ -101,7 +101,7 @@
 - `project` 写死一个已登记项目，不能用参数；`provider` 可省，省略时用项目的执行器。
 - `title` / `body` / `acceptance` 是模板，只能取 `params` 和 `output.<键>`；**对方消息原文不进任务正文**（第 8 节第 2 条的同一道理：别人的一句话不能变成 coding agent 的指令）。任务正文末尾自动附上本技能 `SKILL.md` 的步骤（用户采纳过）和触发消息的引用。
 - 回复模板可用 `{issue.<id>}` 写任务号。
-- **开工需要用户确认（用户 2026-11-19 定）**：用户点了按技能办的执行卡（L1，`approved_by` 是人）就是确认，直接建任务，`start` 为真时入队；放权自动执行（L2，`approved_by` 为空或 `inbox_autonomy`）不开工，只出一张手机计划卡，等用户点「开始」。拿不准时按自动处理。
+- 建任务后 `start` 为真时入队开工；用户点的执行和放权自动执行一样（见 12.6，用户同日改为"留下的技能直接办"；最初的版本是自动执行只出计划卡）。
 - 没有派活的清单摘要与加这一节之前相同，已有授权不失效。
 
 ## 5. 决策三：采纳即授权
@@ -235,3 +235,16 @@ Mac mini 上 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills` 共 6
 ### 12.5 派活（2026-11-19）
 
 起因：用户留下的两个技能（流量词页面发布、官网发布协调）都只有 `SKILL.md`，线上是 `level: knowledge`；用户的实际做法是建任务交给 coding agent，清单没有这类动作，闭环断在这里。实现见 4.1：`skills/business/skillActions.ts`（解析）、`skillRunIssues.ts`（执行）、`app/skillCards.ts`（卡片显示）、`http/pi/piActionDispatch.dispatchPiAction.ts`（按 `approved_by` 区分用户确认与自动）。技能总结的依据增加「同期交给 coding agent 的任务」，总结、出候选、「改一下」三处提示词同步。测试 `http/pi/skillBusinessIssues.test.ts` 覆盖 L1（网页与手机）、L2 只出计划卡、`start: false`、未登记项目失败。
+
+### 12.6 放开权限（2026-11-19，用户："现在执行任何东西都需要我确认，太麻烦了"）
+
+用户选了四项，对别人发消息仍一律只出草稿（第 9 节不变）：
+
+| 放开 | 做法 |
+|---|---|
+| 用户亲口让玄武派的活直接开工 | 手机对话的 `dispatch_plan_propose`（出计划卡）改为 `dispatch_start`：建任务并入队，动态里可看进度、中止 |
+| 留下的技能直接办 | 用户点「留下」（HTTP 处理器里，写入者是用户）时按 `trigger` 的人 / 会话把 `skill.run:<技能名>` 设为 auto（`grantAdoptedSkillAutonomy`，已登记进 mode 写入方扫描测试）；在这之前留下的技能用 `POST /api/pi/business-skills/:key/autonomy` 补。执行失败、"做错了"照旧回到 ask |
+| 中心机器上的非破坏性命令 | `host_shell`：引号里的通配符、正则不再算 Shell 元字符；新增"常见开发命令"一档（`pi/tools/hostShellDev.ts`：git fetch、各语言 test / build / lint / typecheck、`tsc --noEmit` 等）直接执行并审计；删文件、push、部署、改系统设置仍要批准。顺带堵上 `rg --pre` |
+| 已留下技能的修订自动生效 | `skills/business/skillAutoRevision.ts`：修订（对话里或每 2 天总结）校验通过即装上，卡片标为已批准，账本记 `skill_revision_auto_applied`；不合规的留卡。自动生效的修订不写放权规则 |
+
+另外，每 2 天总结增加「只有说明的技能」：用户留下了但没有行动清单的技能，若同期有用户交给 coding agent 的同类任务，玄武自己出修订补上派活（随即按上一条生效）。

@@ -6,7 +6,7 @@ import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefe
 import { createPendingPiAction, executeSafePiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import {
   HOST_SHELL_DEFAULT_TIMEOUT_SECONDS, HOST_SHELL_EXEC_ACTION, HOST_SHELL_MAX_COMMAND_CHARS, HOST_SHELL_MAX_TIMEOUT_SECONDS,
-  HOST_SHELL_READ_ACTION, alwaysAllowableProgram, isReadOnlyHostCommand, normalizeHostShellRequest, runHostShellCommand
+  HOST_SHELL_READ_ACTION, alwaysAllowableProgram, isReadOnlyHostCommand, isSafeDevCommand, normalizeHostShellRequest, runHostShellCommand
 } from "./hostShell.ts";
 import { isHostShellProgramAllowed } from "./hostShellAllow.ts";
 
@@ -37,7 +37,7 @@ export function createHostShellTools(
     description: [
       "在玄武中心所在的机器（用户的 Mac mini）上执行一条 Shell 命令，返回退出码和输出。",
       "用于安装工具或技能（例如用户给的 install.sh / brew / npm -g）、运行已启用技能自带的脚本（cwd 用 skill_use 返回的 base_directory，不要往里写文件）、查看本机环境、排查本机问题。",
-      "简单只读命令（ls、cat、which、git status、xx --version 等）直接执行；用户点过「以后都允许」的程序，单条简单命令也直接执行；其余命令会给用户发一张批准卡，用户批准后才执行，本工具最多等 10 分钟。",
+      "简单只读命令（ls、cat、rg、git status/log/diff、xx --version 等）和常见开发命令（git fetch、bun/npm/pnpm test、run build/lint/typecheck、cargo/go test、tsc --noEmit 等）直接执行；参数里的通配符、正则放在单引号里即可。用户点过「以后都允许」的程序，单条简单命令也直接执行；删文件、git push、部署、改系统设置等其余命令会给用户发一张批准卡，批准后才执行，本工具最多等 10 分钟。",
       "能拆开的就拆成单条简单命令（不要用 ;、&&、管道把查看类命令串起来），这样更可能直接执行、少打扰用户。",
       "用户拒绝或没批准时不要换个写法重试同一件事，直接告诉用户。",
       "改代码仓库、跑测试、写功能仍然要建 Work 交给 coding agent，不要用本工具代替。",
@@ -69,6 +69,15 @@ export async function runHostShellTool(
       execute: () => runHostShellCommand(request, signal)
     });
     return { mode: "read_only", ...asRecord(result) };
+  }
+  if (isSafeDevCommand(request.command)) {
+    // 用户 2026-11-19 定：常见开发命令（构建、测试、检查）不再问，仍记一条动作审计。
+    const result = await executeSafePiAction(db, context, {
+      actionType: HOST_SHELL_EXEC_ACTION, payload: { ...request, reason: params.reason, safe_dev: true }, rationale,
+      riskOverride: { riskLevel: "medium", requiresConfirmation: false },
+      execute: () => runHostShellCommand(request, signal)
+    });
+    return { mode: "safe_dev", ...asRecord(result) };
   }
   const program = alwaysAllowableProgram(request.command);
   if (program && isHostShellProgramAllowed(db, program)) {

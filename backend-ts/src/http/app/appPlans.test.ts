@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
 import { createAppPlan } from "../../app/appPlans.ts";
-import { createPiDispatchPlanTools } from "../../pi/brain/dispatchPlanTool.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
@@ -12,12 +11,8 @@ const setup = autonomyFixture("mobile-plan-");
 test("Pi proposes a high-risk plan, explicit start, same card through acceptance and separate deployment plan", async () => {
   const f = await setup();
   f.db.sqlite.run("update projects set provider='codex'");
-  // R4：手机上的派活由玄武在主回合里调 dispatch_plan_propose 出卡（旧的正则加一次性模型调用的旁路已删除）。
-  const tool = createPiDispatchPlanTools(f.db, { source: "runner_chat" }).find((item) => item.name === "dispatch_plan_propose")!;
-  const proposed = await tool.execute("t", {
-    title: "修导出按钮", body: "修复导出并加回归测试", project_id: "demo-project", provider: "codex", acceptance: "导出成功，回归通过"
-  } as never, undefined, undefined, {} as never);
-  expect(proposed.details).toMatchObject({ ok: true });
+  // 计划卡仍用于交付后的部署后续计划；玄武派活自 2026-11-19 起直接开工（dispatch_start），这里直接出卡测卡片生命周期。
+  createAppPlan({ database: f.db }, { title: "修导出按钮", body: "修复导出并加回归测试", project_id: "demo-project", provider: "codex", acceptance: "导出成功，回归通过" });
   const card = () => {
     const item = projectAppFeed(f.db).page.items.find((i) => i.type === "card");
     if (!item || item.type !== "card") throw Error("card missing");

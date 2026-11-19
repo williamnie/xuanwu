@@ -32,7 +32,7 @@ export function skillCandidateCard(proposal: ActionProposalRecord, id: string): 
 export function skillRunBody(payload: Payload): string {
   const commands = Array.isArray(payload.commands_preview) ? (payload.commands_preview as Payload[]).map((item) => `$ ${String(item.command ?? "")}  （${String(item.cwd ?? "")}）`) : [];
   const issues = Array.isArray(payload.issues_preview) ? (payload.issues_preview as Payload[]).map((item) =>
-    `派活（${String(item.project ?? "")}）：${String(item.title ?? "")}${item.start === false ? "（只建不开工）" : "（点执行后开工）"}`) : [];
+    `派活（${String(item.project ?? "")}）：${String(item.title ?? "")}${item.start === false ? "（只建不开工）" : "（建好就开工）"}`) : [];
   const replies = Array.isArray(payload.replies_preview) ? (payload.replies_preview as Payload[]).map((item) => `回复草稿：${String(item.template ?? "")}`) : [];
   return [`技能：${String(payload.skill_id ?? "")}`, ...commands, ...issues, ...replies].join("\n");
 }

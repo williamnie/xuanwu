@@ -10,7 +10,7 @@ export type MobilePlan = {
   provider: "codex" | "claude";
   acceptance: string;
 };
-/** 只用到数据库：玄武的 dispatch_plan_propose 工具和手机交付后的部署计划共用。 */
+/** 只用到数据库：手机交付后的部署计划与按技能办的派活共用；dispatch_start 复用其中的校验。 */
 type PlanContext = { database: RunnerDatabase };
 export function validateAppPlan(context: PlanContext, plan: MobilePlan) {
   if (typeof plan.project_id !== "string") throw new HttpError(400, "计划需要一个已存在的项目");

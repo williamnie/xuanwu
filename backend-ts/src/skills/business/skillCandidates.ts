@@ -76,7 +76,13 @@ export function createSkillCandidate(db: RunnerDatabase, input: SkillCandidateIn
   return { candidate: getSkillCandidate(db, id)!, proposal };
 }
 
-/** 「留下」：由 skill.candidate.adopt 动作执行（用户批准后）。内容以提案当前 payload 为准并重新校验。 */
+/** 玄武自动让修订生效时记在授权上的写入者（skillAutoRevision.ts）。 */
+export const AUTO_REVISION_ACTOR = "xuanwu_auto_revision";
+export function isAutoAdoptActor(actor: string): boolean {
+  return actor === AUTO_REVISION_ACTOR;
+}
+
+/** 「留下」：由 skill.candidate.adopt 动作执行（用户批准后，或修订自动生效）。内容以提案当前 payload 为准并重新校验。 */
 export async function adoptSkillCandidate(db: RunnerDatabase, payload: Record<string, unknown>, actor: string): Promise<Record<string, unknown>> {
   const candidate = getSkillCandidate(db, String(payload.candidate_id ?? ""));
   if (!candidate) throw new Error("候选技能不存在");
@@ -168,7 +174,7 @@ function setCandidateStatus(db: RunnerDatabase, id: string, status: SkillCandida
   db.sqlite.run("update pi_skill_candidates set status=?, updated_at=?, decided_at=? where id=?", [status, now.toISOString(), now.toISOString(), id]);
 }
 
-function installedByID(db: RunnerDatabase, id: string): ManagedSkill | null {
+export function installedByID(db: RunnerDatabase, id: string): ManagedSkill | null {
   try { return readSkillCatalog(dirname(db.path)).skills.find((item) => item.id === id && item.scope === "instance") ?? null; } catch { return null; }
 }
 
@@ -178,7 +184,7 @@ function requireInstalled(db: RunnerDatabase, key: string): ManagedSkill {
   return skill;
 }
 
-function installedContent(db: RunnerDatabase, skill: ManagedSkill): { skill_md: string; actions_json: string } {
+export function installedContent(db: RunnerDatabase, skill: ManagedSkill): { skill_md: string; actions_json: string } {
   const directory = revisionPath(dirname(db.path), currentSkillRevision(skill));
   const read = (name: string) => { try { return readFileSync(join(directory, name), "utf8"); } catch { return ""; } };
   return { skill_md: read("SKILL.md"), actions_json: read(SKILL_ACTIONS_FILE) };

@@ -94,7 +94,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
     const text = (body as { text: string }).text.trim();
     if (!text) throw new HttpError(400, "empty message");
-    // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_plan_propose 出计划卡。
+    // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_start 直接建任务开工。
     const turn = crypto.randomUUID();
     const db = active.database.sqlite;
     const changed = () => bus.publish({ type: "app.feed_changed" });
