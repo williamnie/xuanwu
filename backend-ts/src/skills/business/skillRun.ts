@@ -4,7 +4,8 @@
  * - planSkillRun：分拣给出 run_skill 后，宿主核对授权、触发范围与参数，算出提案 payload（命令只预览）；
  * - executeSkillRun：动作被批准（或按放权规则自动）后执行。执行时按已安装技能重新展开命令、重新核对授权与
  *   revision，不使用 payload 里的命令文本；命令逐条跑，任一失败即停。
- * - 回复一律生成回复草稿提案，由用户发送（第 9 节）。
+ * - 派活（issues）在命令之后：用户点的执行直接建任务并按 start 开工；放权自动只出计划卡（skillRunIssues.ts）。
+ * - 回复一律生成回复草稿提案，由用户发送（第 9 节）；模板可用 {issue.<id>} 引用刚建的任务号。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
@@ -16,6 +17,7 @@ import { normalizeHostShellRequest, runHostShellCommand, type HostShellResult } 
 import { redactSensitiveText } from "../../util/redact.ts";
 import { parseCommandOutput, renderSkillCommands, renderSkillReply, validateSkillParams } from "./skillActions.ts";
 import { authorizedBusinessSkills, skillTriggerMatches, verifiedBusinessSkill } from "./skillGrants.ts";
+import { runSkillIssues, type SkillIssueOps, type SkillIssueOutcome } from "./skillRunIssues.ts";
 
 export const SKILL_RUN_ACTION = "skill.run";
 export const SKILL_RUN_STARTED_EVENT = "skill_runtime.started";
@@ -53,6 +55,9 @@ export function planSkillRun(db: RunnerDatabase, input: SkillRunRequest): SkillR
       on_duty_only: found.actions.limits.on_duty_only, daily_cap: found.actions.limits.daily_cap,
       // 只给人看：执行时按已安装技能重新展开，不使用这里的文本。
       commands_preview: commands.map((command) => ({ id: command.id, command: command.command, cwd: command.cwd })),
+      issues_preview: found.actions.issues.map((issue) => ({
+        id: issue.id, project: issue.project, start: issue.start, title: renderSkillReply(issue.title, params, {}).text
+      })),
       replies_preview: found.actions.replies.map((reply) => ({ id: reply.id, template: reply.template }))
     }
   };
@@ -60,10 +65,12 @@ export function planSkillRun(db: RunnerDatabase, input: SkillRunRequest): SkillR
 
 export type SkillRunResult = {
   skill_id: string; status: "succeeded" | "failed"; commands: { id: string; command: string; exit_code: number | null; timed_out: boolean; duration_ms: number; output_tail: string }[];
-  reply_proposal_ids: string[]; missing_reply_fields: string[]; error?: string;
+  issues: SkillIssueOutcome[]; reply_proposal_ids: string[]; missing_reply_fields: string[]; error?: string;
 };
 
-export async function executeSkillRun(db: RunnerDatabase, payload: Record<string, unknown>, actionId: string, run = runHostShellCommand): Promise<SkillRunResult> {
+export async function executeSkillRun(
+  db: RunnerDatabase, payload: Record<string, unknown>, actionId: string, run = runHostShellCommand, issueOps?: SkillIssueOps
+): Promise<SkillRunResult> {
   const skillKey = String(payload.skill_key ?? "");
   const found = await verifiedBusinessSkill(db, skillKey);
   if (found.skill.revision !== payload.revision || found.digest !== payload.actions_digest) throw new Error("技能在出卡之后有了新版本，请让玄武重新分拣这条消息");
@@ -74,7 +81,7 @@ export async function executeSkillRun(db: RunnerDatabase, payload: Record<string
     payload_json: JSON.stringify({ schema_version: "xw.skill-run.v1", skill_id: found.skill.id, skill_key: skillKey, revision: found.skill.revision, params, ...extra })
   });
   event(SKILL_RUN_STARTED_EVENT, { commands: commands.map((command) => command.id) });
-  const result: SkillRunResult = { skill_id: found.skill.id, status: "succeeded", commands: [], reply_proposal_ids: [], missing_reply_fields: [] };
+  const result: SkillRunResult = { skill_id: found.skill.id, status: "succeeded", commands: [], issues: [], reply_proposal_ids: [], missing_reply_fields: [] };
   let output: Record<string, string> = {};
   for (const command of commands) {
     const executed: HostShellResult = await run(normalizeHostShellRequest({ command: command.command, cwd: command.cwd, timeout_seconds: command.timeout_seconds }));
@@ -89,19 +96,31 @@ export async function executeSkillRun(db: RunnerDatabase, payload: Record<string
     }
     output = { ...output, ...parseCommandOutput(executed.stdout) };
   }
+  let issueRefs: Record<string, string> = {};
+  if (result.status === "succeeded" && found.actions.issues.length) {
+    try {
+      if (!issueOps) throw new Error("这里不能派活（缺少建任务的执行环境）");
+      const issued = runSkillIssues(db, found, params, output, payload, issueOps);
+      result.issues = issued.outcomes;
+      issueRefs = issued.refs;
+    } catch (error) {
+      result.status = "failed";
+      result.error = `派活失败：${error instanceof Error ? error.message : String(error)}`;
+    }
+  }
   if (result.status === "succeeded") {
     for (const reply of found.actions.replies) {
-      const rendered = renderSkillReply(reply.template, params, output);
+      const rendered = renderSkillReply(reply.template, params, output, issueRefs);
       result.missing_reply_fields.push(...rendered.missing);
       const id = createReplyDraft(db, payload, actionId, reply.id, rendered.text, found.skill.id);
       if (id) result.reply_proposal_ids.push(id);
     }
   }
-  event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), reply_proposal_ids: result.reply_proposal_ids });
+  event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), issues: result.issues, reply_proposal_ids: result.reply_proposal_ids });
   recordBrainEvent(db, {
     origin: "skill", kind: result.status === "succeeded" ? "skill_run_succeeded" : "skill_run_failed", subjectRef: `pi_action:${actionId}`,
     title: `${result.status === "succeeded" ? "按技能办完" : "按技能办失败"}：${found.skill.id}`, importance: result.status === "succeeded" ? "info" : "needs_owner",
-    detail: { skill_id: found.skill.id, error: result.error ?? "", reply_proposal_ids: result.reply_proposal_ids }
+    detail: { skill_id: found.skill.id, error: result.error ?? "", issues: result.issues, reply_proposal_ids: result.reply_proposal_ids }
   });
   if (result.status === "failed") throw Object.assign(new Error(`${result.error}；技能 ${found.skill.id} 没有执行完`), { skillRun: result });
   return result;

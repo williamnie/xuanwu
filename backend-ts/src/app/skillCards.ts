@@ -2,7 +2,7 @@
  * ADR-XW-0101：候选技能卡与「按技能办」在手机信息流里的呈现。只做展示，不读写授权。
  *
  * - 候选技能：主操作「留下」（批准 = 安装并授权），次操作「改一下」（讨论修改）、「删除」（驳回）、「稍后」；
- * - 按技能办：正文是要执行的命令（只是预览，执行时按已安装技能重新展开）。
+ * - 按技能办：正文是要执行的命令、要派的活（只是预览，执行时按已安装技能重新展开）。
  */
 import type { ActionProposalRecord } from "../db/repositories/pi/actionProposals.ts";
 import { parseSkillActions } from "../skills/business/skillActions.ts";
@@ -31,8 +31,10 @@ export function skillCandidateCard(proposal: ActionProposalRecord, id: string): 
 /** 按技能办的卡片正文：要跑的命令和办完后的回复（回复只出草稿）。 */
 export function skillRunBody(payload: Payload): string {
   const commands = Array.isArray(payload.commands_preview) ? (payload.commands_preview as Payload[]).map((item) => `$ ${String(item.command ?? "")}  （${String(item.cwd ?? "")}）`) : [];
+  const issues = Array.isArray(payload.issues_preview) ? (payload.issues_preview as Payload[]).map((item) =>
+    `派活（${String(item.project ?? "")}）：${String(item.title ?? "")}${item.start === false ? "（只建不开工）" : "（点执行后开工）"}`) : [];
   const replies = Array.isArray(payload.replies_preview) ? (payload.replies_preview as Payload[]).map((item) => `回复草稿：${String(item.template ?? "")}`) : [];
-  return [`技能：${String(payload.skill_id ?? "")}`, ...commands, ...replies].join("\n");
+  return [`技能：${String(payload.skill_id ?? "")}`, ...commands, ...issues, ...replies].join("\n");
 }
 
 function actionFacts(text: string): AppCard["facts"] {
@@ -44,6 +46,7 @@ function actionFacts(text: string): AppCard["facts"] {
       { label: "什么时候用", value: actions.trigger.summary },
       { label: "谁能触发", value: who || "—" },
       ...actions.commands.map((command) => ({ label: `命令 ${command.id}`, value: command.argv.join(" ") })),
+      ...actions.issues.map((issue) => ({ label: `派活 ${issue.id}`, value: `${issue.project}${issue.provider ? ` · ${issue.provider}` : ""}：${issue.title}` })),
       ...actions.replies.map((reply) => ({ label: "回复草稿", value: reply.template })),
       { label: "限制", value: [actions.limits.on_duty_only ? "只在值守时间自动" : "", actions.limits.daily_cap ? `每天最多 ${actions.limits.daily_cap} 次` : ""].filter(Boolean).join("，") || "无" }
     ];

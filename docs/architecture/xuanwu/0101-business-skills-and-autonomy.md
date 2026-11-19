@@ -85,6 +85,25 @@
 
 没有 `actions.json` 的技能仍是纯说明书，行为与今天相同。
 
+### 4.1 派活（`issues`，2026-11-19 补充）
+
+用户的「上线」「改一下页面」实际是给 coding agent 建任务，只有命令和回复的清单接不上这一步。清单增加 `issues`（最多 3 个）：
+
+```json
+"issues": [
+  { "id": "dev", "project": "movo-website", "provider": "codex",
+    "title": "部署 {branch}@{commit} 到 Dev",
+    "body": "把 {branch} 上已确认的提交 {commit} 合并到 app-dev，并部署 Dev。",
+    "acceptance": "Dev 上能看到 {commit} 的改动", "start": true }
+]
+```
+
+- `project` 写死一个已登记项目，不能用参数；`provider` 可省，省略时用项目的执行器。
+- `title` / `body` / `acceptance` 是模板，只能取 `params` 和 `output.<键>`；**对方消息原文不进任务正文**（第 8 节第 2 条的同一道理：别人的一句话不能变成 coding agent 的指令）。任务正文末尾自动附上本技能 `SKILL.md` 的步骤（用户采纳过）和触发消息的引用。
+- 回复模板可用 `{issue.<id>}` 写任务号。
+- **开工需要用户确认（用户 2026-11-19 定）**：用户点了按技能办的执行卡（L1，`approved_by` 是人）就是确认，直接建任务，`start` 为真时入队；放权自动执行（L2，`approved_by` 为空或 `inbox_autonomy`）不开工，只出一张手机计划卡，等用户点「开始」。拿不准时按自动处理。
+- 没有派活的清单摘要与加这一节之前相同，已有授权不失效。
+
 ## 5. 决策三：采纳即授权
 
 技能文本仍然不能授权；授权来自用户在**采纳卡**上的一次决定：
@@ -212,3 +231,7 @@
 Mac mini 上 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills` 共 66 个可导入候选，24 个在导入时被丢掉文件，其中钉钉日历、邮件、通讯录、AI 表格、会议纪要等技能的 `scripts/*.py` 全被丢弃，导入后不能用。既然技能脚本已改由玄武经 `host_shell` 运行（第 2 节），导入改为保留脚本与 `LICENSE` / `NOTICE`（仍是文字、≤ 256KB、过秘密扫描，含密钥的脚本拦下整个技能），脚本装成可执行；导入前候选上提示「带 N 个脚本…非只读命令仍要你批准」。导入哪些由用户自己选，玄武不代选。TD-8 B3 同步修订。
 
 脚本改用 `skills/scriptSecretScan.ts` 扫描：私钥、AWS / GitHub / sk-live 密钥、JWT 照旧一律拦；名字像秘密的赋值和 Bearer 只在右边是像真值的字面量时才拦，`data.get(...)`、环境变量、模板插值、URL 常量、字段名不算。起因：Mac mini 上 `dingtalk-aitable/scripts/upload_attachment.py` 的 `file_token = data.get("…", "")` 被通用规则误判。文字文件仍用通用规则；`security/redactionRegistry.ts` 不变。
+
+### 12.5 派活（2026-11-19）
+
+起因：用户留下的两个技能（流量词页面发布、官网发布协调）都只有 `SKILL.md`，线上是 `level: knowledge`；用户的实际做法是建任务交给 coding agent，清单没有这类动作，闭环断在这里。实现见 4.1：`skills/business/skillActions.ts`（解析）、`skillRunIssues.ts`（执行）、`app/skillCards.ts`（卡片显示）、`http/pi/piActionDispatch.dispatchPiAction.ts`（按 `approved_by` 区分用户确认与自动）。技能总结的依据增加「同期交给 coding agent 的任务」，总结、出候选、「改一下」三处提示词同步。测试 `http/pi/skillBusinessIssues.test.ts` 覆盖 L1（网页与手机）、L2 只出计划卡、`start: false`、未登记项目失败。

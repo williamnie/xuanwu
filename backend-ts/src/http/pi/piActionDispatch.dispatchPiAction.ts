@@ -22,6 +22,7 @@ import { writePiNotificationPreference } from "../../pi/notifications/notificati
 import { normalizeHostShellRequest, runHostShellCommand } from "../../pi/tools/hostShell.ts";
 import { adoptSkillCandidate, SKILL_CANDIDATE_ACTION } from "../../skills/business/skillCandidates.ts";
 import { executeSkillRun, SKILL_RUN_ACTION } from "../../skills/business/skillRun.ts";
+import { INBOX_AUTONOMY_ACTOR } from "./piInboxAutonomyExecution.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 import { parsePayload, issueCreatePayload, enqueueIssueAndStartAutoRun, positivePayloadID, updateIssueStatusesAndStartAutoRun, positiveIDList, issueStatusUpdateInput, lookupIssueStatus, replyDraftPayload, actionPayload, requiredPayloadText, positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
@@ -150,7 +151,13 @@ export async function dispatchPiAction(
     case SKILL_CANDIDATE_ACTION:
       return await adoptSkillCandidate(context.database, payload, cleanString(action.approved_by) || cleanString(action.decided_by) || "user");
     case SKILL_RUN_ACTION:
-      return await executeSkillRun(context.database, payload, action.id);
+      // 派活：只有明确由人批准（approved_by 是人）才直接建任务开工；放权自动执行的 approved_by 为空或
+      // inbox_autonomy，一律只出计划卡，等用户点「开始」。拿不准时按自动处理。
+      return await executeSkillRun(context.database, payload, action.id, undefined, {
+        userApproved: cleanString(action.approved_by) !== "" && cleanString(action.approved_by) !== INBOX_AUTONOMY_ACTOR,
+        createIssue: (input) => createIssue(context.database, issueCreatePayload(input)),
+        enqueue: (issueId) => { enqueueIssueAndStartAutoRun(context, action, issueId); }
+      });
     case "mcp.tool.call":
       return callMcpTool({
         auditContext: {

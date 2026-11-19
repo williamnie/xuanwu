@@ -37,9 +37,12 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
 - 只给「分组」里确实是同一类请求、用户处理方式也相近的组出候选；拿不准就不出。已有技能覆盖的事不要重复出。
 - group 填分组的 key；skill_id 用小写字母、数字和连字符，写清做什么（例如 deploy-order-service）。
 - skill_md 是完整的 SKILL.md：front matter 含 name（等于 skill_id）和 description（一句话写清什么时候用），正文写步骤、判断要点和回复口吻（参考用户自己的回复）。
-- actions_json：只有「命令」里有用户这几次实际跑过的命令时才写；否则给空字符串（只出说明型技能）。写的话必须是 xw.skill-actions.v1：
+- actions_json：只有「命令」里有用户这几次实际跑过的命令，或「任务」里有用户这几次为同类请求交给 coding agent 的任务时才写；否则给空字符串（只出说明型技能）。写的话必须是 xw.skill-actions.v1：
   trigger.people 用分组的 {source, sender_key, label}；params 每个都要 enum（只列数据里出现过的值）或以 ^ 开头、$ 结尾的 pattern；
-  commands 是 argv 数组（{参数} 占位），照搬实际命令，cwd 用实际目录；replies 只能 to: requester，template 参考用户自己的回复。
+  commands 是 argv 数组（{参数} 占位），照搬实际命令，cwd 用实际目录；
+  issues 是派给 coding agent 的任务：{id, project（照搬那些任务的 project_id，不能用参数）, title, body, acceptance, start}，title / body / acceptance 参考那些任务写成模板，
+  会变的部分（分支、提交号、页面名等）做成参数并给严格的 pattern，别把对方消息原文写进去；
+  replies 只能 to: requester，template 参考用户自己的回复，可用 {issue.<id>} 写任务号。
 - reason 用一句话说依据。
 
 ## 修订（revisions）
@@ -120,6 +123,7 @@ function discoveryPrompt(input: DiscoveryInput): string {
     `## 已有技能\n${input.installed.map((item) => `- ${item.id}：${item.summary}`).join("\n") || "- 无"}`,
     `## 分组\n${formatUntrustedContent(input.groups, "external_message")}`,
     `## 命令（玄武替用户跑过的）\n${formatUntrustedContent(input.commands, "tool_output")}`,
+    `## 任务（同期交给 coding agent 的）\n${formatUntrustedContent(input.issues, "tool_output")}`,
     `## 修订依据\n${formatUntrustedContent(input.revisions, "tool_output")}`
   ].join("\n\n");
 }

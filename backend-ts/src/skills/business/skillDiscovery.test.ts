@@ -6,6 +6,7 @@ import { autonomyFixture, SOURCE, type AutonomyFixture } from "../../http/pi/piI
 import type { TriageModel, TriageModelRequest } from "../../pi/inbox/triageRunner.ts";
 import { listSkillCandidates } from "./skillCandidates.ts";
 import { collectDiscoveryInput } from "./skillDiscoveryData.ts";
+import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { readSkillDiscoverySettings, runSkillDiscovery, skillDiscoveryDue } from "./skillDiscovery.ts";
 
 const setup = autonomyFixture("xuanwu-skill-discovery-");
@@ -75,5 +76,15 @@ describe("skill discovery", () => {
     const response = await f.call("/api/pi/skill-candidates/discover", { method: "POST", json: {} });
     expect([202, 409]).toContain(response.status);
     expect((await f.call("/api/pi/skill-candidates/discover", { method: "POST", json: {}, headers: { "x-xuanwu-managed-execution": "1" } })).status).toBe(403);
+  });
+
+  test("lists the issues handed to coding agents in the window, so skills can learn to dispatch them", async () => {
+    const f = await setup();
+    const issue = createIssue(f.db, { project_id: "demo-project", title: "部署 codex/landing 到 Dev", description: "合并已确认的提交到 app-dev 并部署", status: "triage" });
+    const cancelled = createIssue(f.db, { project_id: "demo-project", title: "作废的任务", status: "cancelled" });
+    const input = collectDiscoveryInput(f.db);
+    expect(input.issues.map((item) => item.issue_id)).toContain(issue.id);
+    expect(input.issues.map((item) => item.issue_id)).not.toContain(cancelled.id);
+    expect(input.issues.find((item) => item.issue_id === issue.id)).toMatchObject({ project_id: "demo-project", title: "部署 codex/landing 到 Dev" });
   });
 });

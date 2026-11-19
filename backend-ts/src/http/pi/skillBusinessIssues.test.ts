@@ -1,0 +1,124 @@
+// ADR-XW-0101 补充（2026-11-19）：业务技能派活。用户的「上线」实际是给 coding agent 建任务，
+// 原来清单只有命令和回复，技能接不上这一步。全部为构造数据。
+import { describe, expect, test } from "bun:test";
+// 先载入放权执行与夹具：直接先载入 skillRun.ts 会撞上 triageApply 的既有循环引用（改动前就有）。
+import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
+import { autonomyFixture, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
+import { getActionProposal, listActionProposals } from "../../db/repositories/pi/actionProposals.ts";
+import { findAutonomyRule } from "../../db/repositories/pi/autonomyRules.ts";
+import { listIssues } from "../../db/repositories/issues.ts";
+import { createSkillCandidate } from "../../skills/business/skillCandidates.ts";
+import { parseSkillActions, skillActionsDigest } from "../../skills/business/skillActions.ts";
+import { planSkillRun } from "../../skills/business/skillRun.ts";
+import { skillRunBody } from "../../app/skillCards.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
+
+const setup = autonomyFixture("xuanwu-skill-issues-");
+const SKILL_MD = "---\nname: deploy-pages\ndescription: 有人请我把页面分支部署到 Dev 时，交给 coding agent 合并并部署\n---\n1. 只合并已确认的提交到 app-dev。\n2. 部署后核对页面再回复。\n";
+const actionsJson = (project = "demo-project", extra: Record<string, unknown> = {}) => JSON.stringify({
+  schema_version: "xw.skill-actions.v1",
+  trigger: { summary: "有人请我部署页面到 Dev", people: [{ source: SOURCE, sender_key: "u-alice", label: "Alice" }], chats: [] },
+  params: { branch: { pattern: "^[A-Za-z0-9._/-]{1,100}$" }, commit: { pattern: "^[0-9a-f]{7,40}$" } },
+  issues: [{
+    id: "dev", project, title: "部署 {branch}@{commit} 到 Dev",
+    body: "把 {branch} 上已确认的提交 {commit} 合并到 app-dev，并部署 Dev。", acceptance: "Dev 上能看到 {commit} 的改动", ...extra
+  }],
+  replies: [{ id: "ack", to: "requester", template: "收到，已安排部署，任务 {issue.dev}" }]
+});
+
+async function adopt(f: AutonomyFixture, json = actionsJson()) {
+  const { proposal } = createSkillCandidate(f.db, { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: json, origin: "user", kind: "new" });
+  expect((await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+}
+
+function runCard(f: AutonomyFixture) {
+  const plan = planSkillRun(f.db, {
+    skill_id: "deploy-pages", params: { branch: "codex/new-landing", commit: "ecf29ce" }, chat: { id: f.chats["chat-a"]!, source: SOURCE },
+    sender_keys: ["u-alice"], triage_run_id: 0, evidence_refs: [`external_event:${f.ids.a1}`], external_event_id: f.ids.a1!
+  });
+  if (!plan.ok) throw new Error(plan.reason);
+  return f.inboxProposal({ type: "skill.run", payload: { inbox_chat_id: f.chats["chat-a"], source: SOURCE, ...plan.payload }, summary: plan.summary });
+}
+
+const drafts = (f: AutonomyFixture) => listActionProposals(f.db, { status: "proposed" }).filter((item) => item.id.startsWith("skill-run-reply-"));
+const plans = (f: AutonomyFixture) => f.db.sqlite.query<{ proposal_id: string }, []>("select proposal_id from app_plans").all();
+
+describe("business skills dispatch issues to coding agents", () => {
+  test("the actions list accepts issues, rejects templated projects and unknown variables, and keeps old digests", () => {
+    const parsed = parseSkillActions(actionsJson());
+    expect(parsed.issues[0]).toMatchObject({ id: "dev", project: "demo-project", start: true, provider: "" });
+    expect(() => parseSkillActions(actionsJson("{branch}"))).toThrow("必须写死一个已登记的项目 id");
+    expect(() => parseSkillActions(actionsJson("demo-project", { body: "看 {message}" }))).toThrow("未声明的变量 message");
+    expect(() => parseSkillActions(actionsJson("demo-project", { provider: "gpt" }))).toThrow("只能是 codex 或 claude");
+    const old = JSON.parse(actionsJson()) as Record<string, unknown>;
+    delete old.issues;
+    old.replies = [{ id: "ack", to: "requester", template: "收到" }];
+    const withEmpty = { ...old, issues: [] };
+    expect(skillActionsDigest(parseSkillActions(JSON.stringify(withEmpty)))).toBe(skillActionsDigest(parseSkillActions(JSON.stringify(old))));
+  });
+
+  test("L1: the user's tap creates and starts the issue; the body carries the skill steps, not the message", async () => {
+    const f = await setup();
+    await adopt(f);
+    const card = runCard(f);
+    expect(skillRunBody(getActionProposal(f.db, card.id)!.actions[0]!.payload)).toContain("派活（demo-project）：部署 codex/new-landing@ecf29ce 到 Dev（点执行后开工）");
+    expect(await runInboxProposalAutonomy(f.context, card.id)).toMatchObject({ status: "asked" });
+    expect((await f.call(`/api/pi/action-proposals/${card.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+    const [issue] = listIssues(f.db, { projectId: "demo-project" });
+    expect(issue).toMatchObject({ title: "部署 codex/new-landing@ecf29ce 到 Dev" });
+    expect(issue!.status).not.toBe("triage");
+    expect(issue!.description).toContain("把 codex/new-landing 上已确认的提交 ecf29ce 合并到 app-dev");
+    expect(issue!.description).toContain("只合并已确认的提交到 app-dev。");
+    expect(issue!.description).toContain("验收：Dev 上能看到 ecf29ce 的改动");
+    expect(issue!.description).not.toContain("明早九点提醒我交周报");
+    expect(drafts(f)[0]!.actions[0]!.payload).toMatchObject({ draft: `收到，已安排部署，任务 #${issue!.id}` });
+    expect(plans(f)).toEqual([]);
+  });
+
+  test("L2: an automatic run never starts a coding agent; it leaves a plan card for the user", async () => {
+    const f = await setup();
+    await adopt(f);
+    await runInboxProposalAutonomy(f.context, runCard(f).id);
+    const rule = findAutonomyRule(f.db, { action_type: "skill.run:deploy-pages", source: SOURCE, scope_kind: "chat", scope_key: String(f.chats["chat-a"]) })!;
+    expect((await f.call(`/api/pi/autonomy/rules/${rule.id}`, { method: "PATCH", json: { mode: "auto" } })).status).toBe(200);
+    expect(await runInboxProposalAutonomy(f.context, runCard(f).id)).toMatchObject({ status: "auto_executed" });
+    expect(listIssues(f.db, { projectId: "demo-project" })).toEqual([]);
+    const [plan] = plans(f);
+    expect(getActionProposal(f.db, plan!.proposal_id)).toMatchObject({ status: "proposed", summary: "部署 codex/new-landing@ecf29ce 到 Dev" });
+    expect(drafts(f).at(-1)!.actions[0]!.payload).toMatchObject({ draft: "收到，已安排部署，任务 （计划卡待你确认）" });
+  });
+
+  test("start: false only creates the issue; an unregistered project fails the run and sends no reply", async () => {
+    const f = await setup();
+    await adopt(f, actionsJson("demo-project", { start: false }));
+    const card = runCard(f);
+    await runInboxProposalAutonomy(f.context, card.id);
+    expect((await f.call(`/api/pi/action-proposals/${card.id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+    expect(listIssues(f.db, { projectId: "demo-project" })[0]!.status).toBe("triage");
+
+    const g = await setup();
+    await adopt(g, actionsJson("not-registered"));
+    const failing = runCard(g);
+    await runInboxProposalAutonomy(g.context, failing.id);
+    await g.call(`/api/pi/action-proposals/${failing.id}/approve`, { method: "POST", json: {} });
+    expect(getActionProposal(g.db, failing.id)!.actions[0]).toMatchObject({ execution_status: "failed" });
+    expect(String(getActionProposal(g.db, failing.id)!.actions[0]!.error)).toContain("项目 not-registered 没有登记");
+    expect(drafts(g)).toEqual([]);
+  });
+
+  test("L1 from the phone: tapping the run card in the App also counts as the user's confirmation", async () => {
+    const f = await setup();
+    await adopt(f);
+    const proposal = runCard(f);
+    await runInboxProposalAutonomy(f.context, proposal.id);
+    const item = projectAppFeed(f.db).page.items.find((entry) => entry.type === "card" && entry.card.label === "要你定 · 按技能办");
+    if (item?.type !== "card") throw new Error("missing skill run card");
+    const response = await f.call(`/api/app/cards/${encodeURIComponent(item.card.id)}/decision`, {
+      method: "POST", json: { decision: "approve", expected_updated_at: item.card.updated_at }
+    });
+    expect(response.status).toBe(200);
+    const [issue] = listIssues(f.db, { projectId: "demo-project" });
+    expect(issue?.status).not.toBe("triage");
+    expect(plans(f)).toEqual([]);
+  });
+});

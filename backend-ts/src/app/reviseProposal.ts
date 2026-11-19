@@ -14,7 +14,7 @@ export const REVISABLE_PROPOSAL_FIELDS: Record<string, string[]> = {
   [SKILL_CANDIDATE_ACTION]: ["skill_md", "actions_json", "change_summary"]
 };
 
-const CANDIDATE_REVISION_HINT = "这是一张候选技能卡：skill_md 是完整的 SKILL.md（front matter 的 name 不能改）；actions_json 是完整的 xw.skill-actions.v1 JSON 文本，命令只能是 argv 模板、参数必须给 enum 或锚定正则、回复只能发给 requester；只输出需要改的字段，change_summary 用一句话写这次改了什么。";
+const CANDIDATE_REVISION_HINT = "这是一张候选技能卡：skill_md 是完整的 SKILL.md（front matter 的 name 不能改）；actions_json 是完整的 xw.skill-actions.v1 JSON 文本，命令只能是 argv 模板、参数必须给 enum 或锚定正则、回复只能发给 requester；派活写在 issues 里（project 写死已登记的项目 id，title / body / acceptance 是只用参数的模板）；只输出需要改的字段，change_summary 用一句话写这次改了什么。";
 
 /** 能被修改的卡片：仍待确认、只有一个动作、动作类型在白名单里。返回该动作允许的字段。 */
 export function revisableProposalFields(db: RunnerDatabase, id: string): string[] {

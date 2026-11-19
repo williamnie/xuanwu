@@ -4,6 +4,7 @@
  * - 分组：最近 2 天里被分拣出、且用户本人处理过（批准、发送、自己回复、自己办了）的请求，
  *   按发送人（没有发送人时按会话）分组；同一组 ≥ 2 次才算一类事情。
  * - 命令：同期玄武经 host_shell 替用户跑过、已完成的命令（技能命令只能照这些写）。
+ * - 任务：同期建出、交给 coding agent 的任务（用户的「上线」多半是这样办的；技能派活照这些写）。
  * - 修订：已授权业务技能在同期的失败、被拒、被标"做错了"。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -21,8 +22,9 @@ export type DiscoveryGroup = {
   key: string; source: string; chat_id: number; chat_label: string; sender_key: string; sender_label: string; items: DiscoveryItem[];
 };
 export type DiscoveryCommand = { at: string; command: string; cwd: string; reason: string };
+export type DiscoveryIssue = { at: string; issue_id: number; project_id: string; title: string; body: string; status: string };
 export type DiscoveryRevision = { skill_key: string; skill_id: string; problems: { at: string; kind: string; detail: string }[] };
-export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
+export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; issues: DiscoveryIssue[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
 
 type DecisionRow = { id: number; inbox_chat_id: number; conclusion: string; reason: string; purpose: string; event_ids_json: string; proposal_id: string; created_at: string };
 type EventRow = { id: number; sender_key: string; is_self: number; content: string; occurred_at: string };
@@ -67,6 +69,11 @@ export function collectDiscoveryInput(db: RunnerDatabase, now = new Date()): Dis
       const payload = parseObject(row.payload_json);
       return { at: row.created_at, command: clip(String(payload.command ?? ""), 400), cwd: clip(String(payload.cwd ?? ""), 200), reason: clip(String(payload.reason ?? ""), 200) };
     }).filter((item) => item.command),
+    issues: db.sqlite.query<{ id: number; project_id: string; title: string; description: string; status: string; created_at: string }, [string]>(
+      "select id, project_id, title, description, status, created_at from issues where created_at>=? and status<>'cancelled' order by created_at limit 30"
+    ).all(since).map((row) => ({
+      at: row.created_at, body: clip(row.description, 400), issue_id: row.id, project_id: row.project_id, status: row.status, title: clip(row.title, 120)
+    })),
     revisions: collectRevisionProblems(db, since),
     installed: authorizedBusinessSkills(db).map(({ skill, actions }) => ({ id: skill.id, summary: actions.trigger.summary }))
   };

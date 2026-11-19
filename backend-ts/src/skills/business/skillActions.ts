@@ -4,7 +4,8 @@
  * 只做确定性的校验与展开，不执行任何东西：
  * - 命令是 argv 模板，参数只能来自 `params`，取值必须命中 enum 或锚定正则，且只含安全字符、不以 `-` 开头；
  * - 解释器（sh、python 等）带 -c / -e 时 argv 不许出现参数占位符；
- * - 回复只能发给请求人，模板变量只能取参数和命令输出里声明过的字段；
+ * - 回复只能发给请求人，模板变量只能取参数、命令输出和本技能建的任务（{issue.<id>}）；
+ * - 派活（issues）只能派到写死的已登记项目，标题 / 正文 / 验收是模板，只能取参数和命令输出，别人消息原文不进任务；
  * - 触发范围必须写明人或会话（第 8 节第 1 条）。
  */
 import { createHash } from "node:crypto";
@@ -18,11 +19,14 @@ export type SkillTriggerChat = { id: number; label: string };
 export type SkillParam = { description: string; enum?: string[]; pattern?: string };
 export type SkillCommand = { id: string; argv: string[]; cwd: string; timeout_seconds: number };
 export type SkillReply = { id: string; to: "requester"; template: string };
+/** 派给 coding agent 的任务。是否真的开工由执行方式决定：用户点了执行卡才开工，放权自动时只出计划卡。 */
+export type SkillIssue = { id: string; project: string; provider: "codex" | "claude" | ""; title: string; body: string; acceptance: string; start: boolean };
 export type SkillActions = {
   schema_version: typeof SKILL_ACTIONS_SCHEMA;
   trigger: { summary: string; people: SkillTriggerPerson[]; chats: SkillTriggerChat[] };
   params: Record<string, SkillParam>;
   commands: SkillCommand[];
+  issues: SkillIssue[];
   replies: SkillReply[];
   limits: { on_duty_only: boolean; daily_cap: number | null };
 };
@@ -48,17 +52,24 @@ export function parseSkillActions(text: string): SkillActions {
     schema_version: SKILL_ACTIONS_SCHEMA,
     trigger: parseTrigger(input.trigger),
     params,
-    commands: list(input.commands, "commands", 0, 5).map((item, index) => parseCommand(item, index, params)),
-    replies: list(input.replies ?? [], "replies", 0, 3).map((item, index) => parseReply(item, index, params)),
+    commands: list(input.commands ?? [], "commands", 0, 5).map((item, index) => parseCommand(item, index, params)),
+    issues: [],
+    replies: [],
     limits: parseLimits(input.limits)
   };
-  if (actions.commands.length === 0 && actions.replies.length === 0) fail("commands 和 replies 不能都为空");
+  actions.issues = list(input.issues ?? [], "issues", 0, 3).map((item, index) => parseIssue(item, index, params));
+  const issueIds = new Set(actions.issues.map((issue) => issue.id));
+  if (issueIds.size !== actions.issues.length) fail("issues 的 id 不能重复");
+  actions.replies = list(input.replies ?? [], "replies", 0, 3).map((item, index) => parseReply(item, index, params, issueIds));
+  if (actions.commands.length === 0 && actions.replies.length === 0 && actions.issues.length === 0) fail("commands、issues、replies 不能都为空");
   return actions;
 }
 
 /** 摘要按规范化后的内容计算：只改空白或字段顺序不会让授权失效，改了任何语义都会。 */
 export function skillActionsDigest(actions: SkillActions): string {
-  return createHash("sha256").update(canonical(actions)).digest("hex");
+  // 没有派活的清单按加 issues 之前的形状算摘要，已有授权不因这次升级失效。
+  const { issues, ...rest } = actions;
+  return createHash("sha256").update(canonical(issues.length ? actions : rest)).digest("hex");
 }
 
 /** 校验模型给出的参数：多给、少给、取值不合规都拒绝。返回只含声明过的参数。 */
@@ -98,11 +109,13 @@ export function parseCommandOutput(stdout: string): Record<string, string> {
   } catch { return {}; }
 }
 
-/** 渲染回复模板；取不到的变量留空并报告，由用户补（回复一律是草稿）。 */
-export function renderSkillReply(template: string, params: Record<string, string>, output: Record<string, string>): { text: string; missing: string[] } {
+/** 渲染回复 / 任务模板；取不到的变量留空并报告。issues 是本次建的任务：id → 任务号。 */
+export function renderSkillReply(
+  template: string, params: Record<string, string>, output: Record<string, string>, issues: Record<string, string> = {}
+): { text: string; missing: string[] } {
   const missing: string[] = [];
   const text = template.replace(PLACEHOLDER, (_, name: string) => {
-    const value = name.startsWith("output.") ? output[name.slice(7)] : params[name];
+    const value = name.startsWith("output.") ? output[name.slice(7)] : name.startsWith("issue.") ? issues[name.slice(6)] : params[name];
     if (value === undefined || value === "") { missing.push(name); return ""; }
     return value;
   });
@@ -171,14 +184,36 @@ function parseCommand(value: unknown, index: number, params: Record<string, Skil
   return { id, argv, cwd, timeout_seconds: timeout };
 }
 
-function parseReply(value: unknown, index: number, params: Record<string, SkillParam>): SkillReply {
+const PROJECT_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+function parseIssue(value: unknown, index: number, params: Record<string, SkillParam>): SkillIssue {
+  const label = `issues[${index}]`;
+  const input = object(value, label);
+  const id = text(input.id, `${label}.id`, 32);
+  if (!NAME.test(id)) fail(`${label}.id 不合法`);
+  const project = text(input.project, `${label}.project`, 64);
+  if (!PROJECT_ID.test(project)) fail(`${label}.project 必须写死一个已登记的项目 id，不能用参数`);
+  const provider = input.provider === undefined || input.provider === "" ? "" : input.provider;
+  if (provider !== "" && provider !== "codex" && provider !== "claude") fail(`${label}.provider 只能是 codex 或 claude`);
+  const fields = { title: text(input.title, `${label}.title`, 120), body: text(input.body, `${label}.body`, 4000), acceptance: text(input.acceptance, `${label}.acceptance`, 1000) };
+  for (const [field, template] of Object.entries(fields)) {
+    for (const name of placeholders(template)) {
+      if (name.startsWith("output.") ? !NAME.test(name.slice(7)) : !(name in params)) fail(`${label}.${field} 引用了未声明的变量 ${name}`);
+    }
+  }
+  if (input.start !== undefined && typeof input.start !== "boolean") fail(`${label}.start 只能是 true 或 false`);
+  return { id, project, provider: provider as SkillIssue["provider"], ...fields, start: input.start !== false };
+}
+
+function parseReply(value: unknown, index: number, params: Record<string, SkillParam>, issueIds: Set<string> = new Set()): SkillReply {
   const input = object(value, `replies[${index}]`);
   const id = text(input.id, `replies[${index}].id`, 32);
   if (!NAME.test(id)) fail(`replies[${index}].id 不合法`);
   if (input.to !== "requester") fail(`replies[${index}].to 只能是 requester`);
   const template = text(input.template, `replies[${index}].template`, 1000);
   for (const name of placeholders(template)) {
-    if (name.startsWith("output.") ? !NAME.test(name.slice(7)) : !(name in params)) fail(`replies[${index}] 引用了未声明的变量 ${name}`);
+    const ok = name.startsWith("output.") ? NAME.test(name.slice(7)) : name.startsWith("issue.") ? issueIds.has(name.slice(6)) : name in params;
+    if (!ok) fail(`replies[${index}] 引用了未声明的变量 ${name}`);
   }
   return { id, to: "requester", template };
 }

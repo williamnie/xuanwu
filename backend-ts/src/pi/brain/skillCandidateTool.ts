@@ -21,7 +21,9 @@ const params = Type.Object({
     "可选：行动清单 actions.json（xw.skill-actions.v1）。要让玄武以后按分拣自动出卡执行时才写。",
     "trigger.people 用 person_lookup / inbox_chat_read 查到的 {source, sender_key, label}，trigger.chats 用 {id: 收件箱会话 id, label}；至少写一个。",
     "params 每个都要 enum 或以 ^ 开头、$ 结尾的 pattern；commands 是 argv 模板（{参数} 占位，{skill_dir} 是技能目录），cwd 为绝对路径或 ~/ 开头；",
-    "replies 只能 to: requester，template 可用 {参数} 和 {output.<键>}（命令最后一行 JSON 输出）；limits 可写 on_duty_only、daily_cap。"
+    "issues 是派给 coding agent 的任务（用户上线、改代码一般这样办）：{id, project: 写死的已登记项目 id, provider?: codex|claude, title, body, acceptance, start?: 默认 true}，",
+    "模板只能用 {参数} 和 {output.<键>}，别把对方消息原文写进去；用户点执行卡才开工，放权自动时只出计划卡等用户点开始。",
+    "replies 只能 to: requester，template 可用 {参数}、{output.<键>}（命令最后一行 JSON 输出）和 {issue.<id>}（建出的任务号）；limits 可写 on_duty_only、daily_cap。"
   ].join("") })),
   target_skill_key: Type.Optional(Type.String({ description: "修订已安装技能时填它的 key（skill_library_list 查）；新技能不填" })),
   change_summary: Type.Optional(Type.String({ maxLength: 1000, description: "修订时一句话说改了什么" })),
