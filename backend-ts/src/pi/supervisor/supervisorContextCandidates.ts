@@ -29,9 +29,9 @@ export function addExplicitProjects(
   projects: Project[],
   prompt: string
 ): void {
-  const text = normalizeForMatch(prompt);
+  const mentions = promptMentions(prompt);
   const matches = projects.flatMap((project) => projectTokens(project)
-    .filter((token) => token !== "" && text.includes(token))
+    .filter((token) => token !== "" && mentions(token))
     .map((token) => ({ project, token })));
   const bestLength = Math.max(...matches.map((match) => match.token.length), 0);
   for (const match of matches.filter((item) => item.token.length === bestLength)) {
@@ -41,6 +41,27 @@ export function addExplicitProjects(
       score: Math.min(95, 90 + Math.floor(match.token.length / 8))
     });
   }
+}
+
+/**
+ * 判断用户的话有没有提到某个项目标识（已经过 normalizeForMatch）。英文标识要和一个完整的词对上：
+ * 词由字母数字和 - _ 连成，空格隔开的相邻词也可以连起来（"movo web" 对上 movo-web）；
+ * "xuanwu-playground" 不算提到 xuanwu。含中文等非 ASCII 字符的项目名照旧按子串匹配。
+ */
+function promptMentions(prompt: string): (token: string) => boolean {
+  const normalized = normalizeForMatch(prompt);
+  const chunks = [...prompt.toLowerCase().matchAll(/[a-z0-9][a-z0-9_-]*/g)]
+    .map((match) => ({ end: (match.index ?? 0) + match[0].length, start: match.index ?? 0, text: normalizeForMatch(match[0]) }));
+  const phrases = new Set<string>();
+  for (let first = 0; first < chunks.length; first += 1) {
+    let joined = "";
+    for (let last = first; last < Math.min(chunks.length, first + 4); last += 1) {
+      if (last > first && !/^\s+$/.test(prompt.slice(chunks[last - 1]!.end, chunks[last]!.start))) break;
+      joined += chunks[last]!.text;
+      phrases.add(joined);
+    }
+  }
+  return (token) => /[^\x00-\x7f]/.test(token) ? normalized.includes(token) : phrases.has(token);
 }
 
 export function addConversationHistory(

@@ -105,7 +105,7 @@ export function supervisorContextPrompt(resolution: SupervisorContextResolution 
     JSON.stringify(projection, null, 2),
     "Use target.project_id and target.work_ids as this turn's bounded context. A one-shot target never rebinds the conversation or a later source message.",
     resolution.status === "ambiguous"
-      ? "Do not choose a project or mutate state. Ask exactly clarification.question before any project-scoped action."
+      ? "Deterministic matching found several candidate projects. Do not mutate state against a guessed project. Resolve the target from what the user actually said (project_list, know_lookup, the conversation); if it is still unclear or the named project does not exist, ask one short question such as clarification.question."
       : resolution.status === "missing"
         ? "No target was proven. Ask one short project/Work question only when the routed request actually needs project-scoped facts or actions."
         : "The resolved target narrows scope but cannot grant mutation permission; authoritative Work/API and action gates still decide reads and writes.",
