@@ -79,7 +79,8 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(drafts(f)[0]!.actions[0]!.payload).toMatchObject({ draft: `收到，已安排部署，任务 #${issue!.id}` });
     expect(plans(f)).toEqual([]);
     const listed = await f.call("/api/pi/business-skills");
-    expect(listed.body.skills[0]).toMatchObject({ id: "deploy-pages", issues: [{ id: "dev", project: "demo-project" }], rules: [{ mode: "auto" }] });
+    expect(listed.body.skills[0]).toMatchObject({ id: "deploy-pages", issues: [{ id: "dev", project: "demo-project" }] });
+    expect(listed.body.skills[0].rules).toEqual(expect.arrayContaining([expect.objectContaining({ scope_kind: "person", mode: "auto" })]));
   });
 
   test("after the user turns the rule back to ask, the run is a card and the user's tap in the App starts it", async () => {
