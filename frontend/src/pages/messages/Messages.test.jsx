@@ -169,3 +169,24 @@ test('message bodies render headings and GFM safely without fetching external im
   expect(html).not.toContain('<img');
   expect(html).not.toContain('<script>');
 });
+
+test('ignore conclusions that are not chitchat do not offer the chitchat rule', () => {
+  for (const reason of ['irrelevant', 'self_handled', 'irrelevant：已有回复草稿，补充了样式口径']) {
+    const html = renderToStaticMarkup(<DecisionRow decision={{ id: 10, conclusion: 'ignore', reason, status: 'active', memory_ids: [] }} onAction={noop} />);
+    expect(html).not.toContain('以后这个人的闲聊都不用管');
+  }
+});
+
+test('legacy reason with an English code prefix shows only the Chinese explanation', () => {
+  const html = renderToStaticMarkup(<DecisionRow decision={{ id: 11, conclusion: 'ignore', reason: 'irrelevant：已有回复草稿，补充了样式口径', status: 'active', memory_ids: [] }} onAction={noop} />);
+  expect(html).toContain('已有回复草稿，补充了样式口径');
+  expect(html).not.toContain('irrelevant');
+  const bare = renderToStaticMarkup(<DecisionRow decision={{ id: 12, conclusion: 'ignore', reason: 'self_handled', status: 'active', memory_ids: [] }} onAction={noop} />);
+  expect(bare).toContain('本人已处理');
+});
+
+test('run_skill conclusions get a Chinese pill instead of the raw conclusion name', () => {
+  const html = renderToStaticMarkup(<DecisionRow decision={{ id: 13, conclusion: 'run_skill', reason: '孟浩请你把新页面发到 Dev', status: 'active', memory_ids: [] }} onAction={noop} />);
+  expect(html).toContain('交给技能');
+  expect(html).not.toContain('>run_skill');
+});

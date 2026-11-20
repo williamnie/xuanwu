@@ -37,11 +37,21 @@ const CONCLUSION_VIEWS = {
   todo: { label: 'TODO', text: '待办', tone: 'warning' },
   reminder: { label: 'REMINDER', text: '提醒', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', text: '待确认 issue', tone: 'info' },
+  run_skill: { label: 'RUN SKILL', text: '交给技能', tone: 'info' },
   ignore: { label: 'IGNORE', text: '不用管', tone: 'muted' },
   remember: { label: 'REMEMBER', text: '记住', tone: 'muted' },
   needs_review: { label: 'NEEDS REVIEW', text: '需要你看', tone: 'error' },
   superseded: { label: 'SUPERSEDED', text: '已被重新判断', tone: 'muted' },
 };
+
+const REASON_CODES = ['chitchat', 'notification', 'self_handled', 'irrelevant', 'invalid_output', 'not_covered'];
+
+/** reason 可能是枚举或旧提示词留下的「枚举：说明」：拆成 code 和说明，界面不露英文枚举。 */
+export function splitReason(reason) {
+  const raw = String(reason || '').trim();
+  const [, code = '', text = ''] = /^([a-z_]+)\s*(?:[:：]\s*([\s\S]*))?$/.exec(raw) || [];
+  return REASON_CODES.includes(code) ? { code, text: text.trim() } : { code: '', text: raw };
+}
 
 export function stateView(state) {
   return STATE_VIEWS[state] || { label: String(state || 'UNKNOWN').toUpperCase(), tone: 'muted' };
@@ -190,7 +200,7 @@ export function senderLabel(message, people = []) {
 export function decisionActions(decision) {
   const actions = [];
   if (!decision || decision.status === 'superseded') return actions;
-  if (decision.conclusion === 'ignore') actions.push({ kind: 'chitchat', label: '这是闲聊 → 以后这个人的闲聊都不用管' });
+  if (decision.conclusion === 'ignore' && splitReason(decision.reason).code === 'chitchat') actions.push({ kind: 'chitchat', label: '这是闲聊 → 以后这个人的闲聊都不用管' });
   if (decision.conclusion === 'reply_draft') actions.push({ kind: 'open-inbox', label: '去处理草稿' });
   else if (decision.proposal_id || decision.links?.proposal) actions.push({ kind: 'open-inbox', label: '查看提案' });
   if (decision.conclusion !== 'reply_draft' && (decision.attention_item_id > 0 || decision.links?.attention_item)) {

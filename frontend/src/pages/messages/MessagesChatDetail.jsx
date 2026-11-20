@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { ArrowLeft, ListFilter } from 'lucide-react';
 import {
   TIER_HINTS, TIER_OPTIONS, buildTimeline, chatTitle, chatTypeLabel, conclusionView, decisionActions, detailFacts, formatFactTime,
-  formatMessageTime, senderLabel, sourceLabel, stateView, tierHint, tierLabel, triageProgress,
+  formatMessageTime, senderLabel, sourceLabel, splitReason, stateView, tierHint, tierLabel, triageProgress,
 } from './messagesModel.js';
 import { outcomeMap, outcomeText } from './messagesPiModel.js';
 import { PiKnowsPanel, TellPi } from './MessagesPiPanel.jsx';
@@ -157,7 +157,8 @@ const REASON_TEXT = new Map(Object.entries({
 
 export function DecisionRow({ busy = '', decision, localized = false, onAction, outcome = null, projectName = id => id }) {
   const view = conclusionView(decision.conclusion);
-  const reason = decision.purpose || REASON_TEXT.get(decision.reason) || decision.reason || view.text;
+  const split = splitReason(decision.reason);
+  const reason = decision.purpose || split.text || REASON_TEXT.get(split.code) || view.text;
   return (
     <div className="messages-decision" data-conclusion={decision.conclusion}>
       <span className="messages-pill" data-tone={view.tone}>{view.text}</span>

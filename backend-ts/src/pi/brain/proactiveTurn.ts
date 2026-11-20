@@ -146,6 +146,7 @@ export function buildProactivePrompt(db: RunnerDatabase, trigger: ProactiveTrigg
     "urgent 只在耽误了会造成实际损失时才用 true。",
     ...(trigger.kind === "brief" ? [
       "这是定时简报回合：speak 必须为 true，text 就是简报正文。",
+      "先说对用户重要的事：谁在等他、哪件事卡住了、今天要他定什么。分拣了多少条、补收失败这类系统运行数字，只在会影响他时用一句带过。",
       "事实清单里每一件待决事项都必须保留它的 #编号 和原摘要，放在同一行；可以补一句你的判断或建议。"
     ] : [])
   ];

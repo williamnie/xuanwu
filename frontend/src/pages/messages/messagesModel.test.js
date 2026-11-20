@@ -74,8 +74,9 @@ test('timeline puts each active conclusion after the last loaded message it cove
   assert.equal(items[5].decision.purpose, '确认时间'); // 取完整结论（带 purpose / links）
 });
 
-test('conclusion row actions: chitchat for ignore, inbox for drafts and pending items, memory link', () => {
-  assert.deepEqual(decisionActions({ conclusion: 'ignore', status: 'active', memory_ids: [] }).map(action => action.kind), ['chitchat']);
+test('conclusion row actions: chitchat only for chitchat ignores, inbox for drafts and pending items, memory link', () => {
+  assert.deepEqual(decisionActions({ conclusion: 'ignore', reason: 'chitchat', status: 'active', memory_ids: [] }).map(action => action.kind), ['chitchat']);
+  assert.deepEqual(decisionActions({ conclusion: 'ignore', reason: 'irrelevant', status: 'active', memory_ids: [] }), []);
   assert.deepEqual(decisionActions({ conclusion: 'reply_draft', status: 'active', proposal_id: 'p1', memory_ids: ['m1'] }).map(action => action.kind), ['open-inbox', 'open-memory']);
   assert.deepEqual(decisionActions({ conclusion: 'todo', status: 'active', attention_item_id: 4, memory_ids: [] }).map(action => action.label), ['查看待办']);
   assert.deepEqual(decisionActions({ conclusion: 'ignore', status: 'superseded' }), []);
