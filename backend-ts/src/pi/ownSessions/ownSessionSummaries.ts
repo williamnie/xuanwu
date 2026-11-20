@@ -82,7 +82,10 @@ export async function runOwnSessionSummariesOnce(
       touch(db, session, now);
       continue;
     }
-    const recent = turns.slice(-MAX_NEW_TURNS);
+    // 第一次整理的长会话：开头那句（谁、为什么）最要紧，保留前 2 轮，再加最近的几轮。
+    const recent = !previous && turns.length > MAX_NEW_TURNS
+      ? [...turns.slice(0, 2), ...turns.slice(-(MAX_NEW_TURNS - 2))]
+      : turns.slice(-MAX_NEW_TURNS);
     const prior = previous ? toSummary(previous) : null;
     let summary: ModelSummary | null = null;
     const waiting = useModel ? waitingItems(db, now, recent.map(turn => `${turn.user_text}\n${turn.assistant_text}`).join("\n")) : [];

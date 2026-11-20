@@ -123,3 +123,17 @@ test("the day view, digest, know_lookup and nightly materials read the summaries
   expect(collectExtractMaterials(db, now, "Asia/Shanghai").own_sessions[0]?.source).toBe("own_session:codex:s1");
   expect(listOwnSessionSummaries(db)).toHaveLength(1);
 });
+
+test("the first summary of a long session keeps how it started", async () => {
+  const db = await database();
+  turn(db, "long", 0, "读下赵艺博 00:11 以后的消息，看看安卓怎么发", "先打 apk");
+  for (let index = 1; index <= 11; index++) turn(db, "long", index * 2, `第 ${index} 步`, `完成第 ${index} 步`);
+  const { calls, model } = recording(AAB);
+  await runOwnSessionSummariesOnce(db, { now: new Date(at(60)), model });
+  const material = JSON.parse(calls[0]!.userPrompt.replace(/^<xuanwu-source>\n|\n<\/xuanwu-source>$/g, ""));
+  const said = material.new_turns.map((row: { you_said: string }) => row.you_said);
+  expect(said).toHaveLength(8);
+  expect(said[0]).toContain("读下赵艺博");
+  expect(said.at(-1)).toBe("第 11 步");
+  expect(readOwnSessionSummary(db, "codex:long")?.covered_seq).toBe(12);
+});
