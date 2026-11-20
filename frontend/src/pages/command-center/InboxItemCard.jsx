@@ -92,6 +92,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
           </label>
         ) : null}
         {view.detail ? <div className="detail">{view.detail}</div> : null}
+        {inbox?.session ? <div className="detail">{`你的会话：${inbox.session}`}</div> : null}
         {rejecting ? (
           <fieldset className="inbox-item-reject" aria-describedby={`inbox-reject-hint-${inbox.proposal_id}`}>
             <legend className="ds-mono-label">REJECT REASON</legend>

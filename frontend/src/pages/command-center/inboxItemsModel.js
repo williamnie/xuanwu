@@ -145,7 +145,7 @@ function inboxDetail(inbox) {
       return ['按上次的做法', inbox.body || inbox.reason || ''].filter(Boolean).join(' · ');
     case 'own_session_link':
     case 'own_session_done':
-      return [String(inbox.summary || '').replace(/\s*\n\s*/g, ' '), inbox.session ? `你的会话：${inbox.session}` : ''].filter(Boolean).join(' · ');
+      return String(inbox.summary || '').replace(/\s*\n\s*/g, ' ');
     default:
       return inbox?.reason || '';
   }
