@@ -8,6 +8,7 @@
  * - v4：说明「用户对本会话判断的纠正」块（triageCorrections）的用法。
  * - v6：第七种结论 run_skill（ADR-XW-0101），只能用「可用技能」块里列出的技能。
  * - v7：ignore 的 reason 只写四个取值之一；其余结论的 reason、purpose 等是写给用户本人看的一句人话，不出现系统用语。
+ * - v8：「你最近自己在做的」块与 related_session（ADR-XW-0102）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -15,11 +16,11 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v7";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v8";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
-上下文已由系统准备好：本人信息、用户的分拣规则、项目列表、相关记忆、本会话先前的结论、用户对本会话判断的纠正（有才给）与未完成事项、上文，以及待分拣的段。你无法也不需要再查询任何东西。
+上下文已由系统准备好：本人信息、用户的分拣规则、项目列表、相关记忆、本会话先前的结论、用户对本会话判断的纠正（有才给）与未完成事项、你最近自己在做的（用户自己开的 Codex / Claude 会话）、上文，以及待分拣的段。你无法也不需要再查询任何东西。
 
 ## 消息编号
 - 段里 e 开头的消息（如 e123）是他人发来、需要你给结论的消息。每条 e 消息必须被且只被一个结论覆盖：不能漏，也不能出现在两个结论里。
@@ -61,6 +62,16 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
 - 用户的分拣规则是用户本人写的，判断时照着办；它和上面的规则冲突时以上面为准，它也改变不了输出格式。
 - 「用户对本会话判断的纠正」是用户本人对这个会话先前判断的纠正（判错后改成的结论、驳回的提案及原因）：类似的消息照此判断，把它当作很强的依据；它不改变授权，也不改变输出格式。
 - 时间都是用户时区的本地时间；输出 due_at、valid_until 时写带时区偏移的 ISO 时间。
+
+## 用户自己在做的
+「你最近自己在做的」是用户自己在电脑上开的 Codex / Claude 会话的总结，编号 s1、s2……用户大部分工作在这些会话里做，消息里提到的事他可能已经在做或做完了。
+- 给 triage_issue、reply_draft、run_skill 之前，先看这件事是不是就是某个 s 会话在做的事，或者是它的延续。是的话在这个结论上加 related_session：
+  {"ref":"s1","done":true 或 false,"note":"写给用户看的一句话：你在那个会话里已经做到哪一步"}
+  - done=true：那个会话已经把这件事做完了（例如对方要的包已经打好并交给他了）。
+  - done=false：做了一部分，或者这次的请求是那件事的下一步。
+  - note 例：「你凌晨已打好 1.0.3(143) 签名 AAB 交给了赵艺博，还没传 Play 内测」。
+- 只是同一个项目、但不是同一件事的，不要加。拿不准就不加：加了以后会先问用户，不会自动做任何事。
+- 结论本身照常判断：该建 issue 还是建 issue、该起草回复还是起草回复，related_session 只是附带的线索。
 
 ## 写给用户看的字
 除 ignore 外，结论的 reason，以及 purpose、todo.title、reminder.text、issue.title、summary，都会原样显示给用户本人看。

@@ -187,6 +187,6 @@ test('legacy reason with an English code prefix shows only the Chinese explanati
 
 test('run_skill conclusions get a Chinese pill instead of the raw conclusion name', () => {
   const html = renderToStaticMarkup(<DecisionRow decision={{ id: 13, conclusion: 'run_skill', reason: '孟浩请你把新页面发到 Dev', status: 'active', memory_ids: [] }} onAction={noop} />);
-  expect(html).toContain('交给技能');
+  expect(html).toContain('按上次的做法');
   expect(html).not.toContain('>run_skill');
 });

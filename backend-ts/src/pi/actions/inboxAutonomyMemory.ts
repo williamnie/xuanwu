@@ -30,7 +30,7 @@ export function autonomyMemoryKey(ruleId: number): string {
 export function autonomyMemoryText(rule: Pick<AutonomyRuleRecord, "action_type" | "source" | "scope_kind" | "scope_key" | "label" | "mode">): string {
   const source = SOURCE_NAMES[rule.source] ?? rule.source;
   const skill = /^skill\.run:(.+)$/.exec(rule.action_type)?.[1];
-  const action = ACTION_NAMES[rule.action_type] ?? (skill ? { noun: `按技能「${skill}」办的事`, verb: "办" } : { noun: rule.action_type, verb: "执行" });
+  const action = ACTION_NAMES[rule.action_type] ?? (skill ? { noun: `照上次的做法（${skill}）办的事`, verb: "办" } : { noun: rule.action_type, verb: "执行" });
   const label = rule.label || rule.scope_key;
   const scope = rule.scope_kind === "chat" ? `『${label}』这个会话`
     : rule.scope_kind === "person" ? `『${label}』这个人（跨会话）` : "任何会话";

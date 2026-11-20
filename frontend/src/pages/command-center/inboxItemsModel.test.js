@@ -81,3 +81,9 @@ test('only autonomy suggestions retain accept / decline success messages', () =>
   expect(inboxActionSuccess('autonomy_suggestion', 'decline')).toBe('好的，继续问你');
   expect(inboxActionSuccess('unknown', 'bind')).toBe('已处理');
 });
+
+test('own session results explain a fallback instead of pretending it was sent', () => {
+  expect(inboxActionSuccess('own_session_link', 'continue')).toBe('已发进你的会话');
+  expect(inboxActionSuccess('own_session_link', 'continue', { fallback_reason: '电脑离线' })).toBe('发不进那个会话（电脑离线），已改为另开');
+  expect(inboxActionSuccess('own_session_done', 'close')).toBe('已关掉');
+});

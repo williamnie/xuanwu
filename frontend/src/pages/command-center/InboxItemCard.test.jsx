@@ -12,6 +12,12 @@ const CARDS = {
   reminder: { kind: 'reminder', proposal_id: 'p-2', title: '明早九点交周报', due_at: '2026-11-02T01:00:00.000Z', chat: CHAT, releasable: true },
   triage_issue: { kind: 'triage_issue', proposal_id: 'p-3', title: '导出按钮没反应', project_id: 'demo', chat: CHAT, releasable: true },
   autonomy_suggestion: { kind: 'autonomy_suggestion', attention_item_id: 12, rule_id: 7, title: '以后同类自动？演示会话', summary: '你已经连续批准了 5 次。', chat: CHAT },
+  own_session_link: {
+    kind: 'own_session_link', attention_item_id: 13, title: '演示会话：把安卓包传到内测', chat: CHAT, session: 'codex · 打签名 AAB',
+    summary: '你凌晨已打好签名 AAB，还没传内测。\n要接着在「打签名 AAB」里做吗？',
+    choices: [{ id: 'continue', label: '接着在那个会话里做' }, { id: 'new_issue', label: '另开一个任务' }, { id: 'not_related', label: '不是这个' }],
+  },
+  own_session_done: { kind: 'own_session_done', attention_item_id: 14, title: '演示会话：部署到 Dev', session: 'codex · 部署到 Dev', summary: '你已经部署好了。\n这个任务我关掉吧？', chat: null },
 };
 
 const render = inbox => renderToStaticMarkup(<InboxItemCard inbox={inbox} />);
@@ -74,7 +80,7 @@ test('todo shows title and due date with complete / ignore; suggestion shows acc
 test('inbox API exposes only supported card operations', () => {
   expect(Object.keys(inboxItemsApi).sort()).toEqual([
     'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo',
-    'markHandled', 'reject', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
+    'markHandled', 'reject', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
   ]);
 });
 
@@ -87,4 +93,19 @@ test('the inbox source maps to inbox cards without regrouping', () => {
     ['inbox:proposal:p-1', 'inbox', 'reply_draft'],
     ['inbox:todo:11', 'inbox', 'todo'],
   ]);
+});
+
+test('own session cards say what was found, which session, and offer the choices from the hub', () => {
+  const link = render(CARDS.own_session_link);
+  for (const text of ['YOUR SESSION · demo-im · 演示会话', '演示会话：把安卓包传到内测', '你凌晨已打好签名 AAB，还没传内测。 要接着在「打签名 AAB」里做吗？',
+    '你的会话：codex · 打签名 AAB', '接着在那个会话里做', '另开一个任务', '不是这个']) expect(link).toContain(text);
+  expect(link).not.toContain('已经做完了');
+  const done = render(CARDS.own_session_done);
+  for (const text of ['ALREADY DONE', '这个任务我关掉吧？', '关掉', '留着']) expect(done).toContain(text);
+});
+
+test('skill runs read as the usual way of doing it, not as a skill', () => {
+  const html = render({ kind: 'skill_run', proposal_id: 'p-9', title: '把新页面部署到 Dev', body: '部署 codex/ai-filter-remover', chat: CHAT });
+  for (const text of ['USUAL WAY', '按上次的做法 · 部署 codex/ai-filter-remover', '照做']) expect(html).toContain(text);
+  expect(html).not.toContain('SKILL');
 });

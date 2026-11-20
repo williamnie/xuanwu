@@ -27,7 +27,8 @@ import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMem
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
 
@@ -71,6 +72,8 @@ export type PlannedDecision = {
   issue?: { title: string; body: string; project_id: string; project_confidence: number };
   skill?: { id: string; params: Record<string, string> };
   memories: TriageOutputMemory[];
+  /** ADR-XW-0102：已核对过 ref 的关联会话；带了它就先问用户，不直接出提案。 */
+  related_session?: { session_key: string; done: boolean; note: string };
 };
 
 export type TriagePlan = {
@@ -81,7 +84,7 @@ export type TriagePlan = {
   status: "applied" | "invalid" | "skipped";
 };
 
-type PlanContext = Pick<TriageContext, "triage_refs" | "segment">;
+type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions">>;
 
 /** 7.2 第 1–6 条的确定性校验。`output=null` 表示 schema 两次校验都失败。 */
 export function planTriageDecisions(
@@ -121,7 +124,8 @@ export function planTriageDecisions(
     }
     if (fresh.length === 0) { notes.push(`decision ${index}: no uncovered refs; dropped`); return; }
     fresh.forEach((ref) => covered.add(ref));
-    planned.push(normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes));
+    const normalized = normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes);
+    planned.push(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes));
   });
 
   const missing = triageRefs.filter((ref) => !covered.has(ref));
@@ -134,6 +138,22 @@ export function planTriageDecisions(
   decisions = mergeOverflow(decisions, (decision) => ACTIONABLE.has(decision.conclusion), TRIAGE_PROPOSAL_LIMIT, "proposal_limit", notes, make);
   capMemories(decisions, notes);
   return finish({ decisions, notes, status: "applied" }, messages, options.truncatedCount ?? 0);
+}
+
+const SESSION_LINKABLE = new Set<InboxConclusion>(["triage_issue", "reply_draft", "run_skill"]);
+
+/** 只接受本次上下文里真的给出过的 s 编号；结论被降级成别的类型时丢掉关联。 */
+function withRelatedSession(
+  planned: PlannedDecision, source: TriageOutputDecision, refs: { ref: string; session_key: string }[], index: number, notes: string[]
+): PlannedDecision {
+  const related = source.related_session;
+  if (!related) return planned;
+  const match = refs.find((item) => item.ref === related.ref.trim());
+  if (!match || !SESSION_LINKABLE.has(planned.conclusion)) {
+    notes.push(`decision ${index}: related_session ${related.ref} ${match ? `not allowed on ${planned.conclusion}` : "not in context"}; dropped`);
+    return planned;
+  }
+  return { ...planned, related_session: { session_key: match.session_key, done: related.done, note: clean(related.note).slice(0, 300) } };
 }
 
 /** TD-1 第 9 节 skip 模式：整段一个 ignore 结论，reason=prefilter_chitchat。 */
@@ -200,16 +220,18 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const base = basePayload(chat, input.runId, evidence);
       switch (decision.conclusion) {
         case "reply_draft":
-          proposalId = proposal(db, input.runId, index, chat, decision, evidence, "message.reply_draft", {
-            ...base,
-            draft: redactSensitiveText(decision.draft ?? ""),
-            purpose: redactSensitiveText(decision.purpose),
-            reply_target: replyTarget(chat),
-            external_event_id: Math.max(...decision.event_ids),
-            target_chat_key: chat.chat_key,
-            target_thread_key: chat.thread_key
-          }, redactSensitiveText(decision.purpose), now);
+        case "run_skill":
+        case "triage_issue": {
+          const deferred = {
+            runId: input.runId, index, chat, decision, evidence, now, project: projectId,
+            skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null
+          };
+          if (decision.conclusion === "run_skill" && !skillPlan?.ok) break;
+          // ADR-XW-0102：和你自己在做的某个会话有关时先问你，不直接出提案。
+          if (decision.related_session) attentionId = createOwnSessionLinkItem(db, { ...deferred, bundleId: input.bundleId, intakeRunId: attentionIntakeRun() });
+          else proposalId = createDecisionProposal(db, deferred);
           break;
+        }
         case "reminder":
           proposalId = proposal(db, input.runId, index, chat, decision, evidence, "reminder.create", {
             ...base,
@@ -219,14 +241,6 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             // 只使用这件事解析出的项目；没有项目时提醒归属本机控制面。
             ...(projectId?.project_id ? { project_id: projectId.project_id } : {})
           }, redactSensitiveText(decision.reminder!.text), now);
-          break;
-        case "run_skill":
-          if (skillPlan?.ok) proposalId = proposal(db, input.runId, index, chat, decision, evidence, "skill.run", { ...base, ...skillPlan.payload }, skillPlan.summary, now);
-          break;
-        case "triage_issue":
-          proposalId = proposal(db, input.runId, index, chat, decision, evidence, "issue.create",
-            issuePayload(db, base, chat, decision, projectId!), redactSensitiveText(decision.issue!.title), now,
-            projectId!.project_id ? [{ kind: "project", id: projectId!.project_id, confidence: projectId!.confidence }] : []);
           break;
         case "todo":
           attentionId = createAttentionInboxItem(db, {

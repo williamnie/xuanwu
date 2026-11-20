@@ -13,6 +13,7 @@ import { listInboxChatAnnotationCorrections } from "../../db/repositories/inbox/
 import type { BlockParts, TriageContextBlockName } from "./triageContext.ts";
 import { localDateTime, neutralize } from "./triageContext.ts";
 import { fitBlock } from "./triageContextParts.ts";
+import { notRelatedLinkCorrections } from "../ownSessions/ownSessionLinkItem.ts";
 
 export const CORRECTION_LIMIT = 8;
 const TEXT_MAX_CHARS = 80;
@@ -44,7 +45,11 @@ export function correctionParts(db: RunnerDatabase, chatId: number, timeZone: st
         at: row.rejected_at,
         line: `- ${localDateTime(row.rejected_at, timeZone)} ${row.conclusion} 被用户驳回${detail ? `：${detail}` : ""}${why ? `（原因：${why}）` : ""}`
       };
-    })
+    }),
+    // ADR-XW-0102：关联到用户自己的会话，被用户说"不是这个"。
+    ...notRelatedLinkCorrections(db, chatId, CORRECTION_LIMIT).map((row) => ({
+      at: row.at, line: `- ${localDateTime(row.at, timeZone)} ${row.line}`
+    }))
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, CORRECTION_LIMIT);
   return {
     heading: `## 用户对本会话判断的纠正（最近 ${CORRECTION_LIMIT} 条，由近到远；是用户本人的意见，同类消息照此判断）`,

@@ -119,6 +119,39 @@ export function proposal(
   return record.id;
 }
 
+export type DecisionProposalInput = {
+  runId: number; index: number; chat: InboxChatRecord; decision: PlannedDecision; evidence: string[]; now: Date;
+  project?: { project_id: string; confidence: number; confirmation_required: boolean } | null;
+  skill?: { payload: Record<string, unknown>; summary: string } | null;
+};
+
+/** 回复草稿、技能执行、建 issue 三种结论的提案。分拣当场建，或用户在会话关联卡上选"另开"后再建（ADR-XW-0102）。 */
+export function createDecisionProposal(db: RunnerDatabase, input: DecisionProposalInput): string {
+  const { runId, index, chat, decision, evidence, now } = input;
+  const base = basePayload(chat, runId, evidence);
+  if (decision.conclusion === "reply_draft") {
+    return proposal(db, runId, index, chat, decision, evidence, "message.reply_draft", {
+      ...base,
+      draft: redactSensitiveText(decision.draft ?? ""),
+      purpose: redactSensitiveText(decision.purpose),
+      reply_target: replyTarget(chat),
+      external_event_id: Math.max(...decision.event_ids),
+      target_chat_key: chat.chat_key,
+      target_thread_key: chat.thread_key
+    }, redactSensitiveText(decision.purpose), now);
+  }
+  if (decision.conclusion === "run_skill") {
+    if (!input.skill) return "";
+    return proposal(db, runId, index, chat, decision, evidence, "skill.run", { ...base, ...input.skill.payload }, input.skill.summary, now);
+  }
+  if (decision.conclusion === "triage_issue" && input.project) {
+    return proposal(db, runId, index, chat, decision, evidence, "issue.create",
+      issuePayload(db, base, chat, decision, input.project), redactSensitiveText(decision.issue!.title), now,
+      input.project.project_id ? [{ kind: "project", id: input.project.project_id, confidence: input.project.confidence }] : []);
+  }
+  return "";
+}
+
 /** 7.4：只接受这件事从项目列表里选出的项目，低置信或项目要求确认时标记需确认。 */
 export function resolveProject(
   decision: PlannedDecision, project: TriageContext["project"], requiring: Set<string>

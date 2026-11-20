@@ -94,7 +94,7 @@ describe("business skills dispatch issues to coding agents", () => {
     const proposal = runCard(f);
     expect(await runInboxProposalAutonomy(f.context, proposal.id)).toMatchObject({ status: "asked" });
     expect(listIssues(f.db, { projectId: "demo-project" })).toEqual([]);
-    const item = projectAppFeed(f.db).page.items.find((entry) => entry.type === "card" && entry.card.label === "要你定 · 按技能办");
+    const item = projectAppFeed(f.db).page.items.find((entry) => entry.type === "card" && entry.card.label === "要你定 · 按上次的做法");
     if (item?.type !== "card") throw new Error("missing skill run card");
     const response = await f.call(`/api/app/cards/${encodeURIComponent(item.card.id)}/decision`, {
       method: "POST", json: { decision: "approve", expected_updated_at: item.card.updated_at }
@@ -126,7 +126,7 @@ describe("business skills dispatch issues to coding agents", () => {
     f.db.sqlite.run("create temp trigger refuse_issue before insert on issues begin select raise(abort, 'fixture create failure'); end");
     expect((await runInboxProposalAutonomy(f.context, proposal.id)).status).toBe("asked");
     const card = () => {
-      const entry = projectAppFeed(f.db).page.items.find(item => item.type === "card" && item.card.label === "要你定 · 按技能办");
+      const entry = projectAppFeed(f.db).page.items.find(item => item.type === "card" && item.card.label === "要你定 · 按上次的做法");
       if (entry?.type !== "card") throw new Error("missing skill card");
       return entry.card;
     };

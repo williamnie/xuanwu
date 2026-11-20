@@ -47,7 +47,7 @@ export function planSkillRun(db: RunnerDatabase, input: SkillRunRequest): SkillR
   const commands = renderSkillCommands(found.actions, params, found.directory);
   return {
     ok: true,
-    summary: `按技能「${found.skill.id}」办：${found.actions.trigger.summary}`.slice(0, 300),
+    summary: found.actions.trigger.summary.slice(0, 300),
     payload: {
       skill_id: found.skill.id, skill_key: found.skill.key, revision: found.skill.revision, actions_digest: found.digest,
       params, trigger_summary: found.actions.trigger.summary, inbox_chat_id: input.chat.id, inbox_triage_run_id: input.triage_run_id,
@@ -121,7 +121,7 @@ export async function executeSkillRun(
   event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, retry_safe: retrySafe, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), issues: result.issues, reply_proposal_ids: result.reply_proposal_ids });
   recordBrainEvent(db, {
     origin: "skill", kind: result.status === "succeeded" ? "skill_run_succeeded" : "skill_run_failed", subjectRef: `pi_action:${actionId}`,
-    title: `${result.status === "succeeded" ? "按技能办完" : "按技能办失败"}：${found.skill.id}`, importance: result.status === "succeeded" ? "info" : "needs_owner",
+    title: `${result.status === "succeeded" ? "照上次的做法办完" : "照上次的做法没办成"}：${found.actions.trigger.summary.slice(0, 60)}（${found.skill.id}）`, importance: result.status === "succeeded" ? "info" : "needs_owner",
     detail: { skill_id: found.skill.id, error: result.error ?? "", issues: result.issues, reply_proposal_ids: result.reply_proposal_ids }
   });
   if (result.status === "failed") throw Object.assign(new Error(`${result.error}；技能 ${found.skill.id} 没有执行完`), { skillRun: result });

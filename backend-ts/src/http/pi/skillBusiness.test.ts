@@ -122,7 +122,7 @@ describe("ADR-XW-0101 business skills", () => {
     expect(drafts[0]!.actions[0]).toMatchObject({ type: "message.reply_draft", payload: { draft: "order-service 已上线到 prod，版本 9.9" } });
     const suggestion = listAttentionInboxItems(f.db, {}).find((item) => item.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT);
     expect(suggestion?.schema_item).toMatchObject({ action_type: "skill.run:deploy-order", streak: 3 });
-    const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.label === "要你定 · 按技能办");
+    const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.label === "要你定 · 按上次的做法");
     expect(card).toBeUndefined();
   });
 

@@ -6,6 +6,9 @@ const proposalPath = id => `/api/pi/action-proposals/${encodeURIComponent(id)}`;
 
 export const inboxItemsApi = {
   respondRule: (id, accept) => post(`/api/pi/inbox/rules/${encodeURIComponent(id)}/respond`, { accept }),
+  // ADR-XW-0102：和你自己的会话有关的事（接着做 / 另开 / 已做完 / 不是这个），以及你已经做了的事（关掉 / 留着）。
+  respondOwnSessionLink: (id, choice) => post(`/api/pi/inbox/own-session-links/${encodeURIComponent(id)}/respond`, { choice }),
+  respondOwnSessionDone: (id, close) => post(`/api/pi/inbox/own-session-done/${encodeURIComponent(id)}/respond`, { close }),
   // 回复草稿：发送 / 改了再发（content 为最终正文）；丢弃 = 驳回提案。
   sendReply: (proposalId, content) => post(`/api/pi/inbox/proposals/${encodeURIComponent(proposalId)}/send`, { content }),
   discard: proposalId => post(`${proposalPath(proposalId)}/reject`, { reason: 'user discarded inbox reply draft' }),

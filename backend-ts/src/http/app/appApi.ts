@@ -1,4 +1,5 @@
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
+import { registerOwnSessionLinkRoutes } from "../pi/ownSessionLinkApi.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
@@ -28,6 +29,8 @@ export type AppContext = PiConversationContext & {
   now?: () => Date;
   revisionModel?: TriageModel;
   conversationPrompt?: typeof runPiConversationPrompt;
+  /** ADR-XW-0102：会话关联卡"接着做"用的续聊服务，由 registerAppRoutes 填入。 */
+  continuations?: SessionContinuations;
 };
 
 export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): void {
@@ -47,6 +50,8 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppSettingsRoutes(router, active.database, bus);
   const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
+  runtime.continuations = continuations;
+  registerOwnSessionLinkRoutes(router, runtime, continuations);
   startAppPush(active.database, updates);
   router.get("/api/app/feed", () => {
     const page = updates.readFreshPage();

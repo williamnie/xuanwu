@@ -29,7 +29,9 @@ const KIND_VIEWS = {
   reminder: { label: 'REMINDER', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', tone: 'warning' },
   autonomy_suggestion: { label: 'AUTONOMY', tone: 'idle' },
-  skill_run: { label: 'SKILL RUN', tone: 'warning' },
+  skill_run: { label: 'USUAL WAY', tone: 'warning' },
+  own_session_link: { label: 'YOUR SESSION', tone: 'warning' },
+  own_session_done: { label: 'ALREADY DONE', tone: 'warning' },
 };
 
 /** 每种卡片的操作。全部为 secondary（spec 5.8.1 的 2026-10-15 补充）；锁定为问的动作不给"以后同类自动"。 */
@@ -57,9 +59,14 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
           { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true },
         ]
         : [{ id: 'edit_issue', label: '选项目并创建' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
-    // ADR-XW-0101：按技能办。执行会跑技能里写好的命令，办完出回复草稿；同类连续批准 3 次后会出放开提示。
+    // ADR-XW-0101：按上次的做法办（技能只是做法，不单独突出，ADR-XW-0102 §5）。办完出回复草稿。
     case 'skill_run':
-      return [{ id: 'approve', label: '执行' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
+      return [{ id: 'approve', label: '照做' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
+    // ADR-XW-0102：选项由后端按分拣判断给出（已做完只在它认为做完了时出现）。
+    case 'own_session_link':
+      return (inbox.choices || []).map(choice => ({ id: choice.id, label: choice.label }));
+    case 'own_session_done':
+      return [{ id: 'close', label: '关掉' }, { id: 'keep', label: '留着' }];
     case 'rule_suggestion':
       return [{ id: 'accept', label: '记下这条规矩' }, { id: 'decline', label: '不对' }];
     case 'autonomy_suggestion':
@@ -135,7 +142,10 @@ function inboxDetail(inbox) {
     case 'autonomy_suggestion':
       return inbox.summary || '';
     case 'skill_run':
-      return inbox.body || inbox.reason || '';
+      return ['按上次的做法', inbox.body || inbox.reason || ''].filter(Boolean).join(' · ');
+    case 'own_session_link':
+    case 'own_session_done':
+      return [String(inbox.summary || '').replace(/\s*\n\s*/g, ' '), inbox.session ? `你的会话：${inbox.session}` : ''].filter(Boolean).join(' · ');
     default:
       return inbox?.reason || '';
   }
@@ -161,14 +171,19 @@ export function proposalExecutionError(result) {
   return failed ? failed.error || '动作执行失败' : '';
 }
 
-export function inboxActionSuccess(kind, action) {
+export function inboxActionSuccess(kind, action, result = null) {
   if (kind === 'rule_suggestion') return action === 'accept' ? '已记下这条规矩' : '七天内不再提这条规矩';
+  if (kind === 'own_session_link') {
+    if (result?.fallback_reason) return `发不进那个会话（${result.fallback_reason}），已改为另开`;
+    return ({ continue: '已发进你的会话', new_issue: '已另开', done: '好的，记为你已经做完了', not_related: '好的，已另开，也记下这次判断错了' })[action] || '已处理';
+  }
+  if (kind === 'own_session_done') return action === 'close' ? '已关掉' : '好的，留着，这个会话不会再为它问你';
   return ({
     send: '已交给来源插件发送',
     discard: '已丢弃草稿',
     complete: '已完成',
     dismiss: '已忽略',
-    approve: kind === 'reminder' ? '已建提醒' : kind === 'skill_run' ? '已按技能办完，回复草稿在待我处理里' : '已建 triage issue',
+    approve: kind === 'reminder' ? '已建提醒' : kind === 'skill_run' ? '已照上次的做法办完，回复草稿在待我处理里' : '已建 triage issue',
     handled: '好的，记为你已处理',
     reject: '已驳回，原因已记下',
     accept: '以后同类自动执行',

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarClock, Check, CheckCheck, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CalendarClock, Check, CheckCheck, CornerDownRight, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
@@ -11,6 +11,7 @@ import './InboxItemCard.css';
 const ACTION_ICONS = {
   create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
   approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
+  continue: CornerDownRight, new_issue: ListPlus, done: CheckCheck, not_related: X, close: Check, keep: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
@@ -35,7 +36,8 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
       const result = await submit(inbox, action, { text, rejectCode, rejectNote: rejectNote.trim() });
       const executionError = proposalExecutionError(result);
       if (executionError) message.error(executionError);
-      else message.success(inboxActionSuccess(inbox.kind, action));
+      else if (result?.fallback_reason) message.warning(inboxActionSuccess(inbox.kind, action, result));
+      else message.success(inboxActionSuccess(inbox.kind, action, result));
       setConfirming(false);
       setRejecting(false);
       await onHandled?.();
@@ -161,6 +163,8 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
 
 function submit(inbox, action, { text, rejectCode, rejectNote }) {
   if (inbox.kind === 'rule_suggestion') return inboxItemsApi.respondRule(inbox.attention_item_id, action === 'accept');
+  if (inbox.kind === 'own_session_link') return inboxItemsApi.respondOwnSessionLink(inbox.attention_item_id, action);
+  if (inbox.kind === 'own_session_done') return inboxItemsApi.respondOwnSessionDone(inbox.attention_item_id, action === 'close');
   switch (action) {
     case 'send': return inboxItemsApi.sendReply(inbox.proposal_id, text.trim());
     case 'discard': return inboxItemsApi.discard(inbox.proposal_id);

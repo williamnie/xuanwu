@@ -37,7 +37,7 @@ const CONCLUSION_VIEWS = {
   todo: { label: 'TODO', text: '待办', tone: 'warning' },
   reminder: { label: 'REMINDER', text: '提醒', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', text: '待确认 issue', tone: 'info' },
-  run_skill: { label: 'RUN SKILL', text: '交给技能', tone: 'info' },
+  run_skill: { label: 'RUN SKILL', text: '按上次的做法', tone: 'info' },
   ignore: { label: 'IGNORE', text: '不用管', tone: 'muted' },
   remember: { label: 'REMEMBER', text: '记住', tone: 'muted' },
   needs_review: { label: 'NEEDS REVIEW', text: '需要你看', tone: 'error' },

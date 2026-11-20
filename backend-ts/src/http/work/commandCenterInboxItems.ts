@@ -10,6 +10,8 @@
  * 同一批条目（`isInboxOwnedAttention`），避免一件事出现两张卡。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { OWN_SESSION_DONE_INTENT, ownSessionDoneMessage, readOwnSessionDone } from "../../pi/ownSessions/ownSessionDone.ts";
+import { OWN_SESSION_LINK_INTENT, choicesFor, ownSessionLinkMessage, readOwnSessionLink } from "../../pi/ownSessions/ownSessionLinkItem.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
 import { listActionProposals, type ActionProposalRecord } from "../../db/repositories/pi/actionProposals.ts";
@@ -113,14 +115,16 @@ function quoteText(db: RunnerDatabase, chatId: number, proposal: ActionProposalR
 }
 
 function attentionItems(db: RunnerDatabase): InboxItem[] {
-  const rows = db.sqlite.query<AttentionRow, [string, string]>(
+  const rows = db.sqlite.query<AttentionRow, [string, string, string, string]>(
     `select id, title, summary, kind, primary_intent, evidence_refs_json, schema_item_json, status, created_at, updated_at, source
        from attention_inbox_items
-      where status='new' and (kind='todo' or primary_intent in (?, ?))
+      where status='new' and (kind='todo' or primary_intent in (?, ?, ?, ?))
       order by created_at desc, id desc`
-  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT);
+  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT);
   return rows.flatMap((row): InboxItem[] => {
     const schema = parseObject(row.schema_item_json);
+    if (row.primary_intent === OWN_SESSION_LINK_INTENT) return ownSessionLinkItem(db, row);
+    if (row.primary_intent === OWN_SESSION_DONE_INTENT) return ownSessionDoneItem(db, row);
     const suggestion = row.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT;
     const chatId = Number(schema.inbox_chat_id ?? 0);
     const chat = Number.isSafeInteger(chatId) && chatId > 0 ? getInboxChat(db, chatId) : null;
@@ -145,6 +149,39 @@ function attentionItems(db: RunnerDatabase): InboxItem[] {
       }
     }];
   });
+}
+
+/** ADR-XW-0102：会话关联卡，带玄武要说的话、你的会话和可选的处理方式。 */
+function ownSessionLinkItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] {
+  const current = readOwnSessionLink(db, row.id);
+  if (!current) return [];
+  const chat = getInboxChat(db, current.link.inbox_chat_id);
+  const message = ownSessionLinkMessage(db, current.link);
+  return [{
+    key: `inbox:own_session_link:${row.id}`, source: "inbox" as const, actionable: true, occurred_at: row.created_at,
+    work_id: null, attention_id: null, project_id: null,
+    inbox: {
+      kind: "own_session_link", attention_item_id: row.id, title: message.headline, summary: message.body,
+      session: message.session, session_key: current.link.session_key, done: current.link.done,
+      choices: choicesFor(current.link), risk: "low",
+      chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
+    }
+  }];
+}
+
+/** ADR-XW-0102 §4.4：你已经在自己的会话里做了的事，问你要不要关掉。 */
+function ownSessionDoneItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] {
+  const current = readOwnSessionDone(db, row.id);
+  if (!current) return [];
+  const message = ownSessionDoneMessage(db, current.done);
+  return [{
+    key: `inbox:own_session_done:${row.id}`, source: "inbox" as const, actionable: true, occurred_at: row.created_at,
+    work_id: null, attention_id: null, project_id: null,
+    inbox: {
+      kind: "own_session_done", attention_item_id: row.id, title: message.headline, summary: message.body,
+      session: message.session, session_key: current.done.session_key, target_kind: current.done.target.kind, risk: "low", chat: null
+    }
+  }];
 }
 
 function parseObject(value: string): JsonObject {

@@ -2,6 +2,8 @@ import { skillCandidateCard } from "./skillCards.ts";
 import { SKILL_CANDIDATE_ACTION } from "../skills/business/skillCandidates.ts";
 import { activeWorkCounts, isQueuedWork } from "./queuedWork.ts";
 import { ruleSuggestionCard } from "./ruleSuggestionCard.ts";
+import { ownSessionLinkCard } from "../pi/ownSessions/ownSessionLinkItem.ts";
+import { ownSessionDoneCard } from "../pi/ownSessions/ownSessionDone.ts";
 import type { SoulChange } from "./soulChangeContract.ts";
 import { readFeedCardStates, type FeedCardState } from "./feedCardStates.ts";
 import { pendingProviderApprovals, rememberAppRun } from "./appRunAccess.ts";
@@ -30,7 +32,7 @@ export function deliveryBody(summary: string): string {
     .trim();
 }
 
-export type CardTarget = { kind: "rule_suggestion" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_session_done" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -90,6 +92,16 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("approved_origins");
   for (const row of readInboxPersonalItems(db, now)) {
     const item = row.inbox;
+    if (item?.kind === "own_session_done") {
+      const card = ownSessionDoneCard(db, Number(item.attention_item_id));
+      if (card) add(card, { kind: "own_session_done", id: String(item.attention_item_id) });
+      continue;
+    }
+    if (item?.kind === "own_session_link") {
+      const card = ownSessionLinkCard(db, Number(item.attention_item_id));
+      if (card) add(card, { kind: "own_session_link", id: String(item.attention_item_id) });
+      continue;
+    }
     if (item?.kind === "rule_suggestion") {
       const card = ruleSuggestionCard(db, Number(item.attention_item_id));
       if (card) add(card, { kind: "rule_suggestion", id: String(item.attention_item_id) });
@@ -120,7 +132,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const reply = item.kind === "reply_draft";
     add({
       schema: "app.card.v1", id, kind: "decide", tone: "wait",
-      label: `要你定 · ${{ reply_draft: "回复", reminder: "提醒", triage_issue: "任务", todo: "待办", skill_run: "按技能办" }[str(item.kind)]}`,
+      label: `要你定 · ${{ reply_draft: "回复", reminder: "提醒", triage_issue: "任务", todo: "待办", skill_run: "按上次的做法" }[str(item.kind)]}`,
       subject_ref: { type: decision ? "inbox_decision" : "action_proposal", id: String(decision?.id ?? proposal?.id ?? todoId) },
       headline: str(item.title) || str(item.summary) || "有一件事要你定",
       body: str(item.draft) || str(item.body) || str(item.summary) || undefined,

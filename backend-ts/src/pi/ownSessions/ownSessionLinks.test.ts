@@ -1,0 +1,172 @@
+import { expect, test } from "bun:test";
+import { useTestDatabase, insertProject } from "../../testing/harness.ts";
+import type { RunnerDatabase } from "../../db/database.ts";
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
+import { listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { getActionProposal, listActionProposals } from "../../db/repositories/pi/actionProposals.ts";
+import { getAttentionInboxItem } from "../../db/repositories/intakeRuns.ts";
+import { ingestInboxEvent } from "../inbox/inboxIngest.ts";
+import { buildTriageJob } from "../inbox/inboxScheduler.ts";
+import { runInboxTriage, type TriageModel, type TriageModelRequest } from "../inbox/triageRunner.ts";
+import { correctionParts } from "../inbox/triageCorrections.ts";
+import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
+import { ownSessionLinkCard, respondOwnSessionLink, type OwnSessionLinkDeps } from "./ownSessionLinks.ts";
+
+// 全部为构造数据。
+const database = useTestDatabase("own-session-links-");
+const NOW = new Date("2026-11-20T10:00:00.000Z");
+
+function seedSession(db: RunnerDatabase, key = "codex:s1") {
+  db.sqlite.run(`insert into external_agent_sessions(id,agent,session_id,device_id,machine,cwd,updated_at,last_turn_at)
+    values(?,?,?,?,?,?,?,?)`, [key, "codex", key.slice(6), "session-hook:local:test", "mini", "/repo/movo-mobile", NOW.toISOString(), "2026-11-20T09:00:00.000Z"]);
+  db.sqlite.run(`insert into own_session_summaries(session_key,agent,cwd,project_id,headline,summary,status,people_json,covered_seq,last_turn_at,generated_by,updated_at)
+    values(?,?,?,?,?,?,?,?,?,?,?,?)`, [key, "codex", "/repo/movo-mobile", "demo", "打 Android 1.0.3 签名 AAB",
+    "打好了签名 AAB，交给了赵艺博，还没传 Play 内测", "in_progress", JSON.stringify(["赵艺博"]), 3, "2026-11-20T09:00:00.000Z", "model", NOW.toISOString()]);
+}
+
+function seedChat(db: RunnerDatabase, text = "安卓包什么时候能传 Play 内测？") {
+  const result = ingestInboxEvent(db, {
+    type: "event", id: "m1", occurred_at: "2026-11-20T09:30:00.000Z", chat: { key: "chat-zhao", type: "direct", label: "赵艺博" },
+    thread_key: "", sender: { key: "u-zhao", name: "赵艺博" }, is_self: false, text, truncated: false,
+    reply_target: { chat: "chat-zhao" }, hints: {}, url: null
+  }, { source: "dingtalk", selfIds: ["u-self"], now: NOW });
+  if (result.status !== "stored") throw new Error(result.status);
+  return { chatId: result.inboxChatId, eventId: result.eventId };
+}
+
+function model(output: unknown) {
+  const calls: TriageModelRequest[] = [];
+  const fn: TriageModel = async request => { calls.push(request); return { output, model: "fake" }; };
+  return { calls, fn };
+}
+
+const issueDecision = (eventId: number, related?: unknown) => ({
+  decisions: [{ event_refs: [`e${eventId}`], conclusion: "triage_issue", reason: "赵艺博问安卓包什么时候传内测", risk: "low", confidence: 0.9,
+    issue: { title: "把安卓 1.0.3 传到 Play 内测", body: "上传 AAB 到内部测试轨道", project_id: "demo", project_confidence: 0.9 },
+    ...(related ? { related_session: related } : {}) }],
+  summary: "赵艺博问安卓内测"
+});
+
+async function triage(db: RunnerDatabase, chatId: number, output: unknown) {
+  const m = model(output);
+  const job = buildTriageJob(db, getInboxChat(db, chatId)!, NOW);
+  const result = await runInboxTriage(db, job, new AbortController().signal, { model: m.fn, now: () => NOW, rules: { compiled: "", hash: "" } });
+  return { calls: m.calls, result };
+}
+
+function deps() {
+  const sent: { key: string; text: string; id: string }[] = [];
+  const approved: string[] = [];
+  const value: OwnSessionLinkDeps & { fail?: string } = {
+    send: async (key, text, id) => { if (value.fail) throw new Error(value.fail); sent.push({ key, text, id }); },
+    approveProposal: async id => { approved.push(id); }
+  };
+  return { value, sent, approved };
+}
+
+function linkId(db: RunnerDatabase, chatId: number): number {
+  return listInboxDecisions(db, chatId, 10)[0]!.attention_item_id;
+}
+
+async function setup(related: unknown = { ref: "s1", done: false, note: "你凌晨已打好签名 AAB 交给了赵艺博，还没传 Play 内测" }) {
+  const db = await database();
+  insertProject(db);
+  seedSession(db);
+  const { chatId, eventId } = seedChat(db);
+  const run = await triage(db, chatId, issueDecision(eventId, related));
+  return { db, chatId, eventId, ...run };
+}
+
+test("triage context lists related own sessions with s refs", async () => {
+  const { calls } = await setup();
+  expect(calls[0]!.userPrompt).toContain("## 你最近自己在做的");
+  expect(calls[0]!.userPrompt).toContain("s1 ·");
+  expect(calls[0]!.userPrompt).toContain("打 Android 1.0.3 签名 AAB");
+  expect(calls[0]!.systemPrompt).toContain("related_session");
+});
+
+test("a related decision asks first instead of creating the issue proposal", async () => {
+  const { db, chatId } = await setup();
+  expect(listActionProposals(db)).toHaveLength(0);
+  const decision = listInboxDecisions(db, chatId, 10)[0]!;
+  expect(decision).toMatchObject({ conclusion: "triage_issue", proposal_id: "" });
+  const item = getAttentionInboxItem(db, decision.attention_item_id)!;
+  expect(item.primary_intent).toBe("own_session_link");
+  const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
+  expect(web?.inbox).toMatchObject({ title: "赵艺博：把安卓 1.0.3 传到 Play 内测", session: "codex · 打 Android 1.0.3 签名 AAB" });
+  expect(String(web?.inbox?.summary)).toContain("要接着在「打 Android 1.0.3 签名 AAB」里做吗？");
+  const card = ownSessionLinkCard(db, decision.attention_item_id)!;
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "not_related"]);
+  expect(card.default_choice).toBe("continue");
+  expect(card.subject_ref.type).toBe("inbox_decision");
+  const feed = projectAppFeed(db).page.items.find(entry => entry.type === "card" && entry.card.id === card.id);
+  expect(feed).toBeDefined();
+});
+
+test("a ref that was not in the context is dropped and the issue is proposed as usual", async () => {
+  const { db, chatId } = await setup({ ref: "s9", done: false, note: "x" });
+  const decision = listInboxDecisions(db, chatId, 10)[0]!;
+  expect(decision.attention_item_id).toBe(0);
+  expect(decision.proposal_id).not.toBe("");
+});
+
+test("continue sends the original message into the session and creates nothing else", async () => {
+  const { db, chatId } = await setup();
+  const d = deps();
+  const id = linkId(db, chatId);
+  const result = await respondOwnSessionLink(db, d.value, id, "continue", "user:test", NOW);
+  expect(result).toMatchObject({ choice: "continue", proposal_id: "", fallback_reason: "" });
+  expect(d.sent).toHaveLength(1);
+  expect(d.sent[0]).toMatchObject({ key: "codex:s1", id: `own-session-link-${id}` });
+  expect(d.sent[0]!.text).toContain("> 安卓包什么时候能传 Play 内测？");
+  expect(d.sent[0]!.text).toContain("把安卓 1.0.3 传到 Play 内测");
+  expect(listActionProposals(db)).toHaveLength(0);
+  expect(getAttentionInboxItem(db, id)!.status).toBe("actioned");
+  await expect(respondOwnSessionLink(db, d.value, id, "continue", "user:test", NOW)).rejects.toThrow("已经处理过了");
+});
+
+test("continue falls back to the original issue when the session cannot be reached", async () => {
+  const { db, chatId } = await setup();
+  const d = deps();
+  d.value.fail = "电脑离线";
+  const result = await respondOwnSessionLink(db, d.value, linkId(db, chatId), "continue", "user:test", NOW);
+  expect(result.fallback_reason).toBe("电脑离线");
+  expect(d.approved).toEqual([result.proposal_id]);
+  expect(getActionProposal(db, result.proposal_id)?.actions[0]?.type).toBe("issue.create");
+  expect(listInboxDecisions(db, chatId, 10)[0]!.proposal_id).toBe(result.proposal_id);
+});
+
+test("new_issue creates and approves the issue; not_related also records a correction", async () => {
+  const first = await setup();
+  const d = deps();
+  const result = await respondOwnSessionLink(first.db, d.value, linkId(first.db, first.chatId), "new_issue", "user:test", NOW);
+  expect(d.approved).toEqual([result.proposal_id]);
+  expect(d.sent).toHaveLength(0);
+
+  const second = await setup();
+  const other = deps();
+  await respondOwnSessionLink(second.db, other.value, linkId(second.db, second.chatId), "not_related", "user:test", NOW);
+  expect(other.approved).toHaveLength(1);
+  const lines = correctionParts(second.db, second.chatId, "Asia/Shanghai").lines.join("\n");
+  expect(lines).toContain("关联到用户自己的会话「打 Android 1.0.3 签名 AAB」，用户说不是同一件事");
+});
+
+test("done is offered only when triage thinks it is finished, and creates nothing", async () => {
+  const { db, chatId } = await setup({ ref: "s1", done: true, note: "你已经把 AAB 交给赵艺博了" });
+  const id = linkId(db, chatId);
+  expect(ownSessionLinkCard(db, id)!.default_choice).toBe("done");
+  const d = deps();
+  await respondOwnSessionLink(db, d.value, id, "done", "user:test", NOW);
+  expect(listActionProposals(db)).toHaveLength(0);
+  expect(getAttentionInboxItem(db, id)!.status).toBe("ignored");
+  expect(ownSessionLinkCard(db, id)).toBeNull();
+});
+
+test("done is rejected when triage did not think it was finished, and system actors cannot answer", async () => {
+  const { db, chatId } = await setup();
+  const d = deps();
+  const id = linkId(db, chatId);
+  await expect(respondOwnSessionLink(db, d.value, id, "done", "user:test", NOW)).rejects.toThrow("请选一个处理方式");
+  await expect(respondOwnSessionLink(db, d.value, id, "continue", "system", NOW)).rejects.toThrow("user required");
+});

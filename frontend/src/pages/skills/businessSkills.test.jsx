@@ -31,10 +31,10 @@ test('business skill model groups candidates and labels levels', () => {
   expect(commandLabel({ argv: ['./deploy.sh', '{service}'], cwd: '~/ops' })).toBe('./deploy.sh {service}  （~/ops）');
 });
 
-test('skill_run inbox cards execute, mark handled or reject, and show the commands', () => {
-  const inbox = { kind: 'skill_run', title: '按技能「deploy-order」办', body: '技能：deploy-order\n$ ./deploy.sh order-service', chat: { source: 'dingtalk', label: 'Alice' } };
-  expect(inboxCardActions(inbox).map(action => action.label)).toEqual(['执行', '已处理', '驳回']);
-  expect(inboxCardView(inbox)).toMatchObject({ label: 'SKILL RUN · dingtalk · Alice', detail: inbox.body });
+test('skill_run inbox cards read as the usual way: do it, mark handled or reject, and still show the commands', () => {
+  const inbox = { kind: 'skill_run', title: '部署订单服务', body: '技能：deploy-order\n$ ./deploy.sh order-service', chat: { source: 'dingtalk', label: 'Alice' } };
+  expect(inboxCardActions(inbox).map(action => action.label)).toEqual(['照做', '已处理', '驳回']);
+  expect(inboxCardView(inbox)).toMatchObject({ label: 'USUAL WAY · dingtalk · Alice', detail: `按上次的做法 · ${inbox.body}` });
 });
 
 test('revise form and status note tell the user what is happening', () => {
