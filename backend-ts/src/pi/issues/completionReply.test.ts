@@ -221,3 +221,45 @@ test("failed notification persistence rolls back draft so retry can create both"
   await f.run(async () => ({ output: "已完成" }));
   expect(notices(f.db)).toHaveLength(1);
 });
+
+function selfMessage(db: Awaited<ReturnType<typeof fixture>>["db"], id: string) {
+  const event = ingestInboxEvent(db, {
+    type: "event", id, occurred_at: "2026-11-01T09:00:00Z",
+    chat: { key: "chat", type: "direct", label: "同事" }, thread_key: "thread",
+    sender: { key: "me", name: "我" }, is_self: true,
+    text: "导出已经修好了，你再试试", truncated: false, reply_target: {}, hints: {}, url: null
+  }, { source: "dingtalk-test" });
+  if (event.status !== "stored") throw new Error(event.status);
+}
+
+test("no draft when the owner already spoke in the chat after the request (Issue #1137)", async () => {
+  const f = await fixture();
+  enablePhone(f.db);
+  selfMessage(f.db, "codex-notice");
+  let calls = 0;
+  expect(await f.run(async () => { calls++; return { output: "已完成" }; })).toBeNull();
+  expect(calls).toBe(0);
+  expect(listActionProposals(f.db)).toHaveLength(1);
+  expect(notices(f.db)).toHaveLength(0);
+  expect(listBrainEvents(f.db, { importance: ["needs_owner"] })).toHaveLength(0);
+  expect(listBrainEvents(f.db, {}).find(event => event.kind === "completion_reply_skipped"))
+    .toMatchObject({ subject_ref: `issue:${f.issue.id}`, importance: "info" });
+});
+
+test("owner message arriving while the draft is generated prevents the proposal", async () => {
+  const f = await fixture();
+  expect(await f.run(async () => {
+    selfMessage(f.db, "during-model");
+    return { output: "已完成" };
+  })).toBeNull();
+  expect(listActionProposals(f.db)).toHaveLength(1);
+  expect(notices(f.db)).toHaveLength(0);
+});
+
+test("owner message after the draft exists withdraws the completion draft", async () => {
+  const f = await fixture();
+  const draft = await f.run(async () => ({ output: "已完成" }));
+  selfMessage(f.db, "after-draft");
+  const stored = listActionProposals(f.db).find(proposal => proposal.id === draft?.id);
+  expect(stored?.status).toBe("rejected");
+});

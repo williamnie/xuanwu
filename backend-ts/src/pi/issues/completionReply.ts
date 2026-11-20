@@ -5,7 +5,7 @@ import { getStoredHandoff } from "../../db/repositories/handoffs.ts";
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
 import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
-import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
+import { firstSelfInboxMessageAfter, getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
 import { createActionProposal, getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getPiSoul } from "../../db/repositories/pi/soul.ts";
 import { createBrainModel } from "../brain/brainModel.ts";
@@ -48,6 +48,7 @@ export async function draftCompletionReply(
   const messages = getInboxChatMessagesByIds(db, chatId, eventIds);
   const latest = messages.at(-1);
   if (!latest) return null;
+  if (alreadyAnswered(db, issue, chatId, latest.id)) return null;
   const event = getExternalEvent(db, latest.id);
   const replyTarget = event?.raw_json.reply_target;
   const draft = await generateDraft(db, issue, handoff.summary, messages.map(message => message.content), options.model);
@@ -57,6 +58,7 @@ export async function draftCompletionReply(
     if (prior) return { proposal: prior, created: false };
     const currentChat = getInboxChat(db, chatId);
     if (!currentChat || effectiveTier(db, currentChat) === "excluded") return null;
+    if (alreadyAnswered(db, issue, chatId, latest.id)) return null;
     const proposal = createActionProposal(db, {
       id, origin: "inbox", skill_run_id: `completion_reply:issue:${issue.id}`,
       source_item_ids: [issue.source_turn_id], summary: purpose, evidence_refs: evidence, status: "proposed",
@@ -84,6 +86,21 @@ export async function draftCompletionReply(
     title: purpose, importance: "needs_owner", detail: { issue_id: issue.id, inbox_chat_id: chatId }
   });
   return result?.proposal ?? null;
+}
+
+/**
+ * 原消息之后本人已在这个会话里说过话（含执行中按授权替你发的通知），就不再起草"做完了"。
+ * selfReplySupersede 只收起已存在的草稿；本人消息先于草稿入库时由这里补上（Issue #1137 重复发送）。
+ */
+function alreadyAnswered(db: RunnerDatabase, issue: Issue, chatId: number, sourceEventId: number): boolean {
+  const reply = firstSelfInboxMessageAfter(db, chatId, sourceEventId);
+  if (!reply) return false;
+  recordBrainEvent(db, {
+    origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
+    title: `#${issue.id} 做完后你已经在会话里说过了，不再起草回复`, importance: "info",
+    detail: { issue_id: issue.id, inbox_chat_id: chatId, reply_event_id: reply.id }
+  });
+  return true;
 }
 
 async function generateDraft(db: RunnerDatabase, issue: Issue, summary: string, messages: string[], model?: TriageModel) {
