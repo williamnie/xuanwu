@@ -4,7 +4,7 @@ import { listStoredHandoffs } from "../../db/repositories/handoffs.ts";
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
 
 type Material = { source: string; text: string };
-export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "imports", Material[]>;
+export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "imports" | "own_sessions", Material[]>;
 
 /** All windows use the user's local midnight, including DST days. */
 export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone: string): ExtractMaterials {
@@ -37,5 +37,12 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
     where source_type='agent_memory_import' and julianday(created_at) between julianday(?) and julianday(?)
     order by created_at desc,id desc limit 100
   `).all(todayAt(now, timezone, "23:00").toISOString(), to);
-  return { issues, corrections, decisions, imports };
+  // ADR-XW-0102：今天你自己开的会话的总结（不是原始对话）。
+  const own_sessions = db.sqlite.query<Material, [string, string]>(`
+    select 'own_session:'||session_key as source,
+      json_object('project',project_id,'headline',headline,'summary',summary,'status',status,'people',json(people_json)) as text
+    from own_session_summaries where excluded=0 and headline<>'' and julianday(last_turn_at) between julianday(?) and julianday(?)
+    order by last_turn_at desc limit 30
+  `).all(from, to);
+  return { issues, corrections, decisions, imports, own_sessions };
 }

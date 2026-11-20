@@ -62,7 +62,7 @@ export function createPiBrainReadTools(db: RunnerDatabase, context: Context = {}
           ({ id, origin, kind, subject_ref, project_id, title, importance, created_at }))
       })),
     tool("know_lookup", "Know Lookup",
-      "按项目、人或关键词一次查询相关记忆、项目介绍、通讯录与最近在聊、最近 30 天任务和账本。至少提供一个条件，每组默认最多 8 条。",
+      "按项目、人或关键词一次查询相关记忆、项目介绍、通讯录与最近在聊、最近 30 天任务、用户自己开的 Codex / Claude 会话和账本。至少提供一个条件，每组默认最多 8 条。",
       knowLookupParameters, (input) => knowLookup(db, input)),
     tool("person_lookup", "Person Lookup",
       "按名字找用户常联系的人：来源、所在组织、关联项目、记下的事和最近在聊的话题。",

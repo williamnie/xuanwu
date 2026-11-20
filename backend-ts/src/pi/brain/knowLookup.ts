@@ -9,6 +9,7 @@ import { circlePeople } from "../circle/circleView.ts";
 import { readDirectory } from "../circle/personDirectory.ts";
 import { compareRankedMemory, rankMemoryCandidates, type MemoryScope } from "../memory/memoryRetrieval.ts";
 import type { BrainEvent } from "./brainLedger.ts";
+import { listOwnSessionSummaries } from "../ownSessions/ownSessionSummaries.ts";
 
 export const knowLookupParameters = Type.Object({
   project: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
@@ -110,6 +111,11 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
     ledger.push(row);
     if (ledger.length >= limit) break;
   }
+  // ADR-XW-0102：你自己开的 Codex / Claude 会话的总结，最近 30 天。
+  const ownSessions = listOwnSessionSummaries(db, { since: new Date(Date.now() - 30 * 86_400_000).toISOString(), limit: 200 })
+    .filter(row => related({ ...row, people: row.people.join(" ") }, row.project_id) && keyword(row))
+    .map(({ session_key, agent, project_id, headline, summary, status, people, last_turn_at }) =>
+      ({ session_key, agent, project_id, headline, summary, status, people, last_turn_at }));
   const take = (rows: unknown[]) => rows.slice(0, limit);
   return {
     memories: take(memories.map(({ id, scope, scope_id, content, authority, confidence, citation_type, citation_id }) =>
@@ -117,7 +123,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
     projects: take(selectedProjects.filter(row => related(row, row.project_id) && keyword(row))),
     people: take(selectedPeople.filter(row => related(row, row.projects.find(p => projectIds.has(p.project_id))?.project_id,
       [`${row.source}:${row.person_key}`]) && keyword(row))),
-    issues: take(issues), ledger: take(ledger),
+    issues: take(issues), own_sessions: take(ownSessions), ledger: take(ledger),
     ...(scanLimited ? { note: "记忆按每个 scope 最近 512 条检索，部分窗口已截断" } : {})
   };
 }

@@ -57,8 +57,9 @@
 | 21 | `pi/tell/tellPi.ts:107` | 同上工厂 → `http/pi/tellApi.ts:21` | 会话旁边"告诉 Pi"一句纠正 | 无 | 可能（读会话和对方信息，`tellPi.ts:14-15`） | 记忆、改绑项目、人的分档、关闭事项 | 记忆部分是 |
 | 22 | `pi/intake/llmIntake.ts`（`LlmIntakeModel`） | `http/server.ts:144`，**生产未注入** | 无 | — | — | — | — |
 | 23 | `skills/business/skillDiscovery.ts`（`runSkillDiscovery`） | `createBrainModel(db, "skill_discovery")`（对话模型档） | `runtime/skillDiscovery.startup.ts` 每 30 分钟检查，满 2 天跑一次；`POST /api/pi/skill-candidates/discover` 手动 | 无 | **是**（已用 `formatUntrustedContent` 包起来） | 候选技能提案（ADR-XW-0101），不安装不授权 | 账本 `origin=skill` |
+| 24 | `pi/ownSessions/ownSessionSummaries.ts`（`runOwnSessionSummariesOnce`） | `createBrainModel(db, "own_session_summary")`（分拣模型档） | agentic 周期：自开会话停下 20 分钟或结束后，每周期最多 4 个 | 无 | **是**（会话原文经 `neutralize` 放进 `<xuanwu-source>`） | 会话总结 `own_session_summaries`（ADR-XW-0102） | 账本 `origin=own_session` |
 
-合计：在用的 7 个 Pi 会话 + 14 个直接调用点（第 8–15、17–21、23 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
+合计：在用的 7 个 Pi 会话 + 15 个直接调用点（第 8–15、17–21、23–24 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
 
 ## 2. 表 2：对话场景的工具
 

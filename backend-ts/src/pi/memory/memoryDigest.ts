@@ -5,6 +5,8 @@ import { soulTriageSummary } from "../soul/soul.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import { memoryExpired } from "./memoryRetrieval.ts";
 import { digestPeople, digestProjects } from "./memoryDigestSources.ts";
+import { ownWorkLines } from "../ownSessions/ownSessionSummaries.ts";
+import { readUserSchedule } from "../contact/userSchedule.ts";
 
 export type MemoryDigest = {
   content: string;
@@ -69,7 +71,9 @@ export function collectDigestMaterials(db: RunnerDatabase, now: Date, multiplier
   const about = [soulTriageSummary(getPiSoul(db).content, 150 * multiplier), ...preferences.map(item => item.content)].filter(Boolean).join("\n");
   // Reserve room for headings and separators inside the 1500-character total.
   const about_you = section(about, 290 * multiplier);
-  const projects = section(digestProjects(db, now), 580 * multiplier);
+  // ADR-XW-0102：你自己开的会话在前，玄武派的 issue 在后；两者都算"最近在忙"。
+  const own = ownWorkLines(db, now, { hours: 72, limit: 5 * multiplier, timeZone: readUserSchedule(db).timezone });
+  const projects = section([own.length ? `你自己在做：\n${own.join("\n")}` : "", digestProjects(db, now)].filter(Boolean).join("\n"), 580 * multiplier);
   const people = section(digestPeople(db, now, 6 * multiplier), 290 * multiplier);
   const rules = section(memories.filter(item => item.kind === "workflow").map(item => item.content).join("\n"), 290 * multiplier);
   return { about_you, projects, people, rules };

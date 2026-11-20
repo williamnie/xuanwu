@@ -1,6 +1,7 @@
 import { runMemoryExtractOnce } from "../pi/memory/memoryExtract.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
+import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushScheduler.ts";
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";
@@ -156,6 +157,9 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     started: acceptance.started
   };
   await timedSchedulePhase(timing, "pending_action_notifications", () => queuePendingImActionNotifications(input.database));
+  // ADR-XW-0102：先整理你自己停下来的会话，小抄和主动回合才读得到。出错不影响后续阶段。
+  await timedSchedulePhase(timing, "own_session_summaries", () => runOwnSessionSummariesOnce(input.database, { now: optionalDate(input.watchdogNow) })
+    .catch((error) => ({ status: "failed" as const, reason: String(error) })));
   await timedSchedulePhase(timing, "memory_digest", () => refreshMemoryDigestIfDue(input.database, optionalDate(input.watchdogNow)));
   // TD-6：早晚报、下班转上班补发、待决汇总（联系我渠道，verbatim）。
   await timedSchedulePhase(timing, "contact_cycle", () => runContactCycleOnce(input.database, { now: optionalDate(input.watchdogNow) }));
