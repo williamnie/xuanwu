@@ -45,7 +45,7 @@ export type TriageContextBudgets = {
 
 /** 6.1 默认预算（tokens）。 */
 export const DEFAULT_TRIAGE_BUDGETS: TriageContextBudgets = {
-  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500, corrections: 800, userRules: 1500, ownSessions: 900
+  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500, corrections: 800, userRules: 1500, ownSessions: 1400
 };
 export const PRIOR_MESSAGE_LIMIT = 30;
 export const MEMORY_ITEM_LIMIT = 8;

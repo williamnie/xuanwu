@@ -16,7 +16,15 @@ export type OwnSessionContextRef = { ref: string; session_key: string };
 
 function nameVariants(name: string): string[] {
   const trimmed = name.trim();
-  return [trimmed, ...(trimmed.match(/[\p{Script=Han}]{2,}/gu) ?? [])].filter(part => part.length >= 2);
+  return [...new Set([trimmed, ...(trimmed.match(/[\p{Script=Han}]+/gu) ?? [])])].filter(Boolean);
+}
+
+/** 会话里的名字常是简称（「琳」），总结里是全名（「王琳」）：单字名只匹配以它结尾的两三字中文名。 */
+function samePerson(name: string, other: string): boolean {
+  if (name === other) return true;
+  if (name.length === 1) return /^[\p{Script=Han}]{2,3}$/u.test(other) && other.endsWith(name);
+  if (other.length === 1) return /^[\p{Script=Han}]{2,3}$/u.test(name) && name.endsWith(other);
+  return name.length >= 2 && other.length >= 2 && (other.includes(name) || name.includes(other));
 }
 
 /** 英文词（≥3 个字母）和中文二字词，用来粗略比较两段话是否在说同一件事。 */
@@ -47,11 +55,12 @@ export function relatedOwnSessions(
 function score(row: OwnSessionSummary, names: string[], projectId: string, words: Set<string>): number {
   const text = `${row.headline}\n${row.summary}`;
   const people = row.people.flatMap(nameVariants);
-  const person = names.some(name => people.some(other => other.includes(name) || name.includes(other)) || text.includes(name));
+  const person = names.some(name => people.some(other => samePerson(name, other)) || (name.length >= 2 && text.includes(name)));
   const project = Boolean(projectId) && row.project_id === projectId;
   let shared = 0;
   for (const token of keywordTokens(text)) if (words.has(token)) shared++;
-  return (person ? 3 : 0) + (project ? 2 : 0) + Math.min(shared, 6) * 0.5;
+  // 只靠关键词时要重合得足够多（至少 8 个词）才算相关：常见的"部署""账号"会把不相干的会话凑进来。
+  return (person ? 3 : 0) + (project ? 2 : 0) + (shared >= 3 ? Math.min(shared, 12) * 0.25 : 0);
 }
 
 export function ownSessionLines(rows: OwnSessionSummary[], timeZone: string, neutralize: (text: string) => string): { lines: string[]; refs: OwnSessionContextRef[] } {
@@ -62,7 +71,7 @@ export function ownSessionLines(rows: OwnSessionSummary[], timeZone: string, neu
     });
     const where = row.project_id || row.cwd.split(/[\\/]/).filter(Boolean).at(-1) || row.agent;
     const people = row.people.length ? `；提到：${row.people.join("、")}` : "";
-    const summary = row.summary.replace(/\s+/g, " ").slice(0, 240);
+    const summary = row.summary.replace(/\s+/g, " ").slice(0, 150);
     return `- s${index + 1} · ${at} · ${row.agent} · ${neutralize(where)} · ${neutralize(row.headline)}（${STATUS_TEXT[row.status]}）：${neutralize(summary)}${neutralize(people)}`;
   });
   return { lines, refs };
