@@ -133,3 +133,12 @@
   - #1137 这类"已经在会话里做了一半"的应出关联卡。
 - 每条总结抽查：headline 读起来像"这件事在做什么"，人名对得上。
 - 浅色、深色、760px 下检查两张新卡。
+
+## 9. 实现记录（2026-11-20）
+
+- S1 `52314266`；S2–S4 `44bdea4d`。
+- 代码位置：`pi/ownSessions/`。分拣链路（`triageContext`、`triageApply`、`triageCorrections`）只引用叶子模块 `ownSessionStore.ts`、`ownSessionRelevance.ts`、`ownSessionLinkItem.ts`；答复与补建提案在 `ownSessionLinks.ts`，只由 HTTP 层引用。原因：`triageContext → inboxAutonomy → triageApply` 是旧有的初始化环，`triageApply` 顶层读 `INFERRED_MEMORY_SEGMENT_LIMIT`，从卡片投影侧提前加载 `triageApplyWrites` 会让它在初始化前被访问。
+- 两张卡在 App 协议里沿用 `subject_ref.type = "inbox_decision"`，id 带 `own-session-link:` / `own-session-done:` 前缀：现有 APK 遇到未知 subject 类型会抛错，不能新增类型。关联卡用 `choices` + `default_choice` + 一个"就这样"按钮。
+- 路由：`POST /api/pi/inbox/own-session-links/:id/respond {choice}`、`POST /api/pi/inbox/own-session-done/:id/respond {close}`；App 走 `/api/app/cards/:id/decision`。
+- "做过了"卡的候选必须能追溯到来源消息（issue 的 `source_excerpt` 或提案的 `evidence_refs` 里有 `external_event:N`），追溯不到的不出卡。
+- S4：网页卡片标签 `USUAL WAY`、按钮"照做"、正文前缀"按上次的做法"；App 卡标签"要你定 · 按上次的做法"；提案标题直接写这件事，技能名只留在详情和账本括号里。
