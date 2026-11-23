@@ -63,8 +63,12 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
     case 'skill_run':
       return [{ id: 'approve', label: '照做' }, { id: 'handled', label: '已处理' }, { id: 'reject', label: '驳回', danger: true }];
     // ADR-XW-0102：选项由后端按分拣判断给出（已做完只在它认为做完了时出现）。
-    case 'own_session_link':
-      return (inbox.choices || []).map(choice => ({ id: choice.id, label: choice.label }));
+    // 改到别的会话的候选（continue:<会话>）不铺成按钮，收进「换个会话」里单选。
+    case 'own_session_link': {
+      const fixed = (inbox.choices || []).filter(choice => !isSwitchSessionChoice(choice.id));
+      const actions = fixed.map(choice => ({ id: choice.id, label: choice.label }));
+      return switchSessionChoices(inbox).length ? [...actions, { id: 'switch_session', label: '换个会话' }] : actions;
+    }
     case 'own_session_done':
       return [{ id: 'close', label: '关掉' }, { id: 'keep', label: '留着' }];
     case 'rule_suggestion':
@@ -74,6 +78,13 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
     default:
       return [];
   }
+}
+
+const SWITCH_SESSION_PREFIX = 'continue:';
+export const isSwitchSessionChoice = id => String(id).startsWith(SWITCH_SESSION_PREFIX);
+/** 会话关联卡：玄武挑错会话时可改选的最近会话。 */
+export function switchSessionChoices(inbox) {
+  return inbox?.kind === 'own_session_link' ? (inbox.choices || []).filter(choice => isSwitchSessionChoice(choice.id)) : [];
 }
 
 /** 项目已定且不需要确认时，才能直接批准；否则先选项目。 */
@@ -175,6 +186,7 @@ export function inboxActionSuccess(kind, action, result = null) {
   if (kind === 'rule_suggestion') return action === 'accept' ? '已记下这条规矩' : '七天内不再提这条规矩';
   if (kind === 'own_session_link') {
     if (result?.fallback_reason) return `发不进那个会话（${result.fallback_reason}），已改为另开`;
+    if (isSwitchSessionChoice(action)) return '已发进你选的会话，也记下这次关联错了';
     return ({ continue: '已发进你的会话', new_issue: '已另开', done: '好的，记为你已经做完了', not_related: '好的，已另开，也记下这次判断错了' })[action] || '已处理';
   }
   if (kind === 'own_session_done') return action === 'close' ? '已关掉' : '好的，留着，这个会话不会再为它问你';

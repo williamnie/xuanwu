@@ -176,3 +176,27 @@ test("the user can say done even when triage did not think it was finished; syst
   expect((await respondOwnSessionLink(db, d.value, id, "done", "user:test", NOW)).proposal_id).toBe("");
   expect(db.sqlite.query<{ status: string }, [number]>("select status from attention_inbox_items where id=?").get(id)?.status).toBe("ignored");
 });
+
+test("a wrongly linked session can be switched: the message goes to the picked session, no issue, and a correction is kept", async () => {
+  const { db, chatId } = await setup();
+  seedSession(db, "codex:s2");
+  db.sqlite.run("update external_agent_sessions set title=? where id=?", ["首页改版", "codex:s2"]);
+  const id = linkId(db, chatId);
+  const card = ownSessionLinkCard(db, id)!;
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "not_related", "continue:codex:s2"]);
+  expect(card.choices?.at(-1)?.label).toBe("不是这个，改到「首页改版」里接着做");
+  const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
+  expect((web?.inbox?.choices as { id: string }[]).map(choice => choice.id)).toContain("continue:codex:s2");
+
+  const d = deps();
+  await expect(respondOwnSessionLink(db, d.value, id, "continue:codex:s1", "user:test", NOW)).rejects.toThrow("找不到这个会话");
+  await expect(respondOwnSessionLink(db, d.value, id, "continue:codex:nope", "user:test", NOW)).rejects.toThrow("找不到这个会话");
+  const result = await respondOwnSessionLink(db, d.value, id, "continue:codex:s2", "user:test", NOW);
+  expect(result).toMatchObject({ choice: "continue", session_key: "codex:s2", proposal_id: "", fallback_reason: "" });
+  expect(d.sent.map(item => item.key)).toEqual(["codex:s2"]);
+  expect(d.sent[0]!.text).toContain("> 安卓包什么时候能传 Play 内测？");
+  expect(listActionProposals(db)).toHaveLength(0);
+  expect(getAttentionInboxItem(db, id)!.status).toBe("actioned");
+  const lines = correctionParts(db, chatId, "Asia/Shanghai").lines.join("\n");
+  expect(lines).toContain("用户说关联错了，应该是会话「打 Android 1.0.3 签名 AAB」");
+});

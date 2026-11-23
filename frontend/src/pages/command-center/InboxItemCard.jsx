@@ -1,17 +1,17 @@
 import { useState } from 'react';
-import { CalendarClock, Check, CheckCheck, CornerDownRight, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, CalendarClock, Check, CheckCheck, CornerDownRight, ListPlus, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
   inboxActionSuccess, inboxCardActions, inboxCardView, proposalExecutionError, REJECT_NOTE_MAX_LENGTH, REJECT_REASONS,
-  rejectReasonError, replyDraftError,
+  rejectReasonError, replyDraftError, switchSessionChoices,
 } from './inboxItemsModel.js';
 import './InboxItemCard.css';
 
 const ACTION_ICONS = {
   create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
   approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
-  continue: CornerDownRight, new_issue: ListPlus, done: CheckCheck, not_related: X, close: Check, keep: X,
+  continue: CornerDownRight, switch_session: ArrowLeftRight, new_issue: ListPlus, done: CheckCheck, not_related: X, close: Check, keep: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
@@ -23,7 +23,10 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
   const [rejecting, setRejecting] = useState(false);
   const [rejectCode, setRejectCode] = useState('');
   const [rejectNote, setRejectNote] = useState('');
+  const [switching, setSwitching] = useState(false);
+  const [switchTo, setSwitchTo] = useState('');
   const [busy, setBusy] = useState('');
+  const sessionOptions = switchSessionChoices(inbox);
   const view = inboxCardView(inbox);
   const actions = inboxCardActions(inbox, { editing });
   const draftError = inbox?.kind === 'reply_draft' ? replyDraftError(text) : '';
@@ -40,6 +43,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
       else message.success(inboxActionSuccess(inbox.kind, action, result));
       setConfirming(false);
       setRejecting(false);
+      setSwitching(false);
       await onHandled?.();
     } catch (error) {
       const handled = failure ? failure(error) : { message: error?.message || '操作失败', invalidated: false };
@@ -65,6 +69,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
       return;
     }
     if (action.id === 'reject') { setRejecting(value => !value); return; }
+    if (action.id === 'switch_session') { setSwitching(value => !value); return; }
     if (action.confirm) { setConfirming(true); return; }
     void run(action.id);
   };
@@ -128,6 +133,31 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
             </div>
           </fieldset>
         ) : null}
+        {switching ? (
+          <fieldset className="inbox-item-reject inbox-item-picker" aria-describedby={`inbox-switch-hint-${inbox.attention_item_id}`}>
+            <legend className="ds-mono-label">SWITCH SESSION</legend>
+            <small className="inbox-item-reject-hint" id={`inbox-switch-hint-${inbox.attention_item_id}`}>玄武挑错了会话时，选对的那个：对方原话会发进去接着做，不另开任务；也会记下这次关联错了。</small>
+            {sessionOptions.map(option => (
+              <label className="inbox-item-reject-option" key={option.id}>
+                <input
+                  checked={switchTo === option.id}
+                  disabled={Boolean(busy)}
+                  name={`inbox-switch-${inbox.attention_item_id}`}
+                  onChange={() => setSwitchTo(option.id)}
+                  type="radio"
+                  value={option.id}
+                />
+                <span>{option.label}</span>
+              </label>
+            ))}
+            <div>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setSwitching(false)} type="button">取消</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy) || !switchTo} onClick={() => run(switchTo)} type="button">
+                <CornerDownRight size={13} />{busy === switchTo && switchTo ? '发送中…' : '发进这个会话'}
+              </button>
+            </div>
+          </fieldset>
+        ) : null}
         {confirming ? (
           <div aria-labelledby={`inbox-send-confirm-${inbox.proposal_id}`} className="inbox-item-confirm" role="alertdialog">
             <span id={`inbox-send-confirm-${inbox.proposal_id}`}>{`确认发送到 ${inbox.chat?.label || '该会话'}？发出后无法撤回。`}</span>
@@ -145,7 +175,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
           const Icon = ACTION_ICONS[action.id];
           return (
             <button
-              aria-expanded={action.id === 'reject' ? rejecting : undefined}
+              aria-expanded={action.id === 'reject' ? rejecting : action.id === 'switch_session' ? switching : undefined}
               className={action.danger ? 'btn btn-secondary btn-danger' : 'btn btn-secondary'}
               data-action={action.id}
               disabled={Boolean(busy) || (action.id === 'send' && Boolean(draftError))}

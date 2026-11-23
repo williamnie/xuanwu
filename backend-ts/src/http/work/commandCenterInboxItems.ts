@@ -11,7 +11,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { OWN_SESSION_DONE_INTENT, ownSessionDoneMessage, readOwnSessionDone } from "../../pi/ownSessions/ownSessionDone.ts";
-import { OWN_SESSION_LINK_INTENT, choicesFor, ownSessionLinkMessage, readOwnSessionLink } from "../../pi/ownSessions/ownSessionLinkItem.ts";
+import { OWN_SESSION_LINK_INTENT, linkChoices, ownSessionLinkMessage, readOwnSessionLink } from "../../pi/ownSessions/ownSessionLinkItem.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
 import { listActionProposals, type ActionProposalRecord } from "../../db/repositories/pi/actionProposals.ts";
@@ -163,7 +163,7 @@ function ownSessionLinkItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] 
     inbox: {
       kind: "own_session_link", attention_item_id: row.id, title: message.headline, summary: message.body,
       session: message.session, session_key: current.link.session_key, done: current.link.done,
-      choices: choicesFor(current.link), risk: "low",
+      choices: linkChoices(db, current.link), risk: "low",
       chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
     }
   }];

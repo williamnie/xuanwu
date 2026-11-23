@@ -11,18 +11,22 @@ import type { DecisionProposalInput } from "../inbox/triageApplyWrites.ts";
 import type { PlannedDecision } from "../inbox/triageApply.ts";
 import { readOwnSessionSummary } from "./ownSessionStore.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
+import { agentSessionLabel, recentAgentSessionOptions } from "../../app/externalAgentSessions.ts";
 
 export const OWN_SESSION_LINK_INTENT = "own_session_link";
 export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "not_related"] as const;
 export type OwnSessionLinkChoice = typeof OWN_SESSION_LINK_CHOICES[number];
+/** 关联错了会话时改选：`continue:<会话 key>`，把话发进用户选的那个会话。 */
+export const SWITCH_SESSION_PREFIX = "continue:";
+const SWITCH_OPTION_LIMIT = 3;
 
 export type OwnSessionLink = {
   inbox_chat_id: number; inbox_triage_run_id: number; decision_index: number;
   session_key: string; done: boolean; note: string;
   decision: Omit<PlannedDecision, "memories" | "related_session">;
   project: DecisionProposalInput["project"]; skill: DecisionProposalInput["skill"]; evidence: string[];
-  resolution?: { choice: OwnSessionLinkChoice; proposal_id: string; fallback_reason: string; actor: string; at: string };
+  /** session_key：实际发进的会话；用户改选了别的会话时与上面的 session_key 不同。 */
+  resolution?: { choice: OwnSessionLinkChoice; proposal_id: string; fallback_reason: string; actor: string; at: string; session_key?: string };
 };
 
 export function createOwnSessionLinkItem(
@@ -59,18 +63,34 @@ export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { i
     : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "done", label: "已经做完了" }, { id: "not_related", label: "不是这个" }];
 }
 
-/** 分拣纠正块用：用户在这个会话里说过"不是那个会话"的。 */
+/** 给卡片的全部选项：固定四项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */
+export function linkChoices(db: RunnerDatabase, link: OwnSessionLink): { id: string; label: string }[] {
+  return [...choicesFor(link), ...switchOptions(db, link).map(option => ({
+    id: `${SWITCH_SESSION_PREFIX}${option.key}`, label: `不是这个，改到「${option.title.slice(0, 40)}」里接着做`
+  }))];
+}
+
+function switchOptions(db: RunnerDatabase, link: OwnSessionLink) {
+  const projectName = link.project?.project_id
+    ? db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(link.project.project_id)?.name : undefined;
+  return recentAgentSessionOptions(db, { exclude: [link.session_key], projectName, limit: SWITCH_OPTION_LIMIT });
+}
+
+/** 分拣纠正块用：用户在这个会话里说过"不是那个会话"、或改到了别的会话的。 */
 export function notRelatedLinkCorrections(db: RunnerDatabase, chatId: number, limit: number): { at: string; line: string }[] {
   const rows = db.sqlite.query<{ schema_item_json: string; updated_at: string }, [string, number, number]>(
     `select schema_item_json, updated_at from attention_inbox_items
      where primary_intent=? and json_valid(schema_item_json) and json_extract(schema_item_json,'$.inbox_chat_id')=?
-       and json_extract(schema_item_json,'$.resolution.choice')='not_related'
+       and (json_extract(schema_item_json,'$.resolution.choice')='not_related'
+         or json_extract(schema_item_json,'$.resolution.session_key')<>json_extract(schema_item_json,'$.session_key'))
      order by updated_at desc limit ?`
   ).all(OWN_SESSION_LINK_INTENT, chatId, limit);
   return rows.map(row => {
     const link = JSON.parse(row.schema_item_json) as OwnSessionLink;
-    const session = readOwnSessionSummary(db, link.session_key);
-    return { at: row.updated_at, line: `把「${requestTitle(link).slice(0, 60)}」关联到用户自己的会话「${(session?.headline ?? link.session_key).slice(0, 60)}」，用户说不是同一件事` };
+    const name = (key: string) => (readOwnSessionSummary(db, key)?.headline ?? agentSessionLabel(db, key)?.title ?? key).slice(0, 60);
+    const head = `把「${requestTitle(link).slice(0, 60)}」关联到用户自己的会话「${name(link.session_key)}」`;
+    const moved = link.resolution?.session_key && link.resolution.session_key !== link.session_key ? link.resolution.session_key : "";
+    return { at: row.updated_at, line: moved ? `${head}，用户说关联错了，应该是会话「${name(moved)}」` : `${head}，用户说不是同一件事` };
   });
 }
 
@@ -120,7 +140,7 @@ export function ownSessionLinkCard(db: RunnerDatabase, id: number): AppCard | nu
   const current = readOwnSessionLink(db, id);
   if (!current || current.status !== "new") return null;
   const message = ownSessionLinkMessage(db, current.link);
-  const choices = choicesFor(current.link);
+  const choices = linkChoices(db, current.link);
   return {
     schema: "app.card.v1", id: `own-session-link:${id}`, kind: "decide", tone: "wait", label: "要你定 · 你在做的事",
     subject_ref: { type: "inbox_decision", id: `own-session-link:${id}` }, headline: message.headline, body: message.body,

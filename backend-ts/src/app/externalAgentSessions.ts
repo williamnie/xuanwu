@@ -183,6 +183,26 @@ export function agentSessionLabel(db: RunnerDatabase, key: string): { title: str
   return { title, line: [row.agent, title, where, row.session_id.slice(0, 8)].filter(Boolean).join(" · ") };
 }
 
+/**
+ * 玄武关联错会话时让人改选的候选：最近活跃、能续聊（有上报设备）的会话，同项目的排前面。
+ * projectName 是玄武项目名，与会话 cwd 落在哪个已登记项目里比对。
+ */
+export function recentAgentSessionOptions(
+  db: RunnerDatabase, input: { exclude: string[]; projectName?: string; limit: number }
+): Array<{ key: string; title: string; line: string }> {
+  const rows = db.sqlite.query<SessionRow, []>(`select * from external_agent_sessions
+    order by max(last_turn_at,last_prompt_at,updated_at) desc limit 30`).all()
+    .filter(row => !input.exclude.includes(row.id) && sessionOwner(row.device_id));
+  if (!rows.length) return [];
+  const roots = projectRoots(db);
+  const named = rows.map((row, index) => ({ row, index, same: Boolean(input.projectName) && project(row, roots) === input.projectName }));
+  named.sort((a, b) => Number(b.same) - Number(a.same) || a.index - b.index);
+  return named.slice(0, input.limit).flatMap(({ row }) => {
+    const label = agentSessionLabel(db, row.id);
+    return label ? [{ key: row.id, ...label }] : [];
+  });
+}
+
 export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSession | null {
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return null;

@@ -104,6 +104,19 @@ test('own session cards say what was found, which session, and offer the choices
   for (const text of ['ALREADY DONE', '这个任务我关掉吧？', '关掉', '留着']) expect(done).toContain(text);
 });
 
+test('own session link: other sessions go behind one switch button, not one button each', async () => {
+  const { inboxCardActions, inboxActionSuccess, switchSessionChoices } = await import('./inboxItemsModel.js');
+  const inbox = { ...CARDS.own_session_link, choices: [...CARDS.own_session_link.choices,
+    { id: 'continue:codex:s2', label: '不是这个，改到「首页改版」里接着做' }, { id: 'continue:claude:s3', label: '不是这个，改到「上线脚本」里接着做' }] };
+  expect(inboxCardActions(inbox).map(action => action.id)).toEqual(['continue', 'new_issue', 'not_related', 'switch_session']);
+  expect(switchSessionChoices(inbox).map(choice => choice.id)).toEqual(['continue:codex:s2', 'continue:claude:s3']);
+  const html = render(inbox);
+  expect(html).toContain('换个会话');
+  expect(html).not.toContain('首页改版');
+  expect(inboxCardActions(CARDS.own_session_link).map(action => action.id)).not.toContain('switch_session');
+  expect(inboxActionSuccess('own_session_link', 'continue:codex:s2', {})).toBe('已发进你选的会话，也记下这次关联错了');
+});
+
 test('skill runs read as the usual way of doing it, not as a skill', () => {
   const html = render({ kind: 'skill_run', proposal_id: 'p-9', title: '把新页面部署到 Dev', body: '部署 codex/ai-filter-remover', chat: CHAT });
   for (const text of ['USUAL WAY', '按上次的做法 · 部署 codex/ai-filter-remover', '照做']) expect(html).toContain(text);

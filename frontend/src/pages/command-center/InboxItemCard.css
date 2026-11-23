@@ -52,5 +52,8 @@
 .inbox-item-reject-option input { accent-color: var(--error); margin: 0; }
 .inbox-item-reject .form-control { font-size: var(--text-sm); max-width: 360px; }
 .inbox-item-reject > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); justify-content: flex-end; }
+/* ADR-XW-0102：会话关联卡「换个会话」沿用同一单选布局，非危险操作用中性边线。 */
+.inbox-item-reject.inbox-item-picker { border-left-color: var(--border-color-hover); }
+.inbox-item-picker .inbox-item-reject-option input { accent-color: var(--primary); }
 /* ADR-XW-0101：按技能办的卡片正文是要跑的命令，保留换行、用等宽字体。 */
 .inbox-item-card[data-kind='skill_run'] .detail { font-family: var(--font-mono); white-space: pre-wrap; }
