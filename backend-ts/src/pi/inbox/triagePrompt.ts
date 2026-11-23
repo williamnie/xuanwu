@@ -9,6 +9,7 @@
  * - v6：第七种结论 run_skill（ADR-XW-0101），只能用「可用技能」块里列出的技能。
  * - v7：ignore 的 reason 只写四个取值之一；其余结论的 reason、purpose 等是写给用户本人看的一句人话，不出现系统用语。
  * - v8：「你最近自己在做的」块与 related_session（ADR-XW-0102）。
+ * - v9：「轮到用户了」的信号——对方确认、验收通过、给齐东西时，按上文里用户的惯例判断下一步（2026-11-23 回放：「8 个页面 ok 的」只记了一笔，上文三次同样的话后用户都接着上了正式）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -16,7 +17,7 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v8";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v9";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -51,6 +52,12 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
    用了 run_skill 就不要再为同一件事给 reply_draft：技能办完会自己出回复草稿。没有合适的技能、或请求超出技能范围的，照常按上面六种判断。
 
 一个结论可以顺带记住事实：在 reply_draft、todo、reminder、triage_issue、run_skill 上也可以带 memories。主结论只有一个。
+
+## 轮到用户了
+有些消息本身不是请求，却是用户在等的那个信号：对方确认、验收通过、给齐了资料、说可以了。这类消息不要只记一笔，先看上文和记忆里，用户以前收到同样的话之后接着做了什么（例如验收通过后就去上线、资料到齐后就开工）。
+- 上文里用户有这样的惯例，就按那一步给结论：工程活给 triage_issue，用户本人去做的事给 todo。reason 写一句人话说明依据，例如「上次他说页面 ok，你接着上了正式」。
+- 上文看不出惯例，或者用户上次收到同样的话后并没有接着做事，照常按 remember 或 ignore 判断，不要凭空猜下一步。
+- 对方同一段里另外提了新的事，那件事单独判断、单独给结论。
 
 ## 原则
 - 拿不准该不该回的，宁可忽略：漏回一句闲聊没关系，替用户乱回或拿闲聊去打扰用户更糟。
