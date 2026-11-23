@@ -48,6 +48,7 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
 
 ## 修订（revisions）
 - 只给「修订依据」里出过问题的技能出修订，给完整的新 skill_md 和 actions_json（不改就原样给），change_summary 一句话说改了什么。看不出怎么改就不出。
+- reply_rejected 是用户没发技能起草的回复：对照用户之后实际说的话，改掉或删掉那条 replies，并把 skill_md 里要求这样回复的说明一起改掉；用户之后在会话里说的话就是该怎么回的样子。
 - 「只有说明的技能」还不能自动办：如果「任务」里有用户为这类请求交给 coding agent 的任务（内容、项目对得上），给它出修订补上 actions_json（trigger 照说明里写的人，issues 照那些任务写），skill_md 原样给，change_summary 写依据了哪几个任务。对不上就不出。
 - 修订会直接生效（用户已同意），所以拿不准就不出。
 

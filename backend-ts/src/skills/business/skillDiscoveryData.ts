@@ -114,6 +114,7 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
       if (run.status === "rejected" || run.status === "denied") problems.push({ at: run.created_at, kind: "rejected", detail: "用户没有批准这次执行" });
       const flagged = db.sqlite.query<{ reason: string }, [string]>("select reason from pi_action_events where action_id=? and event_type='inbox.autonomy_flagged'").get(run.id);
       if (flagged) problems.push({ at: run.created_at, kind: "flagged", detail: clip(flagged.reason, 300) });
+      problems.push(...rejectedSkillReplies(db, run.id));
     }
     const rejected = db.sqlite.query<{ decision_reason: string; updated_at: string }, [string, string]>(
       `select decision_reason, updated_at from pi_action_proposals where status='rejected' and updated_at>=? and actions_json like ?`
@@ -122,6 +123,26 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
     if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10) });
   }
   return result;
+}
+
+/**
+ * 技能起草的回复被用户驳回：草稿是单独的提案（skill_run_id = skill_run:<动作 id>），技能卡本身是批准的，
+ * 只看技能卡就发现不了。带上草稿原文和用户之后在会话里实际说的话，修订才知道该怎么改
+ * （2026-11-23：「已建任务 ##1141，交给 Codex 部署到 Dev」被驳回两次，修订依据里一条都没有）。
+ */
+function rejectedSkillReplies(db: RunnerDatabase, actionId: string): DiscoveryRevision["problems"] {
+  const rows = db.sqlite.query<{ actions_json: string; decision_reason: string; updated_at: string }, [string]>(
+    "select actions_json, decision_reason, updated_at from pi_action_proposals where skill_run_id=? and status='rejected'"
+  ).all(`skill_run:${actionId}`);
+  return rows.flatMap(row => {
+    const action = (parseActions(row.actions_json)[0] ?? {}) as { type?: unknown; payload?: Record<string, unknown> };
+    if (action.type !== "message.reply_draft") return [];
+    const payload = action.payload ?? {};
+    const said = firstSelfReplyAfter(db, Number(payload.inbox_chat_id) || 0, Number(payload.external_event_id) || 0);
+    const detail = `用户没有发技能起草的回复「${clip(String(payload.draft ?? ""), 120)}」`
+      + (said ? `；用户之后在会话里说的是「${clip(said, 150)}」` : "；用户之后也没在会话里回这件事");
+    return [{ at: row.updated_at, kind: "reply_rejected", detail: clip(detail, 300) }];
+  });
 }
 
 /** 用户本人怎么处理的；没处理返回空串。 */
@@ -142,6 +163,10 @@ function firstSelfReplyAfter(db: RunnerDatabase, chatId: number, afterId: number
 
 function parseIds(text: string): number[] {
   try { const value = JSON.parse(text); return Array.isArray(value) ? value.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0) : []; } catch { return []; }
+}
+
+function parseActions(text: string): unknown[] {
+  try { const value = JSON.parse(text); return Array.isArray(value) ? value : []; } catch { return []; }
 }
 
 function parseObject(text: string): Record<string, unknown> {

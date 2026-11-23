@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { autonomyFixture, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
-import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { createActionProposal, getActionProposal, rejectActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { findAutonomyRule } from "../../db/repositories/pi/autonomyRules.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
@@ -82,5 +82,28 @@ describe("revisions to kept skills take effect without the user", () => {
     expect(getActionProposal(f.db, getSkillCandidate(f.db, result.candidate_ids[0]!)!.proposal_id)?.status).toBe("approved");
     expect(authorizedBusinessSkills(f.db).map((item) => item.skill.id)).toEqual(["deploy-pages"]);
     expect(collectDiscoveryInput(f.db).knowledge_only).toEqual([]);
+  });
+
+  test("a rejected skill reply draft becomes revision evidence, with the draft and what the user said instead", async () => {
+    // 2026-11-23：「已建任务 ##1141，交给 Codex 部署到 Dev」被驳回两次，修订依据里一条都没有，玄武没法自己改技能。
+    const f = await setup();
+    await keepKnowledgeSkill(f);
+    const key = (await f.call("/api/pi/skill-candidates")).body.candidates.find((item: { status: string }) => item.status === "kept").result.skill_key;
+    const tool = createSkillCandidateTools(f.db, { source: "runner_chat" })[0]!;
+    await tool.execute("t", { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: ACTIONS, target_skill_key: key, change_summary: "补上派活" } as never, undefined, undefined, {} as never);
+    expect((await f.call(`/api/pi/business-skills/${encodeURIComponent(key)}/autonomy`, { method: "POST", json: {} })).status).toBe(200);
+    const run = await runInboxProposalAutonomy(f.context, runCard(f).id);
+    expect(run).toMatchObject({ status: "auto_executed" });
+    const chatId = f.chats["chat-a"]!;
+    createActionProposal(f.db, {
+      id: "skill-run-reply-fixture", origin: "inbox", skill_run_id: `skill_run:${run.pi_action_id}`, source_item_ids: [`inbox_chat:${chatId}`],
+      summary: "技能回复", evidence_refs: [], confidence: 1, status: "proposed",
+      actions: [{ id: "a1", type: "message.reply_draft", risk: "high", requires_approval: true, confidence: 1, rationale: "", summary: "", evidence_refs: [],
+        payload: { draft: "已建任务 ##7，交给 Codex 部署到 Dev。", inbox_chat_id: chatId, external_event_id: f.ids.a1 } }]
+    });
+    rejectActionProposal(f.db, "skill-run-reply-fixture", "user", "discard");
+    const problems = collectDiscoveryInput(f.db).revisions.find(item => item.skill_id === "deploy-pages")?.problems ?? [];
+    expect(problems).toContainEqual(expect.objectContaining({ kind: "reply_rejected" }));
+    expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("已建任务 ##7");
   });
 });
