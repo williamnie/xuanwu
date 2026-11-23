@@ -15,7 +15,7 @@ import { getIssue } from "../../db/repositories/issues.ts";
 import type { AppCard } from "../../app/appContract.ts";
 import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { keywordTokens } from "./ownSessionRelevance.ts";
-import { readOwnSessionSummary } from "./ownSessionSummaries.ts";
+import { ownSessionDisplay } from "./ownSessionLinkItem.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
 export const OWN_SESSION_DONE_INTENT = "own_session_done";
@@ -116,13 +116,12 @@ export function readOwnSessionDone(db: RunnerDatabase, id: number): { status: st
 }
 
 export function ownSessionDoneMessage(db: RunnerDatabase, done: OwnSessionDone): { headline: string; body: string; session: string } {
-  const session = readOwnSessionSummary(db, done.session_key);
-  const sessionText = session ? `「${session.headline}」` : "你自己的一个会话";
+  const { text: sessionText, line } = ownSessionDisplay(db, done.session_key, "你自己的一个会话");
   const what = done.target.kind === "issue" ? "这个任务" : "这张卡";
   return {
     headline: `${done.target.from ? `${done.target.from}：` : ""}${done.target.title}`,
     body: `${done.note || `我看你在${sessionText}里已经做了这件事。`}\n${what}我关掉吧？`,
-    session: session ? `${session.agent} · ${session.headline}` : done.session_key
+    session: line
   };
 }
 

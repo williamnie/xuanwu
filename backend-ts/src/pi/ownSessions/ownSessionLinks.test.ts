@@ -19,8 +19,9 @@ const database = useTestDatabase("own-session-links-");
 const NOW = new Date("2026-11-20T10:00:00.000Z");
 
 function seedSession(db: RunnerDatabase, key = "codex:s1") {
-  db.sqlite.run(`insert into external_agent_sessions(id,agent,session_id,device_id,machine,cwd,updated_at,last_turn_at)
-    values(?,?,?,?,?,?,?,?)`, [key, "codex", key.slice(6), "session-hook:local:test", "mini", "/repo/movo-mobile", NOW.toISOString(), "2026-11-20T09:00:00.000Z"]);
+  // 桌面标题和玄武的总结故意不同：卡上要给桌面标题，用户才能在 resume 列表里找到。
+  db.sqlite.run(`insert into external_agent_sessions(id,agent,session_id,device_id,machine,cwd,branch,title,updated_at,last_turn_at)
+    values(?,?,?,?,?,?,?,?,?,?)`, [key, "codex", `${key.slice(6)}-0123456789`, "session-hook:local:test", "mini", "/repo/movo-mobile", "codex/android-payment", "安卓打包签名", NOW.toISOString(), "2026-11-20T09:00:00.000Z"]);
   db.sqlite.run(`insert into own_session_summaries(session_key,agent,cwd,project_id,headline,summary,status,people_json,covered_seq,last_turn_at,generated_by,updated_at)
     values(?,?,?,?,?,?,?,?,?,?,?,?)`, [key, "codex", "/repo/movo-mobile", "demo", "打 Android 1.0.3 签名 AAB",
     "打好了签名 AAB，交给了赵艺博，还没传 Play 内测", "in_progress", JSON.stringify(["赵艺博"]), 3, "2026-11-20T09:00:00.000Z", "model", NOW.toISOString()]);
@@ -95,8 +96,8 @@ test("a related decision asks first instead of creating the issue proposal", asy
   const item = getAttentionInboxItem(db, decision.attention_item_id)!;
   expect(item.primary_intent).toBe("own_session_link");
   const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
-  expect(web?.inbox).toMatchObject({ title: "赵艺博：把安卓 1.0.3 传到 Play 内测", session: "codex · 打 Android 1.0.3 签名 AAB" });
-  expect(String(web?.inbox?.summary)).toContain("要接着在「打 Android 1.0.3 签名 AAB」里做吗？");
+  expect(web?.inbox).toMatchObject({ title: "赵艺博：把安卓 1.0.3 传到 Play 内测", session: "codex · 安卓打包签名 · movo-mobile @ codex/android-payment · s1-01234" });
+  expect(String(web?.inbox?.summary)).toContain("要接着在「安卓打包签名」里做吗？");
   // 同一件事在「待我处理」只出这一张卡，不再被当成「阻塞」告警重复列出。
   expect(readInboxAttention(db, new Date()).some(row => row.attention?.source_refs && (row.attention.source_refs as { local_id: string }[]).some(ref => ref.local_id === String(decision.attention_item_id)))).toBe(false);
   const card = ownSessionLinkCard(db, decision.attention_item_id)!;

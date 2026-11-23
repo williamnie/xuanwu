@@ -11,6 +11,7 @@ import type { DecisionProposalInput } from "../inbox/triageApplyWrites.ts";
 import type { PlannedDecision } from "../inbox/triageApply.ts";
 import { readOwnSessionSummary } from "./ownSessionStore.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
 
 export const OWN_SESSION_LINK_INTENT = "own_session_link";
 export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "not_related"] as const;
@@ -83,14 +84,21 @@ export function readOwnSessionLink(db: RunnerDatabase, id: number): { status: st
 export function ownSessionLinkMessage(db: RunnerDatabase, link: OwnSessionLink): { headline: string; body: string; session: string } {
   const chat = getInboxChat(db, link.inbox_chat_id);
   const who = chat?.label || chat?.chat_key || "对方";
-  const session = readOwnSessionSummary(db, link.session_key);
-  const sessionText = session ? `「${session.headline}」` : "那个会话";
+  const { text: sessionText, line } = ownSessionDisplay(db, link.session_key, "那个会话");
   const ask = link.done ? "这件事是不是已经做完了？" : `要接着在${sessionText}里做吗？`;
   return {
     headline: `${who}：${requestTitle(link)}`,
     body: `${link.note || `我看这件事和你在${sessionText}里做的有关。`}\n${ask}`,
-    session: session ? `${session.agent} · ${session.headline}` : link.session_key
+    session: line
   };
+}
+
+/** 给人看的会话名：优先桌面上的标题，没有上报记录才退回玄武的总结。 */
+export function ownSessionDisplay(db: RunnerDatabase, key: string, fallback: string): { text: string; line: string } {
+  const label = agentSessionLabel(db, key);
+  if (label) return { text: `「${label.title}」`, line: label.line };
+  const session = readOwnSessionSummary(db, key);
+  return session ? { text: `「${session.headline}」`, line: `${session.agent} · ${session.headline}` } : { text: fallback, line: key };
 }
 
 /** 发进原会话的话：对方原话 + 这次要做什么。 */

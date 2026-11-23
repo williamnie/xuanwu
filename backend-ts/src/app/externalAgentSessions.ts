@@ -171,6 +171,18 @@ export function markAgentSessionSeen(db: RunnerDatabase, key: string, now = new 
   db.sqlite.run("update external_agent_sessions set seen_at=max(last_turn_at,?) where id=?", [now.toISOString(), key]);
 }
 
+/**
+ * 卡片上让人认出是哪个会话：用 Codex / Claude 里看得到的标题（不是玄武的总结），
+ * 加项目、分支和会话 id 开头，能拿去 resume 列表里搜。
+ */
+export function agentSessionLabel(db: RunnerDatabase, key: string): { title: string; line: string } | null {
+  const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
+  if (!row) return null;
+  const title = sessionDisplayTitle(db, row);
+  const where = [project(row, projectRoots(db)), redactSensitiveText(row.branch)].filter(Boolean).join(" @ ");
+  return { title, line: [row.agent, title, where, row.session_id.slice(0, 8)].filter(Boolean).join(" · ") };
+}
+
 export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSession | null {
   const row = db.sqlite.query<SessionRow, [string]>("select * from external_agent_sessions where id=?").get(key);
   if (!row) return null;
