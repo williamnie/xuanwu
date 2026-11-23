@@ -5,7 +5,9 @@
  * - executeSkillRun：动作被批准（或按放权规则自动）后执行。执行时按已安装技能重新展开命令、重新核对授权与
  *   revision，不使用 payload 里的命令文本；命令逐条跑，任一失败即停。
  * - 派活（issues）在命令之后：用户点的执行直接建任务并按 start 开工；放权自动只出计划卡（skillRunIssues.ts）。
- * - 回复一律生成回复草稿提案，由用户发送（第 9 节）；模板可用 {issue.<id>} 引用刚建的任务号。
+ * - 回复一律生成回复草稿提案，由用户发送（第 9 节）。只跑命令的技能当场办完，当场起草；
+ *   派了任务的技能这时只是开工，不起草——任务做完验收后由完成回复（completionReply.ts）起草，
+ *   做的过程中已替你通知过对方就不再起草（用户 2026-11-23：「已建任务 #1141，交给 Codex」同事看不懂，也得等做完再回）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
@@ -101,7 +103,7 @@ export async function executeSkillRun(
   if (result.status === "succeeded" && found.actions.issues.length) {
     try {
       if (!issueOps) throw new Error("这里不能派活（缺少建任务的执行环境）");
-      issueRefs = runSkillIssues(db, found, params, output, payload, issueOps, result.issues);
+      issueRefs = runSkillIssues(db, found, params, output, payload, issueOps, result.issues, actionId);
     } catch (error) {
       result.status = "failed";
       // 这一步在回复草稿之前。只有尚未跑命令、也没有提交任何任务才可重试。
@@ -110,7 +112,7 @@ export async function executeSkillRun(
       if (result.issues.length) result.error += `。已建任务 ${result.issues.map(issue => `#${issue.issue_id}`).join("、")}，请核对任务状态`;
     }
   }
-  if (result.status === "succeeded") {
+  if (result.status === "succeeded" && !result.issues.length) {
     for (const reply of found.actions.replies) {
       const rendered = renderSkillReply(reply.template, params, output, issueRefs);
       result.missing_reply_fields.push(...rendered.missing);

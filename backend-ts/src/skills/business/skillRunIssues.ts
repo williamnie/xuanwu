@@ -44,7 +44,7 @@ export function renderSkillIssue(db: RunnerDatabase, issue: SkillIssue, params: 
 
 export function runSkillIssues(
   db: RunnerDatabase, found: BusinessSkill, params: Record<string, string>, output: Record<string, string>,
-  payload: Record<string, unknown>, ops: SkillIssueOps, outcomes: SkillIssueOutcome[]
+  payload: Record<string, unknown>, ops: SkillIssueOps, outcomes: SkillIssueOutcome[], actionId = ""
 ): Record<string, string> {
   const refs: Record<string, string> = {};
   const rendered = found.actions.issues.map((issue) => renderSkillIssue(db, issue, params, output));
@@ -55,6 +55,7 @@ export function runSkillIssues(
     // 返回任务号才提交；建单抛错时，外层可以据此确认此次建单已回滚。
     const created = db.transaction(() => ops.createIssue({
       title: issue.title, description: `${body}\n\n验收：${issue.acceptance}`, status: "triage", project_id: project.id,
+      ...source(payload, actionId),
       ...(project.provider !== issue.provider && profile ? { agent_profile_id: profile.id } : {})
     }))();
     const outcome = { id: issue.id, project: project.id, title: issue.title, issue_id: created.id, started: false };
@@ -66,6 +67,14 @@ export function runSkillIssues(
     refs[issue.id] = `#${created.id}`;
   }
   return refs;
+}
+
+/** 记下是哪个会话、哪条消息让建的：做完后据此起草回复（completionReply.ts），格式和分拣建的任务一致。 */
+function source(payload: Record<string, unknown>, actionId: string): Record<string, string> {
+  const chatId = Number(payload.inbox_chat_id);
+  if (!Number.isInteger(chatId) || chatId <= 0) return {};
+  const refs = Array.isArray(payload.evidence_refs) ? payload.evidence_refs.map(String) : [];
+  return { source_turn_id: `inbox_chat:${chatId}`, source_excerpt: [actionId ? `skill_run:${actionId}` : "", ...refs].filter(Boolean).join("\n") };
 }
 
 function provenance(found: BusinessSkill, payload: Record<string, unknown>): string {

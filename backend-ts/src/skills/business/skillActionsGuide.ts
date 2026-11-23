@@ -10,7 +10,8 @@ export const SKILL_ACTIONS_GUIDE_LINES = [
   "params 每个都要 enum 或以 ^ 开头、$ 结尾的 pattern；commands 是 argv 模板（{参数} 占位，{skill_dir} 是技能目录），cwd 为绝对路径或 ~/ 开头；",
   "issues 是派给 coding agent 的任务（用户上线、改代码一般这样办）：{id, project: 写死的已登记项目 id, provider?: codex|claude, title, body, acceptance, start?: 默认 true}，",
   "模板只能用 {参数} 和 {output.<键>}，别把对方消息原文写进去；用户点执行卡才开工，放权自动时只出计划卡等用户点开始。",
-  "replies 只能 to: requester，template 可用 {参数}、{output.<键>}（命令最后一行 JSON 输出）和 {issue.<id>}（建出的任务号）；limits 可写 on_duty_only、daily_cap。",
+  "replies 只能 to: requester，template 可用 {参数}、{output.<键>}（命令最后一行 JSON 输出）；limits 可写 on_duty_only、daily_cap。",
+  "replies 只在命令跑完就算办完时起草。写了 issues 的技能派活时不起草回复（这时只是开工），任务做完后玄武再起草告诉对方，所以别写「已建任务」「交给 Codex」这种对方看不懂的回复，也别写任务号。",
   "commands、issues、replies 至少写一项。"
 ] as const;
 
@@ -18,8 +19,7 @@ export const SKILL_ACTIONS_EXAMPLE = JSON.stringify({
   schema_version: "xw.skill-actions.v1",
   trigger: { summary: "有人请我把页面部署到 Dev", people: [{ source: "<来源>", sender_key: "<发送人 key>", label: "<名字>" }], chats: [] },
   params: { page: { pattern: "^[A-Za-z0-9 ._-]{1,60}$" }, commit: { pattern: "^[0-9a-f]{7,40}$" } },
-  issues: [{ id: "dev", project: "<已登记项目 id>", title: "将 {page} 更新 {commit} 部署到 Dev", body: "…", acceptance: "…" }],
-  replies: [{ id: "ack", to: "requester", template: "收到，已安排部署，任务 {issue.dev}" }]
+  issues: [{ id: "dev", project: "<已登记项目 id>", title: "将 {page} 更新 {commit} 部署到 Dev", body: "…", acceptance: "…" }]
 });
 
 /** 对话 skills 手册里的一段：怎么写清单、怎么修订已安装的技能。 */

@@ -36,11 +36,8 @@ export async function draftCompletionReply(
   const id = `inbox-completion-reply:issue:${issue.id}`;
   const existing = getActionProposal(db, id);
   if (existing) return existing;
-  const sourceId = /^proposal:([^\s]+)$/m.exec(issue.source_excerpt)?.[1];
-  const original = sourceId ? getActionProposal(db, sourceId) : null;
-  if (!original?.source_item_ids.includes(issue.source_turn_id)
-    || !original.actions.some(action => action.type === "issue.create")) return null;
-  const evidence = original.evidence_refs;
+  const evidence = sourceEvidence(db, issue);
+  if (!evidence) return null;
   const eventIds = evidence.flatMap(ref => {
     const match = /^external_event:(\d+)$/.exec(ref);
     return match ? [Number(match[1])] : [];
@@ -86,6 +83,24 @@ export async function draftCompletionReply(
     title: purpose, importance: "needs_owner", detail: { issue_id: issue.id, inbox_chat_id: chatId }
   });
   return result?.proposal ?? null;
+}
+
+/**
+ * 这个任务是哪几条消息让建的。分拣建的任务记 `proposal:<id>`，按原提案取；
+ * 按技能派的任务记 `skill_run:<动作 id>` 加消息引用（skillRunIssues.ts），技能派活时不起草回复，等做完在这里起草。
+ */
+function sourceEvidence(db: RunnerDatabase, issue: Issue): string[] | null {
+  const lines = issue.source_excerpt.split("\n").map(line => line.trim());
+  const proposalId = lines.map(line => /^proposal:(\S+)$/.exec(line)?.[1]).find(Boolean);
+  if (proposalId) {
+    const original = getActionProposal(db, proposalId);
+    if (!original?.source_item_ids.includes(issue.source_turn_id)
+      || !original.actions.some(action => action.type === "issue.create")) return null;
+    return original.evidence_refs;
+  }
+  if (!lines.some(line => /^skill_run:\S+$/.test(line))) return null;
+  const refs = lines.filter(line => /^external_event:\d+$/.test(line));
+  return refs.length ? refs : null;
 }
 
 /**

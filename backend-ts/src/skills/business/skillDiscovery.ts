@@ -43,7 +43,7 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
   commands 是 argv 数组（{参数} 占位），照搬实际命令，cwd 用实际目录；
   issues 是派给 coding agent 的任务：{id, project（照搬那些任务的 project_id，不能用参数）, title, body, acceptance, start}，title / body / acceptance 参考那些任务写成模板，
   会变的部分（分支、提交号、页面名等）做成参数并给严格的 pattern，别把对方消息原文写进去；
-  replies 只能 to: requester，template 参考用户自己的回复，可用 {issue.<id>} 写任务号。
+  replies 只能 to: requester，template 参考用户自己的回复；写了 issues 的不写 replies（派活时只是开工，做完后玄武再起草告诉对方），也别在回复里写任务号。
 - reason 用一句话说依据。
 
 ## 修订（revisions）

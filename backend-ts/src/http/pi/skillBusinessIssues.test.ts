@@ -6,7 +6,8 @@ import { runInboxProposalAutonomy } from "./piInboxAutonomyExecution.ts";
 import { autonomyFixture, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 import { getActionProposal, listActionProposals } from "../../db/repositories/pi/actionProposals.ts";
 import { findAutonomyRule } from "../../db/repositories/pi/autonomyRules.ts";
-import { listIssues } from "../../db/repositories/issues.ts";
+import { getIssue, listIssues } from "../../db/repositories/issues.ts";
+import { draftCompletionReply } from "../../pi/issues/completionReply.ts";
 import { createSkillCandidate } from "../../skills/business/skillCandidates.ts";
 import { parseSkillActions, skillActionsDigest, validateSkillParams } from "../../skills/business/skillActions.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
@@ -62,7 +63,7 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(skillActionsDigest(parseSkillActions(JSON.stringify(withEmpty)))).toBe(skillActionsDigest(parseSkillActions(JSON.stringify(old))));
   });
 
-  test("a kept skill runs on the first matching message: issue created and started, reply draft carries the number", async () => {
+  test("a kept skill runs on the first matching message: issue created and started, the reply waits until it is done", async () => {
     // 用户 2026-11-19 定：留下的技能直接办，不用先点「按技能办」，也不用先批准 3 次。
     const f = await setup();
     await adopt(f);
@@ -78,7 +79,15 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(issue!.description).toContain("只合并已确认的提交到 app-dev。");
     expect(issue!.description).toContain("验收：Dev 上能看到 ecf29ce 的改动");
     expect(issue!.description).not.toContain("明早九点提醒我交周报");
-    expect(drafts(f)[0]!.actions[0]!.payload).toMatchObject({ draft: `收到，已安排部署，任务 #${issue!.id}` });
+    // 用户 2026-11-23：派活时只是开工，「已建任务 #N」对方看不懂；等做完再起草。
+    expect(drafts(f)).toEqual([]);
+    expect(issue!.source_turn_id).toMatch(/^inbox_chat:\d+$/);
+    expect(issue!.source_excerpt).toMatch(/^skill_run:\S+\nexternal_event:\d+/);
+    f.db.sqlite.run("update issues set status='done' where id=?", [issue!.id]);
+    const done = await draftCompletionReply(f.db, getIssue(f.db, issue!.id)!, { summary: "已部署" }, {
+      model: async () => ({ output: "部署好了，可以验证了" }) as never
+    });
+    expect(done?.actions[0]?.payload).toMatchObject({ draft: "部署好了，可以验证了", inbox_chat_id: Number(issue!.source_turn_id.slice(11)) });
     expect(plans(f)).toEqual([]);
     const listed = await f.call("/api/pi/business-skills");
     expect(listed.body.skills[0]).toMatchObject({ id: "deploy-pages", issues: [{ id: "dev", project: "demo-project" }] });
@@ -144,7 +153,7 @@ describe("business skills dispatch issues to coding agents", () => {
     expect(getActionProposal(f.db, proposal.id)?.status).toBe("approved");
     await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} });
     expect(listIssues(f.db, { projectId: "demo-project" })).toHaveLength(1);
-    expect(drafts(f)).toHaveLength(1);
+    expect(drafts(f)).toEqual([]);
   });
 
   test("建单后入队失败，手动批准保留卡片且不重复建单", async () => {
