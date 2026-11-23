@@ -35,7 +35,7 @@ const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
   // ADR-XW-0101：分拣命中业务技能后的「按技能办」。
   "skill.run": "skill_run"
 };
-const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT]);
+const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT]);
 const QUOTE_LIMIT = 600;
 
 type JsonObject = Record<string, unknown>;
@@ -53,7 +53,7 @@ export function readInboxPersonalItems(db: RunnerDatabase, now = new Date()): In
   });
 }
 
-/** 已由 `inbox` 来源呈现的 Attention 条目（待办、放开提示），Attention 来源不再重复列出。 */
+/** 已由 `inbox` 来源呈现的 Attention 条目（待办、放开提示、规矩建议、会话关联卡），Attention 来源不再重复列出。 */
 export function isInboxOwnedAttention(item: Pick<AttentionRecord, "reason_code" | "source_refs">): boolean {
   return OWNED_INTENTS.has(item.reason_code) && item.source_refs.some((ref) => ref.authority === "attention_inbox_items");
 }

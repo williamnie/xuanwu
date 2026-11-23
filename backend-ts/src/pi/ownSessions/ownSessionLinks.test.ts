@@ -10,6 +10,7 @@ import { buildTriageJob } from "../inbox/inboxScheduler.ts";
 import { runInboxTriage, type TriageModel, type TriageModelRequest } from "../inbox/triageRunner.ts";
 import { correctionParts } from "../inbox/triageCorrections.ts";
 import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.ts";
+import { readInboxAttention } from "../../http/work/commandCenterApi.attentionDetails.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { ownSessionLinkCard, respondOwnSessionLink, type OwnSessionLinkDeps } from "./ownSessionLinks.ts";
 
@@ -96,8 +97,10 @@ test("a related decision asks first instead of creating the issue proposal", asy
   const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
   expect(web?.inbox).toMatchObject({ title: "赵艺博：把安卓 1.0.3 传到 Play 内测", session: "codex · 打 Android 1.0.3 签名 AAB" });
   expect(String(web?.inbox?.summary)).toContain("要接着在「打 Android 1.0.3 签名 AAB」里做吗？");
+  // 同一件事在「待我处理」只出这一张卡，不再被当成「阻塞」告警重复列出。
+  expect(readInboxAttention(db, new Date()).some(row => row.attention?.source_refs && (row.attention.source_refs as { local_id: string }[]).some(ref => ref.local_id === String(decision.attention_item_id)))).toBe(false);
   const card = ownSessionLinkCard(db, decision.attention_item_id)!;
-  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "not_related"]);
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "not_related"]);
   expect(card.default_choice).toBe("continue");
   expect(card.subject_ref.type).toBe("inbox_decision");
   const feed = projectAppFeed(db).page.items.find(entry => entry.type === "card" && entry.card.id === card.id);
@@ -163,10 +166,12 @@ test("done is offered only when triage thinks it is finished, and creates nothin
   expect(ownSessionLinkCard(db, id)).toBeNull();
 });
 
-test("done is rejected when triage did not think it was finished, and system actors cannot answer", async () => {
+test("the user can say done even when triage did not think it was finished; system actors cannot answer", async () => {
   const { db, chatId } = await setup();
   const d = deps();
   const id = linkId(db, chatId);
-  await expect(respondOwnSessionLink(db, d.value, id, "done", "user:test", NOW)).rejects.toThrow("请选一个处理方式");
   await expect(respondOwnSessionLink(db, d.value, id, "continue", "system", NOW)).rejects.toThrow("user required");
+  await expect(respondOwnSessionLink(db, d.value, id, "unknown", "user:test", NOW)).rejects.toThrow("请选一个处理方式");
+  expect((await respondOwnSessionLink(db, d.value, id, "done", "user:test", NOW)).proposal_id).toBe("");
+  expect(db.sqlite.query<{ status: string }, [number]>("select status from attention_inbox_items where id=?").get(id)?.status).toBe("ignored");
 });

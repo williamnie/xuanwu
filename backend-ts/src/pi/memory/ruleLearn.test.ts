@@ -30,6 +30,15 @@ test("three corrections produce one deduplicated card; accepting makes explicit 
   const chat = upsertInboxChat(db, { source: "test", chat_key: "chat" }, now);
   expect(buildTriageContext(db, { chat, events: [], pendingEventIds: [] }, { now }).text).toContain(candidate.text);
 });
+test("a reworded rule backed by the same corrections in the same scope is not a second card", async () => {
+  const db = await fixture();
+  const { runRuleLearn } = await import("./ruleLearn.ts");
+  await runRuleLearn(db, { now, model: async () => ({ output: [candidate] }) });
+  const reworded = { ...candidate, text: "以后遇到部署通知，先别建任务" };
+  await runRuleLearn(db, { now: new Date(+now + 86400000), model: async () => ({ output: [reworded] }) });
+  await runRuleLearn(db, { now: new Date(+now + 86400000), model: async () => ({ output: [{ ...reworded, evidence: ["brain_event:2", "brain_event:3"] }] }) });
+  expect(cards(db)).toHaveLength(1);
+});
 test("declined normalized text is suppressed for seven days then can be suggested again", async () => {
   const db = await fixture();
   const { runRuleLearn } = await import("./ruleLearn.ts");

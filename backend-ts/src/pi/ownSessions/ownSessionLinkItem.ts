@@ -50,11 +50,12 @@ export function requestTitle(link: OwnSessionLink): string {
   return redactSensitiveText(decision.purpose || decision.reason);
 }
 
+/** 「已经做完了」始终可选：分拣没看出做完，用户自己办了也要能关掉；分拣认为做完时排第一。 */
 export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { id: OwnSessionLinkChoice; label: string }[] {
   const other = link.decision.conclusion === "reply_draft" ? "另起草回复" : "另开一个任务";
   return link.done
     ? [{ id: "done", label: "已经做完了" }, { id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "not_related", label: "不是这个" }]
-    : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "not_related", label: "不是这个" }];
+    : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "done", label: "已经做完了" }, { id: "not_related", label: "不是这个" }];
 }
 
 /** 分拣纠正块用：用户在这个会话里说过"不是那个会话"的。 */
