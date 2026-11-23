@@ -5,7 +5,7 @@
  *   按发送人（没有发送人时按会话）分组；同一组 ≥ 2 次才算一类事情。
  * - 命令：同期玄武经 host_shell 替用户跑过、已完成的命令（技能命令只能照这些写）。
  * - 任务：同期建出、交给 coding agent 的任务（用户的「上线」多半是这样办的；技能派活照这些写）。
- * - 修订：已授权业务技能在同期的失败、被拒、被标"做错了"。
+ * - 修订：已授权业务技能在同期的失败、被拒、被标"做错了"、起草的回复被驳回，附技能现在的全文。
  * - 只有说明的技能：用户留下了、但没有行动清单的技能；任务里能对上时玄武给它补派活（用户 2026-11-19 要求玄武自己做）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -25,7 +25,11 @@ export type DiscoveryGroup = {
 };
 export type DiscoveryCommand = { at: string; command: string; cwd: string; reason: string };
 export type DiscoveryIssue = { at: string; issue_id: number; project_id: string; title: string; body: string; status: string };
-export type DiscoveryRevision = { skill_key: string; skill_id: string; problems: { at: string; kind: string; detail: string }[] };
+/** current 是技能现在的全文：修订要给完整的新 skill_md / actions_json，没有原文模型只能凭空重写（2026-11-23 因此缺了 schema_version 被拒）。 */
+export type DiscoveryRevision = {
+  skill_key: string; skill_id: string; problems: { at: string; kind: string; detail: string }[];
+  current: { skill_md: string; actions_json: string };
+};
 export type DiscoveryKnowledgeSkill = { skill_key: string; skill_id: string; description: string; skill_md: string };
 export type DiscoveryInput = { since: string; groups: DiscoveryGroup[]; commands: DiscoveryCommand[]; issues: DiscoveryIssue[]; knowledge_only: DiscoveryKnowledgeSkill[]; revisions: DiscoveryRevision[]; installed: { id: string; summary: string }[] };
 
@@ -120,7 +124,7 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
       `select decision_reason, updated_at from pi_action_proposals where status='rejected' and updated_at>=? and actions_json like ?`
     ).all(since, `%"skill_key":"${skill.key}"%`);
     for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || "用户驳回了按技能办的卡片", 300) });
-    if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10) });
+    if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10), current: installedContent(db, skill) });
   }
   return result;
 }

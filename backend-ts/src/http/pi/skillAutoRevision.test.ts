@@ -102,7 +102,10 @@ describe("revisions to kept skills take effect without the user", () => {
         payload: { draft: "已建任务 ##7，交给 Codex 部署到 Dev。", inbox_chat_id: chatId, external_event_id: f.ids.a1 } }]
     });
     rejectActionProposal(f.db, "skill-run-reply-fixture", "user", "discard");
-    const problems = collectDiscoveryInput(f.db).revisions.find(item => item.skill_id === "deploy-pages")?.problems ?? [];
+    const revision = collectDiscoveryInput(f.db).revisions.find(item => item.skill_id === "deploy-pages");
+    expect(revision?.current.skill_md).toContain("name: deploy-pages");
+    expect(JSON.parse(revision!.current.actions_json).schema_version).toBe("xw.skill-actions.v1");
+    const problems = revision?.problems ?? [];
     expect(problems).toContainEqual(expect.objectContaining({ kind: "reply_rejected" }));
     expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("已建任务 ##7");
   });
