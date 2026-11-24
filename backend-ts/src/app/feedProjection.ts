@@ -22,6 +22,7 @@ import type { AppCard, AppFeedItem, AppFeedPage } from "./appContract.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
+import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
 
 /** 交付记录的摘要写给审计看；手机上只留验收说明本身。 */
 export function deliveryBody(summary: string): string {
@@ -256,6 +257,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   // Desktop claude / codex sessions whose finished turn nobody answered (ADR 2.11).
   mark("approvals");
   for (const { key, card } of unseenAgentSessionCards(db, now)) add(card, { kind: "agent_session", id: key });
+  // 玄武转进你会话的续聊：同一会话的卡由它接管（在跑 / 跑完了 / 没送进）。
+  for (const { key, card } of linkedContinuationCards(db, now)) add(card, { kind: "agent_session", id: key });
   mark("agent_sessions");
   // 同一 Work 只显示最近交付。等选出最终卡再收起，避免露出旧交付或遮住后来的验收卡。
   if (!includeHiddenDeliveries) for (const id of hiddenDeliveries) {

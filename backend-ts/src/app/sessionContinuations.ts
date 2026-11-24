@@ -175,6 +175,8 @@ export class SessionContinuations {
     if (row.status === update.status && row.reason === reason && !update.text && (!update.turn_id || update.turn_id === row.native_turn_id)) return;
     applyContinuationUpdate(this.context.database, { ...update, reason: reason || undefined });
     this.context.bus.publish({ type: "app.feed_changed" });
+    // 网页「待我处理」里玄武转进会话的续聊卡随状态刷新。
+    this.context.bus.publish({ type: "agent_session.changed" });
   }
 }
 

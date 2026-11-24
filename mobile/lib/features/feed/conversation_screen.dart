@@ -52,7 +52,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     deliveries.sort((a, b) => DateTime.parse(a.at).compareTo(DateTime.parse(b.at)));
     final deliveryIds = deliveries.map((i) => i.id).toSet();
     final sessions = !targeted && state.filter == FeedFilter.all
-        ? allVisible.whereType<CardItem>().where((i) => i.card.isAgentSession && i.card.kind != CardKind.decide).toList()
+        ? allVisible.whereType<CardItem>().where((i) => i.card.isAgentSession && i.card.kind == CardKind.delivered).toList()
         : <CardItem>[];
     sessions.sort((a, b) => a.atTime.compareTo(b.atTime));
     final sessionIds = sessions.map((i) => i.id).toSet();

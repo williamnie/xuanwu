@@ -39,7 +39,8 @@ class SessionCard extends ConsumerWidget {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: XwStatusPill(
-                    tone: question ? CardTone.wait : CardTone.done,
+                    // 玄武转进会话的续聊在跑时 tone=run、没送进时 tone=problem，照后端给的色。
+                    tone: card.tone,
                     label: card.label,
                     showDot: false,
                   ),

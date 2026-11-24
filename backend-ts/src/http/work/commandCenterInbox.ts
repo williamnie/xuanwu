@@ -1,5 +1,6 @@
 import type { AppCard } from "../../app/appContract.ts";
 import { unseenAgentSessionCards } from "../../app/externalAgentSessions.ts";
+import { linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueBackedWorks, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
 import { readIssueDecisionProjection, type HumanReviewRequest } from "../../domain/review/humanReview.ts";
@@ -51,11 +52,18 @@ export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () 
     failed_work: () => listInboxWorks(db, "failed").map(work => workItem(work, "failed_work")),
     attention: readAttention,
     inbox: () => readInboxPersonalItems(db),
-    agent_session_questions: () => unseenAgentSessionCards(db, now).filter(item => item.card.kind === "decide").map(({ key, card }) => ({
+    agent_session_questions: () => agentSessionItems(db, now).map(({ key, card }) => ({
       key: `agent_session_questions:${key}`, source: "agent_session_questions", actionable: true,
       occurred_at: card.updated_at, work_id: null, attention_id: null, project_id: null, agent_session: card
     }))
   };
+}
+
+/** 桌面会话在问你的，加上玄武转进你会话的续聊（在跑 / 跑完了 / 没送进，同一会话以后者为准）。 */
+function agentSessionItems(db: RunnerDatabase, now: Date | undefined) {
+  const items = new Map(unseenAgentSessionCards(db, now).filter(item => item.card.kind === "decide").map(item => [item.key, item]));
+  for (const item of linkedContinuationCards(db, now)) items.set(item.key, item);
+  return [...items.values()];
 }
 
 function listInboxWorks(db: RunnerDatabase, status: "needs_user" | "failed"): WorkLedgerEntry[] {

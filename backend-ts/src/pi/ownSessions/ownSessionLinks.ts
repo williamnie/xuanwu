@@ -16,6 +16,7 @@ import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { createDecisionProposal } from "../inbox/triageApplyWrites.ts";
 import { choicesFor, continuationText, ownSessionDisplay, readOwnSessionLink, requestTitle, SWITCH_SESSION_PREFIX, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
 import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
+import { OWN_SESSION_LINK_MESSAGE_PREFIX } from "../../app/linkedSessionContinuations.ts";
 export { OWN_SESSION_LINK_INTENT, OWN_SESSION_LINK_CHOICES, SWITCH_SESSION_PREFIX, choicesFor, linkChoices, createOwnSessionLinkItem, notRelatedLinkCorrections, ownSessionLinkCard, ownSessionLinkMessage, readOwnSessionLink, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
@@ -46,7 +47,7 @@ export async function respondOwnSessionLink(
   let fallback = "";
   if (picked === "continue") {
     try {
-      await deps.send(sessionKey, continuationText(db, link), `own-session-link-${id}`);
+      await deps.send(sessionKey, continuationText(db, link), `${OWN_SESSION_LINK_MESSAGE_PREFIX}${id}`);
     } catch (error) {
       fallback = error instanceof Error ? error.message : String(error);
     }

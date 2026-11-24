@@ -14,7 +14,10 @@ export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }
     } catch (error) { message.error(error.message || '暂时无法处理，请重试'); }
     finally { setBusy(false); }
   };
-  return <article className="ds-request-card" data-tone="wait">
+  // 玄武转进你会话的续聊也走这里：在跑 / 跑完了只是告知（faint），没送进算失败（error）。
+  const tone = card.tone === 'problem' ? 'error' : card.tone === 'run' || card.tone === 'done' ? 'idle' : 'wait';
+  const dismissible = (card.secondary ?? [{ decision: 'approve' }]).length > 0;
+  return <article className="ds-request-card" data-tone={tone}>
     <span className="dot" aria-hidden="true" />
     <div className="attention-request-content">
       <div className="kind">{card.label}</div>
@@ -24,7 +27,7 @@ export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }
     </div>
     <div className="actions">
       <button className="btn btn-secondary" onClick={() => navigateTo?.('runs', null, '', '', { externalSessionId: card.subject_ref.id })} type="button">看会话</button>
-      <button className="btn btn-secondary" disabled={busy} onClick={dismiss} type="button">{busy ? '处理中…' : '先不看'}</button>
+      {dismissible ? <button className="btn btn-secondary" disabled={busy} onClick={dismiss} type="button">{busy ? '处理中…' : '先不看'}</button> : null}
     </div>
   </article>;
 }

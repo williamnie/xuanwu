@@ -3,6 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { checkAppContract } from "../../app/appContract.ts";
 import { readAgentSession, markAgentSessionSeen, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
+import { linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
@@ -72,7 +73,10 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     db.transaction(() => {
       const current = db.sqlite.query<{last_turn_at:string;last_prompt_at:string},[string]>("select last_turn_at,last_prompt_at from external_agent_sessions where id=?").get(id);
       if (!current) throw new HttpError(404, "session not found");
-      if (current.last_turn_at !== body.expected_updated_at || current.last_prompt_at >= current.last_turn_at) throw new HttpError(409, "会话已更新，请刷新后再处理");
+      // 玄武转进去的续聊卡（没送进 / 跑完了）按卡上的时间核对，见 linkedSessionContinuations.ts。
+      const linked = linkedContinuationCards(db, now?.()).find(item => item.key === id)?.card;
+      const linkedSeen = linked?.secondary.length && linked.updated_at === body.expected_updated_at;
+      if (!linkedSeen && (current.last_turn_at !== body.expected_updated_at || current.last_prompt_at >= current.last_turn_at)) throw new HttpError(409, "会话已更新，请刷新后再处理");
       markAgentSessionSeen(db, id, now?.());
     }).immediate();
     bus.publish({ type: "app.feed_changed" });
