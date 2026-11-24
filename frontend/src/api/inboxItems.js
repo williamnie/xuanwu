@@ -25,6 +25,9 @@ export const inboxItemsApi = {
   ),
   completeTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/complete`),
   dismissTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/dismiss`),
+  // 待办列表：开着的 + 最近 days 天关掉的；关掉的可以重新打开。
+  listTodos: (days = 14) => request(`/api/pi/inbox/todos?days=${encodeURIComponent(days)}`),
+  reopenTodo: id => post(`/api/pi/inbox/todos/${encodeURIComponent(id)}/reopen`),
   // 放开提示：以后自动 / 不用了。
   // 顶部汇报与"我替你处理了"（只读）。
   digest: () => request('/api/pi/inbox/digest'),

@@ -44,3 +44,9 @@
 
 网页待回复会话复用 Request card，两个操作都用 secondary；外部会话页复用 Composer 外壳、发送控件、GFM 排版与既有令牌，不新增色彩/几何/动效档位。状态以 info / warning / success / error 表达，用户消息沿用运行态蓝色；无额外权限设置入口。
 浅深色与响应式截图、隔离夹具说明见 [session-reply/screenshots](screenshots/session-reply/README.md)。新 CSS 已纳入 Global.typescale-contract，既有全局样式合同覆盖它。
+
+## 待我处理 · 待办（2026-11-23）
+
+「待我处理」页在「要你拍板」与「玄武在做的」之间新增「待办」一节：复用 `home-progress` 的头部、细线行与 `status-dot`（开着 `warning`、已关 `--text-faint`），
+关掉的行标题降为 `--text-muted`，行尾「重新打开」沿用 `home-progress-link` 文字按钮，自动关闭的理由用 `--text-sm` muted 换行。
+无新颜色、圆角、字号或动效；`TodoSection.css` 已纳入 Global.typescale-contract。浅深 × 1280 / 760 已目检。

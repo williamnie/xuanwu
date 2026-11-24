@@ -22,6 +22,7 @@ import { approveAndExecuteActionProposal, type ExecutionSummary } from "../pi/pi
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import { closeDecisionReason, isNeutralClose, parseProposalClose, recordProposalClose, type ProposalClose } from "../../pi/inbox/proposalCloseReason.ts";
+import { createTodoFromProposal } from "../../pi/inbox/todos.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString } from "../../util/values.ts";
@@ -107,6 +108,10 @@ export async function resolveProposalDecision(
   // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
   if (wasOpen && !neutral) applyInboxProposalRejection(context.database, rejected, actor, reason);
   if (wasOpen && close && isInboxProposal(rejected)) recordProposalClose(context.database, rejected, close, actor);
+  // 「记成待办」：真的建一条待办，在待办列表和动态里都看得到（以前只写了分拣标注）。
+  if (wasOpen && close?.code === "todo" && isInboxProposal(rejected) && createTodoFromProposal(context.database, rejected, actor) > 0) {
+    context.bus?.publish({ type: "attention.inbox_todo_updated", payload: JSON.stringify({ proposal_id: rejected.id, status: "new" }), created_at: new Date().toISOString() });
+  }
   for (const source of rejected.source_item_ids) {
     const id = inboxItemID(source);
     if (id > 0) updateAttentionInboxItemStatus(context.database, id, neutral ? "actioned" : "ignored");

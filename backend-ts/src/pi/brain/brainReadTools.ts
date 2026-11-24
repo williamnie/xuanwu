@@ -21,6 +21,7 @@ import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { inboxDigest } from "../inbox/inboxDigest.ts";
 import { effectiveTier } from "../inbox/effectiveInboxTier.ts";
 import { listBrainEvents } from "./brainLedger.ts";
+import { listTodos } from "../inbox/todos.ts";
 
 import { knowLookup, knowLookupParameters, knowLookupResult } from "./knowLookup.ts";
 import { PI_BRAIN_READ_TOOL_NAMES } from "./brainToolNames.ts";
@@ -67,7 +68,22 @@ export function createPiBrainReadTools(db: RunnerDatabase, context: Context = {}
     tool("person_lookup", "Person Lookup",
       "按名字找用户常联系的人：来源、所在组织、关联项目、记下的事和最近在聊的话题。",
       Type.Object({ query: Type.String({ minLength: 1, maxLength: 60 }) }, { additionalProperties: false }),
-      (input) => personLookup(db, input.query))
+      (input) => personLookup(db, input.query)),
+    tool("todo_list", "Todo List",
+      "用户本人的待办：还开着的，以及最近 days 天（默认 14）关掉的，每条带来源会话、怎么关的（you=用户自己点的，reply=用户回了对方后玄武关的，tell=用户说办完了）。回答「我有哪些待办」「那件事办了没」用它。",
+      Type.Object({ days: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })) }, { additionalProperties: false }),
+      (input) => {
+        const list = listTodos(db, { days: input.days ?? 14 });
+        const brief = (item: ReturnType<typeof listTodos>["open"][number]) => ({
+          id: item.id, title: item.title, status: item.status, created_at: item.created_at, closed_at: item.closed_at ?? undefined,
+          closed_by: item.closed_by || undefined, closed_why: item.closed_why || undefined, due_at: item.due_at || undefined,
+          chat: item.chat?.label
+        });
+        return {
+          open: { count: list.open.length, items: formatUntrustedContent(list.open.map(brief), "external_message") },
+          closed: { days: list.closed_days, count: list.closed.length, items: formatUntrustedContent(list.closed.map(brief), "external_message") }
+        };
+      })
   ];
 }
 

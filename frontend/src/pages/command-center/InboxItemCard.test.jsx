@@ -79,8 +79,8 @@ test('todo shows title and due date with complete / ignore; suggestion shows acc
 
 test('inbox API exposes only supported card operations', () => {
   expect(Object.keys(inboxItemsApi).sort()).toEqual([
-    'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo',
-    'markHandled', 'reject', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
+    'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo', 'listTodos',
+    'markHandled', 'reject', 'reopenTodo', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
   ]);
 });
 

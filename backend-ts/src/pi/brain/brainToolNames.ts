@@ -1,5 +1,5 @@
 /** R3/R4 新增工具的名字。单独放一个没有依赖的文件，工具注册表在模块顶层就要用。 */
-export const PI_BRAIN_READ_TOOL_NAMES = ["inbox_overview", "inbox_chat_read", "feed_read", "brain_events_list", "know_lookup", "person_lookup"] as const;
+export const PI_BRAIN_READ_TOOL_NAMES = ["inbox_overview", "inbox_chat_read", "feed_read", "brain_events_list", "know_lookup", "person_lookup", "todo_list"] as const;
 
 /**
  * R4：派活与改待确认卡片。2026-11-19 起用户亲口让玄武派的活直接开工（dispatch_start），不再出计划卡；

@@ -1,4 +1,5 @@
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
+import { registerAppTodoRoutes } from "./appTodosApi.ts";
 import { registerOwnSessionLinkRoutes } from "../pi/ownSessionLinkApi.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
@@ -48,6 +49,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppRunRoutes(router, runtime, updates);
   registerAppPushRoutes(router, active.database);
   registerAppSettingsRoutes(router, active.database, bus);
+  registerAppTodoRoutes(router, active.database, bus, active.now);
   const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   runtime.continuations = continuations;

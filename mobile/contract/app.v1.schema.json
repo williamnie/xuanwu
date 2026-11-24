@@ -190,6 +190,370 @@
         }
       }
     },
+    "app.todo.v1": {
+      "$id": "app.todo.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "summary",
+        "status",
+        "created_at",
+        "closed_at",
+        "closed_by",
+        "closed_why",
+        "due_at",
+        "chat"
+      ],
+      "properties": {
+        "id": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "const": "open",
+              "type": "string"
+            },
+            {
+              "const": "done",
+              "type": "string"
+            },
+            {
+              "const": "dismissed",
+              "type": "string"
+            }
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "closed_by": {
+          "anyOf": [
+            {
+              "const": "you",
+              "type": "string"
+            },
+            {
+              "const": "reply",
+              "type": "string"
+            },
+            {
+              "const": "tell",
+              "type": "string"
+            },
+            {
+              "const": "",
+              "type": "string"
+            }
+          ]
+        },
+        "closed_why": {
+          "type": "string"
+        },
+        "due_at": {
+          "type": "string"
+        },
+        "chat": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "id",
+                "label",
+                "source"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "app.todo_list.v1": {
+      "$id": "app.todo_list.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "open",
+        "closed",
+        "closed_days"
+      ],
+      "properties": {
+        "open": {
+          "type": "array",
+          "items": {
+            "$id": "app.todo.v1",
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "summary",
+              "status",
+              "created_at",
+              "closed_at",
+              "closed_by",
+              "closed_why",
+              "due_at",
+              "chat"
+            ],
+            "properties": {
+              "id": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "open",
+                    "type": "string"
+                  },
+                  {
+                    "const": "done",
+                    "type": "string"
+                  },
+                  {
+                    "const": "dismissed",
+                    "type": "string"
+                  }
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "closed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "closed_by": {
+                "anyOf": [
+                  {
+                    "const": "you",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reply",
+                    "type": "string"
+                  },
+                  {
+                    "const": "tell",
+                    "type": "string"
+                  },
+                  {
+                    "const": "",
+                    "type": "string"
+                  }
+                ]
+              },
+              "closed_why": {
+                "type": "string"
+              },
+              "due_at": {
+                "type": "string"
+              },
+              "chat": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "source"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "closed": {
+          "type": "array",
+          "items": {
+            "$id": "app.todo.v1",
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "summary",
+              "status",
+              "created_at",
+              "closed_at",
+              "closed_by",
+              "closed_why",
+              "due_at",
+              "chat"
+            ],
+            "properties": {
+              "id": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "title": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "const": "open",
+                    "type": "string"
+                  },
+                  {
+                    "const": "done",
+                    "type": "string"
+                  },
+                  {
+                    "const": "dismissed",
+                    "type": "string"
+                  }
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "closed_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "closed_by": {
+                "anyOf": [
+                  {
+                    "const": "you",
+                    "type": "string"
+                  },
+                  {
+                    "const": "reply",
+                    "type": "string"
+                  },
+                  {
+                    "const": "tell",
+                    "type": "string"
+                  },
+                  {
+                    "const": "",
+                    "type": "string"
+                  }
+                ]
+              },
+              "closed_why": {
+                "type": "string"
+              },
+              "due_at": {
+                "type": "string"
+              },
+              "chat": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "label",
+                      "source"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "closed_days": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    },
     "app.brief.v1": {
       "$id": "app.brief.v1",
       "additionalProperties": false,

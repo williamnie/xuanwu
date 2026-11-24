@@ -405,3 +405,13 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 真机上用户把候选技能卡当成待办点了「我已处理」：卡片沿用通用提案的 `action_proposal`，App 按 Inbox 卡给出三个驳回原因。
 `subject_ref.type` 新增 `skill_candidate`（`app.v1` 内扩展，旧 App 跳过）：`tone: xuanwu`、标签「玄武想学 · 新技能 / 修订技能」，
 动作「留下」(approve) /「改一下」(request_changes) /「删除」(reject，不问原因) /「稍后」(snooze)；这类卡不推送。
+
+### 2026-11-23 待办面板（用户反馈：待办能建，但没地方看）
+
+开着的待办只以「要你定 · 待办」卡出现在动态；点了完成 / 忽略、点了稍后，或你回复对方后玄武顺手关掉，卡就消失，之后哪里都看不到。卡片上的「记成待办」也只写了分拣标注，没有真的建待办。
+
+- 动态头部「我」左侧加一个「待办」图标，打开底部面板（与「等你和在跑」同一种面板，不是新 Tab、不是新页面，2.1 的两个 Tab 不变）：开着的待办可「完成」，点一行回到动态里那张卡；「最近 14 天关掉的」写明已办 / 已忽略、谁关的（你点的 / 你回复后自动关掉 / 你说办完了）和自动关闭的理由，可「重新打开」，卡片回到动态。
+- 新待办仍由玄武推到动态（2.2 的 `decide` 卡），面板只负责回看和纠错。
+- 「记成待办」（App 与网页的驳回原因 `todo`）现在真的建一条待办，同一提案只建一次；标注照写。
+- 接口：`GET /api/app/todos?days=14`（`app.todo_list.v1`），`POST /api/app/todos/:id/{complete,dismiss,reopen}`，写后发布 `app.feed_changed`。网页同样的数据走 `GET /api/pi/inbox/todos`、`POST /api/pi/inbox/todos/:id/reopen`，在「待我处理」页新增「待办」一节。玄武多了只读工具 `todo_list`，能回答「我有哪些待办」「那件事办了没」。
+- 实现：`backend-ts/src/pi/inbox/todos.ts`、`http/app/appTodosApi.ts`；`mobile/lib/state/todo_state.dart`、`mobile/lib/features/thread/todo_sheet.dart`；`frontend/src/pages/command-center/TodoSection.jsx`。

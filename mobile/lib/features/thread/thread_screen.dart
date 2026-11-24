@@ -10,10 +10,12 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
 import '../../state/queued_work.dart';
+import '../../state/todo_state.dart';
 import '../voice/voice_composer.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
 import 'thread_flow.dart';
+import 'todo_sheet.dart';
 
 class ThreadScreen extends ConsumerStatefulWidget {
   const ThreadScreen({super.key, this.initialCardId, this.focusRequest, this.openedSessionId, this.openChat = false});
@@ -129,6 +131,22 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     }
   }
 
+  Future<void> _todos(ThreadController model) async {
+    final cardId = await showTodoSheet(context, ref);
+    if (!mounted || cardId == null) return;
+    if (model.cards.any((card) => card.id == cardId)) {
+      model.select(cardId);
+      setState(() => _pane = ThreadPane.feed);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: context.xw.s2,
+          content: Text('这条待办的卡片现在不在动态里（可能点了稍后）', style: xwText(XwText.sub, color: context.xw.tx)),
+        ),
+      );
+    }
+  }
+
   Future<void> _faults(ThreadDemoRepository demo) async {
     const labels = {
       ThreadDemoFault.sendFailed: '发送失败',
@@ -233,6 +251,22 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             pill: true,
           ),
         ),
+        if (ref.watch(todoApiProvider) != null)
+          Tooltip(
+            message: '待办',
+            child: Semantics(
+              button: true,
+              label: '待办',
+              child: InkWell(
+                onTap: model.locked ? null : () => _todos(model),
+                borderRadius: BorderRadius.circular(XwRadius.pill),
+                child: SizedBox.square(
+                  dimension: XwSize.touch,
+                  child: Icon(Icons.checklist_rounded, color: p.tx),
+                ),
+              ),
+            ),
+          ),
         Tooltip(
           message: '我',
           child: Semantics(

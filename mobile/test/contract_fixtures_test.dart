@@ -88,6 +88,16 @@ void main() {
     expect(AppCard.fromJson(legacy).sessionSeenAction?.toJson(), {'label': '先不看', 'decision': 'approve'});
   });
 
+  test('todo list fixture round-trips through Dart models', () {
+    final json = fixture('todo_list.json')! as Json;
+    final list = AppTodoList.fromJson(json);
+    expect(list.toJson(), equals(json));
+    expect(list.open.single.cardId, 'todo:21');
+    expect(list.closed.first.closedBy, TodoClosedBy.reply);
+    expect(list.closed.last.chat, isNull);
+    expect(() => AppTodo.fromJson({...list.open.single.toJson(), 'status': 'later'}), throwsFormatException);
+  });
+
   test('app settings fixture round-trips through Dart models', () {
     final json = fixture('app_settings.json')! as Json;
     final settings = AppSettings.fromJson(json);

@@ -1,0 +1,9 @@
+/* 待办列表：沿用 HomeProgress 的细线行；关掉的行标题弱化，「重新打开」是行尾文字按钮。 */
+.todo-section-count { margin-left: auto; }
+.todo-row { cursor: default; }
+.todo-row:hover { background: transparent; }
+.todo-row.is-closed .home-progress-title { color: var(--text-muted); font-weight: 500; }
+.todo-row-note { color: var(--text-muted); flex-basis: 100%; font-size: var(--text-sm); padding-left: var(--space-4); }
+.todo-row .home-progress-link:disabled { color: var(--text-faint); cursor: not-allowed; }
+.todo-closed-toggle { align-items: center; display: flex; gap: var(--space-1-5); }
+.home-progress .status-dot.idle { background-color: var(--text-faint); }

@@ -7,6 +7,7 @@ import { inboxCreateDraft, inboxTodoDraft } from './command-center/inboxItemsMod
 import { closeInboxSourceAfterCreate } from './command-center/inboxCreateSource.js';
 import { attentionTaskCount } from './work/taskListModel.js';
 import TaskRequestsSection from './command-center/TaskRequestsSection.jsx';
+import TodoSection from './command-center/TodoSection.jsx';
 import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
 import { useI18n } from '../i18n/context.js';
@@ -68,6 +69,7 @@ export default function Dashboard({ navigateTo }) {
             navigateTo('automations');
           }}
         />
+        <TodoSection />
         <HomeProgress automations={activeLoops} backendOnline={backendOnline} navigateTo={navigateTo} queued={queued} />
       </div>
 

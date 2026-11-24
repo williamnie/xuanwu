@@ -4,6 +4,8 @@
  * | POST /api/pi/inbox/proposals/:id/send     回复草稿"发送" / "改了再发"（body.content） |
  * | POST /api/pi/inbox/todos/:id/complete     待办"完成" |
  * | POST /api/pi/inbox/todos/:id/dismiss      待办"忽略" |
+ * | POST /api/pi/inbox/todos/:id/reopen       关掉的待办重新打开 |
+ * | GET  /api/pi/inbox/todos?days=14          待办列表：开着的 + 最近 N 天关掉的（含怎么关的） |
  * | GET  /api/pi/inbox/digest                 顶部汇报与"我替你处理了"（只读）     |
  * | GET  /api/pi/brain/events                  玄武账本（只读，见 piBrainApi.ts）    |
  * | POST /api/pi/inbox/closed/undo            { undo_id }：撤销一次"办完了"的关闭  |
@@ -14,7 +16,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
-import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
+import { closeTodo, listTodos, reopenTodo, TodoError } from "../../pi/inbox/todos.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
@@ -43,6 +45,8 @@ export function registerPiInboxItemRoutes(router: Router, context: PiInboxItemsA
   router.post("/api/pi/inbox/proposals/:id/send", (request) => sendReply(context, request));
   router.post("/api/pi/inbox/todos/:id/complete", (request) => updateTodo(context, request, "actioned"));
   router.post("/api/pi/inbox/todos/:id/dismiss", (request) => updateTodo(context, request, "ignored"));
+  router.post("/api/pi/inbox/todos/:id/reopen", (request) => reopen(context, request));
+  router.get("/api/pi/inbox/todos", (request) => json(listTodos(context.database, { days: Number(new URL(request.url).searchParams.get("days") ?? 14) || 14 })));
   router.get("/api/pi/inbox/digest", () => json({ digest: inboxDigest(context.database) }));
   registerRuleSuggestionRoutes(router, context);
   registerPiBrainRoutes(router, context);
@@ -93,24 +97,29 @@ async function updateTodo(context: PiInboxItemsApiContext, request: Request, sta
   const actor = requireAutonomyUser(request);
   const id = Number(routeValue(request, "todos"));
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "invalid todo id");
-  const item = getAttentionInboxItem(context.database, id);
-  if (!item || item.kind !== "todo") throw new HttpError(404, "todo not found");
-  if (item.status !== "new") throw new HttpError(409, "todo already handled");
-  const updated = context.database.transaction(() => {
-    const next = updateAttentionInboxItemStatus(context.database, id, status);
-    createPiActionEvent(context.database, {
-      action_id: `attention_inbox_item:${id}`, actor,
-      event_type: status === "actioned" ? "inbox.todo_completed" : "inbox.todo_dismissed",
-      decision: status === "actioned" ? "complete" : "dismiss",
-      reason: status === "actioned" ? "user completed the todo" : "user dismissed the todo",
-      payload_json: JSON.stringify({ attention_item_id: id })
-    });
-    return next;
-  }).immediate();
+  const updated = todoCall(() => closeTodo(context.database, id, status, actor));
   context.bus?.publish({
     type: INBOX_TODO_UPDATED_EVENT, payload: JSON.stringify({ attention_item_id: id, status }), created_at: new Date().toISOString()
   });
-  return json({ id: updated.id, status: updated.status });
+  return json({ id: updated.id, status });
+}
+
+function reopen(context: PiInboxItemsApiContext, request: Request): Response {
+  const actor = requireAutonomyUser(request);
+  const id = Number(routeValue(request, "todos"));
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "invalid todo id");
+  const todo = todoCall(() => reopenTodo(context.database, id, actor));
+  context.bus?.publish({
+    type: INBOX_TODO_UPDATED_EVENT, payload: JSON.stringify({ attention_item_id: id, status: "new" }), created_at: new Date().toISOString()
+  });
+  return json(todo);
+}
+
+function todoCall<T>(run: () => T): T {
+  try { return run(); } catch (error) {
+    if (error instanceof TodoError) throw new HttpError(error.status, error.message);
+    throw error;
+  }
 }
 
 function routeValue(request: Request, segment: string): string {

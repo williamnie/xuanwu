@@ -49,6 +49,7 @@
     "pages/command-center/DeliveryEffectivenessSection.css",
     "pages/command-center/BriefCard.css",
     "pages/command-center/TaskRequestsSection.css",
+    "pages/command-center/TodoSection.css",
     "pages/messages/Messages.css",
     "pages/source-plugins/SourcePlugins.css",
     "pages/command-center/InboxItemCard.css",

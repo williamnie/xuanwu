@@ -1,0 +1,43 @@
+{
+  "open": [
+    {
+      "id": 21,
+      "title": "再注册三个测试账号并发给同事甲",
+      "summary": "同事甲要做首购活动测试",
+      "status": "open",
+      "created_at": "2026-11-20T13:23:00.000Z",
+      "closed_at": null,
+      "closed_by": "",
+      "closed_why": "",
+      "due_at": "",
+      "chat": { "id": 7, "label": "示例同事甲（单聊）", "source": "dingtalk" }
+    }
+  ],
+  "closed": [
+    {
+      "id": 18,
+      "title": "补两套优惠券测试账号",
+      "summary": "补两套优惠券测试账号",
+      "status": "done",
+      "created_at": "2026-11-19T05:43:00.000Z",
+      "closed_at": "2026-11-19T09:10:00.000Z",
+      "closed_by": "reply",
+      "closed_why": "你已经在会话里回复账号已发",
+      "due_at": "",
+      "chat": { "id": 7, "label": "示例同事甲（单聊）", "source": "dingtalk" }
+    },
+    {
+      "id": 13,
+      "title": "和同事乙核对控制台上线排期",
+      "summary": "和同事乙核对控制台上线排期",
+      "status": "dismissed",
+      "created_at": "2026-11-12T11:02:00.000Z",
+      "closed_at": "2026-11-13T02:00:00.000Z",
+      "closed_by": "you",
+      "closed_why": "",
+      "due_at": "2026-11-18T01:00:00.000Z",
+      "chat": null
+    }
+  ],
+  "closed_days": 14
+}

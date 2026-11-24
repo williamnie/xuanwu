@@ -106,6 +106,10 @@ Hub 只投影最新一份且未读的简报；已读后不回退历史未读简�
 与设计稿 01 的差异是无气泡文字改为复用 20-A 卡片语言的专用卡；无新令牌，未采用已读一行样式。
 夜/晨 golden 为 `24-brief-{folded,expanded}-*`，小屏、大字体和只保留最新简报由 widget 测试覆盖。
 
+`app.v1` 新增待办列表 `app.todo_list.v1`（`GET /api/app/todos?days=14`，`POST /api/app/todos/:id/{complete,dismiss,reopen}`），
+为可选的新接口，不改信息流条目；旧 hub 返回 404 时面板显示读取失败。`TodoApi` / `TodoController` 在 `state/todo_state.dart`，
+面板在 `features/thread/todo_sheet.dart`，夹具 `contract/fixtures/todo_list.json`。
+
 ## 令牌（不要手改生成文件）
 
 `docs/design/mobile-app/tokens.json` 是唯一来源，`node scripts/mobile-tokens.mjs` 同时生成

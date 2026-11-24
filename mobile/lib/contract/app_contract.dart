@@ -698,3 +698,81 @@ class AppSettings {
     'host_shell_allowed': [for (final item in hostShellAllowed) item.toJson()],
   };
 }
+
+// ---------------------------------------------------------------------------
+// 待办（app.todo_list.v1，2026-11-23）：开着的和最近关掉的，GET /api/app/todos。
+
+enum TodoStatus {
+  open, done, dismissed;
+
+  static TodoStatus parse(Object? value) => values.firstWhere((s) => s.name == value, orElse: () => throw FormatException('unknown todo status $value'));
+}
+
+/// 谁关的：你点的、你回复对方后玄武关的、你跟玄武说办完了；空串是来源不明的旧数据。
+enum TodoClosedBy {
+  you('you'), reply('reply'), tell('tell'), unknown('');
+
+  const TodoClosedBy(this.wire);
+  final String wire;
+  static TodoClosedBy parse(Object? value) => values.firstWhere((s) => s.wire == value, orElse: () => unknown);
+}
+
+class TodoChat {
+  const TodoChat(this.id, this.label, this.source);
+  final int id;
+  final String label, source;
+  factory TodoChat.fromJson(Json json) => TodoChat(json['id']! as int, json['label']! as String, json['source']! as String);
+  Json toJson() => {'id': id, 'label': label, 'source': source};
+}
+
+class AppTodo {
+  const AppTodo({
+    required this.id, required this.title, required this.summary, required this.status, required this.createdAt,
+    this.closedAt, this.closedBy = TodoClosedBy.unknown, this.closedWhy = '', this.dueAt = '', this.chat,
+  });
+  final int id;
+  final String title, summary, createdAt, closedWhy, dueAt;
+  final TodoStatus status;
+  final String? closedAt;
+  final TodoClosedBy closedBy;
+  final TodoChat? chat;
+
+  bool get isOpen => status == TodoStatus.open;
+  /// 动态里对应的卡片 id（开着时才有卡）。
+  String get cardId => 'todo:$id';
+  DateTime get createdAtTime => DateTime.parse(createdAt);
+  DateTime? get closedAtTime => closedAt == null ? null : DateTime.parse(closedAt!);
+
+  factory AppTodo.fromJson(Json json) => AppTodo(
+    id: json['id']! as int,
+    title: json['title']! as String,
+    summary: json['summary']! as String,
+    status: TodoStatus.parse(json['status']),
+    createdAt: json['created_at']! as String,
+    closedAt: json['closed_at'] as String?,
+    closedBy: TodoClosedBy.parse(json['closed_by']),
+    closedWhy: json['closed_why']! as String,
+    dueAt: json['due_at']! as String,
+    chat: json['chat'] == null ? null : TodoChat.fromJson(json['chat']! as Json),
+  );
+  Json toJson() => {
+    'id': id, 'title': title, 'summary': summary, 'status': status.name, 'created_at': createdAt,
+    'closed_at': closedAt, 'closed_by': closedBy.wire, 'closed_why': closedWhy, 'due_at': dueAt, 'chat': chat?.toJson(),
+  };
+}
+
+class AppTodoList {
+  const AppTodoList(this.open, this.closed, this.closedDays);
+  final List<AppTodo> open, closed;
+  final int closedDays;
+  factory AppTodoList.fromJson(Json json) => AppTodoList(
+    [for (final item in json['open']! as List) AppTodo.fromJson(item as Json)],
+    [for (final item in json['closed']! as List) AppTodo.fromJson(item as Json)],
+    json['closed_days']! as int,
+  );
+  Json toJson() => {
+    'open': [for (final item in open) item.toJson()],
+    'closed': [for (final item in closed) item.toJson()],
+    'closed_days': closedDays,
+  };
+}

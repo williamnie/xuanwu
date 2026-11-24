@@ -282,3 +282,11 @@ golden `13-me-settings-{day,night}`。
 标题下一行「不是要你办的事：玄武从你这几次的处理里总结了一个做法」，正文在 `s2` / inner 底的「玄武想学会的做法」区，
 按钮「留下 / 改一下 / 删除 / 稍后」，删除不问原因。设计稿没有这张卡，结构沿用 25/26 的停靠卡与 Soul 卡区域；无新令牌。
 golden `29-skill-{dark,light}`。
+
+## 30 待办面板（2026-11-23）
+
+动态头部「我」左侧的线条图标 `checklist_rounded`（`tx`，44px 触区），只在连着 hub 时显示；点开是 `threadSheet` 底部面板「待办」，
+结构与「等你和在跑」相同：开着的用 `wait` 空心圆、行尾 `ThreadAction`「完成」，点一行关面板并选中动态里的 `todo:<id>` 卡
+（卡不在动态里时——例如点了稍后——给一句提示）；下面 `cap/tx3` 小标题「最近 14 天关掉的」，已办 `check_circle_outline`、
+已忽略 `remove_circle_outline`（`tx3`），副标题写「已办 / 已忽略 · 谁关的 · 来源 · 时间」，自动关掉的再加一行理由，行尾「重新打开」。
+复用 `ThreadRow` / `ThreadAction` / `threadSheet`，无新颜色、圆角、字号或动效；设计稿没有这一屏。golden `30-todos-{day,night}`。

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/data/feed_repository.dart';
@@ -13,6 +14,7 @@ Future<void> pumpThread(
   FeedRepository repo, {
   Brightness brightness = Brightness.light,
   Size size = const Size(390, 844),
+  List<Override> overrides = const [],
 }) async {
   tester.view
     ..devicePixelRatio = 1
@@ -21,7 +23,7 @@ Future<void> pumpThread(
   if (repo is ThreadDemoRepository) addTearDown(repo.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+      overrides: [feedRepositoryProvider.overrideWithValue(repo), ...overrides],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: buildXwTheme(brightness),
