@@ -72,30 +72,72 @@ void main() {
     expect(todoMeta(list.closed.last, now: now), startsWith('已忽略 · 你点的 · 11 月'));
   });
 
-  testWidgets('lists open and recently closed todos; complete and reopen move them', (tester) async {
+  testWidgets('lists open and recently closed todos; the leading circle completes and reopens', (tester) async {
     final api = FakeTodoApi();
     await openTodos(tester, api);
     expect(find.text('再注册三个测试账号并发给同事甲'), findsOneWidget);
     expect(find.text('最近 14 天关掉的'), findsOneWidget);
     expect(find.textContaining('你已经在会话里回复账号已发'), findsOneWidget);
+    expect(find.byIcon(Icons.check_circle_outline), findsOneWidget);
+    expect(find.byIcon(Icons.remove_circle_outline), findsOneWidget);
 
-    await tester.tap(find.text('完成'));
+    await tester.tap(find.byIcon(Icons.radio_button_unchecked));
     await tester.pumpAndSettle();
     expect(api.calls, ['complete:21']);
     expect(find.text('没有开着的待办。'), findsOneWidget);
-    expect(find.text('重新打开'), findsNWidgets(3));
+    expect(find.byIcon(Icons.check_circle_outline), findsNWidgets(2));
 
-    await tester.tap(find.text('重新打开').first);
+    await tester.tap(find.byIcon(Icons.check_circle_outline).first);
     await tester.pumpAndSettle();
     expect(api.calls.last, 'reopen:21');
-    expect(find.text('完成'), findsOneWidget);
+    expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('swipe right completes, left ignores, closed rows swipe to reopen; undo puts it back', (tester) async {
+    final api = FakeTodoApi();
+    await openTodos(tester, api);
+    await tester.drag(find.text('再注册三个测试账号并发给同事甲'), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(api.calls, ['dismiss:21']);
+    expect(find.text('已忽略 · 再注册三个测试账号并发给同事甲'), findsOneWidget);
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'reopen:21');
+    expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+
+    await tester.drag(find.text('再注册三个测试账号并发给同事甲'), const Offset(600, 0));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'complete:21');
+
+    await tester.drag(find.text('和同事乙核对控制台上线排期'), const Offset(600, 0));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'reopen:13');
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, 'dismiss:13', reason: '撤销重新打开时回到原来的「已忽略」');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pulling down closes the sheet even when the list scrolls', (tester) async {
+    final api = FakeTodoApi();
+    api.list = AppTodoList(
+      api.list.open,
+      [for (var i = 0; i < 20; i++) AppTodo.fromJson({...api.list.closed.first.toJson(), 'id': 100 + i, 'title': '旧待办 $i'})],
+      14,
+    );
+    await openTodos(tester, api);
+    expect(find.text('最近 14 天关掉的'), findsOneWidget);
+    await tester.fling(find.text('再注册三个测试账号并发给同事甲'), const Offset(0, 300), 1000);
+    await tester.pumpAndSettle();
+    expect(find.text('最近 14 天关掉的'), findsNothing);
   });
 
   testWidgets('a todo handled elsewhere shows why and refreshes', (tester) async {
     final api = FakeTodoApi()..conflict = true;
     await openTodos(tester, api);
-    await tester.tap(find.text('完成'));
+    await tester.tap(find.byIcon(Icons.radio_button_unchecked));
     await tester.pumpAndSettle();
     expect(find.text('这条待办已经在别处处理过了'), findsOneWidget);
   });

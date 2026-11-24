@@ -108,35 +108,78 @@ Future<T?> threadSheet<T>(BuildContext context, String title, WidgetBuilder body
         top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .78),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(XwSpace.cardPad),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: p.s3,
-                      borderRadius: BorderRadius.circular(XwRadius.pill),
+          // 拖拽条和标题不在滚动区里，任何时候按住它们都能下拉收起；内容超出一屏时，
+          // 滚到顶后继续往下拉也收起（否则下拉会被滚动区吃掉，面板关不掉）。
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(XwSpace.cardPad, XwSpace.cardPad, XwSpace.cardPad, XwSpace.gap),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: p.s3,
+                          borderRadius: BorderRadius.circular(XwRadius.pill),
+                        ),
+                      ),
                     ),
+                    const SizedBox(height: XwSpace.gap),
+                    Text(
+                      title,
+                      style: xwText(XwText.hQueue, weight: FontWeight.w800, color: p.tx),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: _PullToClose(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(XwSpace.cardPad, 0, XwSpace.cardPad, XwSpace.cardPad),
+                    child: body(context),
                   ),
                 ),
-                const SizedBox(height: XwSpace.gap),
-                Text(
-                  title,
-                  style: xwText(XwText.hQueue, weight: FontWeight.w800, color: p.tx),
-                ),
-                const SizedBox(height: XwSpace.gap),
-                body(context),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     ),
+  );
+}
+
+/// 内容已滚到顶、手指还在往下拉超过一个触区高度时收起面板。
+class _PullToClose extends StatefulWidget {
+  const _PullToClose({required this.child});
+  final Widget child;
+  @override
+  State<_PullToClose> createState() => _PullToCloseState();
+}
+
+class _PullToCloseState extends State<_PullToClose> {
+  double _pulled = 0;
+  bool _closing = false;
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollNotification>(
+    onNotification: (n) {
+      if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) {
+        _pulled -= n.overscroll;
+        if (_pulled > XwSize.touch && !_closing) {
+          _closing = true;
+          Navigator.maybePop(context);
+        }
+      } else if (n is ScrollEndNotification || (n is ScrollUpdateNotification && n.scrollDelta! > 0)) {
+        _pulled = 0;
+      }
+      return false;
+    },
+    child: widget.child,
   );
 }
 
