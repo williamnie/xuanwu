@@ -9,8 +9,10 @@ import type { ProviderRuntimeStatus } from "../types.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 
 export const DEFAULT_ANTIGRAVITY_COMMAND = "agy";
-/** 玄武专属的 agy 数据目录（相对 ~/.gemini）：与用户自己的 agy 设置隔离，登录态共享。 */
-export const DEFAULT_ANTIGRAVITY_APP_DATA_DIR = "xuanwu-agy";
+/** agy 自己的默认数据目录（相对 ~/.gemini）：不配 appDataDir 时玄武与用户共用它的设置与会话。 */
+export const AGY_DEFAULT_APP_DATA_DIR = "antigravity-cli";
+/** agy 未写 toolPermission 时的默认档位。 */
+const AGY_DEFAULT_TOOL_PERMISSION = "request-review";
 
 export type AntigravityRuntimeProbe = {
   installed: boolean;
@@ -21,8 +23,35 @@ export type AntigravityRuntimeProbe = {
 
 const versionCache = new Map<string, string>();
 
+/**
+ * shared：沿用用户自己的 agy 目录与 toolPermission，会话与终端里的 agy 互通；
+ * isolated：配置了 appDataDir，玄武独占该目录并强制 strict，所有策略都可执行。
+ */
+export type AntigravityDataMode = { appDataDir: string; isolated: boolean };
+
+export function antigravityDataMode(config: Pick<ProviderRuntimeConfig, "configDir">): AntigravityDataMode {
+  const configured = cleanString(config.configDir);
+  return configured ? { appDataDir: configured, isolated: true } : { appDataDir: AGY_DEFAULT_APP_DATA_DIR, isolated: false };
+}
+
 export function antigravityAppDataDir(config: Pick<ProviderRuntimeConfig, "configDir">): string {
-  return cleanString(config.configDir) || DEFAULT_ANTIGRAVITY_APP_DATA_DIR;
+  return antigravityDataMode(config).appDataDir;
+}
+
+/** `agy acp` 的参数：共用模式不带 --app-data-dir，完全沿用 agy 默认。 */
+export function antigravityAcpArgs(mode: AntigravityDataMode): string[] {
+  return mode.isolated ? ["acp", "--app-data-dir", mode.appDataDir] : ["acp"];
+}
+
+/** 实际生效的 toolPermission：隔离模式恒为 strict；共用模式读用户的 settings.json。 */
+export function antigravityToolPermission(mode: AntigravityDataMode, home = homedir()): string {
+  if (mode.isolated) return "strict";
+  try {
+    const settings = objectValue(JSON.parse(readFileSync(antigravitySettingsPath(mode.appDataDir, home), "utf8")));
+    return cleanString(settings.toolPermission) || AGY_DEFAULT_TOOL_PERMISSION;
+  } catch {
+    return AGY_DEFAULT_TOOL_PERMISSION;
+  }
 }
 
 export function antigravitySettingsPath(appDataDir: string, home = homedir()): string {
@@ -66,7 +95,8 @@ export function antigravityVersion(command: string): string {
   return version;
 }
 
-export function probeAntigravityRuntime(config: ProviderRuntimeConfig, activeSessions = 0): AntigravityRuntimeProbe {
+export function probeAntigravityRuntime(config: ProviderRuntimeConfig, activeSessions = 0, home = homedir()): AntigravityRuntimeProbe {
+  const mode = antigravityDataMode(config);
   const command = cleanString(config.command) || DEFAULT_ANTIGRAVITY_COMMAND;
   const detected = detectProviderCommand(command);
   const version = detected.installed ? antigravityVersion(command) : "";
@@ -81,9 +111,10 @@ export function probeAntigravityRuntime(config: ProviderRuntimeConfig, activeSes
     ready: detected.installed,
     ...(detected.reason ? { reason: detected.reason } : {}),
     platform_profile: {
-      app_data_dir: antigravityAppDataDir(config),
+      app_data_dir: mode.appDataDir,
       cli_version: version,
-      tool_permission: "strict"
+      data_mode: mode.isolated ? "isolated" : "shared",
+      tool_permission: antigravityToolPermission(mode, home)
     },
     version
   };

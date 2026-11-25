@@ -10,8 +10,8 @@ import {
 import { requestEffectSet, resolvedPolicy } from "../core/policyResolution.ts";
 
 /**
- * agy 在玄武专属数据目录里以 toolPermission=strict 运行：每次工具调用都会发
- * session/request_permission，由适配器按策略放行、拒绝或转人工审批。
+ * agy 每次工具调用（strict）或越界调用（其他档位）会发 session/request_permission，由适配器按策略决定。
+ * 默认共用用户的 agy 设置；非 strict 时受限策略在执行前被拒绝（见 permissions.agyPolicyEnforceable）。
  */
 export const ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES: ProviderExecutionPolicyCapabilities = {
   contract: PROVIDER_EXECUTION_POLICY_CAPABILITIES_CONTRACT,
@@ -30,7 +30,7 @@ export const antigravityExecutionPolicyAdapter: ProviderPolicyAdapter = {
       effects: requestEffectSet(request),
       isolation: "tool-policy",
       nativeSummary: {
-        toolPermission: "strict",
+        toolPermission: "agy-settings",
         allowedToolKinds: readOnly ? ["read", "search", "think", "fetch"] : [],
         approvalBridge
       },

@@ -78,6 +78,20 @@ export function agyRequestedPolicy(input: Pick<ProviderRunInput, "policy" | "san
   return { access, approval: approval === "never" ? "unattended" : approval === "untrusted" ? "ask-every-side-effect" : "ask-sensitive" };
 }
 
+/**
+ * 共用模式下 agy 按用户的 toolPermission 放行工具；只有 strict 时每次调用都会来问。
+ * 非 strict 时玄武管不住受限策略，只允许无人值守（且非只读）的运行，其余直接拒绝，不假装执行了策略。
+ */
+export function agyPolicyEnforceable(requested: AgyRequestedPolicy, toolPermission: string): boolean {
+  if (toolPermission === "strict") return true;
+  return requested.approval === "unattended" && requested.access !== "read-only";
+}
+
+export function agyPolicyNotEnforceableMessage(requested: AgyRequestedPolicy, toolPermission: string): string {
+  return `Antigravity 使用你本机 agy 的 toolPermission=${toolPermission}，工具会直接执行，玄武无法落实「${requested.access} / ${requested.approval}」策略；` +
+    "请改用无人值守策略，或把 agy 的 toolPermission 设为 strict，或在玄武配置 providers.antigravity.appDataDir 使用隔离目录";
+}
+
 export function agyPolicyDecision(
   requested: AgyRequestedPolicy,
   call: AgyToolCall,

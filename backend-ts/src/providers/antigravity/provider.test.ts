@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
@@ -11,7 +11,7 @@ import { ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, antigravityExecutionPolicyAd
 import { antigravityFactory, antigravityManifest } from "./factory.ts";
 import { AntigravityExecutorProvider } from "./provider.ts";
 import { agyPolicyDecision, agyRequestedPolicy, agyToolCall } from "./permissions.ts";
-import { ensureAntigravitySettings } from "./runtime.ts";
+import { antigravityAcpArgs, antigravityDataMode, antigravityToolPermission, ensureAntigravitySettings } from "./runtime.ts";
 import { agyTranscriptTurns } from "./sessionHistory.ts";
 import { remoteProviderManifest } from "../../nodes/remoteProvider.ts";
 
@@ -34,16 +34,23 @@ function policy(input: Omit<ExecutionPolicyRequest, "contract">) {
   }, ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, antigravityExecutionPolicyAdapter);
 }
 
-function fakeProvider(options: { cancelGraceMs?: number } = {}) {
+/** 默认隔离模式（strict，全部策略可执行）；shared 时用 home 下的 antigravity-cli/settings.json。 */
+function fakeProvider(options: { cancelGraceMs?: number; shared?: { toolPermission?: string } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "xw-agy-"));
   const state = join(dir, "state.json");
+  if (options.shared?.toolPermission) {
+    mkdirSync(join(dir, ".gemini", "antigravity-cli"), { recursive: true });
+    writeFileSync(join(dir, ".gemini", "antigravity-cli", "settings.json"), JSON.stringify({ toolPermission: options.shared.toolPermission }));
+  }
   const provider = new AntigravityExecutorProvider({
     command: process.execPath,
+    configDir: options.shared ? "" : "xw-test-isolated",
     cwd: dir,
     env: { FAKE_ACP_STATE: state },
     timeoutMs: 10_000
   }, {
     cancelGraceMs: options.cancelGraceMs,
+    home: dir,
     transportFactory: () => new AcpTransport({ command: process.execPath, args: [FAKE_AGENT], env: { FAKE_ACP_STATE: state } })
   });
   cleanup.push(async () => {
@@ -147,6 +154,34 @@ describe("Antigravity ACP provider", () => {
     expect(detail.turns[0]!.items.map((item) => item.type)).toEqual(["userMessage", "reasoning", "agentMessage"]);
     expect(detail.turns[1]!.items.map((item) => item.type)).toEqual(["userMessage", "reasoning", "commandExecution", "agentMessage"]);
     expect(detail.turns[1]!.items[3]).toMatchObject({ text: "done" });
+  });
+
+  test("共用模式 + always-proceed：无人值守照常跑，受限策略执行前拒绝且不起进程", async () => {
+    const { dir, provider } = fakeProvider({ shared: { toolPermission: "always-proceed" } });
+    expect(provider.runtimeStatus().platform_profile).toMatchObject({ app_data_dir: "antigravity-cli", data_mode: "shared", tool_permission: "always-proceed" });
+    const unattended = await provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt: "hi", policy: policy({ access: "unrestricted-host", approval: "unattended" }) });
+    expect(unattended.session?.provider).toBe("antigravity");
+    for (const requested of [{ access: "read-only", approval: "unattended" }, { access: "provider-native-development", approval: "ask-sensitive" }] as const) {
+      await expect(provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt: "hi", policy: policy(requested) })).rejects.toThrow(/toolPermission=always-proceed/);
+    }
+  });
+
+  test("共用模式 + 用户自己设了 strict：受限策略照常执行", async () => {
+    const { dir, provider } = fakeProvider({ shared: { toolPermission: "strict" } });
+    const events: ProviderEvent[] = [];
+    await provider.run({ issueId: 1, projectId: "p", cwd: dir, prompt: "CMD:rm -rf build", policy: policy({ access: "read-only", approval: "ask-sensitive" }), onEvent: (event) => events.push(event) });
+    expect(events.find((event) => event.type === "tool")?.payload).toMatchObject({ status: "failed" });
+  });
+
+  test("共用模式不写用户的 agy 设置，也不传 --app-data-dir", () => {
+    expect(antigravityAcpArgs(antigravityDataMode({ configDir: "" }))).toEqual(["acp"]);
+    expect(antigravityAcpArgs(antigravityDataMode({ configDir: "xuanwu-agy" }))).toEqual(["acp", "--app-data-dir", "xuanwu-agy"]);
+    const home = mkdtempSync(join(tmpdir(), "xw-agy-home-"));
+    try {
+      expect(antigravityToolPermission(antigravityDataMode({ configDir: "" }), home)).toBe("request-review");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test("续聊不存在的会话报错，不悄悄新开", async () => {

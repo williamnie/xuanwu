@@ -22,7 +22,8 @@ export function AntigravityDiagnostics({ runtime }) {
     ['CLI', runtime?.executable_ready ? platform.cli_version || runtime?.version || '已就绪' : '不可用'],
     ['协议', platform.acp_version ? `ACP · ${platform.acp_version}` : 'ACP'],
     ['认证', runtime?.executable_ready ? 'agy 本机登录' : '未配置'],
-    ['数据目录', platform.app_data_dir ? `~/.gemini/${platform.app_data_dir}` : '未知'],
+    ['数据目录', platform.app_data_dir ? `~/.gemini/${platform.app_data_dir}${platform.data_mode === 'shared' ? '（与本机 agy 共用）' : '（玄武独占）'}` : '未知'],
+    ['权限', antigravityPermissionLabel(platform.tool_permission)],
   ];
   return (
     <dl className="code-agent-diagnostics" aria-label="Antigravity runtime diagnostics">
@@ -31,4 +32,10 @@ export function AntigravityDiagnostics({ runtime }) {
       ))}
     </dl>
   );
+}
+
+// 非 strict 时玄武只能执行无人值守策略（受限策略会被拒绝），在卡片上直接说明。
+function antigravityPermissionLabel(permission) {
+  if (!permission) return '未知';
+  return permission === 'strict' ? 'strict · 全部策略可用' : `${permission} · 仅无人值守`;
 }

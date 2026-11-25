@@ -14,7 +14,7 @@ import {
   classifyAgyFailure,
   type AgyToolState
 } from "./events.ts";
-import { type AgyApprovalBroker, agyPermissionOptions, agyPermissionOutcome, agyPolicyDecision, agyRequestedPolicy, agyToolCall, PROVIDER } from "./permissions.ts";
+import { type AgyApprovalBroker, agyPermissionOptions, agyPermissionOutcome, agyPolicyDecision, agyPolicyEnforceable, agyPolicyNotEnforceableMessage, agyRequestedPolicy, agyToolCall, PROVIDER } from "./permissions.ts";
 import { assertUsableCwd, promptImages, type ActiveInvocation } from "./providerSupport.ts";
 
 export type AgyExecuteInput = Pick<ProviderRunInput, "cwd" | "prompt" | "images" | "model" | "reasoningEffort" | "policy" | "approvalPolicy" | "sandbox" | "onEvent">;
@@ -24,11 +24,19 @@ export type AgyInvocationHost = {
   approvals: AgyApprovalBroker;
   defaultModel: string;
   inactivityMs: number;
+  /** 当前生效的 agy toolPermission（隔离模式恒为 strict）。 */
+  toolPermission(): string;
   thoughtLevels(): string[];
   rememberModels(result: Record<string, unknown>): void;
 };
 
 /** 单次 prompt：建/续会话 → 设置模型 → session/prompt 直到 stopReason；中断、断进程、无活动都收口为终态事件。 */
+export function assertAgyPolicyEnforceable(host: Pick<AgyInvocationHost, "toolPermission">, input: AgyExecuteInput): void {
+  const requested = agyRequestedPolicy(input);
+  const permission = host.toolPermission();
+  if (!agyPolicyEnforceable(requested, permission)) throw new Error(agyPolicyNotEnforceableMessage(requested, permission));
+}
+
 export async function executeAgyPrompt(
   host: AgyInvocationHost,
   transport: AcpTransport,

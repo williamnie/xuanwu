@@ -20,9 +20,9 @@ import type {
 import { cleanString, objectValue } from "../../util/values.ts";
 import { AcpTransport } from "./acpTransport.ts";
 import { AgyApprovalBroker, PROVIDER } from "./permissions.ts";
-import { answerAgyPermission, executeAgyPrompt, handleAgyNotification, type AgyExecuteInput, type AgyInvocationHost } from "./providerInvocation.ts";
+import { answerAgyPermission, assertAgyPolicyEnforceable, executeAgyPrompt, handleAgyNotification, type AgyExecuteInput, type AgyInvocationHost } from "./providerInvocation.ts";
 import { agyModelCatalog, isMissingSession, listAgySessions, normalizeLimit, replayAgySession, type ActiveInvocation, type AgyModelInfo } from "./providerSupport.ts";
-import { antigravityAppDataDir, DEFAULT_ANTIGRAVITY_COMMAND, ensureAntigravitySettings, probeAntigravityRuntime } from "./runtime.ts";
+import { antigravityAcpArgs, antigravityAppDataDir, antigravityDataMode, antigravityToolPermission, DEFAULT_ANTIGRAVITY_COMMAND, ensureAntigravitySettings, probeAntigravityRuntime } from "./runtime.ts";
 import { publicAgySessionDetail, publicAgySessionSummary, type AgySessionInfo } from "./sessionHistory.ts";
 
 export type AntigravityExecutorProviderOptions = {
@@ -31,12 +31,15 @@ export type AntigravityExecutorProviderOptions = {
   transportFactory?: (role: "main" | "reader") => AcpTransport;
   /** 中断后等待 prompt 收口的上限，超时后本地按中断结束。 */
   cancelGraceMs?: number;
+  /** 测试注入：读取 ~/.gemini 的 home 目录。 */
+  home?: string;
   skipSettingsWrite?: boolean;
 };
 
 /**
  * Antigravity CLI 执行器：一个常驻 `agy acp` 进程承载全部会话（会话 cwd 各自指定），
  * 历史回放用独立短命进程。审批、中断与用量都走 ACP 原生协议。
+ * 默认与用户共用 agy 目录（会话互通）；配置 appDataDir 才进隔离 strict 模式。
  */
 export class AntigravityExecutorProvider implements ExecutorProvider {
   readonly id = PROVIDER;
@@ -161,7 +164,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
   }
 
   runtimeStatus(): ProviderRuntimeStatus {
-    const status = probeAntigravityRuntime(this.config, this.active.size).status;
+    const status = probeAntigravityRuntime(this.config, this.active.size, this.options.home).status;
     const acpVersion = this.main?.agentVersion;
     if (acpVersion) status.platform_profile = { ...(status.platform_profile ?? {}), acp_version: acpVersion };
     return status;
@@ -184,6 +187,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
 
   private async execute(input: AgyExecuteInput, resume = ""): Promise<ProviderRunResult> {
     this.assertReady();
+    assertAgyPolicyEnforceable(this.invocationHost(), input);
     const transport = await this.transport();
     return await executeAgyPrompt(this.invocationHost(), transport, input, resume);
   }
@@ -194,6 +198,7 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
       approvals: this.approvals,
       defaultModel: cleanString(this.config.model),
       inactivityMs: this.config.timeoutMs > 0 ? this.config.timeoutMs : 30 * 60_000,
+      toolPermission: () => antigravityToolPermission(antigravityDataMode(this.config), this.options.home),
       thoughtLevels: () => this.thoughtLevels,
       rememberModels: (result) => this.rememberModels(result)
     };
@@ -218,10 +223,11 @@ export class AntigravityExecutorProvider implements ExecutorProvider {
 
   private createTransport(role: "main" | "reader"): AcpTransport {
     if (this.options.transportFactory) return this.options.transportFactory(role);
-    const appDataDir = antigravityAppDataDir(this.config);
-    if (!this.options.skipSettingsWrite) ensureAntigravitySettings(appDataDir);
+    const mode = antigravityDataMode(this.config);
+    // 只在隔离目录里改设置；共用模式绝不碰用户自己的 agy 设置。
+    if (mode.isolated && !this.options.skipSettingsWrite) ensureAntigravitySettings(mode.appDataDir, this.options.home);
     return new AcpTransport({
-      args: ["acp", "--app-data-dir", appDataDir],
+      args: antigravityAcpArgs(mode),
       command: cleanString(this.config.command) || DEFAULT_ANTIGRAVITY_COMMAND,
       cwd: homedir(),
       env: this.config.env,

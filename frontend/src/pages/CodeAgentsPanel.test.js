@@ -19,9 +19,11 @@ test('Antigravity Code Agent card shows CLI, ACP protocol, login and data direct
   assert.match(source, /antigravity:\s*'Antigravity CLI（agy acp）执行器'/);
   assert.match(source, /<AntigravityDiagnostics runtime=\{agent\.runtime\}/);
   const agy = diagnostics.slice(diagnostics.indexOf('function AntigravityDiagnostics'));
-  for (const label of ['CLI', '协议', '认证', '数据目录']) assert.match(agy, new RegExp(`\\['${label}'`));
+  for (const label of ['CLI', '协议', '认证', '数据目录', '权限']) assert.match(agy, new RegExp(`\\['${label}'`));
   assert.match(agy, /acp_version/);
   assert.match(agy, /app_data_dir/);
+  assert.match(agy, /data_mode === 'shared'/);
+  assert.match(agy, /仅无人值守/);
 });
 
 test('Code Agents panel lists remote node tools read-only beside the hub tools', () => {
