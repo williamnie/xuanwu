@@ -24,7 +24,7 @@ export async function applyPiAcceptanceDecision(
   assertCompletionCardIntegrity(card);
   const replay = getIssue(runtime.database, card.issue.id);
   if (replay?.status === "done" && applied(runtime.database, card.issue.id, card.fingerprint)) {
-    await resumeCompletionReply(runtime.database, replay, card.fingerprint);
+    await resumeCompletionReply(runtime.database, replay, card.fingerprint, card.final_message);
     safelyRequestMemoryReflection(runtime.database, card.issue.id);
     return replay;
   }

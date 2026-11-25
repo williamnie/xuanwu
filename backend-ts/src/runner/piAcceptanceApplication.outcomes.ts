@@ -51,7 +51,7 @@ export async function acceptIssue(
     type: "handoff.notification", status: delivery.handoff.status, payload: result.notification.payload });
   publishStatus(runtime, write);
   // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
-  await draftCompletionReply(db, write, delivery.handoff);
+  await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
   return write;
 }
 

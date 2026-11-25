@@ -80,7 +80,7 @@ for (const mode of ["unconfigured", "failure", "empty"] as const) test(`fallback
     if (mode === "failure") throw new Error("offline");
     return { output: "" };
   };
-  expect((await f.run(model))?.actions[0]?.payload.draft).toBe("这件事已经处理好了：修好导出");
+  expect((await f.run(model))?.actions[0]?.payload.draft).toBe("关于「修好导出」，我这边已经有结果了。");
 });
 
 for (const mode of ["manual", "excluded", "missing_chat", "not_done"] as const) test(`skip ${mode}`, async () => {
@@ -262,4 +262,29 @@ test("owner message after the draft exists withdraws the completion draft", asyn
   selfMessage(f.db, "after-draft");
   const stored = listActionProposals(f.db).find(proposal => proposal.id === draft?.id);
   expect(stored?.status).toBe("rejected");
+});
+
+test("executor's prepared reply is used as the draft without a model call (Issue #1156)", async () => {
+  const f = await fixture();
+  const { draftCompletionReply } = await import("./completionReply.ts");
+  let calls = 0;
+  const result = await draftCompletionReply(f.db, f.issue, { summary: "PI 已接受任务。草稿可以直接转发给同事。" }, {
+    finalMessage: "可直接转发给同事：\n\n> 我查了下，导出是 `exportJob` 超时导致的。\n> 已经改好，你再试试。\n\n未改其他文件。",
+    model: async () => { calls++; return { output: "不应调用" }; }
+  });
+  expect(calls).toBe(0);
+  expect(result?.actions[0]?.payload.draft).toBe("我查了下，导出是 exportJob 超时导致的。\n已经改好，你再试试。");
+});
+
+test("owner-facing model output falls back instead of being sent to the recipient (Issue #1156)", async () => {
+  const f = await fixture();
+  const { draftCompletionReply } = await import("./completionReply.ts");
+  let prompt = "";
+  const result = await draftCompletionReply(f.db, f.issue, { summary: "已整理好给同事的回复草稿。" }, {
+    finalMessage: "排查结论：导出超时。",
+    model: async request => { prompt = request.systemPrompt + request.userPrompt; return { output: "给同事的回复草稿也准备好了，本次仅做排查说明。" }; }
+  });
+  expect(prompt).toContain("排查结论：导出超时。");
+  expect(prompt).toContain("不要用第三人称提到他");
+  expect(result?.actions[0]?.payload.draft).toBe("关于「修好导出」，我这边已经有结果了。");
 });
