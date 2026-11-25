@@ -8,7 +8,9 @@ import { RunTurnDetailSchema, TurnSummaryReferenceSchema } from "./runSummaryCon
  */
 import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
-import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts"; import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
+import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
+import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
+import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
 const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -261,12 +263,6 @@ export type AppSayRequest = Static<typeof AppSayRequestSchema>;
 export type AppMeta = Static<typeof AppMetaSchema>;
 
 /** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
-export const AppPushTokenSchema = Type.Object({ token: Type.Union([Type.String({minLength: 1, maxLength: 4096, pattern: "^[A-Za-z0-9_:.-]+$"}), Type.Null()]) }, {$id: "app.push_token.v1", additionalProperties: false});
-export const AppPushHealthSchema = Type.Object({ status: literals(["not_configured", "pending", "ready", "auth_error", "delivery_error"] as const), last_failure_at: Type.Union([isoTime, Type.Null()]), next_attempt_at: Type.Union([isoTime, Type.Null()]) }, {$id:"app.push_health.v1",additionalProperties:false});
-export const AppPresenceSchema = Type.Object({ online: Type.Boolean() }, {$id: "app.presence.v1", additionalProperties: false});
-export const AppPushTestSchema = Type.Object({ result: literals(["OK", "NOT_CONFIGURED", "UNREGISTERED", "INVALID_ARGUMENT", "UNAVAILABLE", "AUTH_ERROR", "UNKNOWN"] as const) }, { $id: "app.push_test.v1", additionalProperties: false });
-export type AppPushTestResult = Static<typeof AppPushTestSchema>;
-
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.settings.v1": AppSettingsSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
   "app.session_notify_update.v1": AppSessionNotifyUpdateSchema, "app.todo.v1": AppTodoSchema, "app.todo_list.v1": AppTodoListSchema,
