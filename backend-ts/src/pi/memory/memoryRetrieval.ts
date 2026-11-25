@@ -38,7 +38,10 @@ const SYNONYMS = [
   ["out of memory", "oom", "内存不足", "内存耗尽"]
 ];
 const STOP_WORDS = new Set(["the", "a", "an", "is", "in", "on", "to", "for", "of", "and", "or", "when", "only", "with", "still",
-  "this", "that", "can", "be", "should", "fix", "error", "issue", "需要", "修复", "问题", "出现", "导致", "仍然", "可能", "执行", "请求"]);
+  "this", "that", "can", "be", "should", "fix", "error", "issue", "需要", "修复", "问题", "出现", "导致", "仍然", "可能", "执行", "请求",
+  // 口语虚词：只靠它们命中的记忆不相关（2026-11-25 #1156 曾因「这个」注入无关放权规则）。
+  "这个", "那个", "这些", "那些", "一下", "一个", "什么", "怎么", "为什么", "为啥", "是不是", "有没有", "可以", "现在",
+  "然后", "因为", "所以", "如果", "的话", "就是", "还是", "已经", "不是", "没有", "看看", "帮你", "帮我", "我们", "你们"]);
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 
 export function technicalMemory(item: Pick<PiMemoryItem, "kind" | "authority"> & { content?: string }): boolean {

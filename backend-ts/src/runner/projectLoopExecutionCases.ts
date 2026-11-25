@@ -65,7 +65,7 @@ export function registerProjectLoopExecutionCases() {
       "## Xuanwu execution context (authoritative)",
       "already claimed Issue #1",
       "Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue",
-      "Report `completed` when you have satisfied the Issue goal",
+      "Report `completed` when the goal is met",
       "Do not use it merely because the Issue is conversational or requires no repository changes",
       "RUNNER_OUTCOME: needs_user | <reason>"
     ]) expect(prompt).toContain(fragment);

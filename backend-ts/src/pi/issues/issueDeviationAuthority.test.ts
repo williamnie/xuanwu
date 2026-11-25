@@ -23,6 +23,7 @@ test("executor context carries drift, baseline, and PI-decision rules independen
   expect(context).toContain("record failures of whole-suite tests");
   expect(context).toContain("A deviation decision from PI in a continuation satisfies any stop-and-confirm clause");
   expect(context).toContain("PI reads it first and may decide it without the user");
+  expect(context.length).toBeLessThan(2_600);
 });
 
 test("continuation tells the executor that PI's deviation decision resolves stop-and-confirm clauses", () => {

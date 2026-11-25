@@ -20,7 +20,27 @@ export const ISSUE_DEVIATION_AUTHORITY_RULES = [
   "A PI deviation decision is PI's own decision, not a human approval; never present it as one."
 ].join("\n");
 
+/**
+ * 执行者看的精简版（2026-11-25：原先把写给 PI 的两段全文也塞给执行者，约 5K 字，用户正文只占 1.5%）。
+ * 规则含义与上面两段一致，只保留执行者要据此行动的部分；PI 验收仍用全文。
+ */
 export function issueExecutionContext(issueID: number): string {
+  return [
+    "## Xuanwu execution context (authoritative)",
+    `You are executing the already claimed Issue #${issueID}; the Runner and PI own its lifecycle. Do not create, deduplicate, enqueue, retry, cancel, delete, or change the status of this Issue or stop its Run through Xuanwu CLI/API.`,
+    "Scope: the Issue goal is what counts. Explicit read-only/no-code scope, forbidden actions, and release or paid-operation gates remain binding unless an explicit human decision changed them; dispatch does not prove credentials, budget, external authorization, or user-supplied choices are in place. Scheduling words in the body (`do not enqueue`, `本次不入队`) describe the pre-dispatch planning state and is not a reason to undo this active Run. A rollback or clean workspace does not satisfy an implementation goal.",
+    "## Deviation authority",
+    "The body was written before execution: wrong paths, outdated descriptions and checks already failing on the baseline are expected drift. Impact test: continue with the conservative option (keep existing behavior, follow where the code really does the work, stay compatible); if that changes nothing beyond the goal, just continue and note the deviation. A clause like `发现不一致就停下确认` is satisfied by that note.",
+    "- A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation; do not report needs_user for it again.",
+    "- Before editing, record failures of whole-suite tests, type checks, lint, or screenshot suites you will use, so you can show which failures are new. Pre-existing failures you did not worsen are reported, not fixed unasked.",
+    "- Report `completed` when the goal is met, including answers that need no code. Write the answer itself in your final message, addressed to the owner, before the marker.",
+    "- Report `needs_user` only for a real change the Issue does not cover (user-visible behavior, data loss, wider scope, breaking clients, cost, credentials, release, external messages, or an ambiguous goal); say the impact and your recommended option. PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
+    "- End with exactly one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`."
+  ].join("\n");
+}
+
+/** PI 续跑 / 重试时用全文：那时带着 PI 的跟进指令，需要「PI 指令不替换原目标」等完整约束。 */
+export function issueExecutionContextFull(issueID: number): string {
   return [
     "## Xuanwu execution context (authoritative)",
     `You are executing the existing, already claimed Issue #${issueID}. The Runner and PI own its lifecycle.`,
@@ -29,7 +49,7 @@ export function issueExecutionContext(issueID: number): string {
     ISSUE_DEVIATION_AUTHORITY_RULES,
     "- Before editing, record failures of whole-suite tests, type checks, lint, or screenshot suites you will use for validation on the clean workspace, so you can show which failures are new.",
     "- When the Issue and the code disagree, apply the impact test yourself first and continue when the conservative option changes nothing. A deviation decision from PI in a continuation satisfies any stop-and-confirm clause for that deviation; do not report needs_user for it again.",
-    "- Report `completed` when you have satisfied the Issue goal, including answers or explanations that require no code or tool use.",
+    "- Report `completed` when you have satisfied the Issue goal, including answers or explanations that require no code or tool use. Write the answer itself in your final message, addressed to the owner, before the marker.",
     "- Report `needs_user` only when progress is blocked on new user input, authorization, credentials, or a decision that the impact test says needs a human; include the impact and your recommended option. PI reads it first and may decide it without the user. Do not use it merely because the Issue is conversational or requires no repository changes.",
     "- End the final response with exactly one marker: `RUNNER_OUTCOME: completed`, `RUNNER_OUTCOME: failed | <reason>`, or `RUNNER_OUTCOME: needs_user | <reason>`. The Host will reconcile the Run and PI will decide the Issue status."
   ].join("\n");

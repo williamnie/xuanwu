@@ -45,12 +45,29 @@ export function ensureRunMemorySnapshot(
     const snapshot: RunMemorySnapshot = {
       schema_version: "xw.run-memory.v1", issue_id: issueID, issue_run_id: runID, project_id: issue.project_id,
       captured_at: new Date().toISOString(), captured_for: phase, task_fingerprint: digest(task),
-      memory: retrievePiMemoryContext(db, { issueID, projectID: issue.project_id, ...task })
+      memory: executorMemory(retrievePiMemoryContext(db, { issueID, projectID: issue.project_id, ...task }))
     };
     const snapshotID = digest(snapshot);
     const event = recordIssueEvent(db, issueID, SNAPSHOT_EVENT, { ...snapshot, snapshot_id: snapshotID });
     return { ...snapshot, snapshot_id: snapshotID, event_ref: `issue_event:${event.id}` };
   }).immediate();
+}
+
+/** 放权规则管的是玄武自己处理消息的权限，执行者用不上，不进执行 Prompt。 */
+function executorMemory<T extends { memory_items: Array<{ citation_type?: string }> }>(memory: T): T {
+  return { ...memory, memory_items: memory.memory_items.filter((item) => item.citation_type !== "autonomy_rule") };
+}
+
+/** 一条一行，只留执行者核对与引用要用的字段；来源、检索统计留在事件里。 */
+function renderRunMemory(snapshotID: string, projection: ReturnType<typeof projectRunMemoryContext>): string {
+  const run = projection.run_memory as { captured_for?: string; applicability?: Array<{ id: string; status: string }> };
+  const excluded = (run.applicability ?? []).filter((item) => item.status.startsWith("excluded"));
+  return [
+    `snapshot_id: ${snapshotID} · captured_for: ${run.captured_for || "execution"}`,
+    ...projection.memory.memory_items.map((item) =>
+      `- id=${item.id} revision=${item.revision} content_fingerprint=${item.content_fingerprint} (${item.kind}): ${item.content.replace(/\s*\n\s*/g, " ")}`),
+    ...(excluded.length ? [`No longer applicable, do not reuse from earlier context: ${excluded.map((item) => `${item.id} (${item.status})`).join(", ")}`] : [])
+  ].join("\n");
 }
 
 export function readRunMemorySnapshot(db: RunnerDatabase, issueID: number, runID: string): StoredSnapshot | null {
@@ -125,7 +142,7 @@ export function appendRunMemoryPrompt(
     "If you explicitly used an item after verification, report a standalone line before RUNNER_OUTCOME:",
     'MEMORY_REF: {"snapshot_id":"<snapshot_id>","id":"<memory id>","revision":<revision>,"content_fingerprint":"<fingerprint>"}',
     "Do not report a citation merely because memory was injected. No citation is required when nothing was used.",
-    JSON.stringify(projection)
+    renderRunMemory(snapshot.snapshot_id, projection)
   ].join("\n");
   step("record_memory_injection", () => recordIssueEvent(db, issueID, INJECTED_EVENT, {
     issue_run_id: runID, snapshot_id: snapshot.snapshot_id, phase,

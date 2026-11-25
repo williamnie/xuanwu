@@ -85,7 +85,7 @@ App 打开就是用户和玄武的一条对话，没有底部 Tab，也没有侧
   - 用户可以对玄武说"这个群别推了"，变成一条可撤销的规则。
 - 飞书 / Telegram 仍然是兜底渠道，继续按 TD-6 的额度攒批：App 在线（最近 N 分钟有心跳）时不再往 IM 渠道重复发同一张卡。
   - **2026-11-25 修订（用户要求「授权、找人都走 App」）**：按在线心跳决定发不发飞书，实际表现为同一类事有时在 App、有时在飞书。
-    现在只要有登记了推送 token 的 App 设备，找你决定 / 授权 / 找人的通知（`pi_needs_user`、`pi_action_pending`，或 severity 为 needs_user / actionable / urgent）**一律不发 IM**：
+    现在只要有登记了推送 token 的 App 设备，找你决定 / 授权 / 找人的通知（`pi_needs_user`、`pi_action_pending`、`approval_requested`；提醒、日报等有自选路由的不变）**一律不发 IM**：
     App 已有对应卡片（Gate 动作卡、仍 open 的验收卡）就靠卡片推送；没有卡片时写一条玄武消息进 App 信息流并推送（`contact:app-primary:*`）。
     没有 App 设备时照旧走 IM。实现见 `backend-ts/src/notifications/appPrimaryRouting.ts`。
 - **在线期间保留待推，离线后补推**（2026-11-07 定）：在线只暂停发送，不消耗新卡的 pending。

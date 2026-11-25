@@ -62,8 +62,16 @@ describe("Issue execution authority reaches PI acceptance", () => {
         "A successful rollback or a clean workspace alone does not satisfy a feature implementation goal",
         "If substantive authorization is genuinely ambiguous, preserve the workspace and request a human decision"
       ]) {
-        expect(executionInput).toContain(rule);
         expect(acceptanceInput).toContain(rule);
+      }
+      // 首次派发用精简版：同样的约束，不带写给 PI 的判断细则。
+      for (const rule of [
+        "pre-dispatch planning state and is not a reason to undo this active Run",
+        "credentials, budget, external authorization, or user-supplied choices",
+        "release or paid-operation gates remain binding",
+        "A rollback or clean workspace does not satisfy an implementation goal"
+      ]) {
+        expect(executionInput).toContain(rule);
       }
       // 原始正文及本 Run 事实必须完整传递，不能靠删掉限制消除冲突。
       for (const fact of [scenario.goal, scenario.final]) {

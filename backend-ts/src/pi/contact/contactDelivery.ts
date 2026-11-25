@@ -78,7 +78,8 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
     const settings = readContactSettings(db);
     const route = contactRoute(settings);
     // 有能收推送的 App 时，玄武主动找你也只走 App（2026-11-25，与 appPrimaryRouting 同一规则）。
-    if (!route || hasAppPushRecipient(db)) return deliverToApp(db, input);
+    // 简报、待决汇总有自己的 App 投递路径（appBriefDelivery / 首页卡片），不在这里改道。
+    if (!route || hasAppPushRecipient(db) && input.kind !== "brief" && input.kind !== "pending_digest") return deliverToApp(db, input);
     const now = input.now ?? new Date();
     const text = redactSensitiveText(cleanString(input.text));
     if (text === "") throw new Error("contact message text is required");

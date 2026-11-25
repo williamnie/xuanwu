@@ -129,7 +129,7 @@ describe("Run memory snapshot", () => {
     await recoverIssueWithProvider(provider, { database: f.db, issueId: issueID, issueRunId: run.id,
       projectId: "demo", cwd: f.project.cwd, prompt: "Resume", session: { provider: "codex", sessionId: "memory-session" } });
     expect(inputs[1]?.prompt).toContain(snapshot.snapshot_id);
-    expect(inputs[1]?.prompt).toContain('"captured_for":"execution"');
+    expect(inputs[1]?.prompt).toContain("captured_for: execution");
 
     let acceptanceInput = "";
     let recoveryInput = "";
