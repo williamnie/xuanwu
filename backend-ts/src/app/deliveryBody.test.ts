@@ -6,3 +6,8 @@ test("delivery body drops the audit boilerplate and keeps the acceptance note", 
     .toBe("首页最多选 12 项；未运行测试。");
   expect(deliveryBody("已合并到 main")).toBe("已合并到 main");
 });
+
+test("delivery body shows only the owner-facing result when acceptance wrote one", () => {
+  expect(deliveryBody("本凭证关联执行事实，仅记录本地产物，不声明推送、PR、部署或发布结果。\nPI 已接受任务「排查回复」。结果：原因是完成回复没用执行者写好的正文，已修复；你不用做什么。\n验收说明：本任务要求排查……"))
+    .toBe("原因是完成回复没用执行者写好的正文，已修复；你不用做什么。");
+});

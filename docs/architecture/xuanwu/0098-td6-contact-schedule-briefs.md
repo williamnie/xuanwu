@@ -277,6 +277,7 @@ create table if not exists pi_briefs (
 
 代码：`pi/contact/appContactDelivery.ts`、`pi/contact/contactDelivery.ts`（`deliverToApp`）、`pi/reminders/reminderDelivery.ts`、`app/appPush.ts`、`app/fcm.ts`。
 
+- **2026-11-25 修订**：用户要求找人、授权都走 App。只要 `hasAppPushRecipient(db)` 为真，联系我消息一律写进 App（即使配了飞书 / Telegram）；没有 App 设备时才走 IM。下面「兜底」一条是修订前的规则。
 - **App 是兜底收件处，不是联系我渠道。** `CONTACT_CHANNELS` 不变、设置页不变。只有 `contactRoute(...)` 为空、且 `hasAppPushRecipient(db)` 为真（有未撤销、登记了推送 token 的设备，推送 worker 已启动）时才走 App。配了飞书或 Telegram 的用户行为完全不变。
 - **发哪些**：`notify_user`（`pi_user_notice`）、测试消息 `contact_test`，以及到点提醒（没有 `reminders.notify_route` 时）。**不发**：待决汇总（App 首页已有每张待决卡并各自推送）、简报（走 `appBriefDelivery.ts`）。
 - **怎么发**：内容（经 `redactSensitiveText`）写成 `app_messages` 一行（`role = xuanwu`，id 为 `contact:<幂等键>`），同一事务写一条 `pi_notification_intents`（`kind = app_contact`、`target_channel = app`、`state = sent`），同一幂等键只写一次。提醒的幂等键是 `reminder:<id>:<到期时间>`，提醒记为 `delivered`，`delivery_detail` 带 `app_message=…`。

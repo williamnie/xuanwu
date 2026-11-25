@@ -1,3 +1,4 @@
+import { handoffResultText } from "../../domain/handoff/acceptedDelivery.ts";
 /** 验收后的完成回复编排；仅由 Runner 验收入口调用，不属于消息分拣。 */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Issue } from "../../db/repositories/issues.ts";
@@ -81,7 +82,7 @@ export async function draftCompletionReply(
     });
     sendContactMessage(db, {
       kind: "pi_user_notice", idempotencyKey: `completion-reply:issue:${issue.id}`,
-      text: `#${issue.id} ${issue.title} 做完了，要不要给 ${currentChat.label || currentChat.chat_key} 回一句？草稿在待我处理里。`,
+      text: `#${issue.id} ${issue.title} 做完了${handoffResultText(handoff.summary) ? `：${handoffResultText(handoff.summary)}\n` : "，"}要不要给 ${currentChat.label || currentChat.chat_key} 回一句？草稿在待我处理里。`,
       issueID: issue.id, projectID: issue.project_id,
       payload: { card_id: `proposal:${id}`, proposal_id: id }
     });

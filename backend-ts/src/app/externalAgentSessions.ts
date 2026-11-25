@@ -136,9 +136,10 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
   const rows = db.sqlite.query<SessionRow, [string]>(`select * from external_agent_sessions
     where last_turn_at<>'' and last_turn_at<=? and last_turn_at>last_prompt_at and last_turn_at>seen_at`).all(due);
   const roots = rows.length ? projectRoots(db) : [];
-  return rows.map(row => {
+  return rows.flatMap(row => {
     const turn = desktopTurns(db, row.id).filter(turn => turn.finished_at).at(-1);
     const reply = turn?.assistant_text ?? "";
+    if (isBackgroundSession(db, row, reply)) return [];
     const name = project(row, roots);
     const question = agentReplyAsksUser(reply);
     const headline = sessionDisplayTitle(db, row);
@@ -155,8 +156,21 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
       resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
       updated_at: row.last_turn_at
     };
-    return { key: row.id, card };
+    return [{ key: row.id, card }];
   });
+}
+
+/**
+ * 不是你自己在聊的会话，不出「跑完了 / 在问你」卡：
+ * - 玄武派的执行者会话：任务卡已经管它（正文常常只有 RUNNER_OUTCOME）；
+ * - Codex / Claude 内部的后台调用（安全审查、建议生成等）：回复是一整段 JSON。
+ */
+function isBackgroundSession(db: RunnerDatabase, row: SessionRow, reply: string): boolean {
+  if (db.sqlite.query("select 1 from agent_sessions where provider=? and provider_session_id=? and issue_id>0 limit 1").get(row.agent, row.session_id)) return true;
+  const text = reply.trim();
+  if (/^RUNNER_OUTCOME:/m.test(text) && text.replace(/^RUNNER_OUTCOME:.*$/m, "").trim() === "") return true;
+  if (!/^[[{]/.test(text)) return false;
+  try { JSON.parse(text); return true; } catch { return false; }
 }
 
 /** 推送只能用这个：用户 prompt 首行（脱敏、约 40 字），不含回复正文。 */

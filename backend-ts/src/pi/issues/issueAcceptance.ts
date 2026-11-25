@@ -44,7 +44,9 @@ const PI_ACCEPTANCE_DECISION_SCHEMA = Type.Object({
   ])),
   follow_up_prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 8_000 })),
   // 写给人看的问题：needs_user 时直接展示给用户；rationale 只留作审计。
-  user_question: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 }))
+  user_question: Type.Optional(Type.String({ minLength: 1, maxLength: 1_000 })),
+  // 写给主人看的结果：accept 时作为交付卡与完成通知正文；rationale 只留作审计。
+  result_summary: Type.Optional(Type.String({ minLength: 1, maxLength: 600 }))
 }, { additionalProperties: false });
 
 export type PiAcceptanceDecision = Static<typeof PI_ACCEPTANCE_DECISION_SCHEMA>;
@@ -158,7 +160,8 @@ const USER_QUESTION_RULES = [
   "user_question is two to four plain sentences in this order: (1) which Work this is, named by what it does for the user rather than by number alone; (2) what is done and the one thing that is stuck, in everyday words; (3) exactly what you need from the human, as one question or one concrete request.",
   "Leave out of user_question: test counts, command names, exit codes, snapshots, fingerprints, Run/Session/Turn/Provider/Evidence/Handoff vocabulary, and any fact the human does not need in order to answer. Name a technical detail only when it is the thing the human must decide or supply.",
   "Do not append generic accept/request-changes/reject choices to user_question; the Host adds the reply options that fit human_review_kind. When you need information, access, or a credential rather than a verdict, ask for that and nothing else.",
-  "When needs_user, follow_up_prompt is your recommendation shown to the human after 'PI 建议': one plain sentence saying what you would do next and why, in the same everyday register."
+  "When needs_user, follow_up_prompt is your recommendation shown to the human after 'PI 建议': one plain sentence saying what you would do next and why, in the same everyday register.",
+  "When decision=accept, also write result_summary: the result told to the owner, who handed this off and wants the outcome, not your review. Two or three plain sentences: what was found or done (the actual answer or change, concrete), what is still open, and whether the owner needs to do anything. Lead with the answer. No audit wording such as 本任务要求, 验收, 证据, 满足目标, Session, Run, PI; no file paths or command names unless the owner must run one."
 ].join(" ");
 
 export function acceptancePrompt(card: CompletionCard, language: string): string {
@@ -173,10 +176,10 @@ export function acceptancePrompt(card: CompletionCard, language: string): string
     language === "zh-CN"
       ? "rationale、unmet_requirements、progress.summary、follow_up_prompt、user_question 使用简体中文；schema key 和 decision 枚举保持英文。"
       : "Use English for natural-language fields; keep schema keys and decision enums unchanged.",
-    "Required fields: decision, confidence, rationale, evidence_refs, unmet_requirements, progress. follow_up_prompt is optional. user_question is required when decision=needs_user.",
+    "Required fields: decision, confidence, rationale, evidence_refs, unmet_requirements, progress. follow_up_prompt is optional. user_question is required when decision=needs_user. result_summary is required when decision=accept.",
     `decision MUST be exactly one string literal from: ${PI_ACCEPTANCE_DECISIONS.join(", ")}.`,
     "confidence MUST be exactly one string literal: low, medium, or high. Never output a number, probability, percentage, or any other confidence form.",
-    "The exact JSON shape is: {\"decision\":\"accept|continue_same_session|retry|needs_user|failed\",\"confidence\":\"low|medium|high\",\"rationale\":\"...\",\"evidence_refs\":[\"...\"],\"unmet_requirements\":[\"...\"],\"progress\":{\"made_progress\":true|false,\"evidence_refs\":[\"...\"],\"summary\":\"...\"},\"human_review_kind\":\"decision|acceptance|risk_acceptance when needs_user\",\"follow_up_prompt\":\"optional...\",\"user_question\":\"required when needs_user\"}.",
+    "The exact JSON shape is: {\"decision\":\"accept|continue_same_session|retry|needs_user|failed\",\"confidence\":\"low|medium|high\",\"rationale\":\"...\",\"evidence_refs\":[\"...\"],\"unmet_requirements\":[\"...\"],\"progress\":{\"made_progress\":true|false,\"evidence_refs\":[\"...\"],\"summary\":\"...\"},\"human_review_kind\":\"decision|acceptance|risk_acceptance when needs_user\",\"follow_up_prompt\":\"optional...\",\"user_question\":\"required when needs_user\",\"result_summary\":\"required when accept\"}.",
     "Judge whether the chronological facts satisfy the authoritative Issue goal and acceptance criteria.",
     "Before choosing accept, explain how the current delivered behavior or answer satisfies issue.goal and its acceptance criteria, incorporating applicable human_review decisions. Completing your previous follow_up_prompt is not sufficient. If an earlier PI instruction mistakenly removed the requested implementation, acknowledge the mistake and choose a bounded continuation to restore the authorized result, or needs_user when substantive authorization is genuinely unresolved; never redefine implementation success as rollback success.",
     "Judge progress for this Run separately from completion. Set progress.made_progress=true only when this Run produced a concrete new implementation, decision, verified fact, or validation result that materially reduced the remaining work. Repeated planning, repeated inspection, an empty assistant turn, or read-only commands that do not establish a new relevant fact are not progress. Cite only current Run/card facts in progress.evidence_refs.",

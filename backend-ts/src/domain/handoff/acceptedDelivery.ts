@@ -72,7 +72,7 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
     schema_version: 1, id: makeDomainID("handoff", "derived", `accepted-${card.fingerprint}`),
     work_id: workID, run_ids: runIDs, evidence_ids: [...new Set(linked.map(item => item.id))],
     revision: 0, status: problems.length ? "draft" : "ready", created_at: now, updated_at: now,
-    summary: redactSensitiveText(`本凭证关联执行事实，仅记录本地产物，不声明推送、PR、部署或发布结果。\nPI 已接受任务「${card.issue.title}」。验收说明：${decision.rationale}`).slice(0, 4096),
+    summary: redactSensitiveText(`本凭证关联执行事实，仅记录本地产物，不声明推送、PR、部署或发布结果。\nPI 已接受任务「${card.issue.title}」。${decision.result_summary ? `结果：${decision.result_summary.replace(/\s*\n\s*/g, " ")}\n` : ""}验收说明：${decision.rationale}`).slice(0, 4096),
     baseline_revision: scope.baseline, final_revision: scope.final, review_ref: `pi-acceptance:${card.fingerprint}`,
     changed_files: scope.paths, delivery: { mode: "local_changes", working_tree_ref: scope.final }, delivery_actions: [],
     risks: problems.map((summary, index) => ({ id: `observation_${index}`, severity: "medium", summary,
@@ -158,4 +158,9 @@ function validWorkspaceSnapshot(value: CapturedGitWorkspaceBaseline | undefined,
     || typeof entry.status !== "string" || typeof entry.content_oid !== "string")) return null;
   const hash = createHash("sha256").update(`${JSON.stringify(value.entries)}\n`).digest("hex");
   return hash === value.snapshot_sha256 ? value : null;
+}
+
+/** 交付记录里写给主人的那句结果（验收时的 result_summary）；没有则为空。 */
+export function handoffResultText(summary: string): string {
+  return /(?:^|\n)PI 已接受任务「[^」\n]*」。结果[:：]\s*([^\n]+)/.exec(summary)?.[1]?.trim() ?? "";
 }

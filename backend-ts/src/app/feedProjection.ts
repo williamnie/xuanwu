@@ -1,3 +1,4 @@
+import { handoffResultText } from "../domain/handoff/acceptedDelivery.ts";
 import { skillCandidateCard } from "./skillCards.ts";
 import { SKILL_CANDIDATE_ACTION } from "../skills/business/skillCandidates.ts";
 import { activeWorkCounts, isQueuedWork } from "./queuedWork.ts";
@@ -26,6 +27,9 @@ import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
 
 /** 交付记录的摘要写给审计看；手机上只留验收说明本身。 */
 export function deliveryBody(summary: string): string {
+  // 有写给主人的结果就只给结果，验收说明留在电脑上的交付记录里。
+  const result = handoffResultText(summary);
+  if (result) return result;
   return summary
     .replace(/本凭证关联执行事实[^。\n]*。\s*/g, "")
     .replace(/PI 已接受任务「[^」\n]*」。\s*/g, "")

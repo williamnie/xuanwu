@@ -77,7 +77,8 @@ export function sendContactMessage(db: RunnerDatabase, input: ContactMessageInpu
   return db.transaction(() => {
     const settings = readContactSettings(db);
     const route = contactRoute(settings);
-    if (!route) return deliverToApp(db, input);
+    // 有能收推送的 App 时，玄武主动找你也只走 App（2026-11-25，与 appPrimaryRouting 同一规则）。
+    if (!route || hasAppPushRecipient(db)) return deliverToApp(db, input);
     const now = input.now ?? new Date();
     const text = redactSensitiveText(cleanString(input.text));
     if (text === "") throw new Error("contact message text is required");

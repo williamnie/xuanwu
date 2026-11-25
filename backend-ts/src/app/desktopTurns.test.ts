@@ -76,3 +76,17 @@ test("native ID collisions preserve distinct desktop turns and a core record wit
   expect(readAgentSession(db, "codex:session")?.turns.map(turn => [turn.seq, turn.assistant])).toEqual([[1, "完成"], [2, "another"]]);
   expect(db.sqlite.query("select count(*) n from external_agent_turns").get()).toEqual({ n: 0 });
 });
+
+test("background calls and Xuanwu executor sessions do not become session cards", async () => {
+  const json = await database();
+  report(json, "codex", "prompt", "You are an expert at upholding safety standards");
+  report(json, "codex", "stop", "{\"exclude\": []}");
+  expect(unseenAgentSessionCards(json, now)).toHaveLength(0);
+
+  const managed = await database();
+  report(managed, "codex", "prompt", "1155｜修复");
+  report(managed, "codex", "stop", "已补齐埋点。\nRUNNER_OUTCOME: completed");
+  expect(unseenAgentSessionCards(managed, now)).toHaveLength(1);
+  managed.sqlite.run("insert into agent_sessions(session_key,provider,provider_session_id,issue_id,created_at,updated_at) values('codex:session','codex','session',1155,?,?)", [at, at]);
+  expect(unseenAgentSessionCards(managed, now)).toHaveLength(0);
+});

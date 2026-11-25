@@ -59,8 +59,16 @@ test("no IM route and no App device stays not_configured and writes nothing", as
   expect(feedMessages(f)).toHaveLength(0);
 });
 
-test("configured IM channel behaves as before and writes no App message", async () => {
+test("with a push-capable App, contact goes to the App even when an IM channel is configured", async () => {
   const f = await setup(); configure(f); phone(f);
+  const result = sendContactMessage(f.db, notice());
+  expect(result.status).toBe("app_delivered");
+  expect(outbox(f)).toHaveLength(0);
+  expect(feedMessages(f)).toHaveLength(1);
+});
+
+test("configured IM channel without an App device still sends to IM", async () => {
+  const f = await setup(); configure(f);
   const result = sendContactMessage(f.db, notice());
   expect(result.status).not.toBe("app_delivered");
   expect(outbox(f)).toHaveLength(1);

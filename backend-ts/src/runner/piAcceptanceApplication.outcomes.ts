@@ -1,6 +1,7 @@
 import { safelyRequestMemoryReflection } from "../pi/memory/memoryReflectionQueue.ts";
 import { recordHandoffLedger } from "../pi/brain/brainLedgerHooks.ts";
 import { draftCompletionReply } from "../pi/issues/completionReply.ts";
+import { notifyCompletionResult } from "../pi/issues/completionResultNotice.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { type Issue } from "../db/repositories/issues.ts";
 import { recordIssueCompletionCard, type CompletionCard } from "../domain/acceptance/completionCard.ts";
@@ -51,7 +52,12 @@ export async function acceptIssue(
     type: "handoff.notification", status: delivery.handoff.status, payload: result.notification.payload });
   publishStatus(runtime, write);
   // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
-  await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
+  const reply = await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
+  // 没有要回复的外部消息时，单独把结果告诉主人；有的话 completionReply 那一条已带结果。
+  if (!reply && decision.result_summary) {
+    try { notifyCompletionResult(db, write, decision.result_summary, card.fingerprint); }
+    catch (error) { console.error(JSON.stringify({ event: "completion_result_notice_failed", issue_id: write.id, error: error instanceof Error ? error.message : String(error) })); }
+  }
   return write;
 }
 
