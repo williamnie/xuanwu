@@ -13,6 +13,7 @@ import { normalizeInput } from "./unifiedNotificationPipeline.presentation.ts";
 import { claimedNotification, notificationSubjects, notificationTargetKey } from "./notificationSubjects.ts";
 import { ownerNotificationHold, bypassOwnerPolicy } from "./ownerNotificationPolicy.ts";
 import { deliverVerbatimIntent, isVerbatimIntent } from "../pi/contact/contactDelivery.ts";
+import { appPrimaryDecision } from "./appPrimaryRouting.ts";
 
 /**
  * pi_notification_intents is the intent authority. Each channel gets a stable
@@ -128,14 +129,15 @@ function routeOneLocked(db: RunnerDatabase, input: ReturnType<typeof normalizeIn
   // 本人作息由 ownerNotificationHold 按消息类型及开关统一决定，项目静默仍独立保留。
   const quietUntil = quietResumeAt(db, input.projectID, input.now);
   const ownerHold = ownerNotificationHold(db, { ...route, kind: input.kind, severity: input.severity, now: input.now });
-  const appCovered = subjects.length > 0 && appIsOnline(db, input.now.getTime());
+  const appPrimary = appPrimaryDecision(db, route.channel, { ...input, idempotencyKey: key, subjects });
+  const appCovered = Boolean(appPrimary) || subjects.length > 0 && appIsOnline(db, input.now.getTime());
   const decision = appCovered || channelFiltered
     ? "suppress"
     : ownerHold ? "aggregate" : bypassOwnerPolicy(input.kind, input.severity) ? "send_now" : notificationDecision(input, preference.effective.mode, quietUntil);
   const intent = createPiNotificationIntent(db, {
     conversation_id: input.conversationID,
     decision,
-    error: appCovered ? "app_online" : channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason || "",
+    error: appPrimary ? appPrimary.error : appCovered ? "app_online" : channelFiltered ? "channel_filtered_by_preference" : ownerHold?.reason || "",
     flush_after_at: decision === "aggregate" ? ownerHold ? ownerHold.until : quietUntil : "",
     idempotency_key: key,
     issue_id: input.issueID,
