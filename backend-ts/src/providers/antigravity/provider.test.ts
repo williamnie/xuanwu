@@ -15,7 +15,7 @@ import { ensureAntigravitySettings } from "./runtime.ts";
 import { agyTranscriptTurns } from "./sessionHistory.ts";
 import { remoteProviderManifest } from "../../nodes/remoteProvider.ts";
 
-const FAKE_AGENT = join(import.meta.dir, "testFixtures", "fakeAcpAgent.ts");
+const FAKE_AGENT = join(import.meta.dir, "../../../test-support/fakeAcpAgent.ts");
 const cleanup: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
