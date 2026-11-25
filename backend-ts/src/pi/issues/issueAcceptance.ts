@@ -9,7 +9,7 @@ import type { CompletionCard } from "../../domain/acceptance/completionCard.ts";
 import { ISSUE_DEVIATION_AUTHORITY_RULES, ISSUE_EXECUTION_AUTHORITY_RULES } from "../../domain/work/issueExecutionAuthority.ts";
 import { appLanguage } from "../../i18n/language.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { piInternalReadAuthorization } from "../actions/internalReadAuthorization.ts";
+import { piInternalReadAuthorization, referencedIssuesForRead } from "../actions/internalReadAuthorization.ts";
 import { withOptionalJevTool } from "../../skills/jev/policy.ts";
 import { recordExecutorMemoryCitations, RUN_MEMORY_RULES } from "../memory/runMemoryContext.ts";
 import {
@@ -88,6 +88,7 @@ export async function runPiIssueAcceptance(input: {
     authorization: piInternalReadAuthorization({
       issueID: input.card.issue.id,
       projectID: input.project.id,
+      referencedIssues: referencedIssuesForRead(input.database, input.card.issue.id),
       toolNames
     }),
     conversationID: `pi-acceptance-${input.card.issue.id}-${input.card.fingerprint.slice(0, 12)}`,
@@ -192,6 +193,7 @@ export function acceptancePrompt(card: CompletionCard, language: string): string
     "Choose continue_same_session when the same executor should fix a concrete defect or produce missing proof; include an actionable follow_up_prompt. Before choosing it, decide which earlier observations still count and list every remaining gap in that one follow_up_prompt; do not ask for one missing item per round.",
     "When the executor stopped (needs_user or no implementation) because the Issue and the code disagree, you own that deviation: read the code yourself, apply the impact test, and when the conservative option changes nothing beyond the Issue's goal, choose continue_same_session. Its follow_up_prompt states your decision as PI's (for example `PI 决定：按实际位置 X 实现，保持现有行为`) and the remaining work. An Issue clause asking to stop and confirm on mismatch is satisfied by your decision; the lack of a human decision is not by itself a reason for needs_user.",
     "When the executor reports done and the only gap is a failure that a baseline or parent revision shows already existed and is unchanged, treat it as pre-existing and judge the rest; do not escalate it as a needs_user acceptance question.",
+    "Your read tools are narrower than the executor's. A read denied or failing on your side is your own limit, not a missing user authorization: never choose needs_user to ask the human to open access or supply records that the executor could read. If facts are still unverified, choose continue_same_session and tell the executor exactly what to read and report back; otherwise judge on the executor's evidence.",
     "Use the available read-only repository and Session tools before deciding; code review and independent checks are PI work, not separate lifecycle states.",
     "Choose retry only when the existing Provider Session cannot responsibly continue and a fresh Session is required; include an actionable follow_up_prompt.",
     "Choose needs_user only for a concrete product, scope, authorization, destructive-risk, visual, release, cost, or external-state decision that the system cannot responsibly make. Before choosing it, state in rationale what concretely changes (behavior, data, external effect, or acceptance verdict) if work continued under the conservative option; if you cannot name such a change, do not choose needs_user. user_question must carry your recommended option.",

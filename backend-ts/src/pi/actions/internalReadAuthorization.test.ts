@@ -16,19 +16,35 @@ describe("PI internal read authorization", () => {
     expect(decision(policy, "issue.read", { id: 841 }, 841)).toBe("execute");
     expect(decision(policy, "issue.read", { id: 842 }, 842)).toBe("deny");
   });
+
+  test("reads an Issue the current body names in another project, and nothing else there", () => {
+    const policy = piInternalReadAuthorization({
+      issueID: 1156,
+      projectID: "demo",
+      referencedIssues: [{ id: 1155, projectID: "other" }],
+      toolNames: ["issue_read", "session_read_summary", "repo_search"]
+    });
+
+    expect(decision(policy, "issue.read", { id: 1156 }, 1156)).toBe("execute");
+    expect(decision(policy, "issue.read", { id: 1155 }, 1155, "other")).toBe("execute");
+    expect(decision(policy, "issue.read", { id: 1154 }, 1154, "other")).toBe("deny");
+    expect(decision(policy, "session.read_summary", { session_key: "codex:1155" }, 1155, "other")).toBe("deny");
+    expect(decision(policy, "repo.search", { query: "purchase" }, undefined, "other")).toBe("deny");
+  });
 });
 
 function decision(
   policy: ReturnType<typeof piInternalReadAuthorization>,
   actionType: string,
   payload: Record<string, unknown>,
-  issueID?: number
+  issueID?: number,
+  projectID = "demo"
 ) {
   return gatePiActionEnvelope(normalizePiActionEnvelope({
     action_type: actionType,
     issue_id: issueID,
     payload,
-    project_id: "demo",
+    project_id: projectID,
     source: "test"
   }), policy).decision;
 }

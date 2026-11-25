@@ -2,7 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { recordRecoveryLedger } from "../brain/brainLedgerHooks.ts";
 import { type PiAgent } from "../../db/repositories/pi.ts";
 import type { Project } from "../../db/repositories/projects.ts";
-import { piInternalReadAuthorization } from "../actions/internalReadAuthorization.ts";
+import { piInternalReadAuthorization, referencedIssuesForRead } from "../actions/internalReadAuthorization.ts";
 import { withOptionalJevTool } from "../../skills/jev/policy.ts";
 import { RUN_MEMORY_RULES } from "../memory/runMemoryContext.ts";
 import { type PiSupervisorDecisionJson } from "./issueSupervisorRecovery.ts";
@@ -54,6 +54,7 @@ export async function runPiSupervisorDecision(
     authorization: piInternalReadAuthorization({
       issueID: issueID(input.context),
       projectID: input.project.id,
+      referencedIssues: referencedIssuesForRead(input.database, issueID(input.context)),
       toolNames
     }),
     conversationID: `pi-supervisor-${issueID(input.context)}-${Date.now()}`,

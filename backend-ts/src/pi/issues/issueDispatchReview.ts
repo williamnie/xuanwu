@@ -10,7 +10,7 @@ import { ISSUE_DEVIATION_AUTHORITY_RULES } from "../../domain/work/issueExecutio
 import { appLanguage } from "../../i18n/language.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { piInternalReadAuthorization } from "../actions/internalReadAuthorization.ts";
+import { piInternalReadAuthorization, referencedIssuesForRead } from "../actions/internalReadAuthorization.ts";
 import { parseStructuredAssistantOutput, structuredAssistantProviderError } from "../runtime/structuredAssistantOutput.ts";
 
 const DISPATCH_REVIEW_TOOL_NAMES = ["issue_read", "repo_search", "repo_read_excerpt", "repo_tree", "grep", "find", "ls"];
@@ -54,7 +54,7 @@ export async function runPiIssueDispatchReview(input: {
   const { createPiRuntimeSession } = await import("../../http/pi/piRuntime.ts");
   const runtime = await createPiRuntimeSession(input.database, {
     agent: input.agent,
-    authorization: piInternalReadAuthorization({ issueID: issue.id, projectID: input.project.id, toolNames: DISPATCH_REVIEW_TOOL_NAMES }),
+    authorization: piInternalReadAuthorization({ issueID: issue.id, projectID: input.project.id, referencedIssues: referencedIssuesForRead(input.database, issue.id), toolNames: DISPATCH_REVIEW_TOOL_NAMES }),
     conversationID: `pi-dispatch-review-${issue.id}-${input.request.fingerprint.slice(0, 12)}`,
     issueID: issue.id,
     heartbeatID: `pi-dispatch-review:${input.project.id}:${issue.id}:${input.request.fingerprint.slice(0, 12)}`,
@@ -103,6 +103,7 @@ export function dispatchReviewPrompt(
     "Decide with the impact test. For every gap whose conservative option changes nothing beyond the Issue's goal, decide it yourself and write it as a note: one concrete, verified sentence the executor can act on, e.g. `PI 核对：每日拦截实际在 ownerNotificationPolicy.ts 的 shouldDeliver，按此处实现；contactDelivery.ts 只拼提示语`. Notes are PI decisions and verified facts, not suggestions or restatements of the body.",
     "verdict=ready when the Issue can start, with or without notes. verdict=hold only when a gap needs a real human decision (the impact test names a real change: user-visible behavior not in the Issue, data loss or irreversible migration, scope widened into unlisted subsystems or writers, breaking existing clients without an agreed plan, cost, credentials, release, external communication, or a goal with more than one reasonable reading). For hold, write user_question for a human who did not follow the work: which Work this is by what it does, the one thing that needs deciding, in two to four plain sentences; and recommendation: one sentence with the option you would choose and why.",
     "Do not hold for things the executor can settle by reading code, for style choices, or for missing tests. Do not hold because the body says to stop on mismatch; you are resolving the mismatch now.",
+    "Your read tools are narrower than the executor's. A denied or failed read on your side (another project's Issue, a session, a record) is your own limit, not a gap in the Issue: never hold for it and never ask the human to grant access or supply records. Return ready and say in notes what you could not read so the executor checks it.",
     "Return exactly one JSON object, no markdown: {\"verdict\":\"ready|hold\",\"rationale\":\"...\",\"notes\":[\"...\"],\"user_question\":\"required when hold\",\"recommendation\":\"required when hold\"}.",
     language === "zh-CN"
       ? "rationale、notes、user_question、recommendation 使用简体中文；JSON key 与 verdict 枚举保持英文。"

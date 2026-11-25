@@ -11,6 +11,7 @@ import { prepareReservedIssueRun } from "../run/runPreparation.ts";
 import { listIssueRuns, type Issue, type IssueRun } from "../../db/repositories/issues.ts";
 import { getProject, ProjectNotFoundError, type Project } from "../../db/repositories/projects.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
+import { forceRetryIssue } from "../../db/repositories/issueActions.ts";
 import { isExecutorProviderId, isProviderInterruptedError, type ExecutorProvider, type ExecutorProviderId } from "../../providers/types.ts";
 import { reconcileProviderOutcome } from "../../runner/providerOutcome.ts";
 import { resolveExecutorSelection } from "../../pi/runtime/agentOrchestration.ts";
@@ -47,6 +48,14 @@ export async function resumeRevisionInSameSession(
     .at(-1);
   if (!previousRun) throw new Error("无法继续原 Session：未找到带 provider_session_id 的历史 Run");
   const providerID = cleanString(previousRun.provider);
+  const currentProject = getProject(db, issue.project_id);
+  // 只认 Issue 上显式指定的执行者（如用户让改成 Claude）；项目默认值与历史 Run 不同不算换人。
+  const selection = currentProject && cleanString(issue.agent_profile_id) ? resolveExecutorSelection(db, currentProject, issue) : null;
+  const selectedProvider = selection && selection.profile_id === cleanString(issue.agent_profile_id) ? cleanString(selection.provider) : "";
+  if (selectedProvider && selectedProvider !== providerID && isExecutorProviderId(selectedProvider)) {
+    // 执行者已改（如 codex → claude）：旧 Session 属于另一个 provider，续不了；按新配置开新一轮。
+    return startRevisionWithNewExecutor(db, issue, request, feedback, workspace, providerID, selectedProvider);
+  }
   if (!isExecutorProviderId(providerID)) throw new Error(`无法继续原 Session：provider "${providerID}" 不受支持`);
   const provider = providersForProjectID(db, runtime.providers, issue.project_id)?.[providerID];
   if (!provider || (!provider.recover && !provider.sendSessionMessage) || !provider.capabilities.includes("resume_session")) {
@@ -120,6 +129,31 @@ export async function resumeRevisionInSameSession(
     recordRevisionFailure(context, error);
     throw error;
   }
+}
+
+function startRevisionWithNewExecutor(
+  db: RunnerDatabase,
+  issue: Issue,
+  request: HumanReviewRequest,
+  feedback: string,
+  workspace: WorkspaceReacquisition | null,
+  previousProvider: string,
+  selectedProvider: string
+): Issue {
+  db.transaction(() => {
+    requireCurrentReviewRequest(db, issue.id, { review_request_id: request.id, review_revision: request.revision });
+    assertWorkspaceReacquisition(db, issue.id, request, workspace);
+    recordIssueEvent(db, issue.id, "issue.comment", { author: "user", body: feedback, source: "human_review_request_changes" });
+    recordIssueEvent(db, issue.id, HUMAN_REVIEW_EVENT_TYPES.superseded, {
+      action: "request_changes", comment: feedback, request_id: request.id, revision: request.revision,
+      reason: `executor_changed:${previousProvider}->${selectedProvider}`
+    });
+    recordIssueEvent(db, issue.id, "issue.human_review_response_applied.v1", {
+      action: "request_changes", comment: feedback, request_id: request.id, revision: request.revision, status: "in_progress"
+    });
+    commitWorkspaceReacquisition(db, issue.id, workspace);
+  }).immediate();
+  return forceRetryIssue(db, issue.id);
 }
 
 type RevisionContext = {

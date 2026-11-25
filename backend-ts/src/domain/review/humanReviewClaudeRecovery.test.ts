@@ -100,3 +100,18 @@ test("an offline remote node is refused before any Run is created", async () => 
   expect(getIssue(db, issue.id)?.status).toBe("needs_user");
   expect(readIssueDecisionProjection(db, issue.id)).toMatchObject({ owner: "human", request: { status: "open" } });
 });
+
+test("after the Issue is switched to another executor, request_changes starts a new Run instead of resuming the old Session", async () => {
+  const db = await fixture();
+  const { answer, issue } = await awaitingReview(db);
+  db.sqlite.run("update issues set agent_profile_id='xuanwu-provider-codex' where id=?", [issue.id]);
+  const runsBefore = listIssueRuns(db, issue.id).length;
+  const provider = claudeProvider(async () => { throw new Error("must not resume the old Claude Session"); });
+  const answered = await reviewHumanIssue(db, issue.id, answer, { providers: { claude: provider } });
+  expect(listIssueEvents(db, issue.id, { types: ["issue.human_revision_resumed.v1"] })).toHaveLength(0);
+  expect(listIssueEvents(db, issue.id, { types: ["issue.human_review_superseded.v1"] }).map(event => JSON.parse(event.payload)).at(-1)).toMatchObject({ reason: "executor_changed:claude->codex" });
+  expect(listIssueEvents(db, issue.id, { types: ["issue.comment"] }).map(event => JSON.parse(event.payload)).at(-1)).toMatchObject({ body: "补充验证" });
+  expect(readIssueDecisionProjection(db, issue.id).request?.status).not.toBe("open");
+  expect(["todo", "in_progress"]).toContain(answered.status);
+  expect(listIssueRuns(db, issue.id).length + (answered.status === "todo" ? 1 : 0)).toBeGreaterThan(runsBefore);
+});
