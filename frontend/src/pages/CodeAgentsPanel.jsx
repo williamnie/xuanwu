@@ -8,6 +8,7 @@ import { remoteCodeAgentGroups } from './remoteNodesModel.js';
 import { isHerdrRuntime } from './nativeTerminalModel.js';
 import { LocalHerdrDetails, RemoteClaudeControls } from './NativeTerminalDetails.jsx';
 import { ClaudeModeSelector } from './ClaudeModeSelector.jsx';
+import { AntigravityDiagnostics, QoderDiagnostics } from './CodeAgentDiagnostics.jsx';
 import './CodeAgentsPanel.css';
 
 const AGENT_DESCRIPTIONS = Object.freeze({
@@ -15,6 +16,7 @@ const AGENT_DESCRIPTIONS = Object.freeze({
   claude: 'Claude Code CLI / Claude Agent SDK 执行器',
   'pi-coding-agent': 'Pi Coding Agent RPC 执行器',
   qoder: 'Qoder Agent SDK / qodercli 执行器',
+  antigravity: 'Antigravity CLI（agy acp）执行器',
 });
 
 export default function CodeAgentsPanel() {
@@ -179,6 +181,7 @@ function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCode
         <p>{AGENT_DESCRIPTIONS[agent.id] || agent.id}</p>
         {agent.enabled && !available && agent.readiness_reason && !(agent.id === 'claude' && isHerdrRuntime(agent.runtime)) ? <small>{agent.readiness_reason}</small> : null}
         {agent.id === 'qoder' ? <QoderDiagnostics runtime={agent.runtime} /> : null}
+        {agent.id === 'antigravity' ? <AntigravityDiagnostics runtime={agent.runtime} /> : null}
         {agent.id === 'claude' ? <ClaudeModeSelector busy={busy || !agent.enabled} currentMode={agent.runtime?.mode} onSaved={onAgents} save={systemApi.setClaudeMode} /> : null}
         {agent.id === 'claude' && agent.enabled && isHerdrRuntime(agent.runtime) ? <LocalHerdrDetails runtime={agent.runtime} /> : null}
         {agent.id === 'codex' ? (
@@ -197,23 +200,6 @@ function CodeAgentRow({ agent, busy, onAgents, onSaveCodexCommands, onSelectCode
         <Power size={14} /> {busy ? '处理中…' : agent.enabled ? '停用' : '启用'}
       </button>
     </article>
-  );
-}
-
-function QoderDiagnostics({ runtime }) {
-  const platform = runtime?.platform_profile || {};
-  const diagnostics = [
-    ['CLI', runtime?.executable_ready ? platform.cli_version || '已就绪' : platform.cli_version || '不可用'],
-    ['SDK', platform.sdk_ready === false ? '不可用' : platform.sdk_version || runtime?.version || '未知'],
-    ['认证', runtime?.auth_configured ? `${runtime.auth_mode || 'configured'} · ${runtime.auth_source || 'configured'}` : runtime?.auth_mode ? `${runtime.auth_mode} · 未配置` : '未配置'],
-    ['协议', platform.protocol_status ? `${platform.protocol_status}${platform.protocol_version ? ` · ${platform.protocol_version}` : ''}` : '未知'],
-  ];
-  return (
-    <dl className="code-agent-diagnostics" aria-label="Qoder runtime diagnostics">
-      {diagnostics.map(([label, value]) => (
-        <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
-      ))}
-    </dl>
   );
 }
 

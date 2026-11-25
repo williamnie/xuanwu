@@ -1,6 +1,6 @@
 import { useI18n } from '../i18n/context.js';
 import { serviceTierOptions } from '../utils/serviceTier.js';
-import { codeAgentLabel } from '../utils/codeAgents.js';
+import { codeAgentLabel, providerReportsModelEfforts, providerSupportsServiceTier } from '../utils/codeAgents.js';
 import { executionPolicyPresets, executionPolicyValue, policyFromValue } from '../utils/executionPolicy.js';
 import './ProjectSettingsEditor.css';
 
@@ -57,7 +57,7 @@ export default function AgentProfileManager({ profiles, loading, form, error, mo
                 {profileEffortOptions(form, models, language).map(option => <option key={option.value || 'default'} value={option.value}>{option.label}</option>)}
               </select>
             </label>
-            {form.provider !== 'qoder' ? <label className="form-group"><span className="ds-mono-label">{copy('执行速度', 'Execution speed')}</span>
+            {providerSupportsServiceTier(form.provider) ? <label className="form-group"><span className="ds-mono-label">{copy('执行速度', 'Execution speed')}</span>
               <select className="form-control" value={form.service_tier} onChange={event => onFieldChange('service_tier', event.target.value)}>
                 {serviceTierOptions(form.service_tier).map(option => <option key={option.value || 'standard'} value={option.value}>{option.label}</option>)}
               </select>
@@ -87,7 +87,7 @@ export default function AgentProfileManager({ profiles, loading, form, error, mo
 function profileEffortOptions(form, models = [], language = 'zh-CN') {
   const english = language === 'en-US';
   const inherited = { value: '', label: english ? 'Use defaults' : '沿用默认值' };
-  if (form.provider !== 'qoder') return [
+  if (!providerReportsModelEfforts(form.provider)) return [
     inherited,
     { value: 'low', label: english ? 'Low' : '低' },
     { value: 'medium', label: english ? 'Medium' : '中' },

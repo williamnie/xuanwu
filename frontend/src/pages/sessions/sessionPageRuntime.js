@@ -163,6 +163,8 @@ export function providerLabel(provider) {
       return 'Pi Coding Agent';
     case 'qoder':
       return 'Qoder';
+    case 'antigravity':
+      return 'Antigravity';
     case 'opencode':
       return 'opencode';
     case 'kimicode':

@@ -9,6 +9,7 @@ import { reconcileStaleCodexProcessOwnership } from "../providers/codex/processL
 import { createProviderRegistry, type ProviderRegistry } from "../providers/core/registry.ts";
 import { piFactory } from "../providers/pi/factory.ts";
 import { qoderFactory } from "../providers/qoder/factory.ts";
+import { antigravityFactory } from "../providers/antigravity/factory.ts";
 
 /**
  * 按与中心相同的环境变量配置启动本机 provider，但不打开数据库：
@@ -32,6 +33,7 @@ export async function startNodeProviders(
     registry.registerFactory(piFactory({ command: config.providers["pi-coding-agent"].command ?? "pi" }));
   }
   if (config.providers.qoder) registry.registerFactory(qoderFactory({}));
+  if (config.providers.antigravity) registry.registerFactory(antigravityFactory({}));
   await registry.startConfigured(config.providers as Record<string, { enabled?: boolean } & Record<string, unknown>>);
   return { registry, stateDir: config.stateDir, providers: config.providers };
 }

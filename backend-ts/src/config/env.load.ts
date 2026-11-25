@@ -8,7 +8,7 @@ import { resolveLocalSettingsSecretRefs } from "../security/secrets/configRefs.t
 import { createSecretService, resolveSecretLocator } from "../security/secrets/service.ts";
 import type { Env, RunnerConfig, ConfigOverrides } from "./env.types.ts";
 import { readEnvOverrides, parseCliOverrides, stripCommand } from "./env.input.ts";
-import { buildCodexServerConfig, buildCodexRuntimeConfig, buildPiRuntimeConfig, buildQoderRuntimeConfig } from "./env.providers.ts";
+import { buildCodexServerConfig, buildCodexRuntimeConfig, buildPiRuntimeConfig, buildQoderRuntimeConfig, buildAntigravityRuntimeConfig } from "./env.providers.ts";
 import { cleanValue } from "./env.values.ts";
 import { buildCliConnectorConfig, effectiveFeishuInput, effectiveTelegramInput, effectiveGitHubInput, effectiveGitLabInput } from "./env.integrations.ts";
 import { buildClaudeRuntimeConfig } from "./env.claude.ts";
@@ -29,6 +29,7 @@ export function loadConfig(argv = Bun.argv.slice(2), env: Env = Bun.env): Runner
   const localClaude = localOverrides.providers?.claude ?? {};
   const localPi = localOverrides.providers?.["pi-coding-agent"] ?? {};
   const localQoder = localOverrides.providers?.qoder ?? {};
+  const localAntigravity = localOverrides.providers?.antigravity ?? {};
   const qoderAuthMode = localQoder.authMode ?? baseOverrides.qoderAuthMode;
   const qoderCredentialRef = localQoder.credentialRef ?? baseOverrides.qoderCredentialRef;
   const qoderCredential = localQoder.credential ?? (
@@ -48,6 +49,11 @@ export function loadConfig(argv = Bun.argv.slice(2), env: Env = Bun.env): Runner
     piCwd: localPi.cwd ?? baseOverrides.piCwd,
     piEnabled: localPi.enabled ?? baseOverrides.piEnabled,
     piTimeoutMs: localPi.timeoutMs ?? baseOverrides.piTimeoutMs,
+    antigravityCommand: localAntigravity.command ?? baseOverrides.antigravityCommand,
+    antigravityConfigDir: localAntigravity.appDataDir ?? baseOverrides.antigravityConfigDir,
+    antigravityEnabled: localAntigravity.enabled ?? baseOverrides.antigravityEnabled,
+    antigravityModel: localAntigravity.model ?? baseOverrides.antigravityModel,
+    antigravityTimeoutMs: localAntigravity.timeoutMs ?? baseOverrides.antigravityTimeoutMs,
     qoderCommand: localQoder.command ?? baseOverrides.qoderCommand,
     qoderConfigDir: localQoder.configDir ?? baseOverrides.qoderConfigDir,
     qoderAuthMode,
@@ -98,7 +104,8 @@ export function buildConfig(overrides: ConfigOverrides = {}): RunnerConfig {
       codex: buildCodexRuntimeConfig(overrides, codexServer),
       claude: buildClaudeRuntimeConfig(overrides),
       "pi-coding-agent": buildPiRuntimeConfig(overrides),
-      qoder: buildQoderRuntimeConfig(overrides)
+      qoder: buildQoderRuntimeConfig(overrides),
+      antigravity: buildAntigravityRuntimeConfig(overrides)
     },
     runner: buildRunnerConcurrencyConfig(overrides.runner ?? {
       maxParallelProjects: overrides.runnerMaxParallelProjects

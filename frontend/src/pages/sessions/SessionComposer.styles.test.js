@@ -65,6 +65,6 @@ test('session model remains a provider-scoped selector when discovery is unverif
   assert.match(source, /modelOptions\.map\(\(model\) => <option/);
   assert.doesNotMatch(source, /手动填写模型 ID|<input|<datalist/);
   assert.doesNotMatch(css, /session-composer-model-manual/);
-  assert.match(source, /provider === 'qoder'/);
+  assert.match(source, /providerReportsModelEfforts\(provider\)/);
   assert.match(source, /当前模型不支持/);
 });

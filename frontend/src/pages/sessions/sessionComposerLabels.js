@@ -1,9 +1,10 @@
+import { providerReportsModelEfforts } from '../../utils/codeAgents.js';
 import { supportedEffortValues, REASONING_EFFORT_OPTIONS, modelLabel, SERVICE_TIER_STANDARD } from './sessionOptions';
 
 export function visibleEffortOptions(model, selectedValue, provider) {
   const supported = supportedEffortValues(model);
   const inherited = { value: '', label: '默认推理强度', shortLabel: effortShortLabel(model?.defaultReasoningEffort) || '默认' };
-  if (provider === 'qoder') {
+  if (providerReportsModelEfforts(provider)) {
     if (model?.verified !== true || !supported.length) {
       return selectedValue
         ? [inherited, { value: selectedValue, label: `${selectedValue}（未验证）`, shortLabel: selectedValue }]

@@ -44,7 +44,7 @@ export function compactNodePath(path = '') {
   return parts.length <= 3 ? path : `…/${parts.slice(-2).join('/')}`;
 }
 
-const BUILTIN_AGENT_LABELS = Object.freeze({ codex: 'Codex', claude: 'Claude Code', 'pi-coding-agent': 'Pi', qoder: 'Qoder' });
+const BUILTIN_AGENT_LABELS = Object.freeze({ codex: 'Codex', claude: 'Claude Code', 'pi-coding-agent': 'Pi', qoder: 'Qoder', antigravity: 'Antigravity' });
 const REMOTE_CAPABILITY_LABELS = Object.freeze({ sessions: '会话', resume_session: '续跑', model_list: '模型列表', approvals: '审批', interrupt: '中断' });
 
 /** 设置页按节点分组的远程编程工具；名称优先沿用本机同 id 工具（本机检测失败时用内置名），状态以节点在线与上报就绪为准。 */

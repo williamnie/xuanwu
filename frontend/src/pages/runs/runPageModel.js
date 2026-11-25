@@ -85,7 +85,7 @@ export function runStatusLabel(status) {
 }
 
 export function providerLabel(provider) {
-  return ({ codex: 'Codex', claude: 'Claude', 'pi-coding-agent': 'Pi Coding Agent', qoder: 'Qoder' })[provider] || provider || '未知工具';
+  return ({ codex: 'Codex', claude: 'Claude', 'pi-coding-agent': 'Pi Coding Agent', qoder: 'Qoder', antigravity: 'Antigravity' })[provider] || provider || '未知工具';
 }
 
 function text(value) {

@@ -151,7 +151,7 @@ function patchValues(input: AgentProfileInput): AgentProfileInput {
 function normalizeModel(value: unknown, provider = "codex"): string {
   const model = cleanString(value);
   if (provider !== "codex" && model === "codex-default") return "";
-  return model === "" || model.toLowerCase().startsWith("gemini-")
+  return model === "" || (provider !== "antigravity" && model.toLowerCase().startsWith("gemini-"))
     ? provider === "codex" ? "codex-default" : ""
     : model;
 }

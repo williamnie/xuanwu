@@ -106,7 +106,7 @@ export function normalizeProjectProviderConfig(value: unknown): string {
 export function normalizeProjectModel(value: unknown, provider = "codex"): string {
   const model = cleanString(value);
   if (provider !== "codex" && model === "codex-default") return "";
-  if (model === "" || model.toLowerCase().startsWith("gemini-")) return provider === "codex" ? "codex-default" : "";
+  if (model === "" || (provider !== "antigravity" && model.toLowerCase().startsWith("gemini-"))) return provider === "codex" ? "codex-default" : "";
   return model;
 }
 

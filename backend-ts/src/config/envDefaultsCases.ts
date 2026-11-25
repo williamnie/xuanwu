@@ -53,7 +53,8 @@ export function registerEnvDefaultsCases() {
           mode: "sdk",
           model: "",
           timeoutMs: 1_800_000
-        }
+        },
+        antigravity: { authMode: "local-cli", command: "agy", configDir: "", cwd: "", enabled: true, env: {}, mode: "acp", model: "", timeoutMs: 1_800_000 }
       },
       runner: { maxParallelProjects: 1 },
       integrations: {

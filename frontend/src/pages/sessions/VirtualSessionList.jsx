@@ -12,6 +12,7 @@ import {
 import { isProjectSessionGroupCollapsed } from './projectSessionCollapse';
 import { filterProjectSessionGroups, isSessionListFilterActive } from './sessionListFilters';
 import { providerSupports } from './sessionOptions';
+import { providerLabel } from './sessionPageRuntime.js';
 import { projectForSession } from './projectSessionGrouping';
 import './ProjectSessionPagination.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
@@ -31,23 +32,6 @@ function formatRelativeTime(seconds) {
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   if (diff < 2592000) return `${Math.floor(diff / 86400)}d`;
   return new Intl.DateTimeFormat('zh-CN', withAppTimeZone({ month: '2-digit', day: '2-digit' })).format(new Date(seconds * 1000));
-}
-
-function providerLabel(provider) {
-  switch (String(provider || 'codex').toLowerCase()) {
-    case 'codex':
-      return 'Codex';
-    case 'claude':
-      return 'Claude';
-    case 'pi-coding-agent':
-      return 'Pi Coding Agent';
-    case 'opencode':
-      return 'opencode';
-    case 'kimicode':
-      return 'kimicode';
-    default:
-      return provider || 'Unknown';
-  }
 }
 
 const SessionItem = memo(function SessionItem({ session, active, onSelect }) {

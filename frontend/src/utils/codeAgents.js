@@ -73,3 +73,15 @@ function supportsIssueExecution(entry) {
   if (entry?.capabilities?.issueExecution === true) return true;
   return Array.isArray(entry?.legacy_capabilities) && entry.legacy_capabilities.includes('issue_execution');
 }
+
+// 执行速度（service tier）只有 Codex 系执行器有；Qoder / Antigravity 没有对应设置，界面上隐藏。
+const PROVIDERS_WITHOUT_SERVICE_TIER = new Set(['qoder', 'antigravity']);
+export function providerSupportsServiceTier(provider) {
+  return !PROVIDERS_WITHOUT_SERVICE_TIER.has(String(provider || '').trim());
+}
+
+// 推理档位按模型自报的 supportedReasoningEfforts 展示，而不是固定的 Codex 档位。
+const PROVIDERS_WITH_MODEL_EFFORTS = new Set(['qoder', 'antigravity']);
+export function providerReportsModelEfforts(provider) {
+  return PROVIDERS_WITH_MODEL_EFFORTS.has(String(provider || '').trim());
+}

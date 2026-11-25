@@ -26,6 +26,15 @@ type QoderLocalSettings = {
   timeoutMs?: number;
 };
 
+type AntigravityLocalSettings = {
+  /** agy --app-data-dir：相对 ~/.gemini 的目录名或绝对路径。 */
+  appDataDir?: string;
+  command?: string;
+  enabled?: boolean;
+  model?: string;
+  timeoutMs?: number;
+};
+
 export type RunnerLocalSettings = {
   optionalSkills?: Record<string, Record<string, unknown>>;
   integrations?: {
@@ -46,6 +55,7 @@ export type RunnerLocalSettings = {
     claude?: { enabled?: boolean; mode?: "sdk" | "cli-fallback" | "herdr" };
     "pi-coding-agent"?: PiLocalSettings;
     qoder?: QoderLocalSettings;
+    antigravity?: AntigravityLocalSettings;
     /** 早期 feature/provider 工作树兼容读取；规范化后只输出 pi-coding-agent。 */
     pi?: PiLocalSettings;
   };
@@ -142,14 +152,31 @@ function normalizedProviderSettings(value: unknown): Pick<RunnerLocalSettings, "
   const claude = { ...normalizedEnabledSettings(raw.claude), ...(claudeMode ? { mode: claudeMode } : {}) };
   const pi = normalizedPiSettings(raw["pi-coding-agent"] ?? raw.pi);
   const qoder = normalizedQoderSettings(raw.qoder);
+  const antigravity = normalizedAntigravitySettings(raw.antigravity);
   return Object.keys(codex).length === 0 && Object.keys(claude).length === 0 &&
-    Object.keys(pi).length === 0 && Object.keys(qoder).length === 0 ? {} : {
+    Object.keys(pi).length === 0 && Object.keys(qoder).length === 0 && Object.keys(antigravity).length === 0 ? {} : {
     providers: {
       ...(Object.keys(codex).length === 0 ? {} : { codex }),
       ...(Object.keys(claude).length === 0 ? {} : { claude }),
       ...(Object.keys(pi).length === 0 ? {} : { "pi-coding-agent": pi }),
-      ...(Object.keys(qoder).length === 0 ? {} : { qoder })
+      ...(Object.keys(qoder).length === 0 ? {} : { qoder }),
+      ...(Object.keys(antigravity).length === 0 ? {} : { antigravity })
     }
+  };
+}
+
+function normalizedAntigravitySettings(value: unknown): AntigravityLocalSettings {
+  const raw = objectValue(value);
+  const appDataDir = cleanString(raw.appDataDir);
+  const command = cleanString(raw.command);
+  const model = cleanString(raw.model);
+  const timeoutMs = Number(raw.timeoutMs);
+  return {
+    ...(appDataDir ? { appDataDir } : {}),
+    ...(command ? { command } : {}),
+    ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+    ...(model ? { model } : {}),
+    ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {})
   };
 }
 

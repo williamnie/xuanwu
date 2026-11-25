@@ -118,6 +118,7 @@ export function registerExposesFrontendCompatibleProjectAndCases(testScope: Test
       expect(cron.body).toMatchObject({ contract: "xw.automation-target-primary.v1", deprecated: true, location: "/api/automations" });
       expect(profiles.status).toBe(200);
       expect(profiles.body.map(({ id, provider }) => ({ id, provider }))).toEqual([
+        { id: "xuanwu-provider-antigravity", provider: "antigravity" },
         { id: "xuanwu-provider-claude", provider: "claude" },
         { id: "xuanwu-provider-codex", provider: "codex" },
         { id: "xuanwu-provider-pi", provider: "pi-coding-agent" },

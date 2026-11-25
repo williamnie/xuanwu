@@ -77,3 +77,12 @@ test('preset option text names node config for builtin presets in a node catalog
   assert.equal(agentProfileOptionLabel(builtin, catalog), 'Claude Code（本机配置） · 编程工具默认模型');
   assert.equal(agentProfileOptionLabel({ id: 'mine', name: '我的（本机配置）', provider: 'claude', model: 'opus' }, nodeCatalog), '我的（本机配置） · opus');
 });
+
+test('Antigravity 与 Qoder 无执行速度、推理档位按模型自报', async () => {
+  const { providerReportsModelEfforts, providerSupportsServiceTier } = await import('./codeAgents.js');
+  assert.equal(providerSupportsServiceTier('codex'), true);
+  assert.equal(providerSupportsServiceTier('antigravity'), false);
+  assert.equal(providerSupportsServiceTier('qoder'), false);
+  assert.equal(providerReportsModelEfforts('antigravity'), true);
+  assert.equal(providerReportsModelEfforts('claude'), false);
+});

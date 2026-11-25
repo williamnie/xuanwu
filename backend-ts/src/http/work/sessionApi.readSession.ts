@@ -47,7 +47,7 @@ export async function readSession(context: SessionApiContext, rawSessionID: stri
   const qualified = qualifiedProviderSession(ref.provider, result);
   const indexed = publicAgentSessionOrNull(getAgentSession(context.database, ref.key));
   const merged = { ...(indexed ?? {}), ...qualified };
-  const preserveIndexedActivity = ref.provider === "qoder"
+  const preserveIndexedActivity = ref.provider === "qoder" || ref.provider === "antigravity"
     ? indexedActivityWins(indexed, qualified)
     : ref.provider === "codex" && codexProcessNotLoaded(qualified.status) && indexedActivityWins(indexed, qualified);
   const activityAware = preserveIndexedActivity

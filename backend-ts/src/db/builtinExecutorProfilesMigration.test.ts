@@ -16,12 +16,14 @@ test("seeds selectable code agent profiles idempotently", async () => {
   try {
     const first = await openDatabase({ stateDir: root }).then(trackDatabase);
     expect(listAgentProfiles(first).map((profile) => ({ id: profile.id, provider: profile.provider }))).toEqual([
+      { id: "xuanwu-provider-antigravity", provider: "antigravity" },
       { id: "xuanwu-provider-claude", provider: "claude" },
       { id: "xuanwu-provider-codex", provider: "codex" },
       { id: "xuanwu-provider-pi", provider: "pi-coding-agent" },
       { id: "xuanwu-provider-qoder", provider: "qoder" }
     ]);
     expect(listAgentProfiles(first).map((profile) => ({ id: profile.id, sandbox: profile.sandbox }))).toEqual([
+      { id: "xuanwu-provider-antigravity", sandbox: "" },
       { id: "xuanwu-provider-claude", sandbox: "" },
       { id: "xuanwu-provider-codex", sandbox: "" },
       { id: "xuanwu-provider-pi", sandbox: "" },
@@ -30,7 +32,7 @@ test("seeds selectable code agent profiles idempotently", async () => {
     first.close();
 
     const second = await openDatabase({ stateDir: root }).then(trackDatabase);
-    expect(listAgentProfiles(second)).toHaveLength(4);
+    expect(listAgentProfiles(second)).toHaveLength(5);
     second.close();
   } finally {
     await rm(root, { recursive: true, force: true });

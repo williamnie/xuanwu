@@ -1,3 +1,4 @@
+import { providerSupportsServiceTier } from '../../utils/codeAgents.js';
 import { projectOptionLabel } from '../../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
 import { ArrowUp, Brain, Folder, Gauge, Loader2, ShieldAlert, SlidersHorizontal } from 'lucide-react';
@@ -202,7 +203,7 @@ function NewSessionComposerActions({ settings, models, modelsError, modelsLoadin
           ))}
         </select>
       </div>
-      {settings.provider !== 'qoder' ? <div className="composer-embedded-select">
+      {providerSupportsServiceTier(settings.provider) ? <div className="composer-embedded-select">
         <Gauge size={13} />
         <span>{serviceTierLabel(settings, models)}</span>
         <select value={settings.serviceTier || ''} onChange={(event) => onServiceTierChange(event.target.value)}>

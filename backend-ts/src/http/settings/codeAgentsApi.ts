@@ -101,6 +101,9 @@ function withEnabled(settings: RunnerLocalSettings, id: ManagedCodeAgentID, enab
   if (id === "claude") {
     return { ...settings, providers: { ...providers, claude: { ...providers.claude, enabled } } };
   }
+  if (id === "antigravity") {
+    return { ...settings, providers: { ...providers, antigravity: { ...providers.antigravity, enabled } } };
+  }
   if (id === "qoder") {
     return { ...settings, providers: { ...providers, qoder: { ...providers.qoder, enabled } } };
   }

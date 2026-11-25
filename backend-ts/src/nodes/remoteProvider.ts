@@ -10,6 +10,8 @@ import { piManifest } from "../providers/pi/factory.ts";
 import { piExecutionPolicyAdapter } from "../providers/pi/executionPolicy.ts";
 import { qoderManifest } from "../providers/qoder/factory.ts";
 import { qoderExecutionPolicyAdapter } from "../providers/qoder/executionPolicy.ts";
+import { antigravityManifest } from "../providers/antigravity/factory.ts";
+import { antigravityExecutionPolicyAdapter } from "../providers/antigravity/executionPolicy.ts";
 import {
   asProviderId,
   ProviderInterruptedError,
@@ -40,7 +42,8 @@ const BUILTIN_POLICY: Record<string, () => { manifest: ExecutorProviderManifest;
   claude: () => ({ manifest: claudeManifest(), policyAdapter: claudeExecutionPolicyAdapter }),
   codex: () => ({ manifest: codexManifest(), policyAdapter: codexExecutionPolicyAdapter }),
   "pi-coding-agent": () => ({ manifest: piManifest(), policyAdapter: piExecutionPolicyAdapter }),
-  qoder: () => ({ manifest: qoderManifest(), policyAdapter: qoderExecutionPolicyAdapter })
+  qoder: () => ({ manifest: qoderManifest(), policyAdapter: qoderExecutionPolicyAdapter }),
+  antigravity: () => ({ manifest: antigravityManifest(), policyAdapter: antigravityExecutionPolicyAdapter })
 };
 
 /** 目录与执行代理复用静态元信息，不依赖中心是否安装了该工具。 */

@@ -27,6 +27,7 @@ import { claudeProviderAppEvent } from "../providers/claude/provider.ts";
 import { claudeFactory } from "../providers/claude/factory.ts";
 import { piFactory } from "../providers/pi/factory.ts";
 import { qoderFactory } from "../providers/qoder/factory.ts";
+import { antigravityFactory } from "../providers/antigravity/factory.ts";
 import type { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { codexFactory } from "../providers/codex/factory.ts";
 import { createProviderRegistry, type RegisteredProvider } from "../providers/core/registry.ts";
@@ -95,9 +96,8 @@ export async function startCoreRuntime(args: string[], role: "all" | "core"): Pr
   if (config.providers["pi-coding-agent"]) {
     providersRegistry.registerFactory(piFactory({ command: config.providers["pi-coding-agent"].command ?? "pi" }));
   }
-  if (config.providers.qoder) {
-    providersRegistry.registerFactory(qoderFactory({}));
-  }
+  if (config.providers.qoder) providersRegistry.registerFactory(qoderFactory({}));
+  if (config.providers.antigravity) providersRegistry.registerFactory(antigravityFactory({}));
   await providersRegistry.startConfigured(config.providers as Record<string, { enabled?: boolean } & Record<string, unknown>>);
   const stopCodexLoginMaintenance = startCodexLoginMaintenance(database, config, providersRegistry);
   process.once("SIGTERM", stopCodexLoginMaintenance);

@@ -7,6 +7,8 @@ export const DEFAULT_PI_COMMAND = "pi";
 
 export const DEFAULT_QODER_COMMAND = "qodercli";
 
+export const DEFAULT_ANTIGRAVITY_COMMAND = "agy";
+
 export function buildCodexServerConfig(overrides: ProviderRuntimeOverrides): CodexServerConfig {
   const mode = normalizeCodexServerMode(overrides.codexServerMode);
   const cliCommand = normalizeCodexCommand(cleanValue(overrides.codexCommand) ?? defaultCodexCliCommand());
@@ -76,6 +78,23 @@ export function buildQoderRuntimeConfig(overrides: ProviderRuntimeOverrides): Pr
     env: authMode === "pat-env" && pat ? { QODER_PERSONAL_ACCESS_TOKEN: pat } : {},
     mode: "sdk",
     model: cleanValue(overrides.qoderModel) ?? ""
+  };
+}
+
+export function buildAntigravityRuntimeConfig(overrides: ProviderRuntimeOverrides): ProviderRuntimeConfig {
+  return {
+    ...buildProviderRuntimeConfig({
+      command: overrides.antigravityCommand,
+      cwd: undefined,
+      defaultCommand: DEFAULT_ANTIGRAVITY_COMMAND,
+      env: "",
+      timeoutMs: overrides.antigravityTimeoutMs
+    }),
+    authMode: "local-cli",
+    configDir: cleanValue(overrides.antigravityConfigDir) ?? "",
+    enabled: parseBoolean(overrides.antigravityEnabled, true),
+    mode: "acp",
+    model: cleanValue(overrides.antigravityModel) ?? ""
   };
 }
 

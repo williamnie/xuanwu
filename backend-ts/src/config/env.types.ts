@@ -43,7 +43,7 @@ export type ProviderRuntimeConfig = {
   cwd: string;
   enabled?: boolean;
   env: Record<string, string>;
-  mode?: "sdk" | "cli-fallback" | "herdr";
+  mode?: "sdk" | "cli-fallback" | "herdr" | "acp";
   model?: string;
   platformConfigDir?: string;
   platformProfile?: string;
@@ -122,6 +122,11 @@ export type ProviderRuntimeOverrides = {
   piEnabled?: boolean | string;
   piEnv?: string;
   piTimeoutMs?: number | string;
+  antigravityCommand?: string;
+  antigravityConfigDir?: string;
+  antigravityEnabled?: boolean | string;
+  antigravityModel?: string;
+  antigravityTimeoutMs?: number | string;
   qoderAuthMode?: string;
   qoderCommand?: string;
   qoderConfigDir?: string;

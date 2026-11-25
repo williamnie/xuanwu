@@ -1,6 +1,6 @@
 import { useI18n } from '../../i18n/context.js';
 import { serviceTierOptions } from '../../utils/serviceTier.js';
-import { codeAgentLabel } from '../../utils/codeAgents.js';
+import { codeAgentLabel, providerSupportsServiceTier } from '../../utils/codeAgents.js';
 import { executionPolicyPresets, executionPolicyValue, isolationLabel, policyFromValue } from '../../utils/executionPolicy.js';
 
 export default function ProjectRuntimeFields({ modelOptions, onFieldChange, providerOptions, ui }) {
@@ -62,7 +62,7 @@ export default function ProjectRuntimeFields({ modelOptions, onFieldChange, prov
                 : (english ? 'Models come from the selected coding tool.' : '模型列表来自当前编程工具。')}
         </span>
       </div>
-      {ui.formProvider !== 'qoder' ? (
+      {providerSupportsServiceTier(ui.formProvider) ? (
         <details className="project-settings-advanced">
           <summary>{english ? 'More options' : '更多选项'}</summary>
           <div className="project-runtime-fields">

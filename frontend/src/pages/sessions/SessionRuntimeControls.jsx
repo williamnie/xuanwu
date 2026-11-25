@@ -1,3 +1,4 @@
+import { providerSupportsServiceTier } from '../../utils/codeAgents.js';
 import { availableProviderModels, availableProviderModelValue, modelLabel, SERVICE_TIER_STANDARD } from './sessionOptions';
 import { modelDisplayLabel, modelHint, modelPlaceholder, compactModelName, effortDisplayLabel, effortOptionKey, serviceTierDisplayLabel, serviceTierOptionKey } from './sessionComposerLabels.js';
 import { settingsExecutionPolicy, executionPolicyValue, executionPolicyPresets, applyExecutionPolicy, policyFromValue } from '../../utils/executionPolicy.js';
@@ -32,7 +33,7 @@ export function RuntimeControls({ settings, onSettingChange, models, modelsLoadi
           <option key={effortOptionKey(option)} value={option.value}>{option.shortLabel || option.label}</option>
         ))}
       </CompactSelect>
-      {settings.provider !== 'qoder' ? <CompactSelect
+      {providerSupportsServiceTier(settings.provider) ? <CompactSelect
         className="speed"
         icon={<Gauge size={14} />}
         value={settings.serviceTier || SERVICE_TIER_STANDARD}

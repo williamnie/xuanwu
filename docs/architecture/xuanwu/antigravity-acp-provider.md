@@ -1,0 +1,42 @@
+# Antigravity CLI（agy）Code Agent 接入
+
+2026-11-24。provider id `antigravity`，代码在 `backend-ts/src/providers/antigravity/`。
+
+## 传输：ACP
+
+`agy acp` 是 Agent Client Protocol 的 JSON-RPC 2.0 stdio 服务（实测 agy 1.5.16）。玄武只用它，不用 `agy -p --output-format stream-json`：后者没有会话列表与读取，也没有权限回调。
+
+| 玄武能力 | ACP 方法 |
+|---|---|
+| 新建 / 续跑 | `session/new`、`session/resume`（跨进程保留上下文）→ `session/prompt` |
+| 模型 / 推理强度 | `session/set_model`（完整 modelId，如 `gemini-3.8-flash-low`，只作用于该会话）、`session/set_config_option thought_level` |
+| 中断 | `session/cancel` 通知，prompt 以 `stopReason: cancelled` 收口；15s 内不收口则本地按中断结束 |
+| 列会话 / 读历史 | `session/list`；`session/load` 以 `session/update` 回放全部历史 |
+| 审批 | agent → client 请求 `session/request_permission`，回 `allow_once` / `reject_once` |
+| 用量 | `session/prompt` 结果里的 `usage`（input / output / cachedRead / thought tokens） |
+
+一个常驻 `agy acp` 进程承载全部会话，会话 cwd 各自在 `session/new|resume` 里指定。读历史另起一个短命进程做 `session/load`，避免回放干扰主进程里正在跑的会话。空会话（没发过 prompt）不会出现在 `session/list` 里，因此 `listModels` 可以借 `session/new` 读模型目录。
+
+## 执行策略：专属数据目录 + strict
+
+agy 的 `toolPermission` 来自 `~/.gemini/<app-data-dir>/settings.json`，ACP 无法逐会话覆盖。用户自己的 agy 常用 `always-proceed`，在那种设置下工具直接执行，ACP 不会发权限请求，玄武的只读 / 审批策略就形同虚设。
+
+所以玄武用 `agy acp --app-data-dir xuanwu-agy`，并在启动前把 `~/.gemini/xuanwu-agy/settings.json` 的 `toolPermission` 强制写成 `strict`（其他键保留）。登录态在 `~/.gemini` 层共享，不需要重新登录。strict 下每个工具调用（包括读文件）都会来问，由 `permissions.ts` 决定：
+
+- read / search / think / fetch 类始终放行；
+- `read-only`：其余全部拒绝；
+- `provider-native-development`：项目外写入拒绝；
+- `unattended`：其余放行；`ask-every-side-effect`：副作用全部转玄武审批；
+- 默认（`ask-sensitive`）：项目内编辑和常规命令（git status/diff、bun/npm test、ls 等，且不含管道 / 重定向 / `;&|$`）放行，其余转玄武审批。
+
+代价：玄武跑的 agy 会话存在 `xuanwu-agy` 目录下，与用户在终端里直接用 agy 的会话分开。
+
+## 已知限制
+
+- 不支持运行中 steer；需中断后续聊。
+- `session/load` 返回的 `currentModelId` 是进程默认模型，不是该会话实际所用模型，因此不作为会话模型展示。
+- ACP 没有消息级 id，turn ref 用玄武生成的 invocation ref。
+
+## 配置
+
+`runner-settings.local.json` 的 `providers.antigravity`：`enabled`、`command`（默认 `agy`）、`appDataDir`（默认 `xuanwu-agy`）、`model`、`timeoutMs`（无活动超时）。对应环境变量 `XUANWU_ANTIGRAVITY_{ENABLED,CMD,APP_DATA_DIR,MODEL,TIMEOUT_MS}`。远程节点按同一套配置注册；中心即使没装 agy，也能用静态 manifest 为节点上的 agy 解析执行策略。

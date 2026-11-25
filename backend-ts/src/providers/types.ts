@@ -54,7 +54,7 @@ export function sessionRefFromExecutionRef(ref: ProviderExecutionRef): SessionRe
   };
 }
 
-export const EXECUTOR_PROVIDER_IDS = ["codex", "claude", "fake-execution-only", "fake-resumable", "fake-full-session", "pi-coding-agent", "qoder"] as const;
+export const EXECUTOR_PROVIDER_IDS = ["codex", "claude", "fake-execution-only", "fake-resumable", "fake-full-session", "pi-coding-agent", "qoder", "antigravity"] as const;
 
 type BuiltinExecutorProviderId = (typeof EXECUTOR_PROVIDER_IDS)[number];
 /**

@@ -132,6 +132,7 @@ function providerAvatar(provider) {
   const value = String(provider || '').toLowerCase();
   if (value.includes('codex')) return 'CX';
   if (value.includes('qoder')) return 'QD';
+  if (value.includes('antigravity')) return 'AG';
   if (value.includes('claude')) return 'CL';
   if (value.includes('pi')) return 'PI';
   return value.slice(0, 2).toUpperCase() || 'AI';

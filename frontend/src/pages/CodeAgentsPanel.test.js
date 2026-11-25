@@ -3,14 +3,25 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const source = readFileSync(new URL('./CodeAgentsPanel.jsx', import.meta.url), 'utf8');
+const diagnostics = readFileSync(new URL('./CodeAgentDiagnostics.jsx', import.meta.url), 'utf8');
 
 test('Qoder Code Agent card exposes runtime, authentication, and version diagnostics', () => {
   assert.match(source, /qoder:\s*'Qoder Agent SDK \/ qodercli 执行器'/);
   assert.match(source, /<QoderDiagnostics runtime=\{agent\.runtime\}/);
-  for (const label of ['CLI', 'SDK', '认证', '协议']) assert.match(source, new RegExp(`\\['${label}'`));
-  assert.match(source, /auth_configured/);
-  assert.match(source, /cli_version/);
-  assert.match(source, /protocol_version/);
+  const qoder = diagnostics.slice(diagnostics.indexOf('function QoderDiagnostics'), diagnostics.indexOf('function AntigravityDiagnostics'));
+  for (const label of ['CLI', 'SDK', '认证', '协议']) assert.match(qoder, new RegExp(`\\['${label}'`));
+  assert.match(qoder, /auth_configured/);
+  assert.match(qoder, /cli_version/);
+  assert.match(qoder, /protocol_version/);
+});
+
+test('Antigravity Code Agent card shows CLI, ACP protocol, login and data directory', () => {
+  assert.match(source, /antigravity:\s*'Antigravity CLI（agy acp）执行器'/);
+  assert.match(source, /<AntigravityDiagnostics runtime=\{agent\.runtime\}/);
+  const agy = diagnostics.slice(diagnostics.indexOf('function AntigravityDiagnostics'));
+  for (const label of ['CLI', '协议', '认证', '数据目录']) assert.match(agy, new RegExp(`\\['${label}'`));
+  assert.match(agy, /acp_version/);
+  assert.match(agy, /app_data_dir/);
 });
 
 test('Code Agents panel lists remote node tools read-only beside the hub tools', () => {
