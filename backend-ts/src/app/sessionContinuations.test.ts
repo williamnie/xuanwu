@@ -126,8 +126,14 @@ test("a lost desktop receipt never falls back, and a native writer conflict name
     });
     const update = await executor.send({ agent: "codex", session_id: id, cwd, text: "test", message_id: crypto.randomUUID() }, () => {});
     expect(update.status).toBe("failed");
-    expect(update.reason).toContain(mode === "unknown" ? "请先查看" : "另一个 Codex 进程仍占用");
+    expect(update.reason).toContain(mode === "unknown" ? "请先查看" : `codex resume ${id}`);
     expect(resumes).toBe(mode === "unknown" ? 0 : 1);
+    if (mode === "conflict") {
+      // 发不进去之后，会话页和卡片仍能重发，但先把原因和可复制的命令摆出来。
+      const capability = await executor.inspect({ agent: "codex", session_id: id, cwd });
+      expect(capability).toMatchObject({ can_reply: true, busy: false });
+      expect(capability.reason).toContain(`codex resume ${id}`);
+    }
   }
 });
 

@@ -26,13 +26,17 @@ type Options = {
 
 class BusyBeforeInput extends Error {}
 
-function failureReason(error: unknown, possibleInput: boolean) {
+const WRITER_LOCK_HINT_MS = 30 * 60_000;
+
+export function codexWriterLockedReason(sessionId: string) {
+  return `未发送：这段会话正被电脑上的 Codex（App 或另一个终端）打开着，玄武没法同时写入。先在电脑上关掉它（或在那边直接接着说），再回来重发；也可以在终端运行：codex resume ${sessionId}`;
+}
+
+function failureReason(error: unknown, possibleInput: boolean, sessionId: string) {
   if (error instanceof DesktopContinuationError) return error.message;
   if (error instanceof CodexThreadLifecycleError && error.detail.method === "thread/resume") {
-    if (/active writer|thread-store conflict/i.test(error.detail.message)) {
-      return "未发送：另一个 Codex 进程仍占用这段会话。请在电脑打开原会话后重试；仍不行时请直接在电脑继续。";
-    }
-    return "未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回手机重新发送。";
+    if (/active writer|thread-store conflict/i.test(error.detail.message)) return codexWriterLockedReason(sessionId);
+    return `未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回来重新发送；也可以在终端运行：codex resume ${sessionId}`;
   }
   if (possibleInput) return "续聊未确认送达。请先到电脑查看原会话，确认没有这条消息后再重新发送。";
   return error instanceof Error ? error.message : "未发送：无法连接执行器。请确认电脑上的玄武在线，再重试。";
@@ -49,6 +53,8 @@ function nativeExecutionFailure(agent: string, event: ProviderEvent) {
 export class NativeSessionContinuationExecutor implements SessionContinuationExecutor {
   private readonly active = new Set<string>();
   private readonly admitted = new Map<string, string>();
+  /** 上次因电脑上另有 Codex 占着而没发进去的会话：仍可重发，但先把原因和命令摆出来。 */
+  private readonly writerLocked = new Map<string, number>();
   constructor(private readonly options: Options) {}
 
   async status(messageId: string): Promise<ContinuationUpdate | null> {
@@ -90,7 +96,10 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
       }
       const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
-      return { can_reply: true, busy, ...(busy ? { reason: "电脑上正在运行，结束后自动发送" } : {}) };
+      if (busy) return { can_reply: true, busy, reason: "电脑上正在运行，结束后自动发送" };
+      const lockedAt = this.writerLocked.get(`${target.agent}:${target.session_id}`);
+      if (lockedAt && Date.now() - lockedAt < WRITER_LOCK_HINT_MS) return { can_reply: true, busy: false, reason: codexWriterLockedReason(target.session_id) };
+      return { can_reply: true, busy: false };
     } catch (error) {
       return { can_reply: false, reason: error instanceof Error && ["原生会话目录与上报记录不符", "目录不在允许范围", "目录不在本机用户 HOME 允许范围", "该目录不在节点允许范围，可在节点配置 allowed roots", "无法核验原生 Codex 会话", "无法确认电脑会话空闲"].includes(error.message) ? error.message : "无法核验此机器上的原会话，请检查 agent 与目录" };
     }
@@ -171,6 +180,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         if (started && monitor) {
           const accepted = { message_id: input.message_id, status: "running", turn_id: started.turn_id } as const;
           publish(accepted);
+          this.writerLocked.delete(key);
           void monitor.wait(started.turn_id).then(terminal => publish({ ...terminal, turn_id: started.turn_id }));
           return accepted;
         }
@@ -189,6 +199,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent }) as { turn_id?: string };
       const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: "待电脑授权" } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
+      this.writerLocked.delete(key);
       return accepted;
     } catch (error) {
       if (error instanceof BusyBeforeInput) {
@@ -196,7 +207,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         return { message_id: input.message_id, status: "sending", reason: "电脑上正在运行，结束后自动发送" };
       }
       // Never retry writes whose transport outcome is unknown.
-      const update: ContinuationUpdate = { message_id: input.message_id, status: "failed", reason: failureReason(error, possibleInput) };
+      const update: ContinuationUpdate = { message_id: input.message_id, status: "failed", reason: failureReason(error, possibleInput, input.session_id) };
+      if (input.agent === "codex" && update.reason === codexWriterLockedReason(input.session_id)) this.writerLocked.set(key, Date.now());
       publish(update);
       await updates;
       this.active.delete(key);

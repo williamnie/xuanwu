@@ -196,7 +196,10 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (!canReply && !reply.submitting)
+                                  if ((!canReply ||
+                                          (session.continuation?.reason ?? '')
+                                              .isNotEmpty) &&
+                                      !reply.submitting)
                                     Padding(
                                       padding: const EdgeInsets.only(
                                         bottom: XwSpace.gap / 2,

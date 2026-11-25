@@ -69,7 +69,7 @@ export default function ExternalAgentSession({ sessionId, navigateTo, onPageCont
     </div>}
     {session ? <footer className="external-session-footer">
       {session.agent === 'codex' ? <p className="external-session-meta">手机或网页续聊后，桌面 Codex App 需重新打开此会话才能看到新内容。</p> : null}
-      {!canReply ? <p className="external-session-reason" role="status">{state.sending ? '正在发送…' : session.continuation?.reason || (pending ? '消息已送达，回复会自动更新' : '此会话暂时无法续聊')}</p> : null}
+      {!canReply || session.continuation?.reason ? <p className="external-session-reason" role="status">{state.sending ? '正在发送…' : session.continuation?.reason || (pending ? '消息已送达，回复会自动更新' : '此会话暂时无法续聊')}</p> : null}
       <form className="session-composer" onSubmit={submit}>
         <div className={`prompt-editor-shell composer${focused ? ' focused' : ''}`}>
           <textarea className="external-session-input" aria-label="回复电脑上的会话" placeholder={`给 ${session.agent} 说一句…`} value={state.draft} disabled={!canReply} maxLength={4000} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => controller.current?.draft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) submit(event); }} />
