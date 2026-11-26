@@ -11,6 +11,13 @@ import 'package:xuanwu_mobile/features/me/me_page.dart';
 import 'package:xuanwu_mobile/state/push_state.dart';
 
 void main() {
+  test('foreground messages sent before this engine started are replays', () {
+    final started = DateTime.utc(2026, 11, 25, 12);
+    expect(isReplayedForegroundMessage(started.subtract(const Duration(minutes: 5)), started), isTrue);
+    expect(isReplayedForegroundMessage(started.add(const Duration(seconds: 1)), started), isFalse);
+    expect(isReplayedForegroundMessage(null, started), isFalse);
+  });
+
   for (final result in ['OK', 'NOT_CONFIGURED', 'AUTH_ERROR', 'UNAVAILABLE', 'UNREGISTERED']) {
     testWidgets(
       'self-test shows readable $result outcome and prevents duplicates',

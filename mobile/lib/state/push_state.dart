@@ -11,7 +11,14 @@ import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
 
 final pushAvailableProvider = Provider<bool>((ref) => false);
+// Android 插件把最后一条前台消息存在进程级 LiveData，按返回键退出后再进 App（进程仍在、引擎重建）
+// 会把旧消息重放给 onMessage。引擎启动前发出的消息当时已由系统通知栏展示过，不再弹前台提示。
+DateTime _engineStartedAt = DateTime.now();
+bool isReplayedForegroundMessage(DateTime? sentTime, DateTime engineStartedAt) =>
+    sentTime != null && sentTime.isBefore(engineStartedAt);
+
 Future<bool> initializePush() async {
+  _engineStartedAt = DateTime.now();
   if (demoMode || !Platform.isAndroid) return false;
   try { await Firebase.initializeApp(); return true; } catch (_) { return false; }
 }
@@ -27,6 +34,7 @@ final _pushMessagesProvider = Provider<void>((ref) {
   final foreground = FirebaseMessaging.onMessage.listen((message) {
     final id = message.data['card_id'];
     if (!active || id is! String || id.isEmpty || id.length > 512) return;
+    if (isReplayedForegroundMessage(message.sentTime, _engineStartedAt)) return;
     if (id == 'push-test') {
       ref.read(pushTestReceiptProvider.notifier).received();
     }
