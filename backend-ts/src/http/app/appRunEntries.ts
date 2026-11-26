@@ -29,10 +29,32 @@ export function readRunEntries(db: RunnerDatabase, run: RunDetail, cursor: RunLo
   const transcript = transcriptResponse({ database: db }, new Request(`http://internal/api/runs/${encodeURIComponent(run.id)}/transcript?limit=200`));
   const messages = (transcript.data as Array<{ id: string; created_at: string; text: string; turn_summary?: unknown }>).filter(item => !item.turn_summary)
     .map(item => ({ id: item.id, at: item.created_at, kind: "agent" as const, text: item.text, state: "completed" as const }));
-  return [...cursor.rows.flatMap(row => row.entries), ...messages,
+  return [...cursor.rows.flatMap(row => row.entries), ...messages, ...runCommentEntries(db, run),
     ...(run.provider === "codex" ? readLiveRunEntries(db, run.legacy.id) : []), ...turns.map(turn => {
     const message = turnSummaryMessage(turn);
     return { id: message.id, at: message.created_at, kind: "agent" as const, text: message.text,
       state: turn.status === "failed" ? "failed" as const : "completed" as const, turn_summary: message.turn_summary };
   })];
+}
+
+const COMMENT_LIMIT = 200;
+const COMMENT_AUTHOR_LABEL: Record<string, string> = { agent: "玄武备注", system: "系统备注", user: "你的备注" };
+
+/** 本次 Run 期间写在 Issue 上的评论：只是备注，执行中的会话看不到，单独标明来源。 */
+function runCommentEntries(db: RunnerDatabase, run: RunDetail): AppRunEntry[] {
+  // issue_events 时间戳只到秒，起点按秒取整，免得开工同一秒写的评论被漏掉。
+  const start = Math.floor(Date.parse(run.started_at || run.created_at) / 1000) * 1000;
+  const end = run.ended_at ? Date.parse(run.ended_at) : Number.POSITIVE_INFINITY;
+  return db.sqlite.query<{ id: number; payload: string; created_at: string }, [number, number]>(
+    `select id,payload,created_at from issue_events where issue_id=? and type='issue.comment' and json_valid(payload)
+    order by id desc limit ?`
+  ).all(Number(run.work_id.split(":").at(-1)), COMMENT_LIMIT).reverse().flatMap((row) => {
+    const at = Date.parse(row.created_at);
+    if (!(at >= start && at <= end)) return [];
+    const payload = JSON.parse(row.payload) as { author?: string; body?: string };
+    const body = String(payload.body ?? "").trim();
+    if (body === "") return [];
+    const label = COMMENT_AUTHOR_LABEL[String(payload.author)] ?? COMMENT_AUTHOR_LABEL.user;
+    return [{ id: `comment:${row.id}`, at: row.created_at, kind: "system" as const, state: "completed" as const, text: `${label}：${body}` }];
+  });
 }

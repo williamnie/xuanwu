@@ -264,3 +264,15 @@ test("closed run only creates a new high-risk plan with parent facts, never resu
   expect(getRun(f.db, f.id as RunID)?.status).toBe("succeeded");
   expect(f.db.sqlite.query("select * from issue_runs").all()).toHaveLength(1);
 });
+
+test("comments written during the run show as labelled system entries; earlier ones stay out", async () => {
+  const f = await setup();
+  const { createIssueComment } = await import("../../db/repositories/issueEvents.ts");
+  f.db.sqlite.run("insert into issue_events (issue_id, type, payload, created_at) values (?, 'issue.comment', ?, ?)",
+    [f.issue, JSON.stringify({ author: "agent", body: "开工前的备注" }), "2000-01-01T00:00:00Z"]);
+  createIssueComment(f.db, f.issue, { author: "agent", body: "顺带修 #1165 的 noindex" });
+  const timeline = readAppRun(f.context, f.id);
+  const comments = timeline.entries.filter(entry => entry.id.startsWith("comment:"));
+  expect(comments.map(entry => [entry.kind, entry.text])).toEqual([["system", "玄武备注：顺带修 #1165 的 noindex"]]);
+  expect(checkAppContract("app.run_timeline.v1", timeline)).toEqual([]);
+});

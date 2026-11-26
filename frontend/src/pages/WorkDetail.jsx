@@ -10,7 +10,7 @@ import WorkRunList from './work/WorkRunList.jsx';
 import { HumanReviewCard } from './work/HumanReview.jsx';
 import { workProfileSummary } from './work/workProfileRouting.js';
 import WorkDeliveryView from './work/WorkDeliveryView.jsx';
-import { WORK_DETAIL_TABS, WORK_TIMELINE_KINDS } from './workDetailModel.js';
+import { WORK_DETAIL_TABS, WORK_TIMELINE_KINDS, timelineItemTitle } from './workDetailModel.js';
 import useWorkDetail from './work/useWorkDetail.js';
 import { WorkStateSummary, WorkDetailLoading, WorkDetailFailure, SectionHeading, EmptySection, ResourceError, InlineConfirmation } from './work/WorkDetailStates.jsx';
 import { formatTime } from './work/workDetailFormatting.js';
@@ -152,7 +152,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
             {visibleTimeline.map(item => (
               <article key={item.id}>
                 <span className="work-timeline-marker" data-kind={item.kind} />
-                <div><div><strong>{item.title}</strong><em>{item.status}</em></div><p>{item.summary}</p><span>{t(`timeline.${item.kind}`)} · {formatTime(item.occurred_at, language)}</span></div>
+                <div><div><strong>{timelineItemTitle(item, t)}</strong>{item.kind === 'comment' ? null : <em>{item.status}</em>}</div><p>{item.summary}</p><span>{t(`timeline.${item.kind}`)} · {formatTime(item.occurred_at, language)}</span></div>
               </article>
             ))}
           </div>

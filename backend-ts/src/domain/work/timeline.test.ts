@@ -46,7 +46,7 @@ describe("Work timeline projection", () => {
     ]);
     expect(result.items.map((item) => item.kind)).toEqual([
       "evidence", "approval", "run", "work_event",
-      "issue_event", "issue_event", "approval", "run", "work_event"
+      "issue_event", "comment", "approval", "run", "work_event"
     ]);
     expect(result.items.every((item) => item.source_links.some((link) => link.rel === "work"))).toBe(true);
     expect(result.items.find((item) => item.source.authority === "issue_events")?.source_links)

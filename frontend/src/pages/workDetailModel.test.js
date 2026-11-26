@@ -6,6 +6,7 @@ import {
   defaultWorkDetailTab,
   filterTimelineItems,
   mergeTimelinePages,
+  timelineItemTitle,
   workAvailableActions,
   workBlockReason,
 } from './workDetailModel.js';
@@ -58,6 +59,16 @@ test('timeline pagination stays deduplicated and filterable', () => {
   assert.deepEqual(filterTimelineItems(merged, 'run'), []);
   assert.deepEqual(filterTimelineItems([...merged, timeline('event', '2026-07-17T00:04:00Z', 'issue_event')]).map(item => item.id), ['one']);
   assert.deepEqual(filterTimelineItems(merged, 'work_event').map(item => item.id), ['one']);
+});
+
+test('comments stay visible in the timeline and are titled by author', () => {
+  const comment = { ...timeline('note', '2026-07-17T00:05:00Z', 'comment'), title: 'agent' };
+  assert.deepEqual(filterTimelineItems([comment, timeline('event', '2026-07-17T00:04:00Z', 'issue_event')]).map(item => item.id), ['note']);
+  assert.deepEqual(filterTimelineItems([comment], 'comment').map(item => item.id), ['note']);
+  const t = key => key;
+  assert.equal(timelineItemTitle(comment, t), 'timeline.commentAuthor.agent');
+  assert.equal(timelineItemTitle({ ...comment, title: 'someone' }, t), 'timeline.commentAuthor.user');
+  assert.equal(timelineItemTitle({ kind: 'run', title: 'Run 1 started' }, t), 'Run 1 started');
 });
 
 function timeline(id, occurredAt, kind) {

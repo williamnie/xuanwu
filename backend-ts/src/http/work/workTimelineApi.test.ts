@@ -33,7 +33,7 @@ describe("Work timeline HTTP API", () => {
     expect(first.status).toBe(200);
     expect(firstBody).toMatchObject({
       has_more: true,
-      items: [{ kind: "issue_event", summary: "second" }]
+      items: [{ kind: "comment", summary: "second", title: "agent" }]
     });
     expect(Object.keys(firstBody).sort()).toEqual(["has_more", "items", "next_cursor"]);
     expect(Object.keys((firstBody.items as Record<string, unknown>[])[0] ?? {}).sort()).toEqual([
@@ -73,7 +73,7 @@ function seedIssue(db: RunnerDatabase): number {
     issueID, "issue.created", JSON.stringify({ title: "Timeline API" }), "2026-01-01T00:00:00Z"
   ]);
   db.sqlite.run("insert into issue_events (issue_id, type, payload, created_at) values (?, ?, ?, ?)", [
-    issueID, "issue.comment", JSON.stringify({ body: "second" }), "2026-01-01T00:00:01Z"
+    issueID, "issue.comment", JSON.stringify({ author: "agent", body: "second" }), "2026-01-01T00:00:01Z"
   ]);
   projectPendingEventSummaries(db);
   return issueID;

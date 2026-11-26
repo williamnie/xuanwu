@@ -6,6 +6,7 @@ export const WORK_TIMELINE_SCHEMA_VERSION = "xuanwu.work-timeline.v1" as const;
 const WORK_TIMELINE_NODE_KINDS = [
   "work_event",
   "issue_event",
+  "comment",
   "run",
   "evidence",
   "handoff",
@@ -92,6 +93,7 @@ export function timelineNodeID(authority: WorkTimelineSourceAuthority, externalI
 
 export function issueEventKind(type: string): WorkTimelineNodeKind {
   if (type === "issue.created" || type === "issue.status_changed") return "work_event";
+  if (type === "issue.comment") return "comment";
   if (EVIDENCE_ISSUE_EVENT_TYPES.has(type)) return "evidence";
   return "issue_event";
 }

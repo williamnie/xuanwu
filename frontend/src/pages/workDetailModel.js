@@ -6,6 +6,7 @@ const CANCELLABLE_STATUSES = new Set(['triage', 'todo', 'in_progress', 'needs_us
 const RETRYABLE_STATUSES = new Set(['failed']);
 
 export const WORK_TIMELINE_KINDS = [
+  'comment',
   'work_event',
   'evidence',
   'handoff',
@@ -71,6 +72,14 @@ export function mergeTimelinePages(current = [], incoming = []) {
     const time = Date.parse(right.occurred_at || '') - Date.parse(left.occurred_at || '');
     return time || String(right.id).localeCompare(String(left.id));
   });
+}
+
+const COMMENT_AUTHORS = new Set(['agent', 'system', 'user']);
+
+// 评论条目的 title 是作者；其余条目沿用事件名。
+export function timelineItemTitle(item, t) {
+  if (item?.kind !== 'comment') return item?.title;
+  return t(`timeline.commentAuthor.${COMMENT_AUTHORS.has(item.title) ? item.title : 'user'}`);
 }
 
 export function filterTimelineItems(items = [], kind = '') {

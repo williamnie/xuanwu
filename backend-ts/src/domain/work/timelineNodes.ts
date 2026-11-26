@@ -48,7 +48,8 @@ export function issueEventNodes(workID: WorkID, issueID: number, event: PublicEv
     sourceAuthority: "issue_events",
     status,
     summary: event.summary || event.type,
-    title: event.type,
+    // 评论的标题是作者（user / agent / system），前端据此显示「你 / 玄武 / 系统」。
+    title: kind === "comment" ? cleanString(payload.author) || "user" : event.type,
     workID
   })];
 }
