@@ -108,30 +108,66 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     db.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, new Date().toISOString()]);
     changed();
     const replyId = `${turn}:1`;
-    let partial = "";
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const at = new Date().toISOString();
     const publishReply = (value: string) => {
       if (value) db.run("insert or replace into app_messages values(?,?,?,?)", [replyId, "xuanwu", value, at]);
       else db.run("delete from app_messages where id=?", [replyId]);
       changed();
     };
-    try {
-      const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-        conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
-      }, event => {
-        if (event.type !== "assistant_text_delta") return;
-        partial += event.delta;
-        if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100);
-      });
-      publishReply(result.text);
+    const runTurn = async (onDelta?: (delta: string) => void) => {
+      let partial = "";
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
+          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
+        }, event => {
+          if (event.type !== "assistant_text_delta") return;
+          partial += event.delta;
+          onDelta?.(event.delta);
+          if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100);
+        });
+        publishReply(result.text);
+        return result;
+      } catch (error) {
+        publishReply([partial, "回复中断，请稍后重试。"].filter(Boolean).join("\n\n"));
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const wantsStream = (request.headers.get("accept") ?? "").toLowerCase().includes("text/event-stream");
+    if (!wantsStream) {
+      const result = await runTurn();
       return json({ ok: true, conversation_id: result.conversation_id });
-    } catch (error) {
-      publishReply([partial, "回复中断，请稍后重试。"].filter(Boolean).join("\n\n"));
-      throw error;
-    } finally {
-      clearTimeout(timer);
     }
+    // 对齐桌面端：落库后立刻返回 SSE 响应头与 accepted 事件，避免长回合被网关响应头超时切断。
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    const clearHeartbeat = () => {
+      if (heartbeat) clearInterval(heartbeat);
+      heartbeat = undefined;
+    };
+    const output = createBoundedEventStream({ signal: request.signal, onClose: clearHeartbeat });
+    const send = (event: string, data: Record<string, unknown>) => {
+      if (!output.closed) output.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
+    };
+    send("accepted", { ok: true, turn_id: turn });
+    if (!output.closed) heartbeat = setInterval(() => output.write(": heartbeat\n\n"), 15_000);
+    void runTurn(delta => send("delta", { delta })).then(result => {
+      send("completed", { ok: true, conversation_id: result.conversation_id });
+    }).catch(() => {
+      send("failed", { message: "回复中断，请稍后重试。" });
+    }).finally(() => {
+      clearHeartbeat();
+      output.close();
+    });
+    return new Response(output.stream, {
+      status: 200,
+      headers: {
+        "cache-control": "no-cache, no-transform",
+        "content-type": "text/event-stream; charset=utf-8",
+        "x-accel-buffering": "no"
+      }
+    });
   });
 }
 

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,51 @@ void main() {
         throwsA(isA<HubIncompatible>()),
       );
       await expectLater(client((_) => http.Response('{"error":"unauthorized"}', 401)).checkMeta(), throwsA(isA<HubUnauthorized>()));
+    });
+
+    test('say uses SSE stream, tolerates disconnect after accepted, and falls back to legacy JSON', () async {
+      late http.BaseRequest seen;
+      final streamingHub = HubClient(
+        HubConnection(baseUrl: Uri.parse('http://hub.local:3008'), token: 't0k'),
+        client: MockClient.streaming((request, bodyStream) async {
+          seen = request;
+          final controller = StreamController<List<int>>();
+          controller.add(utf8.encode('event: accepted\ndata: {"type":"accepted","ok":true}\n\n'));
+          controller.add(utf8.encode(': heartbeat\n\n'));
+          controller.add(utf8.encode('event: completed\ndata: {"type":"completed","ok":true}\n\n'));
+          unawaited(controller.close());
+          return http.StreamedResponse(controller.stream, 200, headers: {'content-type': 'text/event-stream; charset=utf-8'});
+        }),
+      );
+      addTearDown(streamingHub.close);
+      await HubFeedRepository(streamingHub).say('你好');
+      expect(seen.method, 'POST');
+      expect(seen.url.path, '/api/app/messages');
+      expect(seen.headers['Accept'], contains('text/event-stream'));
+
+      // 收到 accepted 后中途断流不再误报未确认。
+      final droppedAfterAccepted = HubClient(
+        HubConnection(baseUrl: Uri.parse('http://hub.local:3008'), token: 't0k'),
+        client: MockClient.streaming((request, bodyStream) async {
+          final controller = StreamController<List<int>>();
+          controller.add(utf8.encode('event: accepted\ndata: {"type":"accepted","ok":true}\n\n'));
+          controller.addError(Exception('Connection reset'));
+          unawaited(controller.close());
+          return http.StreamedResponse(controller.stream, 200, headers: {'content-type': 'text/event-stream'});
+        }),
+      );
+      addTearDown(droppedAfterAccepted.close);
+      await HubFeedRepository(droppedAfterAccepted).say('跑久一点');
+
+      // 未受理即失败则抛出错误。
+      final rejected = client((_) => http.Response('{"code":"core_timeout"}', 503));
+      addTearDown(rejected.close);
+      await expectLater(HubFeedRepository(rejected).say('失败'), throwsA(isA<HubRequestFailed>()));
+
+      // 兼容旧版 hub 返回普通 JSON。
+      final legacy = client((_) => http.Response('{"ok":true}', 200, headers: {'content-type': 'application/json'}));
+      addTearDown(legacy.close);
+      await HubFeedRepository(legacy).say('旧版兼容');
     });
   });
 

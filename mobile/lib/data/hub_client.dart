@@ -105,6 +105,44 @@ class HubClient {
     return _decode(response, failureMessage: failureMessage);
   }
 
+  /// POST JSON 并以 SSE 流式接收响应；兼容旧版 hub 返回普通 JSON。
+  Stream<String> postEventStream(
+    String path,
+    Json body, {
+    Duration? handshakeTimeout,
+    Duration? idleTimeout,
+    String Function(int, String) failureMessage = hubFailureMessage,
+  }) async* {
+    final abort = Completer<void>();
+    final handshake = handshakeTimeout == null ? null : Timer(handshakeTimeout, abort.complete);
+    final request = http.AbortableRequest('POST', _uri(path), abortTrigger: abort.future)
+      ..followRedirects = false
+      ..headers.addAll({
+        ..._headers,
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream, application/json',
+        'Cache-Control': 'no-cache',
+      })
+      ..body = jsonEncode(body);
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request);
+    } finally { handshake?.cancel(); }
+    if (response.statusCode == 401) throw const HubUnauthorized();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final text = utf8.decode(await response.stream.toBytes(), allowMalformed: true);
+      throw HubRequestFailed(response.statusCode, failureMessage(response.statusCode, text));
+    }
+    final contentType = (response.headers['content-type'] ?? '').toLowerCase();
+    if (!contentType.contains('text/event-stream')) {
+      final text = utf8.decode(await response.stream.toBytes(), allowMalformed: true).trim();
+      if (text.isNotEmpty) yield text;
+      return;
+    }
+    // 心跳注释由解码器过滤；应观测原始字节，否则长思考或工具调用期间空闲也会超时。
+    yield* decodeSse(idleTimeout == null ? response.stream : response.stream.timeout(idleTimeout));
+  }
+
   /// 握手：连接后先调，hub 不支持 app.v1 时抛 [HubIncompatible]。
   Future<AppMeta> checkMeta() async {
     final meta = AppMeta.fromJson(await getJson('/api/app/meta'));

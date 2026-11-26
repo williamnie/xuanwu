@@ -161,6 +161,22 @@ class ThreadController extends ChangeNotifier {
   final receipts = <ThreadReceipt>[];
   final queued = <QueuedSpeech>[];
   String? selected, busyId, success, status, generalError;
+  int errorSeq = 0;
+
+  void _setGeneralError(String message) {
+    generalError = message;
+    errorSeq++;
+  }
+
+  void _setDismissalError(String message) {
+    dismissalError = message;
+    errorSeq++;
+  }
+
+  void clearNoticeErrors() {
+    generalError = null;
+    dismissalError = null;
+  }
   final unknown = <String, String>{};
   final unresolvedRevisions = <String, String>{};
   // 动态 / 对话分开后，输入框默认只对玄武说话；从卡片「改一下」「问玄武」进来才带引用。
@@ -283,7 +299,7 @@ class ThreadController extends ChangeNotifier {
       }
     } catch (error) {
       if (!_disposed) {
-        dismissalError = '收起失败：${userFacingError(error)}';
+        _setDismissalError('收起失败：${userFacingError(error)}');
       }
     } finally {
       if (identical(_sendingHides[item.id], item)) _sendingHides.remove(item.id);
@@ -304,7 +320,7 @@ class ThreadController extends ChangeNotifier {
       generalError = null;
     } catch (_) {
       if (_disposed) return;
-      generalError = '无法读取上次操作的状态，暂时不能提交决定。';
+      _setGeneralError('无法读取上次操作的状态，暂时不能提交决定。');
     }
     _changed();
   }
@@ -545,7 +561,7 @@ class ThreadController extends ChangeNotifier {
     try {
       await _feed.followup(card);
     } catch (error) {
-      generalError = userFacingError(error);
+      _setGeneralError(userFacingError(error));
     } finally {
       if (!_disposed) {
         busyId = null;
@@ -621,7 +637,7 @@ class ThreadController extends ChangeNotifier {
       try {
         await _feed.say(text);
       } catch (error) {
-        generalError = '发言未获确认，请先查看对话。';
+        _setGeneralError('发言未获确认，请先查看对话。');
         _changed();
         rethrow;
       }

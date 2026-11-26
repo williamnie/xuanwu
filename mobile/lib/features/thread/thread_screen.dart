@@ -31,6 +31,8 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
   final _expanded = <String>{};
   String? _focusCard, _openedCard, _seenReply;
+  int _shownErrorSeq = 0;
+  Object? _shownFeedError;
   late var _pane = widget.openChat ? ThreadPane.chat : ThreadPane.feed;
 
   @override
@@ -452,6 +454,53 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     );
   }
 
+  void _maybeShowErrorToast(ThreadController model, AppCard? card) {
+    String? message;
+    final noticeError = model.generalError ?? model.dismissalError;
+    if (noticeError != null && model.errorSeq != _shownErrorSeq) {
+      _shownErrorSeq = model.errorSeq;
+      message = noticeError;
+      model.clearNoticeErrors();
+    } else if (card == null && model.feed.error != null) {
+      if (!identical(_shownFeedError, model.feed.error)) {
+        _shownFeedError = model.feed.error;
+        message = userFacingError(model.feed.error!);
+      }
+    } else if (model.feed.error == null) {
+      _shownFeedError = null;
+    }
+    if (message == null) return;
+    final text = message;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final p = context.xw;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            backgroundColor: p.s2,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
+            content: Row(
+              children: [
+                Icon(Icons.error_outline_rounded, size: 18, color: p.bad),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: xwText(XwText.sub, color: p.tx),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = ref.watch(threadControllerProvider);
@@ -473,10 +522,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         final reply = _latestReply(model);
         // 首次加载完的回复算已看过；之后在动态时新来的回复才点亮对话角标。
         if ((_seenReply == null && !model.feed.loading) || _pane == ThreadPane.chat) _seenReply = reply ?? '';
-        final error =
-            model.generalError ??
-            model.dismissalError ??
-            (card == null && model.feed.error != null ? userFacingError(model.feed.error!) : null);
+        _maybeShowErrorToast(model, card);
         return Scaffold(
           bottomNavigationBar: _tabBar(model),
           body: SafeArea(
@@ -492,13 +538,6 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       children: [_feedPane(model, card), _chatPane(model, card)],
                     ),
                   ),
-                  if (error != null)
-                    Text(
-                      error,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: xwText(XwText.sub, color: p.bad),
-                    ),
                   if (model.undoCount > 0 && _pane == ThreadPane.feed)
                     XwCard(
                       padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),

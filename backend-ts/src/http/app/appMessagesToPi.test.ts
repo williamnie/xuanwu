@@ -57,3 +57,48 @@ test("生成期间已可读取提问和部分回复，最终文本覆盖同一�
     await reader.cancel();
   }
 });
+
+test("请求 Accept: text/event-stream 时立即返回 SSE accepted 并流式推送完成事件", async () => {
+  const f = await setup();
+  const router = createRouter();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  registerAppRoutes(router, { ...f.context, conversationPrompt: async (_, input, emit) => {
+    emit?.({ type: "assistant_text_delta", delta: "正在处理" });
+    await hold;
+    return { conversation_id: input.conversationId!, message_count: 2, pi_session_id: "fixture",
+      session_file: "", status: "completed", text: "处理好了", title: "玄武", turn_id: "turn" };
+  } });
+  const response = await router.handle(new Request("http://localhost/api/app/messages", {
+    method: "POST",
+    headers: { accept: "text/event-stream", "content-type": "application/json" },
+    body: JSON.stringify({ text: "查一下单子" })
+  }));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toContain("text/event-stream");
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (!text.includes('"type":"accepted"')) {
+      const next = await reader.read();
+      if (next.done) break;
+      text += decoder.decode(next.value);
+    }
+    expect(text).toContain("event: accepted");
+    release();
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      text += decoder.decode(next.value);
+    }
+    expect(text).toContain('"type":"delta"');
+    expect(text).toContain("正在处理");
+    expect(text).toContain('"type":"completed"');
+    expect(f.db.sqlite.query("select role,text from app_messages order by id").all())
+      .toEqual([{ role: "user", text: "查一下单子" }, { role: "xuanwu", text: "处理好了" }]);
+  } finally {
+    release();
+    await reader.cancel();
+  }
+});

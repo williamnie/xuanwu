@@ -140,7 +140,39 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
       client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/decision', request.toJson());
 
   @override
-  Future<void> say(String text) => client.postJson('/api/app/messages', {'text': text});
+  Future<void> say(String text) async {
+    var accepted = false;
+    try {
+      await for (final data in client.postEventStream(
+        '/api/app/messages',
+        {'text': text},
+        handshakeTimeout: const Duration(seconds: 20),
+        idleTimeout: const Duration(seconds: 45),
+      )) {
+        try {
+          final decoded = jsonDecode(data);
+          if (decoded is Map<String, Object?>) {
+            final type = decoded['type'];
+            if (type == 'accepted' || type == 'delta' || type == 'completed' || decoded['ok'] == true) {
+              accepted = true;
+            }
+            if (type == 'failed' && !accepted) {
+              final message = decoded['message'] is String ? decoded['message'] as String : '请求没有成功';
+              throw HubRequestFailed(500, message);
+            }
+          }
+        } on FormatException {
+          // 忽略无法解析的增量帧，继续等待后续事件或流结束。
+        }
+      }
+    } on HubUnauthorized {
+      rethrow;
+    } on Object {
+      // 后端已明确受理并落库，后续回复会由 /api/app/events 持续同步，不再误报未确认或回填草稿。
+      if (accepted) return;
+      rethrow;
+    }
+  }
 }
 
 /// 演示数据：读取 `contract/fixtures/`（与后端合同测试共用），不连网络。

@@ -12,6 +12,7 @@ class _RecordingRepo extends ThreadDemoRepository {
   final messages = <String>[];
   final reasons = <String?>[];
   int inspections = 0;
+  Object? failNextSay;
 
   @override
   Future<void> decide(AppCard card, CardDecisionRequest request) {
@@ -22,6 +23,11 @@ class _RecordingRepo extends ThreadDemoRepository {
 
   @override
   Future<void> say(String text) {
+    final error = failNextSay;
+    if (error != null) {
+      failNextSay = null;
+      return Future<void>.error(error);
+    }
     messages.add(text);
     return super.say(text);
   }
@@ -238,5 +244,20 @@ void main() {
     expect(find.textContaining('没答上'), findsNothing);
     expect(find.textContaining('不替你下结论'), findsWidgets);
     expect(repo.calls, [('zhou', Decision.requestChanges)]);
+  });
+
+  testWidgets('发言未获确认时以浮动轻提示弹出并保留输入框草稿', (tester) async {
+    final repo = _RecordingRepo()..failNextSay = Exception('timeout');
+    await pumpThread(tester, repo);
+    await tester.tap(find.text('对话'));
+    await tester.pumpAndSettle();
+    const speech = '这个应该追加到#1163中';
+    await speakToXuanwu(tester, speech);
+    await tester.pump();
+    final snack = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(snack.behavior, SnackBarBehavior.floating);
+    expect(find.text('发言未获确认，请先查看对话。'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller?.text, speech);
   });
 }
