@@ -44,7 +44,7 @@ const CONTRACTS: PiActionContract[] = [
   contract("run.interrupt", "safe", "run", "required"),
   contract("run.resume", "confirm", "run", "required"),
   contract("run.retry", "confirm", "run", "required"),
-  contract("session.steer", "high", "session", "required", "dispatch", "none"),
+  contract("session.steer", "high", "session", "required"),
   contract("system.restart", "high", "project", "ttl_only"),
   contract("work.cancel", "high", "work", "required"),
   contract("work.create", "confirm", "project", "ttl_only"),
@@ -61,6 +61,17 @@ export const PI_ACTION_CONTRACTS: readonly PiActionContract[] = Object.freeze(CO
 
 export function piActionContract(actionType: string): PiActionContract | undefined {
   return BY_TYPE.get(actionType);
+}
+
+/**
+ * 用户在自己的对话里点名要做的高风险动作：目标经精确授权后直接执行、事后复述，不再弹确认卡。
+ * 玄武自主发起（Supervisor、Guardian 等非对话来源）的同类动作仍需确认。
+ * 只收「执行即可复述、不毁数据」的动作；删除、重启、改设置不在此列。
+ */
+const RUNNER_CHAT_DIRECT_HIGH_RISK_ACTIONS = new Set(["session.steer"]);
+
+export function runnerChatDirectHighRiskAction(actionType: string): boolean {
+  return RUNNER_CHAT_DIRECT_HIGH_RISK_ACTIONS.has(actionType);
 }
 
 export function runnerChatMutationActionTypes(): string[] {

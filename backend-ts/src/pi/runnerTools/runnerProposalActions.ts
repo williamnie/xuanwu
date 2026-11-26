@@ -76,6 +76,7 @@ export function sessionSteerProposal(db: RunnerDatabase, input: SessionSteerProp
       provider_session_id: session.provider_session_id,
       session_key: session.session_key
     },
+    issueID: session.issue_id > 0 ? session.issue_id : undefined,
     projectID: session.project_id,
     rationale: input.rationale
   };

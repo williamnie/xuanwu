@@ -1,7 +1,8 @@
 import { matchPiAuthorizationPolicyScope } from "./authorizationScope.ts";
 import { recoveryLimitDecision } from "./actionGateRecovery.ts";
 import { assessDataEgress, isExternalEgressAction } from "../../security/promptInjectionDefense.ts";
-import { piActionContract } from "./actionContracts.ts";
+import { piActionContract, runnerChatDirectHighRiskAction } from "./actionContracts.ts";
+import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { PiRiskClassification, SAFE_ACTIONS, CONFIRM_ACTIONS, HIGH_RISK_ACTIONS, type PiActionEnvelope, type PiGatePolicy, type PiGateDecision, PiRiskGate, READ_ONLY_ACTIONS } from "./actionGate.ts";
 import { isRiskLevel, gateFor, risk, withScopeReason, stringList, cleanID, timeMs, authorizedByEnvelope } from "./actionAuthorizationValues.ts";
@@ -80,11 +81,19 @@ export function decidePiAuthorization(
       }
       return { decision: "deny", reason: "delegated action is not covered by authorization envelope" };
     }
-    if (riskGate === "high") return { decision: "ask", reason: "high-risk action requires user confirmation" };
+    if (riskGate === "high" && !userDirectedHighRiskAction(envelope, policy)) {
+      return { decision: "ask", reason: "high-risk action requires user confirmation" };
+    }
     return { decision: "execute", reason: withScopeReason("delegated action is covered by authorization envelope", scopeDecision.reason) };
   }
   if (riskGate === "confirm" || riskGate === "high") return { decision: "ask", reason: "risk requires user confirmation" };
   return { decision: "execute", reason: withScopeReason("low-risk action is allowed by gate", scopeDecision.reason) };
+}
+
+function userDirectedHighRiskAction(envelope: PiActionEnvelope, policy: PiGatePolicy): boolean {
+  return isRunnerChatSource(envelope.source) &&
+    runnerChatDirectHighRiskAction(envelope.action_type) &&
+    exactAuthorizedActionCovered(envelope, policy);
 }
 
 export function authorizedSkillIntents(envelope: PiActionEnvelope, allowed: string[] | undefined): boolean {

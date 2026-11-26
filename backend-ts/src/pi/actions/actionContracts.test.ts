@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { hasPiActionDispatcher } from "../../http/pi/piActionDispatch.ts";
 import { classifyPiActionRisk, decidePiAuthorization, type PiActionEnvelope } from "./actionGate.ts";
-import { PI_ACTION_CONTRACTS, piActionContract } from "./actionContracts.ts";
+import { PI_ACTION_CONTRACTS, piActionContract, runnerChatDirectHighRiskAction } from "./actionContracts.ts";
 import { hasPiActionFreshnessEvaluator } from "./actionFreshness.ts";
 import { isRunnerChatSource, scopedRunnerChatActionContext } from "../runnerTools/runnerChatAuthorization.ts";
 
@@ -39,7 +39,8 @@ describe("canonical PI Action contracts", () => {
           source
         }, contract.action_type, target);
         const decision = decidePiAuthorization(envelope(contract.action_type), context.authorization);
-        expect(decision.decision).toBe(contract.risk === "high" ? "ask" : "execute");
+        const asks = contract.risk === "high" && !runnerChatDirectHighRiskAction(contract.action_type);
+        expect(decision.decision).toBe(asks ? "ask" : "execute");
       }
     }
   });

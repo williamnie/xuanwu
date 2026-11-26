@@ -13,7 +13,7 @@ import { classifyPiActionRisk } from "../actions/actionGate.ts";
 import { allowedActionType } from "../actions/actionAuthorization.ts";
 const openFixture = useTestDatabase();
 
-test("direct user chat preserves its original tool sets including legacy_full and confirmation capabilities", async () => {
+test("direct user chat keeps its tool sets minus tools its allow-list always denies", async () => {
   const db = await openFixture(); insertProject(db, "demo");
   const project = getProject(db, "demo")!;
   const cases = [

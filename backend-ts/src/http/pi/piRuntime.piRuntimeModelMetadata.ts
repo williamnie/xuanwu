@@ -26,6 +26,7 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "schedule.cancel",
   "issue.status_update",
   "issue.state_repair",
+  "session.steer",
   "issue_completion_watch.create",
   "issue_completion_watch.cancel",
   "notification.preference.update",

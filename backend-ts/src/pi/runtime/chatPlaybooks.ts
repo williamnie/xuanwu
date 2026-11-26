@@ -13,7 +13,7 @@ export type PiChatPlaybookTopic = typeof PI_CHAT_PLAYBOOK_TOPICS[number];
 
 const PLAYBOOK_WHEN: Record<PiChatPlaybookTopic, string> = {
   issue_planning: "before proposing or creating any Issue (one or a batch), writing an Issue body, or turning a PRD/spec/design into Work",
-  issue_lifecycle: "before changing an Issue's status, answering a human review, retrying or interrupting a Run, or deciding acceptance of a finished Turn",
+  issue_lifecycle: "before changing an Issue's status, adding scope or instructions to a running Issue, answering a human review, retrying or interrupting a Run, or deciding acceptance of a finished Turn",
   work_control: "before scheduling later or recurring work, setting completion notifications or follow-ups, using dependencies, or enqueueing several Issues",
   local_workspace: "before creating a local project folder, writing PRD/README/notes files, or fetching external message context (group messages, screenshots, threads) with manual_context_intake",
   skills: "before finding, installing, writing, revising, or verifying skills (including business skills' actions.json), running a skill's scripts, or using MCP"
@@ -74,6 +74,7 @@ function issueManagementWorkflow(): string {
     "A human request_changes decision is authoritative revision input: continue the same provider Session in a new Run/Turn, preserve the exact feedback, re-verify, and create a fresh human review request only if a non-technical decision still remains.",
     "A request for in_progress may first return todo with execution_requested=true while Runner starts the provider; report it as queued/starting until the authoritative status changes. A request for done schedules PI acceptance; it never bypasses Session reading, stale-card protection, idempotency, or audit. Active provider work must be interrupted before a mechanical cancellation.",
     "Never claim a requested status was reached unless the tool result says reached_target=true; report partial and failed items exactly.",
+    "Adding scope to a running Issue: title and body cannot change once a Run exists. When the user asks to add something to running work, call session_steer_proposal on that Issue's active Provider Session; in the user's own chat it is delivered immediately. If steering fails or no Turn is active, create a follow-up Issue that depends on the running one. If you created a duplicate Issue for the same request, cancel it and say so. issue_comment is only a stored note: the running Session never sees it, so never report a comment as the scope having been added.",
     "issue_state_repair_proposal is only for deterministic issueStateManager/runtime mismatch repairs returned by issue_state_diagnose; do not misuse repair for ordinary user-requested status changes."
   ].join(" ");
 }

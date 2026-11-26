@@ -11,6 +11,7 @@ import { createPiAgentOrchestrationActions } from "../runtime/agentOrchestration
 import { createPiRepoReadActions } from "../tools/repoReadActionTools.ts";
 import { createBatchTriageEnqueueAction, createNextTriageEnqueueAction } from "./runnerNextTriageActions.ts";
 import { scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";
+import { createSessionSteer } from "./runnerSessionSteer.ts";
 import { issueEnqueueExpectedState } from "../actions/actionFreshness.ts";
 import { materializeIssueBatch } from "./issueBatchProposal.ts";
 import { createHumanReviewRequest as createHumanReviewRequestRecord } from "../../domain/review/humanReview.ts";
@@ -19,7 +20,7 @@ import { PiRunnerActionContext, PiRunnerActionLayer } from "./runnerActionInputs
 import { respondToHumanReview, cancelIssues, deleteIssuesProposal, updateIssueStatuses, safeReadRunnerSettings, restartSystemProposal, runnerSettingsUpdateProposal } from "./runnerIssueMutations.ts";
 import { actionContextForProposal, enqueueIssueAndNotify, createCompletionWatch, safeListCompletionWatches, cancelCompletionWatch, manualContextIntake } from "./runnerCompletionActions.ts";
 import { requestIssueAcceptanceAction, safeIssueExecutionStatus, safeIssueStatusSummary, safeListIssues, safeListSessions, safeProjectStatus, safeReadIssue, safeReadSessionSummary } from "./runnerIssueQueries.ts";
-import { issueCreateProposal, issueCreateBatchProposal, sessionSteerProposal, safeSkillIntentAudit, safeListSkills, safeReadSkill, safeRecommendSkills } from "./runnerProposalActions.ts";
+import { issueCreateProposal, issueCreateBatchProposal, safeSkillIntentAudit, safeListSkills, safeReadSkill, safeRecommendSkills } from "./runnerProposalActions.ts";
 import { issueProjectID, cleanObjectPayload, mustGetIssue, readSessionSummary } from "./runnerActionValues.ts";
 
 export function createPiRunnerActions(
@@ -60,7 +61,7 @@ export function createPiRunnerActions(
     },
     createIssueStateRepairProposal: (input) => createIssueStateRepairProposal(db, context, input),
     diagnoseIssueState: (input) => safeIssueStateDiagnosis(db, context, input),
-    createSessionSteerProposal: (input) => createPendingPiAction(db, context, sessionSteerProposal(db, input)),
+    createSessionSteerProposal: (input) => createSessionSteer(db, context, input),
     auditSkillIntents: (input) => safeSkillIntentAudit(db, context, input),
     enqueueIssueProposal: (input) => {
       const issue = mustGetIssue(db, input.issue_id);

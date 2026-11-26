@@ -8,13 +8,16 @@ import { ACTION_TOOL_TYPES, MULTI_ACTION_TOOLS } from "./actionToolTypes.ts";
 
 export function runtimeToolAuthorization(context: PiActionContext, extraTypes: ReadonlyMap<string, readonly string[]> = new Map()) {
   const policy = context.authorization;
-  const filter = !isRunnerChatSource(context.source) && (policy?.mode === "delegated" || policy?.mode === "autonomous");
+  // 用户对话的目标授权在调用时按点名的 Issue/会话动态补上，这里只剔除白名单之外、调用必被拒的工具。
+  const chat = isRunnerChatSource(context.source) && policy !== undefined;
+  const filter = chat || policy?.mode === "delegated" || policy?.mode === "autonomous";
   const allowed = (actionType: string) => {
     const risk = classifyPiActionRisk(actionType);
     const envelope = { action_type: actionType, payload: {}, source: context.source || "pi_runtime",
       risk_level: risk.riskLevel, requires_confirmation: risk.requiresConfirmation };
     // Use the very same allowlist and trusted-read exception as the execution gate.
     if (forbiddenByPolicy(envelope, policy!) || !allowedActionType(envelope, policy!, risk.gate)) return false;
+    if (chat) return true;
     if (actionList(policy!.allowed_actions ?? policy!.allowedActions).length > 0 || !policy!.authorizedActions?.length) return true;
     if (trustedReadOnlyAction(envelope, risk.gate) && policy!.enforceAuthorizedReadScope !== true) return true;
     if (policy!.askOnMissingAuthorization === true || policy!.ask_on_missing_authorization === true) return true;
