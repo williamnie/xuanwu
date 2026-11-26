@@ -65,7 +65,8 @@ export async function runIssueWithProvider(
       selection_reason: resolvedInput.selectionReason
     });
   }
-  const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
+  const attempt = activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0);
+  const eventSink = providerEventSink(resolvedInput, activeRunID, attempt);
   let result: ProviderRunResult;
   try {
     const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
@@ -84,7 +85,7 @@ export async function runIssueWithProvider(
       resetDebugIssueLogMode(resolvedInput, eventSink.mode, providerID);
     }
   }
-  persistRuntimeResult(resolvedInput, providerID, result, activeRunID);
+  persistRuntimeResult(resolvedInput, providerID, result, activeRunID, attempt);
   resolvedInput.onRunComplete?.({
     provider: providerID,
     issueId: input.issueId,
@@ -126,7 +127,8 @@ export async function recoverIssueWithProvider(
       selection_reason: resolvedInput.selectionReason
     });
   }
-  const eventSink = providerEventSink(resolvedInput, activeRunID, activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0));
+  const attempt = activeAttemptSequence(resolvedInput, activeRunID, activeRun?.attempt ?? 0);
+  const eventSink = providerEventSink(resolvedInput, activeRunID, attempt);
   let result: ProviderRunResult;
   try {
     const prompt = appendRunPromptMarker(resolvedInput.database ? appendRunMemoryPrompt(
@@ -148,7 +150,7 @@ export async function recoverIssueWithProvider(
       resetDebugIssueLogMode(resolvedInput, eventSink.mode, providerID);
     }
   }
-  persistRuntimeResult(resolvedInput, providerID, result, activeRunID);
+  persistRuntimeResult(resolvedInput, providerID, result, activeRunID, attempt);
   return result;
 }
 

@@ -61,7 +61,8 @@ export function processRuntimeEvent(
   input: RunnerIssueExecutionInput,
   event: ProviderEvent,
   activeRunID: string,
-  persistSession: boolean
+  persistSession: boolean,
+  activeAttempt: number
 ): void {
   if (!input.database) return;
   syncProviderApprovalRequest(input, event, activeRunID);
@@ -70,7 +71,7 @@ export function processRuntimeEvent(
       db: input.database, input, provider: event.session.provider, session: event.session,
       status: eventSessionStatus(event),
       metadata: runtimeMetadata(input, { source: "provider_event" }),
-      issueRunId: activeRunID
+      issueRunId: activeRunID, attempt: activeAttempt
     });
   }
   signalProviderTerminalEvent({

@@ -1,4 +1,7 @@
-import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
+import { getRun } from "../../db/repositories/runs.ts";
+import type { RunID } from "../../domain/run/contracts.ts";
+import { continueInterruptedSession } from "./runApi.resumeRun.ts";
+import { getAgentSession, upsertAgentSession } from "../../db/repositories/agentSessions.ts";
 import { lastSessionProject } from "../../db/repositories/preferences.ts";
 import { interruptSession } from "../../runner/interrupt.ts";
 import { isExecutorProviderId, type ExecutorProviderId, type SessionMessageInput } from "../../providers/types.ts";
@@ -45,11 +48,21 @@ export async function sessionMessage(context: SessionApiContext, rawSessionID: s
   const provider = capableProvider(context, ref.provider, "resume_session", "sendSessionMessage", ref.key);
   const input = withSessionPolicy(provider, sessionMessageInput(context, ref, body), "local-user");
   input.prompt = await withRemoteReferencePrompt(input.cwd ?? "", input.prompt ?? "", body.references);
-  const result = await provider.sendSessionMessage!(input);
+  // 会话页继续已中断的 Codex 任务时，由原 Run 接管新回合和完成事件。
+  const linked = provider.id === "codex" && input.mode !== "steer"
+    ? context.database.sqlite.query<{ run_id: RunID }, [string, string]>(`
+      select r.run_id from issue_runs r join issues i on i.id=r.issue_id
+      where r.provider=? and r.provider_session_id=? and r.ended_at='' and i.status='in_progress'
+      limit 2
+    `).all(provider.id, ref.sessionId)
+    : [];
+  if (linked.length > 1) throw new Error("多个运行中的任务关联了这个会话，无法确定要继续哪一个");
+  const run = linked[0] && getRun(context.database, linked[0].run_id);
+  const result = run ? await continueInterruptedSession(context, run, provider, input) : await provider.sendSessionMessage!(input);
   assertProviderResult(provider.id, result.provider);
-  const status = completedOperationStatus(provider.id, input.prompt, result.turn_id);
-  persistSessionTurn(context, provider.id, input, result.provider_session_id, result.turn_id, status);
-  return { thread_id: result.provider_session_id, turn_id: result.turn_id, provider: provider.id, status, isRunning: status === "running" };
+  const status = (run && getAgentSession(context.database, ref.key)?.status) || completedOperationStatus(provider.id, input.prompt, result.turn_id);
+  if (!run) persistSessionTurn(context, provider.id, input, result.provider_session_id, result.turn_id, status);
+  return { thread_id: result.provider_session_id, turn_id: result.turn_id, provider: provider.id, status, isRunning: ["running", "active", "busy", "inprogress"].includes(status.toLowerCase()) };
 }
 
 export function persistSessionTurn(

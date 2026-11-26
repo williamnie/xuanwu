@@ -47,7 +47,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
 
   async run(input: ProviderRunInput): Promise<ProviderRunResult> {
     const lease = this.acquire(`project:${input.projectId}:issue:${input.issueId}:run`);
-    let stopForwarding = () => {};
+    let forwarding: ReturnType<CodexExecutorProvider["forwardRunEvents"]>;
     try {
       const initialized = await this.adapter.initialize();
       const thread = await this.adapter.startThread({
@@ -70,7 +70,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
         await this.nameThread(thread.provider_session_id, input.issueId);
         thread.name = `Issue #${input.issueId}`;
       }
-      stopForwarding = this.forwardRunEvents(input, thread, () => lease.release());
+      forwarding = this.forwardRunEvents(input, thread, () => lease.release());
       const turn = await this.adapter.startTurn(thread.provider_session_id, codexUserInputs(input), {
         model: input.model,
         reasoningEffort: input.reasoningEffort,
@@ -79,11 +79,12 @@ export class CodexExecutorProvider implements ExecutorProvider {
         sandbox: nativePolicyString(input, "sandbox", input.sandbox)
       });
       lease.bind(turn.provider_session_id, turn.turn_id);
+      forwarding?.bind(turn.turn_id);
       input.onEvent?.(turnStartedEvent(turn, input, initialized));
       if (!hasName) this.threadNaming.schedule({ ...input, thread });
       return { runId: runID(turn), session: sessionRef(turn) };
     } catch (error) {
-      stopForwarding();
+      forwarding?.stop();
       lease.release();
       throw error;
     }
@@ -136,7 +137,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
     const threadID = input.sessionId.trim();
     const lease = this.acquire(`session:${threadID}:message`);
     lease.bind(threadID, input.turnId);
-    let stopForwarding = () => {};
+    let forwarding: ReturnType<CodexExecutorProvider["forwardRunEvents"]>;
     try {
       await this.adapter.initialize();
       if (input.mode?.trim() === "steer") {
@@ -149,13 +150,14 @@ export class CodexExecutorProvider implements ExecutorProvider {
       const session = await this.adapter.resumeThread(threadID);
       const resumedThreadID = session.provider_session_id || threadID;
       lease.bind(resumedThreadID);
-      if (input.onEvent) stopForwarding = this.forwardRunEvents(input, session, () => lease.release());
+      if (input.onEvent) forwarding = this.forwardRunEvents(input, session, () => lease.release());
       const turn = await this.adapter.startTurn(resumedThreadID, codexUserInputs(input), turnOptions(input));
       lease.bind(turn.provider_session_id, turn.turn_id);
+      forwarding?.bind(turn.turn_id);
       if (!session.name) this.threadNaming.schedule({ ...input, prompt: input.prompt ?? "", thread: session });
       return turn;
     } catch (error) {
-      stopForwarding();
+      forwarding?.stop();
       lease.release();
       throw error;
     }
@@ -163,7 +165,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
 
   async recover(input: ProviderRecoveryInput): Promise<ProviderRunResult> {
     const lease = this.acquire(`project:${input.projectId}:issue:${input.issueId}:recovery`);
-    let stopForwarding = () => {};
+    let forwarding: ReturnType<CodexExecutorProvider["forwardRunEvents"]>;
     try {
       const initialized = await this.adapter.initialize();
       const session = await this.adapter.resumeThread(input.session.sessionId);
@@ -173,7 +175,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
         method: "thread/resumed",
         metadata: { protocol_version: initialized.protocolVersion }
       }));
-      stopForwarding = this.forwardRunEvents(input, session, () => lease.release());
+      forwarding = this.forwardRunEvents(input, session, () => lease.release());
       const turn = await this.adapter.startTurn(threadID, codexUserInputs(input), {
         model: input.model,
         reasoningEffort: input.reasoningEffort,
@@ -182,10 +184,11 @@ export class CodexExecutorProvider implements ExecutorProvider {
         sandbox: nativePolicyString(input, "sandbox", input.sandbox)
       });
       lease.bind(turn.provider_session_id, turn.turn_id);
+      forwarding?.bind(turn.turn_id);
       input.onEvent?.(turnStartedEvent(turn, input, initialized));
       return { runId: runID(turn), session: sessionRef(turn) };
     } catch (error) {
-      stopForwarding();
+      forwarding?.stop();
       lease.release();
       throw error;
     }
@@ -228,18 +231,20 @@ export class CodexExecutorProvider implements ExecutorProvider {
     await this.adapter.setThreadName(threadID, `Issue #${issueID}`);
   }
 
-  private forwardRunEvents(input: Pick<ProviderRunInput, "onEvent">, thread: ThreadSummary, release: () => void): () => void {
-    if (!this.eventSource) return () => {};
+  private forwardRunEvents(input: Pick<ProviderRunInput, "onEvent">, thread: ThreadSummary, release: () => void) {
+    if (!this.eventSource) return;
     const threadID = thread.provider_session_id;
     let stop = () => {};
     let terminalPending = false;
     const observedItemIDs = new Set<string>();
-    stop = this.eventSource.subscribe((event) => {
-      if (!sameThreadEvent(event, threadID)) return;
+    let turnID = "";
+    // turn/start 响应前也可能收到通知；按返回的 turn ID 过滤后再转发。
+    const pending: ProviderEvent[] = [];
+    const forward = (event: ProviderEvent) => {
+      if (terminalPending || (event.session?.turnId && event.session.turnId !== turnID)) return;
       const itemID = providerEventItemID(event);
       if (itemID !== "") observedItemIDs.add(itemID);
       if (terminalCodexEvent(event)) {
-        if (terminalPending) return;
         terminalPending = true;
         stop();
         void this.recoverTerminalExecEvents(thread, event, observedItemIDs)
@@ -253,8 +258,20 @@ export class CodexExecutorProvider implements ExecutorProvider {
         return;
       }
       input.onEvent?.(event);
+    };
+    stop = this.eventSource.subscribe(event => {
+      if (!sameThreadEvent(event, threadID)) return;
+      if (turnID) forward(event);
+      else pending.push(event);
     });
-    return stop;
+    return {
+      stop,
+      bind(id: string) {
+        turnID = id;
+        for (const event of pending) forward(event);
+        pending.length = 0;
+      }
+    };
   }
 
   private async recoverTerminalExecEvents(

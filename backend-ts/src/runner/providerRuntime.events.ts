@@ -154,7 +154,7 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       publishLiveProviderEvent(input, event);
       const persistSession = Boolean(event.session) &&
         (!sessionObserved || eventSessionStatus(event) !== "");
-      processRuntimeEvent(input, event, activeRunID, persistSession);
+      processRuntimeEvent(input, event, activeRunID, persistSession, activeAttempt);
       if (event.session) sessionObserved = true;
       if (parseProviderOutcomeMarker(event.text)) enqueue("marker", event);
       progress.fact(event);

@@ -14,14 +14,15 @@ export function persistRuntimeResult(
   input: RunnerIssueExecutionInput,
   provider: string,
   result: ProviderRunResult,
-  activeRunID: string
+  activeRunID: string,
+  attempt: number
 ): void {
   if (!input.database || !result.session) return;
   persistRuntime({
     db: input.database, input, provider, session: result.session,
     status: resultSessionStatus(input.database, provider, result.session),
     metadata: runtimeMetadata(input, { run_id: result.runId }),
-    issueRunId: activeRunID || openIssueRunID(input.database, input.issueId)
+    attempt, issueRunId: activeRunID || openIssueRunID(input.database, input.issueId)
   });
 }
 
@@ -114,29 +115,38 @@ export type PersistRuntimeInput = {
   session: SessionRef;
   status: string;
   issueRunId: string;
+  attempt: number;
 };
 
 export function persistRuntime(args: PersistRuntimeInput): void {
-  updateIssueRuntime(args.db, args.input.issueId, {
-    agent_profile_id: args.input.agentProfileId,
-    capability_summary: args.input.capabilitySummary,
-    issue_run_id: args.issueRunId,
-    metadata: args.metadata,
-    provider: args.provider,
-    provider_session_id: args.session.sessionId,
-    provider_turn_id: args.session.turnId,
-    selection_reason: args.input.selectionReason
-  });
-  if (args.session.sessionId === "") return;
-  upsertAgentSession(args.db, {
-    agent_role: args.input.agentRole,
-    provider: args.provider,
-    provider_session_id: args.session.sessionId,
-    project_id: args.input.projectId,
-    issue_id: args.input.issueId,
-    status: args.status,
-    raw_ref: { provider_turn_id: args.session.turnId ?? "", ...args.metadata }
-  });
+  args.db.transaction(() => {
+    const latest = args.db.sqlite.query<{ sequence: number; status: string }, [string]>(
+      "select sequence, status from run_attempts where issue_run_id=? order by sequence desc limit 1"
+    ).get(args.issueRunId);
+    if (latest && latest.sequence !== args.attempt) return;
+    // 中断后写 issue_runs 的 provider 字段会触发旧投影，把首个 Attempt 改回 running。
+    if (latest?.status === "interrupted" && args.status !== "interrupted") return;
+    if (latest?.status !== "interrupted") updateIssueRuntime(args.db, args.input.issueId, {
+      agent_profile_id: args.input.agentProfileId,
+      capability_summary: args.input.capabilitySummary,
+      issue_run_id: args.issueRunId,
+      metadata: args.metadata,
+      provider: args.provider,
+      provider_session_id: args.session.sessionId,
+      provider_turn_id: args.session.turnId,
+      selection_reason: args.input.selectionReason
+    });
+    if (args.session.sessionId === "") return;
+    upsertAgentSession(args.db, {
+      agent_role: args.input.agentRole,
+      provider: args.provider,
+      provider_session_id: args.session.sessionId,
+      project_id: args.input.projectId,
+      issue_id: args.input.issueId,
+      status: args.status,
+      raw_ref: { provider_turn_id: args.session.turnId ?? "", ...args.metadata }
+    });
+  }).immediate();
 }
 
 export function openIssueRunID(db: RunnerDatabase | undefined, issueID: number): string {
