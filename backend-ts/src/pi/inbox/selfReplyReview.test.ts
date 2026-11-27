@@ -91,4 +91,66 @@ describe("你回过之后关掉已经办完的事", () => {
     undoTell(f.db, result.undo_id, "owner");
     expect(getIssue(f.db, issue.id)?.status).toBe("triage");
   });
+
+  test("clock skew: plugin occurred_at ahead of local clock still finds self reply and closes issue", async () => {
+    const f = await setup();
+    const { chatId } = await withItems(f);
+    const issue = openChatItems(f.db, chatId).find((item) => item.kind === "issue")!;
+    // 模拟钉钉时钟比本机快 54 秒：occurred_at=09:30:54Z，本机入库 now=09:30:00Z → last_self_at 被 clamp 成 09:30:00Z
+    ingestInboxEvent(f.db, {
+      type: "event", id: "skew-other", occurred_at: "2026-10-31T09:30:30.000Z", chat: { key: "chat-a", type: "direct", label: "chat-a-label" },
+      thread_key: "", sender: { key: "peer-1", name: "琳" }, is_self: false, text: "左滑那个要改吗", truncated: false,
+      reply_target: { chat: "chat-a" }, hints: {}, url: ""
+    }, { source: SOURCE, selfIds: [SELF], now: new Date("2026-10-31T09:29:36.000Z") });
+    ingestInboxEvent(f.db, {
+      type: "event", id: "skew-self", occurred_at: "2026-10-31T09:30:54.000Z", chat: { key: "chat-a", type: "direct", label: "chat-a-label" },
+      thread_key: "", sender: { key: SELF, name: "me" }, is_self: true, text: "这不是 bug，不用改了", truncated: false,
+      reply_target: { chat: "chat-a" }, hints: {}, url: ""
+    }, { source: SOURCE, selfIds: [SELF], now: new Date("2026-10-31T09:30:00.000Z") });
+    const prompts: string[] = [];
+    const model: TriageModel = async (request) => {
+      prompts.push(request.userPrompt);
+      return { output: JSON.stringify({ done: [issue.ref], why: "你说不是 bug 不用改了" }), model: "fake" };
+    };
+    expect(await reviewSelfReplies(f.db, model, new Date("2026-10-31T09:31:30.000Z"))).toBe(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("[琳] 左滑那个要改吗");
+    expect(prompts[0]).toContain("[本人] 这不是 bug，不用改了");
+    expect(getIssue(f.db, issue.id)?.status).toBe("cancelled");
+  });
+
+  test("inflight triage window: self reply sent while triage run is executing still reviews newly created issue after triage finishes", async () => {
+    const f = await setup();
+    const { chatId } = await withItems(f);
+    const issue = openChatItems(f.db, chatId).find((item) => item.kind === "issue")!;
+    // 把 issue 关联到一次截断到 f.ids.a2 的 triage run，并把 issue.created_at 设为分拣完成时间（晚于下方本人回复）
+    f.db.sqlite.run("update issues set description=?, created_at=? where id=?", [
+      `核查行为\n\n## 来源\n- external_event:${f.ids.a2}`, "2026-10-31T09:31:00.000Z", issue.id
+    ]);
+    f.db.sqlite.run(
+      "insert into inbox_triage_runs (inbox_chat_id, first_event_id, last_event_id, trigger, prompt_version, status) values (?, ?, ?, 'max_wait', 'v1', 'applied')",
+      [chatId, f.ids.a1!, f.ids.a2!]
+    );
+    // 分拣进行中（state=triaging）用户发了后续回复，时间早于 issue.created_at（09:31:00Z）
+    ingestInboxEvent(f.db, {
+      type: "event", id: "inflight-self", occurred_at: "2026-10-31T09:30:20.000Z", chat: { key: "chat-a", type: "direct", label: "chat-a-label" },
+      thread_key: "", sender: { key: SELF, name: "me" }, is_self: true, text: "看错了，这个不是 bug 不用做了", truncated: false,
+      reply_target: { chat: "chat-a" }, hints: {}, url: ""
+    }, { source: SOURCE, selfIds: [SELF], now: new Date("2026-10-31T09:30:20.000Z") });
+    f.db.sqlite.run("update inbox_chats set state='triaging' where id=?", [chatId]);
+    const prompts: string[] = [];
+    const model: TriageModel = async (request) => {
+      prompts.push(request.userPrompt);
+      return { output: JSON.stringify({ done: [issue.ref], why: "你说不是 bug 不用做了" }), model: "fake" };
+    };
+    // 分拣中不提前推进游标
+    expect(await reviewSelfReplies(f.db, model, new Date("2026-10-31T09:31:30.000Z"))).toBe(0);
+    expect(prompts).toHaveLength(0);
+    // 分拣落库回到 idle 后，仍能复核分拣期间发出的本人回复并取消该 issue
+    f.db.sqlite.run("update inbox_chats set state='idle' where id=?", [chatId]);
+    expect(await reviewSelfReplies(f.db, model, new Date("2026-10-31T09:31:30.000Z"))).toBe(1);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("看错了，这个不是 bug 不用做了");
+    expect(getIssue(f.db, issue.id)?.status).toBe("cancelled");
+  });
 });
