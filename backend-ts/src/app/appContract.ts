@@ -131,6 +131,8 @@ export const AppFeedItemSchema = Type.Union([
     text: text,
     /** 消息里可点的链接，如「看看忽略了哪些」「撤销」。 */
     links: Type.Optional(Type.Array(Type.Object({ label: text, href: text }, { additionalProperties: false }))),
+    /** 用户发言引用的卡片（`POST /api/app/messages` 的 card_ref），对话记录里据此标出说的是哪件事。 */
+    about: Type.Optional(Type.Object({ card_id: text, title: text }, { additionalProperties: false })),
     at: isoTime
   }, { additionalProperties: false }),
   Type.Object({

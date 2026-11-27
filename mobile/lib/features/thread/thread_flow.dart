@@ -233,7 +233,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       ),
       MessageItem() =>
         item.speaker == Speaker.user
-            ? _Bubble(text: item.text)
+            ? _Bubble(text: item.text, status: item.about == null ? null : '↳ 说的是：${item.about!.title}')
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -592,22 +592,6 @@ class _ReceiptRow extends StatelessWidget {
                     style: xwText(XwText.sub, color: p.tx3),
                   ),
                 ),
-              if (receipt.answers.isNotEmpty)
-                Semantics(
-                  expanded: expanded,
-                  child: ThreadAction('当时的 ${receipt.answers.length} 轮问答 ${expanded ? '⌃' : '›'}', toggle),
-                ),
-              if (expanded)
-                for (final answer in receipt.answers) ...[
-                  Text(
-                    '你：${answer.question}',
-                    style: xwText(XwText.sub, color: p.tx2),
-                  ),
-                  Text(
-                    '玄武：${answer.answer}',
-                    style: xwText(XwText.sub, color: p.tx2),
-                  ),
-                ],
             ],
           ),
         ),

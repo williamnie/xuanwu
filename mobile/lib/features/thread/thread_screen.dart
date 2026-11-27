@@ -154,7 +154,6 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       ThreadDemoFault.sendFailed: '发送失败',
       ThreadDemoFault.deliveryUnknown: '送达待确认',
       ThreadDemoFault.reviseFailed: '改稿失败',
-      ThreadDemoFault.questionFailed: '提问失败',
       ThreadDemoFault.unauthorized: '配对失效',
     };
     final result = await threadSheet<String>(

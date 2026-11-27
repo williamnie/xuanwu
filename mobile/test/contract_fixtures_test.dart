@@ -60,6 +60,13 @@ void main() {
     expect(page.toJson(), equals(json));
   });
 
+  test('message citing a card round-trips with its reference', () {
+    final json = fixture('message_about_card.json')! as Json;
+    final item = FeedItem.fromJson(json) as MessageItem;
+    expect(item.about?.cardId, 'rule:1');
+    expect(item.toJson(), equals(json));
+  });
+
   test('stream event fixtures round-trip through Dart models', () {
     final events = (fixture('stream_events.json')! as List<Object?>).cast<Map<String, Object?>>();
     for (final json in events) {

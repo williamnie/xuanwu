@@ -43,7 +43,7 @@ class _ThreadDockState extends State<ThreadDock> {
     final time = card.updatedAtTime.toLocal();
     final clock = "${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}";
     final n = model.notes(card.id);
-    final content = (n.answers.length, n.later, n.ambiguous, n.revisionError);
+    final content = (n.why, n.later, n.revisionError);
     if (_lastContent != null && content != _lastContent) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -358,37 +358,9 @@ class _ThreadDockState extends State<ThreadDock> {
                               color: p.tx2,
                             ),
                           ),
-                      for (final qa in n.answers)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('你：${qa.question}', style: xwText(XwText.sub, color: p.tx2)),
-                              Text(
-                                '玄武：${qa.answer}',
-                                style: xwText(XwText.body, color: qa.failed ? p.bad : p.tx),
-                              ),
-                              if (qa.failed) link('重试', () => model.ask(card, qa.question, retry: qa)),
-                            ],
-                          ),
-                        ),
                       if (n.why)
                         for (final e in card.evidence ?? const <Evidence>[])
-                          if (e.label != '我的理由')
-                            Text('${e.label}  ${e.text}', style: xwText(XwText.cap, color: p.tx2)),
-                      if (n.ambiguous case final q?) ...[
-                        Text('「$q」是要改草稿，还是在问我？'),
-                        Wrap(
-                          children: [
-                            link('改草稿', frozen ? null : () => model.revise(card, q)),
-                            link('是在问你', () {
-                              model.setEditing(false);
-                              model.ask(card, q);
-                            }),
-                          ],
-                        ),
-                      ],
+                          Text('${e.label}  ${e.text}', style: xwText(XwText.cap, color: p.tx2)),
                       if (n.revisionError case final message?)
                         Text(message, style: xwText(XwText.sub, color: p.bad)),
                       if (stagedChange && (model.editing || n.pendingInstruction != null)) ...[
@@ -427,7 +399,7 @@ class _ThreadDockState extends State<ThreadDock> {
                         children: [
                           link('问玄武', frozen || !model.online ? null : widget.onAsk),
                           if (!n.why)
-                            link('为什么现在叫你', frozen || !model.online ? null : () => model.ask(card, '为什么现在？')),
+                            link('为什么现在叫你', frozen ? null : () => model.showWhy(card)),
                           if (card.runRef case final run?)
                             link(
                               '看运行详情',

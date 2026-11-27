@@ -93,20 +93,11 @@ void main() {
     expect(find.text(run.card.headline), findsNothing);
   });
 
-  testWidgets('回执在动态里保留原文和可展开的问答', (tester) async {
-    final model = _model([])
-      ..receipts.add(
-        ThreadReceipt('已回复小周', '请贴订单号', [
-          const ThreadAnswer('为什么现在？', '值班群还在等你。'),
-        ]),
-      );
+  testWidgets('回执在动态里保留原文', (tester) async {
+    final model = _model([])..receipts.add(ThreadReceipt('已回复小周', '请贴订单号'));
     await _show(tester, model, ThreadPane.feed);
     expect(find.text('“请贴订单号”'), findsOneWidget);
-    expect(find.textContaining('值班群还在等你'), findsNothing);
-    await tester.tap(find.textContaining('当时的 1 轮问答'));
-    await tester.pumpAndSettle();
-    expect(find.text('你：为什么现在？'), findsOneWidget);
-    expect(find.text('玄武：值班群还在等你。'), findsOneWidget);
+    expect(find.textContaining('轮问答'), findsNothing);
   });
 
   testWidgets('未发送的原话在对话里有排队标注', (tester) async {

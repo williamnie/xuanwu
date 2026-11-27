@@ -55,6 +55,11 @@ void main() {
     expect(repo.calls, isEmpty);
     expect(find.text('记下了。').hitTestable(), findsOneWidget);
     expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    // 对话记录里这句发言标着说的是哪件事，去掉输入框的引用后仍在。
+    expect(find.textContaining('↳ 说的是'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('去掉引用'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('↳ 说的是'), findsOneWidget);
   });
   for (final entry in const {'我已处理': 'handled', '不用回 · 闲聊或分错了': 'ignore', '记成待办': 'todo'}.entries) {
     testWidgets('无需菜单即可用 ${entry.value} 处理回复', (tester) async {
@@ -236,25 +241,20 @@ void main() {
     expect(find.text(_shortened).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('改稿出错保留原文，提问出错只重试回答', (tester) async {
+  testWidgets('改稿出错保留原文；为什么现在叫你原地列出依据、不代玄武作答', (tester) async {
     final repo = _RecordingRepo()..inject(ThreadDemoFault.reviseFailed);
     await pumpThread(tester, repo);
     await shortenDraft(tester);
     expect(find.textContaining('可以直接点原文编辑'), findsOneWidget);
     expect(find.text(_original), findsOneWidget);
     expect(find.text(_shortened), findsNothing);
-    repo.inject(ThreadDemoFault.questionFailed);
     await tester.ensureVisible(find.text('为什么现在叫你'));
     await tester.tap(find.text('为什么现在叫你'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('为什么现在？'), findsWidgets);
-    expect(find.textContaining('没答上'), findsOneWidget);
-    final retry = find.text('重试');
-    await tester.ensureVisible(retry);
-    await tester.tap(retry);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('没答上'), findsNothing);
+    expect(find.text('为什么现在叫你'), findsNothing);
     expect(find.textContaining('不替你下结论'), findsWidgets);
+    expect(find.textContaining('玄武：'), findsNothing);
+    expect(repo.messages, isEmpty);
     expect(repo.calls, [('zhou', Decision.requestChanges)]);
   });
 

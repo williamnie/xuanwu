@@ -10,8 +10,8 @@ import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
-import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppSayRequest, type AppStreamEvent } from "../../app/appContract.ts";
-import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
+import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppSayRequest, type AppStreamEvent, type AppCard } from "../../app/appContract.ts";
+import { appCardContext, recentAppCardRefsContext, saveAppMessageCardRef } from "../../app/appMessageCardRefs.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { createAppFeedUpdates, type AppFeedUpdates, type FeedNotice } from "../../app/appFeedUpdates.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -103,19 +103,25 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const { text: rawText, card_ref: ref } = body as AppSayRequest;
     const text = rawText.trim();
     if (!text) throw new HttpError(400, "empty message");
-    let channelContext: string | undefined;
+    let referenced: { card: AppCard; context: string } | undefined;
     if (ref) {
       const item = updates.readFreshPage().items.find(row => row.type === "card" && row.card.id === ref.id);
       if (item?.type !== "card" || item.card.updated_at !== ref.updated_at) throw new HttpError(409, "引用的卡片已变化，请查看最新卡片");
-      const { id, label, headline, body, facts, evidence, source } = item.card;
-      channelContext = "用户正在询问下面引用的手机卡片。用日常语言结合已有依据回答，区分记录中的事实和玄武的推断。\n" +
-        formatModelVisibleToolOutput({ id, label, headline, body, source, evidence, facts });
+      referenced = { card: item.card, context: appCardContext(item.card) };
     }
+    const channelContext = [
+      referenced && "用户正在询问下面引用的手机卡片。用日常语言结合已有依据回答，区分记录中的事实和玄武的推断。\n" + referenced.context,
+      recentAppCardRefsContext(active.database, referenced?.card.id)
+    ].filter(Boolean).join("\n") || undefined;
     // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_start 直接建任务开工。
     const turn = crypto.randomUUID();
     const db = active.database.sqlite;
     const changed = () => bus.publish({ type: "app.feed_changed" });
-    db.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, new Date().toISOString()]);
+    const sentAt = new Date().toISOString();
+    db.transaction(() => {
+      db.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, sentAt]);
+      if (referenced) saveAppMessageCardRef(active.database, `${turn}:0`, referenced.card, referenced.context, sentAt);
+    })();
     changed();
     const replyId = `${turn}:1`;
     const at = new Date().toISOString();

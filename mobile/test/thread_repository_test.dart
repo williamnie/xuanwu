@@ -74,14 +74,11 @@ void main() {
       expect((await repo.load()).items.whereType<CardItem>().any((i) => i.card.id == delivery.id), isFalse);
     });
 
-    test('断线、提问失败和配对失效可独立演示', () async {
+    test('断线和配对失效可独立演示', () async {
       repo.setOnline(false);
       expect(repo.online.value, isFalse);
       await expectLater(repo.say('你好'), throwsA(isA<TimeoutException>()));
       repo.setOnline(true);
-      repo.inject(ThreadDemoFault.questionFailed);
-      expect(repo.checkQuestion, throwsA(isA<HubRequestFailed>()));
-      expect(repo.checkQuestion, returnsNormally);
       repo.inject(ThreadDemoFault.unauthorized);
       await expectLater(repo.load(), throwsA(isA<HubUnauthorized>()));
       expect((await repo.load()).status.waiting, 3);

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
 import { createRouter } from "../router.ts";
 import { registerAppRoutes } from "./appApi.ts";
+import { projectAppFeed } from "../../app/feedProjection.ts";
 import { createRuleSuggestion, normalizeRuleText } from "../../pi/memory/ruleSuggestions.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 
@@ -36,6 +37,18 @@ test("引用规矩的问题交给手机主对话，依据只进入上下文，�
   expect(f.db.sqlite.query("select role,text from app_messages order by id").all())
     .toEqual([{ role: "user", text: question }, { role: "xuanwu", text: "这条建议来自两次纠正。" }]);
   expect(f.db.sqlite.query("select status from attention_inbox_items where id=?").get(id)).toEqual({ status: "new" });
+  // 对话记录标出这句问的是哪张卡；去掉引用后的追问仍带上当时那张卡。
+  const asked = projectAppFeed(f.db).page.items.find(item => item.type === "message" && item.role === "user");
+  expect(asked).toMatchObject({ text: question, about: { card_id: `rule:${id}` } });
+  expect((await router.handle(new Request("http://localhost/api/app/messages", {
+    method: "POST", body: JSON.stringify({ text: "那刚才那条要不要接受？" })
+  }))).status).toBe(200);
+  expect(turns).toHaveLength(2);
+  expect(turns[1]!.channelContext).toContain(`用户问「${question}」时引用的卡片`);
+  expect(turns[1]!.channelContext).toContain(rule);
+  expect(turns[1]!.channelContext).not.toContain("用户正在询问下面引用的手机卡片");
+  const plain = projectAppFeed(f.db).page.items.filter(item => item.type === "message" && item.role === "user");
+  expect(plain.map(item => "about" in item)).toEqual([true, false]);
 });
 
 test("含 codex 和动词的派活消息也先到玄武，不直接出计划", async () => {

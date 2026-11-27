@@ -7,7 +7,7 @@ import 'feed_repository.dart';
 import 'hub_client.dart';
 import 'thread_demo_items.dart';
 
-enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, questionFailed, unauthorized }
+enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, unauthorized }
 
 /// 设计稿 25 的隔离演示。快照和增量事件取自同一份内存数据。
 class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository {
@@ -40,14 +40,6 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
   void _requireConnection() {
     if (!online.value) throw TimeoutException('电脑离线');
     if (_consume(ThreadDemoFault.unauthorized)) throw const HubUnauthorized();
-  }
-
-  /// 演示「为什么现在叫你」读取当前卡片依据时出错。
-  void checkQuestion() {
-    _requireConnection();
-    if (_consume(ThreadDemoFault.questionFailed)) {
-      throw const HubRequestFailed(503, '暂时读不到这件事的依据');
-    }
   }
 
   AppStatus get _status {
@@ -151,8 +143,20 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
   Future<void> say(String text, {AppCard? card}) async {
     _requireConnection();
     final at = now().toIso8601String();
+    final about = card == null
+        ? null
+        : MessageAbout(
+            cardId: card.id,
+            title: card.facts?.where((f) => f.label == '短标题').firstOrNull?.value ?? card.headline,
+          );
     for (final (speaker, message) in [(Speaker.user, text), (Speaker.xuanwu, '记下了。')]) {
-      final item = MessageItem(id: 'thread-message-${_items.length}-$at', at: at, speaker: speaker, text: message);
+      final item = MessageItem(
+        id: 'thread-message-${_items.length}-$at',
+        at: at,
+        speaker: speaker,
+        text: message,
+        about: speaker == Speaker.user ? about : null,
+      );
       _items.add(item);
       _events.add(FeedUpsert(item));
     }

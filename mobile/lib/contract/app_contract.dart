@@ -387,6 +387,7 @@ sealed class FeedItem {
             speaker: _enum(Speaker.values, json['role']),
             text: _str(json, 'text'),
             links: _optList(json['links'], FeedLink.fromJson),
+            about: json['about'] == null ? null : MessageAbout.fromJson(_map(json['about'])),
           ),
         'card' => CardItem(id: _str(json, 'id'), at: _str(json, 'at'), card: AppCard.fromJson(_map(json['card']))),
         'brief' => BriefItem.fromJson(json),
@@ -402,11 +403,14 @@ sealed class FeedItem {
 }
 
 final class MessageItem extends FeedItem {
-  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links});
+  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links, this.about});
 
   final Speaker speaker;
   final String text;
   final List<FeedLink>? links;
+
+  /// 用户发言引用的卡片。
+  final MessageAbout? about;
 
   @override
   Json toJson() => _compact({
@@ -415,8 +419,19 @@ final class MessageItem extends FeedItem {
         'role': wireName(speaker),
         'text': text,
         'links': links?.map((l) => l.toJson()).toList(),
+        'about': about?.toJson(),
         'at': at,
       });
+}
+
+class MessageAbout {
+  const MessageAbout({required this.cardId, required this.title});
+  factory MessageAbout.fromJson(Json json) => MessageAbout(cardId: _str(json, 'card_id'), title: _str(json, 'title'));
+
+  final String cardId;
+  final String title;
+
+  Json toJson() => {'card_id': cardId, 'title': title};
 }
 
 final class CardItem extends FeedItem {

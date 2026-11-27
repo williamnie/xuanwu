@@ -91,23 +91,15 @@ String? cleanCardText(String? raw) {
   return text.isEmpty ? null : text;
 }
 
-class ThreadAnswer {
-  const ThreadAnswer(this.question, this.answer, {this.failed = false});
-  final String question, answer;
-  final bool failed;
-}
-
 class ThreadReceipt {
-  ThreadReceipt(this.title, this.body, this.answers, {DateTime? time}) : at = time ?? DateTime.now();
+  ThreadReceipt(this.title, this.body, {DateTime? time}) : at = time ?? DateTime.now();
   final String title;
   final String? body;
-  final List<ThreadAnswer> answers;
   final DateTime at;
 }
 
 class ThreadCardNotes {
-  final answers = <ThreadAnswer>[];
-  String? error, revisionError, ambiguous, choice, undoBody, pendingInstruction, version;
+  String? error, revisionError, choice, undoBody, pendingInstruction, version;
   Decision? failedDecision;
   String? failedReason, failedInstruction;
   bool why = false, later = false, undoConsumed = false;
@@ -396,7 +388,6 @@ class ThreadController extends ChangeNotifier {
   void setEditing(bool value) {
     editing = value;
     referenced = true;
-    if (current case final card?) notes(card.id).ambiguous = null;
     _changed();
   }
 
@@ -453,7 +444,7 @@ class ThreadController extends ChangeNotifier {
         : quiet
         ? '本次会话中降低这类事项优先级'
         : '排到最后';
-    receipts.add(ThreadReceipt('${card.shortTitle} · $detail', null, [], time: now()));
+    receipts.add(ThreadReceipt('${card.shortTitle} · $detail', null, time: now()));
     _syncSelection();
     _changed();
   }
@@ -524,7 +515,6 @@ class ThreadController extends ChangeNotifier {
               : decision == Decision.requestChanges
               ? instruction
               : null,
-          [...n.answers],
           time: now(),
         ),
       );
@@ -675,32 +665,9 @@ class ThreadController extends ChangeNotifier {
     }
   }
 
-  void ask(AppCard card, String question, {ThreadAnswer? retry}) {
-    final n = notes(card.id);
-    n.ambiguous = null;
-    ThreadAnswer answer;
-    try {
-      if (repo case final ThreadDemoRepository demo) demo.checkQuestion();
-      final evidence = card.evidence ?? [];
-      final text =
-          evidence.where((e) => e.label == '我的理由').firstOrNull?.text ??
-          evidence.firstOrNull?.text ??
-          '这张卡没有附上依据。';
-      answer = ThreadAnswer(
-        question,
-        RegExp(r'为什么|为何|依据|现在|证据|为啥').hasMatch(question) ? text : '现有卡片只提供这些依据：$text',
-      );
-    } catch (error) {
-      if (error is HubUnauthorized) _feed.reportUnauthorized(error);
-      answer = ThreadAnswer(question, '没答上：${userFacingError(error)}', failed: true);
-    }
-    final index = retry == null ? -1 : n.answers.indexOf(retry);
-    if (index >= 0) {
-      n.answers[index] = answer;
-    } else {
-      n.answers.add(answer);
-    }
-    n.why = !answer.failed;
+  /// 「为什么现在叫你」：原地展开卡片自带的依据，只列事实，不代玄武作答；要追问走「问玄武」。
+  void showWhy(AppCard card) {
+    notes(card.id).why = true;
     _changed();
   }
 
@@ -714,7 +681,6 @@ class ThreadController extends ChangeNotifier {
       return;
     }
     final n = notes(card.id);
-    n.ambiguous = null;
     n.revisionError = null;
     busyId = card.id;
     _changed();

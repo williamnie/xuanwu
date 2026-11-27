@@ -3093,6 +3093,24 @@
                 }
               }
             },
+            "about": {
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "card_id",
+                "title"
+              ],
+              "properties": {
+                "card_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              }
+            },
             "at": {
               "format": "date-time",
               "type": "string"
@@ -3826,6 +3844,24 @@
                           "minLength": 1,
                           "type": "string"
                         }
+                      }
+                    }
+                  },
+                  "about": {
+                    "additionalProperties": false,
+                    "type": "object",
+                    "required": [
+                      "card_id",
+                      "title"
+                    ],
+                    "properties": {
+                      "card_id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "title": {
+                        "minLength": 1,
+                        "type": "string"
                       }
                     }
                   },
@@ -4567,6 +4603,24 @@
                             "minLength": 1,
                             "type": "string"
                           }
+                        }
+                      }
+                    },
+                    "about": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "card_id",
+                        "title"
+                      ],
+                      "properties": {
+                        "card_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "title": {
+                          "minLength": 1,
+                          "type": "string"
                         }
                       }
                     },
