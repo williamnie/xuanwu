@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { createPendingPiAction } from "../../pi/actions/actionEngine.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { getInboxTriageAnnotation } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
+import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
 import { issueProposal } from "../pi/inboxIssueProposal.testFixture.ts";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
 import { decideAppCard } from "./appDecisions.ts";
@@ -13,6 +15,26 @@ function inboxCard(f: Awaited<ReturnType<typeof setup>>) {
   if (item?.type !== "card") throw new Error("missing inbox card");
   return item.card;
 }
+
+test.each(["handled", "ignore"] as const)("手机关闭提案时按原因 %s 记账和标注", async reason => {
+  const f = await setup();
+  const proposal = issueProposal(f);
+  const card = inboxCard(f);
+  const response = await f.call(`/api/app/cards/${encodeURIComponent(card.id)}/decision`, {
+    method: "POST", json: { decision: "reject", reason, expected_updated_at: card.updated_at }
+  });
+  expect(response.status).toBe(200);
+  expect(getActionProposal(f.db, proposal.id)?.decision_reason).toBe(`user_${reason}`);
+  const events = listBrainEvents(f.db, { origin: "owner_decision" });
+  expect(events).toHaveLength(1);
+  expect(events[0]).toMatchObject({
+    kind: reason === "handled" ? "closed" : "rejected", subject_ref: `proposal:${proposal.id}`,
+    detail: { channel: "mobile", reason }
+  });
+  const annotation = getInboxTriageAnnotation(f.db, 1);
+  if (reason === "handled") expect(annotation).toBeNull();
+  else expect(annotation).toMatchObject({ expected_conclusion: "ignore", predicted_conclusion: "triage_issue" });
+});
 
 test("App 返回实际执行失败原因，卡片保留待批且不记成功回执", async () => {
   const f = await setup();

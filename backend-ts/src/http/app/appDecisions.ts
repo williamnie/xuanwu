@@ -38,6 +38,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     const target = projected.targets.get(id);
     if (!item || item.type !== "card" || !target) throw new HttpError(409, "卡片已处理，请刷新");
     const card = item.card;
+    const handledProposal = target.kind === "proposal" && body.decision === "reject" && body.reason === "handled";
     if (card.updated_at !== body.expected_updated_at) throw new HttpError(409, "卡片已更新，请重新查看");
     if (![card.primary, ...card.secondary].some(action => action?.decision === body.decision)) throw new HttpError(400, "unsupported card decision");
     if (target.kind === "review") {
@@ -133,7 +134,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         if(typeof issueID !== "number")throw new HttpError(409,"任务未创建，请在桌面检查执行结果");
         await createReadApiDomainHandlers(context).issues.enqueue(issueID,{}, {kind:"operator",source:actor,threadID:""});
       }
-      const decision = getInboxDecisionByProposal(db, target.id);
+      const decision = handledProposal ? null : getInboxDecisionByProposal(db, target.id);
       if (decision && (ANNOTATION_CONCLUSIONS as readonly string[]).includes(decision.conclusion)) upsertInboxTriageAnnotation(db, {
         triage_run_id: decision.triage_run_id, inbox_chat_id: decision.inbox_chat_id,
         expected_conclusion: (body.reason === "ignore" ? "ignore" : body.reason === "todo" ? "todo" : decision.conclusion) as AnnotationConclusion,
@@ -147,7 +148,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       [id, new Date(Math.max(Date.now(), Date.parse(card.updated_at) + 1)).toISOString()]);
     createPiActionEvent(db, { action_id: id, actor, event_type: "app.card_decision", decision: body.decision, reason: body.reason ?? "" });
     recordOwnerDecisionLedger(db, { subjectRef: target.kind === "review" ? `issue:${target.issueId}` : `${target.kind}:${target.id}`,
-      decision: body.decision, title: card.headline, reason: body.reason, channel: "mobile" });
+      decision: handledProposal ? "close" : body.decision, title: card.headline, reason: body.reason, channel: "mobile" });
   } finally { locks.delete(id); }
 }
 

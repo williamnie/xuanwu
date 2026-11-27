@@ -1,5 +1,12 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 export type RuleEvidence = { source: string; text: string; correction_key: string };
+
+// 旧手机入口把「我已处理」同时写成驳回和一条照抄原结论的标注。两步夜间学习都要排除它们。
+export const MOBILE_HANDLED_PROPOSAL_SQL = `subject_ref glob 'proposal:*' and kind in ('reject','rejected','closed')
+  and case when json_valid(detail_json) then
+    json_extract(detail_json,'$.channel') is 'mobile' and json_extract(detail_json,'$.reason') is 'handled' else 0 end`;
+export const MOBILE_HANDLED_ANNOTATION_SQL = `actor='user:mobile' and note='handled' and expected_conclusion=predicted_conclusion`;
+
 /** Only corrections count, never approvals or extracted candidates themselves. */
 export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
   return db.sqlite.query<RuleEvidence, [string, string]>(`select source,substr(text,1,2000) as text,correction_key from (
@@ -9,9 +16,10 @@ export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
         where 'proposal:'||d.proposal_id=b.subject_ref and d.proposal_id<>'' limit 1),
         nullif(b.subject_ref,''),'brain_event:'||b.id) as correction_key
       from pi_brain_events b where b.origin='owner_decision' and b.kind in ('rejected','revised','reject')
+        and not (${MOBILE_HANDLED_PROPOSAL_SQL})
     union all select 'triage_annotation:'||id,
       updated_at||' inbox_chat:'||inbox_chat_id||' project:'||expected_project||' '||expected_conclusion||' '||note,updated_at,
-      'triage:'||triage_run_id||':'||inbox_chat_id from inbox_triage_annotations
+      'triage:'||triage_run_id||':'||inbox_chat_id from inbox_triage_annotations where not (${MOBILE_HANDLED_ANNOTATION_SQL})
     union all select 'tell_event:'||id,created_at||' '||payload_json,created_at,'tell_event:'||id
       from pi_action_events where event_type='tell.applied'
   ) where julianday(at) between julianday(?) and julianday(?) order by at desc,source desc limit 350`)

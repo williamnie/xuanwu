@@ -4,6 +4,8 @@ import { upsertInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { createPiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { buildTriageContext } from "../inbox/triageContext.ts";
 import { readMemoryDigest } from "./memoryDigest.ts";
+import { ruleCorrections } from "./ruleLearnSources.ts";
+import { collectExtractMaterials } from "./memoryExtractSources.ts";
 const open = useTestDatabase("rule-learn-");
 const now = new Date("2026-11-16T07:30:00Z");
 async function fixture() {
@@ -15,6 +17,21 @@ async function fixture() {
 }
 const candidate = { text: "以后部署通知不用建任务", scope: "global", evidence: ["brain_event:1", "brain_event:2", "brain_event:3"] };
 const cards = (db: Awaited<ReturnType<typeof open>>) => db.sqlite.query<{ id: number }, []>("select id from attention_inbox_items where primary_intent='rule_suggestion' and status='new'").all();
+test("夜间提炼和规则学习排除手机已处理的历史驳回和标注，保留真正的纠正", async () => {
+  const db = await open();
+  const at = now.toISOString();
+  for (const [kind, reason] of [["rejected", "handled"], ["closed", "handled"], ["rejected", "ignore"]] as const) {
+    db.sqlite.run(`insert into pi_brain_events(origin,kind,subject_ref,title,detail_json,created_at)
+      values('owner_decision',?,'proposal:p','测试建议',?,?)`, [kind, JSON.stringify({ channel: "mobile", reason }), at]);
+  }
+  for (const [index, expected] of ["reply_draft", "ignore"].entries()) {
+    db.sqlite.run(`insert into inbox_triage_annotations(triage_run_id,inbox_chat_id,actor,expected_conclusion,predicted_conclusion,note,created_at,updated_at)
+      values(?,1,'user:mobile',?,'reply_draft','handled',?,?)`, [index + 1, expected, at, at]);
+  }
+  const expectedSources = ["brain_event:3", "triage_annotation:2"];
+  expect(ruleCorrections(db, now).map(row => row.source).sort()).toEqual(expectedSources);
+  expect(collectExtractMaterials(db, now, "UTC").corrections.map(row => row.source).sort()).toEqual(expectedSources);
+});
 test("three corrections produce one deduplicated card; accepting makes explicit workflow and immediate digest", async () => {
   const db = await fixture();
   const { runRuleLearn } = await import("./ruleLearn.ts");

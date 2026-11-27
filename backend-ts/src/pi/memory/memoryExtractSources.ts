@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { todayAt } from "../contact/userSchedule.ts";
 import { listStoredHandoffs } from "../../db/repositories/handoffs.ts";
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
+import { MOBILE_HANDLED_ANNOTATION_SQL, MOBILE_HANDLED_PROPOSAL_SQL } from "./ruleLearnSources.ts";
 
 type Material = { source: string; text: string };
 export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "imports" | "own_sessions", Material[]>;
@@ -20,10 +21,10 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
   const corrections = db.sqlite.query<{ source: string; text: string }, [string, string]>(`
     select source,text from (
       select 'brain_event:'||id as source,title||' '||detail_json as text,created_at as at
-      from pi_brain_events where origin='owner_decision'
+      from pi_brain_events where origin='owner_decision' and not (${MOBILE_HANDLED_PROPOSAL_SQL})
       union all
       select 'triage_annotation:'||id,expected_conclusion||' '||expected_project||' '||note,updated_at
-      from inbox_triage_annotations
+      from inbox_triage_annotations where not (${MOBILE_HANDLED_ANNOTATION_SQL})
       union all
       select 'tell_event:'||id,payload_json,created_at from pi_action_events where event_type='tell.applied'
     ) where julianday(at) between julianday(?) and julianday(?) order by at desc,source desc limit 50
