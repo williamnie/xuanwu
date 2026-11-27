@@ -5351,6 +5351,24 @@
           "minLength": 1,
           "maxLength": 4000,
           "type": "string"
+        },
+        "card_ref": {
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "id",
+            "updated_at"
+          ],
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "updated_at": {
+              "format": "date-time",
+              "type": "string"
+            }
+          }
         }
       }
     },

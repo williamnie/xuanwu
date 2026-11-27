@@ -187,7 +187,8 @@ export type AppHideDelivery = Static<typeof AppHideDeliverySchema>;
 
 /** `POST /api/app/messages`：用户在对话框里对玄武说的一句话。 */
 export const AppSayRequestSchema = Type.Object({
-  text: Type.String({ minLength: 1, maxLength: 4000 })
+  text: Type.String({ minLength: 1, maxLength: 4000 }),
+  card_ref: Type.Optional(Type.Object({ id: text, updated_at: isoTime }, { additionalProperties: false }))
 }, { $id: "app.say.v1", additionalProperties: false });
 
 /** `GET /api/app/meta`：App 连接后先调，判断合同是否兼容（ADR 第 5 节）。 */

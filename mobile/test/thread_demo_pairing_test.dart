@@ -34,7 +34,7 @@ class _LateResponse extends DemoFeedRepository {
   @override
   Stream<StreamEvent> events() => const Stream.empty();
   @override
-  Future<void> say(String text) => response.future;
+  Future<void> say(String text, {AppCard? card}) => response.future;
 }
 
 class _SlowClear extends PairingStore {

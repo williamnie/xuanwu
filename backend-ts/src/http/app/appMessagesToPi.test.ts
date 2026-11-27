@@ -3,8 +3,40 @@ import { expect, test } from "bun:test";
 import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
 import { createRouter } from "../router.ts";
 import { registerAppRoutes } from "./appApi.ts";
+import { createRuleSuggestion, normalizeRuleText } from "../../pi/memory/ruleSuggestions.ts";
+import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 
 const setup = autonomyFixture("xuanwu-app-messages-pi-");
+
+test("引用规矩的问题交给手机主对话，依据只进入上下文，过期引用不发起回合", async () => {
+  const f = await setup();
+  const rule = "以后部署通知不用建任务";
+  const evidence = ["第一次纠正", "第二次纠正"].map((text, i) => ({ text, source: `brain_event:${i + 1}`, correction_key: text }));
+  const now = new Date();
+  createRuleSuggestion(f.db, { text: rule, normalized: normalizeRuleText(rule), scope: "global", scope_id: "runner", evidence }, now);
+  const { id } = f.db.sqlite.query<{ id: number }, []>("select id from attention_inbox_items where primary_intent='rule_suggestion'").get()!;
+  const router = createRouter();
+  const turns: { prompt: string; conversationId?: string; channelContext?: string }[] = [];
+  registerAppRoutes(router, { ...f.context, conversationPrompt: async (_, input) => {
+    turns.push(input);
+    return { conversation_id: input.conversationId!, message_count: 2, pi_session_id: "fixture", session_file: "",
+      status: "completed", text: "这条建议来自两次纠正。", title: "玄武", turn_id: "turn" };
+  } });
+  const question = "这条规矩是怎么来的？";
+  const post = (updated_at: string) => router.handle(new Request("http://localhost/api/app/messages", {
+    method: "POST", body: JSON.stringify({ text: question, card_ref: { id: `rule:${id}`, updated_at } })
+  }));
+  expect((await post(new Date(+now - 1).toISOString())).status).toBe(409);
+  expect((await post(now.toISOString())).status).toBe(200);
+  expect(turns).toHaveLength(1);
+  expect(turns[0]).toMatchObject({ conversationId: MOBILE_CONVERSATION_ID, prompt: question });
+  for (const fact of [rule, "适用范围：全局", "第一次纠正", "第二次纠正", "instruction_authority=none"]) {
+    expect(turns[0]!.channelContext).toContain(fact);
+  }
+  expect(f.db.sqlite.query("select role,text from app_messages order by id").all())
+    .toEqual([{ role: "user", text: question }, { role: "xuanwu", text: "这条建议来自两次纠正。" }]);
+  expect(f.db.sqlite.query("select status from attention_inbox_items where id=?").get(id)).toEqual({ status: "new" });
+});
 
 test("含 codex 和动词的派活消息也先到玄武，不直接出计划", async () => {
   const f = await setup();

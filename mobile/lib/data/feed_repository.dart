@@ -19,7 +19,7 @@ abstract interface class FeedRepository {
   Future<void> decide(AppCard card, CardDecisionRequest request);
 
   /// 对玄武说一句话。
-  Future<void> say(String text);
+  Future<void> say(String text, {AppCard? card});
   Future<void> followup(AppCard card);
   Future<void> undoNote(String href);
   Future<void> markBriefRead(int briefId);
@@ -140,12 +140,12 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
       client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/decision', request.toJson());
 
   @override
-  Future<void> say(String text) async {
+  Future<void> say(String text, {AppCard? card}) async {
     var accepted = false;
     try {
       await for (final data in client.postEventStream(
         '/api/app/messages',
-        {'text': text},
+        SayRequest(text, card: card).toJson(),
         handshakeTimeout: const Duration(seconds: 20),
         idleTimeout: const Duration(seconds: 45),
       )) {
@@ -226,7 +226,7 @@ class DemoFeedRepository implements FeedRepository {
   }
 
   @override
-  Future<void> say(String text) async {
+  Future<void> say(String text, {AppCard? card}) async {
     final now = DateTime.now().toUtc().toIso8601String();
     _events.add(FeedUpsert(MessageItem(id: 'demo-u-$now', at: now, speaker: Speaker.user, text: text)));
   }

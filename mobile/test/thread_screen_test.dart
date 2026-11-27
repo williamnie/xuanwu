@@ -22,14 +22,14 @@ class _RecordingRepo extends ThreadDemoRepository {
   }
 
   @override
-  Future<void> say(String text) {
+  Future<void> say(String text, {AppCard? card}) {
     final error = failNextSay;
     if (error != null) {
       failNextSay = null;
       return Future<void>.error(error);
     }
     messages.add(text);
-    return super.say(text);
+    return super.say(text, card: card);
   }
 
   @override
@@ -44,6 +44,18 @@ const _original = '能贴一条报错的订单号和报错时间吗？';
 const _shortened = '能贴一条报错的订单号吗？';
 
 void main() {
+  testWidgets('可改稿卡上的问玄武进入真实对话，普通问句也不会触发改稿', (tester) async {
+    final repo = _RecordingRepo();
+    await pumpThread(tester, repo);
+    await tester.tap(find.text('问玄武'));
+    await tester.pumpAndSettle();
+    const question = '这句话是小周说的吗？';
+    await speakToXuanwu(tester, question);
+    expect(repo.messages, [question]);
+    expect(repo.calls, isEmpty);
+    expect(find.text('记下了。').hitTestable(), findsOneWidget);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+  });
   for (final entry in const {'我已处理': 'handled', '不用回 · 闲聊或分错了': 'ignore', '记成待办': 'todo'}.entries) {
     testWidgets('无需菜单即可用 ${entry.value} 处理回复', (tester) async {
       final repo = _RecordingRepo();

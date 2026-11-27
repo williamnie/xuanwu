@@ -355,25 +355,20 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           ),
           position: DecorationPosition.foreground,
           child: VoiceComposer(
-            chat: !aboutCard,
+            chat: !model.editing,
             hint: !model.online
                 ? '连上电脑后交给玄武'
                 : model.editing
                 ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
                 : aboutCard
-                ? (card.canReviseDraft
-                      ? '说一句怎么改，或问为什么'
-                      : card.offers(Decision.requestChanges)
-                      ? '有意见直接说'
-                      : '问这件事')
+                ? '问这件事'
                 : '对玄武说点什么',
             focusNode: _focus,
             enabled: !model.locked,
             onSubmit: (text) async {
-              final toCard = model.referenced && model.current != null;
+              final revising = model.editing && aboutCard;
               await model.submit(text);
-              // 改稿和提问的结果写在动态里那张卡上，说完回去看。
-              if (toCard && mounted) setState(() => _pane = ThreadPane.feed);
+              if (revising && mounted) setState(() => _pane = ThreadPane.feed);
             },
           ),
         ),

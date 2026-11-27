@@ -42,7 +42,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     if (_consume(ThreadDemoFault.unauthorized)) throw const HubUnauthorized();
   }
 
-  /// 没有线上问答端点。演示仅模拟读取当前卡片依据时出错。
+  /// 演示「为什么现在叫你」读取当前卡片依据时出错。
   void checkQuestion() {
     _requireConnection();
     if (_consume(ThreadDemoFault.questionFailed)) {
@@ -148,7 +148,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
   }
 
   @override
-  Future<void> say(String text) async {
+  Future<void> say(String text, {AppCard? card}) async {
     _requireConnection();
     final at = now().toIso8601String();
     for (final (speaker, message) in [(Speaker.user, text), (Speaker.xuanwu, '记下了。')]) {

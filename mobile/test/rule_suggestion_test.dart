@@ -12,10 +12,37 @@ class RuleRepo extends DemoFeedRepository {
     {'type':'card', 'id':'rule:1', 'at':'2026-11-16T07:30:00Z', 'card':ruleJson()}
   ], 'status':{'waiting':1,'running':0}}));
   final calls = <CardDecisionRequest>[];
+  final questions = <SayRequest>[];
+  @override
+  Future<void> say(String text, {AppCard? card}) async {
+    questions.add(SayRequest(text, card: card));
+    await super.say(text, card: card);
+  }
   @override
   Future<void> decide(AppCard card, CardDecisionRequest request) async { calls.add(request); }
 }
 void main() {
+  testWidgets('问玄武留在对话并带上规矩引用，追问不需要关键词', (tester) async {
+    final repo = RuleRepo();
+    await pumpThread(tester, repo);
+    final ask = find.text('问玄武');
+    await tester.ensureVisible(ask);
+    await tester.tap(ask);
+    await tester.pumpAndSettle();
+    final sample = jsonDecode(File('contract/fixtures/say_about_card.json').readAsStringSync()) as Json;
+    final question = sample['text'] as String;
+    await speakToXuanwu(tester, question);
+    expect(repo.questions.single.toJson(), sample);
+    expect(find.text(question).hitTestable(), findsOneWidget);
+    expect(find.text('记下这条规矩').hitTestable(), findsNothing);
+    await speakToXuanwu(tester, '第二条也算吗？');
+    expect(repo.questions.last.card?.id, 'rule:1');
+    await tester.tap(find.byTooltip('去掉引用'));
+    await tester.pumpAndSettle();
+    await speakToXuanwu(tester, '换个话题');
+    expect(repo.questions.last.card, isNull);
+    expect(repo.calls, isEmpty);
+  });
   test('rule suggestion round trips and rejects without inbox reasons', () {
     final card = AppCard.fromJson(ruleJson());
     expect(card.toJson(), ruleJson());

@@ -29,7 +29,7 @@ class _Repo implements FeedRepository {
     events$.add(FeedRemove(card.id));
   }
   @override
-  Future<void> say(String text) async {}
+  Future<void> say(String text, {AppCard? card}) async {}
   @override
   Future<void> followup(AppCard card) async {}
   @override

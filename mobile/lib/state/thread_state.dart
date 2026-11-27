@@ -401,7 +401,7 @@ class ThreadController extends ChangeNotifier {
   }
 
   void refer(bool value) {
-    if (!value) editing = false;
+    editing = false;
     referenced = value;
     _changed();
   }
@@ -609,12 +609,10 @@ class ThreadController extends ChangeNotifier {
   }
 
   Future<void> submit(String text) async {
-    final card = current;
-    final target = card == null || !referenced
+    final card = referenced ? current : null;
+    final target = card == null
         ? InputTarget.global
-        : !editing && RegExp(r'为什么|为啥|为何|依据|凭什么').hasMatch(text)
-        ? InputTarget.question
-        : InputTarget.revision;
+        : editing ? InputTarget.revision : InputTarget.question;
     final entry = QueuedSpeech(text, target, card);
     if (!online) {
       queued.add(entry);
@@ -626,27 +624,20 @@ class ThreadController extends ChangeNotifier {
 
   Future<void> _speak(QueuedSpeech entry) async {
     final card = entry.card;
-    final aboutCard = card != null &&
-        entry.target == InputTarget.revision &&
-        !card.canReviseDraft &&
-        !card.offers(Decision.requestChanges);
-    if (entry.target == InputTarget.global || card == null || aboutCard) {
+    if (entry.target != InputTarget.revision || card == null ||
+        (!card.canReviseDraft && !card.offers(Decision.requestChanges))) {
       generalError = null;
-      // 这张卡收不了意见（例如风险确认），话仍交给玄武，但带上是哪件事，免得变成没头没尾的闲聊。
-      final text = aboutCard ? '关于「${card.shortTitle}」：${entry.text}' : entry.text;
       try {
-        await _feed.say(text);
+        await _feed.say(entry.text, card: card);
       } catch (error) {
-        _setGeneralError('发言未获确认，请先查看对话。');
+        _setGeneralError(error is HubRequestFailed && error.status == 409 ? userFacingError(error) : '发言未获确认，请先查看对话。');
         _changed();
         rethrow;
       }
       return;
     }
     final n = notes(card.id);
-    if (entry.target == InputTarget.question) {
-      ask(card, entry.text);
-    } else if (!card.canReviseDraft && card.offers(Decision.requestChanges)) {
+    if (!card.canReviseDraft) {
       // 返工和可能自动执行的提案只能在主按钮上提交。输入箭头只保存意见。
       n.pendingInstruction = entry.text;
       n.failedDecision = null;

@@ -246,7 +246,7 @@ class FeedController extends Notifier<FeedState> {
   Future<void> hideDelivery(AppCard card) => _send((repo) => repo.hideDelivery(card).timeout(const Duration(seconds: 15)));
   Future<void> followup(AppCard card) => _send((repo) => repo.followup(card));
   Future<void> undoNote(String href) => _send((repo) => repo.undoNote(href));
-  Future<void> say(String text) => _send((repo) => repo.say(text));
+  Future<void> say(String text, {AppCard? card}) => _send((repo) => repo.say(text, card: card));
 
   Future<void> markBriefRead(BriefItem brief) async {
     if (state.readingBriefs.contains(brief.briefId)) return;

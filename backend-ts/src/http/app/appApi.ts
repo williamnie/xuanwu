@@ -10,7 +10,8 @@ import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
 import { registerAgentSessionRoutes } from "./agentSessionApi.ts";
-import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppStreamEvent } from "../../app/appContract.ts";
+import { appMeta, checkAppContract, type AppCardDecisionRequest, type AppHideDelivery, type AppFeedItem, type AppFeedPage, type AppSayRequest, type AppStreamEvent } from "../../app/appContract.ts";
+import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { createAppFeedUpdates, type AppFeedUpdates, type FeedNotice } from "../../app/appFeedUpdates.ts";
 import { EventBus } from "../../events/bus.ts";
@@ -99,8 +100,17 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);
     if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
-    const text = (body as { text: string }).text.trim();
+    const { text: rawText, card_ref: ref } = body as AppSayRequest;
+    const text = rawText.trim();
     if (!text) throw new HttpError(400, "empty message");
+    let channelContext: string | undefined;
+    if (ref) {
+      const item = updates.readFreshPage().items.find(row => row.type === "card" && row.card.id === ref.id);
+      if (item?.type !== "card" || item.card.updated_at !== ref.updated_at) throw new HttpError(409, "引用的卡片已变化，请查看最新卡片");
+      const { id, label, headline, body, facts, evidence, source } = item.card;
+      channelContext = "用户正在询问下面引用的手机卡片。用日常语言结合已有依据回答，区分记录中的事实和玄武的推断。\n" +
+        formatModelVisibleToolOutput({ id, label, headline, body, source, evidence, facts });
+    }
     // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_start 直接建任务开工。
     const turn = crypto.randomUUID();
     const db = active.database.sqlite;
@@ -119,7 +129,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text
+          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text, channelContext
         }, event => {
           if (event.type !== "assistant_text_delta") return;
           partial += event.delta;

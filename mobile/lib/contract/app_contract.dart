@@ -544,6 +544,16 @@ final class StatusUpdate extends StreamEvent {
 // ---------------------------------------------------------------------------
 // 决定 app.card_decision.v1 与握手 app.meta.v1
 
+class SayRequest {
+  const SayRequest(this.text, {this.card});
+  final String text;
+  final AppCard? card;
+  Json toJson() => {
+    'text': text,
+    if (card case final ref?) 'card_ref': {'id': ref.id, 'updated_at': ref.updatedAt},
+  };
+}
+
 class HideDeliveryRequest {
   const HideDeliveryRequest({required this.handoffId, required this.expectedUpdatedAt, required this.expectedRevision});
   factory HideDeliveryRequest.fromJson(Json json) => HideDeliveryRequest(
