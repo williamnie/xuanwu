@@ -7,7 +7,7 @@ import 'package:xuanwu_mobile/data/feed_repository.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/thread/thread_screen.dart';
-import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
+import 'package:xuanwu_mobile/design/widgets.dart';
 
 Future<void> pumpThread(
   WidgetTester tester,
@@ -36,7 +36,7 @@ Future<void> pumpThread(
 
 Future<void> speakToXuanwu(WidgetTester tester, String message) async {
   final field = find.descendant(
-    of: find.byType(VoiceComposer),
+    of: find.byType(XwComposer),
     matching: find.byType(TextField),
   );
   await tester.enterText(field, message);

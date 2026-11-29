@@ -243,20 +243,15 @@ class XwFilterBar extends StatelessWidget {
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.onVoice, this.onVoiceMove, this.onVoiceEnd, this.onVoiceCancel, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false, this.voiceSending = false});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false});
 
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
   final FocusNode? focusNode;
   final bool revising;
-  final bool enabled, chat, voiceSending;
+  final bool enabled, chat;
   final bool run;
 
-  /// 按住说话（M3）；为空时右侧按钮只负责发送。
-  final VoidCallback? onVoice;
-  final ValueChanged<double>? onVoiceMove;
-  final VoidCallback? onVoiceEnd;
-  final VoidCallback? onVoiceCancel;
   final TextEditingController? textController;
 
   @override
@@ -295,8 +290,7 @@ class _XwComposerState extends State<XwComposer> {
     final p = context.xw;
     final actionBg = widget.run ? p.run : p.accent;
     final actionFg = widget.run ? p.onRun : p.onAccent;
-    final waiting = widget.chat && (_sending || widget.voiceSending);
-    final voice = widget.enabled && widget.onVoice != null && _controller.text.trim().isEmpty && !_sending;
+    final waiting = widget.chat && _sending;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
       decoration: BoxDecoration(
@@ -326,18 +320,12 @@ class _XwComposerState extends State<XwComposer> {
         const SizedBox(width: 8),
         SizedBox.square(
           dimension: XwSize.control,
-          child: Tooltip(message: voice ? '按住说话' : '', triggerMode: TooltipTriggerMode.manual, child: GestureDetector(
-            onLongPressStart: voice ? (_) => widget.onVoice!() : null,
-            onLongPressMoveUpdate: voice ? (event) => widget.onVoiceMove?.call(event.offsetFromOrigin.dy) : null,
-            onLongPressEnd: voice ? (_) => widget.onVoiceEnd?.call() : null,
-            onLongPressCancel: voice ? widget.onVoiceCancel : null,
-            child: IconButton(
-              onPressed: _sending || !widget.enabled ? null : voice ? () {} : _submit,
-              tooltip: voice ? null : '发送',
-              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
-              icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : Icon(voice ? Icons.mic_none_rounded : Icons.arrow_upward_rounded, size: 22),
-            ),
-          )),
+          child: IconButton(
+            onPressed: _sending || !widget.enabled ? null : _submit,
+            tooltip: '发送',
+            style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
+            icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
+          ),
         ),
       ]),
     );

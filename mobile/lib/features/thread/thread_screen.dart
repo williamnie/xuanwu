@@ -11,7 +11,6 @@ import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
 import '../../state/queued_work.dart';
 import '../../state/todo_state.dart';
-import '../voice/voice_composer.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
 import 'thread_flow.dart';
@@ -349,7 +348,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             shape: StadiumBorder(side: model.editing ? BorderSide(color: p.tx2) : BorderSide.none),
           ),
           position: DecorationPosition.foreground,
-          child: VoiceComposer(
+          child: XwComposer(
             chat: !model.editing,
             hint: !model.online
                 ? '连上电脑后再发'

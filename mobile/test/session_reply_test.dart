@@ -14,12 +14,9 @@ import 'package:xuanwu_mobile/data/agent_session_repository.dart';
 import 'package:xuanwu_mobile/data/hub_client.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/session/agent_session_page.dart';
-import 'package:xuanwu_mobile/features/voice/voice_composer.dart';
 import 'package:xuanwu_mobile/state/agent_session_state.dart';
 import 'package:xuanwu_mobile/state/session_reply_state.dart';
-import 'package:xuanwu_mobile/state/voice_state.dart';
 
-import 'voice_state_test.dart' show FakeVoice;
 
 Json fixture() =>
     jsonDecode(File('contract/fixtures/agent_session.json').readAsStringSync())
@@ -97,8 +94,6 @@ class ReplyRepo implements AgentSessionRepository {
 Future<ProviderContainer> pumpReply(
   WidgetTester tester,
   ReplyRepo repo, {
-  FakeVoice? voice,
-  bool backgroundComposer = false,
   Size size = const Size(390, 844),
   double scale = 1,
   double keyboardInset = 0,
@@ -115,7 +110,6 @@ Future<ProviderContainer> pumpReply(
       sessionMessageIdProvider.overrideWithValue(
         () => 'app-client-${++serial}',
       ),
-      if (voice != null) voiceInputProvider.overrideWithValue(voice),
     ],
   );
   addTearDown(container.dispose);
@@ -131,17 +125,7 @@ Future<ProviderContainer> pumpReply(
           ).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
-        home: Stack(
-          children: [
-            if (backgroundComposer)
-              Offstage(
-                child: Scaffold(
-                  body: VoiceComposer(hint: '对玄武说', onSubmit: (_) {}),
-                ),
-              ),
-            AgentSessionPage(sessionId: repo.session.id),
-          ],
-        ),
+        home: AgentSessionPage(sessionId: repo.session.id),
       ),
     ),
   );
@@ -385,30 +369,6 @@ void main() {
         '保留这句话',
       );
       expect(repo.sent, isEmpty);
-    },
-  );
-
-  testWidgets(
-    'voice uses run color and one overlay when another composer remains mounted',
-    (tester) async {
-      final repo = ReplyRepo(emptySession()), voice = FakeVoice();
-      await pumpReply(tester, repo, voice: voice, backgroundComposer: true);
-      final gesture = await tester.startGesture(
-        tester.getCenter(find.byTooltip('按住说话')),
-      );
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pump();
-      expect(find.byType(VoiceOverlay), findsOneWidget);
-      expect(
-        tester.widget<VoiceOverlay>(find.byType(VoiceOverlay)).run,
-        isTrue,
-      );
-      await gesture.up();
-      await tester.pump();
-      expect(repo.sent.single.text, '最后的完整一句');
-      repo.response.complete(repo.receipt('running'));
-      await tester.pumpAndSettle();
-      expect(find.byType(VoiceOverlay), findsNothing);
     },
   );
 

@@ -180,7 +180,7 @@ M1：非演示 APK 连接隔离 Bun hub，粘贴配对 → 回复发送进入既
 mobile_scanner，扫码回调有 widget 测试，真实光学扫码留待真机验证。模型改写与主管路由使用注入模型测试，未调用线上模型。iOS 不在本次验收范围。
 模拟器截图与日志在本机 `/tmp/xuanwu-mobile-m1/`，APK 在上述 build 路径；不提交含设备令牌的配对串。
 
-与设计稿的差异：保留 Android 系统安全区；「我」暂用人像图标；输入框用发送箭头，语音待 M3；
+与设计稿的差异：保留 Android 系统安全区；「我」暂用人像图标；输入框用发送箭头；
 尚未增加日期分组。四个卡片动作分两行避免截断，次动作没有被隐藏；相机区域由实时预览替代静态扫码框。
 
 验证：Flutter analyze、Flutter tests（含 golden）、后端 `bun test src/app src/http`、前端 build/lint
@@ -313,34 +313,13 @@ hub 的变量是 `XUANWU_FCM_SERVICE_ACCOUNT_FILE`，**不是** App 构建变量
 手机经 `/api/app/push-health` 读取同一状态，在「我」中显示。尚未发送过时为待验证，不能视为已验证可送达。
 这些接口不返回配置路径、密钥、token、载荷或 Google 的原始错误响应。
 
-## M3-B 按住说话
+## M3-B 按住说话（2026-11-28 已移除）
 
-对话输入为空时右侧显示麦克风，有文字时显示发送。长按后实时转写，松开发送，上滑一个控件高度取消；
-权限弹窗期间松手、切到后台、离开页面均取消。发送失败保留转写文字，可用键盘修改后重试。
-识别失败或麦克风未授权时显示原因并聚焦键盘。最多录入一分钟，不保存音频文件。
-
-`speech_to_text` 精确锁定为 **7.5.0**，不得改为 `^` 或直接升级。隐私保证还依赖我们的 handler 在
-`super.configureFlutterEngine` 完成插件注册之后覆盖同名 channel。`test/voice_plugin_contract_test.dart`
-通过 `.dart_tool/package_config.json` 找到实际 pub 缓存，检查已解析插件版本、上游 Android/Dart channel 名及
-原生覆盖顺序；依赖缺失或约定变化会直接失败，不跳过。升级前必须人工复核插件 channel 和注册生命周期，
-确认仍无法回退联网识别后，才可同时更新精确版本与测试中的已审计版本。
-
-使用该版本的 Dart 状态及转写模型，但 Android channel 由 `OnDeviceSpeech.kt` 提供严格实现：
-只在 Android 12/API 31 及以上、`isOnDeviceRecognitionAvailable` 为 true 时调用
-`createOnDeviceSpeechRecognizer`；缺少服务、语言包或权限均失败关闭，**不调用**普通 `createSpeechRecognizer`。
-这样避免上游插件在端上服务不可用时回退普通识别器；`EXTRA_PREFER_OFFLINE` 单独使用并不能保证不联网。
-只有识别后的文字通过已配对的 hub 请求发送，录音不上传第三方。当前 iOS 入口降级键盘，正式验收留给 M4。
-依据：[Android SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer#createOnDeviceSpeechRecognizer(android.content.Context))、
-[EXTRA_PREFER_OFFLINE 限制](https://developer.android.com/reference/android/speech/RecognizerIntent#EXTRA_PREFER_OFFLINE)。
-
-设计稿 08：新增 24px 转写字阶令牌（源 JSON、CSS、Dart 同步）；88px 主按钮、夜/晨遮罩复用现有令牌。
-波形采用中性色静态图标，避免把萤火绿用于主按钮和玄武光点以外的装饰；未增加光晕动画。
-
-M3-B 设备验收限制：Android 33 模拟器实际调用 AiAi 端上服务（日志 `Offline recognizer - start listening`），
-通过 emulator gRPC 注入本地合成 PCM，系统报告 en-US 语言包缺失（error 13，`No sysimg language pack for backup`）。
-App 正确退出识别并显示键盘降级；没有尝试联网识别。日志和截图在 `/tmp/xuanwu-mobile-m3/on-device-evidence.log`、
-`04-voice-unavailable.png`。**未把这次失败当作语音转写成功验收**；仍需装有相应端上语言包的 Android 12+ 真机
-完成「按住说一句 → 转写 → 松手进入对话流」。手势、最终结果等待、重复发送防护、取消及网络失败保留草稿由自动测试验证。
+App 内的按住说话依赖 Android 端上识别（`createOnDeviceSpeechRecognizer`），没有 Google 语音服务的机型
+（如测试机 OPPO PKC110）上始终不可用。用户决定移除：输入框右侧固定为发送，语音输入交给系统输入法的语音键
+（录音由用户自选的输入法处理，App 本身不录音、不申请 RECORD_AUDIO）。已删除 `speech_to_text` 依赖、
+`OnDeviceSpeech.kt`、`VoiceComposer` / `VoiceOverlay` 和设计稿 08。以后若要恢复，优先考虑把录音发到用户自己
+电脑上的 hub 转写，而不是在 App 内置识别。
 
 M3 最终验证：Flutter analyze 无问题、55 项 Flutter 测试（含夜/晨 golden）通过；后端 app/http/contact/notifications
 835 项通过，新增诊断接口与鉴权退避的 7 项定向复验通过；令牌测试通过，tsc 保持既有 177 项错误。
@@ -402,7 +381,7 @@ repository 只随配对连接重建，controller 单独监听前后台状态，F
 
 ## 继续桌面会话（ADR 2.11 P2）
 
-`AgentSessionPage` 根据可选 `continuation.can_reply` 启用水蓝 `VoiceComposer`，不支持或机器离线时显示 reason 并保留复制命令。
+`AgentSessionPage` 根据可选 `continuation.can_reply` 启用水蓝 `XwComposer`，不支持或机器离线时显示 reason 并保留复制命令。
 `SessionReplyController` 管理本次 App 运行内的草稿、乐观消息及重试编号；不保持后台会话订阅，也不额外落盘保存私密草稿。
 换页保留草稿，断开或更换配对清空。`HubAgentSessionRepository.send` 只发送 text 与本地随机生成的 client_message_id。
 网络失败点「重试发送」沿用原编号；已经收到后端失败结果时，「重新编辑」是新的消息意图。

@@ -17,7 +17,6 @@ abstract final class XwText {
   static const double h = 19.0;
   static const double hQueue = 21.0;
   static const double title = 30.0;
-  static const double voice = 24.0;
 }
 
 /// 圆角
@@ -35,7 +34,6 @@ abstract final class XwRadius {
 abstract final class XwSize {
   static const double control = 52.0;
   static const double touch = 44.0;
-  static const double voice = 88.0;
 }
 
 /// 间距

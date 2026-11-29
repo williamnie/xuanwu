@@ -13,7 +13,6 @@ import '../../state/agent_session_state.dart';
 import '../../state/foreground_notice.dart';
 import '../../state/session_reply_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
-import '../voice/voice_composer.dart';
 import '../../state/assistant_name.dart';
 
 class AgentSessionPage extends ConsumerStatefulWidget {
@@ -218,7 +217,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                         ),
                                       ),
                                     ),
-                                  VoiceComposer(
+                                  XwComposer(
                                     run: true,
                                     enabled: canReply,
                                     hint: '直接对 ${session.agent} 说',

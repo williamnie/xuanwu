@@ -281,7 +281,7 @@ type AppCard = {
   回复正文、代码块与完整会话仍不经过 Google；这项取舍只适用于 `agent_session`，不推广到其它 decide 卡。
   推送自检仅以「这是一条测试通知」作标题。系统通知头的应用名仍由系统显示。
 - **实时更新**：复用现有 SSE 事件流（`http/events.ts`），App 订阅卡片变化。
-- **语音**：优先用系统端上听写；不把录音发给第三方。
+- **语音**：~~优先用系统端上听写；不把录音发给第三方。~~ 2026-11-28 修订：App 内按住说话移除（无 Google 语音服务的机型上端上识别不可用），语音输入交给系统输入法；App 不录音。
 
 ## 5. 技术选型
 
@@ -292,7 +292,7 @@ type AppCard = {
 - 版本兼容：手机上的 App 与 hub 不会同时升级，hub 提供"支持的合同版本"接口，App 连接后先检查，不兼容时提示升级哪一端。
 - 合同同步：后端用 TypeBox 定义卡片与事件，导出 JSON Schema，生成 Dart 模型；不手写两份。
 - 令牌同步：`docs/design/mobile-app/` 的令牌改为以 `tokens.json` 为源，生成 `mobile-tokens.css`（设计稿）与 Dart `ThemeExtension`（App）。
-- 原生能力：推送 `firebase_messaging`（载荷不带正文）、扫码 `mobile_scanner`、语音 `speech_to_text`（iOS 优先端上识别，Android 视机型）、令牌 `flutter_secure_storage`、实时更新读 SSE。
+- 原生能力：推送 `firebase_messaging`（载荷不带正文）、扫码 `mobile_scanner`、令牌 `flutter_secure_storage`、实时更新读 SSE。
 - 构建：Linux 开发机可构建 Android、Linux 桌面与 Web，跑 widget / golden 测试；iOS 只能在 macOS + Xcode 上编译和签名（Mac mini 或 macOS CI）。开发顺序见第 6 节。
 - 不选 Capacitor（手势与长列表体验差）、React Native（需要另起一套移动端工具链）、纯 PWA（iOS 推送与后台限制）。
 
