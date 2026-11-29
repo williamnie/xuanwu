@@ -15,20 +15,20 @@ class SkillCandidateView extends StatelessWidget {
     final p = context.xw;
     final body = card.body?.trim();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('不是要你办的事：玄武从你这几次的处理里总结了一个做法', style: xwText(XwText.sub, color: p.tx2)),
+      Text('不用你处理：根据你最近几次的处理方式，总结了一个做法', style: xwText(XwText.sub, color: p.tx2)),
       const SizedBox(height: XwSpace.gap),
       if (body != null && body.isNotEmpty)
         Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.inner)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('玄武想学会的做法', style: xwText(XwText.cap, color: p.tx2)),
+            Text('建议记住的做法', style: xwText(XwText.cap, color: p.tx2)),
             const SizedBox(height: 4),
             XwMarkdown(data: body, fontSize: XwText.sub, compactHeadings: true),
           ]),
         ),
       const SizedBox(height: XwSpace.gap),
-      Text('留下：以后遇到同类事玄武照这个做　改一下：说哪里不对　删除：不要这个做法', style: xwText(XwText.cap, color: p.tx3)),
+      Text('留下：以后同类事照这个做　改一下：说哪里不对　删除：不要这个做法', style: xwText(XwText.cap, color: p.tx3)),
       const SizedBox(height: 4),
     ]);
   }

@@ -70,7 +70,7 @@ String _sendFailureMessage(int status, String body) => switch (status) {
     hubBusinessMessage(body) ??
         (status == 400 ? '消息格式有误。请检查文字后重新发送。' : '会话状态已变化。请重新打开会话后再发送。'),
   >= 500 => '玄武服务暂时无法确认发送结果（$status）。请稍后点「重试发送」。',
-  _ => '玄武拒绝了发送请求（$status）。请检查电脑上的玄武服务和设备配对后再试。',
+  _ => '电脑端拒绝了发送请求（$status）。请检查电脑上的服务和配对后再试。',
 };
 
 class DemoAgentSessionRepository implements AgentSessionRepository {

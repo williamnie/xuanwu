@@ -116,7 +116,7 @@ void main() {
     repo.events$.add(FeedUpsert(_item({..._approvalJson(), 'id': 'approval:other'})));
     await tester.pumpAndSettle();
     expect(find.byType(ApprovalSheet), findsOneWidget);
-    await tester.tap(find.text('进去看 codex 在干嘛'));
+    await tester.tap(find.text('看 codex 的进度'));
     await tester.pumpAndSettle();
     expect(find.byType(ApprovalSheet), findsNothing);
     expect(find.text('run xw:run:issue_runs:mobile-demo'), findsOneWidget);

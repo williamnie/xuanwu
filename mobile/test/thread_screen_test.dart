@@ -121,8 +121,8 @@ void main() {
     await tester.tap(comment);
     await tester.pump();
     expect(repo.calls, [('zhou', Decision.approve)]);
-    await tester.ensureVisible(find.text('为什么现在叫你'));
-    await tester.tap(find.text('为什么现在叫你'));
+    await tester.ensureVisible(find.text('为什么提醒你'));
+    await tester.tap(find.text('为什么提醒你'));
     await tester.pumpAndSettle();
     expect(find.textContaining('合并后再提'), findsWidgets);
     await tester.pump(const Duration(seconds: 1));
@@ -241,17 +241,17 @@ void main() {
     expect(find.text(_shortened).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('改稿出错保留原文；为什么现在叫你原地列出依据、不代玄武作答', (tester) async {
+  testWidgets('改稿出错保留原文；为什么提醒你原地列出依据、不代玄武作答', (tester) async {
     final repo = _RecordingRepo()..inject(ThreadDemoFault.reviseFailed);
     await pumpThread(tester, repo);
     await shortenDraft(tester);
     expect(find.textContaining('可以直接点原文编辑'), findsOneWidget);
     expect(find.text(_original), findsOneWidget);
     expect(find.text(_shortened), findsNothing);
-    await tester.ensureVisible(find.text('为什么现在叫你'));
-    await tester.tap(find.text('为什么现在叫你'));
+    await tester.ensureVisible(find.text('为什么提醒你'));
+    await tester.tap(find.text('为什么提醒你'));
     await tester.pumpAndSettle();
-    expect(find.text('为什么现在叫你'), findsNothing);
+    expect(find.text('为什么提醒你'), findsNothing);
     expect(find.textContaining('不替你下结论'), findsWidgets);
     expect(find.textContaining('玄武：'), findsNothing);
     expect(repo.messages, isEmpty);

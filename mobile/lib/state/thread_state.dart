@@ -487,7 +487,7 @@ class ThreadController extends ChangeNotifier {
                   ? '已仅本次允许 · ${card.shortTitle}'
                   : '已${card.primary?.label ?? '处理'} · ${card.shortTitle}'),
         Decision.requestChanges =>
-          card.reviewKind != null ? '已打回返工 · ${card.shortTitle}' : '已提意见 · ${card.shortTitle}',
+          card.reviewKind != null ? '已退回修改 · ${card.shortTitle}' : '已提意见 · ${card.shortTitle}',
         Decision.reject => switch (reason) {
           'handled' => '你已处理 · ${card.shortTitle}',
           'ignore' => '不用${card.isReply ? '回' : '做'} · ${card.shortTitle}',

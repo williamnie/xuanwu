@@ -12,7 +12,7 @@ void main() {
     testWidgets('rule suggestion ${brightness.name}', (tester) async {
       await pumpThread(tester, RuleRepo(), brightness:brightness);
       await tester.pump(const Duration(seconds:1));
-      await tester.tap(find.text('为什么现在叫你'));
+      await tester.tap(find.text('为什么提醒你'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/28-rule-${brightness.name}.png'));
     }, skip:cjk == null);

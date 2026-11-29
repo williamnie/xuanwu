@@ -57,7 +57,7 @@ void main() {
       expect(find.text('以后支付值班群的部署通知不用建任务'), findsWidgets);
       expect(find.text('记下这条规矩').hitTestable(), findsOneWidget);
       expect(find.text('不对').hitTestable(), findsOneWidget);
-      await tester.tap(find.text('为什么现在叫你'));
+      await tester.tap(find.text('为什么提醒你'));
       await tester.pumpAndSettle();
       expect(find.textContaining('11 月 14 日'), findsWidgets);
       expect(tester.takeException(), isNull);

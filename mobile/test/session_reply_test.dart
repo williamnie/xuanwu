@@ -319,7 +319,7 @@ void main() {
     final original = repo.sent.single.clientId;
     await tester.pump(const Duration(seconds: 31));
     await tester.pumpAndSettle();
-    expect(find.text('玄武未在 30 秒内确认。请点「重试发送」，会沿用原消息编号。'), findsOneWidget);
+    expect(find.text('30 秒内没有收到确认。请点「重试发送」，不会重复发送。'), findsOneWidget);
     repo.response = Completer();
     await tester.tap(find.text('重试发送'));
     await tester.pump();

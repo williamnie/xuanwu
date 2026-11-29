@@ -56,7 +56,7 @@ class _CardViewState extends State<CardView> {
       final count = progress?.total == null ? '' : ' ${progress?.done ?? 0} / ${progress!.total}';
       return Semantics(
         button: card.runRef != null,
-        label: '进去看看',
+        label: '查看',
         child: InkWell(
           borderRadius: BorderRadius.circular(XwRadius.card),
           onTap: card.runRef == null ? null : () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
@@ -95,7 +95,7 @@ class _CardViewState extends State<CardView> {
           widget.onChoiceChanged?.call(id);
         }),
       if (card.evidence != null && card.evidence!.isNotEmpty)
-        XwLink(label: '原消息和我的理由', onTap: () => showEvidenceSheet(context, card)),
+        XwLink(label: '原消息和判断依据', onTap: () => showEvidenceSheet(context, card)),
       if (card.primary != null && card.secondary.length > 2) ...[
         Row(children: [XwButton(label: card.primary!.label, variant: XwButtonVariant.primary,
           onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice))]),
@@ -106,7 +106,7 @@ class _CardViewState extends State<CardView> {
       if (card.runRef != null)
         XwLink(
           run: true,
-          label: card.kind == CardKind.decide && !card.isAgentPermission ? '都不对，我直接跟 ${card.runRef!.agent} 说' : '进去看 ${card.runRef!.agent} 在干嘛',
+          label: card.kind == CardKind.decide && !card.isAgentPermission ? '都不对，我自己跟 ${card.runRef!.agent} 说' : '看 ${card.runRef!.agent} 的进度',
           onTap: widget.onOpenRun ?? () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
         ),
     ];
@@ -273,7 +273,7 @@ Future<void> showEvidenceSheet(BuildContext context, AppCard card) {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(card.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.wait)),
           const SizedBox(height: 4),
-          Text('我为什么这么判断', style: xwText(22, weight: FontWeight.w800, color: p.tx, height: 1.35)),
+          Text('判断依据', style: xwText(22, weight: FontWeight.w800, color: p.tx, height: 1.35)),
           const SizedBox(height: 16),
           for (final e in card.evidence ?? const <Evidence>[]) ...[
             Text(e.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),

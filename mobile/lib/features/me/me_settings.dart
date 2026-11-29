@@ -45,13 +45,13 @@ class MeSettingsSection extends ConsumerWidget {
         ])),
         const SizedBox(height: XwSpace.gutter),
       ],
-      Text('玄武主动找你', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+      Text('主动提醒', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('早晚报由玄武结合最近的事写；要你定的事等太久，玄武会提醒一句。看过觉得不值得打扰就不说。', style: xwText(XwText.sub, color: p.tx2)),
+        Text('早晚报根据最近的事生成；要你定的事等太久会提醒一次，不重要的不打扰。', style: xwText(XwText.sub, color: p.tx2)),
         const SizedBox(height: 12),
         _Choice<bool>(
-          key: const ValueKey('proactive-enabled'), label: '主动看一眼', value: proactive.enabled, enabled: !busy,
+          key: const ValueKey('proactive-enabled'), label: '定时检查', value: proactive.enabled, enabled: !busy,
           options: const [(true, '开'), (false, '关')], onChanged: (value) => update({'enabled': value}),
         ),
         if (proactive.enabled) ...[
@@ -71,9 +71,9 @@ class MeSettingsSection extends ConsumerWidget {
             format: (value) => '$value 分钟', onChanged: (value) => update({'event_min_gap_minutes': value}),
           ),
           _Choice<String>(
-            key: const ValueKey('proactive-midday'), label: '午间看一眼',
+            key: const ValueKey('proactive-midday'), label: '午间检查',
             value: proactive.middayEnabled ? proactive.middayAt : '', enabled: !busy,
-            options: const [('', '不看'), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
+            options: const [('', '关闭'), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
             format: (value) => value,
             onChanged: (value) => update(value.isEmpty ? {'midday_enabled': false} : {'midday_enabled': true, 'midday_at': value}),
           ),

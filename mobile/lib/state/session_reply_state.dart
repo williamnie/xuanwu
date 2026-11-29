@@ -181,10 +181,10 @@ class SessionReplyController extends Notifier<SessionReplyState> {
                         _ => true,
                       },
                       error: switch (error) {
-                        TimeoutException() => '玄武未在 30 秒内确认。请点「重试发送」，会沿用原消息编号。',
+                        TimeoutException() => '30 秒内没有收到确认。请点「重试发送」，不会重复发送。',
                         HubException() ||
                         FormatException() => userFacingError(error),
-                        _ => '手机未收到玄武的回执。请检查网络连接，再点「重试发送」。',
+                        _ => '没有收到回执。请检查网络连接，再点「重试发送」。',
                       },
                     )
                   : item,

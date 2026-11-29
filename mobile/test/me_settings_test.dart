@@ -133,12 +133,12 @@ void main() {
   testWidgets('显示当前设置，点分段即提交对应字段', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api);
-    expect(find.text('玄武主动找你'), findsOneWidget);
+    expect(find.text('主动提醒'), findsOneWidget);
     expect(find.text('1 小时'), findsWidgets);
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-wait')), matching: find.text('2 小时')));
     await tester.pumpAndSettle();
     expect(api.patches, [{'wait_minutes': 120}]);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-midday')), matching: find.text('不看')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-midday')), matching: find.text('关闭')));
     await tester.pumpAndSettle();
     expect(api.patches.last, {'midday_enabled': false});
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-enabled')), matching: find.text('关')));

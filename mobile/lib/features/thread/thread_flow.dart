@@ -180,7 +180,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     if (rows.isEmpty) {
       return Center(
         child: Text(
-          chat ? '对玄武说点什么，问事、交代事都行' : '都处理完了，暂时没有新动态',
+          chat ? '可以问问题，也可以交代任务' : '都处理完了，暂时没有新动态',
           style: xwText(XwText.sub, color: context.xw.tx3),
         ),
       );

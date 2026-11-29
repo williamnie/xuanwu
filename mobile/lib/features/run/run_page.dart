@@ -131,10 +131,10 @@ class _RunPageState extends ConsumerState<RunPage> {
                     children: [
                       Text(
                         timeline.closed
-                            ? '● 已结束 · 接着做会另起一件事'
+                            ? '● 已结束 · 继续会新开一个任务'
                             : timeline.active
                             ? '● 在跑'
-                            : '● 已停下 · 可以直接说话',
+                            : '● 已停下 · 可以继续发消息',
                         style: xwText(XwText.cap, color: p.run),
                       ),
                     ],
@@ -198,7 +198,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                     XwComposer(
                       run: true,
                       hint: timeline?.closed == true
-                          ? '接着做：说说下一件事'
+                          ? '继续：说下一步'
                           : '直接对 ${timeline?.provider ?? 'agent'} 说',
                       onSubmit: (text) async {
                         if (timeline?.closed == true) {
@@ -219,14 +219,14 @@ class _RunPageState extends ConsumerState<RunPage> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      '它正在跑，你这句话要怎么给它？',
+                                      '还在运行，这句话什么时候发？',
                                       style: xwText(XwText.sub, color: p.tx2),
                                     ),
                                     const SizedBox(height: XwSpace.gap),
                                     Row(
                                       children: [
                                         XwButton(
-                                          label: '等这一步做完',
+                                          label: '等这一步做完再发',
                                           onPressed: () => Navigator.pop(
                                             context,
                                             'after_step',
@@ -234,7 +234,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                                         ),
                                         const SizedBox(width: XwSpace.gap),
                                         XwButton(
-                                          label: '打断，现在说',
+                                          label: '打断并发送',
                                           variant: XwButtonVariant.run,
                                           onPressed: () => Navigator.pop(
                                             context,

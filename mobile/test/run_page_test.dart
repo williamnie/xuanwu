@@ -91,7 +91,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('接着做：说说下一件事'), findsOneWidget);
+      expect(find.text('继续：说下一步'), findsOneWidget);
       expect(find.byTooltip('停下'), findsNothing);
       await tester.enterText(find.byType(TextField), '加一个新功能');
       await tester.tap(find.byTooltip('发送'));
@@ -115,16 +115,16 @@ void main() {
       await tester.enterText(find.byType(TextField), '先加测试');
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
-      expect(find.text('等这一步做完'), findsOneWidget);
-      expect(find.text('打断，现在说'), findsOneWidget);
-      await tester.tap(find.text('等这一步做完'));
+      expect(find.text('等这一步做完再发'), findsOneWidget);
+      expect(find.text('打断并发送'), findsOneWidget);
+      await tester.tap(find.text('等这一步做完再发'));
       await tester.pumpAndSettle();
       expect(repo.calls.last.$1, 'say');
       expect(repo.calls.last.$2, {'text': '先加测试', 'mode': 'after_step'});
       await tester.enterText(find.byType(TextField), '现在改方向');
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('打断，现在说'));
+      await tester.tap(find.text('打断并发送'));
       await tester.pumpAndSettle();
       expect(repo.calls.last.$1, 'say');
       expect(repo.calls.last.$2, {'text': '现在改方向', 'mode': 'interrupt'});
@@ -145,7 +145,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '继续');
     await tester.tap(find.byTooltip('发送'));
     await tester.pumpAndSettle();
-    expect(find.text('等这一步做完'), findsNothing);
+    expect(find.text('等这一步做完再发'), findsNothing);
     expect(repo.calls.last.$1, 'say');
     expect(repo.calls.last.$2, {'text': '继续', 'mode': 'after_step'});
   });

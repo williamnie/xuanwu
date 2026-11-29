@@ -86,7 +86,7 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
       return;
     }
     _show(
-      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? '会话有新消息' : '玄武有新动态'),
+      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? '会话有新消息' : '有新动态'),
       pushOnly: true,
     );
   }

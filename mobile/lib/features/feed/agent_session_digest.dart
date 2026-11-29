@@ -58,7 +58,7 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            'code agent 跑完 ${widget.cards.length} 个会话',
+                            '${widget.cards.length} 个会话已完成',
                             style: xwText(
                               XwText.sub,
                               weight: FontWeight.w700,

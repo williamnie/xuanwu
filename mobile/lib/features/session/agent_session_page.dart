@@ -561,7 +561,7 @@ String _failureDescription(String? reason) {
     return '服务在发送时重启，无法确认结果。请先在电脑上查看原会话，确认没有这条消息后再发送。';
   }
   if (detail.isEmpty || detail == '续聊失败，请在电脑上查看会话') {
-    return '玄武没有收到具体错误。请在电脑上查看原会话，确认消息是否已执行，再决定是否重发。';
+    return '没有收到具体的错误原因。请在电脑上查看原会话，确认消息是否已执行，再决定是否重发。';
   }
   if (detail.contains('请') || detail.contains('后再') || detail.contains('可在')) {
     return detail;

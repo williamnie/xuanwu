@@ -35,7 +35,7 @@ class MePage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Text('连着', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            Text('已连接', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),
             XwCard(
               child: Row(children: [
@@ -50,7 +50,7 @@ class MePage extends ConsumerWidget {
               ]),
             ),
             const SizedBox(height: 18),
-            Text('想改什么，回到对话里跟玄武说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            Text('其他偏好在对话里直接说就行；模型、消息来源在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
             const SizedBox(height: XwSpace.gutter),
             Text('主题外观', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),

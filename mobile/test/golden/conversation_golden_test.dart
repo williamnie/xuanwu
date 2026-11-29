@@ -265,7 +265,7 @@ void main() {
     testWidgets('23 folded and expanded session digest ($name)', (tester) async {
       await _pumpConversation(tester, brightness, DemoFeedRepository(page: agentSessionDigestPage()));
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/23-session-digest-folded-$name.png'));
-      await tester.tap(find.text('code agent 跑完 2 个会话'));
+      await tester.tap(find.text('2 个会话已完成'));
       await tester.pumpAndSettle();
       await expectLater(find.byType(ConversationScreen), matchesGoldenFile('goldens/23-session-digest-expanded-$name.png'));
     }, skip: cjk == null);

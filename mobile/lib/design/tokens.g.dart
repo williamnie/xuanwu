@@ -79,6 +79,7 @@ class XwPalette {
     required this.s1,
     required this.s2,
     required this.s3,
+    required this.tabOn,
     required this.tx,
     required this.tx2,
     required this.tx3,
@@ -105,6 +106,7 @@ class XwPalette {
   final Color s1;
   final Color s2;
   final Color s3;
+  final Color tabOn;
   final Color tx;
   final Color tx2;
   final Color tx3;
@@ -131,6 +133,7 @@ class XwPalette {
     s1: Color(0xFF15171D),
     s2: Color(0xFF1F222B),
     s3: Color(0xFF262A35),
+    tabOn: Color(0xFF1F222B),
     tx: Color(0xFFF3F1EA),
     tx2: Color(0xFFB3B7C2),
     tx3: Color(0xFF868B99),
@@ -158,6 +161,7 @@ class XwPalette {
     s1: Color(0xFFFFFFFF),
     s2: Color(0xFFE6E9EE),
     s3: Color(0xFFDDE1E7),
+    tabOn: Color(0xFFFFFFFF),
     tx: Color(0xFF101218),
     tx2: Color(0xFF454B59),
     tx3: Color(0xFF646A7A),

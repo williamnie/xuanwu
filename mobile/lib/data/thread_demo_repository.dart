@@ -47,7 +47,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     return AppStatus(
       waiting: cards.where((card) => card.kind == CardKind.decide).length,
       running: cards.where((card) => card.kind == CardKind.running).length,
-      stateText: '刚汇报完',
+      stateText: '已连接',
     );
   }
 

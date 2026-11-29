@@ -61,7 +61,7 @@ void main() {
       expect(find.text('最近交付 2 件'), findsOneWidget);
       expect(find.text('登录超时已修好'), findsNothing);
       expect(find.text('头像闪退已修好'), findsNothing);
-      expect(find.text('code agent 跑完 1 个会话'), findsOneWidget);
+      expect(find.text('1 个会话已完成'), findsOneWidget);
       expect(
         tester.getTopLeft(find.byType(DeliveredGroup)).dy,
         greaterThan(tester.getTopLeft(find.text('其余工作我继续盯着。')).dy),
@@ -83,7 +83,7 @@ void main() {
     await _pump(tester);
     await tester.tap(find.text('最近交付 2 件'));
     await tester.pumpAndSettle();
-    final link = find.text('进去看 codex 在干嘛').first;
+    final link = find.text('看 codex 的进度').first;
     await tester.ensureVisible(link);
     await tester.pumpAndSettle();
     await tester.tap(link);

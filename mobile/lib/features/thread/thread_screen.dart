@@ -46,11 +46,8 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     }
   }
 
-  String? _latestReply(ThreadController model) => model.feed.items
-      .whereType<MessageItem>()
-      .where((m) => m.speaker == Speaker.xuanwu)
-      .lastOrNull
-      ?.id;
+  String? _latestReply(ThreadController model) =>
+      model.feed.items.whereType<MessageItem>().where((m) => m.speaker == Speaker.xuanwu).lastOrNull?.id;
 
   void _openPane(ThreadController model, ThreadPane pane) {
     // 从 Tab 栏进对话就是对玄武说话；只有卡片上的入口才带引用。
@@ -109,10 +106,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 '上次决定 · ${pending.key}',
                 null,
                 subtitle: pending.value,
-                trailing: ThreadAction(
-                  '查一下',
-                  model.locked || !model.online ? null : () => model.check(pending.key),
-                ),
+                trailing: ThreadAction('查一下', model.locked || !model.online ? null : () => model.check(pending.key)),
               ),
             for (final item in runningWorkItems(model.feed.items))
               ThreadRow(
@@ -210,7 +204,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ? '连不上电脑 · 重连中'
         : model.unknown.isNotEmpty
         ? '送达待确认'
-        : model.status ?? model.feed.status.stateText ?? '刚汇报完';
+        : model.status ?? model.feed.status.stateText ?? '已连接';
     final queued = model.feed.status.queued ?? 0;
     final running = model.feed.status.queued != null
         ? model.feed.status.running
@@ -295,9 +289,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       children: [
         if (card != null)
           ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: (MediaQuery.sizeOf(context).height * .58).clamp(0.0, box.maxHeight),
-            ),
+            constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height * .58).clamp(0.0, box.maxHeight)),
             child: ThreadDock(
               key: ValueKey(card.id),
               model: model,
@@ -326,7 +318,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     final aboutCard = card != null && model.referenced;
     return Column(
       children: [
-        Expanded(child: ThreadFlow(model: model, pane: ThreadPane.chat)),
+        Expanded(
+          child: ThreadFlow(model: model, pane: ThreadPane.chat),
+        ),
         if (aboutCard)
           Row(
             children: [
@@ -357,7 +351,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           child: VoiceComposer(
             chat: !model.editing,
             hint: !model.online
-                ? '连上电脑后交给玄武'
+                ? '连上电脑后再发'
                 : model.editing
                 ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
                 : aboutCard
@@ -386,25 +380,36 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       final on = _pane == pane;
       final color = on || lit ? p.tx : p.tx3;
       return Expanded(
-        child: Semantics(
-          button: true,
-          selected: on,
-          child: InkWell(
-            onTap: () => _openPane(model, pane),
-            child: SizedBox(
-              height: XwSize.touch + XwSpace.gap,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
+          child: Semantics(
+            button: true,
+            selected: on,
+            child: Material(
+              color: on ? p.tabOn : Colors.transparent,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _openPane(model, pane),
+                child: SizedBox(
+                  height: XwSize.touch + 8,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(icon, color: color),
-                      ?badge,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, color: color),
+                          ?badge,
+                        ],
+                      ),
+                      Text(
+                        label,
+                        style: xwText(XwText.cap, color: color, weight: on || lit ? FontWeight.w700 : FontWeight.w400),
+                      ),
                     ],
                   ),
-                  Text(label, style: xwText(XwText.cap, color: color, weight: on || lit ? FontWeight.w700 : FontWeight.w400)),
-                ],
+                ),
               ),
             ),
           ),
@@ -419,6 +424,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       ),
       child: SafeArea(
         top: false,
+        minimum: const EdgeInsets.only(top: 6, left: 12, right: 12),
         child: Row(
           children: [
             tab(
@@ -429,7 +435,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                   ? null
                   : Padding(
                       padding: const EdgeInsets.only(left: 4),
-                      child: Text('$waiting', style: xwText(XwText.cap, color: p.wait, weight: FontWeight.w700)),
+                      child: Text(
+                        '$waiting',
+                        style: xwText(XwText.cap, color: p.wait, weight: FontWeight.w700),
+                      ),
                     ),
             ),
             tab(
@@ -537,7 +546,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('玄武回复了', style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700)),
+                            Text(
+                              '玄武回复了',
+                              style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
+                            ),
                             if (preview.isNotEmpty)
                               Text(
                                 preview,
@@ -548,7 +560,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                           ],
                         ),
                       ),
-                      Text('去看', style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700)),
+                      Text(
+                        '去看',
+                        style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
+                      ),
                     ],
                   ),
                 ),
@@ -592,10 +607,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 children: [
                   _header(model),
                   Expanded(
-                    child: IndexedStack(
-                      index: _pane.index,
-                      children: [_feedPane(model, card), _chatPane(model, card)],
-                    ),
+                    child: IndexedStack(index: _pane.index, children: [_feedPane(model, card), _chatPane(model, card)]),
                   ),
                   if (model.undoCount > 0 && _pane == ThreadPane.feed)
                     XwCard(

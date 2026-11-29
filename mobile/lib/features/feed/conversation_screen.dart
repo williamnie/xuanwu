@@ -238,7 +238,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     backgroundColor: context.xw.s1,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.sheet))),
     builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final reason in const {'handled': '我已经处理了', 'ignore': '不用管', 'todo': '该当待办'}.entries)
+      for (final reason in const {'handled': '我已经处理了', 'ignore': '不用管', 'todo': '记成待办'}.entries)
         ListTile(title: Text(reason.value, style: xwText(XwText.body, color: context.xw.tx)), onTap: () => Navigator.pop(context, reason.key)),
       TextButton(onPressed: () => Navigator.pop(context), child: Text('取消', style: xwText(XwText.sub, color: context.xw.tx2))),
     ])),

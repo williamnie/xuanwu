@@ -85,8 +85,8 @@ Future<void> _pump(
 }
 
 Future<void> _expand(WidgetTester tester) async {
-  await tester.ensureVisible(find.text('code agent 跑完 2 个会话'));
-  await tester.tap(find.text('code agent 跑完 2 个会话'));
+  await tester.ensureVisible(find.text('2 个会话已完成'));
+  await tester.tap(find.text('2 个会话已完成'));
   await tester.pumpAndSettle();
 }
 
@@ -96,7 +96,7 @@ void main() {
     (tester) async {
       await _pump(tester);
       expect(find.byType(AgentSessionDigest), findsOneWidget);
-      expect(find.text('code agent 跑完 2 个会话'), findsOneWidget);
+      expect(find.text('2 个会话已完成'), findsOneWidget);
       final toggle = find.byKey(const ValueKey('session-digest-toggle'));
       final read = find.widgetWithText(TextButton, '全部已读');
       expect(tester.getSize(toggle).height, greaterThanOrEqualTo(44));
@@ -150,8 +150,8 @@ void main() {
         tester.getSize(find.text('把首页卡片间距对齐设计令牌')).width,
         greaterThan(tester.getSize(project).width),
       );
-      await tester.ensureVisible(find.text('code agent 跑完 2 个会话'));
-      await tester.tap(find.text('code agent 跑完 2 个会话'));
+      await tester.ensureVisible(find.text('2 个会话已完成'));
+      await tester.tap(find.text('2 个会话已完成'));
       await tester.pumpAndSettle();
       expect(older, findsNothing);
       expect(newer, findsNothing);

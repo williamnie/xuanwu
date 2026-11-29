@@ -56,7 +56,7 @@ class _ThreadDockState extends State<ThreadDock> {
     final revisionPending = model.unresolvedRevisions.containsKey(card.id);
     final frozen = busy || unknown != null || revisionPending;
     final stagedChange = !card.canReviseDraft && card.offers(Decision.requestChanges);
-    final changeLabel = card.reviewKind != null ? '按意见打回返工' : '把意见交给玄武';
+    final changeLabel = card.reviewKind != null ? '退回修改' : '提交意见';
     final readOnly = card.primary?.label == '发送' && card.destination == null;
     final choice = n.choice ?? card.defaultChoice;
     final canAct = model.canAct && !frozen && !readOnly && ((card.choices ?? []).isEmpty || choice != null);
@@ -220,7 +220,7 @@ class _ThreadDockState extends State<ThreadDock> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Semantics(
-                        label: '收起，先看对话',
+                        label: '收起',
                         button: true,
                         child: InkWell(
                           onTap: model.toggleCollapsed,
@@ -375,12 +375,12 @@ class _ThreadDockState extends State<ThreadDock> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text('你的意见 · 还没交出去', style: xwText(XwText.cap, color: p.tx2)),
+                                Text('你的意见 · 未提交', style: xwText(XwText.cap, color: p.tx2)),
                                 Text(text, style: xwText(XwText.body, color: p.tx)),
                               ],
                             ),
                           ),
-                        link('不提了', frozen ? null : () => model.clearInstruction(card)),
+                        link('放弃', frozen ? null : () => model.clearInstruction(card)),
                       ],
                       if (n.later)
                         Wrap(
@@ -399,7 +399,7 @@ class _ThreadDockState extends State<ThreadDock> {
                         children: [
                           link('问玄武', frozen || !model.online ? null : widget.onAsk),
                           if (!n.why)
-                            link('为什么现在叫你', frozen ? null : () => model.showWhy(card)),
+                            link('为什么提醒你', frozen ? null : () => model.showWhy(card)),
                           if (card.runRef case final run?)
                             link(
                               '看运行详情',

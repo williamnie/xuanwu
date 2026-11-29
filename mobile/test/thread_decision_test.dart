@@ -49,7 +49,7 @@ void main() {
     expect(card(reply: true).primaryLabel, '去向待核实');
   });
   for (final review in [true, false]) {
-    final verb = review ? '按意见打回返工' : '把意见交给玄武';
+    final verb = review ? '退回修改' : '提交意见';
     testWidgets('$verb 需要明确主按钮，输入箭头只留下意见', (tester) async {
       tester.view
         ..devicePixelRatio = 1
@@ -70,7 +70,7 @@ void main() {
       await tester.tap(find.byTooltip('发送'));
       await tester.pumpAndSettle();
       expect(repo.requests, isEmpty);
-      expect(find.textContaining('还没交出去'), findsOneWidget);
+      expect(find.textContaining('未提交'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       await tester.tap(find.text(verb));
       await tester.pump();
