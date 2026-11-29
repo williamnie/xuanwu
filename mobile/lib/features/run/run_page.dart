@@ -11,6 +11,7 @@ import '../../design/markdown.dart';
 import '../../state/run_state.dart';
 import '../feed/card_view.dart';
 import '../../data/hub_client.dart' show userFacingError;
+import '../../state/assistant_name.dart';
 
 class RunPage extends ConsumerStatefulWidget {
   const RunPage({super.key, required this.runId});
@@ -84,7 +85,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                     TextButton.icon(
                       onPressed: _leave,
                       icon: Icon(Icons.chevron_left, color: p.tx),
-                      label: Text('玄武', style: xwText(XwText.sub, color: p.tx)),
+                      label: Text(ref.watch(assistantNameProvider), style: xwText(XwText.sub, color: p.tx)),
                     ),
                     Expanded(
                       child: Column(
@@ -257,8 +258,8 @@ class _RunPageState extends ConsumerState<RunPage> {
                     const SizedBox(height: XwSpace.gap),
                     Text(
                       timeline?.closed == true
-                          ? '玄武会生成新计划，点开始后才执行'
-                          : '你在直接跟 ${timeline?.provider ?? 'agent'} 说话，玄武在旁边听着',
+                          ? '${ref.watch(assistantNameProvider)}会生成新计划，点开始后才执行'
+                          : '你在直接跟 ${timeline?.provider ?? 'agent'} 说话，${ref.watch(assistantNameProvider)}在旁边听着',
                       style: xwText(XwText.cap, color: p.tx3),
                     ),
                   ],

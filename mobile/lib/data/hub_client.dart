@@ -40,8 +40,8 @@ final class HubRequestFailed extends HubException {
 
 /// hub 返回的 `{message}` 只在 4xx（请求本身的问题，如「已经处理过了」）时展示；5xx 一律用固定文案。
 String hubFailureMessage(int status, String body) {
-  if (status == 502 || status == 503 || status == 504) return '服务繁忙，稍后自动重试';
-  if (status >= 500) return '服务出错（$status），请稍后再试';
+  if (status == 502 || status == 503 || status == 504) return '电脑那边正忙，稍后自动重试';
+  if (status >= 500) return '电脑那边出错了（$status），稍后再试';
   if (status == 404) return '要找的内容已经不在了';
   if (status == 409) return '这件事刚刚有了变化，请看最新的卡片';
   return hubBusinessMessage(body, maxLength: 60) ?? '请求没有成功（$status）';
@@ -66,7 +66,7 @@ String? hubBusinessMessage(String body, {int maxLength = 200}) {
 String userFacingError(Object error) => switch (error) {
       HubException(:final message) => message,
       FormatException() => '数据格式不兼容，请升级 App 或电脑端',
-      _ => '连接不上，正在自动重试，请检查网络',
+      _ => '连不上电脑，检查网络后会自动重试',
     };
 
 /// hub 的 HTTP 客户端：所有请求带 bearer token，路径都在 `/api/app/*` 下（run 视图额外用 `/api/runs/*`）。

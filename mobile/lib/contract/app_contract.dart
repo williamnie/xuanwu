@@ -606,16 +606,20 @@ class CardDecisionRequest {
 }
 
 class AppMeta {
-  const AppMeta({required this.contract, required this.supportedContracts, required this.serverTime});
+  const AppMeta({required this.contract, required this.supportedContracts, required this.serverTime, this.assistantName});
   factory AppMeta.fromJson(Json json) => AppMeta(
         contract: _str(json, 'contract'),
         supportedContracts: (json['supported_contracts'] as List).cast<String>(),
         serverTime: _str(json, 'server_time'),
+        assistantName: json['assistant_name'] as String?,
       );
 
   final String contract;
   final List<String> supportedContracts;
   final String serverTime;
+
+  /// 用户给助理起的名字（2026-11-28）；旧 hub 不发时为 null，App 用「玄武」。
+  final String? assistantName;
 
   /// App 只说 app.v1；hub 不支持时提示升级 hub。
   bool get compatible => supportedContracts.contains(appContract);
@@ -705,7 +709,9 @@ enum SessionNotify {
 }
 
 class AppSettings {
-  const AppSettings(this.proactive, this.hostShellAllowed, {this.sessionNotify = SessionNotify.unseen, this.sessionNotifySupported = true});
+  const AppSettings(this.proactive, this.hostShellAllowed, {this.sessionNotify = SessionNotify.unseen, this.sessionNotifySupported = true, this.assistantName});
+  /// 助理的名字；旧 hub 不发时为 null，「我」里不显示改名。
+  final String? assistantName;
   final ProactiveSettings proactive;
   final List<AllowedProgram> hostShellAllowed;
   final SessionNotify sessionNotify;
@@ -716,8 +722,10 @@ class AppSettings {
     [for (final item in json['host_shell_allowed']! as List) AllowedProgram.fromJson(item as Json)],
     sessionNotify: SessionNotify.parse(json['session_notify']),
     sessionNotifySupported: json.containsKey('session_notify'),
+    assistantName: json['assistant_name'] as String?,
   );
   Json toJson() => {
+    if (assistantName != null) 'assistant_name': assistantName,
     'proactive': proactive.toJson(),
     if (sessionNotifySupported) 'session_notify': sessionNotify.wire,
     'host_shell_allowed': [for (final item in hostShellAllowed) item.toJson()],

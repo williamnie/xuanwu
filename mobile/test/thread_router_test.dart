@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/state/assistant_name.dart';
 import 'package:xuanwu_mobile/app/app.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/app/router.dart';
@@ -67,6 +68,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   List<FeedItem> initialItems = const [],
   Future<void> Function()? playSound,
   ThemeMode initialTheme = ThemeMode.system,
+  String? assistantName,
 }) async {
   tester.platformDispatcher.defaultRouteNameTestValue = path;
   addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
@@ -80,6 +82,7 @@ Future<(ProviderContainer, _Feed)> _launch(
     ProviderScope(
       overrides: [
         if (playSound != null) foregroundSoundProvider.overrideWithValue(playSound),
+        assistantNameLoaderProvider.overrideWithValue(() async => assistantName),
         initialThemeModeProvider.overrideWithValue(initialTheme),
         initialConnectionProvider.overrideWithValue(
           paired
@@ -356,6 +359,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('检索结果').hitTestable(), findsOneWidget);
     expect(sounds, 0);
+  });
+
+  testWidgets('助理改名后首页、Tab 角标、输入框和回复提示都用新名字', (tester) async {
+    final (_, repo) = await _launch(tester, assistantName: '小北');
+    expect(find.text('小北'), findsOneWidget);
+    expect(find.text('玄武'), findsNothing);
+    repo.updates.add(const FeedUpsert(MessageItem(id: 'reply-name', speaker: Speaker.xuanwu,
+        text: '好了', at: '2026-11-09T20:00:01Z')));
+    await tester.pumpAndSettle();
+    expect(find.text('小北回复了'), findsOneWidget);
+    await tester.tap(find.text('去看'));
+    await tester.pumpAndSettle();
+    expect(find.text('对小北说点什么'), findsOneWidget);
   });
 
   testWidgets('停在动态时玄武回复：对话亮光点，底部提示点一下进对话', (tester) async {

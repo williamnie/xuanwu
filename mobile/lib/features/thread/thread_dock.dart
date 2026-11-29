@@ -10,6 +10,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
 import 'thread_controls.dart';
+import '../../state/assistant_name.dart';
 
 class ThreadDock extends StatefulWidget {
   const ThreadDock({super.key, required this.model, required this.card, required this.onEdit, required this.onAsk});
@@ -56,7 +57,7 @@ class _ThreadDockState extends State<ThreadDock> {
     final revisionPending = model.unresolvedRevisions.containsKey(card.id);
     final frozen = busy || unknown != null || revisionPending;
     final stagedChange = !card.canReviseDraft && card.offers(Decision.requestChanges);
-    final changeLabel = card.reviewKind != null ? '退回修改' : '提交意见';
+    final changeLabel = card.reviewKind != null ? '退回修改' : '把意见交给${assistantNameOf(context)}';
     final readOnly = card.primary?.label == '发送' && card.destination == null;
     final choice = n.choice ?? card.defaultChoice;
     final canAct = model.canAct && !frozen && !readOnly && ((card.choices ?? []).isEmpty || choice != null);
@@ -397,7 +398,7 @@ class _ThreadDockState extends State<ThreadDock> {
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         children: [
-                          link('问玄武', frozen || !model.online ? null : widget.onAsk),
+                          link('问${assistantNameOf(context)}', frozen || !model.online ? null : widget.onAsk),
                           if (!n.why)
                             link('为什么提醒你', frozen ? null : () => model.showWhy(card)),
                           if (card.runRef case final run?)

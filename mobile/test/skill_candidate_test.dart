@@ -28,8 +28,8 @@ void main() {
       await pumpThread(tester, repo, brightness: brightness, size: const Size(320, 700));
       await tester.pump(const Duration(seconds: 1));
       expect(find.text('玄武想学 · 新技能'), findsWidgets);
-      expect(find.textContaining('不用你处理'), findsOneWidget);
-      expect(find.text('建议记住的做法'), findsOneWidget);
+      expect(find.textContaining('不是要你办的事'), findsOneWidget);
+      expect(find.text('玄武想学会的做法'), findsOneWidget);
       expect(find.text('留下').hitTestable(), findsOneWidget);
       expect(find.text('改一下').hitTestable(), findsOneWidget);
       expect(find.text('删除').hitTestable(), findsOneWidget);

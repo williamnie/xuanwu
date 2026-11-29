@@ -183,7 +183,7 @@ class _PullToCloseState extends State<_PullToClose> {
   );
 }
 
-Future<String?> threadTextInput(BuildContext context, String title, String initial) {
+Future<String?> threadTextInput(BuildContext context, String title, String initial, {int maxLength = 3900, bool singleLine = false}) {
   var value = initial;
   return threadSheet<String>(context, title, (context) {
     final p = context.xw;
@@ -193,9 +193,9 @@ Future<String?> threadTextInput(BuildContext context, String title, String initi
         TextFormField(
           initialValue: initial,
           autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          maxLength: 3900,
+          minLines: singleLine ? 1 : 2,
+          maxLines: singleLine ? 1 : 5,
+          maxLength: maxLength,
           style: xwText(XwText.body, color: p.tx),
           onChanged: (s) => value = s.trim(),
           decoration: InputDecoration(

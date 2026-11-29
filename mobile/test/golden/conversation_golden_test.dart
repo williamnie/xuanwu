@@ -312,4 +312,6 @@ class _GoldenSettingsApi implements AppSettingsApi {
   Future<AppSettings> revokeProgram(String program) async => settings;
   @override
   Future<AppSettings> updateSessionNotify(SessionNotify mode) async => settings;
+  @override
+  Future<AppSettings> updateAssistantName(String name) async => settings;
 }

@@ -25,6 +25,7 @@ import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 import { markBriefRead } from "../../pi/briefs/briefs.ts";
+import { assistantName } from "../../app/assistantName.ts";
 
 export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
@@ -36,7 +37,10 @@ export type AppContext = PiConversationContext & {
 };
 
 export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): void {
-  router.get("/api/app/meta", () => json(appMeta(context?.now?.() ?? new Date())));
+  router.get("/api/app/meta", () => json(appMeta(
+    context?.now?.() ?? new Date(),
+    context && "database" in context ? assistantName(context.database) : undefined
+  )));
   if (!context || !("database" in context)) return;
   const active = context as AppContext;
   const bus = active.bus ?? new EventBus();

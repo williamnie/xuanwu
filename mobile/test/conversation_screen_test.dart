@@ -122,7 +122,7 @@ void main() {
     final repo = _FlakyRepository(page);
     await _pump(tester, repo: repo);
     expect(find.byKey(const ValueKey('feed-error')), findsOneWidget);
-    expect(find.text('服务繁忙，稍后自动重试'), findsOneWidget);
+    expect(find.text('电脑那边正忙，稍后自动重试'), findsOneWidget);
     expect(find.textContaining('core_timeout'), findsNothing);
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();

@@ -1,4 +1,5 @@
 {
+  "assistant_name": "玄武",
   "proactive": {
     "enabled": true,
     "wait_minutes": 60,

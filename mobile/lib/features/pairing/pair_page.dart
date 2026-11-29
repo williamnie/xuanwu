@@ -9,6 +9,7 @@ import '../../data/pairing.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../state/assistant_name.dart';
 
 /// 扫码或粘贴同一配对串；只有握手通过后才保存。
 class PairPage extends ConsumerStatefulWidget {
@@ -51,9 +52,9 @@ class _PairPageState extends ConsumerState<PairPage> {
         const SizedBox(height: XwSpace.cardPad),
         const XwOrb(),
         const SizedBox(height: XwSpace.cardPad),
-        Text('连接你的电脑', style: xwText(XwText.title, weight: FontWeight.w800, color: p.tx, height: 1.25)),
+        Text('你好，我是$defaultAssistantName', style: xwText(XwText.title, weight: FontWeight.w800, color: p.tx, height: 1.25)),
         const SizedBox(height: XwSpace.gutter),
-        Text('扫一下电脑端「设置 · 远程访问」里的二维码，把这台手机连上。', style: xwText(XwText.say, color: p.tx)),
+        Text('我在你的电脑上运行。扫一下电脑端「设置 · 远程访问」里的二维码，把这台手机连上。', style: xwText(XwText.say, color: p.tx)),
         const SizedBox(height: XwSpace.cardPad),
         if (_manual) TextField(
           controller: _input, enabled: !_busy, minLines: 2, maxLines: 4,

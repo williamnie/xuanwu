@@ -15,6 +15,7 @@ import 'swipe_card.dart';
 import 'delivered_group.dart';
 import 'agent_session_digest.dart';
 import 'brief_card.dart';
+import '../../state/assistant_name.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
@@ -140,7 +141,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
               Row(children: [
                 const XwOrb(),
                 const SizedBox(width: 10),
-                Text('玄武', style: xwText(18, weight: FontWeight.w800, color: p.tx, height: 1.2)),
+                Text(ref.watch(assistantNameProvider), style: xwText(18, weight: FontWeight.w800, color: p.tx, height: 1.2)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(waiting && allVisible.isNotEmpty ? '第 ${index + 1} 件，共 ${allVisible.length} 件' : state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
@@ -217,7 +218,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             child: VoiceComposer(
               chat: _revision == null,
               focusNode: _focus, revising: _revision != null,
-              hint: _revision == null ? '对玄武说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
+              hint: _revision == null ? '对${ref.watch(assistantNameProvider)}说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
               onSubmit: (text) async {
                 final card = _revision;
                 if (card == null) { await controller.say(text); }

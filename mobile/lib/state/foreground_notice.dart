@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../contract/agent_session_contract.dart';
+import 'assistant_name.dart';
 
 class ForegroundNotice {
   const ForegroundNotice(this.id, this.label, {this.title, this.chat = false});
@@ -86,7 +87,7 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
       return;
     }
     _show(
-      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? '会话有新消息' : '有新动态'),
+      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? '会话有新消息' : '${ref.read(assistantNameProvider)}有新动态'),
       pushOnly: true,
     );
   }

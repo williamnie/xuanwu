@@ -15,6 +15,7 @@ import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
 import 'thread_controls.dart';
+import '../../state/assistant_name.dart';
 
 String _clock(DateTime at) =>
     '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
@@ -180,7 +181,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     if (rows.isEmpty) {
       return Center(
         child: Text(
-          chat ? '可以问问题，也可以交代任务' : '都处理完了，暂时没有新动态',
+          chat ? '对${assistantNameOf(context)}说点什么，问事、交代事都行' : '都处理完了，暂时没有新动态',
           style: xwText(XwText.sub, color: context.xw.tx3),
         ),
       );
@@ -262,8 +263,8 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
         status:
             item.problem ??
             (item.target == InputTarget.global
-                ? '等待连接 · 对玄武说'
-                : '等待连接 · ${item.card?.shortTitle ?? '对玄武说'}'),
+                ? '等待连接 · 对${assistantNameOf(context)}说'
+                : '等待连接 · ${item.card?.shortTitle ?? '对${assistantNameOf(context)}说'}'),
       ),
       _ => throw StateError('Unknown thread entry: ${item.runtimeType}'),
     };

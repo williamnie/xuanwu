@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
+import 'assistant_name.dart';
 
 /// 「我」里的设置：玄武主动回合的频率、以后都允许的命令程序（ADR-0099 2.7 修订 2026-11-11）。
 /// 页面不直接发请求：经这里的 [AppSettingsApi]，测试可替换。
@@ -11,6 +12,7 @@ abstract class AppSettingsApi {
   Future<AppSettings> updateProactive(Json patch);
   Future<AppSettings> revokeProgram(String program);
   Future<AppSettings> updateSessionNotify(SessionNotify mode);
+  Future<AppSettings> updateAssistantName(String name);
 }
 
 class HubAppSettingsApi implements AppSettingsApi {
@@ -36,6 +38,9 @@ class HubAppSettingsApi implements AppSettingsApi {
   @override
   Future<AppSettings> updateSessionNotify(SessionNotify mode) =>
       _run((client) => client.postJson('/api/app/settings/session-notify', {'session_notify': mode.wire}));
+  @override
+  Future<AppSettings> updateAssistantName(String name) =>
+      _run((client) => client.postJson('/api/app/settings/assistant-name', {'assistant_name': name}));
 }
 
 final appSettingsApiProvider = Provider<AppSettingsApi?>((ref) {
@@ -56,6 +61,7 @@ class AppSettingsController extends AsyncNotifier<SettingsView?> {
   Future<SettingsView?> build() async {
     final api = ref.watch(appSettingsApiProvider);
     final settings = await api?.load();
+    if (settings != null && ref.mounted) ref.read(assistantNameProvider.notifier).set(settings.assistantName);
     return settings == null ? null : SettingsView(settings);
   }
 
@@ -66,7 +72,9 @@ class AppSettingsController extends AsyncNotifier<SettingsView?> {
     state = AsyncData(SettingsView(view.settings, busy: true));
     try {
       final next = await call(api);
-      if (ref.mounted) state = AsyncData(SettingsView(next));
+      if (!ref.mounted) return;
+      state = AsyncData(SettingsView(next));
+      ref.read(assistantNameProvider.notifier).set(next.assistantName);
     } catch (error) {
       if (ref.mounted) state = AsyncData(SettingsView(view.settings, error: error));
     }
@@ -75,6 +83,7 @@ class AppSettingsController extends AsyncNotifier<SettingsView?> {
   Future<void> updateProactive(Json patch) => _apply((api) => api.updateProactive(patch));
   Future<void> revokeProgram(String program) => _apply((api) => api.revokeProgram(program));
   Future<void> updateSessionNotify(SessionNotify mode) => _apply((api) => api.updateSessionNotify(mode));
+  Future<void> updateAssistantName(String name) => _apply((api) => api.updateAssistantName(name));
 }
 
 final appSettingsControllerProvider =

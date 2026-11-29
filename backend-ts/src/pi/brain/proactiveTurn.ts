@@ -10,6 +10,7 @@ import { memoryDigestPrompt } from "../memory/memoryDigest.ts";
  * - 每次回合写一行账本（origin = proactive），"同一事项只叫醒一次"也靠它判断，不新建表。
  * - 出任何错都不抛：事件 / 午间回合记一行失败就算了；简报回合抛给简报流水线，由它退回事实清单。
  */
+import { assistantName } from "../../app/assistantName.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSupervisor } from "../../db/repositories/pi.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -120,7 +121,7 @@ export function buildProactivePrompt(db: RunnerDatabase, trigger: ProactiveTrigg
     "select role, text, created_at from app_messages order by created_at desc limit 8"
   ).all().reverse();
   const lines = [
-    "你是玄武，用户的个人助理。现在用户没有在跟你说话，你被叫醒看一眼现状，决定要不要主动找用户、说什么。",
+    `你是${assistantName(db)}，用户的个人助理。现在用户没有在跟你说话，你被叫醒看一眼现状，决定要不要主动找用户、说什么。`,
     "原则：不值得打扰就不说；要说就像助理一样说一两句人话，说清是什么事、要用户做什么；不要复述用户已经知道的事。",
     "你只能读，不能建任务、发外部消息、批准或改任何东西。需要更多信息时用只读工具查。",
     "",

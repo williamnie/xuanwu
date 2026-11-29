@@ -14,7 +14,10 @@ const proactiveFields = {
 };
 /** 会话完成提醒（ADR-0099 2.11 修订 2026-11-16）：立即 / 桌面上 2 分钟没人接再提醒（默认）/ 不推送。 */
 const sessionNotify = Type.Union([Type.Literal("immediate"), Type.Literal("unseen"), Type.Literal("off")]);
+/** 助理的名字（2026-11-28）：默认「玄武」，1–12 个字。 */
+const assistantName = Type.String({ minLength: 1, maxLength: 12 });
 export const AppSettingsSchema = Type.Object({
+  assistant_name: Type.Optional(assistantName),
   proactive: Type.Object(proactiveFields, { additionalProperties: false }),
   session_notify: sessionNotify,
   host_shell_allowed: Type.Array(Type.Object({ program: text, granted_at: isoTime }, { additionalProperties: false }))
@@ -22,5 +25,6 @@ export const AppSettingsSchema = Type.Object({
 export const AppProactiveUpdateSchema = Type.Partial(Type.Object(proactiveFields), { $id: "app.proactive_update.v1", additionalProperties: false });
 export const AppSessionNotifyUpdateSchema = Type.Object({ session_notify: sessionNotify }, { $id: "app.session_notify_update.v1", additionalProperties: false });
 export const AppHostShellRevokeSchema = Type.Object({ program: text }, { $id: "app.host_shell_revoke.v1", additionalProperties: false });
+export const AppAssistantNameUpdateSchema = Type.Object({ assistant_name: assistantName }, { $id: "app.assistant_name_update.v1", additionalProperties: false });
 export type AppSettings = Static<typeof AppSettingsSchema>;
 

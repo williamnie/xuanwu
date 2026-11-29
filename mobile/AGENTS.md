@@ -8,7 +8,7 @@
 
 硬性规则：
 
-- 助手在所有文案里叫「玄武」，不叫 Pi。
+- 助手默认叫「玄武」（不叫 Pi），用户可在「我」里改名：称呼助手的文案（问玄武、玄武回复了、对玄武说点什么……）用 `assistantNameProvider` / `assistantNameOf`；指软件本身的（升级玄武、玄武的配对码、推送服务）仍写「玄武」。拟人口吻是产品的一部分：助手可以用「我」说话，但不要写得用力过猛。
 - 只用 `context.xw` 和 `tokens.g.dart` 里的令牌；不写色值、不新增圆角 / 字号。需要新令牌时改 `docs/design/mobile-app/tokens.json` 并运行 `node scripts/mobile-tokens.mjs`。
 - 萤火绿（`accent` / `spark`）只用于玄武光点和主按钮；跟 code agent 说话一律用水蓝（`run`）。
 - 页面不直接发请求：经 `FeedRepository` / `HubClient`，状态放在 `state/`。

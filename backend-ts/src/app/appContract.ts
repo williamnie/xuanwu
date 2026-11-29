@@ -8,7 +8,7 @@ import { RunTurnDetailSchema, TurnSummaryReferenceSchema } from "./runSummaryCon
  */
 import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
-import { AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
+import { AppAssistantNameUpdateSchema, AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
 import { Value } from "@sinclair/typebox/value";
@@ -197,7 +197,9 @@ export const AppSayRequestSchema = Type.Object({
 export const AppMetaSchema = Type.Object({
   contract: Type.Literal(APP_CONTRACT),
   supported_contracts: Type.Array(text),
-  server_time: isoTime
+  server_time: isoTime,
+  /** 助理的名字（2026-11-28）：App 握手时拿到，所有称呼助理的地方用它；旧 hub 不发时 App 用「玄武」。 */
+  assistant_name: Type.Optional(Type.String({ minLength: 1, maxLength: 12 }))
 }, { $id: "app.meta.v1", additionalProperties: false });
 
 export const AppRunEntrySchema = Type.Object({
@@ -267,7 +269,7 @@ export type AppMeta = Static<typeof AppMetaSchema>;
 
 /** 导出为 JSON Schema 的全部定义，键即 `$id`。 */
 export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
-  "app.settings.v1": AppSettingsSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
+  "app.settings.v1": AppSettingsSchema, "app.assistant_name_update.v1": AppAssistantNameUpdateSchema, "app.proactive_update.v1": AppProactiveUpdateSchema, "app.host_shell_revoke.v1": AppHostShellRevokeSchema,
   "app.session_notify_update.v1": AppSessionNotifyUpdateSchema, "app.todo.v1": AppTodoSchema, "app.todo_list.v1": AppTodoListSchema,
   "app.brief.v1": AppBriefSchema,
   "app.push_test.v1": AppPushTestSchema,
@@ -290,8 +292,11 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.meta.v1": AppMetaSchema
 };
 
-export function appMeta(now: Date = new Date()): AppMeta {
-  return { contract: APP_CONTRACT, supported_contracts: [...APP_SUPPORTED_CONTRACTS], server_time: now.toISOString() };
+export function appMeta(now: Date = new Date(), assistantName?: string): AppMeta {
+  return {
+    contract: APP_CONTRACT, supported_contracts: [...APP_SUPPORTED_CONTRACTS], server_time: now.toISOString(),
+    ...(assistantName ? { assistant_name: assistantName } : {})
+  };
 }
 
 export function checkAppContract(schemaId: string, value: unknown): string[] {

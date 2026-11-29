@@ -12,6 +12,11 @@
         "host_shell_allowed"
       ],
       "properties": {
+        "assistant_name": {
+          "minLength": 1,
+          "maxLength": 12,
+          "type": "string"
+        },
         "proactive": {
           "additionalProperties": false,
           "type": "object",
@@ -101,6 +106,21 @@
               }
             }
           }
+        }
+      }
+    },
+    "app.assistant_name_update.v1": {
+      "$id": "app.assistant_name_update.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "assistant_name"
+      ],
+      "properties": {
+        "assistant_name": {
+          "minLength": 1,
+          "maxLength": 12,
+          "type": "string"
         }
       }
     },
@@ -5449,6 +5469,11 @@
         },
         "server_time": {
           "format": "date-time",
+          "type": "string"
+        },
+        "assistant_name": {
+          "minLength": 1,
+          "maxLength": 12,
           "type": "string"
         }
       }

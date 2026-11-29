@@ -49,7 +49,7 @@ void main() {
     expect(card(reply: true).primaryLabel, '去向待核实');
   });
   for (final review in [true, false]) {
-    final verb = review ? '退回修改' : '提交意见';
+    final verb = review ? '退回修改' : '把意见交给玄武';
     testWidgets('$verb 需要明确主按钮，输入箭头只留下意见', (tester) async {
       tester.view
         ..devicePixelRatio = 1

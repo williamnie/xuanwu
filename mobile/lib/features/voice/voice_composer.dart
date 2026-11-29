@@ -85,7 +85,7 @@ class VoiceOverlay extends StatelessWidget {
     return Material(color: p.scrim, child: SafeArea(child: Padding(
       padding: const EdgeInsets.all(XwSpace.cardPad),
       child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Flexible(child: SingleChildScrollView(child: Text(state.text.isEmpty ? (state.starting ? '正在准备端上语音…' : '正在听…') : state.text,
+        Flexible(child: SingleChildScrollView(child: Text(state.text.isEmpty ? (state.starting ? '正在准备端上语音…' : '你说，我听着') : state.text,
           style: xwText(XwText.voice, weight: FontWeight.w700, color: p.tx)))),
         const SizedBox(height: XwSize.touch),
         Center(child: Icon(Icons.graphic_eq_rounded, size: XwSize.control, color: p.tx2)),

@@ -16,6 +16,7 @@ import 'thread_controls.dart';
 import 'thread_dock.dart';
 import 'thread_flow.dart';
 import 'todo_sheet.dart';
+import '../../state/assistant_name.dart';
 
 class ThreadScreen extends ConsumerStatefulWidget {
   const ThreadScreen({super.key, this.initialCardId, this.focusRequest, this.openedSessionId, this.openChat = false});
@@ -227,7 +228,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           const XwOrb(),
         const SizedBox(width: 8),
         Text(
-          '玄武',
+          ref.watch(assistantNameProvider),
           style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
         ),
         const SizedBox(width: 8),
@@ -356,7 +357,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
                 : aboutCard
                 ? '问这件事'
-                : '对玄武说点什么',
+                : '对${ref.watch(assistantNameProvider)}说点什么',
             focusNode: _focus,
             enabled: !model.locked,
             onSubmit: (text) async {
@@ -448,7 +449,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
               unread
                   ? Padding(
                       padding: const EdgeInsets.only(left: 4, bottom: 12),
-                      child: Semantics(label: '玄武有新回复', child: const XwOrb(size: 8)),
+                      child: Semantics(label: '${ref.watch(assistantNameProvider)}有新回复', child: const XwOrb(size: 8)),
                     )
                   : null,
               lit: unread,
@@ -547,7 +548,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '玄武回复了',
+                              '${assistantNameOf(context)}回复了',
                               style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
                             ),
                             if (preview.isNotEmpty)

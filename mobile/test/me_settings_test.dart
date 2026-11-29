@@ -8,6 +8,7 @@ import 'package:xuanwu_mobile/contract/app_contract.dart';
 import 'package:xuanwu_mobile/design/theme.dart';
 import 'package:xuanwu_mobile/features/me/me_settings.dart';
 import 'package:xuanwu_mobile/state/settings_state.dart';
+import 'package:xuanwu_mobile/state/assistant_name.dart';
 
 /// 「我」里的玄武主动找你、以后都允许的命令（ADR-0099 2.7 修订 2026-11-11）。全部为构造数据。
 class _FakeApi implements AppSettingsApi {
@@ -43,6 +44,12 @@ class _FakeApi implements AppSettingsApi {
     settings = AppSettings(settings.proactive, settings.hostShellAllowed, sessionNotify: mode);
     return settings;
   }
+
+  @override
+  Future<AppSettings> updateAssistantName(String name) async {
+    settings = AppSettings(settings.proactive, settings.hostShellAllowed, sessionNotify: settings.sessionNotify, assistantName: name);
+    return settings;
+  }
 }
 
 Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = Brightness.light, double width = 390}) async {
@@ -61,6 +68,22 @@ Future<void> _pump(WidgetTester tester, _FakeApi api, {Brightness brightness = B
 }
 
 void main() {
+  testWidgets('改名：「我」里改完，称呼助理的地方跟着变', (tester) async {
+    final api = _FakeApi();
+    await _pump(tester, api);
+    expect(find.byKey(const ValueKey('assistant-name')), findsOneWidget);
+    expect(find.text('玄武主动找你'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('assistant-rename')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), ' 小北 ');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(api.settings.assistantName, '小北');
+    expect(find.text('小北主动找你'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(MeSettingsSection)));
+    expect(container.read(assistantNameProvider), '小北');
+  });
+
   testWidgets('会话跑完提醒三档：默认没看到再提醒，切换后保存并更新说明', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api);
@@ -133,12 +156,12 @@ void main() {
   testWidgets('显示当前设置，点分段即提交对应字段', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api);
-    expect(find.text('主动提醒'), findsOneWidget);
+    expect(find.text('玄武主动找你'), findsOneWidget);
     expect(find.text('1 小时'), findsWidgets);
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-wait')), matching: find.text('2 小时')));
     await tester.pumpAndSettle();
     expect(api.patches, [{'wait_minutes': 120}]);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-midday')), matching: find.text('关闭')));
+    await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-midday')), matching: find.text('不看')));
     await tester.pumpAndSettle();
     expect(api.patches.last, {'midday_enabled': false});
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('proactive-enabled')), matching: find.text('关')));

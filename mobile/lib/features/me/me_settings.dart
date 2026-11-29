@@ -7,6 +7,8 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/settings_state.dart';
+import '../../state/assistant_name.dart';
+import '../thread/thread_controls.dart';
 
 /// 「我」里的设置（ADR-0099 2.7 修订 2026-11-11、2.11 修订 2026-11-16）：会话跑完怎么提醒、玄武多久主动看一眼、以后都允许的命令程序。
 /// 只复用主题选择用的分段胶囊和 XwCard，不新增令牌。
@@ -27,7 +29,27 @@ class MeSettingsSection extends ConsumerWidget {
     final busy = view.busy;
     final proactive = settings.proactive;
     void update(Json patch) => controller.updateProactive(patch);
+    final name = settings.assistantName;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (name != null) ...[
+        Text('名字', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+        const SizedBox(height: 8),
+        XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(name, key: const ValueKey('assistant-name'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx))),
+            TextButton(
+              key: const ValueKey('assistant-rename'),
+              onPressed: busy ? null : () async {
+                final next = await threadTextInput(context, '给它起个名字', name, maxLength: 12, singleLine: true);
+                if (next != null && next != name) await controller.updateAssistantName(next);
+              },
+              child: Text('改名', style: xwText(XwText.sub, color: busy ? p.tx3 : p.tx)),
+            ),
+          ]),
+          Text('只改称呼，记忆和学会的做法都不变。', style: xwText(XwText.sub, color: p.tx2)),
+        ])),
+        const SizedBox(height: XwSpace.gutter),
+      ],
       if (settings.sessionNotifySupported) ...[
         Text('电脑上的会话跑完', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
         const SizedBox(height: 8),
@@ -45,13 +67,13 @@ class MeSettingsSection extends ConsumerWidget {
         ])),
         const SizedBox(height: XwSpace.gutter),
       ],
-      Text('主动提醒', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+      Text('${ref.watch(assistantNameProvider)}主动找你', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('早晚报根据最近的事生成；要你定的事等太久会提醒一次，不重要的不打扰。', style: xwText(XwText.sub, color: p.tx2)),
+        Text('早晚报由${ref.watch(assistantNameProvider)}结合最近的事写；要你定的事等太久，${ref.watch(assistantNameProvider)}会提醒一句。不值得打扰的就不说。', style: xwText(XwText.sub, color: p.tx2)),
         const SizedBox(height: 12),
         _Choice<bool>(
-          key: const ValueKey('proactive-enabled'), label: '定时检查', value: proactive.enabled, enabled: !busy,
+          key: const ValueKey('proactive-enabled'), label: '主动看一眼', value: proactive.enabled, enabled: !busy,
           options: const [(true, '开'), (false, '关')], onChanged: (value) => update({'enabled': value}),
         ),
         if (proactive.enabled) ...[
@@ -71,9 +93,9 @@ class MeSettingsSection extends ConsumerWidget {
             format: (value) => '$value 分钟', onChanged: (value) => update({'event_min_gap_minutes': value}),
           ),
           _Choice<String>(
-            key: const ValueKey('proactive-midday'), label: '午间检查',
+            key: const ValueKey('proactive-midday'), label: '午间看一眼',
             value: proactive.middayEnabled ? proactive.middayAt : '', enabled: !busy,
-            options: const [('', '关闭'), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
+            options: const [('', '不看'), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
             format: (value) => value,
             onChanged: (value) => update(value.isEmpty ? {'midday_enabled': false} : {'midday_enabled': true, 'midday_at': value}),
           ),
@@ -84,7 +106,7 @@ class MeSettingsSection extends ConsumerWidget {
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (settings.hostShellAllowed.isEmpty)
-          Text('还没有。玄武要在电脑上跑命令时，在卡片上点「以后都允许」才会加到这里。', style: xwText(XwText.sub, color: p.tx2))
+          Text('还没有。${ref.watch(assistantNameProvider)}要在电脑上跑命令时，在卡片上点「以后都允许」才会加到这里。', style: xwText(XwText.sub, color: p.tx2))
         else
           for (final item in settings.hostShellAllowed)
             Row(key: ValueKey('allowed-${item.program}'), children: [

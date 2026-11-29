@@ -57,5 +57,6 @@ describe("app.v1 contract", () => {
     const meta = appMeta(new Date("2026-11-06T00:00:00Z"));
     expect(meta).toEqual({ contract: "app.v1", supported_contracts: ["app.v1"], server_time: "2026-11-06T00:00:00.000Z" });
     expect(checkAppContract("app.meta.v1", meta)).toEqual([]);
+    expect(appMeta(new Date("2026-11-06T00:00:00Z"), "玄武").assistant_name).toBe("玄武");
   });
 });

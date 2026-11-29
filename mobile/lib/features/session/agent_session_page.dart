@@ -14,6 +14,7 @@ import '../../state/foreground_notice.dart';
 import '../../state/session_reply_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 import '../voice/voice_composer.dart';
+import '../../state/assistant_name.dart';
 
 class AgentSessionPage extends ConsumerStatefulWidget {
   const AgentSessionPage({
@@ -111,7 +112,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                       onPressed: () =>
                           context.canPop() ? context.pop() : context.go('/'),
                       icon: Icon(Icons.chevron_left, color: p.tx),
-                      label: Text('玄武', style: xwText(XwText.sub, color: p.tx)),
+                      label: Text(ref.watch(assistantNameProvider), style: xwText(XwText.sub, color: p.tx)),
                     ),
                     Expanded(
                       child: Column(

@@ -10,6 +10,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../data/hub_client.dart' show userFacingError;
 import 'me_settings.dart';
+import '../../state/assistant_name.dart';
 
 /// 我：连着哪台、玄武主动找你的频率、以后都允许的命令（可收回）、断开（ADR 2.7 及 2026-11-11 修订，设计稿 13）。
 class MePage extends ConsumerWidget {
@@ -35,7 +36,7 @@ class MePage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Text('已连接', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            Text('连接', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),
             XwCard(
               child: Row(children: [
@@ -50,7 +51,7 @@ class MePage extends ConsumerWidget {
               ]),
             ),
             const SizedBox(height: 18),
-            Text('其他偏好在对话里直接说就行；模型、消息来源在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            Text('想改什么，回到对话里跟${ref.watch(assistantNameProvider)}说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
             const SizedBox(height: XwSpace.gutter),
             Text('主题外观', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),
