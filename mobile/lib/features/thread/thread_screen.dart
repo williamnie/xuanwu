@@ -30,7 +30,7 @@ class ThreadScreen extends ConsumerStatefulWidget {
 class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
   final _expanded = <String>{};
-  String? _focusCard, _openedCard, _seenReply;
+  String? _focusCard, _openedCard, _seenReply, _toastedReply;
   int _shownErrorSeq = 0;
   Object? _shownFeedError;
   late var _pane = widget.openChat ? ThreadPane.chat : ThreadPane.feed;
@@ -55,6 +55,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   void _openPane(ThreadController model, ThreadPane pane) {
     // 从 Tab 栏进对话就是对玄武说话；只有卡片上的入口才带引用。
     if (pane == ThreadPane.chat && _pane != pane && !model.editing) model.refer(false);
+    if (pane == ThreadPane.chat) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
     setState(() => _pane = pane);
   }
 
@@ -381,9 +382,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     final waiting = model.waiting;
     final reply = _latestReply(model);
     final unread = _pane != ThreadPane.chat && reply != null && reply != _seenReply;
-    Widget tab(ThreadPane pane, IconData icon, String label, Widget? badge) {
+    Widget tab(ThreadPane pane, IconData icon, String label, Widget? badge, {bool lit = false}) {
       final on = _pane == pane;
-      final color = on ? p.tx : p.tx3;
+      final color = on || lit ? p.tx : p.tx3;
       return Expanded(
         child: Semantics(
           button: true,
@@ -402,7 +403,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       ?badge,
                     ],
                   ),
-                  Text(label, style: xwText(XwText.cap, color: color, weight: on ? FontWeight.w700 : FontWeight.w400)),
+                  Text(label, style: xwText(XwText.cap, color: color, weight: on || lit ? FontWeight.w700 : FontWeight.w400)),
                 ],
               ),
             ),
@@ -437,10 +438,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
               '对话',
               unread
                   ? Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Icon(Icons.circle, size: 8, color: p.tx2, semanticLabel: '玄武有新回复'),
+                      padding: const EdgeInsets.only(left: 4, bottom: 12),
+                      child: Semantics(label: '玄武有新回复', child: const XwOrb(size: 8)),
                     )
                   : null,
+              lit: unread,
             ),
           ],
         ),
@@ -495,6 +497,68 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     });
   }
 
+  /// 停在动态时玄武回了话：底栏上方弹一条，点一下进对话。
+  void _maybeShowReplyToast(ThreadController model, String? reply) {
+    if (_pane == ThreadPane.chat || reply == null || _seenReply == null) return;
+    if (reply == _seenReply || reply == _toastedReply) return;
+    _toastedReply = reply;
+    final message = model.feed.items.whereType<MessageItem>().where((m) => m.id == reply).lastOrNull;
+    final preview = message?.text.trim().split('\n').first ?? '';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pane == ThreadPane.chat) return;
+      final p = context.xw;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            key: const ValueKey('reply-toast'),
+            backgroundColor: p.s2,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 5),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
+            padding: EdgeInsets.zero,
+            content: Semantics(
+              button: true,
+              liveRegion: true,
+              child: InkWell(
+                onTap: () {
+                  messenger.hideCurrentSnackBar();
+                  _openPane(model, ThreadPane.chat);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap, vertical: XwSpace.gap * 0.75),
+                  child: Row(
+                    children: [
+                      const XwOrb(size: 8),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('玄武回复了', style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700)),
+                            if (preview.isNotEmpty)
+                              Text(
+                                preview,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: xwText(XwText.sub, color: p.tx2),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Text('去看', style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = ref.watch(threadControllerProvider);
@@ -516,6 +580,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         final reply = _latestReply(model);
         // 首次加载完的回复算已看过；之后在动态时新来的回复才点亮对话角标。
         if ((_seenReply == null && !model.feed.loading) || _pane == ThreadPane.chat) _seenReply = reply ?? '';
+        _maybeShowReplyToast(model, reply);
         _maybeShowErrorToast(model, card);
         return Scaffold(
           bottomNavigationBar: _tabBar(model),

@@ -358,6 +358,26 @@ void main() {
     expect(sounds, 0);
   });
 
+  testWidgets('停在动态时玄武回复：对话亮光点，底部提示点一下进对话', (tester) async {
+    var sounds = 0;
+    final semantics = tester.ensureSemantics();
+    final (_, repo) = await _launch(tester, playSound: () async { sounds++; });
+    expect(find.text('玄武回复了'), findsNothing);
+    repo.updates.add(const FeedUpsert(MessageItem(id: 'reply-feed', speaker: Speaker.xuanwu,
+        text: '查好了\n第二行不显示', at: '2026-11-09T20:00:01Z')));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('玄武有新回复')), findsOneWidget);
+    expect(find.text('玄武回复了'), findsOneWidget);
+    expect(find.text('查好了'), findsOneWidget);
+    expect(sounds, 0);
+    await tester.tap(find.text('去看'));
+    await tester.pumpAndSettle();
+    expect(find.text('玄武回复了'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('玄武有新回复')), findsNothing);
+    expect(find.textContaining('第二行不显示').hitTestable(), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('手动切到别件后，再点同一通知会再次聚焦且保留首页状态', (tester) async {
     final (container, repo) = await _launch(tester);
     for (final item in threadDemoItems(
