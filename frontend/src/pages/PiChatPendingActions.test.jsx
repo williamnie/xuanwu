@@ -28,6 +28,16 @@ test('card reuses request card with secondary-only actions and always-allow for 
   expect(plain).not.toContain('以后都允许');
 });
 
+test('MCP tool calls offer always-allow per tool and install cards show what will run', () => {
+  const call = { id: 'act-5', status: 'pending', action_type: 'mcp.tool.call', rationale: '删除 issue',
+    payload_json: JSON.stringify({ always_allow_program: 'GitHub / delete_issue' }) };
+  const install = { id: 'act-6', status: 'pending', action_type: 'mcp.server.install', rationale: '安装 MCP「GitHub」',
+    payload_json: JSON.stringify({ command_preview: 'npx -y @modelcontextprotocol/server-github', reason: '管理 issue' }) };
+  const [callView, installView] = pendingActionViews([call, install], now);
+  expect(callView).toMatchObject({ kind: 'MCP · 等你批准', program: 'GitHub / delete_issue' });
+  expect(installView).toMatchObject({ command: 'npx -y @modelcontextprotocol/server-github', kind: 'MCP · 安装 server', program: '', title: '管理 issue' });
+});
+
 test('refreshes on action events only', () => {
   expect(isPendingActionEvent({ type: 'pi.action_pending' })).toBe(true);
   expect(isPendingActionEvent({ type: 'pi.action_completed' })).toBe(true);

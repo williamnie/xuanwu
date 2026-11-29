@@ -104,6 +104,7 @@ const MANAGER_CYCLE_TOOLS = new Set([
   "memory_search", "memory_remember", "memory_update", "memory_forget", "review_workflow_request", "report_workflow_request", "notify_user", "host_shell"
 ]);
 const TOOL_ALIASES: Record<string, string[]> = {
+  mcp_install_propose: ["安装 MCP", "接入 MCP", "添加 MCP server", "install mcp server", "connect mcp", "装一个 MCP"],
   skill_install: ["安装技能", "install skill", "添加 skill", "安装 skills"],
   skill_manage: ["更新技能", "卸载技能", "启用技能", "停用技能", "回滚技能", "update uninstall enable disable skill"],
   skill_verify: ["验证技能", "test skill", "检查技能依赖"],

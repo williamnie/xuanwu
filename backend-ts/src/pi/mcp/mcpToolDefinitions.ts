@@ -54,11 +54,11 @@ function mcpTool<TParams extends TSchema>(
     parameters,
     async execute(_toolCallId, params) {
       const details = await executeMcp(params);
-      return toolResult(details);
+      return mcpToolResult(details);
     }
   };
 }
 
-function toolResult(details: unknown): AgentToolResult<unknown> {
+export function mcpToolResult(details: unknown): AgentToolResult<unknown> {
   return { content: [{ type: "text", text: formatModelVisibleToolOutput(details, { source: "mcp" }) }], details };
 }

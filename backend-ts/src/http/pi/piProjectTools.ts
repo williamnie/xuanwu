@@ -17,6 +17,7 @@ import {
 import { createPiContactTools, PI_CONTACT_TOOL_NAMES } from "../../pi/contact/notifyUserTool.ts";
 import { createPiRunnerActions, type PiRunnerActionContext } from "../../pi/runnerTools/runnerActions.ts";
 import { PI_MCP_TOOL_NAMES } from "../../pi/mcp/mcpToolDefinitions.ts";
+import { createMcpInstallTools, MCP_INSTALL_TOOL_NAMES } from "../../pi/mcp/mcpInstallProposal.ts";
 import { createPiRunnerActionTools, PI_RUNNER_ACTION_TOOL_NAMES } from "../../pi/runnerTools/runnerActionTools.ts";
 import {
   createPiSupervisorControlTools,
@@ -42,6 +43,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_SKILL_CANDIDATE_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES,
   "soul_propose",
+  ...MCP_INSTALL_TOOL_NAMES,
   ...HOST_SHELL_TOOL_NAMES,
   ...PI_PLAYBOOK_TOOL_NAMES
 ] as const;
@@ -58,6 +60,7 @@ export function createPiProjectTools(
     ...createHostShellTools(db, context),
     ...createPlaybookTools(),
     ...createSoulProposalTools(db, context),
+    ...createMcpInstallTools(db, context),
     ...createPiSupervisorControlTools(db, project, context),
     ...createPiMemoryTools(db, {
       authorization: context.authorization,

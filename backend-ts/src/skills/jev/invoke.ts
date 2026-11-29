@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
-import { invokeMcpTransport, type McpTransportInvokeRequest, type McpTransportInvokeResult } from "../../pi/mcp/mcpTransport.ts";
+import { type McpTransportInvokeRequest, type McpTransportInvokeResult } from "../../pi/mcp/mcpTransport.ts";
+import { invokeMcpTransportOneShot } from "../../pi/mcp/mcpTransportOneShot.ts";
 import type { ToolResult } from "../../pi/tools/toolProviderEnvelope.ts";
 import { createSecretService, resolveSecretLocator } from "../../security/secrets/service.ts";
 import { assessDataEgress } from "../../security/promptInjectionDefense.ts";
@@ -80,9 +81,9 @@ export async function invokeJevSkill(request: JevInvocation, probe?: JevProbe, d
     inputHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
     // 凭据文件读取期间的禁用/配置变更在发请求前生效。
     if (!probe && (!currentInvocationAllowed() || !jevPackage().installed)) return unavailable("configuration_changed");
-    server.transport!.env = { TYPESAFE_API_KEY: key, JEV_MODE: config.mode, JEV_MODEL: config.model,
+    if (server.transport?.type === "stdio") server.transport.env = { TYPESAFE_API_KEY: key, JEV_MODE: config.mode, JEV_MODEL: config.model,
       JEV_TIMEOUT_MS: String(config.timeoutMs), JEV_MIN_CONFIDENCE: String(config.minConfidence) };
-    const result = await (dependencies.transport ?? invokeMcpTransport)({ capability: server.tools[0]!, server, input,
+    const result = await (dependencies.transport ?? invokeMcpTransportOneShot)({ capability: server.tools[0]!, server, input,
       operation: "tool.call", timeoutMs: config.timeoutMs + 1500,
       beforeStart: () => Boolean(probe) || (currentInvocationAllowed() && jevPackage().installed) });
     if (!probe && !currentInvocationAllowed()) return unavailable("configuration_changed");

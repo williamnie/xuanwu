@@ -185,7 +185,7 @@ test("transport credentials stay out of registry, output and audit; low confiden
   const result = await invokeJevSkill({ db, input: { ...input, body: `报告中的密钥 ${key}` } }, undefined, { transport: async request => {
     captured = request; return observed();
   } });
-  expect(captured?.server.transport?.env?.TYPESAFE_API_KEY).toBe(key);
+  expect((captured?.server.transport as { env?: Record<string, string> } | undefined)?.env?.TYPESAFE_API_KEY).toBe(key);
   expect(JSON.stringify(captured?.input)).not.toContain(key);
   expect(result.output).toMatchObject({ reason: "advisory", advice: { intent: { choice: "bug_report" } } });
   expect(JSON.stringify(readMcpRegistry({ database: db }))).not.toContain(key);

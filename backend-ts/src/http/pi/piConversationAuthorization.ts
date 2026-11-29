@@ -36,6 +36,7 @@ function runnerChatAuthorization(
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
       { runner_resource: "memory_mutations" },
+      { runner_resource: "mcp" },
       { project_id: project.id }
     ]
   };
@@ -50,7 +51,9 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
     "workspace.make_directory",
     "workspace.write_file",
     "memory.update", "memory.forget",
-    "host.shell_exec"
+    "host.shell_exec",
+    "mcp.tool.call",
+    "mcp.server.install"
   ];
   return {
     allowedActions: [...runnerChatActions, "memory.update", "memory.forget"],
@@ -68,6 +71,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
       { runner_resource: "memory_mutations" },
+      { runner_resource: "mcp" },
       { runner_resource: "optional_skills" }
     ]
   };

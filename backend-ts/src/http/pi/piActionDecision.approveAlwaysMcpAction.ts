@@ -25,7 +25,7 @@ export async function resolvePiActionDecision(
     if (getPiAction(context.database, input.actionID)?.action_type === "host.shell_exec") {
       return approveAlwaysHostShellAction(context, input.actionID, actor(input.actor));
     }
-    return approveAlwaysMcpAction(context, input.actionID, actor(input.actor), input.reason);
+    return approveAlwaysMcpAction(context, input.actionID, actor(input.actor), input.reason, input.scopeKind);
   }
   if (input.decision === "reject") return rejectAction(context, input.actionID, actor(input.actor), input.reason);
   if (input.decision === "request_changes") {
@@ -76,13 +76,15 @@ export async function approveAlwaysMcpAction(
   context: PiActionDecisionContext,
   id: string,
   actorID: string,
-  reason?: string
+  reason?: string,
+  scopeKind?: string
 ): Promise<PiAction> {
   const action = requireCurrentApprovableAction(context.database, id);
   if (isTerminal(action) || action.status === "executing") return action;
   if (action.action_type !== "mcp.tool.call") throw new HttpError(400, "approve_always only supports MCP tool calls");
   assertApprovableGate(action);
-  if (action.project_id === "") throw new HttpError(409, "MCP persistent approval requires a project scope");
+  // 默认实例级：授权跟着用户本人走，App 对话和各项目都生效。只有显式 scope_kind=project 才限定到当前项目。
+  const grantProjectID = cleanString(scopeKind) === "project" ? action.project_id : "";
   const payload = parsePayload(action.payload_json);
   const capabilityID = cleanString(payload.capability_id);
   if (!getPiMcpCapability(context.database, capabilityID)) {
@@ -100,13 +102,13 @@ export async function approveAlwaysMcpAction(
     capabilityFingerprint: fingerprint,
     capabilityID,
     grantedBy: actorID,
-    projectID: action.project_id,
-    reason: cleanString(reason) || "user always allowed MCP capability for project"
+    projectID: grantProjectID,
+    reason: cleanString(reason) || (grantProjectID ? "user always allowed MCP capability for project" : "user always allowed MCP capability")
   });
   recordPiActionAuditEvent(context.database, action, "mcp_approval_grant_created", {
     actor: actorID,
     decision: "approve_always",
-    payload: { capability_id: capabilityID, grant_id: grant.id, project_id: action.project_id }
+    payload: { capability_id: capabilityID, grant_id: grant.id, project_id: grantProjectID, scope: grantProjectID ? "project" : "instance" }
   });
   return await approveAction(context, id, actorID);
 }

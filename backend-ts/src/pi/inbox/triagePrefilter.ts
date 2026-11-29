@@ -14,7 +14,8 @@ import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import type { McpCapability } from "../../mcp/registry.ts";
-import { invokeMcpTransport, type McpTransportInvokeRequest, type McpTransportInvokeResult } from "../mcp/mcpTransport.ts";
+import { type McpTransportInvokeRequest, type McpTransportInvokeResult } from "../mcp/mcpTransport.ts";
+import { invokeMcpTransportOneShot } from "../mcp/mcpTransportOneShot.ts";
 import { assessDataEgress } from "../../security/promptInjectionDefense.ts";
 import { registerSecretForRedaction } from "../../security/redactionRegistry.ts";
 import { JEV_SKILL_ID, readJevConfig, record } from "../../skills/jev/config.ts";
@@ -160,11 +161,11 @@ export function createJevChatClassifier(db: RunnerDatabase, dependencies: JevCha
       description: "Host-only Inbox prefilter: whether a chat segment is chitchat." };
     server.tools = [capability];
     server.capabilities = [capability];
-    server.transport!.env = { TYPESAFE_API_KEY: key, JEV_MODE: "shadow", JEV_MODEL: config.model,
+    if (server.transport?.type === "stdio") server.transport.env = { TYPESAFE_API_KEY: key, JEV_MODE: "shadow", JEV_MODEL: config.model,
       JEV_TIMEOUT_MS: String(config.timeoutMs), JEV_MIN_CONFIDENCE: String(config.minConfidence) };
     let result: McpTransportInvokeResult;
     try {
-      result = await (dependencies.transport ?? invokeMcpTransport)({ capability, server, input: payload, operation: "tool.call",
+      result = await (dependencies.transport ?? invokeMcpTransportOneShot)({ capability, server, input: payload, operation: "tool.call",
         timeoutMs: config.timeoutMs + 1500, beforeStart: () => !signal.aborted });
     } catch {
       return unavailable("credential_or_service_unavailable");

@@ -84,4 +84,18 @@ export const connectorsApi = {
   revokePiMcpApprovalGrant: (id) => request(`/api/pi/mcp/approval-grants/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   }),
+
+  startPiMcpOAuth: (id, redirectOrigin) => request(`/api/pi/mcp/servers/${encodeURIComponent(id)}/oauth/start`, {
+    method: 'POST',
+    body: JSON.stringify({ redirect_origin: redirectOrigin }),
+  }),
+
+  completePiMcpOAuth: (id, redirectedURL) => request(`/api/pi/mcp/servers/${encodeURIComponent(id)}/oauth/complete`, {
+    method: 'POST',
+    body: JSON.stringify({ redirected_url: redirectedURL }),
+  }),
+
+  disconnectPiMcpOAuth: (id) => request(`/api/pi/mcp/servers/${encodeURIComponent(id)}/oauth`, {
+    method: 'DELETE',
+  }),
 };

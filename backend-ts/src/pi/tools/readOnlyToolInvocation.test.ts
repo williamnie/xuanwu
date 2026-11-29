@@ -185,10 +185,11 @@ function docsServer(script: string): Record<string, unknown> {
 }
 
 const MCP_SERVER_SCRIPT = `
-import { readFileSync } from "node:fs";
-for (const line of readFileSync(0, "utf8").split(/\\r?\\n/).filter(Boolean)) {
+import { createInterface } from "node:readline";
+for await (const line of createInterface({ input: process.stdin })) {
+  if (!line.trim()) continue;
   const message = JSON.parse(line);
-  if (message.method === "notifications/initialized") continue;
+  if (message.id === undefined) continue;
   if (message.method === "initialize") {
     send({ id: message.id, jsonrpc: "2.0", result: {
       capabilities: { tools: {} }, protocolVersion: "2024-11-05",

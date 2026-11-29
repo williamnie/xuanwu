@@ -13,6 +13,7 @@ import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 
 export const PI_ACTION_DISPATCH_TYPES = new Set([
   "host.shell_exec",
+  "mcp.server.install",
   "skill.candidate.adopt",
   "skill.run",
   "soul.update",

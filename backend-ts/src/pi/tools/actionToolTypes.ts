@@ -43,6 +43,7 @@ export const ACTION_TOOL_TYPES: Readonly<Record<string, readonly string[]>> = {
   skill_library_list: ["skill.library_list"], skill_inspect_source: ["skill.inspect_source"], skill_template_draft: ["skill.inspect_source"],
   skill_install: ["skill.install"], skill_verify: ["skill.verify"], skill_use: ["skill.use"],
   soul_propose: ["soul.update"],
+  mcp_install_propose: ["mcp.server.install"],
   host_shell: ["host.shell_read", "host.shell_exec"],
   memory_update: ["memory.update"], memory_forget: ["memory.forget"],
   memory_search: ["memory.search"], memory_remember: ["memory.remember"],

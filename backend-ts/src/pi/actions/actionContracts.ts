@@ -20,6 +20,8 @@ const CONTRACTS: PiActionContract[] = [
   contract("memory.forget", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("soul.update", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("host.shell_exec", "high", "project", "ttl_only", "dispatch", "none"),
+  // 安装 MCP server 会在本机运行第三方代码或连接远程服务：每次都由用户确认。
+  contract("mcp.server.install", "high", "project", "ttl_only", "dispatch", "none"),
   // ADR-XW-0101：候选技能「留下」与按技能办；只经提案执行，执行时重新核对授权。
   contract("skill.candidate.adopt", "confirm", "project", "ttl_only", "dispatch", "none"),
   contract("skill.run", "confirm", "project", "ttl_only", "dispatch", "none"),

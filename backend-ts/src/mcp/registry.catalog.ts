@@ -80,7 +80,9 @@ export function managedRegistryServers(db: RunnerDatabase): RawServer[] {
       resources: items.filter((item) => item.kind === "resource").map(managedCapability),
       status: managedServerStatus(server.status),
       tools: items.filter((item) => item.kind === "tool").map(managedCapability),
-      transport: server.transport_type === "stdio" ? { args: server.args, command: server.command, cwd: server.cwd, env: server.env, type: "stdio" } : undefined
+      transport: server.transport_type === "stdio"
+        ? { args: server.args, command: server.command, cwd: server.cwd, env: server.env, type: "stdio" }
+        : server.url ? { headers: server.headers, type: server.transport_type, url: server.url } : undefined
     };
   });
 }

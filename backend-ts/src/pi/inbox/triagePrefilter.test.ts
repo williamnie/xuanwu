@@ -285,7 +285,7 @@ describe("TD-1 第 9 节 Jev 预分类", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0]!.capability.name).toBe(JEV_CHAT_TOOL_NAME);
       expect(calls[0]!.server.tools.map((tool) => tool.name)).toEqual([JEV_CHAT_TOOL_NAME]);
-      expect(calls[0]!.server.transport!.env!.TYPESAFE_API_KEY).toBe(credential);
+      expect((calls[0]!.server.transport as { env?: Record<string, string> }).env!.TYPESAFE_API_KEY).toBe(credential);
       expect(JSON.stringify(calls[0]!.input)).not.toContain(credential);
       const audit = db.sqlite.query<{ payload_json: string }, []>(
         "select payload_json from pi_action_events where event_type='optional_skill.called' order by id desc limit 1"

@@ -171,8 +171,7 @@ export function ApprovalDetail({ approval, onClose, onResolve, submitting }) {
           {actionable ? <footer>
             <span>{gate.user_action || '编程工具执行权限、Action Gate、MCP 策略与完成门禁分别裁决，不会互相提升权限。'}</span>
             <button disabled={Boolean(submitting)} onClick={() => onResolve('reject', target)} type="button"><ShieldX size={14} />拒绝</button>
-            {target.kind === 'pi_action' && target.action_type === 'mcp.tool.call' && target.project_id ? <button disabled={Boolean(submitting) || !canApprove} onClick={() => onResolve('approve_always', target)} type="button"><ShieldCheck size={14} />当前项目始终允许</button> : null}
-            {target.kind === 'pi_action' && target.action_type === 'host.shell_exec' && target.always_allow_program ? <button disabled={Boolean(submitting) || !canApprove} onClick={() => onResolve('approve_always', target)} type="button"><ShieldCheck size={14} />以后都允许 {target.always_allow_program}</button> : null}
+            {target.kind === 'pi_action' && ['host.shell_exec', 'mcp.tool.call'].includes(target.action_type) && target.always_allow_program ? <button disabled={Boolean(submitting) || !canApprove} onClick={() => onResolve('approve_always', target)} type="button"><ShieldCheck size={14} />以后都允许 {target.always_allow_program}</button> : null}
             <button className="approve" disabled={Boolean(submitting) || !canApprove} onClick={() => onResolve('approve', target)} type="button"><ShieldCheck size={14} />批准一次</button>
           </footer> : null}
         </div>;

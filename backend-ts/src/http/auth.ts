@@ -172,6 +172,8 @@ function isApiRequest(request: Request): boolean {
 
 function isPublicIntegrationCallback(request: Request): boolean {
   const pathname = new URL(request.url).pathname;
+  // MCP OAuth 回调由浏览器从授权页跳回，不带玄武凭据；处理函数用一次性 state 校验。
+  if (request.method === "GET" && pathname === "/api/pi/mcp/oauth/callback") return true;
   return request.method === "POST" && (
     pathname === "/api/integrations/feishu/events" ||
     pathname === "/api/integrations/webhook/events"

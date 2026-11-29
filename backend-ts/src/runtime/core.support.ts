@@ -1,6 +1,7 @@
 import type { AgenticWorkerClient } from "../agentic/protocol.ts";
 import { loadConfig } from "../config/env.ts";
 import { openDatabase } from "../db/database.ts";
+import { closeAllMcpClients } from "../mcp/client/mcpClientPool.ts";
 import { EventBus } from "../events/bus.ts";
 import { BackgroundProjectionWorker } from "../events/projectionWorker.ts";
 import { createBuiltinImChannelRegistry } from "../integrations/feishu/feishuChannelModule.ts";
@@ -85,6 +86,7 @@ export function installTerminationHandlers(
     await githubIssueSync.stop();
     await imReceiverRuntime.stop();
     await sourcePlugins?.stop().catch(() => undefined);
+    await closeAllMcpClients().catch(() => undefined);
     server.stop(true);
     await providersRegistry.stopAll();
     readDatabase.close();

@@ -31,6 +31,10 @@ export type McpServerTransport = {
   type: "stdio";
   cwd?: string;
   env?: Record<string, string>;
+} | {
+  headers?: Record<string, string>;
+  type: "http" | "sse" | "streamable_http";
+  url: string;
 };
 
 export type McpServerRegistry = {

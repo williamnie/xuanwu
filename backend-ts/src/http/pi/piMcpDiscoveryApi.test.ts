@@ -64,14 +64,14 @@ describe("PI MCP discovery API", () => {
 
 
 
-  test("HTTP MCP server is saved with diagnostics but not exposed as callable when unsupported", async () => {
+  test("unreachable HTTP MCP server is saved with diagnostics but not exposed as callable", async () => {
     const fixture = await openFixture();
     try {
       const router = createDefaultRouter({ database: fixture.db });
       const created = await router.handle(new Request(`${BASE_URL}/api/pi/mcp/servers`, {
         body: JSON.stringify({
           name: "Remote MCP",
-          transport: { headers: { Authorization: "Bearer secret-token-value" }, type: "http", url: "https://mcp.example.test" }
+          transport: { headers: { Authorization: "Bearer secret-token-value" }, type: "http", url: "http://127.0.0.1:9/mcp" }
         }),
         method: "POST"
       }));
@@ -85,10 +85,30 @@ describe("PI MCP discovery API", () => {
       const capabilities = await json(await router.handle(new Request(`${BASE_URL}/api/pi/mcp/capabilities`)));
 
       expect(introspected.status).toBe(200);
-      expect(body.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: "mcp_transport_unsupported" })]));
+      expect(body.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({ code: "mcp_introspection_unavailable" })]));
       expect(body.capabilities).toEqual([]);
       expect(capabilities.capabilities).toEqual([]);
       expect(JSON.stringify(body)).not.toContain("secret-token-value");
+    } finally {
+      fixture.db.close();
+    }
+  });
+
+  test("transport patches keep secrets that come back as [redacted]", async () => {
+    const fixture = await openFixture();
+    try {
+      const router = createDefaultRouter({ database: fixture.db });
+      const created = await json(await router.handle(new Request(`${BASE_URL}/api/pi/mcp/servers`, {
+        body: JSON.stringify({ name: "Secret MCP", transport: { args: [fixture.script], command: process.execPath, env: { API_TOKEN: "first-secret" }, type: "stdio" } }),
+        method: "POST"
+      })));
+      const id = created.server.id;
+      await router.handle(new Request(`${BASE_URL}/api/pi/mcp/servers/${encodeURIComponent(id)}`, {
+        body: JSON.stringify({ transport: { args: [fixture.script], command: process.execPath, env: { API_TOKEN: "[redacted]", OTHER_KEY: "second-secret" }, type: "stdio" } }),
+        method: "PATCH"
+      }));
+      const stored = fixture.db.sqlite.query<{ env_json: string }, [string]>("select env_json from pi_mcp_servers where id=?").get(id)!;
+      expect(JSON.parse(stored.env_json)).toEqual({ API_TOKEN: "first-secret", OTHER_KEY: "second-secret" });
     } finally {
       fixture.db.close();
     }
@@ -227,13 +247,9 @@ function escapeToml(value: string): string {
 }
 
 const MCP_FIXTURE_SCRIPT = `
-const input = await new Promise((resolve) => {
-  let data = '';
-  process.stdin.setEncoding('utf8');
-  process.stdin.on('data', (chunk) => data += chunk);
-  process.stdin.on('end', () => resolve(data));
-});
-for (const line of String(input).split(/\\r?\\n/).filter(Boolean)) {
+import { createInterface } from 'node:readline';
+for await (const line of createInterface({ input: process.stdin })) {
+  if (!line.trim()) continue;
   const message = JSON.parse(line);
   if (message.method === 'initialize') send(message.id, { protocolVersion: '2024-11-05', serverInfo: { name: 'fixture-mcp', version: '1.0.0' }, capabilities: { tools: {}, resources: {} } });
   if (message.method === 'tools/list') send(message.id, { tools: [

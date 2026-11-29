@@ -35,7 +35,7 @@ describe("MCP approval policy", () => {
     expect(latest(db)).toMatchObject({ gate_decision: "deny", status: "denied" });
   });
 
-  test("approve-always creates an exact project capability grant and executes the pending call", async () => {
+  test("approve-always creates an exact instance capability grant and executes the pending call", async () => {
     const { db, project } = await fixture("high");
     const pending = await call(db, project) as { action_id: string; status: string };
     expect(pending.status).toBe("pending");
@@ -47,15 +47,40 @@ describe("MCP approval policy", () => {
     });
 
     expect(completed.status).toBe("completed");
-    expect(listPiMcpApprovalGrants(db, { projectID: project.id })).toEqual([
-      expect.objectContaining({ capability_id: "fixture:tool:write", granted_by: "test:user", revoked_at: "" })
+    expect(listPiMcpApprovalGrants(db)).toEqual([
+      expect.objectContaining({ capability_id: "fixture:tool:write", granted_by: "test:user", project_id: "", revoked_at: "" })
     ]);
     expect(await call(db, project)).toMatchObject({ status: "failed" });
+    expect(latest(db)).toMatchObject({ gate_decision: "execute", status: "completed" });
+    // 实例级授权在不绑定项目的 App 对话里同样生效。
+    expect(await chatCall(db)).toMatchObject({ status: "failed" });
     expect(latest(db)).toMatchObject({ gate_decision: "execute", status: "completed" });
 
     patchPiMcpServer(db, "fixture", { command: "/changed/mcp/server" });
     expect(await call(db, project)).toMatchObject({ decision: "ask", status: "pending" });
     expect(latest(db)).toMatchObject({ gate_decision: "ask", status: "pending" });
+  });
+
+  test("approve-always with scope_kind=project limits the grant to that project", async () => {
+    const { db, project } = await fixture("high");
+    const pending = await call(db, project) as { action_id: string };
+    await resolvePiActionDecision({ database: db }, {
+      actionID: pending.action_id, actor: "test:user", decision: "approve_always", scopeKind: "project"
+    });
+    expect(listPiMcpApprovalGrants(db)).toEqual([expect.objectContaining({ project_id: "demo" })]);
+    expect(await call(db, project)).toMatchObject({ status: "failed" });
+    expect(latest(db)).toMatchObject({ gate_decision: "execute" });
+    expect(await chatCall(db)).toMatchObject({ status: "pending" });
+  });
+
+  test("project-less chat can approve-always into an instance grant", async () => {
+    const { db } = await fixture("high");
+    const pending = await chatCall(db) as { action_id: string; status: string };
+    expect(pending.status).toBe("pending");
+    const completed = await resolvePiActionDecision({ database: db }, { actionID: pending.action_id, actor: "test:user", decision: "approve_always" });
+    expect(completed.status).toBe("completed");
+    expect(await chatCall(db)).toMatchObject({ status: "failed" });
+    expect(latest(db)).toMatchObject({ gate_decision: "execute", status: "completed" });
   });
 
   test("expires stale pending MCP approvals and records the reason", async () => {
@@ -118,6 +143,11 @@ function call(db: RunnerDatabase, project: NonNullable<ReturnType<typeof getProj
     },
     project
   }).callMcpTool({ capability_id: "fixture:tool:write", input: { value: 1 } });
+}
+
+function chatCall(db: RunnerDatabase) {
+  return createPiRunnerActions(db, { conversationID: "conv-chat", source: "runner_chat" })
+    .callMcpTool({ capability_id: "fixture:tool:write", input: { value: 1 } });
 }
 
 function latest(db: RunnerDatabase) {

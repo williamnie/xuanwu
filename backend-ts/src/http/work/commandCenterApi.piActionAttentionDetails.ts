@@ -125,7 +125,9 @@ export function piActionAttentionDetailsFromSources(
       ? "已推送飞书 · 页面兜底"
       : notification.delivery === "failed" ? "飞书未送达 · 页面兜底" : "当前事项 · 需要你决定",
     ...(["memory.update", "memory.forget"].includes(action.action_type) ? { memory_mutation: true } : {}),
-    title: ["memory.update", "memory.forget"].includes(action.action_type) ? action.rationale.split("\n")[0] : action.action_type === "host.shell_exec" ? "玄武想在中心机器上运行一条命令" : `是否允许 ${action.action_type}`,
+    title: ["memory.update", "memory.forget"].includes(action.action_type) ? action.rationale.split("\n")[0] : action.action_type === "host.shell_exec" ? "玄武想在中心机器上运行一条命令"
+      : action.action_type === "mcp.server.install" ? `玄武想安装 MCP：${mcpInstallName(action.payload_json)}`
+      : action.action_type === "mcp.tool.call" ? `玄武想调用 MCP 工具 ${mcpToolLabel(action.payload_json)}` : `是否允许 ${action.action_type}`,
     ...(action.action_type === "host.shell_exec" ? alwaysAllowField(action.payload_json) : {}),
     user_action: "审阅动作范围、目标和风险，然后批准、拒绝或要求修改。",
     source: "pi_actions"
@@ -210,4 +212,12 @@ function alwaysAllowField(payloadJSON: string): { always_allow_program?: string 
     const program = (JSON.parse(payloadJSON) as Record<string, unknown>).always_allow_program;
     return typeof program === "string" && program ? { always_allow_program: program } : {};
   } catch { return {}; }
+}
+
+function mcpInstallName(payloadJSON: string): string {
+  try { return cleanString((JSON.parse(payloadJSON) as Record<string, unknown>).name) || "MCP server"; } catch { return "MCP server"; }
+}
+
+function mcpToolLabel(payloadJSON: string): string {
+  try { return cleanString((JSON.parse(payloadJSON) as Record<string, unknown>).capability_id).replace(":tool:", " / ") || ""; } catch { return ""; }
 }

@@ -3,7 +3,11 @@
 const KIND_LABELS = {
   'host.shell_exec': 'HOST SHELL · 等你批准',
   'mcp.tool.call': 'MCP · 等你批准',
+  'mcp.server.install': 'MCP · 安装 server',
 };
+
+/** 这些动作的审批卡带「以后都允许 …」：host_shell 按程序，MCP 按工具（所有对话生效）。 */
+const ALWAYS_ALLOW_TYPES = new Set(['host.shell_exec', 'mcp.tool.call']);
 
 function parsePayload(text) {
   try {
@@ -29,9 +33,9 @@ export function pendingActionView(action, now = Date.now()) {
     id: String(action.id),
     kind: KIND_LABELS[action.action_type] || `${String(action.action_type || 'ACTION').toUpperCase()} · 等你批准`,
     title: text(payload.reason) || rationale || '玄武请求执行一个动作',
-    command: text(payload.command),
+    command: text(payload.command) || text(payload.command_preview),
     cwd: text(payload.cwd),
-    program: action.action_type === 'host.shell_exec' ? text(payload.always_allow_program) : '',
+    program: ALWAYS_ALLOW_TYPES.has(action.action_type) ? text(payload.always_allow_program) : '',
   };
 }
 

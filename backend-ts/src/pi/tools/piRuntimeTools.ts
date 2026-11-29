@@ -11,6 +11,7 @@ import { createReadOnlyRuntimeTools } from "./readOnlyRuntimeTools.ts";
 import { loadAssistantToolRegistrySnapshot } from "./toolRegistrySnapshot.ts";
 import type { PiChatToolMode, PiRuntimePromptProfile } from "../runtime/runtimePromptProfile.ts";
 import { createPiCapabilityTools, PI_CAPABILITY_TOOL_NAMES } from "./capabilityTools.ts";
+import { createMcpCapabilityDefinitions } from "../mcp/mcpCapabilityDefinitions.ts";
 import {
   assistantToolRuntimePolicy,
   type AssistantTool,
@@ -164,7 +165,7 @@ function registryToolKit(
       issueID: context.issueID,
       projectID: project?.id,
       source: context.source
-    }, capabilitySnapshot, baseCustomTools)
+    }, capabilitySnapshot, baseCustomTools, createMcpCapabilityDefinitions(db, { ...context, projectID: project?.id }, snapshot))
   ];
   const customByName = new Map(allCustomTools.map((tool) => [tool.name, tool]));
   const executable = executableToolNames([

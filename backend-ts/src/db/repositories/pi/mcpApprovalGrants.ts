@@ -37,12 +37,21 @@ export function listPiMcpApprovalGrants(
   ).all(...values).map(mapGrant);
 }
 
+/** 先找项目级授权，再找实例级（project_id=''）授权。 */
 export function getActivePiMcpApprovalGrant(
   db: RunnerDatabase,
   projectID: string,
   capabilityID: string
 ): PiMcpApprovalGrant | null {
-  return listPiMcpApprovalGrants(db, { activeOnly: true, capabilityID, projectID })[0] ?? null;
+  const scopes = cleanString(projectID) ? [cleanString(projectID), ""] : [""];
+  for (const scope of scopes) {
+    const row = db.sqlite.query<Record<string, unknown>, [string, string]>(
+      `select ${COLUMNS} from pi_mcp_approval_grants where project_id=? and capability_id=? and revoked_at=''
+       order by created_at desc, id desc limit 1`
+    ).get(scope, cleanString(capabilityID));
+    if (row) return mapGrant(row);
+  }
+  return null;
 }
 
 export function revokePiMcpApprovalGrant(db: RunnerDatabase, id: string): boolean {
@@ -58,13 +67,15 @@ export function grantPiMcpCapabilityApproval(db: RunnerDatabase, input: {
   capabilityFingerprint: string;
   capabilityID: string;
   grantedBy: string;
+  /** '' = 实例级 */
   projectID: string;
   reason?: string;
 }): PiMcpApprovalGrant {
-  const projectID = requiredString(input.projectID, "project_id");
+  const projectID = cleanString(input.projectID);
   const capabilityID = requiredString(input.capabilityID, "capability_id");
   const timestamp = now();
-  revokePiMcpApprovalGrants(db, { capabilityID, projectID }, timestamp);
+  db.sqlite.run("update pi_mcp_approval_grants set revoked_at=?, updated_at=? where project_id=? and capability_id=? and revoked_at=''",
+    [timestamp, timestamp, projectID, capabilityID]);
   const id = crypto.randomUUID();
   db.sqlite.run(`insert into pi_mcp_approval_grants
     (id, project_id, capability_id, capability_fingerprint, granted_by, reason, revoked_at, created_at, updated_at)
@@ -78,7 +89,7 @@ export function grantPiMcpCapabilityApproval(db: RunnerDatabase, input: {
     timestamp,
     timestamp
   ]);
-  return listPiMcpApprovalGrants(db, { capabilityID, projectID })[0]!;
+  return mapGrant(db.sqlite.query<Record<string, unknown>, [string]>(`select ${COLUMNS} from pi_mcp_approval_grants where id=?`).get(id)!);
 }
 
 export function revokePiMcpApprovalGrants(
@@ -115,7 +126,7 @@ function mapGrant(row: Record<string, unknown>): PiMcpApprovalGrant {
     created_at: requiredString(row.created_at, "created_at"),
     granted_by: requiredString(row.granted_by, "granted_by"),
     id: requiredString(row.id, "id"),
-    project_id: requiredString(row.project_id, "project_id"),
+    project_id: cleanString(row.project_id),
     reason: cleanString(row.reason),
     revoked_at: cleanString(row.revoked_at),
     updated_at: requiredString(row.updated_at, "updated_at")

@@ -20,7 +20,7 @@ type McpResourceReadAdapterInput = {
   registry?: McpRegistryOptions;
 };
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 export async function readMcpResourceWithAdapter(input: McpResourceReadAdapterInput): Promise<unknown> {
   const invocationID = input.invocationID || crypto.randomUUID();

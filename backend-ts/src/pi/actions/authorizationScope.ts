@@ -95,6 +95,8 @@ function matchRunnerResourceScope(envelope: PiActionEnvelope, resource: string):
     ? matched("scope matched memory mutations") : denied(`memory mutation scope does not match action ${envelope.action_type}`);
   if (resource === "soul") return envelope.action_type === "soul.update"
     ? matched("scope matched Soul") : denied(`Soul scope does not match action ${envelope.action_type}`);
+  if (resource === "mcp") return envelope.action_type.startsWith("mcp.")
+    ? matched("scope matched MCP") : denied(`MCP scope does not match action ${envelope.action_type}`);
   if (resource === "host_shell") return envelope.action_type.startsWith("host.shell_")
     ? matched("scope matched host shell")
     : denied(`host shell scope does not match action ${envelope.action_type}`);

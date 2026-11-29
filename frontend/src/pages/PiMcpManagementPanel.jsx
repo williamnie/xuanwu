@@ -3,20 +3,25 @@ import { useEffect, useMemo, useState } from 'react';
 import { PlugZap, RefreshCw, ShieldCheck } from 'lucide-react';
 import { message } from '../store/toastStore';
 import { mcpServerLifecycleStates } from '../utils/mcpLifecycle.js';
+import { RemoteSignIn, SecretsForm } from './PiMcpServerAccess.jsx';
+import { disconnectSignIn, finishSignIn, saveServerSecrets, startSignIn } from './piMcpServerAccessActions.js';
+import { ManualServerForm } from './PiMcpManualServerForm.jsx';
 import './PiMcpManagementPanel.css';
 
-const emptyForm = { args: '', command: '', envKeys: '', name: '' };
+const emptyForm = { args: '', command: '', envKeys: '', headers: '', name: '', type: 'stdio', url: '' };
 const redactedText = '[redacted]';
 
 export default function PiMcpManagementPanel({ embedded = false }) {
   const state = useMcpManagementState();
-  const detected = state.servers.filter((server) => server.source !== 'manual');
+  const installed = state.servers.filter((server) => server.source === 'pi_proposal');
+  const detected = state.servers.filter((server) => server.source !== 'manual' && server.source !== 'pi_proposal');
   const manual = state.servers.filter((server) => server.source === 'manual');
   return (
     <section className={`${embedded ? 'pi-mcp-management-panel' : 'glass-card'} pi-mcp-panel`}>
       <PanelHeader embedded={embedded} loading={state.loading} onRefresh={state.loadAll} onScan={state.scan} scanning={state.scanning} />
       <Notice error={state.error} />
       <Sources sources={state.sources} />
+      {installed.length > 0 && <ServerGroup title="玄武安装的 MCP servers" servers={installed} state={state} showForget />}
       <ServerGroup title="Detected MCP servers" servers={detected} state={state} />
       <ManualServerForm form={state.form} saving={state.saving} setForm={state.setForm} submit={state.addManualServer} />
       <ServerGroup title="Manual MCP servers" servers={manual} state={state} showForget />
@@ -45,8 +50,12 @@ function useMcpManagementState() {
   const forgetServer = (server) => forgetDisabledServer(server, { loadAll, setError });
   const toggleCapability = (capability) => patchCapability(capability.id, { enabled: !capability.enabled }, { loadAll, setError });
   const revokeGrant = (grant) => revokeApprovalGrant(grant.id, { loadAll, setError });
+  const signIn = (server) => startSignIn(server, { loadAll, setError });
+  const completeSignIn = (server, redirectedURL) => finishSignIn(server, redirectedURL, { loadAll, setError });
+  const signOut = (server) => disconnectSignIn(server, { loadAll, setError });
+  const saveSecrets = (server, values) => saveServerSecrets(server, values, { loadAll, setError });
   useEffect(() => { loadAll(); }, []);
-  return { addManualServer, approvalGrants, capabilities, error, form, forgetServer, introspectServer, loadAll, loading, revokeGrant, saving, scan, scanning, servers, setApprovalMode, setForm, sources, toggleCapability, toggleServer };
+  return { addManualServer, approvalGrants, capabilities, completeSignIn, error, form, forgetServer, introspectServer, loadAll, loading, revokeGrant, saveSecrets, saving, scan, scanning, servers, setApprovalMode, setForm, signIn, signOut, sources, toggleCapability, toggleServer };
 }
 
 function PanelHeader({ embedded, loading, onRefresh, onScan, scanning }) {
@@ -74,7 +83,7 @@ function Notice({ error }) {
     <div className="pi-mcp-panel__notice">
       <strong><ShieldCheck size={15} /> 安全边界</strong>
       <div className={`pi-mcp-panel__notice-copy${error ? ' is-error' : ''}`}>
-        {error || '扫描只读取 allowlisted 配置文件；stdio 可 introspect，HTTP/SSE 暂只保存配置和 diagnostics，不会假装可调用。'}
+        {error || '扫描只读取 allowlisted 配置文件。stdio 与 HTTP/SSE server 都保持常驻连接；需要登录的远程 server 用「授权登录」，令牌只存在中心机器上。'}
       </div>
     </div>
   );
@@ -116,7 +125,10 @@ function ServerCard({ server, showForget, state }) {
         <strong>{server.name || server.id}</strong>
         <div className="pi-mcp-panel__muted">{server.source} · {server.transport_type} · lifecycle {lifecycle.join(' / ')} · readiness {server.readiness || 'not_introspected'}</div>
         <div className="pi-mcp-panel__muted">{approvalModeDescription(server.approval_mode)}</div>
+        {server.metadata?.source_url && <div className="pi-mcp-panel__muted">来源 {server.metadata.source_url}</div>}
         <Diagnostics diagnostics={server.diagnostics} />
+        <SecretsForm onSave={state.saveSecrets} server={server} />
+        <RemoteSignIn server={server} state={state} />
       </div>
       <div className="pi-mcp-panel__actions">
         <label className="pi-mcp-panel__approval-field">
@@ -132,22 +144,6 @@ function ServerCard({ server, showForget, state }) {
         {showForget && !server.enabled && <button className="btn btn-secondary" onClick={() => state.forgetServer(server)} type="button">Forget</button>}
       </div>
     </div>
-  );
-}
-
-function ManualServerForm({ form, saving, setForm, submit }) {
-  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  return (
-    <form className="pi-mcp-panel__section" onSubmit={submit}>
-      <h3 className="pi-mcp-panel__section-title">Manual MCP servers</h3>
-      <div className="pi-mcp-panel__form-grid">
-        <TextField label="Name" onChange={(value) => update('name', value)} placeholder="Fixture MCP" value={form.name} />
-        <TextField label="stdio command" onChange={(value) => update('command', value)} placeholder="node /path/server.js" value={form.command} />
-        <TextField label="args" onChange={(value) => update('args', value)} placeholder="--flag value" value={form.args} />
-        <TextField label="env allowlist (KEY=value)" onChange={(value) => update('envKeys', value)} placeholder="API_TOKEN=sk_xxx, MCP_HOME=/tmp" value={form.envKeys} />
-      </div>
-      <button className="btn btn-primary" disabled={saving || !form.name || !form.command} type="submit">{saving ? 'Saving...' : 'Add manual stdio server'}</button>
-    </form>
   );
 }
 
@@ -181,10 +177,10 @@ function CapabilityRow({ capability, onToggle }) {
 function ApprovalGrants({ grants, onRevoke }) {
   if (!grants.length) return null;
   return <div className="pi-mcp-panel__capability-group">
-    <h3 className="pi-mcp-panel__section-title">项目持续授权</h3>
-    <div className="pi-mcp-panel__muted">仅来自人工选择“当前项目始终允许”；工具定义、权限或传输配置变化后自动失效。</div>
+    <h3 className="pi-mcp-panel__section-title">持续授权</h3>
+    <div className="pi-mcp-panel__muted">仅来自你在审批卡上选的「以后都允许」；工具定义、权限或传输配置变化后自动失效。</div>
     {grants.map((grant) => <div className="pi-mcp-panel__row-card" key={grant.id}>
-      <div><strong>{grant.capability_id}</strong><div className="pi-mcp-panel__muted">项目 {grant.project_id} · {grant.granted_by}</div></div>
+      <div><strong>{grant.capability_id}</strong><div className="pi-mcp-panel__muted">{grant.project_id ? `项目 ${grant.project_id}` : '所有对话'} · {grant.granted_by}</div></div>
       <button className="btn btn-secondary" onClick={() => onRevoke(grant)} type="button">撤销持续授权</button>
     </div>)}
   </div>;
@@ -199,10 +195,6 @@ function approvalModeDescription(mode) {
 function Diagnostics({ diagnostics = [] }) {
   if (!diagnostics.length) return null;
   return <div className="pi-mcp-panel__muted pi-mcp-panel__diagnostics">{diagnostics.map((item) => item.message || item.code).join(' · ')}</div>;
-}
-
-function TextField({ label, onChange, placeholder, value }) {
-  return <label className="form-group pi-mcp-panel__field"><span className="ds-mono-label">{label}</span><input className="form-control" onChange={(event) => onChange(event.target.value)} placeholder={placeholder} value={value} /></label>;
 }
 
 async function loadMcpState(setters) {
@@ -234,7 +226,11 @@ async function createManualServer(event, state) {
   event.preventDefault();
   state.setSaving(true);
   try {
-    await connectorsApi.createPiMcpServer({ name: state.form.name, transport: { args: splitWords(state.form.args), command: state.form.command, env: envPlaceholders(state.form.envKeys), type: 'stdio' } });
+    const form = state.form;
+    const transport = form.type === 'stdio'
+      ? { args: splitWords(form.args), command: form.command, env: envPlaceholders(form.envKeys), type: 'stdio' }
+      : { headers: envPlaceholders(form.headers), type: form.type, url: form.url.trim() };
+    await connectorsApi.createPiMcpServer({ name: form.name, transport });
     state.setForm(emptyForm); message.success('Manual MCP server 已添加'); await state.loadAll();
   } catch (err) { state.setError(err.message || '添加 MCP server 失败'); }
   finally { state.setSaving(false); }

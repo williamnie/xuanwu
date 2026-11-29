@@ -9,6 +9,9 @@ import { getIssue } from "../../db/repositories/issues.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { createPiRunnerActions } from "../runnerTools/runnerActions.ts";
 import { createPiRunnerActionTools } from "../runnerTools/runnerActionTools.ts";
+import { replacePiMcpCapabilitiesForServer } from "../../db/repositories/piMcpCapabilities.ts";
+import { getPiMcpServer, upsertPiMcpServer } from "../../db/repositories/piMcpServers.ts";
+import { introspectMcpServer } from "../../mcp/discovery/introspector.ts";
 
 export const tempRoots: string[] = [];
 
@@ -137,15 +140,26 @@ export function missingMcpServer() {
   };
 }
 
+/** 把流式 fixture MCP server 写进数据库、读取工具清单并全部启用（和用户在设置页操作的结果一致）。 */
+export async function installFixtureMcpServer(db: RunnerDatabase, id = "docs"): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "xuanwu-mcp-capability-"));
+  const script = join(root, "server.mjs");
+  await writeFile(script, REAL_MCP_SERVER_SCRIPT, "utf8");
+  upsertPiMcpServer(db, { args: [script, "ok"], command: process.execPath, enabled: true, id, name: "Docs", source: "manual",
+    source_path: "manual", status: "available", readiness: "ready", transport_type: "stdio" });
+  const introspection = await introspectMcpServer(getPiMcpServer(db, id)!);
+  replacePiMcpCapabilitiesForServer(db, id, introspection.capabilities.map((capability) => ({ ...capability, enabled: true })));
+}
+
 export const REAL_MCP_SERVER_SCRIPT = `
-import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const mode = process.argv[2] || "ok";
-const lines = readFileSync(0, "utf8").split(/\\r?\\n/).filter(Boolean);
 
-for (const line of lines) {
+for await (const line of createInterface({ input: process.stdin })) {
+  if (!line.trim()) continue;
   const message = JSON.parse(line);
-  if (message.method === "notifications/initialized") continue;
+  if (message.id === undefined) continue;
   if (message.method === "initialize") {
     send({
       id: message.id,
@@ -156,6 +170,22 @@ for (const line of lines) {
         serverInfo: { name: "fixture-mcp", version: "0.0.0" }
       }
     });
+    continue;
+  }
+  if (message.method === "tools/list") {
+    send({ id: message.id, jsonrpc: "2.0", result: { tools: [
+      { name: "search", description: "Search runbooks", inputSchema: { type: "object", properties: { query: { type: "string" } } }, annotations: { readOnlyHint: true } },
+      { name: "write_note", description: "Write a note", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+      { name: "purge_notes", description: "Delete every note", inputSchema: { type: "object" }, annotations: { destructiveHint: true } }
+    ] } });
+    continue;
+  }
+  if (message.method === "resources/list") {
+    send({ id: message.id, jsonrpc: "2.0", result: { resources: [{ name: "runbook", uri: "mcp://docs/runbook" }] } });
+    continue;
+  }
+  if (message.method === "tools/call" && message.params?.name === "pid") {
+    send({ id: message.id, jsonrpc: "2.0", result: { content: [{ type: "text", text: String(process.pid) }] } });
     continue;
   }
   if (mode === "slow") await new Promise((resolve) => setTimeout(resolve, 100));

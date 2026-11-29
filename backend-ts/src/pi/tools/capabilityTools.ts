@@ -28,9 +28,11 @@ export function createPiCapabilityTools(
   db: RunnerDatabase,
   context: CapabilityContext,
   snapshot: AssistantToolRegistrySnapshot,
-  definitions: ToolDefinition[]
+  definitions: ToolDefinition[],
+  providerDefinitions: Map<string, ToolDefinition> = new Map()
 ): ToolDefinition[] {
   const byName = new Map(definitions.map((definition) => [definition.name, definition]));
+  const executableDefinition = (target: AssistantTool, ...rest: [AssistantToolRegistrySnapshot, Map<string, ToolDefinition>]) => providerDefinitions.get(toolID(target)) ?? builtinDefinition(target, ...rest);
   const searchable = snapshot.tools.filter((tool) => executableDefinition(tool, snapshot, byName) &&
     !PI_CAPABILITY_TOOL_NAMES.includes(tool.name as never));
   return [
@@ -139,7 +141,7 @@ function findTarget(snapshot: AssistantToolRegistrySnapshot, id: string) {
   return snapshot.tools.find((tool) => tool.provider_id === providerID && tool.name === name);
 }
 
-function executableDefinition(
+function builtinDefinition(
   target: AssistantTool,
   snapshot: AssistantToolRegistrySnapshot,
   byName: Map<string, ToolDefinition>

@@ -2,6 +2,9 @@ import { listPiMcpCapabilities, patchPiMcpCapability, replacePiMcpCapabilitiesFo
 import { deletePiMcpServer, getPiMcpServer, listPiMcpServers, normalizeID, patchPiMcpServer, redactionFor, upsertPiMcpServer, type PiMcpServer, type PiMcpServerInput } from "../../db/repositories/piMcpServers.ts";
 import { listMcpDiscoverySources, scanMcpDiscoverySources } from "../../mcp/discovery/detectors.ts";
 import { introspectMcpServer } from "../../mcp/discovery/introspector.ts";
+import { closeMcpClient } from "../../mcp/client/mcpClientPool.ts";
+import { mcpOAuthStatus } from "../../mcp/client/mcpOAuth.ts";
+import { registerPiMcpOAuthRoutes } from "./piMcpOAuthApi.ts";
 import {
   listPiMcpApprovalGrants,
   revokePiMcpApprovalGrant,
@@ -25,6 +28,19 @@ export function registerPiMcpDiscoveryRoutes(router: Router, context: PiMcpDisco
   router.post("/api/pi/mcp/servers/:id/introspect", (request) => introspectResponse(context, request));
   router.patch("/api/pi/mcp/capabilities/:id", (request) => patchCapabilityResponse(context, request));
   router.delete("/api/pi/mcp/approval-grants/:id", (request) => revokeGrantResponse(context, request));
+  registerPiMcpOAuthRoutes(router, context, refreshServerCapabilities);
+}
+
+/** 界面只拿得到 [redacted]；原样回传的值保留已存的密钥，新填的值覆盖。 */
+function keepRedactedSecrets(patch: Partial<PiMcpServerInput>, existing: PiMcpServer | null): Partial<PiMcpServerInput> {
+  if (!existing) return patch;
+  const keep = (next: Record<string, string> | undefined, stored: Record<string, string>) => next && Object.fromEntries(
+    Object.entries(next).map(([key, value]) => [key, value === "[redacted]" ? stored[key] ?? "" : value]));
+  const merged = { ...patch, ...(patch.env ? { env: keep(patch.env, existing.env) } : {}), ...(patch.headers ? { headers: keep(patch.headers, existing.headers) } : {}) };
+  if (patch.env || patch.headers) merged.redaction = redactionFor(merged.env ?? existing.env, merged.headers ?? existing.headers);
+  // 补齐了所需密钥：不再标记为 needs_secrets，等用户点「检查」读取工具清单。
+  if (existing.readiness === "needs_secrets" && (patch.env || patch.headers)) merged.readiness = "not_introspected";
+  return merged;
 }
 
 function sourcesResponse(): Response {
@@ -36,11 +52,11 @@ async function scanResponse(context: PiMcpDiscoveryContext, request: Request): P
   const scan = await scanMcpDiscoverySources({ sources: stringList(body.sources), workspaceDir: cleanString(body.workspace_dir ?? body.workspaceDir) });
   const now = new Date().toISOString();
   const servers = scan.servers.map((server) => upsertPiMcpServer(context.database, serverInput(server, now)));
-  return json(redactSecrets({ diagnostics: scan.diagnostics, scan_id: crypto.randomUUID(), servers: servers.map(publicServer) }));
+  return json(redactSecrets({ diagnostics: scan.diagnostics, scan_id: crypto.randomUUID(), servers: servers.map((server) => publicServer(server)) }));
 }
 
 function resultsResponse(context: PiMcpDiscoveryContext): Response {
-  const servers = listPiMcpServers(context.database).map(publicServer);
+  const servers = listPiMcpServers(context.database).map((server) => publicServer(server, mcpOAuthStatus(context.database, server.id)));
   const capabilities = listPiMcpCapabilities(context.database).map(publicCapability);
   const approval_grants = listPiMcpApprovalGrants(context.database).map(publicApprovalGrant);
   return json(redactSecrets({ approval_grants, capabilities, servers }));
@@ -55,22 +71,30 @@ async function createServerResponse(context: PiMcpDiscoveryContext, request: Req
 async function patchServerResponse(context: PiMcpDiscoveryContext, request: Request): Promise<Response> {
   const id = pathID(request, "servers");
   const body = objectValue(await parseJsonBody(request));
-  const patch = patchInput(body);
+  const existing = getPiMcpServer(context.database, id);
+  const patch = keepRedactedSecrets(patchInput(body), existing);
   if (patch.enabled === false || body.transport !== undefined) {
     revokePiMcpApprovalGrants(context.database, { serverID: id });
   }
   const server = patchPiMcpServer(context.database, id, patch);
   if (!server) throw new HttpError(404, "MCP server 不存在");
+  if (patch.enabled === false || body.transport !== undefined) await closeMcpClient(id);
   return json(redactSecrets({ server: publicServer(server) }));
 }
 
-function deleteServerResponse(context: PiMcpDiscoveryContext, request: Request): Response {
-  if (!deletePiMcpServer(context.database, pathID(request, "servers"))) throw new HttpError(404, "MCP server 不存在");
+async function deleteServerResponse(context: PiMcpDiscoveryContext, request: Request): Promise<Response> {
+  const id = pathID(request, "servers");
+  if (!deletePiMcpServer(context.database, id)) throw new HttpError(404, "MCP server 不存在");
+  await closeMcpClient(id);
   return json({ ok: true });
 }
 
 async function introspectResponse(context: PiMcpDiscoveryContext, request: Request): Promise<Response> {
-  const id = pathID(request, "servers");
+  return json(redactSecrets(await refreshServerCapabilities(context.database, pathID(request, "servers"))));
+}
+
+async function refreshServerCapabilities(database: RunnerDatabase, id: string): Promise<Record<string, unknown>> {
+  const context = { database };
   const server = getPiMcpServer(context.database, id);
   if (!server) throw new HttpError(404, "MCP server 不存在");
   const result = await introspectMcpServer(server);
@@ -84,10 +108,10 @@ async function introspectResponse(context: PiMcpDiscoveryContext, request: Reque
   revokePiMcpApprovalGrants(context.database, { serverID: id });
   const capabilities = replacePiMcpCapabilitiesForServer(context.database, id, result.capabilities);
   const updated = patchPiMcpServer(context.database, id, {
-    diagnostics: result.diagnostics, last_introspected_at: new Date().toISOString(), metadata: { ...server.metadata, server_info: result.serverInfo ?? {} },
+    diagnostics: result.diagnostics, last_introspected_at: new Date().toISOString(), metadata: { ...server.metadata, server_info: result.serverInfo ?? {}, ...(result.instructions ? { instructions: result.instructions.slice(0, 4000) } : {}) },
     readiness: result.readiness, status: result.status
   });
-  return json(redactSecrets({ capabilities: capabilities.map(publicCapability), diagnostics: result.diagnostics, server: updated && publicServer(updated) }));
+  return { capabilities: capabilities.map(publicCapability), diagnostics: result.diagnostics, server: updated && publicServer(updated) };
 }
 
 async function patchCapabilityResponse(context: PiMcpDiscoveryContext, request: Request): Promise<Response> {
@@ -161,8 +185,8 @@ function capabilityPatch(body: Record<string, unknown>) {
     ...(body.timeout_ms === undefined ? {} : { timeout_ms: numberInput(body.timeout_ms) }) };
 }
 
-function publicServer(server: PiMcpServer): Record<string, unknown> {
-  return { ...server, transport: { args: server.args, command: server.command, cwd: server.cwd, env: redactRecord(server.env),
+function publicServer(server: PiMcpServer, oauth?: ReturnType<typeof mcpOAuthStatus>): Record<string, unknown> {
+  return { ...server, ...(oauth ? { sign_in: oauth } : {}), transport: { args: server.args, command: server.command, cwd: server.cwd, env: redactRecord(server.env),
     headers: redactRecord(server.headers), type: server.transport_type, url: server.url } };
 }
 
@@ -181,14 +205,14 @@ function publicApprovalGrant(grant: ReturnType<typeof listPiMcpApprovalGrants>[n
   };
 }
 
-function pathID(request: Request, marker: string): string {
+export function pathID(request: Request, marker: string): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
   if (!value) throw new HttpError(400, "id 不能为空");
   return decodeURIComponent(value);
 }
 
-function redactSecrets(value: unknown): unknown {
+export function redactSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactSecrets);
   if (!isRecord(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, sensitiveKey(key) ? redactValue(child) : redactSecrets(child)]));

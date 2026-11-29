@@ -19,9 +19,7 @@ export function resolveMcpInvocationApproval(input: {
   server: McpServerRegistry;
 }): McpInvocationApproval {
   const fingerprint = mcpCapabilityFingerprint(input.server, input.capability);
-  const grant = input.projectID
-    ? getActivePiMcpApprovalGrant(input.db, input.projectID, input.capability.id)
-    : null;
+  const grant = getActivePiMcpApprovalGrant(input.db, input.projectID ?? "", input.capability.id);
   const validGrant = grant?.capability_fingerprint === fingerprint ? grant : null;
   const mode = input.server.approval_mode;
   const write = input.capability.permission !== "read" || !input.capability.read_only;

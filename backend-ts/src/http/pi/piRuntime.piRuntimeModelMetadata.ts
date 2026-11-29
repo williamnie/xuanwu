@@ -37,6 +37,9 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "workspace.write_file",
   "host.shell_exec",
   "soul.update",
+  // 已安装并启用的 MCP 工具；风险由 MCP 审批策略决定（只读/普通写直接执行，高风险每次确认或按「以后都允许」）。
+  "mcp.tool.call",
+  "mcp.server.install",
   ...SUPERVISOR_CONTROL_MUTATION_ACTION_TYPES
 ] as const;
 

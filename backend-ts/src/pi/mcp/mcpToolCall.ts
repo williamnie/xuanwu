@@ -42,7 +42,7 @@ type McpToolCallInput = {
   capabilityID: string;
 };
 
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 const PERMISSION_LEVEL: Record<ToolPermission, number> = { read: 0, write: 1, dangerous: 2 };
 
 export async function callMcpTool(request: McpToolCallInput): Promise<ToolResult> {

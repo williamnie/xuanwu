@@ -127,6 +127,9 @@ export function optionalTransport(value: unknown): { transport?: McpServerTransp
   const raw = objectValue(value);
   const type = cleanString(raw.type).toLowerCase();
   const command = cleanString(raw.command ?? raw.executable);
+  if ((type === "http" || type === "sse" || type === "streamable_http") && cleanString(raw.url) !== "") {
+    return { transport: { type, url: cleanString(raw.url), ...optionalHeaders(raw.headers) } };
+  }
   if (type !== "stdio" || command === "") return {};
   return {
     transport: {
@@ -158,4 +161,10 @@ export function optionalEnv(value: unknown): { env?: Record<string, string> } {
 
 export function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(cleanString) : [];
+}
+
+function optionalHeaders(value: unknown): { headers?: Record<string, string> } {
+  const raw = objectValue(value);
+  const headers = Object.fromEntries(Object.entries(raw).map(([key, child]) => [cleanString(key), cleanString(child)]).filter(([key]) => key));
+  return Object.keys(headers).length ? { headers } : {};
 }

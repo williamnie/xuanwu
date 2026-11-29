@@ -20,6 +20,7 @@ import { scheduleSystemRestart } from "../system/systemRestartApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { writePiNotificationPreference } from "../../pi/notifications/notificationPreferenceService.ts";
 import { normalizeHostShellRequest, runHostShellCommand } from "../../pi/tools/hostShell.ts";
+import { executeMcpServerInstall, MCP_SERVER_INSTALL_ACTION } from "../../pi/mcp/mcpInstallProposal.ts";
 import { adoptSkillCandidate, SKILL_CANDIDATE_ACTION } from "../../skills/business/skillCandidates.ts";
 import { executeSkillRun, SKILL_RUN_ACTION } from "../../skills/business/skillRun.ts";
 import { grantAdoptedSkillAutonomy } from "./piAutonomyDecisions.ts";
@@ -149,6 +150,8 @@ export async function dispatchPiAction(
       return executeSoulProposal(context.database, payload);
     case "host.shell_exec":
       return await runHostShellCommand(normalizeHostShellRequest(payload));
+    case MCP_SERVER_INSTALL_ACTION:
+      return await executeMcpServerInstall(context.database, payload);
     // ADR-XW-0101：候选技能「留下」与按技能办。两者都在执行时重新校验，不信任 payload 里的授权。
     case SKILL_CANDIDATE_ACTION: {
       const actor = cleanString(action.approved_by) || cleanString(action.decided_by) || "user";
