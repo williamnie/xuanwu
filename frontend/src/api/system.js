@@ -1,5 +1,5 @@
 import { clearAuthToken } from './authToken.js';
-import { request, uploadImage } from './base.js';
+import { request, uploadAttachment, uploadImage } from './base.js';
 
 const SYSTEM_STATUS_TTL_MS = 5_000;
 let systemStatusCache = null;
@@ -124,4 +124,5 @@ export const systemApi = {
   getCapabilities: () => request('/api/capabilities'),
 
   uploadImage,
+  uploadAttachment,
 };

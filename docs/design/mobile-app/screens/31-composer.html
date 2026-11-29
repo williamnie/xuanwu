@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 31 输入框带图片和文件（2026-11-28，已选 A）。只用 mobile-tokens.css 现有令牌。 -->
+<title>31 输入框 · 发图片和文件</title>
+<link rel="stylesheet" href="../mobile-tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--m-bg);color:var(--m-tx);font-family:var(--m-font);-webkit-font-smoothing:antialiased;padding:24px}
+body[data-theme="day"]{background:var(--m-s2)}
+h1{font-size:var(--m-text-h);margin:0 0 4px}
+.lead{font-size:var(--m-text-sub);color:var(--m-tx2);margin:0 0 20px;max-width:980px;line-height:1.5}
+.row{display:flex;gap:24px;flex-wrap:wrap;margin-bottom:28px}
+.col{width:390px}
+.col h2{font-size:var(--m-text-body);margin:0 0 4px}
+.col p{font-size:var(--m-text-cap);color:var(--m-tx2);margin:0 0 10px;line-height:1.5;min-height:54px}
+.verdict{font-size:var(--m-text-cap);color:var(--m-tx2);margin-top:8px;line-height:1.5}
+.verdict b{color:var(--m-tx)}
+.phone{width:390px;height:400px;background:var(--m-bg);border-radius:var(--m-radius-sheet);overflow:hidden;border:1px solid var(--m-s2);display:flex;flex-direction:column}
+.chat{flex:1;padding:12px var(--m-space-gutter) 10px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px}
+.say{font-size:var(--m-text-say);line-height:1.5}
+.me{align-self:flex-end;max-width:78%;background:var(--m-me);color:var(--m-me-tx);padding:10px 14px;border-radius:var(--m-radius-bubble) var(--m-radius-bubble) var(--m-radius-bubble-tail) var(--m-radius-bubble);font-size:var(--m-text-body)}
+.me.pic{padding:6px;display:flex;flex-direction:column;gap:6px}
+.me.pic .imgs{display:flex;gap:6px}
+.me.pic .imgs i{width:96px;height:120px;border-radius:var(--m-radius-tool)}
+.me.pic span{padding:0 8px 4px}
+/* 占位截图：只用令牌色块拼出「一张截图」 */
+.shot{background:linear-gradient(var(--m-s3) 0 18%,var(--m-s1) 18% 30%,var(--m-s3) 30% 34%,var(--m-s1) 34% 60%,var(--m-run-soft) 60% 100%);display:block;position:relative;flex:none}
+.shot.b{background:linear-gradient(90deg,var(--m-s3) 0 30%,var(--m-s1) 30%),var(--m-s1)}
+.compose{margin:0 var(--m-space-gutter) 8px}
+.box{background:var(--m-s1);box-shadow:0 6px 18px var(--m-shadow);display:flex;flex-direction:column}
+.box.pill{border-radius:var(--m-radius-pill)}
+.box.card{border-radius:var(--m-radius-card)}
+.line{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 6px;min-height:var(--m-size-control)}
+.line .t{flex:1;font-size:var(--m-text-body);color:var(--m-tx3);padding-left:10px}
+.line .t.on{color:var(--m-tx)}
+.btn{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.btn.add{color:var(--m-tx2)}
+.btn.add.ring{background:var(--m-s2)}
+.btn.send{background:var(--m-accent);color:var(--m-on-accent)}
+.btn.send.off{background:var(--m-s2);color:var(--m-tx3)}
+.btn svg{width:22px;height:22px}
+.thumbs{display:flex;gap:8px;padding:10px 10px 0}
+.th{width:64px;height:64px;border-radius:var(--m-radius-tool);position:relative;overflow:hidden}
+.th .x{position:absolute;top:4px;right:4px;width:20px;height:20px;border-radius:50%;background:var(--m-scrim);color:var(--m-tx);font-size:12px;display:flex;align-items:center;justify-content:center;line-height:1}
+.th .bar{position:absolute;left:6px;right:6px;bottom:6px;height:4px;border-radius:var(--m-radius-pill);background:var(--m-scrim)}
+.th .bar b{display:block;height:100%;width:55%;border-radius:inherit;background:var(--m-tx)}
+.th.err::after{content:"重试";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--m-scrim);color:var(--m-bad);font-size:var(--m-text-cap);font-weight:700}
+.sheet{margin:0 var(--m-space-gutter) 8px;background:var(--m-s1);border-radius:var(--m-radius-card);padding:6px;display:flex;flex-direction:column;box-shadow:0 6px 18px var(--m-shadow)}
+.sheet div{display:flex;align-items:center;gap:12px;padding:0 12px;height:var(--m-size-touch);font-size:var(--m-text-body)}
+.sheet svg{width:22px;height:22px;color:var(--m-tx2)}
+.themes{font-size:var(--m-text-cap);color:var(--m-tx2);margin-bottom:12px}
+.themes a{color:var(--m-tx)}
+.k{font-size:var(--m-text-cap);color:var(--m-tx3);margin:0 0 6px}
+</style></head>
+<body>
+<h1>31 · 输入框发图片和文件（已选 A）</h1>
+<p class="lead">2026-11-28 选定 A。语音已去掉，输入框右侧固定为发送；左侧「+」选相册、拍照或文件，图片和文件合计最多 10 个。选了之后输入框从胶囊变成 card 圆角，缩略图排在文字上面，全部传完才能发（可以只发附件）。发出去后附件在气泡上方、靠右，直接在页面底色上。只在跟玄武的对话里有入口；跟 codex / claude 的会话页不放（续聊接口还不收附件）。网页对话页同样支持图片和文件。</p>
+<div class="themes">主题：<a href="?theme=night">夜</a> · <a href="?theme=day">晨</a></div>
+
+<template id="i-plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></template>
+<template id="i-img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4.5 3.5"/></svg></template>
+<template id="i-cam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></template>
+<template id="i-up"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></template>
+
+<div class="row" id="r1"></div>
+<div class="row" id="r2"></div>
+
+<script>
+const q = new URLSearchParams(location.search).get('theme');
+if (q === 'day') { document.documentElement.dataset.theme = 'day'; document.body.dataset.theme = 'day'; }
+const ic = id => document.getElementById(id).innerHTML;
+const history = `<div class="say">发我看看哪里不对。</div>`;
+const send = on => `<span class="btn send ${on?'':'off'}">${ic('i-up')}</span>`;
+const thumbs = `<div class="thumbs">
+  <span class="th shot"><span class="x">✕</span></span>
+  <span class="th shot b"><span class="x">✕</span><span class="bar"><b></b></span></span>
+</div>`;
+// A：左侧 +
+const A = {
+  empty: `<div class="compose"><div class="box pill"><div class="line"><span class="btn add ring">${ic('i-plus')}</span><span class="t">对玄武说点什么</span>${send(false)}</div></div></div>`,
+  picked: `<div class="compose"><div class="box card">${thumbs}<div class="line"><span class="btn add ring">${ic('i-plus')}</span><span class="t on">登录页这两个按钮错位了</span>${send(true)}</div></div></div>`,
+  menu: `<div class="sheet"><div>${ic('i-img')}从相册选</div><div>${ic('i-cam')}拍一张</div><div>${ic('i-img')}选文件</div></div>
+         <div class="compose"><div class="box pill"><div class="line"><span class="btn add ring">${ic('i-plus')}</span><span class="t">对玄武说点什么</span>${send(false)}</div></div></div>`,
+};
+// B：框内图片图标
+const B = {
+  empty: `<div class="compose"><div class="box pill"><div class="line"><span class="t">对玄武说点什么</span><span class="btn add">${ic('i-img')}</span>${send(false)}</div></div></div>`,
+  picked: `<div class="compose"><div class="box card">${thumbs}<div class="line"><span class="t on">登录页这两个按钮错位了</span><span class="btn add">${ic('i-img')}</span>${send(true)}</div></div></div>`,
+  menu: `<div class="sheet"><div>${ic('i-img')}从相册选</div><div>${ic('i-cam')}拍一张</div><div>${ic('i-img')}选文件</div></div>
+         <div class="compose"><div class="box pill"><div class="line"><span class="t">对玄武说点什么</span><span class="btn add">${ic('i-img')}</span>${send(false)}</div></div></div>`,
+};
+const sent = `<div class="me pic" style="background:none;padding:0"><div class="imgs"><i class="shot"></i><i class="shot b"></i></div></div><div class="me">登录页这两个按钮错位了</div>
+              <div class="say">看到了：右边「注册」比「登录」低了 4px，是…</div>`;
+const phone = (inner, chat=history) => `<div class="phone"><div class="chat">${chat}</div>${inner}</div>`;
+const col = (title, note, body, verdict='') => `<div class="col"><h2>${title}</h2><p>${note}</p>${body}${verdict?`<div class="verdict">${verdict}</div>`:''}</div>`;
+document.getElementById('r1').innerHTML =
+  col('A · 左侧「+」（推荐）','空着时：左边一个 s2 圆底的「+」，右边发送（没字时灰）。点「+」弹出三项：从相册选 / 拍一张 / 选文件。', phone(A.empty)) +
+  col('A · 选了图','输入框变成 card 圆角，缩略图 64px 排在上面，右上角 ✕ 去掉；上传中底部一条进度，失败显示「重试」。最多 10 个。', phone(A.picked),
+      '<b>推荐</b>：入口明确，以后加「文件」「引用卡片」都放进「+」里，不用再改布局。') +
+  col('A · 点了「+」','选项浮在输入框上方，和「等你」清单同一种卡片样式；点外面收起。', phone(A.menu));
+document.getElementById('r2').innerHTML =
+  col('B · 框内图片图标','图片图标放在发送按钮左边，输入区更宽；但只能放图片，以后加别的入口要再改。', phone(B.empty),
+      '<b>备选</b>：更像聊天软件，但图标和发送挨在一起容易误点。') +
+  col('B · 选了图','选图后同 A。', phone(B.picked)) +
+  col('发出去之后（A/B 相同）','附件在气泡上方靠右：图片点开看大图，文件一行名字和大小；玄武看得到图片，文本类文件内容也交给它。', phone('<div class="compose"><div class="box pill"><div class="line"><span class="btn add ring">'+ic('i-plus')+'</span><span class="t">对玄武说点什么</span>'+send(false)+'</div></div></div>', sent));
+</script>
+</body></html>

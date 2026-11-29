@@ -16,6 +16,7 @@ import '../feed/brief_card.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
 import 'thread_controls.dart';
 import '../../state/assistant_name.dart';
+import 'attachment_views.dart';
 
 String _clock(DateTime at) =>
     '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
@@ -234,7 +235,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       ),
       MessageItem() =>
         item.speaker == Speaker.user
-            ? _Bubble(text: item.text, status: item.about == null ? null : '↳ 说的是：${item.about!.title}')
+            ? _Bubble(text: item.text, status: item.about == null ? null : '↳ 说的是：${item.about!.title}', attachments: item.attachments)
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -332,46 +333,55 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.text, this.status});
+  const _Bubble({required this.text, this.status, this.attachments = const []});
   final String text;
   final String? status;
+  final List<AppAttachment> attachments;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
+    final bubble = DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.me,
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(XwRadius.bubble),
+          topRight: Radius.circular(XwRadius.bubble),
+          bottomLeft: Radius.circular(XwRadius.bubble),
+          bottomRight: Radius.circular(XwRadius.bubbleTail),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: XwSpace.gutter,
+          vertical: XwSpace.gap / 2,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (status != null)
+              Text(status!, style: xwText(XwText.cap, color: p.meTx)),
+            if (text.isNotEmpty)
+              Text(
+                text,
+                style: xwText(XwText.body, color: p.meTx, height: 1.5),
+              ),
+          ],
+        ),
+      ),
+    );
+    // 附件放在气泡上方、靠右，直接在页面底色上，夜晨两套主题都一致（设计 31）。
     return FractionallySizedBox(
       widthFactor: .82,
       alignment: Alignment.centerRight,
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: p.me,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(XwRadius.bubble),
-              topRight: Radius.circular(XwRadius.bubble),
-              bottomLeft: Radius.circular(XwRadius.bubble),
-              bottomRight: Radius.circular(XwRadius.bubbleTail),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: XwSpace.gutter,
-              vertical: XwSpace.gap / 2,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (status != null)
-                  Text(status!, style: xwText(XwText.cap, color: p.meTx)),
-                Text(
-                  text,
-                  style: xwText(XwText.body, color: p.meTx, height: 1.5),
-                ),
-              ],
-            ),
-          ),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (attachments.isNotEmpty) MessageAttachments(attachments: attachments),
+          if (attachments.isNotEmpty && (text.isNotEmpty || status != null)) const SizedBox(height: 6),
+          if (text.isNotEmpty || status != null) Align(alignment: Alignment.centerRight, child: bubble),
+        ],
       ),
     );
   }

@@ -46,6 +46,7 @@ export default function SessionComposer({
   runtimeControls = null,
   providerCatalog = [],
   requirePrompt = false,
+  allowFiles = false,
 }) {
   const selectableModels = availableProviderModels(models);
   const selectedModelValue = availableProviderModelValue(settings.model, selectableModels);
@@ -109,6 +110,7 @@ export default function SessionComposer({
         onAttachReference={onAttachReference}
         onRemoveReference={onRemoveReference}
         onSelectCommand={onSelectCommand}
+        allowFiles={allowFiles}
         actions={(
           <ComposerActions
             sending={sending}

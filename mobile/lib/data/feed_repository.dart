@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 
@@ -25,6 +26,12 @@ abstract interface class FeedRepository {
   Future<void> markBriefRead(int briefId);
 }
 
+/// 对话附件（2026-11-28）：先逐个上传，再随一句话发给玄武。演示和测试的数据源可以不实现。
+abstract interface class AttachmentRepository {
+  Future<AppAttachment> upload(String filePath, String filename);
+  Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card});
+}
+
 abstract interface class DeliveryHidingRepository {
   Future<void> hideDelivery(AppCard card);
 }
@@ -50,7 +57,7 @@ abstract interface class FeedConnectivity {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository {
+class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository {
   HubFeedRepository(this.client, {
     this.reconnectDelay = const Duration(seconds: 2),
     this.heartbeatTimeout = const Duration(seconds: 20),
@@ -140,12 +147,19 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
       client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/decision', request.toJson());
 
   @override
-  Future<void> say(String text, {AppCard? card}) async {
+  Future<void> say(String text, {AppCard? card}) => sayWithAttachments(text, const [], card: card);
+
+  @override
+  Future<AppAttachment> upload(String filePath, String filename) async =>
+      AppAttachment.fromJson(await client.postFile('/api/app/uploads', filePath, filename));
+
+  @override
+  Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
     var accepted = false;
     try {
       await for (final data in client.postEventStream(
         '/api/app/messages',
-        SayRequest(text, card: card).toJson(),
+        SayRequest(text, card: card, attachments: attachments).toJson(),
         handshakeTimeout: const Duration(seconds: 20),
         idleTimeout: const Duration(seconds: 45),
       )) {
@@ -177,7 +191,7 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
 
 /// 演示数据：读取 `contract/fixtures/`（与后端合同测试共用），不连网络。
 /// 用 `--dart-define=XUANWU_DEMO=true` 启动，也用于 widget / golden 测试。
-class DemoFeedRepository implements FeedRepository {
+class DemoFeedRepository implements FeedRepository, AttachmentRepository {
   /// [page] 供测试直接注入；为空时从 assets 读取。
   DemoFeedRepository({FeedPage? page, this.script = const [], this.clock}) : _page = page; // ignore: prefer_initializing_formals
 
@@ -226,9 +240,20 @@ class DemoFeedRepository implements FeedRepository {
   }
 
   @override
-  Future<void> say(String text, {AppCard? card}) async {
+  Future<void> say(String text, {AppCard? card}) => sayWithAttachments(text, const [], card: card);
+
+  @override
+  Future<AppAttachment> upload(String filePath, String filename) async {
+    final size = await File(filePath).length();
+    final image = RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(filename);
+    return AppAttachment(id: 'demo-upload-${DateTime.now().microsecondsSinceEpoch}', kind: image ? AttachmentKind.image : AttachmentKind.file,
+        name: filename, mime: image ? 'image/jpeg' : 'application/octet-stream', size: size);
+  }
+
+  @override
+  Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    _events.add(FeedUpsert(MessageItem(id: 'demo-u-$now', at: now, speaker: Speaker.user, text: text)));
+    _events.add(FeedUpsert(MessageItem(id: 'demo-u-$now', at: now, speaker: Speaker.user, text: text, attachments: attachments)));
   }
 
   String _itemIdFor(AppCard card) {

@@ -242,8 +242,14 @@ class XwFilterBar extends StatelessWidget {
 }
 
 /// 底部悬浮输入框。`run: true` 时是「直接对 code agent 说」，描边与发送键用水蓝（ADR 2.8）。
+/// 设计 31 A：[leading] 是左侧「+」；[top] 是附件缩略图，有它时输入框从胶囊变成 card 圆角。
+/// [allowEmpty] 允许只发附件不说话；[sendBlocked] 时发送键置灰（附件还在传或有失败）。
 class XwComposer extends StatefulWidget {
-  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false});
+  const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false,
+    this.leading, this.top, this.allowEmpty = false, this.sendBlocked = false});
+
+  final Widget? leading, top;
+  final bool allowEmpty, sendBlocked;
 
   final String hint;
   final FutureOr<void> Function(String) onSubmit;
@@ -274,7 +280,7 @@ class _XwComposerState extends State<XwComposer> {
 
   Future<void> _submit() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _sending || !widget.enabled) return;
+    if ((text.isEmpty && !widget.allowEmpty) || _sending || !widget.enabled || widget.sendBlocked) return;
     setState(() => _sending = true);
     try {
       if (widget.chat) _controller.clear();
@@ -291,42 +297,47 @@ class _XwComposerState extends State<XwComposer> {
     final actionBg = widget.run ? p.run : p.accent;
     final actionFg = widget.run ? p.onRun : p.onAccent;
     final waiting = widget.chat && _sending;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 6, 6, 6),
-      decoration: BoxDecoration(
-        color: p.s1,
-        borderRadius: BorderRadius.circular(XwRadius.pill),
-        border: widget.run || widget.revising ? Border.all(color: widget.run ? p.run : p.spark, width: 2) : null,
-        boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, XwShadow.y), blurRadius: XwShadow.blur)],
+    final field = TextField(
+      controller: _controller,
+      focusNode: widget.focusNode,
+      enabled: widget.enabled && !_sending,
+      onSubmitted: (_) => _submit(),
+      textInputAction: TextInputAction.send,
+      style: xwText(XwText.body, color: p.tx),
+      cursorColor: widget.run ? p.run : p.spark,
+      decoration: InputDecoration(
+        hintText: waiting ? '正在等待回复…' : widget.hint,
+        hintStyle: xwText(XwText.body, color: p.tx3),
+        border: InputBorder.none,
+        isCollapsed: true,
       ),
-      child: Row(children: [
-        Expanded(
-          child: TextField(
-            controller: _controller,
-            focusNode: widget.focusNode,
-            enabled: widget.enabled && !_sending,
-            onSubmitted: (_) => _submit(),
-            textInputAction: TextInputAction.send,
-            style: xwText(XwText.body, color: p.tx),
-            cursorColor: widget.run ? p.run : p.spark,
-            decoration: InputDecoration(
-              hintText: waiting ? '正在等待回复…' : widget.hint,
-              hintStyle: xwText(XwText.body, color: p.tx3),
-              border: InputBorder.none,
-              isCollapsed: true,
-            ),
-          ),
-        ),
+    );
+    final row = Row(children: [
+        if (widget.leading case final leading?) ...[leading, const SizedBox(width: 6)],
+        Expanded(child: field),
         const SizedBox(width: 8),
         SizedBox.square(
           dimension: XwSize.control,
           child: IconButton(
-            onPressed: _sending || !widget.enabled ? null : _submit,
+            onPressed: _sending || !widget.enabled || widget.sendBlocked ? null : _submit,
             tooltip: '发送',
             style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
             icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
           ),
         ),
+      ]);
+    final top = widget.top;
+    return Container(
+      padding: EdgeInsets.fromLTRB(widget.leading == null ? 20 : 6, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: p.s1,
+        borderRadius: BorderRadius.circular(top == null ? XwRadius.pill : XwRadius.card),
+        border: widget.run || widget.revising ? Border.all(color: widget.run ? p.run : p.spark, width: 2) : null,
+        boxShadow: [BoxShadow(color: p.shadow, offset: const Offset(0, XwShadow.y), blurRadius: XwShadow.blur)],
+      ),
+      child: top == null ? row : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8), child: top),
+        row,
       ]),
     );
   }

@@ -10,7 +10,7 @@ import { getPiApprovalRequest } from "../../db/repositories/pi/approvalRequests.
 import { listNotifications, markNotificationRead } from "../../db/repositories/notifications.ts";
 import { clearProjectHold, deleteProject, reorderProjects } from "../../db/repositories/projectsExtra.ts";
 import { getProject, updateProject } from "../../db/repositories/projects.ts";
-import { createImageUpload, mustGetUpload } from "../../db/repositories/uploads.ts";
+import { createAttachmentUpload, createImageUpload, mustGetUpload, uploadContentHeaders } from "../../db/repositories/uploads.ts";
 import { enqueueIssue } from "../../db/repositories/issueActions.ts";
 import { listSkillRegistry } from "../../skills/registry.ts";
 import { libraryRegistryOptions } from "../../skills/libraryContext.ts";
@@ -37,6 +37,7 @@ export type CompatBinaryPayload = {
   body: ReturnType<typeof readFileSync>;
   cacheControl?: string;
   contentType: string;
+  headers?: Record<string, string>;
 };
 
 type CommandPayload = {
@@ -82,6 +83,7 @@ export function createFrontendCompatHandlers(context: FrontendCompatContext) {
     uploads: {
       content: (id: string) => uploadContent(context.database, id),
       createImage: (file: File) => createImageUpload(context.database, stateDir(context.database), file),
+      createAttachment: (file: File) => createAttachmentUpload(context.database, stateDir(context.database), file),
       sessionImage: (path: string) => sessionImage(context, path)
     }
   };
@@ -205,7 +207,8 @@ async function resolveApproval(
 
 function uploadContent(db: RunnerDatabase, id: string): CompatBinaryPayload {
   const upload = mustGetUpload(db, id);
-  return { body: readFileSync(upload.storage_path), contentType: upload.mime_type };
+  const headers = uploadContentHeaders(upload);
+  return { body: readFileSync(upload.storage_path), contentType: headers["content-type"]!, headers };
 }
 
 function sessionImage(context: FrontendCompatContext, rawPath: string): CompatBinaryPayload {

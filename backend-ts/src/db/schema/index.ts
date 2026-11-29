@@ -4,6 +4,7 @@ import { piSkillBusinessMigration } from "./136_pi_skill_business.ts";
 import { ownSessionSummariesMigration } from "./137_own_session_summaries.ts";
 import { builtinAntigravityExecutorProfileMigration } from "./138_builtin_antigravity_executor_profile.ts";
 import { appMessageCardRefsMigration } from "./139_app_message_card_refs.ts";
+import { appMessageAttachmentsMigration } from "./140_app_message_attachments.ts";
 import { piMemoryDigestMigration } from "./133_pi_memory_digest.ts";
 import { piMemoryRecentSocialMigration } from "./132_pi_memory_recent_social.ts";
 import { agentTurnProgressMigration } from "./131_agent_turn_progress.ts";
@@ -282,4 +283,5 @@ export const migrations = [
   ownSessionSummariesMigration,
   builtinAntigravityExecutorProfileMigration,
   appMessageCardRefsMigration,
+  appMessageAttachmentsMigration,
 ];

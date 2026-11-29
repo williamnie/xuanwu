@@ -81,8 +81,7 @@ class HubClient {
         'Accept': 'application/json',
       };
 
-  Uri _uri(String path, [Map<String, String>? query]) =>
-      connection.baseUrl.replace(path: '${connection.baseUrl.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
+  Uri _uri(String path, [Map<String, String>? query]) => hubUri(connection, path, query);
 
   Future<Json> getJson(String path, {Map<String, String>? query, Duration? timeout}) async {
     final abort = Completer<void>();
@@ -104,6 +103,17 @@ class HubClient {
     final response = await http.Response.fromStream(await _client.send(request));
     return _decode(response, failureMessage: failureMessage);
   }
+
+  /// 上传一个文件（multipart 的 file 字段）。读附件内容用 [hubUri] + [hubAuthHeaders]。
+  Future<Json> postFile(String path, String filePath, String filename, {Duration timeout = const Duration(minutes: 2)}) async {
+    final request = http.MultipartRequest('POST', _uri(path))
+      ..headers.addAll(_headers)
+      ..followRedirects = false
+      ..files.add(await http.MultipartFile.fromPath('file', filePath, filename: filename));
+    final response = await http.Response.fromStream(await _client.send(request).timeout(timeout));
+    return _decode(response);
+  }
+
 
   /// POST JSON 并以 SSE 流式接收响应；兼容旧版 hub 返回普通 JSON。
   Stream<String> postEventStream(
@@ -179,3 +189,10 @@ class HubClient {
     throw const FormatException('hub response is not a JSON object');
   }
 }
+
+/// hub 上某个路径的完整地址（保留配对串里的路径前缀）。
+Uri hubUri(HubConnection connection, String path, [Map<String, String>? query]) =>
+    connection.baseUrl.replace(path: '${connection.baseUrl.path.replaceAll(RegExp(r'/$'), '')}$path', queryParameters: query);
+
+/// 读附件内容等需要的设备令牌请求头。
+Map<String, String> hubAuthHeaders(HubConnection connection) => {'Authorization': 'Bearer ${connection.token}'};

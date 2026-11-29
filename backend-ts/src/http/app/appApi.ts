@@ -26,6 +26,9 @@ import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 import { markBriefRead } from "../../pi/briefs/briefs.ts";
 import { assistantName } from "../../app/assistantName.ts";
+import { appAttachmentView, appPromptWithAttachments, resolveAppAttachments, saveAppMessageAttachments } from "../../app/appMessageAttachments.ts";
+import { createAttachmentUpload, getUpload, uploadContentHeaders } from "../../db/repositories/uploads.ts";
+import { readFileSync } from "node:fs";
 
 export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
@@ -100,13 +103,32 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const plan=await followupAppDelivery(runtime,id,body.expected_updated_at);
     bus.publish({type:"app.feed_changed"});return json({ok:true,proposal_id:plan.id});
   });
+  // 对话附件（2026-11-28）：multipart 的 file 字段，图片或任意文件；内容只经 /api/app/ 读，设备令牌可用。
+  router.post("/api/app/uploads", async request => {
+    requireAutonomyUser(request);
+    const file = await request.formData().then(form => form.get("file")).catch(() => null);
+    if (!(file instanceof File)) throw new HttpError(400, "缺少 file 字段");
+    try {
+      const upload = await createAttachmentUpload(active.database, active.database.path.replace(/\/[^/]+$/, ""), file);
+      return json(appAttachmentView(upload), { status: 201 });
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : "上传失败");
+    }
+  });
+  router.get("/api/app/uploads/:id/content", request => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
+    const upload = getUpload(active.database, id);
+    if (!upload) throw new HttpError(404, "附件不存在");
+    return new Response(readFileSync(upload.storage_path), { headers: uploadContentHeaders(upload) });
+  });
   router.post("/api/app/messages", async request => {
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);
     if (checkAppContract("app.say.v1", body).length) throw new HttpError(400, "invalid message");
-    const { text: rawText, card_ref: ref } = body as AppSayRequest;
+    const { text: rawText, card_ref: ref, attachments: attachmentIds } = body as AppSayRequest;
     const text = rawText.trim();
-    if (!text) throw new HttpError(400, "empty message");
+    const attachments = resolveAppAttachments(active.database, attachmentIds);
+    if (!text && !attachments.length) throw new HttpError(400, "empty message");
     let referenced: { card: AppCard; context: string } | undefined;
     if (ref) {
       const item = updates.readFreshPage().items.find(row => row.type === "card" && row.card.id === ref.id);
@@ -124,6 +146,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const sentAt = new Date().toISOString();
     db.transaction(() => {
       db.run("insert into app_messages values(?,?,?,?)", [`${turn}:0`, "user", text, sentAt]);
+      saveAppMessageAttachments(active.database, `${turn}:0`, attachments);
       if (referenced) saveAppMessageCardRef(active.database, `${turn}:0`, referenced.card, referenced.context, sentAt);
     })();
     changed();
@@ -139,7 +162,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: text, channelContext
+          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: appPromptWithAttachments(text, attachments), channelContext
         }, event => {
           if (event.type !== "assistant_text_delta") return;
           partial += event.delta;

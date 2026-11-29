@@ -1,0 +1,24 @@
+{
+  "say": {
+    "text": "登录页这两个按钮错位了",
+    "attachments": ["upload_4f1c0a7e2b3d4c5e9a8b7c6d5e4f3a21", "upload_9a8b7c6d5e4f3a214f1c0a7e2b3d4c5e"]
+  },
+  "upload": {
+    "id": "upload_4f1c0a7e2b3d4c5e9a8b7c6d5e4f3a21",
+    "kind": "image",
+    "name": "Screenshot_20261128.jpg",
+    "mime": "image/jpeg",
+    "size": 284512
+  },
+  "message": {
+    "type": "message",
+    "id": "m-003",
+    "role": "user",
+    "text": "登录页这两个按钮错位了",
+    "attachments": [
+      { "id": "upload_4f1c0a7e2b3d4c5e9a8b7c6d5e4f3a21", "kind": "image", "name": "Screenshot_20261128.jpg", "mime": "image/jpeg", "size": 284512 },
+      { "id": "upload_9a8b7c6d5e4f3a214f1c0a7e2b3d4c5e", "kind": "file", "name": "error.log", "mime": "text/plain", "size": 2048 }
+    ],
+    "at": "2026-11-28T10:12:00+08:00"
+  }
+}

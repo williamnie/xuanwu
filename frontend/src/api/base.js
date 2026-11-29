@@ -96,6 +96,21 @@ export async function uploadImage(file) {
   return response.json();
 }
 
+/** 对话附件（2026-11-28）：图片或任意文件，hub 按内容识别图片。 */
+export async function uploadAttachment(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  const response = await fetch(`${API_BASE}/api/uploads/files`, {
+    method: 'POST',
+    headers: { ...authHeader(), 'Accept-Language': storedLanguage() },
+    body: formData,
+  });
+  if (!response.ok) {
+    throw await responseError(response);
+  }
+  return response.json();
+}
+
 /** 带登录头取一个文件（附件预览 / 下载用；<img> 自己带不上 Bearer 头）。 */
 export async function fetchBlob(path) {
   const response = await fetch(`${API_BASE}${path}`, { headers: { ...authHeader(), 'Accept-Language': storedLanguage() } });

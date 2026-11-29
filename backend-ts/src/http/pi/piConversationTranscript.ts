@@ -7,6 +7,7 @@ import { cleanString, objectValue } from "../../util/values.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPiConversations } from "../../db/repositories/pi/conversations.ts";
 import { ensureConversationTitle, isGeneratedConversationTitle } from "./piConversationView.ts";
+import { stripAttachedFilesBlock } from "./piConversationImages.ts";
 
 const LEGACY_APP_SUPPORT_SEGMENT = "/codex-issue-runner-bun-live/";
 const XUANWU_APP_SUPPORT_SEGMENT = "/xuanwu-bun-live/";
@@ -101,7 +102,8 @@ function transcriptItemFromLine(
   const role = cleanString(message.role);
   if (role !== "user" && role !== "assistant") return null;
   const error = cleanString(message.errorMessage);
-  const text = messageText(message, error);
+  const raw = messageText(message, error);
+  const text = role === "user" ? stripAttachedFilesBlock(raw) : raw;
   if (text === "") return null;
   return {
     id: cleanString(entry.id) || `${conversation.id}-${index}`,

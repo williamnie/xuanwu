@@ -12,6 +12,7 @@ import '../data/feed_repository.dart';
 import '../data/hub_client.dart';
 import '../data/thread_demo_repository.dart';
 import '../data/thread_decision_guard.dart';
+import 'composer_attachments.dart';
 import 'feed_state.dart';
 
 extension ThreadCard on AppCard {
@@ -128,12 +129,17 @@ final threadControllerProvider = Provider<ThreadController>((ref) {
 });
 
 class ThreadController extends ChangeNotifier {
-  ThreadController(this.repo, this._feed, this.feed) {
+  ThreadController(this.repo, this._feed, this.feed)
+      : attachments = ComposerAttachments(repo is AttachmentRepository ? repo as AttachmentRepository : null) {
+    attachments.addListener(_changed);
     _connection?.online.addListener(_connectionChanged);
     unawaited(restoreProtection());
     _syncSelection();
   }
   final FeedRepository repo;
+
+  /// 输入框里待发的图片和文件（设计 31 A）。
+  final ComposerAttachments attachments;
   DateTime now() => switch (repo) {
     final ThreadDemoRepository demo => demo.now(),
     DemoFeedRepository(:final clock) => clock?.call() ?? DateTime.now(),
@@ -598,7 +604,11 @@ class ThreadController extends ChangeNotifier {
     }
   }
 
+  /// 输入框能否发出：有字，或附件都传完了；有附件在传或失败时不能发。
+  bool get canSubmitAttachments => attachments.isEmpty || attachments.ready;
+
   Future<void> submit(String text) async {
+    if (!attachments.isEmpty && !editing) return _submitWithAttachments(text);
     final card = referenced ? current : null;
     final target = card == null
         ? InputTarget.global
@@ -610,6 +620,30 @@ class ThreadController extends ChangeNotifier {
       return;
     }
     await _speak(entry);
+  }
+
+  /// 带附件的一句话：只能在线发，不进离线队列；改稿模式下不带附件（附件只给玄武看，不进草稿）。
+  Future<void> _submitWithAttachments(String text) async {
+    if (!attachments.ready) {
+      _setGeneralError(attachments.failed ? '有附件没传上去，重试或去掉后再发。' : '附件还在上传，传完再发。');
+      _changed();
+      throw StateError('attachments not ready');
+    }
+    if (!online) {
+      _setGeneralError('连上电脑后才能发附件。');
+      _changed();
+      throw StateError('offline');
+    }
+    final card = referenced && !editing ? current : null;
+    generalError = null;
+    try {
+      await _feed.say(text, card: card, attachments: attachments.uploaded);
+      attachments.clear();
+    } catch (error) {
+      _setGeneralError(error is HubRequestFailed ? userFacingError(error) : '发言未获确认，请先查看对话。');
+      _changed();
+      rethrow;
+    }
   }
 
   Future<void> _speak(QueuedSpeech entry) async {
@@ -724,6 +758,8 @@ class ThreadController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    attachments.removeListener(_changed);
+    attachments.dispose();
     _hideTimer?.cancel();
     _guardTimer?.cancel();
     for (final t in _wakeAt.values) {

@@ -50,3 +50,10 @@
 「待我处理」页在「要你拍板」与「玄武在做的」之间新增「待办」一节：复用 `home-progress` 的头部、细线行与 `status-dot`（开着 `warning`、已关 `--text-faint`），
 关掉的行标题降为 `--text-muted`，行尾「重新打开」沿用 `home-progress-link` 文字按钮，自动关闭的理由用 `--text-sm` muted 换行。
 无新颜色、圆角、字号或动效；`TodoSection.css` 已纳入 Global.typescale-contract。浅深 × 1280 / 760 已目检。
+
+## 对话附件：图片和文件（2026-11-28）
+
+玄武对话页的 composer 打开 `allowFiles`：左下「+」、粘贴、拖入都收任意文件，与图片合计最多 10 个；代码 agent 会话的 composer 仍只收图片。
+文件卡复用图片附件卡的几何（92×76、`--radius-md`、底部名条），内容区为 `--bg-secondary` 底 + lucide `FileText` 16px + mono 大写扩展名微标签。
+消息里的文件链接渲染为 `markdown-attachment-file` chip：1px `--border-color`、`--radius-xs`、`--surface-raised` 底、`--text-md`，hover 同 secondary 按钮，点击带登录头下载。
+无新颜色、圆角、字号或动效；顺手修正图片附件错误态的非法背景值（改为 `--error-bg`）。浅深两套主题已在 1280 宽目检。

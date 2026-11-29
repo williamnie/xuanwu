@@ -24,6 +24,7 @@ import { getIssue } from "../db/repositories/issues.ts";
 import { proposalCardId } from "./cardIdentity.ts";
 import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
+import { listAppMessageAttachments } from "./appMessageAttachments.ts";
 import { listAppMessageCardRefs } from "./appMessageCardRefs.ts";
 
 /** 交付记录的摘要写给审计看；手机上只留验收说明本身。 */
@@ -278,9 +279,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   const messages = db.sqlite.query<{ id: string; role: "user" | "xuanwu"; text: string; created_at: string }, []>(
     "select * from app_messages order by created_at desc limit 100"
   ).all();
-  const cardRefs = listAppMessageCardRefs(db, messages.filter(message => message.role === "user").map(message => message.id));
+  const userMessageIds = messages.filter(message => message.role === "user").map(message => message.id);
+  const cardRefs = listAppMessageCardRefs(db, userMessageIds);
+  const attachments = listAppMessageAttachments(db, userMessageIds);
   for (const message of messages) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
     ...(cardRefs.get(message.id) ? { about: cardRefs.get(message.id) } : {}),
+    ...(attachments.get(message.id) ? { attachments: attachments.get(message.id) } : {}),
     ...(message.id.startsWith("run-note:") ? {links:[{label:"撤销",href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   mark("messages");

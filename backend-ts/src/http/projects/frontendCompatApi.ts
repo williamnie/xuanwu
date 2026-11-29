@@ -85,6 +85,10 @@ function registerUploadRoutes(router: Router, handlers: FrontendCompatHandlers):
   router.post("/api/uploads/images", async (request) => asyncResponse(async () => (
     handlers.uploads.createImage(await uploadFile(request))
   ), 201));
+  // 对话附件（2026-11-28）：图片或任意文件，图片仍按图片校验。
+  router.post("/api/uploads/files", async (request) => asyncResponse(async () => (
+    handlers.uploads.createAttachment(await uploadFile(request))
+  ), 201));
   router.get("/api/uploads/:id/content", (request) => binaryResponse(handlers.uploads.content(uploadID(request))));
   router.get("/api/session-images", (request) => binaryResponse(handlers.uploads.sessionImage(
     new URL(request.url).searchParams.get("path") ?? ""
@@ -128,7 +132,8 @@ function binaryResponse(payload: CompatBinaryPayload): Response {
   return new Response(payload.body, {
     headers: {
       ...(payload.cacheControl ? { "cache-control": payload.cacheControl } : {}),
-      "content-type": payload.contentType
+      "content-type": payload.contentType,
+      ...payload.headers
     }
   });
 }

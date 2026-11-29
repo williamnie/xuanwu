@@ -12,6 +12,7 @@ import PromptSuggestionMenu from './PromptSuggestionMenu';
 import { applyPromptSuggestion, updatePromptSuggestionMenu, usePromptEditor } from './usePromptEditor';
 import { promptEditorImageFiles } from './promptEditorImageTransfer';
 import {
+  MAX_COMPOSER_ATTACHMENTS,
   createComposerImageAttachment,
   serializeComposerPrompt,
   splitComposerImageAttachments,
@@ -36,6 +37,7 @@ export default function PromptEditor({
   onRemoveReference = null,
   onSelectCommand = null,
   onSuggestionContextChange = null,
+  allowFiles = false, // 对话附件（2026-11-28）：除图片外也收任意文件，只在玄武对话里打开
 }) {
   const fileInputRef = useRef(null);
   const submitKeyRef = useRef(onSubmitKey);
@@ -79,7 +81,7 @@ export default function PromptEditor({
     selectCommandRef,
     suggestionMenuRef,
     setSuggestionMenu,
-  }, isComposer);
+  }, isComposer, allowFiles);
 
   useEffect(() => {
     if (!editor || !onSuggestionContextChange) return undefined;
@@ -134,14 +136,20 @@ export default function PromptEditor({
   }, [setSuggestionMenu, suggestionMenu, visibleSuggestions.length]);
 
   async function uploadFiles(files) {
-    const images = promptEditorImageFiles(files);
-    if (!images.length || !editor) return;
+    const picked = allowFiles ? Array.from(files || []) : promptEditorImageFiles(files);
+    if (!picked.length || !editor) return;
+    const room = isComposer
+      ? MAX_COMPOSER_ATTACHMENTS - splitComposerImageAttachments(valueRef.current).attachments.length
+      : picked.length;
+    const images = picked.slice(0, Math.max(0, room));
+    if (images.length < picked.length) message.warning(`一次最多 ${MAX_COMPOSER_ATTACHMENTS} 个附件，多出的 ${picked.length - images.length} 个没加上`);
+    if (!images.length) return;
     setUploading(true);
     const nextAttachments = [];
     const failures = [];
     for (const image of images) {
       try {
-        const upload = await systemApi.uploadImage(image);
+        const upload = await (allowFiles ? systemApi.uploadAttachment(image) : systemApi.uploadImage(image));
         if (isComposer) {
           nextAttachments.push(createComposerImageAttachment(upload, image));
         } else {
@@ -151,7 +159,7 @@ export default function PromptEditor({
           }).run();
         }
       } catch (err) {
-        failures.push(`${image.name || '图片'}：${err.message || '网络异常'}`);
+        failures.push(`${image.name || (allowFiles ? '附件' : '图片')}：${err.message || '网络异常'}`);
       }
     }
     if (isComposer && nextAttachments.length > 0) {
@@ -163,7 +171,7 @@ export default function PromptEditor({
       ));
       editor.chain().focus().run();
     }
-    if (failures.length > 0) message.error(`图片添加失败：${failures.join('；')}`);
+    if (failures.length > 0) message.error(`${allowFiles ? '附件' : '图片'}添加失败：${failures.join('；')}`);
     setUploading(false);
   }
 
@@ -211,8 +219,8 @@ export default function PromptEditor({
               type="button"
               className="prompt-composer-add"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              title={uploading ? '图片上传中' : '添加图片'}
+              disabled={uploading || (allowFiles && composerImageState.attachments.length >= MAX_COMPOSER_ATTACHMENTS)}
+              title={uploading ? (allowFiles ? '附件上传中' : '图片上传中') : (allowFiles ? '添加图片或文件' : '添加图片')}
             >
               {uploading ? <ImagePlus size={16} /> : <Plus size={14} />}
             </button>
@@ -224,7 +232,7 @@ export default function PromptEditor({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        accept={allowFiles ? undefined : 'image/png,image/jpeg,image/webp,image/gif'}
         multiple
         hidden
         onChange={(event) => {

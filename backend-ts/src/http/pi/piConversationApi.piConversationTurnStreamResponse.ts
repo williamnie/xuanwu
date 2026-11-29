@@ -5,7 +5,7 @@ import { failImContextProjectionReservation, markImContextProjectionPresented } 
 import { getPiConversation, updatePiConversation, type PiConversation } from "../../db/repositories/pi.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { HttpError } from "../errors.ts";
-import { piConversationPromptImages } from "./piConversationImages.ts";
+import { piConversationPromptImages, piConversationPromptWithFiles } from "./piConversationImages.ts";
 import { piTurnSessionEvent, publishPiSessionEvent, type PiTurnSessionEvent } from "./piSessionEvents.ts";
 import type { Router } from "../router.ts";
 import { type ImConversationPromptProjection } from "../../integrations/im/imConversationContext.ts";
@@ -80,7 +80,7 @@ export async function executePiConversationTurn(
       publishPiSessionEvent(context.bus, conversation, event, turn.turnID);
       if (streamEvent) onEvent?.(streamEvent);
     });
-    await runtime.session.prompt(prompt, {
+    await runtime.session.prompt(piConversationPromptWithFiles(context.database, prompt), {
       expandPromptTemplates: false,
       images: piConversationPromptImages(context.database, prompt),
       preflightResult: (success) => {

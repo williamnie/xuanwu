@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:xuanwu_mobile/state/composer_attachments.dart';
+import 'package:xuanwu_mobile/features/thread/attachment_views.dart';
 import 'package:xuanwu_mobile/state/assistant_name.dart';
 import 'package:xuanwu_mobile/app/app.dart';
 import 'package:xuanwu_mobile/app/providers.dart';
@@ -44,6 +46,19 @@ class _Feed extends DemoFeedRepository {
   @override
   Stream<StreamEvent> events() => updates.stream;
 
+  final uploads = <String, Completer<AppAttachment>>{};
+  final sent = <(String, List<AppAttachment>)>[];
+
+  @override
+  Future<AppAttachment> upload(String filePath, String filename) => (uploads[filename] = Completer<AppAttachment>()).future;
+
+  @override
+  Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
+    sent.add((text, attachments));
+    final now = DateTime.utc(2026, 11, 28, 10).toIso8601String();
+    updates.add(FeedUpsert(MessageItem(id: 'u-${sent.length}', at: now, speaker: Speaker.user, text: text, attachments: attachments)));
+  }
+
   void permission(String id) {
     final json = jsonDecode(
       File('contract/fixtures/approval_card.json').readAsStringSync(),
@@ -58,6 +73,14 @@ class _Connection extends HubConnectionNotifier {
   Future<void> disconnect() async => state = null;
 }
 
+class _Pickers extends AttachmentPickers {
+  List<LocalFile> next = const [];
+  @override
+  Future<List<LocalFile>> files() async => next;
+  @override
+  Future<List<LocalFile>> gallery(int remaining) async => next;
+}
+
 Json _fixture(String name) =>
     jsonDecode(File('contract/fixtures/$name.json').readAsStringSync()) as Json;
 
@@ -69,6 +92,7 @@ Future<(ProviderContainer, _Feed)> _launch(
   Future<void> Function()? playSound,
   ThemeMode initialTheme = ThemeMode.system,
   String? assistantName,
+  AttachmentPickers? pickers,
 }) async {
   tester.platformDispatcher.defaultRouteNameTestValue = path;
   addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
@@ -83,6 +107,7 @@ Future<(ProviderContainer, _Feed)> _launch(
       overrides: [
         if (playSound != null) foregroundSoundProvider.overrideWithValue(playSound),
         assistantNameLoaderProvider.overrideWithValue(() async => assistantName),
+        if (pickers != null) attachmentPickersProvider.overrideWithValue(pickers),
         initialThemeModeProvider.overrideWithValue(initialTheme),
         initialConnectionProvider.overrideWithValue(
           paired
@@ -359,6 +384,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('检索结果').hitTestable(), findsOneWidget);
     expect(sounds, 0);
+  });
+
+  testWidgets('对话里加图片和文件：传完才能发，只发附件也行，气泡里显示，超出 10 个不收', (tester) async {
+    final pickers = _Pickers();
+    final (_, repo) = await _launch(tester, path: '/?pane=chat', pickers: pickers);
+    Future<void> pick(String source) async {
+      await tester.tap(find.byTooltip('添加图片或文件'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(source));
+      // 上传中的进度条一直在动，不能等 settle。
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+    }
+    pickers.next = [(path: '/nonexistent/a.png', name: 'a.png'), (path: '/nonexistent/error.log', name: 'error.log')];
+    await pick('选文件');
+    expect(find.bySemanticsLabel(RegExp('文件 error.log，上传中')), findsOneWidget);
+    IconButton send() => tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.arrow_upward_rounded));
+    expect(send().onPressed, isNull);
+    repo.uploads['a.png']!.complete(const AppAttachment(id: 'up-a', kind: AttachmentKind.image, name: 'a.png', mime: 'image/png', size: 10));
+    repo.uploads['error.log']!.completeError(const HubRequestFailed(400, '文件不能超过 20MB'));
+    await tester.pumpAndSettle();
+    expect(find.text('文件不能超过 20MB'), findsOneWidget);
+    expect(send().onPressed, isNull);
+    await tester.tap(find.bySemanticsLabel(RegExp('error.log，上传失败')));
+    await tester.pump(const Duration(milliseconds: 200));
+    repo.uploads['error.log']!.complete(const AppAttachment(id: 'up-log', kind: AttachmentKind.file, name: 'error.log', mime: 'text/plain', size: 2048));
+    await tester.pumpAndSettle();
+    expect(send().onPressed, isNotNull);
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(repo.sent.single.$1, '');
+    expect(repo.sent.single.$2.map((a) => a.id), ['up-a', 'up-log']);
+    expect(find.text('error.log'), findsOneWidget);
+    expect(find.text('2 KB'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('上传中|上传失败')), findsNothing);
+
+    pickers.next = [for (var i = 0; i < 12; i++) (path: '/nonexistent/n$i.txt', name: 'n$i.txt')];
+    await pick('选文件');
+    expect(repo.uploads.keys.where((name) => name.startsWith('n')), hasLength(10));
+    expect(find.textContaining('多出的 2 个没加上'), findsOneWidget);
+    expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add_rounded)).onPressed, isNull);
   });
 
   testWidgets('助理改名后首页、Tab 角标、输入框和回复提示都用新名字', (tester) async {

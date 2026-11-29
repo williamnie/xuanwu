@@ -194,6 +194,34 @@
   object-fit: contain;
 }
 
+/* 对话里的文件附件（2026-11-28）：细线 chip，点一下下载。 */
+.markdown-preview a.markdown-attachment-file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  max-width: 100%;
+  margin: var(--space-1) 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.markdown-preview a.markdown-attachment-file:hover {
+  background: var(--nav-hover);
+  border-color: var(--border-color-hover);
+}
+
+.markdown-preview a.markdown-attachment-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .markdown-preview {
   font-size: var(--text-base);
   line-height: 1.65;

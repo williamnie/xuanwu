@@ -73,5 +73,22 @@
 
 .prompt-image-attachment-state.error {
   color: var(--error);
-  background: var(--bg-card)7f7;
+  background: var(--error-bg);
+}
+
+/* 文件附件（2026-11-28）：没有预览，图标 + 扩展名，底部名条与图片一致。 */
+.prompt-image-attachment-state.file {
+  align-content: start;
+  padding-top: var(--space-3);
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+}
+
+.prompt-image-attachment-state.file .ds-mono-label {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }

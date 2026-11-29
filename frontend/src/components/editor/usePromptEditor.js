@@ -18,12 +18,14 @@ import {
   samePromptSuggestionContext,
 } from './promptEditorSuggestions';
 
-export function usePromptEditor(value, onChange, placeholder, uploadFiles, submitKeyRef, suggestionState, keepCaretVisible = false) {
+export function usePromptEditor(value, onChange, placeholder, uploadFiles, submitKeyRef, suggestionState, keepCaretVisible = false, allowFiles = false) {
   const pendingEmittedValuesRef = useRef([]);
   const uploadFilesRef = useRef(uploadFiles);
+  const allowFilesRef = useRef(allowFiles);
   useEffect(() => {
     uploadFilesRef.current = uploadFiles;
-  }, [uploadFiles]);
+    allowFilesRef.current = allowFiles;
+  }, [uploadFiles, allowFiles]);
   const editor = useEditor({
     extensions: getPromptEditorExtensions(placeholder),
     content: '',
@@ -36,8 +38,8 @@ export function usePromptEditor(value, onChange, placeholder, uploadFiles, submi
         suggestionState,
         keepCaretVisible,
       ),
-      handlePaste: (_view, event) => handlePromptEditorImageTransfer(event.clipboardData, uploadFilesRef.current),
-      handleDrop: (_view, event) => handlePromptEditorImageTransfer(event.dataTransfer, uploadFilesRef.current),
+      handlePaste: (_view, event) => handlePromptEditorImageTransfer(event.clipboardData, uploadFilesRef.current, allowFilesRef.current),
+      handleDrop: (_view, event) => handlePromptEditorImageTransfer(event.dataTransfer, uploadFilesRef.current, allowFilesRef.current),
       attributes: { 'aria-label': placeholder || 'Markdown editor' },
     },
     onUpdate: ({ editor: current }) => {

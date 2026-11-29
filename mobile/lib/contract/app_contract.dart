@@ -388,6 +388,7 @@ sealed class FeedItem {
             text: _str(json, 'text'),
             links: _optList(json['links'], FeedLink.fromJson),
             about: json['about'] == null ? null : MessageAbout.fromJson(_map(json['about'])),
+            attachments: _optList(json['attachments'], AppAttachment.fromJson) ?? const [],
           ),
         'card' => CardItem(id: _str(json, 'id'), at: _str(json, 'at'), card: AppCard.fromJson(_map(json['card']))),
         'brief' => BriefItem.fromJson(json),
@@ -403,7 +404,7 @@ sealed class FeedItem {
 }
 
 final class MessageItem extends FeedItem {
-  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links, this.about});
+  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links, this.about, this.attachments = const []});
 
   final Speaker speaker;
   final String text;
@@ -411,6 +412,9 @@ final class MessageItem extends FeedItem {
 
   /// 用户发言引用的卡片。
   final MessageAbout? about;
+
+  /// 用户随这句话发的图片和文件（2026-11-28），按发送顺序。
+  final List<AppAttachment> attachments;
 
   @override
   Json toJson() => _compact({
@@ -420,9 +424,39 @@ final class MessageItem extends FeedItem {
         'text': text,
         'links': links?.map((l) => l.toJson()).toList(),
         'about': about?.toJson(),
+        'attachments': attachments.isEmpty ? null : attachments.map((a) => a.toJson()).toList(),
         'at': at,
       });
 }
+
+enum AttachmentKind { image, file }
+
+/// 对话附件（app.upload.v1，2026-11-28）：`POST /api/app/uploads` 的返回，也是消息里 attachments 的每一项。
+class AppAttachment {
+  const AppAttachment({required this.id, required this.kind, required this.name, required this.mime, required this.size});
+  factory AppAttachment.fromJson(Json json) => AppAttachment(
+        id: _str(json, 'id'),
+        kind: _enum(AttachmentKind.values, json['kind']),
+        name: _str(json, 'name'),
+        mime: _str(json, 'mime'),
+        size: (json['size'] as num).toInt(),
+      );
+
+  final String id;
+  final AttachmentKind kind;
+  final String name, mime;
+  final int size;
+
+  bool get isImage => kind == AttachmentKind.image;
+
+  /// 内容地址（相对 hub）：需要带设备令牌读取。
+  String get contentPath => '/api/app/uploads/${Uri.encodeComponent(id)}/content';
+
+  Json toJson() => {'id': id, 'kind': kind.name, 'name': name, 'mime': mime, 'size': size};
+}
+
+/// 一句话最多带几个附件（图片和文件合计），与 hub 一致。
+const maxMessageAttachments = 10;
 
 class MessageAbout {
   const MessageAbout({required this.cardId, required this.title});
@@ -560,12 +594,14 @@ final class StatusUpdate extends StreamEvent {
 // 决定 app.card_decision.v1 与握手 app.meta.v1
 
 class SayRequest {
-  const SayRequest(this.text, {this.card});
+  const SayRequest(this.text, {this.card, this.attachments = const []});
   final String text;
   final AppCard? card;
+  final List<AppAttachment> attachments;
   Json toJson() => {
     'text': text,
     if (card case final ref?) 'card_ref': {'id': ref.id, 'updated_at': ref.updatedAt},
+    if (attachments.isNotEmpty) 'attachments': [for (final a in attachments) a.id],
   };
 }
 

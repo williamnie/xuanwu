@@ -67,6 +67,17 @@ void main() {
     expect(item.toJson(), equals(json));
   });
 
+  test('message attachments round-trip; say request carries upload ids in order', () {
+    final json = fixture('message_attachments.json')! as Json;
+    final message = FeedItem.fromJson(json['message']! as Json) as MessageItem;
+    expect(message.attachments.map((a) => a.kind), [AttachmentKind.image, AttachmentKind.file]);
+    expect(message.toJson(), equals(json['message']));
+    final upload = AppAttachment.fromJson(json['upload']! as Json);
+    expect(upload.toJson(), equals(json['upload']));
+    expect(upload.contentPath, '/api/app/uploads/upload_4f1c0a7e2b3d4c5e9a8b7c6d5e4f3a21/content');
+    expect(SayRequest('登录页这两个按钮错位了', attachments: [upload, message.attachments[1]]).toJson(), equals(json['say']));
+  });
+
   test('stream event fixtures round-trip through Dart models', () {
     final events = (fixture('stream_events.json')! as List<Object?>).cast<Map<String, Object?>>();
     for (final json in events) {

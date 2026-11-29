@@ -471,3 +471,11 @@ SSE `run.state.entry_ids` 是可选的当前条目清单，用于移除已被摘
 合同、共享样例 `contract/fixtures/skill_candidate_card.json` 与 Dart 同步；旧 App 把它当作未知 subject 跳过。
 起因：2026-11-18 真机上用户把两张候选卡当成待办点了「我已处理」。复用 Soul 卡的区域语言，无新令牌；
 夜/晨 golden 为 `29-skill-{dark,light}`，320px 按钮与删除提交由 widget 测试覆盖。
+
+## 对话附件（2026-11-28，设计 31）
+
+`ComposerAttachments`（`state/composer_attachments.dart`）由 `ThreadController` 持有：选中即经 `AttachmentRepository.upload`
+（`POST /api/app/uploads`，multipart `file`）上传，发送时 `sayWithAttachments` 把 upload id 按顺序放进 `app.say.v1` 的 `attachments`。
+数据源没有实现 `AttachmentRepository` 时「+」不出现。消息里的 `attachments` 用 `AttachmentImage` 带设备令牌读
+`/api/app/uploads/:id/content`。选择器经 `attachmentPickersProvider`，测试替换。依赖 `image_picker`、`file_picker`。
+测试：`thread_router_test`（传完才能发、失败重试、只发附件、超出 10 个）、`contract_fixtures_test`（`message_attachments.json`）、golden 31。

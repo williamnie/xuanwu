@@ -11,6 +11,7 @@ import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
 import '../../state/queued_work.dart';
 import '../../state/todo_state.dart';
+import 'attachment_views.dart';
 import 'thread_controls.dart';
 import 'thread_dock.dart';
 import 'thread_flow.dart';
@@ -359,6 +360,12 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 : '对${ref.watch(assistantNameProvider)}说点什么',
             focusNode: _focus,
             enabled: !model.locked,
+            leading: model.editing || !model.attachments.supported
+                ? null
+                : AttachmentAddButton(attachments: model.attachments, enabled: !model.locked && model.online),
+            top: model.editing || model.attachments.isEmpty ? null : DraftAttachmentStrip(attachments: model.attachments),
+            allowEmpty: !model.editing && model.attachments.ready,
+            sendBlocked: !model.editing && !model.canSubmitAttachments,
             onSubmit: (text) async {
               final revising = model.editing && aboutCard;
               await model.submit(text);

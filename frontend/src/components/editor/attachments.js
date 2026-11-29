@@ -3,6 +3,11 @@ export function attachmentURL(id) {
   return `/api/uploads/${encodeURIComponent(id)}/content`;
 }
 
+/** 解析后的附件内容地址（Markdown 里 `attachment://id` 链接被 urlTransform 换成的样子）。 */
+export function isAttachmentFileHref(href) {
+  return /^\/api\/uploads\/[A-Za-z0-9_-]+\/content$/.test(String(href || ''));
+}
+
 export function sessionImageURL(path) {
   if (!path) return '';
   return `/api/session-images?path=${encodeURIComponent(path)}`;

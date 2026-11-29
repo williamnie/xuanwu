@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ImageOff, LoaderCircle, X } from 'lucide-react';
+import { FileText, ImageOff, LoaderCircle, X } from 'lucide-react';
 import { authHeader } from '../../api/authToken.js';
 import { resolveAttachmentSrc } from './attachments';
 import './PromptEditorComposerImages.css';
@@ -8,23 +8,35 @@ export default function PromptEditorComposerImages({ attachments = [], onRemove 
   if (!attachments.length) return null;
 
   return (
-    <div className="prompt-image-attachment-area" aria-label="已附加图片">
+    <div className="prompt-image-attachment-area" aria-label="已附加的图片和文件">
       {attachments.map((attachment, index) => (
-        <div className="prompt-image-attachment-card" key={`${attachment.src}-${index}`}>
-          <AttachmentPreview attachment={attachment} />
+        <div className={`prompt-image-attachment-card ${attachment.kind === 'file' ? 'file' : ''}`.trim()} key={`${attachment.src}-${index}`}>
+          {attachment.kind === 'file' ? <FilePreview name={attachment.alt} /> : <AttachmentPreview attachment={attachment} />}
           <div className="prompt-image-attachment-name" title={attachment.alt}>
             {attachment.alt || 'uploaded image'}
           </div>
           <button
             type="button"
             className="prompt-image-attachment-remove"
-            aria-label={`移除图片 ${attachment.alt || index + 1}`}
+            aria-label={`移除${attachment.kind === 'file' ? '文件' : '图片'} ${attachment.alt || index + 1}`}
             onClick={() => onRemove?.(index)}
           >
             <X size={13} />
           </button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 文件没有预览：图标 + 扩展名，名字沿用底部名条。 */
+function FilePreview({ name = '' }) {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).slice(0, 5) : 'file';
+  return (
+    <div className="prompt-image-attachment-state file">
+      <FileText size={16} />
+      <span className="ds-mono-label">{ext}</span>
     </div>
   );
 }

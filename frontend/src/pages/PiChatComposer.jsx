@@ -33,6 +33,7 @@ export function ChatComposer({ state }) {
         onRemoveReference={state.removeReference}
         runtimeControls={<PiChatComposerMeta project={composerProject(state)} supervisor={state.supervisor} />}
         onStop={state.handleStop}
+        allowFiles
       />
     </div>
   );

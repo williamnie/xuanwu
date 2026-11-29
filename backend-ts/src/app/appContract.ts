@@ -123,16 +123,31 @@ export const AppBriefSchema = Type.Object({
 }, { $id: "app.brief.v1", additionalProperties: false });
 
 /** 对话流里的一项：消息、卡片或最近一份未读简报（ADR 2.1）。 */
+/** 对话附件（2026-11-28）：`POST /api/app/uploads` 的返回，也是消息里 attachments 的每一项。内容经 `GET /api/app/uploads/:id/content` 读取。 */
+const attachmentFields = {
+  id: text,
+  kind: literals(["image", "file"] as const),
+  name: text,
+  mime: text,
+  size: Type.Integer({ minimum: 0 })
+};
+const AppMessageAttachmentSchema = Type.Object(attachmentFields, { additionalProperties: false });
+export const AppAttachmentSchema = Type.Object(attachmentFields, { $id: "app.upload.v1", additionalProperties: false });
+export type AppAttachment = Static<typeof AppAttachmentSchema>;
+
 export const AppFeedItemSchema = Type.Union([
   Type.Object({
     type: Type.Literal("message"),
     id: text,
     role: literals(["xuanwu", "user"] as const),
-    text: text,
+    /** 只发附件时为空串。 */
+    text: Type.String(),
     /** 消息里可点的链接，如「看看忽略了哪些」「撤销」。 */
     links: Type.Optional(Type.Array(Type.Object({ label: text, href: text }, { additionalProperties: false }))),
     /** 用户发言引用的卡片（`POST /api/app/messages` 的 card_ref），对话记录里据此标出说的是哪件事。 */
     about: Type.Optional(Type.Object({ card_id: text, title: text }, { additionalProperties: false })),
+    /** 用户随这句话发的图片和文件（2026-11-28），按发送顺序。 */
+    attachments: Type.Optional(Type.Array(AppMessageAttachmentSchema, { maxItems: 10 })),
     at: isoTime
   }, { additionalProperties: false }),
   Type.Object({
@@ -189,7 +204,10 @@ export type AppHideDelivery = Static<typeof AppHideDeliverySchema>;
 
 /** `POST /api/app/messages`：用户在对话框里对玄武说的一句话。 */
 export const AppSayRequestSchema = Type.Object({
-  text: Type.String({ minLength: 1, maxLength: 4000 }),
+  /** 带附件时可以只发附件、不说话；没有附件时不能为空（由接口检查）。 */
+  text: Type.String({ maxLength: 4000 }),
+  /** 先经 `POST /api/app/uploads` 上传拿到的 id，最多 10 个（2026-11-28）。 */
+  attachments: Type.Optional(Type.Array(text, { maxItems: 10 })),
   card_ref: Type.Optional(Type.Object({ id: text, updated_at: isoTime }, { additionalProperties: false }))
 }, { $id: "app.say.v1", additionalProperties: false });
 
@@ -289,6 +307,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.card_decision.v1": AppCardDecisionRequestSchema,
   "app.hide_delivery.v1": AppHideDeliverySchema,
   "app.say.v1": AppSayRequestSchema,
+  "app.upload.v1": AppAttachmentSchema,
   "app.meta.v1": AppMetaSchema
 };
 

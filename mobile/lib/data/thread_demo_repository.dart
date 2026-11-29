@@ -10,7 +10,7 @@ import 'thread_demo_items.dart';
 enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, unauthorized }
 
 /// 设计稿 25 的隔离演示。快照和增量事件取自同一份内存数据。
-class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository {
+class ThreadDemoRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository {
   ThreadDemoRepository({DateTime Function()? clock, this.decisionDelay = const Duration(milliseconds: 300)})
     : _clock = clock ?? DateTime.now;
 
@@ -140,7 +140,25 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
   }
 
   @override
-  Future<void> say(String text, {AppCard? card}) async {
+  Future<void> say(String text, {AppCard? card}) => sayWithAttachments(text, const [], card: card);
+
+  @override
+  Future<AppAttachment> upload(String filePath, String filename) async {
+    _requireConnection();
+    final image = RegExp(r'\.(png|jpe?g|gif|webp)$', caseSensitive: false).hasMatch(filename);
+    return AppAttachment(
+      id: 'demo-upload-${_uploads++}',
+      kind: image ? AttachmentKind.image : AttachmentKind.file,
+      name: filename,
+      mime: image ? 'image/jpeg' : 'application/octet-stream',
+      size: 2048,
+    );
+  }
+
+  int _uploads = 0;
+
+  @override
+  Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
     _requireConnection();
     final at = now().toIso8601String();
     final about = card == null
@@ -156,6 +174,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
         speaker: speaker,
         text: message,
         about: speaker == Speaker.user ? about : null,
+        attachments: speaker == Speaker.user ? attachments : const [],
       );
       _items.add(item);
       _events.add(FeedUpsert(item));

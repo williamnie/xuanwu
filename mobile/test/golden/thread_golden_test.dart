@@ -17,6 +17,7 @@ import 'package:xuanwu_mobile/app/providers.dart';
 import 'package:xuanwu_mobile/features/notifications/foreground_notice_banner.dart';
 import 'package:xuanwu_mobile/state/foreground_notice.dart';
 import 'package:xuanwu_mobile/data/thread_demo_repository.dart';
+import 'package:xuanwu_mobile/state/thread_state.dart';
 
 import '../fixtures/agent_session_digest_page.dart';
 import '../fixtures/thread_screen_harness.dart';
@@ -165,6 +166,27 @@ void main() {
       );
       await drag.cancel();
       await tester.pumpAndSettle();
+    }, skip: cjk == null);
+
+    testWidgets('31 对话附件：待发缩略图与发出后的气泡 ($theme)', (tester) async {
+      final repo = ThreadDemoRepository(decisionDelay: Duration.zero, clock: () => DateTime(2026, 11, 28, 10, 12));
+      await pumpThread(tester, repo, brightness: brightness);
+      await tester.tap(find.text('对话'));
+      await tester.pumpAndSettle();
+      final model = ProviderScope.containerOf(tester.element(find.byType(ThreadScreen))).read(threadControllerProvider);
+      model.attachments.add([(path: '/golden/error.log', name: 'error.log'), (path: '/golden/spec.pdf', name: 'spec.pdf'), (path: '/golden/notes.md', name: '会议纪要.md')]);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.descendant(of: find.byType(XwComposer), matching: find.byType(TextField)), '看看这几个');
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/31-composer-drafts-$theme.png'));
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      model.attachments.add([(path: '/golden/a.png', name: 'a.png'), (path: '/golden/b.png', name: 'b.png')]);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pumpAndSettle();
+      expect(find.text('spec.pdf'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/31-composer-sent-$theme.png'));
     }, skip: cjk == null);
 
     testWidgets('25 真实回复卡平铺不用原因 ($theme)', (tester) async {
