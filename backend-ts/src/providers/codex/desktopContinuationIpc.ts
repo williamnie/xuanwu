@@ -134,6 +134,30 @@ export async function desktopOwnsConversation(sessionId: string, codexHome?: str
   } catch { return false; } finally { socket?.destroy(); }
 }
 
+/** 只读诊断（scripts/codex-desktop-probe.ts）：逐步报告 socket、握手和 owner 查询的原始结果，不发任何消息。 */
+export async function diagnoseDesktop(sessionId: string, codexHome?: string): Promise<Record<string, unknown>> {
+  const report: Record<string, unknown> = {};
+  let socket: Socket | undefined;
+  try {
+    const path = await socketPath(codexHome);
+    report.socket = path ?? "missing";
+    if (!path) return report;
+    socket = createConnection(path);
+    socket.on("error", () => {});
+    await once(socket, "connect");
+    const client = new DesktopClient(socket);
+    const init = await client.request("initialize", 0, { clientType: "xuanwu" }, 3_000);
+    report.initialize = { resultType: init.resultType, error: init.error };
+    const id = objectValue(init.result).clientId;
+    if (typeof id !== "string") return report;
+    client.clientId = id;
+    const found = await client.request(discovery, 1, { hostId: "local", conversationId: sessionId }, 12_000);
+    report.discovery = { resultType: found.resultType, error: found.error, handledByClientId: found.handledByClientId, self: id };
+  } catch (error) { report.error = error instanceof Error ? error.message : String(error); }
+  finally { socket?.destroy(); }
+  return report;
+}
+
 /** 返回 null 仅表示未发现可用的桌面 owner。发出 start-turn 后绝不转为其它投递方式。 */
 export async function startDesktopContinuation(input: Input): Promise<{ turn_id: string } | null> {
   let submitted = false;
