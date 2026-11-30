@@ -82,6 +82,9 @@ FeedState applyStreamEvent(FeedState state, StreamEvent event) {
 
 class FeedController extends Notifier<FeedState> {
   StreamSubscription<StreamEvent>? _subscription;
+  StreamSubscription<LiveReply>? _liveSubscription;
+  /// 正在逐字显示的回复：id → 本地累积的全文。流结束后交还信息流推来的版本。
+  final _live = <String, String>{};
   int _generation = 0;
 
   FeedRepository get _repo => ref.read(feedRepositoryProvider);
@@ -112,6 +115,38 @@ class FeedController extends Notifier<FeedState> {
     final old = _subscription;
     _subscription = null;
     unawaited(old?.cancel());
+    final live = _liveSubscription;
+    _liveSubscription = null;
+    _live.clear();
+    unawaited(live?.cancel());
+  }
+
+  /// 打字机效果：用发言请求自己的流里的增量先显示回复；信息流推来的较短版本（服务端每 0.5 秒合并一次）不回退已显示的字。
+  void _applyLive(LiveReply reply) {
+    if (reply.done) {
+      _live.remove(reply.id);
+      return;
+    }
+    _live[reply.id] = reply.text;
+    final existing = state.items.whereType<MessageItem>().where((item) => item.id == reply.id).firstOrNull;
+    if (existing != null && existing.text.length >= reply.text.length) return;
+    state = applyStreamEvent(state, FeedUpsert(MessageItem(
+      id: reply.id,
+      at: existing?.at ?? DateTime.now().toUtc().toIso8601String(),
+      speaker: Speaker.xuanwu,
+      text: reply.text,
+    )));
+  }
+
+  StreamEvent _keepLiveText(StreamEvent event) {
+    if (event case FeedUpsert(item: final MessageItem item)) {
+      final live = _live[item.id];
+      if (live != null && live.length > item.text.length && live.startsWith(item.text)) {
+        return FeedUpsert(MessageItem(id: item.id, at: item.at, speaker: item.speaker, text: live,
+            links: item.links, about: item.about, attachments: item.attachments));
+      }
+    }
+    return event;
   }
 
   Future<void> _start(FeedRepository repo, int generation) async {
@@ -124,9 +159,15 @@ class FeedController extends Notifier<FeedState> {
         if (!isCurrent() || generation != _generation) return;
         final items = [...page.items]..sort(_compareFeedItems);
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
+        if (repo case final LiveReplyRepository live) {
+          _liveSubscription = live.liveReplies.listen((reply) {
+            if (isCurrent() && generation == _generation) _applyLive(reply);
+          });
+        }
         _subscription = repo.events().listen(
-          (event) {
+          (raw) {
             if (!isCurrent() || generation != _generation) return;
+            final event = _keepLiveText(raw);
             final before = state;
             state = applyStreamEvent(before, event);
             if (event case FeedUpsert(:final item)) {

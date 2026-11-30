@@ -43,6 +43,20 @@ extension FeedDeliveryHiding on FeedRepository {
   }
 }
 
+/// 玄武回复的逐字增量（打字机效果）。`text` 是本回合目前为止的全文；`done` 表示这条流结束，
+/// 之后以信息流推来的版本为准。演示和测试的数据源可以不实现。
+class LiveReply {
+  const LiveReply(this.id, this.text, {this.done = false});
+  /// 与服务端这条回复在信息流里的 id 相同（`<turn_id>:1`）。
+  final String id;
+  final String text;
+  final bool done;
+}
+
+abstract interface class LiveReplyRepository {
+  Stream<LiveReply> get liveReplies;
+}
+
 /// 当前前台信息流已连接，且已补齐重连快照。旧首页无需监听。
 abstract interface class FeedConnectivity {
   ValueListenable<bool> get online;
@@ -57,7 +71,7 @@ abstract interface class FeedConnectivity {
 ///   GET  /api/app/events                  → SSE，每条 data 是 app.stream_event.v1
 ///   POST /api/app/cards/:id/decision      ← app.card_decision.v1
 ///   POST /api/app/messages                ← app.say.v1
-class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository {
+class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHidingRepository, AttachmentRepository, LiveReplyRepository {
   HubFeedRepository(this.client, {
     this.reconnectDelay = const Duration(seconds: 2),
     this.heartbeatTimeout = const Duration(seconds: 20),
@@ -80,6 +94,11 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
     return client.postJson(href, {});
   }
   final HubClient client;
+  final _liveReplies = StreamController<LiveReply>.broadcast();
+  @override
+  Stream<LiveReply> get liveReplies => _liveReplies.stream;
+  /// 增量帧很密（十几毫秒一个），按这个间隔合并后再刷新界面，避免每个字都重排一次 Markdown。
+  static const liveReplyInterval = Duration(milliseconds: 60);
   final Duration reconnectDelay;
   final Duration heartbeatTimeout;
   final Set<String> _knownIds = {};
@@ -156,6 +175,14 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
   @override
   Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
     var accepted = false;
+    var replyId = '';
+    final reply = StringBuffer();
+    Timer? flush;
+    void emit({bool done = false}) {
+      flush?.cancel();
+      flush = null;
+      if (replyId.isNotEmpty && (reply.isNotEmpty || done)) _liveReplies.add(LiveReply(replyId, reply.toString(), done: done));
+    }
     try {
       await for (final data in client.postEventStream(
         '/api/app/messages',
@@ -169,6 +196,11 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
             final type = decoded['type'];
             if (type == 'accepted' || type == 'delta' || type == 'completed' || decoded['ok'] == true) {
               accepted = true;
+            }
+            if (type == 'accepted' && decoded['turn_id'] is String) replyId = '${decoded['turn_id']}:1';
+            if (type == 'delta' && decoded['delta'] is String) {
+              reply.write(decoded['delta'] as String);
+              flush ??= Timer(liveReplyInterval, emit);
             }
             if (type == 'failed' && !accepted) {
               final message = decoded['message'] is String ? decoded['message'] as String : '请求没有成功';
@@ -185,6 +217,8 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
       // 后端已明确受理并落库，后续回复会由 /api/app/events 持续同步，不再误报未确认或回填草稿。
       if (accepted) return;
       rethrow;
+    } finally {
+      emit(done: true);
     }
   }
 }
