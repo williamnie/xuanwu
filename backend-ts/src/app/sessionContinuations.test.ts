@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { appendFile, mkdir, realpath, symlink, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { useTempDirs, useTestDatabase } from "../testing/harness.ts";
@@ -17,6 +18,7 @@ import { DesktopContinuationError } from "../providers/codex/desktopContinuation
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import { publicContinuation } from "./sessionContinuationStore.ts";
 import { checkAppContract } from "./appContract.ts";
+import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
 
 const directory = useTempDirs("continuations-");
 const database = useTestDatabase("continuations-db-");
@@ -289,4 +291,58 @@ test("an undelivered message keeps its text so the session page can copy or re-e
   expect(checkAppContract("app.session_message.v1", failed)).toEqual([]);
   // 已落成会话轮次的，原文在 turns 里，不重复下发。
   expect(publicContinuation({ ...base, status: "completed", turn_seq: 3 } as never)).not.toHaveProperty("text");
+});
+
+test("a session held open on the computer is not sent: the text and who holds it are recorded instead", async () => {
+  const db = await database(), cwd = await directory();
+  const device = createDeviceToken(db, "local hook", "agent_report", `session-hook:local:${crypto.randomUUID()}`);
+  recordAgentSessionReport(db, device.device.id, { agent: "codex", session_id: id, cwd, event: "stop", text: "previous", at: new Date(Date.now() - 60_000).toISOString() });
+  let sends = 0;
+  const service = new SessionContinuations({ database: db, bus: new EventBus(), local: {
+    inspect: async () => ({ can_reply: false, held_by: "terminal", reason: codexHeldReason("terminal") }),
+    send: async input => { sends++; return { message_id: input.message_id, status: "running" }; }
+  } });
+  const message = await service.send(key, "接着发 dev", "own-session-link-7");
+  expect(message).toMatchObject({ status: "failed", text: "接着发 dev", reason: codexHeldReason("terminal") });
+  expect(sends).toBe(0);
+  expect(await service.capability(key)).toMatchObject({ can_reply: false, held_by: "terminal" });
+});
+
+test("executor never resumes over another writer; an App that owns the session takes the turn itself", async () => {
+  const cwd = await realpath(await directory());
+  const target = { agent: "codex" as const, session_id: id, cwd };
+  for (const [holder, owns, expected] of [[null, false, true], ["terminal", false, false], ["app", false, false], ["app", true, true]] as const) {
+    let resumes = 0;
+    const executor = new NativeSessionContinuationExecutor({
+      stateDir: await directory(), resolveAllowedPath: realpath, verifyCodex: async () => false,
+      writerHolder: async () => holder, desktopOwns: async () => owns,
+      providers: () => ({ codex: { readSession: async () => ({ cwd }), sendSessionMessage: async () => { resumes++; return {}; } } as any }),
+      startDesktop: async () => null
+    });
+    const capability = await executor.inspect(target);
+    expect(capability.can_reply).toBe(expected);
+    if (!expected) {
+      expect(capability.held_by).toBe(holder!);
+      const update = await executor.send({ ...target, text: "x", message_id: crypto.randomUUID() }, () => {});
+      expect(update).toMatchObject({ status: "failed", reason: codexHeldReason(holder!) });
+      expect(resumes).toBe(0);
+    }
+  }
+});
+
+test("writer holder: own app-server children are ignored, Codex.app and terminals are told apart", async () => {
+  const home = await directory();
+  expect(await codexWriterHolder(id, home)).toBeNull();
+  await mkdir(join(home, "thread-writer-locks"), { recursive: true });
+  await writeFile(join(home, "thread-writer-locks", `${id}.lock`), "");
+  const fake = (processes: Record<number, { ppid: number; command: string }>) => async (cmd: string[]) => {
+    if (cmd[0]!.endsWith("lsof")) { const pids = Object.keys(processes); return { code: pids.length ? 0 : 1, out: pids.map(pid => `p${pid}`).join("\n") }; }
+    const pid = Number(cmd.at(-1)), info = processes[pid];
+    return { code: 0, out: cmd[2] === "ppid=" ? String(info?.ppid ?? 1) : info?.command ?? "" };
+  };
+  if (!["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].some(path => existsSync(path))) return;
+  expect(await codexWriterHolder(id, home, fake({}), 100)).toBeNull();
+  expect(await codexWriterHolder(id, home, fake({ 200: { ppid: 100, command: "codex app-server" } }), 100)).toBeNull();
+  expect(await codexWriterHolder(id, home, fake({ 300: { ppid: 1, command: "/Applications/Codex.app/Contents/Resources/codex app-server" } }), 100)).toBe("app");
+  expect(await codexWriterHolder(id, home, fake({ 400: { ppid: 1, command: "codex resume abc" } }), 100)).toBe("terminal");
 });

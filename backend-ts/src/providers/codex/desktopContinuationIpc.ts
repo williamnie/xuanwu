@@ -114,6 +114,26 @@ function rejected(error: unknown): DesktopContinuationError {
   return new DesktopContinuationError(unknownOutcome, true);
 }
 
+/** 只读查询：桌面 Codex 有没有窗口认领这段会话（能否经 App 自己续上，不碰写锁）。查不了一律当作否。 */
+export async function desktopOwnsConversation(sessionId: string, codexHome?: string): Promise<boolean> {
+  let socket: Socket | undefined;
+  try {
+    const path = await socketPath(codexHome);
+    if (!path) return false;
+    socket = createConnection(path);
+    socket.on("error", () => {});
+    const connecting = setTimeout(() => socket?.destroy(new Error("desktop IPC connect timeout")), 3_000);
+    try { await once(socket, "connect"); } finally { clearTimeout(connecting); }
+    const client = new DesktopClient(socket);
+    const init = await client.request("initialize", 0, { clientType: "xuanwu" }, 3_000);
+    const id = objectValue(init.result).clientId;
+    if (init.resultType !== "success" || typeof id !== "string" || !id) return false;
+    client.clientId = id;
+    const found = await client.request(discovery, 1, { hostId: "local", conversationId: sessionId }, 5_000);
+    return found.resultType === "success" && typeof found.handledByClientId === "string" && found.handledByClientId !== id;
+  } catch { return false; } finally { socket?.destroy(); }
+}
+
 /** 返回 null 仅表示未发现可用的桌面 owner。发出 start-turn 后绝不转为其它投递方式。 */
 export async function startDesktopContinuation(input: Input): Promise<{ turn_id: string } | null> {
   let submitted = false;

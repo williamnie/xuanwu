@@ -87,9 +87,18 @@ export class SessionContinuations {
     const owner = this.owner(target);
     if (!owner) throw new HttpError(409, resolveSessionHookDevice(db, target.device_id).reason);
     const capability = await this.capability(key);
-    if (!capability.can_reply) throw new HttpError(409, capability.reason ?? "暂时无法续聊");
     const id = crypto.randomUUID();
     const at = new Date().toISOString();
+    if (!capability.can_reply && capability.held_by) {
+      // 电脑上有人开着这段会话：不发、不另开任务，把这句话和原因留成一条「没发」的记录，会话页和卡片上能看到、能复制。
+      db.transaction(() => {
+        db.sqlite.run("insert into external_agent_messages(id,session_key,client_message_id,device_id,cwd,text,status,reason,created_at,updated_at) values(?,?,?,?,?,?,'failed',?,?,?)", [id, key, clientMessageId, target.device_id, target.cwd, clean, redactSensitiveText(capability.reason ?? "").slice(0, 200), at, at]);
+      }).immediate();
+      this.context.bus.publish({ type: "app.feed_changed" });
+      this.context.bus.publish({ type: "agent_session.changed" });
+      return publicContinuation(continuationRow(db, id)!);
+    }
+    if (!capability.can_reply) throw new HttpError(409, capability.reason ?? "暂时无法续聊");
     let row!: ContinuationRow;
     db.transaction(() => {
       // Recheck under the write lock after async capability lookup.

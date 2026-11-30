@@ -269,7 +269,8 @@ export const AppAgentSessionSchema = Type.Object({
   /** 回到电脑上继续的命令。 */
   resume_command: text,
   continuation: Type.Optional(Type.Object({
-    can_reply: Type.Boolean(), reason: Type.Optional(Type.String()), delivery: Type.Optional(literals(["live", "resume"] as const)), busy: Type.Optional(Type.Boolean())
+    can_reply: Type.Boolean(), reason: Type.Optional(Type.String()), delivery: Type.Optional(literals(["live", "resume"] as const)), busy: Type.Optional(Type.Boolean()),
+    held_by: Type.Optional(literals(["app", "terminal"] as const))
   }, { additionalProperties: false })),
   messages: Type.Optional(Type.Array(AppSessionMessageSchema)),
   turns: Type.Array(Type.Object({

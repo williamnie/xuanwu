@@ -1622,6 +1622,18 @@
             },
             "busy": {
               "type": "boolean"
+            },
+            "held_by": {
+              "anyOf": [
+                {
+                  "const": "app",
+                  "type": "string"
+                },
+                {
+                  "const": "terminal",
+                  "type": "string"
+                }
+              ]
             }
           }
         },

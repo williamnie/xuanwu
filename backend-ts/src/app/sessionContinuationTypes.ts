@@ -1,7 +1,8 @@
 export const SESSION_CONTINUATION_VERSION = 1;
 export type ContinuationStatus = "sending" | "delivered" | "running" | "completed" | "failed" | "waiting_approval";
 export type SessionTarget = { agent: "codex" | "claude"; session_id: string; cwd: string };
-export type ContinuationCapability = { can_reply: boolean; reason?: string; delivery?: "live" | "resume"; busy?: boolean };
+/** held_by：电脑上谁开着这段会话、占着 Codex 写锁，玄武因此不发。 */
+export type ContinuationCapability = { can_reply: boolean; reason?: string; delivery?: "live" | "resume"; busy?: boolean; held_by?: "app" | "terminal" };
 export type ContinuationUpdate = { message_id: string; status: ContinuationStatus; turn_id?: string; text?: string; reason?: string };
 export type ContinuationInput = SessionTarget & { message_id: string; text: string };
 export interface SessionContinuationExecutor {

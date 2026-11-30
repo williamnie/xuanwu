@@ -5,7 +5,8 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import type { ExecutorProvider, ProviderEvent, SessionMessageInput } from "../providers/types.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { codexSessionRoots, safeCodexRolloutPath } from "../providers/codex/rolloutRecoveryPaths.ts";
-import { startDesktopContinuation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
+import { startDesktopContinuation, desktopOwnsConversation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
+import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
 import { prepareDesktopTurnMonitor, readDesktopSessionMeta, type DesktopTurnMonitor } from "../providers/codex/desktopContinuationMonitor.ts";
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "./sessionContinuationTypes.ts";
@@ -22,6 +23,8 @@ type Options = {
   pathFailureReason?: string;
   verifyCodex?: (target: SessionTarget, detail: Record<string, unknown>, home?: string) => Promise<boolean>;
   startDesktop?: typeof startDesktopContinuation;
+  writerHolder?: typeof codexWriterHolder;
+  desktopOwns?: typeof desktopOwnsConversation;
 };
 
 class BusyBeforeInput extends Error {}
@@ -70,7 +73,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     return capability;
   }
 
-  private async inspectTarget(target: SessionTarget, reserved = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
+  /** viaDesktop：正经由桌面 App 投递，App 自己占着锁是正常的，不再探测写锁。 */
+  private async inspectTarget(target: SessionTarget, reserved = false, viaDesktop = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
     try {
       await this.validate(target);
       if (!reserved && this.active.has(`${target.agent}:${target.session_id}`)) return { can_reply: false, reason: "上一条消息仍在处理" };
@@ -97,6 +101,13 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       }
       const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
       if (busy) return { can_reply: true, busy, reason: "电脑上正在运行，结束后自动发送" };
+      if (!viaDesktop) {
+        // 写锁被别的进程占着时 resume 必然失败：App 认领了就交给 App 自己续，否则不发，直接说明是谁开着。
+        const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
+        if (holder && !(holder === "app" && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome))) {
+          return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
+        }
+      }
       const lockedAt = this.writerLocked.get(`${target.agent}:${target.session_id}`);
       if (lockedAt && Date.now() - lockedAt < WRITER_LOCK_HINT_MS) return { can_reply: true, busy: false, reason: codexWriterLockedReason(target.session_id) };
       return { can_reply: true, busy: false };
@@ -159,8 +170,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const provider = this.options.providers()[input.agent];
       if (!provider?.readSession || !provider.sendSessionMessage) throw new Error("agent 未就绪");
       // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
-      const admit = async () => {
-        const capability = await this.inspectTarget(input, true);
+      const admit = async (viaDesktop = false) => {
+        const capability = await this.inspectTarget(input, true, viaDesktop);
         if (!capability.can_reply) throw new Error(capability.reason || "电脑上的 agent 未就绪，请打开原会话后重试");
         if (capability.busy) throw new BusyBeforeInput();
         await write({ message_id: input.message_id, status: "sending" });
@@ -174,7 +185,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
           beforeSend: async () => {
             const detail = await provider.readSession!(input.session_id, { includeTurns: false });
             monitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
-            await admit();
+            await admit(true);
           }
         });
         if (started && monitor) {

@@ -199,7 +199,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **Codex**：目标机优先通过同用户桌面 IPC 找到原会话的 owner，向该 owner 提交一次普通文字。未找到 owner 时才用现有 app-server 的 `thread/resume → turn/start`。
   未传 model/sandbox/approval 等覆盖项，沿用原生会话策略。读取本机 rollout 首部核对 ID/cwd，并读取有界尾部的 task_started/task_complete/turn_aborted；
   存在未结束任务、文件仍在变化或最近 2 秒刚写入时接收为 sending，reason「电脑上正在运行，结束后自动发送」，与 Claude 一样等空闲后再输入；检查间隔 3/6/12 秒后上限 15 秒，最多等 10 分钟，超时说明未发送的真实原因。原生身份/目录无法核验时拒绝，不盲目 steer 另一 app-server 的 turn。
-  桌面端接收后，按返回的 turn ID 从发送前记录的 rollout 偏移跟踪到结束；只认该轮次的回复。IPC 版本不兼容时提示更新桌面与玄武，恢复时遇到写锁冲突则提示回到原会话。提交后回执未知时提示先去电脑核对，不再换路径投递。
+  桌面端接收后，按返回的 turn ID 从发送前记录的 rollout 偏移跟踪到结束；只认该轮次的回复。IPC 版本不兼容时提示更新桌面与玄武，恢复时遇到写锁冲突则提示回到原会话。（2026-11-30）Codex 写锁是 `<CODEX_HOME>/thread-writer-locks/<id>.lock` 上的系统文件锁，会话被 App 或终端 codex 加载着就一直占着，空闲也不放；发送前先用 lsof 只读查占用者（忽略玄武自己起的 app-server）：App 认领了就交给 App 续，否则不发，记一条带原文的「没发」消息并写明是 App 还是终端开着，不另开任务。提交后回执未知时提示先去电脑核对，不再换路径投递。
 - **Claude herdr**：核验本机原生历史，搜索用户的默认/命名 herdr session 的 agent_session ID，活 pane 就向其输入；忙碌时先等已有 hook Stop 与 herdr idle。
   没有活 pane 才在玄武专用 session 中按原 cwd `claude --resume <id>`，不用用户 session 创建新 pane，避免打乱用户布局；失败不改开新会话。
   已有原生权限设置继续生效，不传 bypass/acceptEdits/danger 选项；恢复 pane 复用临时 PreToolUse gate，额外要求逐次副作用审批。
