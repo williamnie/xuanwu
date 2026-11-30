@@ -8,8 +8,7 @@ import { HttpError, json } from "../errors.ts";
 import { requestPeerAddress } from "../peerAddress.ts";
 import type { Router } from "../router.ts";
 import { insertPiCredentialsIfAbsent } from "./piCredentialFile.ts";
-import type { PiOAuthContext } from "./piOAuthApi.model.ts";
-import { piAuthPath } from "./piOAuthApi.recordOAuthAudit.ts";
+import { type PiOAuthContext, piAuthPath } from "./piOAuthApi.ts";
 
 export type LocalPiImportResult = {
   imported: string[];

@@ -4,11 +4,7 @@ import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import type { OutboundEnvelope } from "../channelConnectorContracts.ts";
 import type { ContactCommandHandler } from "../../pi/contact/contactCommand.ts";
-import {
-  type ImChannelModule,
-  type ImChannelModuleInternals,
-  type ImReceiverAdapter
-} from "../im/imChannelContracts.ts";
+import type { ImChannelModule, ImChannelModuleInternals, ImReceiverAdapter } from "../im/imChannelContracts.ts";
 import { createTelegramAgentBridge, type TelegramSupervisorConversation } from "./telegramAgentBridge.ts";
 import { createTelegramChannelConnector, TELEGRAM_CONNECTOR_ID } from "./telegramChannelConnector.ts";
 import { createTelegramBotClient, type TelegramBotClient } from "./telegramClient.ts";

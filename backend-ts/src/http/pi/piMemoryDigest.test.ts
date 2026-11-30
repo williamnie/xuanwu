@@ -3,7 +3,7 @@ import { createRouter } from "../router.ts";
 import { registerPiMemoryPageRoutes } from "./piMemoryPageApi.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createTestFixture } from "./piConversationMessagesApi.testFixture.ts";
-import { preparePiConversationTurn } from "./piConversationApi.preparePiConversationTurn.ts";
+import { preparePiConversationTurn } from "./piConversationApi.ts";
 import { activePiRuns } from "./piConversationView.ts";
 const openDatabase = useTestDatabase();
 const { piFixture } = createTestFixture();

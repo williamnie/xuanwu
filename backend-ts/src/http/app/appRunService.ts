@@ -7,7 +7,7 @@ import { RUN_LIFECYCLE_EVENT_TYPES } from "../../domain/run/lifecycleStore.ts";
 import { getRun } from "../../db/repositories/runs.ts";
 import { requireAppRun, runIsActive } from "../../app/appRunAccess.ts";
 import { noteRunMessages, type RunMessageRow } from "../../app/appRunNotes.ts";
-import { interruptRun, resumeRun } from "../work/runApi.resumeRun.ts";
+import { interruptRun, resumeRun } from "../work/runApi.ts";
 import { HttpError } from "../errors.ts";
 import type { RunID } from "../../domain/run/contracts.ts";
 const locks = new WeakMap<object, Set<string>>();

@@ -24,13 +24,7 @@ import type { EventRouterSourcePolicy } from "../../pi/intake/eventRouter.ts";
 import type { LlmIntakeModel } from "../../pi/intake/llmIntake.ts";
 import { json, jsonError } from "../errors.ts";
 import type { Router } from "../router.ts";
-import {
-  normalizeFeishuImInteraction,
-  resolveFeishuImInteraction,
-  resolveLegacyFeishuApprovalInteraction,
-  resolveLegacyFeishuPiActionInteraction,
-  resolveLegacyFeishuProjectSelectionInteraction
-} from "../../integrations/feishu/feishuInteractionAdapter.ts";
+import { normalizeFeishuImInteraction, resolveFeishuImInteraction, resolveLegacyFeishuApprovalInteraction, resolveLegacyFeishuPiActionInteraction, resolveLegacyFeishuProjectSelectionInteraction } from "../../integrations/feishu/feishuInteractionAdapter.ts";
 
 type FeishuEventRoutesContext = {
   agentBridge?: ReturnType<typeof createFeishuAgentBridge>;

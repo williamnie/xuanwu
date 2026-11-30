@@ -9,11 +9,7 @@ import { listExternalLinksByExternal } from "../db/repositories/externalLinks.ts
 import { createIssue } from "../db/repositories/issueCreate.ts";
 import { listSyncOutbox } from "../db/repositories/imReplyOutbox.ts";
 import { listPiActionEvents, listPiNotificationIntents, savePiSoul } from "../db/repositories/pi.ts";
-import {
-  buildAgentCommunicationPrompt,
-  parseAgentCommunicationSessionDecision,
-  runAgentCommunicationGatewayOnce
-} from "./agentCommunicationGateway.ts";
+import { buildAgentCommunicationPrompt, parseAgentCommunicationSessionDecision, runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
 import { routeNotification } from "./unifiedNotificationPipeline.ts";
 import {
   applyNotificationSpeaker,

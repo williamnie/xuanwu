@@ -6,7 +6,7 @@ import { drainGuardianDecisionOrchestrator, runGuardianDecisionOrchestratorOnce 
 import { heartbeatActionEvent, mergeMeta } from "./guardianDecisionActionsTestFixtures.ts";
 import { inboxChecks } from "./guardianWatchdogChecks.ts";
 import { watchdogContext } from "./guardianWatchdog.ts";
-import { resultSummary } from "../../runner/piAutoManageScheduler.timing.ts";
+import { resultSummary } from "../../runner/piAutoManageScheduler.ts";
 
 const open = useTestDatabase();
 const now = new Date("2026-10-30T03:00:00Z");

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { activePiRuns } from "./piConversationView.ts";
-import { absorbLateSteers } from "./piConversationApi.piConversationTurnStreamResponse.ts";
+import { absorbLateSteers } from "./piConversationTurnStream.ts";
 import { steerActivePiConversation, waitForPiConversationIdle } from "./piConversationSteer.ts";
 
 type FakeSession = {

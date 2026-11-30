@@ -1,11 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import {
-  readMcpCapability,
-  readMcpServer,
-  type McpCapability,
-  type McpRegistryOptions,
-  type McpServerRegistry
-} from "../../mcp/registry.ts";
+import { readMcpCapability, readMcpServer, type McpCapability, type McpRegistryOptions, type McpServerRegistry } from "../../mcp/registry.ts";
 import { invokeMcpTransport } from "./mcpTransport.ts";
 import { mcpToolProviderID } from "./mcpToolProvider.ts";
 import { recordToolCallAuditEvent, type ToolCallAuditContext } from "../actions/toolCallAudit.ts";

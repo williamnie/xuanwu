@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createIssue } from "../db/repositories/issueCreate.ts";
 import { useTestDatabase } from "../testing/harness.ts";
 import { createProject } from "../db/repositories/projects.ts";
-import { buildIssuePromptForTest } from "./projectLoop.prompt.ts";
+import { buildIssuePromptForTest } from "./projectLoop.ts";
 
 const open = useTestDatabase();
 

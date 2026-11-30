@@ -56,7 +56,7 @@ cd frontend && npx eslint .                        # 前端 lint
 行数预算超限的 14 个文件：
 
 ```
-runtime/core.startup.ts: 304 > 300
+runtime/core.ts: 304 > 300
 skills/registry.ts: 302 > 300
 http/server.ts: 340 > 316
 pi/inbox/triageRunner.test.ts: 437 > 300
@@ -75,7 +75,7 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 行数预算的处理方式需要用户确认，两种做法二选一：
 
 - 做法 A：在 `sourceSize.test.ts` 的 `retainedLimits` 里登记这些文件当前的行数。改动小，但等于放宽预算。
-- 做法 B：拆分文件。测试文件可以直接拆；生产文件（`core.startup.ts`、`registry.ts`、`server.ts`、`replyShadow.ts`、`herdrProvider.ts`、`herdrTerminals.ts`、`automationApi.ts`）拆分属于改生产代码，其中 `herdrTerminals.ts` 没有测试直接引用，拆之前要先补测试。
+- 做法 B：拆分文件。测试文件可以直接拆；生产文件（`core.ts`、`registry.ts`、`server.ts`、`replyShadow.ts`、`herdrProvider.ts`、`herdrTerminals.ts`、`automationApi.ts`）拆分属于改生产代码，其中 `herdrTerminals.ts` 没有测试直接引用，拆之前要先补测试。
 
 没有确认之前先做另外 4 个失败，这一个留着。
 
@@ -246,7 +246,7 @@ integrations/github/issueDelivery.test.ts: 301 > 300
   - `backend-ts/src/http/pi/piMemoryApi.ts:46`：`/api/pi/memory/:id/promote`
   - `backend-ts/src/http/pi/piAttentionInboxApi.ts:30,39,40`：`raw-events/:id`、`reintake`、`domain-skill`
   - `backend-ts/src/http/pi/piApprovalRequestsApi.ts:21`：`/api/pi/approval-requests/:id`
-  - `backend-ts/src/http/work/workApi.registerWorkRoutes.ts:24`：`/api/works/:id/readiness-requirements`
+  - `backend-ts/src/http/work/workApi.ts:24`：`/api/works/:id/readiness-requirements`
 
 要动这些路由，必须先由用户查 Mac mini 上的访问日志确认没有调用。
 
@@ -274,12 +274,12 @@ integrations/github/issueDelivery.test.ts: 301 > 300
 |---|---|
 | `backend-ts/src/http/pi/piInboxApi.ts` | 8 |
 | `backend-ts/src/providers/claude/herdrTerminals.ts` | 7 |
-| `backend-ts/src/notifications/unifiedNotificationPipeline.routing.ts` | 6 |
-| `backend-ts/src/integrations/feishu/feishuAgentBridge.runnerReply.ts` | 6 |
+| `backend-ts/src/notifications/unifiedNotificationPipeline.ts` | 6 |
+| `backend-ts/src/integrations/feishu/feishuAgentBridge.ts` | 6 |
 | `backend-ts/src/runtime/sourcePlugins.startup.ts` | 6 |
-| `backend-ts/src/integrations/telegram/telegramAgentBridge.runConversation.ts` | 5 |
-| `backend-ts/src/notifications/agentCommunicationGateway.dispatch.ts` | 5 |
-| `backend-ts/src/runner/piAcceptanceApplication.apply.ts` | 5 |
+| `backend-ts/src/integrations/telegram/telegramAgentBridge.ts` | 5 |
+| `backend-ts/src/notifications/agentCommunicationGateway.ts` | 5 |
+| `backend-ts/src/runner/piAcceptanceApplication.ts` | 5 |
 | `backend-ts/src/db/repositories/pi/runGroups.ts` | 5 |
 | `backend-ts/src/db/repositories/pi/issueCompletionWatches.ts` | 4 |
 | `backend-ts/src/http/settings/runnerSettingsApi.ts` | 4 |

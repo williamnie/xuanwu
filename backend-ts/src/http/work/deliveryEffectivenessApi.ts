@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from '../../db/database.ts';
 import { buildDeliveryEffectivenessAsync, type DeliveryQuery } from '../../observability/deliveryEffectiveness.ts';
-import { WORK_TYPES } from '../../domain/work/contracts.ts';
+import { WORK_TYPES } from "../../domain/work/contracts.ts";
 import { redactRegisteredSecrets } from '../../security/redactionRegistry.ts';
 import { HttpError } from '../errors.ts';
 

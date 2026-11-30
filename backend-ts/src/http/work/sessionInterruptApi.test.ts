@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
-import { reattachProviderEventSink } from "../../runner/providerRuntime.events.ts";
+import { reattachProviderEventSink } from "../../runner/providerRuntimeEvents.ts";
 import { normalizeCodexEvent } from "../../providers/codex/events.ts";
 import { createDefaultRouter } from "../server.ts";
 import type { ExecutorProvider, InterruptInput, ProviderRunInput, SessionMessageInput } from "../../providers/types.ts";

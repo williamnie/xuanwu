@@ -2,13 +2,7 @@ import type { RunnerDatabase } from "../database.ts";
 import { getStoredEvidence } from "./evidence.ts";
 import { recordIssueEvent } from "./issueEvents.ts";
 import { getRun } from "./runs.ts";
-import {
-  evaluateHandoffTransition,
-  validateHandoff,
-  type HandoffLinkContext,
-  type HandoffRecord,
-  type HandoffTransitionCommand
-} from "../../domain/handoff/contracts.ts";
+import { evaluateHandoffTransition, validateHandoff, type HandoffLinkContext, type HandoffRecord, type HandoffTransitionCommand } from "../../domain/handoff/contracts.ts";
 import { HANDOFF_RECORD_EVENT_TYPES, assertIssueBackedWork, canonicalTimestamp, requiredText, storedHandoff, projectIDForIssue, handoffListQuery, handoffListWhere } from "./handoffsQueries.ts";
 import { stableJson } from "../../util/json.ts";
 

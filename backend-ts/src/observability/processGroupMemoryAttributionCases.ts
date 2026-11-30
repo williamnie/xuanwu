@@ -1,13 +1,6 @@
 import { expect, test } from "bun:test";
 
-import {
-  PROCESS_GROUP_MEMORY_AGENTIC_IDLE_GRACE_MS,
-  PROCESS_GROUP_MEMORY_BUDGETS,
-  PROCESS_GROUP_MEMORY_CONTRACT,
-  PROCESS_GROUP_MEMORY_MAINTENANCE_IDLE_GRACE_MS,
-  ProcessGroupMemoryObserver,
-  type ProcessMemoryBudgetAlert
-} from "./processGroupMemory.ts";
+import { PROCESS_GROUP_MEMORY_AGENTIC_IDLE_GRACE_MS, PROCESS_GROUP_MEMORY_BUDGETS, PROCESS_GROUP_MEMORY_CONTRACT, PROCESS_GROUP_MEMORY_MAINTENANCE_IDLE_GRACE_MS, ProcessGroupMemoryObserver, type ProcessMemoryBudgetAlert } from "./processGroupMemory.ts";
 
 import { MIB, fixtureRows, row, memoryUsage, tickingClock, Snapshot } from "./processGroupMemoryTestFixtures.ts";
 

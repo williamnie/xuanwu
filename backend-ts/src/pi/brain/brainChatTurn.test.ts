@@ -1,6 +1,6 @@
 // R3.2 / R3.4 / R3.5：主回合带现状摘要、全局提示词和 5 个只读工具。全部为构造数据。
 import { expect, test } from "bun:test";
-import { preparePiConversationTurn } from "../../http/pi/piConversationApi.preparePiConversationTurn.ts";
+import { preparePiConversationTurn } from "../../http/pi/piConversationApi.ts";
 import { activePiRuns } from "../../http/pi/piConversationView.ts";
 import { createTestFixture } from "../../http/pi/piConversationMessagesApi.testFixture.ts";
 import { WORLD_DIGEST_PREFERENCE_KEY } from "./brainSettings.ts";

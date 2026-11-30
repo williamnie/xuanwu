@@ -1,11 +1,4 @@
-import {
-  isMcpServerAuthorized,
-  readMcpRegistry,
-  type McpCapability,
-  type McpRegistryDiagnostic,
-  type McpRegistryOptions,
-  type McpServerRegistry
-} from "../../mcp/registry.ts";
+import { isMcpServerAuthorized, readMcpRegistry, type McpCapability, type McpRegistryDiagnostic, type McpRegistryOptions, type McpServerRegistry } from "../../mcp/registry.ts";
 import type { AssistantTool, ToolAuditMetadata, ToolEnvelopeMetadata, ToolJsonSchema, ToolProvider } from "../tools/toolProviderEnvelope.ts";
 import { assistantPermission } from "./mcpToolCall.ts";
 

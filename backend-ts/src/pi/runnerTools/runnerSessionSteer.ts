@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { steerSession } from "../../http/pi/piActionDispatch.dispatchWorkControlAction.ts";
+import { steerSession } from "../../http/pi/piActionDispatch.ts";
 import { createPendingPiAction } from "../actions/actionEngine.ts";
 import type { PiRunnerActionContext, SessionSteerProposalInput } from "./runnerActionInputs.ts";
 import { isRunnerChatSource, scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";

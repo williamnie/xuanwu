@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { useTestDatabase } from "../../testing/harness.ts";
 import type { SecretService } from "../../security/secrets/service.ts";
 import { modelToCall } from "./piProviderModelCall.ts";
-import { testProviderConnection } from "./piProviderSettingsApi.recordProviderConnectionAudit.ts";
+import { testProviderConnection } from "./piProviderSettingsApi.ts";
 
 // "测试连接"要真的调一次选中的模型：列出模型只能证明 API 连得通。全部为本地假服务。
 const openDatabase = useTestDatabase("xuanwu-model-call-");

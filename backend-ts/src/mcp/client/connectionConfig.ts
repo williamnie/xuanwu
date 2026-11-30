@@ -1,5 +1,5 @@
 import type { PiMcpServer } from "../../db/repositories/piMcpServers.ts";
-import type { McpServerRegistry } from "../registry.model.ts";
+import type { McpServerRegistry } from "../registry.ts";
 import type { McpConnectionConfig } from "./mcpClientPool.ts";
 
 export function connectionConfigFromRegistry(server: Pick<McpServerRegistry, "id" | "transport">): McpConnectionConfig | null {

@@ -8,7 +8,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
 import { routeNotification, type NotificationRoute } from "../../notifications/unifiedNotificationPipeline.ts";
-import { guardianIncidentFirstSeenAt } from "../../observability/processGroupMemory.incident.ts";
+import { guardianIncidentFirstSeenAt } from "../../observability/processGroupMemory.ts";
 import { guardianAlertPresentation } from "./guardianAlertPresentation.ts";
 import { resolvePiNotificationPreference } from "../notifications/notificationPreferenceResolver.ts";
 import { cleanString } from "../../util/values.ts";

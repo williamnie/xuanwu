@@ -64,6 +64,5 @@ describe("server entrypoint wiring", () => {
 });
 
 function readCoreSource(): string {
-  return ["core.ts", "core.startup.ts", "core.support.ts"]
-    .map(file => readFileSync(join(import.meta.dir, "runtime", file), "utf8")).join("\n");
+  return readFileSync(join(import.meta.dir, "runtime", "core.ts"), "utf8");
 }

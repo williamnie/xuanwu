@@ -13,16 +13,7 @@ import {
   listPiApprovalRequests,
   listPiGuardianAlerts
 } from "../../db/repositories/pi.ts";
-import {
-  applyAttentionCommand,
-  attentionDedupeKey,
-  consolidateAttentionCandidates,
-  strongestCorrelation,
-  type AttentionCommand,
-  type AttentionRecord,
-  type AttentionTransitionAudit,
-  type AttentionTransitionResult
-} from "./contracts.ts";
+import { applyAttentionCommand, attentionDedupeKey, consolidateAttentionCandidates, strongestCorrelation, type AttentionCommand, type AttentionRecord, type AttentionTransitionAudit, type AttentionTransitionResult } from "./contracts.ts";
 import {
   attentionFromApprovalRequest,
   attentionFromGuardianAlert,

@@ -3,7 +3,7 @@ import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES, PI_SKILL_CANDIDATE
 import { getProject } from "../../db/repositories/projects.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
-import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.piRuntimeModelMetadata.ts";
+import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.ts";
 import { managerCycleAuthorization } from "../../http/pi/piProjectControlAuthorization.ts";
 import { createPiRuntimeToolKit } from "./piRuntimeTools.ts";
 import { listBuiltinAssistantTools } from "./builtinToolRegistry.ts";

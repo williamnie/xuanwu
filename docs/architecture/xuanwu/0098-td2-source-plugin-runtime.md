@@ -247,7 +247,7 @@ PluginHost（接口）
 SourceEventSink ─ 校验、转 InboundEnvelope、交给 TD-1 inboxIngest、推进游标
 ```
 
-新目录 `backend-ts/src/integrations/sourcePlugins/`。挂在 `runtime/core.startup.ts`，只在 `core` 角色运行。
+新目录 `backend-ts/src/integrations/sourcePlugins/`。挂在 `runtime/core.ts`，只在 `core` 角色运行。
 
 ### 7.2 进程规则
 
@@ -292,7 +292,7 @@ stream 插件在进程重启、节点离线期间会漏消息。按 `source.catc
 
 ### 7.5 实现补充（P2–P3 补定）
 
-实现位置：`integrations/sourcePlugins/`（`pluginCatalog`、`pluginRegistry`、`pluginSupervisor`、`pluginRun`、`localPluginHost`、`sourceEventSink`、`pluginHealth`、`pluginLines`、`pluginEnv`、`sourcePluginRuntime`），迁移 `097_source_plugins`，启动挂在 `runtime/sourcePlugins.startup.ts`（由 `core.startup.ts` 调用，`core` / `all` 角色才会走到；不阻塞 core 启动）。上文没写明、由实现补定的规则：
+实现位置：`integrations/sourcePlugins/`（`pluginCatalog`、`pluginRegistry`、`pluginSupervisor`、`pluginRun`、`localPluginHost`、`sourceEventSink`、`pluginHealth`、`pluginLines`、`pluginEnv`、`sourcePluginRuntime`），迁移 `097_source_plugins`，启动挂在 `runtime/sourcePlugins.startup.ts`（由 `core.ts` 调用，`core` / `all` 角色才会走到；不阻塞 core 启动）。上文没写明、由实现补定的规则：
 
 - 插件目录里的 manifest 文件名固定为 `manifest.json`，目录名必须等于 manifest `id`；同 id 时官方插件优先，本地插件被跳过并记诊断。
 - 设置值经环境变量传入的编码：`text` / `select` / `secret` 原样，`bool` 为 `true` / `false`，`list` / `multi` 为 JSON 字符串数组。`secret` 设置只接受 `secret://` 引用，启动插件时经 SecretService 解析，只进子进程环境。

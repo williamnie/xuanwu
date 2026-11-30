@@ -1,4 +1,4 @@
-import { transcriptResponse } from "../work/runApi.transcriptResponse.ts";
+import { transcriptResponse } from "../work/runTranscript.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { RunDetail } from "../../db/repositories/runs.ts";
 import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";

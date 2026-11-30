@@ -87,7 +87,7 @@ test("agentic cycle orders extraction after import and resumes on the following 
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const home = await mkdtemp(join(tmpdir(), 'extract-home-'));
-  const { runAgenticCycle } = await import('../../runner/piAutoManageScheduler.cycles.ts');
+  const { runAgenticCycle } = await import("../../runner/piAutoManageScheduler.ts");
   const phases: string[] = [];
   try {
     await runAgenticCycle({ database: db, localSkillHomeDir: home, watchdogNow: night, runSupervisor: false,

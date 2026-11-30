@@ -1,13 +1,7 @@
 import { resolve } from "node:path";
 
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
-import {
-  type DeliveryMode,
-  type HandoffDeliveryAction,
-  type HandoffLinkContext,
-  type HandoffRecord,
-  type HandoffTransitionCommand
-} from "./contracts.ts";
+import type { DeliveryMode, HandoffDeliveryAction, HandoffLinkContext, HandoffRecord, HandoffTransitionCommand } from "./contracts.ts";
 
 export const NOW = "2026-07-16T12:00:00.000Z";
 

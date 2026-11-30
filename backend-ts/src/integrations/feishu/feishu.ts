@@ -13,15 +13,7 @@ export {
 } from "./feishuTypes.ts";
 export { buildFeishuConnectorConfig, feishuConnectorStatus, redactFeishuConnectorConfig } from "./feishuConfig.ts";
 export { feishuExternalEventInput, normalizeFeishuMessageEvent, projectIDForFeishuMessage } from "./feishuEvents.ts";
-export {
-  FEISHU_CONNECTOR_ID,
-  createFeishuChannelConnector,
-  createFeishuOutboundEnvelope,
-  feishuChannelConnectorManifest,
-  feishuInboundEnvelopeForEvent,
-  migrateLegacyFeishuOutboxEnvelope,
-  normalizeFeishuInboundEnvelope
-} from "./feishuChannelConnector.ts";
+export { FEISHU_CONNECTOR_ID, createFeishuChannelConnector, createFeishuOutboundEnvelope, feishuChannelConnectorManifest, feishuInboundEnvelopeForEvent, migrateLegacyFeishuOutboxEnvelope, normalizeFeishuInboundEnvelope } from "./feishuChannelConnector.ts";
 export {
   FeishuCallbackPayloadError,
   calculateFeishuCallbackSignature,

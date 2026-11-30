@@ -16,7 +16,7 @@
 ## 改动文件
 
 - G1：`backend-ts/src/app/agentSessionSummary{,.test}.ts`、`externalAgentSessions.ts`、`appContract.ts`（title 注释）、`src/http/app/agentSessions.test.ts`。
-- G2/G3 后端：`backend-ts/src/http/app/agentSessionApi.ts`、`appDecisions.ts`、`desktopAgentSessionApi.test.ts`；`src/http/work/commandCenterInbox.ts`、`commandCenterInbox.test.ts`、`commandCenterApi.attentionDecisionDetails.ts`；`src/http/__snapshots__/readApiParity.test.ts.snap`（仅新增来源的零计数）。
+- G2/G3 后端：`backend-ts/src/http/app/agentSessionApi.ts`、`appDecisions.ts`、`desktopAgentSessionApi.test.ts`；`src/http/work/commandCenterInbox.ts`、`commandCenterInbox.test.ts`、`commandCenterApi.ts`；`src/http/__snapshots__/readApiParity.test.ts.snap`（仅新增来源的零计数）。
 - 启动修正：`backend-ts/src/app/sessionContinuations.ts`、`sessionContinuationStore.ts`、`src/runtime/coreDatabase{,.test}.ts`、`src/http/app/sessionContinuationReadonly.test.ts`。
 - 网页入口：`frontend/src/{App.jsx,useAppNavigation.js,appRouteModel.js,appRouteModel.test.js}`；`src/api/agentSessions{,.test}.js`。
 - 网页卡片：`frontend/src/pages/command-center/AgentSessionQuestionCard{.jsx,.test.jsx}`、`TaskRequestsSection.jsx`、`taskRequestsModel.js`、`inboxController.js`；`src/i18n/{zh-CN,en-US}/interface.js`。

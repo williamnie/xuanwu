@@ -77,8 +77,8 @@
 | `pi/runtime/modelPolicy.ts` | `pi.model_policy`（存 `app_preferences`）读写、校验、`resolveModelFor(db, purpose)`，返回 `{ provider, model, purpose, source }` |
 | `http/pi/piModelPolicyApi.ts` | `GET/PUT /api/pi/model-policy`；托管执行者写入 403；审计 `model_policy_updated` |
 | `pi/inbox/triageModel.ts` | 分拣模型默认经 `resolveModelFor(db, "triage")` 取（TD-1） |
-| `http/pi/piOAuthApi.beginLogin.ts` | 通用登录会话：events、挂起输入、`respond`、超时与重开 |
-| `http/pi/piOAuthApi.status.ts` | 状态、provider 列表、退出 |
+| `http/pi/piOAuthApi.ts` | 通用登录会话：events、挂起输入、`respond`、超时与重开 |
+| `http/pi/piOAuthApi.ts` | 状态、provider 列表、退出 |
 | `http/pi/piLocalPiImportApi.ts` | `POST /api/pi/credentials/import-local-pi` |
 
 与上文的偏离或补充：

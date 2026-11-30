@@ -107,7 +107,7 @@
 1. **只走机器人身份的原生 channel**（飞书应用机器人、Telegram），不能用用户本人账号发。
 2. **每条外发都是一个 notification intent**（`pi_notification_intents`），经 `unifiedNotificationPipeline` 统一路由、去重、经 `sync_outbox` 投递。
 3. **发给谁靠已有链接反推**：`imNotificationTargets.resolveImNotificationTarget` 按 issue → conversation → project 找 `external_links` 里关联过的外部事件，用它的 chat / thread 当目标。飞书没找到时退回 `defaultChatId` / `defaultUserId`（`feishuNotificationTargets.feishuFallbackTargetForProject`）。也就是说，没有固定的"联系我"会话概念。
-4. **每条外发都先过一个"通知 Agent"**（`agentCommunicationGateway.decision.ts`）：LLM 决定 send 或 suppress 并重写措辞；`requires_user=1` 时必须发。
+4. **每条外发都先过一个"通知 Agent"**（`agentCommunicationGateway.ts`）：LLM 决定 send 或 suppress 并重写措辞；`requires_user=1` 时必须发。
 5. **免打扰按项目**：`project_pi_policies.quiet_hours_json`，安静时段内聚合，结束后发（`quietResumeAt`）。没有用户级作息。
 6. **IM 内审批**：飞书卡片按钮（`feishuPiActionCards`）、Telegram callback（`telegramCallbackCodec`），都经 `imApprovalResolve` 校验回调令牌。没有朱雀那种文本"批准 12 / 以后自动"。
 7. 没有找到全局每日外发上限 [待核]。

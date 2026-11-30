@@ -14,15 +14,7 @@ import {
   type ConnectorManifest,
   type OutboundEnvelope
 } from "../channelConnectorContracts.ts";
-import {
-  IM_OUTBOUND_SCHEMA_VERSION,
-  createImOutboundEnvelope,
-  imOutboundPayloadFromEnvelope,
-  imTargetUri,
-  type ImInteractionV1,
-  type ImOutboundPayloadV1,
-  type ImTargetV1
-} from "../im/imChannelContracts.ts";
+import { IM_OUTBOUND_SCHEMA_VERSION, createImOutboundEnvelope, imOutboundPayloadFromEnvelope, imTargetUri, type ImInteractionV1, type ImOutboundPayloadV1, type ImTargetV1 } from "../im/imChannelContracts.ts";
 import { encodeTelegramCallbackData } from "./telegramCallbackCodec.ts";
 import { createTelegramBotClient, TelegramClientError, type TelegramBotClient, type TelegramInlineKeyboard } from "./telegramClient.ts";
 import { telegramConnectorStatus, clean } from "./telegramConfig.ts";

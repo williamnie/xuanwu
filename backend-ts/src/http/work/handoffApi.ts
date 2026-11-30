@@ -7,12 +7,7 @@ import {
   listStoredHandoffs,
   type StoredHandoffRecord
 } from "../../db/repositories/handoffs.ts";
-import {
-  DELIVERY_MODES,
-  HANDOFF_STATUSES,
-  type HandoffDeliveryAction,
-  type HandoffRecord
-} from "../../domain/handoff/contracts.ts";
+import { DELIVERY_MODES, HANDOFF_STATUSES, type HandoffDeliveryAction, type HandoffRecord } from "../../domain/handoff/contracts.ts";
 import { buildHandoffDiffSummary, type HandoffDiffSummary } from "../../domain/handoff/diffSummary.ts";
 import { buildHandoffNotificationSummary } from "../../notifications/handoffNotifier.ts";
 import { json } from "../errors.ts";

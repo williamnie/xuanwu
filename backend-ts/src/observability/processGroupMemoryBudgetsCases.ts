@@ -1,10 +1,6 @@
 import { expect, test } from "bun:test";
 
-import {
-  collectMacOSFootprint,
-  PROCESS_GROUP_MEMORY_BUDGETS,
-  ProcessGroupMemoryObserver
-} from "./processGroupMemory.ts";
+import { collectMacOSFootprint, PROCESS_GROUP_MEMORY_BUDGETS, ProcessGroupMemoryObserver } from "./processGroupMemory.ts";
 
 import { MIB, fixtureRows, row, memoryUsage, tickingClock, Snapshot } from "./processGroupMemoryTestFixtures.ts";
 

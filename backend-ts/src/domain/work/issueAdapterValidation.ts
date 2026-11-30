@@ -3,7 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { enqueueIssue, retryIssue, cancelIssue } from "../../db/repositories/issueActions.ts";
 import { type Issue } from "../../db/repositories/issues.ts";
 import { type AgentRecommendation } from "../../pi/runtime/agentOrchestration.ts";
-import { type WorkLedgerEntry, type WorkStatus, type WorkTransitionAudit } from "./contracts.ts";
+import type { WorkLedgerEntry, WorkStatus, WorkTransitionAudit } from "./contracts.ts";
 import {
   type IssueWorkAction,
   type IssueWorkPatch,

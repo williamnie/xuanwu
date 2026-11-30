@@ -3,7 +3,7 @@ import { projectClaudeSdkMessage, createClaudeSdkStreamState } from "./sdkStream
 import { publicClaudeSessionDetail } from "./sessionHistory.ts";
 import { claudeCommandObservation, claudeHookCommandObservation } from "./commandObservation.ts";
 import { commandsFromIssueLogs } from "../../domain/acceptance/completionCardCommands.ts";
-import { compactLifecycleEvent } from "../../runner/issueLogPersistence.telemetry.ts";
+import { compactLifecycleEvent } from "../../runner/issueLogBuffer.ts";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 
 const call = { type: "assistant", uuid: "call", message: { content: [

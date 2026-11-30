@@ -9,29 +9,17 @@ import {
   createFeishuMessageClient,
   type FeishuMessageClient
 } from "./feishuClient.ts";
-import {
-  createFeishuChannelConnector,
-  FEISHU_CONNECTOR_ID
-} from "./feishuChannelConnector.ts";
+import { createFeishuChannelConnector, FEISHU_CONNECTOR_ID } from "./feishuChannelConnector.ts";
 import {
   createFeishuReceiverManager,
   type FeishuReceiverStatus
 } from "./feishuReceiver.ts";
-import {
-  createFeishuAgentBridge,
-  type FeishuConversationRunner
-} from "./feishuAgentBridge.ts";
+import { createFeishuAgentBridge, type FeishuConversationRunner } from "./feishuAgentBridge.ts";
 import { buildFeishuConversationPromptProjection } from "./feishuConversationContext.ts";
 import type { ImConversationPromptProjection } from "../im/imConversationContext.ts";
 import { sendDirectFeishuGuardianAlert } from "./feishuGuardianAlerts.ts";
 import { attachFeishuNotificationObservers } from "./feishuNotifications.ts";
-import {
-  createImChannelRegistry,
-  type ImChannelModule,
-  type ImChannelModuleInternals,
-  type ImChannelRegistryOptions,
-  type ImReceiverAdapter
-} from "../im/imChannelContracts.ts";
+import { createImChannelRegistry, type ImChannelModule, type ImChannelModuleInternals, type ImChannelRegistryOptions, type ImReceiverAdapter } from "../im/imChannelContracts.ts";
 
 /**
  * Feishu IM channel module (design 2026-08-02 §4.1/§10): aggregates the

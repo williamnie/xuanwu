@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
-import { splitCommand } from "../../config/env.providers.ts";
+import { splitCommand } from "../../config/envSources.ts";
 import { detectProviderCommand } from "../core/command.ts";
 import type { ProviderRuntimeStatus } from "../types.ts";
 import { cleanString, objectValue } from "../../util/values.ts";

@@ -28,7 +28,7 @@
 | 位置 | 现状 | 对本文的影响 |
 | --- | --- | --- |
 | `pi/actions/actionGate.ts`、`actionEngine.ts` | 风险分级 `safe / confirm / high`，待批动作经 `resolvePiActionDecision` 处理：`approve`、`approve_always`、`reject`、`request_changes`、`snooze` | 复用，作为最终闸门 |
-| `http/pi/piActionDecision.approveAlwaysMcpAction.ts` | `approve_always` 只支持 `mcp.tool.call`：按能力指纹和项目范围持久授权 | **先例**：本文把它推广到 Inbox 动作类别 |
+| `http/pi/piActionDecision.ts` | `approve_always` 只支持 `mcp.tool.call`：按能力指纹和项目范围持久授权 | **先例**：本文把它推广到 Inbox 动作类别 |
 | `pi/actions/sourcePermissionPolicy.ts` `decideSourcePermission` | 只管 `message.reply_send`、`issue.create`、`issue.enqueue`、`issue.schedule_enqueue`；其他动作低风险就可以自动执行 | 其他动作（如 `reminder.create`）从外部来源来也会自动执行，与第 1 节冲突 |
 | `http/pi/piActionProposalExecution.ts` `sourcePermission` | 来源策略、回复策略、`auto_reply_enabled` **从动作 payload 里读** | 现在不出问题，因为生成提案的 `pi-domain-proposal` 是确定性代码，不写这些字段。TD-1 的分拣由模型参与，必须保证授权不来自 payload |
 | `http/pi/piSourcePoliciesApi.ts` | 只读接口，返回来源类型的默认值和"项目是否托管"；没有可配置的存储 | ADR 2.5 说"现有来源授权已经满足要求，不改"不准确：allowlist 没有地方配置 |

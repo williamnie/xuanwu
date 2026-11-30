@@ -2,11 +2,7 @@ import { createTestFixture } from "./readApi.testFixture.ts";
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../db/database.ts";
 import { AUTOMATION_API_AUTHORITY, registerAutomationRoutes } from "./work/automationApi.ts";
-import {
-  COMMAND_CENTER_COMPATIBILITY_POLICY,
-  COMMAND_CENTER_SUMMARY_CONTRACT,
-  registerCommandCenterRoutes
-} from "./work/commandCenterApi.ts";
+import { COMMAND_CENTER_COMPATIBILITY_POLICY, COMMAND_CENTER_SUMMARY_CONTRACT, registerCommandCenterRoutes } from "./work/commandCenterApi.ts";
 import { EVIDENCE_HTTP_COMPATIBILITY_POLICY, registerEvidenceRoutes } from "./work/evidenceApi.ts";
 import { registerHandoffRoutes } from "./work/handoffApi.ts";
 import { READ_API_ROUTE_REGISTRY } from "./readApi.ts";

@@ -1,17 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  IM_CAPABILITY_IDS,
-  createImChannelRegistry,
-  imDeliveryReceipt,
-  imDeliveryReceiptResultJson,
-  imOutboundPayloadFromEnvelope,
-  validateImInboundMessage,
-  validateImOutboundPayload,
-  validateImTarget,
-  type ImChannelModule,
-  type ImInboundMessageV1,
-  type ImOutboundPayloadV1
-} from "./imChannelContracts.ts";
+import { IM_CAPABILITY_IDS, createImChannelRegistry, imDeliveryReceipt, imDeliveryReceiptResultJson, imOutboundPayloadFromEnvelope, validateImInboundMessage, validateImOutboundPayload, validateImTarget, type ImChannelModule, type ImInboundMessageV1, type ImOutboundPayloadV1 } from "./imChannelContracts.ts";
 import type { ChannelConnector, OutboundEnvelope } from "../channelConnectorContracts.ts";
 
 function validMessage(): ImInboundMessageV1 {

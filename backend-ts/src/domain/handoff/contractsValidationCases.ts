@@ -3,16 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Value } from "@sinclair/typebox/value";
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
-import {
-  DELIVERY_MODES,
-  HANDOFF_SCHEMA,
-  REVIEW_STATES,
-  evaluateHandoffTransition,
-  validateHandoff,
-  type DeliveryMode,
-  type HandoffRecord,
-  type HandoffTransitionCommand
-} from "./contracts.ts";
+import { DELIVERY_MODES, HANDOFF_SCHEMA, REVIEW_STATES, evaluateHandoffTransition, validateHandoff, type DeliveryMode, type HandoffRecord, type HandoffTransitionCommand } from "./contracts.ts";
 import {
   LATER,
   RUN_ID,

@@ -1,5 +1,5 @@
 import { readRepoExcerpt, readRepoTree, searchRepo } from "../pi/tools/repoReadActions.ts";
-import type { NodeCommandHandler } from "./agent.model.ts";
+import type { NodeCommandHandler } from "./agent.ts";
 import { searchProjectReferences } from "../http/projects/projectReferences.ts";
 
 /** PI 验收对远程项目的只读仓库访问：节点上复用中心同一套有界扫描、路径越界与敏感文件规则。 */

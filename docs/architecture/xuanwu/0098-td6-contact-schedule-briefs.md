@@ -224,7 +224,7 @@ create table if not exists pi_briefs (
 
 ## 9.1 C1–C5 实现说明（与上文的细化或偏离，2026-11-01）
 
-代码：`db/schema/103_pi_contact_briefs.ts`、`pi/contact/*`（作息、联系我设置、短号、待决事项、投递、待决汇总、`notify_user`、调度）、`pi/briefs/*`、`http/pi/piContactCommands.ts`、`http/pi/piContactApi.ts`；接入点：`unifiedNotificationPipeline.*`（`quietResumeAt`）、`agentCommunicationGateway.dispatch.ts`（verbatim 放行）、`dailyDigest.ts`、`guardianMissedIntentQueries.ts`、飞书 / Telegram 对话桥、`runner/piAutoManageScheduler.cycles.ts`。
+代码：`db/schema/103_pi_contact_briefs.ts`、`pi/contact/*`（作息、联系我设置、短号、待决事项、投递、待决汇总、`notify_user`、调度）、`pi/briefs/*`、`http/pi/piContactCommands.ts`、`http/pi/piContactApi.ts`；接入点：`unifiedNotificationPipeline.*`（`quietResumeAt`）、`agentCommunicationGateway.ts`（verbatim 放行）、`dailyDigest.ts`、`guardianMissedIntentQueries.ts`、飞书 / Telegram 对话桥、`runner/piAutoManageScheduler.ts`。
 
 - **存储**：用户作息存 `app_preferences` 的 `pi.user_schedule`，联系我设置存 `pi.contact.settings`（4.1 "以现有存储为准"）。`briefs.replace_daily_digest` 放在作息设置的 `briefs` 对象里。工作日用 0=周日 … 6=周六；`work_end` 早于 `work_start` 表示跨午夜的班，班次属于开始那天。
 - **联系我设置**：`channel`（`feishu` / `telegram`，空表示未设置）、`chat_id`、`user_id`、`daily_limit`（默认 100）、`urgent_per_day`（默认 3）、`notify_pending`。设置渠道时 `chat_id` 与 `user_id` 都必填：文本指令要求"联系我会话 + 发送者是 `user_id`"同时成立（第 8 节第 1 条），飞书同时比对 open_id 与 user_id。

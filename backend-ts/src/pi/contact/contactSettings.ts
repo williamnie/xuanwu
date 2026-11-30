@@ -6,7 +6,7 @@
  * 形态 B（来源插件的指定会话）第一版不做。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import type { NotificationRoute } from "../../notifications/unifiedNotificationPipeline.model.ts";
+import type { NotificationRoute } from "../../notifications/unifiedNotificationPipeline.ts";
 import { cleanString } from "../../util/values.ts";
 import { safeInteger as integerIn } from "../actions/inboxAutonomySettings.ts";
 

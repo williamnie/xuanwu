@@ -1,6 +1,6 @@
 /**
  * 来源插件运行时装配：PluginCatalog + PluginRegistry + 每个已启用实例一个 PluginSupervisor。
- * 只在 core 进程里运行（`runtime/core.startup.ts`）。第一版只有 LocalPluginHost（host = local）；
+ * 只在 core 进程里运行（`runtime/core.ts`）。第一版只有 LocalPluginHost（host = local）；
  * host = node:<id> 的实例要等 NodePluginHost（TD-2 P6），此处跳过并记诊断。
  * 另负责 TD-2 第 6 节：history 读取入口，以及插件代发 outbox 的投递循环（结果未知绝不重发）。
  */

@@ -1,7 +1,7 @@
 import { Value } from '@sinclair/typebox/value';
 import type { RunnerDatabase } from '../db/database.ts';
 import { HANDOFF_RECORD_EVENT_TYPES } from '../db/repositories/handoffs.ts';
-import { HANDOFF_SCHEMA, type HandoffRecord } from '../domain/handoff/contracts.ts';
+import { HANDOFF_SCHEMA, type HandoffRecord } from "../domain/handoff/contracts.ts";
 import { validateEvidence, type EvidenceRecord } from '../domain/evidence/contracts.ts';
 
 export const FACT_LIMIT = 64;

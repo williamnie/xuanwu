@@ -151,8 +151,8 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 
 **现状：**
 
-- `http/pi/piConversationApi.preparePiConversationTurn.ts:34`：`activePiRuns` 里已有该会话时，抛 `HttpError(409, "PI conversation is already running")`。
-- IM 侧（`telegramAgentBridge.runConversation.ts`、`feishuAgentBridge.runnerReply.ts`）捕获异常后做两件事：
+- `http/pi/piConversationApi.ts:34`：`activePiRuns` 里已有该会话时，抛 `HttpError(409, "PI conversation is already running")`。
+- IM 侧（`telegramAgentBridge.ts`、`feishuAgentBridge.ts`）捕获异常后做两件事：
   1. 给用户回一条错误文案（`bridgeErrorText`）；
   2. 写一条 **severity=urgent** 的 `guardian.pi_supervisor.unavailable` 事件。
   用户只是连发了两条消息，却会收到报错，Guardian 也会产生一次误报。
@@ -163,7 +163,7 @@ Trigger 源（对话入口 / Inbox 插件 / GitHub / CI / webhook / 定时）
 **能做的（即 P0-2 的具体方案）：**
 
 1. **每个 PI 会话一条 lane。** 会话忙时新消息不再抛 409，而是登记为"待处理"（只记 external_event id，内容已在 `external_events`）。当前回合结束后，lane 自动发起下一回合，把积压的消息一次性带进去。合并本身由现有游标投影完成，不需要新的内容通道。
-2. **lane 收口在 `runSupervisorConversation` 这一层**（`runtime/core.startup.ts:127`），飞书、Telegram 等对话入口共用（Inbox 不走这里）。Web 入口保留 409 语义，前端照常提示。
+2. **lane 收口在 `runSupervisorConversation` 这一层**（`runtime/core.ts:127`），飞书、Telegram 等对话入口共用（Inbox 不走这里）。Web 入口保留 409 语义，前端照常提示。
 3. **Telegram 改为按会话并发。** 轮询循环只负责入库和提交游标，`onMessage` 交给按会话 key 的 lane 执行，消除跨会话的队头阻塞。
 4. **409 不再算 Supervisor 不可用。** 会话忙是正常状态，不写 urgent 事件。
 5. **回复语义。** 合并回合只回复一次，回复的是最后一条消息（Telegram `reply_to` / 飞书 thread），并在投影里标出本回合合并了哪几条消息。

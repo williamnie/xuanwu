@@ -1,8 +1,7 @@
 import { constants } from "node:fs";
 import { lstat, open, readlink, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { NodeCommandHandler } from "./agent.model.ts";
-import { isWithin } from "./agent.handlers.ts";
+import { type NodeCommandHandler, isWithin } from "./agent.ts";
 import { nodeGitHandlers, type NodeGitRunResult } from "./nodeGit.ts";
 
 export type DeliveryFile = { path: string; mode: "100644" | "100755" | "120000"; content: string | null };

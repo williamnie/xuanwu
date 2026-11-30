@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { runtimeFixture } from "./providerRuntimeTestFixtures.ts";
-import { providerEventSink } from "./providerRuntime.events.ts";
+import { providerEventSink, runtimeEvidenceCorrelation } from "./providerRuntimeEvents.ts";
 import { createIssueRun } from "../db/repositories/issueRuns.ts";
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
 import { observeActiveRunsWithoutProgress } from "./activeRunProgressWatch.ts";
@@ -9,9 +9,8 @@ import { observeSessionProgress } from "../pi/runnerTools/sessionObserver.ts";
 import { eventErrors } from "../pi/reports/projectSnapshotErrors.ts";
 import { providerReportedOutcome } from "./providerOutcome.ts";
 import { normalizedRunEvent } from "../providers/runEvents.ts";
-import { createIssueLogPersistence as legacyPersistence } from "./issueLogPersistence.buffer.ts";
+import { createIssueLogPersistence as legacyPersistence } from "./issueLogBuffer.ts";
 import { recordIssueLogEvent } from "../db/repositories/issueEvents.ts";
-import { runtimeEvidenceCorrelation } from "./providerRuntime.persistence.ts";
 
 const session = { provider: "codex" as const, sessionId: "progress-thread", turnId: "progress-turn" };
 const now = new Date("2026-11-16T12:00:00Z");

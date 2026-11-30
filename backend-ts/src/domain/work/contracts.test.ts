@@ -2,17 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
-import {
-  WORK_STATE_TRANSITIONS,
-  evaluateWorkTransition,
-  validateAcceptanceContract,
-  validateWorkLedger,
-  type DependencyRelation,
-  type WorkLedgerEntry,
-  type WorkLedgerSnapshot,
-  type WorkRelation,
-  type WorkTransitionCommand
-} from "./contracts.ts";
+import { WORK_STATE_TRANSITIONS, evaluateWorkTransition, validateAcceptanceContract, validateWorkLedger, type DependencyRelation, type WorkLedgerEntry, type WorkLedgerSnapshot, type WorkRelation, type WorkTransitionCommand } from "./contracts.ts";
 
 const NOW = "2026-07-16T00:00:00.000Z";
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");

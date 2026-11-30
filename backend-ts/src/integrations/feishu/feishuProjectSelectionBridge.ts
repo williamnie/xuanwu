@@ -11,10 +11,7 @@ import {
 } from "./feishuClient.ts";
 import { createFeishuChannelConnector, createFeishuImOutboundEnvelope } from "./feishuChannelConnector.ts";
 import type { FeishuConversationClock } from "./feishuConversationRouting.ts";
-import type {
-  FeishuBridgeHandleResult,
-  FeishuConversationRunner
-} from "./feishuAgentBridge.ts";
+import type { FeishuBridgeHandleResult, FeishuConversationRunner } from "./feishuAgentBridge.ts";
 import type { FeishuProjectSelectionAction } from "./feishuProjectSelection.ts";
 import type { ChannelConnector } from "../channelConnectorContracts.ts";
 import { deliverImOutboundNow } from "../im/imOutboundDelivery.ts";

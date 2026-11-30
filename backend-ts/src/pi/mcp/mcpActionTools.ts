@@ -1,13 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import {
-  isMcpServerAuthorized,
-  type McpCapability,
-  listMcpResources,
-  publicMcpRegistry,
-  readMcpCapability,
-  readMcpServer,
-  recommendMcpRequirements
-} from "../../mcp/registry.ts";
+import { isMcpServerAuthorized, type McpCapability, listMcpResources, publicMcpRegistry, readMcpCapability, readMcpServer, recommendMcpRequirements } from "../../mcp/registry.ts";
 import { executeSafePiAction, type PiActionContext, type PiActionRequest } from "../actions/actionEngine.ts";
 import { readMcpResourceWithAdapter } from "./mcpResourceRead.ts";
 import { callMcpTool } from "./mcpToolCall.ts";

@@ -1,9 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  buildPiCompactionObservation,
-  installPiContextBudgetObservation,
-  piRuntimeSurface
-} from "./piContextBudgetObservation.ts";
+import { buildPiCompactionObservation, installPiContextBudgetObservation, piRuntimeSurface } from "./piContextBudgetObservation.ts";
 
 describe("PI context budget observe-only audit", () => {
   test("classifies Feishu, Telegram, Runner Chat, and internal profiles without changing routing", () => {

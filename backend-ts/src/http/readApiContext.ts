@@ -4,8 +4,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import type { ProviderRegistry } from "../providers/core/registry.ts";
-import type { PiOpenAICodexModelDiscovery, PiOpenAICodexOAuthLogin } from "./pi/piOAuthApi.ts";
-import type { PiOAuthRuntimeFactory } from "./pi/piOAuthApi.model.ts";
+import type { PiOpenAICodexModelDiscovery, PiOpenAICodexOAuthLogin, PiOAuthRuntimeFactory } from "./pi/piOAuthApi.ts";
 import type { SystemRestartAuditEvent } from "./system/systemRestartApi.ts";
 import type { NodeHub } from "../nodes/hub.ts";
 

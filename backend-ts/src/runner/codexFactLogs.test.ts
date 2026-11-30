@@ -1,13 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { createIssueLogPersistence } from "./issueLogPersistence.ts";
-import { createIssueLogPersistence as legacyPersistence } from "./issueLogPersistence.buffer.ts";
+import { createIssueLogPersistence as legacyPersistence } from "./issueLogBuffer.ts";
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
 import { normalizedRunEvent } from "../providers/runEvents.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import { runtimeFixture } from "./providerRuntimeTestFixtures.ts";
 import { createIssueRun } from "../db/repositories/issueRuns.ts";
-import { providerEventSink } from "./providerRuntime.events.ts";
-import { persistRuntimeEvent } from "./providerRuntime.persistence.ts";
+import { providerEventSink, persistRuntimeEvent } from "./providerRuntimeEvents.ts";
 import { costEvent } from "./issueLogPersistenceTestFixtures.ts";
 
 const originalDebug = process.env.XUANWU_RUN_LOG_DEBUG;
