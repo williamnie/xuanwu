@@ -8,6 +8,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { listPiConversations } from "../../db/repositories/pi/conversations.ts";
 import { ensureConversationTitle, isGeneratedConversationTitle } from "./piConversationView.ts";
 import { stripAttachedFilesBlock } from "./piConversationImages.ts";
+import { APP_NOTICE_CUSTOM_TYPE, appNoticeSyncState, pendingAppNotices, type SessionEntryLike } from "../../app/appNoticeSessionSync.ts";
+import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 
 const LEGACY_APP_SUPPORT_SEGMENT = "/codex-issue-runner-bun-live/";
 const XUANWU_APP_SUPPORT_SEGMENT = "/xuanwu-bun-live/";
@@ -22,15 +24,23 @@ type PiConversationTranscriptItem = {
   text: string;
 };
 
-export async function piConversationDetail(conversation: PiConversation): Promise<PiConversation & {
+export async function piConversationDetail(conversation: PiConversation, db?: RunnerDatabase): Promise<PiConversation & {
   message_count: number;
   transcript: PiConversationTranscriptItem[];
 }> {
-  const transcript = await readPiConversationTranscript(conversation);
+  const entries: SessionEntryLike[] = [];
+  const transcript = await readPiConversationTranscript(conversation, entries);
+  if (db && conversation.id === MOBILE_CONVERSATION_ID) {
+    // 手机上玄武主动发的、下一回合才会补进会话的消息，网页先按手机信息流补显示。
+    for (const notice of pendingAppNotices(db, appNoticeSyncState(entries))) {
+      transcript.push({ id: `app-notice:${notice.id}`, role: "assistant", text: notice.text, created_at: notice.created_at,
+        meta: { conversation_id: conversation.id, pi_session_id: conversation.pi_session_id } });
+    }
+  }
   return { ...conversation, message_count: transcript.length, transcript };
 }
 
-async function readPiConversationTranscript(conversation: PiConversation): Promise<PiConversationTranscriptItem[]> {
+async function readPiConversationTranscript(conversation: PiConversation, entries?: SessionEntryLike[]): Promise<PiConversationTranscriptItem[]> {
   const file = resolvePiConversationSessionFile(conversation.session_file);
   if (file === "") return [];
   try {
@@ -40,7 +50,7 @@ async function readPiConversationTranscript(conversation: PiConversation): Promi
       let index = 0;
       let textBytes = 0;
       for await (const line of piJsonlLines(handle, (await handle.stat()).size)) {
-        const item = transcriptItemFromLine(line.text, conversation, index++);
+        const item = transcriptItemFromLine(line.text, conversation, index++, entries);
         if (item) {
           textBytes += Buffer.byteLength(item.text, "utf8");
           if (textBytes > PI_CONVERSATION_TEXT_BYTES || transcript.length >= PI_CONVERSATION_MESSAGE_LIMIT) {
@@ -94,9 +104,12 @@ export async function backfillPiConversationTitles(db: RunnerDatabase): Promise<
 function transcriptItemFromLine(
   line: string,
   conversation: PiConversation,
-  index: number
+  index: number,
+  entries?: SessionEntryLike[]
 ): PiConversationTranscriptItem | null {
   const entry = parseJsonLine(line);
+  if (entry.type === "message" || entry.type === "custom_message") entries?.push(entry);
+  if (entry.type === "custom_message" && entry.customType === APP_NOTICE_CUSTOM_TYPE) return appNoticeTranscriptItem(entry, conversation, index);
   if (entry.type !== "message") return null;
   const message = objectValue(entry.message);
   const role = cleanString(message.role);
@@ -110,6 +123,20 @@ function transcriptItemFromLine(
     role: role === "assistant" && error !== "" ? "error" : role,
     text,
     created_at: cleanString(entry.timestamp),
+    meta: { conversation_id: conversation.id, pi_session_id: conversation.pi_session_id }
+  };
+}
+
+/** 补进会话的手机主动消息：网页按玄武的话显示原文，不显示给模型看的前缀。 */
+function appNoticeTranscriptItem(entry: Record<string, unknown>, conversation: PiConversation, index: number): PiConversationTranscriptItem | null {
+  const details = objectValue(entry.details);
+  const text = cleanString(details.text);
+  if (text === "") return null;
+  return {
+    id: cleanString(entry.id) || `${conversation.id}-${index}`,
+    role: "assistant",
+    text,
+    created_at: cleanString(details.created_at) || cleanString(entry.timestamp),
     meta: { conversation_id: conversation.id, pi_session_id: conversation.pi_session_id }
   };
 }

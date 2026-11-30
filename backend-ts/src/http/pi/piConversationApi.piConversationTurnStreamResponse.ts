@@ -16,6 +16,8 @@ import { resetPiConversationSession } from "./piConversationReset.ts";
 import type { PiConversationContext, PiConversationTurnResult, PiConversationTurn } from "./piConversationApi.model.ts";
 import { piConversationListResponse, piConversationCreateResponse, piConversationResponse, parseObjectBody, pathPart, writeResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER } from "./piConversationApi.createConversationWithRuntime.ts";
 import { preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.preparePiConversationTurn.ts";
+import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
+import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
 
 export function registerPiConversationRoutes(router: Router, context: PiConversationContext): void {
   router.get("/api/pi/conversations", (request) => piConversationListResponse(context, request));
@@ -32,12 +34,32 @@ export async function piConversationMessageResponse(context: PiConversationConte
   const id = pathPart(request, "conversations");
   try {
     const turn = await preparePiConversationTurn(context, id, body);
-    return piConversationTurnStreamResponse(context, turn, request.signal);
+    const mirror = id === MOBILE_CONVERSATION_ID ? mirrorWebTurnToApp(context, cleanString(body.prompt)) : undefined;
+    return piConversationTurnStreamResponse(context, turn, request.signal, mirror);
   } catch (error) {
     if (error instanceof HttpError) throw error;
     if (error instanceof Error) throw new HttpError(400, error.message);
     throw error;
   }
+}
+
+/**
+ * 网页上对手机那条会话（xuanwu-mobile）说的话，也写进手机信息流（app_messages），
+ * 否则手机上看不到网页这边的来回，两边又对不上。id 沿用手机回合的 `<uuid>:0/1` 形状，不会被当成主动消息再补进会话。
+ */
+function mirrorWebTurnToApp(context: PiConversationContext, prompt: string): (text: string) => void {
+  const turn = crypto.randomUUID();
+  const db = context.database.sqlite;
+  const changed = () => context.bus?.publish({ type: "app.feed_changed" });
+  if (prompt !== "") {
+    db.run("insert or ignore into app_messages values(?,?,?,?)", [`${turn}:0`, "user", prompt, new Date().toISOString()]);
+    changed();
+  }
+  return (text) => {
+    if (text.trim() === "") return;
+    db.run("insert or replace into app_messages values(?,?,?,?)", [`${turn}:1`, "xuanwu", text, new Date().toISOString()]);
+    changed();
+  };
 }
 
 export async function piConversationInterruptResponse(context: PiConversationContext, request: Request): Promise<Response> {
@@ -65,6 +87,15 @@ export async function executePiConversationTurn(
   let unsubscribe = () => {};
   let contextPresented = false;
   try {
+    if (conversation.id === MOBILE_CONVERSATION_ID) {
+      // 手机对话里玄武主动发的消息（任务做完等）不经过回合，先补进会话，模型和网页转录才对得上。
+      try {
+        await syncAppNoticesIntoSession(context.database, runtime.session);
+      } catch (error) {
+        console.warn("[app-notice] failed to sync app notices into session:",
+          redactSensitiveText(error instanceof Error ? error.message : String(error)));
+      }
+    }
     unsubscribe = runtime.session.subscribe((event) => {
       if (!contextPresented && event.type === "agent_start" && turn.contextReservation) {
         try {
@@ -142,7 +173,8 @@ export async function absorbLateSteers(conversationID: string, session: PiConver
 export function piConversationTurnStreamResponse(
   context: PiConversationContext,
   turn: PiConversationTurn,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onReply?: (text: string) => void
 ): Response {
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const output = createBoundedEventStream({ signal, onClose: clearHeartbeat });
@@ -158,6 +190,12 @@ export function piConversationTurnStreamResponse(
       text: event.delta
     }));
   }).then((result) => {
+    try {
+      onReply?.(result.text);
+    } catch (error) {
+      console.warn("[app-notice] failed to mirror web turn into app:",
+        redactSensitiveText(error instanceof Error ? error.message : String(error)));
+    }
     if (result.status === "completed") {
       enqueuePiTurnEvent("completed", result);
     } else {

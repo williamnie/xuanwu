@@ -36,7 +36,7 @@ export async function piConversationResponse(context: PiConversationContext, req
   // 转录读取会让出事件循环；保留请求开始时的运行态，避免流中快照被终态覆盖。
   const runtimeState = piConversationRuntimeState(conversation);
   return json({
-    ...await piConversationDetail(conversation),
+    ...await piConversationDetail(conversation, context.database),
     ...runtimeState
   });
 }
