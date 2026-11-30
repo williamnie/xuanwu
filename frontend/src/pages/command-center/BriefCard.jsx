@@ -4,7 +4,6 @@ import { contactApi } from '../../api/contact.js';
 import { eventsApi } from '../../api/events.js';
 import { message } from '../../store/toastStore.js';
 import { BRIEF_KIND_LABELS, briefAgeDays, briefGeneratedMessage, briefMeta } from '../contact/contactScheduleModel.js';
-import BriefMemories from './BriefMemories.jsx';
 import './BriefCard.css';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 
@@ -101,7 +100,6 @@ export default function BriefCard() {
         <div className="title">{title}</div>
         {brief ? <>
           <div className={expanded ? 'detail brief-card-body' : 'detail brief-card-body is-collapsed'}>{brief.body}</div>
-          <BriefMemories items={brief.facts?.memory?.recent || []} />
           <div className="brief-card-meta">
             <span>{briefMeta(brief)}</span>
             <button aria-expanded={expanded} className="brief-card-toggle" onClick={() => setExpandedKey(expanded ? '' : briefKey)} type="button">{expanded ? '收起' : '展开全文'}</button>

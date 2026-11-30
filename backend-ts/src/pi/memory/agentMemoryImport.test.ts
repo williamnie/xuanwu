@@ -38,7 +38,7 @@ test("23:00 local daily claim persists and concurrent cycles scan once; next dat
   expect(listBrainEvents(f.db, { origin: "memory" })).toHaveLength(2);
 });
 
-test("new dedicated inferred memory retains candidate kind and appears in next morning with machine/tool", async () => {
+test("new dedicated inferred memory retains candidate kind and machine/tool, and stays out of the brief", async () => {
   const f = await fixture();
   await (await api()).runAgentMemoryImportOnce(f.context, { now: night });
   const candidate = listMemoryImportCandidates(f.db)[0]!;
@@ -46,9 +46,9 @@ test("new dedicated inferred memory retains candidate kind and appears in next m
   const item = getPiMemoryItem(f.db, candidate.memory_id)!;
   expect(item).toMatchObject({ kind: "agent_memory", source_type: "agent_memory_import", authority: "source_inferred", authorized_by: "", citation_label: "本机 · Codex" });
   const facts = collectBriefFacts(f.db, { kind: "morning", now: new Date("2026-11-16T17:00:00Z"), windowStart: "2026-11-16T03:00:00Z" });
-  expect(facts.memory.recent).toHaveLength(1);
-  expect(formatFacts(facts)).toContain("本机 · Codex");
-  expect(formatFacts(facts)).toContain("新记住的");
+  // 导入的是智能体的工作笔记，不是用户这一天的事：不进简报，在记忆页确认。
+  expect(facts.people).toEqual([]);
+  expect(formatFacts(facts)).not.toContain("本机 · Codex");
   expect(() => rememberPiMemoryItem(f.db, { ...item, authority: "user_explicit" })).toThrow("explicit user confirmation");
   expect(confirmInferredMemory(f.db, item.id, { confirmedBy: "manual_settings" }).authority).toBe("user_explicit");
 });

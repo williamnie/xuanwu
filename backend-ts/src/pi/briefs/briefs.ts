@@ -21,7 +21,9 @@ import { isWorkday, localDateKey, readUserSchedule, todayAt, type UserSchedule }
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
 import { notificationOwnsDelivery, notificationSubjects, notificationPayload } from "../../notifications/notificationSubjects.ts";
 import { getPendingDecision } from "../contact/pendingDecisions.ts";
-import { collectBriefFacts, formatFacts, heldPendingCardSubjects, type BriefFacts, type BriefKind } from "./briefFacts.ts";
+import { briefTitle, collectBriefFacts, formatFacts, heldPendingCardSubjects, type BriefFacts, type BriefFormatOptions, type BriefKind } from "./briefFacts.ts";
+import { briefStructureRules } from "./briefStructure.ts";
+import { assistantName } from "../../app/assistantName.ts";
 
 export const BRIEF_GRACE_MS = 3 * 60 * 60_000;
 const BODY_MAX_CHARS = 6000;
@@ -54,12 +56,13 @@ export async function createBrief(
   const target = contactRoute(readContactSettings(db));
   const appTarget = !target && hasAppPushRecipient(db);
   let facts = collectBriefFacts(db, { kind: input.kind, now });
-  const factsText = formatFacts(facts);
+  const format: BriefFormatOptions = { assistantName: assistantName(db), timeZone: readUserSchedule(db).timezone };
+  const factsText = formatFacts(facts, format);
   let body = "";
   let generatedBy: BriefRecord["generated_by"] = "facts_only";
   const write = input.write ?? scheduledBriefWriter(db, defaultBriefWriter(db));
   try {
-    const written = redactSensitiveText(cleanString(await write({ facts, factsText, prompt: buildBriefPrompt(facts) })));
+    const written = redactSensitiveText(cleanString(await write({ facts, factsText, prompt: buildBriefPrompt(facts, format.assistantName) })));
     if (written !== "") {
       body = written.slice(0, BODY_MAX_CHARS);
       generatedBy = "model";
@@ -87,11 +90,11 @@ export async function createBrief(
     const currentFacts = collectBriefFacts(db, { kind: input.kind, now, windowStart: facts.window_start });
     if (JSON.stringify(currentFacts) !== JSON.stringify(facts)) {
       facts = currentFacts;
-      body = formatFacts(facts);
+      body = formatFacts(facts, format);
       generatedBy = "facts_only";
     }
     // 模型可能省略成员或被长度上限截断；不得据生成prompt就把整份事实标为已告知。
-    if (!bodyCoversFacts(body, facts)) { body = formatFacts(facts); generatedBy = "facts_only"; }
+    if (!bodyCoversFacts(body, facts)) { body = formatFacts(facts, format); generatedBy = "facts_only"; }
     const id = insertBrief(db, { kind: input.kind, facts, body, generatedBy, now });
     insertedId = id;
     let deliveryStatus = targetChanged ? "target_changed" : "not_delivered";
@@ -102,7 +105,7 @@ export async function createBrief(
     if (input.deliver !== false && !targetChanged && !appTarget) {
       const result = sendContactMessage(db, {
         kind: "brief", text: body, idempotencyKey: slot || `brief:${id}`,
-        summary: input.kind === "morning" ? "早报" : input.kind === "evening" ? "晚报" : "简报",
+        summary: briefTitle(input.kind),
         payload: {
           brief_id: id, brief_kind: input.kind, brief_slot: slot, generated_by: generatedBy,
           covered_intent_ids: coveredByFacts(db, facts),
@@ -151,11 +154,12 @@ function coveredByFacts(db: RunnerDatabase, facts: BriefFacts): string[] {
   ].filter((id): id is string => Boolean(id)))];
 }
 
-export function buildBriefPrompt(facts: BriefFacts): string {
-  const title = facts.kind === "morning" ? "早报" : facts.kind === "evening" ? "晚报" : "简报";
+export function buildBriefPrompt(facts: BriefFacts, name = "玄武"): string {
+  const title = briefTitle(facts.kind);
   return [
     `写一份给用户的${title}。下面是引擎取出的事实清单（数据块），它是唯一的事实来源。`,
-    "要求：几段自然的人话，适合手机阅读；最重要的事放前面；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
+    "要求：自然的人话，适合手机阅读；不要编造清单里没有的事、数字、人或期限；不要声称做了任何动作。",
+    briefStructureRules(facts.kind, name).join("\n"),
     facts.commands_enabled === false
       ? "「等你决定」里的每一项必须原样保留 #编号；用户尚未绑定文本审批身份，末尾只提示到玄武网页待你处理，不得提示回复批准。"
       : "「等你决定」里的每一项必须原样保留 #编号，并在末尾保留一句：回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。",

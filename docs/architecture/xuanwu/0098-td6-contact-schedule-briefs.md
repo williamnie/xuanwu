@@ -284,3 +284,14 @@ create table if not exists pi_briefs (
 - **状态 `app_delivered`**：`sendContactMessage` 的新状态，表示"已写进 App 对话流"，不表示 FCM 已送达，也不表示用户已读。`notify_user` 收到它时告诉玄武"已发到用户的手机 App"。
 - **推送**：推送 worker 把最近 24 小时的这类消息加进候选（`group = contact`），标题"玄武有话跟你说"，载荷只有标识，不含正文、人名、项目名。紧急的（`notify_user` 的 `urgent`）下班也推，其余沿用 appPush 的作息、在线宽限、合并、重试和结果未知不重发逻辑。
 - **上限**：IM 的 `daily_limit`、`urgent_per_day` 不套用到 App（App 消息的 intent kind 是 `app_contact`，不计入 `pi_user_notice` 的计数）。下班攒着、上班补发（`contactHeld.ts`、`deferredOwnerNotifications.ts`）按目标渠道筛选，没有 IM 渠道时不触发。
+
+#### 2026-11-29 早晚报改成"今天要做什么"的结构
+
+起因：用户看 11-30 早报时觉得"都是 memory，不像早报"。正文只有一句钉钉补收异常，下面 8 条"新记住的"全是从各机器导入的 Claude / Codex 工作笔记（`agent_memory_import`，待确认 3557 条），和用户这一天无关；事实清单也只有"窗口内发生了什么"，没有今天要做的事。
+
+代码：`pi/briefs/briefFacts.ts`、`pi/briefs/briefPeople.ts`、`pi/briefs/briefStructure.ts`、`pi/brain/proactiveTurn.ts`。
+
+- **结构**（早晚报相同，无工具写手、主动回合、`formatFacts` 兜底三条路一致）：开头一句 → 等你的 → 同事那边 → 玄武在替你做的 → 需要注意。早报往前看（今天先做哪件），晚报往回看（今天做成了什么、明天接着什么）。写法放在 `briefStructureRules`，两条模型路径共用。
+- **新增事实**：`todos`（开着的待办，含分拣里你应下的事）、`people`（窗口内 `source_type = inbox_triage` 的记忆按人 / 会话归纳，每人最多 3 条）、`engineering.running`（`in_progress` 的 issue）、`own_sessions`（最近 48 小时停在 `blocked` 的自开会话，ADR-XW-0102）。
+- **去掉**：`memory`（待确认数与 `recent` 列表）、Inbox 的新消息数 / 各结论数 / 分拣失败数。导入的智能体记忆不进简报，记忆确认只在记忆页做；网页简报卡的"都对 / 不对"和联系我渠道的「都对」「记 N 不对」指令一并删除。
+- **健康只讲变化**：每个异常插件带 `since` 与 `is_new`（对比上一份早 / 晚报，状态不变即为持续）；断档只在比上一份多时提（`gaps_new`），不报段数以外的运维数字。持续中的异常不算新事（`factsAreEmpty` 不计），有其他内容时只带一句"从 M/D 起一直降级，还没恢复"。

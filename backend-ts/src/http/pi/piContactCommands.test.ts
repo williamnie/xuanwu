@@ -154,7 +154,7 @@ describe("briefs (5.1–5.3)", () => {
     expect(brief.generated_by).toBe("facts_only");
     expect(brief.body).toBe(formatFacts(brief.facts));
     expect(brief.body).toContain("#1 建提醒：交周报提醒");
-    expect(brief.body).toContain("Pi 找过你（1）：\n- 部署好了");
+    expect(brief.body).toContain("玄武找过你：\n- 部署好了");
     expect(brief.delivery_status).toBe("queued");
     expect(outbox(f).map((row) => row.content)).toEqual([brief.body]);
     // 只有送达回执确认后，早报覆盖的 Pi 找你才算已告知。

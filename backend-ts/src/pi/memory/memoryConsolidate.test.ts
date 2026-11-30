@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createPiMemoryItem, getPiMemoryItem, listPiMemoryHistory } from "../../db/repositories/pi/memoryItems.ts";
-import { newMemoryFacts } from "../briefs/briefMemories.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,14 +22,13 @@ function memory(db: Awaited<ReturnType<typeof open>>, authority = "source_inferr
   return createPiMemoryItem(db, { id, scope: "project", scope_id: "p", kind: "project_fact", content: "server owner old",
     source_type: "inbox_triage", authority, memory_key: id });
 }
-test("adds inferred scoped memories with expiry condition and makes them visible in morning brief", async () => {
+test("adds inferred scoped memories with expiry condition", async () => {
   const db = await open(); candidate(db); candidate(db, "person owner new", "preference", "chat:alice");
   const result = await (await api()).runMemoryConsolidate(db, { date, now, model: async () => ({ output: { operation: "add", reason: "new" } }) });
   expect(result.added).toBe(2);
   const rows = db.sqlite.query<any, []>("select * from pi_memory_items").all();
   expect(rows.map(r => r.scope).sort()).toEqual(["person", "project"]);
   expect(rows.every(r => r.authority === "source_inferred" && r.content.includes("until owner changes"))).toBe(true);
-  expect(newMemoryFacts(db, new Date(+now - 1000).toISOString(), new Date(+now + 1000).toISOString())).toHaveLength(2);
 });
 test("updates or expires inference with history and only touches a memory once per night", async () => {
   for (const operation of ["update", "expire"]) {

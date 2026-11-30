@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BriefMemoriesView } from '../command-center/BriefMemories.jsx';
 import { MemoryCard } from './MemoryCard.jsx';
 import { MemoryImportView } from './MemoryImportPanel.jsx';
 import { MemoryBulkBar, MemoryFilters } from './MemoryToolbar.jsx';
@@ -133,12 +132,6 @@ test('import: candidates are accepted or ignored one by one; blocked ones cannot
   expect(html).not.toMatch(/全部(收进来|导入)/);
   expect(importEdits(candidate, undefined)).toEqual({});
   expect(importEdits(candidate, { content: ' 用中文回复，简短。 ', kind: 'workflow' })).toEqual({ content: '用中文回复，简短。', kind: 'workflow' });
-});
-
-test('new memories live in the brief: one "都对" and a "不对" per line (personal-agent-experience 5.2)', () => {
-  expect(renderToStaticMarkup(<BriefMemoriesView items={[]} />)).toBe('');
-  const html = renderToStaticMarkup(<BriefMemoriesView items={[{ id: 'm1', content: '甲负责落地页开发', about: '甲', index: 2 }]} onConfirmAll={() => {}} onReject={() => {}} />);
-  for (const text of ['这段时间我新记住的', '记 2 · 甲：甲负责落地页开发', '不对', '都对']) expect(html).toContain(text);
 });
 
 test('import filters: preferences first, history tasks separate, by project and keyword; long text folds', () => {
