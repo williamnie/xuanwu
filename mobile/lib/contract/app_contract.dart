@@ -389,6 +389,7 @@ sealed class FeedItem {
             links: _optList(json['links'], FeedLink.fromJson),
             about: json['about'] == null ? null : MessageAbout.fromJson(_map(json['about'])),
             attachments: _optList(json['attachments'], AppAttachment.fromJson) ?? const [],
+            tools: _optList(json['tools'], ToolActivity.fromJson) ?? const [],
           ),
         'card' => CardItem(id: _str(json, 'id'), at: _str(json, 'at'), card: AppCard.fromJson(_map(json['card']))),
         'brief' => BriefItem.fromJson(json),
@@ -404,7 +405,7 @@ sealed class FeedItem {
 }
 
 final class MessageItem extends FeedItem {
-  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links, this.about, this.attachments = const []});
+  const MessageItem({required super.id, required super.at, required this.speaker, required this.text, this.links, this.about, this.attachments = const [], this.tools = const []});
 
   final Speaker speaker;
   final String text;
@@ -416,6 +417,9 @@ final class MessageItem extends FeedItem {
   /// 用户随这句话发的图片和文件（2026-11-28），按发送顺序。
   final List<AppAttachment> attachments;
 
+  /// 玄武这次回复调用过的工具（2026-11-30），按调用顺序；折叠显示在回复上方。
+  final List<ToolActivity> tools;
+
   @override
   Json toJson() => _compact({
         'type': 'message',
@@ -425,8 +429,45 @@ final class MessageItem extends FeedItem {
         'links': links?.map((l) => l.toJson()).toList(),
         'about': about?.toJson(),
         'attachments': attachments.isEmpty ? null : attachments.map((a) => a.toJson()).toList(),
+        'tools': tools.isEmpty ? null : tools.map((t) => t.toJson()).toList(),
         'at': at,
       });
+}
+
+enum ToolState { running, done, error }
+
+/// 回复里的一次工具调用：只有名字、一句参数摘要和状态，完整参数与输出不进对话。
+class ToolActivity {
+  const ToolActivity({required this.id, required this.name, required this.label, required this.state});
+  factory ToolActivity.fromJson(Json json) => ToolActivity(
+        id: _str(json, 'id'),
+        name: _str(json, 'name'),
+        label: json['label'] is String ? json['label'] as String : '',
+        state: _enum(ToolState.values, json['state']),
+      );
+
+  final String id;
+  final String name;
+  final String label;
+  final ToolState state;
+
+  ToolActivity withState(ToolState next, {String? label}) =>
+      ToolActivity(id: id, name: name, label: this.label.isNotEmpty ? this.label : (label ?? ''), state: next);
+
+  Json toJson() => {'id': id, 'name': name, 'label': label, 'state': wireName(state)};
+
+  @override
+  bool operator ==(Object other) =>
+      other is ToolActivity && other.id == id && other.name == name && other.label == label && other.state == state;
+  @override
+  int get hashCode => Object.hash(id, name, label, state);
+}
+
+/// 把一条开始 / 结束合进列表：开始时追加，结束时只改状态。
+List<ToolActivity> mergeToolActivity(List<ToolActivity> list, ToolActivity tool) {
+  final index = list.indexWhere((item) => item.id == tool.id);
+  if (index < 0) return [...list, tool];
+  return [for (var i = 0; i < list.length; i++) i == index ? list[i].withState(tool.state, label: tool.label) : list[i]];
 }
 
 enum AttachmentKind { image, file }

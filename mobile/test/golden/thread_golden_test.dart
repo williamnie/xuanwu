@@ -56,6 +56,25 @@ class _GroupedSessions extends ThreadDemoRepository {
   }
 }
 
+/// 32：玄武回复上方的执行摘要——一条折叠、一条展开（含出错的工具）。
+class _ToolReplies extends ThreadDemoRepository {
+  _ToolReplies() : super(clock: () => DateTime.utc(2026, 11, 30, 3));
+
+  @override
+  Future<FeedPage> load() async => FeedPage(status: const AppStatus(waiting: 0, running: 0), items: [
+        const MessageItem(id: 'u1', at: '2026-11-30T02:57:00.000Z', speaker: Speaker.user, text: '部署下，更新下'),
+        const MessageItem(id: 'r1', at: '2026-11-30T02:57:14.000Z', speaker: Speaker.xuanwu, text: '#1179 已交付，我去部署玄武本机服务。', tools: [
+          ToolActivity(id: 'a', name: 'issue_query', label: '1179', state: ToolState.done),
+          ToolActivity(id: 'b', name: 'project_list', label: '', state: ToolState.done),
+        ]),
+        const MessageItem(id: 'u2', at: '2026-11-30T02:57:47.000Z', speaker: Speaker.user, text: '代码都提交推送'),
+        const MessageItem(id: 'r2', at: '2026-11-30T02:59:07.000Z', speaker: Speaker.xuanwu, text: '已启动 **#1180**：提交推送并更新 Mac mini 部署。', tools: [
+          ToolActivity(id: 'c', name: 'host_shell', label: 'git status --short', state: ToolState.error),
+          ToolActivity(id: 'd', name: 'dispatch_start', label: '提交推送玄武本次改动并更新 Mac mini 部署', state: ToolState.done),
+        ]),
+      ]);
+}
+
 void main() {
   final cjk = goldenCjkFont();
   setUpAll(() => loadGoldenFonts(cjk));
@@ -187,6 +206,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('spec.pdf'), findsOneWidget);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/31-composer-sent-$theme.png'));
+    }, skip: cjk == null);
+
+    testWidgets('32 回复上方的执行摘要：折叠与展开 ($theme)', (tester) async {
+      await pumpThread(tester, _ToolReplies(), brightness: brightness);
+      await tester.tap(find.text('对话'));
+      await tester.pumpAndSettle();
+      expect(find.text('用了 2 个工具'), findsOneWidget);
+      await tester.tap(find.text('用了 2 个工具 · 1 个出错'));
+      await tester.pumpAndSettle();
+      expect(find.text('dispatch_start'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/32-reply-activity-$theme.png'));
     }, skip: cjk == null);
 
     testWidgets('25 真实回复卡平铺不用原因 ($theme)', (tester) async {

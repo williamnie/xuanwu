@@ -57,4 +57,30 @@ void main() {
     await pumpEventQueue();
     expect(_shown(container), '最终改写');
   });
+
+  test('accepted shows a running reply at once; tools stay running until the stream ends', () async {
+    final repo = _Feed();
+    final container = ProviderContainer(overrides: [feedRepositoryProvider.overrideWithValue(repo)]);
+    addTearDown(container.dispose);
+    container.read(feedControllerProvider);
+    await pumpEventQueue();
+
+    repo.live.add(const LiveReply('turn-2:1', ''));
+    await pumpEventQueue();
+    var state = container.read(feedControllerProvider);
+    expect(state.liveReplies, {'turn-2:1'});
+    expect(state.items.whereType<MessageItem>().single.text, '');
+
+    const running = ToolActivity(id: 'c1', name: 'issue_query', label: '1179', state: ToolState.running);
+    repo.live.add(const LiveReply('turn-2:1', '', tools: [running]));
+    // 信息流先推来没有工具的旧版本：不丢已显示的工具。
+    repo.updates.add(FeedUpsert(MessageItem(id: 'turn-2:1', at: '2026-11-30T03:00:00.000Z', speaker: Speaker.xuanwu, text: '')));
+    await pumpEventQueue();
+    state = container.read(feedControllerProvider);
+    expect(state.items.whereType<MessageItem>().single.tools, [running]);
+
+    repo.live.add(const LiveReply('turn-2:1', '好了', done: true, tools: [running]));
+    await pumpEventQueue();
+    expect(container.read(feedControllerProvider).liveReplies, isEmpty);
+  });
 }

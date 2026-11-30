@@ -7,15 +7,20 @@ import { useI18n } from '../i18n/context.js';
 import { openSupervisorSettings } from './piChatNavigation.js';
 import { displayAgentText } from '../utils/agentOutcome.js';
 import { withAppTimeZone } from '../utils/appTime.js';
+import { PiChatActivity } from './PiChatActivity.jsx';
 
 export function ChatThread({ embedded = false, navigateTo, state }) {
   const { t } = useI18n();
   const lastMessage = state.transcript[state.transcript.length - 1];
+  // 本回合还没有实时回复（模型在想、尚未调工具或出字）时，单独显示一条执行摘要。
+  const awaitingReply = state.sending && !state.transcript.some((item) => item.meta?.live);
+  const toolCount = state.transcript.reduce((sum, item) => sum + (item.tools?.length || 0), 0);
   const autoScrollWatchKey = [
     state.transcript.length,
     lastMessage?.id || '',
     lastMessage?.text || '',
     state.sending ? 'sending' : 'idle',
+    toolCount,
   ].join(':');
   const {
     scrollRef,
@@ -38,14 +43,9 @@ export function ChatThread({ embedded = false, navigateTo, state }) {
               onPromptSelect={state.setPrompt}
             />
           ) : state.transcript.map((item) => (
-            <ChatBubble key={item.id} conversation={state.selectedConversation} item={item} />
+            <ChatBubble key={item.id} conversation={state.selectedConversation} item={item} running={state.sending && Boolean(item.meta?.live)} />
           ))}
-          {state.sending && (
-            <div className="pi-chat-thinking" role="status">
-              <span className="pi-chat-thinking-signal" aria-hidden="true" />
-              <span>{t('chat.processing')}</span>
-            </div>
-          )}
+          {awaitingReply && <PiChatActivity running />}
         </div>
       </div>
       {showScrollButton && (
@@ -80,7 +80,7 @@ function EmptyChat({ hasRuntime, navigateTo, onPromptSelect }) {
   );
 }
 
-function ChatBubble({ conversation, item }) {
+function ChatBubble({ conversation, item, running = false }) {
   const { language, t } = useI18n();
   const assistant = item.role === 'assistant';
   const error = item.role === 'error';
@@ -99,7 +99,8 @@ function ChatBubble({ conversation, item }) {
         {item.created_at && <time className="pi-chat-bubble-time" dateTime={item.created_at}>{formatMessageTime(item.created_at, language)}</time>}
       </header>
       <div className="pi-chat-bubble-content">
-        <PiChatMessageContent text={displayText} />
+        {assistant && <PiChatActivity running={running} text={item.text} tools={item.tools} />}
+        {displayText && <PiChatMessageContent text={displayText} />}
       </div>
     </article>
   );

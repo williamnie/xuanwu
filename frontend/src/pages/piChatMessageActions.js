@@ -4,7 +4,7 @@ import { useCallback } from 'react';
 import { message } from '../store/toastStore';
 import { piChatMessageWithProjectContext, projectFromPrompt } from './piChatProjectContext';
 import { applyPiConversationActivityEvent, conversationTranscript } from './piChatRuntimeState';
-import { appendPiTurnDelta, hydrateCompletedPiTurn } from './piChatTurn';
+import { appendPiTurnDelta, applyPiTurnTool, hydrateCompletedPiTurn } from './piChatTurn';
 
 const STOP_RETRY_COUNT = 4;
 
@@ -127,6 +127,10 @@ function applyPiTurnEvent(state, turnManager, turn, streamEvent) {
       turnId,
       type: 'pi.conversation.event',
     }));
+    return;
+  }
+  if (event === 'tool' && data.tool) {
+    state.setTranscript((items) => applyPiTurnTool(items, turnId, data.tool, turn.conversationId));
     return;
   }
   if (event === 'assistant_text_delta') {

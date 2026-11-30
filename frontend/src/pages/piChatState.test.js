@@ -50,7 +50,7 @@ test('Xuanwu Chat uses a failure fallback instead of empty-text wording', () => 
 test('PI Assistant chat switches conversations by loading persisted transcript detail', () => {
   assert.match(source, /assistantApi\.getPiConversation\(id\)/);
   assert.match(source, /applyConversationDetail\(\{/);
-  assert.match(runtimeSource, /replacePiTurnText\(transcript, detail\.active_turn_id, detail\.active_text, id\)/);
+  assert.match(runtimeSource, /replacePiTurnText\(transcript, detail\.active_turn_id, detail\.active_text, id, /);
   assert.match(runtimeSource, /function conversationTranscript\(detail\)/);
 });
 

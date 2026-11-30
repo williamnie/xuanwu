@@ -185,6 +185,10 @@ export function piConversationTurnStreamResponse(
       enqueuePiTurnEvent("start", piTurnEventBase(turn, { status: "running" }));
       return;
     }
+    if (event.type === "tool") {
+      enqueuePiTurnEvent("tool", piTurnEventBase(turn, { tool: event.tool }));
+      return;
+    }
     enqueuePiTurnEvent("assistant_text_delta", piTurnEventBase(turn, {
       delta: event.delta,
       text: event.delta

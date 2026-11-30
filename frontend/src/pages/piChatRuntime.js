@@ -1,8 +1,8 @@
 import { assistantApi } from '../api/assistant.js';
 import { eventsApi } from '../api/events.js';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { applyPiConversationActivityEvent, isPiRuntimeEvent, isPiTerminalEvent, isPiTextDeltaEvent, piConversationDetailState } from './piChatRuntimeState';
-import { appendPiTurnDelta } from './piChatTurn';
+import { applyPiConversationActivityEvent, isPiRuntimeEvent, isPiTerminalEvent, isPiTextDeltaEvent, piConversationDetailState, piToolEventActivity } from './piChatRuntimeState';
+import { appendPiTurnDelta, applyPiTurnTool } from './piChatTurn';
 
 export function applyConversationDetail(setters) {
   const { detail, id } = setters;
@@ -71,6 +71,8 @@ export function usePiChatRuntime(state, turnManager, readConversations) {
       if (isPiTextDeltaEvent(event)) {
         setTranscript((items) => appendPiTurnDelta(items, event.turnId, event.text, id));
       }
+      const tool = piToolEventActivity(event);
+      if (tool) setTranscript((items) => applyPiTurnTool(items, event.turnId, tool, id));
       if (isPiTerminalEvent(event)) {
         setRunningConversationId('');
         setSending(false);

@@ -1,3 +1,4 @@
+import { listAppMessageTools } from "./appMessageTools.ts";
 import { handoffResultText } from "../domain/handoff/acceptedDelivery.ts";
 import { skillCandidateCard } from "./skillCards.ts";
 import { SKILL_CANDIDATE_ACTION } from "../skills/business/skillCandidates.ts";
@@ -282,9 +283,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   const userMessageIds = messages.filter(message => message.role === "user").map(message => message.id);
   const cardRefs = listAppMessageCardRefs(db, userMessageIds);
   const attachments = listAppMessageAttachments(db, userMessageIds);
+  const tools = listAppMessageTools(db, messages.filter(message => message.role === "xuanwu").map(message => message.id));
   for (const message of messages) items.push({ type: "message", id: message.id, role: message.role, text: message.text, at: message.created_at,
     ...(cardRefs.get(message.id) ? { about: cardRefs.get(message.id) } : {}),
     ...(attachments.get(message.id) ? { attachments: attachments.get(message.id) } : {}),
+    ...(tools.get(message.id) ? { tools: tools.get(message.id) } : {}),
     ...(message.id.startsWith("run-note:") ? {links:[{label:"撤销",href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   mark("messages");

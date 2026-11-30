@@ -148,6 +148,13 @@ export const AppFeedItemSchema = Type.Union([
     about: Type.Optional(Type.Object({ card_id: text, title: text }, { additionalProperties: false })),
     /** 用户随这句话发的图片和文件（2026-11-28），按发送顺序。 */
     attachments: Type.Optional(Type.Array(AppMessageAttachmentSchema, { maxItems: 10 })),
+    /** 玄武这次回复调用过的工具（2026-11-30），按调用顺序；App 折叠显示在回复上方。只有名字、一句参数摘要和状态。 */
+    tools: Type.Optional(Type.Array(Type.Object({
+      id: text,
+      name: text,
+      label: Type.String(),
+      state: literals(["running", "done", "error"] as const)
+    }, { additionalProperties: false }), { maxItems: 100 })),
     at: isoTime
   }, { additionalProperties: false }),
   Type.Object({

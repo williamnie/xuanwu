@@ -5,6 +5,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import type { PiRuntimeSession } from "./piRuntime.ts";
 import { type PiTurnSessionEvent } from "./piSessionEvents.ts";
 import { cleanString } from "../../util/values.ts";
+import { mergeToolActivity, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
 
 /** Runner Chat conversation presentation: titles, live-turn runtime state and result text. */
 
@@ -18,6 +19,8 @@ type ActivePiRun = {
   steers: Set<Promise<unknown>>;
   startedAt: string;
   text: string;
+  /** 本回合到目前为止调用过的工具；中途刷新页面时据此恢复执行摘要。 */
+  tools?: ToolActivity[];
   turnID: string;
   updatedAt: string;
 };
@@ -87,6 +90,7 @@ export function piConversationRuntimeState(conversation: PiConversation) {
   const active = activePiRuns.get(conversation.id);
   return {
     active_text: active?.text ?? "",
+    active_tools: active?.tools ?? [],
     active_turn_id: active?.turnID ?? "",
     last_activity_at: active?.updatedAt || conversation.updated_at,
     runtime_status: active ? "running" as const : "idle" as const,
@@ -106,6 +110,7 @@ export function recordActivePiTurnEvent(conversationID: string, event: PiTurnSes
   const active = activePiRuns.get(conversationID);
   if (!active || !event) return;
   if (event.type === "assistant_text_delta") active.text += event.delta;
+  if (event.type === "tool") active.tools = mergeToolActivity(active.tools ?? [], event.tool);
   active.updatedAt = new Date().toISOString();
 }
 

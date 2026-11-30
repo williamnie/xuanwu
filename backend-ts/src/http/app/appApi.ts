@@ -29,6 +29,8 @@ import { assistantName } from "../../app/assistantName.ts";
 import { appAttachmentView, appPromptWithAttachments, resolveAppAttachments, saveAppMessageAttachments } from "../../app/appMessageAttachments.ts";
 import { createAttachmentUpload, getUpload, uploadContentHeaders } from "../../db/repositories/uploads.ts";
 import { readFileSync } from "node:fs";
+import { saveAppMessageTools } from "../../app/appMessageTools.ts";
+import { mergeToolActivity, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
 
 export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
@@ -152,22 +154,33 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     changed();
     const replyId = `${turn}:1`;
     const at = new Date().toISOString();
+    // 本回合调用过的工具：随回复一起落库，App 折叠显示在回复上方。
+    let tools: ToolActivity[] = [];
     const publishReply = (value: string) => {
-      if (value) db.run("insert or replace into app_messages values(?,?,?,?)", [replyId, "xuanwu", value, at]);
-      else db.run("delete from app_messages where id=?", [replyId]);
+      if (value || tools.length) {
+        db.run("insert or replace into app_messages values(?,?,?,?)", [replyId, "xuanwu", value, at]);
+        if (tools.length) saveAppMessageTools(active.database, replyId, tools);
+      } else db.run("delete from app_messages where id=?", [replyId]);
       changed();
     };
-    const runTurn = async (onDelta?: (delta: string) => void) => {
+    const runTurn = async (onDelta?: (delta: string) => void, onTool?: (tool: ToolActivity) => void) => {
       let partial = "";
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const schedule = () => { if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100); };
       try {
         const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
           conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: appPromptWithAttachments(text, attachments), channelContext
         }, event => {
+          if (event.type === "tool") {
+            tools = mergeToolActivity(tools, event.tool);
+            onTool?.(event.tool);
+            schedule();
+            return;
+          }
           if (event.type !== "assistant_text_delta") return;
           partial += event.delta;
           onDelta?.(event.delta);
-          if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100);
+          schedule();
         });
         publishReply(result.text);
         return result;
@@ -195,7 +208,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     };
     send("accepted", { ok: true, turn_id: turn });
     if (!output.closed) heartbeat = setInterval(() => output.write(": heartbeat\n\n"), 15_000);
-    void runTurn(delta => send("delta", { delta })).then(result => {
+    void runTurn(delta => send("delta", { delta }), tool => send("tool", { tool })).then(result => {
       send("completed", { ok: true, conversation_id: result.conversation_id });
     }).catch(() => {
       send("failed", { message: "回复中断，请稍后重试。" });

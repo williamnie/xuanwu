@@ -20,6 +20,7 @@ class FeedState {
     this.loading = true,
     this.error,
     this.readingBriefs = const {},
+    this.liveReplies = const {},
   });
 
   final List<FeedItem> items;
@@ -29,6 +30,9 @@ class FeedState {
   final Object? error;
   final Set<int> readingBriefs;
 
+  /// 还在生成的回复（消息 id）：这些回复上方显示「正在想 / 正在调用」和转圈。
+  final Set<String> liveReplies;
+
   /// 当前筛选下显示的项（ADR 2.1：等你 = 要你定的卡；在跑 = 在跑卡）。
   List<FeedItem> get visible => switch (filter) {
         FeedFilter.all => items,
@@ -36,13 +40,14 @@ class FeedState {
         FeedFilter.running => runningWorkItems(items),
       };
 
-  FeedState copyWith({List<FeedItem>? items, AppStatus? status, FeedFilter? filter, bool? loading, Object? error, Set<int>? readingBriefs}) => FeedState(
+  FeedState copyWith({List<FeedItem>? items, AppStatus? status, FeedFilter? filter, bool? loading, Object? error, Set<int>? readingBriefs, Set<String>? liveReplies}) => FeedState(
         items: items ?? this.items,
         status: status ?? this.status,
         filter: filter ?? this.filter,
         loading: loading ?? this.loading,
         error: error,
         readingBriefs: readingBriefs ?? this.readingBriefs,
+        liveReplies: liveReplies ?? this.liveReplies,
       );
 }
 
@@ -83,8 +88,8 @@ FeedState applyStreamEvent(FeedState state, StreamEvent event) {
 class FeedController extends Notifier<FeedState> {
   StreamSubscription<StreamEvent>? _subscription;
   StreamSubscription<LiveReply>? _liveSubscription;
-  /// 正在逐字显示的回复：id → 本地累积的全文。流结束后交还信息流推来的版本。
-  final _live = <String, String>{};
+  /// 正在逐字显示的回复：id → 本地累积的全文和工具。流结束后交还信息流推来的版本。
+  final _live = <String, LiveReply>{};
   int _generation = 0;
 
   FeedRepository get _repo => ref.read(feedRepositoryProvider);
@@ -121,30 +126,41 @@ class FeedController extends Notifier<FeedState> {
     unawaited(live?.cancel());
   }
 
-  /// 打字机效果：用发言请求自己的流里的增量先显示回复；信息流推来的较短版本（服务端每 0.5 秒合并一次）不回退已显示的字。
+  /// 打字机效果：用发言请求自己的流里的增量先显示回复和工具；信息流推来的较旧版本（服务端每 0.5 秒合并一次）不回退已显示的内容。
   void _applyLive(LiveReply reply) {
     if (reply.done) {
       _live.remove(reply.id);
+      state = state.copyWith(liveReplies: {...state.liveReplies}..remove(reply.id), error: state.error);
       return;
     }
-    _live[reply.id] = reply.text;
+    _live[reply.id] = reply;
     final existing = state.items.whereType<MessageItem>().where((item) => item.id == reply.id).firstOrNull;
-    if (existing != null && existing.text.length >= reply.text.length) return;
-    state = applyStreamEvent(state, FeedUpsert(MessageItem(
-      id: reply.id,
-      at: existing?.at ?? DateTime.now().toUtc().toIso8601String(),
-      speaker: Speaker.xuanwu,
-      text: reply.text,
-    )));
+    final merged = _mergeLive(existing ?? MessageItem(id: reply.id, at: DateTime.now().toUtc().toIso8601String(), speaker: Speaker.xuanwu, text: ''), reply);
+    final live = state.liveReplies.contains(reply.id) ? state.liveReplies : {...state.liveReplies, reply.id};
+    state = applyStreamEvent(state.copyWith(liveReplies: live, error: state.error), FeedUpsert(merged));
+  }
+
+  /// 本地累积的比信息流里的新（更长的同前缀文字、更多或更新的工具）时用本地的。
+  static MessageItem _mergeLive(MessageItem item, LiveReply live) {
+    final text = live.text.length > item.text.length && live.text.startsWith(item.text) ? live.text : item.text;
+    final tools = live.tools.length >= item.tools.length ? live.tools : item.tools;
+    if (identical(text, item.text) && _sameTools(tools, item.tools)) return item;
+    return MessageItem(id: item.id, at: item.at, speaker: item.speaker, text: text,
+        links: item.links, about: item.about, attachments: item.attachments, tools: tools);
+  }
+
+  static bool _sameTools(List<ToolActivity> a, List<ToolActivity> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   StreamEvent _keepLiveText(StreamEvent event) {
     if (event case FeedUpsert(item: final MessageItem item)) {
       final live = _live[item.id];
-      if (live != null && live.length > item.text.length && live.startsWith(item.text)) {
-        return FeedUpsert(MessageItem(id: item.id, at: item.at, speaker: item.speaker, text: live,
-            links: item.links, about: item.about, attachments: item.attachments));
-      }
+      if (live != null) return FeedUpsert(_mergeLive(item, live));
     }
     return event;
   }

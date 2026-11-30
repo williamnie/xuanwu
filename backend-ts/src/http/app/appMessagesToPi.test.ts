@@ -147,3 +147,29 @@ test("请求 Accept: text/event-stream 时立即返回 SSE accepted 并流式推
     await reader.cancel();
   }
 });
+
+test("回复调用过的工具随消息进信息流，流式响应逐条推 tool 事件", async () => {
+  const f = await setup();
+  const router = createRouter();
+  registerAppRoutes(router, { ...f.context, conversationPrompt: async (_, input, emit) => {
+    emit?.({ type: "tool", tool: { id: "c1", name: "issue_query", label: "1179", state: "running" } });
+    emit?.({ type: "tool", tool: { id: "c1", name: "issue_query", label: "", state: "done" } });
+    emit?.({ type: "tool", tool: { id: "c2", name: "host_shell", label: "git status", state: "running" } });
+    emit?.({ type: "tool", tool: { id: "c2", name: "host_shell", label: "", state: "error" } });
+    emit?.({ type: "assistant_text_delta", delta: "查好了" });
+    return { conversation_id: input.conversationId!, message_count: 2, pi_session_id: "fixture",
+      session_file: "", status: "completed", text: "查好了", title: "玄武", turn_id: "turn" };
+  } });
+  const response = await router.handle(new Request("http://localhost/api/app/messages", {
+    method: "POST", headers: { accept: "text/event-stream" }, body: JSON.stringify({ text: "1179 怎么样了" })
+  }));
+  const body = await response.text();
+  const tools = body.split("\n").filter(line => line.startsWith("data:")).map(line => JSON.parse(line.slice(5)))
+    .filter(event => event.type === "tool").map(event => `${event.tool.id}:${event.tool.state}`);
+  expect(tools).toEqual(["c1:running", "c1:done", "c2:running", "c2:error"]);
+  const reply = projectAppFeed(f.db).page.items.find(item => item.type === "message" && item.role === "xuanwu");
+  expect(reply).toMatchObject({ text: "查好了", tools: [
+    { id: "c1", name: "issue_query", label: "1179", state: "done" },
+    { id: "c2", name: "host_shell", label: "git status", state: "error" }
+  ] });
+});

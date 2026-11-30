@@ -74,3 +74,26 @@ test("web transcript of the mobile conversation shows synced and pending phone n
   // 其他会话不混入手机信息流。
   expect((await piConversationDetail({ ...conversation, id: "other" }, db)).transcript).toHaveLength(2);
 });
+
+test("web transcript attaches the turn's tool calls to the reply that follows them", async () => {
+  const file = join(await tempDir(), "tools.jsonl");
+  writeFileSync(file, [
+    { type: "message", id: "u", timestamp: "t1", message: { role: "user", content: "部署下" } },
+    { type: "message", id: "a1", timestamp: "t2", message: { role: "assistant", content: [
+      { type: "text", text: "我先看看" }, { type: "toolCall", id: "c1", name: "issue_query", arguments: { query: "1179" } }] } },
+    { type: "message", id: "r1", timestamp: "t3", message: { role: "toolResult", toolCallId: "c1", toolName: "issue_query", content: [], isError: true } },
+    { type: "message", id: "a2", timestamp: "t4", message: { role: "assistant", content: [{ type: "toolCall", id: "c2", name: "dispatch_start", arguments: { title: "部署玄武" } }] } },
+    { type: "message", id: "r2", timestamp: "t5", message: { role: "toolResult", toolCallId: "c2", toolName: "dispatch_start", content: [] } },
+    { type: "message", id: "a3", timestamp: "t6", message: { role: "assistant", content: [{ type: "text", text: "已启动 #1180" }] } }
+  ].map(row => JSON.stringify(row)).join("\n") + "\n");
+  const conversation: PiConversation = {
+    id: "c", project_id: "", pi_agent_id: "runner-default", title: "t", status: "active",
+    session_file: file, pi_session_id: "s", created_at: "t0", updated_at: "t0"
+  };
+  const transcript = (await piConversationDetail(conversation)).transcript;
+  expect(transcript.map(item => [item.text, item.tools?.map(tool => `${tool.name}:${tool.label}:${tool.state}`)])).toEqual([
+    ["部署下", undefined],
+    ["我先看看", undefined],
+    ["已启动 #1180", ["issue_query:1179:error", "dispatch_start:部署玄武:done"]]
+  ]);
+});

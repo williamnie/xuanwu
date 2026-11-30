@@ -25,6 +25,7 @@
     "pages/PiChatDiagnostics.css",
     "pages/PiChatSidebar.css",
     "pages/PiChatThread.css",
+    "pages/PiChatActivity.css",
     "pages/sessions/ApprovalDialog.css",
     "pages/sessions/ProjectSessionPagination.css",
     "pages/sessions/SessionCommandPanel.css",

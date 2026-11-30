@@ -1,12 +1,16 @@
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { PiConversation } from "../../db/repositories/pi.ts";
 import type { AppEvent, EventBus } from "../../events/bus.ts";
+import { toolActivityLabel, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
 
 export type PiTurnSessionEvent = {
   type: "assistant_text_delta";
   delta: string;
 } | {
   type: "start";
+} | {
+  type: "tool";
+  tool: ToolActivity;
 };
 
 export function publishPiSessionEvent(
@@ -20,6 +24,12 @@ export function publishPiSessionEvent(
 
 export function piTurnSessionEvent(event: AgentSessionEvent): PiTurnSessionEvent | undefined {
   if (event.type === "agent_start") return { type: "start" };
+  if (event.type === "tool_execution_start") {
+    return { type: "tool", tool: { id: event.toolCallId, name: event.toolName, label: toolActivityLabel(event.args), state: "running" } };
+  }
+  if (event.type === "tool_execution_end") {
+    return { type: "tool", tool: { id: event.toolCallId, name: event.toolName, label: "", state: event.isError ? "error" : "done" } };
+  }
   if (event.type !== "message_update" || event.message.role !== "assistant") return undefined;
   if (event.assistantMessageEvent.type !== "text_delta") return undefined;
   return { type: "assistant_text_delta", delta: event.assistantMessageEvent.delta };
@@ -74,6 +84,7 @@ function piEventPayload(event: AgentSessionEvent): Record<string, unknown> {
     payload.tool_call_id = event.toolCallId;
     payload.tool_name = event.toolName;
   }
+  if (event.type === "tool_execution_start") payload.tool_label = toolActivityLabel(event.args);
   if (event.type === "tool_execution_end") payload.is_error = event.isError;
   return payload;
 }

@@ -1,0 +1,43 @@
+/* 执行摘要（spec 5.8）：透明底、底部细线、只有一个 spinner；工具明细默认折叠。 */
+.pi-chat-activity { display: flex; flex-direction: column; min-width: 0; width: 100%; }
+.pi-chat-thread-content > .pi-chat-activity { max-width: var(--content-max-width); }
+.pi-chat-activity-summary {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border-light);
+  border-radius: var(--button-radius);
+  box-shadow: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  gap: var(--space-2);
+  min-height: var(--button-height);
+  min-width: 0;
+  padding: var(--space-2) 0;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  width: 100%;
+}
+.pi-chat-activity-summary:hover:not(:disabled) { background: var(--nav-hover); border-color: var(--border-color-hover); }
+.pi-chat-activity-summary:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
+.pi-chat-activity-summary:disabled { cursor: default; opacity: 1; }
+.pi-chat-activity-icon { align-items: center; color: var(--text-muted); display: inline-flex; flex: 0 0 16px; height: 16px; justify-content: center; width: 16px; }
+.pi-chat-activity-summary[data-tone='running'] .pi-chat-activity-icon { color: var(--info); }
+.pi-chat-activity-text { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.pi-chat-activity-toggle { align-items: center; color: var(--text-muted); display: inline-flex; flex: 0 0 auto; font-size: var(--text-xs); gap: var(--space-1-5); margin-left: auto; white-space: nowrap; }
+.pi-chat-activity-toggle svg { transition: transform 120ms ease; }
+.pi-chat-activity-summary:not(.open) .pi-chat-activity-toggle svg { transform: rotate(-90deg); }
+.pi-chat-activity-list { border-bottom: 1px solid var(--border-light); display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: 0; padding: var(--space-1-5) 0; }
+.pi-chat-activity-row { align-items: center; color: var(--text-muted); display: flex; font-size: var(--text-xs); gap: var(--space-2); min-width: 0; }
+.pi-chat-activity-state { align-items: center; display: inline-flex; flex: 0 0 16px; justify-content: center; }
+.pi-chat-activity-row[data-state='running'] .pi-chat-activity-state { color: var(--info); }
+.pi-chat-activity-row[data-state='done'] .pi-chat-activity-state { color: var(--success); }
+.pi-chat-activity-row[data-state='error'] .pi-chat-activity-state,
+.pi-chat-activity-row[data-state='error'] .pi-chat-activity-name { color: var(--error); }
+.pi-chat-activity-name { color: var(--text-secondary); flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--text-xs); }
+.pi-chat-activity-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pi-chat-activity .spin-animation { animation: none; } }

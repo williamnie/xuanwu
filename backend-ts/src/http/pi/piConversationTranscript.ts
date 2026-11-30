@@ -10,6 +10,7 @@ import { ensureConversationTitle, isGeneratedConversationTitle } from "./piConve
 import { stripAttachedFilesBlock } from "./piConversationImages.ts";
 import { APP_NOTICE_CUSTOM_TYPE, appNoticeSyncState, pendingAppNotices, type SessionEntryLike } from "../../app/appNoticeSessionSync.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
+import { toolActivityLabel, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
 
 const LEGACY_APP_SUPPORT_SEGMENT = "/codex-issue-runner-bun-live/";
 const XUANWU_APP_SUPPORT_SEGMENT = "/xuanwu-bun-live/";
@@ -22,6 +23,8 @@ type PiConversationTranscriptItem = {
   meta: { conversation_id: string; pi_session_id: string };
   role: string;
   text: string;
+  /** 这条回复之前、本回合里玄武调用过的工具（只有名字、参数摘要和状态）。 */
+  tools?: ToolActivity[];
 };
 
 export async function piConversationDetail(conversation: PiConversation, db?: RunnerDatabase): Promise<PiConversation & {
@@ -49,8 +52,9 @@ async function readPiConversationTranscript(conversation: PiConversation, entrie
       const transcript: PiConversationTranscriptItem[] = [];
       let index = 0;
       let textBytes = 0;
+      const pendingTools: ToolActivity[] = [];
       for await (const line of piJsonlLines(handle, (await handle.stat()).size)) {
-        const item = transcriptItemFromLine(line.text, conversation, index++, entries);
+        const item = transcriptItemFromLine(line.text, conversation, index++, entries, pendingTools);
         if (item) {
           textBytes += Buffer.byteLength(item.text, "utf8");
           if (textBytes > PI_CONVERSATION_TEXT_BYTES || transcript.length >= PI_CONVERSATION_MESSAGE_LIMIT) {
@@ -105,7 +109,8 @@ function transcriptItemFromLine(
   line: string,
   conversation: PiConversation,
   index: number,
-  entries?: SessionEntryLike[]
+  entries?: SessionEntryLike[],
+  pendingTools: ToolActivity[] = []
 ): PiConversationTranscriptItem | null {
   const entry = parseJsonLine(line);
   if (entry.type === "message" || entry.type === "custom_message") entries?.push(entry);
@@ -113,18 +118,35 @@ function transcriptItemFromLine(
   if (entry.type !== "message") return null;
   const message = objectValue(entry.message);
   const role = cleanString(message.role);
+  if (role === "toolResult") {
+    const tool = pendingTools.find(item => item.id === cleanString(message.toolCallId));
+    if (tool) tool.state = message.isError === true ? "error" : "done";
+    return null;
+  }
   if (role !== "user" && role !== "assistant") return null;
+  if (role === "user") pendingTools.length = 0;
   const error = cleanString(message.errorMessage);
   const raw = messageText(message, error);
   const text = role === "user" ? stripAttachedFilesBlock(raw) : raw;
+  // 工具记在它之后的那条回复上：同一条消息里先说「我查一下」再调工具时，工具归下一条回复。
+  const tools = role === "assistant" && text !== "" ? pendingTools.splice(0) : [];
+  if (role === "assistant") pendingTools.push(...toolCallsOf(message.content));
   if (text === "") return null;
   return {
     id: cleanString(entry.id) || `${conversation.id}-${index}`,
     role: role === "assistant" && error !== "" ? "error" : role,
     text,
     created_at: cleanString(entry.timestamp),
-    meta: { conversation_id: conversation.id, pi_session_id: conversation.pi_session_id }
+    meta: { conversation_id: conversation.id, pi_session_id: conversation.pi_session_id },
+    ...(tools.length ? { tools } : {})
   };
+}
+
+function toolCallsOf(content: unknown): ToolActivity[] {
+  if (!Array.isArray(content)) return [];
+  return content.map(objectValue).filter(block => block.type === "toolCall" && cleanString(block.id) !== "").map(block => ({
+    id: cleanString(block.id), name: cleanString(block.name), label: toolActivityLabel(block.arguments), state: "done" as const
+  }));
 }
 
 /** 补进会话的手机主动消息：网页按玄武的话显示原文，不显示给模型看的前缀。 */

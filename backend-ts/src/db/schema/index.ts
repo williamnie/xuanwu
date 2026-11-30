@@ -7,6 +7,7 @@ import { appMessageCardRefsMigration } from "./139_app_message_card_refs.ts";
 import { appMessageAttachmentsMigration } from "./140_app_message_attachments.ts";
 import { mcpInstanceGrantsMigration } from "./141_mcp_instance_grants.ts";
 import { mcpOAuthMigration } from "./142_mcp_oauth.ts";
+import { appMessageToolsMigration } from "./143_app_message_tools.ts";
 import { piMemoryDigestMigration } from "./133_pi_memory_digest.ts";
 import { piMemoryRecentSocialMigration } from "./132_pi_memory_recent_social.ts";
 import { agentTurnProgressMigration } from "./131_agent_turn_progress.ts";
@@ -288,4 +289,5 @@ export const migrations = [
   appMessageAttachmentsMigration,
   mcpInstanceGrantsMigration,
   mcpOAuthMigration,
+  appMessageToolsMigration,
 ];

@@ -10,7 +10,7 @@ export function conversationTranscript(detail) {
 export function piConversationDetailState(detail, id) {
   const running = detail?.runtime_status === 'running';
   let transcript = conversationTranscript(detail);
-  if (running) transcript = replacePiTurnText(transcript, detail.active_turn_id, detail.active_text, id);
+  if (running) transcript = replacePiTurnText(transcript, detail.active_turn_id, detail.active_text, id, Array.isArray(detail.active_tools) ? detail.active_tools : []);
   return {
     runningConversationId: running ? id : '',
     sending: running,
@@ -60,5 +60,25 @@ function normalizeTranscriptItem(item) {
     meta: item.meta || null,
     role,
     text,
+    ...(Array.isArray(item.tools) && item.tools.length ? { tools: item.tools } : {}),
+  };
+}
+
+/** 全局事件流里的工具开始 / 结束（别的端发起的回合），转成与直连流相同的工具记录。 */
+export function piToolEventActivity(event) {
+  if (event.agent_event_type !== 'tool_execution_start' && event.agent_event_type !== 'tool_execution_end') return null;
+  let payload;
+  try {
+    payload = JSON.parse(event.payload || '{}');
+  } catch {
+    return null;
+  }
+  if (!payload.tool_call_id) return null;
+  const end = event.agent_event_type === 'tool_execution_end';
+  return {
+    id: payload.tool_call_id,
+    name: payload.tool_name || '',
+    label: payload.tool_label || '',
+    state: end ? (payload.is_error ? 'error' : 'done') : 'running',
   };
 }

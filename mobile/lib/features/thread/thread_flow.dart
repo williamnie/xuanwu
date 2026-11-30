@@ -1,3 +1,4 @@
+import 'reply_activity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -239,7 +240,13 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  XwMarkdown(data: item.text),
+                  ReplyActivity(
+                    key: ValueKey('activity:${item.id}'),
+                    tools: item.tools,
+                    running: model.feed.liveReplies.contains(item.id),
+                    text: item.text,
+                  ),
+                  if (item.text.isNotEmpty) XwMarkdown(data: item.text),
                   for (final link in item.links ?? const <FeedLink>[])
                     ThreadAction(link.label, () => _run(() => ref.read(feedControllerProvider.notifier).undoNote(link.href))),
                 ],

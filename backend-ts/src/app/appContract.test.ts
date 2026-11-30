@@ -30,6 +30,7 @@ describe("app.v1 contract", () => {
     expect(checkAppContract("app.say.v1", attached.say)).toEqual([]);
     expect(checkAppContract("app.upload.v1", attached.upload)).toEqual([]);
     expect(checkAppContract("app.feed_item.v1", attached.message)).toEqual([]);
+    expect(checkAppContract("app.feed_item.v1", fixture("message_tools.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("skill_candidate_card.json"))).toEqual([]);
     expect(checkAppContract("app.card.v1", fixture("approval_card.json"))).toEqual([]);
     expect(checkAppContract("app.settings.v1", fixture("app_settings.json"))).toEqual([]);

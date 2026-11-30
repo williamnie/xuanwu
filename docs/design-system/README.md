@@ -57,3 +57,9 @@
 文件卡复用图片附件卡的几何（92×76、`--radius-md`、底部名条），内容区为 `--bg-secondary` 底 + lucide `FileText` 16px + mono 大写扩展名微标签。
 消息里的文件链接渲染为 `markdown-attachment-file` chip：1px `--border-color`、`--radius-xs`、`--surface-raised` 底、`--text-md`，hover 同 secondary 按钮，点击带登录头下载。
 无新颜色、圆角、字号或动效；顺手修正图片附件错误态的非法背景值（改为 `--error-bg`）。浅深两套主题已在 1280 宽目检。
+
+## 玄武对话：执行摘要（2026-11-30）
+
+玄武对话页按 spec 5.8「会话执行过程」显示每回合在做什么：回复上方一条透明底、`--border-light` 底线的摘要，mono `--text-sm`，只有一个 13px lucide `Loader2` 转圈（`--info`）。
+文案依次为「正在想… / 正在调用 X · 已用 N 个 / 正在回复…」，结束后为「用了 N 个工具（· M 个出错）」；没有调用工具的回复结束后不显示。
+工具明细默认折叠，展开为细线列表：状态图标（`--info` / `--success` / `--error`）+ mono 工具名 + 截断的参数摘要，新事件不改变展开选择。替换了原先的「玄武正在处理」框，不新增颜色、圆角、字号或动效；样式在 `PiChatActivity.css`，已纳入 Global.typescale-contract。浅深色已在 1200 宽目检。

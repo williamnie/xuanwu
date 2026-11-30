@@ -78,6 +78,13 @@ void main() {
     expect(SayRequest('登录页这两个按钮错位了', attachments: [upload, message.attachments[1]]).toJson(), equals(json['say']));
   });
 
+  test('reply tools round-trip in call order with their states', () {
+    final json = fixture('message_tools.json')! as Json;
+    final message = FeedItem.fromJson(json) as MessageItem;
+    expect(message.tools.map((t) => t.state), [ToolState.done, ToolState.running, ToolState.error]);
+    expect(message.toJson(), equals(json));
+  });
+
   test('stream event fixtures round-trip through Dart models', () {
     final events = (fixture('stream_events.json')! as List<Object?>).cast<Map<String, Object?>>();
     for (final json in events) {
