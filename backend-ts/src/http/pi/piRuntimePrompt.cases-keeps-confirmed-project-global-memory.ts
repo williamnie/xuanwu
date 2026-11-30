@@ -97,7 +97,8 @@ export function registerKeepsConfirmedProjectGlobalMemoryCases(testScope: TestFi
         // 保留原有提示词预算，另列共享规范和内部工具适配的固定开销。
         // Issue #1105：共享合同补充执行偏差与既有测试失败规则，约增加 366 token。
         // 建单前核对（读取方、基线、数据约束、跨单前提）约增加 405 token：最近一批 17 次人工确认多数可在建单时查出。
-        expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_600);
+        // Issue #1180：任务内不能部署托管 Runner 的线上服务，「部署」只建提交/推送/构建（约 80 token），从 2,600 调到 2,680。
+        expect(benchmark.planning_estimated_tokens).toBeLessThanOrEqual(2_680);
         // R3 加入「掌握全局」一段（pi/brain/brainPromptSection.ts，约 80 token）后从 6,500 调到 6,600。
         // PI 自行裁决 Issue 与代码偏差的一句（约 30 token）后从 6,600 调到 6,640。
         // ADR-XW-0101 P0：技能脚本经 host_shell 运行、业务技能默认实例级（约 55 token）后从 6,640 调到 6,700；

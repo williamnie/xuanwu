@@ -61,7 +61,7 @@ exports[`Xuanwu PI runtime prompt keeps the static and assembled prompt inside t
 {
   "assembled_chars": 13359,
   "assembled_estimated_tokens": 3340,
-  "planning_estimated_tokens": 2587,
+  "planning_estimated_tokens": 2667,
   "role_chars": 3405,
   "role_estimated_tokens": 852,
   "soul_estimated_tokens": 44,

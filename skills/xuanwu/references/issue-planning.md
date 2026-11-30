@@ -29,6 +29,7 @@ Classify Issues as `夜间可执行` (repository and existing non-interactive ac
 - Do not make unrelated implementation wait on manual acceptance. Genuine decision/release gates stay out of the night queue until their manual prerequisites are done.
 - If a human need appears at runtime, report `needs_user` truthfully through the executor/Host/PI outcome path. Never label it `failed` or `done` merely to release the workspace lock or trigger retries.
 - Before starting, report unattended count, human-held Issues and reasons, and remaining risks of entering needs_user. Failed/cancelled success prerequisites block downstream work; report them for daytime handling and do not invent unauthorized compensation work.
+- Live deploy/restart of the service hosting the Runner is never executor work (the restart kills the executor; Xuanwu's `redeploy.sh` refuses it). Scope "deploy" requests to commit, push, and build, with deployment in `不做什么`; afterwards tell the user to run `./redeploy.sh` on the host. Never invent an external operator.
 
 ## Compact Issue Body
 
