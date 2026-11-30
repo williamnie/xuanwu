@@ -17,7 +17,7 @@ export default function TodoSection() {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(0);
   const [showAll, setShowAll] = useState(false);
-  const [closedOpen, setClosedOpen] = useState(true);
+  const [closedOpen, setClosedOpen] = useState(false);
   const loading = useRef(false);
 
   const load = useCallback(async () => {
