@@ -19,6 +19,8 @@ import { dispatchSourcePluginOutbox, recoverInterruptedSourcePluginSends, type S
 import { hostBaseEnv, missingRequirements, runPluginCommand } from "./pluginEnv.ts";
 import { PluginLoginSessions, visibleLoginOutput, type PluginLoginView } from "./pluginLogin.ts";
 import { AUTH_CHECK_TIMEOUT_MS } from "./pluginSupervisor.ts";
+import { CliUpdateChecker, cliTargets, type CliUpdateCheckerOptions, type CliUpdateStatus } from "./pluginCliUpdates.ts";
+import { sendCliUpdateNotice } from "./cliUpdateNotice.ts";
 
 export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
 export const OUTBOX_INTERVAL_MS = 5_000;
@@ -35,12 +37,16 @@ export type SourcePluginRuntimeOptions = {
   /** 代发 outbox 的投递间隔；0 = 不自动投递（测试里手动调 dispatchOutbox） */
   outboxIntervalMs?: number;
   login?: PluginLoginSessions;
+  /** 依赖程序新版本检测的覆盖项（测试用）；intervalMs: 0 = 不定期检测。 */
+  cliUpdates?: Partial<CliUpdateCheckerOptions>;
 };
 
 /** 设置页"概览"用的现场检测：依赖与授权（TD-5 4.2）。 */
 export type SourcePluginChecks = {
   requires_missing: string[];
   auth: { status: "authorized" | "unauthorized" | "not_required"; detail: string };
+  /** 声明了 update 的依赖程序的版本检测结果。 */
+  updates: CliUpdateStatus[];
 };
 
 export class SourcePluginRuntime {
@@ -52,6 +58,7 @@ export class SourcePluginRuntime {
   private outboxTimer: ReturnType<typeof setInterval> | null = null;
   private dispatching: Promise<SourcePluginDispatchResult> | null = null;
   readonly login: PluginLoginSessions;
+  readonly cliUpdates: CliUpdateChecker;
 
   constructor(private readonly options: SourcePluginRuntimeOptions) {
     const roots = options.roots ?? defaultRoots(options.stateDir);
@@ -60,6 +67,14 @@ export class SourcePluginRuntime {
     this.host = options.host ?? new LocalPluginHost();
     this.log = options.log ?? ((event) => console.info(JSON.stringify(event)));
     this.login = options.login ?? new PluginLoginSessions();
+    this.cliUpdates = new CliUpdateChecker({
+      targets: () => cliTargets(this.registry.list().map((record) => ({ id: record.id, enabled: record.enabled, plugin: this.registry.plugin(record) }))),
+      notify: (status, names) => sendCliUpdateNotice(options.db, status, names),
+      restart: async (ids) => { for (const id of ids) await this.restart(id, "system"); },
+      audit: (id, action, payload) => this.registry.recordCliUpdate(id, action, payload),
+      log: this.log,
+      ...options.cliUpdates
+    });
   }
 
   async start(): Promise<void> {
@@ -78,11 +93,13 @@ export class SourcePluginRuntime {
     if (interval > 0 && !this.outboxTimer) {
       this.outboxTimer = setInterval(() => { void this.dispatchOutbox(); }, interval);
     }
+    this.cliUpdates.start();
   }
 
   async stop(): Promise<void> {
     if (this.outboxTimer) clearInterval(this.outboxTimer);
     this.outboxTimer = null;
+    this.cliUpdates.stop();
     this.login.stopAll();
     await this.dispatching?.catch(() => undefined);
     const all = [...this.supervisors.values()];
@@ -119,13 +136,17 @@ export class SourcePluginRuntime {
   /** 现场检测依赖与授权；只看退出码与脱敏后的首行输出（TD-2 4.3）。 */
   async checks(id: string): Promise<SourcePluginChecks> {
     const plugin = this.catalog.get(this.registry.get(id)?.plugin_id ?? id);
-    if (!plugin) return { requires_missing: [], auth: { status: "not_required", detail: "" } };
+    if (!plugin) return { requires_missing: [], auth: { status: "not_required", detail: "" }, updates: [] };
     const requiresMissing = await missingRequirements(plugin);
+    const bins = (plugin.manifest.requires ?? []).filter((item) => item.update && !requiresMissing.includes(item.bin)).map((item) => item.bin);
+    // 只查已安装实例的依赖（未安装的插件没有实例，检测器不认识它）。
+    const updates = bins.length > 0 && this.registry.get(id) ? await this.cliUpdates.checkAll({ bins }).catch(() => []) : [];
     const check = plugin.manifest.auth?.check;
-    if (!check) return { requires_missing: requiresMissing, auth: { status: "not_required", detail: "" } };
+    if (!check) return { requires_missing: requiresMissing, auth: { status: "not_required", detail: "" }, updates };
     const result = await runPluginCommand(plugin, check, { env: hostBaseEnv(), timeoutMs: AUTH_CHECK_TIMEOUT_MS });
     const firstLine = (result.stdout.trim() || result.stderr.trim() || result.error || "").split("\n")[0] ?? "";
     return {
+      updates,
       requires_missing: requiresMissing,
       auth: { status: result.status === 0 ? "authorized" : "unauthorized", detail: visibleLoginOutput(firstLine).slice(0, 300) }
     };

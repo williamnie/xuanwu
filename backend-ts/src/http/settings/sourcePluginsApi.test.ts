@@ -154,7 +154,7 @@ test("enable / settings-change restart hint / restart / disable", async () => {
 test("checks report requirements and auth; login returns redacted first output and progress", async () => {
   await withApi(async ({ env, call }) => {
     const checks = await call("GET", "/api/source-plugins/demo/checks");
-    expect(checks.body).toEqual({ requires_missing: [], auth: { status: "authorized", detail: "logged in as demo" } });
+    expect(checks.body).toEqual({ requires_missing: [], auth: { status: "authorized", detail: "logged in as demo" }, updates: [] });
 
     const login = await call("POST", "/api/source-plugins/demo/login", {});
     expect(login.status).toBe(200);
@@ -167,5 +167,61 @@ test("checks report requirements and auth; login returns redacted first output a
     }
     expect(progress.body.login).toMatchObject({ state: "succeeded", exit_code: 0 });
     expect(listPiActionEvents(env.db).map((event) => event.event_type)).toContain("source_plugin.login_started");
+  });
+});
+
+test("cli updates: checks report a newer version; upgrade runs in the background, restarts the plugin and is audited", async () => {
+  await withPluginEnv(async (env) => {
+    const dir = writeFakePlugin(env.pluginsDir, "clidemo", SLEEP_FOREVER, { mode: "stream" }, {
+      requires: [{
+        bin: "bun", check: { executable: "bun", args: ["ver.ts"] },
+        update: { npm: "fake-cli", self: { executable: "bun", args: ["up.ts"] } }
+      }]
+    });
+    const versionFile = join(dir, "version.txt");
+    writeFileSync(versionFile, "1.0.69");
+    writeFileSync(join(dir, "ver.ts"), `console.log("fake-cli version v" + require("node:fs").readFileSync(${JSON.stringify(versionFile)}, "utf8"));`);
+    writeFileSync(join(dir, "up.ts"), `require("node:fs").writeFileSync(${JSON.stringify(versionFile)}, "1.0.70"); console.log("upgraded to 1.0.70");`);
+    const logs: Array<Record<string, unknown>> = [];
+    const runtime = new SourcePluginRuntime({
+      db: env.db, roots: [{ dir: env.pluginsDir, origin: "local" }], outboxIntervalMs: 0, log: (event) => logs.push(event),
+      cliUpdates: { fetchLatest: async () => "1.0.70", resolveBin: () => "/home/u/.local/bin/fake-cli", intervalMs: 0 }
+    });
+    const router = createRouter();
+    registerSourcePluginRoutes(router, { database: env.db, runtime });
+    const call = async (method: string, path: string, body?: unknown) => {
+      const response = await router.handle(new Request(`http://local${path}`, {
+        method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body)
+      }));
+      return { status: response.status, body: await response.json() as any };
+    };
+    try {
+      expect((await call("POST", "/api/source-plugins/clidemo/install")).status).toBe(200);
+      expect((await call("POST", "/api/source-plugins/clidemo/enable")).status).toBe(200);
+      const checks = await call("GET", "/api/source-plugins/clidemo/checks");
+      expect(checks.body.updates).toEqual([expect.objectContaining({ bin: "bun", current: "1.0.69", latest: "1.0.70", available: true, method: "self" })]);
+      const listed = (await call("GET", "/api/source-plugins")).body.plugins.find((item: any) => item.id === "clidemo");
+      expect(listed.requires[0].update).toMatchObject({ available: true, latest: "1.0.70" });
+
+      // 新版本提醒：没配联系渠道时不投递，但不报错。
+      await runtime.cliUpdates.checkAll({ notify: true });
+      expect(logs.some((event) => event.event === "source_plugins.cli_update_notified")).toBe(false);
+
+      expect((await call("POST", "/api/source-plugins/clidemo/cli-upgrade", { bin: "nope" })).status).toBe(400);
+      const pid = runtime.supervisor("clidemo")!.snapshot().pid;
+      const started = await call("POST", "/api/source-plugins/clidemo/cli-upgrade", { bin: "bun" });
+      expect(started.status).toBe(200);
+      expect(started.body.upgrade).toMatchObject({ state: "running", method: "self", from: "1.0.69" });
+      await runtime.cliUpdates.settle();
+      const progress = await call("GET", "/api/source-plugins/clidemo/cli-upgrade?bin=bun");
+      expect(progress.body.upgrade).toMatchObject({ state: "succeeded", from: "1.0.69", to: "1.0.70" });
+      expect(progress.body.upgrade.output).toContain("upgraded to 1.0.70");
+      await waitFor(() => (runtime.supervisor("clidemo")?.snapshot().pid ?? 0) > 0 && runtime.supervisor("clidemo")!.snapshot().pid !== pid, 5000, "plugin restart");
+      const events = listPiActionEvents(env.db, {}).map((event) => event.event_type);
+      expect(events).toEqual(expect.arrayContaining(["source_plugin.cli_upgrade_started", "source_plugin.cli_upgraded", "source_plugin.restarted"]));
+    } finally {
+      await runtime.cliUpdates.settle();
+      await runtime.stop();
+    }
   });
 });

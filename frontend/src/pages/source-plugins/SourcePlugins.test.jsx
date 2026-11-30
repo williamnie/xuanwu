@@ -117,3 +117,32 @@ test('self id picker suggests candidates and fills the field on "就是我"', as
   expect(selfIdValue({ ...setting, type: 'list' }, ['od-old'], 'od-me')).toEqual(['od-old', 'od-me']);
   expect(html).not.toContain('btn-primary');
 });
+
+const UPDATE = { bin: 'demo-cli', package: 'demo-cli', current: '1.0.69', latest: '1.0.70', available: true, method: 'npm', checked_at: '', error: '' };
+const UPDATABLE = { ...PLUGIN, health: { state: 'healthy' }, requires: [{ bin: 'demo-cli', install_doc: 'https://example.test/install', update: UPDATE }] };
+const FOUND = { requires_missing: [], auth: { status: 'authorized', detail: '' } };
+
+test('overview: a newer CLI version shows current, UPDATE pill and an upgrade button', () => {
+  const html = renderToStaticMarkup(<OverviewTab checks={{ ...FOUND, updates: [UPDATE] }} onLogin={noop} onRefreshChecks={noop} onUpgrade={noop} plugin={UPDATABLE} />);
+  for (const text of ['v1.0.69', 'UPDATE · v1.0.70', '升级']) expect(html).toContain(text);
+  expect(html).not.toContain('手动升级说明');
+});
+
+test('overview: manual installs link to the install doc; up to date says so; upgrade output is shown', () => {
+  const manual = renderToStaticMarkup(<OverviewTab checks={{ ...FOUND, updates: [{ ...UPDATE, method: 'manual' }] }} onRefreshChecks={noop} plugin={UPDATABLE} />);
+  expect(manual).toContain('手动升级说明');
+  expect(manual).not.toContain('>升级<');
+  const latest = renderToStaticMarkup(<OverviewTab checks={{ ...FOUND, updates: [{ ...UPDATE, current: '1.0.70', available: false }] }} onRefreshChecks={noop} plugin={UPDATABLE} />);
+  expect(latest).toContain('已是最新');
+  expect(latest).not.toContain('UPDATE ·');
+  const running = renderToStaticMarkup(<OverviewTab checks={{ ...FOUND, updates: [UPDATE] }} onRefreshChecks={noop} plugin={UPDATABLE}
+    upgrades={{ 'demo-cli': { bin: 'demo-cli', state: 'running', method: 'npm', output: '$ npm install -g demo-cli@latest', from: '1.0.69', to: '' } }} />);
+  for (const text of ['UPGRADE · RUNNING · NPM', '$ npm install -g demo-cli@latest', '升级中…']) expect(running).toContain(text);
+});
+
+test('list row: shows the new CLI version when there is no other issue', () => {
+  const html = renderToStaticMarkup(<SourcePluginList onConfigure={noop} onToggle={noop} plugins={[UPDATABLE]} />);
+  expect(html).toContain('demo-cli 有新版本 1.0.70');
+  const failing = renderToStaticMarkup(<SourcePluginList onConfigure={noop} onToggle={noop} plugins={[{ ...UPDATABLE, health: PLUGIN.health }]} />);
+  expect(failing).not.toContain('有新版本');
+});

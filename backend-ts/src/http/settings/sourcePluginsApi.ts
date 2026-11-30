@@ -10,6 +10,7 @@
  * | POST /api/source-plugins/:id/restart        重启已启用实例（改设置后生效） |
  * | POST /api/source-plugins/:id/login          发起 auth.login，返回脱敏后的首段输出（链接、设备码） |
  * | GET  /api/source-plugins/:id/login          登录进度 |
+ * | POST/GET /api/source-plugins/:id/cli-upgrade  依赖程序升级与进度（sourcePluginCliUpgradeApi.ts） |
  *
  * 响应里永远不出现 secret 的值或引用，只有 `secrets.<KEY>.configured`。
  * 写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403。审计由 PluginRegistry 写 `pi_action_events`。
@@ -19,6 +20,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { SourcePluginRecord } from "../../db/repositories/sourcePlugins.ts";
 import type { CatalogPlugin } from "../../integrations/sourcePlugins/pluginCatalog.ts";
 import { SourcePluginError } from "../../integrations/sourcePlugins/pluginRegistry.ts";
+import { registerCliUpgradeRoutes } from "./sourcePluginCliUpgradeApi.ts";
 import type { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourcePluginRuntime.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -80,6 +82,7 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
     const id = requireKnown(active.runtime, request);
     return json({ candidates: active.runtime.registry.selfIdCandidates(id), self_ids: active.runtime.registry.selfIds(id) });
   });
+  registerCliUpgradeRoutes(router, active.runtime, { requireUser, requireInstalled, objectBody });
   router.get("/api/source-plugins/:id/login", (request) => json({ login: active.runtime.login.get(requireKnown(active.runtime, request)) }));
 }
 
@@ -118,7 +121,10 @@ export function pluginView(
     capabilities: { history: Boolean(manifest?.source.history), send: Boolean(manifest?.source.send) },
     catch_up: manifest?.source.catch_up ?? "none",
     default_tier: manifest?.source.default_tier ?? {},
-    requires: (manifest?.requires ?? []).map((item) => ({ bin: item.bin, install_doc: item.install_doc ?? "" })),
+    requires: (manifest?.requires ?? []).map((item) => ({
+      bin: item.bin, install_doc: item.install_doc ?? "",
+      update: record && item.update ? runtime.cliUpdates.status(item.bin) ?? null : null
+    })),
     auth: { check: Boolean(manifest?.auth?.check), login: Boolean(manifest?.auth?.login) },
     settings: settings.map((setting) => ({
       key: setting.key, label: setting.label, type: setting.type, description: setting.description ?? "",

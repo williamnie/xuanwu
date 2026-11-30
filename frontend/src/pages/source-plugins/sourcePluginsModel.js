@@ -76,6 +76,28 @@ export function pluginIssue(plugin, checks = null) {
   return '';
 }
 
+// ---------- 依赖程序新版本 ----------
+
+/** 一个依赖程序的版本检测结果：现场检测（checks.updates）优先，否则用列表里缓存的结果。 */
+export function cliUpdateFor(plugin, checks, bin) {
+  const fresh = checks?.updates?.find(item => item.bin === bin);
+  if (fresh) return fresh;
+  return plugin?.requires?.find(item => item.bin === bin)?.update || null;
+}
+
+/** 列表"依赖 / 授权"列在没有别的问题时提示新版本。 */
+export function cliUpdateNotice(plugin) {
+  const update = (plugin?.requires || []).map(item => item.update).find(item => item?.available);
+  return update ? `${update.bin} 有新版本 ${update.latest}` : '';
+}
+
+export function cliUpgradeLabel(upgrade) {
+  if (!upgrade) return '';
+  if (upgrade.state === 'running') return '升级中…';
+  if (upgrade.state === 'succeeded') return `已升级到 ${upgrade.to || '新版本'}，插件已重启`;
+  return '升级失败，看下面的输出';
+}
+
 /** 是否该显示"登录"入口。 */
 export function needsLogin(plugin, checks = null) {
   if (!plugin?.auth?.login) return false;

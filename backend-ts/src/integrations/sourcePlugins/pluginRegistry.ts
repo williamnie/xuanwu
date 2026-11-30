@@ -204,6 +204,12 @@ export class PluginRegistry {
     this.audit(id, action, actor);
   }
 
+  /** 依赖程序升级的审计（发起 / 成功 / 失败）。 */
+  recordCliUpdate(id: string, action: string, payload: Record<string, unknown>): void {
+    const { actor, ...rest } = payload;
+    this.audit(id, action, typeof actor === "string" && actor ? actor : "user", rest);
+  }
+
   private audit(id: string, action: string, actor = "user", payload: Record<string, unknown> = {}): void {
     createPiActionEvent(this.db, {
       action_id: `source-plugin:${id}:${crypto.randomUUID()}`,

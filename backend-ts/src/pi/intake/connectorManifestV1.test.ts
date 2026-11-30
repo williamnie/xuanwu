@@ -93,6 +93,19 @@ describe("connector manifest v1: requires", () => {
     })).toEqual(["requires[0].check.executable", "requires[0].install_doc"]);
     expect(pathsAfter((m) => { m.requires = {}; })).toEqual(["requires"]);
   });
+
+  test("update names an npm package, an optional brew formula and a safe self command", () => {
+    expect(issuesAfter((m) => {
+      m.requires = [{ bin: "fixture-cli", update: { npm: "@scope/fixture-cli", brew: "owner/tap/fixture-cli", self: { executable: "fixture-cli", args: ["upgrade", "-y"] } } }];
+    })).toEqual([]);
+    expect(pathsAfter((m) => {
+      m.requires = [
+        { bin: "a", update: "x" },
+        { bin: "b", update: { npm: "Bad Name" } },
+        { bin: "c", update: { npm: "ok", brew: "rm -rf", self: { executable: "$(x)" } } }
+      ];
+    })).toEqual(["requires[0].update", "requires[1].update.npm", "requires[2].update.brew", "requires[2].update.self.executable"]);
+  });
 });
 
 describe("connector manifest v1: setup", () => {

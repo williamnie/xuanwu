@@ -7,12 +7,12 @@ import { message } from '../../store/toastStore.js';
 import IntegrationSettingsDrawer from '../IntegrationSettingsDrawer';
 import { SourcePluginDetail } from './SourcePluginDetail.jsx';
 import {
-  RESTART_NOTICE, batchTierTargets, healthView, originView, pluginIssue, replacePlugin, settingsDraft,
+  RESTART_NOTICE, batchTierTargets, cliUpdateNotice, healthView, originView, pluginIssue, replacePlugin, settingsDraft,
   settingsPayload, toggleAction, toggleSelection, validateSettingsDraft, versionLabel,
 } from './sourcePluginsModel.js';
+import { useOverview } from './useSourcePluginOverview.js';
 import './SourcePlugins.css';
 
-const LOGIN_POLL_MS = 2000;
 
 // TD-5 第 4 节：设置 · 来源插件。终端视窗（spec 5.0）包住插件列表，"设置"打开详情抽屉（四个 Tab）。
 export default function SourcePluginsPanel() {
@@ -90,6 +90,7 @@ export function SourcePluginRow({ plugin, busy = false, onConfigure, onToggle })
   const health = healthView(plugin);
   const origin = originView(plugin);
   const issue = pluginIssue(plugin);
+  const update = issue ? '' : cliUpdateNotice(plugin);
   return (
     <li className="source-plugins-row">
       <div className="source-plugins-name">
@@ -101,7 +102,7 @@ export function SourcePluginRow({ plugin, busy = false, onConfigure, onToggle })
         <span className="status-dot source-plugin-dot" data-tone={health.tone} />
         <span className="ds-mono-label">{health.label}</span>
       </span>
-      <span className="source-plugins-issue">{issue || '—'}</span>
+      <span className="source-plugins-issue" data-tone={update ? 'warning' : undefined}>{issue || update || '—'}</span>
       <div className="source-plugins-actions">
         <label className="source-plugin-check">
           <input aria-label={`${plugin.name} 启用`} checked={plugin.enabled} disabled={busy || plugin.plugin_missing} onChange={event => onToggle(plugin, event.target.checked)} type="checkbox" />
@@ -120,49 +121,6 @@ function SourcePluginDetailContainer({ plugin, onPluginChange }) {
   const chats = useChats(plugin, tab === 'chats');
   const rules = useRules(plugin, tab === 'rules');
   return <SourcePluginDetail chats={chats} onTabChange={setTab} overview={overview} plugin={plugin} rules={rules} settings={settings} tab={tab} />;
-}
-
-function useOverview(plugin) {
-  const [checks, setChecks] = useState(null);
-  const [checksLoading, setChecksLoading] = useState(false);
-  const [login, setLogin] = useState(null);
-  const [loginBusy, setLoginBusy] = useState(false);
-  const refreshChecks = useCallback(async () => {
-    setChecksLoading(true);
-    try {
-      setChecks(await sourcePluginsApi.checks(plugin.id));
-    } catch (error) {
-      message.error(error.message || '检测失败');
-    } finally {
-      setChecksLoading(false);
-    }
-  }, [plugin.id]);
-  useEffect(() => { refreshChecks(); }, [refreshChecks]);
-  // 登录进行中时每 2s 取一次进度；结束后重新检测授权。
-  useEffect(() => {
-    if (login?.state !== 'running') return undefined;
-    const timer = setTimeout(async () => {
-      try {
-        const data = await sourcePluginsApi.loginStatus(plugin.id);
-        setLogin(data?.login || null);
-        if (data?.login?.state !== 'running') refreshChecks();
-      } catch { /* 下次重新检测时再看 */ }
-    }, LOGIN_POLL_MS);
-    return () => clearTimeout(timer);
-  }, [login, plugin.id, refreshChecks]);
-  const startLogin = async () => {
-    setLoginBusy(true);
-    try {
-      const data = await sourcePluginsApi.startLogin(plugin.id);
-      setLogin(data?.login || null);
-      if (data?.login?.state !== 'running') refreshChecks();
-    } catch (error) {
-      message.error(error.message || '发起登录失败');
-    } finally {
-      setLoginBusy(false);
-    }
-  };
-  return { checks, checksLoading, login, loginBusy, onLogin: startLogin, onRefreshChecks: refreshChecks };
 }
 
 function useSettingsForm(plugin, onPluginChange) {

@@ -94,3 +94,17 @@ test('self id missing is spelled out in the plugin list', () => {
   const plugin = { installed: true, health: { state: 'degraded', reason: 'self_id_missing' } };
   expect(pluginIssue(plugin)).toContain('你是谁');
 });
+
+test('cli updates: fresh checks win over the cached list value; notice and upgrade labels', async () => {
+  const { cliUpdateFor, cliUpdateNotice, cliUpgradeLabel } = await import('./sourcePluginsModel.js');
+  const cached = { bin: 'dws', latest: '1.0.70', available: true };
+  const plugin = { requires: [{ bin: 'dws', update: cached }, { bin: 'other', update: null }] };
+  expect(cliUpdateFor(plugin, null, 'dws')).toBe(cached);
+  expect(cliUpdateFor(plugin, { updates: [{ bin: 'dws', latest: '1.0.71' }] }, 'dws').latest).toBe('1.0.71');
+  expect(cliUpdateFor(plugin, null, 'other')).toBeNull();
+  expect(cliUpdateNotice(plugin)).toBe('dws 有新版本 1.0.70');
+  expect(cliUpdateNotice({ requires: [{ bin: 'dws', update: { ...cached, available: false } }] })).toBe('');
+  expect(cliUpgradeLabel({ state: 'succeeded', to: '1.0.70' })).toBe('已升级到 1.0.70，插件已重启');
+  expect(cliUpgradeLabel({ state: 'failed' })).toContain('升级失败');
+  expect(cliUpgradeLabel(null)).toBe('');
+});

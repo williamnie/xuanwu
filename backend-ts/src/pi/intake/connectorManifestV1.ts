@@ -14,7 +14,12 @@ export type ConnectorSetting = {
   key: string; label: string; type: ConnectorSettingType; description?: string; required?: boolean;
   options?: string[]; default?: string | string[] | boolean; role?: "self_id";
 };
-export type ConnectorRequirement = { bin: string; check?: CliCommandTemplate; install_doc?: string };
+/**
+ * 依赖程序的新版本检测与升级（2026-11-29）：`npm` 为 npm 包名（最新版本以 npm registry 的 latest 为准）；
+ * 升级方式按程序实际安装位置选：npm 全局 → `npm install -g`，Homebrew → `brew upgrade <brew>`，其余用 `self`（程序自带升级命令）。
+ */
+export type ConnectorRequirementUpdate = { npm: string; brew?: string; self?: CliCommandTemplate };
+export type ConnectorRequirement = { bin: string; check?: CliCommandTemplate; install_doc?: string; update?: ConnectorRequirementUpdate };
 export type ConnectorSetup = { command: CliCommandTemplate; timeout_ms?: number };
 export type ConnectorAuthV1 = CliConnectorAuth & { check?: CliCommandTemplate; login?: CliCommandTemplate };
 export type ConnectorManifestV1 = {
@@ -78,7 +83,21 @@ function validateRequires(issues: Issues, value: unknown): void {
     }
     if (item.check !== undefined) validateTemplate(issues, item.check, `${path}.check`, NO_INPUT);
     optionalString(issues, item.install_doc, `${path}.install_doc`);
+    validateRequirementUpdate(issues, item.update, `${path}.update`);
   });
+}
+
+const NPM_PACKAGE_RE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const BREW_FORMULA_RE = /^[a-z0-9][a-z0-9@._+-]*(\/[a-z0-9][a-z0-9@._+-]*){0,2}$/;
+
+function validateRequirementUpdate(issues: Issues, value: unknown, path: string): void {
+  if (value === undefined) return;
+  if (!isRecord(value)) return addIssue(issues, path, "must be an object");
+  if (typeof value.npm !== "string" || !NPM_PACKAGE_RE.test(value.npm)) addIssue(issues, `${path}.npm`, "must be an npm package name");
+  if (value.brew !== undefined && (typeof value.brew !== "string" || !BREW_FORMULA_RE.test(value.brew))) {
+    addIssue(issues, `${path}.brew`, "must be a Homebrew formula name");
+  }
+  if (value.self !== undefined) validateTemplate(issues, value.self, `${path}.self`, NO_INPUT);
 }
 
 function validateSetup(issues: Issues, value: unknown, maxMs?: number): void {

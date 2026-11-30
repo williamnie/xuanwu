@@ -3,11 +3,13 @@
   "id": "dingtalk",
   "name": "钉钉",
   "kind": "cli",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "通过 dws 个人事件长连接接收单聊、@我 和指定群的消息；以用户本人身份读历史、代发、下载附件、查通讯录。",
   "requires": [
     { "bin": "dws", "check": { "executable": "dws", "args": ["version"] },
-      "install_doc": "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli" }
+      "install_doc": "https://github.com/DingTalk-Real-AI/dingtalk-workspace-cli",
+      "update": { "npm": "dingtalk-workspace-cli", "brew": "dingtalk-workspace-cli",
+                  "self": { "executable": "dws", "args": ["upgrade", "-y"] } } }
   ],
   "setup": null,
   "auth": {

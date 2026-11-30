@@ -3,11 +3,12 @@
   "id": "feishu-user",
   "name": "飞书（本人）",
   "kind": "cli",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "通过飞书官方 lark-cli 以你本人身份定时拉取你的单聊、群里 @你 和指定群的消息（飞书不给个人推送，会晚一两分钟）；以你本人身份读历史、代发。和机器人的单聊不收，那里由玄武的飞书机器人 channel 负责。",
   "requires": [
     { "bin": "lark-cli", "check": { "executable": "lark-cli", "args": ["--version"] },
-      "install_doc": "https://github.com/larksuite/cli" }
+      "install_doc": "https://github.com/larksuite/cli",
+      "update": { "npm": "@larksuite/cli" } }
   ],
   "setup": null,
   "auth": {

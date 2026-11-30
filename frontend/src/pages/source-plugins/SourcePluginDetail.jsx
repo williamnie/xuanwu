@@ -6,6 +6,7 @@ import {
   textToList, toggleMultiValue, versionLabel,
 } from './sourcePluginsModel.js';
 import SelfIdPicker from './SelfIdPicker.jsx';
+import SourcePluginRequires from './SourcePluginRequires.jsx';
 
 // TD-5 4.2：插件详情（放在 IntegrationSettingsDrawer 里）。四个 Tab：概览 / 设置 / 会话 / 授权。
 // 纯渲染组件：状态与请求在 SourcePluginsPanel。同一模态层只有"保存"一个主色按钮（spec 0.3）。
@@ -40,7 +41,10 @@ export function SourcePluginDetail({ plugin, tab, onTabChange, overview, setting
   );
 }
 
-export function OverviewTab({ plugin, checks = null, checksLoading = false, login = null, loginBusy = false, onLogin, onRefreshChecks }) {
+export function OverviewTab({
+  plugin, checks = null, checksLoading = false, login = null, loginBusy = false, onLogin, onRefreshChecks,
+  upgrades = {}, upgradeBusy = '', onUpgrade,
+}) {
   const health = healthView(plugin);
   const origin = originView(plugin);
   const issue = pluginIssue(plugin, checks);
@@ -55,23 +59,7 @@ export function OverviewTab({ plugin, checks = null, checksLoading = false, logi
         <Fact label="MODE" value={String(plugin.mode || '—').toUpperCase()} />
         <Fact label="STATUS" value={health.label} tone={health.tone} />
       </dl>
-      <section className="source-plugin-block" aria-label="依赖">
-        <h4 className="ds-mono-label">REQUIRES</h4>
-        {plugin.requires?.length ? (
-          <ul className="source-plugin-requires">
-            {plugin.requires.map(item => {
-              const missing = checks?.requires_missing?.includes(item.bin);
-              return (
-                <li key={item.bin}>
-                  <code>{item.bin}</code>
-                  <span className="source-plugin-pill" data-tone={!checks ? 'muted' : missing ? 'error' : 'success'}>{!checks ? 'UNCHECKED' : missing ? 'MISSING' : 'FOUND'}</span>
-                  {missing && item.install_doc ? <a href={item.install_doc} rel="noreferrer" target="_blank">安装说明</a> : null}
-                </li>
-              );
-            })}
-          </ul>
-        ) : <p className="source-plugin-muted">不依赖外部程序</p>}
-      </section>
+      <SourcePluginRequires checks={checks} onUpgrade={onUpgrade} plugin={plugin} upgradeBusy={upgradeBusy} upgrades={upgrades} />
       <section className="source-plugin-block" aria-label="授权">
         <h4 className="ds-mono-label">AUTH</h4>
         <div className="source-plugin-row">
