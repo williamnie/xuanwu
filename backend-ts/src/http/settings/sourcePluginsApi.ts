@@ -52,6 +52,29 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
   router.put("/api/source-plugins/:id/settings", (request) => putSettings(active, request));
   router.post("/api/source-plugins/:id/restart", (request) => restart(active, request));
   router.post("/api/source-plugins/:id/login", (request) => startLogin(active, request));
+  router.post("/api/source-plugins/:id/recover-direct-peer", async request => {
+    const actor = requireUser(request);
+    const record = requireInstalled(active.runtime, request);
+    const body = await objectBody(request);
+    if (!Number.isSafeInteger(body.chat_id) || typeof body.openDingtalkId !== "string") throw new HttpError(400, "缺少会话或对方 ID");
+    return json(await guarded(() => active.runtime.registry.recoverDirectPeer(record.id, Number(body.chat_id), String(body.openDingtalkId), actor)));
+  });
+  router.post("/api/source-plugins/:id/retry-gap", async request => {
+    const actor = requireUser(request);
+    const record = requireInstalled(active.runtime, request);
+    const body = await objectBody(request);
+    const chatId = Number(body.chat_id);
+    const { start, end } = body;
+    if (record.plugin_id !== "dingtalk" || !Number.isSafeInteger(body.chat_id) || chatId <= 0 ||
+        typeof start !== "string" || typeof end !== "string" || !Number.isFinite(Date.parse(start)) ||
+        !Number.isFinite(Date.parse(end)) || Date.parse(start) > Date.parse(end)) throw new HttpError(400, "需要有效断档区间与目标会话");
+    const supervisor = active.runtime.supervisor(record.id);
+    if (!supervisor) throw new HttpError(409, "插件未运行");
+    active.runtime.registry.recordGapRetry(record.id, actor, chatId, start, end);
+    const report = await supervisor.retryGap(start, end, chatId);
+    if (!report) throw new HttpError(409, "断档不可重试或已有补拉在执行");
+    return json(report);
+  });
   // 本人 ID 候选：从已收到的消息里按"出现在几个不同单聊"排序，供用户选，不自动写入。
   router.get("/api/source-plugins/:id/self-candidates", (request) => {
     const id = requireKnown(active.runtime, request);

@@ -69,24 +69,24 @@ export function pendingGaps(gaps: PluginGap[]): PluginGap[] {
   return gaps.filter((gap) => gap.end !== "" && !gap.abandoned);
 }
 
-export type CatchUpChat = { chat_key: string; chat_type: string; label: string; reply_target: Record<string, unknown> | null };
+export type CatchUpChat = { id: number; chat_key: string; chat_type: string; label: string; reply_target: Record<string, unknown> | null };
 
 /** 最近 lookback 内有消息的会话，按 chat_key 合并（同一会话的不同话题只拉一次），最近优先。 */
 export function recentChatsForCatchUp(
   db: RunnerDatabase, source: string, now: number, options: Pick<CatchUpOptions, "lookbackMs" | "maxChats"> = DEFAULT_CATCH_UP
 ): CatchUpChat[] {
   const since = new Date(now - options.lookbackMs).toISOString();
-  return db.sqlite.query<{ chat_key: string; chat_type: string; label: string; reply_target_json: string }, [string, string, number]>(
-    `select chat_key, chat_type, label, reply_target_json from inbox_chats c
+  return db.sqlite.query<{ id: number; chat_key: string; chat_type: string; label: string; reply_target_json: string }, [string, string, number]>(
+    `select id, chat_key, chat_type, label, reply_target_json from inbox_chats c
      where source=? and last_event_at>=? and id=(
        select id from inbox_chats d where d.source=c.source and d.chat_key=c.chat_key order by d.last_event_at desc, d.id desc limit 1)
      order by last_event_at desc, id desc limit ?`
   ).all(source, since, options.maxChats).map((row) => ({
-    chat_key: row.chat_key, chat_type: row.chat_type, label: row.label, reply_target: objectOrNull(row.reply_target_json)
+    id: row.id, chat_key: row.chat_key, chat_type: row.chat_type, label: row.label, reply_target: objectOrNull(row.reply_target_json)
   }));
 }
 
-export type CatchUpReport = { gaps: number; chats: number; calls: number; failures: number; stored: number; pending: number; errors: string[] };
+export type CatchUpReport = { gaps: number; chats: number; calls: number; failures: number; stored: number; pending: number; errors: string[]; results?: { chat_id: number; result: HistoryResult }[] };
 
 /** 一个区间的补拉结果：error 为空表示全部会话都成功。 */
 export type GapOutcome = { gap: PluginGap; error: string };
@@ -102,10 +102,11 @@ export async function catchUpGaps(input: {
   now: () => number;
   history: (request: HistoryRequest, window: { start: string; end: string }) => Promise<HistoryResult>;
   options?: Partial<CatchUpOptions>;
+  requiredChatId?: number;
 }): Promise<{ outcomes: GapOutcome[]; report: CatchUpReport }> {
   const options = { ...DEFAULT_CATCH_UP, ...input.options };
   const report: CatchUpReport = { gaps: 0, chats: 0, calls: 0, failures: 0, stored: 0, pending: 0, errors: [] };
-  const todo = pendingGaps(input.gaps);
+  const todo = input.requiredChatId === undefined ? pendingGaps(input.gaps) : input.gaps.filter(gap => gap.end);
   if (todo.length === 0) return { outcomes: [], report };
   const chats = recentChatsForCatchUp(input.db, input.source, input.now(), options);
   report.gaps = todo.length;
@@ -115,7 +116,22 @@ export async function catchUpGaps(input: {
     // 停用很久后再启用：窗口不早于回看期（与"最近 7 天有消息的会话"同一口径），避免把很久以前的消息送去分拣。
     const start = new Date(Math.max(Date.parse(gap.start) - options.slackMs, input.now() - options.lookbackMs)).toISOString();
     const end = new Date(Math.min(Date.parse(gap.end) + options.slackMs, input.now())).toISOString();
+    if (input.requiredChatId !== undefined && (!chats.some(chat => chat.id === input.requiredChatId) ||
+        Date.parse(gap.start) < input.now() - options.lookbackMs || Date.parse(gap.end) > input.now())) {
+      const error = "target chat or gap outside catch-up window";
+      report.failures++;
+      report.errors.push(error);
+      outcomes.push({ gap, error });
+      continue;
+    }
     if (Date.parse(start) >= Date.parse(end)) {
+      if (input.requiredChatId !== undefined) {
+        const error = "empty catch-up window";
+        report.failures++;
+        report.errors.push(error);
+        outcomes.push({ gap, error });
+        continue;
+      }
       outcomes.push({ gap, error: "" }); // 整段早于回看期，没有可补的
       continue;
     }
@@ -124,8 +140,10 @@ export async function catchUpGaps(input: {
       report.calls += 1;
       const result = await input.history({
         chat: { key: chat.chat_key, type: inboxChatType(chat.chat_type), label: chat.label },
+        ...(input.requiredChatId !== undefined ? { require_complete: true } : {}),
         reply_target: chat.reply_target, start, end, limit: HISTORY_LIMIT_MAX
       }, { start, end });
+      if (input.requiredChatId !== undefined) (report.results ??= []).push({ chat_id: chat.id, result });
       report.stored += result.stored;
       report.pending += result.pending;
       if (!result.ok) {

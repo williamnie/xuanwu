@@ -292,6 +292,7 @@ export type HistoryRequest = {
   start: string;
   end: string;
   limit: number;
+  require_complete?: boolean;
 };
 
 function isoArg(value: unknown, field: string): string {

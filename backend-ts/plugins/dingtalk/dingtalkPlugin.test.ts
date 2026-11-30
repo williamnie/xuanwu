@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { upsertInboxChat, updateInboxChatActivity } from "../../src/db/repositories/inbox/inboxChats.ts";
 import { runSend, type ActionCommand } from "../../src/integrations/sourcePlugins/pluginActions.ts";
 import { officialPluginsDir } from "../../src/integrations/sourcePlugins/pluginCatalog.ts";
 import { LocalPluginHost } from "../../src/integrations/sourcePlugins/localPluginHost.ts";
@@ -54,11 +55,17 @@ ${listenCases}
     sleep 30 & wait
     ;;
   "chat +conversation-info")
-    printf '{"success":true,"result":{"conversationInfo":{"title":"项目群"}}}'
+    case "$3" in
+      --open-dingtalk-id=*) printf '{"success":true,"result":{"conversationInfo":{"openConversationId":"cid-repair","singleChat":true}}}' ;;
+      *) printf '{"success":true,"result":{"conversationInfo":{"title":"项目群"}}}' ;;
+    esac
     ;;
   "chat +chat-messages")
     printf '%s\\n' "$@" > "${marks}/history-args"
-    printf '%s' '${JSON.stringify(HISTORY_OUTPUT)}'
+    case "$3" in
+      --open-dingtalk-id=peer) printf '{"complete":true,"hasMore":false,"failedCount":0,"messages":[{"conversationId":"cid-repair","messageId":"recovered","createTime":1793433600000,"senderId":"peer","text":"test"}]}' ;;
+      *) printf '%s' '${JSON.stringify(HISTORY_OUTPUT)}' ;;
+    esac
     ;;
   "chat message")
     printf '%s\\n' "$@" > "${marks}/send-args"
@@ -133,6 +140,46 @@ describe("dingtalk plugin via the host", () => {
     });
   }, 20_000);
 
+  test("verified direct peer and a single abandoned gap can be recovered without losing failed writes", async () => {
+    await withPluginEnv(async env => {
+      const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: officialPluginsDir(), origin: "catalog" }], log: () => {} });
+      const registry = runtime.registry;
+      await registry.install("dingtalk");
+      registry.updateSettings("dingtalk", { values: { DWS_SELF_ID: SELF } });
+      const chat = upsertInboxChat(env.db, { source: "dingtalk", chat_key: "cid-repair", chat_type: "direct" });
+      const repair = (peer: string) => registry.recoverDirectPeer("dingtalk", chat.id, peer, "operator");
+      await expect(repair(SELF)).rejects.toThrow();
+      expect(await repair("peer")).toEqual({ changed: true });
+      expect(await repair("peer")).toEqual({ changed: false });
+      await expect(repair("another")).rejects.toThrow("冲突");
+      const now = Date.now();
+      updateInboxChatActivity(env.db, chat.id, { last_event_at: new Date(now).toISOString() });
+      const gap = { start: new Date(now - 5000).toISOString(), end: new Date(now - 1000).toISOString(), abandoned: true, attempts: 3, error: "prior failure" };
+      const other = { ...gap, start: new Date(now - 6000).toISOString() };
+      registry.saveGaps("dingtalk", [other, gap]);
+      await runtime.enable("dingtalk");
+      try {
+        const supervisor = runtime.supervisor("dingtalk")!;
+        const retry = () => supervisor.retryGap(gap.start, gap.end, chat.id);
+        const request = {
+          chat: { key: chat.chat_key, type: "direct" as const, label: "" },
+          reply_target: { openDingtalkId: "peer", conversationId: chat.chat_key, chat: "direct" },
+          start: gap.start, end: gap.end, limit: 1, require_complete: true
+        };
+        expect(await runtime.history("dingtalk", request)).toMatchObject({ ok: false, stored: 0 });
+        expect(await runtime.history("dingtalk", { ...request, limit: 100, chat: { ...request.chat, label: "AI听记助手" } })).toMatchObject({ ok: false, stored: 0 });
+        expect(await supervisor.retryGap(other.start, other.end, chat.id + 1000)).toMatchObject({ failures: 1, calls: 0 });
+        env.db.sqlite.exec("create trigger fail_recovery before insert on external_events when new.external_id='recovered' begin select raise(abort,'database is locked'); end");
+        expect(await retry()).toMatchObject({ failures: 1 });
+        expect(supervisor.gaps()).toEqual([{ ...other, attempts: 4, error: expect.stringContaining("outside") }, { ...gap, attempts: 4, error: expect.stringContaining("failed to store") }]);
+        env.db.sqlite.exec("drop trigger fail_recovery");
+        expect(await retry()).toMatchObject({ failures: 0, stored: 1 });
+        expect(supervisor.gaps()).toEqual([{ ...other, attempts: 4, error: expect.stringContaining("outside") }]);
+        expect(await supervisor.retryGap(other.start, other.end, chat.id)).toMatchObject({ results: [{ result: { duplicates: 1 } }] });
+        expect(countRows(env.db, "select count(*) n from external_events where external_id='recovered'")).toBe(1);
+      } finally { await runtime.stop(); }
+    });
+  });
   test("history: request goes to +chat-messages by peer; my own messages come back as is_self", async () => {
     await withPluginEnv(async (env) => {
       const runtime = new SourcePluginRuntime({ db: env.db, roots: [{ dir: officialPluginsDir(), origin: "catalog" }], log: () => {} });

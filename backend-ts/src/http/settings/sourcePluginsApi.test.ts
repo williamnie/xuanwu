@@ -116,6 +116,9 @@ test("invalid settings and non-user writers are rejected", async () => {
     expect((await call("PUT", "/api/source-plugins/demo/settings", { secrets: { DEMO_SELF: "x" } })).status).toBe(400);
     expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_TOKEN: "x" } })).status).toBe(400);
     const managed = { "x-xuanwu-managed-execution": "1" };
+    for (const action of ["recover-direct-peer", "retry-gap"]) {
+      expect((await call("POST", `/api/source-plugins/dingtalk/${action}`, {}, managed)).status).toBe(403);
+    }
     expect((await call("POST", "/api/source-plugins/demo/enable", {}, managed)).status).toBe(403);
     expect((await call("PUT", "/api/source-plugins/demo/settings", { values: { DEMO_SELF: "x" } }, managed)).status).toBe(403);
     expect((await call("POST", "/api/source-plugins/demo/login", {}, managed)).status).toBe(403);

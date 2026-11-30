@@ -31,6 +31,7 @@ export type HistoryRequest = {
   start: string;
   end: string;
   limit: number;
+  require_complete?: boolean;
 };
 
 export type HistoryCounts = { stored: number; pending: number; duplicates: number; excluded: number; invalid: number; errors: number };
@@ -83,8 +84,10 @@ export async function runHistory(
   const counts: HistoryCounts = { stored: 0, pending: 0, duplicates: 0, excluded: 0, invalid: 0, errors: 0 };
   const invalid = historyRequestError(request);
   if (invalid !== "") return { ok: false, error: invalid, ...counts };
+  let complete = false;
   let lines = 0;
   const result = await runOneShot(host, spec, `${JSON.stringify(request)}\n`, (text) => {
+    if (request.require_complete && text === '{"type":"history_complete"}') { complete = true; return; }
     lines += 1;
     if (lines > HISTORY_MAX_LINES || text === "") { counts.invalid += 1; return; }
     const outcome = sink.handleLine(text, { ...mode, origin: "history" });
@@ -104,6 +107,7 @@ export async function runHistory(
   const failure = actionFailure(result, spec.timeoutMs);
   if (failure !== "") return { ok: false, error: failure, ...counts };
   if (counts.errors > 0) return { ok: false, error: `${counts.errors} history events failed to store`, ...counts };
+  if (request.require_complete && (!complete || counts.invalid)) return { ok: false, error: "complete history not confirmed", ...counts };
   return { ok: true, ...counts };
 }
 

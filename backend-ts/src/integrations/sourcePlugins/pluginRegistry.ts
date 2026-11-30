@@ -2,6 +2,7 @@
  * TD-2 7.1 PluginRegistry：安装状态、设置、启停（数据库）与 9.2 审计。
  * 审计按现有 settings 审计的做法写 `pi_action_events`（与 GitHub 设置、secret 变更一致）。
  */
+import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { listSelfIdCandidates, reclassifySelfEvents, type SelfIdCandidate } from "../../db/repositories/inbox/inboxEvents.ts";
@@ -10,6 +11,7 @@ import {
   type SourcePluginRecord, type SourcePluginSettingValue
 } from "../../db/repositories/sourcePlugins.ts";
 import { SECRET_REF_PREFIX } from "../../security/secrets/contracts.ts";
+import { parseGaps } from "./pluginGaps.ts";
 import type { PluginCatalog, CatalogPlugin } from "./pluginCatalog.ts";
 import { hostBaseEnv, mergeSettings, missingRequirements, runPluginCommand, settingValueError } from "./pluginEnv.ts";
 
@@ -135,6 +137,48 @@ export class PluginRegistry {
       else if (Array.isArray(value)) ids.push(...value);
     }
     return [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
+  }
+
+  async recoverDirectPeer(id: string, chatId: number, peer: string, actor: string): Promise<{ changed: boolean }> {
+    const record = this.requireRecord(id);
+    const plugin = this.plugin(record);
+    if (plugin?.id !== "dingtalk" || record.host !== "local" || !/^[a-zA-Z0-9][a-zA-Z0-9_:+=/.$-]{0,255}$/.test(peer)) {
+      throw new SourcePluginError("invalid_peer", "需要本机钉钉实例与有效的对方 ID");
+    }
+    const result = await runPluginCommand(plugin, { executable: "dws", args: ["chat", "+conversation-info", `--open-dingtalk-id=${peer}`, "--format=json"] }, { timeoutMs: 10000 });
+    let verifiedConversation = "";
+    try {
+      const page = JSON.parse(result.stdout);
+      const info = page?.result?.conversationInfo;
+      if (result.status === 0 && !result.error && page.success === true && info?.singleChat === true && typeof info.openConversationId === "string") {
+        verifiedConversation = info.openConversationId;
+      }
+    } catch { /* 缺乏独立映射证据时拒写 */ }
+    if (!verifiedConversation) {
+      throw new SourcePluginError("unverified_peer", "钉钉未确认私聊归属");
+    }
+    return this.db.sqlite.transaction(() => {
+      const chat = getInboxChat(this.db, chatId);
+      const self = this.selfIds(id);
+      if (!chat || chat.source !== id || chat.chat_type !== "direct" || chat.chat_key !== verifiedConversation ||
+          !self.length || self.includes(peer)) throw new SourcePluginError("invalid_peer", "会话或本人身份校验失败");
+      const target = chat.reply_target;
+      if ((target.chat && target.chat !== "direct") || (target.conversationId && target.conversationId !== chat.chat_key) ||
+          (target.openDingtalkId && target.openDingtalkId !== peer)) throw new SourcePluginError("peer_conflict", "已有路由冲突");
+      const changed = target.chat !== "direct" || target.openDingtalkId !== peer || target.conversationId !== chat.chat_key;
+      if (changed) {
+        this.db.sqlite.query("update inbox_chats set reply_target_json=?, updated_at=? where id=?").run(
+          JSON.stringify({ ...target, chat: "direct", openDingtalkId: peer, conversationId: chat.chat_key }), new Date().toISOString(), chat.id
+        );
+      }
+      this.audit(id, "direct_peer_verified", actor, { chat_id: chatId, changed, evidence: "dws.chat.conversation-info" });
+      return { changed };
+    }).immediate();
+  }
+
+  recordGapRetry(id: string, actor: string, chatId: number, start: string, end: string): void {
+    const gap = parseGaps(this.requireRecord(id).gaps).find(item => item.start === start && item.end === end);
+    if (gap) this.audit(id, "gap_retry_requested", actor, { chat_id: chatId, start, end, prior_attempts: gap.attempts ?? 0, prior_error: gap.error ?? "" });
   }
 
   /** 本人 ID 候选（只读建议）。 */

@@ -11,7 +11,10 @@ let args: string[];
 try {
   request = JSON.parse(input.split("\n")[0] ?? "") as HistoryRequest;
   const blocked = settingList(process.env.DWS_BLOCKED_CHATS);
-  if (blocked.includes(request.chat.key) || blocked.includes(request.chat.label ?? "")) process.exit(0);
+  if (blocked.includes(request.chat.key) || blocked.includes(request.chat.label ?? "")) {
+    if (request.require_complete) throw new Error("history blocked for this chat");
+    process.exit(0);
+  }
   args = historyArgs(request);
 } catch (caught) {
   process.stderr.write(`dingtalk history: ${caught instanceof Error ? caught.message : String(caught)}\n`);
@@ -32,4 +35,17 @@ try {
   process.exit(1);
 }
 const selfId = (process.env.DWS_SELF_ID ?? "").trim();
-for (const line of mapHistory(output, request, selfId === "" ? [] : [selfId])) process.stdout.write(`${JSON.stringify(line)}\n`);
+const lines = mapHistory(output, request, selfId === "" ? [] : [selfId]);
+if (request.require_complete) {
+  const page = output as { complete?: boolean; hasMore?: boolean; messages?: unknown[]; failedCount?: number };
+  if (!page || page.complete !== true || page.hasMore !== false || page.failedCount !== 0 ||
+      !Array.isArray(page.messages) || page.messages.length >= request.limit ||
+      lines.length !== page.messages.filter(item => !(item && typeof item === "object" &&
+        (("recalled" in item && item.recalled === true) || ("isRecalled" in item && item.isRecalled === true)))).length ||
+      page.messages.some(item => !item || typeof item !== "object" || !("conversationId" in item) || item.conversationId !== request.chat.key)) {
+    process.stderr.write("dingtalk history: incomplete result window\n");
+    process.exit(1);
+  }
+}
+for (const line of lines) process.stdout.write(`${JSON.stringify(line)}\n`);
+if (request.require_complete) process.stdout.write('{"type":"history_complete"}\n');

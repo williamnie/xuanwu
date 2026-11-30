@@ -45,6 +45,13 @@ export class PluginGapTracker {
     return this.running;
   }
 
+  retryGap(start: string, end: string, chatId: number): Promise<CatchUpReport | null> {
+    const gap = this.gaps().find(item => item.start === start && item.end === end && item.end);
+    if (this.running || !gap || this.deps.runtime.catch_up !== "history") return Promise.resolve(null);
+    this.running = this.runCatchUp([gap], chatId).finally(() => { this.running = null; });
+    return this.running;
+  }
+
   /** 进程退出：开一个断档区间。 */
   disconnected(at: number): void {
     if (!this.tracks()) return;
@@ -77,19 +84,21 @@ export class PluginGapTracker {
     this.timer = null;
   }
 
-  private async runCatchUp(): Promise<CatchUpReport> {
+  private async runCatchUp(gaps = this.gaps(), requiredChatId?: number): Promise<CatchUpReport> {
     const failedHistory = { ok: false as const, error: "supervisor stopped", stored: 0, pending: 0, duplicates: 0, excluded: 0, invalid: 0, errors: 0 };
     const { outcomes, report } = await catchUpGaps({
       db: this.deps.db,
       source: this.deps.instanceId,
-      gaps: this.gaps(),
+      gaps, requiredChatId,
       now: this.deps.clock,
       options: this.deps.catchUp,
       history: (request, window) => this.deps.stopped()
         ? Promise.resolve(failedHistory)
         : this.deps.history(request, { allowPending: true, pendingWindow: window })
     });
-    this.save(applyGapOutcomes(this.gaps(), outcomes, this.deps.catchUp?.maxAttempts));
+    const next = applyGapOutcomes(this.gaps(), outcomes, this.deps.catchUp?.maxAttempts);
+    if (requiredChatId !== undefined) this.deps.registry.saveGaps(this.deps.instanceId, next);
+    else this.save(next);
     if (report.failures > 0) this.deps.onIssue(report.errors[0] ?? "");
     this.deps.onCatchUp?.(report);
     return report;

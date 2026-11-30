@@ -237,6 +237,10 @@ export class PluginSupervisor {
   }
 
   /** TD-2 7.4：立即对已闭合的断档补拉。同一时间只跑一次；返回报告（没有可补的区间时为 null）。 */
+  retryGap(start: string, end: string, chatId: number): Promise<CatchUpReport | null> {
+    return this.gapTracker.retryGap(start, end, chatId);
+  }
+
   catchUpNow(): Promise<CatchUpReport | null> {
     return this.gapTracker.catchUpNow();
   }
