@@ -12,6 +12,7 @@ import { correctionParts } from "../inbox/triageCorrections.ts";
 import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.ts";
 import { readInboxAttention } from "../../http/work/commandCenterApi.attentionDetails.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
+import { listTodos } from "../inbox/todos.ts";
 import { ownSessionLinkCard, respondOwnSessionLink, type OwnSessionLinkDeps } from "./ownSessionLinks.ts";
 
 // 全部为构造数据。
@@ -101,7 +102,7 @@ test("a related decision asks first instead of creating the issue proposal", asy
   // 同一件事在「待我处理」只出这一张卡，不再被当成「阻塞」告警重复列出。
   expect(readInboxAttention(db, new Date()).some(row => row.attention?.source_refs && (row.attention.source_refs as { local_id: string }[]).some(ref => ref.local_id === String(decision.attention_item_id)))).toBe(false);
   const card = ownSessionLinkCard(db, decision.attention_item_id)!;
-  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "not_related"]);
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "not_related"]);
   expect(card.default_choice).toBe("continue");
   expect(card.subject_ref.type).toBe("inbox_decision");
   const feed = projectAppFeed(db).page.items.find(entry => entry.type === "card" && entry.card.id === card.id);
@@ -156,6 +157,25 @@ test("new_issue creates and approves the issue; not_related also records a corre
   expect(lines).toContain("关联到用户自己的会话「打 Android 1.0.3 签名 AAB」，用户说不是同一件事");
 });
 
+test("later turns the card into a todo: nothing is sent or created, and the todo shows up in the todo list", async () => {
+  const { db, chatId } = await setup();
+  const d = deps();
+  const id = linkId(db, chatId);
+  expect(ownSessionLinkCard(db, id)!.choices?.find(choice => choice.id === "later")?.label).toBe("先不做，记成待办");
+  const result = await respondOwnSessionLink(db, d.value, id, "later", "user:test", NOW);
+  expect(result).toMatchObject({ choice: "later", proposal_id: "", fallback_reason: "" });
+  expect(d.sent).toHaveLength(0);
+  expect(listActionProposals(db)).toHaveLength(0);
+  expect(getAttentionInboxItem(db, id)!.status).toBe("actioned");
+  expect(ownSessionLinkCard(db, id)).toBeNull();
+  const todo = listTodos(db, { now: NOW }).open.find(row => row.id === result.todo_id)!;
+  expect(todo).toMatchObject({ title: "把安卓 1.0.3 传到 Play 内测", chat: { label: "赵艺博" } });
+  expect(todo.summary).toContain("相关会话：「安卓打包签名」");
+  const items = readInboxPersonalItems(db);
+  expect(items.some(row => row.inbox?.kind === "own_session_link")).toBe(false);
+  expect(items.find(row => row.inbox?.kind === "todo")?.inbox?.attention_item_id).toBe(result.todo_id);
+});
+
 test("done is offered only when triage thinks it is finished, and creates nothing", async () => {
   const { db, chatId } = await setup({ ref: "s1", done: true, note: "你已经把 AAB 交给赵艺博了" });
   const id = linkId(db, chatId);
@@ -183,7 +203,7 @@ test("a wrongly linked session can be switched: the message goes to the picked s
   db.sqlite.run("update external_agent_sessions set title=? where id=?", ["首页改版", "codex:s2"]);
   const id = linkId(db, chatId);
   const card = ownSessionLinkCard(db, id)!;
-  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "not_related", "continue:codex:s2"]);
+  expect(card.choices?.map(choice => choice.id)).toEqual(["continue", "new_issue", "done", "later", "not_related", "continue:codex:s2"]);
   expect(card.choices?.at(-1)?.label).toBe("不是这个，改到「首页改版」里接着做");
   const web = readInboxPersonalItems(db).find(row => row.inbox?.kind === "own_session_link");
   expect((web?.inbox?.choices as { id: string }[]).map(choice => choice.id)).toContain("continue:codex:s2");

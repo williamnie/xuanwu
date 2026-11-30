@@ -14,7 +14,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { agentSessionLabel, recentAgentSessionOptions } from "../../app/externalAgentSessions.ts";
 
 export const OWN_SESSION_LINK_INTENT = "own_session_link";
-export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "not_related"] as const;
+export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "later", "not_related"] as const;
 export type OwnSessionLinkChoice = typeof OWN_SESSION_LINK_CHOICES[number];
 /** 关联错了会话时改选：`continue:<会话 key>`，把话发进用户选的那个会话。 */
 export const SWITCH_SESSION_PREFIX = "continue:";
@@ -26,7 +26,7 @@ export type OwnSessionLink = {
   decision: Omit<PlannedDecision, "memories" | "related_session">;
   project: DecisionProposalInput["project"]; skill: DecisionProposalInput["skill"]; evidence: string[];
   /** session_key：实际发进的会话；用户改选了别的会话时与上面的 session_key 不同。 */
-  resolution?: { choice: OwnSessionLinkChoice; proposal_id: string; fallback_reason: string; actor: string; at: string; session_key?: string };
+  resolution?: { choice: OwnSessionLinkChoice; proposal_id: string; fallback_reason: string; actor: string; at: string; session_key?: string; todo_id?: number };
 };
 
 export function createOwnSessionLinkItem(
@@ -55,12 +55,16 @@ export function requestTitle(link: OwnSessionLink): string {
   return redactSensitiveText(decision.purpose || decision.reason);
 }
 
-/** 「已经做完了」始终可选：分拣没看出做完，用户自己办了也要能关掉；分拣认为做完时排第一。 */
+/**
+ * 「已经做完了」始终可选：分拣没看出做完，用户自己办了也要能关掉；分拣认为做完时排第一。
+ * 「先不做」：现在不办，记成一条待办，想做时再从待办里建任务。
+ */
 export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { id: OwnSessionLinkChoice; label: string }[] {
   const other = link.decision.conclusion === "reply_draft" ? "另起草回复" : "另开一个任务";
+  const later = { id: "later", label: "先不做，记成待办" } as const;
   return link.done
-    ? [{ id: "done", label: "已经做完了" }, { id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "not_related", label: "不是这个" }]
-    : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "done", label: "已经做完了" }, { id: "not_related", label: "不是这个" }];
+    ? [{ id: "done", label: "已经做完了" }, { id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, later, { id: "not_related", label: "不是这个" }]
+    : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "done", label: "已经做完了" }, later, { id: "not_related", label: "不是这个" }];
 }
 
 /** 给卡片的全部选项：固定四项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */
