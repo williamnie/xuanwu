@@ -21,6 +21,7 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { PREDICTION_PRIORITY } from "../../pi/inbox/replay/replayMetrics.ts";
+import { listTriageModelCalls } from "../../pi/brain/brainCallLog.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -85,6 +86,7 @@ function runDetail(context: PiInboxTriageDebugContext, request: Request): JsonOb
   const annotation = getInboxTriageAnnotation(context.database, run.id);
   return {
     run: { ...runSummary(run, chat, decisions, annotation), prefilter: parseObject(run.prefilter_json) },
+    model_calls: listTriageModelCalls(context.database, run.id),
     input: inputView(context.database, run),
     output: outputView(run),
     decisions: decisions.map(decisionView)

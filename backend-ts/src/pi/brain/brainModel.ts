@@ -17,7 +17,7 @@ import { positiveInteger } from "../../util/values.ts";
 import { createPiModelRuntime, selectedCredentialSource } from "../runtime/piModelRuntime.ts";
 import { resolveModelFor } from "../runtime/modelPolicy.ts";
 import { TriageModelUnavailableError, type TriageModel } from "../inbox/triageRunner.ts";
-import { recordBrainCall } from "./brainCallLog.ts";
+import { httpResponseLog, providerErrorFields, recordBrainCall, type TriageCallLog } from "./brainCallLog.ts";
 import { BRAIN_PURPOSES, type BrainPurpose } from "./brainPurposes.ts";
 
 export { BRAIN_MODEL_CALL_EVENT } from "./brainCallLog.ts";
@@ -50,13 +50,15 @@ export function createBrainModel(db: RunnerDatabase, purpose: BrainPurpose, opti
     const started = Date.now();
     const target = options.pick?.() ?? policyTarget(db, purpose);
     const modelName = target?.model_provider && target.model_id ? `${target.model_provider}/${target.model_id}` : "";
+    const triage: TriageCallLog | undefined = purpose === "inbox_triage" && request.triageRunId !== undefined
+      ? { triage_run_id: request.triageRunId, attempt: request.attempt, http_responses: [] } : undefined;
     try {
-      const result = await callModel(db, target, request, options);
-      recordBrainCall(db, { purpose, model: modelName, status: "ok", durationMs: Date.now() - started,
+      const result = await callModel(db, target, request, options, triage);
+      recordBrainCall(db, { purpose, triage, model: modelName, status: "ok", durationMs: Date.now() - started,
         inputTokens: result.inputTokens, outputTokens: result.outputTokens });
       return result;
     } catch (error) {
-      recordBrainCall(db, { purpose, model: modelName, status: "failed", durationMs: Date.now() - started,
+      recordBrainCall(db, { purpose, triage, model: modelName, status: "failed", durationMs: Date.now() - started,
         error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
@@ -65,7 +67,7 @@ export function createBrainModel(db: RunnerDatabase, purpose: BrainPurpose, opti
 
 type Target = { model_provider: string; model_id: string } | null;
 
-async function callModel(db: RunnerDatabase, target: Target, request: Parameters<TriageModel>[0], options: BrainModelOptions) {
+async function callModel(db: RunnerDatabase, target: Target, request: Parameters<TriageModel>[0], options: BrainModelOptions, triage?: TriageCallLog) {
   const agent = getPiSupervisor(db);
   if (!agent || !target?.model_provider || !target.model_id) throw new TriageModelUnavailableError("no PI model configured for inbox triage");
   const sdk = await loadSmokeRuntime(resolveDefaultRepoRoot(options.cwd));
@@ -89,10 +91,13 @@ async function callModel(db: RunnerDatabase, target: Target, request: Parameters
     messages: [{ role: "user", content: request.userPrompt, timestamp: Date.now() }]
   }, {
     signal: request.signal, maxTokens: options.maxTokens ?? 8192, reasoning: options.reasoning ?? "low", toolChoice: "none",
-    maxRetries: options.maxRetries ?? 1, timeoutMs: options.timeoutMs ?? 120_000
+    maxRetries: options.maxRetries ?? 1, timeoutMs: options.timeoutMs ?? 120_000,
+    onResponse: triage && (response => { triage.http_responses.push(httpResponseLog(response)); })
   });
+  if (triage) triage.stop_reason = response.stopReason;
   if (response.stopReason !== "stop") {
-    throw new BrainModelStoppedError(response.stopReason, (response as { errorMessage?: string }).errorMessage);
+    if (triage) Object.assign(triage, providerErrorFields(response.errorMessage));
+    throw new BrainModelStoppedError(response.stopReason, response.errorMessage);
   }
   const usage = response.usage;
   return {

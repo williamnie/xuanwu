@@ -6,6 +6,7 @@ import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.
 import { createInboxTriageRun, updateInboxTriageRun } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
 import { createProject } from "../../db/repositories/projects.ts";
+import { recordBrainCall } from "../../pi/brain/brainCallLog.ts";
 import { ingestInboxEvent } from "../../pi/inbox/inboxIngest.ts";
 import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
@@ -102,9 +103,17 @@ describe("Inbox triage debug API (TD-5 §7)", () => {
   });
 
   test("detail returns the context snapshot, model output, validation notes and decisions", async () => {
-    const { call, run, ids } = await setup();
+    const { call, run, failed, ids, db } = await setup();
+    recordBrainCall(db, {
+      purpose: "inbox_triage", model: "demo-model", status: "failed", durationMs: 50,
+      triage: { triage_run_id: failed.id, attempt: 1, stop_reason: "error", http_responses: [],
+        provider_code: "credit_balance_exhausted" }
+    });
+    const failure = await call(`/api/pi/inbox/triage-runs/${failed.id}`);
+    expect(failure.body.model_calls).toMatchObject([{ attempt: 1, model: "demo-model", provider_code: "credit_balance_exhausted" }]);
     const detail = await call(`/api/pi/inbox/triage-runs/${run.id}`);
     expect(detail.status).toBe(200);
+    expect(detail.body.model_calls).toEqual([]);
     expect(detail.body.input.token_budget).toBe(6000);
     expect(detail.body.input.tokens.total).toBe(420);
     expect(detail.body.input.messages.map((item: { ref: string; to_triage: boolean }) => [item.ref, item.to_triage])).toEqual([["m1", true], ["m2", false], ["m3", true]]);

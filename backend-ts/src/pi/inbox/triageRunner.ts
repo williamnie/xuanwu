@@ -24,6 +24,7 @@ import { readTriageRules } from "./triageRules.ts";
 import { parseTriageOutput, TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID, type TriageOutput } from "./triageSchema.ts";
 
 export type TriageModelRequest = {
+  triageRunId?: number;
   systemPrompt: string;
   userPrompt: string;
   schema: Record<string, unknown>;
@@ -136,7 +137,7 @@ export async function runInboxTriage(
         systemPrompt: triageSystemPrompt(),
         userPrompt: invalidReason ? `${context.text}\n\n上一次输出未通过校验：${invalidReason}。请按 schema 重新输出完整 JSON。` : context.text,
         schema: TRIAGE_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
-        schemaId: TRIAGE_SCHEMA_ID, attempt, signal
+        schemaId: TRIAGE_SCHEMA_ID, triageRunId: run.id, attempt, signal
       });
       usage.model = response.model ?? usage.model;
       usage.input_tokens += finite(response.inputTokens);

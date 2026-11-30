@@ -7,6 +7,7 @@ import { ingestInboxEvent } from "./inboxIngest.ts";
 import { buildTriageJob } from "./inboxScheduler.ts";
 import { createPiTriageModel } from "./triageModel.ts";
 import { runInboxTriage } from "./triageRunner.ts";
+import { listTriageModelCalls } from "../brain/brainCallLog.ts";
 
 const openDatabase = useTestDatabase("xuanwu-triage-usage-");
 
@@ -36,6 +37,7 @@ test("分拣记录的输入包含缓存读写，输出单独计数", async () =>
     const result = await runInboxTriage(db, job, new AbortController().signal, { model });
     expect(complete).toHaveBeenCalledTimes(1);
     expect(getInboxTriageRun(db, result.runId!)).toMatchObject({ status: "applied", input_tokens: 1155, output_tokens: 341 });
+    expect(listTriageModelCalls(db, result.runId!)).toMatchObject([{ attempt: 1, stop_reason: "stop", status: "ok" }]);
   } finally {
     complete.mockRestore();
     if (previousPackageDir === undefined) delete process.env.PI_PACKAGE_DIR;
