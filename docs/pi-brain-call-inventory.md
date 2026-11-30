@@ -138,6 +138,6 @@
 | `http/pi/piRuntimePrompt.ts:22-30` | `switch` 里加 `case`。结构化输出场景用 `buildPiInternalSystemPrompt` |
 | `pi/runtime/runtimeContextEnvelope.ts:16` | 需要 run 记忆的场景才改（`inbox_review` 不需要） |
 | `http/pi/piRuntimePromptSummary.ts`、`http/pi/piRuntimeResources.*` | `brief` 提交改过这几个文件，加场景时 `grep -n "brief" ` 看是否有按场景名分支的地方 |
-| 测试 | `http/pi/piRuntimePrompt.cases-isolates-all-five-explicit-profiles.ts` 有按场景逐个断言的用例，要补新场景 |
+| 测试 | `http/pi/piRuntimePrompt.test.ts` 有按场景逐个断言的用例，要补新场景 |
 
 TypeScript 的 `switch` 没有 `default`，加了场景名但漏了 `case` 时 `tsc` 会报错，可以用来检查有没有漏。
