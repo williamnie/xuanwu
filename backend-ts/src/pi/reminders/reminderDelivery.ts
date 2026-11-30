@@ -15,7 +15,7 @@ import { recordReminderLedger } from "../brain/brainLedgerHooks.ts";
 import type { AutomationDefinition } from "../../domain/automation/contracts.ts";
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
-import { getReminderByAutomation, markReminderDelivery, type ReminderRecord } from "../../db/repositories/pi/reminders.ts";
+import { getReminderByAutomation, markReminderDelivery, startReminderOccurrence, type ReminderRecord } from "../../db/repositories/pi/reminders.ts";
 import { routeNotification } from "../../notifications/unifiedNotificationPipeline.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
@@ -61,16 +61,26 @@ export function writeReminderNotifyRoute(db: RunnerDatabase, route: ReminderNoti
   return value;
 }
 
-export type ReminderDeliveryResult = { outcome: "succeeded" | "skipped"; detail: string };
+export type ReminderDeliveryResult = { archive?: boolean; outcome: "succeeded" | "skipped"; detail: string };
 
-/** 自动化执行器调用：到期触达。已触达过的提醒（重试、重复运行）不再重复触达。 */
-export function deliverDueReminder(db: RunnerDatabase, automation: AutomationDefinition, now = new Date()): ReminderDeliveryResult {
-  const reminder = getReminderByAutomation(db, automation.id);
-  if (!reminder) throw new Error(`reminder content for ${automation.id} is missing`);
-  if (reminder.status === "delivered") return { outcome: "skipped", detail: `reminder ${reminder.id} already delivered` };
+/**
+ * 自动化执行器调用：到期触达。已触达过的提醒（重试、重复运行）不再重复触达。
+ * 周期提醒（cron）传入本次的 occurrence（run.scheduled_for）：每个周期各触达一次，内容行的 due_at 记最近一期。
+ * 一次性提醒触达后归档，和一次性定时入队一致，列表不堆积。
+ */
+export function deliverDueReminder(
+  db: RunnerDatabase, automation: AutomationDefinition, now = new Date(), occurrence = ""
+): ReminderDeliveryResult {
+  const stored = getReminderByAutomation(db, automation.id);
+  if (!stored) throw new Error(`reminder content for ${automation.id} is missing`);
+  const recurring = occurrence !== "";
+  const reminder = recurring && stored.due_at !== occurrence ? startReminderOccurrence(db, stored.id, occurrence) : stored;
+  if (reminder.status === "delivered") {
+    return { archive: !recurring, outcome: "skipped", detail: `reminder ${reminder.id} already delivered` };
+  }
   const late = Date.parse(reminder.due_at) < now.getTime() - 5 * 60_000;
   const attentionId = attentionFor(db, reminder, late, now);
-  const outboxId = notify(db, reminder, late, now);
+  const outboxId = notify(db, reminder, late, now, recurring);
   // T1 第 2 步：没有联系渠道、也没有 reminders.notify_route，但有 App 设备时，写进 App 对话流。
   const appMessageId = outboxId === null && hasAppPushRecipient(db) ? deliverAppContactMessage(db, {
     idempotencyKey: `reminder:${reminder.id}:${reminder.due_at}`, text: reminderText(reminder, late), sourceKind: "reminder_due",
@@ -85,7 +95,7 @@ export function deliverDueReminder(db: RunnerDatabase, automation: AutomationDef
     .filter(Boolean).join("; ");
   markReminderDelivery(db, reminder.id, { status: "delivered", attention_item_id: attentionId, notification_outbox_id: outboxId ?? 0, detail, at: now });
   recordReminderLedger(db, reminder);
-  return { outcome: "succeeded", detail: `reminder ${reminder.id} delivered: ${detail}` };
+  return { archive: !recurring, outcome: "succeeded", detail: `reminder ${reminder.id} delivered: ${detail}` };
 }
 
 function reminderText(reminder: ReminderRecord, late: boolean): string {
@@ -118,7 +128,7 @@ function attentionFor(db: RunnerDatabase, reminder: ReminderRecord, late: boolea
 }
 
 /** 返回 outbox id；没有配置路由时返回 null（未推送），推送被去重或暂存时返回 0。 */
-function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now: Date): number | null {
+function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now: Date, recurring: boolean): number | null {
   const contact = contactRoute(readContactSettings(db));
   const route = contact
     ? { channel: contact.channel, chat_id: contact.chatID!, thread_id: "" }
@@ -127,9 +137,9 @@ function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now
   const result = routeNotification(db, {
     content: reminderText(reminder, late),
     decision: "send_now",
-    idempotencyKey: `reminder_due:${reminder.id}`,
+    idempotencyKey: `reminder_due:${reminder.id}${occurrenceSuffix(reminder, recurring)}`,
     kind: "reminder_due",
-    notificationID: `reminder:${reminder.id}`,
+    notificationID: `reminder:${reminder.id}${occurrenceSuffix(reminder, recurring)}`,
     notificationType: "reminder_due_notification",
     now,
     payload: { reminder_id: reminder.id, automation_id: reminder.automation_id },
@@ -142,4 +152,9 @@ function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now
     summary: `提醒到期：${redactSensitiveText(reminder.title)}`
   })[0];
   return result?.outboxID ?? 0;
+}
+
+/** 周期提醒的通知去重键带上本期时间；一次性提醒保持原键。 */
+function occurrenceSuffix(reminder: ReminderRecord, recurring: boolean): string {
+  return recurring ? `:${reminder.due_at}` : "";
 }

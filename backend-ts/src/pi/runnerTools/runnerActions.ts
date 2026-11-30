@@ -6,7 +6,7 @@ import { listProjects } from "../../db/repositories/projects.ts";
 import { createPiMcpActions } from "../mcp/mcpActionTools.ts";
 import { createPendingPiAction, executeSafePiAction } from "../actions/actionEngine.ts";
 import { createIssueStateRepairProposal, safeIssueStateDiagnosis } from "./runnerIssueStateActions.ts";
-import { cancelScheduleAction, createIssueScheduleEnqueueAction, createRecurringScheduleAction, listSchedulesAction } from "./runnerIssueScheduleActions.ts";
+import { cancelScheduleAction, createScheduleAction, listSchedulesAction } from "./runnerIssueScheduleActions.ts";
 import { createPiAgentOrchestrationActions } from "../runtime/agentOrchestrationActions.ts";
 import { createPiRepoReadActions } from "../tools/repoReadActionTools.ts";
 import { createBatchTriageEnqueueAction, createNextTriageEnqueueAction } from "./runnerNextTriageActions.ts";
@@ -84,8 +84,7 @@ export function createPiRunnerActions(
     createIssueCompletionWatch: (input) => createCompletionWatch(db, context, input),
     listIssueCompletionWatches: (input) => safeListCompletionWatches(db, context, input),
     cancelIssueCompletionWatch: (input) => cancelCompletionWatch(db, context, input),
-    scheduleIssueEnqueue: (input) => createIssueScheduleEnqueueAction(db, context, input),
-    createRecurringSchedule: (input) => createRecurringScheduleAction(db, context, input),
+    createSchedule: (input) => createScheduleAction(db, context, input),
     listSchedules: (input) => listSchedulesAction(db, context, input),
     cancelSchedule: (input) => cancelScheduleAction(db, context, input),
     issueExecutionStatus: (input) => safeIssueExecutionStatus(db, context, input),

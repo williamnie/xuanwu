@@ -93,6 +93,8 @@ function matchRunnerResourceScope(envelope: PiActionEnvelope, resource: string):
     : denied(`runner workspace scope does not match action ${envelope.action_type}`);
   if (resource === "memory_mutations") return ["memory.update", "memory.forget"].includes(envelope.action_type)
     ? matched("scope matched memory mutations") : denied(`memory mutation scope does not match action ${envelope.action_type}`);
+  if (resource === "reminders") return envelope.action_type === "reminder.create"
+    ? matched("scope matched personal reminders") : denied(`reminders scope does not match action ${envelope.action_type}`);
   if (resource === "soul") return envelope.action_type === "soul.update"
     ? matched("scope matched Soul") : denied(`Soul scope does not match action ${envelope.action_type}`);
   if (resource === "mcp") return envelope.action_type.startsWith("mcp.")

@@ -10,6 +10,7 @@ import { assertMemoryContentSafe, reusableMemoryRejection } from "../memory/memo
 import { createReminder } from "../../db/repositories/pi/reminders.ts";
 import { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "../reminders/reminderContract.ts";
 import { cleanString, stringList } from "../../util/values.ts";
+import { parseScheduleTime, planCron, ScheduleInputError, scheduleTimeZone } from "../../schedule/scheduleInputs.ts";
 
 type JsonObject = Record<string, unknown>;
 
@@ -91,12 +92,18 @@ export function createMemoryFromAction(db: RunnerDatabase, action: PiAction, pay
 /**
  * ADR-XW-0098 2.6：提醒到期只触达用户（见 `pi/reminders/reminderDelivery.ts`），不建 Issue、不启动 Run。
  * 有项目时归属项目，没有项目时归属本机控制面——Inbox 未绑定项目的会话也能建提醒。
+ * 一次性提醒给 due_at（RFC3339，或按 timezone 理解的当地时间如 "2026-11-30 18:00"）；周期提醒给 cron。
  */
 export function createReminderFromAction(db: RunnerDatabase, action: PiAction, payload: JsonObject): JsonObject {
-  const nextRunAt = firstString(payload.due_at, payload.next_run_at, payload.remind_at);
-  if (nextRunAt === "") throw new Error("reminder.create due_at is required");
   const title = firstString(payload.title, payload.summary, "提醒");
   const projectID = firstString(payload.project_id, action.project_id);
+  const timezone = scheduleTimeZone(db, cleanString(payload.timezone));
+  const cron = cleanString(payload.cron);
+  const rawDueAt = firstString(payload.due_at, payload.next_run_at, payload.remind_at);
+  if (cron !== "" && rawDueAt !== "") throw new ScheduleInputError("提醒只能二选一：一次性给 due_at，周期给 cron");
+  if (cron === "" && rawDueAt === "") throw new Error("reminder.create due_at is required");
+  const plan = cron !== "" ? planCron(cron, timezone, new Date()) : null;
+  const nextRunAt = plan ? plan.next_run_at : parseScheduleTime(rawDueAt, timezone);
   const audit = proposalAutomationAudit(action, "reminder");
   return db.transaction(() => {
     const automation = createAutomation(db, {
@@ -108,7 +115,7 @@ export function createReminderFromAction(db: RunnerDatabase, action: PiAction, p
       owner: projectID ? { kind: "project", project_id: projectID } : { kind: "control_plane", control_plane_id: "local" },
       permission_policy_ref: REMINDER_PERMISSION_POLICY_REF,
       status: payload.enabled === false ? "paused" : "active",
-      trigger: { type: "manual", config: {} },
+      trigger: plan ? { type: "cron", config: { expression: plan.expression, timezone } } : { type: "manual", config: {} },
       trigger_created_by: audit.actor_id,
       workflow_ref: REMINDER_NOTIFY_WORKFLOW_REF
     }, audit.occurred_at, audit);
@@ -123,13 +130,16 @@ export function createReminderFromAction(db: RunnerDatabase, action: PiAction, p
       inbox_chat_id: positiveID(payload.inbox_chat_id),
       evidence_refs: stringList(payload.evidence_refs).filter((ref) => ref.startsWith("external_event:"))
     });
-    return {
+    return cleanObject({
       automation_id: automation.id,
+      cron: plan?.expression,
       next_run_at: automation.next_run_at,
       reminder_id: automation.id,
       reminder_record_id: reminder.id,
-      status: automation.status === "active" ? "scheduled" : "paused"
-    };
+      schedule_id: automation.id,
+      status: automation.status === "active" ? "scheduled" : "paused",
+      timezone
+    });
   }).immediate();
 }
 

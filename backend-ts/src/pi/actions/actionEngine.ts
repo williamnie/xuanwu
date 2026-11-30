@@ -68,12 +68,12 @@ export function createPendingPiAction(
   db: RunnerDatabase,
   context: PiActionContext,
   input: PiActionRequest,
-  execute?: () => unknown
+  execute?: (action: PiAction) => unknown
 ) {
   const gated = createGatedPiAction(db, context, input);
   if ("result" in gated) return gated.result;
   if (gated.decision.decision === "execute" && gated.action.status === "approved" && execute) {
-    const execution = executePiActionWithAudit(db, context, gated.action, execute);
+    const execution = executePiActionWithAudit(db, context, gated.action, () => execute(gated.action));
     if (isPromiseLike(execution)) {
       return Promise.resolve(execution)
         .then(() => actionResultFromRecord(requireStoredPiAction(db, gated.action.id)));

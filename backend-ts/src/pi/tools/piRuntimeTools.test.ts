@@ -46,7 +46,7 @@ describe("PI runtime tool registry adapter", () => {
     // 常驻工具的定义每次请求都发给模型。只常驻个人助理每天会用的工具，其余经 capability_search 找到后用
     // capability_invoke 调用（builtinToolRegistry.ts 的 CHAT_BOOTSTRAP_TOOLS）。加常驻工具前先看线上用量。
     for (const name of ["agent_catalog_list", "issue_completion_watch_create", "notification_preference_update",
-      "notify_user", "memory_update", "memory_forget", "schedule_recurring_create", "workspace_write_file", "grep"]) {
+      "notify_user", "memory_update", "memory_forget", "schedule_list", "workspace_write_file", "grep"]) {
       expect(kit.tools).not.toContain(name);
     }
     expect(kit.tools.length).toBeLessThanOrEqual(34);

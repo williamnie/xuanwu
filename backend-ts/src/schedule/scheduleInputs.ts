@@ -3,6 +3,7 @@ import type { AutomationAudit } from "../domain/automation/contracts.ts";
 import { readUserTimeZone, validTimeZone } from "../pi/contact/userSchedule.ts";
 import { cleanString } from "../util/values.ts";
 import { zonedTimeToUtc } from "./cronSchedule.ts";
+import { nextCronOccurrence } from "../db/repositories/automationSchedulerCron.ts";
 
 export type ScheduleActor = {
   id: string;
@@ -61,4 +62,25 @@ export function audit(actor: ScheduleActor, id: string, operation: string, now: 
     occurred_at: now.toISOString(),
     reason
   };
+}
+
+/** 两次触发至少间隔这么久，防止误配成每分钟触发一次。 */
+export const MIN_CRON_INTERVAL_MS = 10 * 60_000;
+
+/** 校验 cron（5 段，按 timezone 当地时间）并返回首次触发时间；周期任务与周期提醒共用。 */
+export function planCron(rawExpression: string, timezone: string, now: Date): { expression: string; next_run_at: string } {
+  const expression = cleanString(rawExpression).replace(/\s+/g, " ");
+  let first: Date | null;
+  let second: Date | null;
+  try {
+    first = nextCronOccurrence(expression, timezone, now);
+    second = first && nextCronOccurrence(expression, timezone, first);
+  } catch (error) {
+    throw new ScheduleInputError(`cron 表达式无效：${(error as Error).message}`);
+  }
+  if (!first) throw new ScheduleInputError("这个 cron 表达式一年内不会触发");
+  if (second && second.getTime() - first.getTime() < MIN_CRON_INTERVAL_MS) {
+    throw new ScheduleInputError("周期太短：两次触发至少间隔 10 分钟");
+  }
+  return { expression, next_run_at: first.toISOString() };
 }

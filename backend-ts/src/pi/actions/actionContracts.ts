@@ -35,6 +35,8 @@ const CONTRACTS: PiActionContract[] = [
   contract("issue.enqueue", "confirm", "issue", "required"),
   contract("issue.schedule_enqueue", "confirm", "issue", "ttl_only"),
   contract("schedule.cancel", "confirm", "project", "ttl_only"),
+  // 提醒到点只通知用户本人，不建 Issue、不对外发消息：对话里点名就直接建。
+  contract("reminder.create", "safe", "project", "ttl_only", "dispatch", "none"),
   contract("schedule.recurring_create", "confirm", "project", "ttl_only"),
   contract("issue.state_repair", "confirm", "issue", "domain"),
   contract("issue.status_update", "confirm", "issue_batch", "required"),

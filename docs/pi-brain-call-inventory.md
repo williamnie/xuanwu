@@ -73,7 +73,7 @@
 |---|---|
 | 技能 | `skill_use` |
 | 项目 | `project_status`、`project_list`、`project_create` |
-| 任务（issue） | `issue_list`、`issue_status_summary`、`issue_execution_status`、`issue_read`、`issue_create_proposal`、`issue_create_batch_proposal`、`issue_enqueue_proposal`、`issue_schedule_enqueue`、`issue_status_update`、`issue_completion_watch_create/list/cancel` |
+| 任务（issue） | `issue_list`、`issue_status_summary`、`issue_execution_status`、`issue_read`、`issue_create_proposal`、`issue_create_batch_proposal`、`issue_enqueue_proposal`、`schedule_create`（提醒 / 定时执行已有 Issue / 周期新建 Issue）、`issue_status_update`、`issue_completion_watch_create/list/cancel` |
 | Work 与会话 | `work_list`、`work_read`、`session_list`、`session_read_summary`、`agent_catalog_list` |
 | 仓库 | `repo_search`、`repo_read_excerpt`、`repo_tree` |
 | 工作区 | `workspace_make_directory`、`workspace_write_file`、`manual_context_intake` |

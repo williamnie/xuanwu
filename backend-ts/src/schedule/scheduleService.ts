@@ -29,6 +29,7 @@ import { cleanString } from "../util/values.ts";
 import {
   audit,
   parseScheduleTime,
+  planCron,
   positive,
   ScheduleInputError,
   scheduleTimeZone,
@@ -40,8 +41,6 @@ export { parseScheduleTime, PI_SCHEDULE_ACTOR, ScheduleInputError, USER_SCHEDULE
 
 /** 周期任务模板标题上限：Issue 标题 50 字，留出「 · MM-DD HH:mm」后缀。 */
 export const RECURRING_TITLE_MAX_RUNES = 36;
-/** 两次触发至少间隔这么久，防止误配成每分钟建一个 Issue。 */
-const MIN_RECURRING_INTERVAL_MS = 10 * 60_000;
 const ONCE_STATUSES = new Set(["triage", "todo"]);
 
 
@@ -205,26 +204,15 @@ export function getScheduleDetail(db: RunnerDatabase, rawID: string) {
 function recurringTemplate(db: RunnerDatabase, input: Omit<RecurringInput, "name">, now: Date) {
   const title = cleanString(input.title);
   const goal = cleanString(input.goal);
-  const expression = cleanString(input.expression).replace(/\s+/g, " ");
+  const expression = cleanString(input.expression);
   const timezone = scheduleTimeZone(db, input.timezone);
   if (!title || [...title].length > RECURRING_TITLE_MAX_RUNES) {
     throw new ScheduleInputError(`标题不能为空，且不超过 ${RECURRING_TITLE_MAX_RUNES} 字`);
   }
   if (!goal || goal.length > CRON_TASK_GOAL_MAX_LENGTH) throw new ScheduleInputError("每次要做什么（目标）不能为空");
   try { assertAutomaticWork({ title, description: goal }); } catch (error) { throw new ScheduleInputError((error as Error).message); }
-  let first: Date | null;
-  let second: Date | null;
-  try {
-    first = nextCronOccurrence(expression, timezone, now);
-    second = first && nextCronOccurrence(expression, timezone, first);
-  } catch (error) {
-    throw new ScheduleInputError(`cron 表达式无效：${(error as Error).message}`);
-  }
-  if (!first) throw new ScheduleInputError("这个 cron 表达式一年内不会触发");
-  if (second && second.getTime() - first.getTime() < MIN_RECURRING_INTERVAL_MS) {
-    throw new ScheduleInputError("周期太短：两次执行至少间隔 10 分钟");
-  }
-  return { config: { expression, task_goal: goal, task_title: title, timezone }, next_run_at: first.toISOString(), title };
+  const plan = planCron(expression, timezone, now);
+  return { config: { expression: plan.expression, task_goal: goal, task_title: title, timezone }, next_run_at: plan.next_run_at, title };
 }
 
 function sameConfig(left: Record<string, unknown>, right: Record<string, unknown>): boolean {

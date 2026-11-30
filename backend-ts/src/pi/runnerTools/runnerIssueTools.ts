@@ -124,28 +124,27 @@ export function issueActionTools(actions: PiRunnerActionLayer): ToolDefinition[]
     actionTool("issue_enqueue_next_triage", "Issue Enqueue Next Triage",
       "Select and enqueue exactly one next triage issue in the requested/default Runner issue project when the user asks to continue the next/current-group task.",
       Type.Object({ project_id: optionalString, rationale: optionalString }, objectOptions), actions.enqueueNextTriageIssue),
-    actionTool("issue_schedule_enqueue", "Issue Schedule Enqueue",
-      "One-time schedule: at next_run_at, enqueue one existing triage/todo Issue through the normal project queue (project and node come from the Issue). next_run_at is RFC3339 with offset, or local wall time like '2026-11-17 09:00' interpreted in timezone (default: the user's timezone). Scheduling the same Issue again replaces its pending schedule. To run something every day/week, use schedule_recurring_create instead.",
+    actionTool("schedule_create", "Schedule Create",
+      "Create one schedule. Pick when: at (one time; RFC3339 with offset, or local wall time like '2026-11-30 18:00' in timezone, default the user's timezone) OR cron (5-field, e.g. '0 9 * * 1-5' = weekdays 09:00; at least 10 minutes apart). Pick what: " +
+      "remind = at that time only notify the user themself (no Issue, no agent run); needs title (what to remind), optional note; use for '6 点提醒我…', 'remind me…', '每周五提醒我…'. " +
+      "run_issue = at that time enqueue one existing triage/todo Issue (issue_id; at only; rescheduling the same Issue replaces its pending schedule). " +
+      "new_issue = on each cron slot create a new Issue in project_id from title (at most 36 characters) + goal and enqueue it (cron only; a slot is skipped while the previous one is still open). " +
+      "Claim success only after this tool returns.",
       Type.Object({
-        issue_id: positiveID,
+        at: optionalString,
+        cron: optionalString,
+        goal: optionalString,
+        issue_id: Type.Optional(positiveID),
         name: optionalString,
-        next_run_at: requiredText,
-        rationale: optionalString,
-        timezone: optionalString
-      }, objectOptions), actions.scheduleIssueEnqueue),
-    actionTool("schedule_recurring_create", "Recurring Schedule Create",
-      "Recurring schedule: on each cron slot (5-field cron, e.g. '0 9 * * 1-5' = weekdays 09:00, in timezone; default the user's timezone) create a new Issue in project_id from title + goal and enqueue it through the normal project queue. If the previous Issue from this schedule is still open, that slot is skipped. Minimum interval 10 minutes; title at most 36 characters (a date suffix is added). Use for 'every day/week/hour do X'.",
-      Type.Object({
-        cron: requiredText,
-        goal: requiredText,
-        name: optionalString,
+        note: optionalString,
         project_id: optionalString,
         rationale: optionalString,
         timezone: optionalString,
-        title: requiredText
-      }, objectOptions), actions.createRecurringSchedule),
+        title: optionalString,
+        what: Type.Union([Type.Literal("remind"), Type.Literal("run_issue"), Type.Literal("new_issue")])
+      }, objectOptions), actions.createSchedule),
     actionTool("schedule_list", "Schedule List",
-      "List schedules (one-time Issue enqueue, recurring, reminders) with next_run_at and the latest run result: status, detail, attempts, next_retry_at. Read this before rescheduling, retrying, or answering what is scheduled; never re-enqueue an Issue whose schedule is still queued or retrying.",
+      "List schedules created by schedule_create (reminders, one-time Issue runs, recurring new Issues) with next_run_at and the latest run result: status, detail, attempts, next_retry_at. Read this before rescheduling, retrying, or answering what is scheduled; never re-enqueue an Issue whose schedule is still queued or retrying.",
       Type.Object({
         include_archived: Type.Optional(Type.Boolean()),
         issue_id: Type.Optional(positiveID),

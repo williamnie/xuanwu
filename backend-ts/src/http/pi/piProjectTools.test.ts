@@ -24,7 +24,7 @@ describe("PI project tools", () => {
         fauxToolCall("repo_search", { query: "Demo", path: "README.md", max_results: 3 }, { id: "repo-search" }),
         fauxToolCall("repo_read_excerpt", { path: "README.md", start_line: 1, max_lines: 2 }, { id: "repo-read" }),
         fauxToolCall("issue_enqueue_proposal", { issue_id: 1, rationale: "ready" }, { id: "enqueue" }),
-        fauxToolCall("issue_schedule_enqueue", { issue_id: 1, next_run_at: "2999-01-01T00:00:00.000Z" }, { id: "schedule-enqueue" }),
+        fauxToolCall("schedule_create", { at: "2999-01-01T00:00:00.000Z", issue_id: 1, what: "run_issue" }, { id: "schedule-enqueue" }),
         fauxToolCall("read", { path: "README.md", limit: 5 }, { id: "read" }),
         fauxToolCall("write", { path: "blocked.txt", content: "must-not-write" }, { id: "write" }),
         fauxToolCall("edit", { path: "README.md", edits: [{ oldText: "# Demo", newText: "# Mutated" }] }, { id: "edit" }),
@@ -37,7 +37,7 @@ describe("PI project tools", () => {
 
     expect(runtime.session.getActiveToolNames()).toEqual(expect.arrayContaining([
       "capability_search", "capability_invoke", "project_status", "repo_tree", "repo_search",
-      "repo_read_excerpt", "issue_enqueue_proposal", "issue_schedule_enqueue", URL_FETCH_TOOL_NAME
+      "repo_read_excerpt", "issue_enqueue_proposal", "schedule_create", URL_FETCH_TOOL_NAME
     ]));
     expect(runtime.session.getActiveToolNames()).not.toEqual(expect.arrayContaining(["write", "edit", "bash"]));
     expect(runtime.session.getAllTools().map((tool) => tool.name).sort()).toEqual(runtime.session.getActiveToolNames().sort());
@@ -48,7 +48,7 @@ describe("PI project tools", () => {
       ["repo_search", '"path": "README.md"'],
       ["repo_read_excerpt", '"source": "repo_read_excerpt"'],
       ["issue_enqueue_proposal", '"requires_confirmation": true'],
-      ["issue_schedule_enqueue", '"requires_confirmation": true']
+      ["schedule_create", '"requires_confirmation": true']
     ] as const) {
       expect(probes.get(tool)?.isError).toBe(false);
       expect(probes.get(tool)?.text).toContain(text);

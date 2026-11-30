@@ -78,9 +78,10 @@ test("delegated runner chat can schedule one issue enqueue through a real once c
       project: fixture.project
     });
 
-    const result = actions.scheduleIssueEnqueue({
+    const result = actions.createSchedule({
+      at: "2999-01-01T00:00:00.000Z",
       issue_id: issueID,
-      next_run_at: "2999-01-01T00:00:00.000Z",
+      what: "run_issue",
       rationale: "user picked later"
     }) as { action_id: string; decision: string; status: string };
     const automation = listAutomations(fixture.db).find((item) => item.id.startsWith("automation:issue-"));

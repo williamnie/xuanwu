@@ -13,8 +13,8 @@ export const RUNNER_TOOL_ACTION_TYPES = {
   issue_cancel: ["issue.cancel"], issue_delete: ["issue.delete"], issue_status_update: ["issue.status_update"],
   issue_state_diagnose: ["issue.state_diagnose"], issue_state_repair_proposal: ["issue.state_repair"],
   issue_comment: ["issue.comment"], issue_enqueue_batch_triage: ["issue.enqueue"],
-  issue_enqueue_proposal: ["issue.enqueue"], issue_enqueue_next_triage: ["issue.enqueue"], issue_schedule_enqueue: ["issue.schedule_enqueue"],
-  schedule_recurring_create: ["schedule.recurring_create"], schedule_list: ["schedule.list"], schedule_cancel: ["schedule.cancel"],
+  issue_enqueue_proposal: ["issue.enqueue"], issue_enqueue_next_triage: ["issue.enqueue"],
+  schedule_list: ["schedule.list"], schedule_cancel: ["schedule.cancel"],
   issue_completion_watch_create: ["issue_completion_watch.create"], issue_completion_watch_list: ["issue_completion_watch.list"],
   issue_completion_watch_cancel: ["issue_completion_watch.cancel"],
   repo_search: ["repo.search"], repo_read_excerpt: ["repo.read_excerpt"], repo_tree: ["repo.tree"],
@@ -30,6 +30,7 @@ export const RUNNER_TOOL_ACTION_TYPES = {
 export const MULTI_ACTION_TOOLS = {
   work_control: { parameter: "action", actions: { enqueue: "work.enqueue", retry: "work.retry", cancel: "work.cancel" } },
   run_control: { parameter: "action", actions: { interrupt: "run.interrupt", resume: "run.resume", retry: "run.retry" } },
+  schedule_create: { parameter: "what", actions: { remind: "reminder.create", run_issue: "issue.schedule_enqueue", new_issue: "schedule.recurring_create" } },
   skill_manage: { parameter: "operation", actions: { enable: "skill.enable", disable: "skill.disable", update: "skill.update", rollback: "skill.rollback", uninstall: "skill.uninstall" } }
 };
 

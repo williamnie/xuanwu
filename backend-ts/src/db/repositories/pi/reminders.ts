@@ -69,6 +69,16 @@ export function markReminderDelivery(
   return mapReminder(row!);
 }
 
+/** 周期提醒进入新的一期：记下本期时间，重新置为待触达。 */
+export function startReminderOccurrence(db: RunnerDatabase, id: number, dueAt: string): ReminderRecord {
+  db.sqlite.run(
+    `update pi_reminders set status='scheduled', due_at=?, attention_item_id=0, notification_outbox_id=0, delivered_at='', delivery_detail='' where id=?`,
+    [cleanString(dueAt), id]
+  );
+  const row = db.sqlite.query<Record<string, unknown>, [number]>(`select ${COLUMNS} from pi_reminders where id=?`).get(id);
+  return mapReminder(row!);
+}
+
 function mapReminder(row: Record<string, unknown>): ReminderRecord {
   let evidence: string[] = [];
   try { evidence = stringList(JSON.parse(String(row.evidence_refs_json ?? "[]"))); } catch { evidence = []; }

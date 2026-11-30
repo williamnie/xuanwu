@@ -51,7 +51,9 @@ export function createNativeAutomationExecutor(options: NativeAutomationRuntimeO
   });
   return async (input) => {
     const { automation, trigger } = input;
-    if (isReminderAutomation(automation)) return deliverDueReminder(input.database, automation, input.now);
+    if (isReminderAutomation(automation)) {
+      return deliverDueReminder(input.database, automation, input.now, trigger.type === "cron" ? input.run.scheduled_for : "");
+    }
     // 定时任务只决定时间；做什么一律交给 Issue 与项目队列，不再直接建 Run。
     const kind = scheduleKind(automation, trigger);
     if (kind === "issue_once") {

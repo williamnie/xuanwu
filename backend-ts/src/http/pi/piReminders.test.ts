@@ -11,6 +11,9 @@ import { autonomyFixture, MANAGED, type AutonomyFixture } from "./piInboxAutonom
 import { writeContactSettings } from "../../pi/contact/contactSettings.ts";
 import { createDeviceToken } from "../app/deviceTokens.ts";
 import { setAppPushActive } from "../../app/appPushRecipients.ts";
+import { getAutomationTrigger } from "../../db/repositories/automations.ts";
+import { listPiActions } from "../../db/repositories/pi.ts";
+import { createPiRunnerActions } from "../../pi/runnerTools/runnerActions.ts";
 
 // ADR-XW-0098 2.6：提醒到期只触达用户，不建 Issue、不启动 Run；未绑定项目的会话也能建提醒。全部为构造数据。
 const setup = autonomyFixture("xuanwu-reminders-");
@@ -187,5 +190,63 @@ describe("reminder.create carrier", () => {
     await f.call(`/api/pi/action-proposals/${f.inboxProposal().id}/approve`, { method: "POST", json: { decision: "approve_always" } });
     const result = await runInboxProposalAutonomy(f.context, f.inboxProposal().id);
     expect(result.status).toBe("auto_executed");
+  });
+});
+
+// 对话里「6 点提醒我」：统一的 schedule_create(what=remind) 直接建提醒，不弹确认卡、不建 Issue。
+describe("schedule_create what=remind from the user's chat", () => {
+  function chatActions(f: AutonomyFixture) {
+    return createPiRunnerActions(f.db, { conversationID: "conv-remind", source: "runner_chat" });
+  }
+
+  test("a one-time reminder at local wall time is created directly, delivered once, then archived", async () => {
+    const f = await setup();
+    appPhone(f);
+    const result = chatActions(f).createSchedule({
+      what: "remind", at: "2026-11-30 18:00", timezone: "America/Los_Angeles", title: "检查官网和工作台的埋点", note: "孟浩的 4 个页面"
+    }) as { decision: string; status: string; result: { schedule_id: AutomationID; next_run_at: string } };
+    expect(result).toMatchObject({ decision: "execute", status: "completed" });
+    expect(listPiActions(f.db, { status: "pending" })).toEqual([]);
+    const automationId = result.result.schedule_id;
+    // 11 月 30 日洛杉矶是 PST（UTC-8）。
+    expect(getAutomation(f.db, automationId)).toMatchObject({
+      next_run_at: "2026-12-01T02:00:00.000Z", owner: { kind: "control_plane", control_plane_id: "local" }, status: "active"
+    });
+    const before = issueCount(f);
+    expect(await runDue(f, new Date("2026-12-01T02:00:10.000Z"))).toMatchObject({ executed: 1, failed: 0 });
+    expect(issueCount(f)).toBe(before);
+    expect(appMessages(f)).toEqual([{ role: "xuanwu", text: "提醒：检查官网和工作台的埋点\n孟浩的 4 个页面" }]);
+    expect(getAutomation(f.db, automationId)?.status).toBe("archived");
+  });
+
+  test("a cron reminder is delivered once per occurrence and keeps running", async () => {
+    const f = await setup();
+    appPhone(f);
+    const result = chatActions(f).createSchedule({ what: "remind", cron: "0 9 * * *", timezone: "UTC", title: "看一眼 CI" }) as
+      { status: string; result: { schedule_id: AutomationID; next_run_at: string } };
+    expect(result.status).toBe("completed");
+    const automationId = result.result.schedule_id;
+    expect(getAutomationTrigger(f.db, automationId)).toMatchObject({ type: "cron", config: { expression: "0 9 * * *", timezone: "UTC" } });
+    const first = new Date(result.result.next_run_at);
+    expect(first.getUTCHours()).toBe(9);
+    expect(await runDue(f, new Date(first.getTime() + 10_000))).toMatchObject({ executed: 1, failed: 0 });
+    const second = getAutomation(f.db, automationId)!.next_run_at!;
+    expect(Date.parse(second) - first.getTime()).toBe(24 * 3600_000);
+    expect(await runDue(f, new Date(Date.parse(second) + 10_000))).toMatchObject({ executed: 1, failed: 0 });
+    expect(appMessages(f)).toEqual([{ role: "xuanwu", text: "提醒：看一眼 CI" }, { role: "xuanwu", text: "提醒：看一眼 CI" }]);
+    expect(getReminderByAutomation(f.db, automationId)).toMatchObject({ status: "delivered", due_at: second });
+    expect(getAutomation(f.db, automationId)?.status).toBe("active");
+  });
+
+  test("rejects ambiguous or unsupported when/what combinations", async () => {
+    const f = await setup();
+    const actions = chatActions(f);
+    expect(() => actions.createSchedule({ what: "remind", title: "x" })).toThrow(/at（一次性）或 cron/);
+    expect(() => actions.createSchedule({ what: "remind", at: "2026-11-30 18:00", cron: "0 9 * * *", title: "x" })).toThrow(/其中之一/);
+    expect(() => actions.createSchedule({ what: "remind", at: "2026-11-30 18:00" })).toThrow(/title/);
+    expect(() => actions.createSchedule({ what: "remind", cron: "*/5 * * * *", title: "x" })).toThrow(/至少间隔 10 分钟/);
+    expect(() => actions.createSchedule({ what: "run_issue", cron: "0 9 * * *", issue_id: 1 })).toThrow(/new_issue/);
+    expect(() => actions.createSchedule({ what: "new_issue", at: "2026-11-30 18:00", title: "x", goal: "y" })).toThrow(/run_issue/);
+    expect(() => actions.createSchedule({ what: "nope", at: "2026-11-30 18:00" })).toThrow(/未知的 what/);
   });
 });

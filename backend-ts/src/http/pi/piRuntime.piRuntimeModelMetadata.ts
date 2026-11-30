@@ -24,6 +24,7 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "issue.schedule_enqueue",
   "schedule.recurring_create",
   "schedule.cancel",
+  "reminder.create",
   "issue.status_update",
   "issue.state_repair",
   "session.steer",

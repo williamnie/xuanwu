@@ -129,7 +129,7 @@ export function registerAssemblesPiRuntimeToolsFromCases(testScope: TestFixture)
         );
         expect(preflight?.counts.active_tools).toBe(activeToolCount);
         expect(activeToolCount).toBeGreaterThan(0);
-        expect(activeToolCount).toBeLessThanOrEqual(56); // ADR-XW-0101 skill_candidate_propose；定时任务 schedule_recurring_create / schedule_list / schedule_cancel；know_lookup；memory_update / memory_forget； soul_propose；TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
+        expect(activeToolCount).toBeLessThanOrEqual(56); // ADR-XW-0101 skill_candidate_propose；定时任务 schedule_create / schedule_list / schedule_cancel；know_lookup；memory_update / memory_forget； soul_propose；TD-6 notify_user；R3 加 5 个只读全局工具；R4 加 2 个出 / 改卡片工具；host_shell
         expect(preflight?.hashes.effective_system_prompt_sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(preflight?.hashes.tool_definitions_sha256).toMatch(/^[a-f0-9]{64}$/);
         if (fixture.channelContext === "") {

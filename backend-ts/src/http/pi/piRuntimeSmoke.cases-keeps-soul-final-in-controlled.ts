@@ -132,9 +132,10 @@ export function registerKeepsSoulFinalInControlledCases(testScope: TestFixture) 
               project_id: "demo",
               title: "Follow-up issue"
             }, { id: "issue-proposal" }),
-            fauxToolCall("issue_schedule_enqueue", {
+            fauxToolCall("schedule_create", {
+              at: "2999-01-01T00:00:00.000Z",
               issue_id: 1,
-              next_run_at: "2999-01-01T00:00:00.000Z"
+              what: "run_issue"
             }, { id: "schedule-enqueue" }),
             fauxToolCall("memory_remember", {
               kind: "project_preference",
@@ -186,6 +187,45 @@ export function registerKeepsSoulFinalInControlledCases(testScope: TestFixture) 
       }
     });
   
+  test("runner chat sets a reminder with the resident schedule_create tool and no confirmation card", async () => {
+      const database = await openFixtureDatabase();
+      const faux = fauxPi(database, { provider: SMOKE_PROVIDER });
+      faux.setResponses([
+        fauxAssistantMessage([
+          fauxToolCall("schedule_create", {
+            at: "2999-01-01 18:00", timezone: "Asia/Shanghai", title: "检查官网埋点", what: "remind"
+          }, { id: "remind" })
+        ], { stopReason: "toolUse" }),
+        fauxAssistantMessage("已设好")
+      ]);
+      const chat = runnerChat(createDefaultRouter({ bus: new EventBus(), database }));
+      expect(await chat.ask("conv-remind", "晚上 6 点提醒我检查官网埋点")).toMatchObject({ status: "completed", text: "已设好" });
+      expect(listPiActions(database, { status: "pending" })).toEqual([]);
+      expect(listPiActions(database, { status: "completed" }).map((action) => action.action_type)).toContain("reminder.create");
+      const automation = listAutomations(database).find((item) => item.id.startsWith("automation:reminder-"));
+      expect(automation).toMatchObject({ next_run_at: "2999-01-01T10:00:00.000Z", status: "active" });
+      expect(listIssues(database, {})).toEqual([]);
+    });
+
+  test("a project-bound chat also sets a weekly reminder directly", async () => {
+      const database = await openFixtureDatabase();
+      const faux = fauxPi(database, { provider: SMOKE_PROVIDER });
+      insertProject(database, "demo", EXECUTABLE);
+      faux.setResponses([
+        fauxAssistantMessage([
+          fauxToolCall("schedule_create", { cron: "0 17 * * 5", title: "交周报", what: "remind" }, { id: "remind-weekly" })
+        ], { stopReason: "toolUse" }),
+        fauxAssistantMessage("每周五提醒")
+      ]);
+      const chat = runnerChat(createDefaultRouter({ bus: new EventBus(), database }));
+      expect(await chat.ask("conv-remind-demo", "每周五下午 5 点提醒我交周报", { project_id: "demo" })).toMatchObject({ status: "completed" });
+      expect(listPiActions(database, { status: "pending" })).toEqual([]);
+      const automation = listAutomations(database).find((item) => item.id.startsWith("automation:reminder-"));
+      expect(automation?.owner).toEqual({ kind: "project", project_id: "demo" });
+      expect(automation && getAutomationTrigger(database, automation.id)).toMatchObject({ type: "cron", config: { expression: "0 17 * * 5" } });
+      expect(listIssues(database, { projectId: "demo" })).toEqual([]);
+    });
+
   test("runner chat reads Issue context and executes an authorized status move", async () => {
       const database = await openFixtureDatabase();
       const faux = fauxPi(database, { provider: SMOKE_PROVIDER });

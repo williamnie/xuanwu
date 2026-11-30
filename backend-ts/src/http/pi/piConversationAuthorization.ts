@@ -35,6 +35,7 @@ function runnerChatAuthorization(
       { runner_resource: "service_lifecycle" },
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
+      { runner_resource: "reminders" },
       { runner_resource: "memory_mutations" },
       { runner_resource: "mcp" },
       { project_id: project.id }
@@ -51,6 +52,8 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
     "workspace.make_directory",
     "workspace.write_file",
     "memory.update", "memory.forget",
+    // 提醒只通知用户本人：未绑定项目的对话里点名「提醒我」也直接建。
+    "reminder.create",
     "host.shell_exec",
     "mcp.tool.call",
     "mcp.server.install"
@@ -70,6 +73,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "workspace" },
       { runner_resource: "host_shell" },
       { runner_resource: "soul" },
+      { runner_resource: "reminders" },
       { runner_resource: "memory_mutations" },
       { runner_resource: "mcp" },
       { runner_resource: "optional_skills" }

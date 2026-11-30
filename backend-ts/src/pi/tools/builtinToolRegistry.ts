@@ -65,7 +65,7 @@ const DANGEROUS_TOOL_NAMES = new Set<string>([
 const SUPERVISOR_CONTROL_TOOLS = new Set<string>(SUPERVISOR_CONTROL_TOOL_NAMES);
 const LOCAL_WORKSPACE_TOOLS = new Set<string>(PI_LOCAL_WORKSPACE_TOOL_NAMES);
 /**
- * 对话里常驻的工具：个人助理每天会用到的。其余工具（定时、完成提醒、工作区写文件、批量建 issue、
+ * 对话里常驻的工具：个人助理每天会用到的（含建提醒/定时的 schedule_create）。其余工具（查看/取消定时、完成提醒、工作区写文件、批量建 issue、
  * 通知偏好、记忆修改、Soul / 技能候选提案等）照常注册、照常授权，用 capability_search 找到后经
  * capability_invoke 调用。常驻工具的定义每次请求都会发给模型，名单变长会挤占上下文。
  */
@@ -74,7 +74,7 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "skill_use",
   "project_status", "project_list",
   "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
-  "issue_create_proposal", "issue_enqueue_proposal", "issue_schedule_enqueue", "issue_status_update",
+  "issue_create_proposal", "issue_enqueue_proposal", "schedule_create", "issue_status_update",
   "session_read_summary", "work_read",
   "repo_search", "repo_read_excerpt", "repo_tree",
   "memory_search", "memory_remember",
@@ -125,8 +125,11 @@ const TOOL_ALIASES: Record<string, string[]> = {
     "有结果通知我"
   ],
   issue_completion_watch_list: ["list completion notifications", "查看完成提醒", "查看结果通知"],
-  issue_schedule_enqueue: ["schedule an issue later", "定时执行", "延后执行", "稍后执行", "明天再做", "到点开始"],
-  schedule_recurring_create: ["recurring schedule", "cron", "每天", "每周", "每小时", "定期", "周期任务", "定时任务"],
+  schedule_create: [
+    "remind me", "reminder", "set a reminder", "提醒我", "定时提醒", "到点提醒", "到点叫我", "建提醒",
+    "schedule an issue later", "定时执行", "延后执行", "稍后执行", "明天再做", "到点开始",
+    "recurring schedule", "cron", "每天", "每周", "每小时", "定期", "周期任务", "定时任务"
+  ],
   schedule_list: ["list schedules", "查看定时任务", "有哪些定时", "定时任务状态"],
   schedule_cancel: ["cancel schedule", "取消定时", "删除定时任务", "不用定时了"],
   issue_status_summary: ["unfinished issue count", "issue count", "未完成 issue 数量", "还有多少 issue 没做"],

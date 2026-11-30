@@ -234,7 +234,7 @@ export function registerIsolatesAllFiveExplicitProfilesCases(testScope: TestFixt
         expect(prompt).toContain("Tool-feedback policy");
         expect(prompt).toContain("reason over every tool result or error");
         expect(prompt).toContain("issue_enqueue_proposal");
-        expect(prompt).toContain("issue_schedule_enqueue");
+        expect(prompt).toContain("schedule_create");
         expect(prompt).toContain("issue_enqueue_next_triage");
         expect(prompt).toContain("issue_enqueue_batch_triage");
         expect(prompt).toContain("issue_completion_watch_create");
