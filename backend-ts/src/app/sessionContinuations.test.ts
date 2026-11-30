@@ -15,6 +15,8 @@ import { FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts
 import { nodeExecutionHandlers } from "../nodes/nodeExecutor.ts";
 import { DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
+import { publicContinuation } from "./sessionContinuationStore.ts";
+import { checkAppContract } from "./appContract.ts";
 
 const directory = useTempDirs("continuations-");
 const database = useTestDatabase("continuations-db-");
@@ -278,4 +280,13 @@ test("Claude resumes at the authorized native root after a locally witnessed cd"
     if (saved === undefined) delete process.env.XUANWU_AGENT_HOOK_DIR;
     else process.env.XUANWU_AGENT_HOOK_DIR = saved;
   }
+});
+
+test("an undelivered message keeps its text so the session page can copy or re-edit it", () => {
+  const base = { id: crypto.randomUUID(), session_key: key, client_message_id: "own-session-link-58", device_id: "d", cwd: "/tmp", text: "合并到 app-dev 并发布", status: "failed", reason: "未发送", native_turn_id: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  const failed = publicContinuation({ ...base, turn_seq: 0 } as never);
+  expect(failed).toMatchObject({ status: "failed", text: "合并到 app-dev 并发布" });
+  expect(checkAppContract("app.session_message.v1", failed)).toEqual([]);
+  // 已落成会话轮次的，原文在 turns 里，不重复下发。
+  expect(publicContinuation({ ...base, status: "completed", turn_seq: 3 } as never)).not.toHaveProperty("text");
 });

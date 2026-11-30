@@ -1682,6 +1682,10 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "text": {
+                "maxLength": 4000,
+                "type": "string"
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -1780,6 +1784,10 @@
         "turn_seq": {
           "minimum": 1,
           "type": "integer"
+        },
+        "text": {
+          "maxLength": 4000,
+          "type": "string"
         },
         "created_at": {
           "format": "date-time",

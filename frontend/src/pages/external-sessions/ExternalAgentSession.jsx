@@ -40,10 +40,30 @@ export default function ExternalAgentSession({ sessionId, navigateTo, onPageCont
     try { await navigator.clipboard.writeText(session.resume_command); toast.success('继续命令已复制'); }
     catch { toast.error('复制失败，请选择下方命令复制'); }
   };
+  const copyText = async text => {
+    try { await navigator.clipboard.writeText(text); toast.success('已复制，可粘贴到电脑上的会话里'); }
+    catch { toast.error('复制失败，请选中消息文字复制'); }
+  };
   const receipts = new Map((session?.messages || []).map(item => [item.message_id, item]));
   const visible = new Set(session?.turns.map(turn => turn.message_id).filter(Boolean));
   const local = (state?.local || []).filter(item => !item.receipt || !visible.has(item.receipt.message_id));
   const orphaned = (session?.messages || []).filter(item => !visible.has(item.message_id) && !local.some(value => value.client_message_id === item.client_message_id));
+  // 没送进会话的消息不会成为会话轮次，按时间插回对话里，免得排在之后的轮次后面。
+  const timeline = [...(session?.turns || []).map(turn => ({ at: turn.at, turn })), ...orphaned.map(message => ({ at: message.created_at, message }))]
+    .map((entry, index) => ({ ...entry, index })).sort((x, y) => (Date.parse(x.at) || 0) - (Date.parse(y.at) || 0) || x.index - y.index);
+  const renderTurn = turn => <article className="external-session-turn" key={turn.seq}>
+    {turn.user ? <div className="external-session-user"><div className="external-session-message-header"><span className="ds-mono-label">你</span><time dateTime={turn.at}>{formatTime(turn.at)}</time></div><ExternalSessionMarkdown text={turn.user} /></div> : null}
+    {turn.message_id && receipts.has(turn.message_id) ? <MessageStatus message={receipts.get(turn.message_id)} /> : null}
+    {turn.assistant ? <div className="external-session-assistant"><div className="ds-mono-label">{session.agent}</div><ExternalSessionMarkdown text={turn.assistant} /></div> : null}
+  </article>;
+  const renderOrphan = item => item.text ? <article className="external-session-turn" key={item.message_id}>
+    <div className="external-session-user"><div className="external-session-message-header"><span className="ds-mono-label">{item.client_message_id.startsWith('own-session-link-') ? '玄武代发' : '你'}</span><time dateTime={item.created_at}>{formatTime(item.created_at)}</time></div><ExternalSessionMarkdown text={item.text} /></div>
+    <MessageStatus message={item} />
+    {item.status === 'failed' ? <div className="external-session-actions">
+      <button className="btn btn-secondary" type="button" onClick={() => copyText(item.text)}><Copy size={14} />复制内容</button>
+      <button className="btn btn-secondary" type="button" disabled={!session?.continuation?.can_reply} onClick={() => controller.current?.draft(item.text)}>放进输入框</button>
+    </div> : null}
+  </article> : <MessageStatus key={item.message_id} message={item} />;
   return <section className="external-agent-session" aria-label="电脑上的会话">
     <header className="external-session-header">
       <button className="btn btn-secondary" type="button" onClick={() => navigateTo?.('inbox')}><ArrowLeft size={14} />待我处理</button>
@@ -54,17 +74,15 @@ export default function ExternalAgentSession({ sessionId, navigateTo, onPageCont
     {!state || state.loading ? <div className="external-session-loading"><TurtleLoader label="正在读取会话…" /></div> : <div className="external-session-transcript" ref={scroller} onScroll={event => { const list = event.currentTarget; followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 120; }}>
       <div className="external-session-turns">
         {session?.turns.length === 0 ? <p className="external-session-meta">还没有上报的对话。</p> : null}
-        {session?.turns.map(turn => <article className="external-session-turn" key={turn.seq}>
-          {turn.user ? <div className="external-session-user"><div className="external-session-message-header"><span className="ds-mono-label">你</span><time dateTime={turn.at}>{formatTime(turn.at)}</time></div><ExternalSessionMarkdown text={turn.user} /></div> : null}
-          {turn.message_id && receipts.has(turn.message_id) ? <MessageStatus message={receipts.get(turn.message_id)} /> : null}
-          {turn.assistant ? <div className="external-session-assistant"><div className="ds-mono-label">{session.agent}</div><ExternalSessionMarkdown text={turn.assistant} /></div> : null}
-        </article>)}
+        {timeline.map(entry => entry.turn ? renderTurn(entry.turn) : renderOrphan(entry.message))}
         {local.map(item => <article className="external-session-turn" key={item.client_message_id}>
           <div className="external-session-user"><div className="external-session-message-header"><span className="ds-mono-label">你</span><time dateTime={item.at}>{formatTime(item.at)}</time></div><ExternalSessionMarkdown text={item.text} /></div>
           <MessageStatus message={item.error ? { status: 'failed', reason: item.error } : item.receipt || { status: 'sending' }} />
-          {item.error ? <button className="btn btn-secondary" disabled={state.sending || !canReply} type="button" onClick={() => controller.current?.send(item.text, item.client_message_id)}>重试发送</button> : item.receipt?.status === 'failed' ? <button className="btn btn-secondary" type="button" onClick={() => controller.current?.edit(item)}>重新编辑</button> : null}
+          {item.error ? <button className="btn btn-secondary" disabled={state.sending || !canReply} type="button" onClick={() => controller.current?.send(item.text, item.client_message_id)}>重试发送</button> : item.receipt?.status === 'failed' ? <div className="external-session-actions">
+            <button className="btn btn-secondary" type="button" onClick={() => copyText(item.text)}><Copy size={14} />复制内容</button>
+            <button className="btn btn-secondary" type="button" onClick={() => controller.current?.edit(item)}>重新编辑</button>
+          </div> : null}
         </article>)}
-        {orphaned.map(item => <MessageStatus key={item.message_id} message={item} />)}
       </div>
     </div>}
     {session ? <footer className="external-session-footer">

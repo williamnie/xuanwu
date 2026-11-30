@@ -245,6 +245,7 @@ export const AppSessionMessageSchema = Type.Object({
   message_id: text, client_message_id: text,
   status: literals(["sending", "delivered", "running", "completed", "failed", "waiting_approval"] as const),
   reason: Type.Optional(Type.String()), turn_seq: Type.Optional(Type.Integer({ minimum: 1 })),
+  text: Type.Optional(Type.String({ maxLength: 4000 })),
   created_at: isoTime, updated_at: isoTime
 }, { $id: "app.session_message.v1", additionalProperties: false });
 export const AppSessionSaySchema = Type.Object({

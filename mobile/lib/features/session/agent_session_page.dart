@@ -72,7 +72,9 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
     ref.listen(agentSessionProvider(widget.sessionId), (previous, next) {
       if (next.asData?.value case final session?) {
         actions.reconcile(session);
-        ref.read(foregroundNoticesProvider.notifier).sessionUpdated(previous?.asData?.value, session);
+        ref
+            .read(foregroundNoticesProvider.notifier)
+            .sessionUpdated(previous?.asData?.value, session);
       }
     });
     ref.listen(provider, (_, next) {
@@ -111,7 +113,10 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                       onPressed: () =>
                           context.canPop() ? context.pop() : context.go('/'),
                       icon: Icon(Icons.chevron_left, color: p.tx),
-                      label: Text(ref.watch(assistantNameProvider), style: xwText(XwText.sub, color: p.tx)),
+                      label: Text(
+                        ref.watch(assistantNameProvider),
+                        style: xwText(XwText.sub, color: p.tx),
+                      ),
                     ),
                     Expanded(
                       child: Column(
@@ -208,8 +213,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                         waiting
                                             ? '请等待上一条消息处理完，状态会自动更新。'
                                             : _failureDescription(
-                                                session.continuation?.reason ??
-                                                    '这台电脑上的玄武尚不支持续聊，请先升级电脑上的玄武。',
+                                                session.continuation?.reason ?? '这台电脑上的玄武尚不支持续聊，请先升级电脑上的玄武。',
                                               ),
                                         style: xwText(
                                           waiting ? XwText.cap : XwText.sub,
@@ -225,20 +229,19 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                     textController: _text,
                                     onSubmit: (text) async {
                                       if (text.length > 4000) {
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            backgroundColor: p.s2,
-                                            content: Text(
-                                              '这一条最多 4000 字，请分开发送',
-                                              style: xwText(
-                                                XwText.sub,
-                                                color: p.tx,
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                              SnackBar(
+                                                backgroundColor: p.s2,
+                                                content: Text(
+                                                  '这一条最多 4000 字，请分开发送',
+                                                  style: xwText(
+                                                    XwText.sub,
+                                                    color: p.tx,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                        );
+                                            );
                                         throw const FormatException(
                                           'message too long',
                                         );
@@ -384,7 +387,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
         final entry = ordered[index].$2;
         final turn = entry.turn, local = entry.local, receipt = entry.receipt;
         final status = receipt?.status ?? local?.status;
-        final text = turn?.user ?? local?.text;
+        final text = turn?.user ?? local?.text ?? receipt?.text;
         final hasText = text != null && text.isNotEmpty;
         final canEdit = hasText && (state.draft.isEmpty || state.draft == text);
         return Padding(
@@ -401,15 +404,15 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
             children: [
               if (turn != null)
                 _Turn(turn: turn)
-              else if (local != null)
+              else if (hasText)
                 Align(
                   alignment: Alignment.centerRight,
                   child: XwCard(
-                    child: XwMarkdown(data: local.text, fontSize: XwText.body),
+                    child: XwMarkdown(data: text, fontSize: XwText.body),
                   ),
                 ),
               if (status != null) ...[
-                if (turn != null || local != null)
+                if (turn != null || hasText)
                   const SizedBox(height: XwSpace.gap / 2),
                 _MessageStatus(
                   at: receipt?.createdAt ?? entry.at,
@@ -426,13 +429,22 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                           try {
                             await ref
                                 .read(
-                                  sessionReplyProvider(
-                                    widget.sessionId,
-                                  ).notifier,
+                                  sessionReplyProvider(widget.sessionId)
+                                      .notifier,
                                 )
                                 .send(local!.text, retryId: local.clientId);
                           } catch (_) {
                             /* 原消息保留失败原因及重试入口。 */
+                          }
+                        }
+                      : null,
+                  onCopy: hasText && status == 'failed'
+                      ? () async {
+                          await Clipboard.setData(ClipboardData(text: text));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已复制，可粘贴到电脑上的会话里')),
+                            );
                           }
                         }
                       : null,
@@ -469,11 +481,12 @@ class _MessageStatus extends StatelessWidget {
     this.deliveryUnconfirmed = false,
     this.onRetry,
     this.onEdit,
+    this.onCopy,
   });
   final String status, at;
   final bool deliveryUnconfirmed;
   final String? reason;
-  final VoidCallback? onRetry, onEdit;
+  final VoidCallback? onRetry, onEdit, onCopy;
   @override
   Widget build(BuildContext context) {
     final p = context.xw;
@@ -521,6 +534,8 @@ class _MessageStatus extends StatelessWidget {
                 ),
                 if (onRetry != null)
                   XwLink(run: true, label: '重试发送', onTap: onRetry!),
+                if (onCopy != null)
+                  XwLink(run: true, label: '复制内容', onTap: onCopy!),
                 if (onEdit != null)
                   XwLink(run: true, label: '重新编辑', onTap: onEdit!),
               ],

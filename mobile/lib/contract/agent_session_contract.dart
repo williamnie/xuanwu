@@ -135,6 +135,7 @@ class SessionMessage {
     required this.updatedAt,
     this.reason,
     this.turnSeq,
+    this.text,
   });
   factory SessionMessage.fromJson(Json json) => SessionMessage(
     messageId: json['message_id'] as String,
@@ -144,9 +145,13 @@ class SessionMessage {
     updatedAt: json['updated_at'] as String,
     reason: json['reason'] as String?,
     turnSeq: json['turn_seq'] as int?,
+    text: json['text'] as String?,
   );
   final String messageId, clientMessageId, status, createdAt, updatedAt;
   final String? reason;
+
+  /// 没落成会话轮次的消息原文（如没送进会话），供复制或改了重发。
+  final String? text;
   final int? turnSeq;
   Json toJson() => {
     'message_id': messageId,
@@ -156,5 +161,6 @@ class SessionMessage {
     'updated_at': updatedAt,
     if (reason != null) 'reason': reason,
     if (turnSeq != null) 'turn_seq': turnSeq,
+    if (text != null) 'text': text,
   };
 }

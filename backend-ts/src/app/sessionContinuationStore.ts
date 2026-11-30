@@ -22,7 +22,8 @@ export function continuationRow(db: RunnerDatabase, id: string) {
 }
 export function publicContinuation(row: ContinuationRow) {
   return { message_id: row.id, client_message_id: row.client_message_id, status: row.status, ...(row.reason ? { reason: row.reason } : {}),
-    ...(row.turn_seq ? { turn_seq: row.turn_seq } : {}), created_at: row.created_at, updated_at: row.updated_at };
+    // 没落成会话轮次的消息（如因电脑上 Codex 占着而没送进）只有这里能看到原文，带上好让人复制或改了重发。
+    ...(row.turn_seq ? { turn_seq: row.turn_seq } : { text: row.text }), created_at: row.created_at, updated_at: row.updated_at };
 }
 
 function ensureTurn(db: RunnerDatabase, row: ContinuationRow): number {
