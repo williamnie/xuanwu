@@ -1,18 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { getIssue } from "../../db/repositories/issues.ts";
-import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
-import { createIssueRun } from "../../db/repositories/issueRuns.ts";
-import { getPiAction, getPiIssueCompletionWatch, listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
-import { getProject, type Project } from "../../db/repositories/projects.ts";
-import { createHumanReviewRequest } from "../../domain/review/humanReview.ts";
+import { expect, test } from "bun:test";
+import { getPiAction, listPiActionEvents } from "../../db/repositories/pi.ts";
 import { createPiRunnerActions } from "./runnerActions.ts";
-import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, openFixture, insertIssue, insertAgentSession } from "./runnerActionGateTestFixtures.ts";
+import { openFixture, insertAgentSession } from "./runnerActionGateTestFixtures.ts";
 
 export function registerDelegatedAuthorizationDoesNotAutoExecute() {
 test("delegated authorization does not auto-execute covered high-risk proposals", async () => {

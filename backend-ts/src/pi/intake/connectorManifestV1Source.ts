@@ -1,8 +1,5 @@
 // pi-cli-connector.v1 的 source 能力（TD-2 4.3）：常驻 / 定时收取、history、send、断档补拉。
-import {
-  addIssue, isPositiveInteger, optionalBoolean, validateTemplate, validateTimeoutValue,
-  type CliCommandTemplate, type CliManifestValidationIssue
-} from "./cliConnectorManifest.ts";
+import { addIssue, isPositiveInteger, optionalBoolean, validateTemplate, validateTimeoutValue, type CliCommandTemplate } from "./cliConnectorManifest.ts";
 import { isRecord } from "../../util/values.ts";
 import type { Issues } from "./connectorManifestV1.ts";
 

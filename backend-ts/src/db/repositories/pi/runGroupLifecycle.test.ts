@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { type RunnerDatabase } from "../../database.ts";
 import { cancelIssue, deleteIssues } from "../issueActions.ts";
 import { updateIssue } from "../issueUpdate.ts";
 import {

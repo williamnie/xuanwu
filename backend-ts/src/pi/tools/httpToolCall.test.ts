@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
-import { listPiActionEvents } from "../../db/repositories/pi.ts";
 import { invokeReadOnlyAssistantTool } from "./readOnlyToolInvocation.ts";
 import { objectValue } from "../../util/values.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

@@ -8,9 +8,10 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { notificationPresentation, notificationPresentationPrompt, type NotificationPresentation } from "./notificationPresentation.ts";
 import { cleanString, objectValue } from "../util/values.ts";
 import type { AgentCommunicationDecisionInput, AgentCommunicationDecision } from "./agentCommunicationGateway.model.ts";
-import { groupDigest, communicationEnvelope, safePayload } from "./agentCommunicationGateway.intent.ts";
+import { groupDigest, communicationEnvelope } from "./agentCommunicationGateway.intent.ts";
 import { notificationIssueExchanges } from "./agentCommunicationIssueHistory.ts";
 import { mayAskUser, isExplicitSubscriptionDelivery, explicitSubscriptionMessage } from "./agentCommunicationGateway.delivery.ts";
+import { parseObject as safePayload } from "../util/json.ts";
 
 export async function decideAgentCommunicationWithRuntime(
   db: RunnerDatabase,

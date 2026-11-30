@@ -1,6 +1,6 @@
 import type { McpCapability, McpServerRegistry } from "../../mcp/registry.ts";
 import type { ToolResult, ToolResultError } from "../tools/toolProviderEnvelope.ts";
-import { cleanString, isRecord, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue } from "../../util/values.ts";
 import { McpClientError, mcpCallTool, mcpReadResource } from "../../mcp/client/mcpClientPool.ts";
 import { connectionConfigFromRegistry } from "../../mcp/client/connectionConfig.ts";
 

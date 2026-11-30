@@ -6,7 +6,6 @@ import {
   type PiGuardianAlert,
   type PiGuardianAlertFilter
 } from "../../db/repositories/pi.ts";
-import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { guardianAlertPresentation } from "../../pi/guardian/guardianAlertPresentation.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";

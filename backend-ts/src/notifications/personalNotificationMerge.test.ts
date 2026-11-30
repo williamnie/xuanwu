@@ -4,7 +4,6 @@ import { createPiAction } from "../db/repositories/pi.ts";
 import { routeNotification } from "./unifiedNotificationPipeline.ts";
 import { runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
 import { runPendingDigestOnce } from "../pi/contact/pendingDigest.ts";
-import { writeUserSchedule } from "../pi/contact/userSchedule.ts";
 import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
 import { useProcessTimeZone } from "../testing/timeZone.ts";
 

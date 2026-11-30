@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
 import { createIssue } from "../db/repositories/issueCreate.ts";
 
-import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
+import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { createIssueRun } from "../db/repositories/issueRuns.ts";
 
 import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts";

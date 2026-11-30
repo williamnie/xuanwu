@@ -1,6 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
-import { cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanString, objectValue } from "../../util/values.ts";
 
 type ProposalRow = {
   actions_json: string;
@@ -169,6 +169,3 @@ function parseJSON(value: string): unknown {
   try { return JSON.parse(value || "null"); } catch { return null; }
 }
 
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}

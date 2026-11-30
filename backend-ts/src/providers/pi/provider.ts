@@ -1,6 +1,5 @@
 import type { SessionReadInput, SessionTurnsListInput, SessionTurnsListResult } from "../types.ts";
 import { type ApprovalDecision, type ExecutorCapability, type ExecutorProvider, type InterruptInput, type ProviderRecoveryInput, type ProviderRunInput, type ProviderRunResult, type ProviderRuntimeStatus, type SessionCreateInput, type SessionCreateResult, type SessionMessageInput, type SessionMessageResult } from "../types.ts";
-import { resolve } from "node:path";
 import { PiRpcTransport } from "./rpcTransport.ts";
 import { detectProviderCommand } from "../core/command.ts";
 import { providerSessionStartedEvent } from "../core/sessionLifecycle.ts";

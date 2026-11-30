@@ -1,4 +1,3 @@
-import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { validateEvidence, type EvidenceRecord } from "../evidence/contracts.ts";
 import type { GitChangedFileDetail } from "../evidence/gitCollector.ts";

@@ -6,6 +6,7 @@ import { cleanString, objectValue, positiveInteger } from "../util/values.ts";
 import { DEFAULT_LIMIT } from "./agentCommunicationGateway.model.ts";
 import type { CommunicationEnvelope, AgentCommunicationGatewayResult } from "./agentCommunicationGateway.model.ts";
 import { bypassOwnerPolicy } from "./ownerNotificationPolicy.ts";
+import { parseObject as safePayload } from "../util/json.ts";
 
 export function communicationGroups(intents: PiNotificationIntent[]): PiNotificationIntent[][] {
   const groups = new Map<string, PiNotificationIntent[]>();
@@ -114,14 +115,6 @@ export function fallbackIdentity(intent: PiNotificationIntent): string {
 
 export function deliveryTargetIdentity(envelope: CommunicationEnvelope): string {
   return envelope.target.chatID || envelope.target.threadID || envelope.target.messageID;
-}
-
-export function safePayload(value: string): Record<string, unknown> {
-  try {
-    return objectValue(JSON.parse(value || "{}"));
-  } catch {
-    return {};
-  }
 }
 
 export function boundedLimit(value: number | undefined): number {

@@ -16,7 +16,7 @@ import {
 import { chatLanguageMode } from "../../i18n/chatLanguageMode.ts";
 import { registerPiSoulRoutes } from "./piSoulApi.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import { registerPiActionProposalRoutes } from "./piActionProposalsApi.ts";
 import { registerPiActivityRoutes } from "./piActivityApi.ts";
 import { registerPiActionRoutes } from "./piActionsApi.ts";

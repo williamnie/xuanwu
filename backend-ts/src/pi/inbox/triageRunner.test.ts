@@ -17,7 +17,6 @@ import { TRIAGE_PROMPT_BASE_VERSION } from "./triagePrompt.ts";
 import {
   createInboxTriageHandler, runInboxTriage, TriageModelUnavailableError, type TriageModel, type TriageModelRequest
 } from "./triageRunner.ts";
-import type { TriageOutput } from "./triageSchema.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 
 // 全部为构造数据，不含任何真实会话、联系人或私人导出。

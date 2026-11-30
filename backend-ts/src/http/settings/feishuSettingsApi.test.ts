@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { buildConfig, ENV_KEYS, loadConfig } from "../../config/env.ts";
-import { type RunnerDatabase } from "../../db/database.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { localSettingsPath } from "../../../test-support/sharedFixtures.ts";

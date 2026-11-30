@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { ExecutorProvider } from "../../providers/types.ts";
 import type { SystemRestartAuditEvent } from "./systemRestartApi.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

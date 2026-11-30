@@ -20,7 +20,6 @@ import {
   normalizeUpdate,
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
-import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import { assertInferredMemoryWrite, assertInferredAuthorityStable, assertManagedMemoryWrite, assertManagedMemoryShape, mustGetPiMemoryItem } from "./memoryItemGuards.ts";
 import { cleanString } from "../../../util/values.ts";
 

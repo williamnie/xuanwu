@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { getPiAction } from "../../db/repositories/pi.ts";
 import { listPiMcpCapabilities } from "../../db/repositories/piMcpCapabilities.ts";
 import { getPiMcpServer } from "../../db/repositories/piMcpServers.ts";

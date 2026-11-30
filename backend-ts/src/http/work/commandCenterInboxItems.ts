@@ -25,6 +25,7 @@ import { cleanString, type JsonObject } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
 import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
+import { parseObject } from "../../util/json.ts";
 
 export type InboxCardKind = "reply_draft" | "reminder" | "triage_issue" | "todo" | "autonomy_suggestion" | "engineering" | "rule_suggestion" | "skill_run";
 
@@ -185,11 +186,3 @@ function ownSessionDoneItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] 
   }];
 }
 
-function parseObject(value: string): JsonObject {
-  try {
-    const parsed = JSON.parse(value || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as JsonObject : {};
-  } catch {
-    return {};
-  }
-}

@@ -4,7 +4,6 @@ import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { buildTelegramConnectorConfig, formatTelegramProjectMappings, telegramConnectorStatus } from "../../integrations/telegram/telegramConfig.ts";
 import type { TelegramConnectorConfig } from "../../integrations/telegram/telegramTypes.ts";
 import { type SecretService } from "../../security/secrets/service.ts";
-import { HttpError, parseJsonBody } from "../errors.ts";
 import type { TelegramSourceCandidate, Context, LocalSettings } from "./telegramSettingsApi.model.ts";
 
 export function uniqueSources(sources: TelegramSourceCandidate[]): TelegramSourceCandidate[] {

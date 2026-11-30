@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../database.ts";
 import { lastInsertID, type SQLValue } from "../sql.ts";
-import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
+import { cleanString, positiveInteger, type JsonObject, objectValue } from "../../util/values.ts";
 import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 export type ContextBundleTrigger =
@@ -241,10 +241,6 @@ function jsonObject(value: unknown): JsonObject {
   } catch {
     return {};
   }
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 export function requiredJsonString(value: unknown, fallback: string): string {

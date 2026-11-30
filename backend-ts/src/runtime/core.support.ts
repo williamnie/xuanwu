@@ -15,7 +15,6 @@ import { AGENTIC_INITIAL_DELAY_MS, createPiAgenticScheduler, createPiGuardianSch
 import { startProjectLoop } from "../runner/projectLoopManager.ts";
 import { recoverInProgressIssues } from "../runner/recovery.ts";
 import { reconcileStaleAgentSessions } from "../runner/staleSessionReconciler.ts";
-import { redactSensitiveText } from "../util/redact.ts";
 import { type ReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
 import { safeError } from "../util/text.ts";

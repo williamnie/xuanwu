@@ -3,7 +3,7 @@ import type { ListIssueEventsOptions } from "../db/repositories/issueEvents.ts";
 import type { IssueListFilter } from "./readApiDomain.model.ts";
 import { getProject, ProjectNotFoundError, type Project } from "../db/repositories/projects.ts";
 import { checkRemoteProjectPath, prepareRemoteProjectBody } from "../nodes/remoteProjects.ts";
-import { HttpError, json, parseJsonBody } from "./errors.ts";
+import { HttpError, json } from "./errors.ts";
 import {
   createReadApiDomainHandlers,
   ManagedExecutorLifecycleMutationError,

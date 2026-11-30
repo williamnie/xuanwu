@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
-import { listProjects, getProject } from "../db/repositories/projects.ts";
+import { getProject } from "../db/repositories/projects.ts";
 import { listAgentProfiles } from "../db/repositories/agentProfiles.ts";
 import { createActionProposal } from "../db/repositories/pi/actionProposals.ts";
 import { HttpError } from "../http/errors.ts";

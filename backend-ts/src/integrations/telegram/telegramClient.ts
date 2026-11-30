@@ -9,6 +9,7 @@ import type { JsonObject } from "../../util/values.ts";
 import { clean } from "./telegramConfig.ts";
 import { cleanBaseUrl } from "../feishu/feishuClient.ts";
 import type { FetchLike } from "../git/adapterSupport.ts";
+import { objectValue as record } from "../../util/values.ts";
 
 type TelegramInlineButton = { callback_data: string; text: string };
 export type TelegramInlineKeyboard = { inline_keyboard: TelegramInlineButton[][] };
@@ -184,6 +185,3 @@ function required(value: unknown, message: string): string {
   return text;
 }
 
-function record(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}

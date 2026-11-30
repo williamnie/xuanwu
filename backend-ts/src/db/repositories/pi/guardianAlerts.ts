@@ -6,7 +6,6 @@ import { optionalString, cleanString } from "../../../util/values.ts";
 import { redactedJsonPayload } from "./watchdogStatus.ts";
 import { assignments } from "./runGroupsModel.ts";
 import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
-import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiGuardianAlert = {
   alert_type: string; created_at: string; direct_feishu_error: string;

@@ -1,10 +1,10 @@
 import type { AttentionInboxItemRecord } from "../db/repositories/intakeRuns.ts";
 import { loadAssistantToolRegistrySnapshot } from "../pi/tools/toolRegistrySnapshot.ts";
 import { BUILTIN_DOMAIN_PROPOSAL_HANDLER, runBuiltinDomainProposalSkill } from "./builtinDomainProposal.ts";
-import { cleanString, sortedUnique } from "../util/values.ts";
+import { cleanString, sortedUnique, objectValue as recordValue } from "../util/values.ts";
 import { SKILL_RUNTIME_STARTED_EVENT, SkillRuntimeError, SKILL_RUNTIME_COMPLETED_EVENT } from "./runtime.model.ts";
 import type { SkillRuntimeHandler, ExecuteSkillRuntimeInput, SkillRuntimeResult, SkillRuntimeRun } from "./runtime.model.ts";
-import { recordValue, inputEvidenceRefs, positiveInteger, deepFreeze, actionCount } from "./runtime.values.ts";
+import { inputEvidenceRefs, positiveInteger, deepFreeze, actionCount } from "./runtime.values.ts";
 import { auditContext, recordRunEvent, normalizeFailure } from "./runtime.audit.ts";
 import { validateWorkflowBoundary, validateToolGrants, invokeGrantedTool } from "./runtime.tools.ts";
 import { validateSchema } from "./runtime.schema.ts";

@@ -9,6 +9,7 @@ import { assistantToolRuntimePolicy, type AssistantTool } from "./toolProviderEn
 import { recordToolCallAuditEvent, type ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { boundedText as bounded } from "../../util/text.ts";
+import { parseObject as safeJson } from "../../util/json.ts";
 
 export const PI_CAPABILITY_TOOL_NAMES = ["capability_search", "capability_invoke", "context_status"] as const;
 
@@ -287,11 +288,3 @@ function toolResult(details: unknown): AgentToolResult<unknown> {
   };
 }
 
-function safeJson(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return objectValue(parsed);
-  } catch {
-    return {};
-  }
-}

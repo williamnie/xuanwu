@@ -4,7 +4,7 @@ import {
   type ExternalEventInput,
   type ExternalEventRecord
 } from "../../db/repositories/externalEvents.ts";
-import { arrayValue, type JsonObject } from "../../util/values.ts";
+import { arrayValue, type JsonObject, objectValue } from "../../util/values.ts";
 
 type SyncDefaults = { provider: string; source: string };
 
@@ -77,10 +77,6 @@ function externalIDFromSourceRef(value: unknown): string {
   const text = firstText(value);
   const separator = text.indexOf(":");
   return separator > 0 ? text.slice(separator + 1).trim() : "";
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function firstText(...values: unknown[]): string {

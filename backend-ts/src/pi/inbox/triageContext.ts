@@ -9,18 +9,12 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createContextBundle, type ContextBundleRecord } from "../../db/repositories/contextBundles.ts";
-import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
-import { listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { listInboxChatMessages, type InboxMessageRow } from "../../db/repositories/inbox/inboxEvents.ts";
-import { getProject, listProjects } from "../../db/repositories/projects.ts";
-import { retrievePiMemoryContext, type PiMemoryContextItem } from "../memory/memoryContext.ts";
+import { listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { listInboxChatMessages } from "../../db/repositories/inbox/inboxEvents.ts";
 import { estimateTokens } from "../memory/memoryContextBudget.ts";
-import { inferredLabel } from "../memory/memoryContextProjection.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import { autoReleasedInboxActions } from "../actions/inboxAutonomy.ts";
 import { readUserTimeZone } from "../contact/userSchedule.ts";
-import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
-import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 import { correctionsText } from "./triageCorrections.ts";
 import { message, headerText, selfParts, autonomyText, skillsText, rulesParts, projectParts, decisionParts, openItemParts, memoryFor, memoryText, priorText, segmentText, fitBlock } from "./triageContextParts.ts";
 

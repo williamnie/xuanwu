@@ -1,9 +1,9 @@
 import { type PiGuardianAlert } from "../../db/repositories/pi.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 import { type GuardianMissedOutageWindow } from "./guardianMissedIntentDigest.ts";
 import { cleanString } from "../../util/values.ts";
 import { DEFAULT_LIMIT, GuardianMissedIntentSweepResult } from "./guardianMissedIntentSweep.ts";
 import { missedIntents } from "./guardianMissedIntentQueries.ts";
+import { parseObject as parseRecord } from "../../util/json.ts";
 
 export function evidenceOldestAt(alert: PiGuardianAlert): string {
   const evidence = parseRecord(alert.evidence_json);
@@ -29,15 +29,6 @@ export function validDate(value: string): boolean {
 
 export function unique(values: string[]): string[] {
   return [...new Set(values.filter(Boolean))].sort();
-}
-
-export function parseRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 export function boundedLimit(value: unknown): number {

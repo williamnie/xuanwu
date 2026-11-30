@@ -1,16 +1,6 @@
-import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
-import {
-  createPiNotificationIntent,
-  getPiGuardianWatchdogStatus,
-  listPiGuardianAlerts,
-  listPiNotificationIntents,
-  upsertPiGuardianWatchdogStatus
-} from "../../db/repositories/pi.ts";
 import { buildFeishuConnectorConfig } from "../../integrations/feishu/feishu.ts";
-import { FeishuClientError } from "../../integrations/feishu/feishuClient.ts";
 import { sendDirectFeishuGuardianAlert } from "../../integrations/feishu/feishuGuardianAlerts.ts";
-import { runPiGuardianWatchdogOnce } from "./guardianWatchdog.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 
 export const openFixtureDatabase = useTestDatabase();

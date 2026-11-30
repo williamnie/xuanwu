@@ -6,7 +6,6 @@ import { GUARDIAN_INBOX_ACTIVE_INDEX } from "../../schema/094_guardian_inbox_act
 import { optionalString, cleanString } from "../../../util/values.ts";
 import { jsonPayload } from "./runGroupsModel.ts";
 import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
-import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiGuardianEvent = {
   consumed_at: string; conversation_id: string; created_at: string; error: string;

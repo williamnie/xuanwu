@@ -17,17 +17,15 @@
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
-import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { updateInboxTriageRun, type InboxTriageRunPatch } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMemoryCandidate } from "../memory/inferredMemory.ts";
+import { INFERRED_MEMORY_SEGMENT_LIMIT } from "../memory/inferredMemory.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
-import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
+import type { TriageContext } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
 import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";

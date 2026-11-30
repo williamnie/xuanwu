@@ -8,7 +8,7 @@ import {
 } from "../../providers/core/codeAgentDirectory.ts";
 import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import { asProviderId, type ExecutorProvider, type ExecutorProviderId } from "../../providers/types.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import { parseClaudeMode, switchClaudeMode } from "../../providers/claude/modeSwitch.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piSoulApi.ts";

@@ -25,7 +25,7 @@ import type { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourc
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piInboxTriageDebugValues.ts";
 

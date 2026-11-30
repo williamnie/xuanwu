@@ -3,15 +3,10 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
-import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { updateInboxTriageRun, type InboxTriageRunPatch } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMemoryCandidate } from "../memory/inferredMemory.ts";
-import type { InboxTriageJob } from "./inboxScheduler.ts";
-import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
-import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
+import { rememberInferredMemory, type InferredMemoryCandidate } from "../memory/inferredMemory.ts";
+import type { TriageContext } from "./triageContext.ts";
 import type { PlannedDecision } from "./triageApply.ts";
 import { INBOX_SOURCE_POLICY, PROJECT_CONFIDENCE_THRESHOLD, TriageSegmentChangedError } from "./triageApply.ts";
 

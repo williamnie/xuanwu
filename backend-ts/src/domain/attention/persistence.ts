@@ -31,6 +31,7 @@ import {
 } from "./legacyAdapters.ts";
 import { parseDomainID } from "../../xuanwu/coreDomainContracts.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseObject } from "../../util/json.ts";
 
 type AttentionCommandEvent = {
   action: AttentionCommand["action"];
@@ -169,15 +170,6 @@ function inboxItemID(value: string): number {
   const match = /^(?:attention_inbox_item:)?(\d+)$/.exec(value.trim());
   const id = Number(match?.[1] ?? 0);
   return Number.isSafeInteger(id) && id > 0 ? id : 0;
-}
-
-function parseObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 type StoredCommandEvent = {

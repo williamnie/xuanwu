@@ -1,39 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import type {
-  SDKMessage,
-  SDKResultMessage,
-  SDKSessionInfo,
-  SDKSystemInitMessage,
-  SessionMessage
-} from "@qoder-ai/qoder-agent-sdk";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { buildConfig } from "../../config/env.ts";
 import { openDatabase } from "../../db/database.ts";
-import { getAgentProfile } from "../../db/repositories/agentProfiles.ts";
-import { getAgentSession } from "../../db/repositories/agentSessions.ts";
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
-import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
-import { updateIssue } from "../../db/repositories/issueUpdate.ts";
-import { createDefaultRouter } from "../../http/server.ts";
-import { createProviderRegistry } from "../core/registry.ts";
-import { asProviderId, isProviderInterruptedError, type ProviderRunInput } from "../types.ts";
-import { runProjectLoopOnce } from "../../runner/projectLoop.ts";
+import { listIssueRuns } from "../../db/repositories/issues.ts";
+import { isProviderInterruptedError } from "../types.ts";
 import { runIssueWithProvider } from "../../runner/providerRuntime.ts";
-import { qoderFactory } from "./factory.ts";
 import { QoderExecutorProvider } from "./provider.ts";
-import {
-  createFakeQoderSdkFacade,
-  type QoderQueryResult,
-  type QoderRunOptions,
-  type QoderSdkFacade
-} from "./sdkFacade.ts";
-import type { QoderRuntimeProbe } from "./runtime.ts";
+import { createFakeQoderSdkFacade } from "./sdkFacade.ts";
 
-import { BASE_URL, roots, SequentialFacade, HeldFacade, historyFunctions, qoderInit, qoderResult } from "./offlineAcceptanceFixtureBASE_URL.ts";
-import { readyProbe, runInput, fixtureRoot, request } from "./offlineAcceptanceFixtureReadyProbe.ts";
+import { HeldFacade, qoderInit, qoderResult } from "./offlineAcceptanceFixtureBASE_URL.ts";
+import { readyProbe, runInput, fixtureRoot } from "./offlineAcceptanceFixtureReadyProbe.ts";
 
 export function registerKeepsConcurrentInterruptScopedClearsLeases() {
 test("keeps concurrent interrupt scoped, clears leases, and redacts a failed terminal", async () => {

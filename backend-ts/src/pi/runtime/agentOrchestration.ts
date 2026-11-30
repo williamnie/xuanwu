@@ -8,6 +8,7 @@ import { needsUserComment, workflowIssuePayload } from "./agentOrchestrationPayl
 import { selectRoleProfile, type RoleProfileSelection } from "./roleProfileSelector.ts";
 import type { ExecutionPolicyRequest } from "../../providers/core/policyContracts.ts";
 import { cleanString, positiveInteger } from "../../util/values.ts";
+import { parseObject as parseWorkflowSnapshot } from "../../util/json.ts";
 export type AgentRole = ExecutionAgentRole;
 
 export type AgentRecommendationInput = {
@@ -250,11 +251,3 @@ function inputSkill(input: AgentRecommendationInput, key: "recommended_skill_int
   return (input as Record<string, unknown>)[key];
 }
 
-function parseWorkflowSnapshot(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}

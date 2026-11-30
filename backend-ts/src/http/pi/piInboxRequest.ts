@@ -4,42 +4,14 @@
 import type { PiInboxApiContext } from "./piInboxApi.ts";
 import { dirname } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
-import type { EventBus } from "../../events/bus.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { getProject } from "../../db/repositories/projects.ts";
-import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
-import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
-  type InboxChatRecord, type InboxChatSummary
-} from "../../db/repositories/inbox/inboxChats.ts";
-import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import {
-  latestCounterpartSenderKey, listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents,
-  type InboxMessageRow
-} from "../../db/repositories/inbox/inboxEvents.ts";
-import {
-  findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier, type InboxPersonRecord
-} from "../../db/repositories/inbox/inboxPeople.ts";
-import { listInboxTriageRuns, type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import {
-  INBOX_CHAT_STATES, inboxTierOverride, type InboxChatState, type InboxTierOverride
-} from "../../db/repositories/inbox/inboxTypes.ts";
-import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
-import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
-import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
-import { openChatItems } from "../../pi/inbox/replyClose.ts";
-import { eventAttachmentViews } from "../../pi/inbox/attachments.ts";
-import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
+import { getInboxChat, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
+import { type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { inboxTierOverride, type InboxTierOverride } from "../../db/repositories/inbox/inboxTypes.ts";
 import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
-import {
-  appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
-  type TriageRulesDocument
-} from "../../pi/inbox/triageRules.ts";
+import { TRIAGE_RULES_MAX_CHARS, type TriageRulesDocument } from "../../pi/inbox/triageRules.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
-import type { Router } from "../router.ts";
-import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
-import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
+import { HttpError } from "../errors.ts";
 import { cleanParam } from "../readApiRoutes.ts";
 
 export function rulesView(doc: TriageRulesDocument): JsonObject {

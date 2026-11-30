@@ -1,7 +1,7 @@
 import type { ProviderEvent } from "../../providers/types.ts";
 import type { PiSupervisorDiagnosisCode } from "./issueSupervisorRecovery.ts";
-import { asRecord, normalizeKey, parseJsonMaybe, redactedProviderErrorSummary, secondsUntil } from "./providerErrorParserSupport.ts";
-import { cleanString } from "../../util/values.ts";
+import { normalizeKey, parseJsonMaybe, redactedProviderErrorSummary, secondsUntil } from "./providerErrorParserSupport.ts";
+import { cleanString, objectValue as asRecord } from "../../util/values.ts";
 import { newState, classify, compactSignal, diagnosisCode, collectValue } from "./providerErrorFields.ts";
 import { cleanID as cleanLower } from "../actions/actionAuthorizationValues.ts";
 

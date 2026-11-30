@@ -1,18 +1,11 @@
-import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
+import { expect, test } from "bun:test";
 import { getIssue } from "../../db/repositories/issues.ts";
-import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
-import { getPiAction, getPiIssueCompletionWatch, listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
-import { getProject, type Project } from "../../db/repositories/projects.ts";
+import { getPiAction } from "../../db/repositories/pi.ts";
 import { createHumanReviewRequest } from "../../domain/review/humanReview.ts";
 import { createPiRunnerActions } from "./runnerActions.ts";
-import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, openFixture, insertIssue, insertAgentSession } from "./runnerActionGateTestFixtures.ts";
+import { openFixture, insertIssue } from "./runnerActionGateTestFixtures.ts";
 
 export function registerAllIMRunnerChatSourcesAuthorize() {
 test("all IM Runner Chat sources authorize an exact human-review Issue without a conversation Project", async () => {

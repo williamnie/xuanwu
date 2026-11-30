@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { RunnerDatabase } from "../../db/database.ts";
 import { EventBus, type AppEvent } from "../../events/bus.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { createInboxDecision } from "../../db/repositories/inbox/inboxDecisions.ts";

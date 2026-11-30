@@ -7,7 +7,7 @@ import type {
 } from "../../db/repositories/contextBundles.ts";
 import type { ExternalEventRecord } from "../../db/repositories/externalEvents.ts";
 import { untrustedSourceReference } from "../../security/promptInjectionDefense.ts";
-import { cleanString, type JsonObject, firstText } from "../../util/values.ts";
+import { cleanString, firstText, objectValue } from "../../util/values.ts";
 import { truncateRunes } from "../../util/text.ts";
 import { attachmentRefsForEvent, sourceRef } from "./intakeSkillInput.ts";
 
@@ -259,6 +259,3 @@ function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}

@@ -12,7 +12,6 @@ import { runPiIssueAcceptance } from "../pi/issues/issueAcceptance.ts";
 import { runPiIssueDispatchReview } from "../pi/issues/issueDispatchReview.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { assertCompletionCardIntegrity } from "../domain/acceptance/completionCard.ts";
-import { redactSensitiveText } from "../util/redact.ts";
 import {
   AGENTIC_COMMUNICATION_DECISION_PATH,
   AGENTIC_HEALTH_PATH,

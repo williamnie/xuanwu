@@ -1,7 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { queryEventSummaries } from "../../events/eventSummaryQuery.ts";
-import { HttpError, json } from "../errors.ts";
+import { HttpError } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { readResponse as eventSummaryResponse, eventTypeParams as eventTypes } from "../readApiRoutes.ts";

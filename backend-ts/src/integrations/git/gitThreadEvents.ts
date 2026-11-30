@@ -1,3 +1,4 @@
+import { objectValue } from "../../util/values.ts";
 const FAILED_CHECK_CONCLUSIONS = new Set(["failure", "timed_out", "action_required", "startup_failure", "failed"]);
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
@@ -41,10 +42,6 @@ export function gitThreadEvent(normalized: { event_type: string; external_id: st
     };
   }
   return null;
-}
-
-function objectValue(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 function firstText(...values: unknown[]): string {

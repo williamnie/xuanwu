@@ -1,10 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { codexAppServerRpcTimeoutMs, CodexStdioJsonRpcTransport } from "./jsonRpc.ts";
 import type { ProviderEvent } from "../types.ts";
-import type { CodexJsonRpcProcess } from "./jsonRpc.ts";
-import { CodexProcessGroupLifecycle, type ProcessTreeEntry } from "./processLifecycle.ts";
 
-import { FakeCodexProcess, FakeStdin, config, flushTimers, waitFor, encode } from "./jsonRpcTestFixtures.ts";
+import { FakeCodexProcess, config, waitFor } from "./jsonRpcTestFixtures.ts";
 
 export function registerUsesA90SecondAppServer() {
 test("uses a 90 second app-server RPC cap while preserving shorter overrides", () => {

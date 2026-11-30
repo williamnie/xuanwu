@@ -5,7 +5,7 @@ import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
 import { chatLanguageMode } from "../../i18n/chatLanguageMode.ts";
 import { createPiConversation, getPiAgent, getPiConversation, getPiSupervisor, listPiConversations, type PiAgent, type PiConversation } from "../../db/repositories/pi.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import { piConversationDetail } from "./piConversationTranscript.ts";
 import type { PiRuntimeResult } from "./piRuntime.ts";
 import { appLanguage, inferAppLanguageFromText, parseAppLanguage, type AppLanguage } from "../../i18n/language.ts";

@@ -1,15 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { validateToolArguments } from "@earendil-works/pi-ai";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
+import { expect, test } from "bun:test";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import { listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
-import { createProject, type Project } from "../../db/repositories/projects.ts";
-import { getIssueAsWork, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
+import { getIssueAsWork } from "../../domain/work/issueAdapter.ts";
 import { listBuiltinAssistantTools } from "../tools/builtinToolRegistry.ts";
 import {
   createPiSupervisorControlTools,
@@ -17,9 +11,8 @@ import {
   SUPERVISOR_CONTROL_VISIBLE_OUTPUT_MAX_CHARS,
   SUPERVISOR_CONTROL_VISIBLE_OUTPUT_MAX_TOKENS
 } from "./supervisorControlTools.ts";
-import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, tempRoots, openFixture, delegatedAuthorization, insertRun, requireTool, runTool, visibleText, ToolLike, validateArgs } from "./supervisorControlToolsTestFixtures.ts";
+import { openFixture, requireTool, runTool, visibleText, validateArgs } from "./supervisorControlToolsTestFixtures.ts";
 
 export function registerPublishesDeterministicSchemasWithReadWrite() {
 test("publishes deterministic schemas with read/write/dangerous registry metadata", async () => {

@@ -2,22 +2,13 @@
  * 分拣排查接口的请求解析与校验（从 piInboxTriageDebugApi.ts 拆出）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getContextBundle } from "../../db/repositories/contextBundles.ts";
-import { getInboxChat, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
-import { listInboxDecisionsByRun, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import {
-  ANNOTATION_CONCLUSIONS, ANNOTATION_NOTE_MAX_CHARS, deleteInboxTriageAnnotation, getInboxTriageAnnotation,
-  listInboxTriageAnnotations, listInboxTriageAnnotationsByRuns, listInboxTriageRunPage, upsertInboxTriageAnnotation,
-  type AnnotationConclusion, type InboxTriageAnnotationRecord
-} from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
-import { getInboxTriageRun, type InboxTriageRunRecord, type InboxTriageRunStatus } from "../../db/repositories/inbox/inboxTriageRuns.ts";
+import { type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { ANNOTATION_CONCLUSIONS, ANNOTATION_NOTE_MAX_CHARS, type AnnotationConclusion } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
+import { getInboxTriageRun, type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { PREDICTION_PRIORITY } from "../../pi/inbox/replay/replayMetrics.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
-import type { Router } from "../router.ts";
+import { HttpError, parseJsonBody } from "../errors.ts";
 import type { PiInboxTriageDebugContext } from "./piInboxTriageDebugApi.ts";
 
 /** 玄武给 triage_issue 结论选的项目（未归属时为空串），去重。 */
@@ -87,13 +78,6 @@ export function externalIdMap(db: RunnerDatabase, ids: number[]): Map<number, st
     `select id, external_id from external_events where id in (${unique.map(() => "?").join(", ")})`
   ).all(...unique);
   return new Map(rows.map((row) => [Number(row.id), String(row.external_id ?? "")]));
-}
-
-export function parseObject(text: string): JsonObject {
-  try {
-    const value = JSON.parse(text || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-  } catch { return {}; }
 }
 
 export function objectOrNull(value: unknown): JsonObject | null {

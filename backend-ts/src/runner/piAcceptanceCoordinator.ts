@@ -22,7 +22,6 @@ import {
 import type { EventBus } from "../events/bus.ts";
 import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
-import { redactSensitiveText } from "../util/redact.ts";
 import { applyPiAcceptanceDecision } from "./piAcceptanceApplication.ts";
 import { startProjectLoop } from "./projectLoopManager.ts";
 import { cleanString } from "../util/values.ts";

@@ -4,6 +4,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import { recordApprovalFastAudit } from "../pi/actions/approvalFastAudit.ts";
 import { cleanString, objectValue } from "../util/values.ts";
+import { parseObject as parseRecord } from "../util/json.ts";
 
 type ApprovalRuntimeContext = {
   database?: RunnerDatabase;
@@ -110,15 +111,6 @@ function approvalPayload(event: ProviderEvent): Record<string, unknown> {
   if (Object.keys(rawPayload).length > 0) return rawPayload;
   if (typeof event.raw?.payload === "string") return parseRecord(event.raw.payload);
   return {};
-}
-
-function parseRecord(text: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(text) as unknown;
-    return objectValue(parsed);
-  } catch {
-    return {};
-  }
 }
 
 function approvalRequestType(

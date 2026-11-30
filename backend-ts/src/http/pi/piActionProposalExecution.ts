@@ -2,8 +2,6 @@ import { createProposalPiAction, retryableProposal } from "./piActionProposalRet
 import { withIssueSourceText } from "../../pi/inbox/issueSourceText.ts";
 import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
-import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
 import {
   approveActionProposal,
   getActionProposal,
@@ -20,8 +18,8 @@ import { revertSkillRuleAfterFailure } from "./piAutonomyDecisions.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
-import { cleanString, stringList, type JsonObject, firstString } from "../../util/values.ts";
-import { markSourceItems, firstExternalEvent, projectID, replyText, positiveID, objectValue, parseJson } from "./piActionProposalValues.ts";
+import { cleanString, stringList, type JsonObject, firstString, objectValue } from "../../util/values.ts";
+import { markSourceItems, firstExternalEvent, projectID, replyText, positiveID, parseJson } from "./piActionProposalValues.ts";
 
 type ActionEditMap = Record<string, { payload?: JsonObject }>;
 type ProposalExecutionContext = PiActionDecisionContext & { database: RunnerDatabase };

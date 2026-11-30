@@ -6,6 +6,7 @@ import { activateImContextRollover, prepareImContextRollover } from "../../db/re
 import { resolvePiConversationSessionFile } from "./piConversationTranscript.ts";
 import { cleanString, numberValue, objectValue } from "../../util/values.ts";
 import type { PiConversationContext, PiConversationPromptInput } from "./piConversationApi.ts";
+import { parseObject as jsonRecord } from "../../util/json.ts";
 
 /** IM conversation context budget: rolls an over-budget IM conversation over to a child conversation. */
 
@@ -166,6 +167,3 @@ export function isContextOverflow(error: unknown): boolean {
   );
 }
 
-function jsonRecord(value: string): Record<string, unknown> {
-  try { return objectValue(JSON.parse(value)); } catch { return {}; }
-}

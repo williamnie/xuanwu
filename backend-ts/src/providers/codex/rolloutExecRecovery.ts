@@ -1,5 +1,4 @@
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
 import type { ProviderEvent } from "../types.ts";
 import { normalizeCodexEvent } from "./events.ts";
 import type { ThreadSummary } from "./threadLifecycle.ts";

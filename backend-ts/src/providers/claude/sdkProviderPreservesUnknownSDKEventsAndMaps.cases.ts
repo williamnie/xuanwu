@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { CLAUDE_AGENT_SDK_VERSION, ClaudeSdkExecutorProvider, type ClaudeQuery, type ClaudeQueryFactory } from "./provider.ts";
 import type { ProviderEvent } from "../types.ts";
 
-import { cwd, sdkProvider, config, baseConfig, runInput, init, success, fromMessages, waitingQuery, waitFor } from "./sdkProviderTestFixtures.ts";
+import { cwd, sdkProvider, config, runInput, init, success, fromMessages } from "./sdkProviderTestFixtures.ts";
 
 export function registerPreservesUnknownSDKEventsAndMaps() {
 test("preserves unknown SDK events and maps provider result errors", async () => {

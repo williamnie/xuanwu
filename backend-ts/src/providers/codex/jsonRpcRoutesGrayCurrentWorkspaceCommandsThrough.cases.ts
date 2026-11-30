@@ -1,10 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { codexAppServerRpcTimeoutMs, CodexStdioJsonRpcTransport } from "./jsonRpc.ts";
+import { expect, test } from "bun:test";
+import { CodexStdioJsonRpcTransport } from "./jsonRpc.ts";
 import type { ProviderEvent } from "../types.ts";
-import type { CodexJsonRpcProcess } from "./jsonRpc.ts";
-import { CodexProcessGroupLifecycle, type ProcessTreeEntry } from "./processLifecycle.ts";
 
-import { FakeCodexProcess, FakeStdin, config, flushTimers, waitFor, encode } from "./jsonRpcTestFixtures.ts";
+import { FakeCodexProcess, config, flushTimers } from "./jsonRpcTestFixtures.ts";
 
 export function registerRoutesGrayCurrentWorkspaceCommandsThrough() {
 test("routes gray current-workspace commands through pending approval events", async () => {

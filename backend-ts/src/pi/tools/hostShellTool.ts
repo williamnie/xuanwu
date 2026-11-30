@@ -9,6 +9,7 @@ import {
   HOST_SHELL_READ_ACTION, alwaysAllowableProgram, isReadOnlyHostCommand, isSafeDevCommand, normalizeHostShellRequest, runHostShellCommand
 } from "./hostShell.ts";
 import { isHostShellProgramAllowed } from "./hostShellAllow.ts";
+import { objectValue as asRecord } from "../../util/values.ts";
 
 export const HOST_SHELL_TOOL_NAMES = ["host_shell"] as const;
 
@@ -132,6 +133,3 @@ function parse(text: string): Record<string, unknown> {
   try { return asRecord(JSON.parse(text)); } catch { return {}; }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}

@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
-import { jsonArray, jsonObject, objectArray, objectValue, positiveInteger, requiredString, requiredStringList, runStatus, stringList } from "./intakeRunSupport.ts";
+import { jsonArray, jsonObject, objectArray, positiveInteger, requiredString, requiredStringList, runStatus, stringList } from "./intakeRunSupport.ts";
 import type { JsonObject } from "../../util/values.ts";
-import { cleanString, numberValue as confidence } from "../../util/values.ts";
+import { cleanString, numberValue as confidence, objectValue } from "../../util/values.ts";
 import type { SQLValue } from "../sql.ts";
 import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 import { requiredJsonString as jsonText } from "./contextBundles.ts";

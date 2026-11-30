@@ -18,6 +18,7 @@ import {
   type InboundEnvelope
 } from "../channelConnectorContracts.ts";
 import type { JsonObject } from "../../util/values.ts";
+import { objectValue } from "../../util/values.ts";
 
 const GIT_EVENT_TYPES = ["push", "pull_request", "review", "check", "deployment"] as const;
 type GitEventType = typeof GIT_EVENT_TYPES[number];
@@ -291,9 +292,6 @@ function timestampFor(payload: JsonObject): string {
   return Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : new Date().toISOString();
 }
 
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}
 function firstText(...values: unknown[]): string { return values.map(clean).find(Boolean) ?? ""; }
 function clean(value: unknown): string { return typeof value === "string" ? value.trim() : value === undefined || value === null ? "" : String(value).trim(); }
 function requiredText(value: unknown, label: string): string { const text = clean(value); if (!text) throw new Error(`${label} is required`); return text; }

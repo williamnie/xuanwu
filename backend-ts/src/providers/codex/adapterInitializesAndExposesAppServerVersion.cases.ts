@@ -1,6 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { CodexAdapter, CodexThreadLifecycleError } from "./adapter.ts";
-import type { JsonRpcParams } from "./jsonRpc.ts";
+import { expect, test } from "bun:test";
+import { CodexAdapter } from "./adapter.ts";
 
 import { FakeRpc } from "./adapterTestFixtures.ts";
 

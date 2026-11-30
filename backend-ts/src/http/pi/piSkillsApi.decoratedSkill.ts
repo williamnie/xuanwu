@@ -9,7 +9,7 @@ import { HttpError, json } from "../errors.ts";
 import { publicIntakeRun } from "./piSkillRunViews.ts";
 import { publicJevSkillSettings } from "../settings/jevSkillSettingsApi.ts";
 import { libraryRegistryOptions, managedSkillPolicy } from "../../skills/libraryContext.ts";
-import { cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanString, type JsonObject, objectValue as jsonObject } from "../../util/values.ts";
 import type { SkillRouteContext, SkillRegistryView } from "./piSkillsApi.model.ts";
 import { cleanParam } from "../readApiRoutes.ts";
 
@@ -157,10 +157,6 @@ export function queryLimit(value: string | null): number {
 
 export function parseJson(value: unknown): unknown {
   try { return JSON.parse(cleanString(value) || "{}"); } catch { return {}; }
-}
-
-export function jsonObject(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 export function requireDatabase(context?: SkillRouteContext): RunnerDatabase {

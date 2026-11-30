@@ -6,7 +6,7 @@ import {
   summarizeIssueSupervisorEvents,
   type IssueSupervisorEvent
 } from "../../db/repositories/pi.ts";
-import { redactAuditJsonText, redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
+import { redactAuditJsonText } from "../../db/repositories/pi/auditRedaction.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, numberValue, objectValue } from "../../util/values.ts";

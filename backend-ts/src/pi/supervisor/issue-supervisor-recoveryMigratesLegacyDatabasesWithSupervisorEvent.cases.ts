@@ -1,35 +1,13 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { Value } from "@sinclair/typebox/value";
-import { Database } from "bun:sqlite";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { runMigrations } from "../../db/migrations.ts";
-import { migrations } from "../../db/schema/index.ts";
-import {
-  createIssueSupervisorEvent,
-  listIssueSupervisorEvents,
-  type readProjectPiPolicy,
-  upsertProjectPiPolicy
-} from "../../db/repositories/pi.ts";
+import { join } from "node:path";
+import { openDatabase } from "../../db/database.ts";
+import { createIssueSupervisorEvent, listIssueSupervisorEvents } from "../../db/repositories/pi.ts";
 import { classifyPiActionRisk } from "../actions/actionGate.ts";
-import {
-  PI_SUPERVISOR_ACTION_PAYLOAD_SCHEMAS,
-  PI_SUPERVISOR_DECISION_ACTION_TYPES,
-  PI_SUPERVISOR_DECISION_JSON_SCHEMA,
-  PI_SUPERVISOR_DECISIONS,
-  PI_SUPERVISOR_DIAGNOSIS_CODES
-} from "./issueSupervisorRecovery.ts";
-import {
-  classifyRecoveryDiagnosis,
-  isAutomaticRecoveryBlockedDiagnosis,
-  isTransientRecoveryDiagnosis
-} from "./recoveryDiagnosis.ts";
+import { PI_SUPERVISOR_DECISION_JSON_SCHEMA } from "./issueSupervisorRecovery.ts";
 import { issueSupervisorRecoveryFixtures } from "./issueSupervisorRecoveryFixtures.ts";
-import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, tempRoots, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, supervisorMigrationIndex, tableNames } from "./issue-supervisor-recoveryTestFixtures.ts";
+import { trackDatabase, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, tableNames } from "./issue-supervisor-recoveryTestFixtures.ts";
 import { columnNames } from "../../db/sql.ts";
 
 export function registerMigratesLegacyDatabasesWithSupervisorEvent() {

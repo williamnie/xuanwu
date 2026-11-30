@@ -6,7 +6,7 @@ import { syncCliRawEvents } from "./cliRawEventSync.ts";
 import { loadAssistantToolRegistrySnapshot } from "../tools/toolRegistrySnapshot.ts";
 import type { ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import type { AssistantTool, ToolProvider, ToolResult } from "../tools/toolProviderEnvelope.ts";
-import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
+import { cleanString, positiveInteger, type JsonObject, objectValue } from "../../util/values.ts";
 
 export type ManualSourcePullOptions = {
   auditContext?: Partial<ToolCallAuditContext>;
@@ -232,10 +232,6 @@ function authorizationText(source: string): string {
 
 function disabledProvider(providers: ToolProvider[], providerID: string): boolean {
   return providers.some((provider) => provider.id === providerID && provider.status === "disabled");
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function cleanObject(value: JsonObject): JsonObject {

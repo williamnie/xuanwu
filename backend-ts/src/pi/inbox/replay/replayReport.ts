@@ -1,9 +1,6 @@
 /**
  * 回放结果的文字报告（从 replayMetrics.ts 拆出）。
  */
-import type { SourceEventLine } from "../sourceEvent.ts";
-import { TRIAGE_CONCLUSIONS, type SegmentLabel } from "./labelSheet.ts";
-import { cutReplaySegments, type ReplaySegment } from "./segments.ts";
 import type { ReplayMetrics } from "./replayMetrics.ts";
 
 /** Markdown report: one column per variant, rows in the order of the §10.3 table. */

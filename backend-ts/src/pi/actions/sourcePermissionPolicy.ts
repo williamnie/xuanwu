@@ -1,4 +1,4 @@
-import { cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanString, type JsonObject, objectValue } from "../../util/values.ts";
 
 type AssistantSourceProfile =
   | "company_chat"
@@ -190,10 +190,6 @@ function auditInput(
 
 function booleanValue(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function auditPayload(value: unknown): JsonObject {

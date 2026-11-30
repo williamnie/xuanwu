@@ -4,7 +4,7 @@ import { updateIssueRuntime } from "../../db/repositories/issueRuns.ts";
 import { prepareRunAttempt, readRunRevision } from "../../domain/run/service.ts";
 import type { PreparedProviderMutation } from "../../domain/run/lifecycleStore.ts";
 import { createIssueSupervisorEvent, type PiAction } from "../../db/repositories/pi.ts";
-import { isExecutorProviderId, type ExecutorProviderId, type SessionMessageResult } from "../../providers/types.ts";
+import { type ExecutorProviderId, type SessionMessageResult } from "../../providers/types.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
 import { sessionIDFromKey } from "./piActionDispatch.requestIssueAcceptanceAction.ts";

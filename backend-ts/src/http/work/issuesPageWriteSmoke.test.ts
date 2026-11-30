@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { type RunnerDatabase } from "../../db/database.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { insertProject } from "../../../test-support/sharedFixtures.ts";

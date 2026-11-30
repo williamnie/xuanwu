@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
 import { listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";
 import { listPiNotificationIntents } from "../../db/repositories/pi.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";

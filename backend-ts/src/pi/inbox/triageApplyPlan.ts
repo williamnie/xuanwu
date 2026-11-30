@@ -1,18 +1,10 @@
 /**
  * 分拣结论规划的辅助（从 triageApply.ts 拆出）：逐条校正、降级、合并溢出、记忆封顶、收尾。
  */
-import type { RunnerDatabase } from "../../db/database.ts";
-import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
-import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
-import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import { updateInboxTriageRun, type InboxTriageRunPatch } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
-import { rememberInferredMemory, INFERRED_MEMORY_SEGMENT_LIMIT, type InferredMemoryCandidate } from "../memory/inferredMemory.ts";
-import type { InboxTriageJob } from "./inboxScheduler.ts";
-import type { TriageContext, TriageContextMessage } from "./triageContext.ts";
-import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, issuePayload, proposal, resolveProject, evidenceRefs, replyTarget, clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
+import { type InboxConclusion } from "../../db/repositories/inbox/inboxDecisions.ts";
+import type { TriageContextMessage } from "./triageContext.ts";
+import { type TriageOutputDecision } from "./triageSchema.ts";
+import { clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
 import type { PlannedDecision, TriagePlan } from "./triageApply.ts";
 import { TRIAGE_DRAFT_MAX_CHARS, TRIAGE_MEMORY_LIMIT, isSensitiveText } from "./triageApply.ts";
 

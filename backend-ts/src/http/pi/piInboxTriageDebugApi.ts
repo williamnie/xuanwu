@@ -11,21 +11,16 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getContextBundle } from "../../db/repositories/contextBundles.ts";
 import { getInboxChat, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { listInboxDecisionsByRun, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import {
-  ANNOTATION_CONCLUSIONS, ANNOTATION_NOTE_MAX_CHARS, deleteInboxTriageAnnotation, getInboxTriageAnnotation,
-  listInboxTriageAnnotations, listInboxTriageAnnotationsByRuns, listInboxTriageRunPage, upsertInboxTriageAnnotation,
-  type AnnotationConclusion, type InboxTriageAnnotationRecord
-} from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
-import { getInboxTriageRun, type InboxTriageRunRecord, type InboxTriageRunStatus } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
+import { deleteInboxTriageAnnotation, getInboxTriageAnnotation, listInboxTriageAnnotations, listInboxTriageAnnotationsByRuns, listInboxTriageRunPage, upsertInboxTriageAnnotation, type InboxTriageAnnotationRecord } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
+import { type InboxTriageRunRecord, type InboxTriageRunStatus } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
-import { getProject } from "../../db/repositories/projects.ts";
 import { PREDICTION_PRIORITY } from "../../pi/inbox/replay/replayMetrics.ts";
 import { listTriageModelCalls } from "../../pi/brain/brainCallLog.ts";
-import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { type JsonObject } from "../../util/values.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
-import { predictedProjects, conclusionValue, projectValue, noteValue, requireUser, requireRun, audit, externalIdMap, parseObject, objectOrNull, objectBody, idValue, positiveInt, clock } from "./piInboxTriageDebugValues.ts";
+import { predictedProjects, conclusionValue, projectValue, noteValue, requireUser, requireRun, audit, externalIdMap, objectOrNull, objectBody, idValue, positiveInt, clock } from "./piInboxTriageDebugValues.ts";
+import { parseObject } from "../../util/json.ts";
 
 export type PiInboxTriageDebugContext = { database: RunnerDatabase; now?: () => Date };
 

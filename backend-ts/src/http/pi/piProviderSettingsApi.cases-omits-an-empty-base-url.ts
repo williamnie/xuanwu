@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { getModel } from "@earendil-works/pi-ai/compat";
 import { createDefaultRouter } from "../server.ts";
 import type { TestFixture } from "./piProviderSettingsApi.testFixture.ts";
 

@@ -6,14 +6,14 @@ import {
 } from "../../db/repositories/pi.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import {
   LEGACY_ATTENTION_MUTATION_HEADERS,
   resolveProposalDecision
 } from "../work/attentionDecisionService.ts";
 import type { ProjectLoopStarter } from "./piActionDispatch.ts";
 import type { Router } from "../router.ts";
-import { arrayValue, cleanString, type JsonObject } from "../../util/values.ts";
+import { arrayValue, cleanString } from "../../util/values.ts";
 import { cleanParam } from "../readApiRoutes.ts";
 import { objectBody } from "./piAttentionInboxApi.ts";
 

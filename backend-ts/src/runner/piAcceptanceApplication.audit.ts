@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { listIssueEvents, recordIssueEvent } from "../db/repositories/issueEvents.ts";
-import { getIssue, listIssueRuns, type Issue } from "../db/repositories/issues.ts";
+import { listIssueRuns, type Issue } from "../db/repositories/issues.ts";
 import { type CompletionCard } from "../domain/acceptance/completionCard.ts";
 import { readIssueDecisionProjection } from "../domain/review/humanReview.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";

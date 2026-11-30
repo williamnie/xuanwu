@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { applyStalePendingActions, dryRunStalePendingActions } from "../../pi/actions/stalePendingActions.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";

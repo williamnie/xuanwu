@@ -1,5 +1,4 @@
-import type { JsonObject } from "../../util/values.ts";
-import { cleanString as text } from "../../util/values.ts";
+import { cleanString as text, objectValue } from "../../util/values.ts";
 /**
  * Standard source-plugin event line (ADR-XW-0098 TD-2 §5.1/§5.2).
  * Plugins emit these as JSONL; the host validates them before anything reaches Inbox.
@@ -118,6 +117,3 @@ function chatType(value: unknown): SourceChatType {
   return SOURCE_CHAT_TYPES.includes(value as SourceChatType) ? value as SourceChatType : "other";
 }
 
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}

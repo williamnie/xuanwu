@@ -10,7 +10,7 @@ import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { createPiContactTools, notifyUser } from "../../pi/contact/notifyUserTool.ts";
 import { handleContactCommand, LOCKED_TO_ASK_NOTE } from "./piContactCommands.ts";
 import { audits, MANAGED, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
-import { CHAT, configure, contactFixture, fromOwner, OFF_DUTY, ON_DUTY, outbox, SH, USER_ID } from "./piContact.testFixture.ts";
+import { CHAT, configure, contactFixture, fromOwner, OFF_DUTY, ON_DUTY, outbox, SH } from "./piContact.testFixture.ts";
 import { useProcessTimeZone } from "../../testing/timeZone.ts";
 
 // 这些用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。

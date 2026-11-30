@@ -2,43 +2,16 @@
  * 消息页接口的视图映射（从 piInboxApi.ts 拆出）：会话、消息、结论、人、分拣运行。
  */
 import type { PiInboxApiContext } from "./piInboxApi.ts";
-import { dirname } from "node:path";
-import type { RunnerDatabase } from "../../db/database.ts";
-import type { EventBus } from "../../events/bus.ts";
-import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { getProject } from "../../db/repositories/projects.ts";
-import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
-import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
-  type InboxChatRecord, type InboxChatSummary
-} from "../../db/repositories/inbox/inboxChats.ts";
-import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import {
-  latestCounterpartSenderKey, listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents,
-  type InboxMessageRow
-} from "../../db/repositories/inbox/inboxEvents.ts";
-import {
-  findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier, type InboxPersonRecord
-} from "../../db/repositories/inbox/inboxPeople.ts";
-import { listInboxTriageRuns, type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import {
-  INBOX_CHAT_STATES, inboxTierOverride, type InboxChatState, type InboxTierOverride
-} from "../../db/repositories/inbox/inboxTypes.ts";
+import { type InboxChatSummary } from "../../db/repositories/inbox/inboxChats.ts";
+import { type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { latestCounterpartSenderKey, type InboxMessageRow } from "../../db/repositories/inbox/inboxEvents.ts";
+import { findInboxPerson, type InboxPersonRecord } from "../../db/repositories/inbox/inboxPeople.ts";
+import { type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
-import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
+import { resolveInboxTier } from "../../pi/inbox/inboxTier.ts";
 import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
 import { openChatItems } from "../../pi/inbox/replyClose.ts";
-import { eventAttachmentViews } from "../../pi/inbox/attachments.ts";
-import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
-import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
-import {
-  appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
-  type TriageRulesDocument
-} from "../../pi/inbox/triageRules.ts";
-import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
-import type { Router } from "../router.ts";
-import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
+import { type JsonObject } from "../../util/values.ts";
 
 export function chatView(context: PiInboxApiContext, chat: InboxChatSummary): JsonObject {
   const counterpart = chat.chat_type === "direct" ? latestCounterpartSenderKey(context.database, chat.id) : "";

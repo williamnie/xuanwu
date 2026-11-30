@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
 import { createDefaultRouter, createRequestHandler } from "../server.ts";
 import { CLAUDE_AGENT_SDK_VERSION } from "../../providers/claude/provider.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";

@@ -1,5 +1,4 @@
-import { describe, expect, test } from "bun:test";
-import { CLAUDE_AGENT_SDK_VERSION, ClaudeSdkExecutorProvider, type ClaudeQuery, type ClaudeQueryFactory } from "./provider.ts";
+import { ClaudeSdkExecutorProvider, type ClaudeQuery, type ClaudeQueryFactory } from "./provider.ts";
 import type { ProviderEvent } from "../types.ts";
 
 export const cwd = import.meta.dir;

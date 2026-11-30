@@ -1,4 +1,4 @@
-import { arrayValue, cleanString, stringList, type JsonObject } from "../util/values.ts";
+import { arrayValue, stringList, type JsonObject, objectValue as recordValue } from "../util/values.ts";
 
 export function inputEvidenceRefs(input: Readonly<JsonObject>): string[] {
   const item = recordValue(input.inbox_item);
@@ -17,10 +17,6 @@ export function deepFreeze<T>(value: T): Readonly<T> {
     for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
   }
   return value;
-}
-
-export function recordValue(value: unknown): JsonObject {
-  return isRecord(value) ? value : {};
 }
 
 export function isRecord(value: unknown): value is JsonObject {

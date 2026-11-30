@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { createPiRunnerActionTools } from "./runnerActionTools.ts";
 

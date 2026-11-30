@@ -1,10 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { codexAppServerRpcTimeoutMs, CodexStdioJsonRpcTransport } from "./jsonRpc.ts";
+import { expect, test } from "bun:test";
+import { CodexStdioJsonRpcTransport } from "./jsonRpc.ts";
 import type { ProviderEvent } from "../types.ts";
-import type { CodexJsonRpcProcess } from "./jsonRpc.ts";
 import { CodexProcessGroupLifecycle, type ProcessTreeEntry } from "./processLifecycle.ts";
 
-import { FakeCodexProcess, FakeStdin, config, flushTimers, waitFor, encode } from "./jsonRpcTestFixtures.ts";
+import { FakeCodexProcess, config, waitFor } from "./jsonRpcTestFixtures.ts";
 
 export function registerNormalizesAppServerNotificationEventsFrom() {
 test("normalizes app-server notification events from fake stdout stream", async () => {

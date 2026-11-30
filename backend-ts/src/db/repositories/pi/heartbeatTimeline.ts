@@ -3,6 +3,7 @@ import { integerInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
 import { cleanString, optionalString } from "../../../util/values.ts";
 import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { parseObject as jsonObject } from "../../../util/json.ts";
 
 type PiHeartbeatTimelineFilter = { issueId?: number; limit?: number; projectId?: string };
 type PiHeartbeatTimelineStage =
@@ -278,11 +279,3 @@ function whereClause(conditions: string[], args: SqlValue[]): { args: SqlValue[]
   return { args, sql: conditions.length > 0 ? ` where ${conditions.join(" and ")}` : "" };
 }
 
-function jsonObject(text: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(text || "{}") as unknown;
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}

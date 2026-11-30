@@ -1,4 +1,4 @@
-import { createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
+import { createDecipheriv, createHash } from "node:crypto";
 import { cleanString, recordValue } from "./feishuShared.ts";
 import { constantTimeEqual } from "../../util/values.ts";
 

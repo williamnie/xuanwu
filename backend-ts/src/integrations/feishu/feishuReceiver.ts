@@ -1,6 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 import { feishuConnectorStatus, normalizeFeishuMessageEvent, type FeishuConnectorConfig } from "./feishu.ts";
 import type { createFeishuAgentBridge } from "./feishuAgentBridge.ts";
 import { projectSelectionCallbackAcceptedBody } from "./feishuCardCallbackResponse.ts";

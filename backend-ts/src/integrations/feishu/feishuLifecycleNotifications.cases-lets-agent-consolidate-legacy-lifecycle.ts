@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { join } from "node:path";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import { listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";

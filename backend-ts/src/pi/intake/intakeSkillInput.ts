@@ -3,6 +3,7 @@ import type { ContextBundleRecord } from "../../db/repositories/contextBundles.t
 import { getExternalEvent, type ExternalEventAttachment, type ExternalEventRecord } from "../../db/repositories/externalEvents.ts";
 import { retrievePiMemoryContext, type PiMemoryRetrievalResult } from "../memory/memoryContext.ts";
 import type { JsonObject } from "../../util/values.ts";
+import { objectValue } from "../../util/values.ts";
 
 type IntakeSkillAttachmentInput = {
   evidence_ref: string;
@@ -174,10 +175,6 @@ export function sourceRef(event: ExternalEventRecord): string {
 
 function contentSummary(event: ExternalEventRecord): string {
   return event.content.replace(/\s+/g, " ").trim();
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function firstText(...values: unknown[]): string {

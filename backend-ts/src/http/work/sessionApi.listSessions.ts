@@ -1,7 +1,7 @@
 import { getAgentSession, listAgentSessions, listAgentSessionSummaries, type AgentSession } from "../../db/repositories/agentSessions.ts";
 import { getProject, ProjectNotFoundError, type Project } from "../../db/repositories/projects.ts";
 import { isExecutorProviderId, type ExecutorProvider } from "../../providers/types.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import { reconcileCodexSessionIndexes } from "./sessionIndexReconciler.ts";
 import { redactedUserVisibleText } from "../../util/redact.ts";
 import { assertProviderSessionView, PROVIDER_SESSION_VIEW_CONTRACT } from "../../providers/core/sessionView.ts";

@@ -1,8 +1,8 @@
 import type { RunnerDatabase } from "../database.ts";
-import { integerRow, positiveID, requiredString, safeContent } from "./imReplyOutboxSupport.ts";
+import { positiveID, safeContent } from "./imReplyOutboxSupport.ts";
 import { getSyncOutbox, mapOutbox } from "./imReplyOutbox.ts";
 import type { SyncOutboxRecord } from "./imReplyOutboxTypes.ts";
-import { optionalString, cleanString as cleanValue } from "../../util/values.ts";
+import { cleanString as cleanValue } from "../../util/values.ts";
 import type { SQLValue } from "../sql.ts";
 
 const OUTBOX_COLUMNS = `id, source, reply_draft_id, external_event_id, issue_id,

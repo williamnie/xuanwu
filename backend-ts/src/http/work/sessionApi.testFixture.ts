@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { upsertAgentSession } from "../../db/repositories/agentSessions.ts";
 import { createDefaultRouter } from "../server.ts";

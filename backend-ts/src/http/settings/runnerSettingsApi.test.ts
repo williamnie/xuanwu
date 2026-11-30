@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { buildConfig } from "../../config/env.ts";
-import { type RunnerDatabase } from "../../db/database.ts";
-import type { ExecutorProvider } from "../../providers/types.ts";
 import { projectLoopMaxParallelProjects, setProjectLoopMaxParallelProjects } from "../../runner/projectLoopManager.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

@@ -1,6 +1,6 @@
 import { normalizeID } from "../../db/repositories/piMcpServers.ts";
 import type { McpDiscoveryServer } from "./types.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, objectValue as record } from "../../util/values.ts";
 import type { RawServer } from "../registry.model.ts";
 
 export function parseJsonMcpServers(text: string, source: string, sourcePath: string): McpDiscoveryServer[] {
@@ -101,10 +101,6 @@ function stringRecord(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
   const entries = Object.entries(value).map(([key, child]) => [cleanString(key), cleanString(child)]).filter(([key]) => key);
   return entries.length ? Object.fromEntries(entries) : undefined;
-}
-
-function record(value: unknown): RawServer {
-  return isRecord(value) ? value : {};
 }
 
 function isRecord(value: unknown): value is RawServer {

@@ -4,7 +4,6 @@ import { placeholders } from "../../sql.ts";
 import { optionalString, cleanString } from "../../../util/values.ts";
 import { jsonPayload } from "./recoveryAttempts.ts";
 import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
-import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiNotificationPreference = {
   confirmation_text: string; conversation_id: string; created_at: string;

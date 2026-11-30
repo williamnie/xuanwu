@@ -6,7 +6,7 @@ import { runDomainSkillAndMarkProposal } from "../../pi/tools/domainSkillRun.ts"
 import { buildIntakeSkillInput } from "../../pi/intake/intakeSkillInput.ts";
 import { type SkillMetadata } from "../../skills/registry.ts";
 import { DEFAULT_DOMAIN_SKILL_ID } from "../../skills/builtinDomainProposal.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import { publicIntakeRun, redactedJsonObject, runDiagnostics } from "./piSkillRunViews.ts";
 import type { Router } from "../router.ts";
 import { registerJevSkillSettingsRoutes } from "../settings/jevSkillSettingsApi.ts";

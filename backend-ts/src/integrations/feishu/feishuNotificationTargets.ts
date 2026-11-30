@@ -1,5 +1,4 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 import type { FeishuConnectorConfig } from "./feishuTypes.ts";
 import { resolveImNotificationTarget } from "../im/imNotificationTargets.ts";
 import { safeText } from "../../util/text.ts";

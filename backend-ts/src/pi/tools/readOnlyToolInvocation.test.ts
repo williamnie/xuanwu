@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
+import { listPiActions } from "../../db/repositories/pi.ts";
 import { invokeReadOnlyAssistantTool } from "./readOnlyToolInvocation.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { auditPayloads } from "../../../test-support/sharedFixtures.ts";

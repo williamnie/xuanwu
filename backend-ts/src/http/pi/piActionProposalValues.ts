@@ -1,26 +1,11 @@
 /**
  * 提案执行用的取值小工具（从 piActionProposalExecution.ts 拆出）。
  */
-import { withIssueAttachmentList } from "../../pi/inbox/attachments.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getExternalEvent } from "../../db/repositories/externalEvents.ts";
 import { getAttentionInboxItem, updateAttentionInboxItemStatus } from "../../db/repositories/intakeRuns.ts";
-import {
-  approveActionProposal,
-  getActionProposal,
-  getPiAction,
-  updateActionProposalActions,
-  type ActionProposalAction,
-  type ActionProposalRecord,
-  type PiAction
-} from "../../db/repositories/pi.ts";
-import { createPendingPiAction, recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
-import { isInboxProposal, type InboxAutonomyCategory } from "../../pi/actions/inboxAutonomy.ts";
-import { recordInboxAutoRun } from "../../pi/actions/inboxAutonomyRecords.ts";
-import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
-import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
-import { HttpError } from "../errors.ts";
-import { cleanString, stringList, type JsonObject } from "../../util/values.ts";
+import { type ActionProposalAction, type ActionProposalRecord } from "../../db/repositories/pi.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import type { ExecutionSummary } from "./piActionProposalExecution.ts";
 
 export function markSourceItems(db: RunnerDatabase, proposal: ActionProposalRecord, executions: ExecutionSummary[]): void {
@@ -73,10 +58,6 @@ export function refID(value: string, pattern: RegExp): number {
 export function positiveID(value: unknown): number {
   const parsed = typeof value === "number" ? value : Number.parseInt(cleanString(value), 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-}
-
-export function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 export function parseJson(value: string): unknown {

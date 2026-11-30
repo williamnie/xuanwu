@@ -1,6 +1,6 @@
 import { type Options as ClaudeSdkOptions, type GetSessionMessagesOptions, type SDKSessionInfo, type SessionMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
-import { type ClaudeCliAuthInspection, type ClaudeCliProviderOptions, type ClaudeProcessFactory } from "./cliProvider.ts";
+import { type ClaudeCliAuthInspection, type ClaudeCliProviderOptions } from "./cliProvider.ts";
 import { type ProviderEvent } from "../types.ts";
 
 export const PROVIDER = "claude" as const;

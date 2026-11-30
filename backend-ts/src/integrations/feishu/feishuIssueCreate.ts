@@ -7,10 +7,10 @@ import { getProject, type Project, ProjectNotFoundError } from "../../db/reposit
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createRepoContextPack } from "../../pi/tools/repoContextPack.ts";
 import { renderRepoContextPackIssueMarkdown } from "../../pi/runnerTools/issueProposalContext.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 import type { JsonObject } from "../../util/values.ts";
 import { safeText } from "../../util/text.ts";
 import { singleLine } from "../../util/text.ts";
+import { objectValue } from "../../util/values.ts";
 
 type FeishuIssueCreateInput = {
   acceptance_criteria?: unknown;
@@ -200,10 +200,6 @@ function defaultValidation(): string[] {
 function textList(value: unknown, fallback: string[]): string[] {
   const list = Array.isArray(value) ? value.map(safeText).filter(Boolean) : [];
   return list.length > 0 ? list : fallback;
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function numberText(value: unknown): string {

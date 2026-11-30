@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import type { IntakeRunStatus } from "./intakeRuns.ts";
 import type { JsonObject } from "../../util/values.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, objectValue } from "../../util/values.ts";
 import { requiredJsonString as jsonText } from "./contextBundles.ts";
 
 export function requiredStringList(value: unknown, label: string): string[] {
@@ -29,10 +29,6 @@ export function jsonArray(value: unknown): unknown[] {
   } catch {
     return [];
   }
-}
-
-export function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 export function runStatus(value: unknown): IntakeRunStatus {

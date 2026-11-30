@@ -1,13 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { validateToolArguments } from "@earendil-works/pi-ai";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
-import { getIssue } from "../../db/repositories/issues.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
-import { createPiRunnerActions } from "../runnerTools/runnerActions.ts";
 import { createPiRunnerActionTools } from "../runnerTools/runnerActionTools.ts";
 import { replacePiMcpCapabilitiesForServer } from "../../db/repositories/piMcpCapabilities.ts";
 import { getPiMcpServer, upsertPiMcpServer } from "../../db/repositories/piMcpServers.ts";

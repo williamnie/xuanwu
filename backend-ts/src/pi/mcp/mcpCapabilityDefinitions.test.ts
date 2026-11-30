@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { listPiActions } from "../../db/repositories/pi.ts";
 import { closeAllMcpClients } from "../../mcp/client/mcpClientPool.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

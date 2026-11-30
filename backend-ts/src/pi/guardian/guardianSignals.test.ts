@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { type RunnerDatabase } from "../../db/database.ts";
 import { listPiGuardianEvents } from "../../db/repositories/pi.ts";
 import {
   guardianSignalsFromHeartbeatActions,

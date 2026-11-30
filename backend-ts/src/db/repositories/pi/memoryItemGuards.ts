@@ -2,30 +2,12 @@
  * 记忆写入的校验（从 memoryItems.ts 拆出）：推断记忆不能冒充用户确认、托管写入的形状。
  */
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  assertAutomaticMemoryCorrection,
-  assertMemoryRevision,
-  clearMemorySuppression,
-  memorySuppression,
-  memoryWriteIdentity,
-  PiMemoryWriteError,
-  recordMemoryHistory,
-  recordMemoryReceipt,
-  suppressMemory,
-  type PiMemoryWriteOptions
-} from "./memoryHistory.ts";
-import { buildFilter, deleteByID, getByID, hasPatchValue, integerInput, listRows, now, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
-import {
-  PI_MEMORY_TYPES,
-  PI_MEMORY_LAYERS,
-  PI_MEMORY_AUTHORITIES,
-  normalizeCreate,
-  normalizeUpdate,
-  mapPiMemoryItem
-} from "./memoryItemsModel.ts";
+import { PiMemoryWriteError, type PiMemoryWriteOptions } from "./memoryHistory.ts";
+import { hasPatchValue } from "./common.ts";
+import { normalizeUpdate } from "./memoryItemsModel.ts";
 import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE, INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import type { PiMemoryItem, PiMemoryItemInput } from "./memoryItems.ts";
-import { confirmInferredMemory, getPiMemoryItem } from "./memoryItems.ts";
+import { getPiMemoryItem } from "./memoryItems.ts";
 import { cleanString } from "../../../util/values.ts";
 
 // TD-4 3.2 + #1076：Inbox 与 agent 导入各自限制来源和分类，不互相放宽。

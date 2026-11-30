@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
 import { type RunnerDatabase } from "../database.ts";
 import {
   EVIDENCE_RECORDED_EVENT_TYPE,

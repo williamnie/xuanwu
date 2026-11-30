@@ -1,12 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { createIssueSupervisorEvent, upsertProjectPiPolicy } from "../../db/repositories/pi.ts";
-import { recordPiRecoveryAttempt } from "../../db/repositories/pi/recoveryAttempts.ts";
-import { buildIssueSupervisorRecoveryContext } from "./issueSupervisorContext.ts";
-import { latestProviderError } from "./issueSupervisorContextSupport.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 export const trackDatabase = useDatabaseCleanup();

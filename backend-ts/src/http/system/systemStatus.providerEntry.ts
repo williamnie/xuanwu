@@ -1,5 +1,4 @@
 import { statSync } from "node:fs";
-import { delimiter, join } from "node:path";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import type { ExecutorCapability } from "../../providers/types.ts";
 import { statusFromRegistry } from "../../providers/core/status.ts";

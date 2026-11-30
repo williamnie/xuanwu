@@ -3,7 +3,6 @@ import { getImReplyDraft, type SyncOutboxRecord } from "../../db/repositories/im
 import { markSyncOutboxFailed, markSyncOutboxRetry } from "../../db/repositories/imReplyOutboxDispatch.ts";
 import { getPiAction, getPiApprovalRequest } from "../../db/repositories/pi.ts";
 import { type ChannelConnector } from "../../integrations/channelConnectorContracts.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { ImOutboxDispatchResult } from "./imReplyOutboxDispatcher.ts";
 import { safeError } from "../../util/text.ts";

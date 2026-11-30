@@ -1,6 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
-import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
+import { cleanString, positiveInteger, objectValue } from "../../util/values.ts";
 
 type LegacyDomainEvent = {
   action_id: string;
@@ -122,10 +122,6 @@ function parseArray(value: string): unknown[] {
 
 function parseJSON(value: string): unknown {
   try { return JSON.parse(value); } catch { return null; }
-}
-
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
 function normalizeID(value: unknown): string {

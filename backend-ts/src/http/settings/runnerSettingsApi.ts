@@ -14,7 +14,7 @@ import {
 } from "../../config/codexServer.ts";
 import { localSettingsPath, updateLocalSettingsFile } from "../../config/localSettings.ts";
 import { kickAutoRunProjects, setProjectLoopMaxParallelProjects, type ProjectLoopRuntime } from "../../runner/projectLoopManager.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piReportsApi.ts";
 

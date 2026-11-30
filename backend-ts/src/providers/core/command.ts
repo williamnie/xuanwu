@@ -1,4 +1,3 @@
-import { statSync } from "node:fs";
 import { isExecutable } from "../../util/fs.ts";
 
 type CommandDetection = {

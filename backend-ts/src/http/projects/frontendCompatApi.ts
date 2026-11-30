@@ -1,5 +1,5 @@
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import {
   createFrontendCompatHandlers,
   type CompatBinaryPayload,

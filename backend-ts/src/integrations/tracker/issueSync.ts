@@ -17,6 +17,7 @@ import {
 } from "../../db/repositories/trackerIssueSync.ts";
 import { CHANNEL_CONNECTOR_CONTRACT_VERSION, validateInboundEnvelope, type ConnectorManifest, type InboundEnvelope } from "../channelConnectorContracts.ts";
 import type { JsonObject } from "../../util/values.ts";
+import { objectValue as object } from "../../util/values.ts";
 
 export type TrackerIssueEvent = {
   actor: string;
@@ -175,7 +176,6 @@ function issueStatusFor(provider: TrackerIssueProvider, value: string): string {
   if (["todo", "to do"].includes(status)) return "todo";
   return provider === "linear" && status === "backlog" ? "triage" : "triage";
 }
-function object(value: unknown): JsonObject { return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {}; }
 function first(...values: unknown[]): string { return values.map((value) => typeof value === "string" ? value.trim() : value === undefined || value === null ? "" : String(value).trim()).find(Boolean) ?? ""; }
 function required(value: unknown, label: string): string { const output = first(value); if (!output || output.length > 4096 || /[\0\r\n]/.test(output)) throw new Error(`${label} is invalid`); return output; }
 function iso(value: unknown): string { const parsed = Date.parse(first(value)); if (!Number.isFinite(parsed)) throw new Error("external_updated_at is invalid"); return new Date(parsed).toISOString(); }

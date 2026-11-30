@@ -1,5 +1,5 @@
-import { objectArray, objectValue, requiredString, stringList } from "../intakeRunSupport.ts";
-import { positiveInteger, type JsonObject, cleanString, numberValue as confidence } from "../../../util/values.ts";
+import { objectArray, requiredString, stringList } from "../intakeRunSupport.ts";
+import { positiveInteger, type JsonObject, cleanString, numberValue as confidence, objectValue } from "../../../util/values.ts";
 
 type ActionProposalRisk = "low" | "medium" | "high";
 

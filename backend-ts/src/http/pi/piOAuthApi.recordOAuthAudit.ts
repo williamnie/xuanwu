@@ -1,4 +1,4 @@
-import { codexLoginService, createPiModelRuntime, selectedCredentialSource, type CredentialSource } from "../../pi/runtime/piModelRuntime.ts";
+import { createPiModelRuntime, type CredentialSource } from "../../pi/runtime/piModelRuntime.ts";
 import { dirname, join } from "node:path";
 import type { OAuthAuthInfo, OAuthCredentials } from "@earendil-works/pi-ai";
 import type { PiOAuthContext, PiOAuthRuntime } from "./piOAuthApi.model.ts";

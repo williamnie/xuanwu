@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
+import { openDatabase } from "../../db/database.ts";
 import { PEER_ADDRESS_HEADER, recordRequestPeerAddress } from "../peerAddress.ts";
 import { createDefaultRouter } from "../server.ts";
 import { authPath } from "./piOAuthProviderFlow.testFixture.ts";

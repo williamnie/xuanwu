@@ -2,6 +2,7 @@ import type { PiNotificationIntent } from "../../db/repositories/pi.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../../xuanwu/userFacingTerminology.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { parseObject as parsePayload } from "../../util/json.ts";
 
 type DigestIssue = { bucket: string; issueID: number; reason: string; status: string; title: string };
 type DigestView = {
@@ -106,14 +107,6 @@ function isEnqueueStatus(status: string): boolean {
 
 function count(payload: Record<string, unknown>, primary: string, legacy: string): number {
   return positiveNumber(payload[primary]) || positiveNumber(payload[legacy]);
-}
-
-function parsePayload(value: string): Record<string, unknown> {
-  try {
-    return objectValue(JSON.parse(value || "{}"));
-  } catch {
-    return {};
-  }
 }
 
 function positiveNumber(value: unknown): number {

@@ -1,6 +1,4 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getIssue } from "../../db/repositories/issues.ts";
-import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { createPendingPiAction, executeSafePiAction } from "../actions/actionEngine.ts";
 import {
   applyIssueStateRepair,

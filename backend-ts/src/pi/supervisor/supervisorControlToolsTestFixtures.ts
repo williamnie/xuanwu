@@ -1,22 +1,9 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { createIssue } from "../../db/repositories/issueCreate.ts";
-import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
-import { getIssue } from "../../db/repositories/issues.ts";
-import { listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
 import { createProject, type Project } from "../../db/repositories/projects.ts";
-import { getIssueAsWork, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
-import { listBuiltinAssistantTools } from "../tools/builtinToolRegistry.ts";
-import {
-  createPiSupervisorControlTools,
-  SUPERVISOR_CONTROL_TOOL_NAMES,
-  SUPERVISOR_CONTROL_VISIBLE_OUTPUT_MAX_CHARS,
-  SUPERVISOR_CONTROL_VISIBLE_OUTPUT_MAX_TOKENS
-} from "./supervisorControlTools.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 export const trackDatabase = useDatabaseCleanup();

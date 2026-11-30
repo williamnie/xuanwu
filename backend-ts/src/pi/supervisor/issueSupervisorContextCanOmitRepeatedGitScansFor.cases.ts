@@ -1,15 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
-import { createIssueSupervisorEvent, upsertProjectPiPolicy } from "../../db/repositories/pi.ts";
-import { recordPiRecoveryAttempt } from "../../db/repositories/pi/recoveryAttempts.ts";
+import { expect, test } from "bun:test";
 import { buildIssueSupervisorRecoveryContext } from "./issueSupervisorContext.ts";
-import { latestProviderError } from "./issueSupervisorContextSupport.ts";
-import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, NOW, tempRoots, fixtureDb, tempRoot, insertProject, insertIssue, insertRun, insertSession, insertEvent } from "./issueSupervisorContextTestFixtures.ts";
+import { NOW, fixtureDb, insertProject, insertIssue, insertEvent } from "./issueSupervisorContextTestFixtures.ts";
 
 export function registerCanOmitRepeatedGitScansFor() {
 test("can omit repeated Git scans for the scheduler while retaining progress markers", async () => {

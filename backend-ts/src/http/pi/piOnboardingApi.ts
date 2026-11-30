@@ -24,7 +24,7 @@ import {
   type OnboardingState
 } from "../../pi/onboarding/onboardingState.ts";
 import { cleanString } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { segments } from "../projectProfileApi.ts";
 import { objectBody as body } from "./tellApi.ts";

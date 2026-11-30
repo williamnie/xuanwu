@@ -1,5 +1,4 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { getPiGuardianAlert, type PiGuardianAlert } from "../../db/repositories/pi.ts";
 import type { GuardianAlertDelivery } from "./guardianAlertDelivery.ts";
 import {

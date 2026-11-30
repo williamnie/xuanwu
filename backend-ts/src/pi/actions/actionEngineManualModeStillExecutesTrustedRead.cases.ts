@@ -1,8 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import {
-  classifyPiActionRisk,
-  gatePiActionEnvelope
-} from "./actionEngine.ts";
+import { expect, test } from "bun:test";
+import { gatePiActionEnvelope } from "./actionEngine.ts";
 import type { PiGatePolicy } from "./actionGate.ts";
 
 

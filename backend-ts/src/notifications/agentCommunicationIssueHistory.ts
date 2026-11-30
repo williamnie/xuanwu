@@ -1,7 +1,8 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import type { PiNotificationIntent } from "../db/repositories/pi.ts";
 import { redactSensitiveText } from "../util/redact.ts";
-import { communicationEnvelope, safePayload } from "./agentCommunicationGateway.intent.ts";
+import { communicationEnvelope } from "./agentCommunicationGateway.intent.ts";
+import { parseObject as safePayload } from "../util/json.ts";
 
 type IssueExchange = { issue_id: number; user_message: string; assistant_reply: string };
 

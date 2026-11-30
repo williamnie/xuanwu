@@ -20,7 +20,6 @@ import { choicesFor, continuationText, ownSessionDisplay, readOwnSessionLink, re
 import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
 import { OWN_SESSION_LINK_MESSAGE_PREFIX } from "../../app/linkedSessionContinuations.ts";
 export { OWN_SESSION_LINK_INTENT, OWN_SESSION_LINK_CHOICES, SWITCH_SESSION_PREFIX, choicesFor, linkChoices, createOwnSessionLinkItem, notRelatedLinkCorrections, ownSessionLinkCard, ownSessionLinkMessage, readOwnSessionLink, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
-import { redactSensitiveText } from "../../util/redact.ts";
 
 export type OwnSessionLinkDeps = {
   /** 续聊：把话发进原会话。发不了时抛错，错误信息会告诉用户。 */

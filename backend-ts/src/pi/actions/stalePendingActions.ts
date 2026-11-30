@@ -4,6 +4,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent, getPiAction, updatePiAction } from "../../db/repositories/pi.ts";
 import { evaluatePiActionFreshness } from "./actionFreshness.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseObject as parsePayload } from "../../util/json.ts";
 
 type PendingActionRow = {
   action_type: string;
@@ -135,15 +136,6 @@ function expiryValues(row: PendingActionRow): string[] {
     stringField(payload, "expiresAt"),
     stringField(payload, "expire_at")
   ].filter(Boolean);
-}
-
-function parsePayload(text: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(text || "{}") as unknown;
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function stringField(record: Record<string, unknown>, key: string): string {

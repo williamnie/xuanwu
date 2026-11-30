@@ -13,7 +13,7 @@ import { domainSkillActionID, runDomainSkillAndMarkProposal } from "../tools/dom
 import { DEFAULT_DOMAIN_SKILL_ID } from "../../skills/builtinDomainProposal.ts";
 import { DEFAULT_INTAKE_SKILL_ID, runIntakeSkill, type LlmIntakeModel, type LlmIntakeOptions, type LlmIntakeResult } from "./llmIntake.ts";
 import { sourcePolicyBlockReason, type IntakeMode, type IntakeSourcePolicy } from "./intakeSourcePolicy.ts";
-import { cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanString, type JsonObject, objectValue } from "../../util/values.ts";
 
 export const SOURCE_PROFILES = ["company_chat", "personal_chat", "ops_chat", "private_dm", "email", "github", "custom"] as const;
 export type SourceProfile = typeof SOURCE_PROFILES[number];
@@ -284,6 +284,3 @@ function intakeMode(value: unknown): IntakeMode {
   return ["manual_only", "mention_only", "scheduled_llm_triage", "continuous_llm_triage"].includes(text) ? text as IntakeMode : "manual_only";
 }
 
-function objectValue(value: unknown): JsonObject {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
-}

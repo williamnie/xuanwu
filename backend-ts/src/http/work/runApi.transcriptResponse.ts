@@ -3,7 +3,7 @@ import { turnTranscript } from "./runApi.turnTranscript.ts";
 import { type RunAttemptView, type RunDetail } from "../../db/repositories/runs.ts";
 import { type RunID, type RunTransitionAudit, type WorkID } from "../../domain/run/contracts.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, objectValue as safeRecord } from "../../util/values.ts";
 import { publicRun, requireRun, runError, positiveIntegerParam, RUN_HTTP_POLICY_REF, RunHttpError } from "./runApi.listResponse.ts";
 import type { RunTranscriptRow, RunAction } from "./runApi.model.ts";
 
@@ -183,10 +183,6 @@ export function safeJSONRecord(value: string): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-export function safeRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
 export function assertKeys(body: Record<string, unknown>, allowed: string[]): void {

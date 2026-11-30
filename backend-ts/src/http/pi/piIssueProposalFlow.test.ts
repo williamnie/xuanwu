@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { getIssue, listIssues, type Issue } from "../../db/repositories/issues.ts";
-import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { createPiRunnerActions } from "../../pi/runnerTools/runnerActions.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

@@ -2,7 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiApprovalRequest, listPiApprovalRequests } from "../../db/repositories/pi/approvalRequests.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import {
   LEGACY_ATTENTION_MUTATION_HEADERS,
   resolveProviderApprovalDecision

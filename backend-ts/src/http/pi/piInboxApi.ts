@@ -8,43 +8,26 @@
  * 不能改档位、不能写规则）。每次写入记一条 `pi_action_events` 审计（`event_type = inbox.<动作>`），
  * 会话变化经现有 SSE（`/api/events`）推 `inbox.chat_updated`。
  */
-import { dirname } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
-import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
-import { getProject } from "../../db/repositories/projects.ts";
 import { archiveInboxBacklogBefore, requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import { zonedDayStart } from "../../pi/actions/inboxAutonomySettings.ts";
 import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
-import {
-  getInboxChat, getInboxChatSummary, listInboxChatSummaries, setInboxChatTier,
-  type InboxChatRecord, type InboxChatSummary
-} from "../../db/repositories/inbox/inboxChats.ts";
-import { getInboxDecision, listInboxDecisions, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
-import {
-  latestCounterpartSenderKey, listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents,
-  type InboxMessageRow
-} from "../../db/repositories/inbox/inboxEvents.ts";
-import {
-  findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier, type InboxPersonRecord
-} from "../../db/repositories/inbox/inboxPeople.ts";
-import { listInboxTriageRuns, type InboxTriageRunRecord } from "../../db/repositories/inbox/inboxTriageRuns.ts";
-import {
-  INBOX_CHAT_STATES, inboxTierOverride, type InboxChatState, type InboxTierOverride
-} from "../../db/repositories/inbox/inboxTypes.ts";
-import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
-import { resolveInboxTier, type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
-import { isSystemAccountChat } from "../../pi/inbox/systemAccounts.ts";
-import { openChatItems } from "../../pi/inbox/replyClose.ts";
+import { getInboxChatSummary, listInboxChatSummaries, setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
+import { getInboxDecision, listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
+import { listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents } from "../../db/repositories/inbox/inboxEvents.ts";
+import { findInboxPerson, getInboxPerson, listInboxPeople, listInboxPeopleByKeys, setInboxPersonTier } from "../../db/repositories/inbox/inboxPeople.ts";
+import { listInboxTriageRuns } from "../../db/repositories/inbox/inboxTriageRuns.ts";
+import { INBOX_CHAT_STATES, type InboxChatState } from "../../db/repositories/inbox/inboxTypes.ts";
+import { type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
 import { eventAttachmentViews } from "../../pi/inbox/attachments.ts";
 import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
-import { SEGMENT_MAX_MESSAGES } from "../../pi/inbox/inboxScheduler.ts";
 import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
   type TriageRulesDocument
 } from "../../pi/inbox/triageRules.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
-import { HttpError, json, parseJsonBody } from "../errors.ts";
+import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
 import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
