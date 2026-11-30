@@ -277,10 +277,7 @@ export class CodexStdioJsonRpcTransport {
       this.processActivityTimer = undefined;
       const process = this.process;
       if (!process || this.stopped) return;
-      void this.processLifecycle.refresh(process, {
-        mode: "coalesced",
-        reason: "active_fallback"
-      }).catch((error) => this.emitDiagnostic(
+      void this.processLifecycle.refresh(process, { mode: "coalesced", reason: "active_fallback" }).catch((error) => this.emitDiagnostic(
         "process/scan_failed",
         "active process topology refresh failed",
         asError(error).message

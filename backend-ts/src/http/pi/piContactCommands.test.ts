@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
 import { createBrief, runBriefSchedulerOnce } from "../../pi/briefs/briefs.ts";
-import { formatFacts } from "../../pi/briefs/briefFacts.ts";
+import { formatFacts } from "../../pi/briefs/briefFormat.ts";
 import { flushHeldContactIntents, reconcileContactDeliveries, sendContactMessage } from "../../pi/contact/contactDelivery.ts";
 import { assignContactRef } from "../../pi/contact/contactRefs.ts";
 import { createPiContactTools, notifyUser } from "../../pi/contact/notifyUserTool.ts";

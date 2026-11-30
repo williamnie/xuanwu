@@ -10,6 +10,7 @@ import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
 import { AppAssistantNameUpdateSchema, AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
+import { AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
@@ -241,47 +242,6 @@ export const AppRunEventSchema = Type.Union([
   Type.Object({type:Type.Literal("run.upsert"),entry:AppRunEntrySchema},{additionalProperties:false}),
   Type.Object({type:Type.Literal("run.state"),entry_ids:Type.Optional(Type.Array(text)),status:text,active:Type.Boolean(),closed:Type.Boolean(),approvals:Type.Array(AppCardSchema)},{additionalProperties:false})
 ],{$id:"app.run_event.v1"});
-export const AppSessionMessageSchema = Type.Object({
-  message_id: text, client_message_id: text,
-  status: literals(["sending", "delivered", "running", "completed", "failed", "waiting_approval"] as const),
-  reason: Type.Optional(Type.String()), turn_seq: Type.Optional(Type.Integer({ minimum: 1 })),
-  text: Type.Optional(Type.String({ maxLength: 4000 })),
-  created_at: isoTime, updated_at: isoTime
-}, { $id: "app.session_message.v1", additionalProperties: false });
-export const AppSessionSaySchema = Type.Object({
-  text: Type.String({ minLength: 1, maxLength: 4000 }),
-  client_message_id: Type.String({ minLength: 8, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" })
-}, { $id: "app.session_say.v1", additionalProperties: false });
-/** `GET /api/app/agent-sessions/:id`：桌面直接开的会话，只读（ADR 2.11）。 */
-export const AppAgentSessionSchema = Type.Object({
-  contract: Type.Literal("app.agent_session.v1"),
-  id: text,
-  agent: literals(["claude", "codex"] as const),
-  /** 工作目录最后一段。 */
-  project: Type.String(),
-  branch: Type.String(),
-  machine: Type.String(),
-  /** 最近的人类 prompt 标题，跳过 agent/工具注入，脱敏并截断。 */
-  title: Type.String(),
-  /** 会话还开着（没收到 SessionEnd）。 */
-  open: Type.Boolean(),
-  last_active_at: isoTime,
-  /** 回到电脑上继续的命令。 */
-  resume_command: text,
-  continuation: Type.Optional(Type.Object({
-    can_reply: Type.Boolean(), reason: Type.Optional(Type.String()), delivery: Type.Optional(literals(["live", "resume"] as const)), busy: Type.Optional(Type.Boolean()),
-    held_by: Type.Optional(literals(["app", "terminal"] as const))
-  }, { additionalProperties: false })),
-  messages: Type.Optional(Type.Array(AppSessionMessageSchema)),
-  turns: Type.Array(Type.Object({
-    message_id: Type.Optional(text),
-    seq: Type.Integer({ minimum: 1 }),
-    user: Type.Optional(Type.String()),
-    assistant: Type.Optional(Type.String()),
-    at: isoTime
-  }, { additionalProperties: false }))
-}, { $id: "app.agent_session.v1", additionalProperties: false });
-export type AppAgentSession = Static<typeof AppAgentSessionSchema>;
 export type AppRunEntry = Static<typeof AppRunEntrySchema>;
 export type AppRunTimeline = Static<typeof AppRunTimelineSchema>;
 

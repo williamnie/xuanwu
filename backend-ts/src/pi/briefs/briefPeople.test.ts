@@ -7,7 +7,8 @@ import { createPiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { ingestInboxEvent } from "../inbox/inboxIngest.ts";
 import { rememberInferredMemory } from "../memory/inferredMemory.ts";
-import { collectBriefFacts, formatFacts } from "./briefFacts.ts";
+import { collectBriefFacts } from "./briefFacts.ts";
+import { formatFacts } from "./briefFormat.ts";
 
 // 简报"同事那边"：分拣从消息里记下的事按人归纳；导入的智能体记忆不进简报。全部为构造数据。
 const trackDatabase = useDatabaseCleanup();

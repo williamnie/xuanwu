@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { openDatabase } from "../../db/database.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { createBrief } from "./briefs.ts";
-import { factsAreEmpty, formatFacts, type BriefFacts } from "./briefFacts.ts";
+import type { BriefFacts } from "./briefFacts.ts";
+import { factsAreEmpty, formatFacts } from "./briefFormat.ts";
 
 // 早晚报结构（2026-11-29）：开头一句 → 等你的 → 同事那边 → 在替你做的 → 需要注意。全部为构造数据。
 const trackDatabase = useDatabaseCleanup();

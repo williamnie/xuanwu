@@ -21,7 +21,8 @@ import { isWorkday, localDateKey, readUserSchedule, todayAt, type UserSchedule }
 import { listPiNotificationIntents } from "../../db/repositories/pi/notificationIntents.ts";
 import { notificationOwnsDelivery, notificationSubjects, notificationPayload } from "../../notifications/notificationSubjects.ts";
 import { getPendingDecision } from "../contact/pendingDecisions.ts";
-import { briefTitle, collectBriefFacts, formatFacts, heldPendingCardSubjects, type BriefFacts, type BriefFormatOptions, type BriefKind } from "./briefFacts.ts";
+import { collectBriefFacts, heldPendingCardSubjects, type BriefFacts, type BriefKind } from "./briefFacts.ts";
+import { briefTitle, formatFacts, type BriefFormatOptions } from "./briefFormat.ts";
 import { briefStructureRules } from "./briefStructure.ts";
 import { assistantName } from "../../app/assistantName.ts";
 

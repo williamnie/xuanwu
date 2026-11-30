@@ -10,7 +10,8 @@ import type { NodeHub } from "../nodes/hub.ts";
 import type { ExecutorProvider } from "../providers/types.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { HttpError } from "../http/errors.ts";
-import { NativeSessionContinuationExecutor, resolveContinuationPath } from "./sessionContinuationExecutor.ts";
+import { NativeSessionContinuationExecutor } from "./sessionContinuationExecutor.ts";
+import { resolveContinuationPath } from "./nativeSessionPaths.ts";
 import { applyContinuationUpdate, continuationRow, publicContinuation, terminalContinuation, type ContinuationRow } from "./sessionContinuationStore.ts";
 import { SESSION_CONTINUATION_VERSION, isContinuationUpdate, type ContinuationCapability, type ContinuationInput, type ContinuationUpdate, type SessionContinuationExecutor, type SessionTarget } from "./sessionContinuationTypes.ts";
 

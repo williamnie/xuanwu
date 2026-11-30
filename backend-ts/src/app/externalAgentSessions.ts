@@ -14,7 +14,8 @@ import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
-import type { AppAgentSession, AppCard } from "./appContract.ts";
+import type { AppCard } from "./appContract.ts";
+import type { AppAgentSession } from "./appSessionContract.ts";
 import { agentSessionHeadline, displayTitleLine, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 import { sessionNotifyMode, sessionUnseenDelayMs, UNSEEN_AFTER_MS } from "./sessionNotifyMode.ts";
