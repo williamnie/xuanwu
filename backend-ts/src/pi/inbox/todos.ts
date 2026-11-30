@@ -77,7 +77,7 @@ export function closeTodo(db: RunnerDatabase, id: number, status: "actioned" | "
   return getTodo(db, id)!;
 }
 
-/** 关掉的待办重新打开：回到 new，卡片重新出现在动态 / 待我处理（清掉「稍后」）。 */
+/** 关掉的待办重新打开：回到 new，卡片重新出现在动态 / 待我处理（清掉「稍后」）；「先不做」的只回到待办列表。 */
 export function reopenTodo(db: RunnerDatabase, id: number, actor: string, now = new Date()): TodoView {
   const item = getAttentionInboxItem(db, id);
   if (!item || item.kind !== "todo") throw new TodoError(404, "待办不存在");

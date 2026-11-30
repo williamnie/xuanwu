@@ -119,6 +119,8 @@ function attentionItems(db: RunnerDatabase): InboxItem[] {
     `select id, title, summary, kind, primary_intent, evidence_refs_json, schema_item_json, status, created_at, updated_at, source
        from attention_inbox_items
       where status='new' and (kind='todo' or primary_intent in (?, ?, ?, ?))
+        -- 「先不做」记下的待办只在待办列表里，不出卡。
+        and not (kind='todo' and json_valid(schema_item_json) and coalesce(json_extract(schema_item_json, '$.deferred'), 0)=1)
       order by created_at desc, id desc`
   ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT);
   return rows.flatMap((row): InboxItem[] => {

@@ -50,6 +50,7 @@
 「待我处理」页在「要你拍板」与「玄武在做的」之间新增「待办」一节：复用 `home-progress` 的头部、细线行与 `status-dot`（开着 `warning`、已关 `--text-faint`），
 关掉的行标题降为 `--text-muted`，行尾「重新打开」沿用 `home-progress-link` 文字按钮，自动关闭的理由用 `--text-sm` muted 换行。
 无新颜色、圆角、字号或动效；`TodoSection.css` 已纳入 Global.typescale-contract。浅深 × 1280 / 760 已目检。
+2026-11-30：开着的行尾加「完成 / 忽略」两个 `home-progress-link` 文字按钮（`todo-row-actions` 只排间距），因为「先不做」记下的待办只在这里、不出卡。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 已目检。
 
 ## 对话附件：图片和文件（2026-11-28）
 

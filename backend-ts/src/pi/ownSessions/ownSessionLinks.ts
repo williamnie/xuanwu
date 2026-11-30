@@ -5,7 +5,7 @@
  * - continue 接着做：把对方原话发进那个会话（续聊，ADR-0099 §2.11）；发不了就退回按原结论处理；
  * - new_issue 另开：按原结论处理，建 issue 时直接建好（你已经点过头了）；
  * - done 已经做完了：始终可选（分拣认为已做完时排第一），什么也不建；
- * - later 先不做：记成一条待办（不建 issue、不发进会话），之后在待办里完成 / 建任务；
+ * - later 先不做：记成一条只在待办列表里的待办（不出卡、不建 issue、不发进会话），之后在待办列表里完成 / 忽略；
  * - not_related 不是这个：按原结论处理，并记一条纠正，以后同类判断更谨慎；
  * - continue:<会话> 关联错了会话：改发进用户选的那个会话，也记一条纠正（不必为此另开任务）。
  * 这张卡不进放权规则，始终问。
@@ -76,7 +76,10 @@ const CHOICE_TITLES: Record<OwnSessionLinkChoice, string> = {
   continue: "接着在自己的会话里做", new_issue: "另开", done: "已经在自己的会话里做完了", later: "先不做，记成待办", not_related: "不是那个会话"
 };
 
-/** 「先不做」：记成一条待办，沿用这张卡的上下文包，标题是对方要的事，说明里带上相关的会话。 */
+/**
+ * 「先不做」：记成一条待办，沿用这张卡的上下文包，标题是对方要的事，说明里带上相关的会话。
+ * `deferred`：只进待办列表，不再出「要你定」卡（网页待我处理、App 动态都不出）。
+ */
 function createLaterTodo(db: RunnerDatabase, id: number, link: OwnSessionLink, now: Date): number {
   const item = getAttentionInboxItem(db, id)!;
   const session = ownSessionDisplay(db, link.session_key, "").text;
@@ -86,7 +89,7 @@ function createLaterTodo(db: RunnerDatabase, id: number, link: OwnSessionLink, n
     title: requestTitle(link).slice(0, 200), summary, primary_intent: "todo", suggested_actions: ["todo"], confidence: 1,
     evidence_refs: link.evidence,
     schema_item: { inbox_chat_id: link.inbox_chat_id, inbox_triage_run_id: link.inbox_triage_run_id, due_at: "", risk: link.decision.risk,
-      from_own_session_link: id, session_key: link.session_key }
+      deferred: true, from_own_session_link: id, session_key: link.session_key }
   }, now).id;
 }
 

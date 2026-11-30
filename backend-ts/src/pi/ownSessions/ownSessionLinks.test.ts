@@ -157,7 +157,7 @@ test("new_issue creates and approves the issue; not_related also records a corre
   expect(lines).toContain("关联到用户自己的会话「打 Android 1.0.3 签名 AAB」，用户说不是同一件事");
 });
 
-test("later turns the card into a todo: nothing is sent or created, and the todo shows up in the todo list", async () => {
+test("later turns the card into a list-only todo: nothing is sent or created, and no card is shown on web or App", async () => {
   const { db, chatId } = await setup();
   const d = deps();
   const id = linkId(db, chatId);
@@ -171,9 +171,10 @@ test("later turns the card into a todo: nothing is sent or created, and the todo
   const todo = listTodos(db, { now: NOW }).open.find(row => row.id === result.todo_id)!;
   expect(todo).toMatchObject({ title: "把安卓 1.0.3 传到 Play 内测", chat: { label: "赵艺博" } });
   expect(todo.summary).toContain("相关会话：「安卓打包签名」");
+  // 只在待办列表里：网页待我处理和 App 动态都不出卡。
   const items = readInboxPersonalItems(db);
-  expect(items.some(row => row.inbox?.kind === "own_session_link")).toBe(false);
-  expect(items.find(row => row.inbox?.kind === "todo")?.inbox?.attention_item_id).toBe(result.todo_id);
+  expect(items.some(row => row.inbox?.kind === "own_session_link" || row.inbox?.kind === "todo")).toBe(false);
+  expect(projectAppFeed(db).page.items.some(entry => entry.type === "card" && entry.card.id === `todo:${result.todo_id}`)).toBe(false);
 });
 
 test("done is offered only when triage thinks it is finished, and creates nothing", async () => {
