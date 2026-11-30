@@ -7,12 +7,14 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { codexSessionRoots, safeCodexRolloutPath } from "../providers/codex/rolloutRecoveryPaths.ts";
 import { startDesktopContinuation, desktopOwnsConversation, DesktopContinuationError } from "../providers/codex/desktopContinuationIpc.ts";
 import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
+import { codexQueue, codexQueueSupported, CodexQueueError, type CodexCli } from "../providers/codex/codexQueue.ts";
 import { prepareDesktopTurnMonitor, readDesktopSessionMeta, type DesktopTurnMonitor } from "../providers/codex/desktopContinuationMonitor.ts";
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "./sessionContinuationTypes.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
   codexCredentialHome?: string;
+  codexCli?: CodexCli;
   inspectExternalSession?(target: SessionTarget): Promise<ContinuationCapability>;
   sendExternalSessionMessage?(input: SessionMessageInput): Promise<unknown>;
 };
@@ -25,7 +27,13 @@ type Options = {
   startDesktop?: typeof startDesktopContinuation;
   writerHolder?: typeof codexWriterHolder;
   desktopOwns?: typeof desktopOwnsConversation;
+  queue?: typeof codexQueue;
+  queueSupported?: typeof codexQueueSupported;
+  queueClaimMs?: number;
 };
+
+const QUEUE_CLAIM_MS = 10 * 60_000;
+const QUEUE_UNCLAIMED = "已排进会话队列，但 10 分钟内电脑上的 Codex App 没开始跑。请到电脑上的原会话查看；玄武不会自动重发。";
 
 class BusyBeforeInput extends Error {}
 
@@ -36,7 +44,7 @@ export function codexWriterLockedReason(sessionId: string) {
 }
 
 function failureReason(error: unknown, possibleInput: boolean, sessionId: string) {
-  if (error instanceof DesktopContinuationError) return error.message;
+  if (error instanceof DesktopContinuationError || error instanceof CodexQueueError) return error.message;
   if (error instanceof CodexThreadLifecycleError && error.detail.method === "thread/resume") {
     if (/active writer|thread-store conflict/i.test(error.detail.message)) return codexWriterLockedReason(sessionId);
     return `未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回来重新发送；也可以在终端运行：codex resume ${sessionId}`;
@@ -104,7 +112,8 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       if (!viaDesktop) {
         // 写锁被别的进程占着时 resume 必然失败：App 认领了就交给 App 自己续，否则不发，直接说明是谁开着。
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
-        if (holder && !(holder === "app" && await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome))) {
+        // App 开着时用官方 codex queue 排进去，App 自己取出来跑；旧桌面 IPC 仍兼容老版本。
+        if (holder && !(holder === "app" && (await this.canQueue(provider) || await (this.options.desktopOwns ?? desktopOwnsConversation)(target.session_id, provider.codexCredentialHome)))) {
           return { can_reply: false, held_by: holder, reason: codexHeldReason(holder) };
         }
       }
@@ -196,6 +205,27 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
           return accepted;
         }
         if (started) throw new DesktopContinuationError("桌面已收件，但无法跟踪回复。请到电脑上的原会话查看结果。", true);
+        const holder = await (this.options.writerHolder ?? codexWriterHolder)(input.session_id, provider.codexCredentialHome);
+        if (holder === "app" && await this.canQueue(provider)) {
+          // App 占着写锁、旧 IPC 不可用：排进会话队列，由 App 自己开这一轮，不撞锁、不打断。
+          const detail = await provider.readSession(input.session_id, { includeTurns: false });
+          const queueMonitor = await prepareDesktopTurnMonitor(input, detail, provider.codexCredentialHome);
+          await admit(true);
+          await (this.options.queue ?? codexQueue)(provider.codexCli!, { sessionId: input.session_id, text: input.text, codexHome: provider.codexCredentialHome });
+          const accepted = { message_id: input.message_id, status: "delivered" } as const;
+          publish({ status: "delivered" });
+          this.writerLocked.delete(key);
+          // 排进去但 App 一直没开跑（比如随后关了这段会话）：到点明确说，不无限停在「已送达」。
+          const unclaimed = new AbortController();
+          let claimed = false;
+          const claimTimer = setTimeout(() => { if (!claimed) unclaimed.abort(); }, this.options.queueClaimMs ?? QUEUE_CLAIM_MS);
+          void queueMonitor.waitForPrompt(input.text, { signal: unclaimed.signal, onTurn: turn_id => { claimed = true; clearTimeout(claimTimer); publish({ status: "running", turn_id }); } })
+            .then(({ turn_id, ...terminal }) => {
+              clearTimeout(claimTimer);
+              publish(!claimed ? { status: "failed", reason: QUEUE_UNCLAIMED } : { ...terminal, ...(turn_id ? { turn_id } : {}) });
+            });
+          return accepted;
+        }
       }
       const cwd = await admit();
       const onEvent = (event: ProviderEvent) => {
@@ -225,6 +255,10 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       this.active.delete(key);
       return update;
     }
+  }
+
+  private canQueue(provider: ExternalSessionProvider) {
+    return (this.options.queueSupported ?? codexQueueSupported)(provider.codexCli);
   }
 
   private async validate(target: SessionTarget) {

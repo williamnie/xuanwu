@@ -14,6 +14,8 @@ import { nativePolicyString, codexUserInputs, threadOptions, turnOptions, sameTh
 export class CodexExecutorProvider implements ExecutorProvider {
   private accountRefresh?: Promise<void>;
   readonly codexCredentialHome?: string;
+  /** 玄武配置的 codex 可执行文件与环境，供 `codex queue` 往桌面 App 开着的会话里排消息。 */
+  readonly codexCli?: { path: string; env: Record<string, string> };
   private readonly threadNaming: CodexThreadNaming;
   readonly capabilities = ["issue_execution", "sessions", "resume_session", "interrupt", "approvals", "model_list"] as const;
   readonly id = PROVIDER_CODEX;
@@ -24,9 +26,11 @@ export class CodexExecutorProvider implements ExecutorProvider {
     private readonly eventSource?: CodexEventSource,
     private readonly runtimeControl?: CodexRuntimeControl,
     generateTitle?: CodexThreadTitleGenerator,
-    credentialHome?: string
+    credentialHome?: string,
+    codexCli?: { path: string; env: Record<string, string> }
   ) {
     this.codexCredentialHome = credentialHome;
+    this.codexCli = codexCli;
     this.threadNaming = new CodexThreadNaming(adapter, {
       generate: generateTitle,
       acquire: (owner) => this.acquire(owner),

@@ -18,6 +18,7 @@ import { DesktopContinuationError } from "../providers/codex/desktopContinuation
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import { publicContinuation } from "./sessionContinuationStore.ts";
 import { checkAppContract } from "./appContract.ts";
+import { codexQueue, codexQueueSupported } from "../providers/codex/codexQueue.ts";
 import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
 
 const directory = useTempDirs("continuations-");
@@ -345,4 +346,63 @@ test("writer holder: own app-server children are ignored, Codex.app and terminal
   expect(await codexWriterHolder(id, home, fake({ 200: { ppid: 100, command: "codex app-server" } }), 100)).toBeNull();
   expect(await codexWriterHolder(id, home, fake({ 300: { ppid: 1, command: "/Applications/Codex.app/Contents/Resources/codex app-server" } }), 100)).toBe("app");
   expect(await codexWriterHolder(id, home, fake({ 400: { ppid: 1, command: "codex resume abc" } }), 100)).toBe("terminal");
+});
+
+test("an App that holds the session gets the message through codex queue and the matching turn is followed to the end", async () => {
+  const cwd = await realpath(await directory()), stateDir = await directory();
+  const sessions = join(cwd, "sessions"), path = join(sessions, "rollout.jsonl");
+  await mkdir(sessions);
+  await writeFile(path, JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
+  const turn = crypto.randomUUID(), other = crypto.randomUUID();
+  const input = { agent: "codex" as const, session_id: id, cwd, text: "接着发 dev", message_id: crypto.randomUUID() };
+  const queued: string[] = [];
+  let resumes = 0;
+  const executor = new NativeSessionContinuationExecutor({ stateDir, resolveAllowedPath: realpath, verifyCodex: async () => false,
+    writerHolder: async () => "app", desktopOwns: async () => false, startDesktop: async () => null, queueSupported: async () => true,
+    queue: async (_cli, request) => {
+      queued.push(request.text);
+      const event = (payload: Record<string, unknown>) => JSON.stringify({ type: "event_msg", payload }) + "\n";
+      // 你在 App 里先自己说了一句，再轮到排进去的那句。
+      await appendFile(path, event({ type: "task_started", turn_id: other }) + event({ type: "user_message", message: "别的事" }) + event({ type: "task_complete", turn_id: other, last_agent_message: "别的回复" })
+        + event({ type: "task_started", turn_id: turn }) + event({ type: "user_message", message: request.text }) + event({ type: "task_complete", turn_id: turn, last_agent_message: "已发布" }));
+      return { queued_id: "q-1" };
+    },
+    providers: () => ({ codex: { codexCredentialHome: cwd, codexCli: { path: "codex", env: {} }, readSession: async () => ({ path, cwd }),
+      sendSessionMessage: async () => { resumes++; } } as any }) });
+  expect(await executor.inspect({ agent: "codex", session_id: id, cwd })).toMatchObject({ can_reply: true });
+  const updates: ContinuationUpdate[] = [];
+  expect(await executor.send(input, update => updates.push(update))).toMatchObject({ status: "delivered" });
+  await until(() => updates.some(update => update.status === "completed"));
+  expect(updates.find(update => update.status === "running")?.turn_id).toBe(turn);
+  expect(updates.at(-1)).toMatchObject({ status: "completed", text: "已发布", turn_id: turn });
+  expect([queued, resumes]).toEqual([["接着发 dev"], 0]);
+});
+
+test("a queued message the App never picks up is reported, not left as delivered", async () => {
+  const cwd = await realpath(await directory()), stateDir = await directory();
+  const sessions = join(cwd, "sessions"), path = join(sessions, "rollout.jsonl");
+  await mkdir(sessions);
+  await writeFile(path, JSON.stringify({ type: "session_meta", payload: { id, cwd } }) + "\n");
+  const executor = new NativeSessionContinuationExecutor({ stateDir, resolveAllowedPath: realpath, verifyCodex: async () => false, queueClaimMs: 50,
+    writerHolder: async () => "app", startDesktop: async () => null, queueSupported: async () => true, queue: async () => ({ queued_id: "q" }),
+    providers: () => ({ codex: { codexCredentialHome: cwd, codexCli: { path: "codex", env: {} }, readSession: async () => ({ path, cwd }), sendSessionMessage: async () => {} } as any }) });
+  const updates: ContinuationUpdate[] = [];
+  await executor.send({ agent: "codex", session_id: id, cwd, text: "x", message_id: crypto.randomUUID() }, update => updates.push(update));
+  for (let i = 0; i < 400 && !updates.some(update => update.status === "failed"); i++) await Bun.sleep(10);
+  expect(updates.at(-1)).toMatchObject({ status: "failed" });
+  expect(updates.at(-1)?.reason).toContain("没开始跑");
+});
+
+test("codex queue: receipt, pre-queue failure, timeout and unsupported binaries", async () => {
+  const cli = { path: "/x/codex", env: {} };
+  const exec = (result: { code: number | null; out?: string; err?: string; timedOut?: boolean }) => async (cmd: string[]) => {
+    expect(cmd).toEqual(["/x/codex", "queue", "--thread", id, "--message=-n 看一下"]);
+    return { out: "", err: "", timedOut: false, ...result };
+  };
+  expect(await codexQueue(cli, { sessionId: id, text: "-n 看一下" }, exec({ code: 0, out: `Queued message abc for thread ${id}.\n` }))).toEqual({ queued_id: "abc" });
+  await expect(codexQueue(cli, { sessionId: id, text: "-n 看一下" }, exec({ code: 2, err: "error: unrecognized subcommand 'queue'" }))).rejects.toMatchObject({ possibleInput: false });
+  await expect(codexQueue(cli, { sessionId: id, text: "-n 看一下" }, exec({ code: null, timedOut: true }))).rejects.toMatchObject({ possibleInput: true });
+  expect(await codexQueueSupported(undefined)).toBe(false);
+  expect(await codexQueueSupported({ path: "/old/codex", env: {} }, async () => ({ code: 2, out: "", err: "unrecognized", timedOut: false }))).toBe(false);
+  expect(await codexQueueSupported({ path: "/new/codex", env: {} }, async () => ({ code: 0, out: "--thread <THREAD> --message <TEXT>", err: "", timedOut: false }))).toBe(true);
 });

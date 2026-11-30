@@ -9,7 +9,11 @@ import { codexSessionRoots, safeCodexRolloutPath } from "./rolloutRecoveryPaths.
 type Target = { session_id: string; cwd: string };
 export type DesktopTurnResult = { status: "completed"; text: string } | { status: "failed"; reason: string };
 type WaitOptions = { timeoutMs?: number; pollMs?: number; signal?: AbortSignal };
-export type DesktopTurnMonitor = { wait: (turnId: string, options?: WaitOptions) => Promise<DesktopTurnResult> };
+export type DesktopTurnMonitor = {
+  wait: (turnId: string, options?: WaitOptions) => Promise<DesktopTurnResult>;
+  /** 排队投递拿不到 turn id：认准发送后第一轮里内容相同的用户消息，绑定那一轮。 */
+  waitForPrompt: (prompt: string, options?: WaitOptions & { onTurn?: (turnId: string) => void }) => Promise<DesktopTurnResult & { turn_id?: string }>;
+};
 
 const CHUNK = 64 * 1024;
 const MAX_LINE = 2 * 1024 * 1024;
@@ -38,7 +42,12 @@ export async function prepareDesktopTurnMonitor(target: Target, detail: { path?:
         throw new Error(unverified);
       }
       return {
-        wait: (turnId, options) => waitForTurn(path, info.dev, info.ino, info.size, turnId, options)
+        wait: (turnId, options) => waitForTurn(path, info.dev, info.ino, info.size, new DesktopTurnReader(turnId), options),
+        waitForPrompt: async (prompt, options) => {
+          const reader = new DesktopTurnReader("", prompt, options?.onTurn);
+          const result = await waitForTurn(path, info.dev, info.ino, info.size, reader, options);
+          return reader.turnId ? { ...result, turn_id: reader.turnId } : result;
+        }
       };
     } finally { await file.close(); }
   } catch { throw new Error(unverified); }
@@ -64,13 +73,12 @@ export async function readDesktopSessionMeta(file: FileHandle, size: number): Pr
   throw new Error(unverified);
 }
 
-async function waitForTurn(path: string, dev: number, ino: number, offset: number, turnId: string, options: WaitOptions = {}): Promise<DesktopTurnResult> {
-  if (!turnId) return failed(noResult);
+async function waitForTurn(path: string, dev: number, ino: number, offset: number, reader: DesktopTurnReader, options: WaitOptions = {}): Promise<DesktopTurnResult> {
+  if (!reader.turnId && !reader.prompt) return failed(noResult);
   let file: FileHandle | undefined;
   try {
     file = await open(path, readFlags);
     const deadline = Date.now() + (options.timeoutMs ?? 6 * 60 * 60_000);
-    const reader = new DesktopTurnReader(turnId);
     const lines = new JsonlSplitter({ line: line => reader.accept(line), oversize() {} }, MAX_LINE);
     const chunk = Buffer.allocUnsafe(CHUNK);
     while (!options.signal?.aborted && Date.now() < deadline) {
@@ -99,7 +107,7 @@ class DesktopTurnReader {
   private currentTurn = "";
   private answer = "";
   result?: DesktopTurnResult;
-  constructor(private readonly turnId: string) {}
+  constructor(public turnId: string, readonly prompt = "", private readonly onTurn?: (turnId: string) => void) {}
 
   accept(line: string) {
     if (this.result) return;
@@ -116,6 +124,15 @@ class DesktopTurnReader {
     if (row?.type !== "event_msg") return;
     if (event.type === "task_started" || event.type === "turn_started") {
       this.currentTurn = typeof event.turn_id === "string" ? event.turn_id : "";
+      return;
+    }
+    if (!this.turnId) {
+      // 还没认出是哪一轮：只看用户消息，内容与排进去的话一致才绑定。
+      const turn = typeof event.turn_id === "string" && event.turn_id ? event.turn_id : this.currentTurn;
+      if (event.type === "user_message" && typeof event.message === "string" && event.message.trim() === this.prompt.trim() && turn) {
+        this.turnId = turn;
+        this.onTurn?.(turn);
+      }
       return;
     }
     // 优先使用原生日志携带的 turn_id；老版本部分事件只能根据本文件最近的 task_started 定位。

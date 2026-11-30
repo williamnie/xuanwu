@@ -1,4 +1,5 @@
 import { effectiveCodexHome } from "../../config/codexServer.ts";
+import { splitCommand } from "../../config/env.providers.ts";
 import { CodexAdapter } from "./adapter.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";
@@ -26,7 +27,9 @@ export function createCodexExecutorProvider(
     onEvent: publish,
     ownershipFile: options.ownershipFile
   });
-  return new CodexExecutorProvider(new CodexAdapter(transport), DEFAULT_DEVELOPER_INSTRUCTIONS, events, transport, options.generateTitle, effectiveCodexHome(config));
+  const path = splitCommand(config.command)[0];
+  return new CodexExecutorProvider(new CodexAdapter(transport), DEFAULT_DEVELOPER_INSTRUCTIONS, events, transport, options.generateTitle, effectiveCodexHome(config),
+    path ? { path, env: config.env ?? {} } : undefined);
 }
 
 export function codexProviderAppEvent(event: ProviderEvent): AppEvent {
