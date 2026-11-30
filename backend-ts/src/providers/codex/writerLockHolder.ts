@@ -59,6 +59,6 @@ async function descendsFrom(pid: number, ancestor: number, exec: Run) {
 
 export function codexHeldReason(holder: CodexWriterHolder) {
   return holder === "app"
-    ? "电脑上的 Codex App 正开着这段会话，但没接玄武转过去的话，玄武这次不发。可以在 App 里接着说（这里能复制要说的话），或在 App 里关掉这段会话后再回来发。"
+    ? "电脑上的 Codex App 正开着这段会话，玄武没法往里发，这次不发。可以在 App 里接着说（这里能复制要说的话），或在 App 里关掉这段会话后再回来发。"
     : "这段会话正在电脑终端里的 codex 开着，玄武不发，免得打断你。可以到那个终端里接着说（这里能复制要说的话），或退出那个 codex 后再回来发。";
 }
