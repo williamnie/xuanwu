@@ -6,12 +6,10 @@ import { CHAT, configure, contactFixture, OFF_DUTY, ON_DUTY } from "../http/pi/p
 import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
 import { runPendingDigestOnce } from "../pi/contact/pendingDigest.ts";
 import { writeUserSchedule } from "../pi/contact/userSchedule.ts";
-import { runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
-import type { AgentCommunicationDecision } from "./agentCommunicationGateway.model.ts";
+import { runAgentCommunicationGatewayOnce, type AgentCommunicationDecision } from "./agentCommunicationGateway.ts";
 import { queueDailyNotificationDigests } from "./dailyDigest.ts";
 import { ownerNotificationCount } from "./ownerNotificationPolicy.ts";
-import { routeNotification, type NotificationRoute } from "./unifiedNotificationPipeline.ts";
-import type { UnifiedNotificationInput } from "./unifiedNotificationPipeline.model.ts";
+import { routeNotification, type NotificationRoute, type UnifiedNotificationInput } from "./unifiedNotificationPipeline.ts";
 import { useProcessTimeZone } from "../testing/timeZone.ts";
 
 // 用例按 Asia/Shanghai 写的作息与时刻；用户未选时区时默认随服务器时区。

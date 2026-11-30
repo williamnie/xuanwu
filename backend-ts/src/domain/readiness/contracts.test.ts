@@ -11,12 +11,7 @@ import { insertWorkRecord, insertWorkRelationRecord } from "../../../test-suppor
 import type { EvidenceRecord } from "../evidence/contracts.ts";
 import type { DependencyRelation } from "../work/contracts.ts";
 import { getIssueAsWork, issueIDToWorkID } from "../work/issueAdapter.ts";
-import {
-  declareIssueReadinessRequirements,
-  readIssueReadiness,
-  type ReadinessEvidenceEvent,
-  type ReadinessRequirementDeclaration
-} from "./contracts.ts";
+import { declareIssueReadinessRequirements, readIssueReadiness, type ReadinessEvidenceEvent, type ReadinessRequirementDeclaration } from "./contracts.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();

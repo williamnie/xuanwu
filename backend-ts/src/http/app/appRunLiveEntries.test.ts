@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { runtimeFixture } from "../../runner/providerRuntimeTestFixtures.ts";
-import { providerEventSink } from "../../runner/providerRuntime.events.ts";
+import { providerEventSink } from "../../runner/providerRuntimeEvents.ts";
 import { createIssueRun } from "../../db/repositories/issueRuns.ts";
 import { getRun } from "../../db/repositories/runs.ts";
 import { normalizeCodexEvent } from "../../providers/codex/events.ts";

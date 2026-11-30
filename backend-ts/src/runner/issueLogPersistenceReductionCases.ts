@@ -1,10 +1,7 @@
-import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
+import { createIssueLogPersistence } from "./issueLogBuffer.ts";
 import { expect, test } from "bun:test";
 import type { ProviderEvent } from "../providers/types.ts";
-import {
-  RUN_COST_OBSERVATION_SCHEMA_VERSION,
-  TOOL_OBSERVATION_SCHEMA_VERSION,
-} from "./issueLogPersistence.ts";
+import { RUN_COST_OBSERVATION_SCHEMA_VERSION, TOOL_OBSERVATION_SCHEMA_VERSION } from "./issueLogPersistence.ts";
 import { session, costEvent } from "./issueLogPersistenceTestFixtures.ts";
 
 export function registerIssueLogPersistenceReductionCases() {

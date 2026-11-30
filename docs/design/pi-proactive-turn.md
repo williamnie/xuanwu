@@ -19,7 +19,7 @@ R3 之后，玄武在用户说话时能看到全局；但用户不说话时，"�
 
 | 路径 | 谁触发、多久一次 | 看哪些数据 | 用模型吗 | 输出 | 用户在哪里看到 |
 |---|---|---|---|---|---|
-| 早晚报 `pi/briefs/briefs.ts` | 自动管理调度器每 30 秒一轮（`runner/piAutoManageScheduler.cycles.ts` 的 `contact_cycle` 阶段 → `pi/contact/contactScheduler.ts`），到作息里的早晚报时刻才生成；也可手动 | `pi/briefs/briefFacts.ts` 的结构化事实：收件箱计数、待决事项、在跑任务等 | 是，`brief` 场景，无工具 | `pi_briefs` 一行；经联系我渠道或 App 推送送达 | IM 一条消息，或 App 动态里的简报卡 |
+| 早晚报 `pi/briefs/briefs.ts` | 自动管理调度器每 30 秒一轮（`runner/piAutoManageScheduler.ts` 的 `contact_cycle` 阶段 → `pi/contact/contactScheduler.ts`），到作息里的早晚报时刻才生成；也可手动 | `pi/briefs/briefFacts.ts` 的结构化事实：收件箱计数、待决事项、在跑任务等 | 是，`brief` 场景，无工具 | `pi_briefs` 一行；经联系我渠道或 App 推送送达 | IM 一条消息，或 App 动态里的简报卡 |
 | 待决汇总 `pi/contact/pendingDigest.ts` | 同上，每轮 | 待批的提案和动作 | 否 | 一条汇总消息（只有 IM 渠道时） | IM |
 | 下班攒着、上班补发 `pi/contact/deferredOwnerNotifications.ts`、`flushHeldContactIntents` | 同上，每轮 | 被作息拦下的通知 | 否 | 补发 | IM |
 | 通知措辞 `notifications/agentCommunicationGateway.*` | 同一调度器的 `agent_communications` 阶段，每轮把待发的通知意图分组 | 一组通知意图（任务状态变化、验收、恢复等） | 是，`notification` 场景，无工具 | 决定发或不发、写措辞，进 IM 发件箱 | IM |
@@ -136,7 +136,7 @@ R3 之后，玄武在用户说话时能看到全局；但用户不说话时，"�
 
 ## 10. 实现说明（2026-11-11）
 
-代码：`backend-ts/src/pi/brain/proactiveTurn.ts`（+ test）、`pi/contact/contactSettings.ts`（`proactive` 设置）、`pi/briefs/briefs.ts`（`scheduledBriefWriter`）、`runner/piAutoManageScheduler.cycles.ts`（`proactive_turn` 阶段）。场景按 `docs/pi-brain-call-inventory.md` 问题 5 的表登记。
+代码：`backend-ts/src/pi/brain/proactiveTurn.ts`（+ test）、`pi/contact/contactSettings.ts`（`proactive` 设置）、`pi/briefs/briefs.ts`（`scheduledBriefWriter`）、`runner/piAutoManageScheduler.ts`（`proactive_turn` 阶段）。场景按 `docs/pi-brain-call-inventory.md` 问题 5 的表登记。
 
 与上文的细化或偏离：
 

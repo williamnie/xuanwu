@@ -4,8 +4,7 @@ import { getIssue, listIssueRuns } from "../db/repositories/issues.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
 import { parseIssueEventProviderError } from "../pi/supervisor/providerErrorParser.ts";
-import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
-import { requestUser } from "./piAcceptanceApplication.outcomes.ts";
+import { type PiAcceptanceApplicationRuntime, requestUser } from "./piAcceptanceApplication.ts";
 
 const WAIT_EVENT = "issue.pi_acceptance_provider_wait.v1";
 

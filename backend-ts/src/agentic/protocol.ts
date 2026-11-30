@@ -1,7 +1,4 @@
-import type {
-  AgentCommunicationDecision,
-  AgentCommunicationDecisionInput
-} from "../notifications/agentCommunicationGateway.ts";
+import type { AgentCommunicationDecision, AgentCommunicationDecisionInput } from "../notifications/agentCommunicationGateway.ts";
 import type { IssueSupervisorRecoveryContext } from "../pi/supervisor/issueSupervisorContext.ts";
 import type { PiSupervisorDecisionRuntimeResult } from "../pi/supervisor/issueSupervisorDecision.ts";
 import type { PiAutoManageProjectCycleInput } from "../runner/piAutoManageScheduler.ts";

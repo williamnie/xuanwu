@@ -5,14 +5,7 @@ import type { AttentionInboxItemRecord } from "../../db/repositories/intakeRuns.
 import type { PiApprovalRequest } from "../../db/repositories/pi/approvalRequests.ts";
 import type { PiAction } from "../../db/repositories/pi/actions.ts";
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
-import {
-  ATTENTION_PRIORITY_TABLE,
-  attentionDedupeKey,
-  attentionPriority,
-  consolidateAttentionCandidates,
-  type AttentionCandidate,
-  type AttentionSourceRef
-} from "./contracts.ts";
+import { ATTENTION_PRIORITY_TABLE, attentionDedupeKey, attentionPriority, consolidateAttentionCandidates, type AttentionCandidate, type AttentionSourceRef } from "./contracts.ts";
 import {
   attentionFromApprovalRequest,
   attentionFromGuardianAlert,

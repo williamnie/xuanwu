@@ -1,8 +1,7 @@
 import { listIssueRuns, type IssueRun } from "../db/repositories/issues.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
-import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
-import { requestUser } from "./piAcceptanceApplication.outcomes.ts";
+import { type PiAcceptanceApplicationRuntime, requestUser } from "./piAcceptanceApplication.ts";
 
 // 只匹配 Host/Provider 适配层自己写入 issue_runs.error 的启动失败文案，不看模型输出。
 // herdr 启动失败均带「未发送任务」；节点离线来自 NodeOfflineError。

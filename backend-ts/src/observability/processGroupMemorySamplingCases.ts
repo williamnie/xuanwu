@@ -1,10 +1,6 @@
 import { expect, test } from "bun:test";
 
-import {
-  PROCESS_GROUP_MEMORY_AGENTIC_IDLE_GRACE_MS,
-  PROCESS_GROUP_MEMORY_RECLAIM_MIN_INTERVAL_MS,
-  ProcessGroupMemoryObserver
-} from "./processGroupMemory.ts";
+import { PROCESS_GROUP_MEMORY_AGENTIC_IDLE_GRACE_MS, PROCESS_GROUP_MEMORY_RECLAIM_MIN_INTERVAL_MS, ProcessGroupMemoryObserver } from "./processGroupMemory.ts";
 
 import { MIB, fixtureRows, memoryUsage, Snapshot } from "./processGroupMemoryTestFixtures.ts";
 

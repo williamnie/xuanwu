@@ -1,13 +1,7 @@
 import type { RunnerConfig } from "../../config/env.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
-import {
-  buildConnectorDiagnosticBundle,
-  buildStaticConnectorDiagnostics,
-  connectorTestHistory,
-  probeConnectorConnection,
-  type ConnectorProbeResult
-} from "../../integrations/connectorDiagnostics.ts";
+import { buildConnectorDiagnosticBundle, buildStaticConnectorDiagnostics, connectorTestHistory, probeConnectorConnection, type ConnectorProbeResult } from "../../integrations/connectorDiagnostics.ts";
 import { checkCliConnectorHealth } from "../../pi/intake/cliConnectorHealth.ts";
 import { SecretStoreError } from "../../security/secrets/contracts.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";

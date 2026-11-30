@@ -33,11 +33,7 @@ import { registerPiMemoryRoutes } from "./piMemoryApi.ts";
 import { registerPiMaintenanceRoutes } from "./piMaintenanceApi.ts";
 import { registerPiMcpDiscoveryRoutes } from "./piMcpDiscoveryApi.ts";
 import { registerPiMcpRegistryRoutes } from "./piMcpRegistryApi.ts";
-import {
-  registerPiOAuthRoutes,
-  type PiOpenAICodexModelDiscovery,
-  type PiOpenAICodexOAuthLogin
-} from "./piOAuthApi.ts";
+import { registerPiOAuthRoutes, type PiOpenAICodexModelDiscovery, type PiOpenAICodexOAuthLogin, type PiOAuthRuntimeFactory } from "./piOAuthApi.ts";
 import { registerPiProjectPolicyRoutes } from "./piProjectPolicyApi.ts";
 import { registerPiProviderSettingsRoutes } from "./piProviderSettingsApi.ts";
 import { registerPiProjectControlRoutes } from "./piProjectControlApi.ts";
@@ -54,7 +50,6 @@ import type { Router } from "../router.ts";
 import { bindProjectAutomaticTakeover } from "../../domain/project/automaticTakeover.ts";
 import { appLanguage } from "../../i18n/language.ts";
 import type { SystemRestartAuditEvent } from "../system/systemRestartApi.ts";
-import type { PiOAuthRuntimeFactory } from "./piOAuthApi.model.ts";
 import { cleanString } from "../../util/values.ts";
 import { syncModelPolicyChat } from "../../pi/runtime/modelPolicy.ts";
 import { registerPiModelPolicyRoutes } from "./piModelPolicyApi.ts";

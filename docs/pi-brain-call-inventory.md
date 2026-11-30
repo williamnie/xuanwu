@@ -10,7 +10,7 @@
 这几条会影响后面的任务，已同步改进 backlog 文档的 R1、R3、R5：
 
 1. **会话标题用的是对话模型，不是分拣模型。** `pi/runtime/sessionTitleGenerator.ts:51` 直接用 Pi Supervisor 的模型（`agent`），参数是 `reasoning: "minimal"`、`maxRetries: 0`、`timeoutMs: 20_000`、`maxTokens: 1024`，和 `createPiTriageModel` 的默认值都不同。R1 里 `session_title` 必须映射到 `"chat"`，并原样传这几个参数。
-2. **通知会话也用对话模型。** `notifications/agentCommunicationGateway.decision.ts:25` 用 `getPiSupervisor(db)` 的模型，没有读 `pi.model_policy` 的 `notification` 档。模型策略里 `notification` 这一档目前没人用（`resolveModelFor` 只有 `briefs.ts:164` 和 `triageModel.ts:74` 在调）。这是现有偏差，R 系列不修，记录在这里。
+2. **通知会话也用对话模型。** `notifications/agentCommunicationGateway.ts:25` 用 `getPiSupervisor(db)` 的模型，没有读 `pi.model_policy` 的 `notification` 档。模型策略里 `notification` 这一档目前没人用（`resolveModelFor` 只有 `briefs.ts:164` 和 `triageModel.ts:74` 在调）。这是现有偏差，R 系列不修，记录在这里。
 3. **飞书 intake 模型在生产环境没有注入。** `http/server.ts:144` 把 `runtime.feishuIntakeModel` 传下去，但全仓没有任何非测试代码给它赋值，`http/ingress/feishuEventsApi.ts:158` 因此总是直接返回。`pi/intake/llmIntake.ts` 这条路径在生产上是死的，只有测试在用。R1 不用改它。
 4. **回复影子评测的模型判断没有接上。** `pi/inbox/replyShadow.ts:236` 的 `createModelReplyShadowJudge` 没有任何非测试调用方。影子评测的确定性部分在跑，模型判断部分从未调用。R1 不用改它。
 5. **对话里新增只读工具不需要改 `internalReadAuthorization.ts`。** 那个文件只给恢复决策和验收两个场景用（`pi/supervisor/issueSupervisorDecision.ts:53`、`pi/issues/issueAcceptance.ts:85`）。对话场景里，工具名不在 `pi/tools/actionToolTypes.ts` 的 `ACTION_TOOL_TYPES` 里时，`pi/tools/runtimeToolAuthorization.ts` 的 `permits` 直接放行。R3.4 第 3 步删掉。
@@ -27,12 +27,12 @@
 
 | # | 位置 | 场景 | 谁触发 | 工具 | 第三方内容 | 输出写到哪 | 事后玄武知道吗 |
 |---|---|---|---|---|---|---|---|
-| 1 | `http/pi/piConversationApi.preparePiConversationTurn.ts:193`（`openConversationRuntime`） | `chat`（评审意图时工具面为 `review`） | 用户在网页、IM、手机上说话 | `CHAT_BOOTSTRAP_TOOLS` + `capability_search/invoke` + 只读 HTTP 工具，见表 2 | 间接（推断记忆） | 对话记录；工具产生的提案、issue 等 | 是 |
-| 2 | `pi/supervisor/issueSupervisorDecision.ts:51` | `recovery` | 定时：`runner/piIssueSupervisorScheduler.decisions.ts` 发现卡住的 Run | `RECOVERY_TOOLS`（只读），授权由 `piInternalReadAuthorization` 限定到该 issue | 间接（issue 正文可能来自收件箱） | `issue_supervisor_events`，再由代码执行恢复动作 | 部分：`issue_read`、`issue_execution_status` 能看到后果，看不到决策本身 |
+| 1 | `http/pi/piConversationApi.ts:193`（`openConversationRuntime`） | `chat`（评审意图时工具面为 `review`） | 用户在网页、IM、手机上说话 | `CHAT_BOOTSTRAP_TOOLS` + `capability_search/invoke` + 只读 HTTP 工具，见表 2 | 间接（推断记忆） | 对话记录；工具产生的提案、issue 等 | 是 |
+| 2 | `pi/supervisor/issueSupervisorDecision.ts:51` | `recovery` | 定时：`runner/piIssueSupervisorScheduler.ts` 发现卡住的 Run | `RECOVERY_TOOLS`（只读），授权由 `piInternalReadAuthorization` 限定到该 issue | 间接（issue 正文可能来自收件箱） | `issue_supervisor_events`，再由代码执行恢复动作 | 部分：`issue_read`、`issue_execution_status` 能看到后果，看不到决策本身 |
 | 3 | `pi/issues/issueAcceptance.ts:83` | `acceptance` | Run 完成：`runner/piAcceptanceDispatchGuard.ts`、`domain/handoff/acceptedDelivery.ts` | `ACCEPTANCE_TOOLS`（只读），授权同上 | 间接 | 验收结论、Attention | 部分：同上 |
 | 4 | `pi/memory/memoryReflectionRuntime.ts:16` | `memory_reflection` | 队列：`agentic/memoryReflectionWorker.ts` 每 5 秒轮询 | 只有 `reflection_evidence_read`、`memory_search`、`memory_remember` | 间接 | 记忆表 | 是：`memory_search` |
 | 5 | `http/pi/piProjectControlApi.ts:112`（`createManagerCycleState`） | `manager_cycle` | `runProjectPiCycle`，由 `http/pi/piApi.ts` 接口和 `agentic/` 调用 | `MANAGER_CYCLE_TOOLS`（含写：`issue_comment`、入队、`work_control`、`notify_user`） | 间接 | 对话记录（独立 conversation id）、issue 动作 | 部分 |
-| 6 | `notifications/agentCommunicationGateway.decision.ts:25` | `notification` | 通知 outbox 分发：`notifications/agentCommunicationGateway.dispatch.ts` | 无（`setActiveToolsByName([])`） | 间接（通知意图里可能带提案摘要） | 通知文案与是否发送 | 否 |
+| 6 | `notifications/agentCommunicationGateway.ts:25` | `notification` | 通知 outbox 分发：`notifications/agentCommunicationGateway.ts` | 无（`setActiveToolsByName([])`） | 间接（通知意图里可能带提案摘要） | 通知文案与是否发送 | 否 |
 | 7 | `pi/briefs/briefs.ts:169`（`defaultBriefWriter`） | `brief` | 定时（工作日早晚）和手动接口 | 无 | 否（`pi/briefs/briefFacts.ts` 只给计数和结构化事实） | `pi_briefs` 表 | 否（没有读简报的工具） |
 
 ### 1.2 直接调模型（不经 Pi 会话）
@@ -41,7 +41,7 @@
 
 | # | 位置（模型调用所在行） | 模型从哪来 | 谁触发 | 工具 | 第三方内容 | 输出写到哪 | 事后玄武知道吗 |
 |---|---|---|---|---|---|---|---|
-| 8 | `pi/runtime/sessionTitleGenerator.ts:51` | **自己调 `completeSimple`**，用 Supervisor 的对话模型 | Codex 线程需要标题时：`runtime/core.startup.ts:84` | 无 | 否（Codex 会话内容，用户自己的） | 会话标题 | 无关 |
+| 8 | `pi/runtime/sessionTitleGenerator.ts:51` | **自己调 `completeSimple`**，用 Supervisor 的对话模型 | Codex 线程需要标题时：`runtime/core.ts:84` | 无 | 否（Codex 会话内容，用户自己的） | 会话标题 | 无关 |
 | 9 | `pi/inbox/triageRunner.ts:129` | `runtime/inboxTriage.startup.ts:23` 注入 `createPiTriageModel(db)` | 收件箱调度器（会话静默后） | 无 | **是** | `inbox_decisions`、提案、Attention、推断记忆 | 否 |
 | 10 | `pi/inbox/selfReplyReview.ts:69` | `runtime/inboxTriage.startup.ts:31` 的同一个 `model` | 定时 30 秒 | 无 | **是** | 关闭待办 / 工程活 | 否 |
 | 11 | `pi/projectProfile/profileDraft.ts:118`（后台刷新入口 `profileRefresh.ts`） | 同上 | 定时 3 小时 | 无 | 间接（会话里的分拣结论数、记忆） | 项目名片 | 否 |

@@ -1,7 +1,7 @@
 import { createPiApprovalRequest } from "../../db/repositories/pi/approvalRequests.ts";
 import { normalizeCodexEvent } from "../../providers/codex/events.ts";
-import { reattachProviderEventSink } from "../../runner/providerRuntime.events.ts";
-import { resumeRun } from "../work/runApi.resumeRun.ts";
+import { reattachProviderEventSink } from "../../runner/providerRuntimeEvents.ts";
+import { resumeRun } from "../work/runApi.ts";
 import { expect, test } from "bun:test";
 import { createTestFixture } from "../work/runApi.testFixture.ts";
 import { EventBus } from "../../events/bus.ts";

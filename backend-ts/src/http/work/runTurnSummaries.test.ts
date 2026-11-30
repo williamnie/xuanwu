@@ -3,7 +3,7 @@ import { createTestFixture } from "./runApi.testFixture.ts";
 import { getRun } from "../../db/repositories/runs.ts";
 import { upsertAgentTurn, type AgentTurn } from "../../db/repositories/agentTurns.ts";
 import type { RunID } from "../../domain/run/contracts.ts";
-import { transcriptResponse } from "./runApi.transcriptResponse.ts";
+import { transcriptResponse } from "./runTranscript.ts";
 import { newRunLogCursor, readAppRun } from "../app/appRunApi.ts";
 import { rememberAppRun } from "../../app/appRunAccess.ts";
 import { checkAppContract } from "../../app/appContract.ts";

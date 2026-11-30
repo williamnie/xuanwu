@@ -1,5 +1,5 @@
 import { effectiveCodexHome } from "../../config/codexServer.ts";
-import { splitCommand } from "../../config/env.providers.ts";
+import { splitCommand } from "../../config/envSources.ts";
 import { CodexAdapter } from "./adapter.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ProviderRuntimeConfig } from "../../config/env.ts";

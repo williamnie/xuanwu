@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { listPiActionEvents } from "../../db/repositories/pi.ts";
 import { cancelSupervisorCommitment, createSupervisorCommitment } from "../../pi/supervisor/supervisorCommitments.ts";
-import { preparePiConversationTurn } from "./piConversationApi.preparePiConversationTurn.ts";
+import { preparePiConversationTurn } from "./piConversationApi.ts";
 import { activePiRuns } from "./piConversationView.ts";
 import { createTestFixture } from "./piConversationMessagesApi.testFixture.ts";
 

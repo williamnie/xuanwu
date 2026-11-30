@@ -3,7 +3,7 @@
  *
  * - 三类内容（待决汇总 `pending_digest`、简报 `brief`、Pi 找你 `pi_user_notice`）不经过通知 Agent 改写：
  *   intent 的 payload 带 `delivery_mode = verbatim`，正文原样写入 outbox（只经 `redactSensitiveText`）。
- *   通知 Agent 网关遇到 verbatim intent 也直接放行（agentCommunicationGateway.dispatch.ts）。
+ *   通知 Agent 网关遇到 verbatim intent 也直接放行（agentCommunicationGateway.ts）。
  * - 值守（下班）：待决汇总、非紧急的 Pi 找你攒着（intent 决策 aggregate，`flush_after_at` = 下一个上班开始时间）；
  *   紧急照发；简报本身就是出口，照发。
  * - 每日上限：联系我渠道每天（用户时区自然日）最多 `daily_limit` 条，null 表示不限，

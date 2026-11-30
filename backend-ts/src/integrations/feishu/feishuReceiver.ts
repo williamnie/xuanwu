@@ -8,13 +8,7 @@ import { normalizeFeishuProjectSelectionAction } from "./feishuProjectSelection.
 import { normalizeFeishuApprovalAction } from "./feishuApprovalCards.ts";
 import { normalizeFeishuPiActionCardAction } from "./feishuPiActionCards.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
-import {
-  normalizeFeishuImInteraction,
-  resolveFeishuImInteraction,
-  resolveLegacyFeishuApprovalInteraction,
-  resolveLegacyFeishuPiActionInteraction,
-  resolveLegacyFeishuProjectSelectionInteraction
-} from "./feishuInteractionAdapter.ts";
+import { normalizeFeishuImInteraction, resolveFeishuImInteraction, resolveLegacyFeishuApprovalInteraction, resolveLegacyFeishuPiActionInteraction, resolveLegacyFeishuProjectSelectionInteraction } from "./feishuInteractionAdapter.ts";
 import type { ImInteractionHandleResult } from "../im/imInteractionService.ts";
 import { cleanString } from "../../util/values.ts";
 import { safeError } from "../../util/text.ts";

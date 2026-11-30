@@ -1,9 +1,4 @@
-import {
-  projectLoopDecision,
-  recordProjectLoopDecision,
-  runProjectLoopOnce,
-  type ProjectLoopInput
-} from "./projectLoop.ts";
+import { projectLoopDecision, recordProjectLoopDecision, runProjectLoopOnce, type ProjectLoopInput } from "./projectLoop.ts";
 import {
   hasActiveExecutorWorkForProject,
   projectExecutionLockKey

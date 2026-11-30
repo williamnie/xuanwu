@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createPiMemoryItem, getPiMemoryItem, listPiActions, listPiMemoryHistory, updatePiMemoryItem } from "../../db/repositories/pi.ts";
 import { createPiMemoryTools } from "./memoryTools.ts";
-import { resolvePiActionDecision } from "../../http/pi/piActionDecision.approveAlwaysMcpAction.ts";
+import { resolvePiActionDecision } from "../../http/pi/piActionDecision.ts";
 
 const open = useTestDatabase();
 for (const operation of ["update", "forget"] as const) {

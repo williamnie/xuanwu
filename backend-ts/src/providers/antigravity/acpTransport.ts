@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { splitCommand } from "../../config/env.providers.ts";
+import { splitCommand } from "../../config/envSources.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 
 /**

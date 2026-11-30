@@ -57,7 +57,7 @@ proto.run = function (this: unknown, sql: unknown, ...rest: unknown[]) {
 
 // ---- 装配路由并挑选真实 ID ----
 const database = await openDatabase({ stateDir });
-// --read-db 1：像线上 Core 一样另开只读连接给读接口（core.startup.ts 的 readDatabase）。
+// --read-db 1：像线上 Core 一样另开只读连接给读接口（core.ts 的 readDatabase）。
 const readDatabase = args.get("read-db") === "1" ? await openDatabase({ readonlyImportPath: database.path }) : undefined;
 const router = createDefaultRouter({ database, readDatabase });
 const one = (sql: string) => {

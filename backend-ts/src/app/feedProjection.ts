@@ -16,7 +16,7 @@ import { getActionProposal, listActionProposals } from "../db/repositories/pi/ac
 import { getAttentionInboxItem } from "../db/repositories/intakeRuns.ts";
 import { getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
 import { readInboxPersonalItems } from "../http/work/commandCenterInboxItems.ts";
-import { readInboxAttention } from "../http/work/commandCenterApi.attentionDetails.ts";
+import { readInboxAttention } from "../http/work/commandCenterAttentionDetails.ts";
 import { commandCenterSectionReaders } from "../http/work/commandCenterApi.ts";
 import { commandCenterInboxReaders } from "../http/work/commandCenterInbox.ts";
 import { listBriefs } from "../pi/briefs/briefs.ts";

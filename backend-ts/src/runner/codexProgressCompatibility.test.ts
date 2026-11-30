@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { runtimeFixture } from "./providerRuntimeTestFixtures.ts";
 import { createIssueRun } from "../db/repositories/issueRuns.ts";
-import { providerEventSink } from "./providerRuntime.events.ts";
+import { providerEventSink } from "./providerRuntimeEvents.ts";
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
 import { rebuildRunProgressProjection } from "../db/repositories/runProgress.ts";
 import { providerReportedOutcome } from "./providerOutcome.ts";

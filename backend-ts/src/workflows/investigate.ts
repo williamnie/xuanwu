@@ -4,9 +4,7 @@ import {
   workflowManifestRef,
   type WorkflowManifest
 } from "./manifest.ts";
-import type {
-  WorkflowManifestRegistration
-} from "./registry.ts";
+import type { WorkflowManifestRegistration } from "./registry.ts";
 
 const INVESTIGATE_WORKFLOW_SOURCE_PATH = "builtin:workflows/investigate@1" as const;
 const INVESTIGATE_READ_ONLY_POLICY_REF = "workflow-policy:investigate-read-only@1" as const;

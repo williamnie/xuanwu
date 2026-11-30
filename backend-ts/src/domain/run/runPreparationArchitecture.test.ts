@@ -2,17 +2,15 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 const issueRuns = read("../../db/repositories/issueRuns.ts");
-const providerRuntime = [
-  "", ".model", ".execution", ".events", ".outcomes", ".policy", ".persistence", ".publication", ".errors"
-].map(suffix => read(`../../runner/providerRuntime${suffix}.ts`)).join("\n");
+const providerRuntime = ["../../runner/providerRuntime.ts", "../../runner/providerRuntimeEvents.ts"].map(read).join("\n");
 const productionMaterializers = [
   "../../db/repositories/issueQueue.ts",
   "../review/humanReview.ts",
   "../review/humanReviewModel.ts",
   "../review/humanReviewProjection.ts",
   "../review/humanReviewResume.ts",
-  ...["", ".model", ".apply", ".outcomes", ".continuation", ".prompts", ".retry", ".progress", ".audit"]
-    .map(suffix => `../../runner/piAcceptanceApplication${suffix}.ts`),
+  "../../runner/piAcceptanceApplication.ts",
+  "../../runner/piAcceptanceRetry.ts",
   "../../runner/automationWorkRunExecutor.ts"
 ].map(read).join("\n");
 

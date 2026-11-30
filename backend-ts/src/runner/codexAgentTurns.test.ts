@@ -1,7 +1,7 @@
 import { CodexExecutorProvider } from "../providers/codex/provider.ts";
 import { FakeCodexIssueAdapter, FakeCodexEventSource } from "../providers/codex/providerTestFixtures.ts";
-import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
-import { persistRuntimeEvent } from "./providerRuntime.persistence.ts";
+import { createIssueLogPersistence } from "./issueLogBuffer.ts";
+import { persistRuntimeEvent, providerEventSink } from "./providerRuntimeEvents.ts";
 import { recordRemoteRunStart } from "../db/repositories/remoteRuns.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import { expect, test } from "bun:test";
@@ -10,7 +10,6 @@ import { session, costEvent, withRunLogDebug } from "./issueLogPersistenceTestFi
 import { listAgentTurnsByRun } from "../db/repositories/agentTurns.ts";
 import { listIssueRuns } from "../db/repositories/issues.ts";
 import { recoverInProgressIssues } from "./recovery.ts";
-import { providerEventSink } from "./providerRuntime.events.ts";
 import { createIssueRun } from "../db/repositories/issueRuns.ts";
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
 

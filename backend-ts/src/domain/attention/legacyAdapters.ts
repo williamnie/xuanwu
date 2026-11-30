@@ -2,13 +2,7 @@ import type { AttentionInboxItemRecord } from "../../db/repositories/intakeRuns.
 import type { PiApprovalRequest } from "../../db/repositories/pi/approvalRequests.ts";
 import type { PiAction } from "../../db/repositories/pi/actions.ts";
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
-import type {
-  AttentionCandidate,
-  AttentionSeverity,
-  AttentionSourceRef,
-  AttentionStatus,
-  AttentionType
-} from "./contracts.ts";
+import type { AttentionCandidate, AttentionSeverity, AttentionSourceRef, AttentionStatus, AttentionType } from "./contracts.ts";
 
 export function attentionFromInboxItem(item: AttentionInboxItemRecord): AttentionCandidate {
   const type = inboxType(item);

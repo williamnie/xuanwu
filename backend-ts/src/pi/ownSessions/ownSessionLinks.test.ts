@@ -10,7 +10,7 @@ import { buildTriageJob } from "../inbox/inboxScheduler.ts";
 import { runInboxTriage, type TriageModel, type TriageModelRequest } from "../inbox/triageRunner.ts";
 import { correctionParts } from "../inbox/triageCorrections.ts";
 import { readInboxPersonalItems } from "../../http/work/commandCenterInboxItems.ts";
-import { readInboxAttention } from "../../http/work/commandCenterApi.attentionDetails.ts";
+import { readInboxAttention } from "../../http/work/commandCenterAttentionDetails.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
 import { listTodos } from "../inbox/todos.ts";
 import { ownSessionLinkCard, respondOwnSessionLink, type OwnSessionLinkDeps } from "./ownSessionLinks.ts";

@@ -1,5 +1,5 @@
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
-import { createIssueLogPersistence } from "../runner/issueLogPersistence.buffer.ts";
+import { createIssueLogPersistence } from "../runner/issueLogBuffer.ts";
 import type { ProviderEvent } from "../providers/types.ts";
 import { expect, test } from "bun:test";
 import { projectRunLog, mergeRunEntries } from "./runTimeline.ts";

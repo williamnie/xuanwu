@@ -8,12 +8,7 @@ import { assertConnectorConformance } from "../channelConnectorContracts.ts";
 import { buildFeishuConnectorConfig } from "./feishu.ts";
 import { ingestFeishuMessageEvent } from "./feishuIngest.ts";
 import { routeFeishuConversation } from "./feishuConversationRouting.ts";
-import {
-  createFeishuChannelConnector,
-  createFeishuOutboundEnvelope,
-  migrateLegacyFeishuOutboxEnvelope,
-  normalizeFeishuInboundEnvelope
-} from "./feishuChannelConnector.ts";
+import { createFeishuChannelConnector, createFeishuOutboundEnvelope, migrateLegacyFeishuOutboxEnvelope, normalizeFeishuInboundEnvelope } from "./feishuChannelConnector.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();

@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
-import { type WorkLedgerEntry, type WorkTransitionAudit } from "./contracts.ts";
+import type { WorkLedgerEntry, WorkTransitionAudit } from "./contracts.ts";
 import {
   type IssueWorkMutationResult,
   parsedObject,

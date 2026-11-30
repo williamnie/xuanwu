@@ -7,16 +7,8 @@ import { requestIssuePiAcceptance } from "../../runner/piAcceptanceRequest.ts";
 import { applyPiSemanticIssueStatus } from "../../runner/piIssueLifecycle.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
-import {
-  cancelIssueWithInterrupt,
-  interruptIssueForStatusTransition,
-  retryIssueWithInterrupt
-} from "../../runner/interrupt.ts";
-import {
-  WORK_STATE_TRANSITIONS,
-  WORK_STATUSES,
-  type WorkStatus
-} from "../../domain/work/contracts.ts";
+import { cancelIssueWithInterrupt, interruptIssueForStatusTransition, retryIssueWithInterrupt } from "../../runner/interrupt.ts";
+import { WORK_STATE_TRANSITIONS, WORK_STATUSES, type WorkStatus } from "../../domain/work/contracts.ts";
 import { cleanString, errorMessage } from "../../util/values.ts";
 
 export type IssueStatusUpdateInput = {

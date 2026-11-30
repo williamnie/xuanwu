@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../db/database.ts";
 import { recordIssueLogEvent } from "../db/repositories/issueEvents.ts";
 import type { ProviderEvent } from "../providers/types.ts";
-import { createIssueLogPersistence } from "./issueLogPersistence.buffer.ts";
+import { createIssueLogPersistence } from "./issueLogBuffer.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
 
 const trackDatabase = useDatabaseCleanup();

@@ -1,9 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import type { PiNotificationIntent } from "../db/repositories/pi.ts";
-import {
-  runAgentCommunicationGatewayOnce,
-  type AgentCommunicationGatewayResult
-} from "./agentCommunicationGateway.ts";
+import { runAgentCommunicationGatewayOnce, type AgentCommunicationGatewayResult } from "./agentCommunicationGateway.ts";
 
 export async function flushAgentCommunicationTestMessages(
   database: RunnerDatabase,

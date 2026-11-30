@@ -8,7 +8,7 @@ import type { ProviderEvent } from "../providers/types.ts";
 import { codexDynamicExecObservation } from "../providers/codex/dynamicExec.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { objectValue, cleanString } from "../util/values.ts";
-import type { RunnerIssueExecutionInput } from "./providerRuntime.model.ts";
+import type { RunnerIssueExecutionInput } from "./providerRuntime.ts";
 
 export function interruptCodexAgentTurns(db: RunnerDatabase, runId: string, now: Date): void {
   db.sqlite.run(`update agent_turns set status='interrupted', ended_at=?,

@@ -46,7 +46,7 @@
 
 ## 3. 技能和 MCP 有没有审计记录（T2 问题 3）
 
-有。每次工具调用都写一行 `pi_action_events`：`event_type = 'tool_call_audit'`，`payload_json` 里有 `tool`（工具名）、`provider_id`（`runner-builtin`、`mcp-<服务 id>`、`skill-runtime` 等）、`status`、`input_summary.preview`（参数的脱敏前 512 字）。写入点在 `pi/actions/toolCallAudit.ts` 的 `recordToolCallAuditEvent`，调用方有 SDK 层（`http/pi/piSdkToolAudit.ts`）、能力调用（`pi/tools/capabilityTools.ts` 的 `recordTargetAudit`）、MCP（`pi/mcp/mcpToolCall.ts:129`）、技能运行时（`skills/runtime.tools.ts`）。
+有。每次工具调用都写一行 `pi_action_events`：`event_type = 'tool_call_audit'`，`payload_json` 里有 `tool`（工具名）、`provider_id`（`runner-builtin`、`mcp-<服务 id>`、`skill-runtime` 等）、`status`、`input_summary.preview`（参数的脱敏前 512 字）。写入点在 `pi/actions/toolCallAudit.ts` 的 `recordToolCallAuditEvent`，调用方有 SDK 层（`http/pi/piSdkToolAudit.ts`）、能力调用（`pi/tools/capabilityTools.ts` 的 `recordTargetAudit`）、MCP（`pi/mcp/mcpToolCall.ts:129`）、技能运行时（`skills/runtimeTools.ts`）。
 
 注意：同一次 MCP 调用可能在 SDK 层和 MCP 层各记一行；同一次 `capability_invoke` 会记一行 `capability_invoke`、再记一行目标工具。
 
@@ -87,7 +87,7 @@ order by n desc;
 
 ## 4. 技能接口那几个字段的含义（T2 问题 4）
 
-来源：`http/pi/piSkillsApi.decoratedSkill.ts` 和 `skills/registry.ts`。
+来源：`http/pi/piSkillsApi.ts` 和 `skills/registry.ts`。
 
 | 字段 | 取值 | 怎么来的 |
 |---|---|---|

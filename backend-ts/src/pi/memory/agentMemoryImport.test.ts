@@ -138,7 +138,7 @@ test("same content already manually accepted from another tool is not imported a
 
 test("agentic cycle invokes the nightly importer using its clock and home context", async () => {
   const f = await fixture();
-  const { runAgenticCycle } = await import("../../runner/piAutoManageScheduler.cycles.ts");
+  const { runAgenticCycle } = await import("../../runner/piAutoManageScheduler.ts");
   const phases: string[] = [];
   await runAgenticCycle({ ...f.context, watchdogNow: night, runSupervisor: false,
     runProjectCycle: async () => {}, scheduleTimingObserver: timing => { phases.push(timing.phase); } });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { getPiAction } from "../../db/repositories/pi.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
-import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.piRuntimeModelMetadata.ts";
+import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.ts";
 import type { ExecutorProvider } from "../../providers/types.ts";
 import { createPiRunnerActions } from "./runnerActions.ts";
 import { insertAgentSession, insertIssue, openFixture } from "./runnerActionGateTestFixtures.ts";

@@ -1,5 +1,5 @@
 import type { PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
-import { guardianIncidentFirstSeenAt, PROCESS_GROUP_MEMORY_ALERT_TYPE } from "../../observability/processGroupMemory.incident.ts";
+import { guardianIncidentFirstSeenAt, PROCESS_GROUP_MEMORY_ALERT_TYPE } from "../../observability/processGroupMemory.ts";
 
 type GuardianAlertHandling = "historical" | "pi_handling" | "user_action_required";
 

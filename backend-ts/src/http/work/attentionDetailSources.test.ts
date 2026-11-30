@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { seedReadApiDatabase, READ_AT, insertRequired } from "../../testing/readApiFixture.ts";
 import { listPersistedAttention } from "../../domain/attention/persistence.ts";
-import { attentionDetails, batchAttentionDetails } from "./commandCenterApi.attentionDetails.ts";
+import { attentionDetails, batchAttentionDetails } from "./commandCenterAttentionDetails.ts";
 const roots: string[] = [];
 afterEach(() => { while (roots.length) rmSync(roots.pop()!, { recursive: true, force: true }); });
 

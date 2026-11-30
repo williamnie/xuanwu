@@ -1,12 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import {
-  queryUsageIndex,
-  refreshUsageIndexInWorker,
-  usageIndexIdentity,
-  usageIndexIsValid,
-  type UsageIndexMetrics
-} from "./usageIndex.ts";
+import { queryUsageIndex, refreshUsageIndexInWorker, usageIndexIdentity, usageIndexIsValid, type UsageIndexMetrics } from "./usageIndex.ts";
 import type { UsageBucket, UsageRecord } from "./types.ts";
 
 type UsageSnapshot = {

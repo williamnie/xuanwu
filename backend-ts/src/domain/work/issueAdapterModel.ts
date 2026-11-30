@@ -1,5 +1,5 @@
 import { type DomainActor } from "../../xuanwu/coreDomainContracts.ts";
-import { type WorkLedgerEntry, type WorkTransitionAudit } from "./contracts.ts";
+import type { WorkLedgerEntry, WorkTransitionAudit } from "./contracts.ts";
 import { cleanString } from "../../util/values.ts";
 
 export const ISSUE_WORK_WRITE_EVENT = "issue.work_adapter_write";

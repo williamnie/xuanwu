@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { CompletionCard } from "../../domain/acceptance/completionCard.ts";
 import { issueExecutionContext } from "../../domain/work/issueExecutionAuthority.ts";
-import { continuationPrompt } from "../../runner/piAcceptanceApplication.prompts.ts";
+import { continuationPrompt } from "../../runner/piAcceptanceApplication.ts";
 import type { Issue } from "../../db/repositories/issues.ts";
 import { acceptancePrompt } from "./issueAcceptance.ts";
 

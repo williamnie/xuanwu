@@ -9,7 +9,7 @@ import {
   listPiNotificationIntents,
   updatePiRunGroup
 } from "../../db/repositories/pi.ts";
-import { buildAgentCommunicationPrompt } from "../../notifications/agentCommunicationGateway.decision.ts";
+import { buildAgentCommunicationPrompt } from "../../notifications/agentCommunicationGateway.ts";
 import { notificationPresentation } from "../../notifications/notificationPresentation.ts";
 import { flushRunGroupDigest, runDigestFlushSchedulerOnce } from "./digestFlushScheduler.ts";
 import { useTestDatabase } from "../../testing/harness.ts";

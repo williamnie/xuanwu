@@ -3,11 +3,7 @@ import { type RunnerDatabase } from "../db/database.ts";
 
 import { getPiGuardianWatchdogStatus } from "../db/repositories/pi.ts";
 
-import {
-  createPiAgenticScheduler,
-  createPiAutoManageScheduler,
-  createPiGuardianScheduler
-} from "./piAutoManageScheduler.ts";
+import { createPiAgenticScheduler, createPiAutoManageScheduler, createPiGuardianScheduler } from "./piAutoManageScheduler.ts";
 
 import {
   FakePiCycleRunner,

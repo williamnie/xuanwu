@@ -61,7 +61,7 @@ A–E 均已提交并推送。D、E 的复核结果及已知遗留见 1.1、1.2 
 
 | 代号 | 内容 | 状态 | 主要文件 |
 |---|---|---|---|
-| A | 放权接入运行时：分拣产生提案后按规则自动执行 / 驳回 / 询问 | 已 review · [3f5c6c4d](https://github.com/williamnie/xuanwu/commit/3f5c6c4ddeb71de25b842b946bb59084ba60b27b) | `backend-ts/src/runtime/inboxTriage.startup.ts`、`runtime/core.startup.ts`、`runtime/inboxTriage.startup.test.ts`、`http/pi/piActionProposalExecution.ts`、`http/pi/piInboxAutonomyExecution.ts`、TD-3 文档 12.1 |
+| A | 放权接入运行时：分拣产生提案后按规则自动执行 / 驳回 / 询问 | 已 review · [3f5c6c4d](https://github.com/williamnie/xuanwu/commit/3f5c6c4ddeb71de25b842b946bb59084ba60b27b) | `backend-ts/src/runtime/inboxTriage.startup.ts`、`runtime/core.ts`、`runtime/inboxTriage.startup.test.ts`、`http/pi/piActionProposalExecution.ts`、`http/pi/piInboxAutonomyExecution.ts`、TD-3 文档 12.1 |
 | B | 纠正回流：用户标注和驳回原因进入分拣上下文，提示词升到 v4 | 已 review · [4872167f](https://github.com/williamnie/xuanwu/commit/4872167fca139eddcd445f4f70fc0f294703a4ba) | `pi/inbox/triageCorrections.ts`(+test)、`db/repositories/inbox/inboxRejectedProposals.ts`、`db/repositories/inbox/inboxTriageAnnotations.ts`、`pi/inbox/triageContext.ts`、`pi/inbox/triagePrompt.ts`、TD-1 文档 |
 | C | 只有手机 App 也能按点收早晚报 | 已 review · [22cea05c](https://github.com/williamnie/xuanwu/commit/22cea05c76c73be33d51a33174bd9751ef879628) | `pi/briefs/briefs.ts`、`pi/briefs/appBriefDelivery.ts`、`pi/briefs/appBriefs.test.ts`、`app/appPush.ts`、`app/appPushRecipients.ts`、`app/fcm.ts`、TD-6 文档 |
 | D | 会话绑定项目的建议（同一会话多次被用户确认归同一项目时，提示一键绑定） | 已复核 · 实现 [d8e84b63](https://github.com/williamnie/xuanwu/commit/d8e84b63d11472a9d9a79a205917558facf3f7fa)，修复 [eaa508f4](https://github.com/williamnie/xuanwu/commit/eaa508f4a69b7d6dd183fe30a195c4b1b9c8413b) | `pi/inbox/projectBindingSuggestion.ts`(+test、testFixture)、`db/repositories/inbox/inboxProjectConfirmations.ts`、`http/pi/piInboxBindingSuggestionApi.ts`(+test)、`http/pi/piInboxApi.ts`、`http/work/attentionDecisionService.ts` |
@@ -418,9 +418,9 @@ T 系列剩余任务怎么排：
 | 词 | 意思 | 对应代码 |
 |---|---|---|
 | 玄武 / Pi | 同一个东西。面向用户叫玄武，代码里叫 pi。不要改代码里的 pi 命名 | `backend-ts/src/pi/` |
-| Pi 会话 | 用 `createPiRuntimeSession` 开出来的会话，有系统提示词、Soul、记忆、工具 | `backend-ts/src/http/pi/piRuntime.createPiRuntimeSession.ts` |
+| Pi 会话 | 用 `createPiRuntimeSession` 开出来的会话，有系统提示词、Soul、记忆、工具 | `backend-ts/src/http/pi/piRuntime.ts` |
 | 场景（profile） | Pi 会话的种类，决定它有哪些工具和提示词。现有 7 种：`chat`、`acceptance`、`memory_reflection`、`recovery`、`manager_cycle`、`notification`、`brief` | `backend-ts/src/pi/runtime/runtimePromptProfile.ts` |
-| 主回合 | 用户本人说了一句话，玄武用 `chat` 场景回一轮 | `backend-ts/src/http/pi/piConversationApi.preparePiConversationTurn.ts` |
+| 主回合 | 用户本人说了一句话，玄武用 `chat` 场景回一轮 | `backend-ts/src/http/pi/piConversationApi.ts` |
 | 审议回合 | 系统把一件需要判断的事交给玄武，玄武只能读、不能写，输出固定格式，由代码落地。R5 新增 | 模板见 `backend-ts/src/pi/supervisor/issueSupervisorDecision.ts` |
 | 感知调用 | 一次性、不带工具的模型调用 | 现在是 `createPiTriageModel`，在 `backend-ts/src/pi/inbox/triageModel.ts` |
 | 账本 | R2 新建的表 `pi_brain_events` | R2 |
@@ -476,12 +476,12 @@ grep -rnE "LlmIntakeModel|TriageModel\b" --include='*.ts' . | grep -v '\.test\.'
 
 | # | 位置 | 方式 | 用途 |
 |---|---|---|---|
-| 1 | `http/pi/piConversationApi.preparePiConversationTurn.ts`（`openConversationRuntime`） | Pi 会话，`chat` | 用户对话 |
+| 1 | `http/pi/piConversationApi.ts`（`openConversationRuntime`） | Pi 会话，`chat` | 用户对话 |
 | 2 | `pi/supervisor/issueSupervisorDecision.ts` | Pi 会话，`recovery` | 任务卡住后的恢复决策 |
 | 3 | `pi/issues/issueAcceptance.ts` | Pi 会话，`acceptance` | 验收 |
 | 4 | `pi/memory/memoryReflectionRuntime.ts` | Pi 会话，`memory_reflection` | 记忆反思 |
 | 5 | `http/pi/piProjectControlApi.ts` | Pi 会话，`manager_cycle` | 项目巡检 |
-| 6 | `notifications/agentCommunicationGateway.decision.ts` | Pi 会话，`notification` | 通知文案与决策 |
+| 6 | `notifications/agentCommunicationGateway.ts` | Pi 会话，`notification` | 通知文案与决策 |
 | 7 | `pi/briefs/briefs.ts` | Pi 会话，`brief` | 早晚报正文 |
 | 8 | `runtime/inboxTriage.startup.ts` → `pi/inbox/triageRunner.ts` | 直接调模型 | 收件箱分拣 |
 | 9 | `pi/inbox/selfReplyReview.ts` | 直接调模型 | 用户回过之后，判断事情是否已办完 |
@@ -660,7 +660,7 @@ cd backend-ts && bun test src/pi/brain src/pi/inbox src/pi/briefs src/pi/reminde
 > - **记忆**：分拣推断的记忆在分拣那一行之后逐条记（分拣在一个事务里写记忆，不能在事务里记账）；对话里 `memory_remember` 写入成功（created / updated）才记，被拒绝的不记。
 > - **简报**只记新生成的，同一时段已有简报直接返回时不记。
 > - **先调查、未挂的两类**（等用户确认）：
->   - ~~任务交付~~ **已挂（用户 2026-11-10 确认）**：`origin = handoff`、`kind = handoff_ready / handoff_delivered`、`importance = notice`。`recordHandoffDelivery` 在验收的外层事务里被调用，所以挂在两个调用方的事务提交之后：`runner/piAcceptanceApplication.outcomes.ts`（验收通过生成交付）和 `integrations/github/issueDelivery.ts`（发草稿 PR）。重放不重复记。
+>   - ~~任务交付~~ **已挂（用户 2026-11-10 确认）**：`origin = handoff`、`kind = handoff_ready / handoff_delivered`、`importance = notice`。`recordHandoffDelivery` 在验收的外层事务里被调用，所以挂在两个调用方的事务提交之后：`runner/piAcceptanceApplication.ts`（验收通过生成交付）和 `integrations/github/issueDelivery.ts`（发草稿 PR）。重放不重复记。
 >   - 运行失败或中断：状态变更分散在 runner 和 `domain/run/`（`service.ts` 的 `failRunAttemptStart`、`serviceInterrupt.ts`），没有单一入口，需要另做调查再定。
 > - 测试：新增 15 个（`pi/brain/brainLedger.test.ts`、`brainLedgerFlows.test.ts`）。撤掉挂钩时其中 9 个失败，恢复后全过。验收集 1291 过、1 失败，失败的是审查文档第一节列过的旧账（预期表清单缺 17 张 `app_*` 表），改之前同样失败。
 
@@ -705,7 +705,7 @@ cd backend-ts && bun test src/pi/brain src/pi/inbox src/pi/briefs src/pi/reminde
 
 **R3.2 把摘要放进主回合**
 
-改 `backend-ts/src/http/pi/piConversationApi.preparePiConversationTurn.ts` 第 71 行附近。现在是：
+改 `backend-ts/src/http/pi/piConversationApi.ts` 第 71 行附近。现在是：
 
 ```ts
 channelContext = [cleanString(trusted.continuationContext), channelContext].filter(Boolean).join("\n");
@@ -1104,7 +1104,7 @@ cd backend-ts && bun test src/pi/brain src/pi/tools src/pi/mcp src/pi/actions sr
 
 **产出**：新文件 `docs/design/pi-proactive-turn.md`，不改任何代码。文档必须回答：
 
-1. **现在有几个后台会话在各自决定"要不要找用户"？** 逐个写清：`brief`（`pi/briefs/briefs.ts`）、`notification`（`notifications/agentCommunicationGateway.decision.ts`）、`manager_cycle`（`http/pi/piProjectControlApi.ts`）、`pi/heartbeat/`、`pi/guardian/` 里的告警。每个写：谁触发、多久一次、看哪些数据、输出什么、用户在哪里看到。
+1. **现在有几个后台会话在各自决定"要不要找用户"？** 逐个写清：`brief`（`pi/briefs/briefs.ts`）、`notification`（`notifications/agentCommunicationGateway.ts`）、`manager_cycle`（`http/pi/piProjectControlApi.ts`）、`pi/heartbeat/`、`pi/guardian/` 里的告警。每个写：谁触发、多久一次、看哪些数据、输出什么、用户在哪里看到。
 2. **哪些可以合并成一个"主动回合"，哪些不能。** 判断标准：确定性的关键告警（Guardian 的基础设施告警、到点的提醒）不经过模型，不合并；需要模型判断"值不值得说"的才合并。
 3. **主动回合的形状**：什么时候叫醒（定时：上班、午间、下班；事件：账本里出现 `needs_owner` 且超过 N 分钟没人处理）；给它看什么（R3 的现状摘要 + 上次主动回合之后的账本）；它能做什么（只有 `notify_user` 和 R3 的只读工具）；一天最多几次。
 4. **和已有上限的关系**：`notify_user` 的每日上限和紧急次数（`pi/contact/notifyUserTool.ts`）、下班免打扰（`pi/contact/userSchedule.ts`）、推送 worker 的合并逻辑（`app/appPush.ts`）怎么沿用，不另写一套。

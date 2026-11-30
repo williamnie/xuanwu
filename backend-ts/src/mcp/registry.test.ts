@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-  listMcpRegistry,
-  listMcpResources,
-  readMcpCapability,
-  readMcpRegistry,
-  recommendMcpRequirements
-} from "./registry.ts";
+import { listMcpRegistry, listMcpResources, readMcpCapability, readMcpRegistry, recommendMcpRequirements } from "./registry.ts";
 
 const previousRegistry = Bun.env.XUANWU_MCP_REGISTRY_JSON;
 

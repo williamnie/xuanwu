@@ -1,13 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { recordWeaponLedger } from "../brain/brainLedgerHooks.ts";
-import {
-  isMcpServerAuthorized,
-  readMcpCapability,
-  readMcpServer,
-  type McpCapability,
-  type McpRegistryOptions,
-  type McpServerRegistry
-} from "../../mcp/registry.ts";
+import { isMcpServerAuthorized, readMcpCapability, readMcpServer, type McpCapability, type McpRegistryOptions, type McpServerRegistry } from "../../mcp/registry.ts";
 import { recordToolCallAuditEvent, type ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import { mcpToolProviderID } from "./mcpToolProvider.ts";
 import { invokeMcpTransport } from "./mcpTransport.ts";

@@ -1,4 +1,4 @@
-import { isRunCostTelemetry } from "./issueLogPersistence.telemetry.ts";
+import { isRunCostTelemetry, normalModeEvent } from "./issueLogBuffer.ts";
 import { issueTimestamp } from "../db/repositories/issueCreate.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { ProviderEvent } from "../providers/types.ts";
@@ -8,7 +8,6 @@ import { CODEX_FACT_EVENT, CODEX_TELEMETRY_EVENT, liveRunTelemetry, readCodexTel
 import { runFactKey, mergeAttemptProgress, type TurnTelemetry, type TelemetryEvent } from "../db/repositories/runTelemetryModel.ts";
 import { objectValue } from "../util/values.ts";
 import { redactSensitiveText } from "../util/redact.ts";
-import { normalModeEvent } from "./issueLogPersistence.budget.ts";
 import type { IssueLogMode } from "./issueLogPersistence.ts";
 
 export type ProgressWrite = { type: string; payload: string; created_at: string };

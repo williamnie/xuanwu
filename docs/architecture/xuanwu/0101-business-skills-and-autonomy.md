@@ -234,7 +234,7 @@ Mac mini 上 `~/.claude/skills`、`~/.codex/skills`、`~/.pi/agent/skills` 共 6
 
 ### 12.5 派活（2026-11-19）
 
-起因：用户留下的两个技能（流量词页面发布、官网发布协调）都只有 `SKILL.md`，线上是 `level: knowledge`；用户的实际做法是建任务交给 coding agent，清单没有这类动作，闭环断在这里。实现见 4.1：`skills/business/skillActions.ts`（解析）、`skillRunIssues.ts`（执行）、`app/skillCards.ts`（卡片显示）、`http/pi/piActionDispatch.dispatchPiAction.ts`（按 `approved_by` 区分用户确认与自动）。技能总结的依据增加「同期交给 coding agent 的任务」，总结、出候选、「改一下」三处提示词同步。测试 `http/pi/skillBusinessIssues.test.ts` 覆盖 L1（网页与手机）、L2 只出计划卡、`start: false`、未登记项目失败。
+起因：用户留下的两个技能（流量词页面发布、官网发布协调）都只有 `SKILL.md`，线上是 `level: knowledge`；用户的实际做法是建任务交给 coding agent，清单没有这类动作，闭环断在这里。实现见 4.1：`skills/business/skillActions.ts`（解析）、`skillRunIssues.ts`（执行）、`app/skillCards.ts`（卡片显示）、`http/pi/piActionDispatch.ts`（按 `approved_by` 区分用户确认与自动）。技能总结的依据增加「同期交给 coding agent 的任务」，总结、出候选、「改一下」三处提示词同步。测试 `http/pi/skillBusinessIssues.test.ts` 覆盖 L1（网页与手机）、L2 只出计划卡、`start: false`、未登记项目失败。
 
 ### 12.6 放开权限（2026-11-19，用户："现在执行任何东西都需要我确认，太麻烦了"）
 
