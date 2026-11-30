@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../database.ts";
 import type { ProviderEvent } from "../../providers/types.ts";
-import { cleanString, issueTimestamp } from "./issueCreate.ts";
+import { issueTimestamp } from "./issueCreate.ts";
 import {
   type ListIssueEventsOptions,
   type IssueEvent,
@@ -20,6 +20,7 @@ import {
   boundedIssueLogSummary,
   writeIssueLogArtifactAsync
 } from "./issueEventsArtifactWrite.ts";
+import { cleanString } from "../../util/values.ts";
 
 export function listIssueEvents(
   db: RunnerDatabase,

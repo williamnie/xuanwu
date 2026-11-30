@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { addUsage, dayKey, isoWeekKey, monthKey, zeroUsage } from "./helpers.ts";
 import type { TokenUsage } from "./types.ts";
-import { objectValue } from "../util/values.ts";
+import { objectValue, stringValue as text } from "../util/values.ts";
 
 type PiUsageSessionRef = {
   conversation_id: string;
@@ -269,10 +269,6 @@ function parseRecord(line: string): Record<string, unknown> | undefined {
 
 function tokenNumber(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 function workerEnvironment(): Record<string, string> {

@@ -238,7 +238,7 @@ function connectorMatch(value: unknown, manifest: ConnectorManifest, errors: str
   if (value !== manifest.id) errors.push("envelope connector_id does not match manifest.id");
 }
 
-function record(value: unknown, label: string, errors: string[]): Record<string, unknown> | null {
+export function record(value: unknown, label: string, errors: string[]): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     errors.push(`${label} must be an object`);
     return null;

@@ -1,5 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
+import { columns } from "./043_tracker_update_outbox.ts";
 
 export const imReplyOutboxDispatchMigration: SqlMigration = {
   id: "024_im_reply_outbox_dispatch",
@@ -18,8 +19,4 @@ export const imReplyOutboxDispatchMigration: SqlMigration = {
 function addColumn(sqlite: SQLiteDatabase, name: string, definition: string): void {
   if (columns(sqlite).has(name)) return;
   sqlite.run(`alter table sync_outbox add column ${name} ${definition}`);
-}
-
-function columns(sqlite: SQLiteDatabase): Set<string> {
-  return new Set(sqlite.query<{ name: string }, []>("pragma table_info(sync_outbox)").all().map((row) => row.name));
 }

@@ -202,7 +202,7 @@ function auditContext(request: McpToolCallInput): ToolCallAuditContext {
   };
 }
 
-function assistantPermission(capability: McpCapability): ToolPermission {
+export function assistantPermission(capability: McpCapability): ToolPermission {
   if (capability.permission === "admin" || capability.risk_level === "high") return "dangerous";
   if (capability.permission === "write" || capability.risk_level === "medium") return "write";
   return "read";

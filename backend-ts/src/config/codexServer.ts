@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
+import { isExecutable, findInPath } from "../util/fs.ts";
 
 export const CODEX_SERVER_MODES = ["cli", "app"] as const;
 export type CodexServerMode = typeof CODEX_SERVER_MODES[number];
@@ -147,27 +148,10 @@ function compactStringRecord(value: Record<string, string | undefined>): Record<
   return Object.fromEntries(Object.entries(value).filter(([, item]) => (item ?? "").trim() !== "")) as Record<string, string>;
 }
 
-function isExecutable(path: string): boolean {
-  try {
-    const stat = statSync(path);
-    return stat.isFile() && (stat.mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
-}
-
 function executablePath(command: string): string {
   if (command === "") return "";
   if (command.includes("/")) return isExecutable(command) ? command : "";
   return Bun.which(command) ?? findInPath(command, Bun.env.PATH ?? "");
-}
-
-function findInPath(command: string, pathEnv: string): string {
-  for (const dir of pathEnv.split(delimiter)) {
-    const candidate = join(dir, command);
-    if (isExecutable(candidate)) return candidate;
-  }
-  return "";
 }
 
 function commandVersion(path: string): string {

@@ -2,7 +2,7 @@ import { parseCommandArgs } from "./common.ts";
 import { getJSON, postJSON } from "./http.ts";
 import { formatJSON } from "./output.ts";
 import type { EnvReader, Fetcher } from "./types.ts";
-import { objectValue } from "../util/values.ts";
+import { objectValue, stringValue as string } from "../util/values.ts";
 
 const CREATE_FLAGS = [
   { name: "project", required: true },
@@ -90,8 +90,4 @@ function workID(value: string | undefined): string {
   const id = (value ?? "").trim();
   if (id === "") throw new Error("--id is required");
   return id;
-}
-
-function string(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }

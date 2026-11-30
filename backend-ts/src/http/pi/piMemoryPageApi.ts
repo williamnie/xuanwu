@@ -17,6 +17,7 @@ import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { isLocalRequest } from "./piLocalPiImportApi.ts";
+import { objectBody } from "./piReportsApi.ts";
 
 // localSkillHomeDir：本机用户目录（测试注入）；导入扫描读其下的 .codex/memories 与 .claude/projects。
 export type PiMemoryPageContext = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string };
@@ -117,16 +118,6 @@ function importResponse(action: () => unknown): Response {
     return json(action());
   } catch (error) {
     if (error instanceof MemoryImportError) throw new HttpError(error.status, error.message);
-    throw error;
-  }
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
     throw error;
   }
 }

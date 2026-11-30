@@ -15,6 +15,7 @@ import { promoteDuplicateMention } from "./inboxDuplicateMention.ts";
 import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
 import { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC, effectiveQuietWindow } from "./quietWindow.ts";
+import { clampIso as clampTime } from "./inboxScheduler.ts";
 export { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC } from "./quietWindow.ts";
 
 export type InboxIngestOptions = {
@@ -191,12 +192,6 @@ export function computeDueAt(lastEventAt: string, pendingSince: string, quietSec
   const quiet = Date.parse(lastEventAt) + quietSec * 1000;
   const maxWait = Date.parse(pendingSince) + maxWaitSec * 1000;
   return new Date(Math.min(quiet, maxWait)).toISOString();
-}
-
-function clampTime(occurredAt: string, now: Date): string {
-  const parsed = Date.parse(occurredAt);
-  if (Number.isNaN(parsed)) return now.toISOString();
-  return new Date(Math.min(parsed, now.getTime())).toISOString();
 }
 
 function maxIso(current: string, next: string): string {

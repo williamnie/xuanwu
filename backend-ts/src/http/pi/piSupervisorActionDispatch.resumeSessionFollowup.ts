@@ -17,7 +17,8 @@ import { cleanString, errorMessage } from "../../util/values.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import { providersForProjectID } from "../../nodes/remoteExecution.ts";
 import type { SupervisorDispatchContext } from "./piSupervisorActionDispatch.model.ts";
-import { positivePayloadID, sessionProviderID, sessionProviderSessionID, requiredText, recordSupervisorResult, prepareSupervisorResumeAttempt, resumeLifecycleEventID, persistFollowupRuntime } from "./piSupervisorActionDispatch.prepareSupervisorResumeAttempt.ts";
+import { positivePayloadID, sessionProviderSessionID, requiredText, recordSupervisorResult, prepareSupervisorResumeAttempt, resumeLifecycleEventID, persistFollowupRuntime } from "./piSupervisorActionDispatch.prepareSupervisorResumeAttempt.ts";
+import { sessionProviderID } from "./piActionDispatch.requestIssueAcceptanceAction.ts";
 
 export async function resumeSessionFollowup(
   context: SupervisorDispatchContext,

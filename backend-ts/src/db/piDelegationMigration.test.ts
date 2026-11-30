@@ -7,6 +7,7 @@ import { openDatabase, type RunnerDatabase } from "./database.ts";
 import { runMigrations } from "./migrations.ts";
 import { migrations } from "./schema/index.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
+import { columnNames } from "./sql.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -90,11 +91,6 @@ function delegationEnvelopeIndex(): number {
   const index = migrations.findIndex((migration) => migration.id === "012_pi_delegation_envelope");
   if (index < 0) throw new Error("delegation envelope migration missing");
   return index;
-}
-
-function columnNames(connection: RunnerDatabase, table: string): string[] {
-  return connection.sqlite.query(`pragma table_info(${table})`).all()
-    .map((row) => (row as { name: string }).name);
 }
 
 function legacyDelegationRow(connection: RunnerDatabase): unknown {

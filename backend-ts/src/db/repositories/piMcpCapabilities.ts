@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { normalizeID } from "./piMcpServers.ts";
 import { cleanString } from "../../util/values.ts";
+import { jsonValue as json } from "./toolRegistry.ts";
 
 export type PiMcpCapabilityInput = {
   description?: string;
@@ -133,10 +134,6 @@ function capabilityFromRow(row: CapabilityRow): PiMcpCapability {
 
 function normalizeName(value: unknown): string {
   return normalizeID(value).replace(/:/g, "-");
-}
-
-function json<T>(raw: string, fallback: T): T {
-  try { const value = JSON.parse(raw); return value && typeof value === "object" ? value as T : fallback; } catch { return fallback; }
 }
 
 function positive(value: unknown): number {

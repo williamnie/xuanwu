@@ -5,6 +5,7 @@ import { buildConfig, ENV_KEYS, loadConfig } from "../../config/env.ts";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { localSettingsPath } from "../../../test-support/sharedFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
@@ -124,8 +125,4 @@ function request(router: ReturnType<typeof createDefaultRouter>, body: Record<st
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" }
   }));
-}
-
-function localSettingsPath(database: RunnerDatabase): string {
-  return join(dirname(database.path), "runner-settings.local.json");
 }

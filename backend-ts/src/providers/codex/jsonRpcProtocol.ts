@@ -2,8 +2,9 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { CodexApprovalBroker } from "./approvalBroker.ts";
 import { normalizeCodexEvent } from "./events.ts";
 import { CodexProcessGroupLifecycle } from "./processLifecycle.ts";
-import { readLines, asError, isRequestId, clearPendingTimeout } from "./jsonRpcIO.ts";
+import { readLines, isRequestId, clearPendingTimeout } from "./jsonRpcIO.ts";
 import { type CodexTransportOptions, type PendingRequest, type CodexJsonRpcProcess } from "./jsonRpcModel.ts";
+import { asError } from "../../util/values.ts";
 
 export type JsonRpcResponse = {
   id?: unknown;

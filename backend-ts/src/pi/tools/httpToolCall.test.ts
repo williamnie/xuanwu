@@ -4,6 +4,7 @@ import { listPiActionEvents } from "../../db/repositories/pi.ts";
 import { invokeReadOnlyAssistantTool } from "./readOnlyToolInvocation.ts";
 import { objectValue } from "../../util/values.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { auditPayloads } from "../../../test-support/sharedFixtures.ts";
 
 const openFixture = useTestDatabase();
 
@@ -136,12 +137,6 @@ async function callUrlFetch(db: RunnerDatabase, conversationID: string, input: R
     providerID: "http-readonly",
     toolName: "url_fetch"
   });
-}
-
-function auditPayloads(db: RunnerDatabase, conversationId: string): Array<Record<string, any>> {
-  return listPiActionEvents(db, { conversationId })
-    .filter((event) => event.event_type === "tool_call_audit")
-    .map((event) => JSON.parse(event.payload_json) as Record<string, any>);
 }
 
 function startHttpFixture(): ReturnType<typeof Bun.serve> {

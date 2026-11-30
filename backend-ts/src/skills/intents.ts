@@ -1,4 +1,5 @@
 import { cleanString } from "../util/values.ts";
+import { parseJSON } from "../util/json.ts";
 
 type SkillPolicy = {
   allowed?: string[];
@@ -47,11 +48,6 @@ function objectValue(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   const parsed = parseJSON(cleanString(value));
   return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-}
-
-function parseJSON(text: string): unknown {
-  if (text === "") return undefined;
-  try { return JSON.parse(text) as unknown; } catch { return undefined; }
 }
 
 function cleanList(values: string[]): string[] {

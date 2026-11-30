@@ -14,6 +14,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { resolveImNotificationConnectorID, resolveImNotificationTarget } from "../im/imNotificationTargets.ts";
 import { type QueueResult } from "./feishuLifecycleNotifications.ts";
 import type { NotificationTarget } from "./feishuNotifications.model.ts";
+import { safeText } from "../../util/text.ts";
 
 export const APPROVAL_NOTIFY_TYPE = "feishu_approval_notification";
 
@@ -179,8 +180,4 @@ export function parseObject(value: unknown): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-export function safeText(value: unknown): string {
-  return typeof value === "string" ? redactSensitiveText(value).trim() : "";
 }

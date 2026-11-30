@@ -10,6 +10,7 @@ import {
 } from "../db/repositories/pi.ts";
 import { runScheduleLayerCycle } from "./piAutoManageScheduler.ts";
 import { useTestDatabase } from "../testing/harness.ts";
+import { insertProject } from "../pi/guardian/guardianWatchdogTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -73,14 +74,6 @@ describe("PI auto-manage scheduler watchdog integration", () => {
   });
 
 });
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at)
-     values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"]
-  );
-}
 
 function insertRecoveredOutboxAlert(db: RunnerDatabase): void {
   const alert = upsertPiGuardianAlert(db, {

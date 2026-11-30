@@ -1,6 +1,7 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import { parseIssueDependencyDeclaration } from "../../domain/work/issueDependencyDeclaration.ts";
 import type { SqlMigration } from "../migrations.ts";
+import { issueWorkID } from "../repositories/issueUpdateDependencies.ts";
 
 type IssueRow = {
   created_at: string;
@@ -136,10 +137,6 @@ function backfillDeclaredDependencies(sqlite: SQLiteDatabase): void {
       ]);
     }
   }
-}
-
-function issueWorkID(issueID: number): string {
-  return `xw:work:issues:${issueID}`;
 }
 
 function issueDependencyRelationID(issueID: number, dependencyID: number): string {

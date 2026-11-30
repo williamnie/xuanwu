@@ -42,9 +42,10 @@ import { GitHubIssueDelivery } from "../integrations/github/issueDelivery.ts";
 import { createSourcePluginRuntime, startSourcePluginRuntime } from "./sourcePlugins.startup.ts";
 import { projectsAwaitingThreadRepair, releasePendingThreadFollowups } from "../domain/work/threadFollowups.ts";
 import { observeActiveRunsWithoutProgress } from "../runner/activeRunProgressWatch.ts";
-import { runtimeMemoryRows, safeError, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
+import { runtimeMemoryRows, logProjectLoopError, installTerminationHandlers, startAutoRunLoops } from "./core.support.ts";
 import { isPiConversationBusyError } from "../pi/runtime/piConversationBusy.ts";
 import { IM_DEFAULT_MERGE_WINDOW_MS } from "../integrations/im/imMessageMerge.ts";
+import { safeError } from "../util/text.ts";
 
 export async function startCoreRuntime(args: string[], role: "all" | "core"): Promise<void> {
   installUnhandledRejectionLogger();

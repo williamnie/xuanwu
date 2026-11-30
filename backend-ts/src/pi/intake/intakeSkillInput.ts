@@ -2,8 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { ContextBundleRecord } from "../../db/repositories/contextBundles.ts";
 import { getExternalEvent, type ExternalEventAttachment, type ExternalEventRecord } from "../../db/repositories/externalEvents.ts";
 import { retrievePiMemoryContext, type PiMemoryRetrievalResult } from "../memory/memoryContext.ts";
-
-type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../../util/values.ts";
 
 type IntakeSkillAttachmentInput = {
   evidence_ref: string;
@@ -165,11 +164,11 @@ function projectIDFromBundle(bundle: ContextBundleRecord): string {
   return firstText(query.project_id, query.projectId, objectValue(query.manual_trigger).project_id);
 }
 
-function attachmentRefsForEvent(event: ExternalEventRecord): string[] {
+export function attachmentRefsForEvent(event: ExternalEventRecord): string[] {
   return event.attachments.map((_, index) => `external_event:${event.id}#attachment:${index}`);
 }
 
-function sourceRef(event: ExternalEventRecord): string {
+export function sourceRef(event: ExternalEventRecord): string {
   return event.external_id ? `${event.source}:${event.external_id}` : `external_event:${event.id}`;
 }
 

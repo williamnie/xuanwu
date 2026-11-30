@@ -4,6 +4,7 @@ import { createNotification } from "../db/repositories/notifications.ts";
 import type { ProjectFinding } from "../pi/reports/projectFindings.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
 import { redactedUserVisibleText } from "../util/redact.ts";
+import { parsePayload } from "../util/json.ts";
 
 type PiNeedsUserNotificationPayload = {
   action_id?: string;
@@ -186,15 +187,6 @@ function existingNeedsUserActionNotification(db: RunnerDatabase, issueID: number
   return db.sqlite.query<{ payload: string }, [number]>(
     "select payload from notifications where event='pi.needs_user' and issue_id=?"
   ).all(issueID).some((row) => parsePayload(row.payload).action_id === actionID);
-}
-
-function parsePayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function compactPayload(input: PiNeedsUserNotificationPayload): PiNeedsUserNotificationPayload {

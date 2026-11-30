@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { type Issue } from "../../db/repositories/issues.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
 import { cleanString, objectValue, positiveInteger } from "../../util/values.ts";
+import { parseObject } from "../../util/json.ts";
 
 export function issueSnapshot(issue: Issue): Record<string, unknown> {
   return {
@@ -24,17 +25,6 @@ export function newerCompletedEnqueue(db: RunnerDatabase, action: PiAction): str
 
 export function issueIDFromPayload(value: string): number {
   return positiveInteger(parseObject(value).issue_id);
-}
-
-export function parseObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
 }
 
 export function arrayObjects(value: unknown): Record<string, unknown>[] {

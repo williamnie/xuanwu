@@ -82,7 +82,7 @@ async function resolveProviderApproval(
   }
 }
 
-function normalizeApprovalDecision(value: string): string {
+export function normalizeApprovalDecision(value: string): string {
   const text = value.trim();
   if (["approve_session", "approved_for_session", "acceptForSession"].includes(text)) return "approve_session";
   if (["approve", "approved", "accept", "approve_once"].includes(text)) return "approve";
@@ -90,7 +90,7 @@ function normalizeApprovalDecision(value: string): string {
   return "deny";
 }
 
-function cleanScope(value: string): string {
+export function cleanScope(value: string): string {
   return value.trim() === "session" ? "session" : "turn";
 }
 

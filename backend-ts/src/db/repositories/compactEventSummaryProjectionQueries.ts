@@ -13,6 +13,9 @@ import { listLegacyEventSummaryItems } from "./eventSummaryProjectionQueries.ts"
 import { compactWatermark, decodePayload } from "./compactEventSummaryProjectionDictionary.ts";
 import { getEventSummaryProjectionSwitch, assertProjectionParity } from "./compactEventSummaryProjectionSwitch.ts";
 import { type CompactRow, type EventSummaryProjectionSwitch } from "./compactEventSummaryProjectionModel.ts";
+import { addTypeFilter, addIntegerFilter } from "../sql.ts";
+import { normalizedLimit } from "./eventSummaryProjectionModel.ts";
+import { normalizedEventTypes as normalizedTypes } from "./issueEventsModel.ts";
 
 export function compactProjectionStatus(db: RunnerDatabase): EventProjectionWatermark & {
   lag_rows: number;
@@ -193,36 +196,6 @@ function observationActive(state: EventSummaryProjectionSwitch, now: Date): bool
   const started = Date.parse(state.observation_started_at);
   const expires = Date.parse(state.observation_expires_at);
   return Number.isFinite(started) && Number.isFinite(expires) && current >= started && current <= expires;
-}
-
-function addIntegerFilter(clauses: string[], args: Array<number | string>, sql: string, value: number): void {
-  if (!Number.isSafeInteger(value) || value <= 0) throw new Error("event projection cursor must be a positive integer");
-  clauses.push(sql);
-  args.push(value);
-}
-
-function addTypeFilter(
-  clauses: string[],
-  args: Array<number | string>,
-  column: string,
-  operator: "in" | "not in",
-  values: string[]
-): void {
-  clauses.push(`${column} ${operator} (${values.map(() => "?").join(", ")})`);
-  args.push(...values);
-}
-
-function normalizedTypes(values: string[] | undefined): string[] {
-  if (!Array.isArray(values)) return [];
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
-function normalizedLimit(value: number | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  if (!Number.isSafeInteger(value) || value <= 0 || value > 500) {
-    throw new Error("事件摘要 limit 必须是 1 到 500 的整数");
-  }
-  return value;
 }
 
 export function positiveInteger(value: number, label: string): number {

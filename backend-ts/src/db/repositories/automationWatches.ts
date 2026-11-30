@@ -2,15 +2,7 @@ import type { RunnerDatabase } from "../database.ts";
 import { createAutomation } from "./automations.ts";
 import { type AutomationAudit, type AutomationID } from "../../domain/automation/contracts.ts";
 import { INVESTIGATE_WORKFLOW_REF } from "../../workflows/investigate.ts";
-import {
-  type CreateAutomationWatchInput,
-  type AutomationWatch,
-  assertAllowedAudit,
-  type Row,
-  TABLE,
-  mapWatch,
-  type AutomationWatchOutcome
-} from "./automationWatchesModel.ts";
+import { type CreateAutomationWatchInput, type AutomationWatch, assertAllowedAudit, TABLE, mapWatch, type AutomationWatchOutcome } from "./automationWatchesModel.ts";
 import {
   normalizeNativeInput,
   triggerFor,
@@ -24,6 +16,7 @@ import {
   initialExternalEventCursor,
   archiveDefinition
 } from "./automationWatchesMigration.ts";
+import type { Row } from "./automationsModel.ts";
 
 export function createAutomationWatch(
   db: RunnerDatabase,

@@ -1,6 +1,7 @@
 import { normalize } from "node:path";
-import { addUsage, clean, numeric, zeroUsage } from "./helpers.ts";
+import { addUsage, zeroUsage } from "./helpers.ts";
 import { UNKNOWN_USAGE_KEY, type TokenUsage, type UsageIssueRef, type UsageMeta, type UsageOptions, type UsageProjectRef } from "./types.ts";
+import { cleanString as clean, numberValue as numeric } from "../util/values.ts";
 
 export function newDimensionState(options: UsageOptions) {
   return {

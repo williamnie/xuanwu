@@ -5,6 +5,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { migrateLegacyCompletionWatches } from "../../db/repositories/automationWatches.ts";
 import { comparePiAutomationShadows } from "../../db/repositories/piAutomationShadow.ts";
 import { sha256 } from "../../util/values.ts";
+import { sortValue } from "../../util/json.ts";
+import { required } from "../attention/consolidationAudit.ts";
 
 const AUTOMATION_TABLES = [
   "cron_tasks", "cron_task_schedules", "pi_automations", "pi_delegations",
@@ -310,18 +312,4 @@ function rows(sqlite: Database, sql: string): Record<string, unknown>[] {
 
 function stableJson(value: unknown): string {
   return JSON.stringify(sortValue(value));
-}
-
-function sortValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortValue);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, item]) => [key, sortValue(item)]));
-}
-
-function required(value: string, name: string): string {
-  const text = value?.trim() ?? "";
-  if (text === "") throw new Error(`${name} is required`);
-  return text;
 }

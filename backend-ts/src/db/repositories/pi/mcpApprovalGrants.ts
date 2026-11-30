@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../../database.ts";
-import { cleanString, now, requiredString } from "./common.ts";
+import { now, requiredString } from "./common.ts";
+import { cleanString } from "../../../util/values.ts";
 
 type PiMcpApprovalGrant = {
   capability_fingerprint: string;

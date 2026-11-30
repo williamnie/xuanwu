@@ -17,11 +17,11 @@ import { publicIntakeRun } from "./piSkillRunViews.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanParam } from "../readApiRoutes.ts";
+import { positiveInt as queryInt } from "./piInboxRequest.ts";
 
 type AttentionInboxContext = { database: RunnerDatabase };
-type JsonObject = Record<string, unknown>;
-
 const ITEM_STATUSES = new Set(["new", "triaged", "proposal_created", "actioned", "ignored", "failed"]);
 const RUN_STATUSES = new Set(["running", "succeeded", "failed"]);
 
@@ -237,7 +237,7 @@ function requireIntakeRun(db: RunnerDatabase, id: number): IntakeRunRecord {
   return run;
 }
 
-async function objectBody(request: Request): Promise<JsonObject> {
+export async function objectBody(request: Request): Promise<JsonObject> {
   const body = await parseJsonBody(request);
   return body && typeof body === "object" && !Array.isArray(body) ? body as JsonObject : {};
 }
@@ -260,15 +260,4 @@ function runStatus(value: string | null): "running" | "succeeded" | "failed" | u
   if (status === "") return undefined;
   if (!RUN_STATUSES.has(status)) throw new HttpError(400, "intake run status 不合法");
   return status as "running" | "succeeded" | "failed";
-}
-
-function queryInt(value: string | null): number | undefined {
-  const text = cleanParam(value);
-  if (!/^\d+$/.test(text)) return undefined;
-  const number = Number(text);
-  return Number.isSafeInteger(number) && number > 0 ? number : undefined;
-}
-
-function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }

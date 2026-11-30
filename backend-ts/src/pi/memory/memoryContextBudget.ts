@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { type PiMemoryContextItem, PiMemoryTruncationSummary, DEFAULT_MEMORY_LIMIT, MAX_MEMORY_LIMIT, DEFAULT_TOKEN_BUDGET, MAX_TOKEN_BUDGET, PiMemoryPromptContextInput, scopedIssueIDs } from "./memoryContext.ts";
 import { formatMemoryLine } from "./memoryContextProjection.ts";
+import { truncateRunes } from "../../util/text.ts";
 
 export function selectWithinBudget(items: PiMemoryContextItem[], itemLimit: number, tokenBudget: number) {
   const selected: PiMemoryContextItem[] = [];
@@ -110,13 +111,6 @@ export function withIssueTask(db: RunnerDatabase, input: PiMemoryPromptContextIn
     return row ? [`${row.title}\n${row.description}`] : [];
   });
   return { ...input, taskDescription: descriptions.join("\n").slice(0, 4096) };
-}
-
-export function truncateRunes(value: string, maxRunes: number): string {
-  const runes = [...value];
-  if (runes.length <= maxRunes) return value;
-  if (maxRunes <= 1) return "…";
-  return `${runes.slice(0, maxRunes - 1).join("")}…`;
 }
 
 export function cleanScopeID(value: number | string | undefined): string {

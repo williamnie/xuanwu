@@ -1,6 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
-import { cleanString, positiveInteger } from "../../util/values.ts";
+import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
 
 type LegacyDomainEvent = {
   action_id: string;
@@ -14,8 +14,6 @@ type LegacyDomainEvent = {
 };
 
 type AutomationRow = { id: number; steps_json: string };
-type JsonObject = Record<string, unknown>;
-
 const LEGACY_DOMAIN_SKILL_ID = "fixture-domain";
 const LEGACY_DOMAIN_EVENT_TYPE = "attention_inbox.domain_skill_requested";
 const MIGRATED_DOMAIN_SKILL_ID = "legacy-domain-proposal";

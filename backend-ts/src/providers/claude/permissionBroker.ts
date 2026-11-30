@@ -5,7 +5,7 @@ import type { ResolvedExecutionPolicy } from "../core/policyContracts.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ApprovalDecision, ProviderEvent, SessionRef } from "../types.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, firstText } from "../../util/values.ts";
 
 const READ_TOOLS = new Set(["Read", "Grep", "Glob", "LS"]);
 const PATH_TOOLS = new Set(["Edit", "MultiEdit", "Write", "NotebookEdit"]);
@@ -194,4 +194,3 @@ function allow(toolUseID: string): PermissionResult { return { behavior: "allow"
 function deny(toolUseID: string, message: string, interrupt = false): PermissionResult {
   return { behavior: "deny", toolUseID, message: redactSensitiveText(message), ...(interrupt ? { interrupt: true } : {}), decisionClassification: "user_reject" };
 }
-function firstText(...values: unknown[]): string { return values.map(cleanString).find(Boolean) ?? ""; }

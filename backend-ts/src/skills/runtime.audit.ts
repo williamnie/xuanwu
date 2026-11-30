@@ -1,9 +1,9 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { createPiActionEvent } from "../db/repositories/pi.ts";
 import { type ToolCallAuditContext } from "../pi/actions/toolCallAudit.ts";
-import { cleanString } from "../util/values.ts";
+import { cleanString, type JsonObject } from "../util/values.ts";
 import { SkillRuntimeError } from "./runtime.model.ts";
-import type { JsonObject, ExecuteSkillRuntimeInput } from "./runtime.model.ts";
+import type { ExecuteSkillRuntimeInput } from "./runtime.model.ts";
 
 export function recordRunEvent(
   db: RunnerDatabase,

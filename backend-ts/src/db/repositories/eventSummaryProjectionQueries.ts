@@ -1,20 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  type EventSummaryProjectionFilter,
-  type EventSummaryProjection,
-  type EventSummaryListRow,
-  type EventSummaryProjectionRow,
-  mapProjectionRow,
-  type EventProjectionWatermark,
-  EVENT_SUMMARY_SOURCE,
-  getEventProjectionWatermark,
-  projectedRowCount,
-  scalarCount,
-  addIntegerFilter,
-  normalizedTypes,
-  addTypeFilter,
-  normalizedLimit
-} from "./eventSummaryProjectionModel.ts";
+import { type EventSummaryProjectionFilter, type EventSummaryProjection, type EventSummaryListRow, type EventSummaryProjectionRow, mapProjectionRow, type EventProjectionWatermark, EVENT_SUMMARY_SOURCE, getEventProjectionWatermark, projectedRowCount, scalarCount, normalizedLimit } from "./eventSummaryProjectionModel.ts";
+import { addTypeFilter, addIntegerFilter } from "../sql.ts";
+import { normalizedEventTypes as normalizedTypes } from "./issueEventsModel.ts";
 
 export function listEventSummaryProjection(
   db: RunnerDatabase,

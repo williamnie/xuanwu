@@ -11,6 +11,7 @@ import {
   type ProviderErrorSignal
 } from "../pi/supervisor/providerErrorParser.ts";
 import { cleanString, positiveInteger } from "../util/values.ts";
+import { parsePayload as parseJsonRecord } from "../util/json.ts";
 
 type ProviderTerminalSignalInput = {
   activeRunID: string;
@@ -272,15 +273,6 @@ function logSignalSourceID(
   diagnosis: string
 ): string {
   return ["provider-terminal-log", input.projectID, input.issueID, eventID, diagnosis || "unknown"].join(":");
-}
-
-function parseJsonRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function boundedLimit(value: number): number {

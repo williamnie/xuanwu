@@ -15,6 +15,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { cleanString, isRecord, objectValue } from "../../util/values.ts";
+import { numberInput } from "./piToolRegistryApi.ts";
 
 type PiMcpDiscoveryContext = { database: RunnerDatabase };
 
@@ -244,11 +245,6 @@ function stringList(value: unknown): string[] | undefined {
 function stringRecord(value: unknown): Record<string, string> | undefined {
   if (!isRecord(value)) return undefined;
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [cleanString(key), cleanString(child)]).filter(([key]) => key));
-}
-
-function numberInput(value: unknown): number | undefined {
-  const parsed = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
 function sensitiveKey(key: string): boolean {

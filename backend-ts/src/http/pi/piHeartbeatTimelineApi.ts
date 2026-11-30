@@ -2,6 +2,7 @@ import { listPiHeartbeatTimeline } from "../../db/repositories/pi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { cleanParam } from "../readApiRoutes.ts";
 
 type PiHeartbeatTimelineContext = { database: RunnerDatabase };
 
@@ -28,8 +29,4 @@ function positiveID(value: string | null): number | undefined {
   if (text === "") return undefined;
   const id = Number(text);
   return Number.isSafeInteger(id) && id > 0 ? id : undefined;
-}
-
-function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }

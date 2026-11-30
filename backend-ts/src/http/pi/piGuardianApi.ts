@@ -281,6 +281,6 @@ function runGroupID(request: Request): string {
   return decodeURIComponent(value);
 }
 
-function safeText(value: string): string {
+export function safeText(value: string): string {
   return redactAuditText(value);
 }

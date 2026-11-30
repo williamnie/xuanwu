@@ -1,22 +1,10 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  cleanString,
-  confidence,
-  integerValue,
-  jsonArray,
-  jsonObject,
-  jsonText,
-  objectArray,
-  objectValue,
-  positiveInteger,
-  requiredString,
-  requiredStringList,
-  runStatus,
-  stringList,
-  type JsonObject
-} from "./intakeRunSupport.ts";
-
-export type SQLValue = number | string;
+import { jsonArray, jsonObject, objectArray, objectValue, positiveInteger, requiredString, requiredStringList, runStatus, stringList } from "./intakeRunSupport.ts";
+import type { JsonObject } from "../../util/values.ts";
+import { cleanString, numberValue as confidence } from "../../util/values.ts";
+import type { SQLValue } from "../sql.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "./contextBundles.ts";
 
 export type IntakeRunStatus = "running" | "succeeded" | "failed";
 

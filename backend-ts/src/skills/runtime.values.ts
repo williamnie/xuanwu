@@ -1,5 +1,4 @@
-import { arrayValue, cleanString, stringList } from "../util/values.ts";
-import type { JsonObject } from "./runtime.model.ts";
+import { arrayValue, cleanString, stringList, type JsonObject } from "../util/values.ts";
 
 export function inputEvidenceRefs(input: Readonly<JsonObject>): string[] {
   const item = recordValue(input.inbox_item);
@@ -26,10 +25,6 @@ export function recordValue(value: unknown): JsonObject {
 
 export function isRecord(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function sortedUnique(values: string[]): string[] {
-  return [...new Set(values.map(cleanString).filter(Boolean))].sort((left, right) => left.localeCompare(right));
 }
 
 export function safeID(value: string): string {

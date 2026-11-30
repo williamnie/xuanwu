@@ -3,7 +3,7 @@ import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { readIssueDecisionProjection, reviewHumanIssue, type HumanReviewRuntime } from "../../domain/review/humanReview.ts";
 import { GitHubIssueClient, githubRepositoryPath, type GitHubObject } from "./issueClient.ts";
 import { auditGitHubCase, getGitHubIssueCase, queueGitHubWrite, updateGitHubIssueCase, type GitHubIssueCase } from "./issueCaseStore.ts";
-import { publicGitHubSummary } from "./issueOutbox.ts";
+import { publicGitHubSummary, object } from "./issueOutbox.ts";
 
 export async function syncGitHubHumanReview(input: {
   database: RunnerDatabase; client: GitHubIssueClient; record: GitHubIssueCase;
@@ -75,5 +75,3 @@ export async function syncGitHubHumanReview(input: {
     updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { comment_cursor: id });
   }
 }
-
-function object(value: unknown): GitHubObject { return value && typeof value === "object" && !Array.isArray(value) ? value as GitHubObject : {}; }

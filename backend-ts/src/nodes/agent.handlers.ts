@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { NodeAgentFatalError } from "./agent.model.ts";
 import type { NodeCommandHandler } from "./agent.model.ts";
+import { isRecord } from "../util/values.ts";
 
 export type NodePathCheckResult = { directory: boolean; exists: boolean; git_repo: boolean; path: string };
 
@@ -52,8 +53,4 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
       resolveSleep();
     }, { once: true });
   });
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

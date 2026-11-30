@@ -2,7 +2,7 @@ import type { FeishuNormalizedMessageEvent } from "./feishuTypes.ts";
 import { normalizeFeishuMessageEvent } from "./feishuEvents.ts";
 import { CHANNEL_CONNECTOR_CONTRACT_VERSION, validateInboundEnvelope, type ConnectorManifest, type InboundEnvelope, type OutboundEnvelope } from "../channelConnectorContracts.ts";
 import { IM_MESSAGE_SCHEMA_VERSION, type ImInboundMessageV1 } from "../im/imChannelContracts.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, requiredText } from "../../util/values.ts";
 import type { FeishuConnectorInbound } from "./feishuChannelConnector.model.ts";
 
 export const FEISHU_CONNECTOR_ID = "feishu" as const;
@@ -161,10 +161,4 @@ export function inboundScope(event: FeishuNormalizedMessageEvent): string {
   if (cleanString(event.thread_id) !== "") return `thread:${event.thread_id}`;
   if (cleanString(event.root_id) !== "") return `thread:${event.root_id}`;
   return `chat:${event.chat_id}`;
-}
-
-export function requiredText(value: unknown, label: string): string {
-  const text = cleanString(value);
-  if (text === "") throw new Error(`${label} is required`);
-  return text;
 }

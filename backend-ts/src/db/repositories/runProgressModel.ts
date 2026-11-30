@@ -88,15 +88,6 @@ export function eventSummary(payload: Record<string, unknown>, event: Normalized
     .find(Boolean) || event.source.method;
 }
 
-export function jsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
-
 export function compareTimeline(left: RunProgressTimelineItem, right: RunProgressTimelineItem): number {
   const time = timestamp(left.occurred_at) - timestamp(right.occurred_at);
   if (time !== 0) return time;

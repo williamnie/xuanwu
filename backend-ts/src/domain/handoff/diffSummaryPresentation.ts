@@ -1,6 +1,6 @@
 import { type EvidenceID } from "../evidence/contracts.ts";
 import { type HandoffDiffSummary, GENERATED_DIRECTORY_NAMES, GENERATED_BASENAMES } from "./diffSummaryModel.ts";
-import { compareText } from "./diffSummaryArtifacts.ts";
+import { compareText } from "../evidence/gitCollectorParsing.ts";
 
 export function groupPaths(paths: readonly string[]): HandoffDiffSummary["path_groups"] {
   const groups = new Map<string, string[]>();

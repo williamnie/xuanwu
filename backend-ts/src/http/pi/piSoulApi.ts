@@ -93,7 +93,7 @@ function requireSoulUser(request: Request): string {
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }
 
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
+export async function objectBody(request: Request): Promise<Record<string, unknown>> {
   const body = await parseJsonBody(request);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "request body must be an object");
   return body as Record<string, unknown>;

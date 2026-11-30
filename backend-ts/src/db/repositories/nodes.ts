@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { RunnerDatabase } from "../database.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, isRecord } from "../../util/values.ts";
 
 export const NODE_TOKEN_PREFIX = "xwn_";
 const NODE_NAME_MAX_LENGTH = 64;
@@ -191,8 +191,4 @@ function parseInfo(value: unknown): NodeInfo {
   } catch {
     return { ...EMPTY_INFO };
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

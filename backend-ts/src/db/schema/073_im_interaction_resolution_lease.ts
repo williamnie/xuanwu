@@ -1,5 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
+import { addColumn } from "../sql.ts";
 
 /**
  * 为 interaction resolver 增加可恢复租约。
@@ -21,10 +22,3 @@ export const imInteractionResolutionLeaseMigration: SqlMigration = {
     return undefined;
   }
 };
-
-function addColumn(sqlite: SQLiteDatabase, name: string, definition: string): void {
-  const exists = sqlite.query<{ count: number }, [string]>(
-    "select count(*) as count from pragma_table_info('im_interaction_bindings') where name=?"
-  ).get(name)?.count === 1;
-  if (!exists) sqlite.run(`alter table im_interaction_bindings add column ${name} ${definition}`);
-}

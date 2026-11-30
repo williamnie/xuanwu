@@ -4,6 +4,7 @@ import { type PiIssueCompletionWatch } from "./pi.ts";
 import { normalizeTimestamp, type AutomationAudit, type AutomationID } from "../../domain/automation/contracts.ts";
 import type { ImTargetV1 } from "../../integrations/im/imChannelContracts.ts";
 import { cleanString, nonNegativeInteger } from "../../util/values.ts";
+import type { Row } from "./automationsModel.ts";
 
 export type AutomationWatchStatus = "watching" | "satisfied" | "notified" | "expired" | "cancelled" | "failed";
 
@@ -69,8 +70,6 @@ export type LegacyWatchMigrationResult = {
   scanned: number;
   unchanged: number;
 };
-
-export type Row = Record<string, unknown>;
 
 type StoredWatch = Omit<AutomationWatch, "condition" | "notification_target" | "subject">;
 

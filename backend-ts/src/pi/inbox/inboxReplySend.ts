@@ -10,11 +10,9 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { buildSourcePluginSendEnvelope, enqueueSourcePluginSend } from "../../integrations/sourcePlugins/pluginOutbox.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 export const INBOX_REPLY_MAX_LENGTH = 2000;
-
-type JsonObject = Record<string, unknown>;
 
 /** Inbox 来源的回复（payload 由 triageApply 按白名单构造，带 `source_kind = inbox` 与会话 id）。 */
 export function isInboxReplyPayload(payload: JsonObject): boolean {

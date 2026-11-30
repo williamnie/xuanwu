@@ -6,22 +6,13 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { projectIssueAsWork } from "../work/issueAdapter.ts";
 import { buildPriorExecutionEvidence } from "./priorExecutionEvidence.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import {
-  type CompletionCardSessionInput,
-  type CompletionCard,
-  COMPLETION_GIT_OBSERVATION_EVENT_TYPE,
-  boundedSequence,
-  MAX_COMMANDS,
-  COMPLETION_CARD_CONTRACT,
-  stableJson,
-  COMPLETION_CARD_EVENT_TYPE,
-  parseJson
-} from "./completionCardModel.ts";
+import { type CompletionCardSessionInput, type CompletionCard, COMPLETION_GIT_OBSERVATION_EVENT_TYPE, boundedSequence, MAX_COMMANDS, COMPLETION_CARD_CONTRACT, stableJson, COMPLETION_CARD_EVENT_TYPE } from "./completionCardModel.ts";
 import { commandsFromIssueLogs, recoveredRolloutCommands, uniqueCommands } from "./completionCardCommands.ts";
 import { hasCompleteTerminalObservationContract, humanReviewResolution } from "./completionCardReview.ts";
 import { gitRunSummary, completionWarnings } from "./completionCardGit.ts";
 import { completionSession, latestFinalMessage, providerOutcome } from "./completionCardSession.ts";
 import { completionCardTurns, commandsFromTurns, filesFromTurns, turnNeedsRollout } from "./completionCardTurns.ts";
+import { parseJson } from "../../util/json.ts";
 
 export async function buildIssueCompletionCard(
   db: RunnerDatabase,

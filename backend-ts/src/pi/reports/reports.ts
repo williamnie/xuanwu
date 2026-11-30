@@ -225,7 +225,7 @@ function blockedEscalations(
   return [...supervisorEscalations, ...diagnosticEscalations];
 }
 
-function supervisorEventNeedsUser(event: IssueSupervisorEvent): boolean {
+export function supervisorEventNeedsUser(event: IssueSupervisorEvent): boolean {
   return event.action_type === "needs_user.escalate" || event.decision === "needs_user" || event.decision === "blocked";
 }
 

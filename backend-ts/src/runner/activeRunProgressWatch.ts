@@ -1,6 +1,7 @@
 import { readCodexTelemetry } from "../db/repositories/codexRunTelemetry.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
+import { isoSeconds as storedTimestamp } from "../util/values.ts";
 
 /**
  * Busy-but-stuck detection for runs the Supervisor never looks at.
@@ -151,11 +152,6 @@ function alreadyObserved(db: RunnerDatabase, issueID: number, runID: string, rea
     `select id from issue_events where issue_id=? and type=? and json_valid(payload)
        and json_extract(payload, '$.run_id')=? and json_extract(payload, '$.reason')=? limit 1`
   ).get(issueID, ACTIVE_NO_PROGRESS_EVENT, runID, reason) !== null;
-}
-
-/** Issue rows store second-precision UTC timestamps; compare in the same form. */
-function storedTimestamp(value: Date): string {
-  return value.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T> {

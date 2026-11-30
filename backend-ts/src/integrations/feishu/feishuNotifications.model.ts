@@ -1,5 +1,3 @@
-
-
 export type NotificationTarget = {
   connectorID: string;
   chatID: string;

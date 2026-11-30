@@ -1,3 +1,4 @@
+import { escapeRegExp } from "../../util/text.ts";
 /**
  * 完成回复的文本规则：从执行者最终输出里取"写给对方的回复"，并拦下写给主人的汇报口吻。
  * Issue #1156：曾把 PI 验收说明压成"给张皓的回复草稿也准备好了"发给了张皓本人。
@@ -43,8 +44,4 @@ export function recipientNames(actors: string[]): string[] {
 export function addressedToOwner(draft: string, recipients: string[]): boolean {
   if (INTERNAL_WORDING.test(draft)) return true;
   return recipients.some(name => new RegExp(`(?:给|跟|向|替|帮|和|对|告诉|回复)\\s*${escapeRegExp(name)}`).test(draft));
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

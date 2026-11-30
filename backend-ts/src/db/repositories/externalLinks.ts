@@ -1,9 +1,10 @@
 import type { RunnerDatabase } from "../database.ts";
 import { getExternalEvent } from "./externalEvents.ts";
 import { getIssue } from "./issues.ts";
-import { cleanString, positiveInteger } from "../../util/values.ts";
+import { cleanString, positiveInteger, optionalString } from "../../util/values.ts";
+import type { SQLValue } from "../sql.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
-type SQLValue = number | string;
 type FilterParts = { args: SQLValue[]; conditions: string[] };
 
 export type ExternalLinkRecord = {
@@ -196,19 +197,8 @@ function listLimit(value: unknown): number {
   return Math.min(value, MAX_LIST_LIMIT);
 }
 
-function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
-}
-
 function requiredString(value: unknown, label: string): string {
   const text = optionalString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }

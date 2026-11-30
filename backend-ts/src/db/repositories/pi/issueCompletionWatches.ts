@@ -1,15 +1,10 @@
 import type { RunnerDatabase } from "../../database.ts";
 import { getIssueCompletionAutomation } from "../../../pi/issues/issueCompletionAutomation.ts";
 import { getIssue, type Issue } from "../issues.ts";
-import {
-  cleanString,
-  integerInput,
-  integerValue,
-  now,
-  optionalString,
-  requiredString
-} from "./common.ts";
+import { integerInput, now, requiredString } from "./common.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
 
 type PiIssueCompletionWatchStatus = "active" | "satisfied" | "notified" | "cancelled" | "failed";
 export type PiIssueCompletionWatch = {

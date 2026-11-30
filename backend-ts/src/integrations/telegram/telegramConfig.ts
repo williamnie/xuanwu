@@ -128,6 +128,6 @@ function firstValue(...values: unknown[]): unknown {
   return values.find((value) => value !== undefined && value !== null);
 }
 
-function clean(value: unknown): string {
+export function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 }

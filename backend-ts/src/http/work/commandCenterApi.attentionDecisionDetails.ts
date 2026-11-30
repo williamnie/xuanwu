@@ -13,7 +13,7 @@ import { cleanString } from "../../util/values.ts";
 import type { CommandCenterRouteOptions } from "./commandCenterApi.model.ts";
 import { readInboxAttention, commandCenterResponse, attentionSummary } from "./commandCenterApi.attentionDetails.ts";
 import { buildCommandCenterSummary, routeValue, compactRecord } from "./commandCenterApi.systemHealthSection.ts";
-import { safeRecord } from "./commandCenterApi.piActionAttentionDetails.ts";
+import { parseObject as safeRecord } from "../../util/json.ts";
 
 export function registerCommandCenterRoutes(
   router: Router,

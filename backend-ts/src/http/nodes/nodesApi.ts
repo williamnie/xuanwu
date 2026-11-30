@@ -32,7 +32,7 @@ import { createBoundedEventStream } from "../boundedEventStream.ts";
 import { HttpError, isSqliteContention, json, jsonError, parseJsonBody } from "../errors.ts";
 import { requestPeerAddress } from "../peerAddress.ts";
 import type { Router } from "../router.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, isRecord } from "../../util/values.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 
 type NodesApiContext = {
@@ -251,8 +251,4 @@ async function parseObjectBody(request: Request): Promise<Record<string, unknown
   const body = await parseJsonBody(request);
   if (!isRecord(body)) throw new HttpError(400, "body must be an object");
   return body;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

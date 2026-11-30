@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../database.ts";
 import { cleanString } from "../../util/values.ts";
+import { jsonValue as json } from "./toolRegistry.ts";
 
 type PiMcpTransportType = "stdio" | "http" | "sse" | "streamable_http";
 const PI_MCP_APPROVAL_MODES = ["dangerous_only", "every_write", "read_only"] as const;
@@ -151,10 +152,6 @@ export function normalizeID(value: unknown): string {
 
 export function redactionFor(env: Record<string, string>, headers: Record<string, string>): Record<string, string[]> {
   return { env: Object.keys(env), headers: Object.keys(headers).filter((key) => /auth|token|key|secret/i.test(key)) };
-}
-
-function json<T>(raw: string, fallback: T): T {
-  try { const value = JSON.parse(raw); return value && typeof value === "object" ? value as T : fallback; } catch { return fallback; }
 }
 
 function stringRecord(value: unknown): Record<string, string> {

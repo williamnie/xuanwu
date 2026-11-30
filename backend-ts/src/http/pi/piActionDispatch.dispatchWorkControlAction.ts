@@ -117,10 +117,6 @@ export function toolPermission(value: unknown): ToolPermission {
   return "dangerous";
 }
 
-export function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(cleanString).filter(Boolean) : [];
-}
-
 export async function steerSession(
   context: PiActionDispatchContext,
   payload: Record<string, unknown>

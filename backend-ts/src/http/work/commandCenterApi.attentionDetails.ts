@@ -10,6 +10,7 @@ import { type InboxItem } from "./commandCenterInbox.ts";
 import { isInboxOwnedAttention } from "./commandCenterInboxItems.ts";
 import { attentionIsVisible, piActionAttentionDetails, piActionAttentionDetailsFromSources, DEFAULT_LIMIT, MAX_LIMIT, COMMAND_CENTER_SECTIONS, SUMMARY_TEXT_LIMIT } from "./commandCenterApi.piActionAttentionDetails.ts";
 import type { CommandCenterSectionName, CommandCenterFreshness } from "./commandCenterApi.model.ts";
+import { validTimestamp } from "../../util/values.ts";
 
 export function readInboxAttention(db: RunnerDatabase, now: Date): InboxItem[] {
   const items = listPersistedAttention(db, { unbounded: true, visibleInboxOnly: true, now })
@@ -189,10 +190,6 @@ export function freshness(now: Date, timestamps: string[], staleAfterSeconds: nu
     stale_after_seconds: staleAfterSeconds,
     state: stale ? "stale" : "current"
   };
-}
-
-export function validTimestamp(value: string): boolean {
-  return value.trim() !== "" && Number.isFinite(Date.parse(value));
 }
 
 export function boundedText(value: string): string {

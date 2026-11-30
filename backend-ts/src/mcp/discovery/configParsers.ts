@@ -1,8 +1,7 @@
 import { normalizeID } from "../../db/repositories/piMcpServers.ts";
 import type { McpDiscoveryServer } from "./types.ts";
 import { cleanString } from "../../util/values.ts";
-
-type RawServer = Record<string, unknown>;
+import type { RawServer } from "../registry.model.ts";
 
 export function parseJsonMcpServers(text: string, source: string, sourcePath: string): McpDiscoveryServer[] {
   const root = json(text);

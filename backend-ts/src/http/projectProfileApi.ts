@@ -61,7 +61,7 @@ function mutate(
   return profile;
 }
 
-function segments(request: Request): string[] {
+export function segments(request: Request): string[] {
   return new URL(request.url).pathname.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
 }
 

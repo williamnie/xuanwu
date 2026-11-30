@@ -4,7 +4,8 @@ import { normalizedRunEvent, providerEventSourceRef, providerRunCost, unknownRun
 import type { NormalizedRunEvent, ProviderEvent, ProviderMetadataValue, SessionRef } from "../types.ts";
 import type { QoderUsageProjection } from "./sdkFacade.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import { nativeMethod, messageSession, redactedRawSummary, providerEventType, applyProviderFields, compactMetadata, resultErrorText, safeNumber, qoderMetadata, progressMessage } from "./eventProjection.ts";
+import { nativeMethod, messageSession, redactedRawSummary, providerEventType, applyProviderFields, compactMetadata, resultErrorText, qoderMetadata, progressMessage } from "./eventProjection.ts";
+import { finiteNumber as safeNumber } from "./sdkFacadeUsage.ts";
 
 export const PROVIDER = "qoder" as const;
 

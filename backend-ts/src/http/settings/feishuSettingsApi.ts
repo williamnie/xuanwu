@@ -16,6 +16,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
+import { objectBody } from "../pi/piReportsApi.ts";
 
 type FeishuSettingsContext = {
   config?: RunnerConfig;
@@ -190,16 +191,6 @@ function localSettingsFromConfig(config: FeishuConnectorConfig): LocalFeishuSett
 function applyRuntimeFeishuConfig(config: RunnerConfig | undefined, next: FeishuConnectorConfig): void {
   if (!config) return;
   Object.assign(config.integrations.feishu, next);
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
 }
 
 function settingsPath(context: FeishuSettingsContext): string {

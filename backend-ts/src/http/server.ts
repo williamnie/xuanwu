@@ -307,6 +307,6 @@ function shouldTryStaticWeb(request: Request, response: Response, webDir: string
   return response.status === 404 && cleanString(webDir) !== "" && !isApiPath(request);
 }
 
-function isApiPath(request: Request): boolean {
+export function isApiPath(request: Request): boolean {
   return new URL(request.url).pathname.startsWith("/api/");
 }

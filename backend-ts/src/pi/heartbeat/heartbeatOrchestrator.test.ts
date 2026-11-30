@@ -11,6 +11,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import { runPiHeartbeatOnce } from "./heartbeatOrchestrator.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { statusOfIssue } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 const NOW = new Date("2026-06-02T10:00:00Z");
@@ -259,10 +260,6 @@ function insertMemoryItem(db: RunnerDatabase, projectID: string): void {
      values (?, ?, ?, ?, ?, ?, ?, ?)`,
     ["mem-a", "project", projectID, "note", "remember", 1, "2026-06-02T09:00:00Z", "2026-06-02T09:00:00Z"]
   );
-}
-
-function statusOfIssue(db: RunnerDatabase, issueID: number): string {
-  return db.sqlite.query<{ status: string }, [number]>("select status from issues where id=?").get(issueID)?.status ?? "";
 }
 
 function openRunCount(db: RunnerDatabase): number {

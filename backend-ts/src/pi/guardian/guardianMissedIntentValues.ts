@@ -50,10 +50,6 @@ export function iso(value: Date | string | undefined): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-export function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
-}
-
 export function emptyResult(): GuardianMissedIntentSweepResult {
   return {
     errors: 0,

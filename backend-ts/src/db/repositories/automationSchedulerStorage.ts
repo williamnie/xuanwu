@@ -3,8 +3,9 @@ import { getAutomation, getAutomationTrigger } from "./automations.ts";
 import { upsertPiGuardianAlert } from "./pi.ts";
 import type { AutomationDefinition, AutomationID, AutomationRun, VersionedAutomationTrigger } from "../../domain/automation/contracts.ts";
 import { nextRunAfterTerminal } from "./automationSchedulerCron.ts";
-
-export type Row = Record<string, unknown>;
+import type { Row } from "./automationsModel.ts";
+import { number } from "./automationsModel.ts";
+import { stringValue as text } from "../../util/values.ts";
 
 export type ClaimedAutomationRun = AutomationRun & {
   attempt_count: number;
@@ -114,10 +115,6 @@ export function safeLimit(value: number): number { return Number.isSafeInteger(v
 
 export function cleanDetail(value: string): string { return value.trim().slice(0, 1000) || "automation run failed"; }
 
-function text(value: unknown): string { return typeof value === "string" ? value : ""; }
-
 function optionalText(value: unknown): string | null { const result = text(value); return result || null; }
-
-function number(value: unknown): number { return typeof value === "number" ? value : Number(value); }
 
 function jsonObject(value: unknown): Record<string, unknown> { try { const parsed = JSON.parse(text(value)); return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}; } catch { return {}; } }

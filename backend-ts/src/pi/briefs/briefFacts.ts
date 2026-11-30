@@ -24,6 +24,7 @@ import { parseDecisionRef } from "../contact/pendingDecisions.ts";
 import { peopleUpdates, type BriefPersonUpdates } from "./briefPeople.ts";
 import { listTodos } from "../inbox/todos.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionStore.ts";
+import { parseObject as parse } from "../../util/json.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
 export const BRIEF_KINDS: readonly BriefKind[] = ["morning", "evening", "manual"];
@@ -345,13 +346,6 @@ function clock(iso: string, timeZone: string | undefined, withDate: boolean): st
   } catch {
     return iso;
   }
-}
-
-function parse(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch { return {}; }
 }
 
 function text(value: unknown, max: number): string {

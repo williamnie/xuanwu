@@ -11,6 +11,7 @@ import { nodeDeliveryFilesHandlers } from "./nodeDeliveryFiles.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
 import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
+import { stringValue as stringField } from "../util/values.ts";
 
 export type NodeCliConfig = { allowedRoots: string[]; hubUrl: string; maxParallel?: number; token: string };
 
@@ -170,8 +171,4 @@ async function readConfigFile(path: string, required: boolean): Promise<Record<s
   const parsed: unknown = JSON.parse(text);
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`node config ${path} must be a JSON object`);
   return parsed as Record<string, unknown>;
-}
-
-function stringField(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }

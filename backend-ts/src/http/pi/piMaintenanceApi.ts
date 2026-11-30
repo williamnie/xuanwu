@@ -3,6 +3,7 @@ import { applyStalePendingActions, dryRunStalePendingActions } from "../../pi/ac
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 
 type PiMaintenanceContext = {
   database: RunnerDatabase;
@@ -15,14 +16,4 @@ export function registerPiMaintenanceRoutes(router: Router, context: PiMaintenan
     if (body.confirm !== true) throw new HttpError(400, "confirm=true is required before applying stale cleanup");
     return json(applyStalePendingActions(context.database, { backupDir: cleanString(body.backup_dir) }));
   });
-}
-
-async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
 }

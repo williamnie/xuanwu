@@ -14,7 +14,8 @@ import { recordHandoffDelivery } from "../notifications/handoffNotifier.ts";
 import { assertPriorExecutionEvidenceFresh, assertPriorExecutionEvidenceLedgerFresh } from "../domain/acceptance/priorExecutionEvidence.ts";
 import { PI_ACCEPTANCE_APPLIED_EVENT } from "./piAcceptanceApplication.model.ts";
 import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
-import { mustGetIssue, applied, assertCurrentCard, recordDecision, publishStatus } from "./piAcceptanceApplication.audit.ts";
+import { applied, assertCurrentCard, recordDecision, publishStatus } from "./piAcceptanceApplication.audit.ts";
+import { mustGetIssue } from "./piAcceptanceRequest.ts";
 
 export async function acceptIssue(
   runtime: PiAcceptanceApplicationRuntime,

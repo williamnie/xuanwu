@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
 import { evaluatePiActionFreshness } from "./actionFreshness.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseObject } from "../../util/json.ts";
 
 type PiGateLayer =
   | "action_gate"
@@ -128,17 +129,6 @@ function sessionRef(payload: Record<string, unknown>): string {
   const provider = cleanString(payload.provider);
   const session = cleanString(payload.provider_session_id);
   return provider && session ? `${provider}:${session}` : session;
-}
-
-function parseObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
 }
 
 function numberList(value: unknown): number[] {

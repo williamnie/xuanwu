@@ -5,9 +5,10 @@ import type {
   TelegramMessage,
   TelegramUpdate
 } from "./telegramTypes.ts";
-
-type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
-type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../../util/values.ts";
+import { clean } from "./telegramConfig.ts";
+import { cleanBaseUrl } from "../feishu/feishuClient.ts";
+import type { FetchLike } from "../git/adapterSupport.ts";
 
 type TelegramInlineButton = { callback_data: string; text: string };
 export type TelegramInlineKeyboard = { inline_keyboard: TelegramInlineButton[][] };
@@ -177,18 +178,10 @@ function integerString(value: unknown, label: string): number {
   return number;
 }
 
-function cleanBaseUrl(value: string): string {
-  return value.trim().replace(/\/+$/, "");
-}
-
 function required(value: unknown, message: string): string {
   const text = clean(value);
   if (text === "") throw new TelegramClientError(message, { kind: "permanent" });
   return text;
-}
-
-function clean(value: unknown): string {
-  return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 }
 
 function record(value: unknown): JsonObject {

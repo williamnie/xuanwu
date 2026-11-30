@@ -8,6 +8,7 @@ import { installFixtureMcpServer } from "./mcpToolsTestFixtures.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
 import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.ts";
 import { getProject } from "../../db/repositories/projects.ts";
+import { run } from "../../../test-support/sharedFixtures.ts";
 
 /** 和真实 App 对话一样的授权：不绑定项目的 Runner Chat。 */
 function chatContext(conversationID: string) {
@@ -20,11 +21,6 @@ afterEach(async () => {
   await closeAllMcpClients();
 });
 
-
-async function run(tool: ToolDefinition | undefined, params: Record<string, unknown>) {
-  if (!tool) throw new Error("tool missing");
-  return await tool.execute("call", params as never, undefined, undefined, {} as never) as { details: any };
-}
 
 describe("MCP tools through capability_search", () => {
   test("enabled MCP tools are searchable and invokable from a project-less chat", async () => {

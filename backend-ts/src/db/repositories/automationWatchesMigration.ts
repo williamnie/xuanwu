@@ -5,27 +5,9 @@ import { getPiIssueCompletionWatch, type PiIssueCompletionWatch } from "./pi.ts"
 import { type AutomationAudit, type AutomationID } from "../../domain/automation/contracts.ts";
 import { INVESTIGATE_WORKFLOW_REF } from "../../workflows/investigate.ts";
 import { cleanString } from "../../util/values.ts";
-import {
-  type LegacyWatchMigrationResult,
-  assertAllowedAudit,
-  tableExists,
-  TABLE,
-  type DesiredShadow,
-  type AutomationWatch,
-  stableJson,
-  parseObject,
-  TERMINAL_STATUSES,
-  type AutomationWatchCondition,
-  normalizeNotificationTarget,
-  type Row,
-  COLUMNS,
-  mapWatch,
-  type AutomationWatchSubject,
-  type AutomationWatchStatus,
-  type AutomationWatchOutcome,
-  optionalTimestamp
-} from "./automationWatchesModel.ts";
+import { type LegacyWatchMigrationResult, assertAllowedAudit, tableExists, TABLE, type DesiredShadow, type AutomationWatch, stableJson, parseObject, TERMINAL_STATUSES, type AutomationWatchCondition, normalizeNotificationTarget, COLUMNS, mapWatch, type AutomationWatchSubject, type AutomationWatchStatus, type AutomationWatchOutcome, optionalTimestamp } from "./automationWatchesModel.ts";
 import { triggerFor, insertWatch, recordWatchEvent, normalizeNativeInput } from "./automationWatchesStorage.ts";
+import type { Row } from "./automationsModel.ts";
 
 export function migrateLegacyCompletionWatches(
   db: RunnerDatabase,

@@ -9,10 +9,8 @@ import { createIssueCompletionWatchAction } from "../runnerTools/issueCompletion
 import { assertMemoryContentSafe, reusableMemoryRejection } from "../memory/memoryPolicy.ts";
 import { createReminder } from "../../db/repositories/pi/reminders.ts";
 import { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "../reminders/reminderContract.ts";
-import { cleanString, stringList } from "../../util/values.ts";
+import { cleanString, stringList, type JsonObject, positiveID, firstString } from "../../util/values.ts";
 import { parseScheduleTime, planCron, ScheduleInputError, scheduleTimeZone } from "../../schedule/scheduleInputs.ts";
-
-type JsonObject = Record<string, unknown>;
 
 export function askUserActionResult(action: PiAction, payload: JsonObject): JsonObject {
   const question = firstString(payload.question, payload.prompt, payload.message);
@@ -254,12 +252,6 @@ function positiveIDs(value: unknown): number[] {
   return [...new Set(values.map(positiveID).filter((item) => item > 0))];
 }
 
-function positiveID(value: unknown): number {
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  const parsed = Number.parseInt(cleanString(value), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-}
-
 function confidenceFromRisk(value: string): string {
   if (value === "high") return "low";
   if (value === "medium") return "medium";
@@ -269,10 +261,6 @@ function confidenceFromRisk(value: string): string {
 function flag(value: unknown): number {
   if (typeof value === "boolean") return value ? 1 : 0;
   return typeof value === "number" && Number.isInteger(value) && value !== 0 ? 1 : 0;
-}
-
-function firstString(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) || "";
 }
 
 function cleanObject(input: JsonObject): JsonObject {

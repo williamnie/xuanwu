@@ -1,21 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { lastInsertID } from "./intakeRunSupport.ts";
-import {
-  type AttentionInboxItemInput,
-  type AttentionInboxItemRecord,
-  normalizeItem,
-  itemInsertColumns,
-  itemValues,
-  getAttentionInboxItem,
-  type AttentionInboxItemFilter,
-  itemListQuery,
-  type SQLValue,
-  ITEM_COLUMNS,
-  mapItem,
-  type AttentionInboxItemStatus,
-  requireAttentionInboxItem,
-  itemStatus
-} from "./intakeRunsModel.ts";
+import { type AttentionInboxItemInput, type AttentionInboxItemRecord, normalizeItem, itemInsertColumns, itemValues, getAttentionInboxItem, type AttentionInboxItemFilter, itemListQuery, ITEM_COLUMNS, mapItem, type AttentionInboxItemStatus, requireAttentionInboxItem, itemStatus } from "./intakeRunsModel.ts";
+import type { SQLValue } from "../sql.ts";
 
 export function createAttentionInboxItem(
   db: RunnerDatabase,

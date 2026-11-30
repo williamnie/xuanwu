@@ -1,9 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
-import { lastInsertID } from "../sql.ts";
-import { cleanString, positiveInteger } from "../../util/values.ts";
-
-type SQLValue = number | string;
-type JsonObject = Record<string, unknown>;
+import { lastInsertID, type SQLValue } from "../sql.ts";
+import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 export type ContextBundleTrigger =
   | "manual"
@@ -249,7 +247,7 @@ function objectValue(value: unknown): JsonObject {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : {};
 }
 
-function requiredJsonString(value: unknown, fallback: string): string {
+export function requiredJsonString(value: unknown, fallback: string): string {
   const text = cleanString(value);
   return text === "" ? fallback : text;
 }
@@ -258,9 +256,4 @@ function requiredString(value: unknown, label: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }

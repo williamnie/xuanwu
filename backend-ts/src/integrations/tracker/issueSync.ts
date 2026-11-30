@@ -16,8 +16,8 @@ import {
   type TrackerIssueProvider
 } from "../../db/repositories/trackerIssueSync.ts";
 import { CHANNEL_CONNECTOR_CONTRACT_VERSION, validateInboundEnvelope, type ConnectorManifest, type InboundEnvelope } from "../channelConnectorContracts.ts";
+import type { JsonObject } from "../../util/values.ts";
 
-type JsonObject = Record<string, unknown>;
 export type TrackerIssueEvent = {
   actor: string;
   cursor?: { position: string; scope: string };

@@ -1,4 +1,4 @@
-import { createIssue, normalizeIdentifier } from "../db/repositories/issueCreate.ts";
+import { createIssue } from "../db/repositories/issueCreate.ts";
 import { deleteIssue } from "../db/repositories/issueActions.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { getAgentProfile } from "../db/repositories/agentProfiles.ts";
@@ -12,6 +12,7 @@ import { readIssueDecisionProjection, reviewHumanIssue } from "../domain/review/
 import { requestPiAcceptanceCycle } from "../runner/piAcceptanceCoordinator.ts";
 import { publishPiNeedsUserNotification } from "../notifications/piNotifier.ts";
 import type { IssueMutationActor } from "./readApiDomain.model.ts";
+import { normalizeIdentifier } from "../db/repositories/projectUtils.ts";
 
 export class ManagedExecutorLifecycleMutationError extends Error {
   constructor(message: string) {

@@ -1,7 +1,9 @@
 import { normalizedRunEvent, providerEventSourceRef, providerRunCost, unknownRunEvent } from "../runEvents.ts";
 import type { NormalizedRunEvent, ProviderEvent, SessionRef } from "../types.ts";
 import { ParseState, PROVIDER } from "./stream.ts";
-import { rawSummary, stringField, recordField, numericField, usdMicros, stableJSON, redactPayload } from "./streamValues.ts";
+import { rawSummary, stringField, numericField, usdMicros, redactPayload } from "./streamValues.ts";
+import { recordField } from "../../util/values.ts";
+import { stableJSON } from "../../util/json.ts";
 
 export function markTransient(state: ParseState, message: string): void {
   state.transient = true;

@@ -1,5 +1,7 @@
 import { redactSensitiveText } from "../../util/redact.ts";
-import type { ImReplyDraftFilter, SQLValue } from "./imReplyOutboxTypes.ts";
+import type { ImReplyDraftFilter } from "./imReplyOutboxTypes.ts";
+import { optionalString, cleanString as cleanValue } from "../../util/values.ts";
+import type { SQLValue } from "../sql.ts";
 
 export function placeholders(count: number): string {
   return Array.from({ length: count }, () => "?").join(", ");
@@ -13,10 +15,6 @@ export function filterQuery(filter: ImReplyDraftFilter): { args: SQLValue[]; whe
   return { args, where: conditions.length > 0 ? ` where ${conditions.join(" and ")}` : "" };
 }
 
-export function integerValue(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
-}
-
 export function integerRow(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
   return value;
@@ -26,18 +24,8 @@ export function positiveID(value: unknown): boolean {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-export function cleanValue(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 export function safeContent(value: unknown): string {
   return redactSensitiveText(cleanValue(value)).trim();
-}
-
-export function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
 }
 
 export function requiredString(value: unknown, label: string): string {

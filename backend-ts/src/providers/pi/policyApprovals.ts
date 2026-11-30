@@ -2,8 +2,7 @@ import { type ApprovalDecision, type ProviderEvent, type ProviderRunInput } from
 import { isAbsolute, relative, resolve } from "node:path";
 import { PiRpcTransport, type PiRpcEvent } from "./rpcTransport.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
-import { objectValue } from "../../util/values.ts";
-import { stringValue } from "./providerSettings.ts";
+import { objectValue, stringValue } from "../../util/values.ts";
 
 export type PiPolicyToolCall = { toolCallId: string; toolName: string; input: Record<string, unknown> };
 

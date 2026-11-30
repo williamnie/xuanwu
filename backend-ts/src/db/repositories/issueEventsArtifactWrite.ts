@@ -5,31 +5,14 @@ import { dirname } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { RunnerDatabase } from "../database.ts";
 import type { ProviderEvent } from "../../providers/types.ts";
-import {
-  type RuntimeEvidenceCorrelation,
-  ISSUE_LOG_INLINE_PAYLOAD_LIMIT_BYTES,
-  ISSUE_LOG_ARTIFACT_THRESHOLD_BYTES,
-  EARLY_ARTIFACT_METHODS,
-  type IssueLogArtifactRef,
-  gzipAsync,
-  gunzipAsync,
-  type IssueLogPayloadExternalizationPlan,
-  jsonObject,
-  ISSUE_LOG_ARTIFACT_ROOT,
-  ISSUE_LOG_ARTIFACT_SCHEMA,
-  compactObject,
-  boundedString,
-  SUMMARY_TEXT_BYTES,
-  SUMMARY_COMMAND_BYTES,
-  SUMMARY_PATH_BYTES,
-  SUMMARY_ERROR_BYTES
-} from "./issueEventsModel.ts";
+import { type RuntimeEvidenceCorrelation, ISSUE_LOG_INLINE_PAYLOAD_LIMIT_BYTES, ISSUE_LOG_ARTIFACT_THRESHOLD_BYTES, EARLY_ARTIFACT_METHODS, type IssueLogArtifactRef, gzipAsync, gunzipAsync, type IssueLogPayloadExternalizationPlan, jsonObject, ISSUE_LOG_ARTIFACT_ROOT, ISSUE_LOG_ARTIFACT_SCHEMA, boundedString, SUMMARY_TEXT_BYTES, SUMMARY_COMMAND_BYTES, SUMMARY_PATH_BYTES, SUMMARY_ERROR_BYTES } from "./issueEventsModel.ts";
 import {
   issueLogArtifactPath,
   validateIssueLogArtifactRaw,
   issueLogArtifactRef,
   validateIssueLogArtifactBytes
 } from "./issueEventsArtifactRead.ts";
+import { compactObject } from "../../util/values.ts";
 
 export function storedIssueLogPayload(
   db: RunnerDatabase,

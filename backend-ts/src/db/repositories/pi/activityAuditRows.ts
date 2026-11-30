@@ -1,6 +1,6 @@
 import { mapPiActionEvent, type PiActionEvent } from "./actionsModel.ts";
-import { optionalString } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
+import { optionalString } from "../../../util/values.ts";
 
 /** Request-local lazy fields: discarded timeline candidates never redact large audit results. */
 export function mapActivityAudit(row: Record<string, unknown>): PiActionEvent {

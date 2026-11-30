@@ -9,17 +9,8 @@ import {
   type HandoffRecord,
   type HandoffTransitionCommand
 } from "../../domain/handoff/contracts.ts";
-import {
-  HANDOFF_RECORD_EVENT_TYPES,
-  assertIssueBackedWork,
-  canonicalTimestamp,
-  requiredText,
-  stableJson,
-  storedHandoff,
-  projectIDForIssue,
-  handoffListQuery,
-  handoffListWhere
-} from "./handoffsQueries.ts";
+import { HANDOFF_RECORD_EVENT_TYPES, assertIssueBackedWork, canonicalTimestamp, requiredText, storedHandoff, projectIDForIssue, handoffListQuery, handoffListWhere } from "./handoffsQueries.ts";
+import { stableJson } from "../../util/json.ts";
 
 export type HandoffRecordEventType = typeof HANDOFF_RECORD_EVENT_TYPES[number];
 

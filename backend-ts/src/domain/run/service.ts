@@ -8,32 +8,12 @@ import { assertWorkspaceWaitSessionControl } from "../../db/repositories/workspa
 import { emptyRunCost, makeRunAttemptID } from "./contracts.ts";
 import { cleanString } from "../../util/values.ts";
 import type { PreparedProviderMutation } from "./lifecycleStore.ts";
-import {
-  RUN_LIFECYCLE_EVENT_TYPES,
-  RunCommandConflictError,
-  RunCommandValidationError,
-  appendLifecycleEvent,
-  assertAudit,
-  assertNonNegative,
-  auditPayload,
-  commandFingerprint,
-  intentIssueID,
-  mustGetAttempt,
-  mustGetIntent,
-  mustGetLatestAttempt,
-  mustGetRun,
-  numeric,
-  parsedJsonObject,
-  preparedFromEvent,
-  replayOutcome,
-  replayPreparedMutation,
-  required,
-  safeError
-} from "./lifecycleStore.ts";
+import { RUN_LIFECYCLE_EVENT_TYPES, RunCommandConflictError, RunCommandValidationError, appendLifecycleEvent, assertAudit, assertNonNegative, auditPayload, commandFingerprint, intentIssueID, mustGetAttempt, mustGetIntent, mustGetLatestAttempt, mustGetRun, numeric, preparedFromEvent, replayOutcome, replayPreparedMutation, required, safeError } from "./lifecycleStore.ts";
 import { type RunAttemptCommand, type ProviderAttemptStart } from "./serviceModel.ts";
 import { attemptPreparationViolations } from "./serviceValidation.ts";
 import { closeAttempt } from "./serviceState.ts";
 import { agentSessionKey } from "./serviceRequests.ts";
+import { jsonObject as parsedJsonObject } from "../../util/json.ts";
 
 /** Deployment preflight for the historical invariant required by Issue-scoped revision reads. */
 export function auditRunRevisionIssueScope(

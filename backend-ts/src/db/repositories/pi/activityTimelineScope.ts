@@ -4,8 +4,9 @@ import { getIssue } from "../issues.ts";
 import { getActionProposal, type ActionProposalRecord } from "./actionProposals.ts";
 import { listPiActivityActionEvents, listPiActivityActions, type PiAction } from "./actions.ts";
 import { emptyActivityScope, type PiActivityFilter, type PiActivityScope } from "./activityTimelineTypes.ts";
-import { addActivityRef, clean, DEFAULT_ACTIVITY_LIMIT, externalEventIds, positiveNumber, refNumber, textRefs } from "./activityTimelineSupport.ts";
+import { addActivityRef, DEFAULT_ACTIVITY_LIMIT, externalEventIds, positiveNumber, refNumber, textRefs } from "./activityTimelineSupport.ts";
 import { hydrateActivityEntities, loadActivityEntities } from "./activityTimelineReads.ts";
+import { cleanString as clean } from "../../../util/values.ts";
 
 export type PiActivityRows = ReturnType<typeof loadPiActivityRows>;
 

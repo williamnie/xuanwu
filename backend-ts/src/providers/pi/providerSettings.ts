@@ -20,10 +20,6 @@ export type PiExecutorProviderOptions = {
   policyExtensionPath?: string;
 };
 
-export function stringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 export async function boundedPiAbort(transport: PiRpcTransport, timeoutMs: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

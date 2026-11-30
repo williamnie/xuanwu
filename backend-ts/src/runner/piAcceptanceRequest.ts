@@ -73,7 +73,7 @@ function recordOnce(
   if (!exists) recordIssueEvent(db, issueID, type, payload);
 }
 
-function mustGetIssue(db: RunnerDatabase, issueID: number): Issue {
+export function mustGetIssue(db: RunnerDatabase, issueID: number): Issue {
   const issue = getIssue(db, issueID);
   if (!issue) throw new Error(`Issue #${issueID} not found`);
   return issue;

@@ -12,6 +12,8 @@ import {
 import { prepareReservedIssueRun } from "../../domain/run/runPreparation.ts";
 import { createIssueRun, ensureOpenIssueRun, insertIssueRunRecord, updateIssueRuntime, updateOpenIssueRunRuntime } from "./issueRuns.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
+import { insertProject } from "../../runner/interruptTestFixtures.ts";
+import { insertIssue } from "../../runner/providerApprovalRequestsTestFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -167,24 +169,6 @@ describe("issue run repository", () => {
     ).get(issueId)).toEqual({ codex_thread_id: "thread-2", codex_turn_id: "turn-2" });
   });
 });
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
-
-function insertIssue(db: RunnerDatabase, projectId: string): number {
-  db.sqlite.run(
-    `insert into issues (project_id, title, status, created_at, updated_at)
-     values (?, ?, ?, ?, ?)`,
-    [projectId, "Runtime", "in_progress", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-  const row = db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get();
-  if (!row) throw new Error("missing inserted issue id");
-  return row.id;
-}
 
 function closeRun(db: RunnerDatabase, id: string): void {
   db.sqlite.run("update issue_runs set ended_at=?, status=? where id=?", ["2026-01-01T00:00:00Z", "done", id]);

@@ -1,14 +1,9 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  cleanString,
-  integerValue,
-  jsonText,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { now, requiredString, type PatchInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 type PiGuardianWatchdogStatus = {
   checked_components_json: string; last_error: string; last_seen_at: string;
@@ -74,7 +69,7 @@ function mapStatus(row: Record<string, unknown>): PiGuardianWatchdogStatus {
   };
 }
 
-function redactedJsonPayload(value: unknown, fallback: string): string {
+export function redactedJsonPayload(value: unknown, fallback: string): string {
   if (typeof value === "string") return redactAuditJsonText(jsonText(value, fallback));
   return redactAuditJsonText(JSON.stringify(value ?? JSON.parse(fallback)));
 }

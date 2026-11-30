@@ -10,9 +10,10 @@ import { json } from "../errors.ts";
 import { withRemoteReferencePrompt } from "../projects/remoteReferencePrompt.ts";
 import type { Router } from "../router.ts";
 import type { SessionApiContext } from "./sessionApi.model.ts";
-import { asyncResponse, listSessions, parseObjectBody } from "./sessionApi.listSessions.ts";
+import { asyncResponse, listSessions } from "./sessionApi.listSessions.ts";
 import { createSession, parseSessionRef, capableProvider, withSessionPolicy, assertProviderResult, completedOperationStatus } from "./sessionApi.capableProvider.ts";
 import { readSession, sessionID, includeTurns, listSessionTurns, sessionTurnsInput, sessionMessageInput } from "./sessionApi.readSession.ts";
+import { objectBody as parseObjectBody } from "../pi/piReportsApi.ts";
 
 export function registerSessionRoutes(router: Router, context: SessionApiContext): void {
   router.get("/api/sessions", (request) => asyncResponse(() => listSessions(context, request)));

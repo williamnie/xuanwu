@@ -1,7 +1,8 @@
 import type { RunnerDatabase } from "../../database.ts";
-import { integerInput, integerValue, optionalString } from "./common.ts";
+import { integerInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
-import { cleanString } from "../../../util/values.ts";
+import { cleanString, optionalString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
 
 type PiHeartbeatTimelineFilter = { issueId?: number; limit?: number; projectId?: string };
 type PiHeartbeatTimelineStage =

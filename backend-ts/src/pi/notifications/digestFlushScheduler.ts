@@ -18,6 +18,7 @@ import {
 import { digestIssueReason } from "./digestIssueEvidence.ts";
 import { lifecycleReport } from "../reports/runGroupReportStatus.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { iso } from "../guardian/guardianMissedIntentValues.ts";
 
 type DigestFlushSchedulerResult = { flushed: number; scanned: number; skipped: number };
 type DigestFlushSchedulerInput = { limit?: number; now?: Date | string };
@@ -264,10 +265,4 @@ function candidateGroups(db: RunnerDatabase, limit: number): PiRunGroup[] {
 function boundedLimit(limit: number): number {
   if (!Number.isInteger(limit) || limit <= 0) return DEFAULT_LIMIT;
   return Math.min(limit, DEFAULT_LIMIT);
-}
-
-function iso(value: Date | string | undefined): string {
-  if (value instanceof Date) return value.toISOString().replace(/\.\d{3}Z$/, "Z");
-  if (typeof value === "string" && value.trim() !== "") return value.trim();
-  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }

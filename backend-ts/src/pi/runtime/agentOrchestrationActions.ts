@@ -19,6 +19,7 @@ import {
   type NeedsUserEscalationInput
 } from "./agentOrchestration.ts";
 import { objectValue } from "../../util/values.ts";
+import { cleanObjectPayload } from "../runnerTools/runnerActionValues.ts";
 
 export type PiAgentOrchestrationActionLayer = {
   assignExecutorProfileProposal(input: ExecutorAssignmentInput): unknown;
@@ -188,10 +189,4 @@ function parseJSON(value: string): unknown {
   } catch {
     return {};
   }
-}
-
-function cleanObjectPayload(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => (
-    Array.isArray(value) ? value.length > 0 : value !== undefined && value !== ""
-  )));
 }

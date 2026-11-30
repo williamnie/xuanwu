@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { listAgentTurnsByRun } from "./agentTurns.ts";
-import { jsonObject } from "./runProgressModel.ts";
 import type { TurnTelemetry, TelemetryEvent } from "./runTelemetryModel.ts";
+import { jsonObject } from "../../util/json.ts";
 
 export const CODEX_FACT_EVENT = "run.provider_fact.v1";
 export const CODEX_TELEMETRY_EVENT = "run.telemetry_started.v1";

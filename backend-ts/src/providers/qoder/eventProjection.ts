@@ -2,8 +2,9 @@ import { redactionRegistry } from "../../security/redactionRegistry.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { ProviderEvent, ProviderMetadataValue, SessionRef } from "../types.ts";
 import type { QoderUsageProjection } from "./sdkFacade.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue, compactObject } from "../../util/values.ts";
 import { QoderEventContext, PROVIDER } from "./events.ts";
+import { finiteNumber as safeNumber } from "./sdkFacadeUsage.ts";
 
 export function applyProviderFields(event: ProviderEvent, raw: Record<string, unknown>, context: QoderEventContext): void {
   const type = cleanString(raw.type);
@@ -171,12 +172,4 @@ export function compactMetadata(input: Record<string, unknown>): Record<string, 
   return Object.fromEntries(Object.entries(input).filter(([, value]) => (
     typeof value === "boolean" || typeof value === "number" || (typeof value === "string" && value.trim() !== "")
   ))) as Record<string, ProviderMetadataValue>;
-}
-
-export function compactObject(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
-}
-
-export function safeNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }

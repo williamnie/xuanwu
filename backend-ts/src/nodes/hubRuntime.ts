@@ -20,7 +20,7 @@ import type { DeliveryFile } from "./nodeDeliveryFiles.ts";
 import { remoteProvidersForNode, type RemoteRunLedger } from "./remoteProvider.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 
-type ProviderMap = Partial<Record<ExecutorProviderId, ExecutorProvider>>;
+export type ProviderMap = Partial<Record<ExecutorProviderId, ExecutorProvider>>;
 
 /** 与 providerApprovalRequests 相同的审批 ID 取值顺序。 */
 function approvalRequestId(event: AppEvent): string {

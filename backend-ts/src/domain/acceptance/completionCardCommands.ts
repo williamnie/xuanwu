@@ -4,17 +4,9 @@ import { codexDynamicExecObservation } from "../../providers/codex/dynamicExec.t
 import { recoverCodexRolloutExecEvents } from "../../providers/codex/rolloutExecRecovery.ts";
 import { TOOL_OBSERVATION_SCHEMA_VERSION } from "../../runner/issueLogPersistence.ts";
 import { cleanString, nonNegativeInteger, objectValue } from "../../util/values.ts";
-import {
-  type CommandObservation,
-  parseJson,
-  integer,
-  boundedUtf8,
-  MAX_COMMAND_BYTES,
-  commandIdentity,
-  boundedExcerpt,
-  MAX_OUTPUT_BYTES
-} from "./completionCardModel.ts";
+import { type CommandObservation, integer, boundedUtf8, MAX_COMMAND_BYTES, commandIdentity, boundedExcerpt, MAX_OUTPUT_BYTES } from "./completionCardModel.ts";
 import { eventBelongsToRun } from "./completionCardReview.ts";
+import { parseJson } from "../../util/json.ts";
 
 export function commandsFromIssueLogs(
   events: ReturnType<typeof listIssueEvents>,

@@ -1,17 +1,10 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, integerInput, listRows, now, requiredString, type PatchInput } from "./common.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { jsonPayload } from "./recoveryAttempts.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiNotificationPreference = {
   confirmation_text: string; conversation_id: string; created_at: string;
@@ -259,9 +252,4 @@ function preferenceOrder(): string {
     when 'run_group' then 1 when 'conversation' then 2
     when 'project' then 3 when 'global' then 4 else 5 end,
     version desc, created_at desc, id asc`;
-}
-
-function jsonPayload(value: unknown, fallback: string): string {
-  if (typeof value === "string") return jsonText(value, fallback);
-  return JSON.stringify(value ?? JSON.parse(fallback));
 }

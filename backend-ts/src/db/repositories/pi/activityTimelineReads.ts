@@ -7,8 +7,8 @@ import { getImReplyDraft, getSyncOutbox } from "../imReplyOutbox.ts";
 import { getIssue, type IssueRun } from "../issues.ts";
 import { getActionProposal } from "./actionProposals.ts";
 import type { PiActivityFilter, PiActivityScope } from "./activityTimelineTypes.ts";
+import type { SQLValue } from "../../sql.ts";
 
-type SQLValue = number | string;
 type Clause = { sql: string; args: SQLValue[]; refs?: string[] };
 type Window = Pick<PiActivityFilter, "since" | "until">;
 const LIMIT = 500;

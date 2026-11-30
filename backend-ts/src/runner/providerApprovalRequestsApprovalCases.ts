@@ -7,13 +7,8 @@ import type { ProviderEvent } from "../providers/types.ts";
 import { syncProviderApprovalRequest } from "./providerApprovalRequests.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 
-import {
-  openFixtureDatabase,
-  ApprovalEventProvider,
-  TextOnlyProvider,
-  insertProject,
-  insertIssue
-} from "./providerApprovalRequestsTestFixtures.ts";
+import { openFixtureDatabase, ApprovalEventProvider, TextOnlyProvider, insertIssue } from "./providerApprovalRequestsTestFixtures.ts";
+import { insertProject } from "./interruptTestFixtures.ts";
 
 export function registerProviderApprovalRequestsApprovalCases() {
   test("creates one pending request from repeated structured approval requested events only", async () => {

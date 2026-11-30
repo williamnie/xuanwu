@@ -5,6 +5,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import type { CliCommandTemplate } from "../../pi/intake/cliConnectorManifest.ts";
+import { errorMessage as message } from "../../util/values.ts";
 
 export type PluginExit = {
   code: number | null;
@@ -133,8 +134,4 @@ class LocalPluginProcess implements PluginProcess {
 export function resolveExecutable(executable: string): string {
   if (executable !== "bun") return executable;
   return /(^|[\\/])bun(\.exe)?$/.test(process.execPath) ? process.execPath : executable;
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -26,6 +26,8 @@ import {
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { segments } from "../projectProfileApi.ts";
+import { objectBody as body } from "./tellApi.ts";
 
 export type PiOnboardingApiContext = {
   database: RunnerDatabase;
@@ -113,15 +115,6 @@ async function guarded(run: () => Promise<Response>): Promise<Response> {
     if (error instanceof HttpError || (error instanceof DOMException && error.name === "AbortError")) throw error;
     throw new HttpError(502, `Pi 这次没答上来：${error instanceof Error ? error.message : String(error)}`);
   }
-}
-
-async function body(request: Request): Promise<Record<string, unknown>> {
-  const parsed = await parseJsonBody(request).catch(() => null) as unknown;
-  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-}
-
-function segments(request: Request): string[] {
-  return new URL(request.url).pathname.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
 }
 
 function requireUser(request: Request): string {

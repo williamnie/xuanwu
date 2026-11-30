@@ -5,8 +5,9 @@ import { CodexApprovalBroker } from "./approvalBroker.ts";
 import { CodexProcessGroupLifecycle, type CodexProcessOwnership } from "./processLifecycle.ts";
 import { managedExecutionEnvironment } from "../managedExecution.ts";
 import { CodexProtocolReader } from "./jsonRpcProtocol.ts";
-import { splitCommand, clearPendingTimeout, spawnCodexProcess, asError } from "./jsonRpcIO.ts";
+import { splitCommand, clearPendingTimeout, spawnCodexProcess } from "./jsonRpcIO.ts";
 import { type CodexJsonRpcProcess, type PendingRequest, type CodexTransportOptions, type CodexProcessLease, type JsonRpcParams, type CodexJsonRpcProcessFactory, codexAppServerRpcTimeoutMs, CODEX_PROCESS_ACTIVE_REFRESH_MS, codexIdleTtlMs } from "./jsonRpcModel.ts";
+import { asError } from "../../util/values.ts";
 
 export class CodexStdioJsonRpcTransport {
   private readonly reader: CodexProtocolReader;

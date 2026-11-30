@@ -29,6 +29,7 @@ import type {
   TurnStartResult
 } from "./threadLifecycle.ts";
 import { objectValue } from "../../util/values.ts";
+import { stringField } from "../claude/streamValues.ts";
 
 export { CodexThreadLifecycleError } from "./threadLifecycle.ts";
 export type { ThreadStartInput, ThreadStartResult, ThreadSummary, TurnStartOptions, TurnStartResult } from "./threadLifecycle.ts";
@@ -274,10 +275,6 @@ function arrayField(raw: Record<string, unknown>, keys: string[], direct?: unkno
 function stringArrayField(raw: Record<string, unknown>, primary: string, fallback: string): string[] | undefined {
   const values = arrayField(raw, [primary, fallback]).filter((value): value is string => typeof value === "string");
   return values.length > 0 ? values : undefined;
-}
-
-function stringField(raw: Record<string, unknown>, key: string): string {
-  return typeof raw[key] === "string" ? raw[key].trim() : "";
 }
 
 function boolField(raw: Record<string, unknown>, key: string): boolean {

@@ -12,7 +12,7 @@ import {
   type PiSupervisorDecisionJson
 } from "./issueSupervisorRecovery.ts";
 import { recordSupervisorRecoveryAttempt } from "./issueSupervisorRecoveryAttemptRecorder.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, stringArray } from "../../util/values.ts";
 
 export type IssueSupervisorActionInput = {
   bus?: Pick<EventBus, "publish">;
@@ -290,12 +290,8 @@ function issueID(context: IssueSupervisorRecoveryContext): number {
   return numberValue(context.issue.id) ?? 0;
 }
 
-function projectID(context: IssueSupervisorRecoveryContext): string {
+export function projectID(context: IssueSupervisorRecoveryContext): string {
   return cleanString(context.project.id);
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(cleanString).filter(Boolean) : [];
 }
 
 function numberValue(value: unknown): number | undefined {

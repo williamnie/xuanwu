@@ -10,11 +10,10 @@ import { syncTrackerIssueEvent, trackerIssueFromPayload } from "../../integratio
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import type { GitHubIssueSyncRuntime } from "../../integrations/github/issueSyncRuntime.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
+import { object } from "./gitEventsApi.ts";
 
 type Context = { database: RunnerDatabase; githubIssueSync?: GitHubIssueSyncRuntime };
-type JsonObject = Record<string, unknown>;
-
 export function registerTrackerEventRoutes(router: Router, context: Context): void {
   router.get("/api/integrations/trackers/github/status", () => json(context.githubIssueSync?.snapshot() ?? { enabled: false }));
   router.post("/api/integrations/trackers/github/sync", async () => {
@@ -89,7 +88,6 @@ async function pollResponse(context: Context, request: Request): Promise<Respons
 
 function providerFromPath(request: Request) { const parts = new URL(request.url).pathname.split("/").filter(Boolean); return trackerIssueProvider(parts[parts.indexOf("trackers") + 1] ?? ""); }
 async function objectBody(request: Request): Promise<JsonObject> { try { return object(JSON.parse(await request.text() || "{}"), "body"); } catch { throw new HttpError(400, "request body must be valid JSON"); } }
-function object(value: unknown, label: string): JsonObject { if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, `${label} must be an object`); return value as JsonObject; }
 function text(value: unknown, fallback?: string): string { const output = cleanString(value) || fallback || ""; if (!output) throw new HttpError(400, "required field is missing"); return output; }
 function positiveInteger(value: unknown): number { if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new HttpError(400, "issue_id must be a positive integer"); return value; }
 function auditID(body: JsonObject): string { const audit = object(body.audit, "audit"); return text(audit.correlation_id); }

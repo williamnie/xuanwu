@@ -6,6 +6,7 @@ import { type ChannelConnector } from "../../integrations/channelConnectorContra
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { ImOutboxDispatchResult } from "./imReplyOutboxDispatcher.ts";
+import { safeError } from "../../util/text.ts";
 
 export function handleSendError(
   db: RunnerDatabase,
@@ -94,8 +95,4 @@ export function piActionIDFromApprovalActionID(value: string): string {
 
 export function emptyResult(): ImOutboxDispatchResult {
   return { failed: 0, processed: 0, retry: 0, sent: 0, skipped: 0 };
-}
-
-export function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
 }

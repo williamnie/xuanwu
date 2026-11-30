@@ -5,6 +5,7 @@ import type { ExecutionPolicyRequest } from "../core/policyContracts.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "./executionPolicy.ts";
 import { ClaudePermissionBroker } from "./permissionBroker.ts";
+import { waitFor } from "../pi/providerTestFixtures.ts";
 
 describe("Claude execution policy approval bridge", () => {
   test("read-only and native-development ceilings fail closed", async () => {
@@ -74,12 +75,4 @@ function context(request: Omit<ExecutionPolicyRequest, "contract">, events: Prov
 
 function options(toolUseID: string, signal = new AbortController().signal): Parameters<CanUseTool>[2] {
   return { signal, suggestions: [], toolUseID };
-}
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (predicate()) return;
-    await Bun.sleep(1);
-  }
-  throw new Error("fixture condition was not reached");
 }

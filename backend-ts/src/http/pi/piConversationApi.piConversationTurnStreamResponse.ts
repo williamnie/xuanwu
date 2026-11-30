@@ -14,10 +14,12 @@ import { PI_TURN_HEARTBEAT_MS, activePiRuns, lastAssistantErrorMessage, recordAc
 import { MAX_LATE_STEER_ROUNDS } from "./piConversationSteer.ts";
 import { resetPiConversationSession } from "./piConversationReset.ts";
 import type { PiConversationContext, PiConversationTurnResult, PiConversationTurn } from "./piConversationApi.model.ts";
-import { piConversationListResponse, piConversationCreateResponse, piConversationResponse, parseObjectBody, pathPart, writeResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER } from "./piConversationApi.createConversationWithRuntime.ts";
+import { piConversationListResponse, piConversationCreateResponse, piConversationResponse, persistPiSessionIndex, requireConversationAgent, PI_SESSION_PROVIDER } from "./piConversationApi.createConversationWithRuntime.ts";
 import { preparePiConversationTurn, piConversationTurnResult, touchPiConversation, piTurnEventBase } from "./piConversationApi.preparePiConversationTurn.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
+import { writeResponse, pathPart } from "./piApi.ts";
+import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 
 export function registerPiConversationRoutes(router: Router, context: PiConversationContext): void {
   router.get("/api/pi/conversations", (request) => piConversationListResponse(context, request));

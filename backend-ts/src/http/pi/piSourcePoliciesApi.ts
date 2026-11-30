@@ -8,9 +8,8 @@ import {
 } from "../../pi/intake/eventRouter.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
-type JsonObject = Record<string, unknown>;
 type PiSourcePolicyContext = { database: RunnerDatabase };
 
 const LAYERS = [

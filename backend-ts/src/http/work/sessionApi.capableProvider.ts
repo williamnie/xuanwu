@@ -10,7 +10,8 @@ import { translateLegacyExecutionPolicy } from "../../providers/core/legacyExecu
 import { providersForProjectID } from "../../nodes/remoteExecution.ts";
 import { withRemoteReferencePrompt } from "../projects/remoteReferencePrompt.ts";
 import type { SessionApiContext, QualifiedSessionRef } from "./sessionApi.model.ts";
-import { projectForSession, stringBody, firstNonEmpty, sessionProviders, publicAgentSession } from "./sessionApi.listSessions.ts";
+import { projectForSession, stringBody, sessionProviders, publicAgentSession } from "./sessionApi.listSessions.ts";
+import { firstNonEmpty } from "../../util/values.ts";
 
 export async function createSession(context: SessionApiContext, body: Record<string, unknown>) {
   const project = projectForSession(context, stringBody(body, "project_id"));

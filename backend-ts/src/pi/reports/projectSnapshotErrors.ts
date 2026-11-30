@@ -3,6 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { ProjectErrorSnapshot, PROJECT_STATUS_LIMIT, IssueErrorRow, RunRow, mapRunRow, EventRow, type ProjectStatusSnapshot, ABSOLUTE_PATH_PATTERN } from "./projectSnapshot.ts";
+import { integerValue } from "./projectFindings.ts";
 
 export function recentProjectErrors(
   db: RunnerDatabase,
@@ -107,13 +108,6 @@ export function formatCounts(counts: Record<string, number>): string {
   return entries.length === 0 ? "=0" : ` [${entries.map(([key, value]) => `${key}=${value}`).join(", ")}]`;
 }
 
-export function tableExists(db: RunnerDatabase, table: string): boolean {
-  const row = db.sqlite.query<{ name: string }, [string]>(
-    "select name from sqlite_master where type='table' and name=?"
-  ).get(table);
-  return row?.name === table;
-}
-
 export function summarizePath(value: string): string {
   const clean = value.trim();
   if (clean === "") return "";
@@ -130,8 +124,4 @@ export function optionalString(value: unknown, fallback = ""): string {
   if (typeof value !== "string") return fallback;
   const trimmed = value.trim();
   return trimmed === "" ? fallback : trimmed;
-}
-
-export function integerValue(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }

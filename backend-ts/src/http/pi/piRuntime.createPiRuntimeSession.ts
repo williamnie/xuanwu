@@ -14,6 +14,7 @@ import { buildPiRuntimeContextEnvelope, recordPiRuntimeContextEnvelopeAudit } fr
 import { errorMessage } from "../../util/values.ts";
 import type { RuntimeSessionInput, PiRuntimeResult, RuntimeCleanup } from "./piRuntime.model.ts";
 import { runtimeContext, piRuntimePaths, ensureRuntimeProvider, resolvePiModel, piRuntimeCompactionSettings, defaultIssueQueryScope, normalizeThinkingLevel, noopRuntimeCleanup } from "./piRuntime.piRuntimeModelMetadata.ts";
+import { isAlreadyExists as isFileExistsError } from "../auth.ts";
 
 export async function createOrRestorePiRuntime(
   db: RunnerDatabase,
@@ -188,8 +189,4 @@ export function disposePiRuntimeSession(
   } finally {
     cleanupRuntimeProvider();
   }
-}
-
-export function isFileExistsError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "EEXIST";
 }

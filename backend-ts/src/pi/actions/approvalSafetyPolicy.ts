@@ -183,7 +183,7 @@ function truncateReason(text: string): string {
   return text.length > REASON_MAX_LENGTH ? `${text.slice(0, REASON_MAX_LENGTH - 1)}…` : text;
 }
 
-function changesPaths(raw: Record<string, unknown>): string[] {
+export function changesPaths(raw: Record<string, unknown>): string[] {
   const changes = Array.isArray(raw.changes) ? raw.changes : [];
   return changes.map((value) => cleanString(objectValue(value).path)).filter(Boolean);
 }

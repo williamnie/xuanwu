@@ -6,6 +6,7 @@ import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { listPiActionEvents, listPiActions } from "../../db/repositories/pi.ts";
 import { invokeReadOnlyAssistantTool } from "./readOnlyToolInvocation.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
+import { auditPayloads } from "../../../test-support/sharedFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -233,10 +234,4 @@ function seedStoredMcpAlias(db: RunnerDatabase): void {
       now
     ]
   );
-}
-
-function auditPayloads(db: RunnerDatabase, conversationId: string): Array<Record<string, any>> {
-  return listPiActionEvents(db, { conversationId })
-    .filter((event) => event.event_type === "tool_call_audit")
-    .map((event) => JSON.parse(event.payload_json) as Record<string, any>);
 }

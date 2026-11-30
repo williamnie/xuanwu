@@ -7,6 +7,7 @@ import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { updatePiCredential } from "./piCredentialFile.ts";
 import { type PiOAuthFailureDiagnostic } from "./piOAuthDiagnostics.ts";
 import type { LoginState, LoginAbortReason } from "./piOAuthApi.model.ts";
+import { modelsPath as piModelsPath } from "./piProviderSettingsApi.normalizeModelsConfig.ts";
 
 export const OPENAI_CODEX_PROVIDER = "openai-codex";
 
@@ -81,10 +82,6 @@ export function pendingState(
 
 export function piAuthPath(db: RunnerDatabase): string {
   return join(dirname(db.path), "pi-runtime", "agent", "auth.json");
-}
-
-export function piModelsPath(db: RunnerDatabase): string {
-  return join(dirname(db.path), "pi-runtime", "agent", "models.json");
 }
 
 /** 登录/退出用的 runtime：测试注入的优先，否则用玄武自己的凭据文件（stored，不碰本机 Codex/Pi）。 */

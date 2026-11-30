@@ -10,6 +10,7 @@ import { redactAuditJsonText, redactAuditText } from "../../db/repositories/pi/a
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, numberValue, objectValue } from "../../util/values.ts";
+import { safeText } from "./piGuardianApi.ts";
 
 type PiSupervisorApiContext = { database: RunnerDatabase };
 type RetryAfterEvidence = {
@@ -218,10 +219,6 @@ function jsonValue(value: unknown): Record<string, unknown> {
 
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
-}
-
-function safeText(value: string): string {
-  return redactAuditText(value);
 }
 
 function issueID(request: Request): number {

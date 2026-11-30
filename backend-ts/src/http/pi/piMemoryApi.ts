@@ -18,6 +18,8 @@ import type { Router } from "../router.ts";
 import { readMemoryDiagnostics } from "./piMemoryDiagnostics.ts";
 import { cleanString } from "../../util/values.ts";
 import { registerPiMemoryPageRoutes, type PiMemoryPageContext } from "./piMemoryPageApi.ts";
+import { writeResponse, integerFlag, hasValue } from "./piApi.ts";
+import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 
 type PiMemoryContext = PiMemoryPageContext;
 
@@ -165,26 +167,6 @@ function pinMemoryResponse(context: PiMemoryContext, request: Request): Promise<
   return writeResponse(() => updatePiMemoryItem(context.database, id, { pinned: 1 }));
 }
 
-async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
-  try {
-    return json(await write(), { status });
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error instanceof Error) throw new HttpError(400, error.message);
-    throw error;
-  }
-}
-
-async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
 function normalizeMemoryInput(input: Record<string, unknown>, isCreate: boolean): PiMemoryItemInput {
   const output: PiMemoryItemInput = {};
   for (const field of STRING_FIELDS) {
@@ -221,10 +203,6 @@ function memoryID(request: Request): string {
   return decodeURIComponent(value);
 }
 
-function hasValue(input: Record<string, unknown>, key: string): boolean {
-  return Object.hasOwn(input, key) && input[key] !== null && input[key] !== undefined;
-}
-
 function batchAction(value: unknown): PiMemoryBatchAction {
   const action = cleanString(value);
   if (["disable", "enable", "forget", "pin"].includes(action)) return action as PiMemoryBatchAction;
@@ -258,11 +236,6 @@ function retiredReviewQueueResponse(): never {
 function idList(value: unknown): string[] {
   if (!Array.isArray(value)) throw new HttpError(400, "memory batch ids 必须是数组");
   return value.map(cleanString).filter(Boolean);
-}
-
-function integerFlag(value: unknown): number {
-  if (typeof value === "boolean") return value ? 1 : 0;
-  return typeof value === "number" && Number.isInteger(value) && value !== 0 ? 1 : 0;
 }
 
 function positiveInteger(value: unknown): number {

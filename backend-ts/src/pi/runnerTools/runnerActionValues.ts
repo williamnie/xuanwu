@@ -108,10 +108,6 @@ export function readSessionSummary(db: RunnerDatabase, sessionKey: string) {
   };
 }
 
-export function cleanObject(input: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== "")) as Record<string, string>;
-}
-
 export function cleanObjectPayload(input: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(input).filter(([, value]) => (
     Array.isArray(value) ? value.length > 0 : value !== undefined && value !== ""

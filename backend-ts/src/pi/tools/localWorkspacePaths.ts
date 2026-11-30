@@ -9,6 +9,8 @@ import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefe
 import type { PiRunnerActionContext } from "../runnerTools/runnerActions.ts";
 import { cleanString } from "../../util/values.ts";
 import { TOOL_RESULT_MAX_CHARS, SENSITIVE_FILE_PATTERN, WRITABLE_TEXT_NAMES, WRITABLE_TEXT_EXTENSIONS } from "./localWorkspaceTools.ts";
+import { isMissingFile as isMissingError } from "../../util/fs.ts";
+import { escapeRegExp as escapePattern } from "../../util/text.ts";
 
 export function toolResult(details: unknown): AgentToolResult<unknown> {
   return {
@@ -165,10 +167,6 @@ export function sourcePromptIncludes(context: Omit<PiRunnerActionContext, "proje
   return prompt.includes(cwd) || normalized.includes(`@project:${id}`) || token.test(normalized);
 }
 
-export function escapePattern(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 export function cleanProjectID(value: unknown): string {
   const normalized = cleanString(value).toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
@@ -184,8 +182,4 @@ export function sha256(value: string): string {
 
 export function backupStamp(): string {
   return new Date().toISOString().replace(/[:.]/g, "-");
-}
-
-export function isMissingError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

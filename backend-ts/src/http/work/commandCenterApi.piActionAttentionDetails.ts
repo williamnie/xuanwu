@@ -3,6 +3,7 @@ import { type PiAction } from "../../db/repositories/pi.ts";
 import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import type { WorkStatus } from "../../domain/work/contracts.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseObject as safeRecord } from "../../util/json.ts";
 
 export const COMMAND_CENTER_SUMMARY_CONTRACT = "xw.command-center.summary.v1" as const;
 
@@ -190,15 +191,6 @@ export function piActionIsHistorical(action: PiAction, issueStatus: string): boo
     "issue.retry", "issue.retry_after", "issue.state_repair",
     "session.resume_followup", "session.steer"
   ]).has(action.action_type);
-}
-
-export function safeRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 export function positiveID(value: unknown): number {

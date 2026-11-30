@@ -19,6 +19,7 @@ import {
   updatePiRunGroupItem
 } from "../pi.ts";
 import { useTestDatabase } from "../../../testing/harness.ts";
+import { insertIssue } from "../../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -250,13 +251,3 @@ describe("PI Guardian runtime repositories", () => {
     ]);
   });
 });
-
-function insertIssue(db: RunnerDatabase, id: number, title: string): void {
-  db.sqlite.run("insert or ignore into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)", [
-    "demo", "Demo", `/tmp/demo-${id}`, "2026-06-18T00:00:00Z", "2026-06-18T00:00:00Z"
-  ]);
-  db.sqlite.run(
-    "insert into issues (id, project_id, title, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)",
-    [id, "demo", title, "todo", "2026-06-18T00:00:00Z", "2026-06-18T00:00:00Z"]
-  );
-}

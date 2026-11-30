@@ -4,7 +4,8 @@ import { constrainApprovalGrantScope } from "../../pi/actions/approvalGrantScope
 import type { ApprovalDecision } from "../types.ts";
 import { PendingPermission, QoderPermissionBrokerOptions, QoderPermissionContext, READ_TOOLS, BLOCKED_TOOLS, WRITE_TOOLS } from "./permissionModel.ts";
 import { toolSensitivity, routineDevelopmentCommand } from "./permissionPolicy.ts";
-import { normalizePolicy, normalizeSandbox, allowResult, denyResult, inputPathWithinWorkspace, cancelledDecision, toolInputSummary, redactedPath, firstText, permissionEvent } from "./permissionProjection.ts";
+import { normalizePolicy, normalizeSandbox, allowResult, denyResult, inputPathWithinWorkspace, cancelledDecision, toolInputSummary, redactedPath, permissionEvent } from "./permissionProjection.ts";
+import { firstText } from "../../util/values.ts";
 
 export class QoderPermissionBroker {
   private readonly pending = new Map<string, PendingPermission>();

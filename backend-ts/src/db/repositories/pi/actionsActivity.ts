@@ -1,6 +1,6 @@
 import { mapActivityAudit } from "./activityAuditRows.ts";
 import type { RunnerDatabase } from "../../database.ts";
-import { integerValue, jsonText, optionalString, requiredString } from "./common.ts";
+import { requiredString } from "./common.ts";
 import { placeholders } from "../../sql.ts";
 import {
   type PiAction,
@@ -15,6 +15,9 @@ import {
   type PendingPiActionNotification,
   positiveIssueID
 } from "./actionsModel.ts";
+import { optionalString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 /** 仅加载活动窗口内的详情，避免单个 Issue 请求反序列化全部历史 payload。 */
 export function listPiActivityActions(db: RunnerDatabase, filter: {

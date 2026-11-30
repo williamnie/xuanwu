@@ -1,6 +1,7 @@
 import { posix as posixPath } from "node:path";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { changesPaths } from "./approvalSafetyPolicy.ts";
 
 type ApprovalRequestType = "command" | "fileChange" | "permissions" | "unknown";
 type ApprovalParseStatus = "ok" | "ambiguous";
@@ -131,11 +132,6 @@ function explicitPathValues(params: Record<string, unknown>, item: Record<string
     ...changesPaths(params),
     ...changesPaths(item)
   ].filter(Boolean);
-}
-
-function changesPaths(raw: Record<string, unknown>): string[] {
-  const changes = Array.isArray(raw.changes) ? raw.changes : [];
-  return changes.map((value) => cleanString(objectValue(value).path)).filter(Boolean);
 }
 
 function commandPathValues(command: string): string[] {

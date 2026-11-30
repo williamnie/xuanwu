@@ -25,7 +25,7 @@ import {
 } from "../im/imChannelContracts.ts";
 import { encodeTelegramCallbackData } from "./telegramCallbackCodec.ts";
 import { createTelegramBotClient, TelegramClientError, type TelegramBotClient, type TelegramInlineKeyboard } from "./telegramClient.ts";
-import { telegramConnectorStatus } from "./telegramConfig.ts";
+import { telegramConnectorStatus, clean } from "./telegramConfig.ts";
 import type { TelegramConnectorConfig } from "./telegramTypes.ts";
 
 export const TELEGRAM_CONNECTOR_ID = "telegram" as const;
@@ -282,8 +282,4 @@ function required(value: unknown, label: string): string {
   const result = clean(value);
   if (!result) throw new TelegramClientError(`${label} is required`, { kind: "permanent" });
   return result;
-}
-
-function clean(value: unknown): string {
-  return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 }

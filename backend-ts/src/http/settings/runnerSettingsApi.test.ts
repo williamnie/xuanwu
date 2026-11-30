@@ -7,6 +7,8 @@ import type { ExecutorProvider } from "../../providers/types.ts";
 import { projectLoopMaxParallelProjects, setProjectLoopMaxParallelProjects } from "../../runner/projectLoopManager.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { fakeCodexProvider } from "../../../test-support/sharedFixtures.ts";
+import { localSettingsPath } from "../../../test-support/sharedFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
@@ -100,17 +102,4 @@ function request(router: ReturnType<typeof createDefaultRouter>, body: Record<st
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" }
   }));
-}
-
-function localSettingsPath(database: RunnerDatabase): string {
-  return join(dirname(database.path), "runner-settings.local.json");
-}
-
-function fakeCodexProvider(stop: () => Promise<void>): ExecutorProvider {
-  return {
-    capabilities: ["issue_execution"],
-    id: "codex",
-    run: async () => ({ runId: "codex:fake" }),
-    stop
-  };
 }

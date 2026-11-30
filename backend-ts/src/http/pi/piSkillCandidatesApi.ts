@@ -133,7 +133,7 @@ function libraryError(error: unknown): HttpError {
   return error instanceof HttpError ? error : new HttpError(500, error instanceof Error ? error.message : String(error));
 }
 
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
+export async function objectBody(request: Request): Promise<Record<string, unknown>> {
   try {
     const body = await parseJsonBody(request);
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};

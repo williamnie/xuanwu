@@ -77,8 +77,3 @@ export function tableNames(connection: RunnerDatabase): string[] {
   return connection.sqlite.query("select name from sqlite_master where type='table' order by name asc")
     .all().map((row) => (row as { name: string }).name);
 }
-
-export function columnNames(connection: RunnerDatabase, table: string): string[] {
-  return connection.sqlite.query(`pragma table_info(${table})`).all()
-    .map((row) => (row as { name: string }).name);
-}

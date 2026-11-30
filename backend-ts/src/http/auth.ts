@@ -3,7 +3,9 @@ import { chmod, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { jsonError } from "./errors.ts";
 import { NODE_AGENT_PATH_PREFIX } from "../nodes/protocol.ts";
-import { cleanString } from "../util/values.ts";
+import { cleanString, constantTimeEqual } from "../util/values.ts";
+import { isMissingFile } from "../util/fs.ts";
+import { isApiPath as isApiRequest } from "./server.ts";
 
 type AuthConfig = {
   authToken?: string;
@@ -166,10 +168,6 @@ function generateAuthToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-function isApiRequest(request: Request): boolean {
-  return new URL(request.url).pathname.startsWith("/api/");
-}
-
 function isPublicIntegrationCallback(request: Request): boolean {
   const pathname = new URL(request.url).pathname;
   // MCP OAuth 回调由浏览器从授权页跳回，不带玄武凭据；处理函数用一次性 state 校验。
@@ -213,16 +211,6 @@ function decodeCookieToken(value: string): string {
   }
 }
 
-function constantTimeEqual(value: string, expected: string): boolean {
-  const valueBuffer = Buffer.from(value);
-  const expectedBuffer = Buffer.from(expected);
-  return valueBuffer.length === expectedBuffer.length && timingSafeEqual(valueBuffer, expectedBuffer);
-}
-
-function isMissingFile(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
+export function isAlreadyExists(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "EEXIST";
 }

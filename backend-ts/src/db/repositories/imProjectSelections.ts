@@ -1,5 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
-import { cleanString, unique } from "../../util/values.ts";
+import { cleanString, unique, optionalString } from "../../util/values.ts";
+import { requireString } from "./imInteractionBindingsModel.ts";
+import type { SQLValue } from "../sql.ts";
 
 /**
  * Provider-neutral one-shot project selections (design §13.2). Selecting a
@@ -58,8 +60,6 @@ type ImProjectSelectionConsumeResult = {
   selection: ImProjectSelection | null;
   status: "already_consumed" | "consumed" | "expired" | "invalid_project" | "missing" | "source_mismatch";
 };
-
-type SQLValue = number | string;
 
 const COLUMNS = `selection_id, connector_id, scope_key, conversation_id,
   chat_id, user_id, user_open_id, source_message_id, original_prompt,
@@ -199,16 +199,4 @@ function parseCandidates(value: string): string[] {
   } catch {
     return [];
   }
-}
-
-function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
-}
-
-function requireString(value: unknown, label: string): string {
-  const text = cleanString(value);
-  if (text === "") throw new Error(`${label} is required`);
-  return text;
 }

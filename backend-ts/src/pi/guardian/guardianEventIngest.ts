@@ -2,6 +2,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { Issue } from "../../db/repositories/issues.ts";
 import { createPiGuardianEvent, type PiGuardianEvent } from "../../db/repositories/pi/guardianEvents.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { integer } from "../heartbeat/heartbeatSignals.ts";
+import { safeText as cleanString } from "../../util/text.ts";
 
 type IssueLifecycleEventInput = {
   conversationID?: string;
@@ -113,12 +115,4 @@ function redactedPayload(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
   return Object.fromEntries(Object.entries(value)
     .map(([key, item]) => [key, redactedPayload(item)]));
-}
-
-function integer(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : 0;
-}
-
-function cleanString(value: unknown): string {
-  return typeof value === "string" ? redactSensitiveText(value).trim() : "";
 }

@@ -19,6 +19,7 @@ import {
 
 import { storeMemoryImportScan } from "./memoryImportScanStore.ts";
 import { getRemoteNode } from "../../db/repositories/nodes.ts";
+import { trimSlash } from "../../util/text.ts";
 
 export const MEMORY_IMPORT_STATUSES = ["new", "imported", "ignored", "blocked"] as const;
 export type MemoryImportStatus = (typeof MEMORY_IMPORT_STATUSES)[number];
@@ -182,10 +183,6 @@ function matchProject(db: RunnerDatabase, hint: string): { id: string; cwd: stri
     if ((path === cwd || path.startsWith(`${cwd}/`)) && (!best || cwd.length > best.cwd.length)) best = { id: project.id, cwd };
   }
   return best;
-}
-
-function trimSlash(path: string): string {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }
 
 function mustGetCandidate(db: RunnerDatabase, id: number): MemoryImportCandidate {

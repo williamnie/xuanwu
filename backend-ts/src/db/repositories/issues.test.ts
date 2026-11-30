@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../database.ts";
 import { getIssue, listIssues } from "./issues.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../runner/interruptTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -101,13 +102,6 @@ type IssueFixture = {
   status: string;
   title: string;
 };
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
 
 function insertIssue(db: RunnerDatabase, issue: IssueFixture): number {
   db.sqlite.run(

@@ -20,8 +20,8 @@ import { recordInboxAutoRun } from "../../pi/actions/inboxAutonomyRecords.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
-import { cleanString, stringList } from "../../util/values.ts";
-import type { ExecutionSummary, JsonObject } from "./piActionProposalExecution.ts";
+import { cleanString, stringList, type JsonObject } from "../../util/values.ts";
+import type { ExecutionSummary } from "./piActionProposalExecution.ts";
 
 export function markSourceItems(db: RunnerDatabase, proposal: ActionProposalRecord, executions: ExecutionSummary[]): void {
   const status = sourceItemStatus(proposal.actions, executions);
@@ -81,8 +81,4 @@ export function objectValue(value: unknown): JsonObject {
 
 export function parseJson(value: string): unknown {
   try { return JSON.parse(value || "{}"); } catch { return {}; }
-}
-
-export function firstString(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) || "";
 }

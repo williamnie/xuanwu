@@ -1,7 +1,6 @@
 import type { AttentionInboxItemRecord } from "../db/repositories/intakeRuns.ts";
-import { cleanString, numberValue } from "../util/values.ts";
+import { cleanString, numberValue, type JsonObject } from "../util/values.ts";
 
-type JsonObject = Record<string, unknown>;
 type ActionRisk = "low" | "medium" | "high";
 
 type DomainSkillActionType =

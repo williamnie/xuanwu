@@ -1,5 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
+import { addColumn } from "../sql.ts";
 
 /** Add fail-closed actor/action columns for databases that already applied 071. */
 export const imInteractionBindingConstraintsMigration: SqlMigration = {
@@ -12,10 +13,3 @@ export const imInteractionBindingConstraintsMigration: SqlMigration = {
     return undefined;
   }
 };
-
-function addColumn(sqlite: SQLiteDatabase, name: string, definition: string): void {
-  const exists = sqlite.query<{ count: number }, [string]>(
-    "select count(*) as count from pragma_table_info('im_interaction_bindings') where name=?"
-  ).get(name)?.count === 1;
-  if (!exists) sqlite.run(`alter table im_interaction_bindings add column ${name} ${definition}`);
-}

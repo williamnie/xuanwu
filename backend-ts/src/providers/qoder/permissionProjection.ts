@@ -5,7 +5,7 @@ import { redactionRegistry } from "../../security/redactionRegistry.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ApprovalDecision, ProviderEvent } from "../types.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, firstText } from "../../util/values.ts";
 import { PendingPermission, WRITE_TOOLS, QoderApprovalPolicy, QoderSandbox } from "./permissionModel.ts";
 
 export function permissionEvent(
@@ -129,10 +129,6 @@ export function denyResult(toolUseID: string, message: string, interrupt = false
 
 export function cancelledDecision(decision: ApprovalDecision): boolean {
   return ["abort", "cancel"].includes(cleanString(decision.decision));
-}
-
-export function firstText(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) ?? "";
 }
 
 export function missingPath(error: unknown): boolean {

@@ -19,6 +19,7 @@ import { redactSensitiveText } from "../util/redact.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
 import { recordSupervisorCommitmentTerminalOutcome } from "../pi/supervisor/supervisorCommitments.ts";
 import { cleanString } from "../util/values.ts";
+import { parsePayload as parseObject } from "../util/json.ts";
 
 type WatchAutomationCycleResult = {
   cursor_advanced: number;
@@ -302,11 +303,4 @@ function normalizedDate(value: Date | string | undefined): Date {
   const date = value instanceof Date ? value : new Date(value ?? Date.now());
   if (!Number.isFinite(date.getTime())) throw new Error("watch automation now must be a valid timestamp");
   return date;
-}
-
-function parseObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch { return {}; }
 }

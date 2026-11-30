@@ -1,12 +1,13 @@
 import { Database } from "bun:sqlite";
 import { open } from "node:fs/promises";
-import { clean, dayKey, timestamp, timestampMs, tokenUsage } from "./helpers.ts";
+import { dayKey, timestamp, timestampMs, tokenUsage } from "./helpers.ts";
 import type { TokenEvent, UsageMeta } from "./types.ts";
 import { READ_CHUNK_BYTES, MAX_LINE_BYTES } from "./usageIndex.model.ts";
 import type { FileDescriptor } from "./usageIndex.model.ts";
 import { tailChecksum } from "./usageIndex.filesystem.ts";
 import { INSERT_EVENT, UPSERT_BUCKET } from "./usageIndex.sql.ts";
 import { compactInfo } from "./usageIndex.storage.ts";
+import { cleanString as clean } from "../util/values.ts";
 
 export async function scanFile(
   db: Database,

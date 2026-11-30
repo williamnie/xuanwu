@@ -43,4 +43,3 @@ export type SyncOutboxRecord = Omit<ImReplyDraftRecord, "rejection_reason"> & {
 
 export type ImReplyDraftInput = Partial<Omit<ImReplyDraftRecord, "created_at" | "id" | "updated_at">>;
 export type ImReplyDraftFilter = { source?: string; status?: string };
-export type SQLValue = number | string;

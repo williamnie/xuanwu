@@ -14,7 +14,7 @@ import { createReminderFromAction } from "../actions/nonIssueProposalActions.ts"
 import type { ScheduleView } from "../../schedule/scheduleViews.ts";
 import { createPendingPiAction, executeSafePiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import { scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, compactObject as cleanObject } from "../../util/values.ts";
 
 export type IssueScheduleEnqueueInput = {
   issue_id: number;
@@ -255,8 +255,4 @@ function mustGetIssue(db: RunnerDatabase, id: number): Issue {
   const issue = getIssue(db, id);
   if (!issue) throw new ProjectNotFoundError();
   return issue;
-}
-
-function cleanObject(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
 }

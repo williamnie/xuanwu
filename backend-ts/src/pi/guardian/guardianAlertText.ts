@@ -40,7 +40,7 @@ function field(value: string): string {
   return text === "" ? "-" : text;
 }
 
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
   return redactAuditText(value).replace(/\s+/g, " ").trim();
 }
 

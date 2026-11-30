@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../database.ts";
+import type { Row } from "./automationsModel.ts";
 
 export type AutomationExecutionLink = {
   automation_id: string;
@@ -10,8 +11,6 @@ export type AutomationExecutionLink = {
   work_id: string;
   workflow_ref: string;
 };
-
-type Row = Record<string, unknown>;
 
 export function getAutomationExecutionLink(db: RunnerDatabase, automationRunID: string): AutomationExecutionLink | null {
   const row = db.sqlite.query<Row, [string]>("select * from automation_execution_links where automation_run_id=?")

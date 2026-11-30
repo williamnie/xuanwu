@@ -1,6 +1,7 @@
 import { cleanString } from "../../util/values.ts";
 import { IM_MESSAGE_SCHEMA_VERSION, IM_OUTBOUND_SCHEMA_VERSION } from "./imChannelContracts.model.ts";
 import type { Conformance, ImOutboundPayloadV1, ImChannelModule } from "./imChannelContracts.model.ts";
+import { record } from "../channelConnectorContracts.ts";
 
 export function validateImInboundMessage(value: unknown): Conformance {
   const errors: string[] = [];
@@ -137,14 +138,6 @@ export function requiredUriPart(value: unknown, label: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-export function record(value: unknown, label: string, errors: string[]): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    errors.push(`${label} must be an object`);
-    return null;
-  }
-  return value as Record<string, unknown>;
 }
 
 export function id(value: unknown, label: string, errors: string[]): void {

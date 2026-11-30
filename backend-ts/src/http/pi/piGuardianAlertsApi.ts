@@ -11,6 +11,7 @@ import { guardianAlertPresentation } from "../../pi/guardian/guardianAlertPresen
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { safeText } from "./piGuardianApi.ts";
 
 type PiGuardianAlertsContext = { database: RunnerDatabase };
 
@@ -84,8 +85,4 @@ function safeJson(value: string): unknown {
   } catch {
     return safeText(value);
   }
-}
-
-function safeText(value: string): string {
-  return redactAuditText(value);
 }

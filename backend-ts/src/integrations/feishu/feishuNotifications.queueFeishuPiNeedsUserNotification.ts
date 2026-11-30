@@ -14,7 +14,8 @@ import { formatPiActionPendingNotification, formatPiNeedsUserNotification } from
 import { piActionApprovalActionID } from "./feishuPiActionCards.ts";
 import { feishuFallbackTargetForProject, feishuTargetForConversation, feishuTargetForIssue } from "./feishuNotificationTargets.ts";
 import { type QueueResult } from "./feishuLifecycleNotifications.ts";
-import { parseObject, safeText, providerTarget, resolveGenericTarget, PI_NEEDS_USER_NOTIFY_TYPE, notificationRoute, queueResult, recordUnroutablePiActionNotification, piActionNotificationDetail, PI_ACTION_NOTIFY_TYPE } from "./feishuNotifications.dispatchIfQueued.ts";
+import { parseObject, providerTarget, resolveGenericTarget, PI_NEEDS_USER_NOTIFY_TYPE, notificationRoute, queueResult, recordUnroutablePiActionNotification, piActionNotificationDetail, PI_ACTION_NOTIFY_TYPE } from "./feishuNotifications.dispatchIfQueued.ts";
+import { safeText } from "../../util/text.ts";
 
 export function queueFeishuPiNeedsUserNotification(
   db: RunnerDatabase,

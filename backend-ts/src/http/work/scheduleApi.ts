@@ -13,13 +13,11 @@ import {
   USER_SCHEDULE_ACTOR
 } from "../../schedule/scheduleService.ts";
 import type { ScheduleView } from "../../schedule/scheduleViews.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 
 type ScheduleApiContext = { bus?: EventBus; database: RunnerDatabase };
-type JsonObject = Record<string, unknown>;
-
 /**
  * 定时任务 API（页面用）：只有「定时执行已有 Issue」与「周期新建 Issue」两种可创建的类型，
  * 提醒由 PI 创建、这里可查看/暂停/取消。底层仍是 native Automation 的触发与租约。

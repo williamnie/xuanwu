@@ -1,7 +1,7 @@
 import type { ModelInfo, Query, SDKMessage, SDKResultMessage } from "@qoder-ai/qoder-agent-sdk";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { classifyQoderFailure, type QoderFailureDetails } from "./events.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue, compactObject } from "../../util/values.ts";
 import { QoderUsageProjection, QoderExecutionError } from "./sdkFacadeModel.ts";
 
 export async function qoderUsageProjection(
@@ -83,10 +83,6 @@ export function controlPrompt(signal: AbortSignal): AsyncIterable<never> {
       await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
     }
   };
-}
-
-export function compactObject(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
 }
 
 export function finiteNumber(value: unknown): number | undefined {

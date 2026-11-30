@@ -8,6 +8,8 @@ import { openDatabase, type RunnerDatabase } from "./database.ts";
 import { runMigrations } from "./migrations.ts";
 import { migrations } from "./schema/index.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
+import { columnNames } from "./sql.ts";
+import { queryPlan, tableNames, indexNames } from "./runAttemptMigrationTestFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -216,27 +218,6 @@ function insertEvent(
   `, [eventID, workID, projectID, `correlation:${eventID}`, authority, NOW]);
 }
 
-function tableNames(connection: RunnerDatabase): string[] {
-  return connection.sqlite.query("select name from sqlite_master where type='table'").all()
-    .map((row) => (row as { name: string }).name);
-}
-
-function columnNames(connection: RunnerDatabase, table: string): string[] {
-  return connection.sqlite.query(`pragma table_info(${table})`).all()
-    .map((row) => (row as { name: string }).name);
-}
-
-function indexNames(connection: RunnerDatabase, table: string): string[] {
-  return connection.sqlite.query(`pragma index_list(${table})`).all()
-    .map((row) => (row as { name: string }).name);
-}
-
 function migrationCount(connection: RunnerDatabase): unknown {
   return connection.sqlite.query("select count(*) as count from schema_migrations where id=?").get(MIGRATION_ID);
-}
-
-function queryPlan(connection: RunnerDatabase, sql: string): string {
-  return connection.sqlite.query(`explain query plan ${sql}`).all()
-    .map((row) => (row as { detail: string }).detail)
-    .join("\n");
 }

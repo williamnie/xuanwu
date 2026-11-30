@@ -24,17 +24,16 @@ import { registerCliUpgradeRoutes } from "./sourcePluginCliUpgradeApi.ts";
 import type { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourcePluginRuntime.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { objectBody } from "../pi/piInboxTriageDebugValues.ts";
 
 export type SourcePluginsApiContext = {
   database: RunnerDatabase;
   runtime: SourcePluginRuntime;
   secrets?: () => SecretService;
 };
-
-type JsonObject = Record<string, unknown>;
 
 const STDERR_TAIL_LIMIT = 4 * 1024;
 
@@ -285,12 +284,6 @@ function requireInstalled(runtime: SourcePluginRuntime, request: Request): Sourc
   const record = runtime.registry.get(routeId(request));
   if (!record) throw new HttpError(404, "插件未安装");
   return record;
-}
-
-async function objectBody(request: Request): Promise<JsonObject> {
-  const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须是 JSON 对象");
-  return body as JsonObject;
 }
 
 function optionalObject(value: unknown, name: string): JsonObject {

@@ -1,5 +1,6 @@
 import { redactSensitiveText } from "../../util/redact.ts";
 import { objectValue } from "../../util/values.ts";
+import { stringField } from "../claude/streamValues.ts";
 
 const PROVIDER_CODEX = "codex";
 
@@ -266,10 +267,6 @@ function isRunningText(value: string): boolean {
 function arrayField(raw: Record<string, unknown>, keys: string[], direct?: unknown): unknown[] {
   for (const key of keys) if (Array.isArray(raw[key])) return raw[key] as unknown[];
   return Array.isArray(direct) ? direct : [];
-}
-
-function stringField(raw: Record<string, unknown>, key: string): string {
-  return typeof raw[key] === "string" ? raw[key].trim() : "";
 }
 
 function copyString(target: Record<string, unknown>, raw: Record<string, unknown>, key: string): void {

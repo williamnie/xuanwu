@@ -8,6 +8,7 @@ import type { FeishuNormalizedMessageEvent } from "./feishu.ts";
 import { feishuImInboundMessage } from "./feishuChannelConnector.ts";
 import { routeImConversation } from "../im/imConversationRouting.ts";
 import { cleanString } from "../../util/values.ts";
+import { escapeRegExp } from "../../util/text.ts";
 
 export type FeishuConversationClock = { now(): Date };
 type FeishuConversationRouteInput = {
@@ -109,8 +110,4 @@ function legacyCarrierState(db: RunnerDatabase, key: string): LegacyConversation
     started_at: cleanString(row.started_at),
     updated_at: cleanString(row.updated_at)
   };
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

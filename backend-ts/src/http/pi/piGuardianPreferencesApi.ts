@@ -13,6 +13,7 @@ import {
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { safeText } from "./piGuardianApi.ts";
 
 type PiGuardianPreferenceContext = { database: RunnerDatabase };
 
@@ -119,10 +120,6 @@ function parseList(value: string): string[] {
   } catch {
     return [];
   }
-}
-
-function safeText(value: string): string {
-  return redactAuditText(value);
 }
 
 function preferenceID(request: Request): string {

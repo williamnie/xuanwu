@@ -1,7 +1,6 @@
 import type { IntakeRunRecord } from "../../db/repositories/intakeRuns.ts";
 import { redactAuditJsonText, redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
-
-type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../../util/values.ts";
 
 export function publicIntakeRun(run: IntakeRunRecord): JsonObject {
   const error = redactAuditText(run.error);

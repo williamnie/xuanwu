@@ -8,12 +8,13 @@ import { alreadyQueuedNotification } from "./notificationOutbox.ts";
 import { applyNotificationSpeaker, notificationPresentation } from "./notificationPresentation.ts";
 import { cleanString } from "../util/values.ts";
 import type { UnifiedNotificationInput, UnifiedNotificationRouteResult, NotificationRoute } from "./unifiedNotificationPipeline.model.ts";
-import { uniqueRoutes, routeFromIntent, withDeepLink, duplicateResult, noQueueResult, contentWithDeepLink, decisionValue, preferenceChannels, quietResumeAt, notificationDecision, payloadWithDeepLink, stateForDecision, parseRecord } from "./unifiedNotificationPipeline.presentation.ts";
+import { uniqueRoutes, routeFromIntent, withDeepLink, duplicateResult, noQueueResult, contentWithDeepLink, decisionValue, preferenceChannels, quietResumeAt, notificationDecision, payloadWithDeepLink, stateForDecision } from "./unifiedNotificationPipeline.presentation.ts";
 import { normalizeInput } from "./unifiedNotificationPipeline.presentation.ts";
 import { claimedNotification, notificationSubjects, notificationTargetKey } from "./notificationSubjects.ts";
 import { ownerNotificationHold, bypassOwnerPolicy } from "./ownerNotificationPolicy.ts";
 import { deliverVerbatimIntent, isVerbatimIntent } from "../pi/contact/contactDelivery.ts";
 import { appPrimaryDecision } from "./appPrimaryRouting.ts";
+import { parseRecord } from "../util/json.ts";
 
 /**
  * pi_notification_intents is the intent authority. Each channel gets a stable

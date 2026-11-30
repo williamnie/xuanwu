@@ -1,5 +1,3 @@
-
-
 export type PageInput = {
   page: number;
   page_size: number;

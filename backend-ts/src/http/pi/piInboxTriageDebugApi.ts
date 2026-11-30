@@ -22,14 +22,12 @@ import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { PREDICTION_PRIORITY } from "../../pi/inbox/replay/replayMetrics.ts";
 import { listTriageModelCalls } from "../../pi/brain/brainCallLog.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { predictedProjects, conclusionValue, projectValue, noteValue, requireUser, requireRun, audit, externalIdMap, parseObject, objectOrNull, objectBody, idValue, positiveInt, clock } from "./piInboxTriageDebugValues.ts";
 
 export type PiInboxTriageDebugContext = { database: RunnerDatabase; now?: () => Date };
-
-export type JsonObject = Record<string, unknown>;
 
 const RUN_STATUSES: InboxTriageRunStatus[] = ["running", "applied", "invalid", "failed", "skipped"];
 /** 有结论的 run 才能标注：running 还没结果，failed 没有落地任何结论。 */

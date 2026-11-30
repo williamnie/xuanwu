@@ -3,6 +3,7 @@ import type { PiSupervisorDiagnosisCode } from "./issueSupervisorRecovery.ts";
 import { asRecord, normalizeKey, parseJsonMaybe, redactedProviderErrorSummary, secondsUntil } from "./providerErrorParserSupport.ts";
 import { cleanString } from "../../util/values.ts";
 import { newState, classify, compactSignal, diagnosisCode, collectValue } from "./providerErrorFields.ts";
+import { cleanID as cleanLower } from "../actions/actionAuthorizationValues.ts";
 
 export const PROVIDER_ERROR_CATEGORIES = [
   "stream_disconnect",
@@ -147,10 +148,6 @@ export function hasStructuredProviderError(record: Record<string, unknown>): boo
   )) || cleanString(record.error) !== "" && (
     cleanString(record.provider) !== "" || cleanString(record.code) !== "" || cleanString(record.kind) !== ""
   );
-}
-
-export function cleanLower(value: unknown): string {
-  return cleanString(value).toLowerCase();
 }
 
 export function explicitErrorIssueEvent(record: Record<string, unknown>): boolean {

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { listProjectSessionProgress, observeSessionProgress } from "./sessionObserver.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -40,14 +41,6 @@ describe("session progress observer", () => {
     ]);
   });
 });
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, sort_order, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
 
 function insertIssue(db: RunnerDatabase, projectID: string, status: string, title: string, day: number): number {
   const timestamp = timestampForDay(day);

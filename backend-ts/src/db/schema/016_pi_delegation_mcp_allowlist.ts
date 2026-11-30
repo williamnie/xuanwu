@@ -14,6 +14,6 @@ function addDelegationColumn(sqlite: SQLiteDatabase, name: string, fallback: str
   sqlite.run(`alter table pi_delegations add column ${name} text not null default ${fallback}`);
 }
 
-function delegationColumns(sqlite: SQLiteDatabase): Set<string> {
+export function delegationColumns(sqlite: SQLiteDatabase): Set<string> {
   return new Set(sqlite.query<{ name: string }, []>("pragma table_info(pi_delegations)").all().map((row) => row.name));
 }

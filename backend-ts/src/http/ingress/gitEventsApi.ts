@@ -3,11 +3,9 @@ import { gitEventProvider, upsertGitRepoMapping } from "../../db/repositories/gi
 import { syncGitProviderEvent } from "../../integrations/git/gitEvents.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 type GitEventsApiContext = { database: RunnerDatabase };
-type JsonObject = Record<string, unknown>;
-
 export function registerGitEventRoutes(router: Router, context: GitEventsApiContext): void {
   router.put("/api/integrations/git/mappings", (request) => mappingResponse(context, request));
   router.post("/api/integrations/git/:provider/events", (request) => eventResponse(context, request, "webhook"));
@@ -64,7 +62,7 @@ async function objectBody(request: Request): Promise<JsonObject> {
   try { return object(JSON.parse(await request.text() || "{}"), "body"); }
   catch { throw new HttpError(400, "request body must be valid JSON"); }
 }
-function object(value: unknown, label: string): JsonObject {
+export function object(value: unknown, label: string): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, `${label} must be an object`);
   return value as JsonObject;
 }

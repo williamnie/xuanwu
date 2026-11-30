@@ -6,6 +6,7 @@ import { asProviderId, type ExecutorProvider, type ExecutorProviderId, type Inte
 import { ISSUE_RETRY_REASON, DEFAULT_INTERRUPT_TIMEOUT_MS } from "./interrupt.model.ts";
 import type { InterruptRuntime } from "./interrupt.model.ts";
 import { prepareLinkedRunInterrupt, recordInterruptEvent, recordInterruptFailed, safeError } from "./interrupt.events.ts";
+import { normalizeStatus } from "./recovery.ts";
 
 export function issueSessionRef(issue: Issue): SessionRef {
   const run = issue.latest_run;
@@ -62,10 +63,6 @@ export const TERMINAL_SESSION_STATUSES = new Set([
   "failed",
   "stopped"
 ]);
-
-export function normalizeStatus(value: string): string {
-  return value.trim().toLowerCase().replace(/[_\s-]/g, "");
-}
 
 export async function interruptProviderTurn(
   db: RunnerDatabase,

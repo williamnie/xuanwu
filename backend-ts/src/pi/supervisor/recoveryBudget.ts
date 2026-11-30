@@ -5,6 +5,7 @@ import {
   type PiRecoveryAttemptStatus
 } from "../../db/repositories/pi/recoveryAttempts.ts";
 import { cleanString } from "../../util/values.ts";
+import { iso } from "./issueSupervisorContextValues.ts";
 
 type PiRecoveryBudgetInput = {
   actionType: string;
@@ -238,8 +239,4 @@ function remaining(limit: number, count: number): number {
 
 function positiveInt(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
-}
-
-function iso(value: number): string {
-  return new Date(value).toISOString().replace(/\.\d{3}Z$/, "Z");
 }

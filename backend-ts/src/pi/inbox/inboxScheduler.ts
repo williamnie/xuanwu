@@ -265,7 +265,7 @@ function addSeconds(now: Date, seconds: number): string {
   return new Date(now.getTime() + seconds * 1000).toISOString();
 }
 
-function clampIso(value: string, now: Date): string {
+export function clampIso(value: string, now: Date): string {
   const parsed = Date.parse(value);
   if (Number.isNaN(parsed)) return now.toISOString();
   return new Date(Math.min(parsed, now.getTime())).toISOString();

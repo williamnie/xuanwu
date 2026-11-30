@@ -6,6 +6,7 @@ import {
   notificationPresentation,
   type NotificationPresentation
 } from "../../notifications/notificationPresentation.ts";
+import { oneLine } from "./guardianAlertText.ts";
 
 export async function sendMissedDigestPendingFallback(
   db: RunnerDatabase,
@@ -47,10 +48,6 @@ function severityLabel(value: string): string {
 function field(value: string): string {
   const text = oneLine(value);
   return text === "" ? "-" : text;
-}
-
-function oneLine(value: string): string {
-  return redactAuditText(value).replace(/\s+/g, " ").trim();
 }
 
 function unique(values: string[]): string[] {

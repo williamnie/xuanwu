@@ -5,7 +5,8 @@ import { assertOutboundEnvelope, type ChannelConnector, type OutboundEnvelope } 
 import { imDeliveryReceipt, imDeliveryReceiptResultJson, imOutboundPayloadFromEnvelope } from "../../integrations/im/imChannelContracts.ts";
 import { cleanString } from "../../util/values.ts";
 import { buildOutboundEnvelope } from "./imReplyOutboxEnvelope.ts";
-import { emptyResult, fail, safeError, preflightPolicy, handleSendError } from "./imReplyOutboxFailures.ts";
+import { emptyResult, fail, preflightPolicy, handleSendError } from "./imReplyOutboxFailures.ts";
+import { safeError } from "../../util/text.ts";
 
 export type ImOutboxDispatchResult = {
   failed: number;

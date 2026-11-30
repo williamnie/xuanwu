@@ -7,6 +7,7 @@ import { getAgentSession, listAgentSessions, type AgentSession } from "../../db/
 import { redactSensitiveText } from "../../util/redact.ts";
 import { issueStateSnapshot, type IssueStateSnapshot } from "./issueStateSnapshot.ts";
 import { cleanString, isoSeconds } from "../../util/values.ts";
+import { normalizeState as normalize } from "../actions/actionFreshnessValues.ts";
 export { applyIssueStateRepair } from "./issueStateRepairExecutor.ts";
 
 type IssueStateEvidence = {
@@ -230,6 +231,5 @@ function terminalSession(session: AgentSession | undefined): boolean {
 function activeSession(session: AgentSession | undefined): boolean { return ["active", "running", "inprogress", "busy"].includes(normalize(session?.status ?? "")); }
 function parseTime(value: string): number { const time = Date.parse(value); return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY; }
 function finiteTime(value: number, fallback: number): number { return Number.isFinite(value) ? value : fallback; }
-function duration(ms: number): string { const minutes = Math.max(0, Math.round(ms / 60_000)); return minutes < 120 ? `${minutes}m` : `${Math.round(minutes / 60)}h`; }
-function normalize(value: string): string { return value.toLowerCase().replace(/[_\s-]/g, ""); }
+export function duration(ms: number): string { const minutes = Math.max(0, Math.round(ms / 60_000)); return minutes < 120 ? `${minutes}m` : `${Math.round(minutes / 60)}h`; }
 function safeText(value: string): string { return redactSensitiveText(value).replace(ABSOLUTE_PATH_PATTERN, "[redacted-path]"); }

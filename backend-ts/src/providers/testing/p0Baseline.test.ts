@@ -8,6 +8,7 @@ import { runIssueWithProvider } from "../../runner/providerRuntime.ts";
 import { EXECUTOR_PROVIDER_IDS } from "../types.ts";
 import { CONFORMANCE_FIXTURES, ExecutionOnlyProvider, ResumableSessionProvider } from "./conformanceFixtures.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
+import { insertProject } from "../../runner/interruptTestFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -117,13 +118,6 @@ describe("P0 baseline: 自动检测前后端 provider/capability drift", () => {
     expect(enabledValues).not.toContain("kimicode");
   });
 });
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
 
 function insertIssue(db: RunnerDatabase, projectId: string): number {
   db.sqlite.run(

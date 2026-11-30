@@ -1,10 +1,11 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { getAutomationTrigger } from "../db/repositories/automations.ts";
-import { mapClaimedRun, type Row } from "../db/repositories/automationSchedulerStorage.ts";
+import { mapClaimedRun } from "../db/repositories/automationSchedulerStorage.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import type { AutomationDefinition, AutomationID } from "../domain/automation/contracts.ts";
 import { scheduledIssueID, scheduleKind, type ScheduleKind } from "../domain/automation/scheduleKinds.ts";
 import { listRecurringScheduleIssueIDs } from "../runner/scheduledRecurringIssue.ts";
+import type { Row } from "../db/repositories/automationsModel.ts";
 
 export type ScheduleRunView = {
   attempt_count: number;

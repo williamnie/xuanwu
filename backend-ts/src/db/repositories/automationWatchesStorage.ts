@@ -3,25 +3,8 @@ import { getAutomation } from "./automations.ts";
 import { type AutomationAudit, type AutomationID } from "../../domain/automation/contracts.ts";
 import { cleanString } from "../../util/values.ts";
 import { placeholders } from "../sql.ts";
-import {
-  type AutomationWatch,
-  type Row,
-  COLUMNS,
-  TABLE,
-  mapWatch,
-  type CreateAutomationWatchInput,
-  projectExists,
-  normalizeCondition,
-  normalizeSubject,
-  normalizeNotificationTarget,
-  optionalTimestamp,
-  type AutomationWatchCondition,
-  type AutomationWatchNotificationTarget,
-  type AutomationWatchOutcome,
-  type AutomationWatchStatus,
-  type AutomationWatchSubject,
-  stableJson
-} from "./automationWatchesModel.ts";
+import { type AutomationWatch, COLUMNS, TABLE, mapWatch, type CreateAutomationWatchInput, projectExists, normalizeCondition, normalizeSubject, normalizeNotificationTarget, optionalTimestamp, type AutomationWatchCondition, type AutomationWatchNotificationTarget, type AutomationWatchOutcome, type AutomationWatchStatus, type AutomationWatchSubject, stableJson } from "./automationWatchesModel.ts";
+import type { Row } from "./automationsModel.ts";
 
 export function getAutomationWatch(db: RunnerDatabase, id: AutomationID): AutomationWatch | null {
   const row = db.sqlite.query<Row, [string]>(`select ${COLUMNS} from ${TABLE} where automation_id=?`).get(id);

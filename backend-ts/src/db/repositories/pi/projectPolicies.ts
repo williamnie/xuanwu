@@ -5,7 +5,8 @@ import {
   type PiSupervisorRateLimitWaitPolicy
 } from "../../../pi/supervisor/issueSupervisorRecovery.ts";
 import { normalizeSkillIntentList } from "../../../skills/intents.ts";
-import { cleanString, getByID, now, requiredString } from "./common.ts";
+import { getByID, now, requiredString } from "./common.ts";
+import { cleanString } from "../../../util/values.ts";
 
 type ProjectPiRetryPolicy = { enabled: boolean; max_attempts: number; backoff_minutes: number[] };
 type ProjectPiConcurrencyPolicy = { max_parallel_issues: number; max_parallel_pi_cycles: number };

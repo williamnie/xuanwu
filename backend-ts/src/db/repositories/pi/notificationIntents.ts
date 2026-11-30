@@ -1,17 +1,10 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, integerInput, listRows, now, requiredString, type PatchInput } from "./common.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
+import { jsonPayload as payloadText } from "./runGroupsModel.ts";
 
 export type PiNotificationIntent = {
   ack_deadline_at: string; ack_required: number; ack_retry_count: number;
@@ -237,9 +230,4 @@ function findExistingIntent(db: RunnerDatabase, record: PiNotificationIntent): P
     `select ${COLUMNS} from ${TABLE} where id=? or idempotency_key=? order by created_at asc, id asc limit 1`
   ).get(record.id, record.idempotency_key);
   return row ? mapIntent(row) : null;
-}
-
-function payloadText(value: unknown): string {
-  if (typeof value === "string") return jsonText(value, "{}");
-  return JSON.stringify(value ?? {});
 }

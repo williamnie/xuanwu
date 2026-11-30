@@ -1,19 +1,9 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  getByID,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, getByID, integerInput, listRows, now, requiredString, updateByID, type PatchInput } from "./common.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiHeartbeatRun = {
   id: string; kind: string; project_id: string; delegation_id: string; status: string;

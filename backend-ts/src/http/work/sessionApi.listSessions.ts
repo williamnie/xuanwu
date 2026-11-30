@@ -6,9 +6,10 @@ import { reconcileCodexSessionIndexes } from "./sessionIndexReconciler.ts";
 import { redactedUserVisibleText } from "../../util/redact.ts";
 import { assertProviderSessionView, PROVIDER_SESSION_VIEW_CONTRACT } from "../../providers/core/sessionView.ts";
 import type { ExecutorProviderManifest } from "../../providers/core/manifest.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, firstNonEmpty } from "../../util/values.ts";
 import { providersForProjectID } from "../../nodes/remoteExecution.ts";
 import type { SessionApiContext } from "./sessionApi.model.ts";
+import { cleanParam } from "../readApiRoutes.ts";
 
 export async function listSessions(context: SessionApiContext, request: Request) {
   const params = new URL(request.url).searchParams;
@@ -118,16 +119,6 @@ export function sessionListInput(request: Request): { cursor: string; limit: num
   return { cursor: cleanParam(params.get("cursor")), limit: sessionLimit(params.get("limit")) };
 }
 
-export async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
 export async function asyncResponse(write: () => Promise<unknown>, status = 200): Promise<Response> {
   try {
     return json(await write(), { status });
@@ -178,10 +169,6 @@ export function stringBody(body: Record<string, unknown>, key: string): string {
   return typeof body[key] === "string" ? body[key].trim() : "";
 }
 
-export function firstNonEmpty(...values: string[]): string {
-  return values.find((value) => value.trim() !== "")?.trim() ?? "";
-}
-
 export function indexedActivityWins(
   indexed: Record<string, unknown> | null | undefined,
   discovered: Record<string, unknown>
@@ -200,10 +187,6 @@ export function codexProcessNotLoaded(value: unknown): boolean {
     return cleanString((value as Record<string, unknown>).type).toLowerCase() === "notloaded";
   }
   return cleanString(value).toLowerCase().replaceAll("_", "") === "notloaded";
-}
-
-export function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }
 
 export function safeSessionError(error: unknown): string {

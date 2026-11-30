@@ -7,7 +7,7 @@ import { getImReplyDraft, getSyncOutbox, mapDraft, mapOutbox } from "../imReplyO
 import { getIssue } from "../issues.ts";
 import { ISSUE_COLUMNS, mapIssueRow, type IssueRow } from "../issuesModel.ts";
 import { getActionProposal, mapActionProposal } from "./actionProposals.ts";
-type Row = Record<string, unknown>;
+import type { Row } from "../automationsModel.ts";
 type Spec = { table: string; columns: string; map: (row: Row) => unknown };
 const specs = new Map<Function, Spec>([
   [getContextBundle, { table: "context_bundles", columns: "*", map: mapContextBundle }],

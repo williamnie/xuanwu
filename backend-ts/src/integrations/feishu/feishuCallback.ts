@@ -1,5 +1,6 @@
 import { createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 import { cleanString, recordValue } from "./feishuShared.ts";
+import { constantTimeEqual } from "../../util/values.ts";
 
 const FEISHU_SIGNATURE_MAX_SKEW_SECONDS = 300;
 
@@ -99,12 +100,6 @@ function validTimestamp(value: string): boolean {
 
 function timestampIsStale(value: string, now = new Date(), maxSkewSeconds = FEISHU_SIGNATURE_MAX_SKEW_SECONDS): boolean {
   return Math.abs(Math.floor(now.getTime() / 1000) - Number(value)) > maxSkewSeconds;
-}
-
-function constantTimeEqual(value: string, expected: string): boolean {
-  const valueBuffer = Buffer.from(value);
-  const expectedBuffer = Buffer.from(expected);
-  return valueBuffer.length === expectedBuffer.length && timingSafeEqual(valueBuffer, expectedBuffer);
 }
 
 function parseJsonObject(value: string): Record<string, unknown> {

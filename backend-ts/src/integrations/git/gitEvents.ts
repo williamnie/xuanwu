@@ -17,8 +17,8 @@ import {
   type ConnectorManifest,
   type InboundEnvelope
 } from "../channelConnectorContracts.ts";
+import type { JsonObject } from "../../util/values.ts";
 
-type JsonObject = Record<string, unknown>;
 const GIT_EVENT_TYPES = ["push", "pull_request", "review", "check", "deployment"] as const;
 type GitEventType = typeof GIT_EVENT_TYPES[number];
 

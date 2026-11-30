@@ -7,14 +7,8 @@ import { createIssueRun } from "../db/repositories/issueRuns.ts";
 import { syncProviderApprovalRequest } from "./providerApprovalRequests.ts";
 import { runIssueWithProvider } from "./providerRuntime.ts";
 
-import {
-  openFixtureDatabase,
-  FastApprovalAuditProvider,
-  fastResolvedEvent,
-  insertProject,
-  insertIssue,
-  failingAuditDatabase
-} from "./providerApprovalRequestsTestFixtures.ts";
+import { openFixtureDatabase, FastApprovalAuditProvider, fastResolvedEvent, insertIssue, failingAuditDatabase } from "./providerApprovalRequestsTestFixtures.ts";
+import { insertProject } from "./interruptTestFixtures.ts";
 
 export function registerProviderApprovalRequestsResolutionCases() {
   test("records fast approval audit idempotently with redacted summary and hash refs only", async () => {

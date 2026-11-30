@@ -11,6 +11,7 @@ import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { ingestInboxEvent } from "./inboxIngest.ts";
 import { createInboxScheduler, type InboxSchedulerOptions, type InboxTriageJob, type InboxTriageOutcome } from "./inboxScheduler.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
+import { deferred } from "../../../test-support/sharedFixtures.ts";
 
 // 全部为构造数据。
 const trackDatabase = useDatabaseCleanup();
@@ -58,12 +59,6 @@ function recorder(db: RunnerDatabase, outcome: (job: InboxTriageJob) => InboxTri
     return result;
   };
   return { jobs, triage };
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
 }
 
 async function withDb(run: (db: RunnerDatabase) => void | Promise<void>): Promise<void> {

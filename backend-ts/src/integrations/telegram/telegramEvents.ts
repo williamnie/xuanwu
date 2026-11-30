@@ -20,6 +20,7 @@ import type {
   TelegramUpdate
 } from "./telegramTypes.ts";
 import { cleanString } from "../../util/values.ts";
+import { escapeRegExp } from "../../util/text.ts";
 
 export type TelegramNormalizedMessage = {
   attention: PiAttentionDecision;
@@ -245,8 +246,4 @@ function telegramNumericId(value: unknown, label: string, allowNegative: boolean
     throw permanent(`telegram ${label} is invalid`);
   }
   return text;
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

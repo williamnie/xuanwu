@@ -1,3 +1,5 @@
+import type { JsonObject } from "../../util/values.ts";
+import { cleanString as text } from "../../util/values.ts";
 /**
  * Standard source-plugin event line (ADR-XW-0098 TD-2 §5.1/§5.2).
  * Plugins emit these as JSONL; the host validates them before anything reaches Inbox.
@@ -38,8 +40,6 @@ export type SourceEventValidation =
 export const SOURCE_EVENT_ID_MAX = 512;
 export const SOURCE_EVENT_TEXT_MAX = 8000;
 export const SOURCE_EVENT_REPLY_TARGET_MAX_BYTES = 4096;
-
-type JsonObject = Record<string, unknown>;
 
 export function validateSourceEventLine(value: unknown): SourceEventValidation {
   const line = objectValue(value);
@@ -116,10 +116,6 @@ function replyTargetValue(value: unknown): Record<string, unknown> | null | unde
 
 function chatType(value: unknown): SourceChatType {
   return SOURCE_CHAT_TYPES.includes(value as SourceChatType) ? value as SourceChatType : "other";
-}
-
-function text(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function objectValue(value: unknown): JsonObject {

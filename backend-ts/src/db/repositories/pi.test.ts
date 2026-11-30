@@ -35,6 +35,7 @@ import {
 } from "./pi.ts";
 import { listProjects } from "./projects.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../runner/interruptTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -304,13 +305,6 @@ describe("PI runtime repositories", () => {
     expect(getIssue(db, issueId)).toMatchObject({ id: issueId, project_id: "demo", title: "Legacy issue" });
   });
 });
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
 
 function insertIssue(db: RunnerDatabase, projectId: string): number {
   db.sqlite.run(

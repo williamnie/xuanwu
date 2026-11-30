@@ -4,7 +4,8 @@ import { constrainApprovalGrantScope, type ScopedApprovalDecision } from "../../
 import { parseCodexApprovalRequest } from "../../pi/actions/approvalRequestParser.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ApprovalDecision, ProviderEvent } from "../types.ts";
-import { objectValue } from "../../util/values.ts";
+import { objectValue, asError } from "../../util/values.ts";
+import { stringField, sensitiveKey } from "../claude/streamValues.ts";
 
 type PendingApproval = {
   id: string;
@@ -252,10 +253,6 @@ function redactedPayload(value: unknown): unknown {
   );
 }
 
-function sensitiveKey(key: string): boolean {
-  return /(?:token|secret|password|api[_-]?key|access[_-]?key)/i.test(key);
-}
-
 function sessionRef(params: Record<string, unknown>): ProviderEvent["session"] {
   const sessionId = stringField(params, "threadId");
   const turnId = stringField(params, "turnId");
@@ -267,14 +264,6 @@ function stableJSON(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function stringField(raw: Record<string, unknown>, key: string): string {
-  return typeof raw[key] === "string" ? raw[key].trim() : "";
-}
-
 function firstNonEmpty(...values: string[]): string {
   return values.find((value) => value !== "") ?? "";
-}
-
-function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

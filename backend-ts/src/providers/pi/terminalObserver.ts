@@ -2,8 +2,7 @@ import { ProviderInterruptedError, type ProviderRunInput } from "../types.ts";
 import { resolve } from "node:path";
 import { PiRpcTransport, type PiRpcEvent } from "./rpcTransport.ts";
 import { normalizedRunEvent } from "../runEvents.ts";
-import { objectValue } from "../../util/values.ts";
-import { stringValue } from "./providerSettings.ts";
+import { objectValue, stringValue } from "../../util/values.ts";
 
 export type PiToolObservation = {
   command: string;

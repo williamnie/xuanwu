@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getAgentSession, upsertAgentSession } from "../../db/repositories/agentSessions.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue, firstNonEmpty } from "../../util/values.ts";
 
 export function reconcileCodexSessionIndexes(db: RunnerDatabase, sessions: Array<Record<string, unknown>>): void {
   for (const session of sessions) {
@@ -55,8 +55,4 @@ function canonicalSessionStatus(value: string): string {
 
 function sessionIDFromProviderKey(value: string): string {
   return value.startsWith("codex:") ? value.slice("codex:".length).trim() : "";
-}
-
-function firstNonEmpty(...values: string[]): string {
-  return values.find((value) => value.trim() !== "")?.trim() ?? "";
 }

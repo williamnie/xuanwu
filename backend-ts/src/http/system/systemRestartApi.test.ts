@@ -3,6 +3,7 @@ import type { ExecutorProvider } from "../../providers/types.ts";
 import type { SystemRestartAuditEvent } from "./systemRestartApi.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { fakeCodexProvider } from "../../../test-support/sharedFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const CALLBACK_WAIT_ATTEMPTS = 20;
@@ -65,15 +66,6 @@ describe("System restart API", () => {
     });
   });
 });
-
-function fakeCodexProvider(stop: () => Promise<void>): ExecutorProvider {
-  return {
-    capabilities: ["issue_execution"],
-    id: "codex",
-    run: async () => ({ runId: "codex:fake" }),
-    stop
-  };
-}
 
 async function waitFor(condition: () => boolean): Promise<void> {
   for (let attempt = 0; attempt < CALLBACK_WAIT_ATTEMPTS; attempt += 1) {

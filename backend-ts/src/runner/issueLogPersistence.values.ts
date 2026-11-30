@@ -17,10 +17,6 @@ export function compactObject(value: Record<string, unknown>): Record<string, un
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== "" && item !== undefined));
 }
 
-export function stringValue(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 export function boundedUtf8(value: string, byteLimit: number): string {
   const bytes = Buffer.from(value);
   if (bytes.byteLength <= byteLimit) return value;

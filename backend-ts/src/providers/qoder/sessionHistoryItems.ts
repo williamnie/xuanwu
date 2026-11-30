@@ -1,7 +1,7 @@
 import { redactRegisteredSecrets } from "../../security/redactionRegistry.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
-import { entryID, compactObject, firstNonEmpty, historyText, safeHistoryJSON } from "./sessionHistoryMetadata.ts";
+import { cleanString, objectValue, firstNonEmpty } from "../../util/values.ts";
+import { entryID, compactObject, historyText, safeHistoryJSON } from "./sessionHistoryMetadata.ts";
 
 export function transcriptItems(entry: Record<string, unknown>, entryIndex: number): Array<Record<string, unknown>> {
   const type = cleanString(entry.type);

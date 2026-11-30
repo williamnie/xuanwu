@@ -4,6 +4,7 @@ import { validateEvidence, type EvidenceRecord } from "../evidence/contracts.ts"
 import type { GitChangedFileDetail } from "../evidence/gitCollector.ts";
 import { isRecord } from "../../util/values.ts";
 import { type GitSnapshotArtifactInput, type LoadedFileDetails } from "./diffSummaryModel.ts";
+import { compareText } from "../evidence/gitCollectorParsing.ts";
 
 export function validateGitEvidence(evidence: EvidenceRecord): void {
   const validation = validateEvidence(evidence);
@@ -185,8 +186,4 @@ function nonNegativeInteger(value: unknown, label: string): number {
 
 function sortedUnique(values: readonly string[]): string[] {
   return [...new Set(values)].sort(compareText);
-}
-
-export function compareText(left: string, right: string): number {
-  return Buffer.from(left).compare(Buffer.from(right));
 }

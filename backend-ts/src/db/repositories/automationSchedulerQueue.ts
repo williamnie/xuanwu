@@ -2,19 +2,9 @@ import { catchesUpMissedRuns } from "../../domain/automation/scheduleKinds.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getAutomation, getAutomationTrigger, recordAutomationEvent } from "./automations.ts";
 import type { AutomationAudit, AutomationDefinition, AutomationID, AutomationRun } from "../../domain/automation/contracts.ts";
-import {
-  type ClaimedAutomationRun,
-  appendRunEvent,
-  type Row,
-  mapDefinition,
-  mapTrigger,
-  MISFIRE_GRACE_MS,
-  LEASE_MS,
-  changes,
-  mapClaimedRun,
-  MAX_ATTEMPTS
-} from "./automationSchedulerStorage.ts";
+import { type ClaimedAutomationRun, appendRunEvent, mapDefinition, mapTrigger, MISFIRE_GRACE_MS, LEASE_MS, changes, mapClaimedRun, MAX_ATTEMPTS } from "./automationSchedulerStorage.ts";
 import { nextRunAfter } from "./automationSchedulerCron.ts";
+import type { Row } from "./automationsModel.ts";
 
 export function enqueueAutomationRunNow(
   db: RunnerDatabase,

@@ -1,16 +1,12 @@
 import { assertAutomaticWork } from "../../domain/work/manualWork.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getIssue, type Issue } from "./issues.ts";
-import {
-  cleanString,
-  integerInput,
-  normalizeIdentifier,
-  normalizeSourceSessionID,
-  VALID_ISSUE_STATUSES
-} from "./issueCreate.ts";
+import { integerInput, normalizeSourceSessionID, VALID_ISSUE_STATUSES } from "./issueCreate.ts";
 import { normalizeMcpCapabilityList } from "../../mcp/policy.ts";
 import { normalizeSkillIntentList } from "../../skills/intents.ts";
 import { getProject, ProjectNotFoundError } from "./projects.ts";
+import { cleanString } from "../../util/values.ts";
+import { normalizeIdentifier } from "./projectUtils.ts";
 
 export type UpdateIssueInput = Partial<Record<keyof NormalizedIssuePatch, unknown>> & {
   depends_on_issue_ids?: unknown;

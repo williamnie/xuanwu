@@ -6,6 +6,7 @@ import { migrateLegacySecretConfigs, scanHistoricalSecretPayloads } from "../sec
 import { createDatabaseSecretService, createSecretService } from "../security/secrets/service.ts";
 import { formatJSON } from "./output.ts";
 import type { EnvReader } from "./types.ts";
+import { required, enabled } from "./backup.ts";
 
 const BOOLEAN_FLAGS = new Set(["apply", "json"]);
 
@@ -129,16 +130,6 @@ function allowOnly(flags: Record<string, string>, allowed: string[]): void {
   const names = new Set(allowed);
   const unknown = Object.keys(flags).find((name) => !names.has(name));
   if (unknown) throw new Error(`Unknown argument: --${unknown}`);
-}
-
-function required(flags: Record<string, string>, key: string): string {
-  const value = flags[key]?.trim() ?? "";
-  if (!value) throw new Error(`--${key} is required`);
-  return value;
-}
-
-function enabled(flags: Record<string, string>, key: string): boolean {
-  return flags[key] === "true";
 }
 
 function secretBackend(value: string | undefined): SecretBackendID | undefined {

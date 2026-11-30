@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../database.ts";
 import { cleanString, nonNegativeInteger } from "../../util/values.ts";
+import { boundedText as bounded } from "../../util/text.ts";
 
 type ImContextDirection = "inbound" | "outbound";
 type ImContextProjectionEvent = {
@@ -274,8 +275,4 @@ function required(value: unknown, name: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${name} is required`);
   return text;
-}
-
-function bounded(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 }

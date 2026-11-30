@@ -6,17 +6,9 @@ import {
   type AttentionInboxItemInput,
   type AttentionInboxItemRecord
 } from "./intakeRuns.ts";
-import {
-  cleanString,
-  confidence,
-  objectArray,
-  positiveInteger,
-  requiredString,
-  requiredStringList,
-  stringList
-} from "./intakeRunSupport.ts";
-
-type SQLValue = number | string;
+import { objectArray, positiveInteger, requiredString, requiredStringList, stringList } from "./intakeRunSupport.ts";
+import { cleanString, numberValue as confidence } from "../../util/values.ts";
+import type { SQLValue } from "../sql.ts";
 
 export function upsertAttentionInboxItemByEvidence(
   db: RunnerDatabase,

@@ -6,7 +6,8 @@ import { readRunRevision } from "../../domain/run/service.ts";
 import type { RunID } from "../../domain/run/contracts.ts";
 import { cleanString, objectValue, positiveInteger } from "../../util/values.ts";
 import { PiActionFreshness, TERMINAL_SESSION_STATES } from "./actionFreshness.ts";
-import { parseObject, nonNegativeInteger, sessionIDFromKey, normalizeState, rawRefTurnID } from "./actionFreshnessValues.ts";
+import { nonNegativeInteger, sessionIDFromKey, normalizeState, rawRefTurnID } from "./actionFreshnessValues.ts";
+import { parseObject } from "../../util/json.ts";
 
 export function evaluateRunFreshness(db: RunnerDatabase, action: PiAction): PiActionFreshness {
   const payload = parseObject(action.payload_json);

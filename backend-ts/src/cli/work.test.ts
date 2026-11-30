@@ -7,6 +7,7 @@ import { createDefaultRouter, createRequestHandler } from "../http/server.ts";
 import { runCli } from "./command.ts";
 import type { Fetcher } from "./types.ts";
 import { useDatabaseCleanup } from "../testing/harness.ts";
+import { seedProject } from "../../test-support/sharedFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 const TOKEN = "cli-work-token";
@@ -72,12 +73,6 @@ async function fixtureDatabase(): Promise<RunnerDatabase> {
   const root = await mkdtemp(join(tmpdir(), "xuanwu-cli-work-"));
   roots.push(root);
   return await openDatabase({ dbPath: join(root, "runner.sqlite") }).then(trackDatabase);
-}
-
-function seedProject(database: RunnerDatabase, id: string): void {
-  database.sqlite.run("insert into projects (id, name, cwd, auto_run, created_at, updated_at) values (?, ?, ?, ?, ?, ?)", [
-    id, id, `/tmp/${id}-${crypto.randomUUID()}`, 0, "2026-07-18T00:00:00.000Z", "2026-07-18T00:00:00.000Z"
-  ]);
 }
 
 async function invoke(

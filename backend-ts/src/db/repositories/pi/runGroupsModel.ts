@@ -1,6 +1,9 @@
-import { cleanString, integerInput, integerValue, jsonText, now, optionalString, requiredString } from "./common.ts";
+import { integerInput, now, requiredString } from "./common.ts";
 import { deriveRunGroupReportView } from "../../../pi/reports/runGroupReportStatus.ts";
 import { type PiRunGroupInput, type PiRunGroup, type PiRunGroupItemInput, type PiRunGroupItem } from "./runGroups.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export const GROUP_TABLE = "pi_run_groups";
 
@@ -112,7 +115,7 @@ export function assignments(columns: readonly string[]): string {
   return columns.map((column) => `${column}=?`).join(", ");
 }
 
-function jsonPayload(value: unknown): string {
+export function jsonPayload(value: unknown): string {
   if (typeof value === "string") return jsonText(value, "{}");
   return JSON.stringify(value ?? {});
 }

@@ -5,6 +5,7 @@ import { resolvePiActionDecision } from "../../http/pi/piActionDecision.ts";
 import type { ProjectLoopStarter } from "../../http/pi/piActionDispatch.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
+import { parsePayload } from "../../util/json.ts";
 
 type ImPiActionResolveContext = {
   bus?: EventBus;
@@ -65,16 +66,7 @@ function recordImCallback(db: RunnerDatabase, result: PiAction, action: ImPiActi
   });
 }
 
-function snoozedUntil(minutes: number | undefined): string {
+export function snoozedUntil(minutes: number | undefined): string {
   const duration = typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0 ? minutes : 30;
   return new Date(Date.now() + duration * 60_000).toISOString();
-}
-
-function parsePayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }

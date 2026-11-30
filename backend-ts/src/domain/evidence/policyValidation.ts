@@ -12,6 +12,7 @@ import {
   type EvaluateVerificationPolicyInput,
   VERIFICATION_RISK_LEVELS
 } from "./policyModel.ts";
+import { isIsoTimestamp } from "../../util/values.ts";
 
 export function validateWorkflowVerificationPolicy(input: unknown): VerificationContractValidation {
   if (!Value.Check(VERIFICATION_POLICY_SCHEMA, input)) {
@@ -209,10 +210,4 @@ function uniqueValues(values: readonly string[], label: string, errors: string[]
     if (seen.has(value)) errors.push(`duplicate ${label} ${value}`);
     seen.add(value);
   }
-}
-
-function isIsoTimestamp(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const time = Date.parse(value);
-  return Number.isFinite(time) && new Date(time).toISOString() === value;
 }

@@ -20,10 +20,9 @@ import { revertSkillRuleAfterFailure } from "./piAutonomyDecisions.ts";
 import { decideSourcePermission, type SourcePermissionDecision } from "../../pi/actions/sourcePermissionPolicy.ts";
 import { executeApprovedPiAction, resolvePiActionDecision, type PiActionDecisionContext } from "./piActionDecision.ts";
 import { HttpError } from "../errors.ts";
-import { cleanString, stringList } from "../../util/values.ts";
-import { markSourceItems, firstExternalEvent, projectID, replyText, positiveID, objectValue, parseJson, firstString } from "./piActionProposalValues.ts";
+import { cleanString, stringList, type JsonObject, firstString } from "../../util/values.ts";
+import { markSourceItems, firstExternalEvent, projectID, replyText, positiveID, objectValue, parseJson } from "./piActionProposalValues.ts";
 
-export type JsonObject = Record<string, unknown>;
 type ActionEditMap = Record<string, { payload?: JsonObject }>;
 type ProposalExecutionContext = PiActionDecisionContext & { database: RunnerDatabase };
 

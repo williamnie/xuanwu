@@ -4,24 +4,12 @@ import { type IssueRun } from "../../db/repositories/issues.ts";
 import { codexDynamicExecObservation } from "../../providers/codex/dynamicExec.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
-import {
-  type CompletionCardSessionInput,
-  type CompletionCardSession,
-  boundedUtf8,
-  stableJson,
-  type CompletionCardSessionItem,
-  boundedSequence,
-  integer,
-  MAX_COMMAND_BYTES,
-  boundedExcerpt,
-  MAX_OUTPUT_BYTES,
-  parseJson,
-  MAX_FINAL_MESSAGE_BYTES
-} from "./completionCardModel.ts";
+import { type CompletionCardSessionInput, type CompletionCardSession, boundedUtf8, stableJson, type CompletionCardSessionItem, boundedSequence, integer, MAX_COMMAND_BYTES, boundedExcerpt, MAX_OUTPUT_BYTES, MAX_FINAL_MESSAGE_BYTES } from "./completionCardModel.ts";
 import { liveGitSummary } from "./completionCardGit.ts";
 import { commandText } from "./completionCardCommands.ts";
 import { eventBelongsToRun } from "./completionCardReview.ts";
 import { promptRunID } from "../run/runPromptMarker.ts";
+import { parseJson } from "../../util/json.ts";
 
 export async function completionSession(
   repository: string,

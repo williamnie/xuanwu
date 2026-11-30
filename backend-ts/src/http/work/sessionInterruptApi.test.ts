@@ -6,6 +6,7 @@ import { normalizeCodexEvent } from "../../providers/codex/events.ts";
 import { createDefaultRouter } from "../server.ts";
 import type { ExecutorProvider, InterruptInput, ProviderRunInput, SessionMessageInput } from "../../providers/types.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../runner/interruptTestFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
@@ -140,13 +141,6 @@ class InterruptCaptureProvider implements ExecutorProvider {
   async interrupt(input: InterruptInput): Promise<void> {
     this.interrupts.push(input);
   }
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
 }
 
 function insertIssue(db: RunnerDatabase, projectID: string, status: string, threadID: string, turnID: string): number {

@@ -1,14 +1,5 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  deleteByID,
-  getByID,
-  listRows,
-  now,
-  requireCreateFields,
-  updateByID
-} from "./common.ts";
+import { buildFilter, deleteByID, getByID, listRows, now, requireCreateFields, updateByID } from "./common.ts";
 import { placeholders } from "../../sql.ts";
 import {
   type PiActionInput,
@@ -29,6 +20,7 @@ import {
   EVENT_COLUMNS,
   mapPiActionEvent
 } from "./actionsModel.ts";
+import { cleanString } from "../../../util/values.ts";
 
 export function createPiAction(db: RunnerDatabase, input: PiActionInput): PiAction {
   const record = normalizeCreate(input);

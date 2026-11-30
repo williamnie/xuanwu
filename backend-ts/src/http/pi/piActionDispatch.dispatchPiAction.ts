@@ -26,11 +26,11 @@ import { executeSkillRun, SKILL_RUN_ACTION } from "../../skills/business/skillRu
 import { grantAdoptedSkillAutonomy } from "./piAutonomyDecisions.ts";
 import { authorizedBusinessSkills } from "../../skills/business/skillGrants.ts";
 import { isAutoAdoptActor } from "../../skills/business/skillCandidates.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue, stringArray } from "../../util/values.ts";
 import type { PiActionDispatchContext } from "./piActionDispatch.model.ts";
 import { parsePayload, issueCreatePayload, enqueueIssueAndStartAutoRun, positivePayloadID, updateIssueStatusesAndStartAutoRun, positiveIDList, issueStatusUpdateInput, lookupIssueStatus, replyDraftPayload, actionPayload, requiredPayloadText, positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
 import { requestIssueAcceptanceAction, updateExecutorIssue, createWorkflowIssue } from "./piActionDispatch.requestIssueAcceptanceAction.ts";
-import { steerSession, dispatchRunControlAction, dispatchWorkControlAction, stringArray, toolPermission } from "./piActionDispatch.dispatchWorkControlAction.ts";
+import { steerSession, dispatchRunControlAction, dispatchWorkControlAction, toolPermission } from "./piActionDispatch.dispatchWorkControlAction.ts";
 
 export async function dispatchPiAction(
   context: PiActionDispatchContext,

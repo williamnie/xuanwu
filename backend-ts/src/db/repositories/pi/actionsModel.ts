@@ -1,13 +1,8 @@
-import {
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { integerInput, requiredString, type PatchInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiAction = {
   id: string; project_id: string; issue_id: number; conversation_id: string; action_type: string;

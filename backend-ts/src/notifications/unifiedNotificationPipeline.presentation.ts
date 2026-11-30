@@ -4,8 +4,9 @@ import { quietHoursResumeAt } from "../schedule/cronSchedule.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { readUserSchedule, userQuietResumeAt } from "../pi/contact/userSchedule.ts";
 import { applyNotificationSpeaker, notificationPresentation } from "./notificationPresentation.ts";
-import { cleanString, positiveInteger } from "../util/values.ts";
+import { cleanString, positiveInteger, requiredText } from "../util/values.ts";
 import type { UnifiedNotificationInput, NotificationDecision, NotificationRoute, UnifiedNotificationRouteResult } from "./unifiedNotificationPipeline.model.ts";
+import { parseRecord } from "../util/json.ts";
 
 export function normalizeInput(db: RunnerDatabase, input: UnifiedNotificationInput) {
   const presentation = notificationPresentation(db);
@@ -177,19 +178,4 @@ export function stateForDecision(decision: NotificationDecision): string {
   if (decision === "send_now") return "ready";
   if (decision === "suppress") return "suppressed";
   return "aggregated";
-}
-
-export function parseRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
-
-export function requiredText(value: unknown, label: string): string {
-  const text = cleanString(value);
-  if (text === "") throw new Error(`${label} is required`);
-  return text;
 }

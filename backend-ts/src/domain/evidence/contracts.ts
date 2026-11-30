@@ -9,7 +9,7 @@ import {
   type WorkID
 } from "../../xuanwu/coreDomainContracts.ts";
 import type { RunAttemptID } from "../run/contracts.ts";
-import { isRecord } from "../../util/values.ts";
+import { isRecord, isIsoTimestamp } from "../../util/values.ts";
 
 export { EVIDENCE_STATUSES, type EvidenceID, type RunID, type RunAttemptID, type WorkID };
 
@@ -308,10 +308,4 @@ function valueAtPointer(value: unknown, pointer: string): unknown {
     if (isRecord(current)) return current[key];
     return undefined;
   }, value);
-}
-
-function isIsoTimestamp(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const time = Date.parse(value);
-  return Number.isFinite(time) && new Date(time).toISOString() === value;
 }

@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { FeishuConnectorConfig } from "./feishuTypes.ts";
 import { resolveImNotificationTarget } from "../im/imNotificationTargets.ts";
+import { safeText } from "../../util/text.ts";
 
 type FeishuTarget = { chatID: string; eventID: number; messageID: string; threadID: string };
 
@@ -52,8 +53,4 @@ function chatIDFromConversation(conversationID: string): string {
   if (conversationID.startsWith("oc_")) return conversationID;
   const match = conversationID.match(/^feishu-chat-(.+)-\d{8}(?:-n\d+)?$/);
   return match ? safeText(match[1]) : "";
-}
-
-function safeText(value: unknown): string {
-  return typeof value === "string" ? redactSensitiveText(value).trim() : "";
 }

@@ -23,14 +23,6 @@ export const openFixtureDatabase = useTestDatabase();
 
 export const NOW = "2026-06-19T00:10:00Z";
 
-export function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at)
-     values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-06-19T00:00:00Z", "2026-06-19T00:00:00Z"]
-  );
-}
-
 export function insertOutageAlert(db: RunnerDatabase, alertType: string): void {
   const alert = upsertPiGuardianAlert(db, {
     alert_type: alertType,

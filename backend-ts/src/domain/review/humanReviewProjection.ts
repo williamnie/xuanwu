@@ -9,15 +9,8 @@ import {
   type PiAcceptanceActivity
 } from "./piAcceptanceActivity.ts";
 import { cleanString } from "../../util/values.ts";
-import {
-  type IssueDecisionProjection,
-  mustGetIssue,
-  type HumanReviewRequest,
-  HUMAN_REVIEW_EVENT_TYPES,
-  objectPayload,
-  requestFromPayload,
-  type HumanReviewRuntime
-} from "./humanReviewModel.ts";
+import { type IssueDecisionProjection, mustGetIssue, type HumanReviewRequest, HUMAN_REVIEW_EVENT_TYPES, requestFromPayload, type HumanReviewRuntime } from "./humanReviewModel.ts";
+import { jsonObject as objectPayload } from "../../util/json.ts";
 
 export function readIssueDecisionProjection(
   db: RunnerDatabase,

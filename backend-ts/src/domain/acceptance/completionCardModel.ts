@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { runGit } from "../run/gitWorkspaceObservation.ts";
 import { type PriorExecutionEvidence } from "./priorExecutionEvidence.ts";
 import { cleanString } from "../../util/values.ts";
+import { sortValue } from "../../util/json.ts";
 
 export const COMPLETION_CARD_CONTRACT = "xw.issue-completion-card.v1" as const;
 
@@ -200,15 +201,6 @@ export function boundedUtf8(value: string, byteLimit: number): string {
   return `${bytes.subarray(0, Math.max(0, byteLimit - 16)).toString("utf8")}...[truncated]`;
 }
 
-export function parseJson(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return {};
-  }
-}
-
 export function integer(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
@@ -219,12 +211,4 @@ export function stringArray(value: unknown): string[] {
 
 export function stableJson(value: unknown): string {
   return JSON.stringify(sortValue(value));
-}
-
-function sortValue(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortValue);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([key, item]) => [key, sortValue(item)]));
 }

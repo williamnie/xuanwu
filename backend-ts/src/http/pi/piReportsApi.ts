@@ -7,6 +7,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { providerStatus } from "../system/systemStatus.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { parsePayload as parseJsonObject } from "../../util/json.ts";
 
 type PiReportsContext = {
   bus?: EventBus;
@@ -77,7 +78,7 @@ function providerStatuses(context: PiReportsContext): Array<Record<string, unkno
   return context.config ? providerStatus(context.config) : undefined;
 }
 
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
+export async function objectBody(request: Request): Promise<Record<string, unknown>> {
   try {
     const body = await parseJsonBody(request);
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
@@ -92,15 +93,6 @@ function numericID(request: Request): number {
   const id = Number(parts[parts.indexOf("reports") + 1] ?? 0);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "report id 不合法");
   return id;
-}
-
-function parseJsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function parseJsonArray(value: string): unknown[] {

@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueEvents, recordIssueEvent, type IssueEvent } from "../../db/repositories/issueEvents.ts";
 import { cleanString } from "../../util/values.ts";
+import { parsePayload as objectPayload } from "../../util/json.ts";
 
 export const PI_ACCEPTANCE_ACTIVITY_EVENT_TYPES = {
   queued: "issue.pi_acceptance_queued.v1",
@@ -89,17 +90,6 @@ export function recordPiAcceptanceActivity(
   const activity = readPiAcceptanceActivity(db, issueID);
   if (!activity) throw new Error("PI acceptance activity was not persisted");
   return activity;
-}
-
-function objectPayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
 }
 
 function positiveInteger(value: unknown): number {

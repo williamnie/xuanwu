@@ -5,6 +5,7 @@ import { normalizeProjectForWrite, normalizeProjectModel, normalizeProjectPatch,
 import type { ExecutionPolicyRequest } from "../../providers/core/policyContracts.ts";
 import { readStoredExecutionPolicy } from "../../providers/core/policyPersistence.ts";
 import { isRemoteProjectCwd, projectLocation } from "../../nodes/projectLocation.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 type ProjectRow = {
   hold_since: unknown;
@@ -256,11 +257,6 @@ function optionalString(value: unknown, fallback = ""): string {
   if (typeof value !== "string") throw new Error(`expected string row value`);
   const trimmed = value.trim();
   return trimmed === "" ? fallback : trimmed;
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }
 
 function attachAgentProfiles(db: RunnerDatabase, projects: Project[]): Project[] {

@@ -6,6 +6,7 @@ import { createPiConversation, PI_MANAGER_CYCLE_TITLE } from "../../db/repositor
 import { getProject } from "../../db/repositories/projects.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useDatabaseCleanup, useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../../test-support/sharedFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -292,12 +293,4 @@ function request(router: ReturnType<typeof createDefaultRouter>, path: string, m
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" }
   }));
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, sort_order, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
 }

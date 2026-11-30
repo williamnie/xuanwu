@@ -9,8 +9,9 @@ import { HttpError, json } from "../errors.ts";
 import { publicIntakeRun } from "./piSkillRunViews.ts";
 import { publicJevSkillSettings } from "../settings/jevSkillSettingsApi.ts";
 import { libraryRegistryOptions, managedSkillPolicy } from "../../skills/libraryContext.ts";
-import { cleanString } from "../../util/values.ts";
-import type { SkillRouteContext, JsonObject, SkillRegistryView } from "./piSkillsApi.model.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
+import type { SkillRouteContext, SkillRegistryView } from "./piSkillsApi.model.ts";
+import { cleanParam } from "../readApiRoutes.ts";
 
 export const RUN_STATUSES = new Set(["running", "succeeded", "failed"]);
 
@@ -165,8 +166,4 @@ export function jsonObject(value: unknown): JsonObject {
 export function requireDatabase(context?: SkillRouteContext): RunnerDatabase {
   if (!context?.database) throw new HttpError(503, "database is required");
   return context.database;
-}
-
-export function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }

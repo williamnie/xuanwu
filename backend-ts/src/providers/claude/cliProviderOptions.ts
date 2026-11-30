@@ -78,18 +78,6 @@ export function requiredSession(result: ProviderRunResult): SessionRef {
   return result.session;
 }
 
-export function numericCursor(value: string | undefined): number {
-  const cursor = cleanString(value);
-  if (cursor === "") return 0;
-  const parsed = Number(cursor);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error("Claude session cursor is invalid");
-  return parsed;
-}
-
-export function normalizeLimit(value: number | undefined): number {
-  return Number.isSafeInteger(value) && (value ?? 0) > 0 ? Math.min(value!, 100) : 50;
-}
-
 export function claudeAllowedTools(sandbox?: string): string {
   return cleanString(sandbox).toLowerCase() === "read-only"
     ? "Read,Grep,Glob,LS"

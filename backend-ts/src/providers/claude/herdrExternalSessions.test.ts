@@ -5,15 +5,11 @@ import { join } from "node:path";
 import { useTempDirs } from "../../testing/harness.ts";
 import { ClaudeHerdrProvider } from "./herdrProvider.ts";
 import type { ProviderEvent } from "../types.ts";
+import { until } from "../../../test-support/sharedFixtures.ts";
 
 const directory = useTempDirs("herdr-external-");
 const cleanups: Array<() => Promise<unknown> | void> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
-async function until(check: () => boolean) {
-  for (let i = 0; i < 200 && !check(); i++) await Bun.sleep(5);
-  expect(check()).toBe(true);
-}
-
 test("finds the external user's session over a Unix socket; waits for a new Stop AND idle, never resumes it", async () => {
   const cwd = await directory(), socketPath = join(cwd, "herdr.sock"), id = crypto.randomUUID();
   let state = "idle", stopped = "", prompted = "", inputs = 0;

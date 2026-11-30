@@ -16,6 +16,7 @@ import { localSettingsPath, updateLocalSettingsFile } from "../../config/localSe
 import { kickAutoRunProjects, setProjectLoopMaxParallelProjects, type ProjectLoopRuntime } from "../../runner/projectLoopManager.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { objectBody } from "../pi/piReportsApi.ts";
 
 type RunnerSettingsContext = ProjectLoopRuntime & {
   config?: RunnerConfig;
@@ -174,16 +175,6 @@ function stringField(body: Record<string, unknown>, key: string, current: string
   const value = body[key].trim();
   if (value === "") throw new HttpError(400, `${key} 不能为空`);
   return value;
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
 }
 
 function parseInteger(value: unknown): number | undefined {

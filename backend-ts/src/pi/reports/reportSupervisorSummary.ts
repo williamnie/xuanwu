@@ -5,6 +5,8 @@ import {
   type PiActionEvent
 } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseObject } from "../../util/json.ts";
+import { supervisorEventNeedsUser as supervisorNeedsUser } from "./reports.ts";
 
 type SupervisorReportScope = {
   delegationID: string;
@@ -84,10 +86,6 @@ function supervisorRateLimitWait(event: IssueSupervisorEvent): boolean {
   return event.action_type === "issue.retry_after" || event.retry_after_at !== "" || event.provider_error_category === "rate_limit";
 }
 
-function supervisorNeedsUser(event: IssueSupervisorEvent): boolean {
-  return event.action_type === "needs_user.escalate" || event.decision === "needs_user" || event.decision === "blocked";
-}
-
 function issueRefs(events: IssueSupervisorEvent[]): Array<Record<string, unknown>> {
   const latest = new Map<number, IssueSupervisorEvent>();
   for (const event of events) if (event.issue_id > 0) latest.set(event.issue_id, event);
@@ -107,13 +105,4 @@ function uniqueIssueIDs(events: IssueSupervisorEvent[]): number[] {
 function inWindow(value: string, window: SupervisorReportWindow): boolean {
   const time = Date.parse(value);
   return Number.isFinite(time) && time >= Date.parse(window.since) && time <= Date.parse(window.until);
-}
-
-function parseObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }

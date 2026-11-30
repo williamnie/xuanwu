@@ -119,13 +119,6 @@ export function fastResolvedEvent(session: SessionRef): ProviderEvent {
   };
 }
 
-export function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
-}
-
 export function insertIssue(db: RunnerDatabase, projectId: string): number {
   db.sqlite.run(
     `insert into issues (project_id, title, status, created_at, updated_at)

@@ -9,6 +9,8 @@ import {
 } from "./schema/053_drop_legacy_automation_tables.ts";
 import { resolveRequired, open, databaseHealth } from "./legacyAutomationCleanupValidation.ts";
 import { LEGACY_AUTOMATION_ARCHIVE_CONTRACT } from "./legacyAutomationCleanupModel.ts";
+import { sha256 } from "../util/values.ts";
+import { countRows as count } from "./migrationRehearsal.ts";
 
 export function verifyLegacyAutomationArchive(path: string): Record<string, unknown> {
   const archivePath = resolveRequired(path, "--archive");
@@ -126,20 +128,12 @@ function schemaSQL(sqlite: Database, type: string, name: string): string | null 
   ).get(type, name)?.sql ?? null;
 }
 
-function count(sqlite: Database, table: string): number {
-  return sqlite.query<{ count: number }, []>(`select count(*) as count from ${table}`).get()?.count ?? 0;
-}
-
 export function tableExists(sqlite: Database, table: string): boolean {
   return Boolean(sqlite.query("select name from sqlite_master where type='table' and name=?").get(table));
 }
 
 export function sha256File(path: string): string {
   return sha256(readFileSync(path));
-}
-
-function sha256(value: string | Buffer): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 function stableJSON(value: unknown): string {
@@ -152,9 +146,4 @@ function stableValue(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value as Record<string, unknown>)
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, item]) => [key, stableValue(item)]));
-}
-
-export function writeJSON(path: string, value: Record<string, unknown>): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }

@@ -25,6 +25,7 @@ import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 import { modelJson, OnboardingError } from "./onboardingErrors.ts";
 import { folderRepos, isDirectory } from "./onboardingFolders.ts";
 import { readOnboardingState, updateOnboardingState, type KnowCard, type KnowProject, type OnboardingState } from "./onboardingState.ts";
+import { trimSlash } from "../../util/text.ts";
 
 export const KNOW_SCHEMA_ID = "onboarding.know.v1";
 const PROJECT_LIMIT = 30;
@@ -283,8 +284,4 @@ function stringList(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new OnboardingError(400, "需要字符串数组");
   return [...new Set(raw.map((item) => cleanString(item)).filter(Boolean))];
-}
-
-function trimSlash(path: string): string {
-  return path.length > 1 ? path.replace(/\/+$/, "") : path;
 }

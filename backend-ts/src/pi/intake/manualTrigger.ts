@@ -6,8 +6,6 @@ import { listManualSourcePullSources, pullManualSourceEvents, type ManualSourceP
 import { cleanString } from "../../util/values.ts";
 import { resolveManualSource, needsUser, sourceHelp, normalizeNow, contextHelp, successText, attachmentKinds, stringList, positiveInteger, threadKey, cleanObject, lookbackMinutes, sourceQueryWithHints, lookbackFromQuery, chronological, eventMatchesQuery, anchorEvent, missingContextReason } from "./manualTriggerSource.ts";
 
-export type JsonObject = Record<string, unknown>;
-
 export type ManualContextIntakeInput = {
   attachment_kinds?: string[];
   conversation_id?: string;

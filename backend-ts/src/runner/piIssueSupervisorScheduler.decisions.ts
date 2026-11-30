@@ -3,8 +3,7 @@ import { createIssueSupervisorEvent, getPiSupervisor } from "../db/repositories/
 import { getProject } from "../db/repositories/projects.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
 import { ingestPiGuardianEvent } from "../pi/guardian/guardianEventIngest.ts";
-import { iso } from "../pi/heartbeat/heartbeatOrchestratorSupport.ts";
-import { cleanString, errorMessage } from "../util/values.ts";
+import { cleanString, errorMessage, isoSeconds as iso } from "../util/values.ts";
 import { MAX_INVALID_DECISIONS_PER_EVIDENCE } from "./piIssueSupervisorScheduler.model.ts";
 import type { SupervisorTarget, PiIssueSupervisorSchedulerInput, SupervisorDecisionSelection } from "./piIssueSupervisorScheduler.model.ts";
 import { invalidDecisionBudgetExhausted, primaryDiagnosis } from "./piIssueSupervisorScheduler.cooldown.ts";

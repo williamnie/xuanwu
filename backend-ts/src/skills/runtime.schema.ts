@@ -1,6 +1,5 @@
-import { arrayValue, cleanString, stringList } from "../util/values.ts";
+import { arrayValue, cleanString, stringList, type JsonObject } from "../util/values.ts";
 import { SkillRuntimeError } from "./runtime.model.ts";
-import type { JsonObject } from "./runtime.model.ts";
 import { isRecord, recordValue } from "./runtime.values.ts";
 
 export const SUPPORTED_SCHEMA_KEYWORDS = new Set([

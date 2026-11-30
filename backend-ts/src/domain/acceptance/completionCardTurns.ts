@@ -3,7 +3,8 @@ import { listAgentTurnsByRun, type AgentTurn } from "../../db/repositories/agent
 import type { IssueRun } from "../../db/repositories/issues.ts";
 import { cleanString, nonNegativeInteger, objectValue } from "../../util/values.ts";
 import { commandObservation } from "./completionCardCommands.ts";
-import { MAX_CHANGED_FILES, parseJson, type CommandObservation, type CompletionCard } from "./completionCardModel.ts";
+import { MAX_CHANGED_FILES, type CommandObservation, type CompletionCard } from "./completionCardModel.ts";
+import { parseJson } from "../../util/json.ts";
 
 /** null selects the legacy reader. An existing empty summary is still authoritative. */
 export function completionCardTurns(db: RunnerDatabase, run: IssueRun): AgentTurn[] | null {

@@ -14,6 +14,7 @@ import type { SourceEventLine } from "../../pi/inbox/sourceEvent.ts";
 import { readTriageRules, TRIAGE_RULES_MAX_CHARS } from "../../pi/inbox/triageRules.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createDefaultRouter, createRequestHandler } from "../server.ts";
+import { audits } from "./piInboxAutonomy.testFixture.ts";
 
 // 全部为构造数据，不含任何真实会话、联系人或私人导出。
 const BASE_URL = "http://127.0.0.1:3008";
@@ -81,10 +82,6 @@ async function call(fixture: Fixture, path: string, init: RequestInit = {}) {
   }));
   const text = await response.text();
   return { status: response.status, body: text === "" ? null : JSON.parse(text) };
-}
-
-function audits(db: RunnerDatabase, type: string) {
-  return listPiActionEvents(db, { eventType: type });
 }
 
 const MANAGED = { "x-xuanwu-managed-execution": "1" };

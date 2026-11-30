@@ -11,12 +11,12 @@ import {
   type IssueSupervisorRecoveryContext
 } from "./issueSupervisorContext.ts";
 import type { SupervisorCandidate } from "./issueSupervisorContextSupport.ts";
-import { iso } from "../heartbeat/heartbeatOrchestratorSupport.ts";
 import {
   isAutomaticRecoveryBlockedDiagnosis,
   isTransientRecoveryDiagnosis
 } from "./recoveryDiagnosis.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, stringArray, isoSeconds as iso } from "../../util/values.ts";
+import { projectID } from "./issueSupervisorActions.ts";
 
 type SupervisorSignalCollectorOptions = {
   issueIDs?: number[];
@@ -188,20 +188,12 @@ function issueID(context: IssueSupervisorRecoveryContext): number {
   return numberValue(context.issue.id);
 }
 
-function projectID(context: IssueSupervisorRecoveryContext): string {
-  return cleanString(context.project.id);
-}
-
 function cooldownUntil(context: IssueSupervisorRecoveryContext, now: Date): string {
   const last = Date.parse(cleanString(context.recovery_history.last_action_at));
   const seconds = numberValue(context.policy.cooldown_seconds);
   if (!Number.isFinite(last) || seconds <= 0) return "";
   const until = new Date(last + seconds * 1_000);
   return until.getTime() > now.getTime() ? iso(until) : "";
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(cleanString).filter(Boolean) : [];
 }
 
 function positiveNumber(value: unknown, fallback: number): number {

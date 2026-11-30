@@ -10,9 +10,10 @@ import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import { ProviderInterruptedError, type ExecutorProvider, type InterruptInput, type ProviderRecoveryInput, type ProviderRunInput, type ProviderRunResult, type ProviderRuntimeStatus, type SessionCreateInput, type SessionCreateResult, type SessionListInput, type SessionListResult, type SessionMessageInput, type SessionMessageResult, type SessionRef, type SessionReadInput } from "../types.ts";
 import { cleanString } from "../../util/values.ts";
 import { PROVIDER, ActiveClaudeProcess, ClaudeCliProviderOptions, ClaudeCliExecutionInput, ClaudeProcess, ClaudeCliSessionFunctions, ClaudeProcessFactory } from "./cliProviderModel.ts";
-import { requiredSession, numericCursor, normalizeLimit, inspectClaudeCliAuth, claudeCommand } from "./cliProviderOptions.ts";
+import { requiredSession, inspectClaudeCliAuth, claudeCommand } from "./cliProviderOptions.ts";
 import { waitForProcess, secretValues, interruptedCliEvent, emitStderr, commandError, terminateClaudeProcess } from "./cliProcessIO.ts";
 import { assertUsableCwd, claudeCommandAvailable, spawnClaudeProcess } from "./cliProviderValues.ts";
+import { numericCursor, normalizeLimit } from "./sdkProviderValues.ts";
 
 export class ClaudeCliExecutorProvider implements ExecutorProvider {
   readonly capabilities = ["issue_execution", "sessions", "resume_session", "interrupt"] as const;

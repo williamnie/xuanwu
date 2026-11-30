@@ -6,6 +6,8 @@ import type { ProjectLoopStarter } from "../../http/pi/piActionDispatch.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import type { FeishuPiActionCardAction } from "./feishuPiActionCards.ts";
+import { parsePayload } from "../../util/json.ts";
+import { snoozedUntil } from "../im/imPiActionResolve.ts";
 export { resolvePiActionFromIm } from "../im/imPiActionResolve.ts";
 
 type ResolveContext = {
@@ -60,18 +62,4 @@ function recordFeishuCallback(
 
 function feishuActor(action: FeishuPiActionCardAction): string {
   return `feishu:${action.userID || action.userOpenID || "unknown"}`;
-}
-
-function snoozedUntil(minutes: number | undefined): string {
-  const duration = typeof minutes === "number" && Number.isFinite(minutes) && minutes > 0 ? minutes : 30;
-  return new Date(Date.now() + duration * 60_000).toISOString();
-}
-
-function parsePayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }

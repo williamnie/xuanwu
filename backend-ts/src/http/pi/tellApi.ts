@@ -38,7 +38,7 @@ async function guarded(run: () => Promise<Response>): Promise<Response> {
   }
 }
 
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
+export async function objectBody(request: Request): Promise<Record<string, unknown>> {
   const parsed = await parseJsonBody(request).catch(() => null) as unknown;
   return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
 }

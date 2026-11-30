@@ -6,9 +6,7 @@ import { syncCliRawEvents } from "./cliRawEventSync.ts";
 import { loadAssistantToolRegistrySnapshot } from "../tools/toolRegistrySnapshot.ts";
 import type { ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import type { AssistantTool, ToolProvider, ToolResult } from "../tools/toolProviderEnvelope.ts";
-import { cleanString, positiveInteger } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
 
 export type ManualSourcePullOptions = {
   auditContext?: Partial<ToolCallAuditContext>;
@@ -244,7 +242,7 @@ function cleanObject(value: JsonObject): JsonObject {
   return Object.fromEntries(Object.entries(value).filter(([, child]) => !emptyValue(child)));
 }
 
-function emptyValue(value: unknown): boolean {
+export function emptyValue(value: unknown): boolean {
   return value === "" || value === undefined || value === null || (Array.isArray(value) && value.length === 0);
 }
 

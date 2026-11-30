@@ -1,4 +1,5 @@
 import { statSync } from "node:fs";
+import { isExecutable } from "../../util/fs.ts";
 
 type CommandDetection = {
   installed: boolean;
@@ -28,13 +29,4 @@ function firstArgument(command: string): string {
     return match.slice(1, -1);
   }
   return match;
-}
-
-function isExecutable(path: string): boolean {
-  try {
-    const stat = statSync(path);
-    return stat.isFile() && (stat.mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
 }

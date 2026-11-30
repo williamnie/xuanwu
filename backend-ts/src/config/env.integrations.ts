@@ -4,6 +4,7 @@ import type { TelegramConfigInput } from "../integrations/telegram/telegramTypes
 import { type GitHubConnectorConfigInput } from "../integrations/github/config.ts";
 import { type GitLabConnectorConfigInput } from "../integrations/gitlab/config.ts";
 import type { ConfigOverrides, CliConnectorConfig } from "./env.types.ts";
+import { escapeRegExp } from "../util/text.ts";
 
 export function effectiveTelegramInput(overrides: ConfigOverrides): TelegramConfigInput {
   const local = overrides.integrations?.telegram ?? {};
@@ -28,10 +29,6 @@ export function buildCliConnectorConfig(overrides: ConfigOverrides): CliConnecto
 export function parsePathList(value: string | string[] | undefined): string[] {
   const parts = Array.isArray(value) ? value : String(value ?? "").split(new RegExp(`[,${escapeRegExp(delimiter)}]`));
   return [...new Set(parts.map((item) => item.trim()).filter(Boolean))];
-}
-
-export function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function effectiveFeishuInput(overrides: ConfigOverrides): FeishuConfigInput {

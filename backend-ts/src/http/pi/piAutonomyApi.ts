@@ -20,7 +20,7 @@ import { INBOX_AUTONOMY_AUTO_EXECUTED_EVENT, isReleasableInboxAction } from "../
 import {
   InboxAutonomySettingsError, readInboxAutonomySettings, writeInboxAutonomySettings
 } from "../../pi/actions/inboxAutonomySettings.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { resolveInternalActionDecision } from "../work/attentionDecisionService.ts";
@@ -31,8 +31,6 @@ import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import { registerPiSkillCandidateRoutes } from "./piSkillCandidatesApi.ts";
 
 export type PiAutonomyApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
-
-type JsonObject = Record<string, unknown>;
 
 export function registerPiAutonomyRoutes(router: Router, context: PiAutonomyApiContext): void {
   router.get("/api/pi/autonomy/rules", (request) => json(ruleList(context.database, request)));
@@ -171,7 +169,7 @@ function reasonHeader(request: Request): string {
   return cleanString(request.headers.get("x-change-reason")).slice(0, 200);
 }
 
-async function objectBody(request: Request): Promise<JsonObject> {
+export async function objectBody(request: Request): Promise<JsonObject> {
   let body: unknown;
   try { body = await parseJsonBody(request); } catch (error) {
     if (error instanceof HttpError) return {};

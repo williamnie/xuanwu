@@ -4,7 +4,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getAgentSession } from "../../db/repositories/agentSessions.ts";
 import type { SessionCreateInput, SessionMessageInput } from "../../providers/types.ts";
 import { executionPolicyRequest, type ExecutionPolicyRequest } from "../../providers/core/policyContracts.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, firstNonEmpty } from "../../util/values.ts";
 
 type RuntimeSettings = {
   approval_policy?: string;
@@ -187,8 +187,4 @@ function jsonRecord(value: unknown): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-function firstNonEmpty(...values: string[]): string {
-  return values.find((value) => value.trim() !== "")?.trim() ?? "";
 }

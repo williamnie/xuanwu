@@ -5,7 +5,7 @@ import {
   createImReplyDraft
 } from "../db/repositories/imReplyOutbox.ts";
 import { redactSensitiveText } from "../util/redact.ts";
-import { cleanString, positiveInteger } from "../util/values.ts";
+import { cleanString, positiveInteger, requiredText } from "../util/values.ts";
 
 export type NotificationOutboxTarget = {
   chatID?: string;
@@ -119,10 +119,4 @@ function normalizeQueueInput(input: QueueNotificationOutboxInput) {
     projectID: cleanString(input.projectID),
     target
   };
-}
-
-function requiredText(value: unknown, label: string): string {
-  const text = cleanString(value);
-  if (text === "") throw new Error(`${label} is required`);
-  return text;
 }

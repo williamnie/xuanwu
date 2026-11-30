@@ -45,7 +45,7 @@ import { registerPiHeartbeatRoutes } from "./piHeartbeatApi.ts";
 import { registerPiHeartbeatTimelineRoutes } from "./piHeartbeatTimelineApi.ts";
 import { registerPiGuardianRoutes } from "./piGuardianApi.ts";
 import { registerPiGuardianAlertRoutes } from "./piGuardianAlertsApi.ts";
-import { registerPiReportRoutes } from "./piReportsApi.ts";
+import { registerPiReportRoutes, objectBody as parseObjectBody } from "./piReportsApi.ts";
 import { registerPiSourcePolicyRoutes } from "./piSourcePoliciesApi.ts";
 import { registerPiSkillRoutes } from "./piSkillsApi.ts";
 import { registerPiToolRegistryRoutes } from "./piToolRegistryApi.ts";
@@ -234,7 +234,7 @@ function assertAgentCanBeDisabled(db: RunnerDatabase, id: string): void {
   }
 }
 
-async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
+export async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
   try {
     return json(await write(), { status });
   } catch (error) {
@@ -250,21 +250,11 @@ function withoutPersona(input: Record<string, unknown>): Record<string, unknown>
 }
 
 
-async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
 function inputDisablesAgent(input: Record<string, unknown>): boolean {
   return hasValue(input, "enabled") && integerFlag(input.enabled) === 0;
 }
 
-function assertProjectExists(db: RunnerDatabase, id: string): void {
+export function assertProjectExists(db: RunnerDatabase, id: string): void {
   if (!getProject(db, id)) throw new HttpError(404, "资源不存在");
 }
 
@@ -272,18 +262,18 @@ function projectID(request: Request): string {
   return pathPart(request, "projects");
 }
 
-function pathPart(request: Request, marker: string): string {
+export function pathPart(request: Request, marker: string): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
   if (value === "") throw new HttpError(400, `${marker} id 不能为空`);
   return decodeURIComponent(value);
 }
 
-function hasValue(input: Record<string, unknown>, key: string): boolean {
+export function hasValue(input: Record<string, unknown>, key: string): boolean {
   return Object.hasOwn(input, key) && input[key] !== null && input[key] !== undefined;
 }
 
-function integerFlag(value: unknown): number {
+export function integerFlag(value: unknown): number {
   if (typeof value === "boolean") return value ? 1 : 0;
   return typeof value === "number" && Number.isInteger(value) && value !== 0 ? 1 : 0;
 }

@@ -4,6 +4,7 @@ import { getIssue, listIssueRuns, listIssues, type Issue, type IssueRun } from "
 import { redactSensitiveText } from "../../util/redact.ts";
 import { readIssueDecisionProjection } from "../../domain/review/humanReview.ts";
 import { cleanString } from "../../util/values.ts";
+import { parsePayload as jsonObject } from "../../util/json.ts";
 
 // 模型看到的每条约 280 字符（带缩进的 JSON），工具输出上限 8192：25 条以内不会被截断。
 // 线上原来默认 50 条，多半被截断，模型还看不到"后面还有"。更多的用 status / project 过滤。
@@ -224,15 +225,4 @@ function preview(value: string): string {
 
 function safeText(value: string): string {
   return redactSensitiveText(value).replace(ABSOLUTE_PATH_PATTERN, "[redacted-path]");
-}
-
-function jsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
 }

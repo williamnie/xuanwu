@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../database.ts";
-import { buildFilter, cleanString, listRows, now, type PatchInput } from "./common.ts";
+import { buildFilter, listRows, now, type PatchInput } from "./common.ts";
 import { isRunGroupItemReportable } from "../../../pi/reports/runGroupReportStatus.ts";
 import { placeholders } from "../../sql.ts";
 import {
@@ -13,6 +13,7 @@ import {
   mapItem,
   normalizeItemPatch
 } from "./runGroupsModel.ts";
+import { cleanString } from "../../../util/values.ts";
 
 export type PiRunGroup = {
   completed_at: string; created_at: string; deadline_at: string; digest_flush_sequence: number;

@@ -29,7 +29,8 @@ import {
 import { issueSupervisorRecoveryFixtures } from "./issueSupervisorRecoveryFixtures.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, tempRoots, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, supervisorMigrationIndex, tableNames, columnNames } from "./issue-supervisor-recoveryTestFixtures.ts";
+import { trackDatabase, tempRoots, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, supervisorMigrationIndex, tableNames } from "./issue-supervisor-recoveryTestFixtures.ts";
+import { columnNames } from "../../db/sql.ts";
 
 export function registerMigratesLegacyDatabasesWithSupervisorEvent() {
 test("migrates legacy databases with supervisor event table and policy columns", async () => {

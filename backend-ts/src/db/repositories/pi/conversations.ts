@@ -1,17 +1,6 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  deleteByID,
-  getByID,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  requireCreateFields,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, deleteByID, getByID, listRows, now, requiredString, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
 
 export type PiConversation = {
   id: string; project_id: string; pi_agent_id: string; title: string; status: string;

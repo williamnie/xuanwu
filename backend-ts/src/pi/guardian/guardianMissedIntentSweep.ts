@@ -5,7 +5,8 @@ import type { PiGuardianWatchdogComponent, PiGuardianWatchdogSummary } from "./g
 import { missedDigestPayload, missedDigestScope, missedDigestSummary, missedFlushBucket, type GuardianMissedOutageWindow } from "./guardianMissedIntentDigest.ts";
 import { cleanString } from "../../util/values.ts";
 import { missedIntents, outageWindows, windowAlerts, markMissedDigestPending, hasRecoveryDigest, digestTarget, targetMissing, resolvePendingDigestAlerts, outageComponent } from "./guardianMissedIntentQueries.ts";
-import { iso, emptyResult, safeError } from "./guardianMissedIntentValues.ts";
+import { iso, emptyResult } from "./guardianMissedIntentValues.ts";
+import { safeError } from "../../util/text.ts";
 
 export type GuardianMissedIntentSweepInput = {
   fallbackConnectorID?: string;

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { scanProjectFindings } from "./projectFindings.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../../test-support/sharedFixtures.ts";
+import { createProjectHoldsTable } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -192,19 +194,6 @@ describe("PI failed/needs-user/hold scanner", () => {
   });
 });
 
-function createProjectHoldsTable(db: RunnerDatabase): void {
-  db.sqlite.run(`create table if not exists project_holds (
-    project_id text primary key,
-    reason text not null,
-    message text not null,
-    hold_since text not null,
-    next_check_at text not null default '',
-    last_check_at text not null default '',
-    last_check_error text not null default '',
-    updated_at text not null
-  )`);
-}
-
 function insertIssue(db: RunnerDatabase, issue: {
   autoRetryNextAt?: string; autoRetryReason?: string; codexThreadID?: string;
   day: number; error?: string; status: string; title: string;
@@ -242,14 +231,6 @@ function insertSession(db: RunnerDatabase, issueID: number, input: {
      values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [`codex:${input.sessionID}`, "codex", input.sessionID, "demo", issueID, "Thread",
       input.status, "{}", "2026-01-01T00:00:00Z", input.updatedAt]
-  );
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, sort_order, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
   );
 }
 

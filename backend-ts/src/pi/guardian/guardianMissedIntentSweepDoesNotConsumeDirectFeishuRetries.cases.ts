@@ -19,7 +19,8 @@ import type { PiGuardianWatchdogComponent } from "./guardianWatchdog.ts";
 import type { PiGuardianWatchdogSummary } from "./guardianWatchdog.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 
-import { openFixtureDatabase, NOW, insertProject, insertOutageAlert, insertMissedIntent, recoveryDigests, recoveredWatchdog, unavailableDigestWatchdog, defaultFeishuConfig, guardianDelivery, FakeGuardianSender } from "./guardianMissedIntentSweepTestFixtures.ts";
+import { openFixtureDatabase, NOW, insertOutageAlert, insertMissedIntent, recoveryDigests, recoveredWatchdog, unavailableDigestWatchdog, defaultFeishuConfig, guardianDelivery, FakeGuardianSender } from "./guardianMissedIntentSweepTestFixtures.ts";
+import { insertProject } from "./guardianWatchdogTestFixtures.ts";
 
 export function registerDoesNotConsumeDirectFeishuRetries() {
 test("does not consume direct Feishu retries for a PI-owned missed digest", async () => {

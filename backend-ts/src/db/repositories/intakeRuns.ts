@@ -1,20 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { lastInsertID } from "./intakeRunSupport.ts";
-import {
-  type IntakeRunInput,
-  type IntakeRunRecord,
-  normalizeRun,
-  runInsertColumns,
-  runInsertValues,
-  getIntakeRun,
-  type IntakeRunPatch,
-  requireIntakeRun,
-  type IntakeRunFilter,
-  runListQuery,
-  type SQLValue,
-  RUN_COLUMNS,
-  mapRun
-} from "./intakeRunsModel.ts";
+import { type IntakeRunInput, type IntakeRunRecord, normalizeRun, runInsertColumns, runInsertValues, getIntakeRun, type IntakeRunPatch, requireIntakeRun, type IntakeRunFilter, runListQuery, RUN_COLUMNS, mapRun } from "./intakeRunsModel.ts";
+import type { SQLValue } from "../sql.ts";
 
 export function createIntakeRun(
   db: RunnerDatabase,

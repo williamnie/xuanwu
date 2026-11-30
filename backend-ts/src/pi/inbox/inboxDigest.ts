@@ -56,6 +56,6 @@ export function inboxDigest(db: RunnerDatabase, now = new Date()): InboxDigest {
   };
 }
 
-function count(db: RunnerDatabase, sql: string, ...params: string[]): number {
+export function count(db: RunnerDatabase, sql: string, ...params: string[]): number {
   return Number(db.sqlite.query<{ n: number }, string[]>(sql).get(...params)?.n ?? 0);
 }

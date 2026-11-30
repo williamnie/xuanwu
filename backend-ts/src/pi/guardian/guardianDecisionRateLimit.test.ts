@@ -8,6 +8,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import { runGuardianDecisionOrchestratorOnce } from "./guardianDecisionOrchestrator.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { mergeMeta } from "./guardianDecisionActionsTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -206,12 +207,6 @@ function notificationEvent(
     source_event_id: input.id,
     status: "pending"
   });
-}
-
-function mergeMeta(decision: PiGuardianDecision): Record<string, unknown> {
-  const evidence = JSON.parse(decision.evidence_json) as Array<Record<string, unknown>>;
-  const row = evidence.find((item) => typeof item.guardian_decision_merge === "object");
-  return row?.guardian_decision_merge as Record<string, unknown>;
 }
 
 function rateLimitMeta(decision: PiGuardianDecision): Record<string, unknown> {

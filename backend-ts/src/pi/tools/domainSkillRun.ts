@@ -18,9 +18,7 @@ import { dirname } from "node:path";
 import { executeSkillRuntime, type ExecuteSkillRuntimeInput, type SkillRuntimeRun } from "../../skills/runtime.ts";
 import { retrievePiMemoryContext, type PiMemoryRetrievalResult } from "../memory/memoryContext.ts";
 import { loadAssistantToolRegistrySnapshot } from "./toolRegistrySnapshot.ts";
-import { cleanString, numberValue } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { cleanString, numberValue, type JsonObject } from "../../util/values.ts";
 
 type DomainSkillRunResult = {
   action: PiAction;

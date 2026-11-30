@@ -6,6 +6,7 @@ import { decisionFailure, decisionFailurePayload, schemaDecisionFailure, type De
 import type { IssueSupervisorRecoveryContext } from "./issueSupervisorContext.ts";
 import { type AppLanguage } from "../../i18n/language.ts";
 import { cleanString } from "../../util/values.ts";
+import { extractJson } from "../../util/json.ts";
 
 export function parseDecision(
   raw: string,
@@ -21,14 +22,6 @@ export function parseDecision(
   const decision = normalized as PiSupervisorDecisionJson;
   const semanticError = semanticDecisionError(decision, context, now);
   return semanticError ? decisionFailure(semanticError) : { decision, valid: true };
-}
-
-export function extractJson(raw: string): string {
-  const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
-  if (text.startsWith("{") && text.endsWith("}")) return text;
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }
 
 export function parseJsonObject(text: string): Record<string, unknown> | null {

@@ -5,6 +5,7 @@ import {
 } from "./issueSupervisorRecovery.ts";
 import type { IssueSupervisorRecoveryContext } from "./issueSupervisorContext.ts";
 import { cleanString } from "../../util/values.ts";
+import { issueID } from "./issueSupervisorDecisionResult.ts";
 
 export type DecisionFailure = {
   error: string;
@@ -81,11 +82,6 @@ function supervisorContextID(context: IssueSupervisorRecoveryContext): string {
     String(issueID(context)),
     cleanString(context.latest_run?.id) || cleanString(context.session.provider_session_id)
   ].filter(Boolean).join(":");
-}
-
-function issueID(context: IssueSupervisorRecoveryContext): number {
-  const value = context.issue.id;
-  return typeof value === "number" ? value : Number(value) || 0;
 }
 
 function truncatedRawText(value: string): string {

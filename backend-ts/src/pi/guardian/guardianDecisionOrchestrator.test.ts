@@ -9,6 +9,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import { runGuardianDecisionOrchestratorOnce } from "./guardianDecisionOrchestrator.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { mergeMeta } from "./guardianDecisionActionsTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -286,10 +287,4 @@ function approvalEvent(db: RunnerDatabase, id: string, issueID: number): void {
 
 function activeDecisions(decisions: PiGuardianDecision[]): PiGuardianDecision[] {
   return decisions.filter((decision) => !["completed", "failed", "skipped", "superseded"].includes(decision.state));
-}
-
-function mergeMeta(decision: PiGuardianDecision): Record<string, unknown> {
-  const evidence = JSON.parse(decision.evidence_json) as Array<Record<string, unknown>>;
-  const row = evidence.find((item) => typeof item.guardian_decision_merge === "object");
-  return row?.guardian_decision_merge as Record<string, unknown>;
 }

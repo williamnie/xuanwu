@@ -1,22 +1,9 @@
 import type { RunnerDatabase } from "../database.ts";
 import { getAutomation, getAutomationTrigger } from "./automations.ts";
-import {
-  DEFAULT_LIMIT,
-  type AutomationDueScanResult,
-  safeLimit,
-  type ClaimedAutomationRun,
-  cleanDetail,
-  changes,
-  appendRunEvent,
-  getClaimedRun,
-  deadLetterAttention,
-  advanceAfterTerminalRun,
-  retryAtFor,
-  type Row,
-  mapClaimedRun
-} from "./automationSchedulerStorage.ts";
+import { DEFAULT_LIMIT, type AutomationDueScanResult, safeLimit, type ClaimedAutomationRun, cleanDetail, changes, appendRunEvent, getClaimedRun, deadLetterAttention, advanceAfterTerminalRun, retryAtFor, mapClaimedRun } from "./automationSchedulerStorage.ts";
 import { materializeDueRuns, claimQueuedRuns } from "./automationSchedulerQueue.ts";
 import { nextRunAfterTerminal } from "./automationSchedulerCron.ts";
+import type { Row } from "./automationsModel.ts";
 
 // It intentionally never reads or mutates cron_tasks, pi_automations, watches, or heartbeats.
 export function claimDueAutomationRuns(

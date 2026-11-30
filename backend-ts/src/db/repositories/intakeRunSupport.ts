@@ -1,7 +1,8 @@
 import type { RunnerDatabase } from "../database.ts";
 import type { IntakeRunStatus } from "./intakeRuns.ts";
-
-export type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../../util/values.ts";
+import { cleanString } from "../../util/values.ts";
+import { requiredJsonString as jsonText } from "./contextBundles.ts";
 
 export function requiredStringList(value: unknown, label: string): string[] {
   const items = stringList(value);
@@ -39,17 +40,8 @@ export function runStatus(value: unknown): IntakeRunStatus {
   return status === "succeeded" || status === "failed" ? status : "running";
 }
 
-export function confidence(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
 export function positiveInteger(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) throw new Error(`${label} is required`);
-  return value;
-}
-
-export function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
   return value;
 }
 
@@ -57,15 +49,6 @@ export function requiredString(value: unknown, label: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-export function jsonText(value: unknown, fallback: string): string {
-  const text = cleanString(value);
-  return text === "" ? fallback : text;
-}
-
-export function cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 export function lastInsertID(db: RunnerDatabase): number {

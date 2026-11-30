@@ -1,20 +1,12 @@
 import type { RunnerDatabase } from "../../database.ts";
 import { normalizeMcpCapabilityList } from "../../../mcp/policy.ts";
 import { normalizeSkillIntentList } from "../../../skills/intents.ts";
-import {
-  buildFilter,
-  cleanString,
-  getByID,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, getByID, listRows, now, requiredString, updateByID, type PatchInput } from "./common.ts";
 import type { PiDelegation } from "./heartbeats.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { parsePayload as objectValue } from "../../../util/json.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 type PiDelegationInput = PatchInput<PiDelegation>;
 type PiDelegationFilter = { projectId?: string; status?: string };
@@ -169,15 +161,6 @@ function jsonObjectField(value: unknown, fallback: string): string {
     return JSON.stringify(value);
   } catch {
     return fallback;
-  }
-}
-
-function objectValue(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
   }
 }
 

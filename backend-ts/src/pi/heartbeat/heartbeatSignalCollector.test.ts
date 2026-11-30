@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { collectProjectHeartbeatSignals } from "./heartbeatSignals.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { rowCount } from "../../../test-support/sharedFixtures.ts";
 
 const NOW = new Date("2026-06-04T10:00:00Z");
 const openFixtureDatabase = useTestDatabase();
@@ -170,8 +171,4 @@ function insertSensitiveAgentSession(db: RunnerDatabase, projectID: string, issu
       JSON.stringify({ secret: "raw-secret", file: "/Users/xiaobei/session.jsonl" }),
       "2026-06-04T09:12:00Z", "2026-06-04T09:30:00Z"]
   );
-}
-
-function rowCount(db: RunnerDatabase, table: string): number {
-  return db.sqlite.query<{ count: number }, []>(`select count(*) as count from ${table}`).get()?.count ?? 0;
 }

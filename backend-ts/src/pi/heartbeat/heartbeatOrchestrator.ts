@@ -11,7 +11,7 @@ import {
   guardianSignalsFromSupervisorCandidates,
   writeGuardianSignals
 } from "../guardian/guardianSignals.ts";
-import { heartbeatContext, isPaused, iso, recordHeartbeatEvent, safeError, updateDelegationTick } from "./heartbeatOrchestratorSupport.ts";
+import { heartbeatContext, isPaused, recordHeartbeatEvent, updateDelegationTick } from "./heartbeatOrchestratorSupport.ts";
 import type {
   HeartbeatActionCandidate,
   HeartbeatActionSummary,
@@ -20,6 +20,7 @@ import type {
   HeartbeatResult,
   HeartbeatSignals
 } from "./heartbeatTypes.ts";
+import { errorMessage as safeError, isoSeconds as iso } from "../../util/values.ts";
 
 const activeHeartbeats = new Set<string>();
 const NORMAL_NEXT_MS = 60_000;

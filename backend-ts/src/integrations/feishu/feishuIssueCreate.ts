@@ -8,8 +8,9 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createRepoContextPack } from "../../pi/tools/repoContextPack.ts";
 import { renderRepoContextPackIssueMarkdown } from "../../pi/runnerTools/issueProposalContext.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-
-type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../../util/values.ts";
+import { safeText } from "../../util/text.ts";
+import { singleLine } from "../../util/text.ts";
 
 type FeishuIssueCreateInput = {
   acceptance_criteria?: unknown;
@@ -207,14 +208,6 @@ function objectValue(value: unknown): JsonObject {
 
 function numberText(value: unknown): string {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? `${value} bytes` : "";
-}
-
-function singleLine(value: string): string {
-  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(" / ");
-}
-
-function safeText(value: unknown): string {
-  return typeof value === "string" ? redactSensitiveText(value).trim() : "";
 }
 
 function firstText(...values: unknown[]): string {

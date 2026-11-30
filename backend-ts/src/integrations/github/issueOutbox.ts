@@ -77,5 +77,5 @@ async function sendWrite(client: GitHubIssueClient, write: GitHubWrite, actorLog
   return { comment_id: response.data.id, url: response.data.html_url, request_ref: response.headers.get("x-github-request-id"), replayed: !!existing };
 }
 
-function object(value: unknown): GitHubObject { return value && typeof value === "object" && !Array.isArray(value) ? value as GitHubObject : {}; }
+export function object(value: unknown): GitHubObject { return value && typeof value === "object" && !Array.isArray(value) ? value as GitHubObject : {}; }
 function positiveID(value: unknown): number { if (!Number.isSafeInteger(value) || Number(value) <= 0) throw new Error("Invalid GitHub object ID"); return Number(value); }

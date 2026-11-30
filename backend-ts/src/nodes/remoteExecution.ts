@@ -2,8 +2,8 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import { projectLocation } from "./projectLocation.ts";
+import type { ProviderMap } from "./hubRuntime.ts";
 
-type ProviderMap = Partial<Record<ExecutorProviderId, ExecutorProvider>>;
 type RemoteProviderResolver = (nodeId: string) => ProviderMap;
 
 /**

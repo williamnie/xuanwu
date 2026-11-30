@@ -4,6 +4,7 @@ import {
   type PiNotificationPreference
 } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
+import { integer } from "../heartbeat/heartbeatSignals.ts";
 
 export class PiNotificationPreferenceValidationError extends Error {
   constructor(message: string) {
@@ -220,10 +221,6 @@ function token(value: string): string {
   const text = value.trim().toLowerCase();
   if (!/^[a-z0-9_:-]{1,64}$/.test(text)) fail("notify_on items must be safe tokens");
   return text;
-}
-
-function integer(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }
 
 function optionalInteger(value: unknown): number | undefined {

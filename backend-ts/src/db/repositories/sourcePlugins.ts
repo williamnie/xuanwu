@@ -3,6 +3,7 @@
  * integrations/sourcePlugins/pluginRegistry.ts，本文件只做持久化。
  */
 import type { RunnerDatabase } from "../database.ts";
+import { objectJson } from "../../util/json.ts";
 
 export type SourcePluginOrigin = "catalog" | "local";
 export type SourcePluginSettingValue = string | string[] | boolean;
@@ -97,15 +98,6 @@ function mapRow(row: Row): SourcePluginRecord {
     installed_at: row.installed_at,
     updated_at: row.updated_at
   };
-}
-
-function objectJson(text: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(text) as unknown;
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function arrayJson(text: string): unknown[] {

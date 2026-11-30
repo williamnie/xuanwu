@@ -1,5 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
+import { tableColumns } from "../sql.ts";
 
 const EVENT_TABLE_SQL = `
 create table if not exists issue_supervisor_events (
@@ -53,10 +54,6 @@ const DEFAULT_SUPERVISOR_ACTIONS_JSON =
 function addPolicyColumn(sqlite: SQLiteDatabase, name: string, definition: string): void {
   if (tableColumns(sqlite, "project_pi_policies").has(name)) return;
   sqlite.run(`alter table project_pi_policies add column ${name} ${definition}`);
-}
-
-function tableColumns(sqlite: SQLiteDatabase, table: string): Set<string> {
-  return new Set(sqlite.query<{ name: string }, []>(`pragma table_info(${table})`).all().map((row) => row.name));
 }
 
 function upgradeSupervisorDefaults(sqlite: SQLiteDatabase): void {

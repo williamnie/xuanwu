@@ -1,7 +1,6 @@
 import type { SkillMetadata } from "./registry.ts";
-import { arrayValue, stringList } from "../util/values.ts";
+import { arrayValue, stringList, type JsonObject } from "../util/values.ts";
 import { SkillRuntimeError } from "./runtime.model.ts";
-import type { JsonObject } from "./runtime.model.ts";
 import { inputEvidenceRefs, recordValue } from "./runtime.values.ts";
 
 export function validateEvidenceBinding(skill: SkillMetadata, input: Readonly<JsonObject>, output: unknown): void {

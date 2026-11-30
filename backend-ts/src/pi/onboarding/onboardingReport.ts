@@ -4,6 +4,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listPendingDecisions } from "../contact/pendingDecisions.ts";
+import { count } from "../inbox/inboxDigest.ts";
 
 export const FIRST_REPORT_WINDOW_HOURS = 24;
 const NEEDS_YOU_LIST = 5;
@@ -42,8 +43,4 @@ export function firstReport(db: RunnerDatabase, now = new Date()): FirstReport {
     failed_triage_runs: count(db, `select count(*) as n from inbox_triage_runs where status='failed'
       and julianday(updated_at) > julianday(?) and julianday(updated_at) <= julianday(?)`, from, to)
   };
-}
-
-function count(db: RunnerDatabase, sql: string, ...params: string[]): number {
-  return Number(db.sqlite.query<{ n: number }, string[]>(sql).get(...params)?.n ?? 0);
 }

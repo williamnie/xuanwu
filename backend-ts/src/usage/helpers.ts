@@ -1,4 +1,5 @@
 import type { RateLimits, LimitWindow, TokenEvent, TokenUsage } from "./types.ts";
+import { numberValue as numeric } from "../util/values.ts";
 
 export function tokenUsage(value: Partial<TokenUsage> | undefined): TokenUsage {
   return {
@@ -52,14 +53,6 @@ export function isoWeekKey(date: Date): string {
   const yearStart = new Date(probe.getFullYear(), 0, 1);
   const week = Math.ceil((((probe.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
   return `${probe.getFullYear()}-W${pad(week)}`;
-}
-
-export function numeric(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-export function clean(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function normalizeWindow(window: LimitWindow | null): LimitWindow | null {

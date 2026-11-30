@@ -153,7 +153,7 @@ function alertText(
   );
 }
 
-function allowed(values: string[], value: string): boolean {
+export function allowed(values: string[], value: string): boolean {
   return values.length === 0 || values.includes(value);
 }
 

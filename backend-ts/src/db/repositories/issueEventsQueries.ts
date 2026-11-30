@@ -1,15 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  type ListIssueEventsOptions,
-  normalizedEventTypes,
-  normalizedEventLimit,
-  type IssueEvent,
-  type IssueEventRow,
-  optionalString,
-  requiredString,
-  positiveInteger
-} from "./issueEventsModel.ts";
+import { type ListIssueEventsOptions, normalizedEventTypes, normalizedEventLimit, type IssueEvent, type IssueEventRow, requiredString, positiveInteger } from "./issueEventsModel.ts";
 import { hydratedIssueLogPayload } from "./issueEventsArtifactRead.ts";
+import { optionalString } from "../../util/values.ts";
 
 export function issueEventListQuery(
   issueID: number,

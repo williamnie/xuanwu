@@ -4,7 +4,7 @@ import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import type { PiRuntimeContextEnvelope } from "../../pi/runtime/runtimeContextEnvelope.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { PiRuntimeResourceSnapshot } from "./piRuntimeResources.ts";
-import { cleanString, sha256 } from "../../util/values.ts";
+import { cleanString, sha256, errorMessage as safeError } from "../../util/values.ts";
 import type { ObservationInput, PiRuntimeSurface, ObservationPhase } from "./piContextBudgetObservation.model.ts";
 
 export const PI_CONTEXT_BUDGET_OBSERVATION_SCHEMA = "xw.pi-context-budget-observation.v1" as const;
@@ -183,10 +183,6 @@ export function nullablePositiveInteger(value: unknown): number | null {
 
 export function positiveInteger(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-}
-
-export function safeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 export function warnObservationFailure(error: unknown): void {

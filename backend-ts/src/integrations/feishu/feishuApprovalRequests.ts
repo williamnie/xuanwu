@@ -6,7 +6,7 @@ import type { AppEvent } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { type FeishuApprovalAction } from "./feishuApprovalCards.ts";
-import { resolvePiApprovalRequestFromIm } from "../im/imApprovalResolve.ts";
+import { resolvePiApprovalRequestFromIm, normalizeApprovalDecision, cleanScope } from "../im/imApprovalResolve.ts";
 
 type FeishuApprovalResolveInput = FeishuApprovalAction & {
   provider?: Pick<ExecutorProvider, "resolveApproval">;
@@ -89,18 +89,6 @@ function approvalSummary(parsed: ParsedApproval): string {
     parsed.command ? `command=${parsed.command}` : "",
     parsed.path ? `path=${parsed.path}` : ""
   ].filter(Boolean).join(" ");
-}
-
-function normalizeApprovalDecision(value: string): string {
-  const text = value.trim();
-  if (["approve_session", "approved_for_session", "acceptForSession"].includes(text)) return "approve_session";
-  if (["approve", "approved", "accept", "approve_once"].includes(text)) return "approve";
-  if (["defer", "snooze", "later"].includes(text)) return "defer";
-  return "deny";
-}
-
-function cleanScope(value: string): string {
-  return value.trim() === "session" ? "session" : "turn";
 }
 
 function parseObject(value: unknown): Record<string, unknown> {

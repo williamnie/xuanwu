@@ -1,23 +1,8 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  cleanValue,
-  filterQuery,
-  integerRow,
-  integerValue,
-  optionalString,
-  placeholders,
-  positiveID,
-  requiredString,
-  safeContent
-} from "./imReplyOutboxSupport.ts";
-import type {
-  ImReplyDraftFilter,
-  ImReplyDraftInput,
-  ImReplyDraftRecord,
-  SQLValue,
-  SyncOutboxRecord
-} from "./imReplyOutboxTypes.ts";
-import { lastInsertID } from "../sql.ts";
+import { filterQuery, integerRow, placeholders, positiveID, requiredString, safeContent } from "./imReplyOutboxSupport.ts";
+import type { ImReplyDraftFilter, ImReplyDraftInput, ImReplyDraftRecord, SyncOutboxRecord } from "./imReplyOutboxTypes.ts";
+import { lastInsertID, type SQLValue } from "../sql.ts";
+import { optionalString, cleanString as cleanValue, positiveInteger as integerValue } from "../../util/values.ts";
 
 export type { SyncOutboxRecord };
 

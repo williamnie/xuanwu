@@ -56,11 +56,6 @@ export function isMissingSession(error: unknown): boolean {
     : error instanceof Error && /session not found/i.test(error.message);
 }
 
-export function normalizeLimit(value: number | undefined): number {
-  if (!Number.isSafeInteger(value) || (value ?? 0) <= 0) return 50;
-  return Math.min(value!, 100);
-}
-
 export async function listAgySessions(transport: AcpTransport, cwd = ""): Promise<AgySessionInfo[]> {
   const sessions: AgySessionInfo[] = [];
   let cursor = "";

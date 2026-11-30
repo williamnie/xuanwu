@@ -15,6 +15,7 @@ import { type ImProjectContextResult } from "../im/imProjectContext.ts";
 import { createTelegramImOutboundEnvelope } from "./telegramChannelConnector.ts";
 import { notificationPresentation } from "../../notifications/notificationPresentation.ts";
 import type { Options, BridgeInput, RunResult } from "./telegramAgentBridge.model.ts";
+import { newConversationText, bridgeErrorText } from "../feishu/feishuAgentBridge.runnerReply.ts";
 
 export async function runConversation(
   options: Options,
@@ -173,25 +174,11 @@ export async function resolveProjectSelection(options: Options, input: {
   }
 }
 
-export function newConversationText(db: RunnerDatabase): string {
-  const presentation = notificationPresentation(db);
-  return presentation.language === "en-US"
-    ? `${presentation.display_name}: A fresh conversation is ready. Send the next message when you are ready.`
-    : `${presentation.display_name}：新会话准备好了，继续发消息就行。`;
-}
-
 export function projectSelectionText(db: RunnerDatabase): string {
   const presentation = notificationPresentation(db);
   return presentation.language === "en-US"
     ? `${presentation.display_name}: Choose the project for this request.`
     : `${presentation.display_name}：请选择这条请求对应的项目。`;
-}
-
-export function bridgeErrorText(db: RunnerDatabase, error: string): string {
-  const presentation = notificationPresentation(db);
-  return presentation.language === "en-US"
-    ? `${presentation.display_name} could not hand this request to Runner: ${error}. Try again later, or include the project name and goal.`
-    : `${presentation.display_name} 暂时没接住这条请求：${error}。你可以稍后重试；如果目标不明确，补上项目名和要做的事。`;
 }
 
 export function projectSelectedText(db: RunnerDatabase, projectID: string): string {

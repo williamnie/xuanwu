@@ -2,7 +2,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { AttentionRecord } from "../../domain/attention/contracts.ts";
 import { mapAlert, type PiGuardianAlert } from "../../db/repositories/pi/guardianAlerts.ts";
 import { mapPiAction, type PiAction } from "../../db/repositories/pi/actionsModel.ts";
-import { safeRecord, positiveID, projectActionNotification, type ActionNotificationRow } from "./commandCenterApi.piActionAttentionDetails.ts";
+import { positiveID, projectActionNotification, type ActionNotificationRow } from "./commandCenterApi.piActionAttentionDetails.ts";
+import { parseObject as safeRecord } from "../../util/json.ts";
 
 export type AttentionDetailSources = ReturnType<typeof loadAttentionDetailSources>;
 export function loadAttentionDetailSources(db: RunnerDatabase, items: AttentionRecord[]) {

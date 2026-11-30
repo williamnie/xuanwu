@@ -16,13 +16,8 @@ import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts"
 
 import { runPiAcceptanceCoordinatorOnce } from "./piAcceptanceCoordinator.ts";
 
-import {
-  LatestTurnProvider,
-  acceptance,
-  fixture,
-  completedIssue,
-  eventTypes
-} from "./piAcceptanceCoordinatorTestFixtures.ts";
+import { LatestTurnProvider, acceptance, fixture, completedIssue } from "./piAcceptanceCoordinatorTestFixtures.ts";
+import { eventTypes } from "./issueWatchdogTestFixtures.ts";
 
 export function registerPiAcceptanceCoordinatorContinuationCases() {
   test("repairs an existing repeated acceptance request and closes it in the same coordinator cycle", async () => {

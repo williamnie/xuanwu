@@ -29,9 +29,10 @@ import {
 import { issueSupervisorRecoveryFixtures } from "./issueSupervisorRecoveryFixtures.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 
-import { trackDatabase, tempRoots, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, supervisorMigrationIndex, tableNames, columnNames } from "./issue-supervisor-recoveryTestFixtures.ts";
+import { trackDatabase, tempRoots, openFixtureDatabase, tempPath, createLegacyDatabase, insertLegacyPolicyRow, supervisorMigrationIndex, tableNames } from "./issue-supervisor-recoveryTestFixtures.ts";
 import { registerDefinesDiagnosisCodesDecisionJSONSchema } from "./issue-supervisor-recoveryDefinesDiagnosisCodesDecisionJSONSchema.cases.ts";
 import { registerMigratesLegacyDatabasesWithSupervisorEvent } from "./issue-supervisor-recoveryMigratesLegacyDatabasesWithSupervisorEvent.cases.ts";
+import { columnNames } from "../../db/sql.ts";
 
 afterEach(async () => {
   while (tempRoots.length > 0) {

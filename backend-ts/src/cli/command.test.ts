@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "./command.ts";
+import { jsonResponse, fetchStub } from "../../test-support/sharedFixtures.ts";
+import { envMap } from "../../test-support/sharedFixtures.ts";
 
 const tempRoots: string[] = [];
 
@@ -203,20 +205,6 @@ async function run(args: string[], options: {
   return { code, stdout: stdout.text, stderr: stderr.text };
 }
 
-function fetchStub(handler: (request: Request) => Response | Promise<Response> = () => jsonResponse({ ok: true })): typeof fetch {
-  return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    const request = input instanceof Request ? input : new Request(String(input), init);
-    return await handler(request);
-  }) as typeof fetch;
-}
-
-function jsonResponse(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    headers: { "content-type": "application/json" },
-    status
-  });
-}
-
 function systemStatusBody(): Record<string, unknown> {
   return {
     auth: { enabled: true },
@@ -227,10 +215,6 @@ function systemStatusBody(): Record<string, unknown> {
     runner: { in_progress_issues: 1, running_loops: 2 },
     service: { alive: true }
   };
-}
-
-function envMap(values: Record<string, string>): (key: string) => string | undefined {
-  return (key) => values[key];
 }
 
 async function tempTokenFile(token: string): Promise<string> {

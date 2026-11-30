@@ -1,4 +1,5 @@
 import { cleanString } from "../../util/values.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 export type IssueFilter = {
   cursorIssueId?: number;
@@ -220,11 +221,6 @@ export function positiveInteger(value: unknown, label: string): number {
   const number = integerValue(value, label);
   if (number <= 0) throw new Error(`${label} must be positive`);
   return number;
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }
 
 function rawString(value: unknown): string {

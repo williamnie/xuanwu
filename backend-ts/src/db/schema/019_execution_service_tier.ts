@@ -1,5 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
+import { tableColumns } from "../sql.ts";
 
 export const executionServiceTierMigration: SqlMigration = {
   id: "019_execution_service_tier",
@@ -14,8 +15,4 @@ export const executionServiceTierMigration: SqlMigration = {
 function addColumn(sqlite: SQLiteDatabase, table: string, name: string, definition: string): void {
   if (tableColumns(sqlite, table).has(name)) return;
   sqlite.run(`alter table ${table} add column ${name} ${definition}`);
-}
-
-function tableColumns(sqlite: SQLiteDatabase, table: string): Set<string> {
-  return new Set(sqlite.query<{ name: string }, []>(`pragma table_info(${table})`).all().map((row) => row.name));
 }

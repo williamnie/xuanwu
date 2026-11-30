@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { getIssue, listIssueRuns, type IssueRun } from "../../db/repositories/issues.ts";
 import { HUMAN_REVIEW_EVENT_TYPES, readIssueDecisionProjection, type IssueDecisionProjection } from "./humanReview.ts";
+import { stringValue as text } from "../../util/values.ts";
 
 export type HumanFeedback = {
   action: string;
@@ -80,4 +81,3 @@ export function readHumanFeedback(
 function payload(value: string): Record<string, unknown> {
   try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" ? parsed : {}; } catch { return {}; }
 }
-function text(value: unknown): string { return typeof value === "string" ? value : ""; }

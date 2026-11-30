@@ -14,6 +14,7 @@ import type {
   ToolPermission,
   ToolProvider
 } from "../tools/toolProviderEnvelope.ts";
+import { assistantPermission } from "./mcpToolCall.ts";
 
 type McpToolProviderRegistry = {
   diagnostics: McpRegistryDiagnostic[];
@@ -99,12 +100,6 @@ function toolMetadata(server: McpServerRegistry, capability: McpCapability): Too
 function providerStatus(server: Pick<McpServerRegistry, "readiness" | "status">): ToolProvider["status"] {
   if (UNAVAILABLE_STATUSES.has(server.status.toLowerCase())) return "disabled";
   return isMcpServerAuthorized(server) ? "enabled" : "degraded";
-}
-
-function assistantPermission(capability: McpCapability): ToolPermission {
-  if (capability.permission === "admin" || capability.risk_level === "high") return "dangerous";
-  if (capability.permission === "write" || capability.risk_level === "medium") return "write";
-  return "read";
 }
 
 function schemaOrObject(schema: ToolJsonSchema | undefined): ToolJsonSchema {

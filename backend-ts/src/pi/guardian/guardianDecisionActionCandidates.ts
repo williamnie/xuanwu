@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiGuardianEvent } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
+import { jsonRecord } from "../../util/json.ts";
 
 export function guardianDecisionActionsJson(
   event: PiGuardianEvent,
@@ -33,15 +34,4 @@ function heartbeatActionJson(event: PiGuardianEvent, payload: Record<string, unk
 function recordArray(value: unknown): Array<Record<string, unknown>> {
   if (!Array.isArray(value)) return [];
   return value.map(jsonRecord).filter((item) => Object.keys(item).length > 0);
-}
-
-function jsonRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === "string") {
-    try {
-      return jsonRecord(JSON.parse(value) as unknown);
-    } catch {
-      return {};
-    }
-  }
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }

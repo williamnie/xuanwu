@@ -138,16 +138,6 @@ export function localFromConfig(config: TelegramConnectorConfig): LocalSettings 
   };
 }
 
-export async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
 export function currentConfig(context: Context): TelegramConnectorConfig {
   return context.config?.integrations.telegram ?? buildTelegramConnectorConfig();
 }

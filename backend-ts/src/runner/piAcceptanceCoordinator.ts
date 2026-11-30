@@ -27,6 +27,7 @@ import { applyPiAcceptanceDecision } from "./piAcceptanceApplication.ts";
 import { startProjectLoop } from "./projectLoopManager.ts";
 import { cleanString } from "../util/values.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
+import { safeError } from "../util/text.ts";
 
 export type PiIssueAcceptanceRunner = (card: CompletionCard) => Promise<PiAcceptanceRuntimeResult>;
 
@@ -286,8 +287,4 @@ function terminalOrProgressing(status: string): boolean {
 function ageMs(value: string, now: Date): number {
   const timestamp = Date.parse(value);
   return Number.isFinite(timestamp) ? Math.max(0, now.getTime() - timestamp) : Number.POSITIVE_INFINITY;
-}
-
-function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
 }

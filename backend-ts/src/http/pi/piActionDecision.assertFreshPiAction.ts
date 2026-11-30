@@ -8,6 +8,7 @@ import { mcpCapabilityFingerprint } from "../../mcp/approvalPolicy.ts";
 import { evaluatePiActionFreshness } from "../../pi/actions/actionFreshness.ts";
 import { cleanString } from "../../util/values.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.model.ts";
+import { parsePayload } from "../../util/json.ts";
 
 export async function approveAction(context: PiActionDecisionContext, id: string, actorID: string): Promise<PiAction> {
   const action = requireCurrentApprovableAction(context.database, id);
@@ -138,15 +139,6 @@ export function requireCurrentApprovableAction(db: RunnerDatabase, id: string): 
     });
   }
   throw new HttpError(409, "PI action approval request expired");
-}
-
-export function parsePayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 export function assertCurrentMcpCapability(db: RunnerDatabase, action: PiAction): void {

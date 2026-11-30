@@ -6,7 +6,7 @@ import type { AssistantTool, ToolProvider } from "./toolProviderEnvelope.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import type { PiGatePolicy } from "../actions/actionGate.ts";
 import { jevAvailableForContext } from "../../skills/jev/policy.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, sortedUnique } from "../../util/values.ts";
 
 type RuntimeReadOnlyToolContext = {
   authorization?: PiGatePolicy;
@@ -127,8 +127,4 @@ function boundedToolResultText(details: unknown): string {
 function recordValue(value: unknown): Record<string, unknown> {
   if (typeof value === "object" && value !== null && !Array.isArray(value)) return value as Record<string, unknown>;
   return {};
-}
-
-function sortedUnique(values: string[]): string[] {
-  return [...new Set(values.map(cleanString).filter(Boolean))].sort((left, right) => left.localeCompare(right));
 }

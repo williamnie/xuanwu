@@ -14,9 +14,10 @@ import { cleanString, errorMessage, objectValue } from "../util/values.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
 import { PI_ACCEPTANCE_APPLIED_EVENT, MAX_AUTOMATIC_FRESH_SESSION_RETRIES } from "./piAcceptanceApplication.model.ts";
 import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
-import { mustGetIssue, parseJson, assertCurrentCard } from "./piAcceptanceApplication.audit.ts";
+import { parseJson, assertCurrentCard } from "./piAcceptanceApplication.audit.ts";
 import { requestUser } from "./piAcceptanceApplication.outcomes.ts";
 import { retryPrompt } from "./piAcceptanceApplication.prompts.ts";
+import { mustGetIssue } from "./piAcceptanceRequest.ts";
 
 export async function retryInNewSession(
   runtime: PiAcceptanceApplicationRuntime,

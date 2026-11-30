@@ -15,6 +15,7 @@ import { hostBaseEnv, runPluginCommand, type PluginCommandResult } from "./plugi
 import { visibleLoginOutput } from "./pluginLogin.ts";
 import { compareVersions, fetchNpmLatest, normalizeVersion, parseVersion } from "./cliVersions.ts";
 import { defaultWhich, resolveBinary, upgradeCommandFor, type CliUpgradeMethod, type CliUpgradePlan } from "./cliUpgradeCommand.ts";
+import { safeError as errorText } from "../../util/text.ts";
 
 export { compareVersions, fetchNpmLatest, normalizeVersion, parseVersion };
 
@@ -269,8 +270,4 @@ export function cliTargets(entries: Array<{ id: string; enabled: boolean; plugin
 
 function tail(text: string): string {
   return text.length > OUTPUT_LIMIT ? text.slice(-OUTPUT_LIMIT) : text;
-}
-
-function errorText(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
 }

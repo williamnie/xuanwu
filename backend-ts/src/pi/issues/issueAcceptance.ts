@@ -17,6 +17,7 @@ import {
   structuredAssistantProviderError,
   type StructuredOutputSession
 } from "../runtime/structuredAssistantOutput.ts";
+import { extractJson } from "../../util/json.ts";
 
 const PI_ACCEPTANCE_DECISIONS = [
   "accept",
@@ -233,12 +234,4 @@ async function promptWithTimeout(
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
-}
-
-function extractJson(raw: string): string {
-  const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
-  if (text.startsWith("{") && text.endsWith("}")) return text;
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }

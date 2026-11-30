@@ -8,6 +8,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { NotificationRoute } from "../../notifications/unifiedNotificationPipeline.model.ts";
 import { cleanString } from "../../util/values.ts";
+import { safeInteger as integerIn } from "../actions/inboxAutonomySettings.ts";
 
 export const CONTACT_SETTINGS_KEY = "pi.contact.settings";
 export const CONTACT_BINDING_KEY = "pi.contact.binding";
@@ -186,10 +187,6 @@ export function isContactSender(
 
 function isContactChannel(value: unknown): value is ContactChannel {
   return typeof value === "string" && (CONTACT_CHANNELS as readonly string[]).includes(value);
-}
-
-function integerIn(value: unknown, min: number, max: number): number | undefined {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
 }
 
 function requiredInteger(value: unknown, min: number, max: number, name: string): number {

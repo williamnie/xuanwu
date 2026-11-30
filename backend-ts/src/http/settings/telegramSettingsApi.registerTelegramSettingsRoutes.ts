@@ -7,7 +7,8 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { objectValue } from "../../util/values.ts";
 import type { Context, TelegramSourceCandidate } from "./telegramSettingsApi.model.ts";
-import { publicSettings, currentConfig, settingsPath, saveSettings, objectBody, text, uniqueSources, safeTelegramId } from "./telegramSettingsApi.saveSettings.ts";
+import { publicSettings, currentConfig, settingsPath, saveSettings, text, uniqueSources, safeTelegramId } from "./telegramSettingsApi.saveSettings.ts";
+import { objectBody } from "../pi/piReportsApi.ts";
 
 export function registerTelegramSettingsRoutes(router: Router, context: Context): void {
   const active = { ...context, secrets: context.secrets ?? createDatabaseSecretService(context.database) };

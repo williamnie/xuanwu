@@ -11,6 +11,7 @@ import {
   type AutomationTriggerConfig,
   type VersionedAutomationTrigger
 } from "../../domain/automation/contracts.ts";
+import { stringValue as text } from "../../util/values.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -135,10 +136,8 @@ function mapScope(kind: string, id: string): AutomationScope {
 
 export function normalizeOptionalTimestamp(value: string | null | undefined): string | null { return value ? normalizeTimestamp(value) : null; }
 
-function text(value: unknown): string { return typeof value === "string" ? value : ""; }
-
 function nullableText(value: unknown): string | null { const result = text(value); return result ? result : null; }
 
-function number(value: unknown): number { return typeof value === "number" ? value : Number(value); }
+export function number(value: unknown): number { return typeof value === "number" ? value : Number(value); }
 
 export function isRunStatus(value: string): value is AutomationRunStatus { return ["queued", "running", "succeeded", "failed", "skipped"].includes(value); }

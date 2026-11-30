@@ -271,15 +271,6 @@ export function parsePayload(value: string): LifecyclePayload {
   }
 }
 
-export function parsedJsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
-}
-
 export function intentIssueID(event: LifecycleEvent): number {
   const value = (event.payload as LifecyclePayload & { issue_id?: unknown }).issue_id;
   if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {

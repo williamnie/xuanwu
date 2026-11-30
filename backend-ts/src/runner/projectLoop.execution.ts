@@ -16,7 +16,8 @@ import { providersForProjectCwd } from "../nodes/remoteExecution.ts";
 import { isRemoteProjectCwd } from "../nodes/projectLocation.ts";
 import type { ProjectLoopInput, ProjectLoopResult, ProjectLoopDecision } from "./projectLoop.model.ts";
 import { mustGetProject, recordProjectLoopDecision, issueProviderAvailable, decision, issueProviderID, selectedProvider, issueExecutionNoLongerCurrent } from "./projectLoop.readiness.ts";
-import { buildIssuePrompt, remoteSkillPackages, optionalDate } from "./projectLoop.prompt.ts";
+import { buildIssuePrompt, remoteSkillPackages } from "./projectLoop.prompt.ts";
+import { optionalDate } from "./issueWatchdog.values.ts";
 
 export async function runProjectLoopOnce(loopInput: ProjectLoopInput): Promise<ProjectLoopResult> {
   const project = mustGetProject(loopInput.database, loopInput.projectId);

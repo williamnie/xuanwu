@@ -2,19 +2,8 @@ import { listIssueEvents } from "../../db/repositories/issueEvents.ts";
 import { type IssueRun } from "../../db/repositories/issues.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, nonNegativeInteger, objectValue } from "../../util/values.ts";
-import {
-  type CompletionCardHumanReview,
-  parseJson,
-  stringArray,
-  COMPLETION_CARD_EVENT_TYPE,
-  integer,
-  boundedUtf8,
-  boundedSequence,
-  type CompletionCardCommand,
-  MAX_FINAL_MESSAGE_BYTES,
-  type CompletionCardGit,
-  TERMINAL_COMMAND_OBSERVATION_CONTRACT
-} from "./completionCardModel.ts";
+import { type CompletionCardHumanReview, stringArray, COMPLETION_CARD_EVENT_TYPE, integer, boundedUtf8, boundedSequence, type CompletionCardCommand, MAX_FINAL_MESSAGE_BYTES, type CompletionCardGit, TERMINAL_COMMAND_OBSERVATION_CONTRACT } from "./completionCardModel.ts";
+import { parseJson } from "../../util/json.ts";
 
 export function humanReviewResolution(
   events: ReturnType<typeof listIssueEvents>,

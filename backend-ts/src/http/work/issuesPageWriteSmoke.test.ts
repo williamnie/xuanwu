@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../../test-support/sharedFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
@@ -83,12 +84,4 @@ async function requestJSON(
   }));
   expect(response.status).toBe(expectedStatus);
   return await response.json() as Record<string, unknown> | Array<Record<string, unknown>>;
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, sort_order, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
 }

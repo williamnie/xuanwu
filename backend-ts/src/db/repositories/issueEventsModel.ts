@@ -1,9 +1,9 @@
 import { promisify } from "node:util";
 import { gunzip, gzip } from "node:zlib";
 import type { RunnerDatabase } from "../database.ts";
-import { cleanString } from "./issueCreate.ts";
 import { getIssue } from "./issues.ts";
 import { ProjectNotFoundError } from "./projects.ts";
+import { optionalString, cleanString } from "../../util/values.ts";
 
 export type IssueEvent = {
   created_at: string;
@@ -98,10 +98,6 @@ export type RuntimeEvidenceCorrelation = {
   run_id: string;
 };
 
-export function compactObject(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
-}
-
 export function normalizeCommentAuthor(value: unknown): string {
   const author = cleanString(value) || "user";
   if (author === "user" || author === "agent" || author === "system") return author;
@@ -170,12 +166,6 @@ export function requiredString(value: unknown, label: string): string {
   const text = optionalString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-export function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
 }
 
 export function positiveInteger(value: unknown, label: string): number {

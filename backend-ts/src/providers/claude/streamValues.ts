@@ -1,6 +1,7 @@
 import { redactSensitiveText } from "../../util/redact.ts";
-import { objectValue } from "../../util/values.ts";
+import { objectValue, recordField } from "../../util/values.ts";
 import { ClaudeStreamParseOptions, ParseState, RAW_LIMIT } from "./stream.ts";
+import { stableJSON } from "../../util/json.ts";
 
 export function initialState(options: ClaudeStreamParseOptions): ParseState {
   return {
@@ -71,10 +72,6 @@ export function contentArray(record: Record<string, unknown>, key: string): Reco
   return items.map(objectValue).filter((item) => Object.keys(item).length > 0);
 }
 
-export function recordField(raw: Record<string, unknown>, key: string): Record<string, unknown> {
-  return objectValue(raw[key]);
-}
-
 export function stringField(raw: Record<string, unknown>, key: string): string {
   return typeof raw[key] === "string" ? raw[key].trim() : "";
 }
@@ -88,8 +85,4 @@ export function usdMicros(value: unknown): number | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
   const micros = Math.round(value * 1_000_000);
   return Number.isSafeInteger(micros) ? micros : null;
-}
-
-export function stableJSON(value: unknown): string {
-  return JSON.stringify(value ?? null);
 }

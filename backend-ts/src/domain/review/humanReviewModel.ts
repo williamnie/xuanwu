@@ -5,7 +5,8 @@ import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { type ExecutorProvider, type ExecutorProviderId } from "../../providers/types.ts";
 import { type PiAcceptanceActivity } from "./piAcceptanceActivity.ts";
-import { cleanString, objectValue, stringList } from "../../util/values.ts";
+import { cleanString, objectValue, stringList, positiveInteger as positiveIntegerOrZero } from "../../util/values.ts";
+import { jsonObject as objectPayload } from "../../util/json.ts";
 
 export const HUMAN_REVIEW_EVENT_TYPES = {
   requested: "issue.human_review_requested.v1",
@@ -156,17 +157,6 @@ function completionCardFingerprint(evidenceRefs: string[]): string {
     .find(Boolean) ?? "";
 }
 
-export function objectPayload(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : {};
-  } catch {
-    return {};
-  }
-}
-
 export function reviewKind(value: unknown): HumanReviewRequest["kind"] {
   const kind = cleanString(value);
   return kind === "decision" || kind === "risk_acceptance" ? kind : "acceptance";
@@ -183,10 +173,6 @@ export function positiveInteger(value: unknown, label: string): number {
     throw new Error(`${label} 必须是正整数`);
   }
   return value;
-}
-
-function positiveIntegerOrZero(value: unknown): number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
 export function requiredText(value: unknown, label: string): string {

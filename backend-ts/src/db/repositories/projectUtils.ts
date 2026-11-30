@@ -10,6 +10,7 @@ import {
   policyFromLegacyWrite
 } from "../../providers/core/policyPersistence.ts";
 import { cleanString } from "../../util/values.ts";
+import { escapeRegExp } from "../../util/text.ts";
 
 export type ProjectWriteInput = Partial<Record<keyof NormalizedProjectWrite | "execution_policy", unknown>>;
 export type ProjectPatchInput = ProjectWriteInput;
@@ -124,7 +125,7 @@ function normalizeProjectAutoRun(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }
 
-function normalizeIdentifier(value: unknown): string {
+export function normalizeIdentifier(value: unknown): string {
   let out = "";
   let lastDash = false;
   for (const char of cleanString(value).toLowerCase()) {
@@ -137,8 +138,4 @@ function normalizeIdentifier(value: unknown): string {
     }
   }
   return out.replace(/^-+|-+$/g, "");
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

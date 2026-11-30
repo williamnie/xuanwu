@@ -13,7 +13,9 @@ import {
 } from "../work/attentionDecisionService.ts";
 import type { ProjectLoopStarter } from "./piActionDispatch.ts";
 import type { Router } from "../router.ts";
-import { arrayValue, cleanString } from "../../util/values.ts";
+import { arrayValue, cleanString, type JsonObject } from "../../util/values.ts";
+import { cleanParam } from "../readApiRoutes.ts";
+import { objectBody } from "./piAttentionInboxApi.ts";
 
 type PiActionProposalContext = {
   bus?: EventBus;
@@ -21,8 +23,6 @@ type PiActionProposalContext = {
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
   startProjectLoop?: ProjectLoopStarter;
 };
-type JsonObject = Record<string, unknown>;
-
 export function registerPiActionProposalRoutes(router: Router, context: PiActionProposalContext): void {
   router.get("/api/pi/action-proposals", (request) => json(listActionProposals(context.database, filter(request))));
   router.post("/api/pi/action-proposals", async (request) => createProposalResponse(context, request));
@@ -88,11 +88,6 @@ function requireProposal(context: PiActionProposalContext, id: string): void {
   if (!getActionProposal(context.database, id)) throw new HttpError(404, "action proposal not found");
 }
 
-async function objectBody(request: Request): Promise<JsonObject> {
-  const body = await parseJsonBody(request);
-  return body && typeof body === "object" && !Array.isArray(body) ? body as JsonObject : {};
-}
-
 function filter(request: Request) {
   const params = new URL(request.url).searchParams;
   return {
@@ -111,8 +106,4 @@ function proposalID(request: Request): string {
 
 function numberBody(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined;
-}
-
-function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }

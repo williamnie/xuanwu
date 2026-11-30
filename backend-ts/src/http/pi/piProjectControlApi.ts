@@ -30,6 +30,8 @@ import {
 import { publishPiSessionEvent } from "./piSessionEvents.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { writeResponse } from "./piApi.ts";
+import { projectID } from "./piProjectPolicyApi.ts";
 
 type PiProjectControlContext = { agenticClient?: AgenticWorkerClient; bus?: EventBus; database: RunnerDatabase };
 type ProjectPiCycleInput = { maxActions?: number; projectId: string };
@@ -236,16 +238,6 @@ function managerCycleResult(
   };
 }
 
-async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
-  try {
-    return json(await write(), { status });
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error instanceof Error) throw new HttpError(400, error.message);
-    throw error;
-  }
-}
-
 function requireProject(db: RunnerDatabase, id: string): Project {
   const project = getProject(db, id);
   if (!project) throw new HttpError(404, "资源不存在");
@@ -256,11 +248,4 @@ function requireManagedProject(db: RunnerDatabase, projectID: string): void {
   if (!getProjectPiSettings(db, projectID)) {
     throw new HttpError(409, "project is not managed by Supervisor");
   }
-}
-
-function projectID(request: Request): string {
-  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
-  const value = parts[parts.indexOf("projects") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "project id 不能为空");
-  return decodeURIComponent(value);
 }

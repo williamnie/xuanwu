@@ -16,7 +16,7 @@ import { fingerprint, auditGitHubCase, getGitHubIssueCase, queueGitHubWrite, upd
 import { githubRepositoryPath, GitHubIssueClient, GitHubIssueApiError, type GitHubObject } from "./issueClient.ts";
 import type { GitHubIssueRepository } from "./issueSyncConfig.ts";
 import { readAcceptedGitHubReport } from "./issueWorkflow.ts";
-import { publicGitHubSummary } from "./issueOutbox.ts";
+import { publicGitHubSummary, object } from "./issueOutbox.ts";
 
 type DeliveryManifest = {
   sourceRevision: number; cardFingerprint: string; baseline: string; branch: string; baseBranch: string;
@@ -267,7 +267,6 @@ async function readGitHubChecks(client: GitHubIssueClient, path: string, sha: st
   return { pending, failed };
 }
 
-function object(value: unknown): GitHubObject { return value && typeof value === "object" && !Array.isArray(value) ? value as GitHubObject : {}; }
 function objectID(value: unknown): string { if (typeof value !== "string" || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(value)) throw new Error("Invalid GitHub Git object ID"); return value; }
 function positiveID(value: unknown): number { if (!Number.isSafeInteger(value) || Number(value) <= 0) throw new Error("Invalid GitHub object ID"); return Number(value); }
 

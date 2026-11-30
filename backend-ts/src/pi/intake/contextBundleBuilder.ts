@@ -7,9 +7,9 @@ import type {
 } from "../../db/repositories/contextBundles.ts";
 import type { ExternalEventRecord } from "../../db/repositories/externalEvents.ts";
 import { untrustedSourceReference } from "../../security/promptInjectionDefense.ts";
-import { cleanString } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { cleanString, type JsonObject, firstText } from "../../util/values.ts";
+import { truncateRunes } from "../../util/text.ts";
+import { attachmentRefsForEvent, sourceRef } from "./intakeSkillInput.ts";
 
 type ContextBundleBuilderOptions = {
   anchorEventId?: number;
@@ -179,10 +179,6 @@ function attachmentRefsForEvents(events: ExternalEventRecord[]): string[] {
   return events.flatMap(attachmentRefsForEvent);
 }
 
-function attachmentRefsForEvent(event: ExternalEventRecord): string[] {
-  return event.attachments.map((_, index) => `external_event:${event.id}#attachment:${index}`);
-}
-
 function selectedWindow(events: ExternalEventRecord[]): { from: string; to: string } {
   const times = events.map(occurredMs).filter(Number.isFinite);
   return {
@@ -222,10 +218,6 @@ function threadKey(event: ExternalEventRecord): string {
   return firstText(message.thread_key, message.thread_id, message.root_id);
 }
 
-function sourceRef(event: ExternalEventRecord): string {
-  return event.external_id ? `${event.source}:${event.external_id}` : `external_event:${event.id}`;
-}
-
 function summaryText(event: ExternalEventRecord): string {
   const content = cleanString(event.content).replace(/\s+/g, " ");
   return content || `[${event.attachments.length} attachment metadata item(s)]`;
@@ -234,13 +226,6 @@ function summaryText(event: ExternalEventRecord): string {
 function perEventSummaryChars(eventCount: number, tokenBudget: number): number {
   const count = Math.max(eventCount, 1);
   return Math.max(1, Math.ceil((tokenBudget * APPROX_CHARS_PER_TOKEN) / count));
-}
-
-function truncateRunes(value: string, maxRunes: number): string {
-  const runes = [...value];
-  if (runes.length <= maxRunes) return value;
-  if (maxRunes <= 1) return "…";
-  return `${runes.slice(0, maxRunes - 1).join("")}…`;
 }
 
 function findAnchor(events: ExternalEventRecord[], anchorID: number | undefined): ExternalEventRecord | null {
@@ -272,10 +257,6 @@ function cleanBudget(value: unknown): number {
 
 function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
-}
-
-function firstText(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) ?? "";
 }
 
 function objectValue(value: unknown): JsonObject {

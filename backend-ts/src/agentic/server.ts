@@ -28,6 +28,7 @@ import {
   type AgenticSupervisorDecisionRequest
 } from "./protocol.ts";
 import { createAgenticIdleMemoryReclaimer } from "./activity.ts";
+import { safeError } from "../util/text.ts";
 
 const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 const AGENTIC_STARTED_AT = new Date().toISOString();
@@ -162,8 +163,4 @@ function requiredString(value: unknown, label: string): string {
 
 function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? Math.min(value, 100) : fallback;
-}
-
-function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
 }

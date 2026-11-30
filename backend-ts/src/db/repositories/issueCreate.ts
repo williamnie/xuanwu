@@ -8,6 +8,8 @@ import {
   assertIssueDependencyDeclarationMatches,
   normalizeIssueDependencyDeclaration
 } from "../../domain/work/issueDependencyDeclaration.ts";
+import { cleanString } from "../../util/values.ts";
+import { normalizeIdentifier } from "./projectUtils.ts";
 
 type CreateIssueInput = Partial<Record<keyof NormalizedIssueWrite, unknown>> & {
   depends_on_issue_ids?: unknown;
@@ -236,21 +238,6 @@ export function normalizeSourceSessionID(value: unknown): string {
   return provider === "codex" ? sessionID : text;
 }
 
-export function normalizeIdentifier(value: unknown): string {
-  let out = "";
-  let lastDash = false;
-  for (const char of cleanString(value).toLowerCase()) {
-    if (/^[a-z0-9_-]$/.test(char)) {
-      out += char;
-      lastDash = char === "-";
-    } else if (!lastDash) {
-      out += "-";
-      lastDash = true;
-    }
-  }
-  return out.replace(/^-+|-+$/g, "");
-}
-
 function deriveIssueTitle(content: string): string {
   const line = content.split("\n").map((item) => item.trim()).find(Boolean) ?? "";
   return truncateRunes(line, ISSUE_TITLE_MAX_RUNES);
@@ -263,10 +250,6 @@ function truncateRunes(value: string, maxRunes: number): string {
 
 export function integerInput(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) ? value : 0;
-}
-
-export function cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 export function issueTimestamp(): string {

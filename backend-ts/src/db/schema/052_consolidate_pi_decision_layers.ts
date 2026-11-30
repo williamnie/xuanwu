@@ -1,6 +1,6 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 type ProposalRow = {
   actions_json: string;
@@ -20,8 +20,6 @@ type ActionRow = {
 };
 
 type EventRow = { action_id: string; event_type: string; payload_json: string };
-type JsonObject = Record<string, unknown>;
-
 const MIGRATED_EVENT = "action_proposal.migrated";
 const MAPPED_EVENT = "action_proposal.action_mapped";
 

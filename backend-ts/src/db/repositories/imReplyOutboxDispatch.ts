@@ -1,14 +1,9 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  cleanValue,
-  integerRow,
-  optionalString,
-  positiveID,
-  requiredString,
-  safeContent
-} from "./imReplyOutboxSupport.ts";
-import { getSyncOutbox } from "./imReplyOutbox.ts";
-import type { SQLValue, SyncOutboxRecord } from "./imReplyOutboxTypes.ts";
+import { integerRow, positiveID, requiredString, safeContent } from "./imReplyOutboxSupport.ts";
+import { getSyncOutbox, mapOutbox } from "./imReplyOutbox.ts";
+import type { SyncOutboxRecord } from "./imReplyOutboxTypes.ts";
+import { optionalString, cleanString as cleanValue } from "../../util/values.ts";
+import type { SQLValue } from "../sql.ts";
 
 const OUTBOX_COLUMNS = `id, source, reply_draft_id, external_event_id, issue_id,
   target_chat_id, target_thread_id, target_message_id, content, status, risk,
@@ -149,34 +144,6 @@ export function markSyncOutboxRetry(
     status: "retry"
   }, timestamp);
   return mustGetSyncOutbox(db, id);
-}
-
-function mapOutbox(row: Record<string, unknown>): SyncOutboxRecord {
-  return {
-    id: integerRow(row.id, "sync_outbox.id"), source: requiredString(row.source, "sync_outbox.source"),
-    reply_draft_id: integerRow(row.reply_draft_id, "sync_outbox.reply_draft_id"),
-    external_event_id: integerRow(row.external_event_id, "sync_outbox.external_event_id"),
-    issue_id: integerRow(row.issue_id, "sync_outbox.issue_id"), target_chat_id: optionalString(row.target_chat_id),
-    target_thread_id: optionalString(row.target_thread_id), target_message_id: optionalString(row.target_message_id),
-    content: requiredString(row.content, "sync_outbox.content"), status: requiredString(row.status, "sync_outbox.status"),
-    risk: requiredString(row.risk, "sync_outbox.risk"), created_by: requiredString(row.created_by, "sync_outbox.created_by"),
-    approval_action_id: optionalString(row.approval_action_id),
-    attempt_count: integerRow(row.attempt_count, "sync_outbox.attempt_count"),
-    cooldown_until: optionalString(row.cooldown_until),
-    correlation_id: optionalString(row.correlation_id),
-    dedupe_key: optionalString(row.dedupe_key),
-    feishu_message_id: optionalString(row.feishu_message_id),
-    last_error: optionalString(row.last_error),
-    provider_request_ref: optionalString(row.provider_request_ref),
-    result_json: optionalString(row.result_json),
-    max_attempts: integerRow(row.max_attempts, "sync_outbox.max_attempts"),
-    operation_kind: optionalString(row.operation_kind) || "im_reply",
-    payload_json: optionalString(row.payload_json),
-    retry_after_seconds: integerRow(row.retry_after_seconds, "sync_outbox.retry_after_seconds"),
-    sent_at: optionalString(row.sent_at),
-    created_at: requiredString(row.created_at, "sync_outbox.created_at"),
-    updated_at: requiredString(row.updated_at, "sync_outbox.updated_at")
-  };
 }
 
 function mustGetSyncOutbox(db: RunnerDatabase, id: number): SyncOutboxRecord {

@@ -24,6 +24,7 @@ import {
 import type { CatchUpReport, PluginGap } from "./pluginGaps.ts";
 import { PluginGapTracker } from "./pluginGapTracker.ts";
 import { pluginActionCommand, pluginEnv, type ActionKind } from "./pluginActionCommand.ts";
+import { errorMessage as errorText } from "../../util/values.ts";
 
 export const STREAM_BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
 export const STREAM_STABLE_MS = 10 * 60_000;
@@ -296,8 +297,4 @@ function exitDescription(result: PluginRunResult, timeoutMs?: number): string {
   if (exit.error) return `start error: ${exit.error}`;
   if (exit.requested && timeoutMs !== undefined) return `timed out after ${timeoutMs}ms`;
   return exit.signal ? `exited by signal ${exit.signal}` : `exited with code ${exit.code}`;
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

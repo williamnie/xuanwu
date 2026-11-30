@@ -8,6 +8,7 @@ import { QoderPermissionBroker, qoderPermissionOptions } from "./permissionBroke
 import { QODER_EXECUTION_POLICY_CAPABILITIES, qoderExecutionPolicyAdapter } from "./executionPolicy.ts";
 import { resolveExecutionPolicy } from "../core/policyResolution.ts";
 import type { ExecutionPolicyRequest, ResolvedExecutionPolicy } from "../core/policyContracts.ts";
+import { waitFor } from "../pi/providerTestFixtures.ts";
 
 describe("Qoder Q5 permission and approval gate", () => {
   test("read-only and workspace path policy fail closed without claiming OS containment", async () => {
@@ -172,12 +173,4 @@ function toolOptions(toolUseID: string, signal = new AbortController().signal): 
     signal,
     toolUseID
   };
-}
-
-async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (predicate()) return;
-    await Bun.sleep(1);
-  }
-  throw new Error("fixture condition was not reached");
 }

@@ -19,9 +19,10 @@ import type { PiGuardianWatchdogComponent } from "./guardianWatchdog.ts";
 import type { PiGuardianWatchdogSummary } from "./guardianWatchdog.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 
-import { openFixtureDatabase, NOW, insertProject, insertOutageAlert, insertMissedIntent, recoveryDigests, recoveredWatchdog, unavailableDigestWatchdog, defaultFeishuConfig, guardianDelivery, FakeGuardianSender } from "./guardianMissedIntentSweepTestFixtures.ts";
+import { openFixtureDatabase, NOW, insertOutageAlert, insertMissedIntent, recoveryDigests, recoveredWatchdog, unavailableDigestWatchdog, defaultFeishuConfig, guardianDelivery, FakeGuardianSender } from "./guardianMissedIntentSweepTestFixtures.ts";
 import { registerARecoveryDigestCarriesTheVerified } from "./guardianMissedIntentSweepARecoveryDigestCarriesTheVerified.cases.ts";
 import { registerDoesNotConsumeDirectFeishuRetries } from "./guardianMissedIntentSweepDoesNotConsumeDirectFeishuRetries.cases.ts";
+import { insertProject } from "./guardianWatchdogTestFixtures.ts";
 
 
 

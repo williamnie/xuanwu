@@ -1,5 +1,3 @@
-
-
 export const BUCKET_QUERY = `
   select cwd, session_id, min(timestamp_ms) as timestamp_ms,
     sum(events) as events,

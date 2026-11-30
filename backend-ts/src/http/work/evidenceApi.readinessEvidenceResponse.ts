@@ -11,7 +11,8 @@ import type { Router } from "../router.ts";
 import { validateReadinessEvidence } from "../../domain/readiness/contracts.ts";
 import { startProjectLoop } from "../../runner/projectLoopManager.ts";
 import { evidenceResponse, evidenceError, positiveInteger } from "./evidenceApi.parsedFilter.ts";
-import { listResponse, detailResponse, evidenceIDFromRequest, artifactIndex, artifactAvailability, safeFilename, safeMediaType, pathParts } from "./evidenceApi.listResponse.ts";
+import { listResponse, detailResponse, evidenceIDFromRequest, artifactIndex, artifactAvailability, safeFilename, safeMediaType } from "./evidenceApi.listResponse.ts";
+import { pathParts } from "./workApi.listResponse.ts";
 
 export function registerEvidenceRoutes(router: Router, context: ReadApiContext): void {
   const readDatabase = context.readDatabase ?? context.database;

@@ -163,10 +163,3 @@ export function hasMcpRequirementContext(project: Project, issue: Issue): boolea
 export function skillSummary(skill: ReturnType<typeof listSkillRegistry>[number]) {
   return { id: skill.id, name: skill.name, description: skill.description, risk_level: skill.risk_level, allowed_roles: skill.allowed_roles };
 }
-
-export function optionalDate(value: Date | string | undefined): Date | undefined {
-  if (value instanceof Date) return value;
-  if (typeof value !== "string" || value.trim() === "") return undefined;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
-}

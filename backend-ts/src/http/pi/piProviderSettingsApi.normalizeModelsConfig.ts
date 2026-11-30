@@ -6,6 +6,7 @@ import { HttpError } from "../errors.ts";
 import { type SecretService } from "../../security/secrets/service.ts";
 import { cleanString, isRecord } from "../../util/values.ts";
 import type { ProviderPreset, ModelsConfig, ProviderModelConfig, ProviderModelOverrideConfig, ProviderConfig } from "./piProviderSettingsApi.model.ts";
+import { isMissingFile as isMissingFileError } from "../../util/fs.ts";
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
@@ -181,8 +182,4 @@ export function isStringRecord(value: unknown): value is Record<string, string> 
 
 export function stripUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
-}
-
-export function isMissingFileError(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

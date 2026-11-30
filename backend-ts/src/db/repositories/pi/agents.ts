@@ -1,14 +1,9 @@
 import type { RunnerDatabase } from "../../database.ts";
 import { DEFAULT_PI_AGENT_ID } from "../../defaultPiAgent.ts";
-import {
-  getByID,
-  integerValue,
-  jsonText,
-  optionalString,
-  requiredString,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { getByID, requiredString, updateByID, type PatchInput } from "./common.ts";
+import { optionalString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiAgent = {
   id: string; name: string; provider: string; model_provider: string; model_id: string;

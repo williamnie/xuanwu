@@ -25,11 +25,9 @@ import type { EventBus } from "../../events/bus.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerScheduleRoutes } from "./scheduleApi.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 type AutomationApiContext = { bus?: EventBus; database: RunnerDatabase };
-type JsonObject = Record<string, unknown>;
-
 export const AUTOMATION_API_AUTHORITY = {
   definition: "automation_definitions",
   dual_read: "none",

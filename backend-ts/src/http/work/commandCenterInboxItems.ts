@@ -21,7 +21,7 @@ import { inboxAutonomyActionType } from "../../pi/actions/inboxAutonomySkill.ts"
 import { skillRunBody } from "../../app/skillCards.ts";
 import { RULE_SUGGESTION_INTENT } from "../../pi/memory/ruleSuggestions.ts";
 import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomyRecords.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
 import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
@@ -38,7 +38,6 @@ const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
 const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT]);
 const QUOTE_LIMIT = 600;
 
-type JsonObject = Record<string, unknown>;
 type AttentionRow = {
   id: number; title: string; summary: string; kind: string; primary_intent: string; evidence_refs_json: string;
   schema_item_json: string; status: string; created_at: string; updated_at: string; source: string;

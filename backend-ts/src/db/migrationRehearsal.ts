@@ -6,6 +6,7 @@ import { recordMaintenanceAudit } from "./repositories/eventMaintenance.ts";
 import { runMigrations, type SqlMigration } from "./migrations.ts";
 import { migrations as currentMigrations } from "./schema/index.ts";
 import { errorMessage } from "../util/values.ts";
+import { required, scalar } from "./walMaintenance.ts";
 
 export const STORAGE_COMPAT_VERSION = "xuanwu.storage-compat.v1" as const;
 const MIGRATION_REHEARSAL_REPORT_SCHEMA_VERSION = "xuanwu.db-migration-rehearsal-report.v1" as const;
@@ -276,20 +277,15 @@ function hasTable(db: Database, table: string): boolean {
   return Boolean(db.query<{ name: string }, [string]>("select name from sqlite_master where type='table' and name=?").get(table));
 }
 
-function countRows(db: Database, table: string): number {
+export function countRows(db: Database, table: string): number {
   return db.query<{ count: number }, []>(`select count(*) as count from ${table}`).get()?.count ?? 0;
-}
-
-function scalar(db: Database, sql: string): string {
-  const row = db.query<Record<string, unknown>, []>(sql).get() ?? {};
-  return String(Object.values(row)[0] ?? "");
 }
 
 function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function writeReport(path: string, report: Record<string, unknown>): void {
+export function writeReport(path: string, report: Record<string, unknown>): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(report, null, 2)}\n`, "utf8");
 }
@@ -298,10 +294,4 @@ function assertPathsDistinct(...paths: string[]): void {
   if (new Set(paths.map((path) => resolve(path))).size !== paths.length) {
     throw new Error("database, backup, and report paths must be different");
   }
-}
-
-function required(value: string | undefined, flag: string): string {
-  const clean = value?.trim() ?? "";
-  if (!clean) throw new Error(`${flag} is required`);
-  return clean;
 }

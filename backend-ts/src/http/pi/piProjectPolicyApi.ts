@@ -6,6 +6,8 @@ import { normalizeSkillIntentList } from "../../skills/intents.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { assertProjectExists } from "./piApi.ts";
+import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 
 type PiProjectPolicyContext = { database: RunnerDatabase };
 const SUPERVISOR_WAIT_POLICIES = new Set(["respect_retry_after", "default_cooldown", "ask"]);
@@ -84,21 +86,7 @@ function writePolicyResponse(write: () => unknown): Response {
   }
 }
 
-async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
-function assertProjectExists(db: RunnerDatabase, id: string): void {
-  if (!getProject(db, id)) throw new HttpError(404, "资源不存在");
-}
-
-function projectID(request: Request): string {
+export function projectID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("projects") + 1]?.trim() ?? "";
   if (value === "") throw new HttpError(400, "project id 不能为空");

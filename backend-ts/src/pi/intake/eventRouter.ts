@@ -13,9 +13,7 @@ import { domainSkillActionID, runDomainSkillAndMarkProposal } from "../tools/dom
 import { DEFAULT_DOMAIN_SKILL_ID } from "../../skills/builtinDomainProposal.ts";
 import { DEFAULT_INTAKE_SKILL_ID, runIntakeSkill, type LlmIntakeModel, type LlmIntakeOptions, type LlmIntakeResult } from "./llmIntake.ts";
 import { sourcePolicyBlockReason, type IntakeMode, type IntakeSourcePolicy } from "./intakeSourcePolicy.ts";
-import { cleanString } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 export const SOURCE_PROFILES = ["company_chat", "personal_chat", "ops_chat", "private_dm", "email", "github", "custom"] as const;
 export type SourceProfile = typeof SOURCE_PROFILES[number];

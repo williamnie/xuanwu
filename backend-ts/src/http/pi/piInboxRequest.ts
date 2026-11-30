@@ -1,7 +1,7 @@
 /**
  * 消息页接口的请求解析与校验（从 piInboxApi.ts 拆出）。
  */
-import type { JsonObject, PiInboxApiContext } from "./piInboxApi.ts";
+import type { PiInboxApiContext } from "./piInboxApi.ts";
 import { dirname } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
@@ -35,11 +35,12 @@ import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
   type TriageRulesDocument
 } from "../../pi/inbox/triageRules.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
 import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
+import { cleanParam } from "../readApiRoutes.ts";
 
 export function rulesView(doc: TriageRulesDocument): JsonObject {
   return { content: doc.content, is_default: doc.isDefault, compiled: doc.compiled, hash: doc.hash, max_chars: TRIAGE_RULES_MAX_CHARS };
@@ -119,12 +120,6 @@ export function clock(context: PiInboxApiContext): Date {
   return context.now?.() ?? new Date();
 }
 
-export async function objectBody(request: Request): Promise<JsonObject> {
-  const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须是 JSON 对象");
-  return body as JsonObject;
-}
-
 export async function optionalObjectBody(request: Request): Promise<JsonObject> {
   const text = await request.text();
   if (text.trim() === "") return {};
@@ -146,8 +141,4 @@ export function positiveInt(value: string | null): number | undefined {
   if (!/^\d+$/.test(text)) return undefined;
   const number = Number(text);
   return Number.isSafeInteger(number) && number > 0 ? number : undefined;
-}
-
-export function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }

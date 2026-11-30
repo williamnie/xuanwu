@@ -13,9 +13,11 @@ import { registerJevSkillSettingsRoutes } from "../settings/jevSkillSettingsApi.
 import { registerSkillLibraryRoutes } from "../settings/skillLibraryApi.ts";
 import { visibleManagedSkills, validateManagedSkill } from "../../skills/managedStore.ts";
 import { dirname } from "node:path";
-import { cleanString, positiveInteger } from "../../util/values.ts";
-import type { SkillRouteContext, JsonObject } from "./piSkillsApi.model.ts";
-import { skillsResponse, intakeRunsResponse, readRegistry, jevSkillView, decoratedSkill, requireDatabase, cleanParam, queryID, domainRunEvents, queryLimit, parseJson, skillDiagnostics } from "./piSkillsApi.decoratedSkill.ts";
+import { cleanString, positiveInteger, type JsonObject } from "../../util/values.ts";
+import type { SkillRouteContext } from "./piSkillsApi.model.ts";
+import { skillsResponse, intakeRunsResponse, readRegistry, jevSkillView, decoratedSkill, requireDatabase, queryID, domainRunEvents, queryLimit, parseJson, skillDiagnostics } from "./piSkillsApi.decoratedSkill.ts";
+import { cleanParam } from "../readApiRoutes.ts";
+import { objectBody } from "./piAttentionInboxApi.ts";
 
 export function registerPiSkillRoutes(router: Router, context?: SkillRouteContext): void {
   if (context) registerSkillLibraryRoutes(router, context.database, { localHomeDir: context.localSkillHomeDir });
@@ -147,11 +149,6 @@ export async function requireRuntimeSkill(
 export function findSkill(skills: SkillMetadata[], id: string): SkillMetadata | undefined {
   const wanted = normalizeID(id);
   return skills.find((skill) => skill.id === wanted || skill.name === wanted);
-}
-
-export async function objectBody(request: Request): Promise<JsonObject> {
-  const body = await parseJsonBody(request);
-  return body && typeof body === "object" && !Array.isArray(body) ? body as JsonObject : {};
 }
 
 export function positiveBodyID(body: JsonObject, field: "bundle_id" | "item_id"): number {

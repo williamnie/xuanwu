@@ -43,12 +43,14 @@ import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
   type TriageRulesDocument
 } from "../../pi/inbox/triageRules.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";
 import { chatView, messageView, decisionView, personView, runView } from "./piInboxViews.ts";
-import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, rejectProjectBinding, recentValue, requireChat, requireChatById, dataDir, clock, objectBody, optionalObjectBody, pathID, positiveInt, cleanParam } from "./piInboxRequest.ts";
+import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, rejectProjectBinding, recentValue, requireChat, requireChatById, dataDir, clock, optionalObjectBody, pathID, positiveInt } from "./piInboxRequest.ts";
+import { cleanParam } from "../readApiRoutes.ts";
+import { objectBody } from "./piInboxTriageDebugValues.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -59,8 +61,6 @@ export type PiInboxApiContext = {
   inboxDefaultTiers?: (source: string) => PluginDefaultTiers | undefined;
   now?: () => Date;
 };
-
-export type JsonObject = Record<string, unknown>;
 
 export const INBOX_CHAT_UPDATED_EVENT = "inbox.chat_updated";
 const DEFAULT_MESSAGE_LIMIT = 100;

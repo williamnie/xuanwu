@@ -1,5 +1,3 @@
-
-
 export type Flags = Record<string, string>;
 
 export type Report = Record<string, unknown>;

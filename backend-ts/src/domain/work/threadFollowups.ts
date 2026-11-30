@@ -3,6 +3,7 @@ import { retryIssue } from "../../db/repositories/issueActions.ts";
 import { listIssueEvents, recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import { cleanString } from "../../util/values.ts";
+import { objectJson as parse } from "../../util/json.ts";
 
 /**
  * Thread → Work direct delivery.
@@ -207,15 +208,6 @@ function previousAttemptStartedAt(db: RunnerDatabase, issueID: number): string {
   return db.sqlite.query<{ started_at: string }, [number]>(
     "select started_at from issue_runs where issue_id=? and ended_at<>'' order by attempt desc limit 1"
   ).get(issueID)?.started_at ?? "";
-}
-
-function parse(payload: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(payload) as unknown;
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function clip(text: string, limit = MAX_TEXT_RUNES): string {

@@ -4,6 +4,7 @@ import { createFeishuIssueFromExternalEvent } from "../../integrations/feishu/fe
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { cleanParam, parseOptionalObjectBody as optionalObjectBody } from "../readApiRoutes.ts";
 
 type ExternalEventsApiContext = { database: RunnerDatabase };
 
@@ -29,17 +30,6 @@ async function createIssueResponse(context: ExternalEventsApiContext, request: R
   }
 }
 
-async function optionalObjectBody(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (text.trim() === "") return {};
-  try {
-    const body = JSON.parse(text);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch {
-    throw new HttpError(400, "请求体不是合法 JSON");
-  }
-}
-
 function eventFilter(request: Request): { dedupeKey: string; limit?: number; source: string } {
   const params = new URL(request.url).searchParams;
   return {
@@ -56,10 +46,6 @@ function eventID(request: Request): number {
   const id = Number(raw);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "external event id 不合法");
   return id;
-}
-
-function cleanParam(value: string | null): string {
-  return value?.trim() ?? "";
 }
 
 function positiveQueryInt(value: string | null): number | undefined {

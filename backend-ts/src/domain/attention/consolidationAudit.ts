@@ -125,7 +125,7 @@ function parseArray(value: string): unknown[] {
   }
 }
 
-function required(value: string, name: string): string {
+export function required(value: string, name: string): string {
   const text = value?.trim() ?? "";
   if (text === "") throw new Error(`${name} is required`);
   return text;

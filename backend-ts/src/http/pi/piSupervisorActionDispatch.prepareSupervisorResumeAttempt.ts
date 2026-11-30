@@ -6,6 +6,8 @@ import type { PreparedProviderMutation } from "../../domain/run/lifecycleStore.t
 import { createIssueSupervisorEvent, type PiAction } from "../../db/repositories/pi.ts";
 import { isExecutorProviderId, type ExecutorProviderId, type SessionMessageResult } from "../../providers/types.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { positiveInputID } from "./piActionDispatch.replyDraftPayload.ts";
+import { sessionIDFromKey } from "./piActionDispatch.requestIssueAcceptanceAction.ts";
 
 export function prepareSupervisorResumeAttempt(
   db: RunnerDatabase,
@@ -112,13 +114,6 @@ export function recordSupervisorResult(
   });
 }
 
-export function sessionProviderID(payload: Record<string, unknown>): ExecutorProviderId {
-  const sessionKey = cleanString(payload.session_key);
-  const provider = cleanString(payload.provider) || sessionKey.split(":")[0] || "codex";
-  if (isExecutorProviderId(provider)) return provider;
-  throw new Error("session provider 暂不支持");
-}
-
 export function sessionProviderSessionID(payload: Record<string, unknown>): string {
   const id = cleanString(payload.provider_session_id) || sessionIDFromKey(cleanString(payload.session_key));
   if (id === "") throw new Error("session id 不能为空");
@@ -137,19 +132,8 @@ export function positivePayloadID(payload: Record<string, unknown>, key: string)
   throw new Error(`${key} is required`);
 }
 
-export function positiveInputID(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  const parsed = Number.parseInt(cleanString(value), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
-}
-
 export function requiredText(value: unknown, key: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${key} is required`);
   return text;
-}
-
-export function sessionIDFromKey(sessionKey: string): string {
-  const separator = sessionKey.indexOf(":");
-  return separator < 0 ? sessionKey : sessionKey.slice(separator + 1).trim();
 }

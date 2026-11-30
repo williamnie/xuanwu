@@ -1,18 +1,10 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, integerInput, listRows, now, requiredString, type PatchInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiRecoveryAttempt = {
   action_type: string; after_snapshot_json: string; before_snapshot_json: string;
@@ -273,7 +265,7 @@ function attemptStatus(value: unknown, fallback?: PiRecoveryAttemptStatus): PiRe
   throw new Error(`invalid PI recovery attempt status ${status}`);
 }
 
-function jsonPayload(value: unknown, fallback: string): string {
+export function jsonPayload(value: unknown, fallback: string): string {
   if (typeof value === "string") return jsonText(value, fallback);
   return JSON.stringify(value ?? JSON.parse(fallback));
 }

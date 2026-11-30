@@ -13,6 +13,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import type { IssueSupervisorRecoveryContext } from "../pi/supervisor/issueSupervisorContext.ts";
 import { detectMeaningfulProgress, type ProgressSnapshot } from "../pi/supervisor/meaningfulProgress.ts";
 import { cleanString, objectValue } from "../util/values.ts";
+import { parseJson } from "../util/json.ts";
 
 const DEFAULT_STALE_SECONDS = 5 * 60;
 const FINAL_OUTCOMES = new Set(["failed", "no_progress", "progress", "queued", "recorded", "scheduled"]);
@@ -161,9 +162,4 @@ function snapshotFromJson(value: unknown): ProgressSnapshot | null {
 function statePoint(value: unknown): { status?: string; updated_at?: string } {
   const point = objectValue(value);
   return { status: cleanString(point.status), updated_at: cleanString(point.updated_at) };
-}
-
-function parseJson(value: unknown): unknown {
-  if (typeof value !== "string") return value;
-  try { return JSON.parse(value) as unknown; } catch { return {}; }
 }

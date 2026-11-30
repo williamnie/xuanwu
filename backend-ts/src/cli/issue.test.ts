@@ -3,6 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCli } from "./command.ts";
+import { jsonResponse, fetchStub } from "../../test-support/sharedFixtures.ts";
+import { envMap } from "../../test-support/sharedFixtures.ts";
 
 const tempRoots: string[] = [];
 
@@ -230,24 +232,6 @@ async function run(args: string[], options: {
   const stderr = new MemoryWriter();
   const code = await runCli(args, stdout, stderr, { env: options.env ?? envMap({}), fetch: options.fetcher ?? fetchStub() });
   return { code, stdout: stdout.text, stderr: stderr.text };
-}
-
-function fetchStub(handler: (request: Request) => Response | Promise<Response> = () => jsonResponse({ ok: true })): typeof fetch {
-  return (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-    const request = input instanceof Request ? input : new Request(String(input), init);
-    return await handler(request);
-  }) as typeof fetch;
-}
-
-function jsonResponse(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    headers: { "content-type": "application/json" },
-    status
-  });
-}
-
-function envMap(values: Record<string, string>): (key: string) => string | undefined {
-  return (key) => values[key];
 }
 
 function issueBody(overrides: Partial<IssueBody> = {}): IssueBody {

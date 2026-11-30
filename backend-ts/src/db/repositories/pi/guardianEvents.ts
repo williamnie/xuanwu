@@ -1,19 +1,12 @@
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, integerInput, listRows, now, requiredString, type PatchInput } from "./common.ts";
 import { placeholders } from "../../sql.ts";
 import { GUARDIAN_INBOX_ACTIVE_INDEX } from "../../schema/094_guardian_inbox_active_index.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { jsonPayload } from "./runGroupsModel.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiGuardianEvent = {
   consumed_at: string; conversation_id: string; created_at: string; error: string;
@@ -262,11 +255,6 @@ function parsePayloadObject(payload: string): Record<string, unknown> | null {
 function safeKeyPart(value: unknown): string {
   const text = cleanString(value).toLowerCase();
   return text.replace(/[^a-z0-9_:-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, KEY_PART_LIMIT);
-}
-
-function jsonPayload(value: unknown): string {
-  if (typeof value === "string") return jsonText(value, "{}");
-  return JSON.stringify(value ?? {});
 }
 
 function insertColumns(): string {

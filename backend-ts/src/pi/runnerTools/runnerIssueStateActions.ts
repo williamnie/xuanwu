@@ -9,7 +9,8 @@ import {
   type IssueStateRepairOperation
 } from "../issues/issueStateManager.ts";
 import type { PiRunnerActionContext } from "./runnerActions.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, cleanObject } from "../../util/values.ts";
+import { mustGetIssue } from "./runnerActionValues.ts";
 
 type ProposalInput = {
   actionType: string;
@@ -80,14 +81,4 @@ function diagnosisOptions(input: IssueStateDiagnosisInput) {
       status: cleanString(input.target_status) || "done"
     }
   };
-}
-
-function mustGetIssue(db: RunnerDatabase, id: number) {
-  const issue = getIssue(db, id);
-  if (!issue) throw new ProjectNotFoundError();
-  return issue;
-}
-
-function cleanObject(input: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== "")) as Record<string, string>;
 }

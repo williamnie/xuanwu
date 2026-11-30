@@ -1,11 +1,10 @@
 import type { RunnerDatabase } from "../database.ts";
 import { attachmentContent, normalizeAttachments, type ExternalEventAttachment, type ExternalEventAttachmentInput } from "./externalEventAttachments.ts";
 import { redactSecrets } from "./externalEventRedaction.ts";
-import { cleanString } from "../../util/values.ts";
-import { lastInsertID } from "../sql.ts";
+import { cleanString, optionalString, type JsonObject } from "../../util/values.ts";
+import { lastInsertID, type SQLValue } from "../sql.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
-type SQLValue = number | string;
-type JsonObject = Record<string, unknown>;
 type ExternalEventStoredRecord = Omit<ExternalEventRecord, "attachments" | "id" | "normalized_message" | "raw_json" | "summary">;
 
 export type { ExternalEventAttachment, ExternalEventAttachmentInput };
@@ -234,12 +233,6 @@ function findExternalEventByExternalID(
   return row ? mapExternalEvent(row) : null;
 }
 
-function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
-}
-
 function requiredString(value: unknown, label: string): string {
   const text = optionalString(value);
   if (text === "") throw new Error(`${label} is required`);
@@ -284,9 +277,4 @@ function jsonAttachments(value: unknown): ExternalEventAttachment[] {
   } catch {
     return [];
   }
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }

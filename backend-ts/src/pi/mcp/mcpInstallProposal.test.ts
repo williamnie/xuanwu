@@ -13,6 +13,7 @@ import { closeAllMcpClients } from "../../mcp/client/mcpClientPool.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import { createPiRuntimeToolKit } from "../tools/piRuntimeTools.ts";
 import { REAL_MCP_SERVER_SCRIPT } from "./mcpToolsTestFixtures.ts";
+import { run } from "../../../test-support/sharedFixtures.ts";
 
 const openFixture = useTestDatabase();
 afterEach(async () => { await closeAllMcpClients(); });
@@ -21,11 +22,6 @@ function kitFor(db: Parameters<typeof createPiRuntimeToolKit>[0], conversationID
   return createPiRuntimeToolKit(db, undefined, {
     authorization: conversationAuthorization(false, undefined, PI_RUNNER_CHAT_ACTIONS), conversationID, source: "runner_chat"
   });
-}
-
-async function run(tool: ToolDefinition | undefined, params: Record<string, unknown>) {
-  if (!tool) throw new Error("tool missing");
-  return await tool.execute("call", params as never, undefined, undefined, {} as never) as { details: any };
 }
 
 async function fixtureScript(): Promise<string> {

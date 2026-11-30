@@ -88,7 +88,7 @@ function integerIn(value: unknown, min: number, max: number, name: string): numb
   return parsed;
 }
 
-function safeInteger(value: unknown, min: number, max: number): number | undefined {
+export function safeInteger(value: unknown, min: number, max: number): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max ? value : undefined;
 }
 

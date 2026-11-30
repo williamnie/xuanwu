@@ -8,6 +8,7 @@ import type { AssistantToolRegistrySnapshot } from "./toolRegistrySnapshot.ts";
 import { assistantToolRuntimePolicy, type AssistantTool } from "./toolProviderEnvelope.ts";
 import { recordToolCallAuditEvent, type ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { boundedText as bounded } from "../../util/text.ts";
 
 export const PI_CAPABILITY_TOOL_NAMES = ["capability_search", "capability_invoke", "context_status"] as const;
 
@@ -293,8 +294,4 @@ function safeJson(value: string): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-function bounded(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 }

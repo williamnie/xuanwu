@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../database.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
 
 type Mapper<T> = (row: Record<string, unknown>) => T;
 export type PatchInput<T> = Partial<Record<keyof T, unknown>>;
@@ -10,34 +11,14 @@ export function now(): string {
   return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-export function cleanString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-export function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
-}
-
 export function requiredString(value: unknown, label: string): string {
   const text = optionalString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
 }
 
-export function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
-}
-
 export function integerInput(value: unknown, fallback = 0): number {
   return typeof value === "number" && Number.isInteger(value) ? value : fallback;
-}
-
-export function jsonText(value: unknown, fallback: string): string {
-  const text = cleanString(value);
-  return text === "" ? fallback : text;
 }
 
 export function requireCreateFields(input: Record<string, unknown>, fields: string[]): void {

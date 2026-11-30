@@ -1,6 +1,7 @@
 import type { Database as SQLiteDatabase } from "bun:sqlite";
 import type { SqlMigration } from "../migrations.ts";
 import { runAttemptRelationsMigration } from "./042_run_attempt_relations.ts";
+import { tableColumns } from "../sql.ts";
 
 /** 删除 pending_verification，并把等待 PI 判断建模为 in_progress + 已结束 Run。 */
 export const piOwnedIssueLifecycleMigration: SqlMigration = {
@@ -39,7 +40,3 @@ export const piOwnedIssueLifecycleMigration: SqlMigration = {
         then '' else 'unsupported issue_run status: ' || legacy_status end`);
   }
 };
-
-function tableColumns(sqlite: SQLiteDatabase, table: string): Set<string> {
-  return new Set(sqlite.query<{ name: string }, []>(`pragma table_info(${table})`).all().map((row) => row.name));
-}

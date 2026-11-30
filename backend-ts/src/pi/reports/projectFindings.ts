@@ -1,6 +1,8 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { matchFailurePattern } from "./failurePatterns.ts";
+import { tableExists } from "../../db/sql.ts";
+import { duration as formatDuration } from "../issues/issueStateManager.ts";
 
 export type ProjectFindingCategory = "blocked" | "needs_user";
 
@@ -230,17 +232,6 @@ function parseTimestamp(value: string): number {
   return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY;
 }
 
-function formatDuration(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  return minutes < 120 ? `${minutes}m` : `${Math.round(minutes / 60)}h`;
-}
-function tableExists(db: RunnerDatabase, table: string): boolean {
-  const row = db.sqlite.query<{ name: string }, [string]>(
-    "select name from sqlite_master where type='table' and name=?"
-  ).get(table);
-  return row?.name === table;
-}
-
 function redactFindingText(value: string): string {
   return redactSensitiveText(value).replace(ABSOLUTE_PATH_PATTERN, "[redacted-path]");
 }
@@ -249,6 +240,6 @@ function optionalString(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
 }
 
-function integerValue(value: unknown): number {
+export function integerValue(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }

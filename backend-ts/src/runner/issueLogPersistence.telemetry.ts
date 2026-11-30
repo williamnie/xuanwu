@@ -1,9 +1,9 @@
 import type { ProviderEvent } from "../providers/types.ts";
 import { codexDynamicExecObservation } from "../providers/codex/dynamicExec.ts";
-import { nonNegativeInteger, objectValue } from "../util/values.ts";
+import { nonNegativeInteger, objectValue, stringValue } from "../util/values.ts";
 import { TOOL_COMMAND_BYTES, TOOL_OUTPUT_BYTES, TOOL_CWD_BYTES, TOOL_OBSERVATION_SCHEMA_VERSION, RUN_COST_OBSERVATION_SCHEMA_VERSION } from "./issueLogPersistence.model.ts";
 import type { IssueLogMode } from "./issueLogPersistence.model.ts";
-import { rawObject, stringValue, compactObject, boundedUtf8 } from "./issueLogPersistence.values.ts";
+import { rawObject, compactObject, boundedUtf8 } from "./issueLogPersistence.values.ts";
 
 export function terminalCarrier(method: string): string {
   if (method === "item/agentMessage/delta") return "item/completed agentMessage";

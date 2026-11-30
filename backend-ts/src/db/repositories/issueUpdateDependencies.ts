@@ -154,7 +154,7 @@ function dependencyIDsFromJSON(value: string): number[] {
   }
 }
 
-function issueWorkID(issueID: number): string {
+export function issueWorkID(issueID: number): string {
   return `xw:work:issues:${issueID}`;
 }
 

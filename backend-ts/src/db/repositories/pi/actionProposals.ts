@@ -1,19 +1,13 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  cleanString,
-  jsonArray,
-  objectArray,
-  requiredString,
-  stringList,
-  type JsonObject
-} from "../intakeRunSupport.ts";
-import { optionalString, requiredString as requiredRowString } from "./common.ts";
+import { jsonArray, objectArray, requiredString, stringList } from "../intakeRunSupport.ts";
+import { requiredString as requiredRowString } from "./common.ts";
 import {
   normalizeActionProposalActions,
   normalizedConfidence,
   type ActionProposalAction
 } from "./actionProposalValidation.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, type JsonObject, cleanString } from "../../../util/values.ts";
 
 type ActionProposalStatus = "approved" | "proposed" | "rejected";
 export type ActionProposalOrigin = "" | "inbox";

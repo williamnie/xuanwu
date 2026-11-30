@@ -15,6 +15,7 @@ import { cleanString, positiveInteger } from "../util/values.ts";
 import { isContactKind, coveredContactIntentIDs } from "../pi/contact/contactDelivery.ts";
 import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
 import { readUserSchedule } from "../pi/contact/userSchedule.ts";
+import { parseRecord } from "../util/json.ts";
 
 function briefsReplaceDailyDigest(db: RunnerDatabase): boolean {
   const schedule = readUserSchedule(db);
@@ -257,15 +258,6 @@ function localStamp(date: Date, timezone: string): { date: string; time: string 
 function validTime(value: unknown): string {
   const text = cleanString(value);
   return /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(text) ? text : "";
-}
-
-function parseRecord(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value || "{}") as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function safeDeepLink(value: unknown): string {

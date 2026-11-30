@@ -4,6 +4,7 @@ import { getImContextCursor } from "../../db/repositories/imContextLifecycle.ts"
 import { redactSensitiveText } from "../../util/redact.ts";
 import { imConversationScopeKey } from "./imConversationRouting.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { parsePayload as jsonObject } from "../../util/json.ts";
 
 type ImContextConversation = {
   connectorId: string;
@@ -234,15 +235,6 @@ function safeToken(value: unknown): string {
 
 function estimateTextTokens(value: string): number {
   return value === "" ? 0 : Math.ceil(Buffer.byteLength(value, "utf8") / 4);
-}
-
-function jsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function truncate(value: string, maxRunes: number): string {

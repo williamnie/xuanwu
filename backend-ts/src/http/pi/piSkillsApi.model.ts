@@ -5,8 +5,6 @@ import { type SkillMetadata, type SkillRegistryDiagnostic } from "../../skills/r
 
 export type SkillRouteContext = { config?: RunnerConfig; database: RunnerDatabase; localSkillHomeDir?: string };
 
-export type JsonObject = Record<string, unknown>;
-
 export type SkillRegistryView = {
   installed?: string[];
   disabled?: string[];

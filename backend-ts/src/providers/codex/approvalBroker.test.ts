@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CodexApprovalBroker, codexProviderApprovalDecision } from "./approvalBroker.ts";
+import { flushTimers } from "./jsonRpcTestFixtures.ts";
 
 describe("Codex approval broker fast policy", () => {
   test("rejects unknown approval methods instead of using a compatibility default", async () => {
@@ -136,7 +137,3 @@ describe("Codex approval broker fast policy", () => {
     })).toEqual({ decision: "approve", scope: "turn" });
   });
 });
-
-async function flushTimers(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}

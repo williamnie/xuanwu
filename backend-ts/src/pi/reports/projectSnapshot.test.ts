@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type RunnerDatabase } from "../../db/database.ts";
 import { createProjectStatusSnapshot } from "./projectSnapshot.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { createProjectHoldsTable } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -186,19 +187,6 @@ describe("PI project status snapshot", () => {
     expect(snapshot.findings.at(-1)).toMatchObject({ issue_id: 0, reason: "project_hold:manual_gate" });
   });
 });
-
-function createProjectHoldsTable(db: RunnerDatabase): void {
-  db.sqlite.run(`create table if not exists project_holds (
-    project_id text primary key,
-    reason text not null,
-    message text not null,
-    hold_since text not null,
-    next_check_at text not null default '',
-    last_check_at text not null default '',
-    last_check_error text not null default '',
-    updated_at text not null
-  )`);
-}
 
 function insertIssue(db: RunnerDatabase, issue: {
   day: number; error?: string; projectID: string; status: string; title: string;

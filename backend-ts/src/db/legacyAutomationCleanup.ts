@@ -23,16 +23,8 @@ import {
   databaseHealth,
   rollbackLimit
 } from "./legacyAutomationCleanupValidation.ts";
-import {
-  inventoryFor,
-  archivePayload,
-  writeJSON,
-  createVerifiedBackup,
-  archiveContentChecksum,
-  writeAndVerifyArchive,
-  tableExists,
-  sha256File
-} from "./legacyAutomationCleanupArchive.ts";
+import { inventoryFor, archivePayload, createVerifiedBackup, archiveContentChecksum, writeAndVerifyArchive, tableExists, sha256File } from "./legacyAutomationCleanupArchive.ts";
+import { writeReport as writeJSON } from "./migrationRehearsal.ts";
 
 export function cleanupLegacyAutomationSchema(input: LegacyAutomationCleanupInput): Record<string, unknown> {
   const dbPath = resolveRequired(input.dbPath, "--db");

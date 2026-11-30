@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CodexThreadNaming, type CodexThreadTitleInput } from "./threadNaming.ts";
 import type { ThreadSummary } from "./threadLifecycle.ts";
+import { deferred } from "../../../test-support/sharedFixtures.ts";
 
 const input: CodexThreadTitleInput = {
   thread: {
@@ -10,12 +11,6 @@ const input: CodexThreadTitleInput = {
   },
   prompt: "修复消息重复", issueId: 913, projectId: "demo"
 };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 
 function adapter() {
   const value = structuredClone(input.thread);

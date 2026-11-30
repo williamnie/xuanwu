@@ -9,7 +9,7 @@ import {
 } from "../../db/repositories/pi/recoveryAttempts.ts";
 import { readPiRecoveryBudget } from "../../pi/supervisor/recoveryBudget.ts";
 import { readProjectPiPolicy } from "../../db/repositories/pi.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, positiveID } from "../../util/values.ts";
 
 export function prepareIssueRecoveryAttempt(
   db: RunnerDatabase,
@@ -97,10 +97,4 @@ function sessionKey(payload: Record<string, unknown>, run: IssueRun | undefined)
 
 function diagnosisCode(payload: Record<string, unknown>, fallback: string): string {
   return cleanString(payload.diagnosis_code) || cleanString(payload.reason) || fallback;
-}
-
-function positiveID(value: unknown): number {
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
-  const parsed = Number.parseInt(cleanString(value), 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
 }

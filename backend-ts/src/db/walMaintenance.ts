@@ -214,7 +214,7 @@ function journalMode(db: Database): string {
   return String(db.query<Record<string, unknown>, []>("pragma journal_mode").get()?.journal_mode ?? "").toLowerCase();
 }
 
-function scalar(db: Database, sql: string): string {
+export function scalar(db: Database, sql: string): string {
   const row = db.query<Record<string, unknown>, []>(sql).get() ?? {};
   return String(Object.values(row)[0] ?? "");
 }
@@ -235,7 +235,7 @@ function assertDistinct(...paths: string[]): void {
   if (new Set(paths.map((path) => resolve(path))).size !== paths.length) throw new Error("database and report paths must be different");
 }
 
-function required(value: string | undefined, flag: string): string {
+export function required(value: string | undefined, flag: string): string {
   const clean = value?.trim() ?? "";
   if (!clean) throw new Error(`${flag} is required`);
   return clean;

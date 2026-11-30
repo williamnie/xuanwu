@@ -2,7 +2,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiGuardianDecision, PiGuardianEvent } from "../../db/repositories/pi.ts";
 import { guardianDecisionActionsJson } from "./guardianDecisionActionCandidates.ts";
 import { classifyRecoveryDiagnosis } from "../supervisor/recoveryDiagnosis.ts";
-import { cleanString, isoSeconds } from "../../util/values.ts";
+import { cleanString, isoSeconds, stringArray } from "../../util/values.ts";
+import { jsonRecord } from "../../util/json.ts";
 
 const GUARDIAN_DECISION_TERMINAL_STATES = new Set(["completed", "failed", "skipped", "superseded"]);
 
@@ -251,17 +252,6 @@ function severityValue(value: unknown): GuardianDecisionSeverity {
   return text in SEVERITY_RANK ? text as GuardianDecisionSeverity : "info";
 }
 
-function jsonRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === "string") {
-    try {
-      return jsonRecord(JSON.parse(value) as unknown);
-    } catch {
-      return {};
-    }
-  }
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 function jsonArray(value: string): Array<Record<string, unknown>> {
   try {
     const parsed = JSON.parse(value || "[]") as unknown;
@@ -269,10 +259,6 @@ function jsonArray(value: string): Array<Record<string, unknown>> {
   } catch {
     return [];
   }
-}
-
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.map(cleanString).filter(Boolean) : [];
 }
 
 function baseKeyFromMergeKey(value: unknown): string {

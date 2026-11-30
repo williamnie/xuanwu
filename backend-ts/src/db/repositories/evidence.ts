@@ -1,6 +1,8 @@
 import type { RunnerDatabase } from "../database.ts";
 import { validateEvidence, type EvidenceRecord } from "../../domain/evidence/contracts.ts";
 import { recordIssueEvent } from "./issueEvents.ts";
+import { addFilter } from "../sql.ts";
+import { stableJson } from "../../util/json.ts";
 
 export const EVIDENCE_RECORDED_EVENT_TYPE = "evidence.recorded.v1";
 export const LEGACY_HUMAN_EVIDENCE_EVENT_TYPE = "issue.verification_human_evidence.v1";
@@ -255,17 +257,6 @@ function storedEvidence(row: EvidenceEventRow): StoredEvidenceRecord | null {
   }
 }
 
-function addFilter(
-  clauses: string[],
-  args: Array<number | string>,
-  expression: string,
-  value: number | string | undefined
-): void {
-  if (value === undefined || value === "") return;
-  clauses.push(expression);
-  args.push(value);
-}
-
 function addListFilter(
   clauses: string[],
   args: Array<number | string>,
@@ -285,14 +276,4 @@ function issueIDFromWorkID(workID: string): number | null {
 
 function uniqueNumbers(values: number[]): number[] {
   return [...new Set(values.filter((value) => Number.isSafeInteger(value) && value > 0))];
-}
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
 }

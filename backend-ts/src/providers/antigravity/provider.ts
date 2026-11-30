@@ -21,9 +21,10 @@ import { cleanString, objectValue } from "../../util/values.ts";
 import { AcpTransport } from "./acpTransport.ts";
 import { AgyApprovalBroker, PROVIDER } from "./permissions.ts";
 import { answerAgyPermission, assertAgyPolicyEnforceable, executeAgyPrompt, handleAgyNotification, type AgyExecuteInput, type AgyInvocationHost } from "./providerInvocation.ts";
-import { agyModelCatalog, isMissingSession, listAgySessions, normalizeLimit, replayAgySession, type ActiveInvocation, type AgyModelInfo } from "./providerSupport.ts";
+import { agyModelCatalog, isMissingSession, listAgySessions, replayAgySession, type ActiveInvocation, type AgyModelInfo } from "./providerSupport.ts";
 import { antigravityAcpArgs, antigravityAppDataDir, antigravityDataMode, antigravityToolPermission, DEFAULT_ANTIGRAVITY_COMMAND, ensureAntigravitySettings, probeAntigravityRuntime } from "./runtime.ts";
 import { publicAgySessionDetail, publicAgySessionSummary, type AgySessionInfo } from "./sessionHistory.ts";
+import { normalizeLimit } from "../qoder/providerModel.ts";
 
 export type AntigravityExecutorProviderOptions = {
   approvalTimeoutMs?: number;

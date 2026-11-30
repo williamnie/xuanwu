@@ -10,7 +10,8 @@ import { alwaysAllowableProgram } from "../../pi/tools/hostShell.ts";
 import { grantHostShellProgram } from "../../pi/tools/hostShellAllow.ts";
 import type { PiActionDecisionContext, PiActionResolveInput } from "./piActionDecision.model.ts";
 import { applyInboxApproval, applyInboxRejection, grantInboxApproveAlways, inboxActionLink, type InboxActionLink } from "./piAutonomyDecisions.ts";
-import { approveAction, actor, requireCurrentApprovableAction, isTerminal, assertApprovableGate, parsePayload, requireAction, writeAction, statusResult } from "./piActionDecision.assertFreshPiAction.ts";
+import { approveAction, actor, requireCurrentApprovableAction, isTerminal, assertApprovableGate, requireAction, writeAction, statusResult } from "./piActionDecision.assertFreshPiAction.ts";
+import { parsePayload } from "../../util/json.ts";
 
 export async function resolvePiActionDecision(
   context: PiActionDecisionContext,

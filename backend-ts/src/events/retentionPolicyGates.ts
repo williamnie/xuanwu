@@ -12,6 +12,7 @@ import {
   ARCHIVE_RECEIPT_SCHEMA_VERSION
 } from "./retentionPolicyModel.ts";
 import { ACTIVE_RUN_STATUSES, SUCCESSFUL_RUN_STATUSES } from "./retentionPolicyClassification.ts";
+import { validTimestamp } from "../util/values.ts";
 
 export function addIssueBlocker(blockers: RetentionBlockerCode[], value: string | undefined): void {
   const status = value?.trim().toLowerCase() ?? "";
@@ -109,8 +110,4 @@ export function eventAgeDays(createdAt: string, now: string): number | null {
   if (!validTimestamp(createdAt) || !validTimestamp(now)) return null;
   const age = (Date.parse(now) - Date.parse(createdAt)) / 86_400_000;
   return Number.isFinite(age) && age >= 0 ? Math.floor(age * 1000) / 1000 : null;
-}
-
-export function validTimestamp(value: string): boolean {
-  return value.trim() !== "" && Number.isFinite(Date.parse(value));
 }

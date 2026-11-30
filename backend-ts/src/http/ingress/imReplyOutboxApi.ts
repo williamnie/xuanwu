@@ -14,6 +14,7 @@ import { dispatchImOutbox } from "../../pi/notifications/imReplyOutboxDispatcher
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { parseOptionalObjectBody as optionalObjectBody } from "../readApiRoutes.ts";
 
 type ImReplyOutboxContext = {
   config?: FeishuConnectorConfig;
@@ -76,17 +77,6 @@ async function dispatchResponse(context: ImReplyOutboxContext, request: Request)
     }));
   } catch (error) {
     throw outboxHttpError(error);
-  }
-}
-
-async function optionalObjectBody(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (text.trim() === "") return {};
-  try {
-    const body = JSON.parse(text);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch {
-    throw new HttpError(400, "请求体不是合法 JSON");
   }
 }
 

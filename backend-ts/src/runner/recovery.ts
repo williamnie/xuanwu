@@ -162,7 +162,7 @@ function terminalSessionOutcome(status: string): ProviderReportedOutcome {
     : { outcome: "failed", reason: `Persisted Provider Session is ${status}` };
 }
 
-function normalizeStatus(value: string): string {
+export function normalizeStatus(value: string): string {
   return value.trim().toLowerCase().replace(/[_\s-]/g, "");
 }
 

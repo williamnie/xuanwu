@@ -6,6 +6,7 @@ import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { createPiRunnerActions } from "../../pi/runnerTools/runnerActions.ts";
 import { createDefaultRouter } from "../server.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { mustGetProject } from "../../../test-support/sharedFixtures.ts";
 
 const BASE_URL = "http://127.0.0.1:3008";
 const openFixtureDatabase = useTestDatabase();
@@ -260,10 +261,4 @@ function insertIssue(db: RunnerDatabase, projectID: string): number {
   const row = db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get();
   if (!row) throw new Error("missing issue id");
   return row.id;
-}
-
-function mustGetProject(db: RunnerDatabase, id: string): Project {
-  const project = getProject(db, id);
-  if (!project) throw new Error("missing project");
-  return project;
 }

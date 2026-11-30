@@ -23,20 +23,18 @@ import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import { inboxDigest } from "../../pi/inbox/inboxDigest.ts";
 import { reopenChatItems } from "../../pi/inbox/replyClose.ts";
 import { INBOX_REPLY_MAX_LENGTH } from "../../pi/inbox/inboxReplySend.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
-import { requireAutonomyUser } from "./piAutonomyApi.ts";
+import { requireAutonomyUser, objectBody } from "./piAutonomyApi.ts";
 import { registerPiBrainRoutes } from "./piBrainApi.ts";
 import { registerPiHostShellRoutes } from "./piHostShellApi.ts";
 
 import { registerRuleSuggestionRoutes } from "./piRuleSuggestions.ts";
 
 export type PiInboxItemsApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
-
-type JsonObject = Record<string, unknown>;
 
 export const INBOX_REPLY_SEND_REQUESTED_EVENT = "inbox.reply_send_requested";
 export const INBOX_TODO_UPDATED_EVENT = "attention.inbox_todo_updated";
@@ -127,13 +125,4 @@ function routeValue(request: Request, segment: string): string {
   const raw = decodeURIComponent(parts[parts.indexOf(segment) + 1] ?? "").trim();
   if (raw === "") throw new HttpError(400, "id is required");
   return raw;
-}
-
-async function objectBody(request: Request): Promise<JsonObject> {
-  let body: unknown;
-  try { body = await parseJsonBody(request); } catch (error) {
-    if (error instanceof HttpError) return {};
-    throw error;
-  }
-  return body && typeof body === "object" && !Array.isArray(body) ? body as JsonObject : {};
 }

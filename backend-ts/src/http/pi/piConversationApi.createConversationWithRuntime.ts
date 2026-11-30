@@ -12,6 +12,8 @@ import { appLanguage, inferAppLanguageFromText, parseAppLanguage, type AppLangua
 import { cleanString } from "../../util/values.ts";
 import { comparePiConversationActivity, piConversationRuntimeState, piConversationRuntimeView } from "./piConversationView.ts";
 import type { PiConversationContext } from "./piConversationApi.model.ts";
+import { writeResponse, pathPart } from "./piApi.ts";
+import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 
 export const PI_SESSION_PROVIDER = "pi-sdk";
 
@@ -136,33 +138,6 @@ export function requireConversation(db: RunnerDatabase, id: string): PiConversat
   const conversation = getPiConversation(db, id);
   if (!conversation) throw new HttpError(404, "资源不存在");
   return conversation;
-}
-
-export async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
-  try {
-    return json(await write(), { status });
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error instanceof Error) throw new HttpError(400, error.message);
-    throw error;
-  }
-}
-
-export async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
-export function pathPart(request: Request, marker: string): string {
-  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
-  const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, `${marker} id 不能为空`);
-  return decodeURIComponent(value);
 }
 
 export function requireConversationProject(db: RunnerDatabase, conversation: PiConversation): Project {

@@ -1,18 +1,12 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  buildFilter,
-  cleanString,
-  integerInput,
-  integerValue,
-  jsonText,
-  listRows,
-  now,
-  optionalString,
-  requiredString,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, integerInput, listRows, now, requiredString, type PatchInput } from "./common.ts";
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
 import { placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { redactedJsonPayload } from "./watchdogStatus.ts";
+import { assignments } from "./runGroupsModel.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "../contextBundles.ts";
 
 export type PiGuardianAlert = {
   alert_type: string; created_at: string; direct_feishu_error: string;
@@ -244,13 +238,4 @@ function alertStatus(value: unknown, fallback?: PiGuardianAlertStatus): PiGuardi
   const status = cleanString(value) || fallback || "";
   if (STATUSES.has(status as PiGuardianAlertStatus)) return status as PiGuardianAlertStatus;
   throw new Error(`invalid PI guardian alert status ${status}`);
-}
-
-function redactedJsonPayload(value: unknown, fallback: string): string {
-  if (typeof value === "string") return redactAuditJsonText(jsonText(value, fallback));
-  return redactAuditJsonText(JSON.stringify(value ?? JSON.parse(fallback)));
-}
-
-function assignments(columns: readonly string[]): string {
-  return columns.map((column) => `${column}=?`).join(", ");
 }

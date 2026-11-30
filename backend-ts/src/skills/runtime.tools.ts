@@ -8,9 +8,9 @@ import { recordToolCallAuditEvent, type ToolCallAuditContext } from "../pi/actio
 import { type AssistantToolRegistrySnapshot } from "../pi/tools/toolRegistrySnapshot.ts";
 import type { AssistantTool } from "../pi/tools/toolProviderEnvelope.ts";
 import type { SkillMetadata } from "./registry.ts";
-import { cleanString } from "../util/values.ts";
+import { cleanString, type JsonObject } from "../util/values.ts";
 import { SkillRuntimeError } from "./runtime.model.ts";
-import type { ExecuteSkillRuntimeInput, JsonObject, SkillRuntimeWorkflowContext } from "./runtime.model.ts";
+import type { ExecuteSkillRuntimeInput, SkillRuntimeWorkflowContext } from "./runtime.model.ts";
 import { safeID, recordValue } from "./runtime.values.ts";
 import { effectiveMaxPermission, permissionRank, skillMaxPermission } from "./runtime.permissions.ts";
 

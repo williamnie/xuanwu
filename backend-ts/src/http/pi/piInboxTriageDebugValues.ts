@@ -15,10 +15,10 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { PREDICTION_PRIORITY } from "../../pi/inbox/replay/replayMetrics.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
-import type { JsonObject, PiInboxTriageDebugContext } from "./piInboxTriageDebugApi.ts";
+import type { PiInboxTriageDebugContext } from "./piInboxTriageDebugApi.ts";
 
 /** 玄武给 triage_issue 结论选的项目（未归属时为空串），去重。 */
 export function predictedProjects(decisions: InboxDecisionRecord[]): string[] {

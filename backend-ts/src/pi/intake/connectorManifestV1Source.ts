@@ -4,6 +4,7 @@ import {
   type CliCommandTemplate, type CliManifestValidationIssue
 } from "./cliConnectorManifest.ts";
 import { isRecord } from "../../util/values.ts";
+import type { Issues } from "./connectorManifestV1.ts";
 
 export type SourceMode = "stream" | "poll";
 export type SourceChatType = "direct" | "group" | "email_thread" | "other";
@@ -24,8 +25,6 @@ export type ConnectorSourceSpec = {
 export type SourceRuntimeSettings = {
   mode: SourceMode; interval_ms?: number; timeout_ms?: number; stop_grace_ms?: number; catch_up: SourceCatchUp;
 };
-
-type Issues = CliManifestValidationIssue[];
 
 export const POLL_INTERVAL_MIN_MS = 10_000;
 export const POLL_INTERVAL_MAX_MS = 86_400_000;

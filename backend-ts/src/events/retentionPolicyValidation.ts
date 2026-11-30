@@ -5,7 +5,7 @@ import {
   EVENT_RETENTION_POLICY_IDS,
   DEFAULT_EVENT_RETENTION_CONFIG
 } from "./retentionPolicyModel.ts";
-import { validTimestamp } from "./retentionPolicyGates.ts";
+import { validTimestamp } from "../util/values.ts";
 
 export function validateEventRetentionConfig(config: EventRetentionConfig): string[] {
   const errors: string[] = [];

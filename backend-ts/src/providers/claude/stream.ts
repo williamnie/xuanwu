@@ -1,8 +1,9 @@
 import { normalizedRunEvent } from "../runEvents.ts";
 import type { ProviderEvent, SessionRef } from "../types.ts";
-import { objectValue } from "../../util/values.ts";
+import { objectValue, recordField } from "../../util/values.ts";
 import { markTransient, sessionRef, rawSummaryEvent, rawEvent, textEvent, toolEvent, claudeResultRunEvent } from "./streamEvents.ts";
-import { initialState, streamLines, parseRecord, redact, stringField, contentArray, recordField, toolCommand, toolResultText, resultError, errorMessage, stableJSON } from "./streamValues.ts";
+import { initialState, streamLines, parseRecord, redact, stringField, contentArray, toolCommand, toolResultText, resultError, errorMessage } from "./streamValues.ts";
+import { stableJSON } from "../../util/json.ts";
 
 export const PROVIDER = "claude";
 

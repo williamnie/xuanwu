@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiHeartbeatEvent, isPiHeartbeatPaused, updatePiDelegationHeartbeat, type PiDelegation } from "../../db/repositories/pi.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import type { HeartbeatInput } from "./heartbeatTypes.ts";
+import { isoSeconds as iso } from "../../util/values.ts";
 
 const DELEGATION_NEXT_MS = 60_000;
 
@@ -42,12 +43,4 @@ export function recordHeartbeatEvent(
 export function updateDelegationTick(db: RunnerDatabase, delegation: PiDelegation | undefined, lastAt: string, nextAt: string): void {
   if (!delegation) return;
   updatePiDelegationHeartbeat(db, delegation.id, lastAt, nextAt || iso(new Date(Date.parse(lastAt) + DELEGATION_NEXT_MS)));
-}
-
-export function iso(date: Date): string {
-  return date.toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-export function safeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

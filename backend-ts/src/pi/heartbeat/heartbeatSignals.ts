@@ -11,7 +11,7 @@ import type {
   HeartbeatProjectSettingsSignal,
   HeartbeatSignals
 } from "./heartbeatTypes.ts";
-import { iso } from "./heartbeatOrchestratorSupport.ts";
+import { isoSeconds as iso } from "../../util/values.ts";
 
 const SIGNAL_LIMIT = 8;
 type HeartbeatSignalScope = { issueIDs?: number[] };
@@ -233,6 +233,6 @@ function text(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
 }
 
-function integer(value: unknown): number {
+export function integer(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }

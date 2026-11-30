@@ -5,19 +5,8 @@ import { captureGitWorkspaceBaseline, withGitWorkspaceObservation } from "../run
 import type { CapturedGitWorkspaceBaseline } from "../evidence/runGitWorkspaceBaseline.ts";
 import { recordExecutionEvidenceContext } from "./executionEvidenceContext.ts";
 import { cleanString, nonNegativeInteger, objectValue } from "../../util/values.ts";
-import {
-  type CompletionCardGit,
-  COMPLETION_GIT_OBSERVATION_EVENT_TYPE,
-  COMPLETION_GIT_OBSERVATION_CONTRACT,
-  gitObjectID,
-  gitText,
-  gitNullList,
-  MAX_CHANGED_FILES,
-  parseJson,
-  MAX_COMMITS,
-  stringArray,
-  type CommandObservation
-} from "./completionCardModel.ts";
+import { type CompletionCardGit, COMPLETION_GIT_OBSERVATION_EVENT_TYPE, COMPLETION_GIT_OBSERVATION_CONTRACT, gitObjectID, gitText, gitNullList, MAX_CHANGED_FILES, MAX_COMMITS, stringArray, type CommandObservation } from "./completionCardModel.ts";
+import { parseJson } from "../../util/json.ts";
 
 export async function recordCompletionGitObservation(
   db: RunnerDatabase,

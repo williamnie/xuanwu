@@ -9,6 +9,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { objectBody } from "./piReportsApi.ts";
+import { writeResponse, pathPart } from "./piApi.ts";
 
 type PiHeartbeatApiContext = { database: RunnerDatabase };
 type HeartbeatControlAction = "pause" | "resume";
@@ -52,31 +54,4 @@ function requireProjectID(db: RunnerDatabase, request: Request): string {
   const id = pathPart(request, "projects");
   if (!getProject(db, id)) throw new HttpError(404, "资源不存在");
   return id;
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
-async function writeResponse(write: () => unknown | Promise<unknown>, status = 200): Promise<Response> {
-  try {
-    return json(await write(), { status });
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    if (error instanceof Error) throw new HttpError(400, error.message);
-    throw error;
-  }
-}
-
-function pathPart(request: Request, marker: string): string {
-  const parts = new URL(request.url).pathname.split("/").filter(Boolean);
-  const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, `${marker} id 不能为空`);
-  return decodeURIComponent(value);
 }

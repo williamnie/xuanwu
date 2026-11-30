@@ -10,8 +10,9 @@ import { routeNotification } from "../../notifications/unifiedNotificationPipeli
 import { formatApprovalNotification } from "./feishuNotificationFormatters.ts";
 import { feishuFallbackTargetForProject, feishuTargetForIssue } from "./feishuNotificationTargets.ts";
 import { queueFeishuIssueStatusNotification, type QueueResult } from "./feishuLifecycleNotifications.ts";
-import { shouldSuppressLifecycleStartNotification, dispatchIfQueued, isPiIssueStartEvent, safeText, providerTarget, resolveGenericTarget, APPROVAL_NOTIFY_TYPE, notificationRoute } from "./feishuNotifications.dispatchIfQueued.ts";
+import { shouldSuppressLifecycleStartNotification, dispatchIfQueued, isPiIssueStartEvent, providerTarget, resolveGenericTarget, APPROVAL_NOTIFY_TYPE, notificationRoute } from "./feishuNotifications.dispatchIfQueued.ts";
 import { queueFeishuPiActionPendingNotification, queueFeishuPiNeedsUserNotification, queueFeishuHandoffNotification, issueForApproval, feishuConfigured } from "./feishuNotifications.queueFeishuPiNeedsUserNotification.ts";
+import { safeText } from "../../util/text.ts";
 
 export function attachFeishuNotificationObservers(input: {
   bus: Pick<EventBus, "observe">;

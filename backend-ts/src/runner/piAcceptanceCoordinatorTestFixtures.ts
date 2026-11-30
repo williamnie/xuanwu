@@ -139,10 +139,6 @@ export function completedIssue(db: RunnerDatabase, title: string) {
   return issue;
 }
 
-export function eventTypes(db: RunnerDatabase, issueID: number): string[] {
-  return listIssueEvents(db, issueID).map((event) => event.type);
-}
-
 export async function waitFor(predicate: () => boolean, timeoutMs = 1_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

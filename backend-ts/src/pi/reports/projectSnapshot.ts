@@ -1,9 +1,10 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listAgentSessions, type AgentSession } from "../../db/repositories/agentSessions.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
-import { scanProjectFindings, type ProjectFinding } from "./projectFindings.ts";
+import { scanProjectFindings, type ProjectFinding, integerValue } from "./projectFindings.ts";
 import { listProjectSessionProgress, type SessionProgressSummary } from "../runnerTools/sessionObserver.ts";
-import { recentProjectErrors, summarizePath, redactSnapshotText, compactSummary, optionalString, integerValue, tableExists } from "./projectSnapshotErrors.ts";
+import { recentProjectErrors, summarizePath, redactSnapshotText, compactSummary, optionalString } from "./projectSnapshotErrors.ts";
+import { tableExists } from "../../db/sql.ts";
 
 export type ProjectStatusSnapshot = {
   active_holds: ProjectHoldSnapshot[];

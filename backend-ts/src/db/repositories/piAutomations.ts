@@ -1,18 +1,13 @@
 import type { RunnerDatabase } from "../database.ts";
-import {
-  cleanString,
-  integerValue,
-  jsonArray,
-  jsonObject,
-  jsonText,
-  objectArray,
-  objectValue,
-  type JsonObject
-} from "./intakeRunSupport.ts";
+import { jsonArray, jsonObject, objectArray, objectValue } from "./intakeRunSupport.ts";
 import {
   mapAutomationScheduleState,
   type PiAutomationScheduleState
 } from "./piAutomationScheduleState.ts";
+import type { JsonObject } from "../../util/values.ts";
+import { cleanString } from "../../util/values.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
+import { requiredJsonString as jsonText } from "./contextBundles.ts";
 
 type AutomationTriggerType = "manual" | "schedule" | "continuous" | "webhook";
 type AutomationStepType = "source_sync" | "context_bundle" | "intake" | "domain_skill";

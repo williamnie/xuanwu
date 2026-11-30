@@ -9,6 +9,7 @@ import {
   type SecretMetadata,
   type SecretStore
 } from "./contracts.ts";
+import { isMissingFile as missing } from "../../util/fs.ts";
 
 type MetadataDocument = { schema_version: "xw.secret-store.keychain.v1"; secrets: Record<string, SecretMetadata> };
 export type KeychainCommandRunner = (args: string[], input?: string) => { exitCode: number; stderr: string; stdout: string };
@@ -132,8 +133,4 @@ function runSecurity(args: string[], input = ""): ReturnType<KeychainCommandRunn
 
 function serviceName(): string {
   return "com.xuanwu.xuanwu";
-}
-
-function missing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

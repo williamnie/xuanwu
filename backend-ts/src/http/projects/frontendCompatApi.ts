@@ -8,6 +8,7 @@ import {
 } from "./frontendCompatHandlers.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { objectBody } from "../pi/piReportsApi.ts";
 
 export function registerFrontendCompatRoutes(router: Router, context: FrontendCompatContext): void {
   const handlers = createFrontendCompatHandlers(context);
@@ -93,16 +94,6 @@ function registerUploadRoutes(router: Router, handlers: FrontendCompatHandlers):
   router.get("/api/session-images", (request) => binaryResponse(handlers.uploads.sessionImage(
     new URL(request.url).searchParams.get("path") ?? ""
   )));
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
 }
 
 async function uploadFile(request: Request): Promise<File> {

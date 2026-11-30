@@ -1,5 +1,3 @@
-
-
 import { PROCESS_GROUP_MEMORY_FRESHNESS_MS } from './processGroupMemory.model.ts';
 import type { FootprintState, ObservedProcess, ProcessGroupMemoryOptions, FootprintMeasurementSource } from './processGroupMemory.model.ts';
 

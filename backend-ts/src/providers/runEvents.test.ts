@@ -3,6 +3,7 @@ import { ClaudeExecutorProvider, type ClaudeProcessFactory } from "./claude/prov
 import { normalizeCodexEvent } from "./codex/events.ts";
 import { validateNormalizedRunEvent } from "./runEvents.ts";
 import type { NormalizedRunEvent, ProviderEvent } from "./types.ts";
+import { streamFrom } from "./claude/providerTestFixtures.ts";
 
 describe("provider Run event fixture conformance", () => {
   test("normalizes Codex lifecycle, usage, approval, unknown, and completion fixtures", () => {
@@ -119,15 +120,6 @@ function completedProcess(stdout: string): ClaudeProcessFactory {
     kill: () => undefined,
     stderr: streamFrom(""),
     stdout: streamFrom(stdout)
-  });
-}
-
-function streamFrom(text: string): ReadableStream<Uint8Array> {
-  return new ReadableStream({
-    start(controller) {
-      if (text !== "") controller.enqueue(new TextEncoder().encode(text));
-      controller.close();
-    }
   });
 }
 

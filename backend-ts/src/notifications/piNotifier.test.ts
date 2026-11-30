@@ -5,6 +5,7 @@ import { EventBus } from "../events/bus.ts";
 import type { ProjectFinding } from "../pi/reports/projectFindings.ts";
 import { publishNeedsUserFindingNotifications, publishPiNeedsUserNotification } from "./piNotifier.ts";
 import { useTestDatabase } from "../testing/harness.ts";
+import { insertProject } from "../runner/interruptTestFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -155,13 +156,6 @@ function findingRecord(input: { message: string; title?: string }): ProjectFindi
     title: input.title ?? "Needs user",
     updated_at: "2026-01-01T00:00:00Z"
   };
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, created_at, updated_at) values (?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
 }
 
 function insertIssue(db: RunnerDatabase, id: number, projectID: string): void {

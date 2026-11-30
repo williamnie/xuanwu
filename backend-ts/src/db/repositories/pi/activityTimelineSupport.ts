@@ -1,5 +1,6 @@
 import { redactAuditJsonText, redactAuditText } from "./auditRedaction.ts";
 import type { PiActivityFilter, PiActivityNode, PiActivityScope } from "./activityTimelineTypes.ts";
+import { cleanString as clean } from "../../../util/values.ts";
 
 export const DEFAULT_ACTIVITY_LIMIT = 100;
 const MAX_ACTIVITY_LIMIT = 500;
@@ -94,10 +95,6 @@ export function positiveNumber(value: unknown): number {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
   const parsed = Number.parseInt(clean(value), 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 0;
-}
-
-export function clean(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 export function dedupeBy<T>(items: T[], key: (item: T) => string): T[] {

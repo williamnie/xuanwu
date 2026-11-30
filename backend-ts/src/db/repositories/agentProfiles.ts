@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../database.ts";
-import { issueTimestamp, normalizeIdentifier } from "./issueCreate.ts";
+import { issueTimestamp } from "./issueCreate.ts";
 import { ProjectNotFoundError } from "./projects.ts";
 import type { ExecutionPolicyRequest } from "../../providers/core/policyContracts.ts";
 import {
@@ -11,6 +11,7 @@ import {
   readStoredExecutionPolicy
 } from "../../providers/core/policyPersistence.ts";
 import { cleanString } from "../../util/values.ts";
+import { normalizeIdentifier } from "./projectUtils.ts";
 
 export type AgentProfile = {
   approval_policy: string;

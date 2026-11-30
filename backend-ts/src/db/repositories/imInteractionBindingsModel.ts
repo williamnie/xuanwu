@@ -1,4 +1,5 @@
-import { cleanString } from "../../util/values.ts";
+import { cleanString, optionalString } from "../../util/values.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 /**
  * Provider-neutral interaction transport bindings (design §13.3). A binding
@@ -194,19 +195,8 @@ export function positiveRevision(value: unknown): number {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 1;
 }
 
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
-}
-
 export function requireString(value: unknown, label: string): string {
   const text = cleanString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
 }

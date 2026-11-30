@@ -20,16 +20,12 @@ import { publicContinuation } from "./sessionContinuationStore.ts";
 import { checkAppContract } from "./appContract.ts";
 import { codexQueue, codexQueueSupported } from "../providers/codex/codexQueue.ts";
 import { codexHeldReason, codexWriterHolder } from "../providers/codex/writerLockHolder.ts";
+import { until } from "../../test-support/sharedFixtures.ts";
 
 const directory = useTempDirs("continuations-");
 const database = useTestDatabase("continuations-db-");
 const id = "019a1111-1111-7111-8111-111111111111";
 const key = `codex:${id}`;
-async function until(check: () => boolean) {
-  for (let i = 0; i < 200 && !check(); i++) await Bun.sleep(5);
-  expect(check()).toBe(true);
-}
-
 test("owner requires provisioned prefix; legacy tokens never default to local", () => {
   expect(sessionOwner("session-hook:local:1234-abcd")).toBe("local");
   expect(sessionOwner("session-hook:node_a5b972921a13:1234-abcd")).toBe("node_a5b972921a13");

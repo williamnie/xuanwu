@@ -11,19 +11,7 @@ import {
   suppressMemory,
   type PiMemoryWriteOptions
 } from "./memoryHistory.ts";
-import {
-  buildFilter,
-  cleanString,
-  deleteByID,
-  getByID,
-  hasPatchValue,
-  integerInput,
-  listRows,
-  now,
-  requireCreateFields,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, deleteByID, getByID, hasPatchValue, integerInput, listRows, now, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
 import {
   PI_MEMORY_TYPES,
   PI_MEMORY_LAYERS,
@@ -34,6 +22,7 @@ import {
 } from "./memoryItemsModel.ts";
 import { INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import { assertInferredMemoryWrite, assertInferredAuthorityStable, assertManagedMemoryWrite, assertManagedMemoryShape, mustGetPiMemoryItem } from "./memoryItemGuards.ts";
+import { cleanString } from "../../../util/values.ts";
 
 export { listPiMemoryHistory } from "./memoryHistory.ts";
 

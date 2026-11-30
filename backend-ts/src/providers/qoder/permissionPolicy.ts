@@ -1,8 +1,8 @@
 import type { CanUseTool, Options } from "@qoder-ai/qoder-agent-sdk";
 import type { ResolvedExecutionPolicy } from "../core/policyContracts.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, firstText } from "../../util/values.ts";
 import { READ_TOOLS, BLOCKED_TOOLS, WRITE_TOOLS } from "./permissionModel.ts";
-import { normalizePolicy, normalizeSandbox, firstText, redactedPath } from "./permissionProjection.ts";
+import { normalizePolicy, normalizeSandbox, redactedPath } from "./permissionProjection.ts";
 
 export function qoderPermissionOptions(
   approvalPolicy: string | undefined,

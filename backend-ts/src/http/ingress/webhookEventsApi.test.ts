@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { createDefaultRouter, createRequestHandler } from "../server.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
+import { seedProject } from "../../../test-support/sharedFixtures.ts";
 
 const trackDatabase = useDatabaseCleanup();
 
@@ -93,12 +94,6 @@ async function fixtureDatabase(): Promise<RunnerDatabase> {
   const root = await mkdtemp(join(tmpdir(), "xuanwu-webhook-"));
   roots.push(root);
   return await openDatabase({ dbPath: join(root, "runner.sqlite") }).then(trackDatabase);
-}
-
-function seedProject(database: RunnerDatabase, id: string): void {
-  database.sqlite.run("insert into projects (id, name, cwd, auto_run, created_at, updated_at) values (?, ?, ?, ?, ?, ?)", [
-    id, id, `/tmp/${id}-${crypto.randomUUID()}`, 0, "2026-07-18T00:00:00.000Z", "2026-07-18T00:00:00.000Z"
-  ]);
 }
 
 function signedRequest(body: string, key: string, timestamp = new Date().toISOString()): Request {

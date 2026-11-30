@@ -2,7 +2,9 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { normalizedRunEvent, providerEventSourceRef, providerRunCost, unknownRunEvent } from "../runEvents.ts";
 import type { NormalizedRunEvent, ProviderEvent, SessionRef } from "../types.ts";
 import { codexDynamicExecObservation } from "./dynamicExec.ts";
-import { objectValue } from "../../util/values.ts";
+import { objectValue, recordField } from "../../util/values.ts";
+import { stringField, numericField } from "../claude/streamValues.ts";
+import { stableJSON } from "../../util/json.ts";
 
 type CodexWireNotification = { method: string; params?: unknown };
 
@@ -300,23 +302,6 @@ function rawSummary(method: string, payload: unknown): string {
   return body.length > 240 ? `${method} ${body.slice(0, 237)}...` : `${method} ${body}`.trim();
 }
 
-function stableJSON(value: unknown): string {
-  return JSON.stringify(value ?? null);
-}
-
-function recordField(raw: Record<string, unknown>, key: string): Record<string, unknown> {
-  return objectValue(raw[key]);
-}
-
 function arrayField(raw: Record<string, unknown>, key: string): unknown[] {
   return Array.isArray(raw[key]) ? raw[key] as unknown[] : [];
-}
-
-function stringField(raw: Record<string, unknown>, key: string): string {
-  return typeof raw[key] === "string" ? raw[key].trim() : "";
-}
-
-function numericField(raw: Record<string, unknown>, key: string): number | undefined {
-  const value = raw[key];
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }

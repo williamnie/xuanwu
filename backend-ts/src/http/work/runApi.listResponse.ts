@@ -6,6 +6,7 @@ import { json } from "../errors.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
 import { cleanString } from "../../util/values.ts";
 import type { PageInput } from "./runApi.model.ts";
+import { stringParams } from "./handoffApi.ts";
 
 export const DEFAULT_PAGE_SIZE = 50;
 
@@ -135,13 +136,6 @@ export function positiveIntegerParam(value: string | null, field: string, fallba
     throw runError(400, "invalid_request", `${field} must not exceed ${maximum}`);
   }
   return parsed;
-}
-
-export function stringParams(params: URLSearchParams, key: string): string[] {
-  return [...new Set(params.getAll(key)
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim())
-    .filter(Boolean))];
 }
 
 export function enumParams<const T extends readonly string[]>(params: URLSearchParams, key: string, values: T): T[number][] {

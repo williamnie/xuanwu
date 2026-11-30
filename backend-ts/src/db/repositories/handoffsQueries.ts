@@ -7,6 +7,7 @@ import {
   type StoredHandoffRecord,
   type HandoffRecordEventType
 } from "./handoffs.ts";
+import { addFilter } from "../sql.ts";
 
 export const HANDOFF_RECORD_EVENT_TYPES = [
   "handoff.prepared.v1",
@@ -104,17 +105,6 @@ export function assertIssueBackedWork(issueID: number, workID: string): void {
   if (!match || Number(match[1]) !== issueID) throw new Error("Handoff belongs to another Issue-backed Work");
 }
 
-function addFilter(
-  clauses: string[],
-  args: Array<number | string>,
-  expression: string,
-  value: number | string | undefined
-): void {
-  if (value === undefined || value === "") return;
-  clauses.push(expression);
-  args.push(value);
-}
-
 function addListFilter(
   clauses: string[],
   args: Array<number | string>,
@@ -143,14 +133,4 @@ export function requiredText(value: unknown, label: string): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-
-export function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    return `{${Object.entries(value as Record<string, unknown>)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`;
-  }
-  return JSON.stringify(value);
 }

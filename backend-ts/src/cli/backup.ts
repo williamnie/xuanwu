@@ -91,11 +91,11 @@ function optionalPositiveInteger(value: string | undefined, name: string): numbe
   return parsed;
 }
 
-function enabled(flags: Record<string, string>, name: string): boolean {
+export function enabled(flags: Record<string, string>, name: string): boolean {
   return flags[name] === "true";
 }
 
-function required(flags: Record<string, string>, name: string): string {
+export function required(flags: Record<string, string>, name: string): string {
   const value = flags[name]?.trim() ?? "";
   if (!value) throw new Error(`--${name} is required`);
   return value;

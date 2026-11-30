@@ -14,6 +14,7 @@ import {
   type IssueStateSnapshot
 } from "./issueStateSnapshot.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { normalizeState as normalize } from "../actions/actionFreshnessValues.ts";
 
 export function applyIssueStateRepair(db: RunnerDatabase, payload: Record<string, unknown>): unknown {
   const issueID = positiveID(payload.issue_id);
@@ -185,8 +186,4 @@ function requiredString(value: unknown, key: string): string {
 function positiveID(value: unknown): number {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
   throw new Error("issue_id is required");
-}
-
-function normalize(value: string): string {
-  return value.toLowerCase().replace(/[_\s-]/g, "");
 }

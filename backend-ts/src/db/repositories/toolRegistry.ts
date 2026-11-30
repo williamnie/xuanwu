@@ -188,7 +188,7 @@ function optionalJsonSchema(raw: string): ToolJsonSchema | undefined {
   return Object.keys(value).length === 0 ? undefined : value;
 }
 
-function jsonValue<T>(raw: string, fallback: T): T {
+export function jsonValue<T>(raw: string, fallback: T): T {
   try {
     const value = JSON.parse(raw);
     return value && typeof value === "object" ? value as T : fallback;

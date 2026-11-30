@@ -10,17 +10,8 @@ import { NORMALIZED_RUN_EVENT_CONTRACT, type NormalizedRunEvent } from "../../pr
 import { validateNormalizedRunEvent } from "../../providers/runEvents.ts";
 import { type RunProgressPhase } from "../../events/runProgressProjector.ts";
 import { cleanString } from "../../util/values.ts";
-import {
-  type RunProjectionRow,
-  type AttemptProjectionRow,
-  type EventRow,
-  earliestTimestamp,
-  RUN_PROGRESS_SOURCE_EVENT_LIMIT,
-  type ParsedEvents,
-  jsonObject,
-  eventSummary,
-  timestamp
-} from "./runProgressModel.ts";
+import { type RunProjectionRow, type AttemptProjectionRow, type EventRow, earliestTimestamp, RUN_PROGRESS_SOURCE_EVENT_LIMIT, type ParsedEvents, eventSummary, timestamp } from "./runProgressModel.ts";
+import { jsonObject } from "../../util/json.ts";
 
 export function authoritativeRunPhase(run: RunProjectionRow, latest: AttemptProjectionRow | undefined): RunStatus | null {
   const status = run.legacy_status === "in_progress" && latest?.kind === "recovery" &&

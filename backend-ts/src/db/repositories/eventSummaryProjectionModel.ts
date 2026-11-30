@@ -98,28 +98,6 @@ export function getEventProjectionWatermark(db: RunnerDatabase): EventProjection
   return row ? mapWatermark(row) : emptyWatermark();
 }
 
-export function addIntegerFilter(clauses: string[], args: Array<number | string>, sql: string, value: number): void {
-  if (!Number.isSafeInteger(value) || value <= 0) throw new Error("event projection cursor must be a positive integer");
-  clauses.push(sql);
-  args.push(value);
-}
-
-export function addTypeFilter(
-  clauses: string[],
-  args: Array<number | string>,
-  column: string,
-  operator: "in" | "not in",
-  values: string[]
-): void {
-  clauses.push(`${column} ${operator} (${values.map(() => "?").join(", ")})`);
-  args.push(...values);
-}
-
-export function normalizedTypes(values: string[] | undefined): string[] {
-  if (!Array.isArray(values)) return [];
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
 export function normalizedLimit(value: number | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value <= 0 || value > 500) {

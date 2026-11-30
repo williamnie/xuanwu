@@ -1,7 +1,8 @@
 import { normalizeAgentSessionRole } from "../../agents/roles.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { issueTimestamp } from "./issueCreate.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, optionalString } from "../../util/values.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 export type AgentSession = {
   agent_role: string; created_at: string; issue_id: number; preview: string;
@@ -135,17 +136,8 @@ function mapAgentSessionRow(row: AgentSessionRow): AgentSession {
   };
 }
 function positiveOrZero(value: unknown): number { return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0; }
-function optionalString(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value !== "string") throw new Error("expected string row value");
-  return value.trim();
-}
 function requiredString(value: unknown, label: string): string {
   const text = optionalString(value);
   if (text === "") throw new Error(`${label} is required`);
   return text;
-}
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }

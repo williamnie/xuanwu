@@ -2,9 +2,10 @@ import type { FeishuConnectorConfig } from "./feishuTypes.ts";
 import { feishuConnectorStatus } from "./feishuConfig.ts";
 import { type ConnectorHealth, type OutboundEnvelope } from "../channelConnectorContracts.ts";
 import { IM_OUTBOUND_SCHEMA_VERSION, createImOutboundEnvelope, imOutboundPayloadFromEnvelope } from "../im/imChannelContracts.ts";
-import { cleanString } from "../../util/values.ts";
-import { requiredText, FEISHU_CONNECTOR_ID, feishuConnectorTarget, createFeishuOutboundEnvelope } from "./feishuChannelConnector.createFeishuOutboundEnvelope.ts";
+import { cleanString, requiredText } from "../../util/values.ts";
+import { FEISHU_CONNECTOR_ID, feishuConnectorTarget, createFeishuOutboundEnvelope } from "./feishuChannelConnector.createFeishuOutboundEnvelope.ts";
 import type { FeishuConnectorOptions } from "./feishuChannelConnector.model.ts";
+import { allowed } from "./feishuGuardianAlerts.ts";
 
 /** Provider adapter helper that emits the canonical IM payload and preserves Feishu addressing metadata. */
 export function createFeishuImOutboundEnvelope(input: {
@@ -167,10 +168,6 @@ export function targetAllowed(
     return allowed(config.allowedUserIds, target.receiveID);
   }
   return false;
-}
-
-export function allowed(values: string[], value: string): boolean {
-  return values.length === 0 || values.includes(value);
 }
 
 export function requiredPayloadRecord(value: unknown, label: string): Record<string, unknown> {

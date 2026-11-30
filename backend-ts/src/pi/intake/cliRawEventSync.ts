@@ -4,9 +4,7 @@ import {
   type ExternalEventInput,
   type ExternalEventRecord
 } from "../../db/repositories/externalEvents.ts";
-import { arrayValue } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { arrayValue, type JsonObject } from "../../util/values.ts";
 
 type SyncDefaults = { provider: string; source: string };
 

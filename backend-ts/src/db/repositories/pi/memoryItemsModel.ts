@@ -1,4 +1,4 @@
-import { cleanString, hasPatchValue, integerInput, integerValue, optionalString, requiredString } from "./common.ts";
+import { hasPatchValue, integerInput, requiredString } from "./common.ts";
 import {
   type PiMemoryItemInput,
   type PiMemoryItem,
@@ -6,6 +6,8 @@ import {
   type PiMemoryLayer,
   type PiMemoryAuthority
 } from "./memoryItems.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
 
 export const PI_MEMORY_TYPES = ["user", "project", "inbox", "source", "skill"] as const;
 

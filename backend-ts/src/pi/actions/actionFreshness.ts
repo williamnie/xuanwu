@@ -6,7 +6,8 @@ import { readIssueDecisionProjection, type HumanReviewRequest } from "../../doma
 import { getIssueAsWork, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
 import { cleanString, objectValue, positiveInteger } from "../../util/values.ts";
 import { evaluateRunFreshness, evaluateSessionSteerFreshness, compareExpectedIssueState } from "./runSessionFreshness.ts";
-import { issueSnapshot, rawRefTurnID, parseObject, nonNegativeInteger, newerCompletedEnqueue, issueIDFromPayload, timestampAfter, uniquePositiveIDs, numberList, arrayObjects } from "./actionFreshnessValues.ts";
+import { issueSnapshot, rawRefTurnID, nonNegativeInteger, newerCompletedEnqueue, issueIDFromPayload, timestampAfter, uniquePositiveIDs, numberList, arrayObjects } from "./actionFreshnessValues.ts";
+import { parseObject } from "../../util/json.ts";
 
 export type PiActionFreshness =
   | { fresh: true }

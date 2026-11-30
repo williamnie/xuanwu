@@ -13,6 +13,7 @@ import {
   recordIssueLogEventAsync
 } from "./issueEvents.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { insertProject } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 
@@ -268,14 +269,6 @@ async function artifactFiles(stateDir: string): Promise<string[]> {
     for (const file of await readdir(join(root, shard.name))) files.push(join(shard.name, file));
   }
   return files;
-}
-
-function insertProject(db: RunnerDatabase, id: string): void {
-  db.sqlite.run(
-    `insert into projects (id, name, cwd, sort_order, created_at, updated_at)
-     values (?, ?, ?, ?, ?, ?)`,
-    [id, id, `/tmp/${id}`, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
-  );
 }
 
 function insertIssue(db: RunnerDatabase, projectId: string): number {

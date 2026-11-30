@@ -12,6 +12,7 @@ import {
 } from "./repoReadActions.ts";
 import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { readRemoteRepo } from "../../nodes/remoteRepoRead.ts";
+import { compactObject as cleanPayload } from "../../util/values.ts";
 
 export type PiRepoReadActionLayer = {
   readRepoExcerpt(input: RepoReadExcerptInput): unknown;
@@ -66,8 +67,4 @@ function readLocalOrRemote<T extends object>(
 function requireProject(context: RepoActionContext): Project {
   if (!context.project) throw new ProjectNotFoundError();
   return context.project;
-}
-
-function cleanPayload(input: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined && value !== ""));
 }

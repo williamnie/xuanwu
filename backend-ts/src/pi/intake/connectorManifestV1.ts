@@ -29,7 +29,7 @@ export type ConnectorManifestV1 = {
   setup?: ConnectorSetup | null; settings?: ConnectorSetting[]; source?: ConnectorSourceSpec;
 };
 
-type Issues = CliManifestValidationIssue[];
+export type Issues = CliManifestValidationIssue[];
 
 export const MANIFEST_VERSION_V1 = "pi-cli-connector.v1";
 const SETTING_TYPES = new Set<string>(["text", "list", "select", "multi", "bool", "secret"]);

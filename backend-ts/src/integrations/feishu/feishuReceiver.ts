@@ -18,6 +18,7 @@ import {
 } from "./feishuInteractionAdapter.ts";
 import type { ImInteractionHandleResult } from "../im/imInteractionService.ts";
 import { cleanString } from "../../util/values.ts";
+import { safeError } from "../../util/text.ts";
 
 export type FeishuReceiverStatus = {
   connected: boolean;
@@ -302,8 +303,4 @@ function normalizeState(
   if (state === "reconnecting") return "reconnecting";
   if (state === "failed") return "failed";
   return fallback;
-}
-
-function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
 }

@@ -3,6 +3,8 @@ import { type RunnerDatabase } from "../../db/database.ts";
 import { listPiGuardianEvents } from "../../db/repositories/pi.ts";
 import { runPiHeartbeatOnce } from "./heartbeatOrchestrator.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { rowCount } from "../../../test-support/sharedFixtures.ts";
+import { statusOfIssue } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 const NOW = new Date("2026-06-02T10:00:00Z");
@@ -38,12 +40,4 @@ function insertIssue(db: RunnerDatabase, projectID: string, status: string, skil
     [projectID, `${status} issue`, status, JSON.stringify(skills), "2026-06-02T09:00:00Z", "2026-06-02T09:00:00Z"]
   );
   return db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get()?.id ?? 0;
-}
-
-function statusOfIssue(db: RunnerDatabase, issueID: number): string {
-  return db.sqlite.query<{ status: string }, [number]>("select status from issues where id=?").get(issueID)?.status ?? "";
-}
-
-function rowCount(db: RunnerDatabase, table: string): number {
-  return db.sqlite.query<{ count: number }, []>(`select count(*) as count from ${table}`).get()?.count ?? 0;
 }

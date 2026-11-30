@@ -1,5 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { cleanString } from "../../util/values.ts";
+import { requireString } from "./imInteractionBindingsModel.ts";
+import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
 
 /**
  * Provider-neutral IM conversation state repository (A3, design
@@ -206,17 +208,6 @@ function mapState(row: Record<string, unknown>): ImConversationState {
     started_at: requireString(row.started_at, "started_at"),
     updated_at: requireString(row.updated_at, "updated_at")
   };
-}
-
-function requireString(value: unknown, label: string): string {
-  const text = cleanString(value);
-  if (text === "") throw new Error(`${label} is required`);
-  return text;
-}
-
-function integerValue(value: unknown, label: string): number {
-  if (typeof value !== "number" || !Number.isInteger(value)) throw new Error(`${label} must be an integer`);
-  return value;
 }
 
 function nonNegativeInteger(value: unknown): number {

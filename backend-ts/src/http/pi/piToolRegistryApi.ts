@@ -128,7 +128,7 @@ function stringInput(value: unknown): string | undefined {
   return text === "" ? undefined : text;
 }
 
-function numberInput(value: unknown): number | undefined {
+export function numberInput(value: unknown): number | undefined {
   const parsed = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }

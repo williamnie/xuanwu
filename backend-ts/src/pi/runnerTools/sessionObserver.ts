@@ -8,6 +8,8 @@ import {
 import { hydrateStoredIssueLogPayload } from "../../db/repositories/issueEvents.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { integerValue } from "../reports/projectFindings.ts";
+import { normalizeState as normalizeStatus } from "../actions/actionFreshnessValues.ts";
 
 type SessionProgressState = "active" | "done" | "error" | "unknown";
 
@@ -236,10 +238,6 @@ function isErrorStatus(value: string): boolean {
   return ["error", "failed", "failure"].includes(normalizeStatus(value));
 }
 
-function normalizeStatus(value: string): string {
-  return value.toLowerCase().replace(/[_\s-]/g, "");
-}
-
 function cleanText(value: string, limit = EVENT_SUMMARY_LIMIT): string {
   const redacted = redactSensitiveText(value)
     .replace(ABSOLUTE_PATH_PATTERN, "[redacted-path]")
@@ -250,8 +248,4 @@ function cleanText(value: string, limit = EVENT_SUMMARY_LIMIT): string {
 
 function optionalString(value: unknown, fallback = ""): string {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : fallback;
-}
-
-function integerValue(value: unknown): number {
-  return typeof value === "number" && Number.isInteger(value) ? value : 0;
 }

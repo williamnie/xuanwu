@@ -19,6 +19,7 @@ import { json } from "../errors.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { boundedText } from "../../util/text.ts";
 
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
@@ -246,7 +247,7 @@ function issueIDFromWorkID(value: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function stringParams(params: URLSearchParams, key: string): string[] {
+export function stringParams(params: URLSearchParams, key: string): string[] {
   return [...new Set(params.getAll(key)
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
@@ -275,10 +276,6 @@ function decodeCursor(cursor: string): number {
   } catch {
     throw handoffError(400, "invalid_cursor", "Handoff cursor is invalid");
   }
-}
-
-function boundedText(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 }
 
 class HandoffHttpError extends Error {

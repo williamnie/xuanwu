@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { PEER_ADDRESS_HEADER, recordRequestPeerAddress } from "../peerAddress.ts";
 import { createDefaultRouter } from "../server.ts";
+import { authPath } from "./piOAuthProviderFlow.testFixture.ts";
 
 const tempRoots: string[] = [];
 afterEach(async () => {
@@ -22,10 +23,6 @@ async function fixture() {
   const piDir = join(root, "fake-home", ".pi", "agent");
   const router = createDefaultRouter({ database, localPiAgentDir: piDir });
   return { database, piDir, router };
-}
-
-function authPath(database: RunnerDatabase): string {
-  return join(dirname(database.path), "pi-runtime", "agent", "auth.json");
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {

@@ -1,14 +1,6 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  cleanString,
-  deleteByID,
-  getByID,
-  listRows,
-  now,
-  requiredString,
-  requireCreateFields,
-  type PatchInput
-} from "./common.ts";
+import { deleteByID, getByID, listRows, now, requiredString, requireCreateFields, type PatchInput } from "./common.ts";
+import { cleanString } from "../../../util/values.ts";
 
 export type ProjectPiSettings = {
   project_id: string;

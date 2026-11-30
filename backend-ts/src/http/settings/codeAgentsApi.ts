@@ -11,6 +11,7 @@ import { asProviderId, type ExecutorProvider, type ExecutorProviderId } from "..
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import { parseClaudeMode, switchClaudeMode } from "../../providers/claude/modeSwitch.ts";
 import type { Router } from "../router.ts";
+import { objectBody } from "../pi/piSoulApi.ts";
 
 type CodeAgentsContext = {
   config: RunnerConfig;
@@ -68,12 +69,6 @@ function codeAgentsResponse(context: CodeAgentsContext): Record<string, unknown>
 function managedCodeAgentID(value: string): ManagedCodeAgentID {
   if (MANAGED_CODE_AGENT_IDS.includes(value as ManagedCodeAgentID)) return value as ManagedCodeAgentID;
   throw new HttpError(404, `code agent "${value}" is not managed`);
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "request body must be an object");
-  return body as Record<string, unknown>;
 }
 
 function claudeBusy(context: CodeAgentsContext): boolean {

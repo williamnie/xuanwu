@@ -7,6 +7,7 @@ import { codexAppServerRpcTimeoutMs } from "../../providers/codex/jsonRpc.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { isSensitiveFieldName } from "../../security/redactionRegistry.ts";
 import type { ProviderStatus } from "./systemStatus.model.ts";
+import { isExecutable, findInPath } from "../../util/fs.ts";
 
 export const commandVersionCache = new Map<string, string>();
 
@@ -92,23 +93,6 @@ export function findExecutable(command: string, env: Record<string, string>): st
   const overridePath = env.PATH;
   if (overridePath !== undefined) return findInPath(command, overridePath);
   return Bun.which(command) ?? findInPath(command, Bun.env.PATH ?? "");
-}
-
-export function findInPath(command: string, pathEnv: string): string {
-  for (const dir of pathEnv.split(delimiter)) {
-    const candidate = join(dir, command);
-    if (isExecutable(candidate)) return candidate;
-  }
-  return "";
-}
-
-export function isExecutable(path: string): boolean {
-  try {
-    const stat = statSync(path);
-    return stat.isFile() && (stat.mode & 0o111) !== 0;
-  } catch {
-    return false;
-  }
 }
 
 export function commandVersion(path: string, env: Record<string, string>): string {

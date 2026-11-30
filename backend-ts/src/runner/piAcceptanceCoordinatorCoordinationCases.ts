@@ -16,7 +16,8 @@ import {
 
 import { runPiAcceptanceCoordinatorOnce } from "./piAcceptanceCoordinator.ts";
 
-import { acceptance, fixture, completedIssue, eventTypes } from "./piAcceptanceCoordinatorTestFixtures.ts";
+import { acceptance, fixture, completedIssue } from "./piAcceptanceCoordinatorTestFixtures.ts";
+import { eventTypes } from "./issueWatchdogTestFixtures.ts";
 
 export function registerPiAcceptanceCoordinatorCoordinationCases() {
   for (const changed of [false, true]) test(`coordinator exposes the cross-Run chain and ${changed ? "rejects stale proof" : "avoids redundant execution"}`, async () => {

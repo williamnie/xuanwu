@@ -1,16 +1,9 @@
 import type { RunnerDatabase } from "../../database.ts";
-import {
-  cleanString,
-  integerInput,
-  integerValue,
-  now,
-  optionalString,
-  requiredString,
-  requireCreateFields,
-  type PatchInput
-} from "./common.ts";
+import { integerInput, now, requiredString, requireCreateFields, type PatchInput } from "./common.ts";
 import { redactAuditJsonText } from "./auditRedaction.ts";
 import { lastInsertID, placeholders } from "../../sql.ts";
+import { optionalString, cleanString } from "../../../util/values.ts";
+import { integerRow as integerValue } from "../imReplyOutboxSupport.ts";
 
 export type IssueSupervisorEvent = {
   action_id: string; action_type: string; confidence: string; created_at: string;

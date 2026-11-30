@@ -9,6 +9,7 @@ import {
 } from "../work/attentionDecisionService.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
+import { objectBody } from "./piSkillCandidatesApi.ts";
 
 type PiApprovalRequestsContext = {
   bus?: EventBus;
@@ -47,15 +48,6 @@ function listApprovalRequests(db: RunnerDatabase, request: Request) {
   if (status === "open") return rows.filter((row) => ["pending", "delivered", "resolve_failed"].includes(row.status));
   if (status !== "") return rows.filter((row) => row.status === status);
   return rows;
-}
-
-async function objectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch {
-    return {};
-  }
 }
 
 function approvalRequestID(request: Request): string {

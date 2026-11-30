@@ -18,6 +18,7 @@ import { reconcileStaleAgentSessions } from "../runner/staleSessionReconciler.ts
 import { redactSensitiveText } from "../util/redact.ts";
 import { type ReleaseUpdateMonitor } from "../release/releaseUpdateMonitor.ts";
 import { GitHubIssueSyncRuntime } from "../integrations/github/issueSyncRuntime.ts";
+import { safeError } from "../util/text.ts";
 
 export function runtimeMemoryRows(
   runtimeStartedAt: string,
@@ -147,7 +148,3 @@ export async function startAutoRunLoops(
 }
 
 export { logProjectLoopError };
-
-export function safeError(error: unknown): string {
-  return redactSensitiveText(error instanceof Error ? error.message : String(error));
-}

@@ -14,19 +14,7 @@ import {
   suppressMemory,
   type PiMemoryWriteOptions
 } from "./memoryHistory.ts";
-import {
-  buildFilter,
-  cleanString,
-  deleteByID,
-  getByID,
-  hasPatchValue,
-  integerInput,
-  listRows,
-  now,
-  requireCreateFields,
-  updateByID,
-  type PatchInput
-} from "./common.ts";
+import { buildFilter, deleteByID, getByID, hasPatchValue, integerInput, listRows, now, requireCreateFields, updateByID, type PatchInput } from "./common.ts";
 import {
   PI_MEMORY_TYPES,
   PI_MEMORY_LAYERS,
@@ -38,6 +26,7 @@ import {
 import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE, INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import type { PiMemoryItem, PiMemoryItemInput } from "./memoryItems.ts";
 import { confirmInferredMemory, getPiMemoryItem } from "./memoryItems.ts";
+import { cleanString } from "../../../util/values.ts";
 
 // TD-4 3.2 + #1076：Inbox 与 agent 导入各自限制来源和分类，不互相放宽。
 export function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority" | "source_type" | "kind">): void {

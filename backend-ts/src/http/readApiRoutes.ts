@@ -15,6 +15,7 @@ import { readDeliveryEffectiveness } from "./work/deliveryEffectivenessApi.ts";
 import type { Router } from "./router.ts";
 import { HumanReviewConflictError } from "../domain/review/humanReview.ts";
 import { cleanString } from "../util/values.ts";
+import { objectBody as parseObjectBody } from "./pi/piReportsApi.ts";
 
 export function registerCoreReadRoutes(router: Router, context: ReadApiContext): void {
   const handlers = createReadApiDomainHandlers(context);
@@ -136,7 +137,7 @@ async function actionResponse(
   return asyncWriteResponse(async () => handlers.issues[action](id, options, issueMutationActor(request)));
 }
 
-function readResponse(read: () => unknown): Response {
+export function readResponse(read: () => unknown): Response {
   try {
     return json(read());
   } catch (error) {
@@ -145,17 +146,7 @@ function readResponse(read: () => unknown): Response {
   }
 }
 
-async function parseObjectBody(request: Request): Promise<Record<string, unknown>> {
-  try {
-    const body = await parseJsonBody(request);
-    return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
-  } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
-    throw error;
-  }
-}
-
-async function parseOptionalObjectBody(request: Request): Promise<Record<string, unknown>> {
+export async function parseOptionalObjectBody(request: Request): Promise<Record<string, unknown>> {
   const text = await request.text();
   if (text.trim() === "") return {};
   try {
@@ -229,7 +220,7 @@ function issueEventFilter(request: Request): ListIssueEventsOptions {
   };
 }
 
-function eventTypeParams(params: URLSearchParams, key: string): string[] {
+export function eventTypeParams(params: URLSearchParams, key: string): string[] {
   return params.getAll(key)
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
@@ -248,7 +239,7 @@ function optionalPositiveIntegerParam(params: URLSearchParams, key: string, maxi
   return value;
 }
 
-function actionOptions(body: Record<string, unknown>): IssueActionOptions {
+export function actionOptions(body: Record<string, unknown>): IssueActionOptions {
   return Object.hasOwn(body, "service_tier")
     ? { serviceTier: cleanString(body.service_tier), serviceTierProvided: true }
     : {};
@@ -269,7 +260,7 @@ function issueID(request: Request): number {
   return id;
 }
 
-function cleanParam(value: string | null): string {
+export function cleanParam(value: string | null): string {
   return value?.trim() ?? "";
 }
 

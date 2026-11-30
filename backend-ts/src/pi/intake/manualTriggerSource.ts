@@ -2,8 +2,9 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { type ContextBundleRecord, type ContextBundleSourceQuery } from "../../db/repositories/contextBundles.ts";
 import { type ExternalEventRecord } from "../../db/repositories/externalEvents.ts";
 import { type ManualContextBundleRequest } from "./contextBundleBuilder.ts";
-import { cleanString } from "../../util/values.ts";
-import { type ManualContextIntakeInput, DEFAULT_LOOKBACK_MINUTES, JsonObject, ManualContextIntakeResult } from "./manualTrigger.ts";
+import { cleanString, type JsonObject, firstText } from "../../util/values.ts";
+import { type ManualContextIntakeInput, DEFAULT_LOOKBACK_MINUTES, ManualContextIntakeResult } from "./manualTrigger.ts";
+import { emptyValue } from "./manualSourcePull.ts";
 
 export function resolveManualSource(
   db: RunnerDatabase,
@@ -183,14 +184,6 @@ export function cleanObject(value: JsonObject): JsonObject {
   return Object.fromEntries(Object.entries(value).filter(([, child]) => !emptyValue(child)));
 }
 
-export function emptyValue(value: unknown): boolean {
-  return value === "" || value === undefined || value === null || (Array.isArray(value) && value.length === 0);
-}
-
 export function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : fallback;
-}
-
-export function firstText(...values: unknown[]): string {
-  return values.map(cleanString).find(Boolean) ?? "";
 }

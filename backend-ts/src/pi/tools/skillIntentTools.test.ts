@@ -9,6 +9,7 @@ import { listPiActions } from "../../db/repositories/pi.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { createPiRunnerActions } from "../runnerTools/runnerActions.ts";
 import { createPiRunnerActionTools } from "../runnerTools/runnerActionTools.ts";
+import { toolByName, toolNames } from "../mcp/mcpToolsTestFixtures.ts";
 
 const tempRoots: string[] = [];
 const previousCodexHome = Bun.env.CODEX_HOME;
@@ -131,16 +132,6 @@ function insertIssue(db: RunnerDatabase, projectID: string, status: string, titl
     [projectID, title, status, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"]
   );
   return db.sqlite.query<{ id: number }, []>("select last_insert_rowid() as id").get()?.id ?? 0;
-}
-
-function toolNames(tools: ReturnType<typeof createPiRunnerActionTools>): string[] {
-  return tools.map((tool) => tool.name);
-}
-
-function toolByName(tools: ReturnType<typeof createPiRunnerActionTools>, name: string) {
-  const tool = tools.find((item) => item.name === name);
-  if (!tool) throw new Error(`missing tool ${name}`);
-  return tool;
 }
 
 async function runTool(tools: ReturnType<typeof createPiRunnerActionTools>, name: string, params: Record<string, unknown>) {

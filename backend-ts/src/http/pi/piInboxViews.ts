@@ -1,7 +1,7 @@
 /**
  * 消息页接口的视图映射（从 piInboxApi.ts 拆出）：会话、消息、结论、人、分拣运行。
  */
-import type { JsonObject, PiInboxApiContext } from "./piInboxApi.ts";
+import type { PiInboxApiContext } from "./piInboxApi.ts";
 import { dirname } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
@@ -35,7 +35,7 @@ import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
   type TriageRulesDocument
 } from "../../pi/inbox/triageRules.ts";
-import { cleanString } from "../../util/values.ts";
+import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerPiInboxTriageDebugRoutes } from "./piInboxTriageDebugApi.ts";

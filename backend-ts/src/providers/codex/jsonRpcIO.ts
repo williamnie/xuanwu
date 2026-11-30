@@ -1,4 +1,5 @@
 import { type PendingRequest, type CodexJsonRpcProcess } from "./jsonRpcModel.ts";
+import { asError } from "../../util/values.ts";
 
 export const MAX_LINE_BYTES = 10 * 1024 * 1024;
 
@@ -65,8 +66,4 @@ export function drainLines(buffer: string, onLine: (line: string) => void): stri
     if (line.trim() !== "") onLine(line);
     start = index + 1;
   }
-}
-
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(String(error));
 }

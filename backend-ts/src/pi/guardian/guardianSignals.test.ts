@@ -7,6 +7,7 @@ import {
   writeGuardianSignals
 } from "./guardianSignals.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
+import { rowCount } from "../../../test-support/sharedFixtures.ts";
 
 const openFixtureDatabase = useTestDatabase();
 const NOW = new Date("2026-06-18T02:00:00Z");
@@ -71,7 +72,3 @@ describe("Guardian signals", () => {
     });
   });
 });
-
-function rowCount(db: RunnerDatabase, table: string): number {
-  return db.sqlite.query<{ count: number }, []>(`select count(*) as count from ${table}`).get()?.count ?? 0;
-}

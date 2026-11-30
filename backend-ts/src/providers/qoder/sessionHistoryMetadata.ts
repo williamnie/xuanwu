@@ -1,7 +1,7 @@
 import { type SDKSessionInfo, type SessionMessage } from "@qoder-ai/qoder-agent-sdk";
 import { redactRegisteredSecrets } from "../../security/redactionRegistry.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
-import { cleanString, objectValue } from "../../util/values.ts";
+import { cleanString, objectValue, firstNonEmpty } from "../../util/values.ts";
 
 export function qoderHistoryExtensions(messages: SessionMessage[]): Record<string, unknown> {
   const total = { input_tokens: 0, output_tokens: 0, total_tokens: 0, cache_read_input_tokens: 0 };
@@ -137,10 +137,6 @@ export function millisecondsToSeconds(value: unknown): number {
 
 export function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-export function firstNonEmpty(...values: string[]): string {
-  return values.find((value) => value.trim() !== "")?.trim() ?? "";
 }
 
 export function compactObject<T extends Record<string, unknown>>(value: T): T {

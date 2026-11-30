@@ -7,10 +7,11 @@ import { HttpError } from "../errors.ts";
 import { reconcileCodexSessionIndex } from "./sessionIndexReconciler.ts";
 import { providerSessionDetail } from "../../providers/core/sessionView.ts";
 import { DEFAULT_EXECUTION_POLICY } from "../../providers/core/policyContracts.ts";
-import { cleanString, isRecord } from "../../util/values.ts";
+import { cleanString, isRecord, firstNonEmpty } from "../../util/values.ts";
 import type { SessionApiContext, QualifiedSessionRef } from "./sessionApi.model.ts";
 import { parseSessionRef, publicAgentSessionOrNull, capableProvider, explicitExecutionPolicy, legacyExecutionPolicyBody, providerScopedModel, isEmptyRolloutError } from "./sessionApi.capableProvider.ts";
-import { sessionProviders, qualifiedProviderSession, validateDeclaredSessionView, indexedActivityWins, codexProcessNotLoaded, cleanParam, stringBody, firstNonEmpty } from "./sessionApi.listSessions.ts";
+import { sessionProviders, qualifiedProviderSession, validateDeclaredSessionView, indexedActivityWins, codexProcessNotLoaded, stringBody } from "./sessionApi.listSessions.ts";
+import { cleanParam } from "../readApiRoutes.ts";
 
 export async function readSession(context: SessionApiContext, rawSessionID: string, includeTurns = false) {
   const ref = parseSessionRef(rawSessionID);

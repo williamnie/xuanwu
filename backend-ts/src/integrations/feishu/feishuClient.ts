@@ -1,6 +1,7 @@
 import type { FeishuConnectorConfig } from "./feishu.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
+import type { FetchLike } from "../git/adapterSupport.ts";
 
 type FeishuReceiveIdType = "chat_id" | "email" | "open_id" | "union_id" | "user_id";
 export type FeishuTextMessageInput = { receiveId: string; receiveIdType: FeishuReceiveIdType | string; text: string };
@@ -14,7 +15,6 @@ export type FeishuMessageClient = {
   sendTextMessage(input: FeishuTextMessageInput): Promise<FeishuTextMessageResult>;
 };
 
-type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type ClientOptions = { baseUrl?: string; config: FeishuConnectorConfig; fetch?: FetchLike; now?: () => Date };
 type TokenCache = { expiresAtMs: number; token: string };
 export type FeishuCredentialCheck = { ok: true } | { ok: false; kind: "auth" | "network" | "timeout" };
@@ -181,7 +181,7 @@ function retryAfterSeconds(response: Response): number | undefined {
   return Number.isFinite(value) && value > 0 ? Math.ceil(value) : undefined;
 }
 
-function cleanBaseUrl(value: string): string {
+export function cleanBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 

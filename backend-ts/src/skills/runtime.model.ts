@@ -5,8 +5,7 @@ import { type AssistantToolRegistrySnapshot } from "../pi/tools/toolRegistrySnap
 import type { WorkflowStage } from "../workflows/manifest.ts";
 import type { SkillMetadata } from "./registry.ts";
 import type { auditContext } from "./runtime.audit.ts";
-
-export type JsonObject = Record<string, unknown>;
+import type { JsonObject } from "../util/values.ts";
 
 export type SkillRuntimeHandlerContext = {
   abortSignal: AbortSignal;

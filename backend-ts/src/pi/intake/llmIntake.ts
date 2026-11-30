@@ -12,9 +12,8 @@ import {
 import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { assertIntakeSourcePolicy, type IntakeSourcePolicy } from "./intakeSourcePolicy.ts";
 import { buildIntakeSkillInput, buildIntakeSkillPrompt, type IntakeSkillInput } from "./intakeSkillInput.ts";
-import { arrayValue, cleanString, errorMessage } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { arrayValue, cleanString, errorMessage, type JsonObject } from "../../util/values.ts";
+import { extractJson } from "../../util/json.ts";
 
 type AssistantModelPolicy = {
   domain_model?: string;
@@ -239,14 +238,6 @@ function intakeModelName(options: LlmIntakeOptions): string {
 
 function modelPolicyId(options: LlmIntakeOptions, skill: IntakeSkillRuntime): string {
   return cleanString(options.modelPolicyId) || cleanString(skill.model_policy_id);
-}
-
-function extractJson(raw: string): string {
-  const text = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
-  if (text.startsWith("{") && text.endsWith("}")) return text;
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  return start >= 0 && end > start ? text.slice(start, end + 1) : text;
 }
 
 function literalUnion<const T extends readonly [string, string, ...string[]]>(values: T) {

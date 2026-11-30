@@ -1,5 +1,3 @@
-
-
 export const RUNTIME_OBSERVABILITY_SCHEMA_VERSION = "xuanwu.runtime-observability.v1" as const;
 
 export const RUNTIME_OBSERVABILITY_CACHE_TTL_MS = 15_000;

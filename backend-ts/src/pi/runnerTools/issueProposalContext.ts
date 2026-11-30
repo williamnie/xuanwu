@@ -8,7 +8,8 @@ import {
   type RepoContextPackInput,
   type RepoContextRelevantFile
 } from "../tools/repoContextPack.ts";
-import { arrayValue, cleanString } from "../../util/values.ts";
+import { arrayValue, cleanString, isPlainObject } from "../../util/values.ts";
+import { singleLine } from "../../util/text.ts";
 
 export type IssueProposalContextFields = {
   acceptance_criteria?: unknown;
@@ -164,12 +165,6 @@ function objectValue(value: unknown): Record<string, unknown> {
   return isPlainObject(value) ? value : {};
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
 const CONTEXT_PACK_KEYS = new Set([
   "acceptance_criteria", "confidence", "evidence", "generated_at", "intent", "kind", "open_questions",
   "project", "proposed_changes", "relevant_files", "source", "validation", "version",
@@ -189,10 +184,6 @@ function normalizeEvidence(items: unknown[]): RepoContextPackInput["evidence"] {
 
 function normalizeTextList(items: unknown[]): string[] {
   return [...new Set(items.map(cleanString).filter(Boolean))];
-}
-
-function singleLine(value: string): string {
-  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).join(" / ");
 }
 
 function cleanText(value: unknown): string {

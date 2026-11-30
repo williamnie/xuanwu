@@ -1,9 +1,8 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { listIssueSupervisorEvents } from "../db/repositories/pi.ts";
 import { type IssueSupervisorRecoveryContext } from "../pi/supervisor/issueSupervisorContext.ts";
-import { iso } from "../pi/heartbeat/heartbeatOrchestratorSupport.ts";
 import { supervisorResultOutcome } from "./issueSupervisorProgressTracker.ts";
-import { cleanString } from "../util/values.ts";
+import { cleanString, isoSeconds as iso } from "../util/values.ts";
 import { MAX_INVALID_DECISIONS_PER_EVIDENCE, DEFAULT_LIMIT } from "./piIssueSupervisorScheduler.model.ts";
 import type { SupervisorTarget, PiIssueSupervisorSchedulerInput } from "./piIssueSupervisorScheduler.model.ts";
 

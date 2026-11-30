@@ -3,8 +3,10 @@ import { dirname, resolve, sep } from "node:path";
 import { getStoredEvidence, listStoredEvidence } from "../../db/repositories/evidence.ts";
 import { type EvidenceArtifactRef, type EvidenceRecord } from "../../domain/evidence/contracts.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { parsedFilter, evidenceTime, EVIDENCE_HTTP_COMPATIBILITY_POLICY, evidenceError, boundedText, SUMMARY_LIMIT } from "./evidenceApi.parsedFilter.ts";
+import { parsedFilter, evidenceTime, EVIDENCE_HTTP_COMPATIBILITY_POLICY, evidenceError, SUMMARY_LIMIT } from "./evidenceApi.parsedFilter.ts";
 import type { ApiEvidenceRecord } from "./evidenceApi.model.ts";
+import { pathParts } from "./workApi.listResponse.ts";
+import { boundedText } from "../../util/text.ts";
 
 export async function listResponse(db: RunnerDatabase, request: Request): Promise<Record<string, unknown>> {
   const filter = parsedFilter(db, request);
@@ -158,10 +160,6 @@ export function artifactIndex(request: Request): number {
 
 export function encodeCursor(eventID: number): string {
   return Buffer.from(`evidence:${eventID}`, "utf8").toString("base64url");
-}
-
-export function pathParts(request: Request): string[] {
-  return new URL(request.url).pathname.split("/").filter(Boolean);
 }
 
 export function safeFilename(value: string): string {

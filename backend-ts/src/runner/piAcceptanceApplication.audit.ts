@@ -7,6 +7,7 @@ import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
 import { cleanString, objectValue } from "../util/values.ts";
 import { PI_ACCEPTANCE_DECISION_EVENT, PI_ACCEPTANCE_APPLIED_EVENT } from "./piAcceptanceApplication.model.ts";
 import type { PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.model.ts";
+import { mustGetIssue } from "./piAcceptanceRequest.ts";
 
 export function assertCurrentCard(db: RunnerDatabase, card: CompletionCard): void {
   const issue = mustGetIssue(db, card.issue.id);
@@ -51,12 +52,6 @@ export function publishStatus(runtime: PiAcceptanceApplicationRuntime, issue: Is
     projectId: issue.project_id,
     type: "issue.status_changed"
   });
-}
-
-export function mustGetIssue(db: RunnerDatabase, issueID: number): Issue {
-  const issue = getIssue(db, issueID);
-  if (!issue) throw new Error(`Issue #${issueID} not found`);
-  return issue;
 }
 
 export function parseJson(value: string): unknown {

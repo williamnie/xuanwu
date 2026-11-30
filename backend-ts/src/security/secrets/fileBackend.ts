@@ -10,6 +10,7 @@ import {
   type SecretMetadata,
   type SecretStore
 } from "./contracts.ts";
+import { isMissingFile as missing } from "../../util/fs.ts";
 
 type EncryptedSecret = SecretMetadata & { auth_tag: string; ciphertext: string; iv: string };
 type FileDocument = { schema_version: "xw.secret-store.file.v1"; secrets: Record<string, EncryptedSecret> };
@@ -160,8 +161,4 @@ export class FileSecretStore implements SecretStore {
 function publicMetadata(record: EncryptedSecret): SecretMetadata {
   const { auth_tag: _authTag, ciphertext: _ciphertext, iv: _iv, ...metadata } = record;
   return metadata;
-}
-
-function missing(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

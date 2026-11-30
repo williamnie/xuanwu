@@ -12,6 +12,7 @@ import {
 } from "../db/repositories/eventSummaryProjection.ts";
 import { classifyEventRetention } from "./retentionPolicy.ts";
 import { cleanString, sha256 } from "../util/values.ts";
+import { jsonObject } from "../util/json.ts";
 
 export const EVENT_SUMMARY_PROJECTOR_VERSION = "xuanwu.event-summary-projector.v1" as const;
 export const EVENT_SUMMARY_QUERY_SCHEMA_VERSION = "xuanwu.event-summary-query.v1" as const;
@@ -153,15 +154,6 @@ function compactJson(value: string): string {
     return JSON.stringify(JSON.parse(value));
   } catch {
     return value;
-  }
-}
-
-function jsonObject(value: string): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
-  } catch {
-    return {};
   }
 }
 

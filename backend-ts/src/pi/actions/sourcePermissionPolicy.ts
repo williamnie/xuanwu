@@ -1,6 +1,4 @@
-import { cleanString } from "../../util/values.ts";
-
-type JsonObject = Record<string, unknown>;
+import { cleanString, type JsonObject } from "../../util/values.ts";
 
 type AssistantSourceProfile =
   | "company_chat"

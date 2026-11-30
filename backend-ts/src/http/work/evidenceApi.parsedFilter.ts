@@ -5,6 +5,8 @@ import { EVIDENCE_STATUSES, type EvidenceRecord } from "../../domain/evidence/co
 import type { RunnerDatabase } from "../../db/database.ts";
 import { json } from "../errors.ts";
 import type { ParsedFilter } from "./evidenceApi.model.ts";
+import { stringParams } from "./handoffApi.ts";
+import { cleanParam as optionalText } from "../readApiRoutes.ts";
 
 export const DEFAULT_LIMIT = 25;
 
@@ -109,13 +111,6 @@ export function intersectStrings(sets: string[][]): string[] {
   );
 }
 
-export function stringParams(params: URLSearchParams, key: string): string[] {
-  return [...new Set(params.getAll(key)
-    .flatMap((value) => value.split(","))
-    .map((value) => value.trim())
-    .filter(Boolean))];
-}
-
 export function boundedLimit(value: string | null): number {
   if (value === null || value.trim() === "") return DEFAULT_LIMIT;
   const limit = Number(value);
@@ -144,16 +139,8 @@ export function decodeCursor(cursor: string): number {
   }
 }
 
-export function boundedText(value: string, max: number): string {
-  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
-}
-
 export function evidenceTime(evidence: EvidenceRecord): string {
   return evidence.completed_at || evidence.observed_at || evidence.created_at;
-}
-
-export function optionalText(value: string | null): string {
-  return value?.trim() ?? "";
 }
 
 export class EvidenceHttpError extends Error {

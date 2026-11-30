@@ -14,6 +14,7 @@ import { createHumanReviewRequest, readIssueDecisionProjection, reopenIncorrectl
 import { cleanString } from "../util/values.ts";
 import type { IssueMutationActor, IssueAction, PublicIssue, PublicIssueRunView, PublicIssueRunMetadata } from "./readApiDomain.model.ts";
 import { recordLifecycleControl, publishIssueStatusChange, kickAutoProject, assertExecutorDoesNotOwnLifecycle, isIssue, isQueuedIssue } from "./readApiDomain.assertExecutorDoesNotOwnLifecycle.ts";
+import { actionOptions } from "./readApiRoutes.ts";
 
 export function listIssueEventsForApi(
   db: RunnerDatabase,
@@ -156,12 +157,6 @@ export function publicIssueRun(run: IssueRun): PublicIssueRunView {
 
 export function projectsByID(projects: Project[]): Map<string, Project> {
   return new Map(projects.map((project) => [project.id, project]));
-}
-
-export function actionOptions(body: Record<string, unknown>): IssueActionOptions {
-  return Object.hasOwn(body, "service_tier")
-    ? { serviceTier: cleanString(body.service_tier), serviceTierProvided: true }
-    : {};
 }
 
 export function isStartIssuePatch(body: Record<string, unknown>): boolean {
