@@ -104,17 +104,23 @@ test('own session cards say what was found, which session, and offer the choices
   for (const text of ['ALREADY DONE', '这个任务我关掉吧？', '关掉', '留着']) expect(done).toContain(text);
 });
 
-test('own session link: every choice, other sessions included, is one radio list with a single confirm, same as the App', async () => {
-  const { inboxCardActions, inboxActionSuccess, ownSessionLinkChoices } = await import('./inboxItemsModel.js');
-  const inbox = { ...CARDS.own_session_link, choices: [...CARDS.own_session_link.choices, { id: 'later', label: '先不做，记成待办' },
-    { id: 'continue:codex:s2', label: '不是这个，改到「首页改版」里接着做' }] };
-  expect(inboxCardActions(inbox)).toEqual([]);
-  expect(ownSessionLinkChoices(inbox).map(choice => choice.id)).toEqual(['continue', 'new_issue', 'not_related', 'later', 'continue:codex:s2']);
+test('own session link: later is a one-click button like the others', async () => {
+  const { inboxCardActions } = await import('./inboxItemsModel.js');
+  const inbox = { ...CARDS.own_session_link, choices: [...CARDS.own_session_link.choices, { id: 'later', label: '先不做，记成待办' }] };
+  expect(inboxCardActions(inbox).map(action => action.id)).toEqual(['continue', 'new_issue', 'not_related', 'later']);
+  expect(render(inbox)).toContain('先不做，记成待办');
+});
+
+test('own session link: other sessions go behind one switch button, not one button each', async () => {
+  const { inboxCardActions, inboxActionSuccess, switchSessionChoices } = await import('./inboxItemsModel.js');
+  const inbox = { ...CARDS.own_session_link, choices: [...CARDS.own_session_link.choices,
+    { id: 'continue:codex:s2', label: '不是这个，改到「首页改版」里接着做' }, { id: 'continue:claude:s3', label: '不是这个，改到「上线脚本」里接着做' }] };
+  expect(inboxCardActions(inbox).map(action => action.id)).toEqual(['continue', 'new_issue', 'not_related', 'switch_session']);
+  expect(switchSessionChoices(inbox).map(choice => choice.id)).toEqual(['continue:codex:s2', 'continue:claude:s3']);
   const html = render(inbox);
-  for (const text of ['先不做，记成待办', '不是这个，改到「首页改版」里接着做', '就这样']) expect(html).toContain(text);
-  expect((html.match(/type="radio"/g) || []).length).toBe(5);
-  expect((html.match(/<button/g) || []).length).toBe(1);
-  expect(html).not.toContain('换个会话');
+  expect(html).toContain('换个会话');
+  expect(html).not.toContain('首页改版');
+  expect(inboxCardActions(CARDS.own_session_link).map(action => action.id)).not.toContain('switch_session');
   expect(inboxActionSuccess('own_session_link', 'continue:codex:s2', {})).toBe('已发进你选的会话，也记下这次关联错了');
   expect(inboxActionSuccess('own_session_link', 'later', {})).toBe('已记成待办，想做时在下面待办里找它');
 });

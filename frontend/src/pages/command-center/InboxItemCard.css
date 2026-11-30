@@ -52,8 +52,12 @@
 .inbox-item-reject-option input { accent-color: var(--error); margin: 0; }
 .inbox-item-reject .form-control { font-size: var(--text-sm); max-width: 360px; }
 .inbox-item-reject > div { display: flex; flex-wrap: wrap; gap: var(--space-1-5); justify-content: flex-end; }
-/* ADR-XW-0102：会话关联卡的处理方式与 App 一致——卡内单选 + 「就这样」，沿用驳回原因的单选布局，非危险操作用中性边线。 */
+/* ADR-XW-0102：会话关联卡「换个会话」沿用同一单选布局，非危险操作用中性边线。 */
 .inbox-item-reject.inbox-item-picker { border-left-color: var(--border-color-hover); }
 .inbox-item-picker .inbox-item-reject-option input { accent-color: var(--primary); }
 /* ADR-XW-0101：按技能办的卡片正文是要跑的命令，保留换行、用等宽字体。 */
 .inbox-item-card[data-kind='skill_run'] .detail { font-family: var(--font-mono); white-space: pre-wrap; }
+/* ADR-XW-0102：会话关联卡按钮多（接着做 / 另开 / 做完了 / 先不做 / 不是这个 / 换个会话），整行排在正文下面，
+   正文用满卡宽；即 5.8.1 在 760px 以下的布局（2026-11-30 补充）。 */
+.inbox-item-card[data-kind='own_session_link'] { grid-template-columns: 7px minmax(0, 1fr); }
+.inbox-item-card[data-kind='own_session_link'] .actions { grid-column: 2; justify-content: flex-start; padding-top: var(--space-1-5); }
