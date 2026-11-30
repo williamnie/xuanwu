@@ -1,13 +1,474 @@
-import { describe } from "bun:test";
+import { expect, test, describe } from "bun:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { getAgentSession, upsertAgentSession } from "../../db/repositories/agentSessions.ts";
+import type { ExecutorProvider } from "../../providers/types.ts";
+import { providerSessionDetail } from "../../providers/core/sessionView.ts";
 import { createTestFixture } from "./sessionApi.testFixture.ts";
-import { registerMetadataOnlyPreservesIndexedProviderCases } from "./sessionApi.cases-metadata-only-preserves-indexed-provider.ts";
-import { registerReadsAnIndexedPiSessionCases } from "./sessionApi.cases-reads-an-indexed-pi-session.ts";
-import { registerFailsClosedWhenAMigratedCases } from "./sessionApi.cases-fails-closed-when-a-migrated.ts";
+import { insertProject } from "../../testing/harness.ts";
+import { claudeManifest } from "../../providers/claude/factory.ts";
 
 const fixture = createTestFixture();
+const { EMPTY_ROLLOUT_ERROR, sessionsFixture, demoProject, indexCodex, sessionSummary, SessionsProvider, ClaudeSessionsProvider, QoderSessionsProvider, PolicySessionsProvider, PiSessionProvider } = fixture;
 
 describe("Bun Sessions API compatibility", () => {
-  registerMetadataOnlyPreservesIndexedProviderCases(fixture);
-  registerReadsAnIndexedPiSessionCases(fixture);
-  registerFailsClosedWhenAMigratedCases(fixture);
+  test("summary lists keep provider search fields, indexed activity and cursors without runtime metadata", async () => {
+    const provider = new SessionsProvider();
+    provider.listResult = { data: [{
+      ...sessionSummary("thread-1"), status: { type: "notLoaded" }, cwd: "/tmp/demo",
+      preview: "search text", name: "title", turns: ["full transcript"], pending_approvals: [{ id: "approval", params: { sensitive: true } }]
+    }], nextCursor: "older" };
+    const { api } = await sessionsFixture({ codex: provider }, db => indexCodex(db, "thread-1", "running", { data: "x".repeat(4096) }));
+    const full = await api.get("/api/sessions");
+    const summary = await api.get("/api/sessions?view=summary");
+    expect(summary).toMatchObject({ status: 200, body: { nextCursor: "older", data: [{
+      id: "codex:thread-1", name: "title", preview: "search text", cwd: "/tmp/demo",
+      status: "running", isRunning: true, pending_approvals: [{ id: "approval" }]
+    }] } });
+    expect(summary.body.data[0].pending_approvals).toEqual([{ id: "approval" }]);
+    expect(summary.body.data[0]).not.toHaveProperty("raw_ref");
+    expect(summary.body.data[0]).not.toHaveProperty("turns");
+    expect(full.body.data[0]).toHaveProperty("raw_ref");
+    expect(full.body.data[0].turns).toEqual(["full transcript"]);
+  });
+
+  test("metadata-only preserves indexed provider model without loading transcript", async () => {
+      const claude: ExecutorProvider = {
+        id: "claude", capabilities: ["sessions"],
+        async run(): Promise<never> { throw new Error("not used by metadata reads"); },
+        async readSession(id, input = {}) {
+          expect(input.includeTurns).toBe(false);
+          return providerSessionDetail("claude", { sessionRef: id, name: "Native title", cwd: "/tmp/project", status: "idle" });
+        }
+      };
+      const { database, api } = await sessionsFixture({ claude }, (db) => upsertAgentSession(db, {
+        provider: "claude", provider_session_id: "metadata", title: "Indexed title",
+        raw_ref: { model: "claude-history-model", settings_provider: "claude" }, status: "idle",
+      }));
+
+      expect(await api.get("/api/sessions/claude:metadata")).toMatchObject({
+        status: 200,
+        body: { model: "claude-history-model", name: "Native title", cwd: "/tmp/project", status: "idle", turns: [] }
+      });
+      expect(JSON.parse(getAgentSession(database, "claude:metadata")!.raw_ref).model).toBe("claude-history-model");
+    });
+
+  test("Codex 创建请求传递用户明确指定的标题", async () => {
+      const provider = new SessionsProvider();
+      let title: string | undefined;
+      const create = provider.createSession.bind(provider);
+      provider.createSession = async (input) => { title = input.title as string | undefined; return create(input); };
+      const { api } = await sessionsFixture({ codex: provider }, demoProject);
+
+      expect((await api.post("/api/sessions", { project_id: "demo", prompt: "修复消息重复", title: " 用户的标题 " })).status).toBe(201);
+      expect(title).toBe("用户的标题");
+    });
+
+  test("lists, creates, reads, and sends Codex session turns", async () => {
+      const provider = new SessionsProvider();
+      const { api } = await sessionsFixture({ codex: provider }, demoProject);
+
+      const created = await api.post("/api/sessions", { project_id: "demo", prompt: "hello session", reasoning_effort: "high", service_tier: "priority" });
+      const list = await api.get("/api/sessions?limit=20");
+      const detail = await api.get("/api/sessions/codex:thread-new");
+      const turns = await api.get("/api/sessions/codex:thread-new/turns?limit=20");
+      const message = await api.post("/api/sessions/codex:thread-new/messages", { prompt: "follow up", model: "codex-default", service_tier: "priority" });
+      const interrupt = await api.raw("/api/sessions/codex:thread-new/interrupt", { method: "POST" });
+
+      expect(created).toMatchObject({ status: 201 });
+      expect(created.body).toEqual({
+        id: "codex:thread-new",
+        isRunning: true,
+        provider: "codex",
+        provider_session_id: "thread-new",
+        provider_turn_id: "turn-initial",
+        status: "running",
+        thread_id: "thread-new",
+        turn_id: "turn-initial"
+      });
+      expect(list).toMatchObject({ status: 200, body: { data: [{ id: "codex:thread-new", provider_session_id: "thread-new" }] } });
+      expect(detail).toMatchObject({ status: 200, body: { id: "codex:thread-new", provider_session_id: "thread-new", turns: [] } });
+      expect(turns).toMatchObject({ status: 200, body: { data: [{ id: "turn-new" }], nextCursor: "older" } });
+      expect(message).toMatchObject({ status: 201 });
+      expect(message.body).toEqual({ isRunning: true, provider: "codex", status: "running", thread_id: "thread-new", turn_id: "turn-follow-up" });
+      expect(interrupt.status).toBe(200);
+      expect(await interrupt.json()).toEqual({ interrupted: true });
+      expect(provider.interrupts).toEqual([{ sessionId: "thread-new", turnId: "turn-follow-up" }]);
+      expect(provider.calls).toEqual([
+        ["createSession", { cwd: "/tmp/demo", prompt: "hello session", reasoningEffort: "high", serviceTier: "priority" }],
+        ["listSessions", { limit: 20 }],
+        ["readSession", { includeTurns: false, sessionId: "thread-new" }],
+        ["listSessionTurns", { itemsView: "summary", limit: 20, sessionId: "thread-new", sortDirection: "desc" }],
+        ["sendSessionMessage", { sessionId: "thread-new", prompt: "follow up", serviceTier: "priority" }]
+      ]);
+    });
+
+  test("steers a running persisted Codex session turn", async () => {
+      const provider = new SessionsProvider();
+      const { api } = await sessionsFixture({ codex: provider }, (db) => indexCodex(db, "thread-running", "running", { provider_turn_id: "turn-running" }));
+
+      const response = await api.post("/api/sessions/codex:thread-running/messages", { prompt: "adjust", mode: "steer" });
+
+      expect(response.status).toBe(201);
+      expect(response.body).toEqual({ isRunning: true, provider: "codex", status: "running", thread_id: "thread-running", turn_id: "turn-running" });
+      expect(provider.calls).toEqual([
+        ["sendSessionMessage", { sessionId: "thread-running", prompt: "adjust", mode: "steer", turnId: "turn-running" }]
+      ]);
+    });
+
+  test("read session detail exposes runtime settings from rollout turn context", async () => {
+      const provider = new SessionsProvider();
+      const { database, api } = await sessionsFixture({ codex: provider });
+      const rolloutPath = join(database.path, "..", "rollout.jsonl");
+      await writeFile(rolloutPath, [
+        JSON.stringify({ type: "session_meta", payload: { id: "thread-runtime", cwd: "/tmp/demo" } }),
+        JSON.stringify({ type: "turn_context", payload: {
+          model: "gpt-5.5",
+          effort: "xhigh",
+          service_tier: "priority",
+          approval_policy: "never",
+          sandbox_policy: { type: "danger-full-access" }
+        } })
+      ].join("\n") + "\n");
+      provider.readSessionResult = { ...sessionSummary("thread-runtime"), path: rolloutPath };
+      const settings = { model: "gpt-5.5", reasoning_effort: "xhigh", service_tier: "priority", approval_policy: "never", sandbox: "danger-full-access" };
+
+      expect(await api.get("/api/sessions/codex:thread-runtime")).toMatchObject({ status: 200, body: { ...settings, runtime_settings: settings } });
+    });
+
+  test("keeps a newly created Codex session selectable while rollout file is still empty", async () => {
+      const provider = new SessionsProvider();
+      provider.readSessionError = new Error(EMPTY_ROLLOUT_ERROR);
+      const { api } = await sessionsFixture({ codex: provider }, (db) => indexCodex(db, "thread-empty", "running", { provider_turn_id: "turn-pending" }));
+
+      expect(await api.get("/api/sessions/codex:thread-empty")).toMatchObject({
+        status: 200,
+        body: { id: "codex:thread-empty", provider: "codex", provider_session_id: "thread-empty", sessionId: "thread-empty", turns: [], isRunning: true }
+      });
+      expect(provider.calls).toEqual([["readSession", { includeTurns: false, sessionId: "thread-empty" }]]);
+    });
+
+  test("read session detail reconciles a stale running Codex session index", async () => {
+      const provider = new SessionsProvider();
+      provider.readSessionResult = { ...sessionSummary("thread-idle"), status: { type: "idle" }, turns: [{ id: "turn-idle", status: "completed" }] };
+      const { database, api } = await sessionsFixture({ codex: provider }, (db) => indexCodex(db, "thread-idle", "running"));
+
+      expect(await api.get("/api/sessions/codex:thread-idle")).toMatchObject({
+        status: 200,
+        body: { id: "codex:thread-idle", provider_session_id: "thread-idle", status: { type: "idle" } }
+      });
+      expect(getAgentSession(database, "codex:thread-idle")).toMatchObject({ provider_session_id: "thread-idle", status: "idle" });
+    });
+
+  test("read session detail does not persist Codex process load state as lifecycle activity", async () => {
+      const provider = new SessionsProvider();
+      provider.readSessionResult = { ...sessionSummary("thread-passive"), status: { type: "notLoaded" }, turns: [{ id: "turn-passive", status: "completed" }] };
+      const { database, api } = await sessionsFixture({ codex: provider }, (db) => indexCodex(db, "thread-passive", "idle"));
+      const before = getAgentSession(database, "codex:thread-passive");
+
+      expect(await api.get("/api/sessions/codex:thread-passive")).toMatchObject({
+        status: 200,
+        body: { id: "codex:thread-passive", status: { type: "notLoaded" } }
+      });
+      expect(getAgentSession(database, "codex:thread-passive")).toMatchObject({ status: "idle", updated_at: before?.updated_at });
+    });
+
+  test("read session detail preserves indexed Codex activity when the fresh process reports notLoaded", async () => {
+      const provider = new SessionsProvider();
+      provider.readSessionResult = { ...sessionSummary("thread-running-not-loaded"), status: { type: "notLoaded" }, turns: [] };
+      const { database, api } = await sessionsFixture({ codex: provider }, (db) => indexCodex(db, "thread-running-not-loaded", "running"));
+
+      expect(await api.get("/api/sessions/codex:thread-running-not-loaded")).toMatchObject({
+        status: 200,
+        body: { id: "codex:thread-running-not-loaded", status: "running", isRunning: true }
+      });
+      expect(getAgentSession(database, "codex:thread-running-not-loaded")).toMatchObject({ status: "running" });
+    });
+
+  test("list sessions reconciles stale running Codex session indexes", async () => {
+      const provider = new SessionsProvider();
+      provider.listResult = { data: [{ ...sessionSummary("thread-idle"), status: { type: "idle" } }], nextCursor: "" };
+      const { database, api } = await sessionsFixture({ codex: provider }, (db) => upsertAgentSession(db, {
+        provider: "codex", provider_session_id: "thread-idle", project_id: "demo", status: "running"
+      }));
+
+      expect(await api.get("/api/sessions?limit=20")).toMatchObject({
+        status: 200,
+        body: { data: [{ id: "codex:thread-idle", status: { type: "idle" } }] }
+      });
+      expect(getAgentSession(database, "codex:thread-idle")).toMatchObject({ project_id: "demo", status: "idle" });
+    });
+
+  test("persists a created Codex session even before a provider turn id exists", async () => {
+      const provider = new SessionsProvider();
+      provider.createResult = { id: "codex:thread-created", provider: "codex", provider_session_id: "thread-created", thread_id: "thread-created" };
+      const { database, api } = await sessionsFixture({ codex: provider }, demoProject);
+
+      expect((await api.post("/api/sessions", { project_id: "demo", prompt: "needs approval before first turn" })).status).toBe(201);
+      expect(getAgentSession(database, "codex:thread-created")).toMatchObject({
+        provider_session_id: "thread-created",
+        project_id: "demo",
+        status: "running"
+      });
+    });
+
+  test("filters indexed sessions by role without breaking PI session reads", async () => {
+      const provider = new SessionsProvider();
+      const { api } = await sessionsFixture({ codex: provider }, (db) => {
+        upsertAgentSession(db, {
+          provider: "pi-sdk", provider_session_id: "conv-1", agent_role: "pi_manager", project_id: "demo",
+          title: "PI manager", raw_ref: { conversation_id: "conv-1" }, status: "active"
+        });
+        upsertAgentSession(db, {
+          provider: "codex", provider_session_id: "thread-reviewer", agent_role: "reviewer", project_id: "demo", issue_id: 260, status: "running"
+        });
+      });
+
+      expect(await api.get("/api/sessions?role=reviewer")).toMatchObject({
+        status: 200,
+        body: { data: [{ agent_role: "reviewer", id: "codex:thread-reviewer", issue_id: 260, provider_session_id: "thread-reviewer" }] }
+      });
+      expect(await api.get("/api/sessions?role=pi_manager")).toMatchObject({
+        status: 200,
+        body: { data: [{ agent_role: "pi_manager", id: "pi-sdk:conv-1", provider: "pi-sdk", provider_session_id: "conv-1" }] }
+      });
+      expect(await api.get("/api/sessions/pi-sdk:conv-1")).toMatchObject({
+        status: 200,
+        body: { agent_role: "pi_manager", id: "pi-sdk:conv-1", raw_ref: "{\"conversation_id\":\"conv-1\"}" }
+      });
+      expect(provider.calls).toEqual([]);
+    });
+  test("reads an indexed Pi session when the provider has no native readSession", async () => {
+      const provider: ExecutorProvider = {
+        id: "pi-coding-agent",
+        capabilities: ["issue_execution", "sessions", "resume_session", "interrupt"],
+        async run(): Promise<never> { throw new Error("not implemented"); }
+      };
+      const { api } = await sessionsFixture({ "pi-coding-agent": provider }, (db) => upsertAgentSession(db, {
+        provider: "pi-coding-agent", provider_session_id: "pi-session-1", project_id: "demo",
+        title: "Pi session", raw_ref: { model: "openai/gpt-5" }, status: "idle"
+      }));
+
+      expect(await api.get("/api/sessions/pi-coding-agent:pi-session-1")).toMatchObject({
+        status: 200,
+        body: {
+          id: "pi-coding-agent:pi-session-1",
+          provider: "pi-coding-agent",
+          provider_session_id: "pi-session-1",
+          title: "Pi session",
+          model: "openai/gpt-5"
+        }
+      });
+    });
+
+  test("keeps Codex project defaults out of an explicitly selected Pi session and persists terminal state", async () => {
+      const provider = new PiSessionProvider();
+      const { database, api } = await sessionsFixture({ "pi-coding-agent": provider }, (db) => {
+        insertProject(db, "xuanwu", { cwd: "/tmp/xuanwu", provider: "codex", model: "codex-default" });
+      });
+
+      expect(await api.post("/api/sessions", { project_id: "xuanwu", provider: "pi-coding-agent", prompt: "hello Pi" })).toMatchObject({
+        status: 201,
+        body: { id: "pi-coding-agent:pi-created", isRunning: false, provider: "pi-coding-agent", status: "idle" }
+      });
+      expect(provider.createInputs).toEqual([{ cwd: "/tmp/xuanwu", model: "", prompt: "hello Pi" }]);
+      expect(getAgentSession(database, "pi-coding-agent:pi-created")).toMatchObject({ project_id: "xuanwu", status: "idle" });
+      expect(getAgentSession(database, "pi-coding-agent:pi-created")?.raw_ref).not.toContain("codex-default");
+
+      upsertAgentSession(database, {
+        provider: "pi-coding-agent",
+        provider_session_id: "pi-legacy",
+        project_id: "xuanwu",
+        status: "running",
+        raw_ref: { model: "codex-default", approval_policy: "never" }
+      });
+      const detail = await api.get("/api/sessions/pi-coding-agent:pi-legacy");
+      expect(detail.status).toBe(200);
+      expect(detail.body).toMatchObject({
+        model: "deepseek/deepseek-v4-flash",
+        project_id: "xuanwu",
+        status: "idle",
+        runtime_settings: { model: "deepseek/deepseek-v4-flash" }
+      });
+      expect(detail.body.raw_ref).not.toContain("codex-default");
+      expect(getAgentSession(database, "pi-coding-agent:pi-legacy")?.raw_ref).not.toContain("codex-default");
+    });
+
+  test("routes provider-qualified Claude create/read/message/list/interrupt without Codex reconciliation", async () => {
+      const codex = new SessionsProvider();
+      const claude = new ClaudeSessionsProvider();
+      const { database, api } = await sessionsFixture({ codex, claude }, (db) => {
+        insertProject(db, "claude-demo", { cwd: "/tmp/claude-demo", provider: "claude" });
+        upsertAgentSession(db, {
+          provider: "claude",
+          provider_session_id: "claude-existing",
+          project_id: "claude-demo",
+          raw_ref: { model: "codex-default", provider_turn_id: "claude-turn-existing" },
+          status: "running"
+        });
+      });
+
+      const liveInterrupt = await api.raw("/api/sessions/claude:claude-live-unindexed/interrupt", { method: "POST" });
+      const created = await api.post("/api/sessions", { project_id: "claude-demo", prompt: "hello Claude" });
+      const list = await api.get<{ data: Array<Record<string, unknown>> }>("/api/sessions?provider=claude&limit=20");
+      const legacyDetail = await api.get("/api/sessions/claude:claude-existing");
+      const detail = await api.get("/api/sessions/claude:claude-new");
+      const message = await api.post("/api/sessions/claude:claude-new/messages", { prompt: "continue" });
+      const interrupt = await api.raw("/api/sessions/claude:claude-new/interrupt", { method: "POST" });
+
+      expect(liveInterrupt.status).toBe(200);
+      expect(await liveInterrupt.json()).toEqual({ interrupted: true });
+      expect(created).toMatchObject({
+        status: 201,
+        body: { id: "claude:claude-new", provider: "claude", provider_session_id: "claude-new", provider_turn_id: "claude-turn-initial" }
+      });
+      expect(getAgentSession(database, "claude:claude-new")).toMatchObject({ project_id: "claude-demo", provider: "claude" });
+      expect(list.status).toBe(200);
+      expect(list.body.data.find((item) => item.id === "claude:claude-existing")).toMatchObject({ id: "claude:claude-existing", provider: "claude" });
+      expect(getAgentSession(database, "claude:claude-existing")?.status).toBe("running");
+      expect(legacyDetail.status).toBe(200);
+      expect(legacyDetail.body).not.toHaveProperty("model");
+      expect(legacyDetail.body.raw_ref).not.toContain("codex-default");
+      expect(getAgentSession(database, "claude:claude-existing")?.raw_ref).not.toContain("codex-default");
+      expect(detail).toMatchObject({ status: 200, body: { id: "claude:claude-new", provider: "claude" } });
+      expect(message).toMatchObject({ status: 201 });
+      expect(message.body).toEqual({ isRunning: true, provider: "claude", status: "running", thread_id: "claude-new", turn_id: "claude-turn-follow-up" });
+      expect(interrupt.status).toBe(200);
+      expect(await interrupt.json()).toEqual({ interrupted: true });
+      expect(claude.interrupts).toEqual([
+        { sessionId: "claude-live-unindexed", turnId: "" },
+        { sessionId: "claude-new", turnId: "claude-turn-follow-up" }
+      ]);
+      expect(codex.calls).toEqual([]);
+      expect(claude.calls).toEqual([
+        ["createSession", { cwd: "/tmp/claude-demo", prompt: "hello Claude" }],
+        ["listSessions", { limit: 20 }],
+        ["readSession", { includeTurns: false, sessionId: "claude-existing" }],
+        ["readSession", { includeTurns: false, sessionId: "claude-new" }],
+        ["sendSessionMessage", { cwd: "/tmp/claude-demo", sessionId: "claude-new", prompt: "continue" }]
+      ]);
+    });
+
+  test("serves Qoder list/read contracts, keeps indexed running activity, and propagates bounded provider pagination", async () => {
+      const qoder = new QoderSessionsProvider();
+      const { database, api } = await sessionsFixture({ qoder }, (db) => upsertAgentSession(db, {
+        provider: "qoder", provider_session_id: "qoder-existing", project_id: "qoder-demo", status: "running"
+      }));
+      const running = { id: "qoder:qoder-existing", isRunning: true, provider: "qoder", session_contract: "xw.provider-session.v1", status: "running" };
+
+      expect(await api.get("/api/sessions?provider=qoder&limit=20")).toMatchObject({ status: 200, body: { data: [running], nextCursor: "20" } });
+      expect(await api.get("/api/sessions/qoder:qoder-existing")).toMatchObject({ status: 200, body: { ...running, turns: [] } });
+      expect(getAgentSession(database, "qoder:qoder-existing")?.status).toBe("running");
+    });
+
+  test("reports Qoder provider-unavailable state without a native-history fallback", async () => {
+      const qoder = new QoderSessionsProvider();
+      qoder.ready = false;
+      const { api } = await sessionsFixture({ qoder });
+
+      expect(await api.get("/api/sessions?provider=qoder")).toMatchObject({
+        status: 200,
+        body: { data: [], provider_errors: [{ provider: "qoder", error: expect.stringContaining("configuration required") }] }
+      });
+      const detail = await api.get("/api/sessions/qoder:qoder-existing");
+      expect(detail.status).toBe(400);
+      expect(JSON.stringify(detail.body)).toContain("configuration required");
+      expect(qoder.calls).toEqual([]);
+    });
+
+  test("Session create and resume use the shared resolver for legacy and explicit policy inputs", async () => {
+      const qoder = new PolicySessionsProvider();
+      const { database, api } = await sessionsFixture({ qoder });
+
+      expect((await api.post("/api/sessions", {
+        approval_policy: "always", cwd: "/tmp", prompt: "legacy policy", provider: "qoder", sandbox: "danger-full-access"
+      })).status).toBe(201);
+      expect(qoder.createPolicies[0]?.requested).toEqual({
+        contract: "xw.execution-policy.v1", access: "unrestricted-host", approval: "ask-every-side-effect"
+      });
+      expect(JSON.parse(getAgentSession(database, "qoder:policy-session")?.raw_ref ?? "{}")).toMatchObject({
+        requested_execution_policy: { access: "unrestricted-host", approval: "ask-every-side-effect" }
+      });
+
+      const explicit = { contract: "xw.execution-policy.v1", access: "read-only", approval: "unattended" } as const;
+      expect((await api.post("/api/sessions/qoder:policy-session/messages", { execution_policy: explicit, prompt: "explicit policy" })).status).toBe(201);
+      expect(qoder.messagePolicies[0]?.requested).toEqual(explicit);
+    });
+
+  test("keeps legacy bare session ids routed to Codex", async () => {
+      const codex = new SessionsProvider();
+      const claude = new ClaudeSessionsProvider();
+      const { api } = await sessionsFixture({ codex, claude });
+
+      expect(await api.get("/api/sessions/thread-legacy")).toMatchObject({ status: 200, body: { id: "codex:thread-legacy", provider: "codex" } });
+      expect(codex.calls).toEqual([["readSession", { includeTurns: false, sessionId: "thread-legacy" }]]);
+      expect(claude.calls).toEqual([]);
+    });
+
+  test("redacts provider credentials from provider-neutral session errors", async () => {
+      const claude = new ClaudeSessionsProvider();
+      const secret = "anthropic-session-error-secret";
+      claude.listSessions = async () => {
+        throw new Error(`upstream rejected ANTHROPIC_API_KEY=${secret}`);
+      };
+      const { api } = await sessionsFixture({ claude });
+
+      const response = await api.get("/api/sessions?provider=claude");
+      const text = JSON.stringify(response.body);
+      expect(response.status).toBe(200);
+      expect(text).toContain("provider_errors");
+      expect(text).not.toContain(secret);
+      expect(text).toContain("ANTHROPIC_API_KEY=[redacted]");
+    });
+
+  test("fails a project-filtered session list closed when the project does not exist", async () => {
+      const claude = new ClaudeSessionsProvider();
+      const { api } = await sessionsFixture({ claude });
+
+      expect((await api.get("/api/sessions?project_id=missing")).status).toBe(404);
+      expect(claude.calls).toEqual([]);
+    });
+
+  test("reports an explicitly requested unready Claude SDK without routing to Codex", async () => {
+      const codex = new SessionsProvider();
+      const claude = new ClaudeSessionsProvider();
+      claude.ready = false;
+      const { api } = await sessionsFixture({ codex, claude });
+
+      expect(await api.get("/api/sessions?provider=claude")).toMatchObject({
+        status: 200,
+        body: { provider_errors: [{ provider: "claude", error: expect.stringContaining("configuration required") }] }
+      });
+      const create = await api.post("/api/sessions", { cwd: "/tmp", prompt: "hello", provider: "claude" });
+      expect(create.status).toBe(400);
+      expect(JSON.stringify(create.body)).toContain("尚未就绪");
+      expect(codex.calls).toEqual([]);
+      expect(claude.calls).toEqual([]);
+    });
+  test("fails closed when a migrated adapter leaks provider-native session data", async () => {
+      const claude = Object.assign(new ClaudeSessionsProvider(), { manifest: claudeManifest() });
+      const { api } = await sessionsFixture({ claude });
+
+      expect(await api.get("/api/sessions?provider=claude")).toMatchObject({
+        status: 200,
+        body: { provider_errors: [{ provider: "claude", error: expect.stringContaining("invalid xw.provider-session.v1 view") }] }
+      });
+      const detail = await api.get("/api/sessions/claude:claude-existing");
+      expect(detail.status).toBe(400);
+      expect(JSON.stringify(detail.body)).toContain("invalid xw.provider-session.v1 view");
+    });
+
+  test("fails closed when a migrated adapter returns another Session detail", async () => {
+      const claude = Object.assign(new ClaudeSessionsProvider(), {
+        manifest: claudeManifest(),
+        async readSession() {
+          return providerSessionDetail("claude", { sessionRef: "claude-other", turns: [] });
+        }
+      });
+      const { api } = await sessionsFixture({ claude });
+
+      const detail = await api.get("/api/sessions/claude:claude-requested");
+      expect(detail.status).toBe(400);
+      expect(JSON.stringify(detail.body)).toContain("invalid xw.provider-session.v1 view");
+    });
 });

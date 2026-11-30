@@ -48,9 +48,9 @@ cd frontend && npx eslint .                        # 前端 lint
 | 失败测试 | 原因 | 位置 | 改法 |
 |---|---|---|---|
 | `backend modules stay within their line budget` | 14 个文件超过行数预算 | `backend-ts/src/sourceSize.test.ts:48` | 见下方说明 |
-| `runs the base schema migration on an empty runtime database` | 预期表清单缺 17 张新表（`app_*`、`external_agent_*`） | `backend-ts/src/db/databaseBootstrapCases.ts:72`，表清单在 `backend-ts/src/db/databaseTestSchema.ts` | 把缺的表补进预期清单 |
+| `runs the base schema migration on an empty runtime database` | 预期表清单缺 17 张新表（`app_*`、`external_agent_*`） | `backend-ts/src/db/database.test.ts:72`，表清单在 `backend-ts/src/db/databaseTestSchema.ts` | 把缺的表补进预期清单 |
 | `real schema: indexed FK migration, dry-run file hashes, ...` | 断言最新迁移是 `116_projection_payload_ref_index`，实际是 `121_delivery_range_index` | `backend-ts/src/events/maintenance/prunePerformance.test.ts:22` | 改成不依赖"最新迁移编号"的断言，例如断言 `116_…` 这条迁移存在 |
-| `writes UI alert before durable Feishu delivery and records its sent receipt` | 断言旧文案 `项目 PI Runtime 不可用`，实际是 `项目助手运行环境 不可用` | `backend-ts/src/pi/guardian/guardianWatchdogDetectsOldReadyDigestsWithoutActive.cases.ts:92` | 断言改成新文案 |
+| `writes UI alert before durable Feishu delivery and records its sent receipt` | 断言旧文案 `项目 PI Runtime 不可用`，实际是 `项目助手运行环境 不可用` | `backend-ts/src/pi/guardian/guardianWatchdog.test.ts:92` | 断言改成新文案 |
 | `routes an alert only after PI handling time is exhausted` | 断言 `PI 处理：PI 会重试摘要生成和发送`，实际是 `PI 处理：玄武会重试摘要生成和发送` | `backend-ts/src/integrations/feishu/feishuGuardianAlerts.test.ts:71` | 断言改成新文案 |
 
 行数预算超限的 14 个文件：

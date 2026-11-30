@@ -792,7 +792,7 @@ cd backend-ts && bunx tsc --noEmit -p . 2>&1 | grep -E "pi/brain|piProjectTools|
 > - 为判断会话是否被排除，把 `pi/inbox/projectBindingSuggestion.ts` 的 `effectiveTier` 改成了导出（逻辑不变）。
 > - **三处预算和一条豁免**（都是测试里的策略常量，已注明原因）：
 >   - 对话工具数上限 40 → 45（`pi/tools/piRuntimeTools.test.ts`、`http/pi/piRuntimeSmoke.cases-assembles-pi-runtime-tools-from.ts`）。
->   - 对话提示词固定开销上限 6,500 → 6,600 token（`http/pi/piRuntimePrompt.cases-keeps-confirmed-project-global-memory.ts`）。原来用到 6,490，加上 R3.5 那段后为 6,568；提示词大小快照同步更新（+310 字，+78 token）。
+>   - 对话提示词固定开销上限 6,500 → 6,600 token（`http/pi/piRuntimePrompt.test.ts`）。原来用到 6,490，加上 R3.5 那段后为 6,568；提示词大小快照同步更新（+310 字，+78 token）。
 >   - "每个内置工具都要登记动作类型"的测试里，把 5 个只读工具加进豁免名单（和 `notify_user` 同一先例）。按 R0 结论，它们不走 Action Gate，登记动作类型反而可能被授权过滤拦掉。
 >   - 工具注册快照只多了这 5 个工具，其他没变。
 > - 测试：新增 13 个（`worldDigest.test.ts` 4 个、`brainReadTools.test.ts` 6 个、`brainChatTurn.test.ts` 3 个）。验收集 873 个全过。
