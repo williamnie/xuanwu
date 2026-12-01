@@ -7,7 +7,7 @@ import { runMigrations } from "./migrations.ts";
 import { ISSUE_EVENT_QUERY_INDEX_NAMES } from "./schema/075_issue_event_query_indexes.ts";
 import { GUARDIAN_INBOX_ACTIVE_INDEX } from "./schema/094_guardian_inbox_active_index.ts";
 import { sqlSlowTraceThreshold, traceSlowSQLiteQueries } from "./slowQueryTrace.ts";
-import { appLanguage } from "../i18n/language.ts";
+import { primeSystemLanguage } from "../i18n/language.ts";
 
 type OpenDatabaseOptions = {
   dbPath?: string;
@@ -57,9 +57,9 @@ export async function openDatabase(options: OpenDatabaseOptions = {}): Promise<R
       runMigrations(sqlite);
       assertRuntimeSchema(sqlite);
       ensureDefaultPiAgent({ readonly: false, sqlite });
-      // 系统语言决定后端文案（卡片、通知、错误）的语言；每次打开写库连接时从偏好里读一次。
-      appLanguage({ sqlite } as unknown as RunnerDatabase);
       configureWalConnection(sqlite);
+      // 系统语言决定后端文案（卡片、通知、错误）的语言；每次打开写库连接时从偏好里读一次。
+      primeSystemLanguage(sqlite);
       refreshQueryPlannerStatistics(sqlite, 0x10002);
     }
 

@@ -24,6 +24,16 @@ export function appLanguageSource(db: RunnerDatabase): "user" | "default" {
   return row ? "user" : "default";
 }
 
+/** 打开写库连接时读一次系统语言。用一次性语句并立即释放，不在连接上留缓存的读语句。 */
+export function primeSystemLanguage(sqlite: RunnerDatabase["sqlite"]): void {
+  const statement = sqlite.prepare<{ value: unknown }, [string]>("select value from app_preferences where key=?");
+  try {
+    setSystemLanguage(normalizeAppLanguage(statement.get(APP_LANGUAGE_PREFERENCE_KEY)?.value));
+  } finally {
+    statement.finalize();
+  }
+}
+
 export function saveAppLanguage(db: RunnerDatabase, value: unknown, now = new Date()): AppLanguage {
   const language = parseAppLanguage(value);
   db.sqlite.run(
