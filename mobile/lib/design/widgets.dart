@@ -149,14 +149,7 @@ class XwStatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.xw;
-    final (fg, bg) = switch (tone) {
-      CardTone.wait => (p.wait, p.waitSoft),
-      CardTone.run => (p.run, p.runSoft),
-      CardTone.problem => (p.bad, p.badSoft),
-      CardTone.done => (p.good, p.s2),
-      CardTone.xuanwu => (p.accentInk, p.accentSoft),
-    };
+    final (fg, bg) = toneColors(context.xw, tone);
     return Container(
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -172,18 +165,102 @@ class XwStatusPill extends StatelessWidget {
   }
 }
 
-/// 卡片容器：圆角 22，卡片底色。
-class XwCard extends StatelessWidget {
-  const XwCard({super.key, required this.child, this.padding = const EdgeInsets.all(XwSpace.cardPad)});
+/// 色调的（前景，淡底）：胶囊和卡头共用。
+(Color, Color) toneColors(XwPalette p, CardTone tone) => switch (tone) {
+  CardTone.wait => (p.wait, p.waitSoft),
+  CardTone.run => (p.run, p.runSoft),
+  CardTone.problem => (p.bad, p.badSoft),
+  CardTone.done => (p.good, p.s2),
+  CardTone.xuanwu => (p.accentInk, p.accentSoft),
+};
 
-  final Widget child;
-  final EdgeInsets padding;
+/// 卡片类型图标（设计稿 32 · C）：扫一眼分出回复、技能、授权、交付……只用 Material 线条图标。
+IconData cardTypeIcon(AppCard card) {
+  final label = card.label;
+  if (card.isSkillCandidate) return Icons.lightbulb_outline;
+  if (card.isAgentPermission) return Icons.vpn_key_outlined;
+  if (card.isAgentSession) return Icons.terminal_rounded;
+  if (card.soulChange != null) return Icons.psychology_outlined;
+  if (card.kind == CardKind.delivered) return Icons.check_circle_outline;
+  if (card.kind == CardKind.running) return Icons.autorenew_rounded;
+  if (card.reviewKind != null || label.contains('验收')) return Icons.fact_check_outlined;
+  if (label.contains('回复') || label.contains('审查') || card.primary?.label == '发送') return Icons.chat_bubble_outline;
+  if (label.contains('待办')) return Icons.checklist_rounded;
+  if (label.contains('提醒')) return Icons.notifications_none_rounded;
+  if (label.contains('做法')) return Icons.auto_awesome_outlined;
+  if (label.contains('计划') || label.contains('任务')) return Icons.assignment_outlined;
+  return Icons.help_outline_rounded;
+}
+
+/// 卡头（设计稿 32 · C）：整条铺色调的淡底，类型图标 + 标签用色调前景；不用侧边条。
+class XwCardHead extends StatelessWidget {
+  const XwCardHead({super.key, required this.tone, required this.icon, required this.label, this.trailing, this.top, this.padding});
+
+  final CardTone tone;
+  final IconData icon;
+  final String label;
+  final Widget? trailing;
+
+  /// 卡头内标签行之上的内容（停靠卡的收起把手）。
+  final Widget? top;
+  final EdgeInsets? padding;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(color: context.xw.s1, borderRadius: BorderRadius.circular(XwRadius.card)),
-      child: Padding(padding: padding, child: child),
+    final (fg, bg) = toneColors(context.xw, tone);
+    return Semantics(
+      container: true,
+      label: label,
+      child: ColoredBox(
+        color: bg,
+        child: Padding(
+          padding: padding ?? const EdgeInsets.fromLTRB(XwSpace.cardPad, 10, XwSpace.cardPad, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            ?top,
+            Row(children: [
+              ExcludeSemantics(child: Icon(icon, size: 16, color: fg)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: xwText(XwText.cap, weight: FontWeight.w700, color: fg, height: 1.2)),
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            ]),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡片容器：圆角 22，卡片底色。有 [head] 时卡头贴顶铺满、随圆角裁切，正文仍按 [padding]。
+/// [flexibleBody]：正文放进 Flexible（父级给了有限高度、正文自己滚动时用，如停靠卡）。
+class XwCard extends StatelessWidget {
+  const XwCard({super.key, required this.child, this.padding = const EdgeInsets.all(XwSpace.cardPad), this.head, this.flexibleBody = false});
+
+  final Widget child;
+  final EdgeInsets padding;
+  final Widget? head;
+  final bool flexibleBody;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(XwRadius.card);
+    final body = Padding(padding: padding, child: child);
+    if (head == null) {
+      return DecoratedBox(decoration: BoxDecoration(color: context.xw.s1, borderRadius: radius), child: body);
+    }
+    return ClipRRect(
+      borderRadius: radius,
+      child: ColoredBox(
+        color: context.xw.s1,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          head!,
+          flexibleBody ? Flexible(child: body) : body,
+        ]),
+      ),
     );
   }
 }

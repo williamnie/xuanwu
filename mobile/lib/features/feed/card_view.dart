@@ -75,14 +75,6 @@ class _CardViewState extends State<CardView> {
       );
     }
     final children = <Widget>[
-      Row(children: [
-        XwStatusPill(tone: card.tone, label: card.label),
-        const Spacer(),
-        if (card.revisedByUser == true)
-          const XwStatusPill(tone: CardTone.xuanwu, label: '已按你说的改')
-        else if (card.source != null)
-          Flexible(child: Text(card.source!, overflow: TextOverflow.ellipsis, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3))),
-      ]),
       Text(card.headline, style: xwText(widget.large ? XwText.hQueue : XwText.h, weight: widget.large ? FontWeight.w800 : FontWeight.w700, color: p.tx, height: 1.4)),
       if (card.previousBody != null)
         Text(card.previousBody!, style: xwText(XwText.sub, color: p.tx3, decoration: TextDecoration.lineThrough)),
@@ -111,6 +103,19 @@ class _CardViewState extends State<CardView> {
         ),
     ];
     return XwCard(
+      head: XwCardHead(
+        tone: card.tone,
+        icon: cardTypeIcon(card),
+        label: card.label,
+        trailing: card.revisedByUser == true
+            ? const XwStatusPill(tone: CardTone.xuanwu, label: '已按你说的改')
+            : card.source == null
+            ? null
+            : ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(card.source!, maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+              ),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _gap(children, 12)),
     );
   }

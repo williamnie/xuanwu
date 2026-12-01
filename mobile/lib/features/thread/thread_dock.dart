@@ -209,6 +209,50 @@ class _ThreadDockState extends State<ThreadDock> {
         },
         child: XwCard(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          flexibleBody: true,
+          head: XwCardHead(
+            tone: card.isAgentPermission || card.isAgentSession
+                ? CardTone.run
+                : card.isSkillCandidate
+                ? CardTone.xuanwu
+                : CardTone.wait,
+            icon: cardTypeIcon(card),
+            label: card.label,
+            padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
+            top: Semantics(
+              label: '收起',
+              button: true,
+              child: InkWell(
+                onTap: model.toggleCollapsed,
+                child: SizedBox(
+                  height: 20,
+                  child: Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: p.s3,
+                        borderRadius: BorderRadius.circular(XwRadius.pill),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: '上一件',
+                onPressed: !busy && index > 0 ? () => move(-1) : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
+              IconButton(
+                tooltip: '下一件',
+                onPressed: !busy && index + 1 < cards.length ? () => move(1) : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ]),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -220,55 +264,7 @@ class _ThreadDockState extends State<ThreadDock> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Semantics(
-                        label: '收起',
-                        button: true,
-                        child: InkWell(
-                          onTap: model.toggleCollapsed,
-                          child: SizedBox(
-                            height: 24,
-                            child: Center(
-                              child: Container(
-                                width: 36,
-                                height: 4,
-                                decoration: BoxDecoration(
-                                  color: p.s3,
-                                  borderRadius: BorderRadius.circular(XwRadius.pill),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: XwStatusPill(
-                                tone: card.isAgentPermission || card.isAgentSession
-                                    ? CardTone.run
-                                    : card.isSkillCandidate
-                                    ? CardTone.xuanwu
-                                    : CardTone.wait,
-                                label: card.label,
-                              ),
-                            ),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: '上一件',
-                            onPressed: !busy && index > 0 ? () => move(-1) : null,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
-                          IconButton(
-                            tooltip: '下一件',
-                            onPressed: !busy && index + 1 < cards.length ? () => move(1) : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
+                      const SizedBox(height: 10),
                       Text.rich(
                         TextSpan(
                           style: xwText(XwText.cap, color: p.tx3),

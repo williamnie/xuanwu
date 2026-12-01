@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- 33 卡片类型区分（2026-11-30，已选 C）。只用 mobile-tokens.css 现有颜色/圆角/字阶。 -->
+<title>33 卡片类型区分</title>
+<link rel="stylesheet" href="../mobile-tokens.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#2a2d35;color:#F3F1EA;font-family:var(--m-font);-webkit-font-smoothing:antialiased;padding:24px}
+h1{font-size:var(--m-text-h);margin:0 0 6px}
+.lead{font-size:var(--m-text-sub);color:#B3B7C2;margin:0 0 8px;max-width:980px;line-height:1.6}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:var(--m-text-cap);color:#B3B7C2;margin:0 0 24px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.variant{margin-bottom:36px}
+.variant>h2{font-size:var(--m-text-body);margin:0 0 4px}
+.variant>p{font-size:var(--m-text-cap);color:#B3B7C2;margin:0 0 12px;max-width:980px;line-height:1.6}
+.pair{display:flex;gap:24px;flex-wrap:wrap}
+.phone{width:390px;background:var(--m-bg);color:var(--m-tx);border-radius:var(--m-radius-sheet);padding:14px var(--m-space-gutter);display:flex;flex-direction:column;gap:12px}
+.phone .th{font-size:var(--m-text-cap);color:var(--m-tx3);text-align:center}
+
+/* 卡片公共 */
+.card{position:relative;background:var(--m-s1);border-radius:var(--m-radius-card);padding:14px var(--m-space-card-pad) 16px;overflow:hidden}
+[data-theme="day"] .card{box-shadow:0 2px 10px var(--m-shadow)}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:var(--m-text-cap);font-weight:700;padding:4px 10px;border-radius:var(--m-radius-pill)}
+.pill svg{width:14px;height:14px;flex:none}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.meta{font-size:var(--m-text-cap);color:var(--m-tx3);margin-top:8px}
+.mono{font-family:var(--m-font-mono)}
+.t{font-size:var(--m-text-h);font-weight:800;line-height:1.35;margin-top:4px}
+.t.long{font-size:var(--m-text-h);}
+.s{font-size:var(--m-text-sub);color:var(--m-tx2);margin-top:6px;line-height:1.5}
+.inner{background:var(--m-s2);border-radius:var(--m-radius-inner);padding:10px 14px;margin-top:10px;font-size:var(--m-text-sub);line-height:1.5;color:var(--m-tx)}
+.inner .k{font-size:var(--m-text-cap);color:var(--m-tx3);display:block;margin-bottom:2px}
+.acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.btn{height:40px;padding:0 16px;border-radius:var(--m-radius-pill);display:inline-flex;align-items:center;font-size:var(--m-text-sub);font-weight:700;background:var(--m-s2);color:var(--m-tx)}
+.btn.pri{background:var(--m-accent);color:var(--m-on-accent)}
+.btn.runb{background:var(--m-run);color:var(--m-on-run)}
+
+/* 四种色调 */
+.wait{--tone:var(--m-wait);--tone-soft:var(--m-wait-soft)}
+.xw{--tone:var(--m-accent-ink);--tone-soft:var(--m-accent-soft)}
+.run{--tone:var(--m-run);--tone-soft:var(--m-run-soft)}
+.done{--tone:var(--m-good);--tone-soft:var(--m-s2)}
+.card .pill{background:var(--tone-soft);color:var(--tone)}
+
+/* B 左侧色调边 */
+.vb .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tone)}
+
+/* C 顶部淡底色条 */
+.vc .card{padding-top:0}
+.vc .head{margin:0 calc(-1 * var(--m-space-card-pad)) 0;padding:10px var(--m-space-card-pad);background:var(--tone-soft);display:flex;align-items:center;gap:8px;color:var(--tone);font-size:var(--m-text-cap);font-weight:700}
+.vc .head svg{width:16px;height:16px}
+.vc .head .r{margin-left:auto;font-weight:400;color:var(--m-tx3)}
+.vc .t{margin-top:12px}
+
+/* 历史行 */
+.row{display:flex;gap:10px;align-items:flex-start;font-size:var(--m-text-sub);color:var(--m-tx2);padding:0 4px}
+.row svg{width:20px;height:20px;flex:none;color:var(--m-good)}
+.row .tm{font-size:var(--m-text-cap);color:var(--m-tx3);font-family:var(--m-font-mono)}
+
+.verdict{font-size:var(--m-text-cap);color:#B3B7C2;margin-top:10px;max-width:980px;line-height:1.6}
+.verdict b{color:#F3F1EA}
+</style></head>
+<body>
+<h1>33 · 卡片类型区分（已选 C）</h1>
+<p class="lead">问题：动态里的卡片只靠左上角小胶囊区分类型，候选技能卡的标题又是「技能 id + 整段触发描述」，占了五行，把类型信息淹没了。三版对比，每版都是夜 / 晨并排，四张卡依次是：等你拍板（回复草稿）、玄武想学（候选技能）、agent 在问（授权）、已交付。不新增颜色，只把现有四种色调用得更明显。</p>
+<div class="legend">
+  <span><i style="background:#FFB547"></i>wait · 等你拍板</span>
+  <span><i style="background:#D4F25A"></i>xuanwu · 玄武想学</span>
+  <span><i style="background:#93A6FF"></i>run · agent 在问</span>
+  <span><i style="background:#7EE0B5"></i>good · 已完成</span>
+</div>
+
+<template id="ic-reply"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17H9l-4.5 3.5V6.5A1.5 1.5 0 0 1 5 5z"/></svg></template>
+<template id="ic-skill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z"/></svg></template>
+<template id="ic-key"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M18 5l2 2"/></svg></template>
+<template id="ic-done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg></template>
+
+<div id="out"></div>
+
+<script>
+const ic = id => document.getElementById('ic-' + id).innerHTML;
+const cards = {
+  reply: { tone:'wait', icon:'reply', pill:'要你定 · 回复', meta:'10:21 · 支付值班群 · 今天 18:00 前',
+    t:'回杨诗然：UI 评审意见收到，周三前改完',
+    body:'<div class="inner"><span class="k">拟回复 → 支付值班群</span>收到，评审意见我这边整理一下，周三前把改版发群里。</div>',
+    acts:'<span class="btn pri">发送</span><span class="btn">改一下</span>' },
+  skillOld: { tone:'xw', icon:'skill', pill:'玄武想学 · 新技能', meta:'23:25',
+    t:'triage-movo-ad-tracking-validation：当琳反馈 MOVO 渠道链接的注册或工作台事件未上报、Ads 转化为零或询问测试点击 ID 的作用时，用于分层核验埋点并说明复测方法。',
+    body:'<div class="s">不是要你办的事：玄武从你这几次的处理里总结了一个做法</div>',
+    acts:'<span class="btn pri">留下</span><span class="btn">改一下</span><span class="btn">删除</span><span class="btn">稍后</span>' },
+  skill: { tone:'xw', icon:'skill', pill:'玄武想学 · 新技能', meta:'23:25 · 从你 3 次处理里总结',
+    t:'想学：MOVO 广告追踪验收排查',
+    body:'<div class="inner"><span class="k">什么时候用</span>琳反馈 MOVO 渠道注册 / 工作台事件没上报、Ads 转化为零，或问测试点击 ID 时。<div class="meta mono">triage-movo-ad-tracking-validation</div></div>',
+    acts:'<span class="btn pri">留下</span><span class="btn">改一下</span><span class="btn">删除</span><span class="btn">稍后</span>' },
+  auth: { tone:'run', icon:'key', pill:'codex 在问 · 授权', meta:'10:30 · xuanwu · 只这一轮',
+    t:'要在 xuanwu 里运行 bun test',
+    body:'<div class="inner mono" style="font-size:var(--m-text-cap)">bun test src/http/app/</div>',
+    acts:'<span class="btn runb">允许</span><span class="btn">拒绝</span>' },
+  done: { tone:'done', icon:'done', pill:'已交付', meta:'10:38 · xuanwu',
+    t:'手机删除候选技能不再报「请选择不用的原因」',
+    body:'<div class="s">改了 1 个文件，补了 1 条测试，全部通过。</div>',
+    acts:'<span class="btn pri">看结果</span><span class="btn">知道了</span>' },
+};
+const render = (v, c) => {
+  if (v === 'c') return `<div class="card ${c.tone}"><div class="head">${ic(c.icon)}${c.pill}<span class="r">${c.meta.split(' · ')[0]}</span></div>
+    <div class="t">${c.t}</div><div class="meta">${c.meta.split(' · ').slice(1).join(' · ')}</div>${c.body}<div class="acts">${c.acts}</div></div>`;
+  const pill = v === 'a' ? `<span class="pill"><span class="dot"></span>${c.pill}</span>` : `<span class="pill">${ic(c.icon)}${c.pill}</span>`;
+  return `<div class="card ${c.tone}">${pill}<div class="meta">${c.meta}</div><div class="t">${c.t}</div>${c.body}<div class="acts">${c.acts}</div></div>`;
+};
+const variants = [
+  { v:'a', name:'A · 现状', list:['reply','skillOld','auth','done'],
+    note:'只有胶囊带色调；候选技能标题是 id + 触发描述，五行长。卡与卡之间除了胶囊几乎一样。',
+    verdict:'<b>问题</b>：胶囊太小，扫动态时要逐张读字；技能卡标题过长。' },
+  { v:'b', name:'B · 左侧色调边 + 胶囊图标 + 短标题', list:['reply','skill','auth','done'],
+    note:'卡片左缘一条 3px 色调边；胶囊圆点换成类型图标（气泡 / 灯泡 / 钥匙 / 勾）；技能卡标题改成「想学：…」，触发条件和 id 进正文小字。',
+    verdict:'<b>优点</b>：改动最小，滚动时余光就能分出四类；不抢主按钮。<b>代价</b>：色调边宽度要进 tokens.json（新尺寸令牌，非新颜色）。' },
+  { v:'c', name:'C · 顶部淡底色条（已选）', list:['reply','skill','auth','done'],
+    note:'把胶囊扩成整条卡头，铺对应的 soft 底色，时间靠右；正文和 B 一样用短标题。',
+    verdict:'<b>优点</b>：区分度最强。<b>代价</b>：色块面积大，四张卡同屏时偏花；晨主题下 wait-soft 和 accent-soft 偏淡，区分度反而下降；卡头多占约 20px。' },
+];
+const out = document.getElementById('out');
+for (const x of variants) {
+  const phone = theme => `<div class="phone" data-theme="${theme}"><div class="th">${theme === 'day' ? '晨' : '夜'}</div>
+    ${x.list.map(k => render(x.v, cards[k])).join('')}</div>`;
+  out.insertAdjacentHTML('beforeend', `<section class="variant v${x.v}"><h2>${x.name}</h2><p>${x.note}</p>
+    <div class="pair">${phone('night')}${phone('day')}</div><div class="verdict">${x.verdict}</div></section>`);
+}
+</script>
+</body></html>

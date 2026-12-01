@@ -161,12 +161,22 @@ describe("ADR-XW-0101 business skills", () => {
     expect(String(revised.actions[0]!.payload.actions_json)).toContain("^staging$");
     const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.subject_ref.id === proposal.id);
     expect(card).toMatchObject({ card: { label: "玄武想学 · 新技能", tone: "xuanwu", subject_ref: { type: "skill_candidate" }, primary: { label: "留下" }, secondary: [{ label: "改一下" }, { label: "删除" }, { label: "稍后" }] } });
+    if (card?.type !== "card") throw new Error("missing card");
+    expect(card.card.headline).toBe("想学：deploy-order");
+    expect(card.card.body).toContain("**什么时候用**：有人请我上线 order-service");
     const rejected = await f.call(`/api/pi/action-proposals/${proposal.id}/reject`, { method: "POST", json: { reason: "不需要" } });
     expect(rejected.status).toBe(200);
     expect(listSkillCandidates(f.db)[0]).toMatchObject({ status: "deleted" });
     expect(authorizedBusinessSkills(f.db)).toHaveLength(0);
     const restored = await f.call(`/api/pi/skill-candidates/${listSkillCandidates(f.db)[0]!.id}/restore`, { method: "POST", json: {} });
     expect(restored.status).toBe(200);
+  });
+
+  test("skill card headline is the skill's own title, not the whole trigger description", async () => {
+    const f = await setup();
+    const { proposal } = createSkillCandidate(f.db, { skill_id: "deploy-order", skill_md: SKILL_MD + "\n# 订单服务上线\n", actions_json: actions(OK), origin: "user" });
+    const card = projectAppFeed(f.db).page.items.find((item) => item.type === "card" && item.card.subject_ref.id === proposal.id);
+    expect(card?.type === "card" && card.card.headline).toBe("想学：订单服务上线");
   });
 
   test("revoking the grant stops new cards", async () => {
