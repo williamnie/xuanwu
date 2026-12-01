@@ -23,7 +23,19 @@ if (mode !== "login") {
   process.exit(2);
 }
 
-const client = loadClient();
+const client = (() => {
+  try {
+    return loadClient();
+  } catch (error) {
+    // 登录输出会原样展示在页面上：给一句人话，不给堆栈。
+    console.error(`${error instanceof Error ? error.message : String(error)}
+玄武还没有通过 Google 审核的公共客户端，接 Gmail 暂时要用你自己的 OAuth 客户端：
+1. 打开 https://console.cloud.google.com/ ，新建项目并启用 Gmail API；
+2. 凭据 → 创建 OAuth 客户端 ID → 类型选「桌面应用」→ 下载 JSON；
+3. 把文件放到 ~/.config/xuanwu-gmail/client.json（或在插件设置里填它的路径），再点一次授权。`);
+    process.exit(1);
+  }
+})();
 const urls = endpoints();
 const verifier = randomBytes(32).toString("base64url");
 const challenge = createHash("sha256").update(verifier).digest("base64url");

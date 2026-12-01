@@ -11,6 +11,24 @@ import type { CatalogPlugin } from "./pluginCatalog.ts";
 
 export const HOST_ENV_ALLOWLIST = ["HOME", "LANG", "TZ"];
 
+/**
+ * 官方插件脚本用 Bun（TD-2 第 11 节），但用户机器上不一定装了 bun。宿主跑在 bun 上时直接用同一个 bun；
+ * 宿主是 `bun build --compile` 出来的二进制时，用自己加 BUN_BE_BUN=1 充当 bun。两种情况都不依赖 PATH，
+ * 插件与宿主同一版本。
+ */
+export function resolvePluginCommand(
+  executable: string, env: Record<string, string>, execPath = process.execPath, compiled = isCompiledBinary()
+): { executable: string; env: Record<string, string> } {
+  if (executable !== "bun") return { executable, env };
+  if (/(^|[\\/])bun(\.exe)?$/.test(execPath)) return { executable: execPath, env };
+  if (compiled) return { executable: execPath, env: { ...env, BUN_BE_BUN: "1" } };
+  return { executable, env };
+}
+
+function isCompiledBinary(): boolean {
+  return Bun.main.startsWith("/$bunfs/") || /^[A-Z]:[\\/]~BUN[\\/]/.test(Bun.main);
+}
+
 export function hostBaseEnv(source: Record<string, string | undefined> = process.env): Record<string, string> {
   return buildAllowedEnv(source, HOST_ENV_ALLOWLIST);
 }
@@ -85,11 +103,12 @@ export type PluginCommandResult = { status: number | null; stdout: string; stder
 export async function runPluginCommand(
   plugin: CatalogPlugin, command: CliCommandTemplate, options: { env?: Record<string, string>; timeoutMs: number; input?: string }
 ): Promise<PluginCommandResult> {
+  const resolved = resolvePluginCommand(command.executable, options.env ?? hostBaseEnv());
   const result = await runBoundedProcess({
-    command: command.executable,
+    command: resolved.executable,
     args: command.args ?? [],
     cwd: plugin.dir,
-    env: options.env ?? hostBaseEnv(),
+    env: resolved.env,
     input: options.input ?? "",
     stdoutLimit: 64 * 1024,
     stderrLimit: 4 * 1024,

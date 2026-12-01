@@ -80,7 +80,7 @@ export function MessagesEmpty({ onOpenPlugins, plugins = null }) {
   const description = hasEnabled
     ? '来源插件已启用，尚未收到会话。收到消息后，会话和分拣结论会出现在这里。'
     : noneEnabled
-      ? '启用钉钉、飞书、Gmail 等来源插件后，会话和分拣结论会出现在这里。'
+      ? '启用钉钉、飞书等来源插件后，会话和分拣结论会出现在这里。'
       : '收到来源消息后，会话和分拣结论会出现在这里。可在来源插件设置中查看启用和运行状态。';
   return (
     <div className="messages-empty">

@@ -9,7 +9,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { CatalogPlugin } from "./pluginCatalog.ts";
-import { hostBaseEnv } from "./pluginEnv.ts";
+import { hostBaseEnv, resolvePluginCommand } from "./pluginEnv.ts";
 
 export const LOGIN_TIMEOUT_MS = 10 * 60_000;
 export const LOGIN_OUTPUT_LIMIT = 4 * 1024;
@@ -61,8 +61,9 @@ export class PluginLoginSessions {
     this.sessions.set(id, session);
     const grouped = process.platform !== "win32";
     try {
-      session.child = spawn(login.executable, login.args ?? [], {
-        cwd: plugin.dir, env: hostBaseEnv(), detached: grouped, shell: false, stdio: ["ignore", "pipe", "pipe"]
+      const resolved = resolvePluginCommand(login.executable, hostBaseEnv());
+      session.child = spawn(resolved.executable, login.args ?? [], {
+        cwd: plugin.dir, env: resolved.env, detached: grouped, shell: false, stdio: ["ignore", "pipe", "pipe"]
       });
     } catch (error) {
       this.finish(session, null, `登录程序没能启动：${error instanceof Error ? error.message : String(error)}`);

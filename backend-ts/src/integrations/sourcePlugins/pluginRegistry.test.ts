@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listPiActionEvents } from "../../db/repositories/pi/actions.ts";
-import { PluginCatalog, officialPluginsDir } from "./pluginCatalog.ts";
-import { settingsEnv } from "./pluginEnv.ts";
+import { PluginCatalog, isListedPlugin, officialPluginsDir } from "./pluginCatalog.ts";
+import { resolvePluginCommand, settingsEnv } from "./pluginEnv.ts";
 import { PluginRegistry } from "./pluginRegistry.ts";
 import { eventLine, withPluginEnv, writeFakePlugin } from "./sourcePluginTestSupport.ts";
 import { ingestInboxEvent } from "../../pi/inbox/inboxIngest.ts";
@@ -168,4 +168,24 @@ test("settings are passed as environment values", () => {
     { key: "S", label: "s", type: "secret" },
     { key: "U", label: "u", type: "text" }
   ], { A: "hello", C: ["x", "y"] }, { S: "resolved" })).toEqual({ A: "hello", B: "false", C: '["x","y"]', S: "resolved" });
+});
+
+test("bun plugin commands never depend on a bun binary in PATH", () => {
+  const env = { HOME: "/h" };
+  expect(resolvePluginCommand("dws", env, "/x/xuanwu", true)).toEqual({ executable: "dws", env });
+  expect(resolvePluginCommand("bun", env, "/opt/bun/bin/bun", false)).toEqual({ executable: "/opt/bun/bin/bun", env });
+  // 编译后的发布二进制：用自己充当 bun，用户机器上不需要另装 bun。
+  expect(resolvePluginCommand("bun", env, "/home/u/.local/bin/xuanwu", true)).toEqual({
+    executable: "/home/u/.local/bin/xuanwu", env: { HOME: "/h", BUN_BE_BUN: "1" }
+  });
+  expect(env).toEqual({ HOME: "/h" });
+});
+
+test("unlisted official plugins (Gmail) stay hidden until installed", () => {
+  const catalog = new PluginCatalog([{ dir: officialPluginsDir(), origin: "catalog" }]);
+  const gmail = catalog.get("gmail")!;
+  expect(isListedPlugin(gmail, false)).toBe(false);
+  expect(isListedPlugin(gmail, true)).toBe(true);
+  expect(isListedPlugin({ id: "gmail", origin: "local" }, false)).toBe(true);
+  expect(isListedPlugin(catalog.get("dingtalk")!, false)).toBe(true);
 });

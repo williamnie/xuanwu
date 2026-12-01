@@ -6,6 +6,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { CliCommandTemplate } from "../../pi/intake/cliConnectorManifest.ts";
 import { errorMessage as message } from "../../util/values.ts";
+import { resolvePluginCommand } from "./pluginEnv.ts";
 
 export type PluginExit = {
   code: number | null;
@@ -62,8 +63,9 @@ class LocalPluginProcess implements PluginProcess {
     this.exited = new Promise((resolve) => { this.resolveExit = resolve; });
     let child: ChildProcess | null = null;
     try {
-      child = spawn(resolveExecutable(spec.command.executable), spec.command.args ?? [], {
-        cwd: spec.cwd, env: spec.env, detached: GROUPED, shell: false, stdio: ["pipe", "pipe", "pipe"]
+      const resolved = resolvePluginCommand(spec.command.executable, spec.env);
+      child = spawn(resolved.executable, spec.command.args ?? [], {
+        cwd: spec.cwd, env: resolved.env, detached: GROUPED, shell: false, stdio: ["pipe", "pipe", "pipe"]
       });
     } catch (error) {
       this.finish({ code: null, signal: null, error: message(error) });
@@ -125,13 +127,4 @@ class LocalPluginProcess implements PluginProcess {
     this.settled = true;
     this.resolveExit({ ...exit, killed: this.killed, requested: this.requested });
   }
-}
-
-/**
- * 官方插件脚本用 Bun（TD-2 第 11 节）。宿主本身跑在 bun 上时直接用同一个 bun，
- * 不依赖最小环境里的 PATH，也保证插件与宿主同一版本。
- */
-export function resolveExecutable(executable: string): string {
-  if (executable !== "bun") return executable;
-  return /(^|[\\/])bun(\.exe)?$/.test(process.execPath) ? process.execPath : executable;
 }

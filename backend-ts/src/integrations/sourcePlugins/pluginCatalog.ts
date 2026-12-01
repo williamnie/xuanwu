@@ -11,6 +11,16 @@ import type { SourcePluginOrigin } from "../../db/repositories/sourcePlugins.ts"
 
 export const PLUGIN_MANIFEST_FILE = "manifest.json";
 
+/**
+ * 随程序发布、但还不对外推荐的官方插件：不在插件列表里出现，已经装上的照常显示和运行。
+ * Gmail：还没有通过 Google 审核的公共 OAuth 客户端，用户得自己去 Google Cloud 建，暂不开放。
+ */
+export const UNLISTED_OFFICIAL_PLUGINS: ReadonlySet<string> = new Set(["gmail"]);
+
+export function isListedPlugin(plugin: Pick<CatalogPlugin, "id" | "origin">, installed: boolean): boolean {
+  return installed || plugin.origin !== "catalog" || !UNLISTED_OFFICIAL_PLUGINS.has(plugin.id);
+}
+
 export type SourcePluginManifest = ConnectorManifestV1 & { source: ConnectorSourceSpec };
 
 export type CatalogPlugin = {

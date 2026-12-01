@@ -18,7 +18,7 @@
 import { registerInboxAttachmentRoutes } from "../pi/inboxAttachmentsApi.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { SourcePluginRecord } from "../../db/repositories/sourcePlugins.ts";
-import type { CatalogPlugin } from "../../integrations/sourcePlugins/pluginCatalog.ts";
+import { type CatalogPlugin, isListedPlugin } from "../../integrations/sourcePlugins/pluginCatalog.ts";
 import { SourcePluginError } from "../../integrations/sourcePlugins/pluginRegistry.ts";
 import { registerCliUpgradeRoutes } from "./sourcePluginCliUpgradeApi.ts";
 import type { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourcePluginRuntime.ts";
@@ -88,7 +88,9 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
 function listView(runtime: SourcePluginRuntime): JsonObject {
   const records = new Map(runtime.registry.list().map((record) => [record.id, record]));
   const health = new Map(runtime.health().map((item) => [item.id, item.health as JsonObject]));
-  const plugins: JsonObject[] = runtime.catalog.list().map((plugin) => pluginView(runtime, plugin, records.get(plugin.id), health.get(plugin.id)));
+  const plugins: JsonObject[] = runtime.catalog.list()
+    .filter((plugin) => isListedPlugin(plugin, records.has(plugin.id)))
+    .map((plugin) => pluginView(runtime, plugin, records.get(plugin.id), health.get(plugin.id)));
   for (const record of records.values()) {
     if (!runtime.catalog.get(record.plugin_id)) plugins.push(pluginView(runtime, undefined, record, health.get(record.id)));
   }
