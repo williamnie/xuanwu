@@ -1,3 +1,4 @@
+import type { SessionContinuationSender } from "../app/sessionContinuations.ts";
 import type { RunnerConfig } from "../config/env.ts";
 import type { AgenticWorkerClient } from "../agentic/protocol.ts";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -15,6 +16,7 @@ export type ReadApiContext = {
   codexSessionsDir?: string;
   config?: RunnerConfig;
   database: RunnerDatabase;
+  continuations?: SessionContinuationSender;
   readDatabase?: RunnerDatabase;
   interruptTimeoutMs?: number;
   nodeHub?: NodeHub;

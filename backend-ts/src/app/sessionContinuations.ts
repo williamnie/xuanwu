@@ -27,6 +27,8 @@ export type ContinuationContext = {
   waitTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
 };
+export type SessionContinuationSender = Pick<SessionContinuations, "send">;
+
 export class SessionContinuations {
   private readonly local: SessionContinuationExecutor;
   private readonly operations = new Map<string, Promise<void>>();

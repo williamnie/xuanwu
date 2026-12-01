@@ -11,7 +11,7 @@ import { allowedIssueStatusTargets } from "./runnerIssueStatusActions.ts";
 import { readIssueDecisionProjection } from "../../domain/review/humanReview.ts";
 import { cleanString, cleanObject } from "../../util/values.ts";
 import { PiRunnerActionContext, IssueAcceptanceRequestInput, IssueListInput, IssueStatusSummaryInput, IssueExecutionStatusInput, SessionListInput, ProjectStatusInput, IssueReadInput, SessionReadSummaryInput } from "./runnerActionInputs.ts";
-import { mustGetIssue, normalizeIssueFilter, cleanObjectPayload, normalizeSessionFilter, readSessionSummary } from "./runnerActionValues.ts";
+import { mustGetIssue, normalizeIssueFilter, cleanObjectPayload, normalizeSessionFilter, resolveToolSession, readSessionSummary } from "./runnerActionValues.ts";
 
 export function requestIssueAcceptanceAction(
   db: RunnerDatabase,
@@ -167,7 +167,8 @@ export function safeReadIssue(db: RunnerDatabase, context: PiRunnerActionContext
 }
 
 export function safeReadSessionSummary(db: RunnerDatabase, context: PiRunnerActionContext, input: SessionReadSummaryInput) {
-  const session = readSessionSummary(db, input.session_key);
+  const target = resolveToolSession(db, input.session_key, context.source);
+  const session = target.kind === "runner" ? readSessionSummary(db, target.session) : target.session;
   return executeSafePiAction(db, context, {
     actionType: "session.read_summary",
     payload: { session_key: session.session_key },

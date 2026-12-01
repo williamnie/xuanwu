@@ -1,7 +1,8 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
-import { getAgentSessionByReference } from "../../db/repositories/agentSessions.ts";
+import { readOwnSessionSummary } from "../ownSessions/ownSessionStore.ts";
+import { type AgentSession, getAgentSessionByReference } from "../../db/repositories/agentSessions.ts";
 import { observeSessionProgress } from "./sessionObserver.ts";
 import { cleanString } from "../../util/values.ts";
 import { IssueListInput, PiRunnerActionContext, IssueQueryScope, SessionListInput } from "./runnerActionInputs.ts";
@@ -90,15 +91,24 @@ export function systemRestartContext(context: PiRunnerActionContext) {
   };
 }
 
-export function readSessionSummary(db: RunnerDatabase, sessionKey: string) {
-  const key = cleanString(sessionKey);
-  const session = getAgentSessionByReference(db, key);
-  if (!session) throw new Error(bt("b.pi.runnerTools.runnerActionValues.3"));
+export function resolveToolSession(db: RunnerDatabase, reference: string, source?: string) {
+  const key = cleanString(reference);
+  const managed = getAgentSessionByReference(db, key);
+  if (managed) return { kind: "runner" as const, session: managed };
+  const own = source === "runner_chat" && readOwnSessionSummary(db, key);
+  if (own) {
+    const { session_key, agent, project_id, headline, summary, status, last_turn_at } = own;
+    return { kind: "desktop" as const, session: { session_key, agent, project_id, headline, summary, status, last_turn_at } };
+  }
+  throw new Error(bt("b.pi.runnerTools.runnerActionValues.3"));
+}
+
+export function readSessionSummary(db: RunnerDatabase, session: AgentSession) {
   return {
     agent_role: session.agent_role,
     issue_id: session.issue_id,
     preview: session.preview,
-    progress: observeSessionProgress(db, key),
+    progress: observeSessionProgress(db, session.session_key),
     project_id: session.project_id,
     provider: session.provider,
     provider_session_id: session.provider_session_id,

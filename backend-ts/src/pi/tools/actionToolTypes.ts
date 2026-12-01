@@ -21,7 +21,7 @@ export const RUNNER_TOOL_ACTION_TYPES = {
   manual_context_intake: [], // Source intake has its own permission envelope, not Pi Action Gate.
   project_status: ["project.status"], project_list: ["project.list"],
   runner_settings_read: ["runner.settings_read"], runner_settings_update: ["runner.settings_update"], system_restart: ["system.restart"],
-  session_list: ["session.list"], session_read_summary: ["session.read_summary"], session_steer_proposal: ["session.steer"],
+  session_list: ["session.list"], session_read_summary: ["session.read_summary"], session_steer_proposal: ["session.steer", "session.continue_own"],
   skill_list: ["skill.list"], skill_read: ["skill.read"], skill_recommend: ["skill.recommend"], skill_intent_audit: ["skill.intent_audit"],
   mcp_registry_list: ["mcp.registry.list"], mcp_capability_read: ["mcp.capability.read"], mcp_requirement_recommend: ["mcp.requirement.recommend"],
   mcp_resource_list: ["mcp.resource.list"], mcp_resource_read: ["mcp.resource.read"], mcp_tool_call: ["mcp.tool.call"]

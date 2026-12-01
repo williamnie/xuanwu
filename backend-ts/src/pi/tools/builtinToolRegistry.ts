@@ -104,6 +104,7 @@ const MANAGER_CYCLE_TOOLS = new Set([
   "memory_search", "memory_remember", "memory_update", "memory_forget", "review_workflow_request", "report_workflow_request", "notify_user", "host_shell"
 ]);
 const TOOL_ALIASES: Record<string, string[]> = {
+  session_steer_proposal: ["继续用户自己开的 Codex 会话", "继续用户自己开的 Claude 会话", "在原会话里继续", "own_session", "continue desktop session"],
   mcp_install_propose: ["安装 MCP", "接入 MCP", "添加 MCP server", "install mcp server", "connect mcp", "装一个 MCP"],
   skill_install: ["安装技能", "install skill", "添加 skill", "安装 skills"],
   skill_manage: ["更新技能", "卸载技能", "启用技能", "停用技能", "回滚技能", "update uninstall enable disable skill"],

@@ -1,3 +1,4 @@
+import type { SessionContinuationSender } from "../../app/sessionContinuations.ts";
 import { type AppLanguage, appLanguage, inferAppLanguageFromText, parseAppLanguage } from "../../i18n/language.ts";
 import { type ImConversationPromptProjection, renderImConversationPrompt } from "../../integrations/im/imConversationContext.ts";
 import type { SystemRestartAuditEvent } from "../system/systemRestartApi.ts";
@@ -45,6 +46,7 @@ export type PiConversationContext = {
   config?: RunnerConfig;
   database: RunnerDatabase;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
+  continuations?: SessionContinuationSender;
   providersRegistry?: ProviderRegistry;
   restartDelayMs?: number;
   restartProcess?: () => void;
@@ -459,6 +461,7 @@ export async function openConversationRuntime(
     cliConnectorDirs: context.config?.cliConnectors.manifestDirs,
     channelContext,
     chatToolMode: resolvePiChatToolMode(review),
+    continuations: context.continuations,
     codeAgentCatalog: context.providersRegistry ? managedCodeAgentCatalog(context.providersRegistry) : [],
     conversationID: conversation.id,
     config: context.config,

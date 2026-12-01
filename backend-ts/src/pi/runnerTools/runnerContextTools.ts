@@ -83,10 +83,10 @@ export function sessionActionTools(actions: PiRunnerActionLayer): ToolDefinition
   return [
     actionTool("session_list", "Session List", "List runner-observed sessions through the action layer.",
       Type.Object({ project_id: optionalString, provider: optionalString, role: optionalString }, objectOptions), actions.listSessions),
-    actionTool("session_read_summary", "Session Summary", "Read a runner-observed session summary.",
+    actionTool("session_read_summary", "Session Summary", "Read a Runner session summary or the desktop session summary identified by know_lookup.own_sessions[].session_key.",
       Type.Object({ session_key: requiredText }, objectOptions), actions.readSessionSummary),
     actionTool("session_steer_proposal", "Session Steer Proposal",
-      "Create a high-risk pending proposal to steer a running executor session.",
+      "Steer a running Runner executor. In the owner chat, also continue a personal Codex or Claude desktop session when the user asks: pass the exact session_key from know_lookup.own_sessions. Report the delivery status returned by the tool.",
       Type.Object({ prompt: requiredText, rationale: optionalString, session_key: requiredText }, objectOptions),
       actions.createSessionSteerProposal)
   ];

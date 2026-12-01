@@ -39,11 +39,12 @@ export type AppContext = PiConversationContext & {
   now?: () => Date;
   revisionModel?: TriageModel;
   conversationPrompt?: typeof runPiConversationPrompt;
-  /** ADR-XW-0102：会话关联卡"接着做"用的续聊服务，由 registerAppRoutes 填入。 */
+  /** 手机、网页 Pi 对话与会话关联卡共享这个续聊服务。 */
   continuations?: SessionContinuations;
 };
 
-export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): void {
+/** 返回同一个实例供网页 Pi 路由使用，以共享在途投递和节点回执。 */
+export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): SessionContinuations | undefined {
   router.get("/api/app/meta", () => json(appMeta(
     context?.now?.() ?? new Date(),
     context && "database" in context ? assistantName(context.database) : undefined,
@@ -63,7 +64,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppPushRoutes(router, active.database);
   registerAppSettingsRoutes(router, active.database, bus);
   registerAppTodoRoutes(router, active.database, bus, active.now);
-  const continuations = new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
+  const continuations = active.continuations ?? new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   runtime.continuations = continuations;
   registerOwnSessionLinkRoutes(router, runtime, continuations);
@@ -228,6 +229,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
       }
     });
   });
+  return continuations;
 }
 
 function appEvents(context: AppContext, request: Request, updates: AppFeedUpdates): Response {

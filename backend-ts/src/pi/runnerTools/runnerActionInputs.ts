@@ -1,3 +1,4 @@
+import type { SessionContinuationSender } from "../../app/sessionContinuations.ts";
 import type { RunnerConfig } from "../../config/env.ts";
 import { deleteIssues } from "../../db/repositories/issueActions.ts";
 import { listProjects, type Project } from "../../db/repositories/projects.ts";
@@ -77,6 +78,7 @@ export type PiRunnerActionContext = PiActionContext & {
   onIssueEnqueued?: (projectID: string) => void;
   project?: Project;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
+  continuations?: SessionContinuationSender;
   codeAgentCatalog?: readonly ProviderCatalogEntry[];
   restartDelayMs?: number;
   restartProcess?: () => void;

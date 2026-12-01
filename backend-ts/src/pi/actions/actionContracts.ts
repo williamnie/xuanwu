@@ -48,6 +48,7 @@ const CONTRACTS: PiActionContract[] = [
   contract("run.interrupt", "safe", "run", "required"),
   contract("run.resume", "confirm", "run", "required"),
   contract("run.retry", "confirm", "run", "required"),
+  contract("session.continue_own", "high", "session", "domain", "inline_current_turn", "none"),
   contract("session.steer", "high", "session", "required"),
   contract("system.restart", "high", "project", "ttl_only"),
   contract("work.cancel", "high", "work", "required"),
@@ -72,7 +73,7 @@ export function piActionContract(actionType: string): PiActionContract | undefin
  * 玄武自主发起（Supervisor、Guardian 等非对话来源）的同类动作仍需确认。
  * 只收「执行即可复述、不毁数据」的动作；删除、重启、改设置不在此列。
  */
-const RUNNER_CHAT_DIRECT_HIGH_RISK_ACTIONS = new Set(["session.steer"]);
+const RUNNER_CHAT_DIRECT_HIGH_RISK_ACTIONS = new Set(["session.steer", "session.continue_own"]);
 
 export function runnerChatDirectHighRiskAction(actionType: string): boolean {
   return RUNNER_CHAT_DIRECT_HIGH_RISK_ACTIONS.has(actionType);

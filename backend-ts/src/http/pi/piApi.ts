@@ -1,10 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { AgenticWorkerClient } from "../../agentic/protocol.ts";
-import type { RunnerConfig } from "../../config/env.ts";
 import { DEFAULT_PI_AGENT_ID, ensureDefaultPiAgent } from "../../db/defaultPiAgent.ts";
-import type { EventBus } from "../../events/bus.ts";
-import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
-import type { ProviderRegistry } from "../../providers/core/registry.ts";
 import {
   deleteProjectPiSettings,
   getPiSoul,
@@ -27,7 +23,7 @@ import { registerPiInboxItemRoutes } from "./piInboxItemsApi.ts";
 import { registerPiReminderRoutes } from "./piRemindersApi.ts";
 import { registerPiContactRoutes } from "./piContactApi.ts";
 import { registerPiApprovalRequestRoutes } from "./piApprovalRequestsApi.ts";
-import { registerPiConversationRoutes } from "./piConversationApi.ts";
+import { type PiConversationContext, registerPiConversationRoutes } from "./piConversationApi.ts";
 import { registerPiConnectorHealthRoutes } from "./piConnectorHealthApi.ts";
 import { registerPiMemoryRoutes } from "./piMemoryApi.ts";
 import { registerPiMaintenanceRoutes } from "./piMaintenanceApi.ts";
@@ -49,31 +45,21 @@ import { piRuntimePromptSummary } from "./piRuntimePromptSummary.ts";
 import type { Router } from "../router.ts";
 import { bindProjectAutomaticTakeover } from "../../domain/project/automaticTakeover.ts";
 import { appLanguage } from "../../i18n/language.ts";
-import type { SystemRestartAuditEvent } from "../system/systemRestartApi.ts";
 import { cleanString } from "../../util/values.ts";
 import { syncModelPolicyChat } from "../../pi/runtime/modelPolicy.ts";
 import { registerPiModelPolicyRoutes } from "./piModelPolicyApi.ts";
 import { registerPiLocalImportRoutes } from "./piLocalPiImportApi.ts";
 import { bt } from "../../i18n/text.ts";
 
-type PiApiContext = {
+type PiApiContext = PiConversationContext & {
   agenticClient?: AgenticWorkerClient;
-  auditSystemRestart?: (event: SystemRestartAuditEvent) => void;
-  bus?: EventBus;
   codexSessionsDir?: string;
-  config?: RunnerConfig;
-  database: RunnerDatabase;
   piOpenAICodexModelDiscovery?: PiOpenAICodexModelDiscovery;
   piOpenAICodexOAuthLogin?: PiOpenAICodexOAuthLogin;
   piOAuthLoginTimeoutMs?: number;
   piOAuthRuntime?: PiOAuthRuntimeFactory;
   localPiAgentDir?: string;
   localSkillHomeDir?: string;
-  providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
-  providersRegistry?: ProviderRegistry;
-  restartDelayMs?: number;
-  restartProcess?: () => void;
-  supervisorManaged?: boolean;
   webhookSigningSecret?: string;
 };
 

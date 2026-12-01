@@ -1,3 +1,4 @@
+import type { AgentSession } from "../../db/repositories/agentSessions.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { auditIssueSkillIntents } from "../../skills/intentAudit.ts";
 import { getSkillMetadata, readSkillRegistry, recommendSkillIntents } from "../../skills/registry.ts";
@@ -12,7 +13,7 @@ import { loadAssistantToolRegistrySnapshot } from "../tools/toolRegistrySnapshot
 import { normalizeIssueBatchPayload } from "./issueBatchProposal.ts";
 import { cleanString } from "../../util/values.ts";
 import { IssueCreateProposalInput, PiRunnerActionContext, ProposalInput, IssueCreateBatchProposalInput, SessionSteerProposalInput, SkillReadInput, SkillRecommendInput, SkillIntentAuditInput } from "./runnerActionInputs.ts";
-import { requiredCreateProjectID, readSessionSummary, cleanObjectPayload, mustGetIssue } from "./runnerActionValues.ts";
+import { requiredCreateProjectID, cleanObjectPayload, mustGetIssue } from "./runnerActionValues.ts";
 
 export function issueCreateProposal(
   input: IssueCreateProposalInput,
@@ -63,8 +64,7 @@ export function issueCreateBatchProposal(
   return { actionType: "issue.create", payload, projectID, rationale: input.rationale };
 }
 
-export function sessionSteerProposal(db: RunnerDatabase, input: SessionSteerProposalInput): ProposalInput {
-  const session = readSessionSummary(db, input.session_key);
+export function sessionSteerProposal(db: RunnerDatabase, session: AgentSession, input: SessionSteerProposalInput): ProposalInput {
   const progress = observeSessionProgress(db, session.session_key);
   return {
     actionType: "session.steer",

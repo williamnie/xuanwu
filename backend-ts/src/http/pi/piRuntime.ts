@@ -1,3 +1,4 @@
+import type { SessionContinuationSender } from "../../app/sessionContinuations.ts";
 import type { AppLanguage } from "../../i18n/language.ts";
 import type { PiChatToolMode, PiRuntimePromptProfile } from "../../pi/runtime/runtimePromptProfile.ts";
 import type { SystemRestartAuditEvent } from "../system/systemRestartApi.ts";
@@ -37,6 +38,7 @@ export type RuntimeSessionInput = {
   auditSystemRestart?: (event: SystemRestartAuditEvent) => void;
   authorization?: PiGatePolicy;
   bus?: EventBus;
+  continuations?: SessionContinuationSender;
   channelContext?: string;
   chatToolMode?: PiChatToolMode;
   codeAgentCatalog?: readonly ProviderCatalogEntry[];
@@ -97,7 +99,7 @@ export const PI_RUNNER_CHAT_ACTIONS = [
   "reminder.create",
   "issue.status_update",
   "issue.state_repair",
-  "session.steer",
+  "session.steer", "session.continue_own",
   "issue_completion_watch.create",
   "issue_completion_watch.cancel",
   "notification.preference.update",
@@ -317,6 +319,7 @@ export async function createPiRuntimeSession(db: RunnerDatabase, input: RuntimeS
     bus: input.bus,
     cliConnectorDirs: input.cliConnectorDirs,
     codeAgentCatalog: input.codeAgentCatalog,
+    continuations: input.continuations,
     conversationID: input.conversationID,
     config: input.config,
     delegationID: input.delegationID,

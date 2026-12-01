@@ -68,6 +68,7 @@ function unboundRunnerChatAuthorization(runnerChatActions: readonly string[]) {
       { runner_resource: "agent_catalog" },
       { runner_resource: "issues" },
       { runner_resource: "projects" },
+      { runner_resource: "own_sessions" },
       { runner_resource: "runner_settings" },
       { runner_resource: "service_lifecycle" },
       { runner_resource: "workspace" },

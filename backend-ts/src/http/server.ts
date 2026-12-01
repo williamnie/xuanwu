@@ -129,7 +129,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
     for (const module of runtime.imChannels.list()) void module.notifications?.start();
   }
   registerEventRoutes(router, { bus });
-  registerAppRoutes(router, runtime.database ? { ...runtime, nodeHub, database: runtime.database, bus } : undefined);
+  const continuations = registerAppRoutes(router, runtime.database ? { ...runtime, nodeHub, database: runtime.database, bus } : undefined);
   if (runtime.database) registerDeviceTokenRoutes(router, runtime.database);
   if (!runtime.imChannels?.list().some((module) => module.callback?.path === "/api/integrations/feishu/events")) {
     registerFeishuEventRoutes(router, {
@@ -172,6 +172,7 @@ export function createDefaultRouter(runtime: DefaultRouterOptions = {}): Router 
       imChannels: runtime.imChannels
     });
     registerReadApiRoutes(router, {
+      continuations,
       agenticClient: runtime.agenticClient,
       nodeHub,
       auditSystemRestart: runtime.auditSystemRestart,
