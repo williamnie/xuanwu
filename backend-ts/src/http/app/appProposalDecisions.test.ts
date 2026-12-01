@@ -5,8 +5,9 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getInboxTriageAnnotation } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { listBrainEvents } from "../../pi/brain/brainLedger.ts";
 import { issueProposal } from "../pi/inboxIssueProposal.testFixture.ts";
-import { autonomyFixture } from "../pi/piInboxAutonomy.testFixture.ts";
+import { autonomyFixture, SOURCE } from "../pi/piInboxAutonomy.testFixture.ts";
 import { decideAppCard } from "./appDecisions.ts";
+import { createSkillCandidate, listSkillCandidates } from "../../skills/business/skillCandidates.ts";
 
 const setup = autonomyFixture("app-proposal-decision-");
 
@@ -74,4 +75,23 @@ test("App 从 Gate 待批卡批准创建失败，同样返回原因", async () =
   expect(response.status).toBe(422);
   expect(response.body.message).toContain("资源不存在");
   expect(f.db.sqlite.query("select id from pi_action_events where event_type='app.card_decision'").all()).toHaveLength(0);
+});
+
+test("手机删除候选技能不要求分拣原因", async () => {
+  const f = await setup();
+  const { proposal } = createSkillCandidate(f.db, {
+    skill_id: "deploy-order", origin: "user",
+    skill_md: "---\nname: deploy-order\ndescription: 有人请我上线时按固定步骤发布\n---\n先确认环境再发布。\n",
+    actions_json: JSON.stringify({
+      schema_version: "xw.skill-actions.v1", trigger: { summary: "有人请我上线服务", people: [{ source: SOURCE, sender_key: "u-alice", label: "Alice" }], chats: [] },
+      params: {}, commands: [{ id: "deploy", argv: ["echo", "ok"], cwd: "~" }], replies: [], limits: { on_duty_only: false }
+    })
+  });
+  const item = projectAppFeed(f.db).page.items.find(item => item.type === "card" && item.card.subject_ref.id === proposal.id);
+  if (item?.type !== "card") throw new Error("missing skill candidate card");
+  const response = await f.call(`/api/app/cards/${encodeURIComponent(item.card.id)}/decision`, {
+    method: "POST", json: { decision: "reject", expected_updated_at: item.card.updated_at }
+  });
+  expect(response.status).toBe(200);
+  expect(listSkillCandidates(f.db)[0]).toMatchObject({ status: "deleted" });
 });

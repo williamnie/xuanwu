@@ -51,7 +51,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     }
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
     if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
-    if (!["review", "approval", "rule_suggestion", "own_session_link", "own_session_done"].includes(target.kind) && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
+    // 候选技能（ADR-XW-0101）的「删除」就是不要，不问 Inbox 分拣原因；App 也不会带。
+    const rejectsWithoutReason = ["review", "approval", "rule_suggestion", "own_session_link", "own_session_done"].includes(target.kind)
+      || card.subject_ref.type === "skill_candidate";
+    if (!rejectsWithoutReason && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
     const actor = "user:mobile";
     const now = new Date().toISOString();
