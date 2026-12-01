@@ -121,6 +121,8 @@ test('release installer can repeat an atomic macOS upgrade without replacing sta
     await writeExecutable(join(fixture, 'xuanwu.qodercli', 'qodercli.mjs'), '#!/bin/sh\necho 1.1.23\n');
     await writeFile(join(fixture, 'xuanwu.qodercli', 'policies', 'sandbox-default.toml'), 'fixture-policy\n');
     await writeFile(join(fixture, 'xuanwu.pi-policy-extension.ts'), 'export default function extension() {}\n');
+    await mkdir(join(fixture, 'xuanwu.source-plugins', 'jsonl-file'), { recursive: true });
+    await writeFile(join(fixture, 'xuanwu.source-plugins', 'jsonl-file', 'manifest.json'), '{}\n');
     await writeFile(join(fixture, 'daemon.sh'), await readFile(daemon));
     await chmod(join(fixture, 'daemon.sh'), 0o755);
     assert.equal(spawnSync('tar', ['-czf', archive, '-C', fixture, '.']).status, 0);

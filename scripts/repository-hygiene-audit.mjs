@@ -138,8 +138,10 @@ function unreachableRuntimeFiles(directory, entry, extensions) {
     const path = pending.pop();
     if (!path || seen.has(path) || !candidates.has(path)) continue;
     seen.add(path);
-    if (extname(path) === '.css') continue;
-    for (const specifier of importSpecifiers(readFileSync(path, 'utf8'))) {
+    // CSS 只跟 @import（拆出去的样式分片由入口样式 @import，Vite 会打进产物）。
+    const source = readFileSync(path, 'utf8');
+    const specifiers = extname(path) === '.css' ? cssImportSpecifiers(source) : importSpecifiers(source);
+    for (const specifier of specifiers) {
       const dependency = resolveImport(path, specifier, extensions);
       if (dependency && candidates.has(dependency)) pending.push(dependency);
     }
@@ -193,6 +195,11 @@ function invalidBackendRootMetadata() {
 function importSpecifiers(source) {
   const pattern = /(?:import|export)\s+(?:[^'"()]*?\s+from\s+)?['"]([^'"]+)['"]|import\s*\(\s*['"]([^'"]+)['"]\s*\)|require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
   return [...source.matchAll(pattern)].map((match) => match[1] || match[2] || match[3]);
+}
+
+function cssImportSpecifiers(source) {
+  const pattern = /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g;
+  return [...source.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(pattern)].map((match) => match[1]);
 }
 
 function resolveImport(importer, specifier, extensions) {
