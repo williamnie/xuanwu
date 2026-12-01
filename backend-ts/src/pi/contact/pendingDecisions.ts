@@ -8,6 +8,7 @@ import { getActionProposal, listActionProposals, type ActionProposalRecord } fro
 import { getPiAction, listPiActions, type PiAction } from "../../db/repositories/pi/actions.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
+import { SKILL_CANDIDATE_ACTION, skillCandidateTitle } from "../../skills/business/skillCandidates.ts";
 
 export type PendingDecision = {
   ref: string;
@@ -30,7 +31,8 @@ const ACTION_LABELS: Record<string, string> = {
   "calendar.update": "改日程",
   "memory.create": "记一条记忆",
   "mcp.tool.call": "调用外部工具",
-  "assistant.tool.call": "调用工具"
+  "assistant.tool.call": "调用工具",
+  [SKILL_CANDIDATE_ACTION]: "玄武想学"
 };
 
 export function listPendingDecisions(db: RunnerDatabase): PendingDecision[] {
@@ -75,7 +77,9 @@ export function actionLabel(actionType: string): string {
 function fromProposal(proposal: ActionProposalRecord): PendingDecision {
   const types = proposal.actions.map((action) => action.type);
   const label = [...new Set(types.map(actionLabel))].join("、");
-  const summary = oneLine(proposal.summary) || label || "一项提案";
+  // 候选技能只报短名：摘要里的技能 id 和整段触发描述留给卡片正文。
+  const skill = types.length === 1 && types[0] === SKILL_CANDIDATE_ACTION ? skillCandidateTitle(proposal.actions[0]!.payload ?? {}) : "";
+  const summary = skill || oneLine(proposal.summary) || label || "一项提案";
   return {
     ref: `proposal:${proposal.id}`,
     kind: "proposal",

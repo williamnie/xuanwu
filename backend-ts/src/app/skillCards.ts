@@ -6,6 +6,7 @@
  */
 import type { ActionProposalRecord } from "../db/repositories/pi/actionProposals.ts";
 import { parseSkillActions } from "../skills/business/skillActions.ts";
+import { skillCandidateTitle } from "../skills/business/skillCandidates.ts";
 import type { AppCard } from "./appContract.ts";
 
 type Payload = Record<string, unknown>;
@@ -18,7 +19,7 @@ export function skillCandidateCard(proposal: ActionProposalRecord, id: string): 
     schema: "app.card.v1", id, kind: "decide", tone: "xuanwu", label: revision ? "玄武想学 · 修订技能" : "玄武想学 · 新技能",
     subject_ref: { type: "skill_candidate", id: proposal.id },
     // 标题只放一句短名（技能正文的一级标题），触发条件和 id 进正文，避免整段描述占满卡片。
-    headline: `${revision ? "想改" : "想学"}：${skillTitle(payload, proposal.summary)}`,
+    headline: `${revision ? "想改" : "想学"}：${skillCandidateTitle(payload, proposal.summary)}`,
     body: [String(payload.change_summary ?? "").trim(), triggerLine(payload), stripFrontMatter(String(payload.skill_md ?? ""))].filter(Boolean).join("\n\n").slice(0, 4000),
     // 不是等着你办的事：留下后玄武遇到同类请求照这个做，不留也没关系。
     facts: actionFacts(String(payload.actions_json ?? "")),
@@ -54,13 +55,6 @@ function actionFacts(text: string): AppCard["facts"] {
   } catch (error) {
     return [{ label: "行动清单", value: `不合规：${error instanceof Error ? error.message : String(error)}` }];
   }
-}
-
-function skillTitle(payload: Payload, summary: string): string {
-  const heading = stripFrontMatter(String(payload.skill_md ?? "")).match(/^#{1,3}\s+(.+?)\s*$/m)?.[1]?.trim();
-  const fallback = String(payload.skill_id ?? "") || String(payload.description ?? summary);
-  const title = heading || fallback;
-  return title.length > 40 ? `${title.slice(0, 39)}…` : title;
 }
 
 function triggerLine(payload: Payload): string {

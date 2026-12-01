@@ -22,6 +22,11 @@ export function factsAreEmpty(facts: BriefFacts): boolean {
     && !healthNews(facts);
 }
 
+/** 真正等你拍板的事；候选技能单列「想学」，不算在内。 */
+function decisions(facts: BriefFacts): BriefFacts["pending"] {
+  return facts.pending.filter((item) => !item.skill_candidate);
+}
+
 /** 开头那一句：最该先看的那件事（确定性兜底；模型写正文时自己挑）。 */
 function headline(facts: BriefFacts): string {
   const lead = facts.kind === "evening" ? "还等你的" : "今天先看";
@@ -31,7 +36,7 @@ function headline(facts: BriefFacts): string {
   const [stuck] = facts.engineering.stuck;
   const [session] = facts.own_sessions;
   const line = urgent ? urgent.text
-    : facts.pending.length > 0 ? `${facts.pending.length} 件事等你拍板。`
+    : decisions(facts).length > 0 ? `${decisions(facts).length} 件事等你拍板。`
     : todo ? `${todo.who ? `${todo.who} · ` : ""}${todo.title}`
     : due ? `今天到期的提醒「${due.title}」`
     : stuck ? `#${stuck.id} ${stuck.title} 卡住了。`
@@ -49,9 +54,17 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
   const section = (heading: string, lines: string[]) => lines.length > 0 ? [heading, ...lines].join("\n") : "";
 
   const waiting: string[] = [];
-  if (facts.pending.length > 0) {
-    waiting.push(`等你拍板（${facts.pending.length}）：`, ...facts.pending.map((item) => `#${item.short_no} ${item.summary}`),
+  const pending = decisions(facts);
+  if (pending.length > 0) {
+    waiting.push(`等你拍板（${pending.length}）：`, ...pending.map((item) => `#${item.short_no} ${item.summary}`),
       facts.commands_enabled === false ? `请到${name}网页的待你处理查看和决定。` : "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。");
+  }
+  const learning = facts.pending.filter((item) => item.skill_candidate);
+  if (learning.length > 0) {
+    waiting.push(`${name}想学（${learning.length}）：`, ...learning.map((item) => {
+      const count = item.skill_candidate!.evidence_count;
+      return `#${item.short_no} ${item.summary}（${count > 0 ? `从你 ${count} 次处理里总结的做法，` : ""}可以留下或删掉，不急）`;
+    }));
   }
   if (facts.notices.length > 0) waiting.push(`${name}找过你：`, ...facts.notices.map((item) => `- ${item.urgent ? "[紧急] " : ""}${item.text}`));
   if (facts.todos.length > 0) {

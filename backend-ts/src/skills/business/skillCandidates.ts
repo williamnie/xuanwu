@@ -20,6 +20,14 @@ import { revokeSkillGrant, writeSkillGrant } from "./skillGrants.ts";
 export const SKILL_CANDIDATE_ACTION = "skill.candidate.adopt";
 export const SKILL_CANDIDATE_ARCHIVE_DAYS = 14;
 
+/** 候选技能的短名：技能正文的一级标题，没有就用技能 id（卡片标题、简报、待决清单共用）。 */
+export function skillCandidateTitle(payload: Record<string, unknown>, fallback = ""): string {
+  const body = String(payload.skill_md ?? "").replace(/^---\n[\s\S]*?\n---\n?/, "");
+  const heading = body.match(/^#{1,3}\s+(.+?)\s*$/m)?.[1]?.trim();
+  const title = heading || String(payload.skill_id ?? "") || String(payload.description ?? fallback);
+  return title.length > 40 ? `${title.slice(0, 39)}…` : title;
+}
+
 export type SkillCandidateEvidence = { label: string; text: string };
 export type SkillCandidateInput = {
   skill_id: string; skill_md: string; actions_json?: string; change_summary?: string;

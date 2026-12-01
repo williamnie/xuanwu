@@ -68,3 +68,23 @@ test("a plugin problem is spelled out once, then shrinks to one line and alone m
   expect(withNews).toContain("需要注意：\n- 插件 demo-im 从 11/27 00:45 起一直降级，还没恢复");
   expect(withNews).not.toContain("断档");
 });
+
+test("skill candidates are listed as what the assistant wants to learn, not as decisions", async () => {
+  const db = await openDatabase({ stateDir: join(await mkdtemp(join(tmpdir(), "xuanwu-brief-skill-")), "state") }).then(trackDatabase);
+  const { createSkillCandidate } = await import("../../skills/business/skillCandidates.ts");
+  const { collectBriefFacts } = await import("./briefFacts.ts");
+  const { describeDecision } = await import("../contact/pendingDecisions.ts");
+  const { proposal } = createSkillCandidate(db, {
+    skill_id: "triage-movo-ad-tracking-validation", origin: "discovery",
+    description: "当同事反馈渠道链接的注册事件未上报、Ads 转化为零时，用于分层核验埋点并说明复测方法。",
+    skill_md: "---\nname: triage-movo-ad-tracking-validation\ndescription: 分层核验埋点\n---\n# MOVO 广告追踪验收排查\n\n先核查 GA4。\n",
+    evidence: [{ label: "a", text: "1" }, { label: "b", text: "2" }, { label: "c", text: "3" }]
+  });
+  const collected = collectBriefFacts(db, { kind: "morning", now: new Date(AT) });
+  expect(collected.pending).toMatchObject([{ summary: "MOVO 广告追踪验收排查", skill_candidate: { evidence_count: 3 } }]);
+  const text = formatFacts(collected, { assistantName: "玄武", timeZone: "UTC" });
+  const no = collected.pending[0]!.short_no;
+  expect(text).toContain(`玄武想学（1）：\n#${no} MOVO 广告追踪验收排查（从你 3 次处理里总结的做法，可以留下或删掉，不急）`);
+  for (const noise of ["等你拍板", "skill.candidate.adopt", "triage-movo", "Ads 转化"]) expect(text).not.toContain(noise);
+  expect(describeDecision(db, `proposal:${proposal.id}`)).toBe("玄武想学：MOVO 广告追踪验收排查");
+});

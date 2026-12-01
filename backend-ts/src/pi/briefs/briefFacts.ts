@@ -21,6 +21,7 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { notificationOwnsDelivery, notificationPayload, notificationSubjects } from "../../notifications/notificationSubjects.ts";
 import { readUserSchedule, todayAt } from "../contact/userSchedule.ts";
 import { parseDecisionRef } from "../contact/pendingDecisions.ts";
+import { SKILL_CANDIDATE_ACTION, skillCandidateTitle } from "../../skills/business/skillCandidates.ts";
 import { peopleUpdates, type BriefPersonUpdates } from "./briefPeople.ts";
 import { listTodos } from "../inbox/todos.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionStore.ts";
@@ -36,7 +37,7 @@ export type BriefFacts = {
   window_start: string;
   window_end: string;
   /** 等你决定：待批的动作与提案，带短号 */
-  pending: Array<{ short_no: number; summary: string; action_ref?: string }>;
+  pending: Array<{ short_no: number; summary: string; action_ref?: string; skill_candidate?: { evidence_count: number } }>;
   commands_enabled?: boolean;
   /** 玄武找过你：攒着的 pi_user_notice */
   notices: Array<{ text: string; urgent: boolean; at: string; intent_id?: string }>;
@@ -108,11 +109,14 @@ function pendingFacts(db: RunnerDatabase, now: Date): BriefFacts["pending"] {
     if (heldPendingCardSubjects(db, intent).length > 0) continue;
     for (const ref of notificationSubjects(intent.kind, notificationPayload(intent))) claimed.add(ref);
   }
-  return listPendingDecisions(db).filter(item => !claimed.has(item.ref)).slice(0, LIST_MAX).map(item => ({
-    short_no: assignContactRef(db, item.ref, now).short_no,
-    summary: item.summary,
-    action_ref: item.ref
-  }));
+  return listPendingDecisions(db).filter(item => !claimed.has(item.ref)).slice(0, LIST_MAX).map(item => {
+    const short_no = assignContactRef(db, item.ref, now).short_no;
+    if (item.action_types.length !== 1 || item.action_types[0] !== SKILL_CANDIDATE_ACTION) return { short_no, summary: item.summary, action_ref: item.ref };
+    // 候选技能不是等你拍板的事，简报单列「玄武想学」；依据条数来自候选记录。
+    const payload = getActionProposal(db, item.id)?.actions[0]?.payload ?? {};
+    const evidence_count = Array.isArray(payload.evidence) ? payload.evidence.length : 0;
+    return { short_no, summary: skillCandidateTitle(payload, item.summary), action_ref: item.ref, skill_candidate: { evidence_count } };
+  });
 }
 
 /** 仅接管未投递且引用已知决策记录的卡片；无 action 映射的 needs-user 通知仍走工程通知段。 */
