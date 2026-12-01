@@ -13,7 +13,7 @@ export default Object.freeze({
   "credential.switchHint": "Complete the independent sign-in, then save. Your other sign-in is retained.",
   "credential.independent": "Independent sign-in",
   "credential.refreshStatus": "Refresh sign-in status",
-  "credential.onboardingNote": "The credential source is applied only when saved. Testing uses this selection without changing your saved connection.",
+  "credential.onboardingNote": "Connect & continue tries the connection first and saves only if it works. You can change it later in Settings · AI connections.",
   "credential.authorization": "Using Codex sign-in · {status}",
   'inbox.details': 'Show details',
   'inbox.sourceFacts': 'View source facts',

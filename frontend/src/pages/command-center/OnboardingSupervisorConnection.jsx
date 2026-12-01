@@ -1,8 +1,8 @@
 import { CodexLoginReuse } from '../PiAgentSettingsPanel.jsx';
 import { credentialReady as oauthCredentialReady, sourceForForm, sourceMatches } from '../piCredentialSource.js';
 import { useI18n } from '../../i18n/context.js';
-import { CheckCircle2, Loader2, RefreshCw, Save, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { CheckCircle2, Loader2, Save, XCircle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { usePiAgentSettingsState } from '../piAgentSettingsState.js';
 import { SubscriptionLoginPanel } from '../PiSubscriptionLoginPanel.jsx';
 import { isOAuthApi } from '../piSubscriptionLogin.js';
@@ -14,7 +14,10 @@ export default function OnboardingSupervisorConnection({ onComplete }) {
   const state = usePiAgentSettingsState({ onboarding: true });
   const { t } = useI18n();
   const reuse = sourceForForm(state.form) === 'codex_login';
+  const codexAvailable = state.oauthStatus?.codex_login?.available === true;
   const [keyVisible, setKeyVisible] = useState(false);
+  const [otherWays, setOtherWays] = useState(false);
+  const [connecting, setConnecting] = useState(false);
   const oauthMode = isOAuthApi(state.form.api);
   const openAICompatible = OPENAI_PROTOCOLS.has(state.form.api);
   const apiSupported = openAICompatible || state.form.api === 'anthropic';
@@ -26,30 +29,76 @@ export default function OnboardingSupervisorConnection({ onComplete }) {
   const credentialReady = oauthMode
     ? oauthConfigured
     : Boolean(apiSupported && state.form.baseUrl.trim() && (state.form.apiKey.trim() || state.selectedProvider?.api_key_configured));
+  // 本机登录过 Codex：只给一个按钮；别的方式收起来，需要时再展开。
+  const quick = codexAvailable && reuse && !otherWays;
+
+  // 没有 Codex 登录、也没存过 API Key 的新用户：先给订阅账号登录（ChatGPT / Claude），比找 API Key 容易。
+  const defaulted = useRef(false);
+  useEffect(() => {
+    if (state.loading || defaulted.current) return;
+    defaulted.current = true;
+    if (!codexAvailable && !oauthMode && !state.selectedProvider?.api_key_configured) state.selectOAuthMode();
+  }, [codexAvailable, oauthMode, state]);
+
+  // 「连接并继续」= 测试 → 没选模型时取远端目录第一个 → 保存。测试结果要等下一次渲染才进 state，所以在这里接着走。
+  useEffect(() => {
+    if (!connecting || !tested || state.saving) return;
+    if (!state.form.modelId && state.modelOptions[0]) {
+      state.updateField('modelId', state.modelOptions[0]);
+      void state.testConnection().then(result => { if (!result?.ok) setConnecting(false); });
+      return;
+    }
+    setConnecting(false);
+    void (async () => { if (await state.handleConnectionApply()) await onComplete(); })();
+  }, [connecting, onComplete, state, tested]);
 
   if (state.loading) {
     return <div className="first-delivery-inline-loading"><Loader2 className="spin-animation" size={14} /> 正在读取玄武助手连接…</div>;
   }
 
-  const saveAndContinue = async () => {
-    if (await state.handleConnectionApply()) await onComplete();
+  const connect = async () => {
+    setConnecting(true);
+    const result = await state.testConnection();
+    if (!result?.ok) setConnecting(false);
   };
+  const busy = connecting || activeTest?.busy || state.saving;
+  const primary = (
+    <button className="btn btn-primary" disabled={!credentialReady || busy} onClick={connect} type="button">
+      {busy ? <Loader2 className="spin-animation" size={14} /> : <Save size={14} />} {busy ? '正在连接…' : '连接并继续'}
+    </button>
+  );
+
+  if (quick) {
+    return (
+      <div className="first-delivery-supervisor">
+        <section className="first-delivery-connection-flow">
+          <p className="first-delivery-flow-note">检测到这台电脑登录了 Codex（ChatGPT 账号）。玄武直接用这个登录，不用填 Key，也不额外收费。</p>
+        </section>
+        {activeTest?.result && !tested ? <ConnectionResult result={activeTest.result} /> : null}
+        <footer className="first-delivery-connection-actions">
+          <button className="onboarding-link" onClick={() => setOtherWays(true)} type="button">用别的方式接</button>
+          <div>{primary}</div>
+        </footer>
+      </div>
+    );
+  }
 
   return (
     <div className="first-delivery-supervisor">
       <nav aria-label="玄武助手连接方式" className="first-delivery-mode-tabs">
-        <button aria-pressed={!oauthMode} className={!oauthMode ? 'active' : ''} onClick={state.selectApiMode} type="button"><span>API</span> API 连接</button>
         <button aria-pressed={oauthMode && !reuse} className={oauthMode && !reuse ? 'active' : ''} onClick={state.selectOAuthMode} type="button"><span>OA</span>{t('credential.storedLogin')}</button>
-        <button aria-pressed={reuse} className={reuse ? 'active' : ''} disabled={!state.oauthStatus?.codex_login?.available && !reuse} onClick={state.selectCodexLogin} type="button"><span>CL</span>{t('credential.reuse')}</button>
+        <button aria-pressed={!oauthMode} className={!oauthMode ? 'active' : ''} onClick={state.selectApiMode} type="button"><span>API</span> API Key</button>
+        {codexAvailable || reuse ? <button aria-pressed={reuse} className={reuse ? 'active' : ''} onClick={state.selectCodexLogin} type="button"><span>CL</span>{t('credential.reuse')}</button> : null}
       </nav>
 
       {oauthMode ? (
-        reuse ? <CodexLoginReuse state={state} /> : <section className="first-delivery-connection-flow"><SubscriptionLoginPanel state={state} /></section>
+        reuse ? <CodexLoginReuse state={state} /> : <section className="first-delivery-connection-flow"><SubscriptionLoginPanel showLocalImport={false} state={state} /></section>
       ) : (
         <ApiFlow apiSupported={apiSupported} keyVisible={keyVisible} openAICompatible={openAICompatible} setKeyVisible={setKeyVisible} state={state} />
       )}
 
-      <div className="first-delivery-model-row">
+      <details className="first-delivery-model-row">
+        <summary>模型：{state.form.modelId || '自动选择'}</summary>
         <label>
           <span>MODEL</span>
           {state.modelSelectAvailable ? (
@@ -57,24 +106,16 @@ export default function OnboardingSupervisorConnection({ onComplete }) {
               {state.modelOptions.map(model => <option key={model} value={model}>{model}</option>)}
             </select>
           ) : (
-            <input className="form-control" onChange={event => state.updateField('modelId', event.target.value)} placeholder="模型 ID" value={state.form.modelId} />
+            <input className="form-control" onChange={event => state.updateField('modelId', event.target.value)} placeholder="留空则连接后自动选择" value={state.form.modelId} />
           )}
         </label>
-        <span>测试连接后可从远端模型目录选择，也可直接填写模型 ID。</span>
-      </div>
+      </details>
 
-      {activeTest?.result ? <ConnectionResult result={activeTest.result} /> : null}
+      {activeTest?.result && !tested ? <ConnectionResult result={activeTest.result} /> : null}
 
       <footer className="first-delivery-connection-actions">
         <p>{t('credential.onboardingNote')}</p>
-        <div>
-          <button className="btn btn-secondary" disabled={!credentialReady || activeTest?.busy} onClick={state.testConnection} type="button">
-            {activeTest?.busy ? <Loader2 className="spin-animation" size={14} /> : <RefreshCw size={14} />} 测试连接
-          </button>
-          <button className="btn btn-primary" disabled={!tested || state.saving} onClick={saveAndContinue} type="button">
-            {state.saving ? <Loader2 className="spin-animation" size={14} /> : <Save size={14} />} 保存并继续
-          </button>
-        </div>
+        <div>{primary}</div>
       </footer>
     </div>
   );

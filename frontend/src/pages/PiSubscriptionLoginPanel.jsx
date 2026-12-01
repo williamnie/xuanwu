@@ -7,7 +7,7 @@ import { CODEX_PROVIDER, subscriptionConfigured, subscriptionStatusLabel } from 
  * TD-8 L4：订阅账号登录。服务商列表来自 Pi SDK（支持 OAuth 的 provider），登录时按 SDK 的要求展示链接、设备码，
  * 或请用户输入授权码 / 选择登录方式。设置页与首次引导共用；所有按钮都是 secondary，页面主操作仍是"保存"。
  */
-export function SubscriptionLoginPanel({ state }) {
+export function SubscriptionLoginPanel({ state, showLocalImport = true }) {
   const { t } = useI18n();
   const providerId = state.subscriptionProvider;
   const status = state.subscriptionStatus;
@@ -27,7 +27,7 @@ export function SubscriptionLoginPanel({ state }) {
         <button aria-label="刷新登录状态" className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.loadOAuthStatus} title="刷新登录状态" type="button"><RefreshCw size={14} /></button>
         <button className="btn btn-secondary" disabled={state.oauthBusy || !configured} onClick={state.logoutSubscription} type="button"><LogOut size={14} /> 退出登录</button>
       </div>
-      <LocalPiImport state={state} />
+      {showLocalImport ? <LocalPiImport state={state} /> : null}
     </div>
   );
 }

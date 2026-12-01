@@ -95,3 +95,22 @@ function decodeCookieValue(value) {
     return value;
   }
 }
+
+/**
+ * `xuanwu open` / 安装器给出的一键链接形如 `http://127.0.0.1:3008/#token=...`。
+ * hash 不会发到服务端；收下后立刻从地址栏抹掉，避免留在历史记录里。
+ */
+export function consumeLinkToken(location = globalThis.location, history = globalThis.history) {
+  const match = /^#token=([^&]+)$/.exec(location?.hash || '');
+  if (!match) return false;
+  let token;
+  try {
+    token = decodeURIComponent(match[1]).trim();
+  } catch {
+    token = '';
+  }
+  history?.replaceState?.(null, '', `${location.pathname}${location.search}`);
+  if (!token) return false;
+  setAuthToken(token);
+  return true;
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { clearAuthToken, getAuthToken, setAuthToken } from './authToken.js';
+import { clearAuthToken, consumeLinkToken, getAuthToken, setAuthToken } from './authToken.js';
 
 test('getAuthToken falls back to cookie when localStorage is empty', () => {
   const restore = installBrowserAuthGlobals({
@@ -84,3 +84,19 @@ function restoreGlobal(key, value) {
   }
   globalThis[key] = value;
 }
+
+test('consumeLinkToken saves the one-click link token and strips it from the address bar', () => {
+  const restore = installBrowserAuthGlobals({ storage: new MemoryStorage() });
+  const replaced = [];
+  try {
+    const location = { hash: '#token=abc%2B1%3D', pathname: '/', search: '' };
+    const history = { replaceState: (_state, _title, url) => replaced.push(url) };
+    assert.equal(consumeLinkToken(location, history), true);
+    assert.equal(getAuthToken(), 'abc+1=');
+    assert.deepEqual(replaced, ['/']);
+    assert.equal(consumeLinkToken({ hash: '#onboarding', pathname: '/', search: '' }, history), false);
+    assert.deepEqual(replaced, ['/']);
+  } finally {
+    restore();
+  }
+});

@@ -13,8 +13,9 @@ test('first browser connection explains macOS and Linux token locations', () => 
   assert.match(authGate, /首次连接/);
   assert.match(authGate, /macOS · 源码部署/);
   assert.match(authGate, /Library\/Application Support\/xuanwu-bun-live\/state\/auth_token/);
-  assert.match(authGate, /macOS · Release 安装器/);
-  assert.match(authGate, /Linux · Release 安装器 \/ systemd/);
+  assert.match(authGate, /<code>xuanwu open<\/code>/);
+  assert.match(authGate, /xuanwu open --print/);
+  assert.match(authGate, /Release 安装器（macOS \/ Linux）/);
   assert.match(authGate, /\.local\/state\/xuanwu\/auth_token/);
   assert.match(authGate, /XUANWU_AUTH_TOKEN_FILE/);
   assert.match(authGate, /XUANWU_STATE_DIR/);

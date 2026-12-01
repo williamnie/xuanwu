@@ -111,6 +111,7 @@ HELP
 
 log() { printf '[install] %s\n' "$*"; }
 fail() { printf '[install] ERROR: %s\n' "$*" >&2; exit 1; }
+warn() { printf '[install] WARNING: %s\n' "$*" >&2; }
 
 case "$CLAUDE_AUTH_MODE" in
   environment) ;;
@@ -264,7 +265,10 @@ resolve_codex_cmd() {
     return
   fi
   if ! command -v codex >/dev/null 2>&1; then
-    fail "codex command not found; set XUANWU_CODEX_CMD=/absolute/path/to/codex"
+    # Codex 不是必需的：玄武助手可以用 API Key 或订阅账号登录；装好 Codex 后重启服务即可使用。
+    warn "codex not found; Codex sessions are unavailable until it is installed (set XUANWU_CODEX_CMD to override)"
+    printf 'codex'
+    return
   fi
   command -v codex
 }
@@ -681,6 +685,19 @@ print_auth_token_guidance() {
   printf '[install] read later: cat %q\n' "$AUTH_TOKEN_FILE"
 }
 
+# 一键登录：链接的 hash 里带 token（不会发到服务端），页面收下后立即从地址栏抹掉。
+open_browser_hint() {
+  local open_cmd="$BIN_PATH open"
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) open_cmd="xuanwu open" ;;
+    *) warn "$INSTALL_DIR is not in PATH; add it to use the short 'xuanwu' command" ;;
+  esac
+  log "open Xuanwu in your browser any time (logs in automatically): $open_cmd"
+  if [ -t 1 ] && [ "${XUANWU_NO_BROWSER:-0}" != "1" ]; then
+    XUANWU_ADDR="$(service_url "$ADDR")" XUANWU_AUTH_TOKEN_FILE="$AUTH_TOKEN_FILE" "$BIN_PATH" open || true
+  fi
+}
+
 write_claude_api_key_file() {
   if [ "$CLAUDE_AUTH_MODE" = "environment" ] && [ -n "$CLAUDE_API_KEY" ]; then
     mkdir -p "$(dirname "$CLAUDE_API_KEY_FILE")"
@@ -894,7 +911,8 @@ main() {
   require_cmd tar
   require_cmd uname
   require_cmd awk
-  require_cmd node
+  # node 只用于可选的 Qoder 代码 agent；缺少时其余功能照常。
+  command -v node >/dev/null 2>&1 || warn "node not found; the optional Qoder code agent is unavailable"
   if ! command -v sha256sum >/dev/null 2>&1; then require_cmd shasum; fi
   audit requested
   trap 'audit failed' ERR
@@ -912,6 +930,7 @@ main() {
   log "ready: $(service_url "$ADDR")/"
   log "data: $STATE_DIR"
   print_auth_token_guidance
+  open_browser_hint
 }
 
 main "$@"

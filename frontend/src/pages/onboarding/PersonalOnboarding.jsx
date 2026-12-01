@@ -111,7 +111,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
           <section className="personal-onboarding-model" aria-labelledby="personal-onboarding-model-title">
             <span className="onboarding-label">先接上模型</span>
             <h1 id="personal-onboarding-model-title">玄武要说话，得先有一个模型</h1>
-            <p>本机登录过 Codex（ChatGPT 账号）就直接复用，不用填 Key。接上以后，剩下的事玄武在对话里带你做。</p>
+            <p>用你的 ChatGPT、Claude 等订阅账号登录，或者填一个 API Key。接上以后，剩下的事玄武在对话里带你做。</p>
             <OnboardingSupervisorConnection onComplete={async () => {
               const result = readFirstDeliveryConnectionTest();
               checkSavedConnection.remember?.(result);

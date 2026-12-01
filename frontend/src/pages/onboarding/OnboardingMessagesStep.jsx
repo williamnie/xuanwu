@@ -5,6 +5,8 @@ import { Actions, ErrorLine, MeSay, PiCard, PiSay, Working } from './onboardingP
 import { pluginStage, selfSetting } from './onboardingModel.js';
 
 const LOGIN_POLL_MS = 2000;
+// 开发调试用的来源（读本地 JSONL 文件），上手时不拿出来问用户。
+const DEV_ONLY_PLUGINS = new Set(['jsonl-file']);
 
 // 第 2 步：用户只选"钉钉 / 飞书"；安装、登录、启用由 Pi 一路做下去，本人身份由 Pi 从消息里认出来再问一句。
 export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
@@ -13,10 +15,11 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
   const [phase, setPhase] = useState('');
   const [login, setLogin] = useState(null);
   const [candidate, setCandidate] = useState(undefined);
+  const [missing, setMissing] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    sourcePluginsApi.list().then(data => setPlugins(data?.plugins || [])).catch(err => { setPlugins([]); setError(err.message || '读不到消息来源'); });
+    sourcePluginsApi.list().then(data => setPlugins((data?.plugins || []).filter(plugin => !DEV_ONLY_PLUGINS.has(plugin.id)))).catch(err => { setPlugins([]); setError(err.message || '读不到消息来源'); });
   }, []);
 
   const findSelf = useCallback(async plugin => {
@@ -31,10 +34,23 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
     setError('');
     let current = plugin;
     try {
-      if (!current.installed) { setPhase('install'); current = await sourcePluginsApi.install(current.id); }
+      // 先检查再安装：缺命令行工具时安装接口会直接拒绝，得先告诉用户去装什么。
       setPhase('check');
-      const checks = await sourcePluginsApi.checks(current.id);
-      if (checks?.requires_missing?.length) throw new Error(`这台电脑缺少 ${checks.requires_missing.join('、')}，装好后再点一次`);
+      let checks = await sourcePluginsApi.checks(current.id);
+      if (!checks?.requires_missing?.length && !current.installed) {
+        setPhase('install');
+        current = await sourcePluginsApi.install(current.id);
+        setPhase('check');
+        checks = await sourcePluginsApi.checks(current.id);
+      }
+      if (checks?.requires_missing?.length) {
+        const requires = current.requires || plugin.requires || [];
+        setMissing(checks.requires_missing.map(bin => ({ bin, doc: requires.find(item => item.bin === bin)?.install_doc || '' })));
+        setChosen(current);
+        setPhase('missing');
+        return;
+      }
+      setMissing([]);
       if (pluginStage(current, checks) === 'login' && current.auth?.login) {
         setPhase('login');
         setLogin((await sourcePluginsApi.startLogin(current.id))?.login || null);
@@ -95,6 +111,20 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       </PiSay>
       {chosen || phase ? <MeSay>{chosen?.name || '这个'}</MeSay> : null}
       {['install', 'check', 'enable'].includes(phase) ? <PiSay><Working>{{ install: '正在安装…', check: '正在检查登录…', enable: '正在启用…' }[phase]}</Working></PiSay> : null}
+      {phase === 'missing' ? (
+        <PiSay>
+          <p className="onboarding-say">接 {chosen?.name} 之前，这台电脑上还要先装一个小工具：{missing.map(item => item.bin).join('、')}。按下面的说明装好，回来点「装好了」。</p>
+          <ul className="onboarding-lines plain">
+            {missing.map(item => (
+              <li key={item.bin}><span><strong>{item.bin}</strong>{item.doc ? <> · <a className="onboarding-link" href={item.doc} rel="noreferrer" target="_blank">安装说明</a></> : null}</span></li>
+            ))}
+          </ul>
+          <Actions>
+            <button className="btn btn-primary" onClick={() => advance(chosen)} type="button">装好了，再试一次</button>
+            <button className="btn btn-secondary" onClick={onSkip} type="button">先不接</button>
+          </Actions>
+        </PiSay>
+      ) : null}
       {phase === 'login' ? (
         <PiSay>
           <p className="onboarding-say">要先登录一下。按下面的提示操作（扫码或打开链接），登好了我接着往下走。</p>

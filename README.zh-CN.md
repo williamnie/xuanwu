@@ -180,8 +180,11 @@ export XUANWU_AGENT_SKILL_TARGET=claude  # 或 all、none；默认 codex
 ### 前置条件
 
 - ARM64 或 x86_64 的 macOS / Linux；
-- `curl`、`tar`，以及用户级 `launchd` 或 `systemd` 会话；
-- 已安装并登录 [Codex CLI](https://developers.openai.com/codex/cli/)。
+- `curl`、`tar`，以及用户级 `launchd` 或 `systemd` 会话。
+
+可选：已登录的 [Codex CLI](https://developers.openai.com/codex/cli/)。装了的话，玄武助手直接复用你的 ChatGPT
+登录，也能跑 Codex 会话；没装也行，上手时用 ChatGPT / Claude 订阅账号或 API Key 登录。Node.js 只有可选的
+Qoder 代码 agent 需要。钉钉、飞书消息来源各自需要官方命令行工具（`dws`、`lark-cli`），上手时会给出安装链接。
 
 安装器会下载匹配平台的产物、校验 SHA-256 checksum、默认安装 Codex 的 Xuanwu Skill，并注册
 Web Gateway、Runner Core 和 Agentic Worker 用户服务。仓库公开后的 Release 还会发布 GitHub
@@ -192,7 +195,15 @@ export XUANWU_ADDR=127.0.0.1:3008
 curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
 ```
 
-然后打开 <http://127.0.0.1:3008/>，按产品内“首次交付”向导完成配置。
+在终端里运行安装器时，装完会自动在浏览器里打开玄武并登录。以后随时可以：
+
+```bash
+xuanwu open          # 打开浏览器，自动登录
+xuanwu open --print  # 只打印登录链接，比如通过 SSH 隧道在另一台电脑上打开
+```
+
+登录链接把 token 放在 `#` 后面（不会发到服务端），页面收下后立即从地址栏抹掉；链接等同密码，别发给别人。
+进去以后，上手引导会带你接模型、认识你的项目、接上消息。
 
 ```bash
 xuanwu-daemon status

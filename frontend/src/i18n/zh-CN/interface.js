@@ -13,7 +13,7 @@ export default Object.freeze({
   "credential.switchHint": "先完成独立登录，再保存连接；原有登录会保留。",
   "credential.independent": "独立登录",
   "credential.refreshStatus": "刷新登录状态",
-  "credential.onboardingNote": "凭据来源只在保存后生效；测试只使用本次选择，不修改已保存的连接。",
+  "credential.onboardingNote": "点「连接并继续」会先试连一次，连上了才保存。之后可以在 设置 · AI 连接 里换。",
   "credential.authorization": "使用 Codex 的登录 · {status}",
   'inbox.details': '查看详情',
   'inbox.sourceFacts': '查看来源事实',

@@ -28,7 +28,7 @@ test('onboarding Supervisor keeps only compatible API families and subscription 
   assert.match(connectorSource, /t\('credential.storedLogin'\)/);
   assert.equal(translate('zh-CN', 'credential.storedLogin'), '订阅账号登录');
   // TD-8：订阅登录与设置页共用同一个面板（任意 Pi SDK OAuth 服务商）。
-  assert.match(connectorSource, /<SubscriptionLoginPanel state=\{state\} \/>/);
+  assert.match(connectorSource, /<SubscriptionLoginPanel showLocalImport=\{false\} state=\{state\} \/>/);
   assert.match(connectorSource, /isOAuthApi\(state\.form\.api\)/);
   assert.match(connectorSource, /openai-responses/);
   assert.match(connectorSource, /openai-completions/);

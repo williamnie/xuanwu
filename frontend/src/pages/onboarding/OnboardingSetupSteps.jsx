@@ -41,8 +41,8 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
       <PiCard>
         <OnboardingContactBind contact={contact} onChange={setContact} onOpenSettings={() => onOpenSettings('notifications')} />
         <details>
-          <summary>主节点会话提醒（可选）</summary>
-          <p className="onboarding-line">安装 hooks 后，主节点上的 Codex 和 Claude Code 会将你的提问和最终回复发到玄武。配对手机后，离开电脑也能收到提醒。</p>
+          <summary>Codex / Claude Code 等你回话时也提醒我（可选）</summary>
+          <p className="onboarding-line">开了以后，这台电脑上的 Codex 和 Claude Code 问你问题、或者干完活时，我会转告你。配对手机后，离开电脑也能收到。</p>
           <SessionHooksControl />
         </details>
         <p className="onboarding-line">按这台电脑猜的：时区 <strong>{guessed || '未知'}</strong>{schedule ? `，${scheduleLine(schedule)}` : '。'}</p>

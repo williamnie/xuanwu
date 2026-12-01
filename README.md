@@ -197,8 +197,12 @@ You can then speak normally: `I put 10 issues in Xuanwu. Start those ten now and
 ### Prerequisites
 
 - macOS or Linux on ARM64 or x86_64;
-- `curl`, `tar`, and a user-level `launchd` or `systemd` session;
-- the [Codex CLI](https://developers.openai.com/codex/cli/) installed and authenticated.
+- `curl`, `tar`, and a user-level `launchd` or `systemd` session.
+
+Optional: the [Codex CLI](https://developers.openai.com/codex/cli/) (signed in). With it, the assistant
+reuses your ChatGPT login and you can run Codex sessions; without it, sign in with a ChatGPT / Claude
+subscription or an API key during onboarding. Node.js is only needed for the optional Qoder agent.
+The DingTalk and Feishu sources need their own CLIs (`dws`, `lark-cli`); onboarding links to them.
 
 The installer downloads the matching release artifact, verifies its SHA-256 checksum, installs the
 Xuanwu Skill for Codex by default, and registers the Web Gateway, Runner Core, and Agentic Worker as
@@ -210,7 +214,16 @@ export XUANWU_ADDR=127.0.0.1:3008
 curl -fsSL https://raw.githubusercontent.com/williamnie/xuanwu/main/scripts/install-release.sh | bash
 ```
 
-Then open <http://127.0.0.1:3008/> and follow the in-product first-delivery guide.
+When run in a terminal, the installer opens Xuanwu in your browser and signs you in. Any time later:
+
+```bash
+xuanwu open          # opens the browser, already signed in
+xuanwu open --print  # prints the sign-in link, e.g. to use from another machine over an SSH tunnel
+```
+
+The link carries the access token in its `#fragment` (never sent to the server); the page stores it
+and removes it from the address bar. Treat the link like a password. Onboarding then walks you
+through connecting a model, your projects and your messages.
 
 ```bash
 xuanwu-daemon status
