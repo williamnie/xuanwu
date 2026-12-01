@@ -1,0 +1,17 @@
+export default Object.freeze({
+  "s.api.base.1": "Request context changed",
+  "s.api.base.2": "Request failed: {status}",
+  "s.api.deliveryEffectiveness.1": "Statistics are busy with another query. Try again shortly.",
+  "s.api.evidence.1": "Download failed: {status}",
+  "s.api.piMemoryClient.1": "Request failed: {status}",
+  "s.api.piConversationStream.1": "The message API did not return SSE: {value}",
+  "s.api.piConversationStream.2": "Received stream events for another chat; stopped reading",
+  "s.api.piConversationStream.3": "SSE {event} is missing turn_id",
+  "s.api.piConversationStream.4": "Multiple turns appeared in one response; stopped reading",
+  "s.api.piConversationStream.5": "SSE {event} data is not valid JSON",
+  "s.api.piConversationStream.6": "Xuanwu failed without returning error details",
+  "s.api.piConversationStream.7": "The connection dropped. Xuanwu may still be running in the background; refresh this chat later for the final result",
+  "s.api.piConversationStream.8": "The message connection could not be confirmed. Xuanwu may already have started in the background; to avoid a duplicate turn, this will not be retried automatically",
+  "s.api.piConversationStream.9": "Request failed: {status}",
+  "s.api.webSearch.1": "Request failed: {status}",
+});

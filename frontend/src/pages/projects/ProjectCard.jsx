@@ -3,6 +3,7 @@ import { useI18n } from '../../i18n/context.js';
 import RemoteProjectBadge from '../../components/RemoteProjectBadge.jsx';
 import { ArrowUpRight, Folder, Settings, Trash2 } from 'lucide-react';
 import ProjectHoldNotice from '../ProjectHoldNotice';
+import { tx } from '../../i18n/tx.js';
 
 function compactPath(cwd = '') {
   const text = String(cwd || '').trim().replace(/[\\/]+$/, '');
@@ -51,7 +52,7 @@ export default function ProjectCard({ proj, counts, nodesById, handleResumeHold,
                     <div className="project-status-pill">
                       <span className={`status-dot ${nodeOffline ? 'idle' : activeCount > 0 ? 'running' : isLoopActive ? 'active' : 'idle'}`}></span>
                       <span>
-                        {isHeld ? 'Hold' : nodeOffline ? '节点离线' : activeCount > 0 ? '运行中' : isLoopActive ? '监听中' : '已暂停'}
+                        {isHeld ? 'Hold' : nodeOffline ? tx('s.projects.ProjectCard.1') : activeCount > 0 ? tx('s.projects.ProjectCard.2') : isLoopActive ? tx('s.projects.ProjectCard.3') : tx('s.projects.ProjectCard.4')}
                       </span>
                     </div>
                   </div>
@@ -74,16 +75,16 @@ export default function ProjectCard({ proj, counts, nodesById, handleResumeHold,
                       <button
                         className="btn btn-secondary project-card-icon-btn"
                         onClick={() => handleOpenEditModal(proj)}
-                        aria-label={`编辑 ${proj.name} 配置`}
-                        title="设置"
+                        aria-label={tx('s.projects.ProjectCard.5', { name: proj.name })}
+                        title={tx('s.projects.ProjectCard.6')}
                       >
                         <Settings size={13} />
                       </button>
                       <button
                         className="btn btn-secondary btn-danger project-card-icon-btn project-card-delete-btn"
                         onClick={() => handleOpenDeleteModal(proj)}
-                        aria-label={`删除 ${proj.name}`}
-                        title="删除"
+                        aria-label={tx('s.projects.ProjectCard.7', { name: proj.name })}
+                        title={tx('s.projects.ProjectCard.8')}
                       >
                         <Trash2 size={13} />
                       </button>

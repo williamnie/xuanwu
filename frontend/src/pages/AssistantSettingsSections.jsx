@@ -7,6 +7,7 @@ import { RestartAction } from './SettingsChrome';
 import { SETTINGS_ADVANCED_SECTIONS, advancedSectionCopy } from './settingsNavigation';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n/context.js';
+import { tx } from '../i18n/tx.js';
 
 const ActivityTimelinePanel = lazy(() => import('./ActivityTimelinePanel'));
 const PermissionsSettingsPanel = lazy(() => import('./PermissionsSettingsPanel'));
@@ -74,24 +75,21 @@ function AiConnectionsTab() {
 }
 
 function NotificationsTab() {
-  const { language } = useI18n();
   return (
     <div className="settings-notifications-page">
       <NotificationSettingsPanel />
       <ContactScheduleSettingsPanel />
-      <h3 className="settings-subsection-title">{language === 'en-US' ? 'External connections' : '外部连接'}</h3>
+      <h3 className="settings-subsection-title">{tx('s.AssistantSettingsSections.1')}</h3>
       <IntegrationsSettingsTab />
     </div>
   );
 }
 
 function IntegrationsSettingsTab() {
-  const { language } = useI18n();
   const [channel, setChannel] = useState(() => integrationChannelFromHash(globalThis.location?.hash));
   const [visitedChannels, setVisitedChannels] = useState(() => channel ? [channel] : []);
   const [connectors, setConnectors] = useState([]);
   const [channels, setChannels] = useState([]);
-  const english = language === 'en-US';
   useEffect(() => {
     const syncChannel = () => setChannel(integrationChannelFromHash(globalThis.location?.hash));
     window.addEventListener('hashchange', syncChannel);
@@ -118,11 +116,11 @@ function IntegrationsSettingsTab() {
     window.history.replaceState(null, '', url);
   }, []);
   const closeDrawer = useCallback(() => selectChannel(''), [selectChannel]);
-  const title = channel === 'feishu' ? (english ? 'Feishu' : '飞书') : channel === 'telegram' ? 'Telegram' : 'GitHub';
+  const title = channel === 'feishu' ? (tx('s.AssistantSettingsSections.2')) : channel === 'telegram' ? 'Telegram' : 'GitHub';
   return (
     <div className="settings-integrations-page">
       <IntegrationConnectionList channels={channels} connectors={connectors} onConfigure={selectChannel} />
-      <a href="#/settings?section=advanced:diagnostics">{english ? 'Full diagnostics in Advanced → Maintenance' : '完整诊断：高级 → 运行维护'}</a>
+      <a href="#/settings?section=advanced:diagnostics">{tx('s.AssistantSettingsSections.3')}</a>
       <IntegrationSettingsDrawer onClose={closeDrawer} open={Boolean(channel)} title={title}>
         <Suspense fallback={<SectionLoading />}>
           {visitedChannels.includes('github') && <div hidden={channel !== 'github'}><GitHubSettingsPanel /></div>}

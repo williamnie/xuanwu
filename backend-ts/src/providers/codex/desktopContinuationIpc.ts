@@ -6,12 +6,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { objectValue } from "../../util/values.ts";
 import { textInput } from "./threadLifecycle.ts";
+import { bt } from "../../i18n/text.ts";
 
 const discovery = "thread-owner-discovery";
 const startTurn = "thread-follower-start-turn";
-const unavailable = "未发送：无法连接桌面 Codex。请在电脑上打开原会话，待桌面就绪后重新发送。";
-const unknownOutcome = "续聊未确认送达：桌面 Codex 没有返回有效回执。请先查看电脑上的原会话，确认没有这条消息后再重新发送。";
-const incompatible = "未发送：当前桌面 Codex 无法接受续聊。请更新桌面 Codex 和玄武后重试，或直接在电脑上继续。";
+const unavailable = () => (bt("b.providers.codex.desktopContinuationIpc.1"));
+const unknownOutcome = () => (bt("b.providers.codex.desktopContinuationIpc.2"));
+const incompatible = () => (bt("b.providers.codex.desktopContinuationIpc.3"));
 
 export class DesktopContinuationError extends Error {
   constructor(message: string, readonly possibleInput: boolean) {
@@ -45,7 +46,7 @@ async function socketPath(codexHome?: string): Promise<string | null> {
     const uid = process.getuid();
     if (!parent.isDirectory() || !socket.isSocket() || parent.uid !== uid || socket.uid !== uid ||
         (parent.mode & 0o022) !== 0 || (socket.mode & 0o022) !== 0) {
-      throw new DesktopContinuationError("未发送：桌面 Codex 的连接权限异常。请在电脑上重启桌面 Codex，再回手机重新发送。", false);
+      throw new DesktopContinuationError(bt("b.providers.codex.desktopContinuationIpc.4"), false);
     }
     return path;
   } catch (error) {
@@ -108,10 +109,10 @@ class DesktopClient {
 
 function rejected(error: unknown): DesktopContinuationError {
   // 这些错误来自路由器尚未转交请求、或 owner 在启动 turn 前的检查。其它错误保守视为结果未知。
-  if (error === "request-version-mismatch" || error === "no-handler-for-request") return new DesktopContinuationError(incompatible, false);
-  if (error === "no-client-found") return new DesktopContinuationError("未发送：桌面会话已切换，或当前桌面版本不支持续聊。请重新打开原会话并重试；仍失败时更新桌面 Codex。", false);
-  if (error === "An earlier turn submission is not yet confirmed") return new DesktopContinuationError("未发送：桌面仍在确认上一条消息。请先查看电脑上的原会话，待上一条确认后再发送。", false);
-  return new DesktopContinuationError(unknownOutcome, true);
+  if (error === "request-version-mismatch" || error === "no-handler-for-request") return new DesktopContinuationError(incompatible(), false);
+  if (error === "no-client-found") return new DesktopContinuationError(bt("b.providers.codex.desktopContinuationIpc.5"), false);
+  if (error === "An earlier turn submission is not yet confirmed") return new DesktopContinuationError(bt("b.providers.codex.desktopContinuationIpc.6"), false);
+  return new DesktopContinuationError(unknownOutcome(), true);
 }
 
 /** 只读查询：桌面 Codex 有没有窗口认领这段会话（能否经 App 自己续上，不碰写锁）。查不了一律当作否。 */
@@ -181,14 +182,14 @@ export async function startDesktopContinuation(input: Input): Promise<{ turn_id:
     const init = await client.request("initialize", 0, { clientType: "xuanwu" }, 3_000);
     const id = objectValue(init.result).clientId;
     if (init.resultType !== "success" || init.method !== "initialize" || typeof id !== "string" || !id || init.handledByClientId !== id) {
-      throw new DesktopContinuationError(incompatible, false);
+      throw new DesktopContinuationError(incompatible(), false);
     }
     client.clientId = id;
     const found = await client.request(discovery, 1, { hostId: "local", conversationId: input.sessionId }, 12_000);
     if (found.resultType === "error" && found.error === "no-client-found") return null;
     const owner = found.handledByClientId;
     if (found.resultType !== "success" || found.method !== discovery || typeof owner !== "string" || !owner || owner === id) {
-      throw new DesktopContinuationError(incompatible, false);
+      throw new DesktopContinuationError(incompatible(), false);
     }
     try {
       await input.beforeSend?.();
@@ -197,7 +198,7 @@ export async function startDesktopContinuation(input: Input): Promise<{ turn_id:
       preflightFailed = true;
       throw error;
     }
-    if (socket.destroyed || !socket.writable) throw new DesktopContinuationError(unavailable, false);
+    if (socket.destroyed || !socket.writable) throw new DesktopContinuationError(unavailable(), false);
     submitted = true;
     const reply = await client.request(startTurn, 2, {
       conversationId: input.sessionId,
@@ -210,11 +211,11 @@ export async function startDesktopContinuation(input: Input): Promise<{ turn_id:
     const turn = objectValue(objectValue(objectValue(reply.result).result).turn);
     if (reply.resultType !== "success" || reply.handledByClientId !== owner || reply.method !== startTurn ||
         typeof turn.id !== "string" || !/^[0-9a-f-]{36}$/i.test(turn.id)) {
-      throw new DesktopContinuationError(unknownOutcome, true);
+      throw new DesktopContinuationError(unknownOutcome(), true);
     }
     return { turn_id: turn.id };
   } catch (error) {
     if (preflightFailed || error instanceof DesktopContinuationError) throw error;
-    throw new DesktopContinuationError(submitted ? unknownOutcome : unavailable, submitted);
+    throw new DesktopContinuationError(submitted ? unknownOutcome() : unavailable(), submitted);
   } finally { socket?.destroy(); }
 }

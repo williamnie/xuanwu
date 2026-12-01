@@ -10,6 +10,7 @@ import {
 import { RECONCILE_INTERVAL_MS } from '../utils/stateGuards';
 import { buildGuardianAlertDisplay } from './guardianAlertDisplay';
 import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
+import { tx } from '../i18n/tx.js';
 
 export default function GuardianAlertBanner() {
   const alerts = useDataStore(selectGuardianAlerts);
@@ -59,13 +60,13 @@ export default function GuardianAlertBanner() {
   if (visibleAlerts.length === 0 && !watchdogStale && !status.error && !ackError) return null;
 
   return (
-    <section className="guardian-alert-stack" aria-label="Guardian 系统告警" aria-live="polite">
+    <section className="guardian-alert-stack" aria-label={tx('s.components.GuardianAlertBanner.1')} aria-live="polite">
       {watchdogStale ? <WatchdogStaleBanner loading={status.loading} onRefresh={handleRefresh} watchdog={watchdog} /> : null}
       {visibleAlerts.map((alert) => (
         <GuardianAlertItem alert={alert} acking={ackingId === alert.id} key={alert.id} onAck={handleAck} />
       ))}
       {status.error ? <GuardianStatusError error={status.error} loading={status.loading} onRefresh={handleRefresh} /> : null}
-      {ackError ? <p className="guardian-alert-inline-error" role="alert">确认失败：{ackError}</p> : null}
+      {ackError ? <p className="guardian-alert-inline-error" role="alert">{tx('s.components.GuardianAlertBanner.2')}{ackError}</p> : null}
     </section>
   );
 }
@@ -103,32 +104,28 @@ function GuardianAlertItem({ alert, acking, onAck }) {
           <span className={`guardian-alert-severity ${urgent ? 'urgent' : ''}`}>{display.severityLabel}</span>
         </div>
         <p>{display.message}</p>
-        {display.userAction ? <p className="guardian-alert-user-action"><strong>需要你做：</strong>{display.userAction}</p> : null}
+        {display.userAction ? <p className="guardian-alert-user-action"><strong>{tx('s.components.GuardianAlertBanner.3')}</strong>{display.userAction}</p> : null}
         <small>{display.meta}</small>
       </div>
       <button className="guardian-alert-action" disabled={acking} onClick={() => onAck(alert.id)} type="button">
-        {acking ? <Loader2 className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}
-        已知晓
-      </button>
+        {acking ? <Loader2 className="animate-spin" size={14} /> : <CheckCircle2 size={14} />}{tx('s.components.GuardianAlertBanner.4')}</button>
     </article>
   );
 }
 
 function WatchdogStaleBanner({ loading, onRefresh, watchdog }) {
-  const staleAfter = watchdog?.stale_after ? `过期阈值 ${formatDate(watchdog.stale_after)}` : '过期阈值未知';
-  const lastSeen = watchdog?.last_seen ? `最近心跳 ${formatDate(watchdog.last_seen)}` : '最近心跳缺失';
+  const staleAfter = watchdog?.stale_after ? tx('s.components.GuardianAlertBanner.5', { formatDate: formatDate(watchdog.stale_after) }) : tx('s.components.GuardianAlertBanner.6');
+  const lastSeen = watchdog?.last_seen ? tx('s.components.GuardianAlertBanner.7', { formatDate: formatDate(watchdog.last_seen) }) : tx('s.components.GuardianAlertBanner.8');
   return (
     <article className="guardian-alert-banner stale">
       <div className="guardian-alert-icon"><TimerReset size={16} /></div>
       <div className="guardian-alert-body">
-        <div className="guardian-alert-title-row"><strong>Guardian 心跳已超时</strong></div>
-        <p>Guardian 心跳已超过预期，自动告警可能延迟。请刷新状态；如持续出现，请检查 scheduler/watchdog 进程。</p>
+        <div className="guardian-alert-title-row"><strong>{tx('s.components.GuardianAlertBanner.9')}</strong></div>
+        <p>{tx('s.components.GuardianAlertBanner.10')}</p>
         <small>{lastSeen} · {staleAfter}</small>
       </div>
       <button className="guardian-alert-action" disabled={loading} onClick={onRefresh} type="button">
-        <RefreshCw className={loading ? 'animate-spin' : ''} size={14} />
-        刷新
-      </button>
+        <RefreshCw className={loading ? 'animate-spin' : ''} size={14} />{tx('s.components.GuardianAlertBanner.11')}</button>
     </article>
   );
 }
@@ -138,14 +135,12 @@ function GuardianStatusError({ error, loading, onRefresh }) {
     <article className="guardian-alert-banner degraded">
       <div className="guardian-alert-icon"><WifiOff size={16} /></div>
       <div className="guardian-alert-body">
-        <div className="guardian-alert-title-row"><strong>无法读取 Guardian 状态</strong></div>
-        <p>页面保持可用，但告警状态可能不是最新。请检查后端连接或服务错误后重试。</p>
+        <div className="guardian-alert-title-row"><strong>{tx('s.components.GuardianAlertBanner.12')}</strong></div>
+        <p>{tx('s.components.GuardianAlertBanner.13')}</p>
         <small>{error}</small>
       </div>
       <button className="guardian-alert-action" disabled={loading} onClick={onRefresh} type="button">
-        <RefreshCw className={loading ? 'animate-spin' : ''} size={14} />
-        重试
-      </button>
+        <RefreshCw className={loading ? 'animate-spin' : ''} size={14} />{tx('s.components.GuardianAlertBanner.14')}</button>
     </article>
   );
 }

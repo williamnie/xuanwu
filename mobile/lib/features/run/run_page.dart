@@ -12,6 +12,7 @@ import '../../state/run_state.dart';
 import '../feed/card_view.dart';
 import '../../data/hub_client.dart' show userFacingError;
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 class RunPage extends ConsumerStatefulWidget {
   const RunPage({super.key, required this.runId});
@@ -100,7 +101,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                             ),
                           ),
                           Text(
-                            timeline?.title ?? '正在连接…',
+                            timeline?.title ?? tr('m.features.run.run_page.1'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: xwText(XwText.cap, color: p.tx3),
@@ -110,7 +111,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                     ),
                     if (timeline?.closed != true)
                       IconButton(
-                        tooltip: '停下',
+                        tooltip: tr('m.features.run.run_page.2'),
                         onPressed: _busy || timeline?.active != true
                             ? null
                             : () async {
@@ -132,10 +133,10 @@ class _RunPageState extends ConsumerState<RunPage> {
                     children: [
                       Text(
                         timeline.closed
-                            ? '● 已结束 · 继续会新开一个任务'
+                            ? tr('m.features.run.run_page.3')
                             : timeline.active
-                            ? '● 在跑'
-                            : '● 已停下 · 可以继续发消息',
+                            ? tr('m.features.run.run_page.4')
+                            : tr('m.features.run.run_page.5'),
                         style: xwText(XwText.cap, color: p.run),
                       ),
                     ],
@@ -199,8 +200,8 @@ class _RunPageState extends ConsumerState<RunPage> {
                     XwComposer(
                       run: true,
                       hint: timeline?.closed == true
-                          ? '继续：说下一步'
-                          : '直接对 ${timeline?.provider ?? 'agent'} 说',
+                          ? tr('m.features.run.run_page.6')
+                          : tr('m.features.run.run_page.7', {'v': timeline?.provider ?? 'agent'}),
                       onSubmit: (text) async {
                         if (timeline?.closed == true) {
                           await _do(() => actions.continueWork(text));
@@ -220,14 +221,14 @@ class _RunPageState extends ConsumerState<RunPage> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      '还在运行，这句话什么时候发？',
+                                      tr('m.features.run.run_page.8'),
                                       style: xwText(XwText.sub, color: p.tx2),
                                     ),
                                     const SizedBox(height: XwSpace.gap),
                                     Row(
                                       children: [
                                         XwButton(
-                                          label: '等这一步做完再发',
+                                          label: tr('m.features.run.run_page.9'),
                                           onPressed: () => Navigator.pop(
                                             context,
                                             'after_step',
@@ -235,7 +236,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                                         ),
                                         const SizedBox(width: XwSpace.gap),
                                         XwButton(
-                                          label: '打断并发送',
+                                          label: tr('m.features.run.run_page.10'),
                                           variant: XwButtonVariant.run,
                                           onPressed: () => Navigator.pop(
                                             context,
@@ -258,8 +259,8 @@ class _RunPageState extends ConsumerState<RunPage> {
                     const SizedBox(height: XwSpace.gap),
                     Text(
                       timeline?.closed == true
-                          ? '${ref.watch(assistantNameProvider)}会生成新计划，点开始后才执行'
-                          : '你在直接跟 ${timeline?.provider ?? 'agent'} 说话，${ref.watch(assistantNameProvider)}在旁边听着',
+                          ? tr('m.features.run.run_page.11', {'v': ref.watch(assistantNameProvider)})
+                          : tr('m.features.run.run_page.12', {'v': timeline?.provider ?? 'agent', 'v2': ref.watch(assistantNameProvider)}),
                       style: xwText(XwText.cap, color: p.tx3),
                     ),
                   ],
@@ -308,7 +309,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                             await _do(() => actions.retract(entry.id));
                           } catch (_) {}
                         },
-                  child: Text('撤回', style: xwText(XwText.sub, color: p.run)),
+                  child: Text(tr('m.features.run.run_page.13'), style: xwText(XwText.sub, color: p.run)),
                 ),
             ],
           ),
@@ -362,7 +363,7 @@ class _RunPageState extends ConsumerState<RunPage> {
                 const SizedBox(width: XwSpace.gap),
                 Flexible(
                   child: Text(
-                    entry.summary ?? (entry.state == 'running' ? '正在跑' : '已完成'),
+                    entry.summary ?? (entry.state == 'running' ? tr('m.features.run.run_page.14') : tr('m.features.run.run_page.15')),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: xwText(

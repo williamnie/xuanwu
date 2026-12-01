@@ -7,6 +7,7 @@ import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { assertProjectExists } from "./piApi.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiProjectPolicyContext = { database: RunnerDatabase };
 const SUPERVISOR_WAIT_POLICIES = new Set(["respect_retry_after", "default_cooldown", "ask"]);
@@ -67,11 +68,11 @@ function normalizePolicyBody(body: Record<string, unknown>) {
 
 function assertNoRemovedModeFields(body: Record<string, unknown>): void {
   const field = ["default_mode", "supervisor_mode"].find((key) => Object.hasOwn(body, key));
-  if (field) throw new HttpError(400, `${field} 已移除；PI 绑定项目后固定为 autonomous`);
+  if (field) throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.1", { field }));
   const verificationField = ["verification_policy", "verification_policy_json"]
     .find((key) => Object.hasOwn(body, key));
   if (verificationField) {
-    throw new HttpError(400, `${verificationField} 已移除；Issue 语义状态只由 PI 的 Session 判断决定`);
+    throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.2", { verificationField }));
   }
 }
 
@@ -88,7 +89,7 @@ function writePolicyResponse(write: () => unknown): Response {
 export function projectID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("projects") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "project id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.3"));
   return decodeURIComponent(value);
 }
 
@@ -108,7 +109,7 @@ function objectValue(value: unknown, label: string): unknown {
     const parsed = JSON.parse(text) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
   } catch {}
-  throw new HttpError(400, `${label} 必须是合法 JSON object`);
+  throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.4", { label }));
 }
 
 function skillField(body: Record<string, unknown>): string | undefined {
@@ -163,7 +164,7 @@ function cleanActionList(values: string[], label: string): string[] {
   for (const value of values) {
     const id = cleanString(value).toLowerCase();
     if (id === "") continue;
-    if (id.length > 128 || !/^[a-z0-9_.:-]+$/.test(id)) throw new HttpError(400, `${label} id 不合法: ${id}`);
+    if (id.length > 128 || !/^[a-z0-9_.:-]+$/.test(id)) throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.5", { label, id }));
     if (!seen.has(id)) out.push(id);
     seen.add(id);
   }
@@ -174,7 +175,7 @@ function supervisorWaitPolicy(body: Record<string, unknown>): string | undefined
   if (!Object.hasOwn(body, "supervisor_rate_limit_wait_policy")) return undefined;
   const mode = cleanString(body.supervisor_rate_limit_wait_policy);
   if (SUPERVISOR_WAIT_POLICIES.has(mode)) return mode;
-  throw new HttpError(400, "supervisor_rate_limit_wait_policy 不合法");
+  throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.6"));
 }
 
 function positiveIntegerField(body: Record<string, unknown>, key: string): number | undefined {
@@ -182,7 +183,7 @@ function positiveIntegerField(body: Record<string, unknown>, key: string): numbe
   const value = body[key];
   const number = typeof value === "number" ? value : Number(cleanString(value));
   if (Number.isInteger(number) && number > 0) return number;
-  throw new HttpError(400, `${key} 必须是正整数`);
+  throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.7", { key }));
 }
 
 function unlimitedProjectRecoveryField(body: Record<string, unknown>): number | undefined {
@@ -191,7 +192,7 @@ function unlimitedProjectRecoveryField(body: Record<string, unknown>): number | 
   const value = body[key];
   const number = typeof value === "number" ? value : Number(cleanString(value));
   if (Number.isInteger(number) && number >= 0) return 0;
-  throw new HttpError(400, `${key} 必须是非负整数；0 表示项目级不限制`);
+  throw new HttpError(400, bt("b.http.pi.piProjectPolicyApi.8", { key }));
 }
 
 function stringField(body: Record<string, unknown>, key: string): string | undefined {

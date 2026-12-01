@@ -10,7 +10,7 @@ export function activeWorkCounts(cards: Iterable<AppCard>): { running: number; q
   let queued = 0;
   for (const card of cards) {
     if (card.kind !== "running") continue;
-    if (card.label === "排队中") queued++;
+    if (card.intent === "queued" || card.label === "排队中") queued++;
     else running++;
   }
   return { running, queued };

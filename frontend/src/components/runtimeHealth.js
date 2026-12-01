@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 export function buildRuntimeHealth({ status, error = '', backendOnline = false }) {
   const loading = !status && !error;
   const apiOk = status ? Boolean(status.service?.alive) : backendOnline && !error;
@@ -13,7 +14,7 @@ export function buildRuntimeHealth({ status, error = '', backendOnline = false }
     return {
       loading: true,
       ok: true,
-      title: 'Runtime status 读取中',
+      title: tx('s.components.runtimeHealth.1'),
       reason: '',
       items: buildHealthItems({ status, error, apiOk, dbOk, codexOk }),
     };
@@ -23,8 +24,8 @@ export function buildRuntimeHealth({ status, error = '', backendOnline = false }
   return {
     loading: false,
     ok,
-    title: ok ? 'Runtime healthy' : 'Runtime 需要关注',
-    reason: issues[0] || '等待 runtime status',
+    title: ok ? 'Runtime healthy' : tx('s.components.runtimeHealth.2'),
+    reason: issues[0] || tx('s.components.runtimeHealth.3'),
     items: buildHealthItems({ status, error, apiOk, dbOk, codexOk }),
   };
 }

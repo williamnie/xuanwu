@@ -8,6 +8,7 @@ import { nextPendingQueuedSessionMessage, markQueuedSessionMessageSending, remov
 import { message as toast } from '../../store/toastStore';
 import { isInterruptPendingForSession } from './sessionInterrupt';
 import { clearSessionCommandState } from './sessionCommands';
+import { tx } from '../../i18n/tx.js';
 
 export default function useSessionMessageActions({
   selectedSession,
@@ -103,8 +104,8 @@ export default function useSessionMessageActions({
       await startSessionMessage(sessionId, queued.prompt, queued.settings, queued.references);
       setMessageQueue((current) => removeQueuedSessionMessage(current, queued.id));
     } catch (err) {
-      setMessageQueue((current) => markQueuedSessionMessageFailed(current, queued.id, err.message || '发送排队消息失败'));
-      toast.error(err.message || '发送排队消息失败');
+      setMessageQueue((current) => markQueuedSessionMessageFailed(current, queued.id, err.message || tx('s.sessions.useSessionMessageActions.1')));
+      toast.error(err.message || tx('s.sessions.useSessionMessageActions.1'));
     } finally {
       activeQueuedSendsRef.current.delete(queued.id);
       setSending(false);
@@ -130,7 +131,7 @@ export default function useSessionMessageActions({
       return;
     }
     if (messageCommand) {
-      toast.error('Command 请使用 command 面板执行，不会作为普通 prompt 发送。');
+      toast.error(tx('s.sessions.useSessionMessageActions.2'));
       return;
     }
     if (shouldGuide) {
@@ -139,11 +140,11 @@ export default function useSessionMessageActions({
       clearMessageDraft();
       try {
         await steerSessionMessage(selectedId, promptText, messageSettings, messageReferences);
-        toast.info('已引导当前响应。');
+        toast.info(tx('s.sessions.useSessionMessageActions.3'));
       } catch (err) {
         removeOptimisticUserMessage(optimisticMessage?.id);
         restoreMessageDraft(promptText, referencesSnapshot);
-        toast.error(err.message || '引导当前响应失败');
+        toast.error(err.message || tx('s.sessions.useSessionMessageActions.4'));
       } finally {
         setSending(false);
       }
@@ -159,7 +160,7 @@ export default function useSessionMessageActions({
       });
       setMessageQueue((current) => enqueueQueuedSessionMessage(current, queued));
       clearMessageDraft();
-      toast.info(sessionRunning ? '已排队为下一条消息。' : '已追加到消息队列。');
+      toast.info(sessionRunning ? tx('s.sessions.useSessionMessageActions.5') : tx('s.sessions.useSessionMessageActions.6'));
       return;
     }
     setSending(true);
@@ -169,7 +170,7 @@ export default function useSessionMessageActions({
       setMessageCommand(clearSessionCommandState());
     } catch (err) {
       restoreMessageDraft(promptText, referencesSnapshot);
-      toast.error(err.message || '发送消息失败');
+      toast.error(err.message || tx('s.sessions.useSessionMessageActions.7'));
     } finally {
       setSending(false);
     }

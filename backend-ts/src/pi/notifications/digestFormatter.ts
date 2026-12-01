@@ -3,6 +3,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../../xuanwu/userFacingTerminology.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { parseObject as parsePayload } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 type DigestIssue = { bucket: string; issueID: number; reason: string; status: string; title: string };
 type DigestView = {
@@ -17,17 +18,17 @@ const SUMMARY_LIMIT = 140;
 export function formatRunGroupDigest(intent: PiNotificationIntent): string {
   const view = digestView(intent);
   return [
-    `${SUPERVISOR_NOTIFICATION_PREFIX}：这批任务有新结果了。`,
-    `批次 ${safeSummary(view.runGroupID || intent.run_group_id || "digest", 80)}，汇总原因 ${safeSummary(intent.flush_reason || "digest", 40)}。`,
+    bt("b.pi.notifications.digestFormatter.1", { SUPERVISOR_NOTIFICATION_PREFIX: SUPERVISOR_NOTIFICATION_PREFIX() }),
+    bt("b.pi.notifications.digestFormatter.2", { safeSummary: safeSummary(view.runGroupID || intent.run_group_id || "digest", 80), safeSummary2: safeSummary(intent.flush_reason || "digest", 40) }),
     [
-      `共 ${view.total}`,
-      `完成 ${view.completed}`,
-      `待验证 ${view.verification}`,
-      `失败 ${view.failed}`,
-      `需要你处理 ${view.needsUser}`,
-      `仍在跑 ${view.active}`,
-      `跳过 ${view.skipped}`
-    ].join("，"),
+      bt("b.pi.notifications.digestFormatter.3", { total: view.total }),
+      bt("b.pi.notifications.digestFormatter.4", { completed: view.completed }),
+      bt("b.pi.notifications.digestFormatter.5", { verification: view.verification }),
+      bt("b.pi.notifications.digestFormatter.6", { failed: view.failed }),
+      bt("b.pi.notifications.digestFormatter.7", { needsUser: view.needsUser }),
+      bt("b.pi.notifications.digestFormatter.8", { active: view.active }),
+      bt("b.pi.notifications.digestFormatter.9", { skipped: view.skipped })
+    ].join(bt("b.pi.notifications.digestFormatter.10")),
     ...issueSections(view.issues),
     nextStep(view)
   ].filter(Boolean).join("\n");
@@ -52,27 +53,27 @@ function issueSections(issues: DigestIssue[]): string[] {
   const important = issues.filter((issue) => ["failed", "needs_user"].includes(issue.bucket));
   const enqueue = issues.filter((issue) => isEnqueueStatus(issue.status));
   return [
-    section("失败/需要用户", important),
-    section("入队/跳过", enqueue)
+    section(bt("b.pi.notifications.digestFormatter.11"), important),
+    section(bt("b.pi.notifications.digestFormatter.12"), enqueue)
   ].filter(Boolean);
 }
 
 function section(title: string, issues: DigestIssue[]): string {
   const lines = uniqueIssues(issues).slice(0, 8).map(issueLine);
-  return lines.length === 0 ? "" : [`${title}：`, ...lines].join("\n");
+  return lines.length === 0 ? "" : [bt("b.pi.notifications.digestFormatter.13", { title }), ...lines].join("\n");
 }
 
 function issueLine(issue: DigestIssue): string {
   const status = safeSummary(issue.status || issue.bucket || "unknown", 40);
-  const reason = safeSummary(issue.reason || "未提供原因", SUMMARY_LIMIT);
-  return `- issue #${issue.issueID} ${status}：${reason}`;
+  const reason = safeSummary(issue.reason || bt("b.pi.notifications.digestFormatter.14"), SUMMARY_LIMIT);
+  return bt("b.pi.notifications.digestFormatter.15", { issueID: issue.issueID, status, reason });
 }
 
 function nextStep(view: DigestView): string {
-  if (view.needsUser > 0) return "有任务处于待处理状态。";
-  if (view.failed > 0) return "有任务失败或阻塞，请查看执行记录后再重试。";
-  if (view.active > 0) return "还有任务在跑，我会在有新结果时再更新。";
-  return "这批任务已经结束，暂时不用处理。";
+  if (view.needsUser > 0) return bt("b.pi.notifications.digestFormatter.16");
+  if (view.failed > 0) return bt("b.pi.notifications.digestFormatter.17");
+  if (view.active > 0) return bt("b.pi.notifications.digestFormatter.18");
+  return bt("b.pi.notifications.digestFormatter.19");
 }
 
 function uniqueIssues(issues: DigestIssue[]): DigestIssue[] {

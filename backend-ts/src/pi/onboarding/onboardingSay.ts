@@ -12,6 +12,7 @@ import { memoryImportSecretReason } from "../memory/memoryImport.ts";
 import { reusableMemoryRejection } from "../memory/memoryPolicy.ts";
 import { modelJson, OnboardingError } from "./onboardingErrors.ts";
 import { currentOnboardingStep, isOnboardingStep, ONBOARDING_STEPS, readOnboardingState, type OnboardingStep } from "./onboardingState.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SAY_SCHEMA_ID = "onboarding.say.v1";
 const SAY_MAX = 500;
@@ -28,17 +29,17 @@ export const SAY_OUTPUT_SCHEMA: Record<string, unknown> = {
   }
 };
 
-const STEP_LABELS: Record<OnboardingStep, string> = {
-  know: "know = 认识你和你的项目（读 Codex / Claude 的记忆和项目）",
-  messages: "messages = 接上你的消息（钉钉 / 飞书 / 邮箱、认出本人）",
-  contact: "contact = 有事怎么找你（联系渠道、时区、作息）",
-  boundaries: "boundaries = 我会怎么做事（默认只起草、建待办和 issue）",
-  report: "report = 第一次汇报（用过去 24 小时的消息分拣一次）"
-};
+const STEP_LABELS = (): Record<OnboardingStep, string> => ({
+  know: bt("b.pi.onboarding.onboardingSay.1"),
+  messages: bt("b.pi.onboarding.onboardingSay.2"),
+  contact: bt("b.pi.onboarding.onboardingSay.3"),
+  boundaries: bt("b.pi.onboarding.onboardingSay.4"),
+  report: bt("b.pi.onboarding.onboardingSay.5")
+});
 
 export const SAY_SYSTEM_PROMPT = `你是用户的个人助理 Pi，正在带用户第一次上手玄武。说中文，口语、简短，一两句话。
 上手有 5 步：
-${ONBOARDING_STEPS.map((step) => `- ${STEP_LABELS[step]}`).join("\n")}
+${ONBOARDING_STEPS.map((step) => `- ${STEP_LABELS()[step]}`).join("\n")}
 
 根据用户这句话选一个 action：
 - goto_step：用户想做或重做某一步（"帮我接一下飞书" → messages；"时区不对" → contact）。step 填那一步。
@@ -56,9 +57,9 @@ export async function onboardingSay(
   db: RunnerDatabase, input: { text: unknown; actor: string; model?: TriageModel; signal?: AbortSignal; now?: Date }
 ): Promise<SayResult> {
   const text = cleanString(input.text);
-  if (!text) throw new OnboardingError(400, "说点什么吧");
-  if (text.length > SAY_MAX) throw new OnboardingError(400, `一次不超过 ${SAY_MAX} 字`);
-  if (!input.model) throw new OnboardingError(409, "还没接上模型，Pi 暂时没法回答");
+  if (!text) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingSay.6"));
+  if (text.length > SAY_MAX) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingSay.7", { SAY_MAX }));
+  if (!input.model) throw new OnboardingError(409, bt("b.pi.onboarding.onboardingSay.8"));
   const state = readOnboardingState(db);
   const current = currentOnboardingStep(state);
   const progress = ONBOARDING_STEPS.map((step) => `${step}: ${state.steps[step].status}`).join(", ");
@@ -78,7 +79,7 @@ export function parseSayOutput(raw: unknown): { reply: string; action: SayResult
   const value = modelJson(raw);
   const action = ["goto_step", "skip_step", "remember"].includes(String(value.action)) ? value.action as SayResult["action"] : "none";
   const step = isOnboardingStep(cleanString(value.step)) ? cleanString(value.step) as OnboardingStep : "";
-  const reply = cleanString(value.reply).slice(0, 400) || "好的。";
+  const reply = cleanString(value.reply).slice(0, 400) || bt("b.pi.onboarding.onboardingSay.9");
   const remember = cleanString(value.remember).slice(0, 120);
   if ((action === "goto_step" || action === "skip_step") && !step) return { reply, action: "none", step: "", remember: "" };
   if (action === "remember" && !remember) return { reply, action: "none", step: "", remember: "" };
@@ -98,6 +99,6 @@ function rememberSaid(db: RunnerDatabase, line: string, said: string, actor: str
     id: crypto.randomUUID(), scope: "global", scope_id: "", memory_key: memoryKey, kind: "user_preference", content: line,
     layer: "long_term", confidence: "high", authority: "user_explicit", authorized_by: actor, authorized_at: now.toISOString(),
     source_type: "onboarding", source_id: "say", citation_type: "onboarding", citation_id: "say",
-    citation_label: `上手对话 · 你说"${said.slice(0, 40)}"`
+    citation_label: bt("b.pi.onboarding.onboardingSay.10", { value: said.slice(0, 40) })
   });
 }

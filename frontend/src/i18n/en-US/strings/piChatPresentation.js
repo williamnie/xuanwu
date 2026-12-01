@@ -1,0 +1,18 @@
+export default Object.freeze({
+  "s.piChatPresentation.1": "Retry or copy diagnostics",
+  "s.piChatPresentation.2": "Needs retry",
+  "s.piChatPresentation.3": "Loading conversation history",
+  "s.piChatPresentation.4": "Loading",
+  "s.piChatPresentation.5": "Xuanwu is updating this chat",
+  "s.piChatPresentation.6": "Working",
+  "s.piChatPresentation.7": "Start a new chat",
+  "s.piChatPresentation.8": "Ready",
+  "s.piChatPresentation.9": "Retry or keep explaining",
+  "s.piChatPresentation.10": "Didn't finish last time",
+  "s.piChatPresentation.11": "Archived",
+  "s.piChatPresentation.12": "Waiting for your goal",
+  "s.piChatPresentation.13": "Waiting for input",
+  "s.piChatPresentation.14": "Updated",
+  "s.piChatPresentation.15": "{count} messages",
+  "s.piChatPresentation.16": "No messages yet",
+});

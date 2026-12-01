@@ -15,6 +15,7 @@ import { findInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { authorizedBusinessSkills } from "./skillGrants.ts";
 import { installedByID, installedContent } from "./skillCandidates.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SKILL_DISCOVERY_WINDOW_MS = 2 * 86_400_000;
 export const SKILL_DISCOVERY_MIN_OCCURRENCES = 2;
@@ -62,7 +63,7 @@ export function collectDiscoveryInput(db: RunnerDatabase, now = new Date()): Dis
       sender_label: senderKey ? findInboxPerson(db, chat.source, senderKey)?.display_name || senderKey : "", items: []
     };
     group.items.push({
-      at: decision.created_at, request: clip(request.content, 300), conclusion: `${decision.conclusion}${decision.purpose ? `：${clip(decision.purpose, 120)}` : ""}`,
+      at: decision.created_at, request: clip(request.content, 300), conclusion: `${decision.conclusion}${decision.purpose ? bt("b.skills.business.skillDiscoveryData.1", { clip: clip(decision.purpose, 120) }) : ""}`,
       handled, self_reply: clip(selfReply, 300)
     });
     groups.set(key, group);
@@ -114,8 +115,8 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
          and json_valid(payload_json) and json_extract(payload_json,'$.skill_key')=?`
     ).all(since, skill.key);
     for (const run of runs) {
-      if (run.status === "failed") problems.push({ at: run.created_at, kind: "failed", detail: clip(String(parseObject(run.result_json).error ?? "执行失败"), 300) });
-      if (run.status === "rejected" || run.status === "denied") problems.push({ at: run.created_at, kind: "rejected", detail: "用户没有批准这次执行" });
+      if (run.status === "failed") problems.push({ at: run.created_at, kind: "failed", detail: clip(String(parseObject(run.result_json).error ?? bt("b.skills.business.skillDiscoveryData.2")), 300) });
+      if (run.status === "rejected" || run.status === "denied") problems.push({ at: run.created_at, kind: "rejected", detail: bt("b.skills.business.skillDiscoveryData.3") });
       const flagged = db.sqlite.query<{ reason: string }, [string]>("select reason from pi_action_events where action_id=? and event_type='inbox.autonomy_flagged'").get(run.id);
       if (flagged) problems.push({ at: run.created_at, kind: "flagged", detail: clip(flagged.reason, 300) });
       problems.push(...rejectedSkillReplies(db, run.id));
@@ -123,7 +124,7 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
     const rejected = db.sqlite.query<{ decision_reason: string; updated_at: string }, [string, string]>(
       `select decision_reason, updated_at from pi_action_proposals where status='rejected' and updated_at>=? and actions_json like ?`
     ).all(since, `%"skill_key":"${skill.key}"%`);
-    for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || "用户驳回了按技能办的卡片", 300) });
+    for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || bt("b.skills.business.skillDiscoveryData.4"), 300) });
     if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10), current: installedContent(db, skill) });
   }
   return result;
@@ -143,19 +144,19 @@ function rejectedSkillReplies(db: RunnerDatabase, actionId: string): DiscoveryRe
     if (action.type !== "message.reply_draft") return [];
     const payload = action.payload ?? {};
     const said = firstSelfReplyAfter(db, Number(payload.inbox_chat_id) || 0, Number(payload.external_event_id) || 0);
-    const detail = `用户没有发技能起草的回复「${clip(String(payload.draft ?? ""), 120)}」`
-      + (said ? `；用户之后在会话里说的是「${clip(said, 150)}」` : "；用户之后也没在会话里回这件事");
+    const detail = bt("b.skills.business.skillDiscoveryData.5", { clip: clip(String(payload.draft ?? ""), 120) })
+      + (said ? bt("b.skills.business.skillDiscoveryData.6", { clip: clip(said, 150) }) : bt("b.skills.business.skillDiscoveryData.7"));
     return [{ at: row.updated_at, kind: "reply_rejected", detail: clip(detail, 300) }];
   });
 }
 
 /** 用户本人怎么处理的；没处理返回空串。 */
 function handledBy(db: RunnerDatabase, decision: DecisionRow, selfReply: string): string {
-  if (decision.conclusion === "ignore") return "用户自己处理了";
+  if (decision.conclusion === "ignore") return bt("b.skills.business.skillDiscoveryData.8");
   const proposal = decision.proposal_id ? getActionProposal(db, decision.proposal_id) : null;
-  if (proposal?.status === "approved") return proposal.actions[0]?.type === "message.reply_draft" ? "用户发送了回复草稿" : "用户批准了卡片";
-  if (proposal?.status === "rejected" && ["handled", "user_handled", "user_replied", "edited"].includes(proposal.decision_reason)) return "用户自己处理了";
-  return selfReply ? "用户自己回复了" : "";
+  if (proposal?.status === "approved") return proposal.actions[0]?.type === "message.reply_draft" ? bt("b.skills.business.skillDiscoveryData.9") : bt("b.skills.business.skillDiscoveryData.10");
+  if (proposal?.status === "rejected" && ["handled", "user_handled", "user_replied", "edited"].includes(proposal.decision_reason)) return bt("b.skills.business.skillDiscoveryData.8");
+  return selfReply ? bt("b.skills.business.skillDiscoveryData.11") : "";
 }
 
 function firstSelfReplyAfter(db: RunnerDatabase, chatId: number, afterId: number): string {

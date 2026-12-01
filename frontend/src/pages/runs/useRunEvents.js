@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { runsApi } from '../../api/runs.js';
 
 import { RUN_EVENT_PAGE_SIZE, RUN_EVENT_SCAN_LIMIT, eventPageCursor, eventsWithinAttempt, mergeRunEventPages, runEventInitialBeforeId } from './runDetailModel.js';
+import { tx } from '../../i18n/tx.js';
 
 export function useRunEvents({ active, attempt, issueId, run, types }) {
   const [items, setItems] = useState([]);
@@ -37,7 +38,7 @@ export function useRunEvents({ active, attempt, issueId, run, types }) {
       setScanned(raw.length);
       setHasOlder(raw.length === RUN_EVENT_PAGE_SIZE && raw.length < RUN_EVENT_SCAN_LIMIT);
     }).catch(loadError => {
-      if (alive) setError(loadError.message || '加载执行事件失败');
+      if (alive) setError(loadError.message || tx('s.runs.useRunEvents.1'));
     }).finally(() => {
       if (alive) setLoading(false);
     });
@@ -63,7 +64,7 @@ export function useRunEvents({ active, attempt, issueId, run, types }) {
       setHasOlder(raw.length === limit && nextScanned < RUN_EVENT_SCAN_LIMIT);
       setError('');
     } catch (loadError) {
-      setError(loadError.message || '加载更早的执行事件失败');
+      setError(loadError.message || tx('s.runs.useRunEvents.2'));
     } finally {
       setLoadingMore(false);
     }

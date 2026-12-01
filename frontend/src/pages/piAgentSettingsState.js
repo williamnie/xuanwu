@@ -9,6 +9,7 @@ import { loadPiSettings, discoverPiModels, testPiConnection, deletePiProviderCon
 import { loadPiCodexOAuthStatus, loadPiOAuthStatus, startPiOAuthLogin, respondPiOAuthPrompt, copyOAuthUrl, logoutPiOAuth, openOAuthUrl, importLocalPiCredentials, loadPiPromptSummary } from './piAgentOAuthActions.js';
 import { loadOAuthProviderList, savePiConnectionAndSupervisor, savePiSupervisorSettings } from './piAgentSettingsPersistence.js';
 import { CODEX_PROVIDER, GENERIC_OAUTH_API, isOAuthApi, loginInteraction, subscriptionForm, subscriptionProviderForForm } from './piSubscriptionLogin.js';
+import { tx } from '../i18n/tx.js';
 export { DEFAULT_PI_AGENT_FORM } from './piAgentSettingsForm.js';
 
 const CONNECTION_FIELDS = new Set(['api', 'apiKey', 'baseUrl', 'modelProvider', 'userAgent', 'credentialSource']);
@@ -113,7 +114,7 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const selectApiMode = () => selectApiProtocol(isOAuthApi(form.api) ? 'openai-responses' : form.api);
   const selectOAuthMode = () => {
     const preset = providerCatalog.presets.find((item) => item.auth === 'oauth');
-    if (!preset) return message.error('当前版本没有可用的玄武助手 OAuth 登录');
+    if (!preset) return message.error(tx('s.piAgentSettingsState.1'));
     selectProviderPreset(preset);
   };
   /** 订阅登录里换 provider：Codex 用原有预设，其他 provider 切到 `pi-oauth` 连接并读它的登录状态。 */
@@ -179,7 +180,7 @@ export function usePiAgentSettingsState({ onboarding = false } = {}) {
   const interaction = loginInteraction(subscriptionStatus);
   const copySubscriptionUrl = () => copyOAuthUrl(interaction.authUrl);
   const openSubscriptionUrl = () => openOAuthUrl(interaction.authUrl);
-  const copyDeviceCode = () => copyOAuthUrl(interaction.deviceCode?.userCode, '设备码');
+  const copyDeviceCode = () => copyOAuthUrl(interaction.deviceCode?.userCode, tx('s.piAgentSettingsState.2'));
   const openDeviceVerification = () => openOAuthUrl(interaction.deviceCode?.verificationUri);
   const logoutSubscription = () => {
     invalidateConnectionTest();

@@ -2,6 +2,7 @@ import { Inbox, RefreshCw } from 'lucide-react';
 import {
   CHAT_VIEWS, chatBadge, chatPreview, chatTitle, chatTypeLabel, formatMessageTime, sourceLabel, stateView,
 } from './messagesModel.js';
+import { tx } from '../../i18n/tx.js';
 
 // 左栏（personal-agent-experience 10.3）：页签 需要你 · 全部 · 系统通知 + 会话列表项（spec 5.4）。
 export function MessagesChatList({ chats, counts = {}, filters, loading, onFiltersChange, onRefresh, onSelect, selectedId, totalCount }) {
@@ -9,18 +10,18 @@ export function MessagesChatList({ chats, counts = {}, filters, loading, onFilte
     <div className="messages-list">
       <header className="messages-list-header">
         <div className="messages-list-title">
-          <h2>消息</h2>
+          <h2>{tx('s.messages.MessagesChatList.1')}</h2>
         </div>
-        <button aria-label="刷新会话" className="messages-icon-btn" disabled={loading} onClick={onRefresh} title="刷新会话" type="button">
+        <button aria-label={tx('s.messages.MessagesChatList.2')} className="messages-icon-btn" disabled={loading} onClick={onRefresh} title={tx('s.messages.MessagesChatList.2')} type="button">
           <RefreshCw className={loading ? 'spin-animation' : ''} size={14} />
         </button>
       </header>
       <MessagesViews counts={counts} filters={filters} onChange={onFiltersChange} />
-      {filters?.view === 'system' && chats.length ? <p className="messages-list-note">钉钉电话、AI听记助手这类系统号默认不看。不是系统号？点进去把"玄武对这个会话"改成"帮你盯着"。</p> : null}
+      {filters?.view === 'system' && chats.length ? <p className="messages-list-note">{tx('s.messages.MessagesChatList.3')}</p> : null}
       {chats.length === 0 ? (
-        <p className="messages-list-empty">{totalCount === 0 ? '还没有会话' : filters?.view === 'needs' ? '没有要你处理的会话' : '这里还没有会话'}</p>
+        <p className="messages-list-empty">{totalCount === 0 ? tx('s.messages.MessagesChatList.4') : filters?.view === 'needs' ? tx('s.messages.MessagesChatList.5') : tx('s.messages.MessagesChatList.6')}</p>
       ) : (
-        <ul aria-label="会话" className="messages-chat-items">
+        <ul aria-label={tx('s.messages.MessagesChatList.7')} className="messages-chat-items">
           {chats.map(chat => (
             <li key={chat.id}>
               <MessagesChatItem active={chat.id === selectedId} chat={chat} onSelect={onSelect} />
@@ -35,7 +36,7 @@ export function MessagesChatList({ chats, counts = {}, filters, loading, onFilte
 export function MessagesViews({ counts = {}, filters, onChange }) {
   const current = filters?.view || 'all';
   return (
-    <div className="messages-views" role="tablist" aria-label="会话分组">
+    <div className="messages-views" role="tablist" aria-label={tx('s.messages.MessagesChatList.8')}>
       {CHAT_VIEWS.map(([value, label]) => (
         <button aria-selected={current === value} className={`messages-view${current === value ? ' active' : ''}`} key={value}
           onClick={() => onChange({ ...filters, view: value })} role="tab" type="button">
@@ -59,7 +60,7 @@ export function MessagesChatItem({ active, chat, onSelect }) {
     >
       <span className="messages-chat-item-head">
         <span className="status-dot messages-state-dot" data-tone={state.tone} title={state.label} />
-        <span className="messages-chat-item-title">{chatTitle(chat)}{type ? <small>（{type}）</small> : null}</span>
+        <span className="messages-chat-item-title">{chatTitle(chat)}{type ? <small>{tx('s.messages.MessagesChatList.9')}{type}{tx('s.messages.MessagesChatList.10')}</small> : null}</span>
       </span>
       <span className="messages-chat-item-meta">
         <span>{sourceLabel(chat.source)}</span>
@@ -78,16 +79,16 @@ export function MessagesEmpty({ onOpenPlugins, plugins = null }) {
   const hasEnabled = plugins?.some(plugin => plugin.enabled);
   const noneEnabled = plugins !== null && !hasEnabled;
   const description = hasEnabled
-    ? '来源插件已启用，尚未收到会话。收到消息后，会话和分拣结论会出现在这里。'
+    ? tx('s.messages.MessagesChatList.11')
     : noneEnabled
-      ? '启用钉钉、飞书等来源插件后，会话和分拣结论会出现在这里。'
-      : '收到来源消息后，会话和分拣结论会出现在这里。可在来源插件设置中查看启用和运行状态。';
+      ? tx('s.messages.MessagesChatList.12')
+      : tx('s.messages.MessagesChatList.13');
   return (
     <div className="messages-empty">
       <Inbox aria-hidden="true" size={34} />
-      <p>还没有来源插件送来的会话</p>
+      <p>{tx('s.messages.MessagesChatList.14')}</p>
       <small>{description}</small>
-      {onOpenPlugins ? <button className="btn btn-secondary" onClick={onOpenPlugins} type="button">{noneEnabled ? '去启用' : '查看来源插件'}</button> : null}
+      {onOpenPlugins ? <button className="btn btn-secondary" onClick={onOpenPlugins} type="button">{noneEnabled ? tx('s.messages.MessagesChatList.15') : tx('s.messages.MessagesChatList.16')}</button> : null}
     </div>
   );
 }

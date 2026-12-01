@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 // 生命周期决定在状态变更之后落盘。只采信本次状态变更对应的决定与终态 Run。
 export function digestIssueReason(db: RunnerDatabase, issue: { id: number; status: string; error: string }): string {
@@ -23,5 +24,5 @@ export function digestIssueReason(db: RunnerDatabase, issue: { id: number; statu
     from transition t where t.status=?
   `).get(issue.id, issue.status);
   return [cleanString(evidence?.provider_error), cleanString(issue.error) || cleanString(evidence?.reason)]
-    .filter((reason, index, reasons) => reason && reasons.indexOf(reason) === index).join("。");
+    .filter((reason, index, reasons) => reason && reasons.indexOf(reason) === index).join(bt("b.pi.notifications.digestIssueEvidence.1"));
 }

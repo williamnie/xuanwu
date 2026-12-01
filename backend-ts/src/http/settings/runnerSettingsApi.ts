@@ -11,6 +11,7 @@ import { kickAutoRunProjects, setProjectLoopMaxParallelProjects, type ProjectLoo
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piReportsApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type RunnerSettingsContext = ProjectLoopRuntime & {
   config?: RunnerConfig;
@@ -153,21 +154,21 @@ function settingsPath(context: RunnerSettingsContext): string {
 function strictMaxParallelProjects(value: unknown): number {
   const parsed = parseInteger(value);
   if (parsed === undefined || parsed < 1 || parsed > MAX_PARALLEL_PROJECTS_LIMIT) {
-    throw new HttpError(400, `max_parallel_projects 必须是 1-${MAX_PARALLEL_PROJECTS_LIMIT} 的整数`);
+    throw new HttpError(400, bt("b.http.settings.runnerSettingsApi.1", { MAX_PARALLEL_PROJECTS_LIMIT }));
   }
   return parsed;
 }
 
 function strictCodexServerMode(value: unknown): CodexServerMode {
   if (value === "cli" || value === "app") return value;
-  throw new HttpError(400, "codex_server_mode 必须是 cli 或 app");
+  throw new HttpError(400, bt("b.http.settings.runnerSettingsApi.2"));
 }
 
 function stringField(body: Record<string, unknown>, key: string, current: string): string {
   if (!hasOwn(body, key)) return current;
-  if (typeof body[key] !== "string") throw new HttpError(400, `${key} 必须是字符串`);
+  if (typeof body[key] !== "string") throw new HttpError(400, bt("b.http.settings.runnerSettingsApi.3", { key }));
   const value = body[key].trim();
-  if (value === "") throw new HttpError(400, `${key} 不能为空`);
+  if (value === "") throw new HttpError(400, bt("b.http.settings.runnerSettingsApi.4", { key }));
   return value;
 }
 

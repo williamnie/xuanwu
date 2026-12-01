@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../contract/app_contract.dart';
 import 'sse.dart';
+import '../l10n/l10n.dart';
 
 /// 一次配对得到的连接信息（ADR 第 4 节）。
 class HubConnection {
@@ -22,11 +23,11 @@ sealed class HubException implements Exception {
 }
 
 final class HubUnauthorized extends HubException {
-  const HubUnauthorized() : super('配对已失效，请在电脑上重新生成二维码');
+  HubUnauthorized() : super(tr('m.data.hub_client.1'));
 }
 
 final class HubIncompatible extends HubException {
-  const HubIncompatible(this.meta) : super('这台 hub 的版本和 App 不兼容，请先升级玄武');
+  HubIncompatible(this.meta) : super(tr('m.data.hub_client.2'));
   final AppMeta meta;
 }
 
@@ -40,11 +41,11 @@ final class HubRequestFailed extends HubException {
 
 /// hub 返回的 `{message}` 只在 4xx（请求本身的问题，如「已经处理过了」）时展示；5xx 一律用固定文案。
 String hubFailureMessage(int status, String body) {
-  if (status == 502 || status == 503 || status == 504) return '电脑那边正忙，稍后自动重试';
-  if (status >= 500) return '电脑那边出错了（$status），稍后再试';
-  if (status == 404) return '要找的内容已经不在了';
-  if (status == 409) return '这件事刚刚有了变化，请看最新的卡片';
-  return hubBusinessMessage(body, maxLength: 60) ?? '请求没有成功（$status）';
+  if (status == 502 || status == 503 || status == 504) return tr('m.data.hub_client.3');
+  if (status >= 500) return tr('m.data.hub_client.4', {'status': status});
+  if (status == 404) return tr('m.data.hub_client.5');
+  if (status == 409) return tr('m.data.hub_client.6');
+  return hubBusinessMessage(body, maxLength: 60) ?? tr('m.data.hub_client.7', {'status': status});
 }
 
 /// 只展示 hub 面向用户的短句，不把校验堆栈或原始响应当成原因。
@@ -65,8 +66,8 @@ String? hubBusinessMessage(String body, {int maxLength = 200}) {
 /// 任意错误 → 一句短提示。网络层异常（断网、超时）不暴露原文。
 String userFacingError(Object error) => switch (error) {
       HubException(:final message) => message,
-      FormatException() => '数据格式不兼容，请升级 App 或电脑端',
-      _ => '连不上电脑，检查网络后会自动重试',
+      FormatException() => tr('m.data.hub_client.8'),
+      _ => tr('m.data.hub_client.9'),
     };
 
 /// hub 的 HTTP 客户端：所有请求带 bearer token，路径都在 `/api/app/*` 下（run 视图额外用 `/api/runs/*`）。
@@ -138,7 +139,7 @@ class HubClient {
     try {
       response = await _client.send(request);
     } finally { handshake?.cancel(); }
-    if (response.statusCode == 401) throw const HubUnauthorized();
+    if (response.statusCode == 401) throw HubUnauthorized();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final text = utf8.decode(await response.stream.toBytes(), allowMalformed: true);
       throw HubRequestFailed(response.statusCode, failureMessage(response.statusCode, text));
@@ -157,6 +158,8 @@ class HubClient {
   Future<AppMeta> checkMeta() async {
     final meta = AppMeta.fromJson(await getJson('/api/app/meta'));
     if (!meta.compatible) throw HubIncompatible(meta);
+    // 界面文案跟 hub 的系统语言走（旧 hub 不发时保持当前语言）。
+    await applyHubLanguage(meta.language);
     return meta;
   }
 
@@ -171,7 +174,7 @@ class HubClient {
     try {
       response = await _client.send(request);
     } finally { handshake?.cancel(); }
-    if (response.statusCode == 401) throw const HubUnauthorized();
+    if (response.statusCode == 401) throw HubUnauthorized();
     if (response.statusCode != 200) throw HubRequestFailed(response.statusCode, hubFailureMessage(response.statusCode, ''));
     // 心跳注释由解码器过滤；应观测原始字节，否则空闲但健康的连接也会超时。
     yield* decodeSse(idleTimeout == null ? response.stream : response.stream.timeout(idleTimeout));
@@ -180,7 +183,7 @@ class HubClient {
   void close() => _client.close();
 
   Json _decode(http.Response response, {String Function(int, String) failureMessage = hubFailureMessage}) {
-    if (response.statusCode == 401) throw const HubUnauthorized();
+    if (response.statusCode == 401) throw HubUnauthorized();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw HubRequestFailed(response.statusCode, failureMessage(response.statusCode, utf8.decode(response.bodyBytes, allowMalformed: true)));
     }

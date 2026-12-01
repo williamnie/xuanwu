@@ -3,6 +3,7 @@ import { systemApi } from '../../api/system.js';
 import { resolveLastSessionProject } from './newSessionGuards';
 import { sessionSettingsForProject } from './sessionOptions';
 import { messageSettingsForRuntimeKey } from './sessionRuntimeSettings';
+import { tx } from '../../i18n/tx.js';
 
 const PROVIDER_MODELS_TIMEOUT_MS = 15_000;
 export default function useSessionProviderSettings({
@@ -51,7 +52,7 @@ export default function useSessionProviderSettings({
       const providerStatus = (runtimeStatus?.providers || []).find(item => item.id === provider);
       const defaultModel = String(providerStatus?.default_model || '').trim();
       setModels(defaultModel ? [{ id: defaultModel, displayName: defaultModel, isDefault: true }] : []);
-      setModelsError(err.name === 'AbortError' ? `读取 ${provider} 模型列表超时` : err.message || `读取 ${provider} 模型列表失败`);
+      setModelsError(err.name === 'AbortError' ? tx('s.sessions.useSessionProviderSettings.1', { provider }) : err.message || tx('s.sessions.useSessionProviderSettings.2', { provider }));
     } finally {
       window.clearTimeout(timeout);
       if (modelRequestRef.current === requestId) setModelsLoading(false);

@@ -8,6 +8,7 @@ import {
 import type { HandoffRecord } from "../domain/handoff/contracts.ts";
 import type { EventBus } from "../events/bus.ts";
 import { createPiNotificationIntent } from "../db/repositories/pi.ts";
+import { bt } from "../i18n/text.ts";
 
 type HandoffNotificationSummary = {
   branch_ref: string;
@@ -104,10 +105,10 @@ export function buildHandoffNotificationSummary(handoff: HandoffRecord): Handoff
     risk_count: handoff.risks.length,
     status: handoff.status,
     summary: [
-      `${titleCase(handoff.status)} · ${handoff.delivery.mode} · 改动 ${handoff.changed_files.length} 个文件`,
-      `关联 ${handoff.evidence_ids.length} 项 Evidence（不等于全部通过） · 风险 ${handoff.risks.length} 项`,
-      `未验证：当前凭证未提供 CI、合并结果；${deployed ? "已记录部署动作，环境验收请核对证据" : "部署未确认"}。`,
-      `下一步：${nextStep}。页面可查看改动、证据、风险及反馈；也可在当前 IM 对话反馈。`
+      bt("b.notifications.handoffNotifier.1", { titleCase: titleCase(handoff.status), mode: handoff.delivery.mode, changed_filesLength: handoff.changed_files.length }),
+      bt("b.notifications.handoffNotifier.2", { evidence_idsLength: handoff.evidence_ids.length, risksLength: handoff.risks.length }),
+      bt("b.notifications.handoffNotifier.5", { value: deployed ? bt("b.notifications.handoffNotifier.3") : bt("b.notifications.handoffNotifier.4") }),
+      bt("b.notifications.handoffNotifier.6", { nextStep })
     ].join("\n"),
     work_id: handoff.work_id
   };

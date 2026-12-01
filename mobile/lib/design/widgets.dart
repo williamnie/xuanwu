@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../contract/app_contract.dart';
 import 'theme.dart';
 import 'tokens.g.dart';
+import '../l10n/l10n.dart';
 
 /// 玄武的光点。萤火色只出现在这里和主按钮上。
 class XwOrb extends StatelessWidget {
@@ -183,6 +184,15 @@ IconData cardTypeIcon(AppCard card) {
   if (card.soulChange != null) return Icons.psychology_outlined;
   if (card.kind == CardKind.delivered) return Icons.check_circle_outline;
   if (card.kind == CardKind.running) return Icons.autorenew_rounded;
+  // intent 不随 hub 语言变；旧 hub 没有 intent 时按中文标签猜。
+  switch (card.intent) {
+    case 'acceptance': return Icons.fact_check_outlined;
+    case 'reply' || 'review': return Icons.chat_bubble_outline;
+    case 'todo': return Icons.checklist_rounded;
+    case 'reminder': return Icons.notifications_none_rounded;
+    case 'skill_run': return Icons.auto_awesome_outlined;
+    case 'plan' || 'task': return Icons.assignment_outlined;
+  }
   if (card.reviewKind != null || label.contains('验收')) return Icons.fact_check_outlined;
   if (label.contains('回复') || label.contains('审查') || card.primary?.label == '发送') return Icons.chat_bubble_outline;
   if (label.contains('待办')) return Icons.checklist_rounded;
@@ -308,11 +318,11 @@ class XwFilterBar extends StatelessWidget {
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(color: p.s1, borderRadius: BorderRadius.circular(XwRadius.pill)),
       child: Row(children: [
-        segment(FeedFilter.all, '全部', null),
+        segment(FeedFilter.all, tr('m.design.widgets.1'), null),
         const SizedBox(width: 4),
-        segment(FeedFilter.waiting, '等你 ${status.waiting}', status.waiting > 0 ? p.wait : null),
+        segment(FeedFilter.waiting, tr('m.design.widgets.2', {'waiting': status.waiting}), status.waiting > 0 ? p.wait : null),
         const SizedBox(width: 4),
-        segment(FeedFilter.running, '在跑 ${status.running}', status.running > 0 ? p.run : null),
+        segment(FeedFilter.running, tr('m.design.widgets.3', {'running': status.running}), status.running > 0 ? p.run : null),
       ]),
     );
   }
@@ -383,7 +393,7 @@ class _XwComposerState extends State<XwComposer> {
       style: xwText(XwText.body, color: p.tx),
       cursorColor: widget.run ? p.run : p.spark,
       decoration: InputDecoration(
-        hintText: waiting ? '正在等待回复…' : widget.hint,
+        hintText: waiting ? tr('m.design.widgets.4') : widget.hint,
         hintStyle: xwText(XwText.body, color: p.tx3),
         border: InputBorder.none,
         isCollapsed: true,
@@ -397,7 +407,7 @@ class _XwComposerState extends State<XwComposer> {
           dimension: XwSize.control,
           child: IconButton(
             onPressed: _sending || !widget.enabled || widget.sendBlocked ? null : _submit,
-            tooltip: '发送',
+            tooltip: tr('m.common.send'),
             style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
             icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
           ),

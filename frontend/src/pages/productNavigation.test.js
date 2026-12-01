@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 import { PRODUCT_NAV_LABELS } from '../brand.js';

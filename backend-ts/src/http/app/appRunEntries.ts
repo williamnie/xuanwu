@@ -6,6 +6,7 @@ import { completedRunTurns, summarizedLog, summaryIdentities, turnSummaryMessage
 import { projectRunLog } from "../../app/runTimeline.ts";
 import type { AppRunEntry } from "../../app/appContract.ts";
 import { readLiveRunEntries } from "../../app/liveRunEntries.ts";
+import { bt } from "../../i18n/text.ts";
 
 const RUN_LOG_ROW_LIMIT = 2000;
 export type RunLogCursor = { afterId: number; rows: Array<{ id: number; identity: string; entries: AppRunEntry[] }> };
@@ -38,7 +39,7 @@ export function readRunEntries(db: RunnerDatabase, run: RunDetail, cursor: RunLo
 }
 
 const COMMENT_LIMIT = 200;
-const COMMENT_AUTHOR_LABEL: Record<string, string> = { agent: "玄武备注", system: "系统备注", user: "你的备注" };
+const COMMENT_AUTHOR_LABEL = (): Record<string, string> => ({ agent: bt("b.http.app.appRunEntries.1"), system: bt("b.http.app.appRunEntries.2"), user: bt("b.http.app.appRunEntries.3") });
 
 /** 本次 Run 期间写在 Issue 上的评论：只是备注，执行中的会话看不到，单独标明来源。 */
 function runCommentEntries(db: RunnerDatabase, run: RunDetail): AppRunEntry[] {
@@ -54,7 +55,7 @@ function runCommentEntries(db: RunnerDatabase, run: RunDetail): AppRunEntry[] {
     const payload = JSON.parse(row.payload) as { author?: string; body?: string };
     const body = String(payload.body ?? "").trim();
     if (body === "") return [];
-    const label = COMMENT_AUTHOR_LABEL[String(payload.author)] ?? COMMENT_AUTHOR_LABEL.user;
-    return [{ id: `comment:${row.id}`, at: row.created_at, kind: "system" as const, state: "completed" as const, text: `${label}：${body}` }];
+    const label = COMMENT_AUTHOR_LABEL()[String(payload.author)] ?? COMMENT_AUTHOR_LABEL().user;
+    return [{ id: `comment:${row.id}`, at: row.created_at, kind: "system" as const, state: "completed" as const, text: bt("b.http.app.appRunEntries.4", { label, body }) }];
   });
 }

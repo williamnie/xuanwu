@@ -11,6 +11,7 @@ import { rewriteMemoryDigest } from "./memoryDigestModel.ts";
 import { runMemoryConsolidate } from "./memoryConsolidate.ts";
 
 import { runRuleLearn } from "./ruleLearn.ts";
+import { bt } from "../../i18n/text.ts";
 
 const text = Type.String({ minLength: 1, maxLength: 4000, pattern: "\\S" });
 const candidateSchema = Type.Object({
@@ -77,7 +78,7 @@ export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: 
     result.reason = error instanceof Error ? error.message : String(error);
   }
   recordBrainEvent(db, { origin: "memory", kind: "memory_extract", now,
-    title: `每日记忆提炼 ${result.status}，候选 ${result.candidates} 条`,
+    title: bt("b.pi.memory.memoryExtract.1", { status: result.status, candidates: result.candidates }),
     detail: { date, timezone, materials: counts, ...result } });
   await runRuleLearn(db, { now, model: options.ruleModel });
   const summary = await runMemoryConsolidate(db, { date, now, model: options.consolidateModel });

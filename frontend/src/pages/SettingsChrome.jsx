@@ -4,6 +4,7 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { message } from '../store/toastStore';
 import { SETTINGS_SECTIONS, resolveSettingsRoute, settingsSectionCopy } from './settingsNavigation';
 import { useI18n } from '../i18n/context.js';
+import { tx } from '../i18n/tx.js';
 
 export function SettingsHeader({ title = 'Settings' }) {
   const { t } = useI18n();
@@ -21,7 +22,7 @@ export function SettingsHeader({ title = 'Settings' }) {
 export function SettingsNavigation({ onRouteChange, route }) {
   const { language } = useI18n();
   const locale = language === 'en-US' ? 'en-US' : 'zh-CN';
-  const label = locale === 'en-US' ? 'Settings sections' : '设置目录';
+  const label = tx('s.SettingsChrome.1');
   return (
     <>
       <nav className="settings-directory" aria-label={label}>

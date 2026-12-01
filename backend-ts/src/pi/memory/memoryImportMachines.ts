@@ -5,6 +5,7 @@ import { scanNodeMemories } from "../../nodes/remoteMemories.ts";
 import { listMemoryImportCandidates, memoryImportCounts } from "./memoryImport.ts";
 import { MEMORY_IMPORT_ORIGINS, readMemoryImportSources, type MemoryImportSourceOptions } from "./memoryImportSources.ts";
 import { storeMemoryImportScan, type MachineMemorySources } from "./memoryImportScanStore.ts";
+import { bt } from "../../i18n/text.ts";
 
 type MachineResult = { machine: string; machine_name: string; count: number; errors: string[]; truncated: boolean };
 type ScanContext = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string; onlineOnly?: boolean };
@@ -23,7 +24,7 @@ export function scanMemoryImportMachines(context: ScanContext) {
 
 async function scan({ database: db, nodeHub, localSkillHomeDir, onlineOnly }: ScanContext) {
   const batches: MachineMemorySources[] = [];
-  const local: MachineResult = { machine: "local", machine_name: "本机", count: 0, errors: [], truncated: false };
+  const local: MachineResult = { machine: "local", machine_name: bt("b.pi.memory.memoryImportMachines.1"), count: 0, errors: [], truncated: false };
   let sources: ReturnType<typeof readMemoryImportSources> = [];
   try {
     const options: MemoryImportSourceOptions = { home: localSkillHomeDir };
@@ -37,7 +38,7 @@ async function scan({ database: db, nodeHub, localSkillHomeDir, onlineOnly }: Sc
   const remote = await Promise.all(listRemoteNodes(db).filter(node => !onlineOnly || nodeHub?.isOnline(node.id)).map(async node => {
     const machine: MachineResult = { machine: node.id, machine_name: node.name, count: 0, errors: [], truncated: false };
     if (!nodeHub?.isOnline(node.id)) {
-      machine.errors.push("节点离线，未扫描");
+      machine.errors.push(bt("b.pi.memory.memoryImportMachines.2"));
       return machine;
     }
     try {

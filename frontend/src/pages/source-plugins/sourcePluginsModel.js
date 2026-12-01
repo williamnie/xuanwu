@@ -1,44 +1,45 @@
 import { withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 // TD-5 第 4 节 / TD-2：来源插件设置的纯函数模型。组件只做渲染；取值、映射、草稿与提交载荷都在这里。
 
 /** 详情抽屉的四个 Tab（TD-5 4.2）。 */
 export const PLUGIN_TABS = [
-  ['overview', '概览', 'OVERVIEW'],
-  ['settings', '设置', 'SETTINGS'],
-  ['chats', '会话', 'CHATS'],
-  ['rules', '授权', 'RULES'],
+  ['overview', tx('s.source-plugins.sourcePluginsModel.1'), 'OVERVIEW'],
+  ['settings', tx('s.source-plugins.sourcePluginsModel.2'), 'SETTINGS'],
+  ['chats', tx('s.source-plugins.sourcePluginsModel.3'), 'CHATS'],
+  ['rules', tx('s.source-plugins.sourcePluginsModel.4'), 'RULES'],
 ];
 
 /** 健康五态（TD-2 7.3）→ status-dot（spec 5.5）。插件健康不是"运行中"任务，不脉冲。 */
 const HEALTH_VIEWS = {
-  healthy: { label: 'HEALTHY', text: '正常', tone: 'success' },
-  degraded: { label: 'DEGRADED', text: '降级', tone: 'warning' },
-  disconnected: { label: 'DISCONNECTED', text: '断开，等待重启', tone: 'warning' },
-  failed: { label: 'FAILED', text: '已停止', tone: 'error' },
-  disabled: { label: 'DISABLED', text: '未启用', tone: 'muted' },
+  healthy: { label: 'HEALTHY', text: tx('s.source-plugins.sourcePluginsModel.5'), tone: 'success' },
+  degraded: { label: 'DEGRADED', text: tx('s.source-plugins.sourcePluginsModel.6'), tone: 'warning' },
+  disconnected: { label: 'DISCONNECTED', text: tx('s.source-plugins.sourcePluginsModel.7'), tone: 'warning' },
+  failed: { label: 'FAILED', text: tx('s.source-plugins.sourcePluginsModel.8'), tone: 'error' },
+  disabled: { label: 'DISABLED', text: tx('s.source-plugins.sourcePluginsModel.9'), tone: 'muted' },
 };
 
 const FAIL_REASONS = {
-  circuit_open: '1 小时内重启次数过多，已熔断',
-  auth_required: '未登录或登录已失效',
-  self_id_missing: '还没设置"你是谁"：你自己发的消息会被当成别人发的，去设置里选一下',
-  settings_missing: '有必填设置没填',
-  requires_missing: '依赖程序缺失',
-  plugin_missing: '插件文件已不在目录里',
-  start_failed: '启动失败',
+  circuit_open: tx('s.source-plugins.sourcePluginsModel.10'),
+  auth_required: tx('s.source-plugins.sourcePluginsModel.11'),
+  self_id_missing: tx('s.source-plugins.sourcePluginsModel.12'),
+  settings_missing: tx('s.source-plugins.sourcePluginsModel.13'),
+  requires_missing: tx('s.source-plugins.sourcePluginsModel.14'),
+  plugin_missing: tx('s.source-plugins.sourcePluginsModel.15'),
+  start_failed: tx('s.source-plugins.sourcePluginsModel.16'),
 };
 
-export const SELF_ID_HINT = '本人 ID（用于识别你自己发的消息）';
-export const RESTART_NOTICE = '设置已保存，插件正在运行，重启后生效';
+export const SELF_ID_HINT = tx('s.source-plugins.sourcePluginsModel.17');
+export const RESTART_NOTICE = tx('s.source-plugins.sourcePluginsModel.18');
 
 /** 放权模式（TD-3）。 */
 export const RULE_MODE_OPTIONS = [
-  ['ask', '问我'],
-  ['auto', '自动'],
-  ['deny', '禁止'],
+  ['ask', tx('s.source-plugins.sourcePluginsModel.19')],
+  ['auto', tx('s.source-plugins.sourcePluginsModel.20')],
+  ['deny', tx('s.source-plugins.sourcePluginsModel.21')],
 ];
 
-const SCOPE_LABELS = { chat: '会话', person: '人', source: '整个来源' };
+const SCOPE_LABELS = { chat: tx('s.source-plugins.sourcePluginsModel.3'), person: tx('s.source-plugins.sourcePluginsModel.22'), source: tx('s.source-plugins.sourcePluginsModel.23') };
 
 export function healthView(plugin) {
   const state = plugin?.health?.state || 'disabled';
@@ -48,13 +49,13 @@ export function healthView(plugin) {
 /** 来源：CATALOG（随程序发布的官方插件）/ LOCAL（本地插件，未经审查，warning pill）。 */
 export function originView(plugin) {
   return plugin?.origin === 'local'
-    ? { label: 'LOCAL', tone: 'warning', title: '本地插件，未经审查' }
-    : { label: 'CATALOG', tone: 'muted', title: '官方插件' };
+    ? { label: 'LOCAL', tone: 'warning', title: tx('s.source-plugins.sourcePluginsModel.24') }
+    : { label: 'CATALOG', tone: 'muted', title: tx('s.source-plugins.sourcePluginsModel.25') };
 }
 
 export function versionLabel(plugin) {
   const version = plugin?.version ? `v${plugin.version}` : '';
-  if (plugin?.installed_version && plugin.installed_version !== plugin.version) return `${version} · 已装 v${plugin.installed_version}`;
+  if (plugin?.installed_version && plugin.installed_version !== plugin.version) return tx('s.source-plugins.sourcePluginsModel.26', { version, installed_version: plugin.installed_version });
   return version;
 }
 
@@ -63,8 +64,8 @@ export function pluginIssue(plugin, checks = null) {
   if (!plugin) return '';
   if (plugin.plugin_missing) return FAIL_REASONS.plugin_missing;
   const missing = checks?.requires_missing ?? [];
-  if (missing.length > 0) return `缺少依赖：${missing.join('、')}`;
-  if (checks?.auth?.status === 'unauthorized') return '未登录';
+  if (missing.length > 0) return tx('s.source-plugins.sourcePluginsModel.28', { value: missing.join(tx('s.source-plugins.sourcePluginsModel.27')) });
+  if (checks?.auth?.status === 'unauthorized') return tx('s.source-plugins.sourcePluginsModel.29');
   const reason = plugin.health?.reason || '';
   // 进程正常但必填设置没填（典型是本人 ID）：也要在列表上说出来，不然只看到"降级"。
   if (reason === 'self_id_missing' || reason === 'settings_missing') return FAIL_REASONS[reason];
@@ -72,7 +73,7 @@ export function pluginIssue(plugin, checks = null) {
     if (reason === 'requires_missing') return plugin.health.last_error || FAIL_REASONS.requires_missing;
     return FAIL_REASONS[reason] || reason;
   }
-  if (!plugin.installed) return '未安装';
+  if (!plugin.installed) return tx('s.source-plugins.sourcePluginsModel.30');
   return '';
 }
 
@@ -88,14 +89,14 @@ export function cliUpdateFor(plugin, checks, bin) {
 /** 列表"依赖 / 授权"列在没有别的问题时提示新版本。 */
 export function cliUpdateNotice(plugin) {
   const update = (plugin?.requires || []).map(item => item.update).find(item => item?.available);
-  return update ? `${update.bin} 有新版本 ${update.latest}` : '';
+  return update ? tx('s.source-plugins.sourcePluginsModel.31', { bin: update.bin, latest: update.latest }) : '';
 }
 
 export function cliUpgradeLabel(upgrade) {
   if (!upgrade) return '';
-  if (upgrade.state === 'running') return '升级中…';
-  if (upgrade.state === 'succeeded') return `已升级到 ${upgrade.to || '新版本'}，插件已重启`;
-  return '升级失败，看下面的输出';
+  if (upgrade.state === 'running') return tx('s.source-plugins.sourcePluginsModel.32');
+  if (upgrade.state === 'succeeded') return tx('s.source-plugins.sourcePluginsModel.34', { value: upgrade.to || tx('s.source-plugins.sourcePluginsModel.33') });
+  return tx('s.source-plugins.sourcePluginsModel.35');
 }
 
 /** 是否该显示"登录"入口。 */
@@ -105,11 +106,11 @@ export function needsLogin(plugin, checks = null) {
 }
 
 export function authStatusText(plugin, checks) {
-  if (!plugin?.auth?.check && !plugin?.auth?.login) return '不需要登录';
-  if (!checks) return '未检测';
-  if (checks.auth?.status === 'authorized') return '已登录';
-  if (checks.auth?.status === 'unauthorized') return '未登录';
-  return '不需要登录';
+  if (!plugin?.auth?.check && !plugin?.auth?.login) return tx('s.source-plugins.sourcePluginsModel.36');
+  if (!checks) return tx('s.source-plugins.sourcePluginsModel.37');
+  if (checks.auth?.status === 'authorized') return tx('s.source-plugins.sourcePluginsModel.38');
+  if (checks.auth?.status === 'unauthorized') return tx('s.source-plugins.sourcePluginsModel.29');
+  return tx('s.source-plugins.sourcePluginsModel.36');
 }
 
 /** 启停开关的下一步动作：未安装 → 安装后启用。 */
@@ -122,7 +123,7 @@ export function toggleAction(plugin, nextEnabled) {
 export function gapNotices(plugin, formatTime = defaultTime) {
   return (plugin?.gaps || [])
     .filter(gap => gap && typeof gap === 'object' && gap.start)
-    .map(gap => `${formatTime(gap.start)} – ${gap.end ? formatTime(gap.end) : '至今'} 可能漏收${gap.abandoned ? '（补拉已放弃）' : ''}`);
+    .map(gap => tx('s.source-plugins.sourcePluginsModel.41', { formatTime: formatTime(gap.start), value: gap.end ? formatTime(gap.end) : tx('s.source-plugins.sourcePluginsModel.39'), value2: gap.abandoned ? tx('s.source-plugins.sourcePluginsModel.40') : '' }));
 }
 
 function defaultTime(value) {
@@ -184,11 +185,11 @@ export function validateSettingsDraft(plugin, draft) {
   for (const setting of plugin?.settings || []) {
     if (!setting.required) continue;
     if (isSecret(setting)) {
-      if (!plugin.secrets?.[setting.key]?.configured && !String(draft.secrets[setting.key] || '').trim()) errors[setting.key] = '必填';
+      if (!plugin.secrets?.[setting.key]?.configured && !String(draft.secrets[setting.key] || '').trim()) errors[setting.key] = tx('s.source-plugins.sourcePluginsModel.42');
       continue;
     }
     const value = draft.values[setting.key];
-    if ((Array.isArray(value) && value.length === 0) || (typeof value === 'string' && value.trim() === '')) errors[setting.key] = '必填';
+    if ((Array.isArray(value) && value.length === 0) || (typeof value === 'string' && value.trim() === '')) errors[setting.key] = tx('s.source-plugins.sourcePluginsModel.42');
   }
   return errors;
 }
@@ -210,7 +211,7 @@ export function settingsPayload(plugin, draft) {
 }
 
 export function secretPlaceholder(plugin, setting) {
-  return plugin?.secrets?.[setting.key]?.configured ? '已配置，留空不覆盖' : '未配置';
+  return plugin?.secrets?.[setting.key]?.configured ? tx('s.source-plugins.sourcePluginsModel.43') : tx('s.source-plugins.sourcePluginsModel.44');
 }
 
 // ---------- 会话 Tab ----------

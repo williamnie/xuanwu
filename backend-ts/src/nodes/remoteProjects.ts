@@ -7,6 +7,7 @@ import { nextProjectID } from "../http/projects/projectSync.ts";
 import type { NodePathCheckResult } from "./agent.ts";
 import { NodeOfflineError, type NodeHub } from "./hub.ts";
 import { projectLocation, remoteProjectCwd } from "./projectLocation.ts";
+import { bt } from "../i18n/text.ts";
 
 /** 与 /api/projects/path-check 同形，额外给出节点信息；路径由节点检查。 */
 export async function checkRemoteProjectPath(db: RunnerDatabase, hub: NodeHub, nodeId: string, path: string) {
@@ -42,18 +43,18 @@ export async function prepareRemoteProjectBody(
   if (nodeId === "") return rest;
   const path = typeof body.cwd === "string" ? body.cwd : current ? projectLocation(current.cwd).path : "";
   const checked = await nodePathCheck(db, hub, nodeId, path);
-  if (!checked.directory) throw new HttpError(400, "节点上不存在该文件夹");
+  if (!checked.directory) throw new HttpError(400, bt("b.nodes.remoteProjects.1"));
   return { ...rest, cwd: remoteProjectCwd(nodeId, checked.path) };
 }
 
 async function nodePathCheck(db: RunnerDatabase, hub: NodeHub, nodeId: string, path: string): Promise<NodePathCheckResult> {
   const node = getRemoteNode(db, nodeId);
-  if (!node || node.revoked_at !== "") throw new HttpError(404, "节点不存在");
-  if (path.trim() === "" || path.includes("\0")) throw new HttpError(400, "请输入节点上文件夹的绝对路径");
+  if (!node || node.revoked_at !== "") throw new HttpError(404, bt("b.nodes.remoteProjects.2"));
+  if (path.trim() === "" || path.includes("\0")) throw new HttpError(400, bt("b.nodes.remoteProjects.3"));
   try {
     return await hub.request(nodeId, "path.check", { path: path.trim() }, 10_000) as NodePathCheckResult;
   } catch (error) {
-    if (error instanceof NodeOfflineError) throw new HttpError(409, "节点离线，无法检查路径");
+    if (error instanceof NodeOfflineError) throw new HttpError(409, bt("b.nodes.remoteProjects.4"));
     throw new HttpError(400, error instanceof Error ? error.message : String(error));
   }
 }

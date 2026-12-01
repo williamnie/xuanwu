@@ -11,6 +11,7 @@
  */
 import type { ChatLanguageMode } from "../../i18n/chatLanguageMode.ts";
 import { DEFAULT_SOUL, SOUL_DEFAULT_NAME } from "./soul.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type LegacyPersonaFields = {
   enabled: number;
@@ -23,20 +24,20 @@ export type LegacyPersonaFields = {
 /** 默认 supervisor 名称（`ensureDefaultPiAgent`）不算用户设置的显示名。 */
 const DEFAULT_SUPERVISOR_NAMES = new Set(["", "Xuanwu Supervisor"]);
 
-const VERBOSITY_SENTENCE: Record<string, string> = {
-  concise: "回答简短",
-  detailed: "回答详细，讲清必要的背景和理由"
-};
+const VERBOSITY_SENTENCE = (): Record<string, string> => ({
+  concise: bt("b.pi.soul.soulFromPersona.1"),
+  detailed: bt("b.pi.soul.soulFromPersona.2")
+});
 
 export function soulFromPersona(persona: LegacyPersonaFields | null, supervisorName: string): string {
-  const name = DEFAULT_SUPERVISOR_NAMES.has(supervisorName.trim()) ? SOUL_DEFAULT_NAME : inline(supervisorName);
-  let soul = replaceField(DEFAULT_SOUL, "名字", name);
+  const name = DEFAULT_SUPERVISOR_NAMES.has(supervisorName.trim()) ? SOUL_DEFAULT_NAME() : inline(supervisorName);
+  let soul = replaceField(DEFAULT_SOUL(), bt("b.pi.soul.soulFromPersona.3"), name);
   if (persona?.enabled !== 1) return soul;
   const personality = inline(persona.personality);
-  if (personality !== "") soul = replaceField(soul, "性格", personality);
-  const tone = inline(persona.communication_style) || currentField(soul, "口吻");
-  const extra = VERBOSITY_SENTENCE[persona.verbosity] ?? "";
-  soul = replaceField(soul, "口吻", extra === "" ? tone : joinSentences([tone, extra]));
+  if (personality !== "") soul = replaceField(soul, bt("b.pi.soul.soulFromPersona.4"), personality);
+  const tone = inline(persona.communication_style) || currentField(soul, bt("b.pi.soul.soulFromPersona.5"));
+  const extra = VERBOSITY_SENTENCE()[persona.verbosity] ?? "";
+  soul = replaceField(soul, bt("b.pi.soul.soulFromPersona.5"), extra === "" ? tone : joinSentences([tone, extra]));
   return soul;
 }
 
@@ -50,7 +51,7 @@ function fieldPattern(field: string): RegExp {
 }
 
 function replaceField(soul: string, field: string, value: string): string {
-  return soul.replace(fieldPattern(field), () => `- ${field}：${value}`);
+  return soul.replace(fieldPattern(field), () => bt("b.pi.soul.soulFromPersona.6", { field, value }));
 }
 
 function currentField(soul: string, field: string): string {
@@ -65,6 +66,6 @@ function inline(value: string): string {
 function joinSentences(parts: string[]): string {
   return parts.filter(Boolean).reduce((joined, part) => {
     if (joined === "") return part;
-    return /[。！？.!?；;，,]$/.test(joined) ? `${joined}${part}` : `${joined}；${part}`;
+    return /[。！？.!?；;，,]$/.test(joined) ? `${joined}${part}` : bt("b.pi.soul.soulFromPersona.7", { joined, part });
   }, "");
 }

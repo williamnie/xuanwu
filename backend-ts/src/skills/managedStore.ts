@@ -7,6 +7,7 @@ import { readSkillRegistry } from "./registry.ts";
 import { digestSkillTree, normalizeSkillSource, stageSkillSource, within } from "./managedSource.ts";
 import { SkillLibraryError, skillID, type ManagedSkill, type SkillCatalog, type SkillRevision, type SkillScope, type SkillSource } from "./managedTypes.ts";
 import { assertExperienceTemplateScope, assertExperienceTemplateSelection, isExperienceTemplate, type ExperienceTemplateSelection } from "./experienceTemplateFormat.ts";
+import { bt } from "../i18n/text.ts";
 
 type InstallSkillInput = { id: string; scope: SkillScope; project_id?: string; source: SkillSource; enabled?: boolean };
 type ChangeSkillInput = { key: string; expected_revision: string; operation: "enable" | "disable" | "update" | "rollback" | "uninstall"; source?: SkillSource; revision?: string };
@@ -26,7 +27,7 @@ export function readSkillCatalog(stateDir: string): SkillCatalog {
       for (const revision of skill.revisions) revisionPath(stateDir, revision);
     }
     return data;
-  } catch { throw new SkillLibraryError(409, "技能目录索引损坏，请恢复 catalog.json 后重试；现有文件未修改"); }
+  } catch { throw new SkillLibraryError(409, bt("b.skills.managedStore.1")); }
 }
 
 export function visibleManagedSkills(stateDir: string, projectID?: string): ManagedSkill[] {
@@ -36,28 +37,28 @@ export function visibleManagedSkills(stateDir: string, projectID?: string): Mana
 
 export function currentSkillRevision(skill: ManagedSkill): SkillRevision {
   const current = skill.revisions.find(item => item.revision === skill.revision);
-  if (!current) throw new SkillLibraryError(409, "技能当前版本不存在");
+  if (!current) throw new SkillLibraryError(409, bt("b.skills.managedStore.2"));
   return current;
 }
 
 export function revisionPath(stateDir: string, revision: SkillRevision): string {
-  if (!/^[a-f0-9]{24}\/[a-f0-9-]{36}\/[a-z0-9-]+$/.test(revision.directory)) throw new SkillLibraryError(409, "技能版本路径无效");
+  if (!/^[a-f0-9]{24}\/[a-f0-9-]{36}\/[a-z0-9-]+$/.test(revision.directory)) throw new SkillLibraryError(409, bt("b.skills.managedStore.3"));
   const root = join(skillStoreRoot(stateDir), "packages");
   const path = resolve(root, revision.directory);
-  if (!within(root, path)) throw new SkillLibraryError(409, "技能版本路径越界");
+  if (!within(root, path)) throw new SkillLibraryError(409, bt("b.skills.managedStore.4"));
   return path;
 }
 
 export async function installManagedSkill(stateDir: string, input: InstallSkillInput, selection: ExperienceTemplateSelection = {}): Promise<ManagedSkill> {
   const id = skillID(input.id);
-  if (!["instance", "project"].includes(input.scope)) throw new SkillLibraryError(400, "请选择实例或项目作用域");
+  if (!["instance", "project"].includes(input.scope)) throw new SkillLibraryError(400, bt("b.skills.managedStore.5"));
   const projectID = input.scope === "project" ? input.project_id?.trim() : "";
-  if (input.scope === "project" && !projectID) throw new SkillLibraryError(400, "项目级安装需要 project_id");
-  if (input.enabled !== undefined && typeof input.enabled !== "boolean") throw new SkillLibraryError(400, "enabled 必须是布尔值");
+  if (input.scope === "project" && !projectID) throw new SkillLibraryError(400, bt("b.skills.managedStore.6"));
+  if (input.enabled !== undefined && typeof input.enabled !== "boolean") throw new SkillLibraryError(400, bt("b.skills.managedStore.7"));
   const source = normalizeSkillSource(input.source);
   const key = createHash("sha256").update(`${input.scope}\0${projectID}\0${id}`).digest("hex").slice(0, 24);
   return await mutateCatalog(stateDir, async catalog => {
-    if (catalog.skills.some(item => item.key === key)) throw new SkillLibraryError(409, "该作用域已安装同名技能，请使用更新操作");
+    if (catalog.skills.some(item => item.key === key)) throw new SkillLibraryError(409, bt("b.skills.managedStore.8"));
     const revision = await stageRevision(stateDir, key, id, source, input.scope, projectID || "", selection);
     const skill: ManagedSkill = { key, id, scope: input.scope, project_id: projectID || "", enabled: input.enabled ?? true, revision: revision.revision, revisions: [revision] };
     catalog.skills.push(skill);
@@ -68,8 +69,8 @@ export async function installManagedSkill(stateDir: string, input: InstallSkillI
 export async function changeManagedSkill(stateDir: string, input: ChangeSkillInput, selection: ExperienceTemplateSelection = {}): Promise<ManagedSkill> {
   return await mutateCatalog(stateDir, async catalog => {
     const skill = catalog.skills.find(item => item.key === input.key);
-    if (!skill) throw new SkillLibraryError(404, "技能未安装或已卸载");
-    if (input.expected_revision !== skill.revision) throw new SkillLibraryError(409, "技能版本已变化，请刷新后重试");
+    if (!skill) throw new SkillLibraryError(404, bt("b.skills.managedStore.9"));
+    if (input.expected_revision !== skill.revision) throw new SkillLibraryError(409, bt("b.skills.managedStore.10"));
     // Host 生成的模板仅使用 inline 来源；即使回滚也保留选择边界。
     const template = skill.revisions.some(revision => isExperienceTemplate(revision.source.content || ""));
     if (template && ["enable", "update", "rollback"].includes(input.operation)) assertExperienceTemplateSelection(selection);
@@ -79,7 +80,7 @@ export async function changeManagedSkill(stateDir: string, input: ChangeSkillInp
       case "uninstall": catalog.skills = catalog.skills.filter(item => item.key !== skill.key); break;
       case "update": {
         const source = normalizeSkillSource(input.source ?? currentSkillRevision(skill).source);
-        if (template && (source.kind !== "inline" || !isExperienceTemplate(source.content || ""))) throw new SkillLibraryError(400, "经验模板更新必须保留来源，请重新生成并选择草稿");
+        if (template && (source.kind !== "inline" || !isExperienceTemplate(source.content || ""))) throw new SkillLibraryError(400, bt("b.skills.managedStore.11"));
         const revision = await stageRevision(stateDir, skill.key, skill.id, source, skill.scope, skill.project_id, selection);
         if (revision.digest === currentSkillRevision(skill).digest && revision.resolved_ref === currentSkillRevision(skill).resolved_ref && JSON.stringify(revision.source) === JSON.stringify(currentSkillRevision(skill).source)) {
           await rm(join(skillStoreRoot(stateDir), "packages", skill.key, revision.revision), { recursive: true, force: true });
@@ -93,13 +94,13 @@ export async function changeManagedSkill(stateDir: string, input: ChangeSkillInp
       case "rollback": {
         const revision = input.revision ? skill.revisions.find(item => item.revision === input.revision)
           : skill.revisions.filter(item => item.revision !== skill.revision).at(-1);
-        if (!revision) throw new SkillLibraryError(400, "没有可回滚版本");
+        if (!revision) throw new SkillLibraryError(400, bt("b.skills.managedStore.12"));
         const validated = await validateManagedSkill(stateDir, { ...skill, revision: revision.revision });
         if (isExperienceTemplate(readFileSync(join(validated.directory, "SKILL.md"), "utf8"))) assertExperienceTemplateSelection(selection);
         skill.revision = revision.revision;
         break;
       }
-      default: throw new SkillLibraryError(400, "未知的技能操作");
+      default: throw new SkillLibraryError(400, bt("b.skills.managedStore.13"));
     }
     return skill;
   }, async skill => {
@@ -113,13 +114,13 @@ export async function changeManagedSkill(stateDir: string, input: ChangeSkillInp
 export async function validateManagedSkill(stateDir: string, skill: ManagedSkill) {
   const revision = currentSkillRevision(skill);
   const directory = revisionPath(stateDir, revision);
-  const canonical = await realpath(directory).catch(() => { throw new SkillLibraryError(409, "技能文件缺失，请更新或重新安装"); });
-  if (!within(await realpath(skillStoreRoot(stateDir)), canonical)) throw new SkillLibraryError(409, "技能目录越界");
+  const canonical = await realpath(directory).catch(() => { throw new SkillLibraryError(409, bt("b.skills.managedStore.14")); });
+  if (!within(await realpath(skillStoreRoot(stateDir)), canonical)) throw new SkillLibraryError(409, bt("b.skills.managedStore.15"));
   const tree = await digestSkillTree(directory);
-  if (tree.digest !== revision.digest) throw new SkillLibraryError(409, "技能文件与安装时的校验值不一致，请更新或重新安装");
+  if (tree.digest !== revision.digest) throw new SkillLibraryError(409, bt("b.skills.managedStore.16"));
   const registry = readSkillRegistry({ roots: [{ label: "managed", path: directory }] });
   const metadata = registry.items[0];
-  if (!metadata || registry.diagnostics.some(item => item.code !== "missing_tool")) throw new SkillLibraryError(400, "技能 SKILL.md 或 manifest.json 无效");
+  if (!metadata || registry.diagnostics.some(item => item.code !== "missing_tool")) throw new SkillLibraryError(400, bt("b.skills.managedStore.17"));
   assertExperienceTemplateScope(readFileSync(join(directory, "SKILL.md"), "utf8"), skill.scope, skill.project_id);
   return { metadata, ...tree, directory };
 }
@@ -134,16 +135,16 @@ async function stageRevision(stateDir: string, key: string, id: string, source: 
     const staged = await stageSkillSource(source, destination, scratch);
     const registry = readSkillRegistry({ roots: [{ label: "staged", path: destination }] });
     const metadata = registry.items[0];
-    if (!metadata || registry.diagnostics.length) throw new SkillLibraryError(400, `技能校验失败：${registry.diagnostics.map(item => item.message).join("；") || "缺少 SKILL.md"}`);
+    if (!metadata || registry.diagnostics.length) throw new SkillLibraryError(400, bt("b.skills.managedStore.20", { value: registry.diagnostics.map(item => item.message).join(bt("b.skills.managedStore.18")) || bt("b.skills.managedStore.19") }));
     const content = readFileSync(join(destination, "SKILL.md"), "utf8");
     if (isExperienceTemplate(content)) {
       assertExperienceTemplateSelection(selection);
-      if (source.kind !== "inline") throw new SkillLibraryError(400, "经验模板必须通过 Host 生成并选择草稿");
+      if (source.kind !== "inline") throw new SkillLibraryError(400, bt("b.skills.managedStore.21"));
       assertExperienceTemplateScope(content, scope, projectID);
     }
-    if (metadata.name !== id) throw new SkillLibraryError(400, `SKILL.md 的 name (${metadata.name}) 必须与安装名称 (${id}) 一致`);
+    if (metadata.name !== id) throw new SkillLibraryError(400, bt("b.skills.managedStore.22", { name: metadata.name, id }));
     const sdk = loadSkillsFromDir({ dir: destination, source: "xuanwu-library" });
-    if (!sdk.skills.some(item => item.name === id) || sdk.diagnostics.length) throw new SkillLibraryError(400, `Pi 技能加载校验失败：${sdk.diagnostics.map(item => item.message).join("；")}`);
+    if (!sdk.skills.some(item => item.name === id) || sdk.diagnostics.length) throw new SkillLibraryError(400, bt("b.skills.managedStore.23", { value: sdk.diagnostics.map(item => item.message).join(bt("b.skills.managedStore.18")) }));
     const target = join(root, "packages", key, revision);
     await mkdir(target, { recursive: true, mode: 0o700 });
     await rename(destination, join(target, id));
@@ -185,7 +186,7 @@ function acquireLock(path: string): number {
     try { before = statSync(path); }
     catch (failure) {
       if ((failure as NodeJS.ErrnoException).code === "ENOENT") {
-        try { return acquire(); } catch { throw new SkillLibraryError(409, "另一个技能操作正在进行，请稍后重试"); }
+        try { return acquire(); } catch { throw new SkillLibraryError(409, bt("b.skills.managedStore.24")); }
       }
       throw failure;
     }
@@ -200,6 +201,6 @@ function acquireLock(path: string): number {
       unlinkSync(path);
       try { return acquire(); } catch { /* 另一个进程先获得了锁。 */ }
     }
-    throw new SkillLibraryError(409, "另一个技能操作正在进行，请稍后重试");
+    throw new SkillLibraryError(409, bt("b.skills.managedStore.24"));
   }
 }

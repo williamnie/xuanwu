@@ -34,6 +34,7 @@ import {
   positiveInteger
 } from "./humanReviewModel.ts";
 import { readIssueDecisionProjection } from "./humanReviewProjection.ts";
+import { bt } from "../../i18n/text.ts";
 
 export async function resumeRevisionInSameSession(
   db: RunnerDatabase,
@@ -46,7 +47,7 @@ export async function resumeRevisionInSameSession(
   const previousRun = listIssueRuns(db, issue.id)
     .filter((run) => cleanString(run.provider_session_id) !== "")
     .at(-1);
-  if (!previousRun) throw new Error("无法继续原 Session：未找到带 provider_session_id 的历史 Run");
+  if (!previousRun) throw new Error(bt("b.domain.review.humanReviewResume.1"));
   const providerID = cleanString(previousRun.provider);
   const currentProject = getProject(db, issue.project_id);
   // 只认 Issue 上显式指定的执行者（如用户让改成 Claude）；项目默认值与历史 Run 不同不算换人。
@@ -56,15 +57,15 @@ export async function resumeRevisionInSameSession(
     // 执行者已改（如 codex → claude）：旧 Session 属于另一个 provider，续不了；按新配置开新一轮。
     return startRevisionWithNewExecutor(db, issue, request, feedback, workspace, providerID, selectedProvider);
   }
-  if (!isExecutorProviderId(providerID)) throw new Error(`无法继续原 Session：provider "${providerID}" 不受支持`);
+  if (!isExecutorProviderId(providerID)) throw new Error(bt("b.domain.review.humanReviewResume.2", { providerID }));
   const provider = providersForProjectID(db, runtime.providers, issue.project_id)?.[providerID];
   if (!provider || (!provider.recover && !provider.sendSessionMessage) || !provider.capabilities.includes("resume_session")) {
-    throw new Error(`provider "${providerID}" 不支持在原 Session 中继续调整`);
+    throw new Error(bt("b.domain.review.humanReviewResume.3", { providerID }));
   }
   // 远程节点离线时不创建注定失败的 Run；请求保持 open，节点恢复后可直接再提交。
   const status = provider.runtimeStatus?.();
   if (status?.mode === "remote" && !status.ready) {
-    throw new Error(`无法继续原 Session：${status.reason || "远程节点不可用"}`);
+    throw new Error(bt("b.domain.review.humanReviewResume.5", { value: status.reason || bt("b.domain.review.humanReviewResume.4") }));
   }
   const project = getProject(db, issue.project_id);
   if (!project) throw new ProjectNotFoundError();
@@ -285,12 +286,12 @@ export function requireCurrentReviewRequest(
   const projection = readIssueDecisionProjection(db, issueID);
   const request = projection.request;
   if (projection.owner !== "human" || !request || request.status !== "open") {
-    throw new HumanReviewConflictError("当前没有等待人类处理的验收请求；PI 仍负责自主验证或修复");
+    throw new HumanReviewConflictError(bt("b.domain.review.humanReviewResume.6"));
   }
   const requestID = requiredText(input.review_request_id, "review_request_id");
   const revision = positiveInteger(input.review_revision, "review_revision");
   if (requestID !== request.id || revision !== request.revision) {
-    throw new HumanReviewConflictError("验收请求已更新，请刷新后重新审批");
+    throw new HumanReviewConflictError(bt("b.domain.review.humanReviewResume.7"));
   }
   return request;
 }

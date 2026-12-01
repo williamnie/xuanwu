@@ -1,12 +1,13 @@
 import TurtleLoader from '../../components/TurtleLoader';
 import NewSessionWorkspace from './NewSessionWorkspace';
 import SessionChatWorkspace from './SessionChatWorkspace';
+import { tx } from '../../i18n/tx.js';
 
 export default function SessionWorkspace({ loading, activeView, chatProps, newSessionProps }) {
   if (loading) {
     return (
       <div className="session-loading-stage">
-        <TurtleLoader label="玄武正在召回最近会话…" />
+        <TurtleLoader label={tx('s.sessions.SessionWorkspace.1')} />
       </div>
     );
   }

@@ -12,6 +12,7 @@ import { json } from "../errors.ts";
 import { listPersistedAttention } from "../../domain/attention/persistence.ts";
 import { loadAttentionDetailSources, type AttentionDetailSources } from "./attentionDetailSources.ts";
 import { soulChangeFields } from "../../app/soulChangeProjection.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const COMMAND_CENTER_SUMMARY_CONTRACT = "xw.command-center.summary.v1" as const;
 
@@ -63,27 +64,27 @@ export function piActionAttentionDetailsFromSources(
   target: ReturnType<typeof piActionTarget>, notification: ReturnType<typeof piActionNotificationStatus>
 ): Record<string, unknown> {
   const location = [
-    action.project_id ? `项目 ${action.project_id}` : "Runner 系统",
+    action.project_id ? bt("b.http.work.commandCenterAttentionDetails.1", { project_id: action.project_id }) : bt("b.http.work.commandCenterAttentionDetails.2"),
     target.issueID > 0 ? `Issue #${target.issueID}` : "",
-    action.action_type ? `动作 ${action.action_type}` : ""
+    action.action_type ? bt("b.http.work.commandCenterAttentionDetails.3", { action_type: action.action_type }) : ""
   ].filter(Boolean).join(" · ");
   if (piActionIsHistorical(action, target.issueStatus)) {
     return {
       active: false,
       component: "Action Gate",
-      description: `原操作目标已经进入 ${target.issueStatus || "终态"}，这条旧请求不再需要执行。`,
+      description: bt("b.http.work.commandCenterAttentionDetails.5", { value: target.issueStatus || bt("b.http.work.commandCenterAttentionDetails.4") }),
       diagnostic: item.summary,
       first_seen_at: item.created_at,
       handling: "historical",
       historical: true,
       last_seen_at: target.updatedAt || item.updated_at,
       location,
-      pi_action: "玄武已根据当前 Issue 状态把它从用户待办中移出；原审计记录继续保留。",
+      pi_action: bt("b.http.work.commandCenterAttentionDetails.6"),
       pi_can_handle: false,
       requires_user: false,
-      state_label: "历史记录 · 目标已结束",
-      title: "旧操作请求已失效",
-      user_action: "当前无需操作。",
+      state_label: bt("b.http.work.commandCenterAttentionDetails.7"),
+      title: bt("b.http.work.commandCenterAttentionDetails.8"),
+      user_action: bt("b.http.work.commandCenterAttentionDetails.9"),
       source: "pi_actions"
     };
   }
@@ -95,20 +96,20 @@ export function piActionAttentionDetailsFromSources(
   if (piWaiting) {
     return {
       active: true,
-      component: "玄武恢复调度器",
-      description: "恢复动作处于确定性冷却窗口，玄武会在窗口到期后重新评估。",
+      component: bt("b.http.work.commandCenterAttentionDetails.10"),
+      description: bt("b.http.work.commandCenterAttentionDetails.11"),
       diagnostic: item.summary,
       first_seen_at: item.created_at,
       handling: "pi_handling",
       historical: false,
       last_seen_at: item.updated_at,
       location,
-      pi_action: "玄武正在等待恢复冷却窗口，期间不会重复启动会话或打扰你。",
+      pi_action: bt("b.http.work.commandCenterAttentionDetails.12"),
       pi_can_handle: true,
       requires_user: false,
-      state_label: "当前事项 · 玄武等待后重试",
-      title: "玄武已延后恢复动作",
-      user_action: "当前无需操作。",
+      state_label: bt("b.http.work.commandCenterAttentionDetails.13"),
+      title: bt("b.http.work.commandCenterAttentionDetails.14"),
+      user_action: bt("b.http.work.commandCenterAttentionDetails.9"),
       source: "pi_actions"
     };
   }
@@ -116,10 +117,10 @@ export function piActionAttentionDetailsFromSources(
     active: true,
     component: "Action Gate",
     description: notification.delivery === "sent"
-      ? `玄武请求执行 ${action.action_type}，审批已经推送到飞书；页面仅保留兜底入口。`
+      ? bt("b.http.work.commandCenterAttentionDetails.15", { action_type: action.action_type })
       : notification.delivery === "failed"
-        ? `玄武请求执行 ${action.action_type}，但飞书审批通知未送达；请在页面处理或修复通知目标。`
-        : `玄武请求执行 ${action.action_type}，该动作需要你的明确决定。`,
+        ? bt("b.http.work.commandCenterAttentionDetails.16", { action_type: action.action_type })
+        : bt("b.http.work.commandCenterAttentionDetails.17", { action_type: action.action_type }),
     diagnostic: item.summary,
     first_seen_at: item.created_at,
     handling: "user_action_required",
@@ -127,18 +128,18 @@ export function piActionAttentionDetailsFromSources(
     last_seen_at: item.updated_at,
     location,
     notification,
-    pi_action: `玄武已在 Action Gate 停止执行；原因：${action.gate_reason || "等待人工决定"}。`,
+    pi_action: bt("b.http.work.commandCenterAttentionDetails.19", { value: action.gate_reason || bt("b.http.work.commandCenterAttentionDetails.18") }),
     pi_can_handle: false,
     requires_user: true,
     state_label: notification.delivery === "sent"
-      ? "已推送飞书 · 页面兜底"
-      : notification.delivery === "failed" ? "飞书未送达 · 页面兜底" : "当前事项 · 需要你决定",
+      ? bt("b.http.work.commandCenterAttentionDetails.20")
+      : notification.delivery === "failed" ? bt("b.http.work.commandCenterAttentionDetails.21") : bt("b.http.work.commandCenterAttentionDetails.22"),
     ...(["memory.update", "memory.forget"].includes(action.action_type) ? { memory_mutation: true } : {}),
-    title: ["memory.update", "memory.forget"].includes(action.action_type) ? action.rationale.split("\n")[0] : action.action_type === "host.shell_exec" ? "玄武想在中心机器上运行一条命令"
-      : action.action_type === "mcp.server.install" ? `玄武想安装 MCP：${mcpInstallName(action.payload_json)}`
-      : action.action_type === "mcp.tool.call" ? `玄武想调用 MCP 工具 ${mcpToolLabel(action.payload_json)}` : `是否允许 ${action.action_type}`,
+    title: ["memory.update", "memory.forget"].includes(action.action_type) ? action.rationale.split("\n")[0] : action.action_type === "host.shell_exec" ? bt("b.http.work.commandCenterAttentionDetails.23")
+      : action.action_type === "mcp.server.install" ? bt("b.http.work.commandCenterAttentionDetails.24", { mcpInstallName: mcpInstallName(action.payload_json) })
+      : action.action_type === "mcp.tool.call" ? bt("b.http.work.commandCenterAttentionDetails.25", { mcpToolLabel: mcpToolLabel(action.payload_json) }) : bt("b.http.work.commandCenterAttentionDetails.26", { action_type: action.action_type }),
     ...(action.action_type === "host.shell_exec" ? alwaysAllowField(action.payload_json) : {}),
-    user_action: "审阅动作范围、目标和风险，然后批准、拒绝或要求修改。",
+    user_action: bt("b.http.work.commandCenterAttentionDetails.27"),
     source: "pi_actions"
   };
 }
@@ -286,7 +287,7 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
       ...guardianAlertPresentation(guardian, now),
       diagnostic: item.summary,
       reason_code: item.reason_code,
-      source: "玄武自动巡检"
+      source: bt("b.http.work.commandCenterAttentionDetails.28")
     };
   }
   const actionRef = item.source_refs.find((ref) => ref.authority === "pi_actions");
@@ -304,54 +305,54 @@ function attentionDetailsFromSources(db: RunnerDatabase, item: AttentionRecord, 
     handling: "user_action_required",
     historical: false,
     last_seen_at: item.updated_at,
-    location: projectID ? `项目 ${projectID}` : "Runner 系统",
-    pi_action: "玄武已整理来源事实，并在你决定前保持业务状态不变。",
+    location: projectID ? bt("b.http.work.commandCenterAttentionDetails.29", { projectID }) : bt("b.http.work.commandCenterAttentionDetails.2"),
+    pi_action: bt("b.http.work.commandCenterAttentionDetails.30"),
     pi_can_handle: false,
     requires_user: true,
-    state_label: "当前事项 · 需要你处理",
+    state_label: bt("b.http.work.commandCenterAttentionDetails.31"),
     title: attentionTitle(item.type, item.summary),
     user_action: attentionUserAction(item.type),
     source: item.source_refs[0]?.authority ?? "Attention",
     ...(item.reason_code === "inbox_needs_review" && item.source_refs.some(ref => ref.authority === "attention_inbox_items") ? {
-      component: "消息分拣",
-      title: "分拣结果需要复核",
-      description: item.summary === "invalid_output" ? "模型返回的格式未通过校验，本次消息已转为人工复核。" : "部分消息需要你核对分拣结论。",
-      user_action: "在消息页打开对应会话，对照原消息查看分拣结果。",
-      pi_action: "已保留来源消息和本次分拣记录。"
+      component: bt("b.http.work.commandCenterAttentionDetails.32"),
+      title: bt("b.http.work.commandCenterAttentionDetails.33"),
+      description: item.summary === "invalid_output" ? bt("b.http.work.commandCenterAttentionDetails.34") : bt("b.http.work.commandCenterAttentionDetails.35"),
+      user_action: bt("b.http.work.commandCenterAttentionDetails.36"),
+      pi_action: bt("b.http.work.commandCenterAttentionDetails.37")
     } : {})
   };
 }
 
 export function attentionComponent(type: string): string {
   if (type === "approval_required") return "Action Gate";
-  if (type === "input_required") return "玄武对话";
-  if (type === "verification_required") return "验收门禁";
-  if (type === "connection_issue") return "连接与 Provider";
+  if (type === "input_required") return bt("b.http.work.commandCenterAttentionDetails.38");
+  if (type === "verification_required") return bt("b.http.work.commandCenterAttentionDetails.39");
+  if (type === "connection_issue") return bt("b.http.work.commandCenterAttentionDetails.40");
   return "Work Runtime";
 }
 
 export function attentionDescription(type: string): string {
-  if (type === "approval_required") return "有一项可能改变外部状态或执行结果的操作，必须由你决定。";
-  if (type === "input_required") return "玄武缺少继续执行所需的信息，无法安全地自行猜测。";
-  if (type === "verification_required") return "工作已经产出结果，但还缺少你的验收或必要证据。";
-  if (type === "connection_issue") return "连接或 Provider 不可用，玄武已停止可能产生重复副作用的操作。";
-  return "当前故障或阻塞无法在自动恢复预算内解决。";
+  if (type === "approval_required") return bt("b.http.work.commandCenterAttentionDetails.41");
+  if (type === "input_required") return bt("b.http.work.commandCenterAttentionDetails.42");
+  if (type === "verification_required") return bt("b.http.work.commandCenterAttentionDetails.43");
+  if (type === "connection_issue") return bt("b.http.work.commandCenterAttentionDetails.44");
+  return bt("b.http.work.commandCenterAttentionDetails.45");
 }
 
 export function attentionTitle(type: string, summary: string): string {
-  if (type === "approval_required") return "需要你决定一项操作";
-  if (type === "input_required") return "玄武需要你补充信息";
-  if (type === "verification_required") return "结果等待你的验收";
-  if (type === "connection_issue") return "连接问题需要人工处理";
+  if (type === "approval_required") return bt("b.http.work.commandCenterAttentionDetails.46");
+  if (type === "input_required") return bt("b.http.work.commandCenterAttentionDetails.47");
+  if (type === "verification_required") return bt("b.http.work.commandCenterAttentionDetails.48");
+  if (type === "connection_issue") return bt("b.http.work.commandCenterAttentionDetails.49");
   return boundedText(summary);
 }
 
 export function attentionUserAction(type: string): string {
-  if (type === "approval_required") return "审阅操作内容和风险，然后批准或拒绝。";
-  if (type === "input_required") return "打开来源并回答玄武提出的问题。";
-  if (type === "verification_required") return "查看交付证据并确认通过，或说明需要修改的内容。";
-  if (type === "connection_issue") return "检查对应连接配置；恢复后玄武会继续执行。";
-  return "打开来源查看失败事实，决定重试、修改或停止。";
+  if (type === "approval_required") return bt("b.http.work.commandCenterAttentionDetails.50");
+  if (type === "input_required") return bt("b.http.work.commandCenterAttentionDetails.51");
+  if (type === "verification_required") return bt("b.http.work.commandCenterAttentionDetails.52");
+  if (type === "connection_issue") return bt("b.http.work.commandCenterAttentionDetails.53");
+  return bt("b.http.work.commandCenterAttentionDetails.54");
 }
 
 export function attentionSourceLink(authority: string, localID: string): string {

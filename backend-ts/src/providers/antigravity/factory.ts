@@ -5,6 +5,7 @@ import type { ProviderFactory, RegisteredProvider } from "../core/registry.ts";
 import { AntigravityExecutorProvider, type AntigravityExecutorProviderOptions } from "./provider.ts";
 import { probeAntigravityRuntime } from "./runtime.ts";
 import { ANTIGRAVITY_EXECUTION_POLICY_CAPABILITIES, antigravityExecutionPolicyAdapter } from "./executionPolicy.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * Antigravity CLI（agy）ProviderFactory：经 `agy acp`（Agent Client Protocol，JSON-RPC stdio）接入。
@@ -32,10 +33,10 @@ export function antigravityManifest(): ExecutorProviderManifest {
       settings: [
         { kind: "string", key: "model", label: "Model" },
         { kind: "enum", key: "thinking", label: "Thinking level", options: [
-          { value: "low", label: "低" },
-          { value: "medium", label: "中" },
-          { value: "high", label: "高" },
-          { value: "xhigh", label: "超高" }
+          { value: "low", label: bt("b.providers.antigravity.factory.1") },
+          { value: "medium", label: bt("b.providers.antigravity.factory.2") },
+          { value: "high", label: bt("b.providers.antigravity.factory.3") },
+          { value: "xhigh", label: bt("b.providers.antigravity.factory.4") }
         ] },
         { kind: "string", key: "command", label: "agy CLI executable" },
         { kind: "string", key: "configDir", label: "App data directory" }

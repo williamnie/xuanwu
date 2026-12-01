@@ -4,6 +4,7 @@ import { Loader2, MessageSquarePlus, RotateCw } from 'lucide-react';
 import TurtleLoader from '../../components/TurtleLoader';
 import { formatDateTime } from '../../utils/appTime.js';
 import { providerLabel, runIssueId, runStatusLabel } from './runPageModel.js';
+import { tx } from '../../i18n/tx.js';
 
 const RUNS_APP_SIDEBAR_SLOT_ID = 'sessions-app-sidebar-slot';
 const LIST_TIME_FORMAT = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' };
@@ -35,28 +36,28 @@ export default function RunSidebar({
   };
 
   return createPortal((
-    <section aria-label="执行记录" className="sessions-app-sidebar-panel runs-app-sidebar-panel">
+    <section aria-label={tx('s.runs.RunSidebar.1')} className="sessions-app-sidebar-panel runs-app-sidebar-panel">
       <div className="sidebar-shortcut-items">
-        <button className="sidebar-shortcut-item runs-new-session-button" onClick={onNewProviderSession} title="与编程工具开始独立会话" type="button">
+        <button className="sidebar-shortcut-item runs-new-session-button" onClick={onNewProviderSession} title={tx('s.runs.RunSidebar.2')} type="button">
           <span className="sidebar-shortcut-item-icon"><MessageSquarePlus size={16} /></span>
-          <span>新建编程会话</span>
+          <span>{tx('s.runs.RunSidebar.3')}</span>
         </button>
       </div>
       <header className="runs-sidebar-heading">
-        <h2 className="sidebar-section-title font-mono">执行记录</h2>
-        <button aria-busy={refreshing} aria-label="刷新执行记录" className="runs-sidebar-refresh" disabled={refreshing} onClick={onRefresh} type="button">
+        <h2 className="sidebar-section-title font-mono">{tx('s.runs.RunSidebar.1')}</h2>
+        <button aria-busy={refreshing} aria-label={tx('s.runs.RunSidebar.4')} className="runs-sidebar-refresh" disabled={refreshing} onClick={onRefresh} type="button">
           <RotateCw className={refreshing ? 'animate-spin' : ''} size={13} />
         </button>
       </header>
       <div className="runs-sidebar-scroll" onScroll={loadOnScroll}>
         {loading && runs.length === 0 ? (
-          <div className="session-list-loading"><TurtleLoader compact label="正在读取执行记录…" /></div>
+          <div className="session-list-loading"><TurtleLoader compact label={tx('s.runs.RunSidebar.5')} /></div>
         ) : runs.length === 0 && error ? (
           <div className="runs-sidebar-empty" role="alert">
-            <p>{error}</p><button className="btn btn-secondary" onClick={onRefresh} type="button">重试</button>
+            <p>{error}</p><button className="btn btn-secondary" onClick={onRefresh} type="button">{tx('s.runs.RunSidebar.6')}</button>
           </div>
         ) : runs.length === 0 ? (
-          <div className="runs-sidebar-empty">暂无执行记录，任务开始执行后会显示在这里。</div>
+          <div className="runs-sidebar-empty">{tx('s.runs.RunSidebar.7')}</div>
         ) : (
           <div className="runs-sidebar-list">
             {runs.map(run => {
@@ -65,9 +66,7 @@ export default function RunSidebar({
             })}
             {hasMore ? (
               <button className="runs-sidebar-load-more" disabled={loadingMore} onClick={onLoadMore} type="button">
-                {loadingMore ? <Loader2 className="is-spinning" size={14} /> : null}
-                继续加载
-              </button>
+                {loadingMore ? <Loader2 className="is-spinning" size={14} /> : null}{tx('s.runs.RunSidebar.8')}</button>
             ) : null}
           </div>
         )}
@@ -78,7 +77,7 @@ export default function RunSidebar({
 
 function RunTaskRow({ onSelectRun, run, selected }) {
   const issue = runIssueId(run);
-  const title = run.work_title || '未命名任务';
+  const title = run.work_title || tx('s.runs.RunSidebar.9');
   const startedAt = run.started_at || run.created_at;
   return (
     <button
@@ -91,7 +90,7 @@ function RunTaskRow({ onSelectRun, run, selected }) {
       <span className="run-sidebar-line">
         <span className="run-sidebar-title">{title}</span>
         {run.run_count > 0 ? (
-          <span aria-label={`共 ${run.run_count} 次执行`} className="nav-badge run-sidebar-count">{run.run_count} 次</span>
+          <span aria-label={tx('s.runs.RunSidebar.10', { run_count: run.run_count })} className="nav-badge run-sidebar-count">{run.run_count} {tx('s.runs.RunSidebar.11')}</span>
         ) : null}
       </span>
       <span className="run-sidebar-line">

@@ -6,7 +6,7 @@ import {
   getScrollBottomDistance,
   isNearScrollBottom,
 } from './smartAutoScroll.js';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 
 const source = readFileSync(new URL('./smartAutoScroll.js', import.meta.url), 'utf8');
 

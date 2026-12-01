@@ -1,9 +1,10 @@
+import { tx } from '../../i18n/tx.js';
 // TD-8 B3 / TD-5 第 7 节：技能库分"知识型""可执行"两个区块；知识型可从本机 agent 目录导入。
 // 后端字段：技能库条目的 `skill_kind = knowledge | executable`（由是否有有效 runtime manifest 推导）。
 
 export const SKILL_SECTIONS = [
-  { kind: 'knowledge', index: '01', title: '知识型', label: 'KNOWLEDGE', hint: '只是一份说明书：玄武只能读技能目录里的文字文件，不运行脚本。' },
-  { kind: 'executable', index: '02', title: '可执行', label: 'EXECUTABLE', hint: '带 runtime manifest，按 ADR-0058 的 handler 与 capability 门禁运行。' },
+  { kind: 'knowledge', index: '01', title: tx('s.skills.skillSectionsModel.1'), label: 'KNOWLEDGE', hint: tx('s.skills.skillSectionsModel.2') },
+  { kind: 'executable', index: '02', title: tx('s.skills.skillSectionsModel.3'), label: 'EXECUTABLE', hint: tx('s.skills.skillSectionsModel.4') },
 ];
 
 /** 没有 skill_kind 的旧数据按知识型处理（与后端"manifest 无效即知识型"的保守规则一致）。 */
@@ -17,12 +18,12 @@ export function splitSkillsByKind(skills = []) {
   return groups;
 }
 
-export const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', 'project-claude': '项目 · Claude Code' };
+export const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', 'project-claude': tx('s.skills.skillSectionsModel.5') };
 
 const STATUS = {
-  new: { text: '未安装', tone: 'muted' },
-  imported: { text: '已导入', tone: 'success' },
-  update_available: { text: '有更新', tone: 'warning' },
+  new: { text: tx('s.skills.skillSectionsModel.6'), tone: 'muted' },
+  imported: { text: tx('s.skills.skillSectionsModel.7'), tone: 'success' },
+  update_available: { text: tx('s.skills.skillSectionsModel.8'), tone: 'warning' },
 };
 export function candidateStatus(candidate) {
   return STATUS[candidate?.status] || STATUS.new;
@@ -30,15 +31,15 @@ export function candidateStatus(candidate) {
 
 /** 秘密拦截 > 其他问题 > 已导入：决定按钮是否可点及不可点时的说明。 */
 export function candidateBlocker(candidate) {
-  if (candidate.blocked?.length) return '有文件疑似含秘密，已拦下；改掉源文件后重新扫描。';
-  if (candidate.problems?.length) return candidate.problems.join('；');
-  if (candidate.status === 'imported') return '已是最新，无需再导入。';
-  if (candidate.importable === false) return '暂不能导入。';
+  if (candidate.blocked?.length) return tx('s.skills.skillSectionsModel.9');
+  if (candidate.problems?.length) return candidate.problems.join(tx('s.skills.skillSectionsModel.10'));
+  if (candidate.status === 'imported') return tx('s.skills.skillSectionsModel.11');
+  if (candidate.importable === false) return tx('s.skills.skillSectionsModel.12');
   return '';
 }
 
 export function candidateActionLabel(candidate) {
-  return candidate.status === 'update_available' ? '安装更新' : '安装';
+  return candidate.status === 'update_available' ? tx('s.skills.skillSectionsModel.13') : tx('s.skills.skillSectionsModel.14');
 }
 
 export function candidateKey(candidate) {
@@ -56,10 +57,10 @@ export function formatBytes(bytes = 0) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-const OPERATION_TEXT = { installed: '已导入', updated: '已更新', unchanged: '内容没有变化' };
+const OPERATION_TEXT = { installed: tx('s.skills.skillSectionsModel.7'), updated: tx('s.skills.skillSectionsModel.15'), unchanged: tx('s.skills.skillSectionsModel.16') };
 export function importResultText(result) {
-  const parts = [`${result?.skill?.id || '技能'} ${OPERATION_TEXT[result?.operation] || '已导入'}`];
-  if (result?.copied_files) parts.push(`复制 ${result.copied_files.length} 个文件`);
-  if (result?.dropped?.length) parts.push(`丢弃 ${result.dropped.length} 个`);
+  const parts = [`${result?.skill?.id || tx('s.skills.skillSectionsModel.17')} ${OPERATION_TEXT[result?.operation] || tx('s.skills.skillSectionsModel.7')}`];
+  if (result?.copied_files) parts.push(tx('s.skills.skillSectionsModel.18', { copied_filesLength: result.copied_files.length }));
+  if (result?.dropped?.length) parts.push(tx('s.skills.skillSectionsModel.19', { droppedLength: result.dropped.length }));
   return parts.join(' · ');
 }

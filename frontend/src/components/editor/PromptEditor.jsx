@@ -19,6 +19,7 @@ import {
 } from './composerImageAttachments';
 import './PromptEditorSuggestions.css';
 import './PromptEditorReferences.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function PromptEditor({
   value,
@@ -142,7 +143,7 @@ export default function PromptEditor({
       ? MAX_COMPOSER_ATTACHMENTS - splitComposerImageAttachments(valueRef.current).attachments.length
       : picked.length;
     const images = picked.slice(0, Math.max(0, room));
-    if (images.length < picked.length) message.warning(`一次最多 ${MAX_COMPOSER_ATTACHMENTS} 个附件，多出的 ${picked.length - images.length} 个没加上`);
+    if (images.length < picked.length) message.warning(tx('s.components.editor.PromptEditor.1', { MAX_COMPOSER_ATTACHMENTS, value: picked.length - images.length }));
     if (!images.length) return;
     setUploading(true);
     const nextAttachments = [];
@@ -159,7 +160,7 @@ export default function PromptEditor({
           }).run();
         }
       } catch (err) {
-        failures.push(`${image.name || (allowFiles ? '附件' : '图片')}：${err.message || '网络异常'}`);
+        failures.push(tx('s.components.editor.PromptEditor.5', { value: image.name || (allowFiles ? tx('s.components.editor.PromptEditor.2') : tx('s.components.editor.PromptEditor.3')), value2: err.message || tx('s.components.editor.PromptEditor.4') }));
       }
     }
     if (isComposer && nextAttachments.length > 0) {
@@ -171,7 +172,7 @@ export default function PromptEditor({
       ));
       editor.chain().focus().run();
     }
-    if (failures.length > 0) message.error(`${allowFiles ? '附件' : '图片'}添加失败：${failures.join('；')}`);
+    if (failures.length > 0) message.error(tx('s.components.editor.PromptEditor.7', { value: allowFiles ? tx('s.components.editor.PromptEditor.2') : tx('s.components.editor.PromptEditor.3'), value2: failures.join(tx('s.components.editor.PromptEditor.6')) }));
     setUploading(false);
   }
 
@@ -220,7 +221,7 @@ export default function PromptEditor({
               className="prompt-composer-add"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploading || (allowFiles && composerImageState.attachments.length >= MAX_COMPOSER_ATTACHMENTS)}
-              title={uploading ? (allowFiles ? '附件上传中' : '图片上传中') : (allowFiles ? '添加图片或文件' : '添加图片')}
+              title={uploading ? (allowFiles ? tx('s.components.editor.PromptEditor.8') : tx('s.components.editor.PromptEditor.9')) : (allowFiles ? tx('s.components.editor.PromptEditor.10') : tx('s.components.editor.PromptEditor.11'))}
             >
               {uploading ? <ImagePlus size={16} /> : <Plus size={14} />}
             </button>

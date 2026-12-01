@@ -1,7 +1,7 @@
 import { readSessionPageSource } from '../../../test-support/sessionTestSources.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 
 const sessionsSource = readSessionPageSource();
 const newSessionSource = readFileSync(new URL('./NewSessionWorkspace.jsx', import.meta.url), 'utf8');

@@ -10,6 +10,7 @@ import { noteRunMessages, type RunMessageRow } from "../../app/appRunNotes.ts";
 import { interruptRun, resumeRun } from "../work/runApi.ts";
 import { HttpError } from "../errors.ts";
 import type { RunID } from "../../domain/run/contracts.ts";
+import { bt } from "../../i18n/text.ts";
 const locks = new WeakMap<object, Set<string>>();
 const workers = new WeakMap<object, ReturnType<typeof setTimeout>>();
 function audit(id: string, action: string) {
@@ -25,7 +26,7 @@ async function control(context: AppContext, id: string, action: "interrupt" | "r
   const run = requireAppRun(context.database, id),
     attempt = run.attempts.at(-1);
   if (["succeeded", "failed", "cancelled"].includes(run.status ?? ""))
-    throw new HttpError(409, "任务已结束，请用接着做生成新计划");
+    throw new HttpError(409, bt("b.http.app.appRunService.1"));
   if (!attempt) throw new HttpError(409, "run has no attempt");
   const body = {
     audit: audit(eventID, action),
@@ -68,7 +69,7 @@ export async function sayToAppRun(context: AppContext, id: string, text: string,
       messageID = crypto.randomUUID(),
       now = new Date().toISOString();
     if (["succeeded", "failed", "cancelled"].includes(run.status ?? ""))
-      throw new HttpError(409, "任务已结束，请用接着做生成新计划");
+      throw new HttpError(409, bt("b.http.app.appRunService.1"));
     context.database.sqlite.run(
       "insert into app_run_messages(id,run_id,text,mode,state,created_at,updated_at) values(?,?,?,?,?,?,?)",
       [messageID, id, text.trim(), mode, "queued", now, now],
@@ -226,6 +227,6 @@ export function recoverAppRunMessages(context: AppContext): void {
         new Date().toISOString(),
         row.id,
       ]);
-    else failMessage(context, row.id, new Error("服务重启，交付结果待确认；请检查 agent 时间线，未自动重发"));
+    else failMessage(context, row.id, new Error(bt("b.http.app.appRunService.2")));
   }
 }

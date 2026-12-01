@@ -1,9 +1,10 @@
+import { tx } from '../../i18n/tx.js';
 // 任务页四个筛选（方案 5.4）：进行中 = 排队中 + 执行中；待你处理 = 待确认 + 待你处理 + 失败。
 export const TASK_SCOPES = [
-  { id: 'active', label: '进行中', statuses: ['todo', 'in_progress'] },
-  { id: 'attention', label: '待你处理', statuses: ['triage', 'needs_user', 'failed'] },
-  { id: 'done', label: '已完成', statuses: ['done'] },
-  { id: 'all', label: '全部', statuses: [] },
+  { id: 'active', label: tx('s.work.taskListModel.1'), statuses: ['todo', 'in_progress'] },
+  { id: 'attention', label: tx('s.work.taskListModel.2'), statuses: ['triage', 'needs_user', 'failed'] },
+  { id: 'done', label: tx('s.work.taskListModel.3'), statuses: ['done'] },
+  { id: 'all', label: tx('s.work.taskListModel.4'), statuses: [] },
 ];
 
 export function scopeCount(scope, counts) {

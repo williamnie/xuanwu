@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiNotificationIntent } from "../../db/repositories/pi/notificationIntents.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** Durable slot ownership is committed with the feed record, independently of FCM receipt. */
 export function appBriefForSlot(db: RunnerDatabase, slot: string): number | null {
@@ -15,7 +16,7 @@ export function recordAppBriefDelivery(db: RunnerDatabase, id: number, slot: str
   createPiNotificationIntent(db, {
     kind: "app_brief", target_channel: "app", state: "sent", decision: "send",
     idempotency_key: slot || `brief:${id}`, sent_at: now.toISOString(),
-    summary: "简报已进入 App 信息流",
+    summary: bt("b.pi.briefs.appBriefDelivery.1"),
     payload_json: { brief_id: id, brief_slot: slot }
   });
 }

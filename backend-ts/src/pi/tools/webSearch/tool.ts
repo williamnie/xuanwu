@@ -7,6 +7,7 @@ import { createDatabaseSecretService } from "../../../security/secrets/service.t
 import { formatUntrustedContent } from "../../../security/promptInjectionDefense.ts";
 import { recordBrainEvent } from "../../brain/brainLedger.ts";
 import { searchWeb } from "./client.ts";
+import { bt } from "../../../i18n/text.ts";
 
 const stateDirs = new WeakMap<RunnerDatabase, string>();
 
@@ -37,8 +38,8 @@ export function createChatWebSearchTools(
 
 export function createWebSearchTool(db: RunnerDatabase, projectId?: string): ToolDefinition {
   return {
-    name: "web_search", label: "联网搜索",
-    description: "需要最新信息、网上资料时使用 web_search，返回网页标题、链接和摘要；打开具体网页用浏览器技能。",
+    name: "web_search", label: bt("b.pi.tools.webSearch.tool.1"),
+    description: bt("b.pi.tools.webSearch.tool.2"),
     parameters: Type.Object({ query: Type.String({ minLength: 1 }), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 10, default: 5 })) }),
     async execute(_id, params) {
       let ok = false;
@@ -53,10 +54,10 @@ export function createWebSearchTool(db: RunnerDatabase, projectId?: string): Too
         ok = true;
         return { content: [{ type: "text", text }], details: { ok, results: text } };
       } catch {
-        return { content: [{ type: "text", text: "联网搜索失败，请检查搜索配置或稍后重试。" }], details: { ok: false, status: "failed" } };
+        return { content: [{ type: "text", text: bt("b.pi.tools.webSearch.tool.3") }], details: { ok: false, status: "failed" } };
       } finally {
         recordBrainEvent(db, { origin: "weapon", kind: "tool_used", subjectRef: "tool:web_search", projectId,
-          title: ok ? "联网搜索成功" : "联网搜索失败", detail: { ok } });
+          title: ok ? bt("b.pi.tools.webSearch.tool.4") : bt("b.pi.tools.webSearch.tool.5"), detail: { ok } });
       }
     }
   };

@@ -6,6 +6,7 @@ import { detectProviderCommand } from "../core/command.ts";
 import { createCodexExecutorProvider, type CodexAppEventSink } from "./provider.ts";
 import { CODEX_EXECUTION_POLICY_CAPABILITIES, codexExecutionPolicyAdapter } from "./executionPolicy.ts";
 import type { CodexThreadTitleGenerator } from "./threadNaming.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * P7：Codex ProviderFactory——app-server 生命周期迁入 registry facet。
@@ -36,15 +37,15 @@ export function codexManifest(): ExecutorProviderManifest {
       settings: [
         { kind: "string", key: "model", label: "Model" },
         { kind: "enum", key: "reasoning_effort", label: "Reasoning effort", options: [
-          { value: "", label: "默认" },
+          { value: "", label: bt("b.providers.codex.factory.1") },
           { value: "minimal", label: "Minimal" },
-          { value: "low", label: "低" },
-          { value: "medium", label: "中" },
-          { value: "high", label: "高" },
-          { value: "xhigh", label: "超高" }
+          { value: "low", label: bt("b.providers.codex.factory.2") },
+          { value: "medium", label: bt("b.providers.codex.factory.3") },
+          { value: "high", label: bt("b.providers.codex.factory.4") },
+          { value: "xhigh", label: bt("b.providers.codex.factory.5") }
         ] },
         { kind: "enum", key: "service_tier", label: "Service tier", options: [
-          { value: "", label: "标准" },
+          { value: "", label: bt("b.providers.codex.factory.6") },
           { value: "priority", label: "Priority" }
         ] }
       ]

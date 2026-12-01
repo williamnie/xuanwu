@@ -27,6 +27,7 @@ import { providersForProjectID } from "../nodes/remoteExecution.ts";
 import { scheduledIssueID, scheduleKind } from "../domain/automation/scheduleKinds.ts";
 import { enqueueScheduledIssue } from "./scheduledIssueEnqueue.ts";
 import { createScheduledRecurringIssue } from "./scheduledRecurringIssue.ts";
+import { bt } from "../i18n/text.ts";
 
 type NativeAutomationRuntimeOptions = {
   bus?: Pick<EventBus, "publish">;
@@ -61,7 +62,7 @@ export function createNativeAutomationExecutor(options: NativeAutomationRuntimeO
     }
     if (kind === "recurring_issue") return createScheduledRecurringIssue(input, options);
     if (trigger.type === "cron" || trigger.type === "manual") {
-      return { outcome: "skipped", detail: "旧版定时任务已停用：请在「定时任务」页重新创建为定时执行或周期任务" };
+      return { outcome: "skipped", detail: bt("b.runner.automationRuntime.1") };
     }
     return workRun(input);
   };

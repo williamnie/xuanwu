@@ -11,6 +11,7 @@ import '../../design/widgets.dart';
 import '../../data/hub_client.dart' show userFacingError;
 import 'me_settings.dart';
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 /// 我：连着哪台、玄武主动找你的频率、以后都允许的命令（可收回）、断开（ADR 2.7 及 2026-11-11 修订，设计稿 13）。
 class MePage extends ConsumerWidget {
@@ -32,11 +33,11 @@ class MePage extends ConsumerWidget {
               child: TextButton.icon(
                 onPressed: () => context.canPop() ? context.pop() : context.go('/'),
                 icon: Icon(Icons.chevron_left_rounded, color: p.tx),
-                label: Text('回到对话', style: xwText(15, weight: FontWeight.w700, color: p.tx)),
+                label: Text(tr('m.features.me.me_page.1'), style: xwText(15, weight: FontWeight.w700, color: p.tx)),
               ),
             ),
             const SizedBox(height: 12),
-            Text('连接', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            Text(tr('m.features.me.me_page.2'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),
             XwCard(
               child: Row(children: [
@@ -44,22 +45,22 @@ class MePage extends ConsumerWidget {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    demoMode ? '演示模式（未连接 hub）' : connection?.baseUrl.host ?? '未连接',
+                    demoMode ? tr('m.features.me.me_page.3') : connection?.baseUrl.host ?? tr('m.features.me.me_page.4'),
                     style: xwText(15, weight: FontWeight.w700, color: p.tx),
                   ),
                 ),
               ]),
             ),
             const SizedBox(height: 18),
-            Text('想改什么，回到对话里跟${ref.watch(assistantNameProvider)}说一句就行。模型、消息来源这些在电脑上设置。', style: xwText(XwText.sub, color: p.tx2)),
+            Text(tr('m.features.me.me_page.5', {'v': ref.watch(assistantNameProvider)}), style: xwText(XwText.sub, color: p.tx2)),
             const SizedBox(height: XwSpace.gutter),
-            Text('主题外观', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+            Text(tr('m.features.me.me_page.6'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
             const SizedBox(height: 8),
             SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
-                ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
-                ButtonSegment(value: ThemeMode.system, label: Text('自动'), tooltip: '跟随系统外观'),
+              segments: [
+                ButtonSegment(value: ThemeMode.light, label: Text(tr('m.features.me.me_page.7'))),
+                ButtonSegment(value: ThemeMode.dark, label: Text(tr('m.features.me.me_page.8'))),
+                ButtonSegment(value: ThemeMode.system, label: Text(tr('m.features.me.me_page.9')), tooltip: tr('m.features.me.me_page.10')),
               ],
               selected: {ref.watch(themeModeProvider)},
               showSelectedIcon: false,
@@ -79,22 +80,22 @@ class MePage extends ConsumerWidget {
                 } catch (_) {
                   if (!context.mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('主题设置保存失败，请重试')),
+                    SnackBar(content: Text(tr('m.features.me.me_page.11'))),
                   );
                 }
               },
             ),
             const SizedBox(height: XwSpace.gutter),
             XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('要你定的提醒', style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+              Text(tr('m.features.me.me_page.12'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
               Text(ref.watch(pushControllerProvider), style: xwText(XwText.sub, color: p.tx2)),
-              TextButton(onPressed: () => ref.read(pushControllerProvider.notifier).enable(), child: Text('开启通知', style: xwText(XwText.sub, color: p.tx))),
+              TextButton(onPressed: () => ref.read(pushControllerProvider.notifier).enable(), child: Text(tr('m.features.me.me_page.13'), style: xwText(XwText.sub, color: p.tx))),
               TextButton(
                 onPressed: connection == null || pushTest.isLoading ? null : () => ref.read(pushTestControllerProvider.notifier).send(),
-                child: Text(pushTest.isLoading ? '正在发送测试通知…' : '发一条测试通知', style: xwText(XwText.sub, color: connection == null || pushTest.isLoading ? p.tx3 : p.tx)),
+                child: Text(pushTest.isLoading ? tr('m.features.me.me_page.14') : tr('m.features.me.me_page.15'), style: xwText(XwText.sub, color: connection == null || pushTest.isLoading ? p.tx3 : p.tx)),
               ),
               if (receivedTest)
-                Text('这台手机已收到测试通知', key: const ValueKey('push-test-received'), style: xwText(XwText.sub, color: p.good))
+                Text(tr('m.features.me.me_page.16'), key: const ValueKey('push-test-received'), style: xwText(XwText.sub, color: p.good))
               else if (pushTest.hasValue && pushTest.value != null)
                 Text(pushTest.value!.label, key: const ValueKey('push-test-result'), style: xwText(XwText.sub, color: p.tx2)),
               if (pushTest.hasError)
@@ -115,7 +116,7 @@ class MePage extends ConsumerWidget {
                     await ref.read(hubConnectionProvider.notifier).disconnect();
                     if (context.mounted) context.go('/pair');
                   },
-                  child: Text('断开这台手机', style: xwText(XwText.body, weight: FontWeight.w700, color: p.bad)),
+                  child: Text(tr('m.features.me.me_page.17'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.bad)),
                 ),
               ),
           ]),

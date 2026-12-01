@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { hasAppPushRecipient } from "../app/appPushRecipients.ts";
 import { deliverAppContactMessage } from "../pi/contact/appContactDelivery.ts";
+import { bt } from "../i18n/text.ts";
 
 /**
  * 找你决定、授权、找人的通知（pi_needs_user、pi_action_pending、approval_requested）只走 App（2026-11-25 用户定，修订 ADR-0099 §2.5「飞书兜底」）。
@@ -42,7 +43,7 @@ export function appPrimaryDecision(db: RunnerDatabase, channel: string, input: A
     sourceEventID: input.sourceEventID,
     sourceKind: input.kind,
     summary: input.summary,
-    text: input.issueID > 0 && !input.content.includes(`#${input.issueID}`) ? `（任务 #${input.issueID}）${input.content}` : input.content,
+    text: input.issueID > 0 && !input.content.includes(`#${input.issueID}`) ? bt("b.notifications.appPrimaryRouting.1", { issueID: input.issueID, content: input.content }) : input.content,
     urgent: input.severity === "urgent"
   });
   return { error: "app_primary_contact" };

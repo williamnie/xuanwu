@@ -12,6 +12,7 @@ import {
 } from './sourcePluginsModel.js';
 import { useOverview } from './useSourcePluginOverview.js';
 import './SourcePlugins.css';
+import { tx } from '../../i18n/tx.js';
 
 
 // TD-5 第 4 节：设置 · 来源插件。终端视窗（spec 5.0）包住插件列表，"设置"打开详情抽屉（四个 Tab）。
@@ -25,7 +26,7 @@ export default function SourcePluginsPanel() {
       const data = await sourcePluginsApi.list();
       setState({ loading: false, error: '', plugins: data?.plugins || [] });
     } catch (error) {
-      setState(current => ({ ...current, loading: false, error: error.message || '读取来源插件失败' }));
+      setState(current => ({ ...current, loading: false, error: error.message || tx('s.source-plugins.SourcePluginsPanel.1') }));
     }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -37,9 +38,9 @@ export default function SourcePluginsPanel() {
       let next = plugin;
       for (const step of toggleAction(plugin, nextEnabled)) next = await sourcePluginsApi[step](plugin.id);
       updatePlugin(next);
-      message.success(nextEnabled ? `${plugin.name} 已启用` : `${plugin.name} 已停用`);
+      message.success(nextEnabled ? tx('s.source-plugins.SourcePluginsPanel.2', { name: plugin.name }) : tx('s.source-plugins.SourcePluginsPanel.3', { name: plugin.name }));
     } catch (error) {
-      message.error(error.message || '操作失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.4'));
       load();
     } finally {
       setBusyId('');
@@ -54,11 +55,11 @@ export default function SourcePluginsPanel() {
         <div className="e2b-window-title"><span className="e2b-window-tag">SOURCE PLUGINS</span></div>
         <div className="e2b-window-meta">
           <span className="e2b-meta-code font-mono">{state.plugins.filter(plugin => plugin.enabled).length} ENABLED · {state.plugins.length} TOTAL</span>
-          <button aria-label="刷新来源插件" className="source-plugins-refresh" disabled={state.loading} onClick={load} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
+          <button aria-label={tx('s.source-plugins.SourcePluginsPanel.5')} className="source-plugins-refresh" disabled={state.loading} onClick={load} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
         </div>
       </header>
-      {state.error ? <div className="source-plugins-state is-error" role="alert"><AlertTriangle size={14} /><span>{state.error}</span><button className="btn btn-secondary" onClick={load} type="button">重试</button></div> : null}
-      {state.loading && state.plugins.length === 0 ? <PanelLoader label="正在读取来源插件…" /> : null}
+      {state.error ? <div className="source-plugins-state is-error" role="alert"><AlertTriangle size={14} /><span>{state.error}</span><button className="btn btn-secondary" onClick={load} type="button">{tx('s.source-plugins.SourcePluginsPanel.6')}</button></div> : null}
+      {state.loading && state.plugins.length === 0 ? <PanelLoader label={tx('s.source-plugins.SourcePluginsPanel.7')} /> : null}
       {!state.loading && !state.error && state.plugins.length === 0 ? <SourcePluginsEmpty /> : null}
       {state.plugins.length > 0 ? <SourcePluginList busyId={busyId} onConfigure={setOpenId} onToggle={toggle} plugins={state.plugins} /> : null}
       <IntegrationSettingsDrawer onClose={() => setOpenId('')} open={Boolean(openPlugin)} title={openPlugin?.name || ''}>
@@ -72,7 +73,7 @@ export function SourcePluginsEmpty() {
   return (
     <div className="source-plugins-empty">
       <Plug aria-hidden="true" size={34} />
-      <p>还没有可用的来源插件</p>
+      <p>{tx('s.source-plugins.SourcePluginsPanel.8')}</p>
     </div>
   );
 }
@@ -80,7 +81,7 @@ export function SourcePluginsEmpty() {
 /** TD-5 4.1 列表：名称 + 版本 / 来源 / 状态 / 依赖与授权 / 操作。 */
 export function SourcePluginList({ plugins, busyId = '', onConfigure, onToggle }) {
   return (
-    <ul aria-label="来源插件" className="source-plugins-list">
+    <ul aria-label={tx('s.source-plugins.SourcePluginsPanel.9')} className="source-plugins-list">
       {plugins.map(plugin => <SourcePluginRow busy={busyId === plugin.id} key={plugin.id} onConfigure={onConfigure} onToggle={onToggle} plugin={plugin} />)}
     </ul>
   );
@@ -105,10 +106,10 @@ export function SourcePluginRow({ plugin, busy = false, onConfigure, onToggle })
       <span className="source-plugins-issue" data-tone={update ? 'warning' : undefined}>{issue || update || '—'}</span>
       <div className="source-plugins-actions">
         <label className="source-plugin-check">
-          <input aria-label={`${plugin.name} 启用`} checked={plugin.enabled} disabled={busy || plugin.plugin_missing} onChange={event => onToggle(plugin, event.target.checked)} type="checkbox" />
-          <span>{plugin.enabled ? '已启用' : '启用'}</span>
+          <input aria-label={tx('s.source-plugins.SourcePluginsPanel.10', { name: plugin.name })} checked={plugin.enabled} disabled={busy || plugin.plugin_missing} onChange={event => onToggle(plugin, event.target.checked)} type="checkbox" />
+          <span>{plugin.enabled ? tx('s.source-plugins.SourcePluginsPanel.11') : tx('s.source-plugins.SourcePluginsPanel.12')}</span>
         </label>
-        <button aria-label={`${plugin.name} 设置`} className="btn btn-secondary" onClick={() => onConfigure(plugin.id)} type="button">设置</button>
+        <button aria-label={tx('s.source-plugins.SourcePluginsPanel.13', { name: plugin.name })} className="btn btn-secondary" onClick={() => onConfigure(plugin.id)} type="button">{tx('s.source-plugins.SourcePluginsPanel.14')}</button>
       </div>
     </li>
   );
@@ -140,9 +141,9 @@ function useSettingsForm(plugin, onPluginChange) {
       // 保存后清空 secret 输入：已保存的值不回显，只显示"已配置"。
       setDraft(current => ({ ...current, secrets: Object.fromEntries(Object.keys(current.secrets).map(key => [key, ''])) }));
       setNotice(result.restart_required ? RESTART_NOTICE : '');
-      message.success('设置已保存');
+      message.success(tx('s.source-plugins.SourcePluginsPanel.15'));
     } catch (error) {
-      message.error(error.message || '保存失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.16'));
     } finally {
       setSaving(false);
     }
@@ -152,9 +153,9 @@ function useSettingsForm(plugin, onPluginChange) {
     try {
       onPluginChange(await sourcePluginsApi.restart(plugin.id));
       setNotice('');
-      message.success(`${plugin.name} 已重启`);
+      message.success(tx('s.source-plugins.SourcePluginsPanel.17', { name: plugin.name }));
     } catch (error) {
-      message.error(error.message || '重启失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.18'));
     } finally {
       setRestarting(false);
     }
@@ -184,7 +185,7 @@ function useChats(plugin, active) {
       setPeople(peopleList || []);
       setLoaded(true);
     } catch (error) {
-      message.error(error.message || '读取会话失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.19'));
     } finally {
       setLoading(false);
     }
@@ -197,7 +198,7 @@ function useChats(plugin, active) {
       if (done) message.success(done);
       await load();
     } catch (error) {
-      message.error(error.message || '修改档位失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.20'));
     } finally {
       setBusy(false);
     }
@@ -210,9 +211,9 @@ function useChats(plugin, active) {
     onApplyBatch: () => run(async () => {
       for (const id of batchTierTargets(chats, selected, batchTier)) await inboxApi.updateChat(id, { tier: batchTier || null });
       setSelected(new Set());
-    }, '档位已更新，只对之后的消息生效'),
-    onChatTier: (chat, tier) => run(() => inboxApi.updateChat(chat.id, { tier: tier || null }), '档位已更新，只对之后的消息生效'),
-    onPersonTier: (person, tier) => run(() => inboxApi.updatePerson(person.id, tier || null), '人的档位已更新，只对之后的消息生效'),
+    }, tx('s.source-plugins.SourcePluginsPanel.21')),
+    onChatTier: (chat, tier) => run(() => inboxApi.updateChat(chat.id, { tier: tier || null }), tx('s.source-plugins.SourcePluginsPanel.21')),
+    onPersonTier: (person, tier) => run(() => inboxApi.updatePerson(person.id, tier || null), tx('s.source-plugins.SourcePluginsPanel.22')),
   };
 }
 
@@ -227,7 +228,7 @@ function useRules(plugin, active) {
       setRules(await autonomyRulesApi.list({ source: plugin.id }) || []);
       setLoaded(true);
     } catch (error) {
-      message.error(error.message || '读取放权规则失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.23'));
     } finally {
       setLoading(false);
     }
@@ -239,7 +240,7 @@ function useRules(plugin, active) {
       const result = await autonomyRulesApi.setMode(rule.id, mode);
       setRules(current => current.map(item => item.id === rule.id ? { ...item, ...result.rule } : item));
     } catch (error) {
-      message.error(error.message || '修改放权规则失败');
+      message.error(error.message || tx('s.source-plugins.SourcePluginsPanel.24'));
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { listAgentTurnsByRun, type AgentTurn } from "../../db/repositories/agentTurns.ts";
 import type { RunDetail } from "../../db/repositories/runs.ts";
 import { cleanText, jsonObject, type TurnSummaryReference } from "./timelineModel.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function completedRunTurns(db: RunnerDatabase, run: RunDetail, attemptId?: string): AgentTurn[] {
   if (run.provider !== "codex") return [];
@@ -22,13 +23,13 @@ export function turnSummaryMessage(turn: AgentTurn) {
 
 export function turnSummaryText(turn: AgentTurn): string {
   const commands = items(turn.commands_json).map(c =>
-    `${cleanText(c.command)} · 退出码 ${c.exit_code ?? "未知"}${typeof c.duration_ms === "number" ? ` · ${c.duration_ms}ms` : ""}`);
+    bt("b.domain.work.runTurnSummaries.2", { cleanText: cleanText(c.command), value: c.exit_code ?? bt("b.domain.work.runTurnSummaries.1"), value2: typeof c.duration_ms === "number" ? ` · ${c.duration_ms}ms` : "" }));
   const files = items(turn.files_changed_json).map(f => `${cleanText(f.path)} · +${count(f.additions)} −${count(f.deletions)}`);
-  return [`本轮摘要 · ${{ completed: "已完成", failed: "失败", interrupted: "已中断", running: "进行中" }[turn.status]}`, `你说的：\n${cleanText(turn.user_text) || "未记录"}`,
-    `最后回复：\n${cleanText(turn.final_message) || "未记录"}`,
-    `跑了哪些命令：\n${commands.join("\n") || "无记录"}`,
-    `改了哪些文件：\n${files.join("\n") || "无记录"}`,
-    ...(turn.error ? [`错误：${cleanText(turn.error)}`] : [])].join("\n\n");
+  return [bt("b.domain.work.runTurnSummaries.7", { value: { completed: bt("b.domain.work.runTurnSummaries.3"), failed: bt("b.domain.work.runTurnSummaries.4"), interrupted: bt("b.domain.work.runTurnSummaries.5"), running: bt("b.domain.work.runTurnSummaries.6") }[turn.status] }), bt("b.domain.work.runTurnSummaries.9", { value: cleanText(turn.user_text) || bt("b.domain.work.runTurnSummaries.8") }),
+    bt("b.domain.work.runTurnSummaries.10", { value: cleanText(turn.final_message) || bt("b.domain.work.runTurnSummaries.8") }),
+    bt("b.domain.work.runTurnSummaries.12", { value: commands.join("\n") || bt("b.domain.work.runTurnSummaries.11") }),
+    bt("b.domain.work.runTurnSummaries.13", { value: files.join("\n") || bt("b.domain.work.runTurnSummaries.11") }),
+    ...(turn.error ? [bt("b.domain.work.runTurnSummaries.14", { cleanText: cleanText(turn.error) })] : [])].join("\n\n");
 }
 
 export function summarizedLog(payload: string, turns: AgentTurn[]): boolean {

@@ -63,7 +63,7 @@ const FORBIDDEN_IDENTITIES = [
 
 describe("Xuanwu user-facing terminology", () => {
   test("centralizes stable product and role labels for future locale catalogs", () => {
-    expect(XUANWU_USER_FACING_TERMS).toEqual({
+    expect(XUANWU_USER_FACING_TERMS()).toEqual({
       guardian: "Guardian",
       product: "玄武",
       productLatin: "Xuanwu",
@@ -71,7 +71,7 @@ describe("Xuanwu user-facing terminology", () => {
       supervisor: "Xuanwu Supervisor",
       supervisorShort: "Supervisor"
     });
-    expect(SUPERVISOR_NOTIFICATION_PREFIX).toBe("玄武 Supervisor");
+    expect(SUPERVISOR_NOTIFICATION_PREFIX()).toBe("玄武 Supervisor");
   });
 
   test("keeps legacy product identities out of live UI, notifications, prompts, and current docs", () => {

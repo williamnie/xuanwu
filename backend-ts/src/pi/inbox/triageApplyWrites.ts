@@ -9,6 +9,7 @@ import { rememberInferredMemory, type InferredMemoryCandidate } from "../memory/
 import type { TriageContext } from "./triageContext.ts";
 import type { PlannedDecision } from "./triageApply.ts";
 import { INBOX_SOURCE_POLICY, PROJECT_CONFIDENCE_THRESHOLD, TriageSegmentChangedError } from "./triageApply.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function assertSegmentPending(db: RunnerDatabase, chatId: number, eventIds: number[]): void {
   if (eventIds.length === 0) return;
@@ -73,8 +74,8 @@ export function issuePayload(
   const body = [
     redactSensitiveText(decision.issue!.body || decision.reason),
     "",
-    "## 来源",
-    `- ${chat.source} · ${chat.label || chat.chat_key}（inbox_chat:${chat.id}）`,
+    bt("b.pi.inbox.triageApplyWrites.1"),
+    bt("b.pi.inbox.triageApplyWrites.2", { source: chat.source, value: chat.label || chat.chat_key, id: chat.id }),
     ...sourceLines
   ].join("\n").trim();
   return {

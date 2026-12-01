@@ -17,6 +17,7 @@ import 'thread_dock.dart';
 import 'thread_flow.dart';
 import 'todo_sheet.dart';
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 class ThreadScreen extends ConsumerStatefulWidget {
   const ThreadScreen({super.key, this.initialCardId, this.focusRequest, this.openedSessionId, this.openChat = false});
@@ -83,7 +84,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   Future<void> _directory(ThreadController model) async {
     final selection = await threadSheet<({String id, bool run})>(
       context,
-      '等你和在跑',
+      tr('m.features.thread.thread_screen.1'),
       (sheet) => ListenableBuilder(
         listenable: model,
         builder: (context, _) => Column(
@@ -104,16 +105,16 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
               ),
             for (final pending in model.unknown.entries.where((e) => !model.cards.any((c) => c.id == e.key)))
               ThreadRow(
-                '上次决定 · ${pending.key}',
+                tr('m.features.thread.thread_screen.2', {'key': pending.key}),
                 null,
                 subtitle: pending.value,
-                trailing: ThreadAction('查一下', model.locked || !model.online ? null : () => model.check(pending.key)),
+                trailing: ThreadAction(tr('m.features.thread.thread_screen.3'), model.locked || !model.online ? null : () => model.check(pending.key)),
               ),
             for (final item in runningWorkItems(model.feed.items))
               ThreadRow(
                 item.card.headline,
                 () => Navigator.pop(sheet, (id: item.card.id, run: true)),
-                subtitle: item.card.isQueued ? item.card.label : item.card.progress?.stage ?? '在跑',
+                subtitle: item.card.isQueued ? item.card.label : item.card.progress?.stage ?? tr('m.features.thread.thread_screen.4'),
                 leading: Icon(Icons.timelapse, color: context.xw.run),
               ),
           ],
@@ -139,26 +140,26 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: context.xw.s2,
-          content: Text('这条待办的卡片现在不在动态里（可能点了稍后）', style: xwText(XwText.sub, color: context.xw.tx)),
+          content: Text(tr('m.features.thread.thread_screen.5'), style: xwText(XwText.sub, color: context.xw.tx)),
         ),
       );
     }
   }
 
   Future<void> _faults(ThreadDemoRepository demo) async {
-    const labels = {
-      ThreadDemoFault.sendFailed: '发送失败',
-      ThreadDemoFault.deliveryUnknown: '送达待确认',
-      ThreadDemoFault.reviseFailed: '改稿失败',
-      ThreadDemoFault.unauthorized: '配对失效',
+    final labels = {
+      ThreadDemoFault.sendFailed: tr('m.features.thread.thread_screen.6'),
+      ThreadDemoFault.deliveryUnknown: tr('m.features.thread.thread_screen.7'),
+      ThreadDemoFault.reviseFailed: tr('m.features.thread.thread_screen.8'),
+      ThreadDemoFault.unauthorized: tr('m.features.thread.thread_screen.9'),
     };
     final result = await threadSheet<String>(
       context,
-      '演示故障',
+      tr('m.features.thread.thread_screen.10'),
       (sheet) => Column(
         children: [
           for (final e in labels.entries) ThreadRow(e.value, () => Navigator.pop(sheet, e.key.name)),
-          ThreadRow(demo.online.value ? '断开连接' : '恢复连接', () => Navigator.pop(sheet, 'connection')),
+          ThreadRow(demo.online.value ? tr('m.features.thread.thread_screen.11') : tr('m.features.thread.thread_screen.12'), () => Navigator.pop(sheet, 'connection')),
         ],
       ),
     );
@@ -190,7 +191,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: context.xw.s2,
-            content: Text('这件事已不在当前对话中', style: xwText(XwText.sub, color: context.xw.tx)),
+            content: Text(tr('m.features.thread.thread_screen.13'), style: xwText(XwText.sub, color: context.xw.tx)),
           ),
         );
       }
@@ -200,12 +201,12 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   Widget _header(ThreadController model) {
     final p = context.xw;
     final status = model.feed.loading
-        ? '正在连接电脑'
+        ? tr('m.features.thread.thread_screen.14')
         : !model.online
-        ? '连不上电脑 · 重连中'
+        ? tr('m.features.thread.thread_screen.15')
         : model.unknown.isNotEmpty
-        ? '送达待确认'
-        : model.status ?? model.feed.status.stateText ?? '已连接';
+        ? tr('m.features.thread.thread_screen.7')
+        : model.status ?? model.feed.status.stateText ?? tr('m.features.thread.thread_screen.16');
     final queued = model.feed.status.queued ?? 0;
     final running = model.feed.status.queued != null
         ? model.feed.status.running
@@ -214,7 +215,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       children: [
         if (model.repo case final ThreadDemoRepository repo)
           Tooltip(
-            message: '演示故障',
+            message: tr('m.features.thread.thread_screen.10'),
             child: InkWell(
               onTap: () => _faults(repo),
               child: const SizedBox(
@@ -243,17 +244,17 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (queued > 0 ? .55 : .43)),
           child: ThreadAction(
-            '${model.waiting} 件等你 · $running 个在跑${queued > 0 ? ' · $queued 个排队' : ''}',
+            tr('m.features.thread.thread_screen.17', {'waiting': model.waiting, 'running': running, 'v': queued > 0 ? tr('m.features.thread.thread_screen.37', {'queued': queued}) : ''}),
             model.locked ? null : () => _directory(model),
             pill: true,
           ),
         ),
         if (ref.watch(todoApiProvider) != null)
           Tooltip(
-            message: '待办',
+            message: tr('m.features.thread.thread_screen.18'),
             child: Semantics(
               button: true,
-              label: '待办',
+              label: tr('m.features.thread.thread_screen.18'),
               child: InkWell(
                 onTap: model.locked ? null : () => _todos(model),
                 borderRadius: BorderRadius.circular(XwRadius.pill),
@@ -265,7 +266,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             ),
           ),
         Tooltip(
-          message: '我',
+          message: tr('m.features.thread.thread_screen.19'),
           child: Semantics(
             button: true,
             child: InkWell(
@@ -329,16 +330,16 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 child: Text(
                   model.editing
                       ? (card.canReviseDraft
-                            ? '正在改：${card.label.contains('审查') ? '评论' : '回复'} → ${card.destination ?? card.shortTitle}'
-                            : '你的意见 → ${card.shortTitle}')
-                      : '↳ 说的是：${card.shortTitle}',
+                            ? tr('m.features.thread.thread_screen.20', {'v': card.isReviewIntent ? tr('m.features.thread.thread_screen.38') : tr('m.common.reply'), 'v2': card.destination ?? card.shortTitle})
+                            : tr('m.features.thread.thread_screen.21', {'shortTitle': card.shortTitle}))
+                      : tr('m.features.thread.thread_screen.22', {'shortTitle': card.shortTitle}),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: xwText(XwText.cap, color: p.tx2),
                 ),
               ),
               IconButton(
-                tooltip: model.editing ? '结束改稿' : '去掉引用',
+                tooltip: model.editing ? tr('m.features.thread.thread_screen.23') : tr('m.features.thread.thread_screen.24'),
                 onPressed: model.locked ? null : () => model.refer(false),
                 icon: const Icon(Icons.close),
               ),
@@ -352,12 +353,12 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           child: XwComposer(
             chat: !model.editing,
             hint: !model.online
-                ? '连上电脑后再发'
+                ? tr('m.features.thread.thread_screen.25')
                 : model.editing
-                ? (card?.canReviseDraft == true ? '哪里要改？说一句就行' : '你的意见')
+                ? (card?.canReviseDraft == true ? tr('m.features.thread.thread_screen.26') : tr('m.features.thread.thread_screen.27'))
                 : aboutCard
-                ? '问这件事'
-                : '对${ref.watch(assistantNameProvider)}说点什么',
+                ? tr('m.features.thread.thread_screen.28')
+                : tr('m.features.thread.thread_screen.29', {'v': ref.watch(assistantNameProvider)}),
             focusNode: _focus,
             enabled: !model.locked,
             leading: model.editing || !model.attachments.supported
@@ -437,7 +438,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             tab(
               ThreadPane.feed,
               Icons.view_agenda_outlined,
-              '动态',
+              tr('m.features.thread.thread_screen.30'),
               waiting == 0
                   ? null
                   : Padding(
@@ -451,11 +452,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             tab(
               ThreadPane.chat,
               Icons.chat_bubble_outline_rounded,
-              '对话',
+              tr('m.features.thread.thread_screen.31'),
               unread
                   ? Padding(
                       padding: const EdgeInsets.only(left: 4, bottom: 12),
-                      child: Semantics(label: '${ref.watch(assistantNameProvider)}有新回复', child: const XwOrb(size: 8)),
+                      child: Semantics(label: tr('m.features.thread.thread_screen.32', {'v': ref.watch(assistantNameProvider)}), child: const XwOrb(size: 8)),
                     )
                   : null,
               lit: unread,
@@ -554,7 +555,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              '${assistantNameOf(context)}回复了',
+                              tr('m.features.thread.thread_screen.33', {'v': assistantNameOf(context)}),
                               style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
                             ),
                             if (preview.isNotEmpty)
@@ -568,7 +569,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                         ),
                       ),
                       Text(
-                        '去看',
+                        tr('m.features.thread.thread_screen.34'),
                         style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
                       ),
                     ],
@@ -593,7 +594,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         if (session != null) {
           for (final item in model.feed.items.whereType<CardItem>()) {
             if (item.card.isAgentSession && item.card.subject.id == session) {
-              _expanded.add('group:${item.card.sessionProject ?? '未归属项目'}');
+              _expanded.add('group:${item.card.sessionProject ?? tr('m.common.no_project')}');
               break;
             }
           }
@@ -622,9 +623,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: Text('已收起 ${model.undoCount} 条', style: xwText(XwText.sub, color: p.tx)),
+                            child: Text(tr('m.features.thread.thread_screen.35', {'undoCount': model.undoCount}), style: xwText(XwText.sub, color: p.tx)),
                           ),
-                          ThreadAction('撤销', model.undoDismissals),
+                          ThreadAction(tr('m.features.thread.thread_screen.36'), model.undoDismissals),
                         ],
                       ),
                     ),

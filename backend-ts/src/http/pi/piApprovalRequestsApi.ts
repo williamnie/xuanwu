@@ -10,6 +10,7 @@ import {
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { objectBody } from "./piSkillCandidatesApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiApprovalRequestsContext = {
   bus?: EventBus;
@@ -30,7 +31,7 @@ export function registerPiApprovalRequestRoutes(router: Router, context: PiAppro
 
 function approvalDetail(db: RunnerDatabase, request: Request): Response {
   const approval = getPiApprovalRequest(db, approvalRequestID(request));
-  if (!approval) throw new HttpError(404, "PI approval request 不存在");
+  if (!approval) throw new HttpError(404, bt("b.http.pi.piApprovalRequestsApi.1"));
   return json(approval);
 }
 
@@ -53,7 +54,7 @@ function listApprovalRequests(db: RunnerDatabase, request: Request) {
 function approvalRequestID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("approval-requests") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "PI approval request id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piApprovalRequestsApi.2"));
   return decodeURIComponent(value);
 }
 

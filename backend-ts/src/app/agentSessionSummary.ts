@@ -1,4 +1,5 @@
 import { redactSensitiveText } from "../util/redact.ts";
+import { bt } from "../i18n/text.ts";
 
 /** Plain text only: replies may contain Markdown, code and tables, never render them in feed cards. */
 function plainReply(reply: string): string {
@@ -55,7 +56,7 @@ const PATH = /(^|[\s"'`(])(?:\/(?!\/)[^\s"'`,;，。)]+|[A-Za-z]:[\\/][^\s"'`,;�
 export function agentSessionHeadline(prompt: string | string[], title: string, agent: string, project: string): string {
   const first = (text: string) => text.split(/\r?\n/).map(line => line.trim().replace(/\s+/g, " ")).find(Boolean) ?? "";
   const human = (Array.isArray(prompt) ? prompt : [prompt]).find(value => first(value) && !isInjectedAgentPrompt(value));
-  const text = redactSensitiveText(first(human ?? "") || (!isInjectedAgentPrompt(title) ? first(title) : "") || `${agent}${project ? ` 在 ${project}` : ""} 跑完了`)
+  const text = redactSensitiveText(first(human ?? "") || (!isInjectedAgentPrompt(title) ? first(title) : "") || bt("b.app.agentSessionSummary.2", { agent, value: project ? bt("b.app.agentSessionSummary.1", { project }) : "" }))
     .replace(PATH, "$1[redacted-path]");
   return clipped(text, 40);
 }

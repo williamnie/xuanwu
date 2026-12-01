@@ -5,6 +5,7 @@ import type { ProjectFinding } from "../pi/reports/projectFindings.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
 import { redactedUserVisibleText } from "../util/redact.ts";
 import { parsePayload } from "../util/json.ts";
+import { bt } from "../i18n/text.ts";
 
 type PiNeedsUserNotificationPayload = {
   action_id?: string;
@@ -82,7 +83,7 @@ function actionNotificationPayload(
   occurredAt: string
 ): PiNeedsUserNotificationPayload {
   const diagnosis = redactNotificationText(input.diagnosis ?? "") || "needs_user";
-  const nextStep = redactNotificationText(input.nextStep ?? "") || "请查看 Runner issue 并补充授权、凭证或下一步处理方式。";
+  const nextStep = redactNotificationText(input.nextStep ?? "") || bt("b.notifications.piNotifier.1");
   const provider = redactNotificationText(input.provider) || "unknown";
   const userFacingMessage = redactNotificationMultiline(input.userFacingMessage);
   const message = userFacingMessage || actionMessage(input.issue.id, provider, diagnosis, input.message, nextStep);
@@ -113,9 +114,9 @@ function actionMessage(
   nextStep: string
 ): string {
   return [
-    `${SUPERVISOR_NOTIFICATION_PREFIX}：#${issueID} 现在需要你处理。`,
-    `我看到的问题是：${redactNotificationText(message ?? "当前无法继续自动恢复。")}（${diagnosis}${provider ? `，执行器 ${provider}` : ""}）。`,
-    `请你：${nextStep}`
+    bt("b.notifications.piNotifier.2", { SUPERVISOR_NOTIFICATION_PREFIX: SUPERVISOR_NOTIFICATION_PREFIX(), issueID }),
+    bt("b.notifications.piNotifier.5", { redactNotificationText: redactNotificationText(message ?? bt("b.notifications.piNotifier.3")), diagnosis, value: provider ? bt("b.notifications.piNotifier.4", { provider }) : "" }),
+    bt("b.notifications.piNotifier.6", { nextStep })
   ].filter(Boolean).join("\n");
 }
 

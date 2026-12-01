@@ -7,6 +7,7 @@ import { type ExecutorProvider, type ExecutorProviderId } from "../../providers/
 import { type PiAcceptanceActivity } from "./piAcceptanceActivity.ts";
 import { cleanString, objectValue, stringList, positiveInteger as positiveIntegerOrZero } from "../../util/values.ts";
 import { jsonObject as objectPayload } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const HUMAN_REVIEW_EVENT_TYPES = {
   requested: "issue.human_review_requested.v1",
@@ -87,25 +88,25 @@ export function revisionPrompt(issue: Issue, request: HumanReviewRequest, feedba
 
 export function humanReviewNotificationText(issue: Issue, request: HumanReviewRequest): string {
   return [
-    `玄武 Supervisor：「${issue.title}」（#${issue.id}）${request.kind === "acceptance" ? "等你验收" : "需要你拿个主意"}。`,
+    bt("b.domain.review.humanReviewModel.3", { title: issue.title, id: issue.id, value: request.kind === "acceptance" ? bt("b.domain.review.humanReviewModel.1") : bt("b.domain.review.humanReviewModel.2") }),
     request.question,
-    request.recommendation ? `PI 建议：${request.recommendation}` : "",
+    request.recommendation ? bt("b.domain.review.humanReviewModel.4", { recommendation: request.recommendation }) : "",
     request.acceptance_summary.length
-      ? `接受范围：${request.acceptance_summary.join("；")}`
+      ? bt("b.domain.review.humanReviewModel.6", { value: request.acceptance_summary.join(bt("b.domain.review.humanReviewModel.5")) })
       : "",
     request.excluded_scope.length
-      ? `不包含：${request.excluded_scope.join("；")}`
+      ? bt("b.domain.review.humanReviewModel.7", { value: request.excluded_scope.join(bt("b.domain.review.humanReviewModel.5")) })
       : "",
-    request.consequences ? `决定影响：${request.consequences}` : "",
+    request.consequences ? bt("b.domain.review.humanReviewModel.8", { consequences: request.consequences }) : "",
     humanReviewReplyHint(request.kind)
   ].filter(Boolean).join("\n");
 }
 
 /** 回复方式随审批类型变化：只有“是否接受当前交付”才是三选一，其余情况直接回答问题即可。 */
 export function humanReviewReplyHint(kind: HumanReviewRequest["kind"]): string {
-  if (kind === "acceptance") return "回复：接受 / 要求调整（直接写要改什么）/ 拒绝。";
-  if (kind === "risk_acceptance") return "回复：同意 / 不同意；也可以直接写你的条件。";
-  return "直接回复你的决定或要补充的信息即可；同意上面的建议就回“接受”。";
+  if (kind === "acceptance") return bt("b.domain.review.humanReviewModel.9");
+  if (kind === "risk_acceptance") return bt("b.domain.review.humanReviewModel.10");
+  return bt("b.domain.review.humanReviewModel.11");
 }
 
 export function requestFromPayload(payload: Record<string, unknown>, fallbackCreatedAt: string): HumanReviewRequest | null {
@@ -165,19 +166,19 @@ export function reviewKind(value: unknown): HumanReviewRequest["kind"] {
 export function normalizeAction(value: unknown): "accept" | "reject" | "request_changes" {
   const action = cleanString(value).replaceAll("-", "_");
   if (action === "accept" || action === "reject" || action === "request_changes") return action;
-  throw new Error("human review action 必须是 accept、reject 或 request_changes");
+  throw new Error(bt("b.domain.review.humanReviewModel.12"));
 }
 
 export function positiveInteger(value: unknown, label: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`${label} 必须是正整数`);
+    throw new Error(bt("b.domain.review.humanReviewModel.13", { label }));
   }
   return value;
 }
 
 export function requiredText(value: unknown, label: string): string {
   const text = cleanString(value);
-  if (text === "") throw new Error(`${label} 不能为空`);
+  if (text === "") throw new Error(bt("b.domain.review.humanReviewModel.14", { label }));
   return text;
 }
 

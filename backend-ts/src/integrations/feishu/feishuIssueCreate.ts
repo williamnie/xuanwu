@@ -11,6 +11,7 @@ import type { JsonObject } from "../../util/values.ts";
 import { safeText } from "../../util/text.ts";
 import { singleLine } from "../../util/text.ts";
 import { objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type FeishuIssueCreateInput = {
   acceptance_criteria?: unknown;
@@ -87,13 +88,13 @@ function issueDescription(event: ExternalEventRecord, project: Project, input: F
     evidence: [{
       confidence: "high",
       message_id: messageID(event),
-      reason: "飞书消息触发创建 runner issue",
+      reason: bt("b.integrations.feishu.feishuIssueCreate.1"),
       source_kind: "message",
       summary: safeText(event.content)
     }],
     intent: safeText(event.content),
     project: { cwd: "", id: project.id, name: project.name },
-    proposed_changes: ["executor 复核仓库代码与运行态后，按原始消息需求做最小直接修改。"],
+    proposed_changes: [bt("b.integrations.feishu.feishuIssueCreate.2")],
     source: { channel: "feishu", kind: "im", message_id: messageID(event) },
     validation: textList(input.validation, defaultValidation())
   });
@@ -103,7 +104,7 @@ function issueDescription(event: ExternalEventRecord, project: Project, input: F
 function externalSourceSection(event: ExternalEventRecord): string {
   const message = normalizedMessage(event);
   return [
-    "## 外部来源",
+    bt("b.integrations.feishu.feishuIssueCreate.3"),
     `- Source: ${event.source}`,
     `- Message ID: ${messageID(event)}`,
     `- Sender: ${safeText(event.actor) || "(unknown)"}`,
@@ -111,10 +112,10 @@ function externalSourceSection(event: ExternalEventRecord): string {
     `- Thread: ${threadID(event) || "(none)"}`,
     `- Raw payload ref: ${safeText(event.raw_payload_ref) || "(none)"}`,
     "",
-    "### 原始消息",
+    bt("b.integrations.feishu.feishuIssueCreate.4"),
     safeText(event.content) || "(empty)",
     "",
-    "### 附件 metadata",
+    bt("b.integrations.feishu.feishuIssueCreate.5"),
     ...attachmentLines(message.attachments)
   ].join("\n");
 }
@@ -132,7 +133,7 @@ function linkInput(event: ExternalEventRecord, issueID: number, projectID: strin
 
 function replyDraftInput(event: ExternalEventRecord, issueID: number) {
   return {
-    content: `已记录为 runner issue #${issueID}，等待确认是否开始执行。`,
+    content: bt("b.integrations.feishu.feishuIssueCreate.6", { issueID }),
     created_by: "pi",
     external_event_id: event.id,
     issue_id: issueID,
@@ -146,7 +147,7 @@ function replyDraftInput(event: ExternalEventRecord, issueID: number) {
 }
 
 function issueTitle(event: ExternalEventRecord): string {
-  const prefix = "飞书: ";
+  const prefix = bt("b.integrations.feishu.feishuIssueCreate.7");
   return truncateRunes(`${prefix}${singleLine(safeText(event.content)) || messageID(event)}`, ISSUE_TITLE_MAX_RUNES);
 }
 
@@ -188,13 +189,13 @@ function threadID(event: ExternalEventRecord): string {
 
 function defaultAcceptance(): string[] {
   return [
-    "飞书消息描述的需求被 executor 复核并实现。",
-    "runner issue 保持 triage，是否执行由用户或后续 policy 决定。"
+    bt("b.integrations.feishu.feishuIssueCreate.8"),
+    bt("b.integrations.feishu.feishuIssueCreate.9")
   ];
 }
 
 function defaultValidation(): string[] {
-  return ["executor 根据实际改动选择最小必要测试，并在完成前报告验证结果。"];
+  return [bt("b.integrations.feishu.feishuIssueCreate.10")];
 }
 
 function textList(value: unknown, fallback: string[]): string[] {

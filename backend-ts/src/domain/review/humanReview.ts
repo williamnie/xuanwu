@@ -28,6 +28,7 @@ import {
 } from "./humanReviewModel.ts";
 import { readIssueDecisionProjection } from "./humanReviewProjection.ts";
 import { requireCurrentReviewRequest, resumeRevisionInSameSession } from "./humanReviewResume.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function createHumanReviewRequest(
   db: RunnerDatabase,
@@ -37,7 +38,7 @@ export function createHumanReviewRequest(
 ): HumanReviewRequest {
   const issue = mustGetIssue(db, issueID);
   if (issue.status !== "needs_user") {
-    throw new Error("只有 needs_user Issue 才能请求人类处理");
+    throw new Error(bt("b.domain.review.humanReview.1"));
   }
   const question = requiredText(input.question, "question");
   const evidenceRefs = stringList(input.evidence_refs);
@@ -108,20 +109,20 @@ export function reopenIncorrectlyAcceptedHumanReview(
   runtime: HumanReviewRuntime = {}
 ): HumanReviewRequest {
   const issue = mustGetIssue(db, issueID);
-  if (issue.status !== "done") throw new Error("只有错误完成的 done Issue 才能恢复错误验收");
+  if (issue.status !== "done") throw new Error(bt("b.domain.review.humanReview.2"));
   if (listIssueRuns(db, issueID).some((run) => run.ended_at === "")) {
-    throw new Error("存在运行中的 Run，不能恢复错误验收");
+    throw new Error(bt("b.domain.review.humanReview.3"));
   }
   const accepted = readIssueDecisionProjection(db, issueID).request;
   const requestID = requiredText(input.reopen_accepted_request_id, "reopen_accepted_request_id");
   const revision = positiveInteger(input.reopen_accepted_revision, "reopen_accepted_revision");
   if (!accepted || accepted.status !== "accepted" || accepted.kind !== "acceptance"
     || accepted.id !== requestID || accepted.revision !== revision) {
-    throw new HumanReviewConflictError("待恢复的 delivery acceptance 已变化，请刷新后重试");
+    throw new HumanReviewConflictError(bt("b.domain.review.humanReview.4"));
   }
   const correctedKind = reviewKind(input.kind);
   if (correctedKind === "acceptance") {
-    throw new Error("恢复后的审核类型只能是 decision 或 risk_acceptance");
+    throw new Error(bt("b.domain.review.humanReview.5"));
   }
   const reason = requiredText(input.recovery_reason, "recovery_reason");
   return db.transaction(() => {
@@ -149,7 +150,7 @@ export async function reviewHumanIssue(
   request.origin_card_fingerprint ||= resolvedOrigin.cardFingerprint;
   request.origin_run_id ||= resolvedOrigin.runID;
   if ((action === "request_changes" || action === "reject") && comment === "") {
-    throw new Error(`${action} 必须填写具体意见`);
+    throw new Error(bt("b.domain.review.humanReview.6", { action }));
   }
   const workspace = await prepareWorkspaceReacquisition(db, issueID, request);
   if (action === "request_changes") {

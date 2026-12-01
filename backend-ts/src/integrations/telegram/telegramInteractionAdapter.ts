@@ -9,6 +9,7 @@ import { imConversationScopeKey } from "../im/imConversationRouting.ts";
 import { decodeTelegramCallbackData } from "./telegramCallbackCodec.ts";
 import type { TelegramBotClient } from "./telegramClient.ts";
 import type { TelegramCallbackQuery, TelegramConnectorConfig } from "./telegramTypes.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type TelegramProjectSelectionResolver = (input: {
   callbackId: string;
@@ -42,17 +43,17 @@ export async function resolveTelegramInteraction(input: {
   const threadId = telegramId(input.callback.message?.message_thread_id, false);
   const userId = telegramId(input.callback.from.id, false);
   if (!parsed || chatId === "" || userId === "") {
-    await safeAnswer(input.client, input.callback.id, "这个操作无效，请从最新消息重试。", true);
+    await safeAnswer(input.client, input.callback.id, bt("b.integrations.telegram.telegramInteractionAdapter.1"), true);
     return { reason: "missing_binding" };
   }
   const binding = getImInteractionBinding(input.database, parsed.interactionId);
   const action = binding?.actions[parsed.actionIndex];
   if (!binding || !action) {
-    await safeAnswer(input.client, input.callback.id, "这个操作已失效，请从最新消息重试。", true);
+    await safeAnswer(input.client, input.callback.id, bt("b.integrations.telegram.telegramInteractionAdapter.2"), true);
     return { reason: "missing_binding" };
   }
   if (!callbackAllowed(input.config, chatId, userId)) {
-    await safeAnswer(input.client, input.callback.id, "你没有权限执行这个操作。", true);
+    await safeAnswer(input.client, input.callback.id, bt("b.integrations.telegram.telegramInteractionAdapter.3"), true);
     return { reason: "actor_mismatch" };
   }
   const scopeKey = binding.action_kind === "project_selection"
@@ -104,7 +105,7 @@ export async function resolveTelegramInteraction(input: {
       }) : undefined
     }
   });
-  await safeAnswer(input.client, input.callback.id, "正在处理…", false);
+  await safeAnswer(input.client, input.callback.id, bt("b.integrations.telegram.telegramInteractionAdapter.4"), false);
   const result = await service.handle({
     actionId: action.action_id,
     actor: { id: userId },
@@ -186,12 +187,12 @@ function bindingFailure(
 }
 
 function resultText(reason: ImInteractionHandleResult["reason"]): string {
-  if (reason === "consumed") return "操作已处理。";
-  if (reason === "expired") return "这个操作已过期，请从最新消息重试。";
-  if (reason === "already_consumed") return "这个操作已经处理过了。";
-  if (reason === "resolution_in_progress") return "这个操作正在处理中。";
-  if (reason === "actor_mismatch" || reason === "source_mismatch") return "这个操作不属于当前用户或会话。";
-  return "这个操作无法处理，请从最新消息重试。";
+  if (reason === "consumed") return bt("b.integrations.telegram.telegramInteractionAdapter.5");
+  if (reason === "expired") return bt("b.integrations.telegram.telegramInteractionAdapter.6");
+  if (reason === "already_consumed") return bt("b.integrations.telegram.telegramInteractionAdapter.7");
+  if (reason === "resolution_in_progress") return bt("b.integrations.telegram.telegramInteractionAdapter.8");
+  if (reason === "actor_mismatch" || reason === "source_mismatch") return bt("b.integrations.telegram.telegramInteractionAdapter.9");
+  return bt("b.integrations.telegram.telegramInteractionAdapter.10");
 }
 
 function refId(value: string, prefix: string): string {

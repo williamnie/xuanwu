@@ -1,7 +1,7 @@
 import '../contract/app_contract.dart';
 
 extension QueuedWork on AppCard {
-  bool get isQueued => kind == CardKind.running && label == '排队中';
+  bool get isQueued => kind == CardKind.running && (intent == 'queued' || label == '排队中');
 }
 
 /// Preserve ordering within each group, including snapshots from older hubs.

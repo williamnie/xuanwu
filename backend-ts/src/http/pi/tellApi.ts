@@ -11,6 +11,7 @@ import { undoTell } from "../../pi/tell/tellUndo.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerTellRoutes(router: Router, context: { database: RunnerDatabase; model?: () => TriageModel | undefined }): void {
   router.post("/api/pi/tell", async (request) => guarded(async () => {
@@ -32,9 +33,9 @@ async function guarded(run: () => Promise<Response>): Promise<Response> {
     return await run();
   } catch (error) {
     if (error instanceof TellError) throw new HttpError(error.status, error.message);
-    if (error instanceof TriageModelUnavailableError) throw new HttpError(409, `还没接上模型：${error.message}`);
+    if (error instanceof TriageModelUnavailableError) throw new HttpError(409, bt("b.http.pi.tellApi.1", { message: error.message }));
     if (error instanceof HttpError || (error instanceof DOMException && error.name === "AbortError")) throw error;
-    throw new HttpError(502, `Pi 这次没听懂：${error instanceof Error ? error.message : String(error)}`);
+    throw new HttpError(502, bt("b.http.pi.tellApi.2", { value: error instanceof Error ? error.message : String(error) }));
   }
 }
 
@@ -44,6 +45,6 @@ export async function objectBody(request: Request): Promise<Record<string, unkno
 }
 
 function requireUser(request: Request): string {
-  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, "托管执行者不能替用户告诉 Pi");
+  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, bt("b.http.pi.tellApi.3"));
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }

@@ -16,6 +16,7 @@ import { LAST_TASK_PROJECT_KEY, editorDraft, effectiveProfilePreview, profilePre
 import { workBlockReason } from '../workDetailModel.js';
 import { loadWorkCatalog, workCatalogKey, workCatalogSelection } from './workEditorCatalog.js';
 import useWorkFileReferences from './useWorkFileReferences.js';
+import { tx } from '../../i18n/tx.js';
 
 export default function WorkEditorDialog({ initialDraft, initialProject = '', mode, onClose, onSaved, projects, work }) {
   const nodesById = useProjectNodes();
@@ -63,11 +64,11 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
       return;
     }
     if (profilesLoading || catalogError) {
-      setError(catalogError || '正在加载项目编程工具，请稍候');
+      setError(catalogError || tx('s.work.WorkEditorDialog.1'));
       return;
     }
     if (!selectedCodeAgentAvailable) {
-      setError('请选择当前已启用且可用的执行预设');
+      setError(tx('s.work.WorkEditorDialog.2'));
       return;
     }
     setSaving(true);
@@ -144,7 +145,7 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
             <PromptEditor
               minHeight={150}
               onChange={value => setField('goal', value)}
-              placeholder="要做什么、做到什么程度算完成；可直接粘贴或添加图片"
+              placeholder={tx('s.work.WorkEditorDialog.3')}
               value={draft.goal}
               variant="composer"
               suggestions={fileReferences.suggestions}
@@ -177,7 +178,7 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
                 value={draft.agent_profile_id}
               >
                 <option disabled={!inheritedProviderAvailable} value="">
-                  {inheritedProviderAvailable ? '跟随项目设置' : '项目默认的编程工具不可用，请选择预设'}
+                  {inheritedProviderAvailable ? tx('s.work.WorkEditorDialog.4') : tx('s.work.WorkEditorDialog.5')}
                 </option>
                 <AgentProfileSelectOptions
                   catalog={providerCatalog}
@@ -187,19 +188,19 @@ export default function WorkEditorDialog({ initialDraft, initialProject = '', mo
               </select>
             </label>
           </details>
-          {profilesLoading ? <p className="work-dialog-preview" role="status">正在加载项目编程工具…</p> : null}
+          {profilesLoading ? <p className="work-dialog-preview" role="status">{tx('s.work.WorkEditorDialog.6')}</p> : null}
           {catalogError ? <div className="work-dialog-error" role="alert">
             {catalogError}
-            <button className="work-action-secondary" onClick={() => setCatalogRetry(value => value + 1)} type="button">重试</button>
+            <button className="work-action-secondary" onClick={() => setCatalogRetry(value => value + 1)} type="button">{tx('s.work.WorkEditorDialog.7')}</button>
           </div> : null}
           {!profilesLoading && !catalogError && !selectedCodeAgentAvailable ? (
-            <p className="work-dialog-error" role="alert">当前执行预设在所选项目上不可用，请重新选择。</p>
+            <p className="work-dialog-error" role="alert">{tx('s.work.WorkEditorDialog.8')}</p>
           ) : null}
           <p className="work-dialog-preview">
-            {nodeId ? <>远程 · {node?.name || nodeId}<br /></> : null}
+            {nodeId ? <>{tx('s.work.WorkEditorDialog.9')} {node?.name || nodeId}<br /></> : null}
             {profilePreviewText(effectivePreview)}
           </p>
-          {nodeOffline ? <p className="work-dialog-preview" role="status">节点离线，上线后执行</p> : null}
+          {nodeOffline ? <p className="work-dialog-preview" role="status">{tx('s.work.WorkEditorDialog.10')}</p> : null}
           <footer>
             <button className="work-action-secondary" disabled={saving} onClick={onClose} type="button">{t('work.cancel')}</button>
             <button className="work-action-primary" disabled={saving || profilesLoading || Boolean(catalogError) || !selectedCodeAgentAvailable} type="submit">
@@ -217,8 +218,8 @@ function TitleField({ onChange, value }) {
   const { t } = useI18n();
   return (
     <label>
-      <span>{t('editor.title')} <small>（可选）</small></span>
-      <input className="form-control" maxLength={180} onChange={event => onChange(event.target.value)} placeholder="留空时根据描述首行生成" value={value} />
+      <span>{t('editor.title')} <small>{tx('s.work.WorkEditorDialog.11')}</small></span>
+      <input className="form-control" maxLength={180} onChange={event => onChange(event.target.value)} placeholder={tx('s.work.WorkEditorDialog.12')} value={value} />
     </label>
   );
 }

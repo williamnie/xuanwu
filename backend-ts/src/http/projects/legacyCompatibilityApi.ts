@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const LEGACY_COMPATIBILITY_CONTRACT = "xw.legacy-issues-sessions.compat.v1";
 const LEGACY_COMPATIBILITY_SUNSET = "Fri, 01 Jan 2027 00:00:00 GMT";
@@ -211,14 +212,14 @@ function requestClient(request: Request): string {
 
 async function objectBody(request: Request): Promise<Record<string, unknown>> {
   const value = await parseJsonBody(request);
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "请求体必须是 JSON object");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.projects.legacyCompatibilityApi.1"));
   return value as Record<string, unknown>;
 }
 
 function legacyFamily(value: unknown): LegacyFamily {
   const family = text(value, 40);
   if (family === "issues" || family === "sessions") return family;
-  throw new HttpError(400, "family 必须是 issues 或 sessions");
+  throw new HttpError(400, bt("b.http.projects.legacyCompatibilityApi.2"));
 }
 
 function text(value: unknown, limit: number): string {

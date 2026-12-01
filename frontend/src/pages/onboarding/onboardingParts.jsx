@@ -1,11 +1,12 @@
 import { Loader2 } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 
 // 上手对话的基本零件：Pi 说话（方形头像 + 纯文本，不用气泡）、用户说的话（气泡）、Pi 做好的结果卡片。
 
 export function PiSay({ children, muted = false }) {
   return (
     <div className={`onboarding-pi${muted ? ' muted' : ''}`}>
-      <span aria-hidden="true" className="onboarding-avatar">玄武</span>
+      <span aria-hidden="true" className="onboarding-avatar">{tx('s.onboarding.onboardingParts.1')}</span>
       <div className="onboarding-pi-body">{children}</div>
     </div>
   );

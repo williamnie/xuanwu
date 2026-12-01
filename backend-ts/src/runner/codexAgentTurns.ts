@@ -9,6 +9,7 @@ import { codexDynamicExecObservation } from "../providers/codex/dynamicExec.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import { objectValue, cleanString } from "../util/values.ts";
 import type { RunnerIssueExecutionInput } from "./providerRuntime.ts";
+import { bt } from "../i18n/text.ts";
 
 export function interruptCodexAgentTurns(db: RunnerDatabase, runId: string, now: Date): void {
   db.sqlite.run(`update agent_turns set status='interrupted', ended_at=?,
@@ -124,7 +125,7 @@ function accumulateItem(row: AgentTurn, item: Record<string, unknown>): void {
 export function boundedFinalMessage(value: string): string {
   const chars = Array.from(redactSensitiveText(value));
   if (chars.length <= 4000) return chars.join("");
-  const marker = "\n…（中间省略）…\n";
+  const marker = bt("b.runner.codexAgentTurns.1");
   const tail = chars.slice(-1000).join("");
   return `${chars.slice(0, 4000 - 1000 - Array.from(marker).length).join("")}${marker}${tail}`;
 }
@@ -136,7 +137,7 @@ function boundedText(value: string): string {
 function byteTail(value: string, limit: number): string {
   const bytes = Buffer.from(value);
   if (bytes.length <= limit) return value;
-  const marker = "…（前面省略）";
+  const marker = bt("b.runner.codexAgentTurns.2");
   let start = bytes.length - limit + Buffer.byteLength(marker);
   while ((bytes[start]! & 0xc0) === 0x80) start++;
   return marker + bytes.subarray(start).toString("utf8");

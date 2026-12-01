@@ -1,4 +1,5 @@
 import { SkillLibraryError } from "./managedTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 export const EXPERIENCE_TEMPLATE_MARKER = "xuanwu-experience-template:";
 export type ExperienceTemplateSelection = { experienceTemplateSelection?: boolean };
@@ -9,7 +10,7 @@ export function isExperienceTemplate(content: string): boolean {
 
 export function assertExperienceTemplateSelection(options: ExperienceTemplateSelection): void {
   if (options.experienceTemplateSelection !== true) {
-    throw new SkillLibraryError(403, "经验模板需要用户明确选择保存或启用；请使用模板选择接口");
+    throw new SkillLibraryError(403, bt("b.skills.experienceTemplateFormat.1"));
   }
 }
 
@@ -17,8 +18,8 @@ export function assertExperienceTemplateScope(content: string, scope: string, pr
   if (!isExperienceTemplate(content)) return;
   let provenance;
   try { provenance = JSON.parse(content.match(/^xuanwu-experience-template: (.+)$/m)?.[1] || ""); }
-  catch { throw new SkillLibraryError(400, "经验模板来源格式无效"); }
+  catch { throw new SkillLibraryError(400, bt("b.skills.experienceTemplateFormat.2")); }
   if (!provenance || provenance.schema_version !== 1 || scope !== "project" || provenance.project_id !== projectID) {
-    throw new SkillLibraryError(403, "经验模板不能扩张原项目范围");
+    throw new SkillLibraryError(403, bt("b.skills.experienceTemplateFormat.3"));
   }
 }

@@ -1,18 +1,19 @@
+import { tx } from '../../i18n/tx.js';
 // TD-10：项目名片的展示与编辑（纯函数）。列表字段编辑时一行一项；环境与人用"|"分隔。
 export const PROFILE_FIELDS = [
-  { id: 'summary', label: '简介', kind: 'text', hint: '一句话：这个项目是什么、给谁用' },
-  { id: 'aliases', label: '别名', kind: 'list', hint: '大家怎么称呼它，一行一个' },
-  { id: 'repo_url', label: '仓库', kind: 'text', hint: '从 git remote 读出' },
-  { id: 'domains', label: '域名', kind: 'list', hint: '一行一个，只写域名' },
-  { id: 'environments', label: '环境与部署', kind: 'environments', hint: '一行一个：名称 | 地址 | 怎么部署' },
-  { id: 'people', label: '相关的人', kind: 'people', hint: '一行一个：名字 | 做什么' },
-  { id: 'notes', label: '注意事项', kind: 'text', hint: '派活时值得知道的' },
+  { id: 'summary', label: tx('s.assistant.projectProfileModel.1'), kind: 'text', hint: tx('s.assistant.projectProfileModel.2') },
+  { id: 'aliases', label: tx('s.assistant.projectProfileModel.3'), kind: 'list', hint: tx('s.assistant.projectProfileModel.4') },
+  { id: 'repo_url', label: tx('s.assistant.projectProfileModel.5'), kind: 'text', hint: tx('s.assistant.projectProfileModel.6') },
+  { id: 'domains', label: tx('s.assistant.projectProfileModel.7'), kind: 'list', hint: tx('s.assistant.projectProfileModel.8') },
+  { id: 'environments', label: tx('s.assistant.projectProfileModel.9'), kind: 'environments', hint: tx('s.assistant.projectProfileModel.10') },
+  { id: 'people', label: tx('s.assistant.projectProfileModel.11'), kind: 'people', hint: tx('s.assistant.projectProfileModel.12') },
+  { id: 'notes', label: tx('s.assistant.projectProfileModel.13'), kind: 'text', hint: tx('s.assistant.projectProfileModel.14') },
 ];
 
 export function fieldStatus(state) {
-  if (!state || isEmpty(state.value)) return { label: '空', tone: 'muted' };
-  if (state.confirmed) return { label: state.origin === 'user' ? '你写的' : '已确认', tone: 'success' };
-  return { label: '推断', tone: 'warning' };
+  if (!state || isEmpty(state.value)) return { label: tx('s.assistant.projectProfileModel.15'), tone: 'muted' };
+  if (state.confirmed) return { label: state.origin === 'user' ? tx('s.assistant.projectProfileModel.16') : tx('s.assistant.projectProfileModel.17'), tone: 'success' };
+  return { label: tx('s.assistant.projectProfileModel.18'), tone: 'warning' };
 }
 
 export function isEmpty(value) {
@@ -23,7 +24,7 @@ export function valueLines(kind, value) {
   if (kind === 'text') return String(value || '').trim() ? [String(value)] : [];
   if (kind === 'list') return (value || []).map(String);
   if (kind === 'environments') return (value || []).map(env => [env.name, env.url, env.deploy].filter(Boolean).join(' · '));
-  return (value || []).map(person => (person.role ? `${person.name}（${person.role}）` : person.name));
+  return (value || []).map(person => (person.role ? tx('s.assistant.projectProfileModel.19', { name: person.name, role: person.role }) : person.name));
 }
 
 export function valueToInput(kind, value) {

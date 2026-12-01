@@ -1,15 +1,16 @@
 import { PROFILE_FIELDS, valueLines } from '../assistant/projectProfileModel.js';
+import { tx } from '../../i18n/tx.js';
 
 // 圈子的纯逻辑：把名片读成一段介绍，猜的部分标出来。
 
 /** 介绍里按这个顺序读：是什么之后依次是称呼、环境、人、要注意的、域名、仓库。 */
 const INTRO_ROWS = [
-  { id: 'aliases', label: '大家叫它' },
-  { id: 'environments', label: '环境与部署' },
-  { id: 'people', label: '相关的人' },
-  { id: 'notes', label: '要注意' },
-  { id: 'domains', label: '域名' },
-  { id: 'repo_url', label: '仓库' },
+  { id: 'aliases', label: tx('s.circle.circleModel.1') },
+  { id: 'environments', label: tx('s.circle.circleModel.2') },
+  { id: 'people', label: tx('s.circle.circleModel.3') },
+  { id: 'notes', label: tx('s.circle.circleModel.4') },
+  { id: 'domains', label: tx('s.circle.circleModel.5') },
+  { id: 'repo_url', label: tx('s.circle.circleModel.6') },
 ];
 
 export function fieldKind(id) {
@@ -36,29 +37,29 @@ export function introOf(project) {
 export function suggestionLine(project, id) {
   const suggestion = project?.fields?.[id]?.suggestion;
   if (!suggestion) return '';
-  return `玄武建议把「${fieldLabel(id)}」改成：${valueLines(fieldKind(id), suggestion.value).join('、') || '（空）'}`;
+  return tx('s.circle.circleModel.9', { fieldLabel: fieldLabel(id), value: valueLines(fieldKind(id), suggestion.value).join(tx('s.circle.circleModel.7')) || tx('s.circle.circleModel.8') });
 }
 
-const STATUS_LABELS = { triage: '待开始', todo: '排队中', in_progress: '进行中', needs_user: '等你', done: '完成', failed: '失败', cancelled: '取消' };
+const STATUS_LABELS = { triage: tx('s.circle.circleModel.10'), todo: tx('s.circle.circleModel.11'), in_progress: tx('s.circle.circleModel.12'), needs_user: tx('s.circle.circleModel.13'), done: tx('s.circle.circleModel.14'), failed: tx('s.circle.circleModel.15'), cancelled: tx('s.circle.circleModel.16') };
 
 export function recentLine(issue) {
-  return `#${issue.id} ${issue.title}（${STATUS_LABELS[issue.status] || issue.status}）`;
+  return tx('s.circle.circleModel.17', { id: issue.id, title: issue.title, value: STATUS_LABELS[issue.status] || issue.status });
 }
 
 export function batchLine(batch, needing) {
-  if (batch?.running) return `正在给项目写介绍（${batch.done} / ${batch.total}）…`;
-  if (needing > 0) return `还有 ${needing} 个项目没有介绍。我从仓库、Codex / Claude 的记忆和消息里一次写好，你再看哪里不对。`;
+  if (batch?.running) return tx('s.circle.circleModel.18', { done: batch.done, total: batch.total });
+  if (needing > 0) return tx('s.circle.circleModel.19', { needing });
   return '';
 }
 
 export function personLine(person) {
   const parts = [person.source];
-  if (person.chats) parts.push(`${person.chats} 个会话`);
-  if (person.messages) parts.push(`${person.messages} 条消息`);
+  if (person.chats) parts.push(tx('s.circle.circleModel.20', { chats: person.chats }));
+  if (person.messages) parts.push(tx('s.circle.circleModel.21', { messages: person.messages }));
   return parts.join(' · ');
 }
 
-const TIER_LABELS = { triage: '他的消息我都会过一遍', context_only: '只当背景看', excluded: '不看他的消息' };
+const TIER_LABELS = { triage: tx('s.circle.circleModel.22'), context_only: tx('s.circle.circleModel.23'), excluded: tx('s.circle.circleModel.24') };
 
 export function tierLine(tier) {
   return TIER_LABELS[tier] || '';
@@ -66,10 +67,10 @@ export function tierLine(tier) {
 
 /** 圈子 · 人的左栏分组（personal-agent-experience 10.5），按这个顺序。 */
 export const PERSON_GROUPS = [
-  ['frequent', '本周常找你'],
-  ['team', '同部门'],
-  ['other_department', '跨部门'],
-  ['other', '其他'],
+  ['frequent', tx('s.circle.circleModel.25')],
+  ['team', tx('s.circle.circleModel.26')],
+  ['other_department', tx('s.circle.circleModel.27')],
+  ['other', tx('s.circle.circleModel.28')],
 ];
 
 export function groupPeople(people) {

@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/context.js';
 import { translate } from '../i18n/translations.js';
 import { message } from '../store/toastStore.js';
 import { APP_VERSION } from '../version.js';
+import { tx } from '../i18n/tx.js';
 
 export default function PreferencesTab({ theme, toggleTheme }) {
   return (
@@ -44,7 +45,7 @@ function LanguageCard() {
         <Languages aria-hidden="true" size={15} />
         <div>
           <strong>{t('settings.languageTitle')}</strong>
-          <p>{language === 'en-US' ? 'Applies to the interface and future replies from Xuanwu.' : '同时用于界面和玄武后续回答。'}</p>
+          <p>{tx('s.PreferencesTab.1')}</p>
         </div>
         {saving ? <span>{t('settings.languageSaving')}</span> : null}
       </div>
@@ -66,18 +67,17 @@ function LanguageCard() {
 
 // 与侧栏底部的切换按钮是同一个开关，这里只是便于查找。
 function ThemeCard({ theme, toggleTheme }) {
-  const { language, t } = useI18n();
-  const english = language === 'en-US';
+  const { t } = useI18n();
   return (
     <section className="settings-language-bar">
       <div className="settings-language-label">
         {theme === 'dark' ? <Moon aria-hidden="true" size={15} /> : <Sun aria-hidden="true" size={15} />}
         <div>
-          <strong>{english ? 'Theme' : '主题'}</strong>
-          <p>{english ? 'Same switch as the one at the bottom of the sidebar.' : '与侧栏底部的切换按钮相同。'}</p>
+          <strong>{tx('s.PreferencesTab.2')}</strong>
+          <p>{tx('s.PreferencesTab.3')}</p>
         </div>
       </div>
-      <div className="settings-language-options" role="group" aria-label={english ? 'Theme' : '主题'}>
+      <div className="settings-language-options" role="group" aria-label={tx('s.PreferencesTab.2')}>
         <button aria-pressed={theme !== 'dark'} className={theme !== 'dark' ? 'active' : ''} disabled={!toggleTheme} onClick={() => theme === 'dark' && toggleTheme?.()} type="button">
           {t('sidebar.lightTheme')}
         </button>

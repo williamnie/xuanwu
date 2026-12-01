@@ -1,6 +1,7 @@
 import { readStylesheet } from '../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const settingsSource = readFileSync(new URL('./Settings.jsx', import.meta.url), 'utf8');

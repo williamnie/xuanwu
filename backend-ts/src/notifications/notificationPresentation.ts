@@ -3,6 +3,7 @@ import { getPiSoul } from "../db/repositories/pi.ts";
 import { SOUL_DEFAULT_NAME, soulDisplayName } from "../pi/soul/soul.ts";
 import { appLanguage, type AppLanguage } from "../i18n/language.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
+import { bt } from "../i18n/text.ts";
 
 export type NotificationPresentation = {
   communication_style: string;
@@ -11,7 +12,7 @@ export type NotificationPresentation = {
   verbosity: "adaptive" | "concise" | "detailed";
 };
 
-const DEFAULT_STYLE = "先说用户真正关心的结果，再说必要的下一步。表达自然、直接、简短，不为了结构而结构。";
+const DEFAULT_STYLE = () => (bt("b.notifications.notificationPresentation.1"));
 
 /**
  * TD-7：措辞偏好来自 Soul（通知会话的系统提示词里注入 Soul 全文），这里只保留确定性的显示名与语言。
@@ -22,11 +23,11 @@ export function notificationPresentation(db: RunnerDatabase): NotificationPresen
   let language: AppLanguage = "zh-CN";
   try { soulName = soulDisplayName(getPiSoul(db).content); } catch { /* deterministic fallback below */ }
   try { language = appLanguage(db); } catch { /* deterministic fallback below */ }
-  const displayName = soulName !== "" && soulName !== SOUL_DEFAULT_NAME
+  const displayName = soulName !== "" && soulName !== SOUL_DEFAULT_NAME()
     ? soulName
-    : language === "zh-CN" ? SUPERVISOR_NOTIFICATION_PREFIX : "Xuanwu Supervisor";
+    : language === "zh-CN" ? SUPERVISOR_NOTIFICATION_PREFIX() : "Xuanwu Supervisor";
   return {
-    communication_style: DEFAULT_STYLE,
+    communication_style: DEFAULT_STYLE(),
     display_name: displayName,
     language,
     verbosity: "adaptive"
@@ -44,9 +45,9 @@ export function notificationPresentationPrompt(presentation: NotificationPresent
 export function applyNotificationSpeaker(content: string, presentation: NotificationPresentation): string {
   const speaker = presentation.display_name;
   return content
-    .replaceAll(`[${SUPERVISOR_NOTIFICATION_PREFIX}]`, `${speaker}：`)
-    .replaceAll(`【${SUPERVISOR_NOTIFICATION_PREFIX}`, `【${speaker}`)
-    .replaceAll(`${SUPERVISOR_NOTIFICATION_PREFIX}：`, `${speaker}：`)
+    .replaceAll(`[${SUPERVISOR_NOTIFICATION_PREFIX()}]`, `${speaker}：`)
+    .replaceAll(`【${SUPERVISOR_NOTIFICATION_PREFIX()}`, `【${speaker}`)
+    .replaceAll(`${SUPERVISOR_NOTIFICATION_PREFIX()}：`, `${speaker}：`)
     .trim();
 }
 

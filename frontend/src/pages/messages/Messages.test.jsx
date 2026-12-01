@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MessagesLayout } from './Messages.jsx';
 import { DecisionRow, MessageRow, MessagesChatDetail } from './MessagesChatDetail.jsx';

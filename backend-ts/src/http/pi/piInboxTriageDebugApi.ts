@@ -21,6 +21,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { predictedProjects, conclusionValue, projectValue, noteValue, requireUser, requireRun, audit, externalIdMap, objectOrNull, objectBody, idValue, positiveInt, clock } from "./piInboxTriageDebugValues.ts";
 import { parseObject } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiInboxTriageDebugContext = { database: RunnerDatabase; now?: () => Date };
 
@@ -44,9 +45,9 @@ export function registerPiInboxTriageDebugRoutes(router: Router, context: PiInbo
 function runList(context: PiInboxTriageDebugContext, request: Request): JsonObject {
   const params = new URL(request.url).searchParams;
   const status = (params.get("status") ?? "").trim();
-  if (status !== "" && !RUN_STATUSES.includes(status as InboxTriageRunStatus)) throw new HttpError(400, "status 不合法");
+  if (status !== "" && !RUN_STATUSES.includes(status as InboxTriageRunStatus)) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugApi.1"));
   const annotatedParam = (params.get("annotated") ?? "").trim();
-  if (!["", "1", "0"].includes(annotatedParam)) throw new HttpError(400, "annotated 只能是 1 或 0");
+  if (!["", "1", "0"].includes(annotatedParam)) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugApi.2"));
   const chatParam = (params.get("chat_id") ?? "").trim();
   const chatId = chatParam === "" ? undefined : idValue(chatParam, "chat_id");
   const limit = Math.min(positiveInt(params.get("limit")) ?? DEFAULT_LIMIT, MAX_LIMIT);
@@ -110,18 +111,18 @@ function exportLabels(db: RunnerDatabase): JsonObject {
 async function putAnnotation(context: PiInboxTriageDebugContext, request: Request): Promise<Response> {
   const actor = requireUser(request);
   const run = requireRun(context.database, request);
-  if (!ANNOTATABLE_STATUSES.has(run.status)) throw new HttpError(409, "这次分拣还没有结论，不能标注");
+  if (!ANNOTATABLE_STATUSES.has(run.status)) throw new HttpError(409, bt("b.http.pi.piInboxTriageDebugApi.3"));
   const decisions = listInboxDecisionsByRun(context.database, run.id);
   const eventIds = [...new Set(decisions.flatMap((decision) => decision.event_ids))].sort((a, b) => a - b);
-  if (eventIds.length === 0) throw new HttpError(409, "这次分拣没有覆盖任何消息，不能标注");
+  if (eventIds.length === 0) throw new HttpError(409, bt("b.http.pi.piInboxTriageDebugApi.4"));
   const body = await objectBody(request);
   const expected = conclusionValue(body.expected_conclusion);
   const predicted = predictedConclusion(decisions);
   const project = projectValue(context.database, expected, body.expected_project);
   // 结论同为 triage_issue 时允许只纠正项目（TD-1 10.3 的"项目归属错误"）；项目也相同才算判断没错。
-  if (expected === predicted && expected !== "triage_issue") throw new HttpError(400, "期望结论与玄武的判断相同；判断没错不用标注");
+  if (expected === predicted && expected !== "triage_issue") throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugApi.5"));
   if (expected === predicted && predictedProjects(decisions).includes(project)) {
-    throw new HttpError(400, "期望项目与玄武的判断相同；判断没错不用标注");
+    throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugApi.6"));
   }
   const note = noteValue(body.note);
   const before = getInboxTriageAnnotation(context.database, run.id);

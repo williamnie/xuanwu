@@ -12,6 +12,7 @@ import { publishPiNeedsUserNotification } from "./piNotifier.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.ts";
 import { applyPiSemanticIssueStatus } from "../runner/piIssueLifecycle.ts";
 import { cleanString } from "../util/values.ts";
+import { bt } from "../i18n/text.ts";
 
 type PiNeedsUserActionContext = {
   bus?: Pick<EventBus, "publish">;
@@ -75,7 +76,7 @@ export function dispatchNeedsUserEscalation(
   }
   const comment = createIssueComment(context.database, issueID, {
     author: "agent",
-    body: `${body}\nAction：${redactActionID(action.id)}`
+    body: bt("b.notifications.piNeedsUserAction.1", { body, redactActionID: redactActionID(action.id) })
   });
   return { comment, notification: published, released };
 }
@@ -178,13 +179,13 @@ function needsUserCommentBody(action: PiAction, issue: Issue, payload: Record<st
   const provider = redactCommentText(payload.provider);
   const diagnosis = redactCommentText(payload.diagnosis_code) || redactCommentText(payload.reason) ||
     redactCommentText(action.rationale) || "needs_user";
-  const message = redactCommentText(payload.body) || redactCommentText(payload.message) || "Supervisor 判断当前无法继续自动恢复。";
+  const message = redactCommentText(payload.body) || redactCommentText(payload.message) || bt("b.notifications.piNeedsUserAction.2");
   const nextStep = redactCommentText(payload.next_step) || redactCommentText(payload.nextStep) ||
-    "请查看 Runner issue 并补充授权、凭证或下一步处理方式。";
+    bt("b.notifications.piNeedsUserAction.3");
   return [
-    `${SUPERVISOR_NOTIFICATION_PREFIX}：#${issue.id} 现在需要你处理。`,
-    `我看到的问题是：${message}（${diagnosis}${provider ? `，执行器 ${provider}` : ""}）。`,
-    `请你：${nextStep}`
+    bt("b.notifications.piNeedsUserAction.4", { SUPERVISOR_NOTIFICATION_PREFIX: SUPERVISOR_NOTIFICATION_PREFIX(), id: issue.id }),
+    bt("b.notifications.piNeedsUserAction.6", { message, diagnosis, value: provider ? bt("b.notifications.piNeedsUserAction.5", { provider }) : "" }),
+    bt("b.notifications.piNeedsUserAction.7", { nextStep })
   ].filter(Boolean).join("\n");
 }
 
@@ -201,17 +202,17 @@ function holdForUserDecision(db: RunnerDatabase, issue: Issue, payload: Record<s
 
 function needsUserIssueError(payload: Record<string, unknown>): string {
   const diagnosis = redactCommentText(payload.diagnosis_code) || redactCommentText(payload.reason) || "needs_user";
-  const message = redactCommentText(payload.message) || redactCommentText(payload.body) || "Supervisor 判断当前无法继续自动恢复。";
+  const message = redactCommentText(payload.message) || redactCommentText(payload.body) || bt("b.notifications.piNeedsUserAction.2");
   const nextStep = redactCommentText(payload.next_step) || redactCommentText(payload.nextStep);
   return [
     `needs_user: ${diagnosis}`,
     message,
-    nextStep ? `下一步：${nextStep}` : ""
+    nextStep ? bt("b.notifications.piNeedsUserAction.8", { nextStep }) : ""
   ].filter(Boolean).join("\n");
 }
 
 function hasNeedsUserComment(db: RunnerDatabase, issueID: number, actionID: string): boolean {
-  const marker = `Action：${redactActionID(actionID)}`;
+  const marker = bt("b.notifications.piNeedsUserAction.9", { redactActionID: redactActionID(actionID) });
   return db.sqlite.query<{ found: number }, [number, string]>(
     `select 1 as found
      from issue_events

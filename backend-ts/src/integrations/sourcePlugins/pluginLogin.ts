@@ -10,6 +10,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { redactSensitiveText } from "../../util/redact.ts";
 import type { CatalogPlugin } from "./pluginCatalog.ts";
 import { hostBaseEnv, resolvePluginCommand } from "./pluginEnv.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const LOGIN_TIMEOUT_MS = 10 * 60_000;
 export const LOGIN_OUTPUT_LIMIT = 4 * 1024;
@@ -66,7 +67,7 @@ export class PluginLoginSessions {
         cwd: plugin.dir, env: resolved.env, detached: grouped, shell: false, stdio: ["ignore", "pipe", "pipe"]
       });
     } catch (error) {
-      this.finish(session, null, `登录程序没能启动：${error instanceof Error ? error.message : String(error)}`);
+      this.finish(session, null, bt("b.integrations.sourcePlugins.pluginLogin.1", { value: error instanceof Error ? error.message : String(error) }));
       return view(session);
     }
     const child = session.child;
@@ -76,11 +77,11 @@ export class PluginLoginSessions {
     };
     child.stdout?.on("data", append);
     child.stderr?.on("data", append);
-    child.on("error", (error) => this.finish(session, null, `登录程序没能启动：${error.message}`));
+    child.on("error", (error) => this.finish(session, null, bt("b.integrations.sourcePlugins.pluginLogin.2", { message: error.message })));
     child.on("close", (code) => this.finish(session, code));
     session.timer = setTimeout(() => {
       killGroup(child, grouped);
-      this.finish(session, null, "登录超时，已结束登录进程");
+      this.finish(session, null, bt("b.integrations.sourcePlugins.pluginLogin.3"));
     }, this.options.timeoutMs ?? LOGIN_TIMEOUT_MS);
     await Promise.race([firstOutput, Bun.sleep(this.options.firstOutputWaitMs ?? LOGIN_FIRST_OUTPUT_WAIT_MS)]);
     return view(session);
@@ -91,7 +92,7 @@ export class PluginLoginSessions {
     if (!session) return;
     if (session.state === "running" && session.child) {
       killGroup(session.child, process.platform !== "win32");
-      this.finish(session, null, "登录已取消");
+      this.finish(session, null, bt("b.integrations.sourcePlugins.pluginLogin.4"));
     }
     this.sessions.delete(id);
   }

@@ -22,6 +22,7 @@ import { lastSessionProject } from "../../db/repositories/preferences.ts";
 import { continueInterruptedSession } from "./runApi.ts";
 import type { RunID } from "../../domain/run/contracts.ts";
 import { getRun } from "../../db/repositories/runs.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type SessionApiContext = {
   bus?: EventBus;
@@ -56,7 +57,7 @@ export async function listSessions(context: SessionApiContext, request: Request)
     try {
       const runtimeStatus = provider.runtimeStatus?.();
       if (runtimeStatus?.ready === false) {
-        throw new Error(`provider "${provider.id}" 尚未就绪: ${runtimeStatus.reason || "configuration required"}`);
+        throw new Error(bt("b.http.work.sessionApi.1", { id: provider.id, value: runtimeStatus.reason || "configuration required" }));
       }
       const result = await provider.listSessions!({
         ...sessionListInput(request),
@@ -219,13 +220,13 @@ export async function readSession(context: SessionApiContext, rawSessionID: stri
   const registeredProvider = isExecutorProviderId(ref.provider) ? sessionProviders(context, ref.key)?.[ref.provider] : undefined;
   if (!registeredProvider) {
     const indexed = publicAgentSessionOrNull(getAgentSession(context.database, ref.key));
-    if (!indexed) throw new Error(`session provider "${ref.provider}" 当前 runner 未注册`);
+    if (!indexed) throw new Error(bt("b.http.work.sessionApi.2", { provider: ref.provider }));
     return indexed;
   }
   if (typeof registeredProvider.readSession !== "function") {
     const indexed = publicAgentSessionOrNull(getAgentSession(context.database, ref.key));
     if (!indexed) {
-      throw new Error(`provider "${ref.provider}" 未提供 readSession，且 runner 没有可用的 session 索引`);
+      throw new Error(bt("b.http.work.sessionApi.3", { provider: ref.provider }));
     }
     return await withSessionRuntimeSettings(
       context.database,
@@ -351,7 +352,7 @@ export function sessionID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf("sessions") + 1] ?? "";
   const id = decodeURIComponent(raw).trim();
-  if (id === "") throw new HttpError(400, "session id 不能为空");
+  if (id === "") throw new HttpError(400, bt("b.http.work.sessionApi.4"));
   return id;
 }
 
@@ -431,7 +432,7 @@ export function registerSessionRoutes(router: Router, context: SessionApiContext
 
 export async function sessionMessage(context: SessionApiContext, rawSessionID: string, body: Record<string, unknown>) {
   const ref = parseSessionRef(rawSessionID);
-  if (!isExecutorProviderId(ref.provider)) throw new Error(`provider "${ref.provider}" 不支持 capability "resume_session"`);
+  if (!isExecutorProviderId(ref.provider)) throw new Error(bt("b.http.work.sessionApi.5", { provider: ref.provider }));
   const provider = capableProvider(context, ref.provider, "resume_session", "sendSessionMessage", ref.key);
   const input = withSessionPolicy(provider, sessionMessageInput(context, ref, body), "local-user");
   input.prompt = await withRemoteReferencePrompt(input.cwd ?? "", input.prompt ?? "", body.references);
@@ -443,7 +444,7 @@ export async function sessionMessage(context: SessionApiContext, rawSessionID: s
       limit 2
     `).all(provider.id, ref.sessionId)
     : [];
-  if (linked.length > 1) throw new Error("多个运行中的任务关联了这个会话，无法确定要继续哪一个");
+  if (linked.length > 1) throw new Error(bt("b.http.work.sessionApi.6"));
   const run = linked[0] && getRun(context.database, linked[0].run_id);
   const result = run ? await continueInterruptedSession(context, run, provider, input) : await provider.sendSessionMessage!(input);
   assertProviderResult(provider.id, result.provider);

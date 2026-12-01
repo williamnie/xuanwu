@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Link2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { PanelLoader } from '../components/TurtleLoader';
 import { message } from '../store/toastStore';
-import { useI18n } from '../i18n/context.js';
 import {
   ACTIVITY_ID_FILTER_KEYS,
   DEFAULT_ACTIVITY_FILTERS,
@@ -13,6 +12,7 @@ import {
 } from './activityAuditFilters';
 import './ActivityTimelinePanel.css';
 import { getAppLocale, withAppTimeZone } from '../utils/appTime.js';
+import { tx } from '../i18n/tx.js';
 
 export default function ActivityTimelinePanel({ navigateTo }) {
   const [filters, setFilters] = useState(DEFAULT_ACTIVITY_FILTERS);
@@ -50,22 +50,19 @@ function PanelHeader({ loading, onRefresh }) {
     <div className="activity-head">
       <div>
         <p className="activity-eyebrow"><Activity size={14} /> PROCESSING</p>
-        <h2>处理记录</h2>
-        <p>一条外部消息从收到、识别，到变成任务或动作的完整过程。</p>
+        <h2>{tx('s.ActivityTimelinePanel.1')}</h2>
+        <p>{tx('s.ActivityTimelinePanel.2')}</p>
       </div>
       <button className="btn btn-secondary" disabled={loading} onClick={onRefresh} type="button">
-        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} /> 刷新
-      </button>
+        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} /> {tx('s.ActivityTimelinePanel.3')}</button>
     </div>
   );
 }
 
 function FilterForm({ filters, onChange, onReset, onSubmit, options }) {
-  const { language } = useI18n();
-  const english = language === 'en-US';
   const idFilterCount = ACTIVITY_ID_FILTER_KEYS.filter(key => String(filters[key] || '').trim()).length;
   const hasIdFilter = idFilterCount > 0;
-  const idLabels = { conversationId: english ? 'Conversation ID' : '对话 ID', inboxItemId: english ? 'Inbox item ID' : '收件 ID', proposalId: english ? 'Proposal ID' : '提案 ID', issueId: english ? 'Task ID' : '任务 ID' };
+  const idLabels = { conversationId: tx('s.ActivityTimelinePanel.4'), inboxItemId: tx('s.ActivityTimelinePanel.5'), proposalId: tx('s.ActivityTimelinePanel.6'), issueId: tx('s.ActivityTimelinePanel.7') };
   const update = (field) => (event) => onChange((current) => ({ ...current, [field]: event.target.value }));
   return (
     <form className="activity-filter" onSubmit={onSubmit}>
@@ -76,15 +73,15 @@ function FilterForm({ filters, onChange, onReset, onSubmit, options }) {
       <AuditSelect label="Status" onChange={update('status')} options={options.statuses} value={filters.status} />
       <AuditSelect label="Decision" onChange={update('decision')} options={options.decisions} value={filters.decision} />
       <details className="settings-disclosure activity-id-filters" open={hasIdFilter}>
-        <summary>{english ? 'Find by ID' : '按 ID 查找'}{hasIdFilter ? ` (${idFilterCount})` : ''}</summary>
+        <summary>{tx('s.ActivityTimelinePanel.8')}{hasIdFilter ? ` (${idFilterCount})` : ''}</summary>
         <div className="settings-disclosure-content activity-filter">
           {ACTIVITY_ID_FILTER_KEYS.map(key => (
             <label key={key}><span className="ds-mono-label">{idLabels[key] || key}</span><input value={filters[key]} onChange={update(key)} /></label>
           ))}
         </div>
       </details>
-      <button className="btn btn-secondary" type="submit"><Search size={15} /> 查询</button>
-      <button className="btn btn-secondary" onClick={onReset} type="button">重置</button>
+      <button className="btn btn-secondary" type="submit"><Search size={15} /> {tx('s.ActivityTimelinePanel.9')}</button>
+      <button className="btn btn-secondary" onClick={onReset} type="button">{tx('s.ActivityTimelinePanel.10')}</button>
     </form>
   );
 }
@@ -109,8 +106,8 @@ function TimelineSummary({ generatedAt, items, total }) {
 }
 
 function TimelineList({ items, loading, navigateTo }) {
-  if (loading && !items.length) return <PanelLoader label="正在拼接 Activity 时间线…" />;
-  if (!items.length) return <div className="activity-empty">暂无可追踪 activity。可按 source / inbox / proposal / issue 缩小范围。</div>;
+  if (loading && !items.length) return <PanelLoader label={tx('s.ActivityTimelinePanel.11')} />;
+  if (!items.length) return <div className="activity-empty">{tx('s.ActivityTimelinePanel.12')}</div>;
   return <div className="activity-list">{items.map((node) => <TimelineNode key={node.id} navigateTo={navigateTo} node={node} />)}</div>;
 }
 
@@ -156,8 +153,8 @@ function loadTimeline(filters, setTimeline, setNotice, setLoading) {
   assistantApi.getPiActivityTimeline(filters)
     .then((data) => { setTimeline(data || { items: [] }); setNotice(''); })
     .catch((err) => {
-      if (err.status === 404) setNotice('当前 runtime 尚未启用 Activity API。');
-      else message.error(err.message || '加载 Activity timeline 失败');
+      if (err.status === 404) setNotice(tx('s.ActivityTimelinePanel.13'));
+      else message.error(err.message || tx('s.ActivityTimelinePanel.14'));
     })
     .finally(() => setLoading(false));
 }

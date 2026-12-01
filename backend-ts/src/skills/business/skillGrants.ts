@@ -11,6 +11,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { currentSkillRevision, readSkillCatalog, revisionPath, validateManagedSkill } from "../managedStore.ts";
 import type { ManagedSkill } from "../managedTypes.ts";
 import { parseSkillActions, SKILL_ACTIONS_FILE, skillActionsDigest, type SkillActions } from "./skillActions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type SkillGrantRecord = {
   skill_key: string; skill_id: string; revision: string; actions_digest: string; candidate_id: string;
@@ -70,7 +71,7 @@ export function authorizedBusinessSkills(db: RunnerDatabase): BusinessSkill[] {
 /** 执行前的完整核对：在 authorizedBusinessSkills 之上再校验技能目录的整树摘要。 */
 export async function verifiedBusinessSkill(db: RunnerDatabase, skillKey: string): Promise<BusinessSkill> {
   const found = authorizedBusinessSkills(db).find((item) => item.skill.key === skillKey);
-  if (!found) throw new Error("技能未授权，或授权后技能被停用、更换版本或修改了行动清单；请重新采纳");
+  if (!found) throw new Error(bt("b.skills.business.skillGrants.1"));
   await validateManagedSkill(dirname(db.path), found.skill);
   return found;
 }

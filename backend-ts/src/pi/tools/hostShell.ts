@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { isSafeDevHostCommand } from "./hostShellDev.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * 玄武在中心所在机器（Mac mini）上跑 Shell 命令。
@@ -55,11 +56,11 @@ const SHELL_META = /[;&|<>`$(){}\\\n\r*?[\]!#]/;
 
 export function normalizeHostShellRequest(input: { command?: unknown; cwd?: unknown; timeout_seconds?: unknown }): HostShellRequest {
   const command = typeof input.command === "string" ? input.command.trim() : "";
-  if (!command) throw new Error("command 不能为空");
-  if (command.length > HOST_SHELL_MAX_COMMAND_CHARS) throw new Error(`command 超过 ${HOST_SHELL_MAX_COMMAND_CHARS} 字符`);
+  if (!command) throw new Error(bt("b.pi.tools.hostShell.1"));
+  if (command.length > HOST_SHELL_MAX_COMMAND_CHARS) throw new Error(bt("b.pi.tools.hostShell.2", { HOST_SHELL_MAX_COMMAND_CHARS }));
   const rawCwd = typeof input.cwd === "string" ? input.cwd.trim() : "";
   const cwd = rawCwd === "" || rawCwd === "~" ? homedir() : rawCwd.startsWith("~/") ? `${homedir()}${rawCwd.slice(1)}` : rawCwd;
-  if (!isAbsolute(cwd)) throw new Error("cwd 必须是绝对路径或以 ~/ 开头");
+  if (!isAbsolute(cwd)) throw new Error(bt("b.pi.tools.hostShell.3"));
   const timeout = Number(input.timeout_seconds);
   const timeout_seconds = Number.isFinite(timeout) && timeout > 0
     ? Math.min(Math.trunc(timeout), HOST_SHELL_MAX_TIMEOUT_SECONDS) : HOST_SHELL_DEFAULT_TIMEOUT_SECONDS;
@@ -180,5 +181,5 @@ function clip(text: string): { text: string; truncated: boolean } {
   const redacted = redactSensitiveText(text);
   if (redacted.length <= OUTPUT_LIMIT_CHARS) return { text: redacted, truncated: false };
   const half = Math.floor(OUTPUT_LIMIT_CHARS / 2);
-  return { text: `${redacted.slice(0, half)}\n…（中间省略 ${redacted.length - OUTPUT_LIMIT_CHARS} 字符）…\n${redacted.slice(-half)}`, truncated: true };
+  return { text: bt("b.pi.tools.hostShell.4", { value: redacted.slice(0, half), value2: redacted.length - OUTPUT_LIMIT_CHARS, value3: redacted.slice(-half) }), truncated: true };
 }

@@ -7,6 +7,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/agent_session_state.dart';
 import 'session_card.dart' show sessionRelativeTime;
+import '../../l10n/l10n.dart';
 
 /// Completed sessions, newest first. Questions keep their full card in the feed.
 class AgentSessionDigest extends ConsumerStatefulWidget {
@@ -58,7 +59,7 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: Text(
-                            '${widget.cards.length} 个会话已完成',
+                            tr('m.features.feed.agent_session_digest.1', {'length': widget.cards.length}),
                             style: xwText(
                               XwText.sub,
                               weight: FontWeight.w700,
@@ -81,12 +82,12 @@ class _AgentSessionDigestState extends ConsumerState<AgentSessionDigest> {
                     textStyle: xwText(XwText.sub, weight: FontWeight.w600),
                   ),
                   onPressed: widget.onSeenAll,
-                  child: const Text('全部已读'),
+                  child: Text(tr('m.features.feed.agent_session_digest.2')),
                 ),
                 SizedBox.square(
                   dimension: XwSize.touch,
                   child: IconButton(
-                    tooltip: _expanded ? '收起会话' : '展开会话',
+                    tooltip: _expanded ? tr('m.features.feed.agent_session_digest.3') : tr('m.features.feed.agent_session_digest.4'),
                     onPressed: () => setState(() => _expanded = !_expanded),
                     icon: Icon(
                       _expanded

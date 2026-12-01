@@ -6,6 +6,7 @@ import { message as toast } from '../../store/toastStore';
 import { ExternalLink } from 'lucide-react';
 import { CreateSessionIssueButton, SessionInfoPopover } from './SessionInfoPanel';
 import { herdrResumeNote, sessionNativeTerminal } from '../nativeTerminalModel.js';
+import { tx } from '../../i18n/tx.js';
 
 export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, session, project, running, working, pendingApproval, navigateTo }) {
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -27,9 +28,9 @@ export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, sessi
     }
     try {
       await copyTextToClipboard(resume.command);
-      toast.success(`已复制 ${provider} resume 命令`);
+      toast.success(tx('s.sessions.SessionTranscriptHeader.1', { provider }));
     } catch (err) {
-      toast.error(err.message || '复制 resume 命令失败');
+      toast.error(err.message || tx('s.sessions.SessionTranscriptHeader.2'));
     }
   }, [provider, resume]);
 
@@ -41,19 +42,19 @@ export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, sessi
   const downloadMarkdown = useCallback(() => {
     try {
       downloadTextFile(markdownFilenameForSession(session), sessionToMarkdown(session, { project, running }));
-      toast.success('已下载 Markdown 转录');
+      toast.success(tx('s.sessions.SessionTranscriptHeader.3'));
     } catch (err) {
-      toast.error(err.message || '下载 Markdown 失败');
+      toast.error(err.message || tx('s.sessions.SessionTranscriptHeader.4'));
     }
   }, [project, running, session]);
 
   const openCodexApp = useCallback(() => {
     if (!codexAppUrl) {
-      toast.warning('当前 Session 没有可用于 Codex App 的 thread id');
+      toast.warning(tx('s.sessions.SessionTranscriptHeader.5'));
       return;
     }
     window.location.href = codexAppUrl;
-    toast.info('已请求在 Codex App 中打开当前 Session');
+    toast.info(tx('s.sessions.SessionTranscriptHeader.6'));
   }, [codexAppUrl]);
 
   return (
@@ -63,34 +64,28 @@ export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, sessi
           <code title={providerSessionId}>{providerSessionId}</code>
           {native ? (
             <span title={native.hint}>
-              Terminal: herdr{native.live ? <> · pane <code>{native.pane}</code></> : ' · 已关闭'}{native.adopted ? ' · 重启后接回' : ''}
+              Terminal: herdr{native.live ? <> · pane <code>{native.pane}</code></> : tx('s.sessions.SessionTranscriptHeader.7')}{native.adopted ? tx('s.sessions.SessionTranscriptHeader.8') : ''}
             </span>
           ) : null}
         </div>
         <RuntimeStatusPill running={working} pendingApproval={pendingApproval} />
         {compactOnMobile ? (
           <button aria-controls={toolsId} aria-expanded={toolsOpen} className="btn btn-secondary run-mobile-toggle" onClick={() => setToolsOpen(!toolsOpen)} type="button">
-            {toolsOpen ? '收起工具' : '会话工具'}
+            {toolsOpen ? tx('s.sessions.SessionTranscriptHeader.9') : tx('s.sessions.SessionTranscriptHeader.10')}
           </button>
         ) : null}
         <div className="session-runtime-actions" id={toolsId}>
           <div className="session-export-actions">
             {codexAppUrl ? (
-              <button type="button" onClick={openCodexApp} title="在 Codex App 中打开当前 Session">
-                <ExternalLink size={13} />
-                在 Codex App 打开
-              </button>
+              <button type="button" onClick={openCodexApp} title={tx('s.sessions.SessionTranscriptHeader.11')}>
+                <ExternalLink size={13} />{tx('s.sessions.SessionTranscriptHeader.12')}</button>
             ) : null}
             {resume.command ? (
-              <button type="button" onClick={copyResumeCommand} title={`复制 ${provider} resume 命令`}>
-                复制 resume 命令
-              </button>
+              <button type="button" onClick={copyResumeCommand} title={tx('s.sessions.SessionTranscriptHeader.13', { provider })}>{tx('s.sessions.SessionTranscriptHeader.14')}</button>
             ) : (
-              <button type="button" onClick={continueInRunner} title={resume.note}>
-                在 Runner 中继续/恢复
-              </button>
+              <button type="button" onClick={continueInRunner} title={resume.note}>{tx('s.sessions.SessionTranscriptHeader.15')}</button>
             )}
-            <button type="button" onClick={downloadMarkdown}>下载 Markdown</button>
+            <button type="button" onClick={downloadMarkdown}>{tx('s.sessions.SessionTranscriptHeader.16')}</button>
           </div>
           <CreateSessionIssueButton session={session} project={project} navigateTo={navigateTo} />
           <SessionInfoPopover
@@ -107,7 +102,7 @@ export function SessionTranscriptHeader({ compactOnMobile, onOpenComposer, sessi
 
 export function RuntimeStatusPill({ running, pendingApproval }) {
   const status = pendingApproval ? 'approval' : running ? 'running' : 'idle';
-  const label = pendingApproval ? '等待审批' : running ? 'Agent 正在运行' : '空闲';
+  const label = pendingApproval ? tx('s.sessions.SessionTranscriptHeader.17') : running ? tx('s.sessions.SessionTranscriptHeader.18') : tx('s.sessions.SessionTranscriptHeader.19');
   return (
     <span className={`runtime-status-pill ${status}`}>
       <span className="runtime-status-dot" />
@@ -134,7 +129,7 @@ async function copyTextToClipboard(text) {
   textarea.select();
   const ok = document.execCommand('copy');
   document.body.removeChild(textarea);
-  if (!ok) throw new Error('当前浏览器不支持复制到剪贴板');
+  if (!ok) throw new Error(tx('s.sessions.SessionTranscriptHeader.20'));
 }
 
 function downloadTextFile(filename, text) {

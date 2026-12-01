@@ -15,7 +15,7 @@ function identity(soul: string): Record<string, string> {
   return Object.fromEntries([...soul.matchAll(/^- (名字|性格|口吻)：(.*)$/gm)].map((match) => [match[1], match[2]]));
 }
 
-const DEFAULT_IDENTITY = identity(DEFAULT_SOUL);
+const DEFAULT_IDENTITY = identity(DEFAULT_SOUL());
 
 describe("persona → Soul (TD-7 第 6 节)", () => {
   // 四个字段的全部组合：enabled × personality × communication_style × verbosity × language_mode。
@@ -32,12 +32,12 @@ describe("persona → Soul (TD-7 第 6 节)", () => {
     const fields = identity(soul);
     expect(fields.名字).toBe("玄武");
     // 除“它是谁”三行外，模板其余部分原样保留。
-    expect(soul.replace(/^- (名字|性格|口吻)：.*$/gm, "")).toBe(DEFAULT_SOUL.replace(/^- (名字|性格|口吻)：.*$/gm, ""));
+    expect(soul.replace(/^- (名字|性格|口吻)：.*$/gm, "")).toBe(DEFAULT_SOUL().replace(/^- (名字|性格|口吻)：.*$/gm, ""));
     // language_mode 从不进 Soul。
     expect(soul).not.toContain("follow_user");
     expect(soul).not.toContain("跟随");
     if (persona.enabled !== 1) {
-      expect(soul).toBe(DEFAULT_SOUL);
+      expect(soul).toBe(DEFAULT_SOUL());
       expect(chatLanguageModeFromPersona(persona)).toBe("system");
       return;
     }
@@ -108,7 +108,7 @@ describe("102_pi_soul migration", () => {
         language_mode='follow_user' where supervisor_id='runner-default'`);
     });
     try {
-      expect(getPiSoul(db).content).toBe(DEFAULT_SOUL);
+      expect(getPiSoul(db).content).toBe(DEFAULT_SOUL());
       expect(chatLanguageMode(db)).toBe("system");
     } finally {
       db.close();
@@ -136,7 +136,7 @@ describe("102_pi_soul migration", () => {
     const db = await openDatabase({ stateDir: join(await tempDir(), "state") });
     try {
       expect(db.sqlite.query("select count(*) as n from pi_persona").get()).toEqual({ n: 0 });
-      expect(getPiSoul(db)).toMatchObject({ content: DEFAULT_SOUL, revision: 0, is_default: true });
+      expect(getPiSoul(db)).toMatchObject({ content: DEFAULT_SOUL(), revision: 0, is_default: true });
       expect(chatLanguageMode(db)).toBe("system");
     } finally {
       db.close();

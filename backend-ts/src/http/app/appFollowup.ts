@@ -6,6 +6,7 @@ import { getStoredHandoff } from "../../db/repositories/handoffs.ts";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { decideAppCard } from "./appDecisions.ts";
 import { HttpError } from "../errors.ts";
+import { bt } from "../../i18n/text.ts";
 export async function followupAppDelivery(context: AppContext, id: string, expected: string) {
   const db = context.database,
     feed = projectAppFeed(db),
@@ -23,14 +24,14 @@ export async function followupAppDelivery(context: AppContext, id: string, expec
   if (existing) {
     const proposal = getActionProposal(db, existing.proposal_id);
     if (proposal) return proposal;
-    throw new HttpError(409, "验收部署计划正在处理，请刷新；若服务曾中断请在桌面确认");
+    throw new HttpError(409, bt("b.http.app.appFollowup.1"));
   }
   const plan: MobilePlan = {
-    title: `合并部署到 dev：${issue.title}`,
-    body: `检查任务 #${issue.id} 的交付。只在 coding agent 的工作区里合并并部署到 dev，验证后汇报；不部署生产。`,
+    title: bt("b.http.app.appFollowup.2", { title: issue.title }),
+    body: bt("b.http.app.appFollowup.3", { id: issue.id }),
     project_id: issue.project_id,
     provider: "codex",
-    acceptance: "dev 部署成功，验证通过，报告提交与部署结果",
+    acceptance: bt("b.http.app.appFollowup.4"),
   };
   validateAppPlan(context, plan);
   db.sqlite.run("insert into app_followups values(?,'')", [issue.id]);

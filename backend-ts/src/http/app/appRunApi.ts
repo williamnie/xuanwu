@@ -22,6 +22,7 @@ import {
   startAppRunWorker,
   recoverAppRunMessages,
 } from "./appRunService.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function readAppRun(
   context: AppContext,
@@ -62,14 +63,14 @@ export function readAppRun(
       state,
       text:
         state === "queued"
-          ? "等它这一步做完再交给它"
+          ? bt("b.http.app.appRunApi.1")
           : state === "cancelled"
-            ? "已撤回"
+            ? bt("b.http.app.appRunApi.2")
             : state === "failed"
-              ? `未交付：${row.error}`
+              ? bt("b.http.app.appRunApi.3", { error: row.error })
               : state === "running"
-                ? "正在交给 agent"
-                : `${row.mode === "interrupt" ? "已打断 · " : ""}你的话交给了 ${run.provider}`,
+                ? bt("b.http.app.appRunApi.4")
+                : bt("b.http.app.appRunApi.6", { value: row.mode === "interrupt" ? bt("b.http.app.appRunApi.5") : "", provider: run.provider }),
     });
   }
   return {
@@ -109,10 +110,10 @@ export function registerAppRunRoutes(router: Router, context: AppContext, update
       !body.text.trim() ||
       body.text.length > 4000
     )
-      throw new HttpError(400, "请说说下一件事");
+      throw new HttpError(400, bt("b.http.app.appRunApi.7"));
     if (!["succeeded", "failed", "cancelled"].includes(run.status ?? ""))
-      throw new HttpError(409, "任务尚未结束，请直接跟 agent 说");
-    if (run.provider !== "codex" && run.provider !== "claude") throw new HttpError(409, "此 provider 暂不支持手机派工");
+      throw new HttpError(409, bt("b.http.app.appRunApi.8"));
+    if (run.provider !== "codex" && run.provider !== "claude") throw new HttpError(409, bt("b.http.app.appRunApi.9"));
     const summary =
       readAppRun(context, run.id)
         .entries.filter((e) => e.kind === "agent")
@@ -121,11 +122,11 @@ export function registerAppRunRoutes(router: Router, context: AppContext, update
     const plan = context.database
       .transaction(() => {
         const proposal = createAppPlan(context, {
-          title: `接着做：${run.work_title}`,
-          body: `用户补充：${body.text}\n\n上次 Run：${run.id}\n上次交付摘要：${summary}`,
+          title: bt("b.http.app.appRunApi.10", { work_title: run.work_title }),
+          body: bt("b.http.app.appRunApi.11", { text: body.text, id: run.id, summary }),
           project_id: run.project_id,
           provider: run.provider as "codex" | "claude",
-          acceptance: "完成用户补充要求，并报告测试和验证结果",
+          acceptance: bt("b.http.app.appRunApi.12"),
         });
         context.database.sqlite.run("update app_plans set parent_run_id=?,parent_summary=? where proposal_id=?", [
           run.id,

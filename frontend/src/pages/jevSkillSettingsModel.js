@@ -1,6 +1,7 @@
+import { tx } from '../i18n/tx.js';
 export const JEV_SCOPES = [
-  ['web', 'Web 对话'], ['github', 'GitHub'], ['feishu', '飞书'],
-  ['telegram', 'Telegram'], ['background', '后台任务'],
+  ['web', tx('s.jevSkillSettingsModel.1')], ['github', 'GitHub'], ['feishu', tx('s.jevSkillSettingsModel.2')],
+  ['telegram', 'Telegram'], ['background', tx('s.jevSkillSettingsModel.3')],
 ];
 
 export function jevDraft(settings = {}) {
@@ -33,7 +34,7 @@ export function jevSettingsReducer(state, action) {
     case 'save-start': return { ...state, saving: true, error: '', notice: '' };
     case 'saved': return {
       ...applyRemote(state, action.settings, action.revisions), saving: false,
-      notice: '配置已保存，后续调用使用新配置。',
+      notice: tx('s.jevSkillSettingsModel.4'),
     };
     case 'save-error': return { ...state, saving: false, error: action.error };
     case 'test-start': return { ...state, testing: true, error: '', testResult: null, testStale: false };
@@ -90,15 +91,15 @@ export function jevPayload(draft) {
 }
 
 export function jevDraftError(draft) {
-  if (!/^jev-[a-z0-9.-]{1,80}$/.test(draft.model.trim())) return '请填写有效的 Jev 模型名称。';
-  if (draft.min_confidence === '' || !Number.isFinite(Number(draft.min_confidence)) || Number(draft.min_confidence) < 0.5 || Number(draft.min_confidence) > 1) return '最低置信度需要在 0.5 到 1 之间。';
-  if (draft.timeout_ms === '' || !Number.isInteger(Number(draft.timeout_ms)) || Number(draft.timeout_ms) < 500 || Number(draft.timeout_ms) > 30000) return '超时需要填写 500 到 30000 之间的整数毫秒数。';
+  if (!/^jev-[a-z0-9.-]{1,80}$/.test(draft.model.trim())) return tx('s.jevSkillSettingsModel.5');
+  if (draft.min_confidence === '' || !Number.isFinite(Number(draft.min_confidence)) || Number(draft.min_confidence) < 0.5 || Number(draft.min_confidence) > 1) return tx('s.jevSkillSettingsModel.6');
+  if (draft.timeout_ms === '' || !Number.isInteger(Number(draft.timeout_ms)) || Number(draft.timeout_ms) < 500 || Number(draft.timeout_ms) > 30000) return tx('s.jevSkillSettingsModel.7');
   return '';
 }
 
 export function jevAvailabilityLabel(status) {
   return {
-    ready: '已配置', disabled: '已停用', unconfigured: '未配置 Key', missing: '技能包缺失',
-    invalid: '配置无效', cooldown: '故障冷却中',
-  }[status] || status || '等待状态';
+    ready: tx('s.jevSkillSettingsModel.8'), disabled: tx('s.jevSkillSettingsModel.9'), unconfigured: tx('s.jevSkillSettingsModel.10'), missing: tx('s.jevSkillSettingsModel.11'),
+    invalid: tx('s.jevSkillSettingsModel.12'), cooldown: tx('s.jevSkillSettingsModel.13'),
+  }[status] || status || tx('s.jevSkillSettingsModel.14');
 }

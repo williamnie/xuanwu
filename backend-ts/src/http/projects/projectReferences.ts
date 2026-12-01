@@ -3,6 +3,7 @@ import { lstat, open, opendir, readFile, stat } from "node:fs/promises";
 import { basename, join, relative, resolve } from "node:path";
 import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { readRemoteRepo } from "../../nodes/remoteRepoRead.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ProjectReferenceSearchResult = { files: ProjectPathReference[]; folders: ProjectPathReference[] };
 type ProjectPathReference = { file_count?: number; path: string; size_bytes?: number; type: "file" | "folder" };
@@ -17,7 +18,7 @@ const MAX_DEPTH = 64;
 export async function searchProjectReferences(cwd: string, filter: SearchFilter, nodeRead = false): Promise<ProjectReferenceSearchResult> {
   if (isRemoteProjectCwd(cwd)) return await readRemoteRepo(cwd, "references", filter) as ProjectReferenceSearchResult;
   const root = resolve(cwd.trim());
-  if (!(await stat(root)).isDirectory()) throw new Error("cwd 不是目录");
+  if (!(await stat(root)).isDirectory()) throw new Error(bt("b.db.repositories.projects.notDir"));
   const state: ProjectReferenceSearchResult = { files: [], folders: [] };
   const normalized = normalizeFilter(filter);
   if (!wantType(normalized.type, "file") && !wantType(normalized.type, "folder")) return state;
@@ -110,7 +111,7 @@ async function readNodeIgnoreFile(root: string): Promise<string> {
   const file = await open(join(root, ".gitignore"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const metadata = await file.stat();
-    if (!metadata.isFile() || metadata.size > 65_536) throw new Error("节点 .gitignore 必须是小于 64 KiB 的普通文件");
+    if (!metadata.isFile() || metadata.size > 65_536) throw new Error(bt("b.http.projects.projectReferences.1"));
     const buffer = Buffer.alloc(65_537);
     let length = 0;
     while (length < buffer.length) {
@@ -118,7 +119,7 @@ async function readNodeIgnoreFile(root: string): Promise<string> {
       if (bytesRead === 0) break;
       length += bytesRead;
     }
-    if (length > 65_536) throw new Error("节点 .gitignore 超过 64 KiB 上限");
+    if (length > 65_536) throw new Error(bt("b.http.projects.projectReferences.2"));
     return buffer.subarray(0, length).toString("utf8");
   } finally { await file.close(); }
 }

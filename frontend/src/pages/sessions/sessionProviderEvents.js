@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 
 
 export function agentEventType(event) {
@@ -139,7 +140,7 @@ export function approvalItem(event) {
 }
 
 export function approvalSummary(method, params) {
-  const lines = [`${method || 'approval/requested'} 正在等待用户决策。`];
+  const lines = [tx('s.sessions.sessionProviderEvents.1', { value: method || 'approval/requested' })];
   const command = commandFromPayload(params);
   if (command) lines.push(`Command: ${command}`);
   if (params.cwd) lines.push(`cwd: ${params.cwd}`);

@@ -1,4 +1,5 @@
 import { Loader2 } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 
 export function InterruptStatus({ interruptState, selectedId }) {
   if (!interruptState || interruptState.sessionId !== selectedId) return null;
@@ -15,7 +16,7 @@ export function QueueStatus({ queuedMessages, onCancel, onRetry }) {
   return (
     <div className="session-message-queue-panel">
       {queuedMessages.length > 0 && (
-        <ol className="session-message-queue-list" aria-label="排队消息">
+        <ol className="session-message-queue-list" aria-label={tx('s.sessions.SessionComposerStatus.1')}>
           {queuedMessages.map((item, index) => (
             <li key={item.id} className={`session-message-queue-item ${item.status}`}>
               <div className="session-message-queue-main">
@@ -25,9 +26,9 @@ export function QueueStatus({ queuedMessages, onCancel, onRetry }) {
               </div>
               <div className="session-message-queue-actions">
                 {item.status === 'failed' && (
-                  <button type="button" onClick={() => onRetry?.(item.id)}>重试</button>
+                  <button type="button" onClick={() => onRetry?.(item.id)}>{tx('s.sessions.SessionComposerStatus.2')}</button>
                 )}
-                <button type="button" onClick={() => onCancel?.(item.id)}>取消</button>
+                <button type="button" onClick={() => onCancel?.(item.id)}>{tx('s.sessions.SessionComposerStatus.3')}</button>
               </div>
             </li>
           ))}
@@ -41,11 +42,11 @@ function queueMessagePreview(item) {
   const text = String(item?.prompt || '').trim();
   if (text) return text;
   const refs = Array.isArray(item?.references) ? item.references : [];
-  return refs.length ? `已附加 ${refs.length} 个 references` : '';
+  return refs.length ? tx('s.sessions.SessionComposerStatus.4', { refsLength: refs.length }) : '';
 }
 
 function queueStatusLabel(status, index) {
-  if (status === 'sending') return '发送中';
-  if (status === 'failed') return '待重试';
-  return `排队 ${index + 1}`;
+  if (status === 'sending') return tx('s.sessions.SessionComposerStatus.5');
+  if (status === 'failed') return tx('s.sessions.SessionComposerStatus.6');
+  return tx('s.sessions.SessionComposerStatus.7', { value: index + 1 });
 }

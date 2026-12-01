@@ -1,5 +1,6 @@
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
+import { tx } from '../../i18n/tx.js';
 
 /**
  * 从待我处理的卡片建了任务后，把原卡关掉，免得同一件事留两份：
@@ -15,6 +16,6 @@ export async function closeInboxSourceAfterCreate(source, work) {
       await inboxItemsApi.closeAsEdited(source.proposal_id, { projectId: work.owner?.project_id || work.project_id || '', workId: String(work.id) });
     }
   } catch (error) {
-    message.error(`任务已建好，但没能关掉原来那条：${error?.message || '请手动处理'}`);
+    message.error(tx('s.command-center.inboxCreateSource.2', { value: error?.message || tx('s.command-center.inboxCreateSource.1') }));
   }
 }

@@ -11,6 +11,7 @@ import { HerdrTerminalStore } from "./herdrState.ts";
 import { transcriptSize, transcriptTurnCost } from "./herdrTranscriptUsage.ts";
 import { inspectHerdr, herdrRequest, type HerdrProbe, type HerdrRpc } from "./herdrTransport.ts";
 import type { ExternalHerdrOptions } from "./herdrExternalSessions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type Turn = {
   id: string; started: boolean; stopSeen: boolean; lastMessage: string;
@@ -155,7 +156,7 @@ export abstract class HerdrTerminalRuntime {
         cleanString(body.tool_name), body.tool_input || {}, { signal: terminal.controller.signal, toolUseID: cleanString(body.tool_use_id), requestId: crypto.randomUUID() }
       );
       this.emit(terminal, { provider: this.id, type: "tool", session: this.ref(terminal), text: cleanString(body.tool_name) });
-      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: result?.behavior === "allow" ? "allow" : "deny", permissionDecisionReason: result?.behavior === "deny" ? result.message : result?.behavior === "allow" ? "玄武执行策略已批准" : "无法确认执行策略" } };
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: result?.behavior === "allow" ? "allow" : "deny", permissionDecisionReason: result?.behavior === "deny" ? result.message : result?.behavior === "allow" ? bt("b.providers.claude.herdrTerminals.1") : bt("b.providers.claude.herdrTerminals.2") } };
     } else if (event === "PostToolUse" || event === "PostToolUseFailure") {
       // Bash 结果按 SDK 流同样的 item/completed 命令项上报，完成卡才能拿到命令、输出和退出码。
       const item = claudeHookCommandObservation(body);
@@ -166,7 +167,7 @@ export abstract class HerdrTerminalRuntime {
         this.emit(terminal, { provider: this.id, type: "tool_result", session: this.ref(terminal), text: redactSensitiveText(JSON.stringify(body.tool_response ?? body.error ?? "")).slice(0, 64 * 1024) });
       }
     } else if (event === "PermissionRequest") {
-      this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), raw: { method: "herdr/permission_request" }, text: "Claude 原生终端正在等待确认，请在执行节点运行 herdr session attach xuanwu 打开对应 pane 处理。" });
+      this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), raw: { method: "herdr/permission_request" }, text: bt("b.providers.claude.herdrTerminals.3") });
     } else if (event === "Stop" && terminal.turn?.started) {
       terminal.turn.stopSeen = true;
       terminal.turn.lastMessage = cleanString(body.last_assistant_message);
@@ -270,7 +271,7 @@ export abstract class HerdrTerminalRuntime {
         }
         const tail = await this.rpc("pane.read", { pane_id: terminal.pane, source: "recent", lines: 20 }).then((r) => cleanString(r.read?.text)).catch(() => "");
         await this.rpc("pane.close", { pane_id: terminal.pane });
-        this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: `Claude 已退出，已关闭 herdr pane ${terminal.pane}。${tail ? `退出前终端输出：\n${redactSensitiveText(tail).slice(-4000)}` : ""}` });
+        this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: bt("b.providers.claude.herdrTerminals.5", { pane: terminal.pane, value: tail ? bt("b.providers.claude.herdrTerminals.4", { value: redactSensitiveText(tail).slice(-4000) }) : "" }) });
         return true;
       } catch { return false; }
     })();
@@ -288,7 +289,7 @@ export abstract class HerdrTerminalRuntime {
       } catch {
         // Claude 已退出且只剩空 shell 时可安全关闭；其他情况（owner 已换、另有进程）留下 pane 给用户检查，不猜测归属。
         if (!await this.closeBareShell(terminal, 0)) {
-          this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: `未能确认关闭 herdr pane ${terminal.pane}，请在原生终端检查；玄武 hooks 已停用并拒绝后续工具执行。` });
+          this.emit(terminal, { provider: this.id, type: "text", session: this.ref(terminal), text: bt("b.providers.claude.herdrTerminals.6", { pane: terminal.pane }) });
         }
       } finally {
         this.terminals.delete(terminal.id);

@@ -59,9 +59,9 @@ test("resolution follows only one revoked agent_report replacement, is read-only
   for(let i=0;i<20&&sends===0;i++) await Bun.sleep(1);
   expect(sends).toBe(1);
   db.sqlite.run("update app_devices set revoked_at='revoked',replaced_by=? where id=?",[last.device.id,middle.device.id]);
-  expect(resolveSessionHookDevice(db,first.device.id)).toMatchObject({owner:null,reason:EXPIRED_HOOK_REASON});
+  expect(resolveSessionHookDevice(db,first.device.id)).toMatchObject({owner:null,reason:EXPIRED_HOOK_REASON()});
   expect(resolveSessionHookDevice(db,middle.device.id)).toMatchObject({owner:"local",deviceId:last.device.id});
-  expect(await service.capability(key)).toEqual({can_reply:false,reason:EXPIRED_HOOK_REASON});
+  expect(await service.capability(key)).toEqual({can_reply:false,reason:EXPIRED_HOOK_REASON()});
 });
 
 test("replacement lookup never crosses scopes or trusts missing/revoked/unowned targets", async () => {
@@ -71,7 +71,7 @@ test("replacement lookup never crosses scopes or trusts missing/revoked/unowned 
     expect(resolveSessionHookDevice(db,source.device.id).owner).toBeNull();
   }
   db.sqlite.run("update app_devices set revoked_at='',replaced_by=? where id=?",[active.device.id,source.device.id]);
-  expect(resolveSessionHookDevice(db,source.device.id)).toMatchObject({owner:null,reason:INSTALL_HOOKS_REASON});
+  expect(resolveSessionHookDevice(db,source.device.id)).toMatchObject({owner:null,reason:INSTALL_HOOKS_REASON()});
   db.sqlite.run("update app_devices set revoked_at='revoked',replaced_by=? where id=?",[active.device.id,app.device.id]);
   expect(resolveSessionHookDevice(db,app.device.id).owner).toBeNull();
   // Invalid new scope must fail without touching the old credential or its sessions.
@@ -85,10 +85,10 @@ test("replacement lookup never crosses scopes or trusts missing/revoked/unowned 
 test("capability and send distinguish unknown/active legacy from expired credentials without guessing ownership", async () => {
   const db=await database(), old=createDeviceToken(db,"old","agent_report"), key=report(db,old.device.id);
   const service=new SessionContinuations({database:db,bus:new EventBus(),local:{inspect:async()=>{throw new Error("must not inspect untrusted ownership");},send:async()=>{throw new Error("must not send");}}});
-  expect(await service.capability(key)).toEqual({can_reply:false,reason:INSTALL_HOOKS_REASON});
+  expect(await service.capability(key)).toEqual({can_reply:false,reason:INSTALL_HOOKS_REASON()});
   db.sqlite.run("update app_devices set revoked_at='revoked' where id=?",[old.device.id]);
-  expect(await service.capability(key)).toEqual({can_reply:false,reason:EXPIRED_HOOK_REASON});
-  await expect(service.send(key,"hello","expired-message")).rejects.toThrow(EXPIRED_HOOK_REASON);
+  expect(await service.capability(key)).toEqual({can_reply:false,reason:EXPIRED_HOOK_REASON()});
+  await expect(service.send(key,"hello","expired-message")).rejects.toThrow(EXPIRED_HOOK_REASON());
   db.sqlite.run("update external_agent_sessions set device_id='unknown' where id=?",[key]);
-  expect(await service.capability(key)).toEqual({can_reply:false,reason:INSTALL_HOOKS_REASON});
+  expect(await service.capability(key)).toEqual({can_reply:false,reason:INSTALL_HOOKS_REASON()});
 });

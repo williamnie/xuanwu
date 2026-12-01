@@ -1,30 +1,31 @@
+import { tx } from '../../i18n/tx.js';
 // TD-9 第 3 节：记忆页的纯函数。层、权威、来源、范围的展示与每类记忆可用的操作都在这里决定。
 
 export const CATEGORY_TABS = [
-  { id: '', label: '全部' },
-  { id: 'fact', label: '事实' },
-  { id: 'episode', label: '情景' },
-  { id: 'procedure', label: '程序' },
+  { id: '', label: tx('s.memory.memoryPageModel.1') },
+  { id: 'fact', label: tx('s.memory.memoryPageModel.2') },
+  { id: 'episode', label: tx('s.memory.memoryPageModel.3') },
+  { id: 'procedure', label: tx('s.memory.memoryPageModel.4') },
 ];
 
 export const AUTHORITY_OPTIONS = [
-  { id: 'user_explicit', label: '我说的' },
-  { id: 'source_inferred', label: '推断' },
-  { id: 'evidence_backed', label: '经验' },
-  { id: 'advisory', label: '旧记录' },
+  { id: 'user_explicit', label: tx('s.memory.memoryPageModel.5') },
+  { id: 'source_inferred', label: tx('s.memory.memoryPageModel.6') },
+  { id: 'evidence_backed', label: tx('s.memory.memoryPageModel.7') },
+  { id: 'advisory', label: tx('s.memory.memoryPageModel.8') },
 ];
 
 export const SCOPE_OPTIONS = [
-  { id: 'global', label: '全局' },
-  { id: 'project', label: '项目' },
-  { id: 'person', label: '人' },
-  { id: 'inbox_chat', label: '会话' },
+  { id: 'global', label: tx('s.memory.memoryPageModel.9') },
+  { id: 'project', label: tx('s.memory.memoryPageModel.10') },
+  { id: 'person', label: tx('s.memory.memoryPageModel.11') },
+  { id: 'inbox_chat', label: tx('s.memory.memoryPageModel.12') },
 ];
 
 export const STATUS_OPTIONS = [
-  { id: 'active', label: '生效' },
-  { id: 'disabled', label: '已停用' },
-  { id: 'expired', label: '已过期' },
+  { id: 'active', label: tx('s.memory.memoryPageModel.13') },
+  { id: 'disabled', label: tx('s.memory.memoryPageModel.14') },
+  { id: 'expired', label: tx('s.memory.memoryPageModel.15') },
 ];
 
 export const PENDING_STATUS = 'pending_review';
@@ -51,11 +52,11 @@ export function memoryCategory(item) {
 }
 
 export function categoryLabel(item) {
-  return labelOf(CATEGORY_TABS, memoryCategory(item)) || '未分层';
+  return labelOf(CATEGORY_TABS, memoryCategory(item)) || tx('s.memory.memoryPageModel.16');
 }
 
 export function authorityLabel(authority) {
-  return labelOf(AUTHORITY_OPTIONS, authority) || authority || '旧记录';
+  return labelOf(AUTHORITY_OPTIONS, authority) || authority || tx('s.memory.memoryPageModel.8');
 }
 
 export function isManaged(item) {
@@ -76,10 +77,10 @@ export function isExpired(item, now = new Date()) {
 }
 
 export function statusOf(item, now = new Date()) {
-  if (isDisabled(item)) return { id: 'disabled', label: '已停用', tone: 'muted' };
-  if (isExpired(item, now)) return { id: 'expired', label: '已过期', tone: 'muted' };
-  if (isInferred(item)) return { id: PENDING_STATUS, label: '待确认', tone: 'warning' };
-  return { id: 'active', label: '生效', tone: 'success' };
+  if (isDisabled(item)) return { id: 'disabled', label: tx('s.memory.memoryPageModel.14'), tone: 'muted' };
+  if (isExpired(item, now)) return { id: 'expired', label: tx('s.memory.memoryPageModel.15'), tone: 'muted' };
+  if (isInferred(item)) return { id: PENDING_STATUS, label: tx('s.memory.memoryPageModel.17'), tone: 'warning' };
+  return { id: 'active', label: tx('s.memory.memoryPageModel.13'), tone: 'success' };
 }
 
 /**
@@ -101,7 +102,7 @@ export function canEditContent(item) {
 }
 
 export const ACTION_LABELS = {
-  revoke: '撤销', confirm: '确认', reject: '否决', save: '保存', enable: '启用', disable: '停用', pin: 'Pin', forget: '遗忘',
+  revoke: tx('s.memory.memoryPageModel.18'), confirm: tx('s.memory.memoryPageModel.19'), reject: tx('s.memory.memoryPageModel.20'), save: tx('s.memory.memoryPageModel.21'), enable: tx('s.memory.memoryPageModel.22'), disable: tx('s.memory.memoryPageModel.23'), pin: 'Pin', forget: tx('s.memory.memoryPageModel.24'),
 };
 
 /** 推断记忆的会话引用 `chatID#eventRefs` → 会话 id；无法解析时为 0。 */
@@ -125,11 +126,11 @@ export function shortDate(value) {
  */
 export function memorySource(item) {
   if (isManaged(item)) {
-    return { kind: 'rule', text: item.citation_label || `放权规则 #${item.source_id}`, ruleId: item.source_id };
+    return { kind: 'rule', text: item.citation_label || tx('s.memory.memoryPageModel.25', { source_id: item.source_id }), ruleId: item.source_id };
   }
   if (item?.authority === 'source_inferred') {
     const text = [item.source_id, item.citation_label, shortDate(item.created_at)].filter(Boolean).join(' · ');
-    return { kind: 'inbox', text: text || '来源插件', chatId: inferredChatId(item) };
+    return { kind: 'inbox', text: text || tx('s.memory.memoryPageModel.26'), chatId: inferredChatId(item) };
   }
   if (String(item?.source_type || '').startsWith('import:')) {
     return { kind: 'import', text: item.citation_label || item.citation_id || item.source_type };
@@ -149,20 +150,20 @@ export function scopeText(item, projects = []) {
   const id = String(item?.scope_id || '');
   if (item?.scope === 'project') {
     const project = (projects || []).find(entry => String(entry.id) === id);
-    return `项目 · ${project?.name || id || '-'}`;
+    return tx('s.memory.memoryPageModel.27', { value: project?.name || id || '-' });
   }
-  if (item?.scope === 'person') return `人 · ${id.split(':').slice(1).join(':') || id || '-'}`;
-  if (item?.scope === 'inbox_chat') return `会话 · ${item.citation_label || id || '-'}`;
-  if (!item?.scope || item.scope === 'global') return '全局';
+  if (item?.scope === 'person') return tx('s.memory.memoryPageModel.28', { value: id.split(':').slice(1).join(':') || id || '-' });
+  if (item?.scope === 'inbox_chat') return tx('s.memory.memoryPageModel.29', { value: item.citation_label || id || '-' });
+  if (!item?.scope || item.scope === 'global') return tx('s.memory.memoryPageModel.9');
   return `${item.scope}${id ? ` · ${id}` : ''}`;
 }
 
 export function memoryMeta(item) {
-  const parts = [`出现 ${Number(item?.occurrence_count) || 1} 次`];
+  const parts = [tx('s.memory.memoryPageModel.30', { value: Number(item?.occurrence_count) || 1 })];
   const seen = shortDate(item?.last_seen_at || item?.updated_at);
-  if (seen) parts.push(`最近 ${seen}`);
-  if (item?.expires_at) parts.push(`到期 ${shortDate(item.expires_at)}`);
-  if (Number(item?.pinned) === 1) parts.push('已 Pin');
+  if (seen) parts.push(tx('s.memory.memoryPageModel.31', { seen }));
+  if (item?.expires_at) parts.push(tx('s.memory.memoryPageModel.32', { shortDate: shortDate(item.expires_at) }));
+  if (Number(item?.pinned) === 1) parts.push(tx('s.memory.memoryPageModel.33'));
   return parts;
 }
 
@@ -226,9 +227,9 @@ export function historyRows(entries) {
 // 导入页（参照朱雀 ImportMemory）：Codex 的候选绝大多数是"历史任务"回顾，又长又杂；
 // 偏好、用户画像、通用技巧这类少而有用，默认先看它们。
 export const IMPORT_GROUPS = [
-  { id: 'core', label: '偏好与经验' },
-  { id: 'history', label: '历史任务' },
-  { id: '', label: '全部' },
+  { id: 'core', label: tx('s.memory.memoryPageModel.34') },
+  { id: 'history', label: tx('s.memory.memoryPageModel.35') },
+  { id: '', label: tx('s.memory.memoryPageModel.1') },
 ];
 
 export const DEFAULT_IMPORT_FILTERS = { group: 'core', project: '', q: '' };
@@ -255,7 +256,7 @@ export function importProjectOptions(candidates) {
   }
   return [...counts.entries()]
     .sort((a, b) => (a[0] === NO_PROJECT) - (b[0] === NO_PROJECT) || b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([id, count]) => ({ id, label: `${id === NO_PROJECT ? '不属于项目' : id} · ${count}` }));
+    .map(([id, count]) => ({ id, label: `${id === NO_PROJECT ? tx('s.memory.memoryPageModel.36') : id} · ${count}` }));
 }
 
 export const NO_PROJECT = '__none__';

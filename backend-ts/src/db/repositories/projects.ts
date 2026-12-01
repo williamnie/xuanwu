@@ -6,6 +6,7 @@ import type { ExecutionPolicyRequest } from "../../providers/core/policyContract
 import { readStoredExecutionPolicy } from "../../providers/core/policyPersistence.ts";
 import { isRemoteProjectCwd, projectLocation } from "../../nodes/projectLocation.ts";
 import { integerRow as integerValue } from "./imReplyOutboxSupport.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ProjectRow = {
   hold_since: unknown;
@@ -177,14 +178,14 @@ function mapProjectRow(row: ProjectRow): Project {
 
 export class ProjectNotFoundError extends Error {
   constructor() {
-    super("资源不存在");
+    super(bt("b.db.repositories.projects.1"));
     this.name = "ProjectNotFoundError";
   }
 }
 
 function validateProjectForWrite(id: string, cwd: string): void {
-  if (id === "") throw new Error("project id 不能为空");
-  if (cwd === "") throw new Error("cwd 不能为空");
+  if (id === "") throw new Error(bt("b.db.repositories.projects.2"));
+  if (cwd === "") throw new Error(bt("b.db.repositories.projects.3"));
   validateProjectCWD(cwd);
 }
 
@@ -197,10 +198,10 @@ function validateProjectCWD(cwd: string): void {
   // 远程项目的目录在节点上，由 API 层经节点 path.check 校验。
   if (isRemoteProjectCwd(cwd)) return;
   try {
-    if (!statSync(cwd).isDirectory()) throw new Error("cwd 不是目录");
+    if (!statSync(cwd).isDirectory()) throw new Error(bt("b.db.repositories.projects.notDir"));
   } catch (error) {
-    if (error instanceof Error && error.message === "cwd 不是目录") throw error;
-    throw new Error("cwd 不存在");
+    if (error instanceof Error && error.message === bt("b.db.repositories.projects.notDir")) throw error;
+    throw new Error(bt("b.db.repositories.projects.4"));
   }
 }
 

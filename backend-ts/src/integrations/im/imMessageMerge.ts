@@ -1,3 +1,4 @@
+import { bt } from "../../i18n/text.ts";
 /**
  * How burst IM messages are presented to the Supervisor.
  *
@@ -66,5 +67,5 @@ function clip(text: string): string {
 export function imConversationBusyText(presentation: { display_name: string; language: string }): string {
   return presentation.language === "en-US"
     ? `${presentation.display_name} is still finishing an earlier task in this conversation. Your message is saved and will be read with the next turn; send a short nudge if it is urgent.`
-    : `${presentation.display_name} 还在处理这个会话里更早的一件事，这条消息已经记下，下一轮会一起看；着急的话再发一句提醒。`;
+    : bt("b.integrations.im.imMessageMerge.1", { display_name: presentation.display_name });
 }

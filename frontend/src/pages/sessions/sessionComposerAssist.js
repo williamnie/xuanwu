@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 const MAX_ISSUE_REFERENCES = 12;
 
 export function buildSessionComposerSuggestions({ issues = [], currentProject = null, linkedIssues = [], capabilities = {}, pathReferences = {} } = {}) {
@@ -27,10 +28,10 @@ function buildIssueCommand(currentProject) {
     id: 'command-issue',
     trigger: '/',
     label: '/issue',
-    description: '创建 triage issue draft，不会直接运行',
+    description: tx('s.sessions.sessionComposerAssist.1'),
     insertText: '',
     command: { name: 'issue', args: issueCommandArgs(currentProject) },
-    searchText: 'issue create 创建 任务 结构化',
+    searchText: tx('s.sessions.sessionComposerAssist.2'),
   };
 }
 
@@ -39,10 +40,10 @@ function buildStatusCommand(linkedIssues) {
     id: 'command-status',
     trigger: '/',
     label: '/status',
-    description: '直接查询 linked issue / runner 状态',
+    description: tx('s.sessions.sessionComposerAssist.3'),
     insertText: '',
     command: { name: 'status', args: issueArgFromLinked(linkedIssues) },
-    searchText: 'status 状态 runner linked issue 查询',
+    searchText: tx('s.sessions.sessionComposerAssist.4'),
   };
 }
 
@@ -52,10 +53,10 @@ function buildRunCommand(linkedIssues) {
     id: 'command-run',
     trigger: '/',
     label: '/run',
-    description: '确认后 enqueue 指定 issue',
+    description: tx('s.sessions.sessionComposerAssist.5'),
     insertText: '',
     command: { name: 'run', args: issueArgFromLinked(linkedIssues), requires_confirmation: true },
-    searchText: 'run enqueue 运行 issue 确认',
+    searchText: tx('s.sessions.sessionComposerAssist.6'),
   };
 }
 
@@ -91,7 +92,7 @@ function capabilityReferenceSuggestions(items = [], type) {
     id: `${type}-${item.name}`,
     trigger: '@',
     label: `@${type} ${item.name}`,
-    description: capabilityDescription(item, '附加能力说明上下文'),
+    description: capabilityDescription(item, tx('s.sessions.sessionComposerAssist.7')),
     insertText: '',
     reference: capabilityReference(item, type, 'context'),
     searchText: capabilitySearchText(item, type),
@@ -122,7 +123,7 @@ function pathReferenceItems(items = []) {
 }
 
 function pathReferenceDescription(item, type) {
-  if (type === 'folder') return `${Number(item.file_count || 0)} 个文件`;
+  if (type === 'folder') return tx('s.sessions.sessionComposerAssist.8', { Number: Number(item.file_count || 0) });
   return `${Number(item.size_bytes || 0)} bytes`;
 }
 
@@ -134,7 +135,7 @@ function capabilityRequestSuggestions(items = [], type) {
     description: capabilityRequestDescription(item),
     insertText: '',
     reference: capabilityReference(item, type, 'request'),
-    searchText: `${type} /${type} request 请求 使用 ${item.name} ${item.summary || ''}`,
+    searchText: tx('s.sessions.sessionComposerAssist.9', { type, name: item.name, value: item.summary || '' }),
   }));
 }
 
@@ -157,7 +158,7 @@ function capabilityDescription(item, fallback) {
 
 function capabilityRequestDescription(item) {
   const summary = cleanInline(item.summary);
-  return summary ? `请求使用该能力 · ${summary}` : '请求使用该能力；不强制启用 tool';
+  return summary ? tx('s.sessions.sessionComposerAssist.10', { summary }) : tx('s.sessions.sessionComposerAssist.11');
 }
 
 function capabilitySearchText(item, type) {

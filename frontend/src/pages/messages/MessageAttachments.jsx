@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, File, FileArchive, Image as ImageIcon, Mic, Video } from 'lucide-react';
 import { inboxApi } from '../../api/inbox.js';
 import { message as toast } from '../../store/toastStore';
+import { tx } from '../../i18n/tx.js';
 
 const ICONS = { image: ImageIcon, video: Video, audio: Mic, file: File };
 
@@ -27,17 +28,17 @@ function ImagePreview({ item }) {
       const blob = await inboxApi.attachment(item.ref);
       setState({ url: URL.createObjectURL(blob), loading: false, error: '' });
     } catch (error) {
-      setState({ url: '', loading: false, error: error.message || '取不到' });
+      setState({ url: '', loading: false, error: error.message || tx('s.messages.MessageAttachments.1') });
     }
   };
   if (state.url) {
     return <a className="messages-attachment-image" href={state.url} rel="noreferrer" target="_blank"><img alt={item.name} src={state.url} /></a>;
   }
   return (
-    <button className="messages-attachment" disabled={state.loading} onClick={load} title={state.error || '点开时由玄武取图'} type="button">
+    <button className="messages-attachment" disabled={state.loading} onClick={load} title={state.error || tx('s.messages.MessageAttachments.2')} type="button">
       <ImageIcon aria-hidden="true" size={14} />
       <span>{item.name}</span>
-      <small>{state.loading ? '正在取…' : state.error ? '取不到，再试' : '点开加载'}</small>
+      <small>{state.loading ? tx('s.messages.MessageAttachments.3') : state.error ? tx('s.messages.MessageAttachments.4') : tx('s.messages.MessageAttachments.5')}</small>
     </button>
   );
 }
@@ -54,7 +55,7 @@ function FileChip({ item }) {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (error) {
-      toast.error(error.message || '取不到附件');
+      toast.error(error.message || tx('s.messages.MessageAttachments.6'));
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,7 @@ function FileChip({ item }) {
     <button className="messages-attachment" disabled={busy} onClick={download} type="button">
       <Icon aria-hidden="true" size={14} />
       <span>{item.name}</span>
-      <small>{busy ? '正在取…' : <><Download aria-hidden="true" size={13} /> 下载</>}</small>
+      <small>{busy ? tx('s.messages.MessageAttachments.3') : <><Download aria-hidden="true" size={13} /> {tx('s.messages.MessageAttachments.7')}</>}</small>
     </button>
   );
 }

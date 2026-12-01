@@ -1,0 +1,4 @@
+{
+ "b.events.maintenance.prune.1": "可用 xuanwu maintenance db vacuum --db {value} 回收空间（需要先停 Core）。附件扫描与删除之间存在极小的并发复用窗口，建议在低峰期执行。",
+ "b.events.maintenance.prune.2": "请先用新版本启动一次 Core 完成迁移（缺少 compact payload_ref 索引）"
+}

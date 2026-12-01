@@ -1,13 +1,14 @@
 import { assistantApi } from '../api/assistant.js';
 import { message } from '../store/toastStore';
 import { CODEX_PROVIDER, importResultMessage } from './piSubscriptionLogin.js';
+import { tx } from '../i18n/tx.js';
 
 export async function loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy) {
   setOauthBusy(true);
   try {
     setOauthStatus(await assistantApi.getPiCodexOAuthStatus());
   } catch (err) {
-    message.error(err.message || '读取 Codex OAuth 状态失败');
+    message.error(err.message || tx('s.piAgentOAuthActions.1'));
   } finally {
     setOauthBusy(false);
   }
@@ -20,7 +21,7 @@ export async function loadPiOAuthStatus(providerId, setStatusFor, setOauthBusy) 
   try {
     setStatusFor(providerId, await assistantApi.getPiOAuthStatus(providerId));
   } catch (err) {
-    message.error(err.message || '读取登录状态失败');
+    message.error(err.message || tx('s.piAgentOAuthActions.2'));
   } finally {
     setOauthBusy(false);
   }
@@ -35,7 +36,7 @@ export async function startPiOAuthLogin(providerId, setStatusFor, setOauthBusy, 
     setStatusFor(providerId, result);
     if (providerId === CODEX_PROVIDER && setForm) applyCodexOAuthPreset(setForm);
   } catch (err) {
-    message.error(err.message || '启动登录失败');
+    message.error(err.message || tx('s.piAgentOAuthActions.3'));
   } finally {
     setOauthBusy(false);
   }
@@ -47,7 +48,7 @@ export async function respondPiOAuthPrompt(providerId, promptId, value, setStatu
     setStatusFor(providerId, await assistantApi.respondPiOAuthPrompt(providerId, promptId, value));
     return true;
   } catch (err) {
-    message.error(err.message || '提交失败，刷新状态后重试');
+    message.error(err.message || tx('s.piAgentOAuthActions.4'));
     return false;
   }
 }
@@ -57,9 +58,9 @@ export async function logoutPiOAuth(providerId, setStatusFor, setOauthBusy) {
   setOauthBusy(true);
   try {
     setStatusFor(providerId, await assistantApi.logoutPiProviderOAuth(providerId));
-    message.success('已退出登录');
+    message.success(tx('s.piAgentOAuthActions.5'));
   } catch (err) {
-    message.error(err.message || '退出登录失败');
+    message.error(err.message || tx('s.piAgentOAuthActions.6'));
   } finally {
     setOauthBusy(false);
   }
@@ -73,24 +74,24 @@ export async function importLocalPiCredentials(setImporting) {
     return result;
   } catch (err) {
     message.error(err.status === 403
-      ? '只能在玄武所在的这台机器上本机打开设置页时导入'
-      : err.message || '从本机 Pi 导入失败');
+      ? tx('s.piAgentOAuthActions.7')
+      : err.message || tx('s.piAgentOAuthActions.8'));
     return null;
   } finally {
     setImporting(false);
   }
 }
 
-export async function copyOAuthUrl(url, label = 'OAuth 登录地址') {
-  if (!url) return message.error(`当前没有可复制的${label}`);
+export async function copyOAuthUrl(url, label = tx('s.piAgentOAuthActions.9')) {
+  if (!url) return message.error(tx('s.piAgentOAuthActions.10', { label }));
   if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-    return message.error(`当前浏览器不支持直接复制，请手动选中${label}复制`);
+    return message.error(tx('s.piAgentOAuthActions.11', { label }));
   }
   try {
     await navigator.clipboard.writeText(url);
-    message.success(`已复制${label}`);
+    message.success(tx('s.piAgentOAuthActions.12', { label }));
   } catch (err) {
-    message.error(err.message || `复制${label}失败`);
+    message.error(err.message || tx('s.piAgentOAuthActions.13', { label }));
   }
 }
 
@@ -116,7 +117,7 @@ export async function loadPiPromptSummary(setPromptSummary, setPromptSummaryLoad
   try {
     setPromptSummary(await assistantApi.getPiSupervisorRuntimePrompt());
   } catch (err) {
-    message.error(err.message || '读取生效 prompt 摘要失败');
+    message.error(err.message || tx('s.piAgentOAuthActions.14'));
   } finally {
     setPromptSummaryLoading(false);
   }

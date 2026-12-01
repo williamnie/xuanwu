@@ -6,6 +6,7 @@ import { message as toast } from '../../store/toastStore';
 import {
   DEFAULT_FILTERS, chatCounts, chatUpdateFromEvent, filterChats, replaceChat, resolveSelection, tierChangeNotice, triageResultText,
 } from './messagesModel.js';
+import { tx } from '../../i18n/tx.js';
 
 // 消息页的状态：会话列表、选中会话的详情、自动分拣开关、SSE 刷新（从 Messages.jsx 拆出，页面只管排版）。
 export function useMessagesState(narrow) {
@@ -37,7 +38,7 @@ export function useMessagesState(narrow) {
     } catch {
       if (version === settingsVersion.current) {
         setAutoEnabled(null);
-        setSettingsError('无法读取自动分拣设置');
+        setSettingsError(tx('s.messages.useMessagesState.1'));
       }
     }
   }, []);
@@ -48,10 +49,10 @@ export function useMessagesState(narrow) {
     setSavingAuto(true);
     try {
       const saved = await inboxApi.setTriageSettings(enabled);
-      if (saved?.archived_chats > 0) toast.info(`已开启自动分拣；${saved.archived_chats} 个会话里今天之前的消息只当历史，不再分拣`);
-      else if (saved?.archived_chats === 0) toast.success('已开启自动分拣');
+      if (saved?.archived_chats > 0) toast.info(tx('s.messages.useMessagesState.2', { archived_chats: saved.archived_chats }));
+      else if (saved?.archived_chats === 0) toast.success(tx('s.messages.useMessagesState.3'));
     } catch (err) {
-      toast.error(err.message || '保存自动分拣设置失败');
+      toast.error(err.message || tx('s.messages.useMessagesState.4'));
     } finally {
       await loadAuto();
       setSavingAuto(false);
@@ -68,7 +69,7 @@ export function useMessagesState(narrow) {
       setChats(Array.isArray(data) ? data : []);
       setError('');
     } catch (err) {
-      setError(err.message || '读取会话失败');
+      setError(err.message || tx('s.messages.useMessagesState.5'));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -84,7 +85,7 @@ export function useMessagesState(narrow) {
       const data = await inboxApi.getChat(id, { signal: request.signal });
       if (!request.signal.aborted && selectedRef.current === id) setDetail(data);
     } catch (err) {
-      if (!request.signal.aborted && selectedRef.current === id) toast.error(err.message || '读取会话详情失败');
+      if (!request.signal.aborted && selectedRef.current === id) toast.error(err.message || tx('s.messages.useMessagesState.6'));
     }
   }, []);
 
@@ -151,9 +152,9 @@ export function useMessagesState(narrow) {
         setDetail(current => (current?.chat?.id === response.chat.id ? { ...current, chat: response.chat } : current));
       }
       if (kind === 'tier') setNotice(tierChangeNotice(response));
-      if (response?.changed?.length) toast.success('改好了，只对之后的消息生效');
+      if (response?.changed?.length) toast.success(tx('s.messages.useMessagesState.7'));
     } catch (err) {
-      toast.error(err.message || '保存失败');
+      toast.error(err.message || tx('s.messages.useMessagesState.8'));
     } finally {
       setBusy('');
     }
@@ -164,11 +165,11 @@ export function useMessagesState(narrow) {
     setBusy('triage');
     try {
       const response = await inboxApi.triageNow(selectedId, recent);
-      toast.success(triageResultText(response) || '已提交');
+      toast.success(triageResultText(response) || tx('s.messages.useMessagesState.9'));
       if (selectedRef.current === selectedId) setNotice(null);
       await Promise.all([loadChats({ silent: true }), loadDetail(selectedId)]);
     } catch (err) {
-      toast.error(err.message || '立即分拣失败');
+      toast.error(err.message || tx('s.messages.useMessagesState.10'));
     } finally {
       setBusy('');
     }
@@ -188,7 +189,7 @@ export function useMessagesState(narrow) {
         next_before: older.next_before,
       }));
     } catch (err) {
-      toast.error(err.message || '加载更早的消息失败');
+      toast.error(err.message || tx('s.messages.useMessagesState.11'));
     } finally {
       setBusy('');
     }
@@ -199,9 +200,9 @@ export function useMessagesState(narrow) {
     setBusy(`decision:${decision.id}`);
     try {
       const response = await inboxApi.appendChitchatRule(decision.id);
-      toast.success(response?.appended ? '已加入分拣规则：以后这个人的闲聊不用管' : '分拣规则里已有这一条');
+      toast.success(response?.appended ? tx('s.messages.useMessagesState.12') : tx('s.messages.useMessagesState.13'));
     } catch (err) {
-      toast.error(err.message || '追加闲聊规则失败');
+      toast.error(err.message || tx('s.messages.useMessagesState.14'));
     } finally {
       setBusy('');
     }

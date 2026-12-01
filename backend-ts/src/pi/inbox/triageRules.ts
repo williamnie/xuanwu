@@ -9,18 +9,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { neutralize } from "./triageContext.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const TRIAGE_RULES_MAX_CHARS = 10_000;
 export const TRIAGE_RULES_RELATIVE_PATH = join("inbox", "triage-rules.md");
 
-export const DEFAULT_TRIAGE_RULES = `# 分拣规则
-
-<!-- 写给玄武的分拣：哪些人、哪些会话的消息怎么处理。一行一条，越具体越好。
-     这段注释和标题行不会给模型看。在结论上点「这是闲聊」也会往下面追加规则。
-     例子：
-     - 家人群里的消息只记重要的事，不回复
-     - 某位同事（dingtalk 上的 user-123）爱闲聊，没提具体的事就不用管 -->
-`;
+export const DEFAULT_TRIAGE_RULES = () => (bt("b.pi.inbox.triageRules.1"));
 
 export class TriageRulesTooLongError extends Error {
   constructor(length: number) {
@@ -62,7 +56,7 @@ export function triageRulesHash(compiled: string): string {
 export function readTriageRules(dataDir: string): TriageRulesDocument {
   const path = triageRulesPath(dataDir);
   const isDefault = !existsSync(path);
-  const content = isDefault ? DEFAULT_TRIAGE_RULES : readFileSync(path, "utf8");
+  const content = isDefault ? DEFAULT_TRIAGE_RULES() : readFileSync(path, "utf8");
   const compiled = compileTriageRules(content.slice(0, TRIAGE_RULES_MAX_CHARS));
   return { path, content, isDefault, compiled, hash: triageRulesHash(compiled) };
 }
@@ -98,9 +92,9 @@ export type ChitchatRuleTarget = {
 export function chitchatRule(target: ChitchatRuleTarget): string {
   const chat = clean(target.chatLabel) || clean(target.chatKey);
   const name = clean(target.senderName);
-  const who = name && name !== clean(target.sender) ? `${name}（${clean(target.sender)}）` : clean(target.sender);
-  const where = chat ? `，会话：${chat}` : "";
-  return `- ${clean(target.source)} 上 ${who}${where} 发来的闲聊、寒暄都不用回，也不用提回复草稿；对方提了具体的事照常处理`;
+  const who = name && name !== clean(target.sender) ? bt("b.pi.inbox.triageRules.2", { name, clean: clean(target.sender) }) : clean(target.sender);
+  const where = chat ? bt("b.pi.inbox.triageRules.3", { chat }) : "";
+  return bt("b.pi.inbox.triageRules.4", { clean: clean(target.source), who, where });
 }
 
 /** 追加一行；已有完全相同的行就不加。返回是否追加。 */

@@ -2,6 +2,7 @@ import { projectOptionLabel } from '../../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
 import { Columns3, List, Plus, RefreshCw, Search } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
+import { tx } from '../../i18n/tx.js';
 
 export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, refreshing, onViewChange, projectId, projects, query, source, view }) {
   const nodesById = useProjectNodes();
@@ -25,8 +26,8 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
           />
         </label>
         {projects.length > 1 ? (
-          <select aria-label="按项目筛选" className="form-control work-header-project" onChange={event => onProjectChange(event.target.value)} value={projectId}>
-            <option value="">全部项目</option>
+          <select aria-label={tx('s.work.WorkBoardHeader.1')} className="form-control work-header-project" onChange={event => onProjectChange(event.target.value)} value={projectId}>
+            <option value="">{tx('s.work.WorkBoardHeader.2')}</option>
             {projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}
           </select>
         ) : null}
@@ -38,9 +39,9 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
             <option value="manual">{t('board.sourceManual')}</option>
           </select>
         </label>
-        <div className="work-view-toggle" role="group" aria-label="视图">
-          <button aria-label="列表视图" aria-pressed={view === 'list'} onClick={() => onViewChange('list')} title="列表" type="button"><List size={14} /></button>
-          <button aria-label="看板视图" aria-pressed={view === 'board'} onClick={() => onViewChange('board')} title="看板" type="button"><Columns3 size={14} /></button>
+        <div className="work-view-toggle" role="group" aria-label={tx('s.work.WorkBoardHeader.3')}>
+          <button aria-label={tx('s.work.WorkBoardHeader.4')} aria-pressed={view === 'list'} onClick={() => onViewChange('list')} title={tx('s.work.WorkBoardHeader.5')} type="button"><List size={14} /></button>
+          <button aria-label={tx('s.work.WorkBoardHeader.6')} aria-pressed={view === 'board'} onClick={() => onViewChange('board')} title={tx('s.work.WorkBoardHeader.7')} type="button"><Columns3 size={14} /></button>
         </div>
         <button aria-busy={refreshing} aria-label={t('work.refresh')} className="work-action-secondary work-action-icon" onClick={onRefresh} title={t('work.refresh')} type="button">
           <RefreshCw className={refreshing ? 'is-spinning' : undefined} size={14} />

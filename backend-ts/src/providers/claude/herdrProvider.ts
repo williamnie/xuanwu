@@ -12,6 +12,7 @@ import { herdrRequest } from "./herdrTransport.ts";
 import { findExternalHerdrPane, herdrSessionSockets, nativeClaudeStop, type ExternalHerdrPane } from "./herdrExternalSessions.ts";
 import { claudeExecutionPolicyAdapter } from "./executionPolicy.ts";
 import type { ContinuationCapability, SessionTarget } from "../../app/sessionContinuationTypes.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** Claude 进程在 SessionStart 之前就退出或卡住：任务未发送，可安全改开新会话。 */
 class ClaudeStartupError extends Error {}
@@ -41,7 +42,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
 
   async run(input: ProviderRunInput) {
     await this.adopting;
-    if (input.images?.length) throw new Error("herdr 模式请在原生终端添加附件，当前 API 不支持图片输入");
+    if (input.images?.length) throw new Error(bt("b.providers.claude.herdrProvider.1"));
     const { terminal, turn } = await this.launch(input, "", input.onEvent);
     await turn.done;
     return { runId: `herdr:${terminal.id}:${turn.id}`, session: { provider: this.id, sessionId: terminal.id, turnId: turn.id } };
@@ -49,7 +50,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
 
   async recover(input: ProviderRecoveryInput) {
     await this.adopting;
-    if (input.images?.length) throw new Error("herdr 模式请在原生终端添加附件，当前 API 不支持图片输入");
+    if (input.images?.length) throw new Error(bt("b.providers.claude.herdrProvider.1"));
     const { terminal, turn } = await this.submit({ ...input, sessionId: input.session.sessionId }, input.onEvent, input.freshSessionPrompt);
     await turn.done;
     return { runId: `herdr:${terminal.id}:${turn.id}`, session: { provider: this.id, sessionId: terminal.id, turnId: turn.id } };
@@ -69,7 +70,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
 
   async inspectExternalSession(target: SessionTarget): Promise<ContinuationCapability> {
     await this.adopting;
-    if (!this.probe.ready || this.stopped) return { can_reply: false, reason: "此机器未安装 herdr 0.9.5+ 或 Claude 未就绪" };
+    if (!this.probe.ready || this.stopped) return { can_reply: false, reason: bt("b.providers.claude.herdrProvider.2") };
     const owned = this.terminals.get(target.session_id);
     if (owned) return { can_reply: true, delivery: "live", busy: !!owned.turn };
     const pane = await this.externalPane(target.session_id);
@@ -79,16 +80,16 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
   /** External history stays the same ID; never falls back to a fresh conversation. */
   async sendExternalSessionMessage(input: SessionMessageInput) {
     const prompt = cleanString(input.prompt);
-    if (!prompt || prompt.startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(prompt) || Buffer.byteLength(prompt) > 128 * 1024) throw new Error("只接受普通文字，不接受终端控制字符或斜杠命令");
+    if (!prompt || prompt.startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(prompt) || Buffer.byteLength(prompt) > 128 * 1024) throw new Error(bt("b.providers.claude.herdrProvider.3"));
     await this.adopting;
     const owned = this.terminals.get(input.sessionId);
     if (owned?.turn) await owned.turn.done;
     const pane = owned ? undefined : await this.externalPane(input.sessionId);
     if (pane) {
-      if (pane.busy) throw new Error("电脑上正在运行，等待 Stop 后再发");
+      if (pane.busy) throw new Error(bt("b.providers.claude.herdrProvider.busy"));
       const rpc = this.externalRpc(pane.socket);
       const agent = (await rpc("agent.get", { target: pane.pane })).agent;
-      if (agent?.agent_session?.value !== input.sessionId || !["idle", "done"].includes(agent.agent_status)) throw new Error("Claude pane 已变化，未发送");
+      if (agent?.agent_session?.value !== input.sessionId || !["idle", "done"].includes(agent.agent_status)) throw new Error(bt("b.providers.claude.herdrProvider.4"));
       const baseline = await (this.options.external?.stop ?? nativeClaudeStop)(input.sessionId);
       await rpc("agent.prompt", { target: pane.pane, text: input.prompt });
       void this.observeExternal(input, pane, baseline.stop_at ?? "");
@@ -114,8 +115,8 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
     try {
       while (!this.stopped && Date.now() < deadline) {
         const agent = (await this.externalRpc(pane.socket)("agent.get", { target: pane.pane })).agent;
-        if (agent?.agent_session?.value !== input.sessionId) throw new Error("Claude pane 归属已变化");
-        if (agent.agent_status === "blocked") input.onEvent?.({ provider: this.id, type: "text", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "herdr/permission_request" }, text: "待电脑授权" });
+        if (agent?.agent_session?.value !== input.sessionId) throw new Error(bt("b.providers.claude.herdrProvider.5"));
+        if (agent.agent_status === "blocked") input.onEvent?.({ provider: this.id, type: "text", session: { provider: this.id, sessionId: input.sessionId }, raw: { method: "herdr/permission_request" }, text: bt("b.providers.claude.herdrProvider.6") });
         const stop = await (this.options.external?.stop ?? nativeClaudeStop)(input.sessionId);
         if (stop.stop_at && stop.stop_at > previousStop && (!stop.prompt_at || stop.stop_at >= stop.prompt_at) && ["idle", "done"].includes(agent.agent_status)) {
           const detail = await this.readSession(input.sessionId);
@@ -127,9 +128,9 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
         }
         await Bun.sleep(this.options.pollMs ?? 1000);
       }
-      throw new Error("Claude 续聊未收到 Stop，请查看电脑终端并检查 hooks");
+      throw new Error(bt("b.providers.claude.herdrProvider.7"));
     } catch {
-      input.onEvent?.({ provider: this.id, type: "error", error: "Claude 续聊未确认完成，请查看电脑终端" });
+      input.onEvent?.({ provider: this.id, type: "error", error: bt("b.providers.claude.herdrProvider.8") });
     }
   }
 
@@ -172,7 +173,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       this.clearIdle(terminal);
       // 已就绪且有台账的终端只断开：Claude 继续运行，停机期间工具调用因 hooks 不可达被拒，重启后接回。
       if (this.store && terminal.ready && !terminal.closing) {
-        this.finish(terminal, new ProviderInterruptedError("玄武服务停止；herdr 终端保留，重启后自动接回"));
+        this.finish(terminal, new ProviderInterruptedError(bt("b.providers.claude.herdrProvider.9")));
         terminal.controller.abort();
         this.terminals.delete(terminal.id);
         terminal.hooks.dispose({ keepFiles: true });
@@ -208,7 +209,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
         if (agents.agents.some((a: any) => a.agent_session?.value === id)) throw new Error("Session is already open in herdr; continue in its terminal");
       }
       hooks = new HerdrHooks(this.probe.curl, id, (body) => terminal ? this.hook(terminal, body) : Promise.resolve({}), this.store?.hooksDir(id));
-      const created = await this.rpc("workspace.create", { cwd: input.cwd, label: `玄武 Claude ${id.slice(0, 8)}`, focus: false,
+      const created = await this.rpc("workspace.create", { cwd: input.cwd, label: bt("b.providers.claude.herdrProvider.10", { value: id.slice(0, 8) }), focus: false,
         env: { ...this.config.env, HOME: Bun.env.HOME || "", PATH: Bun.env.PATH || "", XUANWU_MANAGED_EXECUTION: "1" } });
       const pane = created.root_pane?.pane_id;
       if (typeof pane !== "string" || !pane) throw new Error("herdr did not return a root pane");
@@ -228,9 +229,9 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
       while (!terminal.ready && terminal.turn === turn && !this.stopped && Date.now() < deadline) await Bun.sleep(50);
       if (this.stopped) throw new Error("Claude startup cancelled");
       // claude 在 SessionStart 前退出（如 --resume 找不到会话）只会触发 SessionEnd，结束本轮。
-      if (terminal.turn !== turn && !terminal.ready) throw new ClaudeStartupError("Claude 在启动阶段退出（SessionStart 之前），未发送任务；退出前的终端输出见会话日志");
+      if (terminal.turn !== turn && !terminal.ready) throw new ClaudeStartupError(bt("b.providers.claude.herdrProvider.11"));
       if (terminal.turn !== turn) throw new Error("Claude startup cancelled");
-      if (!terminal.ready) throw new ClaudeStartupError("Claude 启动 hook 未就绪，请在 herdr 终端检查登录、目录信任和 hooks 设置；未发送任务");
+      if (!terminal.ready) throw new ClaudeStartupError(bt("b.providers.claude.herdrProvider.12"));
       // SessionStart 在后台触发，比输入框就绪早；等待 herdr 明确确认交互可用。
       while (true) {
         if (!terminal.turn || this.stopped) throw new Error("Claude startup cancelled");
@@ -245,7 +246,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
         // herdr 只给经 `agent start` 启动的 agent 报 interactive_ready（且字段为 false 时省略）；
         // 玄武在普通 shell pane 中启动 claude，就绪信号是屏幕检测到输入框后的 idle/done。
         if (agent && !agent.launch_pending && agent.interactive_ready !== false && ["idle", "done"].includes(agent.agent_status)) break;
-        if (Date.now() >= deadline) throw new Error("Claude 终端未就绪，请在 herdr 检查登录、目录信任或确认框；未发送任务");
+        if (Date.now() >= deadline) throw new Error(bt("b.providers.claude.herdrProvider.13"));
         await Bun.sleep(100);
       }
       await this.rpc("agent.prompt", { target: pane, text: input.prompt });
@@ -260,7 +261,7 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
 
   private async submit(input: SessionMessageInput, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string) {
     // 当前只保证原生终端输入，尚未验收运行中输入的消费时机，不把它宣称为 live steer。
-    if (input.mode === "steer") throw new Error("herdr live steer 尚未验证；请在原生终端操作或等待当前轮结束");
+    if (input.mode === "steer") throw new Error(bt("b.providers.claude.herdrProvider.14"));
     let terminal = this.terminals.get(input.sessionId);
     // 重启前就在进行的一轮没有调用方；续跑等它按 Stop + idle 收尾（或超时关闭）后再输入，不并发写终端。
     if (terminal?.turn?.adopted) {
@@ -291,17 +292,17 @@ export class ClaudeHerdrProvider extends HerdrTerminalRuntime implements Executo
    */
   private async resumeOrStartFresh(input: SessionMessageInput & { cwd: string }, hasHistory: boolean, onEvent?: (event: ProviderEvent) => void, freshSessionPrompt?: string) {
     const fresh = async (id: string, reason: string) => {
-      const notice = `原 Claude 会话 ${input.sessionId} ${reason}，已改为开启新会话 ${id}。`;
+      const notice = bt("b.providers.claude.herdrProvider.15", { sessionId: input.sessionId, reason, id });
       const launched = await this.launch({ ...input, prompt: freshSessionPrompt || input.prompt }, "", onEvent, id);
       this.emit(launched.terminal, { provider: this.id, type: "text", session: this.ref(launched.terminal), text: notice });
       return launched;
     };
-    if (!hasHistory) return fresh(input.sessionId, "没有可续跑的历史");
+    if (!hasHistory) return fresh(input.sessionId, bt("b.providers.claude.herdrProvider.16"));
     try {
       return await this.launch(input, input.sessionId, onEvent);
     } catch (error) {
       if (!(error instanceof ClaudeStartupError)) throw error;
-      return fresh(crypto.randomUUID(), "续跑启动失败");
+      return fresh(crypto.randomUUID(), bt("b.providers.claude.herdrProvider.17"));
     }
   }
 }

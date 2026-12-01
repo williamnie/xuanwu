@@ -15,6 +15,7 @@ import { collectProfileEvidence, type ProfileEvidence, type ProfileEvidenceBundl
 import {
   mergeDraft, normalizeConfidence, normalizeValue, PROFILE_FIELD_IDS, type DraftedField, type ProfileFieldId,
 } from "./profileFields.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PROFILE_SCHEMA_ID = "project.profile.v1";
 
@@ -111,8 +112,8 @@ export async function draftProjectProfile(
   const notes = [...bundle.notes];
   const drafted = deterministicDraft(bundle);
   let model = "";
-  if (!options.model) notes.push("没有可用模型，只保存了能直接确定的字段");
-  else if (bundle.evidence.length === 0) notes.push("没有找到任何证据");
+  if (!options.model) notes.push(bt("b.pi.projectProfile.profileDraft.1"));
+  else if (bundle.evidence.length === 0) notes.push(bt("b.pi.projectProfile.profileDraft.2"));
   else {
     try {
       const response = await options.model({
@@ -127,7 +128,7 @@ export async function draftProjectProfile(
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      notes.push(error instanceof TriageModelUnavailableError ? `没有可用模型：${message}` : `模型整理失败：${message}`);
+      notes.push(error instanceof TriageModelUnavailableError ? bt("b.pi.projectProfile.profileDraft.3", { message }) : bt("b.pi.projectProfile.profileDraft.4", { message }));
     }
   }
   const at = now().toISOString();

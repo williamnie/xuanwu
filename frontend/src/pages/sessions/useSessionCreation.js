@@ -6,6 +6,7 @@ import { availableProviderModelValue } from './sessionOptions';
 import { sessionIDFromCreateResult, sessionFromCreateResult, mergeRefreshedSessions, isSessionRunning } from './sessionPageRuntime';
 import { clearSessionCommandState } from './sessionCommands';
 import { useCallback } from 'react';
+import { tx } from '../../i18n/tx.js';
 
 export default function useSessionCreation({
   sending,
@@ -84,7 +85,7 @@ export default function useSessionCreation({
       }, promptReferences));
       const newSessionId = sessionIDFromCreateResult(result);
       const createdSession = sessionFromCreateResult(result, selectedProject);
-      if (!newSessionId || !createdSession) throw new Error('编程工具 session 创建成功，但响应缺少有效 session ref');
+      if (!newSessionId || !createdSession) throw new Error(tx('s.sessions.useSessionCreation.1'));
       addOptimisticUserMessage(newSessionId, prompt.trim());
       setSelectedId(newSessionId);
       setSessionRunning(Boolean(result.turn_id || result.provider_turn_id));
@@ -99,7 +100,7 @@ export default function useSessionCreation({
       await loadFirstPage({ preserveLoaded: true });
       if (keepNewSessionRoute) navigateTo?.('runs', null, '', '', { sessionId: newSessionId });
     } catch (err) {
-      toast.error(err.message || '创建 session 失败');
+      toast.error(err.message || tx('s.sessions.useSessionCreation.2'));
     } finally {
       setSending(false);
     }

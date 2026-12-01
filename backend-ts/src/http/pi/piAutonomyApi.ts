@@ -29,6 +29,7 @@ import {
 } from "./piAutonomyDecisions.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import { registerPiSkillCandidateRoutes } from "./piSkillCandidatesApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiAutonomyApiContext = PiActionDecisionContext & { database: RunnerDatabase; bus?: EventBus };
 
@@ -48,7 +49,7 @@ export function registerPiAutonomyRoutes(router: Router, context: PiAutonomyApiC
 /** 写操作的操作者；托管执行者 403。 */
 export function requireAutonomyUser(request: Request): string {
   if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") {
-    throw new HttpError(403, "托管执行者不能修改放权规则");
+    throw new HttpError(403, bt("b.http.pi.piAutonomyApi.1"));
   }
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }

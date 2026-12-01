@@ -25,6 +25,7 @@ import { isRemoteProjectCwd } from "../../nodes/projectLocation.ts";
 import { previewCodexProjects, syncCodexProjects } from "./projectSync.ts";
 import { cleanString } from "../../util/values.ts";
 import { providersForApprovalRequest, providersForProjectCwd, providersForProjectID } from "../../nodes/remoteExecution.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type FrontendCompatContext = {
   bus?: EventBus;
@@ -115,7 +116,7 @@ function startProjectLoop(context: FrontendCompatContext, projectID: string): vo
 
 function projectLoopStatus(db: RunnerDatabase, projectID: string): string {
   const project = getProject(db, projectID);
-  if (!project) throw new HttpError(404, "资源不存在");
+  if (!project) throw new HttpError(404, bt("b.http.projects.frontendCompatHandlers.1"));
   if (isProjectLoopActive(projectID)) return "running";
   return loopStates.get(projectID) ?? (project.auto_run === 1 ? "running" : "stopped");
 }
@@ -126,7 +127,7 @@ async function projectReferences(
   input: { limit: number; query: string; type: string }
 ) {
   const project = getProject(db, projectID);
-  if (!project) throw new HttpError(404, "资源不存在");
+  if (!project) throw new HttpError(404, bt("b.http.projects.frontendCompatHandlers.1"));
   try { return await searchProjectReferences(project.cwd, input); }
   catch (error) {
     if (isRemoteProjectCwd(project.cwd)) throw remoteReferenceError(project.cwd, error);
@@ -158,7 +159,7 @@ async function issueCommand(db: RunnerDatabase, body: Record<string, unknown>, c
 }
 
 function runCommand(db: RunnerDatabase, command: CommandPayload): Record<string, unknown> {
-  if (command.args?.confirmed !== true) throw new Error("/run 需要确认后才能 enqueue issue");
+  if (command.args?.confirmed !== true) throw new Error(bt("b.http.projects.frontendCompatHandlers.2"));
   const issue = enqueueIssue(db, commandIssueID(command));
   return { command, summary: `enqueued issue #${issue.id} as ${issue.status}`, issue };
 }
@@ -166,8 +167,8 @@ function runCommand(db: RunnerDatabase, command: CommandPayload): Record<string,
 async function createIssueForCommand(db: RunnerDatabase, body: Record<string, unknown>, command: CommandPayload) {
   const projectID = cleanString(command.args?.project_id);
   const prompt = cleanString(command.args?.prompt) || cleanString(body.prompt);
-  if (projectID === "") throw new Error("/issue 需要选择 project");
-  if (prompt === "") throw new Error("/issue 需要 prompt 或 description");
+  if (projectID === "") throw new Error(bt("b.http.projects.frontendCompatHandlers.3"));
+  if (prompt === "") throw new Error(bt("b.http.projects.frontendCompatHandlers.4"));
   return createIssue(db, {
     project_id: projectID,
     title: cleanString(command.args?.title),
@@ -195,7 +196,7 @@ async function resolveApproval(
   const instance = providers?.[target as ExecutorProviderId];
   if (!instance?.resolveApproval) {
     if (boundProvider === "") return { ok: true }; // 兼容：无绑定记录且无 codex provider 时静默成功
-    throw new HttpError(409, `approval request ${id} 的 provider ${target} 不支持 resolveApproval`);
+    throw new HttpError(409, bt("b.http.projects.frontendCompatHandlers.5", { id, target }));
   }
   const decision = constrainApprovalGrantScope({
     decision: cleanString(body.decision),
@@ -222,12 +223,12 @@ function sessionImage(context: FrontendCompatContext, rawPath: string): CompatBi
 
 function sessionImagePath(context: FrontendCompatContext, rawPath: string): string {
   const path = cleanLocalImagePath(rawPath);
-  if (path === "" || !isAbsolute(path)) throw new HttpError(400, "session image path 不合法");
-  if (!existsSync(path)) throw new HttpError(404, "session image 不存在");
+  if (path === "" || !isAbsolute(path)) throw new HttpError(400, bt("b.http.projects.frontendCompatHandlers.6"));
+  if (!existsSync(path)) throw new HttpError(404, bt("b.http.projects.frontendCompatHandlers.7"));
   const real = realpathSync(path);
-  if (!statSync(real).isFile() || !isAllowedImage(real)) throw new HttpError(400, "session image path 不合法");
+  if (!statSync(real).isFile() || !isAllowedImage(real)) throw new HttpError(400, bt("b.http.projects.frontendCompatHandlers.6"));
   if (isPathInside(real, context.codexSessionsDir) || isCodexClipboardTempImage(real)) return real;
-  throw new HttpError(400, "session image path 不允许访问");
+  throw new HttpError(400, bt("b.http.projects.frontendCompatHandlers.8"));
 }
 
 function cleanLocalImagePath(value: string): string {

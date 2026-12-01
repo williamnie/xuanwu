@@ -1,3 +1,4 @@
+import { bt } from "../../i18n/text.ts";
 /**
  * TD-10 第 2 节：项目名片的字段与状态机（纯函数，不读写数据库）。
  *
@@ -181,19 +182,19 @@ export function resolveSuggestion(fields: ProfileFields, field: ProfileFieldId, 
 export function profileSummaryLine(fields: ProfileFields | undefined): string {
   if (!fields) return "";
   const parts: string[] = [];
-  const mark = (state: ProfileFieldState) => (state.confirmed ? "" : "（推断）");
+  const mark = (state: ProfileFieldState) => (state.confirmed ? "" : bt("b.pi.projectProfile.profileFields.1"));
   const list = (field: "aliases" | "domains", label: string) => {
     const state = fields[field];
     const value = state.value as string[];
-    if (value.length) parts.push(`${label} ${value.slice(0, 8).join("、")}${mark(state)}`);
+    if (value.length) parts.push(`${label} ${value.slice(0, 8).join(bt("b.pi.projectProfile.profileFields.2"))}${mark(state)}`);
   };
-  list("aliases", "别名");
-  list("domains", "域名");
+  list("aliases", bt("b.pi.projectProfile.profileFields.3"));
+  list("domains", bt("b.pi.projectProfile.profileFields.4"));
   const people = fields.people.value as ProfilePerson[];
-  if (people.length) parts.push(`相关的人 ${people.slice(0, 6).map((p) => (p.role ? `${p.name}（${p.role}）` : p.name)).join("、")}${mark(fields.people)}`);
+  if (people.length) parts.push(bt("b.pi.projectProfile.profileFields.6", { value: people.slice(0, 6).map((p) => (p.role ? bt("b.pi.projectProfile.profileFields.5", { name: p.name, role: p.role }) : p.name)).join(bt("b.pi.projectProfile.profileFields.2")), mark: mark(fields.people) }));
   const envs = fields.environments.value as ProfileEnvironment[];
-  if (envs.length) parts.push(`环境 ${envs.slice(0, 4).map((e) => e.name).join("、")}${mark(fields.environments)}`);
+  if (envs.length) parts.push(bt("b.pi.projectProfile.profileFields.7", { value: envs.slice(0, 4).map((e) => e.name).join(bt("b.pi.projectProfile.profileFields.2")), mark: mark(fields.environments) }));
   const summary = fields.summary.value as string;
   if (summary) parts.push(`${summary.slice(0, 80)}${mark(fields.summary)}`);
-  return parts.length ? `｜${parts.join("｜")}` : "";
+  return parts.length ? bt("b.pi.projectProfile.profileFields.9", { value: parts.join(bt("b.pi.projectProfile.profileFields.8")) }) : "";
 }

@@ -15,9 +15,10 @@ import { inboxReviewMode } from "./brainSettings.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 import { applyDeliberation } from "./inboxDeliberationApply.ts";
 import type { InboxDeliberate, InboxVerdict } from "./inboxDeliberation.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const INBOX_REVIEW_MAX_PER_SEGMENT = 3;
-const LABELS: Record<string, string> = { triage_issue: "工程任务", reply_draft: "回复草稿" };
+const LABELS = (): Record<string, string> => ({ triage_issue: bt("b.pi.brain.inboxReview.1"), reply_draft: bt("b.pi.brain.inboxReview.2") });
 
 export async function reviewTriagePlan(db: RunnerDatabase, input: {
   plan: TriagePlan;
@@ -58,7 +59,7 @@ export async function reviewTriagePlan(db: RunnerDatabase, input: {
     if (mode === "on" && outcome.changed) decisions[index] = outcome.decision;
     recordBrainEvent(db, {
       origin: "inbox_review", kind: "reviewed", subjectRef: `inbox_chat:${input.chat.id}`, projectId: input.chat.project_id,
-      title: `审议${LABELS[decision.conclusion]}：${verdict.failed ? "失败，按原样" : verdict.verdict}`,
+      title: bt("b.pi.brain.inboxReview.4", { value: LABELS()[decision.conclusion], value2: verdict.failed ? bt("b.pi.brain.inboxReview.3") : verdict.verdict }),
       importance: outcome.changed ? "notice" : "info",
       detail: { mode, verdict: verdict.verdict, failed: Boolean(verdict.failed), changed: outcome.changed }
     });

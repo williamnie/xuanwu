@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from './localizedSource.js';
 
 const sourceRoot = new URL('../src/', import.meta.url);
 const importPattern = /@import\s+['"]([^'"]+)['"]\s*;/g;

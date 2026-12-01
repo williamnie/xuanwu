@@ -1,5 +1,6 @@
 import { cleanString } from "../util/values.ts";
 import { parseJSON } from "../util/json.ts";
+import { bt } from "../i18n/text.ts";
 
 type McpPolicy = {
   allowed?: string[];
@@ -61,6 +62,6 @@ function cleanList(values: string[]): string[] {
 
 function assertValidMcpCapabilityID(id: string): void {
   if (id.length > MAX_MCP_CAPABILITY_ID_LENGTH || !MCP_CAPABILITY_ID_RE.test(id)) {
-    throw new Error(`MCP capability id 不合法: ${id}`);
+    throw new Error(bt("b.mcp.policy.1", { id }));
   }
 }

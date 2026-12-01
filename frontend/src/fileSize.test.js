@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../test-support/localizedSource.js';
 import test from 'node:test';
 
 // 用户允许保留恰好 300 或略超的既有文件；新模块按 300 行约束。

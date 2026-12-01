@@ -9,6 +9,7 @@ import { getPiAction, listPiActions, type PiAction } from "../../db/repositories
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { SKILL_CANDIDATE_ACTION, skillCandidateTitle } from "../../skills/business/skillCandidates.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PendingDecision = {
   ref: string;
@@ -21,19 +22,19 @@ export type PendingDecision = {
   project_id: string;
 };
 
-const ACTION_LABELS: Record<string, string> = {
-  "message.reply_send": "代回复",
-  "message.reply_draft": "回复草稿",
-  "reminder.create": "建提醒",
-  "issue.create": "建任务",
-  "issue.enqueue": "排队执行",
-  "calendar.create": "建日程",
-  "calendar.update": "改日程",
-  "memory.create": "记一条记忆",
-  "mcp.tool.call": "调用外部工具",
-  "assistant.tool.call": "调用工具",
-  [SKILL_CANDIDATE_ACTION]: "玄武想学"
-};
+const ACTION_LABELS = (): Record<string, string> => ({
+  "message.reply_send": bt("b.pi.contact.pendingDecisions.1"),
+  "message.reply_draft": bt("b.pi.contact.pendingDecisions.2"),
+  "reminder.create": bt("b.pi.contact.pendingDecisions.3"),
+  "issue.create": bt("b.pi.contact.pendingDecisions.4"),
+  "issue.enqueue": bt("b.pi.contact.pendingDecisions.5"),
+  "calendar.create": bt("b.pi.contact.pendingDecisions.6"),
+  "calendar.update": bt("b.pi.contact.pendingDecisions.7"),
+  "memory.create": bt("b.pi.contact.pendingDecisions.8"),
+  "mcp.tool.call": bt("b.pi.contact.pendingDecisions.9"),
+  "assistant.tool.call": bt("b.pi.contact.pendingDecisions.10"),
+  [SKILL_CANDIDATE_ACTION]: bt("b.pi.contact.pendingDecisions.11")
+});
 
 export function listPendingDecisions(db: RunnerDatabase): PendingDecision[] {
   const proposals = listActionProposals(db, { status: "proposed" }).map(fromProposal);
@@ -71,7 +72,7 @@ export function parseDecisionRef(ref: string): { kind: "proposal" | "pi_action";
 }
 
 export function actionLabel(actionType: string): string {
-  return ACTION_LABELS[actionType] ?? actionType;
+  return ACTION_LABELS()[actionType] ?? actionType;
 }
 
 function fromProposal(proposal: ActionProposalRecord): PendingDecision {
@@ -79,13 +80,13 @@ function fromProposal(proposal: ActionProposalRecord): PendingDecision {
   const label = [...new Set(types.map(actionLabel))].join("、");
   // 候选技能只报短名：摘要里的技能 id 和整段触发描述留给卡片正文。
   const skill = types.length === 1 && types[0] === SKILL_CANDIDATE_ACTION ? skillCandidateTitle(proposal.actions[0]!.payload ?? {}) : "";
-  const summary = skill || oneLine(proposal.summary) || label || "一项提案";
+  const summary = skill || oneLine(proposal.summary) || label || bt("b.pi.contact.pendingDecisions.12");
   return {
     ref: `proposal:${proposal.id}`,
     kind: "proposal",
     id: proposal.id,
     action_types: types,
-    summary: label && !summary.startsWith(label) ? `${label}：${summary}` : summary,
+    summary: label && !summary.startsWith(label) ? bt("b.pi.contact.pendingDecisions.13", { label, summary }) : summary,
     created_at: proposal.created_at,
     issue_id: 0,
     project_id: ""
@@ -100,7 +101,7 @@ function fromAction(action: PiAction): PendingDecision {
     kind: "pi_action",
     id: action.id,
     action_types: [action.action_type],
-    summary: [action.issue_id > 0 ? `#${action.issue_id}` : "", detail ? `${label}：${detail}` : label].filter(Boolean).join(" "),
+    summary: [action.issue_id > 0 ? `#${action.issue_id}` : "", detail ? bt("b.pi.contact.pendingDecisions.14", { label, detail }) : label].filter(Boolean).join(" "),
     created_at: action.created_at,
     issue_id: action.issue_id,
     project_id: action.project_id

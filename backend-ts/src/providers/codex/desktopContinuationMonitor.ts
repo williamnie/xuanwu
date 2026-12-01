@@ -5,6 +5,7 @@ import { JsonlSplitter } from "../../integrations/sourcePlugins/pluginLines.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { objectValue } from "../../util/values.ts";
 import { codexSessionRoots, safeCodexRolloutPath } from "./rolloutRecoveryPaths.ts";
+import { bt } from "../../i18n/text.ts";
 
 type Target = { session_id: string; cwd: string };
 export type DesktopTurnResult = { status: "completed"; text: string } | { status: "failed"; reason: string };
@@ -18,9 +19,9 @@ export type DesktopTurnMonitor = {
 const CHUNK = 64 * 1024;
 const MAX_LINE = 2 * 1024 * 1024;
 const readFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-const unverified = "无法核验桌面 Codex 的会话记录，消息未发送。请在电脑重新打开原会话，再回手机发送。";
-const lostRecord = "消息已送达桌面 Codex，但会话记录已移动或无法读取。请到电脑打开原会话查看结果，避免重复发送。";
-const noResult = "消息已送达桌面 Codex，但尚未收到本轮的结束记录。请到电脑查看进度或待处理的授权，确认结果后再继续。";
+const unverified = () => (bt("b.providers.codex.desktopContinuationMonitor.1"));
+const lostRecord = () => (bt("b.providers.codex.desktopContinuationMonitor.2"));
+const noResult = () => (bt("b.providers.codex.desktopContinuationMonitor.3"));
 
 function failed(reason: string): DesktopTurnResult {
   return { status: "failed", reason };
@@ -29,17 +30,17 @@ function failed(reason: string): DesktopTurnResult {
 /** 在输入前保存 EOF 与文件身份，以便极短的回复也能从同一条原生记录里找回。 */
 export async function prepareDesktopTurnMonitor(target: Target, detail: { path?: unknown }, codexHome?: string): Promise<DesktopTurnMonitor> {
   try {
-    if (typeof detail.path !== "string") throw new Error(unverified);
+    if (typeof detail.path !== "string") throw new Error(unverified());
     const path = await realpath(detail.path);
     const roots = await Promise.all(codexSessionRoots(codexHome).map(root => realpath(root).catch(() => root)));
-    if (!safeCodexRolloutPath(path, roots)) throw new Error(unverified);
+    if (!safeCodexRolloutPath(path, roots)) throw new Error(unverified());
     const file = await open(path, readFlags);
     try {
       const info = await file.stat();
-      if (!info.isFile()) throw new Error(unverified);
+      if (!info.isFile()) throw new Error(unverified());
       const meta = await readDesktopSessionMeta(file, info.size);
       if (meta.id !== target.session_id || typeof meta.cwd !== "string" || await realpath(meta.cwd) !== await realpath(target.cwd)) {
-        throw new Error(unverified);
+        throw new Error(unverified());
       }
       return {
         wait: (turnId, options) => waitForTurn(path, info.dev, info.ino, info.size, new DesktopTurnReader(turnId), options),
@@ -50,7 +51,7 @@ export async function prepareDesktopTurnMonitor(target: Target, detail: { path?:
         }
       };
     } finally { await file.close(); }
-  } catch { throw new Error(unverified); }
+  } catch { throw new Error(unverified()); }
 }
 
 export async function readDesktopSessionMeta(file: FileHandle, size: number): Promise<Record<string, unknown>> {
@@ -70,11 +71,11 @@ export async function readDesktopSessionMeta(file: FileHandle, size: number): Pr
     if (row?.type === "session_meta") return objectValue(row.payload);
     break;
   }
-  throw new Error(unverified);
+  throw new Error(unverified());
 }
 
 async function waitForTurn(path: string, dev: number, ino: number, offset: number, reader: DesktopTurnReader, options: WaitOptions = {}): Promise<DesktopTurnResult> {
-  if (!reader.turnId && !reader.prompt) return failed(noResult);
+  if (!reader.turnId && !reader.prompt) return failed(noResult());
   let file: FileHandle | undefined;
   try {
     file = await open(path, readFlags);
@@ -83,10 +84,10 @@ async function waitForTurn(path: string, dev: number, ino: number, offset: numbe
     const chunk = Buffer.allocUnsafe(CHUNK);
     while (!options.signal?.aborted && Date.now() < deadline) {
       const info = await file.stat();
-      if (info.dev !== dev || info.ino !== ino || !info.nlink || info.size < offset) return failed(lostRecord);
+      if (info.dev !== dev || info.ino !== ino || !info.nlink || info.size < offset) return failed(lostRecord());
       while (offset < info.size && Date.now() < deadline && !options.signal?.aborted) {
         const { bytesRead } = await file.read(chunk, 0, Math.min(CHUNK, info.size - offset), offset);
-        if (!bytesRead) return failed(lostRecord);
+        if (!bytesRead) return failed(lostRecord());
         offset += bytesRead;
         lines.push(chunk.subarray(0, bytesRead));
         if (reader.result) return reader.result;
@@ -97,9 +98,9 @@ async function waitForTurn(path: string, dev: number, ino: number, offset: numbe
         catch (error) { if (!options.signal?.aborted) throw error; }
       }
     }
-    return failed(noResult);
+    return failed(noResult());
   } catch {
-    return failed(lostRecord);
+    return failed(lostRecord());
   } finally { await file?.close(); }
 }
 
@@ -146,7 +147,7 @@ class DesktopTurnReader {
         };
         break;
       case "turn_aborted":
-        this.result = failed("这轮对话已在桌面 Codex 中断。请在电脑查看已完成的操作，再回手机说明要继续的内容。");
+        this.result = failed(bt("b.providers.codex.desktopContinuationMonitor.4"));
         break;
       case "error":
         this.result = failed(desktopErrorReason(event));
@@ -158,8 +159,8 @@ class DesktopTurnReader {
 function desktopErrorReason(event: Record<string, unknown>): string {
   const type = event.codex_error_info;
   const kind = typeof type === "string" ? type : Object.keys(objectValue(type))[0] ?? "";
-  if (/usage.?limit|rate.?limit|quota/i.test(kind)) return "Codex 用量已达上限。请在桌面查看额度或重置时间，额度恢复后再继续。";
-  if (/unauthorized|authentication/i.test(kind)) return "桌面 Codex 登录已失效。请在电脑重新登录并确认会话可用后，再回手机继续。";
-  if (/context.?window/i.test(kind)) return "这段会话超过了模型的上下文长度。请在桌面压缩会话或新开会话后再继续。";
-  return "桌面 Codex 在执行这轮对话时出错。请打开电脑上的原会话查看错误和已完成的操作，再回手机继续。";
+  if (/usage.?limit|rate.?limit|quota/i.test(kind)) return bt("b.providers.codex.desktopContinuationMonitor.5");
+  if (/unauthorized|authentication/i.test(kind)) return bt("b.providers.codex.desktopContinuationMonitor.6");
+  if (/context.?window/i.test(kind)) return bt("b.providers.codex.desktopContinuationMonitor.7");
+  return bt("b.providers.codex.desktopContinuationMonitor.8");
 }

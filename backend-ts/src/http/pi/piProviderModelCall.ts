@@ -5,6 +5,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createBrainModel } from "../../pi/brain/brainModel.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ModelCallResult = { ok: true; latency_ms: number } | { ok: false; error: string; message: string };
 /** OAuth（订阅登录）provider 的真实调用；测试可注入替身，生产走 Pi 运行时。 */
@@ -43,10 +44,10 @@ export async function callApiKeyModel(api: string, baseUrl: string, apiKey: stri
     const response = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
     if (response.ok) return { ok: true, latency_ms: Date.now() - started };
     const reason = await providerErrorText(response, apiKey);
-    return { ok: false, error: "model_call_failed", message: `HTTP ${response.status}${reason ? `：${reason}` : ""}` };
+    return { ok: false, error: "model_call_failed", message: `HTTP ${response.status}${reason ? bt("b.http.pi.piProviderModelCall.1", { reason }) : ""}` };
   } catch (error) {
     const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return { ok: false, error: timeout ? "model_call_timeout" : "model_call_failed", message: timeout ? "调用超时" : "请求失败" };
+    return { ok: false, error: timeout ? "model_call_timeout" : "model_call_failed", message: timeout ? bt("b.http.pi.piProviderModelCall.2") : bt("b.http.pi.piProviderModelCall.3") };
   }
 }
 

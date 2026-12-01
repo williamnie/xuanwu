@@ -11,10 +11,11 @@ import { sendContactMessage, type ContactMessageResult } from "./contactDelivery
 import { contactRoute, readContactSettings } from "./contactSettings.ts";
 import { listPendingDecisions, type PendingDecision } from "./pendingDecisions.ts";
 import { claimedNotificationSubjects, failedNotificationGeneration } from "../../notifications/notificationSubjects.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PENDING_DIGEST_DEBOUNCE_MS = 30_000;
 export const PENDING_DIGEST_MAX_ITEMS = 10;
-export const COMMAND_HINT = "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。";
+export const COMMAND_HINT = () => (bt("b.pi.contact.pendingDigest.1"));
 
 export type PendingDigestResult = {
   status: "skipped" | "debounced" | ContactMessageResult["status"];
@@ -42,7 +43,7 @@ function runPendingDigestLocked(db: RunnerDatabase, options: { now?: Date }): Pe
     kind: "pending_digest",
     text: formatPendingDigest(numbered, Boolean(settings.user_id)),
     idempotencyKey: `pending_digest:${key}:${failedNotificationGeneration(db, route)}`,
-    summary: `有 ${numbered.length} 件事等你决定`,
+    summary: bt("b.pi.contact.pendingDigest.2", { numberedLength: numbered.length }),
     payload: { refs: numbered.map(({ ref }) => ({ short_no: ref.short_no, action_id: ref.action_id })) },
     now
   });
@@ -51,6 +52,6 @@ function runPendingDigestLocked(db: RunnerDatabase, options: { now?: Date }): Pe
 
 export function formatPendingDigest(items: Array<{ item: PendingDecision; ref: ContactRef }>, commandsEnabled = true): string {
   const lines = items.slice(0, PENDING_DIGEST_MAX_ITEMS).map(({ item, ref }) => `#${ref.short_no} ${item.summary}`);
-  if (items.length > PENDING_DIGEST_MAX_ITEMS) lines.push(`……还有 ${items.length - PENDING_DIGEST_MAX_ITEMS} 件，去网页 Attention 看`);
-  return [`有 ${items.length} 件事等你决定：`, "", ...lines.flatMap((line) => [line, ""]), commandsEnabled ? COMMAND_HINT : "请在玄武网页的待你处理里查看和决定；绑定本人后可在这里回复编号。"].join("\n");
+  if (items.length > PENDING_DIGEST_MAX_ITEMS) lines.push(bt("b.pi.contact.pendingDigest.3", { value: items.length - PENDING_DIGEST_MAX_ITEMS }));
+  return [bt("b.pi.contact.pendingDigest.4", { itemsLength: items.length }), "", ...lines.flatMap((line) => [line, ""]), commandsEnabled ? COMMAND_HINT() : bt("b.pi.contact.pendingDigest.5")].join("\n");
 }

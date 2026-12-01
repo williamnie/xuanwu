@@ -6,9 +6,10 @@
 /** `handled`：「已处理 12」——你自己办完了，关掉这件，不算驳回。 */
 export type ContactCommand = { approve: boolean; shortNo: number; always: boolean; handled?: true };
 
-const COMMAND = /^\s*(批准|同意|通过|可以|ok|驳回|拒绝|不行|不要)\s*#?(\d+)\s*(以后(同类)?(都)?自动)?\s*$/i;
-const REJECT_WORDS = ["驳回", "拒绝", "不行", "不要"];
-const HANDLED = /^\s*(已处理|处理了|做完了|已完成|搞定了?)\s*#?(\d+)\s*$/;
+// 中英文指令都认：界面语言是英文时，提示里写的是 approve / reject / done / always。
+const COMMAND = /^\s*(批准|同意|通过|可以|ok|approve|approved|yes|驳回|拒绝|不行|不要|reject|deny|no)\s*#?(\d+)\s*(以后(同类)?(都)?自动|always|auto)?\s*$/i;
+const REJECT_WORDS = ["驳回", "拒绝", "不行", "不要", "reject", "deny", "no"];
+const HANDLED = /^\s*(已处理|处理了|做完了|已完成|搞定了?|done|handled)\s*#?(\d+)\s*$/i;
 
 /** 「批准 12」「同意 #12 以后自动」「驳回 12」「ok 12」「已处理 12」。认不出返回 null。 */
 export function parseContactCommand(text: string): ContactCommand | null {
@@ -21,7 +22,7 @@ export function parseContactCommand(text: string): ContactCommand | null {
   if (match === null) return null;
   const shortNo = Number(match[2]);
   if (!Number.isSafeInteger(shortNo) || shortNo <= 0) return null;
-  const approve = !REJECT_WORDS.includes(match[1]!);
+  const approve = !REJECT_WORDS.includes(match[1]!.toLowerCase());
   // 「驳回 12 以后自动」没有意义：不认作指令，交给 Pi。
   if (!approve && match[3] !== undefined) return null;
   return { approve, shortNo, always: match[3] !== undefined };

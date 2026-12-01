@@ -1,5 +1,6 @@
+import { tx } from './i18n/tx.js';
 export const PRODUCT_TERMS = Object.freeze({
-  product: '玄武',
+  product: tx('s.brand.1'),
   productLatin: 'Xuanwu',
   supervisor: 'Xuanwu assistant',
   supervisorShort: 'Xuanwu assistant',
@@ -8,16 +9,16 @@ export const PRODUCT_TERMS = Object.freeze({
 });
 
 export const PRODUCT_NAV_LABELS = Object.freeze({
-  commandCenter: '待我处理',
-  work: '任务',
-  runs: '执行记录',
-  automations: '自动化',
-  askXuanwu: '对话',
-  messages: '消息',
-  assistant: '圈子',
-  analytics: '统计',
-  projects: '项目',
-  settings: '设置',
+  commandCenter: tx('s.brand.2'),
+  work: tx('s.brand.3'),
+  runs: tx('s.brand.4'),
+  automations: tx('s.brand.5'),
+  askXuanwu: tx('s.brand.6'),
+  messages: tx('s.brand.7'),
+  assistant: tx('s.brand.8'),
+  analytics: tx('s.brand.9'),
+  projects: tx('s.brand.10'),
+  settings: tx('s.brand.11'),
 });
 
 export const BRAND = Object.freeze({

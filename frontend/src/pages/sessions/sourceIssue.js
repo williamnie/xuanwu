@@ -1,4 +1,5 @@
 import { localImagePathToAttachmentMarkdown } from '../../components/editor/attachments.js';
+import { tx } from '../../i18n/tx.js';
 
 const SOURCE_TEXT_MAX_LENGTH = 2000;
 const TITLE_EXCERPT_MAX_LENGTH = 42;
@@ -51,24 +52,24 @@ export function latestUserTurn(session) {
 }
 
 function sourceIssueDescription({ sessionId, threadId, readableTitle, sourceExcerpt, selectedText }) {
-  const contextHeading = selectedText ? '选中文本' : '最近上下文摘要';
+  const contextHeading = selectedText ? tx('s.sessions.sourceIssue.1') : tx('s.sessions.sourceIssue.2');
   return [
-    '## 来源 Session',
-    `- Session ID: ${sessionId || '未知'}`,
-    `- Thread ID: ${threadId || '未知'}`,
-    `- Title: ${readableTitle || '未命名 Session'}`,
+    tx('s.sessions.sourceIssue.3'),
+    `- Session ID: ${sessionId || tx('s.sessions.sourceIssue.4')}`,
+    `- Thread ID: ${threadId || tx('s.sessions.sourceIssue.4')}`,
+    `- Title: ${readableTitle || tx('s.sessions.sourceIssue.5')}`,
     '',
     `## ${contextHeading}`,
-    sourceExcerpt || '（暂无可用上下文，请补充任务目标。）',
+    sourceExcerpt || tx('s.sessions.sourceIssue.6'),
     '',
-    '## 待 triage',
-    '- 请基于上述 session 讨论补充明确任务目标、范围和验收标准。',
+    tx('s.sessions.sourceIssue.7'),
+    tx('s.sessions.sourceIssue.8'),
   ].join('\n');
 }
 
 function sourceIssueTitle(sourceExcerpt, readableTitle) {
-  const base = firstNonEmptyLine(sourceExcerpt) || readableTitle || '从 Session 讨论创建 Issue';
-  return `从 Session 创建：${truncateText(base, TITLE_EXCERPT_MAX_LENGTH)}`;
+  const base = firstNonEmptyLine(sourceExcerpt) || readableTitle || tx('s.sessions.sourceIssue.9');
+  return tx('s.sessions.sourceIssue.10', { truncateText: truncateText(base, TITLE_EXCERPT_MAX_LENGTH) });
 }
 
 function userTurnText(turn) {

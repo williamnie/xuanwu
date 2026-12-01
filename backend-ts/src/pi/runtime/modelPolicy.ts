@@ -13,6 +13,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiSupervisor, updatePiSupervisor } from "../../db/repositories/pi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const MODEL_POLICY_PREFERENCE_KEY = "pi.model_policy";
 export const MODEL_PURPOSES = ["chat", "triage", "memory", "brief", "notification"] as const;
@@ -64,10 +65,10 @@ export function resolveModelFor(db: RunnerDatabase, purpose: ModelPurpose): Reso
 }
 
 export function parseModelPolicy(input: unknown): ModelPolicy {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new ModelPolicyValidationError("model_policy 必须是对象");
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.1"));
   const record = input as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!isModelPurpose(key)) throw new ModelPolicyValidationError(`未知用途：${key}（可选 ${MODEL_PURPOSES.join("、")}）`);
+    if (!isModelPurpose(key)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.3", { key, value: MODEL_PURPOSES.join(bt("b.pi.runtime.modelPolicy.2")) }));
   }
   const policy = { ...EMPTY_POLICY };
   for (const purpose of MODEL_PURPOSES) {
@@ -75,7 +76,7 @@ export function parseModelPolicy(input: unknown): ModelPolicy {
     if (value === undefined || value === null) continue;
     policy[purpose] = parseChoice(value, purpose);
   }
-  if (!policy.chat) throw new ModelPolicyValidationError("chat（对话模型）必填");
+  if (!policy.chat) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.4"));
   return policy;
 }
 
@@ -122,13 +123,13 @@ function choiceOrNull(value: unknown): ModelChoice | null {
 }
 
 function parseChoice(value: unknown, purpose: ModelPurpose): ModelChoice {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ModelPolicyValidationError(`${purpose} 必须是 { provider, model } 或 null`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.5", { purpose }));
   const { provider, model } = value as Record<string, unknown>;
   if (typeof provider !== "string" || provider.trim() === "" || provider.length > 128) {
-    throw new ModelPolicyValidationError(`${purpose}.provider 必须是非空字符串`);
+    throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.6", { purpose }));
   }
   if (typeof model !== "string" || model.trim() === "" || model.length > 256) {
-    throw new ModelPolicyValidationError(`${purpose}.model 必须是非空字符串`);
+    throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.7", { purpose }));
   }
   return { provider: provider.trim(), model: model.trim() };
 }

@@ -2,6 +2,7 @@ import { lstat, readFile, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { herdrRequest, type HerdrRpc } from "./herdrTransport.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ExternalHerdrPane = { socket: string; pane: string; busy: boolean };
 export async function herdrSessionSockets(configured: string): Promise<string[]> {
@@ -18,13 +19,13 @@ export async function findExternalHerdrPane(id: string, sockets: string[], rpc =
   let found: ExternalHerdrPane | undefined;
   for (const socket of sockets) {
     const result = await rpc(socket, "agent.list", {}, 3000);
-    if (!Array.isArray(result.agents)) throw new Error("无法核验 herdr 会话");
+    if (!Array.isArray(result.agents)) throw new Error(bt("b.providers.claude.herdrExternalSessions.1"));
     for (const agent of result.agents) {
       if (agent.agent_session?.value !== id) continue;
       if (agent.agent_session.agent && agent.agent_session.agent !== "claude") continue;
       const pane = agent.pane_id;
-      if (typeof pane !== "string" || !pane) throw new Error("无法核验 herdr pane");
-      if (found) throw new Error("同一 Claude 会话存在多个 pane，请在电脑上处理");
+      if (typeof pane !== "string" || !pane) throw new Error(bt("b.providers.claude.herdrExternalSessions.2"));
+      if (found) throw new Error(bt("b.providers.claude.herdrExternalSessions.3"));
       found = { socket, pane, busy: !["idle", "done"].includes(agent.agent_status) };
     }
   }

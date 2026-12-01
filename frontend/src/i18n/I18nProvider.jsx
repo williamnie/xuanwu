@@ -3,14 +3,14 @@ import { i18nApi } from '../api/i18n.js';
 import {
   LANGUAGE_STORAGE_KEY,
   normalizeLanguage,
-  storedLanguage,
   translate,
 } from './translations.js';
+import { activeLanguage } from './tx.js';
 import { I18nContext } from './context.js';
 import { setAppLocale, setAppTimeZone } from '../utils/appTime.js';
 
 export function I18nProvider({ children }) {
-  const [language, setLanguage] = useState(storedLanguage);
+  const [language, setLanguage] = useState(activeLanguage);
   const [timeZone, setTimeZone] = useState({ time_zone: '', source: 'system' });
 
   useEffect(() => {
@@ -21,9 +21,15 @@ export function I18nProvider({ children }) {
 
   const refreshLanguage = useCallback(async () => {
     const response = await i18nApi.getLanguage();
-    const next = normalizeLanguage(response?.language);
-    setLanguage(next);
     applyTimeZone(response, setTimeZone);
+    const current = activeLanguage();
+    const next = normalizeLanguage(response?.language);
+    // 服务端还没人选过语言：把本机（含按浏览器猜的）语言存上去，后续回答也跟着用。
+    if (response?.language_source === 'default') {
+      if (next !== current) i18nApi.setLanguage(current).catch(() => {});
+      return current;
+    }
+    if (next !== current) switchPageLanguage(next);
     return next;
   }, []);
 
@@ -42,6 +48,7 @@ export function I18nProvider({ children }) {
       const response = await i18nApi.setLanguage(next);
       const persisted = normalizeLanguage(response?.language);
       setLanguage(persisted);
+      if (persisted !== activeLanguage()) switchPageLanguage(persisted);
       return persisted;
     } catch (error) {
       setLanguage(previous);
@@ -55,6 +62,12 @@ export function I18nProvider({ children }) {
     [changeLanguage, changeTimeZone, language, refreshLanguage, t, timeZone],
   );
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+// 模块里求过值的文案只在加载时取一次，换语言时整页重载最稳。
+function switchPageLanguage(language) {
+  try { globalThis.localStorage?.setItem(LANGUAGE_STORAGE_KEY, language); } catch { /* storage is optional */ }
+  globalThis.location?.reload();
 }
 
 function applyTimeZone(response, setTimeZone) {

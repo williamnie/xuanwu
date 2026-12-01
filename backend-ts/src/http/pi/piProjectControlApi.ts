@@ -28,6 +28,7 @@ import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { writeResponse } from "./piApi.ts";
 import { projectID } from "./piProjectPolicyApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiProjectControlContext = { agenticClient?: AgenticWorkerClient; bus?: EventBus; database: RunnerDatabase };
 type ProjectPiCycleInput = { maxActions?: number; projectId: string };
@@ -165,7 +166,7 @@ function finalizeManagerCycle(
 function requireRunnableSupervisor(db: RunnerDatabase, action: string): PiAgent {
   ensureDefaultPiAgent(db);
   const supervisor = getPiSupervisor(db);
-  if (!supervisor) throw new HttpError(500, "Supervisor 配置不可用");
+  if (!supervisor) throw new HttpError(500, bt("b.http.pi.piProjectControlApi.1"));
   if (supervisor.enabled !== 1) throw new HttpError(400, `disabled Supervisor cannot ${action}`);
   return supervisor;
 }
@@ -236,7 +237,7 @@ function managerCycleResult(
 
 function requireProject(db: RunnerDatabase, id: string): Project {
   const project = getProject(db, id);
-  if (!project) throw new HttpError(404, "资源不存在");
+  if (!project) throw new HttpError(404, bt("b.http.pi.piProjectControlApi.2"));
   return project;
 }
 

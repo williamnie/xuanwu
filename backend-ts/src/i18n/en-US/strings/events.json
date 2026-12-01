@@ -1,0 +1,4 @@
+{
+ "b.events.maintenance.prune.1": "Run xuanwu maintenance db vacuum --db {value} to reclaim space (stop Core first). There's a tiny concurrent-reuse window between the attachment scan and deletion; run it off-peak.",
+ "b.events.maintenance.prune.2": "Start Core once with the new version first to finish the migration (the compact payload_ref index is missing)"
+}

@@ -6,6 +6,7 @@ import {
 import { contactTargetKey, contactTargetLabel } from './contactTargets.js';
 import { useContactSchedule } from './useContactSchedule.js';
 import '../settings-styles/contact.css';
+import { tx } from '../../i18n/tx.js';
 
 // TD-6 / TD-5 F10：设置 · 通知与外部连接里的「联系我、作息、简报」。一个保存按钮写两份设置；
 // 本页已有通知设置的主按钮，这里统一 secondary（规范 0.3 单点强调）。
@@ -15,34 +16,34 @@ export default function ContactScheduleSettingsPanel() {
 }
 
 export function ContactScheduleSettingsView({ state }) {
-  if (state.loading && !state.saved) return <PanelLoader label="正在读取联系我与通知…" />;
-  if (!state.saved) return <div className="settings-inline-error" role="alert">{state.error || '联系我与通知暂不可用'}</div>;
+  if (state.loading && !state.saved) return <PanelLoader label={tx('s.contact.ContactScheduleSettingsPanel.1')} />;
+  if (!state.saved) return <div className="settings-inline-error" role="alert">{state.error || tx('s.contact.ContactScheduleSettingsPanel.2')}</div>;
   const { form, update } = state;
   return (
     <form className="contact-settings-panel" onSubmit={state.save}>
       <header className="settings-product-header">
-        <h3><BellRing size={15} /> 联系我与通知</h3>
+        <h3><BellRing size={15} /> {tx('s.contact.ContactScheduleSettingsPanel.3')}</h3>
         <span className="ds-mono-label">{state.view?.on_duty ? 'ON DUTY' : 'OFF DUTY'}</span>
       </header>
-      <p className="contact-settings-notice">现有通知继续按原配置发送；选择主联系会话后，主动找你、提醒和简报统一发到这里。原会话回复与项目通知仍保留各自的接收位置。</p>
+      <p className="contact-settings-notice">{tx('s.contact.ContactScheduleSettingsPanel.4')}</p>
       {state.error ? <div className="settings-inline-error" role="alert">{state.error}</div> : null}
 
       <section className="contact-settings-section" aria-labelledby="contact-section-title">
         <span className="ds-mono-label" id="contact-section-title">CONTACT</span>
         <ContactTargetSettings state={state} />
         <div className="contact-settings-grid">
-          <ContactLimit label="每日上限" hint="普通主动通知，按你的时区计自然日" min={1} max={1000}
+          <ContactLimit label={tx('s.contact.ContactScheduleSettingsPanel.5')} hint={tx('s.contact.ContactScheduleSettingsPanel.6')} min={1} max={1000}
             unlimited={form.dailyUnlimited} value={form.dailyLimit}
             onUnlimited={value => update('dailyUnlimited', value)} onValue={value => update('dailyLimit', value)} />
-          <ContactLimit label="紧急次数" hint="同一会话每天的紧急次数，超出后按普通消息处理" min={0} max={50}
+          <ContactLimit label={tx('s.contact.ContactScheduleSettingsPanel.7')} hint={tx('s.contact.ContactScheduleSettingsPanel.8')} min={0} max={50}
             unlimited={form.urgentUnlimited} value={form.urgentPerDay}
             onUnlimited={value => update('urgentUnlimited', value)} onValue={value => update('urgentPerDay', value)} />
         </div>
-        <p className="contact-settings-status">每日上限不包含聊天回复、操作回执、定时提醒、简报和关键告警。</p>
+        <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.9')}</p>
         <div className="contact-settings-row">
-          <Toggle checked={form.notifyPending} label="有新的待决事项时发汇总（同一事项不重复提醒）" onChange={value => update('notifyPending', value)} />
-          <button className="btn btn-secondary" disabled={!state.saved.contact.channel || state.testing || state.dirty || state.saving || state.loading} onClick={state.sendTest} title={state.dirty ? '先保存再测试' : undefined} type="button">
-            <Send size={14} />{state.testing ? '提交中…' : '发送测试'}
+          <Toggle checked={form.notifyPending} label={tx('s.contact.ContactScheduleSettingsPanel.10')} onChange={value => update('notifyPending', value)} />
+          <button className="btn btn-secondary" disabled={!state.saved.contact.channel || state.testing || state.dirty || state.saving || state.loading} onClick={state.sendTest} title={state.dirty ? tx('s.contact.ContactScheduleSettingsPanel.11') : undefined} type="button">
+            <Send size={14} />{state.testing ? tx('s.contact.ContactScheduleSettingsPanel.12') : tx('s.contact.ContactScheduleSettingsPanel.13')}
           </button>
         </div>
         <ContactBindingSettings state={state} />
@@ -51,13 +52,13 @@ export function ContactScheduleSettingsView({ state }) {
       <section className="contact-settings-section" aria-labelledby="schedule-section-title">
         <span className="ds-mono-label" id="schedule-section-title">SCHEDULE</span>
         <div className="contact-settings-grid">
-          <Field hint="IANA 时区，如 Asia/Shanghai" label="时区">
+          <Field hint={tx('s.contact.ContactScheduleSettingsPanel.14')} label={tx('s.contact.ContactScheduleSettingsPanel.15')}>
             <input className="form-control" onChange={event => update('timezone', event.target.value)} value={form.timezone} />
           </Field>
-          <Field hint="早于上班时间表示跨午夜" label="上班">
+          <Field hint={tx('s.contact.ContactScheduleSettingsPanel.16')} label={tx('s.contact.ContactScheduleSettingsPanel.17')}>
             <input className="form-control" onChange={event => update('workStart', event.target.value)} type="time" value={form.workStart} />
           </Field>
-          <Field label="下班">
+          <Field label={tx('s.contact.ContactScheduleSettingsPanel.18')}>
             <input className="form-control" onChange={event => update('workEnd', event.target.value)} type="time" value={form.workEnd} />
           </Field>
         </div>
@@ -66,13 +67,13 @@ export function ContactScheduleSettingsView({ state }) {
           {WEEKDAYS.map(([day, label]) => (
             <label key={day}>
               <input checked={form.workdays.includes(day)} onChange={() => update('workdays', toggleWorkday(form.workdays, day))} type="checkbox" />
-              <span>周{label}</span>
+              <span>{tx('s.contact.ContactScheduleSettingsPanel.19')}{label}</span>
             </label>
           ))}
         </fieldset>
         <div className="contact-settings-toggles">
-          <Toggle checked={form.holdNotices} label="下班后普通主动通知先攒着（紧急的照发）" onChange={value => update('holdNotices', value)} />
-          <Toggle checked={form.holdPendingDigest} label="下班后待决汇总先攒着，上班或早报时告诉你" onChange={value => update('holdPendingDigest', value)} />
+          <Toggle checked={form.holdNotices} label={tx('s.contact.ContactScheduleSettingsPanel.20')} onChange={value => update('holdNotices', value)} />
+          <Toggle checked={form.holdPendingDigest} label={tx('s.contact.ContactScheduleSettingsPanel.21')} onChange={value => update('holdPendingDigest', value)} />
         </div>
         <p className="contact-settings-status">{dutyText(state.view)}</p>
       </section>
@@ -80,35 +81,35 @@ export function ContactScheduleSettingsView({ state }) {
       <section className="contact-settings-section" aria-labelledby="briefs-section-title">
         <span className="ds-mono-label" id="briefs-section-title">BRIEFS</span>
         <div className="contact-settings-grid">
-          <BriefClock checked={form.morningEnabled} label="早报" onChecked={value => update('morningEnabled', value)} onTime={value => update('morningBrief', value)} time={form.morningBrief} />
-          <BriefClock checked={form.eveningEnabled} label="晚报" onChecked={value => update('eveningEnabled', value)} onTime={value => update('eveningBrief', value)} time={form.eveningBrief} />
+          <BriefClock checked={form.morningEnabled} label={tx('s.contact.ContactScheduleSettingsPanel.22')} onChecked={value => update('morningEnabled', value)} onTime={value => update('morningBrief', value)} time={form.morningBrief} />
+          <BriefClock checked={form.eveningEnabled} label={tx('s.contact.ContactScheduleSettingsPanel.23')} onChecked={value => update('eveningEnabled', value)} onTime={value => update('eveningBrief', value)} time={form.eveningBrief} />
         </div>
-        <Toggle checked={form.replaceDailyDigest} label="启用简报时，主联系会话里的项目日报由简报替代" onChange={value => update('replaceDailyDigest', value)} />
-        <p className="contact-settings-status">只在工作日发；到点 3 小时内没发出就不补发。尚未选择主联系会话时不按点生成，可以在待我处理里手动生成。</p>
+        <Toggle checked={form.replaceDailyDigest} label={tx('s.contact.ContactScheduleSettingsPanel.24')} onChange={value => update('replaceDailyDigest', value)} />
+        <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.25')}</p>
       </section>
 
       <section className="contact-settings-section" aria-labelledby="proactive-section-title">
         <span className="ds-mono-label" id="proactive-section-title">PROACTIVE</span>
-        <Toggle checked={form.proactiveEnabled} label="让玄武主动看一眼：早晚报由玄武结合账本和对话写，事情等太久会提醒你" onChange={value => update('proactiveEnabled', value)} />
+        <Toggle checked={form.proactiveEnabled} label={tx('s.contact.ContactScheduleSettingsPanel.26')} onChange={value => update('proactiveEnabled', value)} />
         <div className="contact-settings-grid">
-          <Field hint="要你定的事等了多久才提醒" label="等多久（分钟）">
+          <Field hint={tx('s.contact.ContactScheduleSettingsPanel.27')} label={tx('s.contact.ContactScheduleSettingsPanel.28')}>
             <input className="form-control" disabled={!form.proactiveEnabled} max={1440} min={10} onChange={event => update('proactiveWaitMinutes', event.target.value)} type="number" value={form.proactiveWaitMinutes} />
           </Field>
-          <ContactLimit label="每天最多（次）" hint="0 表示不因等待提醒" min={0} max={100} disabled={!form.proactiveEnabled}
+          <ContactLimit label={tx('s.contact.ContactScheduleSettingsPanel.29')} hint={tx('s.contact.ContactScheduleSettingsPanel.30')} min={0} max={100} disabled={!form.proactiveEnabled}
             unlimited={form.proactiveDailyUnlimited} value={form.proactiveEventDailyLimit}
             onUnlimited={value => update('proactiveDailyUnlimited', value)} onValue={value => update('proactiveEventDailyLimit', value)} />
-          <ContactLimit label="至少间隔（分钟）" hint="不限或 0 表示没有间隔" min={0} max={720} disabled={!form.proactiveEnabled}
+          <ContactLimit label={tx('s.contact.ContactScheduleSettingsPanel.31')} hint={tx('s.contact.ContactScheduleSettingsPanel.32')} min={0} max={720} disabled={!form.proactiveEnabled}
             unlimited={form.proactiveGapUnlimited} value={form.proactiveEventMinGap}
             onUnlimited={value => update('proactiveGapUnlimited', value)} onValue={value => update('proactiveEventMinGap', value)} />
-          <BriefClock checked={form.proactiveMiddayEnabled} label="午间" onChecked={value => update('proactiveMiddayEnabled', value)} onTime={value => update('proactiveMiddayAt', value)} time={form.proactiveMiddayAt} />
+          <BriefClock checked={form.proactiveMiddayEnabled} label={tx('s.contact.ContactScheduleSettingsPanel.33')} onChecked={value => update('proactiveMiddayEnabled', value)} onTime={value => update('proactiveMiddayAt', value)} time={form.proactiveMiddayAt} />
         </div>
-        <p className="contact-settings-status">这些只决定玄武多久看一眼；看过觉得不值得打扰就不说，说出来的话仍受上面的每日上限和下班安排约束。</p>
+        <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.34')}</p>
       </section>
 
       <div className="contact-settings-save">
-        <span>{state.dirty ? '有未保存的修改' : '已保存'}</span>
-        <button className="btn btn-secondary" disabled={!state.dirty || state.saving} onClick={state.reset} type="button"><RotateCcw size={14} />放弃修改</button>
-        <button className="btn btn-secondary" disabled={!state.dirty || state.saving} type="submit"><Save size={14} />{state.saving ? '保存中…' : '保存'}</button>
+        <span>{state.dirty ? tx('s.contact.ContactScheduleSettingsPanel.35') : tx('s.contact.ContactScheduleSettingsPanel.36')}</span>
+        <button className="btn btn-secondary" disabled={!state.dirty || state.saving} onClick={state.reset} type="button"><RotateCcw size={14} />{tx('s.contact.ContactScheduleSettingsPanel.37')}</button>
+        <button className="btn btn-secondary" disabled={!state.dirty || state.saving} type="submit"><Save size={14} />{state.saving ? tx('s.contact.ContactScheduleSettingsPanel.38') : tx('s.contact.ContactScheduleSettingsPanel.39')}</button>
       </div>
     </form>
   );
@@ -120,27 +121,27 @@ function ContactTargetSettings({ state }) {
   const custom = selected && !candidates.some(candidate => candidate.key === selected);
   return (
     <div className="contact-target-settings">
-      <Field hint="请选择你本人的联系会话；默认目标也可能是群，选择前请核对。选择后需保存才生效。" label="主联系会话">
+      <Field hint={tx('s.contact.ContactScheduleSettingsPanel.40')} label={tx('s.contact.ContactScheduleSettingsPanel.41')}>
         <select className="form-control" disabled={state.saving || state.bindingBusy || state.loading} onChange={event => {
           const candidate = candidates.find(item => item.key === event.target.value);
           state.updateTarget(candidate?.channel || '', candidate?.chatId || '');
         }} value={selected}>
-          <option value="">仅保留现有通知（主联系会话待选择）</option>
-          {candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}（已有默认会话）</option>)}
-          {custom ? <option value={selected}>{contactTargetLabel(form.channel, form.chatId)}（已指定会话）</option> : null}
+          <option value="">{tx('s.contact.ContactScheduleSettingsPanel.42')}</option>
+          {candidates.map(candidate => <option key={candidate.key} value={candidate.key}>{candidate.label}{tx('s.contact.ContactScheduleSettingsPanel.43')}</option>)}
+          {custom ? <option value={selected}>{contactTargetLabel(form.channel, form.chatId)}{tx('s.contact.ContactScheduleSettingsPanel.44')}</option> : null}
         </select>
       </Field>
-      {state.candidatesLoading ? <p className="contact-settings-status">正在读取已接入平台的默认会话…</p> : null}
+      {state.candidatesLoading ? <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.45')}</p> : null}
       {state.candidateNotices.map(notice => <p className="contact-settings-status" key={notice}>{notice}</p>)}
       <details className="contact-manual-target">
-        <summary>手动指定会话</summary>
+        <summary>{tx('s.contact.ContactScheduleSettingsPanel.46')}</summary>
         <div className="contact-settings-grid">
-          <Field label="平台">
+          <Field label={tx('s.contact.ContactScheduleSettingsPanel.47')}>
             <select className="form-control" disabled={state.saving || state.bindingBusy || state.loading} onChange={event => state.update('channel', event.target.value)} value={form.channel}>
               {CONTACT_CHANNELS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </Field>
-          <Field hint="填写你与机器人的会话 ID；用户 ID 不是会话 ID。" label="会话 ID">
+          <Field hint={tx('s.contact.ContactScheduleSettingsPanel.48')} label={tx('s.contact.ContactScheduleSettingsPanel.49')}>
             <input className="form-control" disabled={!form.channel || state.saving || state.bindingBusy || state.loading} onChange={event => state.update('chatId', event.target.value)} value={form.chatId} />
           </Field>
         </div>
@@ -156,20 +157,20 @@ function ContactBindingSettings({ state }) {
   const disabled = !saved.contact.channel || state.dirty || state.saving || state.loading || state.bindingBusy;
   return (
     <div className="contact-binding" aria-live="polite">
-      <span className="ds-mono-label">文本审批</span>
+      <span className="ds-mono-label">{tx('s.contact.ContactScheduleSettingsPanel.50')}</span>
       <p className="contact-settings-status">{bound
-        ? '本人已绑定。在主联系会话里回复「批准 编号」或「驳回 编号」可处理待决事项。'
-        : '尚未绑定本人。保存主联系会话即可接收通知；完成本人绑定后才开启文字审批，也可继续通过原有卡片或网页处理。'}</p>
+        ? tx('s.contact.ContactScheduleSettingsPanel.51')
+        : tx('s.contact.ContactScheduleSettingsPanel.52')}</p>
       {!bound ? <div className="contact-settings-row">
-        <button className="btn btn-secondary" disabled={disabled} onClick={state.createBinding} type="button">{state.bindingBusy ? '生成中…' : '绑定本人'}</button>
-        <button className="btn btn-secondary" disabled={disabled} onClick={state.refreshBinding} type="button">刷新绑定状态</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={state.createBinding} type="button">{state.bindingBusy ? tx('s.contact.ContactScheduleSettingsPanel.53') : tx('s.contact.ContactScheduleSettingsPanel.54')}</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={state.refreshBinding} type="button">{tx('s.contact.ContactScheduleSettingsPanel.55')}</button>
       </div> : null}
       {!bound && binding && sameTarget ? <div className="contact-binding-command">
-        <p className="contact-settings-status">请由你本人在选中的会话里发送以下一次性指令，发送后刷新绑定状态；不要转发给其他人。</p>
+        <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.56')}</p>
         <code>{binding.command}</code>
-        <p className="contact-settings-status">有效期至 {new Date(binding.expires_at).toLocaleString()}。重新生成后，旧指令失效。</p>
+        <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.57')} {new Date(binding.expires_at).toLocaleString()}{tx('s.contact.ContactScheduleSettingsPanel.58')}</p>
       </div> : null}
-      {state.dirty ? <p className="contact-settings-status">先保存修改，再绑定本人或发送测试。</p> : null}
+      {state.dirty ? <p className="contact-settings-status">{tx('s.contact.ContactScheduleSettingsPanel.59')}</p> : null}
     </div>
   );
 }
@@ -200,7 +201,7 @@ function BriefClock({ checked, label, onChecked, onTime, time }) {
         <input checked={checked} onChange={event => onChecked(event.target.checked)} type="checkbox" />
         <span className="ds-mono-label">{label}</span>
       </label>
-      <input aria-label={`${label}时间`} className="form-control" disabled={!checked} onChange={event => onTime(event.target.value)} type="time" value={time} />
+      <input aria-label={tx('s.contact.ContactScheduleSettingsPanel.60', { label })} className="form-control" disabled={!checked} onChange={event => onTime(event.target.value)} type="time" value={time} />
     </div>
   );
 }
@@ -210,8 +211,8 @@ function ContactLimit({ label, hint, min, max, unlimited, value, onUnlimited, on
     <div className="contact-field">
       <label className="contact-toggle">
         <span className="ds-mono-label">{label}</span>
-        <input aria-label={`${label}不限`} checked={unlimited} disabled={disabled} onChange={event => onUnlimited(event.target.checked)} type="checkbox" />
-        <span>不限</span>
+        <input aria-label={tx('s.contact.ContactScheduleSettingsPanel.61', { label })} checked={unlimited} disabled={disabled} onChange={event => onUnlimited(event.target.checked)} type="checkbox" />
+        <span>{tx('s.contact.ContactScheduleSettingsPanel.62')}</span>
       </label>
       <input aria-label={label} className="form-control" disabled={disabled || unlimited} max={max} min={min}
         onChange={event => onValue(event.target.value)} type="number" value={value} />

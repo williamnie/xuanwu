@@ -3,6 +3,7 @@ import { availableProviderModels, availableProviderModelValue, modelLabel, SERVI
 import { modelDisplayLabel, modelHint, modelPlaceholder, compactModelName, effortDisplayLabel, effortOptionKey, serviceTierDisplayLabel, serviceTierOptionKey } from './sessionComposerLabels.js';
 import { settingsExecutionPolicy, executionPolicyValue, executionPolicyPresets, applyExecutionPolicy, policyFromValue } from '../../utils/executionPolicy.js';
 import { Cpu, Brain, Gauge, ShieldAlert, ChevronDown } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 
 export function RuntimeControls({ settings, onSettingChange, models, modelsLoading, modelsError, effortOptions, tierOptions, effectiveModel, providerCatalog }) {
   const modelOptions = availableProviderModels(models);
@@ -27,7 +28,7 @@ export function RuntimeControls({ settings, onSettingChange, models, modelsLoadi
         value={settings.reasoningEffort}
         displayLabel={effortDisplayLabel(effortOptions, settings.reasoningEffort)}
         onChange={(value) => onSettingChange('reasoningEffort', value)}
-        title="推理强度"
+        title={tx('s.sessions.SessionRuntimeControls.1')}
       >
         {effortOptions.map((option) => (
           <option key={effortOptionKey(option)} value={option.value}>{option.shortLabel || option.label}</option>
@@ -39,7 +40,7 @@ export function RuntimeControls({ settings, onSettingChange, models, modelsLoadi
         value={settings.serviceTier || SERVICE_TIER_STANDARD}
         displayLabel={serviceTierDisplayLabel(tierOptions, settings.serviceTier)}
         onChange={(value) => onSettingChange('serviceTier', value)}
-        title="速度"
+        title={tx('s.sessions.SessionRuntimeControls.2')}
       >
         {tierOptions.map((option) => (
           <option key={serviceTierOptionKey(option)} value={option.value}>{option.shortLabel || option.label}</option>
@@ -66,7 +67,7 @@ export function PermissionSelect({ settings, onSettingChange, providerCatalog })
         onSettingChange('sandbox', next.sandbox);
         onSettingChange('approvalPolicy', next.approvalPolicy);
       }}
-      title="权限与授权策略"
+      title={tx('s.sessions.SessionRuntimeControls.3')}
     >
       {presets.map((option) => (
         <option
@@ -74,7 +75,7 @@ export function PermissionSelect({ settings, onSettingChange, providerCatalog })
           key={option.value}
           value={option.value}
         >
-          {option.label}{option.disabled ? '（当前 transport 不支持）' : ''}
+          {option.label}{option.disabled ? tx('s.sessions.SessionRuntimeControls.4') : ''}
         </option>
       ))}
     </CompactSelect>

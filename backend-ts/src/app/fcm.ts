@@ -1,6 +1,7 @@
 import { createSign } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { agentSessionHeadline, agentSessionProject } from "./agentSessionSummary.ts";
+import { bt } from "../i18n/text.ts";
 
 export type PushResult = "OK" | "UNREGISTERED" | "INVALID_ARGUMENT" | "UNAVAILABLE" | "AUTH_ERROR" | "UNKNOWN";
 /** Explicit privacy exception: only the user's redacted session title, never an assistant reply. */
@@ -10,8 +11,8 @@ export function pushMessage(token: string, cardId: string, count: number, group:
   const project = notice ? agentSessionProject(notice.project) : "";
   const notification = notice ? {
     title: `${notice.agent}${project ? ` · ${project}` : ""}`,
-    body: `${agentSessionHeadline(notice.headline, "", notice.agent, project)} — ${notice.question ? "在问你" : "跑完了"}`
-  } : { title: body?.trim() || (cardId.startsWith("brief:") ? "你的简报已准备好" : cardId.startsWith("contact:") ? "玄武有话跟你说" : `有 ${count} 件等你`) };
+    body: `${agentSessionHeadline(notice.headline, "", notice.agent, project)} — ${notice.question ? bt("b.app.fcm.1") : bt("b.app.fcm.2")}`
+  } : { title: body?.trim() || (cardId.startsWith("brief:") ? bt("b.app.fcm.3") : cardId.startsWith("contact:") ? bt("b.app.fcm.4") : bt("b.app.fcm.5", { count })) };
   return { message: { token,
     notification,
     data: { card_id: cardId, count: String(count) },

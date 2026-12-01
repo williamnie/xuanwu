@@ -1,13 +1,14 @@
 import { providerReportsModelEfforts } from '../../utils/codeAgents.js';
 import { supportedEffortValues, REASONING_EFFORT_OPTIONS, modelLabel, SERVICE_TIER_STANDARD } from './sessionOptions';
+import { tx } from '../../i18n/tx.js';
 
 export function visibleEffortOptions(model, selectedValue, provider) {
   const supported = supportedEffortValues(model);
-  const inherited = { value: '', label: '默认推理强度', shortLabel: effortShortLabel(model?.defaultReasoningEffort) || '默认' };
+  const inherited = { value: '', label: tx('s.sessions.sessionComposerLabels.1'), shortLabel: effortShortLabel(model?.defaultReasoningEffort) || tx('s.sessions.sessionComposerLabels.2') };
   if (providerReportsModelEfforts(provider)) {
     if (model?.verified !== true || !supported.length) {
       return selectedValue
-        ? [inherited, { value: selectedValue, label: `${selectedValue}（未验证）`, shortLabel: selectedValue }]
+        ? [inherited, { value: selectedValue, label: tx('s.sessions.sessionComposerLabels.3', { selectedValue }), shortLabel: selectedValue }]
         : [inherited];
     }
     const qoderOptions = supported.map((value) => {
@@ -15,7 +16,7 @@ export function visibleEffortOptions(model, selectedValue, provider) {
       return known || { value, label: value, shortLabel: value };
     });
     if (selectedValue && !supported.includes(selectedValue)) {
-      qoderOptions.push({ value: selectedValue, label: `${selectedValue}（当前模型不支持）`, shortLabel: selectedValue });
+      qoderOptions.push({ value: selectedValue, label: tx('s.sessions.sessionComposerLabels.4', { selectedValue }), shortLabel: selectedValue });
     }
     return [inherited, ...qoderOptions];
   }
@@ -24,15 +25,15 @@ export function visibleEffortOptions(model, selectedValue, provider) {
 }
 
 export function modelHint(loading, error) {
-  if (loading) return '正在读取编程工具模型列表';
-  if (error) return `模型列表暂未加载：${error}`;
-  return '模型';
+  if (loading) return tx('s.sessions.sessionComposerLabels.5');
+  if (error) return tx('s.sessions.sessionComposerLabels.6', { error });
+  return tx('s.sessions.sessionComposerLabels.7');
 }
 
 export function modelPlaceholder(loading, _error, model) {
-  if (loading) return '读取模型';
-  if (!model) return '编程工具默认';
-  return compactModelName(modelLabel(model)) || '编程工具默认';
+  if (loading) return tx('s.sessions.sessionComposerLabels.8');
+  if (!model) return tx('s.sessions.sessionComposerLabels.9');
+  return compactModelName(modelLabel(model)) || tx('s.sessions.sessionComposerLabels.9');
 }
 
 export function modelDisplayLabel(value, effectiveModel, models) {
@@ -48,7 +49,7 @@ export function effortOptionKey(option) {
 
 export function effortDisplayLabel(options, value) {
   const option = options.find((item) => item.value === value);
-  return option?.shortLabel || option?.label || '默认';
+  return option?.shortLabel || option?.label || tx('s.sessions.sessionComposerLabels.2');
 }
 
 export function serviceTierOptionKey(option) {
@@ -57,7 +58,7 @@ export function serviceTierOptionKey(option) {
 
 export function serviceTierDisplayLabel(options, value) {
   const option = options.find((item) => item.value === (value || SERVICE_TIER_STANDARD));
-  return option?.shortLabel || option?.label || '标准';
+  return option?.shortLabel || option?.label || tx('s.sessions.sessionComposerLabels.10');
 }
 
 export function compactModelName(value) {

@@ -6,8 +6,9 @@ import { Actions, ErrorLine, PiCard, PiSay, Working } from './onboardingParts.js
 import SessionHooksControl from '../SessionHooksControl.jsx';
 import OnboardingContactBind from './OnboardingContactBind.jsx';
 import { browserTimeZone, reportSentence, scheduleLine } from './onboardingModel.js';
+import { tx, txParts } from '../../i18n/tx.js';
 
-const CHANNEL_LABELS = { feishu: '飞书机器人', telegram: 'Telegram' };
+const CHANNEL_LABELS = { feishu: tx('s.onboarding.OnboardingSetupSteps.1'), telegram: 'Telegram' };
 
 // 第 3 步：联系渠道（机器人配好了就在这里选会话、发口令；没配才去设置页）；时区和作息按这台电脑猜好，用户点头。
 export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
@@ -28,27 +29,27 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
       if (guessed && (timeZone.source !== 'user' || guessed !== timeZone.time_zone)) await changeTimeZone(guessed);
       onDone();
     } catch (err) {
-      setError(err.message || '没保存上');
+      setError(err.message || tx('s.onboarding.OnboardingSetupSteps.2'));
     } finally {
       setBusy(false);
     }
   };
-  if (done) return <PiSay><p className="onboarding-say">怎么找你定好了：{CHANNEL_LABELS[contact?.channel] || '只在网页里'}，时区 {timeZone.time_zone}。</p></PiSay>;
-  if (!contact) return <PiSay><Working>正在看联系渠道…</Working></PiSay>;
+  if (done) return <PiSay><p className="onboarding-say">{tx('onboarding.contact.done', { channel: CHANNEL_LABELS[contact?.channel] || tx('s.onboarding.OnboardingSetupSteps.4'), timeZone: timeZone.time_zone })}</p></PiSay>;
+  if (!contact) return <PiSay><Working>{tx('s.onboarding.OnboardingSetupSteps.7')}</Working></PiSay>;
   return (
     <PiSay>
-      <p className="onboarding-say">有要你拍板的事，我怎么找你？</p>
+      <p className="onboarding-say">{tx('s.onboarding.OnboardingSetupSteps.8')}</p>
       <PiCard>
         <OnboardingContactBind contact={contact} onChange={setContact} onOpenSettings={() => onOpenSettings('notifications')} />
         <details>
-          <summary>Codex / Claude Code 等你回话时也提醒我（可选）</summary>
-          <p className="onboarding-line">开了以后，这台电脑上的 Codex 和 Claude Code 问你问题、或者干完活时，我会转告你。配对手机后，离开电脑也能收到。</p>
+          <summary>{tx('s.onboarding.OnboardingSetupSteps.9')}</summary>
+          <p className="onboarding-line">{tx('s.onboarding.OnboardingSetupSteps.10')}</p>
           <SessionHooksControl />
         </details>
-        <p className="onboarding-line">按这台电脑猜的：时区 <strong>{guessed || '未知'}</strong>{schedule ? `，${scheduleLine(schedule)}` : '。'}</p>
+        <p className="onboarding-line">{txParts(schedule ? 'onboarding.contact.guessedWithSchedule' : 'onboarding.contact.guessed', { zone: <strong>{guessed || tx('s.onboarding.OnboardingSetupSteps.12')}</strong>, schedule: schedule ? scheduleLine(schedule) : '' })}</p>
         <Actions>
-          <button className="btn btn-primary" disabled={busy} onClick={confirm} type="button">就这样</button>
-          <button className="btn btn-secondary" onClick={() => onOpenSettings('preferences')} type="button">改一下</button>
+          <button className="btn btn-primary" disabled={busy} onClick={confirm} type="button">{tx('s.onboarding.OnboardingSetupSteps.14')}</button>
+          <button className="btn btn-secondary" onClick={() => onOpenSettings('preferences')} type="button">{tx('s.onboarding.OnboardingSetupSteps.15')}</button>
         </Actions>
         <ErrorLine error={error} />
       </PiCard>
@@ -58,17 +59,17 @@ export function OnboardingContactStep({ done, onDone, onOpenSettings }) {
 
 // 第 4 步：一段话讲边界。放权在结论旁边说"以后同类自动"，这里不让用户填规则表。
 export function OnboardingBoundariesStep({ done, onDone }) {
-  if (done) return <PiSay><p className="onboarding-say">做事的边界说好了：先起草、建待办和 issue，发消息前问你。</p></PiSay>;
+  if (done) return <PiSay><p className="onboarding-say">{tx('s.onboarding.OnboardingSetupSteps.16')}</p></PiSay>;
   return (
     <PiSay>
-      <p className="onboarding-say">说一下我会怎么做事：</p>
+      <p className="onboarding-say">{tx('s.onboarding.OnboardingSetupSteps.17')}</p>
       <PiCard>
         <ul className="onboarding-lines plain">
-          <li><span>同事找你的事，我先分拣：闲聊不管，要你做的记成待办，工程活建好 issue 再问你开不开始。</span></li>
-          <li><span>回复我只起草，不替你发；对外发消息、花钱、删东西，一定先问你。</span></li>
-          <li><span>你在某件事旁边说"以后同类自动"，我才会放开这一类。</span></li>
+          <li><span>{tx('s.onboarding.OnboardingSetupSteps.18')}</span></li>
+          <li><span>{tx('s.onboarding.OnboardingSetupSteps.19')}</span></li>
+          <li><span>{tx('s.onboarding.OnboardingSetupSteps.20')}</span></li>
         </ul>
-        <Actions><button className="btn btn-primary" onClick={onDone} type="button">好，就这样</button></Actions>
+        <Actions><button className="btn btn-primary" onClick={onDone} type="button">{tx('s.onboarding.OnboardingSetupSteps.21')}</button></Actions>
       </PiCard>
     </PiSay>
   );
@@ -79,20 +80,20 @@ export function OnboardingReportStep({ onFinish }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    onboardingApi.report().then(data => setReport(data?.report || null)).catch(err => setError(err.message || '读不到消息'));
+    onboardingApi.report().then(data => setReport(data?.report || null)).catch(err => setError(err.message || tx('s.onboarding.OnboardingSetupSteps.22')));
   }, []);
-  if (!report && !error) return <PiSay><Working>正在看过去 24 小时的消息…</Working></PiSay>;
+  if (!report && !error) return <PiSay><Working>{tx('s.onboarding.OnboardingSetupSteps.23')}</Working></PiSay>;
   return (
     <PiSay>
       <p className="onboarding-say">{reportSentence(report)}</p>
       {report?.needs_you?.length ? (
-        <PiCard label="需要你">
+        <PiCard label={tx('s.onboarding.OnboardingSetupSteps.24')}>
           <ul className="onboarding-lines plain">{report.needs_you.map(item => <li key={item.ref}><span>{item.summary}</span></li>)}</ul>
         </PiCard>
       ) : null}
-      {report?.triaging ? <p className="onboarding-note">还有 {report.triaging} 段对话在分拣，好了我会放进待我处理。</p> : null}
+      {report?.triaging ? <p className="onboarding-note">{tx('onboarding.report.triaging', { count: report.triaging })}</p> : null}
       <ErrorLine error={error} />
-      <Actions><button className="btn btn-primary" onClick={onFinish} type="button">去待我处理</button></Actions>
+      <Actions><button className="btn btn-primary" onClick={onFinish} type="button">{tx('s.onboarding.OnboardingSetupSteps.27')}</button></Actions>
     </PiSay>
   );
 }

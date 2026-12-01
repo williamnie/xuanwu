@@ -1,5 +1,6 @@
 import { apiUrl, request } from './base.js';
 import { authHeader } from './authToken.js';
+import { tx } from '../i18n/tx.js';
 
 const path = '/api/settings/web-search';
 export const webSearchApi = {
@@ -17,7 +18,7 @@ export const webSearchApi = {
     const text = await response.text();
     let data;
     try { data = JSON.parse(text); } catch { data = null; }
-    if (!response.ok) throw new Error(data?.error ?? data?.message ?? (text || `请求失败: ${response.status}`));
+    if (!response.ok) throw new Error(data?.error ?? data?.message ?? (text || tx('s.api.webSearch.1', { status: response.status })));
     return data;
   },
 };

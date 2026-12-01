@@ -6,6 +6,7 @@ import {
   validateSessionCommand,
 } from './sessionCommands';
 import './SessionCommandPanel.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function SessionCommandPanel({
   commandState,
@@ -34,7 +35,7 @@ export default function SessionCommandPanel({
         <div className="session-command-chips" aria-label="Command parameters">
           <span className="session-command-chip">command.name={definition.name}</span>
           {definition.name !== 'issue' && <span className="session-command-chip">target={target}</span>}
-          {needsConfirm && <span className="session-command-chip warning">需要二次确认</span>}
+          {needsConfirm && <span className="session-command-chip warning">{tx('s.sessions.SessionCommandPanel.1')}</span>}
         </div>
         {validation && !result && <div className="session-command-error">{validation}</div>}
         {error && <div className="session-command-error">{error}</div>}
@@ -42,8 +43,7 @@ export default function SessionCommandPanel({
       </div>
       <div className="session-command-actions">
         <button type="button" className="session-command-cancel" onClick={onCancel} disabled={executing}>
-          <X size={13} /> 取消
-        </button>
+          <X size={13} /> {tx('s.sessions.SessionCommandPanel.2')}</button>
         <button type="button" className="session-command-execute" onClick={onExecute} disabled={executing || Boolean(validation)}>
           {executing ? <Loader2 className="animate-spin" size={13} /> : null}
           {definition.actionLabel}

@@ -5,25 +5,26 @@ import { prettyPayload, formatTime } from './runDetailFormat.js';
 import { FileText, ListTree } from 'lucide-react';
 
 import { runCostView, runLogSummary } from './runDetailModel.js';
+import { tx } from '../../i18n/tx.js';
 
 function CostDetails({ attempt, run }) {
   return (
     <div className="run-cost-breakdown">
-      {[{ title: '整次执行', cost: run.cost }, { title: `所选尝试（第 ${attempt?.sequence || '?'} 次）`, cost: attempt?.cost }].map(({ title, cost }) => {
+      {[{ title: tx('s.runs.RunEventPanels.1'), cost: run.cost }, { title: tx('s.runs.RunEventPanels.2', { value: attempt?.sequence || '?' }), cost: attempt?.cost }].map(({ title, cost }) => {
         const view = runCostView(cost);
         return (
           <section key={title}>
             <h3>{title}</h3>
             <dl>
-              <div><dt>总 token</dt><dd>{view.total}</dd></div>
-              <div><dt>金额</dt><dd>{view.money}</dd></div>
-              <div><dt>统计完整度</dt><dd>{view.completenessLabel}</dd></div>
+              <div><dt>{tx('s.runs.RunEventPanels.3')}</dt><dd>{view.total}</dd></div>
+              <div><dt>{tx('s.runs.RunEventPanels.4')}</dt><dd>{view.money}</dd></div>
+              <div><dt>{tx('s.runs.RunEventPanels.5')}</dt><dd>{view.completenessLabel}</dd></div>
               <div><dt>Input</dt><dd>{view.input}</dd></div>
               <div><dt>Cached</dt><dd>{view.cachedInput}</dd></div>
               <div><dt>Output</dt><dd>{view.output}</dd></div>
               <div><dt>Reasoning</dt><dd>{view.reasoning}</dd></div>
             </dl>
-            {cost?.source_refs?.length ? <details><summary>费用来源</summary><pre>{cost.source_refs.join('\n')}</pre></details> : null}
+            {cost?.source_refs?.length ? <details><summary>{tx('s.runs.RunEventPanels.6')}</summary><pre>{cost.source_refs.join('\n')}</pre></details> : null}
           </section>
         );
       })}
@@ -36,15 +37,15 @@ export function RunLogs({ attempt, issueId, run }) {
   return (
     <section className="run-resource-panel">
       <ResourceHeader
-        eyebrow={`所选尝试 · 第 ${attempt?.sequence || '?'} 次`}
+        eyebrow={tx('s.runs.RunEventPanels.7', { value: attempt?.sequence || '?' })}
         icon={FileText}
         loading={events.loading}
         onRefresh={events.refresh}
-        title="执行日志"
+        title={tx('s.runs.RunEventPanels.8')}
       />
       {events.error ? <ErrorState error={events.error} onRetry={events.refresh} /> : null}
       {!events.loading && !events.error && events.items.length === 0 ? (
-        <EmptyState icon={FileText} text="这次尝试暂无日志。" />
+        <EmptyState icon={FileText} text={tx('s.runs.RunEventPanels.9')} />
       ) : (
         <div className="run-log-list" aria-busy={events.loading}>
           {events.items.map(event => (
@@ -66,11 +67,11 @@ export function RunAdvanced({ attempt, issueId, run }) {
   return (
     <section className="run-resource-panel run-advanced-panel">
       <ResourceHeader
-        eyebrow="只读 · 整次执行"
+        eyebrow={tx('s.runs.RunEventPanels.10')}
         icon={ListTree}
         loading={events.loading}
         onRefresh={events.refresh}
-        title="原始事件"
+        title={tx('s.runs.RunEventPanels.11')}
       />
       <CostDetails attempt={attempt} run={run} />
       <div className="run-advanced-contract">
@@ -89,11 +90,11 @@ export function RunAdvanced({ attempt, issueId, run }) {
         ))}
       </div>
       {!events.loading && !events.error && events.items.length === 0 ? (
-        <EmptyState icon={ListTree} text="本次执行暂无原始事件。" />
+        <EmptyState icon={ListTree} text={tx('s.runs.RunEventPanels.12')} />
       ) : null}
       <EventPageFooter events={events} />
       <details className="run-raw-object">
-        <summary>原始 Run / Attempt JSON</summary>
+        <summary>{tx('s.runs.RunEventPanels.13')}</summary>
         <pre>{JSON.stringify(run, null, 2)}</pre>
       </details>
     </section>

@@ -1,4 +1,5 @@
 import type { AssistantTool, ToolJsonSchema, ToolProvider } from "./toolProviderEnvelope.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const HTTP_READONLY_PROVIDER_ID = "http-readonly";
 export const URL_FETCH_TOOL_NAME = "url_fetch";
@@ -27,7 +28,7 @@ export function listHttpAssistantTools(): AssistantTool[] {
       read_only: true,
       risk_level: "low",
       xuanwu_runtime: {
-        aliases: ["fetch url", "read web page", "读取网页"],
+        aliases: ["fetch url", "read web page", bt("b.pi.tools.httpToolProvider.1")],
         family: "web.read",
         profiles: ["chat", "review"],
         risk_level: "low"

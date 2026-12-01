@@ -14,6 +14,7 @@ import {
 } from './memory/memoryPageModel.js';
 import { clearNavigationIntent, MEMORY_FILTER_INTENT, MESSAGES_CHAT_INTENT, peekNavigationIntent, setNavigationIntent } from './navigationIntent.js';
 import './PiMemoryPanel.css';
+import { tx } from '../i18n/tx.js';
 
 // TD-9 第 3 节：助理 · 记忆。按事实 / 情景 / 程序浏览，显示权威与来源，确认推断记忆、撤销放权与导出；
 // 导入在同一页的「导入记忆」分区（onOpenImport）。
@@ -33,25 +34,21 @@ export default function PiMemoryPanel({ navigateTo, onOpenImport }) {
         <div className="e2b-window-title"><span className="e2b-window-tag">MEMORY</span></div>
         <div className="e2b-window-meta">
           <span className="e2b-meta-code font-mono">{state.items.length} SHOWN · {state.pendingCount} PENDING</span>
-          <button aria-label="刷新记忆" className="pi-memory-refresh" disabled={state.loading} onClick={state.load} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
+          <button aria-label={tx('s.PiMemoryPanel.1')} className="pi-memory-refresh" disabled={state.loading} onClick={state.load} type="button"><RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} /></button>
         </div>
       </header>
       <div className="pi-memory-panel__body">
         <MemoryDigestCard refreshKey={state.items} />
         <div className="pi-memory-panel__intro">
-          <p className="pi-memory-panel__description">
-            玄武会记住可复用的偏好、决策、工作方法、问题根因、修复方式和验证经验；同一条记忆会更新而不是重复追加。
-            任务和执行的当前状态始终以实时数据为准，不会保存为记忆。从消息里推断出的记忆要你确认后才算"我说的"；放权规则同步来的记忆只能撤销。
-          </p>
+          <p className="pi-memory-panel__description">{tx('s.PiMemoryPanel.2')}</p>
           <div className="pi-memory-panel__entry">
             {onOpenImport ? (
               <button className="btn btn-secondary" onClick={onOpenImport} type="button">
-                <FileInput size={14} />导入{state.importPending ? ` · ${state.importPending} 条待筛选` : ''}
+                <FileInput size={14} />{tx('s.PiMemoryPanel.3')}{state.importPending ? tx('s.PiMemoryPanel.4', { importPending: state.importPending }) : ''}
               </button>
             ) : null}
             <button aria-expanded={panel === 'create'} className="btn btn-secondary" onClick={() => setPanel(panel === 'create' ? '' : 'create')} type="button">
-              <Plus size={14} />手动添加
-            </button>
+              <Plus size={14} />{tx('s.PiMemoryPanel.5')}</button>
             <MemoryExportControl busy={state.busy === 'export'} includeDisabled={state.includeDisabled} onExport={state.exportMarkdown} onIncludeDisabledChange={state.setIncludeDisabled} />
           </div>
         </div>
@@ -67,8 +64,8 @@ export default function PiMemoryPanel({ navigateTo, onOpenImport }) {
           onRequest={state.setBulkConfirming}
         />
         {state.error ? <div className="pi-memory-error" role="alert">{state.error}</div> : null}
-        {state.loading && state.items.length === 0 ? <PanelLoader label="正在读取记忆…" /> : null}
-        {!state.loading && !state.error && state.items.length === 0 ? <p className="pi-memory-empty">没有符合筛选条件的记忆。</p> : null}
+        {state.loading && state.items.length === 0 ? <PanelLoader label={tx('s.PiMemoryPanel.6')} /> : null}
+        {!state.loading && !state.error && state.items.length === 0 ? <p className="pi-memory-empty">{tx('s.PiMemoryPanel.7')}</p> : null}
         {state.items.length > 0 ? (
           <div className="pi-memory-list">
             {state.items.map(item => (
@@ -128,7 +125,7 @@ function usePiMemoryPage() {
       setDrafts({});
       setError('');
     } catch (err) {
-      if (requestId === requestRef.current) setError(err.message || '读取记忆失败');
+      if (requestId === requestRef.current) setError(err.message || tx('s.PiMemoryPanel.8'));
     } finally {
       if (requestId === requestRef.current) setLoading(false);
     }
@@ -143,11 +140,11 @@ function usePiMemoryPage() {
     setBusy(`${item.id}:${name}`);
     try {
       await runMemoryAction(item, name, draft);
-      message.success(ACTION_SUCCESS[name] || '记忆已更新');
+      message.success(ACTION_SUCCESS[name] || tx('s.PiMemoryPanel.9'));
       setHistories(current => ({ ...current, [item.id]: undefined }));
       await load();
     } catch (err) {
-      message.error(err.message || '更新记忆失败');
+      message.error(err.message || tx('s.PiMemoryPanel.10'));
     } finally {
       setBusy('');
     }
@@ -161,16 +158,16 @@ function usePiMemoryPage() {
         // 逐条确认（每条走 TD-4 的 confirm），失败的留在列表里。
         const results = await Promise.allSettled(targets.map(item => piMemoryApi.confirm(item.id, { expectedRevision: item.revision })));
         const failed = results.filter(result => result.status === 'rejected').length;
-        if (failed) message.error(`${targets.length - failed} 条已确认，${failed} 条失败`);
-        else message.success(`${targets.length} 条推断记忆已确认`);
+        if (failed) message.error(tx('s.PiMemoryPanel.11', { value: targets.length - failed, failed }));
+        else message.success(tx('s.PiMemoryPanel.12', { targetsLength: targets.length }));
       } else {
         const result = await piMemoryApi.batch({ action: 'disable', ids: targets.map(item => item.id) });
-        message.success(`${(result?.updated || []).length} 条记忆已停用`);
+        message.success(tx('s.PiMemoryPanel.13', { length: (result?.updated || []).length }));
       }
       setBulkConfirming('');
       await load();
     } catch (err) {
-      message.error(err.message || '批量操作失败');
+      message.error(err.message || tx('s.PiMemoryPanel.14'));
     } finally {
       setBusy('');
     }
@@ -186,7 +183,7 @@ function usePiMemoryPage() {
       const entries = await piMemoryApi.history(item.id);
       setHistories(current => ({ ...current, [item.id]: { entries } }));
     } catch (err) {
-      setHistories(current => ({ ...current, [item.id]: { error: err.message || '读取历史失败' } }));
+      setHistories(current => ({ ...current, [item.id]: { error: err.message || tx('s.PiMemoryPanel.15') } }));
     }
   }, [histories]);
 
@@ -196,7 +193,7 @@ function usePiMemoryPage() {
       const text = await piMemoryApi.exportMarkdown({ includeDisabled });
       downloadText(text, exportFilename());
     } catch (err) {
-      message.error(err.message || '导出失败');
+      message.error(err.message || tx('s.PiMemoryPanel.16'));
     } finally {
       setBusy('');
     }
@@ -220,8 +217,8 @@ async function piMemoryImportApiCounts() {
 }
 
 const ACTION_SUCCESS = {
-  revoke: '已撤销放权，规则改回问我', confirm: '已确认', reject: '已否决', save: '已保存', enable: '已启用',
-  disable: '已停用', pin: '已 Pin', forget: '已遗忘',
+  revoke: tx('s.PiMemoryPanel.17'), confirm: tx('s.PiMemoryPanel.18'), reject: tx('s.PiMemoryPanel.19'), save: tx('s.PiMemoryPanel.20'), enable: tx('s.PiMemoryPanel.21'),
+  disable: tx('s.PiMemoryPanel.22'), pin: tx('s.PiMemoryPanel.23'), forget: tx('s.PiMemoryPanel.24'),
 };
 
 /** TD-9 3.3：受管记忆的撤销走 TD-3 规则接口（mode → ask），由规则同步记忆。 */
@@ -234,7 +231,7 @@ function runMemoryAction(item, name, draft) {
   if (name === 'disable') return piMemoryApi.disable(item.id);
   if (name === 'forget') return piMemoryApi.forget(item.id);
   if (name === 'save') return piMemoryApi.update(item.id, { content: String(draft || '').trim(), expected_revision: item.revision });
-  return Promise.reject(new Error(`不支持的记忆操作：${name}`));
+  return Promise.reject(new Error(tx('s.PiMemoryPanel.25', { name })));
 }
 
 function downloadText(text, filename) {

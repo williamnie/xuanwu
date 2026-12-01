@@ -11,6 +11,7 @@ import { objectBody } from "../pi/piReportsApi.ts";
 import { objectValue } from "../../util/values.ts";
 import type { Router } from "../router.ts";
 import { HttpError, json } from "../errors.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type Context = {
   config?: RunnerConfig;
@@ -212,7 +213,7 @@ export function registerTelegramSettingsRoutes(router: Router, context: Context)
   router.put("/api/integrations/telegram/settings", async (request) => json(await saveSettings(active, await objectBody(request))));
   router.post("/api/integrations/telegram/test-connection", async () => {
     const config = currentConfig(active);
-    if (!telegramConnectorStatus(config).enabled) throw new HttpError(400, "Telegram 配置未启用或缺少 Bot Token");
+    if (!telegramConnectorStatus(config).enabled) throw new HttpError(400, bt("b.http.settings.telegramSettingsApi.1"));
     const client = createTelegramBotClient({ config });
     const bot = await client.getMe();
     const webhook = await client.getWebhookInfo();
@@ -228,13 +229,13 @@ export function registerTelegramSettingsRoutes(router: Router, context: Context)
     const current = currentConfig(active);
     const submittedToken = text(body.bot_token);
     const token = submittedToken || current.botToken;
-    if (!token) throw new HttpError(400, "请先填写 Bot Token");
+    if (!token) throw new HttpError(400, bt("b.http.settings.telegramSettingsApi.2"));
     const discoveryConfig = { ...current, botToken: token };
     const client = active.telegramClientFactory?.(discoveryConfig) ?? createTelegramBotClient({ config: discoveryConfig });
     try {
       const [bot, webhook] = await Promise.all([client.getMe(), client.getWebhookInfo()]);
       if (webhook.url.trim() !== "") {
-        throw new HttpError(409, "Bot 已配置 webhook，请先在 Telegram 侧移除 webhook 后再自动识别");
+        throw new HttpError(409, bt("b.http.settings.telegramSettingsApi.3"));
       }
       const canUseHistory = telegramConnectorStatus(current).enabled &&
         (submittedToken === "" || submittedToken === current.botToken);
@@ -254,9 +255,9 @@ export function registerTelegramSettingsRoutes(router: Router, context: Context)
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error instanceof TelegramClientError) {
-        if (error.kind === "auth") throw new HttpError(400, "Bot Token 无效或 Bot 无权访问 Telegram API");
-        if (error.status === 409) throw new HttpError(409, "Bot 正被另一个 long-polling consumer 使用，请先停止冲突实例");
-        throw new HttpError(error.kind === "permanent" ? 400 : 502, "Telegram 来源识别失败，请稍后重试");
+        if (error.kind === "auth") throw new HttpError(400, bt("b.http.settings.telegramSettingsApi.4"));
+        if (error.status === 409) throw new HttpError(409, bt("b.http.settings.telegramSettingsApi.5"));
+        throw new HttpError(error.kind === "permanent" ? 400 : 502, bt("b.http.settings.telegramSettingsApi.6"));
       }
       throw error;
     }

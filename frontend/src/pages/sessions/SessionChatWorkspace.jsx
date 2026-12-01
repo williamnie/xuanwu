@@ -7,6 +7,7 @@ import SessionComposer from './SessionComposer';
 import SessionTranscript from './SessionTranscript';
 import { addSessionReference, removeSessionReference } from './sessionReferences';
 import { clearSessionCommandState, createSessionCommandState } from './sessionCommands';
+import { tx } from '../../i18n/tx.js';
 
 export default function SessionChatWorkspace({
   compactOnMobile,
@@ -74,11 +75,11 @@ export default function SessionChatWorkspace({
       <div className="client-chat-area">
         {detailLoading ? (
           <div className="session-detail-loading">
-            <TurtleLoader label="玄武正在翻阅会话记录…" />
+            <TurtleLoader label={tx('s.sessions.SessionChatWorkspace.1')} />
           </div>
         ) : selectedSession ? (
           <>
-            {detailError ? <div className="session-detail-error" role="alert">编程工具 session 刷新失败：{detailError}</div> : null}
+            {detailError ? <div className="session-detail-error" role="alert">{tx('s.sessions.SessionChatWorkspace.2')}{detailError}</div> : null}
             <SessionTranscript
               compactOnMobile={compactOnMobile}
               onOpenComposer={openReply}
@@ -96,11 +97,10 @@ export default function SessionChatWorkspace({
             />
           </>
         ) : detailError ? (
-          <div className="session-detail-error session-detail-error-empty" role="alert">
-            编程工具 session 无法加载：{detailError}
+          <div className="session-detail-error session-detail-error-empty" role="alert">{tx('s.sessions.SessionChatWorkspace.3')}{detailError}
           </div>
         ) : (
-          <div className="session-empty">选择一个 provider session 查看历史，或创建新 session。</div>
+          <div className="session-empty">{tx('s.sessions.SessionChatWorkspace.4')}</div>
         )}
 
         {showEvidence && selectedId ? <EvidencePanel compact sessionRef={selectedId} title="Run Evidence" /> : null}
@@ -123,7 +123,7 @@ export default function SessionChatWorkspace({
                 onClick={replyOpen ? () => setReplyOpen(false) : openReply}
                 type="button"
               >
-                {replyOpen ? '收起输入框' : message ? '继续编辑草稿' : '回复此会话'}
+                {replyOpen ? tx('s.sessions.SessionChatWorkspace.5') : message ? tx('s.sessions.SessionChatWorkspace.6') : tx('s.sessions.SessionChatWorkspace.7')}
               </button>
             ) : null}
             <SessionComposer

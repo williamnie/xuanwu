@@ -10,6 +10,7 @@ import { useChatCircle } from './useChatCircle.js';
 import ExternalSessionMarkdown from '../external-sessions/ExternalSessionMarkdown.jsx';
 import MessageAttachments from './MessageAttachments.jsx';
 import { selectProjects, useDataStore } from '../../store/dataStore';
+import { tx } from '../../i18n/tx.js';
 
 const BOTTOM_SLACK_PX = 24;
 
@@ -55,7 +56,7 @@ export function MessagesChatDetail({
     <div className="messages-detail">
       <header className="messages-detail-header">
         {onBack ? (
-          <button aria-label="返回会话列表" className="messages-icon-btn" onClick={onBack} title="返回会话列表" type="button">
+          <button aria-label={tx('s.messages.MessagesChatDetail.1')} className="messages-icon-btn" onClick={onBack} title={tx('s.messages.MessagesChatDetail.1')} type="button">
             <ArrowLeft size={14} />
           </button>
         ) : null}
@@ -68,7 +69,7 @@ export function MessagesChatDetail({
         {/* 会话不绑定项目：一个会话可以聊好几个项目，项目跟着每件事走（personal-agent-experience 10.3）。 */}
         <div className="messages-detail-controls">
           <label className="messages-filter">
-            <span className="ds-mono-label">玄武对这个会话</span>
+            <span className="ds-mono-label">{tx('s.messages.MessagesChatDetail.2')}</span>
             <select
               aria-describedby={`messages-tier-hint-${chat.id}`}
               className="form-control"
@@ -77,7 +78,7 @@ export function MessagesChatDetail({
               value={chat.tier?.override || ''}
             >
               {TIER_OPTIONS.map(([value, label]) => (
-                <option key={value} value={value}>{value ? label : `${label}（${tierLabel(chat.tier)}）`}</option>
+                <option key={value} value={value}>{value ? label : tx('s.messages.MessagesChatDetail.3', { label, tierLabel: tierLabel(chat.tier) })}</option>
               ))}
             </select>
             <small id={`messages-tier-hint-${chat.id}`}>{TIER_HINTS[chat.tier?.effective] || ''} · {tierHint(chat.tier)}</small>
@@ -110,13 +111,13 @@ export function MessagesChatDetail({
       {['failed', 'waiting_model', 'collecting'].includes(chat.state) && chat.last_error ? <div className="messages-error" role="alert">{chat.last_error}</div> : null}
 
       <div className="messages-detail-body">
-        <div className="messages-timeline" aria-label="消息与分拣结论" onScroll={onTimelineScroll} ref={timelineRef} role="log">
+        <div className="messages-timeline" aria-label={tx('s.messages.MessagesChatDetail.4')} onScroll={onTimelineScroll} ref={timelineRef} role="log">
           {detail.has_more ? (
             <button className="messages-load-earlier" disabled={busy === 'earlier'} onClick={onLoadEarlier} type="button">
-              {busy === 'earlier' ? '正在加载…' : '加载更早的消息'}
+              {busy === 'earlier' ? tx('s.messages.MessagesChatDetail.5') : tx('s.messages.MessagesChatDetail.6')}
             </button>
           ) : null}
-          {timeline.length === 0 ? <p className="messages-list-empty">这个会话还没有消息</p> : null}
+          {timeline.length === 0 ? <p className="messages-list-empty">{tx('s.messages.MessagesChatDetail.7')}</p> : null}
           {timeline.map(item => (item.kind === 'message'
             ? <MessageRow key={item.key} message={item.message} people={detail.people} />
             : <DecisionRow busy={busy} decision={item.decision} key={item.key} onAction={onDecisionAction} outcome={outcomes.get(item.decision.id)} projectName={projectName} />))}
@@ -128,7 +129,7 @@ export function MessagesChatDetail({
       <footer className="messages-detail-footer">
         <span role="status">{triageProgress(detail, autoEnabled)}</span>
         <button className="btn btn-secondary" disabled={Boolean(busy) || chat.state === 'triaging' || !chat.pending_count} onClick={onTriageNow} type="button">
-          <ListFilter size={14} />{busy === 'triage' ? '正在安排…' : '立即分拣'}
+          <ListFilter size={14} />{busy === 'triage' ? tx('s.messages.MessagesChatDetail.8') : tx('s.messages.MessagesChatDetail.9')}
         </button>
       </footer>
     </div>
@@ -140,8 +141,8 @@ export function MessageRow({ message, people }) {
     <article className="messages-message" data-self={message.is_self ? 'true' : undefined}>
       <header>
         <span className="messages-sender">{senderLabel(message, people)}</span>
-        {message.origin === 'xuanwu_sent' ? <span className="messages-origin">玄武已发送</span> : null}
-        {message.origin === 'history' ? <span className="messages-origin">历史消息</span> : null}
+        {message.origin === 'xuanwu_sent' ? <span className="messages-origin">{tx('s.messages.MessagesChatDetail.10')}</span> : null}
+        {message.origin === 'history' ? <span className="messages-origin">{tx('s.messages.MessagesChatDetail.11')}</span> : null}
         <time dateTime={message.occurred_at || undefined}>{formatMessageTime(message.occurred_at)}</time>
       </header>
       {message.content ? <ExternalSessionMarkdown text={message.content} /> : null}
@@ -151,8 +152,8 @@ export function MessageRow({ message, people }) {
 }
 
 const REASON_TEXT = new Map(Object.entries({
-  chitchat: '闲聊', notification: '通知', self_handled: '本人已处理', irrelevant: '无关消息',
-  invalid_output: '模型输出无法解析', not_covered: '模型未给出这条消息的结论',
+  chitchat: tx('s.messages.MessagesChatDetail.12'), notification: tx('s.messages.MessagesChatDetail.13'), self_handled: tx('s.messages.MessagesChatDetail.14'), irrelevant: tx('s.messages.MessagesChatDetail.15'),
+  invalid_output: tx('s.messages.MessagesChatDetail.16'), not_covered: tx('s.messages.MessagesChatDetail.17'),
 }));
 
 export function DecisionRow({ busy = '', decision, localized = false, onAction, outcome = null, projectName = id => id }) {
@@ -162,7 +163,7 @@ export function DecisionRow({ busy = '', decision, localized = false, onAction, 
   return (
     <div className="messages-decision" data-conclusion={decision.conclusion}>
       <span className="messages-pill" data-tone={view.tone}>{view.text}</span>
-      {decision.project_id ? <span className="messages-decision-project" title="玄武按内容判断这件事属于哪个项目">{projectName(decision.project_id)}</span> : null}
+      {decision.project_id ? <span className="messages-decision-project" title={tx('s.messages.MessagesChatDetail.18')}>{projectName(decision.project_id)}</span> : null}
       <span className="messages-decision-reason">{reason}{outcomeText(outcome, decision.conclusion) ? <span className="messages-decision-outcome"> · {outcomeText(outcome, decision.conclusion)}</span> : null}</span>
       {localized && decision.created_at ? <time dateTime={decision.created_at}>{formatFactTime(decision.created_at)}</time> : null}
       <span className="messages-decision-actions">

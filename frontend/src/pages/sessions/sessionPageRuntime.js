@@ -1,5 +1,6 @@
 import { approvalsForSession } from './approvalQueue.js';
 import { normalizeQueuedSessionMessages } from './sessionMessageQueue.js';
+import { tx } from '../../i18n/tx.js';
 
 const DEFAULT_SESSION_PROVIDER = 'codex';
 // Claude 的 steer 由 CLI 在下一个工具边界并入当前轮；回复已在收尾时则紧接着续一轮。
@@ -238,7 +239,7 @@ export function upsertRunningSessionFromEvent(list, event, projects) {
     project_id: event.projectId || '',
     cwd: project?.cwd || '',
     name: issueLabel,
-    preview: `${issueLabel} 正在执行`,
+    preview: tx('s.sessions.sessionPageRuntime.1', { issueLabel }),
     status: 'running',
     isRunning: true,
     createdAt: timestamp,

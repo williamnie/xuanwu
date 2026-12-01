@@ -1,4 +1,5 @@
 import { request } from './base.js';
+import { tx } from '../i18n/tx.js';
 
 export async function getDeliveryEffectiveness(filters, { signal } = {}) {
   const params = new URLSearchParams();
@@ -9,7 +10,7 @@ export async function getDeliveryEffectiveness(filters, { signal } = {}) {
     try { return await request(`/api/system/delivery-effectiveness?${params}`, { signal }); }
     catch (error) {
       if (error.status !== 429) throw error;
-      if (attempt === 2) { error.message = '统计正在处理其他查询，请稍后重试。'; throw error; }
+      if (attempt === 2) { error.message = tx('s.api.deliveryEffectiveness.1'); throw error; }
       await waitForReadBudget(250 * (attempt + 1), signal);
     }
   }

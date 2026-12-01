@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { piMemoryApi } from '../../api/piMemoryClient.js';
 import { message } from '../../store/toastStore.js';
+import { tx } from '../../i18n/tx.js';
 
 // 手动补充一条可复用记忆（authority 由后端记为"我说的"）。提交按钮是本页唯一的主色实底（spec 0.3）。
 export function MemoryCreateForm({ onCreated }) {
@@ -12,11 +13,11 @@ export function MemoryCreateForm({ onCreated }) {
     setBusy(true);
     try {
       await piMemoryApi.create({ ...draft, disabled: 0 });
-      message.success('记忆已添加');
+      message.success(tx('s.memory.MemoryCreateForm.1'));
       setDraft(defaultNewDraft());
       onCreated?.();
     } catch (err) {
-      message.error(err.message || '添加记忆失败');
+      message.error(err.message || tx('s.memory.MemoryCreateForm.2'));
     } finally {
       setBusy(false);
     }
@@ -25,10 +26,10 @@ export function MemoryCreateForm({ onCreated }) {
     <div className="pi-memory-create">
       <span className="pi-memory-label">MANUAL</span>
       <textarea
-        aria-label="新记忆正文"
+        aria-label={tx('s.memory.MemoryCreateForm.3')}
         className="form-control"
         onChange={event => update('content', event.target.value)}
-        placeholder="例如：某类故障的根因、修复方式和复验方法"
+        placeholder={tx('s.memory.MemoryCreateForm.4')}
         rows={3}
         value={draft.content}
       />
@@ -38,8 +39,7 @@ export function MemoryCreateForm({ onCreated }) {
         <SmallInput label="scope" onChange={value => update('scope', value)} value={draft.scope} />
         <SmallInput label="scope_id" onChange={value => update('scope_id', value)} value={draft.scope_id} />
         <button className="btn btn-primary" disabled={busy || !draft.content.trim() || !draft.memory_key.trim()} onClick={create} type="button">
-          <Plus size={14} />添加
-        </button>
+          <Plus size={14} />{tx('s.memory.MemoryCreateForm.5')}</button>
       </div>
     </div>
   );

@@ -20,6 +20,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts
 import { evaluateQueueCandidate } from "./queueEligibility.ts";
 import { startProjectLoop } from "./projectLoopManager.ts";
 import { redactSensitiveText } from "../util/redact.ts";
+import { bt } from "../i18n/text.ts";
 
 export type PiIssueDispatchReviewer = (request: PiDispatchReviewRequest) => Promise<PiDispatchReviewResult>;
 
@@ -115,10 +116,10 @@ async function reviewOne(input: CycleInput, issue: Issue): Promise<"ready" | "he
 function holdForHuman(input: CycleInput, issue: Issue, record: DispatchReviewRecord): void {
   const question = record.user_question ?? record.rationale;
   const body = [
-    "PI 派发前审查：这项工作开始前有一处需要你决定，已暂缓执行（移回 Triage）。",
+    bt("b.runner.issueDispatchReviewCoordinator.1"),
     question,
-    record.recommendation ? `PI 建议：${record.recommendation}` : "",
-    "在评论里写下你的决定（或直接修改正文），然后重新入队即可开始；评论会作为人工决定交给执行器。"
+    record.recommendation ? bt("b.runner.issueDispatchReviewCoordinator.2", { recommendation: record.recommendation }) : "",
+    bt("b.runner.issueDispatchReviewCoordinator.3")
   ].filter(Boolean).join("\n\n");
   createIssueComment(input.database, issue.id, { author: "agent", body });
   const held = updateIssue(input.database, issue.id, { status: "triage" });
@@ -129,9 +130,9 @@ function holdForHuman(input: CycleInput, issue: Issue, record: DispatchReviewRec
     database: input.database,
     issue: { id: held.id, project_id: held.project_id, status: held.status, title: held.title },
     message: question,
-    nextStep: "在评论里写下决定后重新入队",
+    nextStep: bt("b.runner.issueDispatchReviewCoordinator.4"),
     project: { id: issue.project_id, name: project?.name || issue.project_id },
-    userFacingMessage: record.recommendation ? `${question}\nPI 建议：${record.recommendation}` : question
+    userFacingMessage: record.recommendation ? bt("b.runner.issueDispatchReviewCoordinator.5", { question, recommendation: record.recommendation }) : question
   });
 }
 

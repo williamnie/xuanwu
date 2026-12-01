@@ -8,6 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { parseCommandArgs } from "./common.ts";
 import { endpoint } from "./http.ts";
 import type { EnvReader, Fetcher } from "./types.ts";
+import { bt } from "../i18n/text.ts";
 
 const DEFAULT_DIR = ".xuanwu/attachments";
 
@@ -15,7 +16,7 @@ export async function runAttachment(args: string[], env: EnvReader, fetcher: Fet
   const command = args[0]?.trim();
   if (command !== "get") throw new Error(command ? `unknown attachment command: ${command}` : "missing attachment command");
   const ref = args[1]?.trim() ?? "";
-  if (!/^\d{1,12}:\d{1,2}$/.test(ref)) throw new Error("usage: xuanwu attachment get <事件 id>:<序号> [--out <目录>]");
+  if (!/^\d{1,12}:\d{1,2}$/.test(ref)) throw new Error(bt("b.cli.attachment.1"));
   const { common, values } = parseCommandArgs(args.slice(2), [{ name: "out" }], env);
   const headers = new Headers({ "x-codex-client": "xuanwu-cli" });
   if (common.token.trim() !== "") headers.set("authorization", `Bearer ${common.token.trim()}`);
@@ -25,7 +26,7 @@ export async function runAttachment(args: string[], env: EnvReader, fetcher: Fet
     const text = (await response.text()).trim();
     let message = text;
     try { message = String((JSON.parse(text) as { message?: unknown }).message ?? text); } catch { /* 纯文本 */ }
-    throw new Error(`取不到附件 ${ref}：${response.status} ${message}`.trim());
+    throw new Error(bt("b.cli.attachment.2", { ref, status: response.status, message }).trim());
   }
   const dir = resolve(cwd, values.out || DEFAULT_DIR);
   mkdirSync(dir, { recursive: true });

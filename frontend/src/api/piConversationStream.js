@@ -2,6 +2,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 import { authHeader } from './authToken.js';
 import { apiUrl } from './base.js';
 import { storedLanguage } from '../i18n/translations.js';
+import { tx } from '../i18n/tx.js';
 
 const TERMINAL_EVENTS = new Set(['completed', 'error', 'failed']);
 
@@ -46,7 +47,7 @@ export async function streamPiConversationMessage(id, message, options = {}) {
       }
       const contentType = response.headers.get('content-type') || '';
       if (!contentType.startsWith('text/event-stream')) {
-        throw new PiConversationStreamError(`消息接口未返回 SSE: ${contentType || 'unknown content-type'}`, {
+        throw new PiConversationStreamError(tx('s.api.piConversationStream.1', { value: contentType || 'unknown content-type' }), {
           kind: 'protocol',
         });
       }
@@ -57,14 +58,14 @@ export async function streamPiConversationMessage(id, message, options = {}) {
       const data = parseEventData(messageEvent.data, event);
       const eventConversationId = String(data.conversation_id || '');
       if (eventConversationId && eventConversationId !== conversationId) {
-        throw new PiConversationStreamError('收到其他 Chat 的流事件，已停止消费', { kind: 'protocol', turnId });
+        throw new PiConversationStreamError(tx('s.api.piConversationStream.2'), { kind: 'protocol', turnId });
       }
       const eventTurnId = String(data.turn_id || messageEvent.id || '').trim();
       if (!eventTurnId) {
-        throw new PiConversationStreamError(`SSE ${event} 缺少 turn_id`, { kind: 'protocol', turnId });
+        throw new PiConversationStreamError(tx('s.api.piConversationStream.3', { event }), { kind: 'protocol', turnId });
       }
       if (turnId && eventTurnId !== turnId) {
-        throw new PiConversationStreamError('同一响应中出现多个 Turn，已停止消费', { kind: 'protocol', turnId });
+        throw new PiConversationStreamError(tx('s.api.piConversationStream.4'), { kind: 'protocol', turnId });
       }
       turnId = eventTurnId;
       if (event === 'accepted') accepted = true;
@@ -99,14 +100,14 @@ function parseEventData(value, event) {
   } catch {
     // Fall through to the protocol error below.
   }
-  throw new PiConversationStreamError(`SSE ${event} data 不是有效 JSON`, { kind: 'protocol' });
+  throw new PiConversationStreamError(tx('s.api.piConversationStream.5', { event }), { kind: 'protocol' });
 }
 
 function providerError(terminal) {
   const detail = terminal.data?.error;
   const message = typeof detail === 'string'
     ? detail
-    : String(detail?.message || terminal.data?.message || 'Xuanwu 执行失败，未返回错误详情');
+    : String(detail?.message || terminal.data?.message || tx('s.api.piConversationStream.6'));
   return new PiConversationStreamError(message, {
     kind: terminal.event === 'error' ? 'server' : 'provider',
     turnId: terminal.turnId,
@@ -115,8 +116,8 @@ function providerError(terminal) {
 
 function disconnectedError(accepted, turnId, cause = null) {
   const message = accepted
-    ? '连接已中断，Xuanwu 可能仍在后台运行；请稍后刷新当前 Chat 获取最终结果'
-    : '消息连接未能确认，Xuanwu 可能已在后台启动；为避免重复 Turn，本次不会自动重试';
+    ? tx('s.api.piConversationStream.7')
+    : tx('s.api.piConversationStream.8');
   const error = new PiConversationStreamError(message, {
     backgroundRunning: true,
     kind: 'disconnected',
@@ -128,10 +129,10 @@ function disconnectedError(accepted, turnId, cause = null) {
 
 async function responseErrorMessage(response) {
   const text = await response.text();
-  if (!text) return `请求失败: ${response.status}`;
+  if (!text) return tx('s.api.piConversationStream.9', { status: response.status });
   try {
     const data = JSON.parse(text);
-    return data.message || `请求失败: ${response.status}`;
+    return data.message || tx('s.api.piConversationStream.9', { status: response.status });
   } catch {
     return text;
   }

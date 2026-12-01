@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 const CUSTOM_TAGS = [
   {
     name: 'runner_ui_context',
@@ -30,9 +31,9 @@ export function parsePiChatMessageContent(value = '') {
 }
 
 export function runnerContextModeLabel(mode, t = null) {
-  if (mode === 'read_only') return copy(t, 'chat.context.readOnly', '只读上下文');
-  if (mode === 'controlled') return copy(t, 'chat.context.controlled', '受控操作');
-  return copy(t, 'chat.context.runtime', '运行上下文');
+  if (mode === 'read_only') return copy(t, 'chat.context.readOnly', tx('s.piChatMessageContent.1'));
+  if (mode === 'controlled') return copy(t, 'chat.context.controlled', tx('s.piChatMessageContent.2'));
+  return copy(t, 'chat.context.runtime', tx('s.piChatMessageContent.3'));
 }
 
 export function runnerContextReferenceLabel(reference = {}, t = null) {
@@ -41,11 +42,11 @@ export function runnerContextReferenceLabel(reference = {}, t = null) {
     const page = pageLabel(fields.page_id);
     const run = compactRunLabel(fields.run_id);
     const work = compactWorkLabel(fields.work_id);
-    return [page, run || work].filter(Boolean).join(' · ') || copy(t, 'chat.context.currentPage', '当前页面');
+    return [page, run || work].filter(Boolean).join(' · ') || copy(t, 'chat.context.currentPage', tx('s.piChatMessageContent.4'));
   }
-  if (reference.type === 'project') return fields.id ? copy(t, 'chat.context.project', `项目 @${fields.id}`, { id: fields.id }) : copy(t, 'chat.context.projectContext', '项目上下文');
-  if (reference.type === 'work') return compactWorkLabel(fields.id) || copy(t, 'chat.context.workContext', 'Work 上下文');
-  return reference.type ? copy(t, 'chat.context.typedContext', `${reference.type} 上下文`, { type: reference.type }) : copy(t, 'chat.context.related', '关联上下文');
+  if (reference.type === 'project') return fields.id ? copy(t, 'chat.context.project', tx('s.piChatMessageContent.5', { id: fields.id }), { id: fields.id }) : copy(t, 'chat.context.projectContext', tx('s.piChatMessageContent.6'));
+  if (reference.type === 'work') return compactWorkLabel(fields.id) || copy(t, 'chat.context.workContext', tx('s.piChatMessageContent.7'));
+  return reference.type ? copy(t, 'chat.context.typedContext', tx('s.piChatMessageContent.8', { type: reference.type }), { type: reference.type }) : copy(t, 'chat.context.related', tx('s.piChatMessageContent.9'));
 }
 
 function nextCustomTag(text, offset) {
@@ -111,10 +112,10 @@ function pageLabel(pageId) {
     sessions: 'Sessions',
     work: 'Work',
     tasks: 'Work',
-    'command-center': '工作台',
-    inbox: '工作台',
+    'command-center': tx('s.piChatMessageContent.10'),
+    inbox: tx('s.piChatMessageContent.10'),
   };
-  return labels[pageId] || pageId || '当前页面';
+  return labels[pageId] || pageId || tx('s.piChatMessageContent.4');
 }
 
 function compactRunLabel(runId) {

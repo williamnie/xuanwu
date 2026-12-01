@@ -1,9 +1,10 @@
+import { tx } from '../../i18n/tx.js';
 // App owns one promise for the page lifetime, including effect replay and a
 // return from task detail. Refreshing status must not repeat this audited test.
 export function createFirstDeliveryConnectionCheck(api) {
   let pending;
   const check = () => {
-    pending ||= checkSavedConnection(api).catch(() => ({ ok: false, message: '无法检查玄武助手连接，请在下方手动测试。' }));
+    pending ||= checkSavedConnection(api).catch(() => ({ ok: false, message: tx('s.command-center.firstDeliverySetup.1') }));
     return pending;
   };
   check.remember = result => { pending = Promise.resolve(result); };

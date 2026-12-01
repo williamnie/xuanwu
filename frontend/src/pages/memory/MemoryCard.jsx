@@ -3,6 +3,7 @@ import {
   ACTION_LABELS, authorityLabel, canEditContent, categoryLabel, contentDraft, draftChanged, historyRows, isManaged,
   memoryActions, memoryMeta, memorySource, scopeText, statusOf,
 } from './memoryPageModel.js';
+import { tx } from '../../i18n/tx.js';
 
 const ACTION_ICONS = { revoke: RotateCcw, confirm: Check, reject: Ban, save: Save, enable: Check, disable: XCircle, pin: Pin, forget: Trash2 };
 
@@ -23,12 +24,12 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
         <span className="pi-memory-pill" data-tone={status.tone}>{status.label}</span>
         <span className="pi-memory-pill">{categoryLabel(item)}</span>
         <span className="pi-memory-pill" data-tone={item.authority === 'source_inferred' && !isManaged(item) ? 'warning' : 'muted'}>{authorityLabel(item.authority)}</span>
-        {isManaged(item) ? <span className="pi-memory-pill" title="由放权规则同步，只能撤销">受管</span> : null}
+        {isManaged(item) ? <span className="pi-memory-pill" title={tx('s.memory.MemoryCard.1')}>{tx('s.memory.MemoryCard.2')}</span> : null}
         <span className="pi-memory-card__scope">{scopeText(item, projects)}</span>
       </header>
       {canEditContent(item) ? (
         <textarea
-          aria-label="记忆正文"
+          aria-label={tx('s.memory.MemoryCard.3')}
           className="form-control pi-memory-card__content"
           onChange={event => onDraftChange?.(item.id, event.target.value)}
           rows={2}
@@ -36,13 +37,13 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
         />
       ) : <p className="pi-memory-card__text">{item.content}</p>}
       <dl className="pi-memory-card__facts">
-        <div><dt>来源</dt><dd><MemorySourceValue onOpenSource={onOpenSource} source={source} /></dd></div>
-        <div><dt>记录</dt><dd>{memoryMeta(item).join(' · ')}</dd></div>
+        <div><dt>{tx('s.memory.MemoryCard.4')}</dt><dd><MemorySourceValue onOpenSource={onOpenSource} source={source} /></dd></div>
+        <div><dt>{tx('s.memory.MemoryCard.5')}</dt><dd>{memoryMeta(item).join(' · ')}</dd></div>
       </dl>
       <div className="pi-memory-card__actions">
         {actions.map(action => {
           const Icon = ACTION_ICONS[action];
-          const label = action === 'confirm' && changed ? '改后确认' : ACTION_LABELS[action];
+          const label = action === 'confirm' && changed ? tx('s.memory.MemoryCard.6') : ACTION_LABELS[action];
           const inactive = disabledAll || (action === 'save' && !changed);
           return (
             <button
@@ -53,12 +54,12 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
               onClick={() => onAction?.(item, action, text)}
               type="button"
             >
-              <Icon size={14} />{busy === `${item.id}:${action}` ? '处理中…' : label}
+              <Icon size={14} />{busy === `${item.id}:${action}` ? tx('s.memory.MemoryCard.7') : label}
             </button>
           );
         })}
         <button className="btn btn-secondary" data-action="history" disabled={disabledAll} onClick={() => onToggleHistory?.(item)} type="button">
-          {history ? <X size={14} /> : <History size={14} />}{history ? '收起历史' : '历史'}
+          {history ? <X size={14} /> : <History size={14} />}{history ? tx('s.memory.MemoryCard.8') : tx('s.memory.MemoryCard.9')}
         </button>
       </div>
       {history ? <MemoryHistory history={history} /> : null}
@@ -77,10 +78,10 @@ function MemorySourceValue({ onOpenSource, source }) {
 }
 
 function MemoryHistory({ history }) {
-  if (history.loading) return <p className="pi-memory-muted">正在读取历史…</p>;
+  if (history.loading) return <p className="pi-memory-muted">{tx('s.memory.MemoryCard.10')}</p>;
   if (history.error) return <p className="pi-memory-error" role="alert">{history.error}</p>;
   const rows = historyRows(history.entries);
-  if (rows.length === 0) return <p className="pi-memory-muted">还没有历史记录</p>;
+  if (rows.length === 0) return <p className="pi-memory-muted">{tx('s.memory.MemoryCard.11')}</p>;
   return (
     <ol className="pi-memory-history">
       {rows.map(row => (

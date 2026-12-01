@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../test-support/localizedSource.js';
 import { extname, join, relative } from 'node:path';
 import test from 'node:test';
 

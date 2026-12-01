@@ -20,6 +20,7 @@
         "kind": "decide",
         "tone": "wait",
         "label": "要你定 · 回复",
+        "intent": "reply",
         "subject_ref": { "type": "inbox_decision", "id": "1201" },
         "headline": "孟浩问周三下午能不能一起评审落地页改版",
         "source": "孟浩 · 钉钉",

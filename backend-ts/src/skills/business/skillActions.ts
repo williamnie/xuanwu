@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { SkillLibraryError } from "../managedTypes.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SKILL_ACTIONS_SCHEMA = "xw.skill-actions.v1";
 export const SKILL_ACTIONS_FILE = "actions.json";
@@ -45,15 +46,15 @@ const INTERPRETERS = new Set(["sh", "bash", "zsh", "fish", "dash", "python", "py
 const INLINE_CODE_FLAGS = new Set(["-c", "-e", "--eval", "-command", "--command", "-p", "--print"]);
 const MAX_TIMEOUT = 1800;
 
-const fail = (message: string): never => { throw new SkillLibraryError(400, `actions.json：${message}`); };
+const fail = (message: string): never => { throw new SkillLibraryError(400, bt("b.skills.business.skillActions.1", { message })); };
 
 export function parseSkillActions(text: string): SkillActions {
   let raw: unknown;
-  try { raw = JSON.parse(text); } catch { return fail("不是合法的 JSON"); }
-  const input = object(raw, "顶层");
-  if (input.schema_version !== SKILL_ACTIONS_SCHEMA) fail(`schema_version 必须是 ${SKILL_ACTIONS_SCHEMA}`);
+  try { raw = JSON.parse(text); } catch { return fail(bt("b.skills.business.skillActions.2")); }
+  const input = object(raw, bt("b.skills.business.skillActions.3"));
+  if (input.schema_version !== SKILL_ACTIONS_SCHEMA) fail(bt("b.skills.business.skillActions.4", { SKILL_ACTIONS_SCHEMA }));
   // 不认识的字段直接拒：线上 2026-11-19 玄武写成 dispatches / project_id，旧解析器静默忽略，卡片看着合规、留下后派活却没了。
-  onlyKeys(input, "顶层", ["schema_version", "trigger", "params", "commands", "issues", "replies", "limits"], { dispatches: "issues" });
+  onlyKeys(input, bt("b.skills.business.skillActions.3"), ["schema_version", "trigger", "params", "commands", "issues", "replies", "limits"], { dispatches: "issues" });
   const params = parseParams(input.params);
   const actions: SkillActions = {
     schema_version: SKILL_ACTIONS_SCHEMA,
@@ -65,13 +66,13 @@ export function parseSkillActions(text: string): SkillActions {
     limits: parseLimits(input.limits)
   };
   for (const name of commandParams(actions)) {
-    if (params[name]?.enum?.some((value) => !safeValue(value))) fail(`params.${name} 用在命令里，enum 的取值不能有空格或括号`);
+    if (params[name]?.enum?.some((value) => !safeValue(value))) fail(bt("b.skills.business.skillActions.5", { name }));
   }
   actions.issues = list(input.issues ?? [], "issues", 0, 3).map((item, index) => parseIssue(item, index, params));
   const issueIds = new Set(actions.issues.map((issue) => issue.id));
-  if (issueIds.size !== actions.issues.length) fail("issues 的 id 不能重复");
+  if (issueIds.size !== actions.issues.length) fail(bt("b.skills.business.skillActions.6"));
   actions.replies = list(input.replies ?? [], "replies", 0, 3).map((item, index) => parseReply(item, index, params, issueIds));
-  if (actions.commands.length === 0 && actions.replies.length === 0 && actions.issues.length === 0) fail("commands、issues、replies 不能都为空");
+  if (actions.commands.length === 0 && actions.replies.length === 0 && actions.issues.length === 0) fail(bt("b.skills.business.skillActions.7"));
   return actions;
 }
 
@@ -86,16 +87,16 @@ export function skillActionsDigest(actions: SkillActions): string {
 export function validateSkillParams(actions: SkillActions, input: unknown): Record<string, string> {
   const values = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
   const extra = Object.keys(values).filter((key) => !(key in actions.params));
-  if (extra.length) fail(`未声明的参数 ${extra.join(", ")}`);
+  if (extra.length) fail(bt("b.skills.business.skillActions.8", { value: extra.join(", ") }));
   const inCommands = commandParams(actions);
   const result: Record<string, string> = {};
   for (const [name, param] of Object.entries(actions.params)) {
     const value = values[name];
     const safe = inCommands.has(name) ? safeValue : safeTextValue;
-    if (typeof value !== "string" || !safe(value)) fail(`参数 ${name} 缺失或含不允许的字符`);
+    if (typeof value !== "string" || !safe(value)) fail(bt("b.skills.business.skillActions.9", { name }));
     const text = value as string;
-    if (param.enum && !param.enum.includes(text)) fail(`参数 ${name} 只能取 ${param.enum.join(" / ")}`);
-    if (param.pattern && !new RegExp(param.pattern, "u").test(text)) fail(`参数 ${name} 不符合 ${param.pattern}`);
+    if (param.enum && !param.enum.includes(text)) fail(bt("b.skills.business.skillActions.10", { name, value: param.enum.join(" / ") }));
+    if (param.pattern && !new RegExp(param.pattern, "u").test(text)) fail(bt("b.skills.business.skillActions.11", { name, pattern: param.pattern }));
     result[name] = text;
   }
   return result;
@@ -148,32 +149,32 @@ function parseTrigger(value: unknown): SkillActions["trigger"] {
   const chats = list(input.chats ?? [], "trigger.chats", 0, 50).map((item, index) => {
     const chat = object(item, `trigger.chats[${index}]`);
     const id = Number(chat.id);
-    if (!Number.isSafeInteger(id) || id <= 0) fail(`trigger.chats[${index}].id 必须是会话 id`);
+    if (!Number.isSafeInteger(id) || id <= 0) fail(bt("b.skills.business.skillActions.12", { index }));
     return { id, label: optionalText(chat.label, 100) };
   });
-  if (people.length === 0 && chats.length === 0) fail("trigger 必须写明可以触发的人或会话");
+  if (people.length === 0 && chats.length === 0) fail(bt("b.skills.business.skillActions.13"));
   return { summary, people, chats };
 }
 
 function parseParams(value: unknown): Record<string, SkillParam> {
   const input = value === undefined ? {} : object(value, "params");
   const entries = Object.entries(input);
-  if (entries.length > 10) fail("params 最多 10 个");
+  if (entries.length > 10) fail(bt("b.skills.business.skillActions.14"));
   return Object.fromEntries(entries.map(([name, raw]) => {
-    if (!NAME.test(name) || name === "skill_dir" || name === "output") fail(`参数名 ${name} 不合法`);
+    if (!NAME.test(name) || name === "skill_dir" || name === "output") fail(bt("b.skills.business.skillActions.15", { name }));
     const param = object(raw, `params.${name}`);
     const result: SkillParam = { description: optionalText(param.description, 200) };
     if (param.enum !== undefined) {
-      const values = list(param.enum, `params.${name}.enum`, 1, 50).map((item) => typeof item === "string" && safeTextValue(item) ? item : fail(`params.${name}.enum 的取值不安全`));
+      const values = list(param.enum, `params.${name}.enum`, 1, 50).map((item) => typeof item === "string" && safeTextValue(item) ? item : fail(bt("b.skills.business.skillActions.16", { name })));
       result.enum = values;
     }
     if (param.pattern !== undefined) {
       const pattern = text(param.pattern, `params.${name}.pattern`, 128);
-      if (!pattern.startsWith("^") || !pattern.endsWith("$")) fail(`params.${name}.pattern 必须以 ^ 开头、$ 结尾`);
-      try { new RegExp(pattern, "u"); } catch { fail(`params.${name}.pattern 不是合法的正则`); }
+      if (!pattern.startsWith("^") || !pattern.endsWith("$")) fail(bt("b.skills.business.skillActions.17", { name }));
+      try { new RegExp(pattern, "u"); } catch { fail(bt("b.skills.business.skillActions.18", { name })); }
       result.pattern = pattern;
     }
-    if (!result.enum && !result.pattern) fail(`参数 ${name} 必须给 enum 或 pattern`);
+    if (!result.enum && !result.pattern) fail(bt("b.skills.business.skillActions.19", { name }));
     return [name, result];
   }));
 }
@@ -181,18 +182,18 @@ function parseParams(value: unknown): Record<string, SkillParam> {
 function parseCommand(value: unknown, index: number, params: Record<string, SkillParam>): SkillCommand {
   const input = object(value, `commands[${index}]`);
   const id = text(input.id, `commands[${index}].id`, 32);
-  if (!NAME.test(id)) fail(`commands[${index}].id 不合法`);
+  if (!NAME.test(id)) fail(bt("b.skills.business.skillActions.20", { index }));
   const argv = list(input.argv, `commands[${index}].argv`, 1, 32).map((item) => text(item, `commands[${index}].argv`, 256));
-  if (placeholders(argv[0]!).length) fail(`commands[${index}] 的程序名不能用参数`);
+  if (placeholders(argv[0]!).length) fail(bt("b.skills.business.skillActions.21", { index }));
   const program = argv[0]!.split("/").at(-1)!;
   const templated = argv.some((arg) => placeholders(arg).length > 0);
-  if (templated && INTERPRETERS.has(program) && argv.some((arg) => INLINE_CODE_FLAGS.has(arg))) fail(`commands[${index}] 不能把参数传给解释器的内联代码`);
-  for (const arg of argv) for (const name of placeholders(arg)) if (!(name in params)) fail(`commands[${index}] 引用了未声明的参数 ${name}`);
+  if (templated && INTERPRETERS.has(program) && argv.some((arg) => INLINE_CODE_FLAGS.has(arg))) fail(bt("b.skills.business.skillActions.22", { index }));
+  for (const arg of argv) for (const name of placeholders(arg)) if (!(name in params)) fail(bt("b.skills.business.skillActions.23", { index, name }));
   const cwd = text(input.cwd ?? "~", `commands[${index}].cwd`, 1024);
-  if (cwd !== "{skill_dir}" && cwd !== "~" && !cwd.startsWith("~/") && !cwd.startsWith("/")) fail(`commands[${index}].cwd 必须是绝对路径、~/ 开头或 {skill_dir}`);
-  if (cwd !== "{skill_dir}" && placeholders(cwd).length) fail(`commands[${index}].cwd 不能用参数`);
+  if (cwd !== "{skill_dir}" && cwd !== "~" && !cwd.startsWith("~/") && !cwd.startsWith("/")) fail(bt("b.skills.business.skillActions.24", { index }));
+  if (cwd !== "{skill_dir}" && placeholders(cwd).length) fail(bt("b.skills.business.skillActions.25", { index }));
   const timeout = input.timeout_seconds === undefined ? 120 : Number(input.timeout_seconds);
-  if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) fail(`commands[${index}].timeout_seconds 须在 1–${MAX_TIMEOUT}`);
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) fail(bt("b.skills.business.skillActions.26", { index, MAX_TIMEOUT }));
   return { id, argv, cwd, timeout_seconds: timeout };
 }
 
@@ -203,30 +204,30 @@ function parseIssue(value: unknown, index: number, params: Record<string, SkillP
   const input = object(value, label);
   onlyKeys(input, label, ["id", "project", "provider", "title", "body", "acceptance", "start"], { project_id: "project" });
   const id = text(input.id, `${label}.id`, 32);
-  if (!NAME.test(id)) fail(`${label}.id 不合法`);
+  if (!NAME.test(id)) fail(bt("b.skills.business.skillActions.27", { label }));
   const project = text(input.project, `${label}.project`, 64);
-  if (!PROJECT_ID.test(project)) fail(`${label}.project 必须写死一个已登记的项目 id，不能用参数`);
+  if (!PROJECT_ID.test(project)) fail(bt("b.skills.business.skillActions.28", { label }));
   const provider = input.provider === undefined || input.provider === "" ? "" : input.provider;
-  if (provider !== "" && provider !== "codex" && provider !== "claude") fail(`${label}.provider 只能是 codex 或 claude`);
+  if (provider !== "" && provider !== "codex" && provider !== "claude") fail(bt("b.skills.business.skillActions.29", { label }));
   const fields = { title: text(input.title, `${label}.title`, 120), body: text(input.body, `${label}.body`, 4000), acceptance: text(input.acceptance, `${label}.acceptance`, 1000) };
   for (const [field, template] of Object.entries(fields)) {
     for (const name of placeholders(template)) {
-      if (name.startsWith("output.") ? !NAME.test(name.slice(7)) : !(name in params)) fail(`${label}.${field} 引用了未声明的变量 ${name}`);
+      if (name.startsWith("output.") ? !NAME.test(name.slice(7)) : !(name in params)) fail(bt("b.skills.business.skillActions.30", { label, field, name }));
     }
   }
-  if (input.start !== undefined && typeof input.start !== "boolean") fail(`${label}.start 只能是 true 或 false`);
+  if (input.start !== undefined && typeof input.start !== "boolean") fail(bt("b.skills.business.skillActions.31", { label }));
   return { id, project, provider: provider as SkillIssue["provider"], ...fields, start: input.start !== false };
 }
 
 function parseReply(value: unknown, index: number, params: Record<string, SkillParam>, issueIds: Set<string> = new Set()): SkillReply {
   const input = object(value, `replies[${index}]`);
   const id = text(input.id, `replies[${index}].id`, 32);
-  if (!NAME.test(id)) fail(`replies[${index}].id 不合法`);
-  if (input.to !== "requester") fail(`replies[${index}].to 只能是 requester`);
+  if (!NAME.test(id)) fail(bt("b.skills.business.skillActions.32", { index }));
+  if (input.to !== "requester") fail(bt("b.skills.business.skillActions.33", { index }));
   const template = text(input.template, `replies[${index}].template`, 1000);
   for (const name of placeholders(template)) {
     const ok = name.startsWith("output.") ? NAME.test(name.slice(7)) : name.startsWith("issue.") ? issueIds.has(name.slice(6)) : name in params;
-    if (!ok) fail(`replies[${index}] 引用了未声明的变量 ${name}`);
+    if (!ok) fail(bt("b.skills.business.skillActions.34", { index, name }));
   }
   return { id, to: "requester", template };
 }
@@ -234,13 +235,13 @@ function parseReply(value: unknown, index: number, params: Record<string, SkillP
 function parseLimits(value: unknown): SkillActions["limits"] {
   const input = value === undefined ? {} : object(value, "limits");
   const cap = input.daily_cap === undefined || input.daily_cap === null ? null : Number(input.daily_cap);
-  if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 100)) fail("limits.daily_cap 须在 1–100");
+  if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 100)) fail(bt("b.skills.business.skillActions.35"));
   return { on_duty_only: input.on_duty_only === true, daily_cap: cap };
 }
 
 function onlyKeys(input: Record<string, unknown>, label: string, allowed: string[], hints: Record<string, string> = {}): void {
   const unknown = Object.keys(input).filter((key) => !allowed.includes(key));
-  if (unknown.length) fail(`${label} 有不认识的字段 ${unknown.map((key) => hints[key] ? `${key}（应为 ${hints[key]}）` : key).join("、")}`);
+  if (unknown.length) fail(bt("b.skills.business.skillActions.38", { label, value: unknown.map((key) => hints[key] ? bt("b.skills.business.skillActions.36", { key, value: hints[key] }) : key).join(bt("b.skills.business.skillActions.37")) }));
 }
 
 function placeholders(value: string): string[] {
@@ -261,16 +262,16 @@ function commandParams(actions: Pick<SkillActions, "commands">): Set<string> {
 }
 
 function object(value: unknown, label: string): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : fail(`${label} 必须是对象`);
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : fail(bt("b.skills.business.skillActions.39", { label }));
 }
 
 function list(value: unknown, label: string, min: number, max: number): unknown[] {
-  if (!Array.isArray(value) || value.length < min || value.length > max) fail(`${label} 必须是 ${min}–${max} 项的数组`);
+  if (!Array.isArray(value) || value.length < min || value.length > max) fail(bt("b.skills.business.skillActions.40", { label, min, max }));
   return value as unknown[];
 }
 
 function text(value: unknown, label: string, max: number): string {
-  if (typeof value !== "string" || !value.trim() || value.length > max || /[\0\r]/.test(value)) fail(`${label} 必须是不超过 ${max} 字的文字`);
+  if (typeof value !== "string" || !value.trim() || value.length > max || /[\0\r]/.test(value)) fail(bt("b.skills.business.skillActions.41", { label, max }));
   return (value as string).trim();
 }
 

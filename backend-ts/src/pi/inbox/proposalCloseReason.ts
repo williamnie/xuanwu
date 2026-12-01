@@ -15,6 +15,7 @@ import {
 } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PROPOSAL_CLOSE_REASONS = ["handled", "edited", "ignore", "todo", "other"] as const;
 export type ProposalCloseReason = typeof PROPOSAL_CLOSE_REASONS[number];
@@ -29,10 +30,10 @@ export function parseProposalClose(body: Record<string, unknown>): ProposalClose
   const code = cleanString(body.reason_code);
   if (code === "") return null;
   if (!(PROPOSAL_CLOSE_REASONS as readonly string[]).includes(code)) {
-    throw new Error(`reason_code 必须是 ${PROPOSAL_CLOSE_REASONS.join(" / ")} 之一`);
+    throw new Error(bt("b.pi.inbox.proposalCloseReason.1", { value: PROPOSAL_CLOSE_REASONS.join(" / ") }));
   }
   const note = cleanString(body.note).slice(0, ANNOTATION_NOTE_MAX_CHARS);
-  if (code === "other" && note === "") throw new Error("选「其他」时请写一句原因");
+  if (code === "other" && note === "") throw new Error(bt("b.pi.inbox.proposalCloseReason.2"));
   const workId = typeof body.work_id === "number" ? String(body.work_id) : cleanString(body.work_id);
   return { code: code as ProposalCloseReason, note, project_id: cleanString(body.project_id), work_id: workId.slice(0, 200) };
 }

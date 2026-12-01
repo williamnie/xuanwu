@@ -6,6 +6,7 @@ import { message } from '../store/toastStore';
 import TelegramProjectMappings from './TelegramProjectMappings.jsx';
 import './FeishuSettingsPanel.css';
 import './TelegramSettingsPanel.css';
+import { tx } from '../i18n/tx.js';
 
 const DEFAULT_FORM = {
   allowed_chat_ids: '',
@@ -25,7 +26,7 @@ export default function TelegramSettingsPanel() {
       <div className="feishu-settings__header">
         <div>
           <h2 className="feishu-settings__heading"><Bot aria-hidden="true" size={16} color="var(--primary)" /> Telegram Bot</h2>
-          <p className="feishu-settings__description">通过 Bot API 长轮询接收私聊、群组与论坛 topic；allowlist 默认拒绝未授权来源。</p>
+          <p className="feishu-settings__description">{tx('s.TelegramSettingsPanel.1')}</p>
         </div>
         <span className="feishu-settings__status">
           <span className={`status-dot feishu-settings__status-dot ${state.remote?.status === 'configured' ? 'active' : 'idle'}`} />
@@ -33,7 +34,7 @@ export default function TelegramSettingsPanel() {
         </span>
       </div>
       {state.error && <div className="feishu-settings__error" role="alert">{state.error}</div>}
-      {state.loading ? <PanelLoader label="玄武正在读取 Telegram 配置…" /> : <TelegramForm state={state} />}
+      {state.loading ? <PanelLoader label={tx('s.TelegramSettingsPanel.2')} /> : <TelegramForm state={state} />}
     </section>
   );
 }
@@ -56,7 +57,7 @@ function useTelegramSettings() {
       setError('');
     } catch (loadError) {
       setRemote(null);
-      setError(`加载 Telegram 配置失败：${loadError.message || '未知错误'}`);
+      setError(tx('s.TelegramSettingsPanel.4', { value: loadError.message || tx('s.TelegramSettingsPanel.3') }));
     } finally {
       setLoading(false);
     }
@@ -75,63 +76,63 @@ function useTelegramSettings() {
 function TelegramForm({ state }) {
   const missing = telegramMissingRequired(state.remote);
   const configuredLabel = state.remote?.enabled
-    ? 'Telegram 必填凭据已配置'
-    : 'Telegram 配置完整，当前未启用';
+    ? tx('s.TelegramSettingsPanel.5')
+    : tx('s.TelegramSettingsPanel.6');
   const canDiscover = Boolean(state.form.bot_token.trim() || state.remote?.bot_token_configured);
   return (
     <form className="feishu-settings__form" onSubmit={state.save}>
       <div className="telegram-onboarding">
-        <div className="telegram-onboarding__title"><KeyRound aria-hidden="true" size={15} /> 首次接入只需 Bot Token</div>
+        <div className="telegram-onboarding__title"><KeyRound aria-hidden="true" size={15} /> {tx('s.TelegramSettingsPanel.7')}</div>
         <ol className="telegram-onboarding__steps">
-          <li><span>1</span><strong>填写 Token</strong><small>粘贴 BotFather 提供的 Token</small></li>
-          <li><span>2</span><strong>发送消息</strong><small>在 Telegram 给 Bot 发送 /start</small></li>
-          <li><span>3</span><strong>自动识别</strong><small>玄武自动填入安全来源 ID</small></li>
+          <li><span>1</span><strong>{tx('s.TelegramSettingsPanel.8')}</strong><small>{tx('s.TelegramSettingsPanel.9')}</small></li>
+          <li><span>2</span><strong>{tx('s.TelegramSettingsPanel.10')}</strong><small>{tx('s.TelegramSettingsPanel.11')}</small></li>
+          <li><span>3</span><strong>{tx('s.TelegramSettingsPanel.12')}</strong><small>{tx('s.TelegramSettingsPanel.13')}</small></li>
         </ol>
       </div>
       <div className="telegram-onboarding__primary-fields">
         <SecretField configured={state.remote?.bot_token_configured} label="Bot Token" value={state.form.bot_token} onChange={value => state.update('bot_token', value)} />
         <label className="form-group feishu-settings__field telegram-enabled-field">
-          <span className="ds-mono-label">启用 Telegram</span>
+          <span className="ds-mono-label">{tx('s.TelegramSettingsPanel.14')}</span>
           <input checked={state.form.enabled} onChange={event => state.update('enabled', event.target.checked)} type="checkbox" />
         </label>
       </div>
       <div className="telegram-discovery-toolbar">
         <div>
-          <strong>自动获取 Chat ID 和 User ID</strong>
-          <span>识别结果不返回消息正文，也不会因识别操作额外保存正文；只显示来源信息。</span>
+          <strong>{tx('s.TelegramSettingsPanel.15')}</strong>
+          <span>{tx('s.TelegramSettingsPanel.16')}</span>
         </div>
         <button className="btn btn-secondary" disabled={!canDiscover || state.discovering || state.saving} onClick={state.discover} type="button">
-          <ScanSearch aria-hidden="true" size={14} />{state.discovering ? '识别中…' : '自动识别 ID'}
+          <ScanSearch aria-hidden="true" size={14} />{state.discovering ? tx('s.TelegramSettingsPanel.17') : tx('s.TelegramSettingsPanel.18')}
         </button>
       </div>
       {state.discovery ? <TelegramDiscoveryResult discovery={state.discovery} form={state.form} onChoose={state.chooseSource} /> : null}
       <details className="telegram-advanced">
-        <summary>安全与高级设置 <span>自动识别后会填入，可按需调整</span></summary>
+        <summary>{tx('s.TelegramSettingsPanel.19')} <span>{tx('s.TelegramSettingsPanel.20')}</span></summary>
         <div className="telegram-advanced__body">
           <div className="feishu-settings__field-grid">
-            <TextField label="Allowed Chat IDs" value={state.form.allowed_chat_ids} onChange={value => state.update('allowed_chat_ids', value)} placeholder="自动识别后填入" />
-            <TextField label="Allowed User IDs" value={state.form.allowed_user_ids} onChange={value => state.update('allowed_user_ids', value)} placeholder="自动识别后填入" />
-            <TextField label="Default Chat ID" value={state.form.default_chat_id} onChange={value => state.update('default_chat_id', value)} placeholder="自动识别后填入" />
+            <TextField label="Allowed Chat IDs" value={state.form.allowed_chat_ids} onChange={value => state.update('allowed_chat_ids', value)} placeholder={tx('s.TelegramSettingsPanel.21')} />
+            <TextField label="Allowed User IDs" value={state.form.allowed_user_ids} onChange={value => state.update('allowed_user_ids', value)} placeholder={tx('s.TelegramSettingsPanel.21')} />
+            <TextField label="Default Chat ID" value={state.form.default_chat_id} onChange={value => state.update('default_chat_id', value)} placeholder={tx('s.TelegramSettingsPanel.21')} />
             <NumberField label="Poll Timeout (1–50s)" max={50} min={1} value={state.form.poll_timeout_seconds} onChange={value => state.update('poll_timeout_seconds', value)} />
             <NumberField label="getMe Cache TTL (30–3600s)" max={3600} min={30} value={state.form.get_me_cache_ttl_seconds} onChange={value => state.update('get_me_cache_ttl_seconds', value)} />
           </div>
           <TelegramProjectMappings value={state.form.project_mappings} onChange={value => state.update('project_mappings', value)} />
-          <div className="feishu-settings__hint-copy">Bot API 使用 long polling，无需公网回调地址。群内首次识别请发送 mention、command 或回复 Bot；BotFather privacy mode 仍决定 Telegram 是否投递普通群消息。配置文件：<code>{state.remote?.settings_file || 'runner-settings.local.json'}</code></div>
+          <div className="feishu-settings__hint-copy">{tx('s.TelegramSettingsPanel.22')}<code>{state.remote?.settings_file || 'runner-settings.local.json'}</code></div>
         </div>
       </details>
       <div className="telegram-source-summary" aria-live="polite">
         <MessageCircle aria-hidden="true" size={14} />
         {state.form.allowed_chat_ids && state.form.allowed_user_ids
-          ? '安全来源已填写，保存后只有这些 Chat 与 User 可以触发玄武。'
-          : '尚未识别安全来源，请先给 Bot 发消息再点击“自动识别 ID”。'}
+          ? tx('s.TelegramSettingsPanel.23')
+          : tx('s.TelegramSettingsPanel.24')}
       </div>
       <div className="feishu-settings__footer">
         <div className={`feishu-settings__footer-status${missing.length ? ' is-warning' : ''}`}>
-          {missing.length ? `缺少：${missing.join(', ')}` : <><CheckCircle2 aria-hidden="true" size={14} /> {configuredLabel}</>}
+          {missing.length ? tx('s.TelegramSettingsPanel.25', { value: missing.join(', ') }) : <><CheckCircle2 aria-hidden="true" size={14} /> {configuredLabel}</>}
         </div>
         <div className="telegram-form-actions">
-          <button className="btn btn-secondary" disabled={state.remote?.status !== 'configured' || state.testing || state.saving} onClick={state.test} type="button"><TestTube2 aria-hidden="true" size={14} />{state.testing ? '测试中…' : '测试连接'}</button>
-          <button className="btn btn-primary" disabled={!state.remote || state.saving} type="submit">{state.saving ? '保存中…' : '保存 Telegram Bot'}</button>
+          <button className="btn btn-secondary" disabled={state.remote?.status !== 'configured' || state.testing || state.saving} onClick={state.test} type="button"><TestTube2 aria-hidden="true" size={14} />{state.testing ? tx('s.TelegramSettingsPanel.26') : tx('s.TelegramSettingsPanel.27')}</button>
+          <button className="btn btn-primary" disabled={!state.remote || state.saving} type="submit">{state.saving ? tx('s.TelegramSettingsPanel.28') : tx('s.TelegramSettingsPanel.29')}</button>
         </div>
       </div>
     </form>
@@ -145,19 +146,19 @@ function TelegramDiscoveryResult({ discovery, form, onChoose }) {
     <div className="telegram-discovery" aria-live="polite">
       <div className="telegram-discovery__bot">
         <CheckCircle2 aria-hidden="true" size={14} />
-        <span>Bot 已连接{username ? <>：<a href={`https://t.me/${username}`} rel="noreferrer" target="_blank">@{username}</a></> : ''}</span>
+        <span>{tx('s.TelegramSettingsPanel.30')}{username ? <>{tx('s.TelegramSettingsPanel.31')}<a href={`https://t.me/${username}`} rel="noreferrer" target="_blank">@{username}</a></> : ''}</span>
       </div>
       {sources.length === 0 ? (
-        <p>还没检测到消息。请先在 Telegram 给这个 Bot 发送 <code>/start</code>，然后再次点击“自动识别 ID”。</p>
+        <p>{tx('s.TelegramSettingsPanel.32')} <code>/start</code>{tx('s.TelegramSettingsPanel.33')}</p>
       ) : (
         <div className="telegram-discovery__sources">
-          <span className="telegram-discovery__label">选择允许操作玄武的来源</span>
+          <span className="telegram-discovery__label">{tx('s.TelegramSettingsPanel.34')}</span>
           {sources.map(source => {
             const selected = source.chat_id === form.default_chat_id && commaValues(form.allowed_user_ids).includes(source.user_id);
             return (
               <button className={`telegram-source${selected ? ' is-selected' : ''}`} key={`${source.chat_id}:${source.user_id}`} onClick={() => onChoose(source)} type="button">
-                <span><strong>{source.chat_title || source.user_display_name || source.user_username || 'Telegram 来源'}</strong><small>{sourceKind(source.chat_type)} · Chat {source.chat_id} · User {source.user_id}</small></span>
-                <span>{selected ? '已选择' : '使用'}</span>
+                <span><strong>{source.chat_title || source.user_display_name || source.user_username || tx('s.TelegramSettingsPanel.35')}</strong><small>{sourceKind(source.chat_type)} · Chat {source.chat_id} · User {source.user_id}</small></span>
+                <span>{selected ? tx('s.TelegramSettingsPanel.36') : tx('s.TelegramSettingsPanel.37')}</span>
               </button>
             );
           })}
@@ -168,11 +169,11 @@ function TelegramDiscoveryResult({ discovery, form, onChoose }) {
 }
 
 function telegramMissingRequired(remote) {
-  if (!remote) return ['配置未加载'];
+  if (!remote) return [tx('s.TelegramSettingsPanel.38')];
   return [
     !remote.bot_token_configured ? 'Bot Token' : '',
-    !(remote.allowed_chat_ids || []).length ? '安全来源 Chat ID' : '',
-    !(remote.allowed_user_ids || []).length ? '安全来源 User ID' : '',
+    !(remote.allowed_chat_ids || []).length ? tx('s.TelegramSettingsPanel.39') : '',
+    !(remote.allowed_user_ids || []).length ? tx('s.TelegramSettingsPanel.40') : '',
   ].filter(Boolean);
 }
 
@@ -185,12 +186,12 @@ function NumberField({ label, max, min, onChange, value }) {
 }
 
 function SecretField({ configured, label, onChange, value }) {
-  return <label className="form-group feishu-settings__field"><span className="ds-mono-label">{label}</span><input className="form-control" type="password" value={value} onChange={event => onChange(event.target.value)} placeholder={configured ? '已配置，留空不覆盖' : '未配置'} /></label>;
+  return <label className="form-group feishu-settings__field"><span className="ds-mono-label">{label}</span><input className="form-control" type="password" value={value} onChange={event => onChange(event.target.value)} placeholder={configured ? tx('s.TelegramSettingsPanel.41') : tx('s.TelegramSettingsPanel.42')} /></label>;
 }
 
 async function discoverSource(state) {
   if (!state.form.bot_token.trim() && !state.remote?.bot_token_configured) {
-    state.setError('请先填写 Bot Token');
+    state.setError(tx('s.TelegramSettingsPanel.43'));
     return;
   }
   state.setDiscovering(true);
@@ -203,14 +204,14 @@ async function discoverSource(state) {
       const source = sources[0];
       state.setForm(current => formWithSource(current, source));
       state.setDiscovery(current => ({ ...current, selected_key: `${source.chat_id}:${source.user_id}` }));
-      message.success('已自动识别并填入 Telegram 安全来源');
+      message.success(tx('s.TelegramSettingsPanel.44'));
     } else if (sources.length === 0) {
-      message.info('Bot 已连接；发送 /start 后再识别一次');
+      message.info(tx('s.TelegramSettingsPanel.45'));
     } else {
-      message.info('检测到多个来源，请选择要授权的私聊或群聊');
+      message.info(tx('s.TelegramSettingsPanel.46'));
     }
   } catch (error) {
-    state.setError(error.message || 'Telegram 来源识别失败');
+    state.setError(error.message || tx('s.TelegramSettingsPanel.47'));
   } finally {
     state.setDiscovering(false);
   }
@@ -219,7 +220,7 @@ async function discoverSource(state) {
 function chooseSource(source, state) {
   state.setForm(current => formWithSource(current, source));
   state.setDiscovery(current => current ? ({ ...current, selected_key: `${source.chat_id}:${source.user_id}` }) : current);
-  message.success('已填入选中的 Telegram 安全来源');
+  message.success(tx('s.TelegramSettingsPanel.48'));
 }
 
 function formWithSource(form, source) {
@@ -241,10 +242,10 @@ function commaValues(value) {
 }
 
 function sourceKind(value) {
-  if (value === 'private' || value === 'direct') return '私聊';
-  if (value === 'group' || value === 'supergroup') return '群聊';
-  if (value === 'channel') return '频道';
-  return '未知类型';
+  if (value === 'private' || value === 'direct') return tx('s.TelegramSettingsPanel.49');
+  if (value === 'group' || value === 'supergroup') return tx('s.TelegramSettingsPanel.50');
+  if (value === 'channel') return tx('s.TelegramSettingsPanel.51');
+  return tx('s.TelegramSettingsPanel.52');
 }
 
 async function save(event, state) {
@@ -255,9 +256,9 @@ async function save(event, state) {
     const data = await connectorsApi.updateTelegramSettings(state.form);
     state.setRemote(data);
     state.setForm(formFromRemote(data));
-    message.success('Telegram Bot 配置已保存');
+    message.success(tx('s.TelegramSettingsPanel.53'));
   } catch (error) {
-    state.setError(error.message || '保存 Telegram 配置失败');
+    state.setError(error.message || tx('s.TelegramSettingsPanel.54'));
   } finally {
     state.setSaving(false);
   }
@@ -268,10 +269,10 @@ async function testConnection(state) {
   state.setError('');
   try {
     const result = await connectorsApi.testTelegramConnection();
-    if (!result.ok) throw new Error('Bot 已配置 webhook，暂不能启动 long polling');
-    message.success(`Telegram 连接正常${result.bot?.username ? `：@${result.bot.username}` : ''}`);
+    if (!result.ok) throw new Error(tx('s.TelegramSettingsPanel.55'));
+    message.success(tx('s.TelegramSettingsPanel.57', { value: result.bot?.username ? tx('s.TelegramSettingsPanel.56', { username: result.bot.username }) : '' }));
   } catch (error) {
-    state.setError(error.message || 'Telegram 连接测试失败');
+    state.setError(error.message || tx('s.TelegramSettingsPanel.58'));
   } finally {
     state.setTesting(false);
   }

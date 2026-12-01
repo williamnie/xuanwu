@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 export const EVIDENCE_STATUS_META = {
   blocked: { label: 'Blocked', tone: 'blocked' },
   failed: { label: 'Failed', tone: 'failed' },
@@ -17,9 +18,9 @@ export function decisiveEvidence(items = []) {
 }
 
 export function decisiveEvidenceText(item) {
-  if (!item) return '暂无结构化验证结果。';
-  const prefix = item.status === 'failed' || item.status === 'blocked' ? '未通过：' : '';
-  return `${prefix}${item.decisive_summary || '未提供决定性摘要'}`;
+  if (!item) return tx('s.components.evidencePresentation.1');
+  const prefix = item.status === 'failed' || item.status === 'blocked' ? tx('s.components.evidencePresentation.2') : '';
+  return `${prefix}${item.decisive_summary || tx('s.components.evidencePresentation.3')}`;
 }
 
 export function evidenceScopeLabel(item) {

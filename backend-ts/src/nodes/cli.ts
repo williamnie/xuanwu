@@ -12,26 +12,15 @@ import { startNodeProviders } from "./nodeProviders.ts";
 import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
 import { stringValue as stringField } from "../util/values.ts";
+import { bt } from "../i18n/text.ts";
 
 export type NodeCliConfig = { allowedRoots: string[]; hubUrl: string; maxParallel?: number; token: string };
 
-const USAGE = `usage: xuanwu node [--hub <url>] [--token <key>] [--root <dir>]... [--config <file>]
-       xuanwu node install [--hub <url>] [--token <key>] [--root <dir>]... [--start]
-       xuanwu node uninstall [--stop]
-
-  install    写入 ~/.xuanwu/node.json（0600）并生成 systemd 用户服务 / launchd 服务，开机自启、退出后自动拉起
-  uninstall  删除服务定义（保留 node.json）
-
-  --hub      中心地址，例如 http://100.64.0.1:8787
-  --token    添加节点时中心给出的密钥（也可用环境变量 XUANWU_NODE_TOKEN，避免出现在进程列表中）
-  --root     允许中心在其中运行 agent 的目录，可重复；未配置时拒绝所有项目
-  --max-parallel  本节点同时执行的任务上限，默认 1
-  --config   配置文件，默认 ~/.xuanwu/node.json：{"hub": "...", "token": "...", "roots": ["..."]}
-`;
+const USAGE = () => (bt("b.nodes.cli.1"));
 
 export async function runNodeCommand(args: string[], env: Record<string, string | undefined> = Bun.env): Promise<number> {
   if (args.includes("--help") || args.includes("-h")) {
-    process.stdout.write(USAGE);
+    process.stdout.write(USAGE());
     return 0;
   }
   if (args[0] === "install" || args[0] === "uninstall") return await runServiceCommand(args[0], args.slice(1), env);
@@ -39,7 +28,7 @@ export async function runNodeCommand(args: string[], env: Record<string, string 
   try {
     config = await resolveNodeCliConfig(args, env);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE()}`);
     return 2;
   }
   // provider 在 NodeAgent 之前启动，会话事件经这个转发口在 agent 创建后送达。
@@ -81,7 +70,7 @@ async function runServiceCommand(action: "install" | "uninstall", args: string[]
       process.stdout.write(`${action === "install" ? "wrote" : "removed"} ${file.path}\n`);
     }
     if (!run) {
-      process.stdout.write(`\n${action === "install" ? "启动" : "停止"}服务：\n${commands.map((command) => `  ${command.join(" ")}`).join("\n")}\n`);
+      process.stdout.write(bt("b.nodes.cli.4", { value: action === "install" ? bt("b.nodes.cli.2") : bt("b.nodes.cli.3"), value2: commands.map((command) => `  ${command.join(" ")}`).join("\n") }));
       return 0;
     }
     for (const command of commands) {

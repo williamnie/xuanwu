@@ -5,6 +5,7 @@ import { ProjectNotFoundError } from "../../db/repositories/projects.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanParam, parseOptionalObjectBody as optionalObjectBody } from "../readApiRoutes.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ExternalEventsApiContext = { database: RunnerDatabase };
 
@@ -42,9 +43,9 @@ function eventFilter(request: Request): { dedupeKey: string; limit?: number; sou
 function eventID(request: Request): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf("external-events") + 1] ?? "";
-  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, "external event id 不合法");
+  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, bt("b.http.ingress.externalEventsApi.1"));
   const id = Number(raw);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "external event id 不合法");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.ingress.externalEventsApi.1"));
   return id;
 }
 

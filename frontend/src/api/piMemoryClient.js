@@ -1,6 +1,7 @@
 import { authHeader } from './authToken.js';
 import { apiUrl, request } from './base.js';
 import { ApiError } from './errors.js';
+import { tx } from '../i18n/tx.js';
 
 const post = (path, body = {}) => request(path, { method: 'POST', body: JSON.stringify(body) });
 const memoryPath = (id, suffix = '') => `/api/pi/memory/${encodeURIComponent(id)}${suffix}`;
@@ -28,7 +29,7 @@ export const piMemoryApi = {
     const response = await fetch(apiUrl(`/api/pi/memory/export?format=markdown&include_disabled=${includeDisabled ? 'true' : 'false'}`), {
       headers: { 'X-Codex-Client': 'xuanwu-web', ...authHeader() },
     });
-    if (!response.ok) throw new ApiError((await response.text()) || `请求失败: ${response.status}`, response.status);
+    if (!response.ok) throw new ApiError((await response.text()) || tx('s.api.piMemoryClient.1', { status: response.status }), response.status);
     return response.text();
   },
 };

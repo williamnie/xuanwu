@@ -14,6 +14,7 @@ import {
 import { notificationPresentation, type NotificationPresentation } from "../notifications/notificationPresentation.ts";
 import { routeNotification } from "../notifications/unifiedNotificationPipeline.ts";
 import { contactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
+import { bt } from "../i18n/text.ts";
 
 const DEFAULT_INITIAL_DELAY_MS = 30_000;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -117,7 +118,7 @@ async function notifyConfiguredChannels(
       routes: [contact],
       sourceEventID: notificationID,
       sourceEventType: NOTIFICATION_TYPE,
-      summary: `玄武 ${check.latest} 可更新`
+      summary: bt("b.release.releaseUpdateMonitor.1", { latest: check.latest })
     });
     return;
   }
@@ -175,9 +176,9 @@ function releaseUpdateText(check: ReleaseUpdateCheck, presentation: Notification
     ].join("\n");
   }
   return [
-    `${presentation.display_name}：玄武有新版本 ${check.latest}，当前是 ${check.current}。`,
-    "请打开 Runner 网页 → 设置 → 项目 → 安全升级。",
-    "升级会先生成备份并完成隔离恢复演练，随后服务会短暂重启；失败时会恢复上一份 Release。"
+    bt("b.release.releaseUpdateMonitor.2", { display_name: presentation.display_name, latest: check.latest, current: check.current }),
+    bt("b.release.releaseUpdateMonitor.3"),
+    bt("b.release.releaseUpdateMonitor.4")
   ].join("\n");
 }
 

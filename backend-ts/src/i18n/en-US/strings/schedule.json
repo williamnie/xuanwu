@@ -1,0 +1,21 @@
+{
+ "b.schedule.scheduleService.1": "Issue #{issue_id} doesn't exist",
+ "b.schedule.scheduleService.2": "Issue #{id} is currently {status}; only issues in triage or todo can be scheduled",
+ "b.schedule.scheduleService.3": "Scheduled run #{id} {title}",
+ "b.schedule.scheduleService.4": "A recurring task must choose an existing project",
+ "b.schedule.scheduleService.5": "A finished schedule can't be changed",
+ "b.schedule.scheduleService.6": "No fields to change",
+ "b.schedule.scheduleService.7": "This kind of schedule can't be changed here",
+ "b.schedule.scheduleService.8": "Only active schedules can run now",
+ "b.schedule.scheduleService.9": "The title can't be empty and must be at most {RECURRING_TITLE_MAX_RUNES} characters",
+ "b.schedule.scheduleService.10": "What to do each time (the goal) can't be empty",
+ "b.schedule.scheduleService.11": "Schedule {text} doesn't exist",
+ "b.schedule.scheduleService.12": "Schedule {id} doesn't exist",
+ "b.schedule.scheduleInputs.1": "Run time can't be empty",
+ "b.schedule.scheduleInputs.2": "Unrecognized time: {text} (use 2026-11-17 09:00 or RFC3339)",
+ "b.schedule.scheduleInputs.3": "Invalid time zone: {zone}",
+ "b.schedule.scheduleInputs.4": "{label} must be a positive integer",
+ "b.schedule.scheduleInputs.5": "Invalid cron expression: {message}",
+ "b.schedule.scheduleInputs.6": "This cron expression won't fire within a year",
+ "b.schedule.scheduleInputs.7": "The interval is too short: runs must be at least 10 minutes apart"
+}

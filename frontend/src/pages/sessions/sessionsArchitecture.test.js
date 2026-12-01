@@ -1,6 +1,6 @@
 import { readSessionTranscriptSource, readSessionComposerSource } from '../../../test-support/sessionTestSources.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const pageSource = readFileSync(new URL('../Sessions.jsx', import.meta.url), 'utf8');

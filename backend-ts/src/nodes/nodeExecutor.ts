@@ -22,6 +22,7 @@ import {
   type NodeRunInterruptParams,
   type NodeRunStartParams
 } from "./protocol.ts";
+import { bt } from "../i18n/text.ts";
 
 /** 节点向中心开放的能力。会话事件（审批请求、会话更新）经 NodeAgent.emitAppEvent 送回中心。 */
 const REMOTE_CAPABILITIES = ["issue_execution", "interrupt", "approvals", "model_list", "resume_session", "sessions"] as const;
@@ -38,9 +39,9 @@ export function nodeExecutionHandlers(
   const workDir = options.workDir ?? join(tmpdir(), "xuanwu-node");
   const activeRuns = new Set<string>();
   let continuations: NativeSessionContinuationExecutor | undefined;
-  const continuation = (agent: Parameters<NodeCommandHandler>[1]) => continuations ??= new NativeSessionContinuationExecutor({ providers, stateDir: join(workDir, "session-continuations"), pathFailureReason: "该目录不在节点允许范围，可在节点配置 allowed roots", resolveAllowedPath: path => agent.resolveAllowedPath(path) });
+  const continuation = (agent: Parameters<NodeCommandHandler>[1]) => continuations ??= new NativeSessionContinuationExecutor({ providers, stateDir: join(workDir, "session-continuations"), pathFailureReason: bt("b.nodes.nodeExecutor.1"), resolveAllowedPath: path => agent.resolveAllowedPath(path) });
   const version = (params: unknown) => {
-    if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error("需升级节点后才能续聊");
+    if (!params || (params as { version?: unknown }).version !== SESSION_CONTINUATION_VERSION) throw new Error(bt("b.nodes.nodeExecutor.2"));
   };
   return {
     "sessions.turnDetail": async (params) => {

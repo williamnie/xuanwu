@@ -1,5 +1,6 @@
 // TD-5 第 7 节 / TD-1 10.2：处理记录 · 分拣调试的纯函数模型。组件只做渲染；取值、映射、表单校验都在这里。
 import { conclusionView } from '../messages/messagesModel.js';
+import { tx } from '../../i18n/tx.js';
 
 export { conclusionView };
 
@@ -10,17 +11,17 @@ export const ANNOTATION_NOTE_MAX = 200;
 export const NOTE_SUGGESTIONS = ['self_handled', 'chitchat', 'notice', 'unrelated'];
 
 export const STATUS_FILTER_OPTIONS = [
-  ['', '全部状态'],
-  ['applied', '已落地'],
-  ['invalid', '输出无效'],
-  ['skipped', '预分类跳过'],
-  ['failed', '失败'],
-  ['running', '分拣中'],
+  ['', tx('s.triage-debug.triageDebugModel.1')],
+  ['applied', tx('s.triage-debug.triageDebugModel.2')],
+  ['invalid', tx('s.triage-debug.triageDebugModel.3')],
+  ['skipped', tx('s.triage-debug.triageDebugModel.4')],
+  ['failed', tx('s.triage-debug.triageDebugModel.5')],
+  ['running', tx('s.triage-debug.triageDebugModel.6')],
 ];
 export const ANNOTATED_FILTER_OPTIONS = [
-  ['', '全部'],
-  ['0', '未标注'],
-  ['1', '已标注'],
+  ['', tx('s.triage-debug.triageDebugModel.7')],
+  ['0', tx('s.triage-debug.triageDebugModel.8')],
+  ['1', tx('s.triage-debug.triageDebugModel.9')],
 ];
 export const DEFAULT_FILTERS = { chatId: '', status: '', annotated: '' };
 
@@ -34,11 +35,11 @@ const RUN_STATUS_VIEWS = {
 };
 const TRIGGER_LABELS = { quiet_window: 'QUIET WINDOW', max_wait: 'MAX WAIT', manual: 'MANUAL', replay: 'REPLAY' };
 const VALIDATION_VIEWS = {
-  passed: { label: 'PASSED', text: '校验通过，结论已落地', tone: 'success' },
-  invalid: { label: 'INVALID', text: '输出两次未通过 schema 校验，整段改为需要你看', tone: 'error' },
-  skipped: { label: 'SKIPPED', text: '预分类判为闲聊，没有调用分拣模型', tone: 'muted' },
-  failed: { label: 'FAILED', text: '分拣失败，没有落地结论', tone: 'error' },
-  running: { label: 'RUNNING', text: '还在分拣', tone: 'running' },
+  passed: { label: 'PASSED', text: tx('s.triage-debug.triageDebugModel.10'), tone: 'success' },
+  invalid: { label: 'INVALID', text: tx('s.triage-debug.triageDebugModel.11'), tone: 'error' },
+  skipped: { label: 'SKIPPED', text: tx('s.triage-debug.triageDebugModel.12'), tone: 'muted' },
+  failed: { label: 'FAILED', text: tx('s.triage-debug.triageDebugModel.13'), tone: 'error' },
+  running: { label: 'RUNNING', text: tx('s.triage-debug.triageDebugModel.14'), tone: 'running' },
 };
 
 export function runStatusView(status) {
@@ -55,7 +56,7 @@ export function validationView(validation) {
 
 export function runChatTitle(run) {
   const chat = run?.chat || {};
-  return chat.label || chat.chat_key || `会话 ${chat.id ?? ''}`.trim();
+  return chat.label || chat.chat_key || tx('s.triage-debug.triageDebugModel.15', { value: chat.id ?? '' }).trim();
 }
 
 export function tokenText(run) {
@@ -101,10 +102,10 @@ export function trimmedNotes(input) {
   const trimmed = input?.trimmed;
   if (!trimmed) return [];
   const notes = [];
-  if (Number(trimmed.prior_messages) > 0) notes.push(`裁掉 ${trimmed.prior_messages} 条上文`);
-  if (Number(trimmed.memory_items) > 0) notes.push(`裁掉 ${trimmed.memory_items} 条记忆`);
-  if (Array.isArray(trimmed.truncated_blocks) && trimmed.truncated_blocks.length > 0) notes.push(`截断：${trimmed.truncated_blocks.join(', ')}`);
-  if (trimmed.over_budget) notes.push('仍超出预算');
+  if (Number(trimmed.prior_messages) > 0) notes.push(tx('s.triage-debug.triageDebugModel.16', { prior_messages: trimmed.prior_messages }));
+  if (Number(trimmed.memory_items) > 0) notes.push(tx('s.triage-debug.triageDebugModel.17', { memory_items: trimmed.memory_items }));
+  if (Array.isArray(trimmed.truncated_blocks) && trimmed.truncated_blocks.length > 0) notes.push(tx('s.triage-debug.triageDebugModel.18', { value: trimmed.truncated_blocks.join(', ') }));
+  if (trimmed.over_budget) notes.push(tx('s.triage-debug.triageDebugModel.19'));
   return notes;
 }
 
@@ -155,15 +156,15 @@ export function validateAnnotation(draft, { predicted = '', predictedProjects = 
   const conclusion = String(draft?.expected_conclusion || '');
   const project = String(draft?.expected_project || '').trim();
   const note = String(draft?.note || '').trim();
-  if (conclusion === '') errors.expected_conclusion = '选择你期望的结论';
-  else if (!ANNOTATION_CONCLUSIONS.includes(conclusion)) errors.expected_conclusion = '结论不合法';
-  else if (conclusion === predicted && conclusion !== 'triage_issue') errors.expected_conclusion = '与玄武的判断相同；判断没错不用标注';
+  if (conclusion === '') errors.expected_conclusion = tx('s.triage-debug.triageDebugModel.20');
+  else if (!ANNOTATION_CONCLUSIONS.includes(conclusion)) errors.expected_conclusion = tx('s.triage-debug.triageDebugModel.21');
+  else if (conclusion === predicted && conclusion !== 'triage_issue') errors.expected_conclusion = tx('s.triage-debug.triageDebugModel.22');
   if (conclusion === 'triage_issue') {
-    if (project === '') errors.expected_project = '交给玄武做的事需要选择项目';
-    else if (projects.length > 0 && !projects.some(item => item.id === project)) errors.expected_project = '项目不存在';
-    else if (predicted === 'triage_issue' && predictedProjects.includes(project)) errors.expected_project = '与玄武选的项目相同；只纠正项目时请选另一个项目';
+    if (project === '') errors.expected_project = tx('s.triage-debug.triageDebugModel.23');
+    else if (projects.length > 0 && !projects.some(item => item.id === project)) errors.expected_project = tx('s.triage-debug.triageDebugModel.24');
+    else if (predicted === 'triage_issue' && predictedProjects.includes(project)) errors.expected_project = tx('s.triage-debug.triageDebugModel.25');
   }
-  if (note.length > ANNOTATION_NOTE_MAX) errors.note = `备注不能超过 ${ANNOTATION_NOTE_MAX} 字（现在 ${note.length} 字）`;
+  if (note.length > ANNOTATION_NOTE_MAX) errors.note = tx('s.triage-debug.triageDebugModel.26', { ANNOTATION_NOTE_MAX, noteLength: note.length });
   const payload = { expected_conclusion: conclusion, expected_project: conclusion === 'triage_issue' ? project : '', note };
   return { errors, payload, valid: Object.keys(errors).length === 0 };
 }
@@ -171,9 +172,9 @@ export function validateAnnotation(draft, { predicted = '', predictedProjects = 
 export function annotationSummary(annotation) {
   if (!annotation) return '';
   const expected = conclusionView(annotation.expected_conclusion);
-  const predicted = annotation.predicted_conclusion ? conclusionView(annotation.predicted_conclusion).text : '无结论';
-  if (annotation.predicted_conclusion === annotation.expected_conclusion) return `项目归属错了：期望项目「${annotation.expected_project}」`;
-  return `判断错了：玄武判为「${predicted}」，期望「${expected.text}」`;
+  const predicted = annotation.predicted_conclusion ? conclusionView(annotation.predicted_conclusion).text : tx('s.triage-debug.triageDebugModel.27');
+  if (annotation.predicted_conclusion === annotation.expected_conclusion) return tx('s.triage-debug.triageDebugModel.28', { expected_project: annotation.expected_project });
+  return tx('s.triage-debug.triageDebugModel.29', { predicted, text: expected.text });
 }
 
 /** 导出：TD-1 标注集（labels.jsonl）每行一段。 */

@@ -8,13 +8,14 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/agent_session_state.dart';
+import '../../l10n/l10n.dart';
 
 String sessionRelativeTime(DateTime updated, DateTime now) {
   final age = now.difference(updated);
-  if (age.inMinutes < 1) return '刚刚';
-  if (age.inHours < 1) return '${age.inMinutes} 分钟前';
-  if (age.inDays < 1) return '${age.inHours} 小时前';
-  return '${age.inDays} 天前';
+  if (age.inMinutes < 1) return tr('m.features.feed.session_card.1');
+  if (age.inHours < 1) return tr('m.features.feed.session_card.2', {'inMinutes': age.inMinutes});
+  if (age.inDays < 1) return tr('m.features.feed.session_card.3', {'inHours': age.inHours});
+  return tr('m.features.feed.session_card.4', {'inDays': age.inDays});
 }
 
 /// Selected design A: a conclusion, or the question that needs the user's attention.
@@ -89,12 +90,12 @@ class SessionCard extends ConsumerWidget {
             Text(source, style: xwText(XwText.cap, color: p.tx3, height: 1.5)),
           ],
           if (question)
-            Align(alignment: Alignment.centerLeft, child: XwLink(run: true, label: '回复', onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'))),
+            Align(alignment: Alignment.centerLeft, child: XwLink(run: true, label: tr('m.common.reply'), onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'))),
           const SizedBox(height: XwSpace.gap),
           Row(
             children: [
               XwButton(
-                label: card.primaryNavigation?.label ?? '看会话',
+                label: card.primaryNavigation?.label ?? tr('m.features.feed.session_card.5'),
                 variant: XwButtonVariant.run,
                 onPressed: () => context.push(
                   '/session/${Uri.encodeComponent(card.subject.id)}',
@@ -118,11 +119,11 @@ class SessionCard extends ConsumerWidget {
                 minimumSize: const Size(0, XwSize.touch),
               ),
               onPressed: () async {
-                var message = '继续命令已复制';
+                var message = tr('m.features.feed.session_card.6');
                 try {
                   await Clipboard.setData(ClipboardData(text: command));
                 } on PlatformException {
-                  message = '复制失败，请重试';
+                  message = tr('m.features.feed.session_card.7');
                 }
                 if (!context.mounted) return;
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -139,12 +140,12 @@ class SessionCard extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      '在电脑上接着做',
+                      tr('m.features.feed.session_card.8'),
                       style: xwText(XwText.cap, color: p.tx3),
                     ),
                   ),
                   Text(
-                    '复制继续命令',
+                    tr('m.features.feed.session_card.9'),
                     style: xwText(
                       XwText.cap,
                       weight: FontWeight.w600,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
+import '../../l10n/l10n.dart';
 
 /// A local disclosure for completed handoffs, separate from session summaries.
 class DeliveredGroup extends StatefulWidget {
@@ -42,7 +43,7 @@ class _DeliveredGroupState extends State<DeliveredGroup> {
                   children: [
                     Expanded(
                       child: Text(
-                        '最近交付 ${widget.cards.length} 件',
+                        tr('m.features.feed.delivered_group.1', {'length': widget.cards.length}),
                         style: xwText(
                           XwText.sub,
                           weight: FontWeight.w700,

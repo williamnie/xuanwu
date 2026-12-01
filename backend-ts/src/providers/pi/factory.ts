@@ -6,6 +6,7 @@ import { PiExecutorProvider, type PiExecutorProviderOptions } from "./provider.t
 import { PI_EXECUTION_POLICY_CAPABILITIES, piExecutionPolicyAdapter } from "./executionPolicy.ts";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * P10：Pi Coding Agent ProviderFactory（G10 gate 已通过）。
@@ -37,10 +38,10 @@ export function piManifest(): ExecutorProviderManifest {
         { kind: "enum", key: "thinking", label: "Thinking level", options: [
           { value: "off", label: "Off" },
           { value: "minimal", label: "Minimal" },
-          { value: "low", label: "低" },
-          { value: "medium", label: "中" },
-          { value: "high", label: "高" },
-          { value: "xhigh", label: "超高" },
+          { value: "low", label: bt("b.providers.pi.factory.1") },
+          { value: "medium", label: bt("b.providers.pi.factory.2") },
+          { value: "high", label: bt("b.providers.pi.factory.3") },
+          { value: "xhigh", label: bt("b.providers.pi.factory.4") },
           { value: "max", label: "Max" }
         ] }
       ]

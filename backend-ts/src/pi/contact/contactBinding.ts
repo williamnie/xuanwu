@@ -5,11 +5,12 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import type { ContactCommandInput, ContactCommandOutcome } from "./contactCommand.ts";
 import { cleanString } from "../../util/values.ts";
 import { CONTACT_BINDING_KEY, ContactSettingsError, readContactSettings, writeContactSettings } from "./contactSettings.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const CONTACT_BINDING_TTL_MS = 10 * 60_000;
 const TOKEN = /^[a-f0-9]{32}$/;
-const COMMAND = /^绑定玄武\s+([a-f0-9]{32})$/;
-const INVALID_REPLY = "绑定未完成：请在主联系会话的单聊中发送设置页最新的绑定口令，口令有效期为 10 分钟。";
+const COMMAND = /^(?:绑定玄武|bind xuanwu)\s+([a-f0-9]{32})$/i;
+const INVALID_REPLY = () => (bt("b.pi.contact.contactBinding.1"));
 
 type BindingRecord = { channel: string; chat_id: string; digest: string; expires_at: string };
 
@@ -20,7 +21,7 @@ export function isContactBindingCommand(text: string): boolean {
 export function beginContactBinding(db: RunnerDatabase, now = new Date()): { command: string; expires_at: string } {
   return db.transaction(() => {
     const settings = readContactSettings(db);
-    if (!settings.channel || !settings.chat_id) throw new ContactSettingsError("请先保存主联系会话");
+    if (!settings.channel || !settings.chat_id) throw new ContactSettingsError(bt("b.pi.contact.contactBinding.2"));
     const token = randomBytes(16).toString("hex");
     const expires_at = new Date(now.getTime() + CONTACT_BINDING_TTL_MS).toISOString();
     const record: BindingRecord = { channel: settings.channel, chat_id: settings.chat_id, digest: digest(token), expires_at };
@@ -28,7 +29,7 @@ export function beginContactBinding(db: RunnerDatabase, now = new Date()): { com
       "insert into app_preferences (key,value,updated_at) values (?,?,?) on conflict(key) do update set value=excluded.value,updated_at=excluded.updated_at",
       [CONTACT_BINDING_KEY, JSON.stringify(record), now.toISOString()]
     );
-    return { command: `绑定玄武 ${token}`, expires_at };
+    return { command: bt("b.pi.contact.contactBinding.3", { token }), expires_at };
   }).immediate();
 }
 
@@ -36,7 +37,7 @@ export function beginContactBinding(db: RunnerDatabase, now = new Date()): { com
 export function consumeContactBinding(db: RunnerDatabase, input: ContactCommandInput, now = new Date()): ContactCommandOutcome | null {
   if (!isContactBindingCommand(input.text)) return null;
   const token = COMMAND.exec(cleanString(input.text))?.[1] ?? "";
-  const failed: ContactCommandOutcome = { handled: true, reply: INVALID_REPLY };
+  const failed: ContactCommandOutcome = { handled: true, reply: INVALID_REPLY() };
   // 错投到群或其他会话的口令既不能公开回复，也不能继续进入模型/合并中的对话。
   const ignored: ContactCommandOutcome = { handled: true, reply: "" };
   if (!isPrivateInput(input)) return ignored;
@@ -60,7 +61,7 @@ export function consumeContactBinding(db: RunnerDatabase, input: ContactCommandI
       action_id: "contact_binding", actor: `contact:${input.channel}`, event_type: "contact.identity_bound",
       decision: "bind", reason: "private_chat_challenge_completed", payload_json: "{}"
     });
-    return { handled: true, reply: "身份绑定成功。你现在可以在这个单聊中回复「批准 编号」或「驳回 编号」。" };
+    return { handled: true, reply: bt("b.pi.contact.contactBinding.4") };
   }).immediate();
 }
 

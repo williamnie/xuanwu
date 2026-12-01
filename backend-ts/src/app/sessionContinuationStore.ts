@@ -3,6 +3,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AgentSessionReport } from "./externalAgentSessions.ts";
 import type { ContinuationStatus, ContinuationUpdate } from "./sessionContinuationTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 export type ContinuationRow = {
   id: string; session_key: string; client_message_id: string; device_id: string; cwd: string; text: string;
@@ -14,7 +15,7 @@ export const terminalContinuation = (status: string) => status === "completed" |
 export function recoverInterruptedSessionContinuations(db: RunnerDatabase, now = new Date()): number {
   return db.sqlite.run(
     "update external_agent_messages set status='failed',reason=?,updated_at=? where status not in ('completed','failed')",
-    ["服务已重启，投递结果未知，请查看会话；不会自动重发", now.toISOString()]
+    [bt("b.app.sessionContinuationStore.1"), now.toISOString()]
   ).changes;
 }
 export function continuationRow(db: RunnerDatabase, id: string) {

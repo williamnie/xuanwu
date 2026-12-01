@@ -54,6 +54,7 @@ import { cleanString } from "../../util/values.ts";
 import { syncModelPolicyChat } from "../../pi/runtime/modelPolicy.ts";
 import { registerPiModelPolicyRoutes } from "./piModelPolicyApi.ts";
 import { registerPiLocalImportRoutes } from "./piLocalPiImportApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiApiContext = {
   agenticClient?: AgenticWorkerClient;
@@ -139,10 +140,10 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
   ensureDefaultPiAgent(context.database);
   const raw = await parseObjectBody(request);
   // TD-7：persona 已删除；仍带 persona 的旧客户端得到 410 和去处，而不是被静默忽略。
-  if (raw.persona !== undefined && raw.persona !== null) throw new HttpError(410, PERSONA_RETIRED_MESSAGE);
+  if (raw.persona !== undefined && raw.persona !== null) throw new HttpError(410, PERSONA_RETIRED_MESSAGE());
   // 名字只在 Soul 里写（它是谁 · 名字）；pi_agents.name 只是内部标识。原样带回当前值不算修改。
   if (raw.name !== undefined && cleanString(raw.name) !== requirePiSupervisor(context.database).name) {
-    throw new HttpError(410, SUPERVISOR_NAME_RETIRED_MESSAGE);
+    throw new HttpError(410, SUPERVISOR_NAME_RETIRED_MESSAGE());
   }
   const body = normalizeAgentInput(withoutPersona(raw));
   if (inputDisablesAgent(body)) assertAgentCanBeDisabled(context.database, DEFAULT_PI_AGENT_ID);
@@ -153,8 +154,8 @@ async function patchPiSupervisorResponse(context: PiApiContext, request: Request
   }).immediate());
 }
 
-export const SUPERVISOR_NAME_RETIRED_MESSAGE = "助手名称已移到 Soul：在“它是谁 · 名字”里修改（PUT /api/pi/soul）";
-export const PERSONA_RETIRED_MESSAGE = "persona 已退役，请到 Soul 页面修改（PUT /api/pi/soul）；回复语言改用系统设置 chat_language_mode（PUT /api/i18n）";
+export const SUPERVISOR_NAME_RETIRED_MESSAGE = () => (bt("b.http.pi.piApi.1"));
+export const PERSONA_RETIRED_MESSAGE = () => (bt("b.http.pi.piApi.2"));
 
 function supervisorSettings(db: RunnerDatabase) {
   return requirePiSupervisor(db);
@@ -162,7 +163,7 @@ function supervisorSettings(db: RunnerDatabase) {
 
 function requirePiSupervisor(db: RunnerDatabase) {
   const supervisor = getPiSupervisor(db);
-  if (!supervisor) throw new HttpError(500, "Supervisor 配置不可用");
+  if (!supervisor) throw new HttpError(500, bt("b.http.pi.piApi.3"));
   return supervisor;
 }
 
@@ -182,7 +183,7 @@ async function patchProjectPiSettingsResponse(context: PiApiContext, request: Re
 
 function assertNoRemovedProjectPiSettings(input: Record<string, unknown>): void {
   const field = REMOVED_PROJECT_PI_SETTINGS.find((key) => Object.hasOwn(input, key));
-  if (field) throw new HttpError(400, `${field} 已移除；绑定项目后 Supervisor 会自动完全接管`);
+  if (field) throw new HttpError(400, bt("b.http.pi.piApi.4", { field }));
 }
 
 const REMOVED_PROJECT_PI_SETTINGS = [
@@ -219,7 +220,7 @@ function normalizeAgentInput(input: Record<string, unknown>): Record<string, unk
 function assertSupervisorCanManageProjects(db: RunnerDatabase): void {
   ensureDefaultPiAgent(db);
   const supervisor = getPiSupervisor(db);
-  if (!supervisor) throw new HttpError(500, "Supervisor 配置不可用");
+  if (!supervisor) throw new HttpError(500, bt("b.http.pi.piApi.3"));
   if (supervisor.enabled !== 1) throw new HttpError(400, "disabled Supervisor cannot manage projects");
 }
 
@@ -250,7 +251,7 @@ function inputDisablesAgent(input: Record<string, unknown>): boolean {
 }
 
 export function assertProjectExists(db: RunnerDatabase, id: string): void {
-  if (!getProject(db, id)) throw new HttpError(404, "资源不存在");
+  if (!getProject(db, id)) throw new HttpError(404, bt("b.http.pi.piApi.5"));
 }
 
 function projectID(request: Request): string {
@@ -260,7 +261,7 @@ function projectID(request: Request): string {
 export function pathPart(request: Request, marker: string): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, `${marker} id 不能为空`);
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piApi.6", { marker }));
   return decodeURIComponent(value);
 }
 

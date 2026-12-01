@@ -22,7 +22,7 @@ export function attachAttachmentPrefetch(input: { database: RunnerDatabase; stat
       const since = new Date(Date.now() - 86_400_000).toISOString();
       const rows = input.database.sqlite.query<{ id: number }, [string, string]>(
         "select id from issues where status in ('todo','in_progress') and instr(description, ?) > 0 and updated_at > ? order by id desc limit 20"
-      ).all(ISSUE_ATTACHMENT_HEADING, since);
+      ).all(ISSUE_ATTACHMENT_HEADING(), since);
       for (const row of rows) {
         if (done.has(row.id)) continue;
         if (await prefetchIssueAttachments(input.database, options, row.id) >= 0) done.add(row.id);

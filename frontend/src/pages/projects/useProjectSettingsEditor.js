@@ -12,6 +12,7 @@ import { message } from '../../store/toastStore.js';
 import { availableAgentProfiles, codeAgentLabel } from '../../utils/codeAgents.js';
 import { providerOptionsFromCatalog } from '../sessions/sessionOptions.js';
 import { executionPolicyPayload } from '../../utils/executionPolicy.js';
+import { tx } from '../../i18n/tx.js';
 
 export default function useProjectSettingsEditor({ mode, project, onSaved }) {
   const { language } = useI18n();
@@ -45,7 +46,7 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
       });
     } catch (error) {
       updateUi(draft => {
-        draft.profileError = error.message || '读取执行预设失败';
+        draft.profileError = error.message || tx('s.projects.useProjectSettingsEditor.1');
       });
     } finally {
       updateUi(draft => {
@@ -73,7 +74,7 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
       if (request !== modelRequest.current) return;
       updateUi(draft => {
         draft.codexModels = [];
-        draft.codexModelsError = error.message || '读取编程工具模型列表失败';
+        draft.codexModelsError = error.message || tx('s.projects.useProjectSettingsEditor.2');
       });
     } finally {
       if (request === modelRequest.current) updateUi(draft => {
@@ -107,7 +108,7 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
     } catch (error) {
       updateUi(draft => {
         draft.providerCatalog = [];
-        draft.providerCatalogError = error.message || '读取编程工具列表失败';
+        draft.providerCatalogError = error.message || tx('s.projects.useProjectSettingsEditor.3');
         draft.providerCatalogLoading = false;
       });
     }
@@ -161,21 +162,21 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
     if (presetCatalog.loading || presetCatalog.error) return;
     if (!ui.formCwd.trim()) {
       updateUi(draft => {
-        draft.formError = '项目路径不能为空';
+        draft.formError = tx('s.projects.useProjectSettingsEditor.4');
       });
       return;
     }
     const providerChanged = ui.formProvider !== (project?.provider || DEFAULT_PROVIDER);
     if (!providerOptions.some(option => option.value === ui.formProvider) && (mode === 'create' || providerChanged)) {
       updateUi(draft => {
-        draft.formError = '请选择当前已启用且可用的 Code Agent';
+        draft.formError = tx('s.projects.useProjectSettingsEditor.5');
       });
       return;
     }
     const profileChanged = ui.formAgentProfileId !== (project?.default_agent_profile_id || '');
     if (ui.formAgentProfileId && !availableProfiles.some(profile => profile.id === ui.formAgentProfileId) && profileChanged) {
       updateUi(draft => {
-        draft.formError = '项目默认 Profile 的 Code Agent 当前不可用，请改选可用 Profile 或清除默认 Profile';
+        draft.formError = tx('s.projects.useProjectSettingsEditor.6');
       });
       return;
     }
@@ -205,21 +206,21 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
           project_id: projectID,
           policy: executionPolicyPayload(ui.formExecutionPolicy),
         });
-        if (preview?.supported === false) throw new Error(preview.reason || '当前编程工具不支持所选执行策略');
+        if (preview?.supported === false) throw new Error(preview.reason || tx('s.projects.useProjectSettingsEditor.7'));
       }
       // 由后端按完整位置分配 ID，避免本机与远程节点上的同名项目冲突。
       const pathCheck = mode === 'create'
         ? await projectsApi.checkPath(payload.cwd, { nodeId: ui.formNodeId })
         : null;
-      if (pathCheck && !pathCheck.directory) throw new Error(remote ? '节点上不存在该文件夹' : '本地不存在该文件夹');
+      if (pathCheck && !pathCheck.directory) throw new Error(remote ? tx('s.projects.useProjectSettingsEditor.8') : tx('s.projects.useProjectSettingsEditor.9'));
       const saved = mode === 'create'
         ? await projectsApi.createProject({ id: pathCheck.suggested_id, ...payload })
         : await projectsApi.updateProject(projectID, payload);
-      message.success(mode === 'create' ? '项目已创建并接管' : '项目设置已保存');
+      message.success(mode === 'create' ? tx('s.projects.useProjectSettingsEditor.10') : tx('s.projects.useProjectSettingsEditor.11'));
       await onSaved?.(saved);
     } catch (error) {
       updateUi(draft => {
-        draft.formError = error.message || '操作失败';
+        draft.formError = error.message || tx('s.projects.useProjectSettingsEditor.12');
       });
     } finally {
       updateUi(draft => {
@@ -233,7 +234,7 @@ export default function useProjectSettingsEditor({ mode, project, onSaved }) {
     ? nodeReadyProviders(selectedNode).map(id => ({ value: id, label: codeAgentLabel(id, ui.providerCatalog) }))
     : discoveredProviderOptions;
   const availableProfiles = availableAgentProfiles(ui.profiles, presetCatalog.catalog);
-  const modelOptions = buildProviderModelOptions(ui.formProvider, ui.codexModels, [ui.formModel], language);
+  const modelOptions = buildProviderModelOptions(ui.formProvider, ui.codexModels, [ui.formModel]);
   const providerReady = providerOptions.some(option => option.value === ui.formProvider);
   const historicalProviderPreserved = mode === 'edit' && ui.formProvider === (project?.provider || DEFAULT_PROVIDER);
   return { ui, english, remote, selectedNode, presetCatalog, modelOptions, providerOptions, setFormField, setProjectNode, setProjectRuntimeField, handleSubmit, providerReady, historicalProviderPreserved };

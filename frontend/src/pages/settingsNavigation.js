@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 // 设置 7 个分区（方案 6.3 + TD-5 1.2）：你与 Pi / 手机 App / 项目 / AI 连接 / 来源插件 / 通知与外部连接 / 高级。
 // 手机 App 配对是常用入口，单独成区，不藏在高级里。
 // “高级”是一个页面，内部按节折叠；节通过 advanced:<id> 深链展开。
@@ -49,13 +50,13 @@ const LEGACY_SECTION_ROUTES = Object.freeze({
 
 const SECTION_COPY = {
   'zh-CN': {
-    mobile: { title: '手机 App', hint: '扫码连接与已配对手机', description: '在电脑上生成配对码，用玄武手机 App 扫码连接。每台手机使用独立令牌，可随时断开。' },
-    general: { title: '项目', hint: '玄武工作的代码仓库', description: '添加或管理玄武工作的项目，以及每个项目默认使用的编程工具和权限。' },
-    ai: { title: 'AI 连接', hint: '编程工具与玄武助手', description: '编程工具负责写代码；玄武助手负责理解任务、验收结果并和你对话。玄武助手未连接时，任务能执行，但无法自动验收。' },
-    plugins: { title: '来源插件', hint: '哪些消息进入消息页', description: '启用、登录和配置钉钉、飞书等来源插件，并管理各来源的会话档位与放权规则。本地插件未经审查，启用前先确认来源可信。' },
-    notifications: { title: '通知与外部连接', hint: '何时通知，连接哪些平台', description: '选择通知方式，并连接 GitHub、飞书、Telegram 等平台接收任务或发送通知。' },
-    preferences: { title: '你与玄武', hint: 'Soul、语言、时区与主题', description: 'Soul 是全局的：玄武在对话、分拣、写回复时都按它理解你。下面是界面语言、时区、主题与版本。想改什么，也可以直接在对话里跟玄武说。' },
-    advanced: { title: '高级', hint: '排查、原始记忆、放权与维护', description: '日常使用通常不需要调整这里的内容。展开需要的部分即可。' },
+    mobile: { title: tx('s.settingsNavigation.1'), hint: tx('s.settingsNavigation.2'), description: tx('s.settingsNavigation.3') },
+    general: { title: tx('s.settingsNavigation.4'), hint: tx('s.settingsNavigation.5'), description: tx('s.settingsNavigation.6') },
+    ai: { title: tx('s.settingsNavigation.7'), hint: tx('s.settingsNavigation.8'), description: tx('s.settingsNavigation.9') },
+    plugins: { title: tx('s.settingsNavigation.10'), hint: tx('s.settingsNavigation.11'), description: tx('s.settingsNavigation.12') },
+    notifications: { title: tx('s.settingsNavigation.13'), hint: tx('s.settingsNavigation.14'), description: tx('s.settingsNavigation.15') },
+    preferences: { title: tx('s.settingsNavigation.16'), hint: tx('s.settingsNavigation.17'), description: tx('s.settingsNavigation.18') },
+    advanced: { title: tx('s.settingsNavigation.19'), hint: tx('s.settingsNavigation.20'), description: tx('s.settingsNavigation.21') },
   },
   'en-US': {
     mobile: { title: 'Mobile app', hint: 'Pair and manage phones', description: 'Generate a pairing code here and scan it with the Xuanwu mobile app. Each phone gets its own token and can be disconnected at any time.' },
@@ -70,15 +71,15 @@ const SECTION_COPY = {
 
 const ADVANCED_SECTION_COPY = {
   'zh-CN': {
-    diagnostics: { title: '运行维护', hint: '服务状态、诊断包、并发与重启' },
-    security: { title: '安全与权限', hint: '连接能力、操作审批与来源策略' },
-    skills: { title: '技能与工具', hint: '技能库、MCP 服务器与技能运行记录' },
-    presets: { title: '执行预设', hint: '可复用的执行偏好与项目默认预设' },
-    activity: { title: '处理记录', hint: '一条消息如何变成任务或动作' },
-    memory: { title: '原始记忆', hint: '玄武记住的每一条，排查用' },
-    'memory-import': { title: '导入记忆', hint: '从 Codex / Claude Code 逐条筛选' },
-    triage: { title: '分拣排查', hint: '每次分拣看到了什么、判了什么' },
-    autonomy: { title: '放权规则', hint: '哪些事可以不问你' },
+    diagnostics: { title: tx('s.settingsNavigation.22'), hint: tx('s.settingsNavigation.23') },
+    security: { title: tx('s.settingsNavigation.24'), hint: tx('s.settingsNavigation.25') },
+    skills: { title: tx('s.settingsNavigation.26'), hint: tx('s.settingsNavigation.27') },
+    presets: { title: tx('s.settingsNavigation.28'), hint: tx('s.settingsNavigation.29') },
+    activity: { title: tx('s.settingsNavigation.30'), hint: tx('s.settingsNavigation.31') },
+    memory: { title: tx('s.settingsNavigation.32'), hint: tx('s.settingsNavigation.33') },
+    'memory-import': { title: tx('s.settingsNavigation.34'), hint: tx('s.settingsNavigation.35') },
+    triage: { title: tx('s.settingsNavigation.36'), hint: tx('s.settingsNavigation.37') },
+    autonomy: { title: tx('s.settingsNavigation.38'), hint: tx('s.settingsNavigation.39') },
   },
   'en-US': {
     diagnostics: { title: 'Maintenance', hint: 'Service health, diagnostics, concurrency, restart' },

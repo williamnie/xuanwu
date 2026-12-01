@@ -12,6 +12,7 @@ import type { PlannedDecision } from "../inbox/triageApply.ts";
 import { readOwnSessionSummary } from "./ownSessionStore.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { agentSessionLabel, recentAgentSessionOptions } from "../../app/externalAgentSessions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const OWN_SESSION_LINK_INTENT = "own_session_link";
 export const OWN_SESSION_LINK_CHOICES = ["continue", "new_issue", "done", "later", "not_related"] as const;
@@ -60,17 +61,17 @@ export function requestTitle(link: OwnSessionLink): string {
  * 「先不做」：现在不办，记成一条待办，想做时再从待办里建任务。
  */
 export function choicesFor(link: Pick<OwnSessionLink, "done" | "decision">): { id: OwnSessionLinkChoice; label: string }[] {
-  const other = link.decision.conclusion === "reply_draft" ? "另起草回复" : "另开一个任务";
-  const later = { id: "later", label: "先不做，记成待办" } as const;
+  const other = link.decision.conclusion === "reply_draft" ? bt("b.pi.ownSessions.ownSessionLinkItem.1") : bt("b.pi.ownSessions.ownSessionLinkItem.2");
+  const later = { id: "later", label: bt("b.pi.ownSessions.ownSessionLinkItem.3") } as const;
   return link.done
-    ? [{ id: "done", label: "已经做完了" }, { id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, later, { id: "not_related", label: "不是这个" }]
-    : [{ id: "continue", label: "接着在那个会话里做" }, { id: "new_issue", label: other }, { id: "done", label: "已经做完了" }, later, { id: "not_related", label: "不是这个" }];
+    ? [{ id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, { id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, later, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }]
+    : [{ id: "continue", label: bt("b.pi.ownSessions.ownSessionLinkItem.5") }, { id: "new_issue", label: other }, { id: "done", label: bt("b.pi.ownSessions.ownSessionLinkItem.4") }, later, { id: "not_related", label: bt("b.pi.ownSessions.ownSessionLinkItem.6") }];
 }
 
 /** 给卡片的全部选项：固定四项之后，列几个最近的别的会话，玄武挑错会话时直接改到对的那个里接着做。 */
 export function linkChoices(db: RunnerDatabase, link: OwnSessionLink): { id: string; label: string }[] {
   return [...choicesFor(link), ...switchOptions(db, link).map(option => ({
-    id: `${SWITCH_SESSION_PREFIX}${option.key}`, label: `不是这个，改到「${option.title.slice(0, 40)}」里接着做`
+    id: `${SWITCH_SESSION_PREFIX}${option.key}`, label: bt("b.pi.ownSessions.ownSessionLinkItem.7", { value: option.title.slice(0, 40) })
   }))];
 }
 
@@ -92,9 +93,9 @@ export function notRelatedLinkCorrections(db: RunnerDatabase, chatId: number, li
   return rows.map(row => {
     const link = JSON.parse(row.schema_item_json) as OwnSessionLink;
     const name = (key: string) => (readOwnSessionSummary(db, key)?.headline ?? agentSessionLabel(db, key)?.title ?? key).slice(0, 60);
-    const head = `把「${requestTitle(link).slice(0, 60)}」关联到用户自己的会话「${name(link.session_key)}」`;
+    const head = bt("b.pi.ownSessions.ownSessionLinkItem.8", { value: requestTitle(link).slice(0, 60), name: name(link.session_key) });
     const moved = link.resolution?.session_key && link.resolution.session_key !== link.session_key ? link.resolution.session_key : "";
-    return { at: row.updated_at, line: moved ? `${head}，用户说关联错了，应该是会话「${name(moved)}」` : `${head}，用户说不是同一件事` };
+    return { at: row.updated_at, line: moved ? bt("b.pi.ownSessions.ownSessionLinkItem.9", { head, name: name(moved) }) : bt("b.pi.ownSessions.ownSessionLinkItem.10", { head }) };
   });
 }
 
@@ -107,12 +108,12 @@ export function readOwnSessionLink(db: RunnerDatabase, id: number): { status: st
 /** 卡片上"玄武说的话"：对方要什么 + 你在那个会话里做到哪 + 问一句。 */
 export function ownSessionLinkMessage(db: RunnerDatabase, link: OwnSessionLink): { headline: string; body: string; session: string } {
   const chat = getInboxChat(db, link.inbox_chat_id);
-  const who = chat?.label || chat?.chat_key || "对方";
-  const { text: sessionText, line } = ownSessionDisplay(db, link.session_key, "那个会话");
-  const ask = link.done ? "这件事是不是已经做完了？" : `要接着在${sessionText}里做吗？`;
+  const who = chat?.label || chat?.chat_key || bt("b.pi.ownSessions.ownSessionLinkItem.11");
+  const { text: sessionText, line } = ownSessionDisplay(db, link.session_key, bt("b.pi.ownSessions.ownSessionLinkItem.12"));
+  const ask = link.done ? bt("b.pi.ownSessions.ownSessionLinkItem.13") : bt("b.pi.ownSessions.ownSessionLinkItem.14", { sessionText });
   return {
-    headline: `${who}：${requestTitle(link)}`,
-    body: `${link.note || `我看这件事和你在${sessionText}里做的有关。`}\n${ask}`,
+    headline: bt("b.pi.ownSessions.ownSessionLinkItem.15", { who, requestTitle: requestTitle(link) }),
+    body: `${link.note || bt("b.pi.ownSessions.ownSessionLinkItem.16", { sessionText })}\n${ask}`,
     session: line
   };
 }
@@ -120,9 +121,9 @@ export function ownSessionLinkMessage(db: RunnerDatabase, link: OwnSessionLink):
 /** 给人看的会话名：优先桌面上的标题，没有上报记录才退回玄武的总结。 */
 export function ownSessionDisplay(db: RunnerDatabase, key: string, fallback: string): { text: string; line: string } {
   const label = agentSessionLabel(db, key);
-  if (label) return { text: `「${label.title}」`, line: label.line };
+  if (label) return { text: bt("b.pi.ownSessions.ownSessionLinkItem.17", { title: label.title }), line: label.line };
   const session = readOwnSessionSummary(db, key);
-  return session ? { text: `「${session.headline}」`, line: `${session.agent} · ${session.headline}` } : { text: fallback, line: key };
+  return session ? { text: bt("b.pi.ownSessions.ownSessionLinkItem.18", { headline: session.headline }), line: `${session.agent} · ${session.headline}` } : { text: fallback, line: key };
 }
 
 /** 发进原会话的话：对方原话 + 这次要做什么。 */
@@ -132,10 +133,10 @@ export function continuationText(db: RunnerDatabase, link: OwnSessionLink): stri
   const quoted = getInboxChatMessagesByIds(db, link.inbox_chat_id, ids).filter(message => !message.is_self)
     .map(message => `> ${message.content.replace(/\s+/g, " ").slice(0, 600)}`).join("\n");
   return [
-    `（玄武转来）${chat?.label || "对方"} 在${chat?.source === "dingtalk" ? "钉钉" : "消息"}里说：`,
+    bt("b.pi.ownSessions.ownSessionLinkItem.21", { value: chat?.label || bt("b.pi.ownSessions.ownSessionLinkItem.11"), value2: chat?.source === "dingtalk" ? bt("b.pi.ownSessions.ownSessionLinkItem.19") : bt("b.pi.ownSessions.ownSessionLinkItem.20") }),
     quoted,
     "",
-    `这和这个会话在做的是同一件事，请接着做：${requestTitle(link)}`
+    bt("b.pi.ownSessions.ownSessionLinkItem.22", { requestTitle: requestTitle(link) })
   ].join("\n").slice(0, 3800);
 }
 
@@ -146,10 +147,10 @@ export function ownSessionLinkCard(db: RunnerDatabase, id: number): AppCard | nu
   const message = ownSessionLinkMessage(db, current.link);
   const choices = linkChoices(db, current.link);
   return {
-    schema: "app.card.v1", id: `own-session-link:${id}`, kind: "decide", tone: "wait", label: "要你定 · 你在做的事",
+    schema: "app.card.v1", id: `own-session-link:${id}`, kind: "decide", tone: "wait", label: bt("b.pi.ownSessions.ownSessionLinkItem.23"),
     subject_ref: { type: "inbox_decision", id: `own-session-link:${id}` }, headline: message.headline, body: message.body,
-    evidence: [{ label: "你的会话", text: message.session }],
+    evidence: [{ label: bt("b.pi.ownSessions.ownSessionLinkItem.24"), text: message.session }],
     choices: choices.map(choice => ({ id: choice.id, label: choice.label })), default_choice: choices[0]!.id,
-    risk: "low", primary: { label: "就这样", decision: "approve" }, secondary: [], updated_at: current.updated_at
+    risk: "low", primary: { label: bt("b.pi.ownSessions.ownSessionLinkItem.25"), decision: "approve" }, secondary: [], updated_at: current.updated_at
   };
 }

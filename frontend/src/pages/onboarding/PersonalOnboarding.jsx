@@ -1,4 +1,4 @@
-import { ArrowRight, Moon, Send, Sun } from 'lucide-react';
+import { ArrowRight, Languages, Moon, Send, Sun } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onboardingApi } from '../../api/onboarding.js';
 import { piMemoryApi } from '../../api/piMemoryClient.js';
@@ -11,6 +11,8 @@ import { OnboardingBoundariesStep, OnboardingContactStep, OnboardingReportStep }
 import { doneCount, ONBOARDING_STEPS, stepStatus } from './onboardingModel.js';
 import { MeSay, PiSay, Working } from './onboardingParts.jsx';
 import './PersonalOnboarding.css';
+import { useI18n } from '../../i18n/context.js';
+import { tx } from '../../i18n/tx.js';
 
 const PROFILE_POLL_MS = 3000;
 
@@ -69,7 +71,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
       }
       if (result.action === 'skip_step' && result.step) await setStep(result.step, 'skipped');
     } catch (err) {
-      setTalk(current => current.map(item => item.id === entry.id ? { ...item, pi: err.message || '我这次没答上来。' } : item));
+      setTalk(current => current.map(item => item.id === entry.id ? { ...item, pi: err.message || tx('s.onboarding.PersonalOnboarding.1') } : item));
     } finally {
       setSending(false);
     }
@@ -97,21 +99,22 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
         <div>
           <BrandMark state="guarding" />
           <div className="onboarding-page-actions">
-            <span>上手引导</span>
-            <button aria-label={theme === 'dark' ? '切换至浅色主题' : '切换至深色主题'} onClick={toggleTheme} title="切换主题" type="button">
+            <span>{tx('s.onboarding.PersonalOnboarding.2')}</span>
+            <LanguageSwitch />
+            <button aria-label={theme === 'dark' ? tx('s.onboarding.PersonalOnboarding.3') : tx('s.onboarding.PersonalOnboarding.4')} onClick={toggleTheme} title={tx('s.onboarding.PersonalOnboarding.5')} type="button">
               {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
             </button>
-            <button className="onboarding-page-skip" onClick={allDone ? () => onExit('inbox') : dismiss} type="button">{allDone ? '进入玄武' : '稍后再说'} <ArrowRight size={13} /></button>
+            <button className="onboarding-page-skip" onClick={allDone ? () => onExit('inbox') : dismiss} type="button">{allDone ? tx('s.onboarding.PersonalOnboarding.6') : tx('s.onboarding.PersonalOnboarding.7')} <ArrowRight size={13} /></button>
           </div>
         </div>
       </header>
 
-      {model.checking ? <main className="personal-onboarding-center"><Working>正在检查玄武的模型连接…</Working></main> : !model.ok ? (
+      {model.checking ? <main className="personal-onboarding-center"><Working>{tx('s.onboarding.PersonalOnboarding.8')}</Working></main> : !model.ok ? (
         <main className="personal-onboarding-center">
           <section className="personal-onboarding-model" aria-labelledby="personal-onboarding-model-title">
-            <span className="onboarding-label">先接上模型</span>
-            <h1 id="personal-onboarding-model-title">玄武要说话，得先有一个模型</h1>
-            <p>用你的 ChatGPT、Claude 等订阅账号登录，或者填一个 API Key。接上以后，剩下的事玄武在对话里带你做。</p>
+            <span className="onboarding-label">{tx('s.onboarding.PersonalOnboarding.9')}</span>
+            <h1 id="personal-onboarding-model-title">{tx('s.onboarding.PersonalOnboarding.10')}</h1>
+            <p>{tx('s.onboarding.PersonalOnboarding.11')}</p>
             <OnboardingSupervisorConnection onComplete={async () => {
               const result = readFirstDeliveryConnectionTest();
               checkSavedConnection.remember?.(result);
@@ -121,18 +124,18 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
         </main>
       ) : (
         <div className="personal-onboarding-layout">
-          <aside aria-label="上手进度" className="personal-onboarding-rail">
-            <span className="onboarding-label">上手 · {doneCount(view)} / {ONBOARDING_STEPS.length}</span>
+          <aside aria-label={tx('s.onboarding.PersonalOnboarding.12')} className="personal-onboarding-rail">
+            <span className="onboarding-label">{tx('onboarding.page.progress', { done: doneCount(view), total: ONBOARDING_STEPS.length })}</span>
             {ONBOARDING_STEPS.map(step => {
               const status = stepStatus(view, step.id);
               return (
                 <button aria-current={active === step.id ? 'step' : undefined} className={`personal-onboarding-step ${status}${active === step.id ? ' active' : ''}`} key={step.id} onClick={() => setActive(step.id)} type="button">
                   <span aria-hidden="true" className="status-dot personal-onboarding-dot" />{step.label}
-                  {status === 'skipped' ? <small>跳过了</small> : null}
+                  {status === 'skipped' ? <small>{tx('s.onboarding.PersonalOnboarding.14')}</small> : null}
                 </button>
               );
             })}
-            <p className="onboarding-note">可以随时跳过，之后在对话里说一句就能接着做，比如"帮我接一下飞书"。</p>
+            <p className="onboarding-note">{tx('s.onboarding.PersonalOnboarding.15')}</p>
           </aside>
           <main className="personal-onboarding-main">
             <div className="personal-onboarding-thread">
@@ -143,10 +146,10 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
                 <div className="personal-onboarding-talk" key={item.id}>
                   <MeSay>{item.me}</MeSay>
                   <PiSay>
-                    {item.pi ? <p className="onboarding-say">{item.pi}</p> : <Working>玄武在想…</Working>}
+                    {item.pi ? <p className="onboarding-say">{item.pi}</p> : <Working>{tx('s.onboarding.PersonalOnboarding.16')}</Working>}
                     {item.memory ? (
                       <p className="onboarding-note">
-                        {item.undone ? `已撤销：${item.memory.content}` : <>我记下了：{item.memory.content} <button className="onboarding-link" onClick={() => undo(item)} type="button">撤销</button></>}
+                        {item.undone ? tx('s.onboarding.PersonalOnboarding.17', { content: item.memory.content }) : <>{tx('onboarding.page.remembered', { content: item.memory.content })} <button className="onboarding-link" onClick={() => undo(item)} type="button">{tx('s.onboarding.PersonalOnboarding.19')}</button></>}
                       </p>
                     ) : null}
                   </PiSay>
@@ -155,10 +158,10 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
             </div>
             <form className="personal-onboarding-composer" onSubmit={send}>
               <label>
-                <span className="onboarding-label">对玄武说</span>
-                <input maxLength={500} onChange={event => setText(event.target.value)} placeholder="随时可以说，比如：我还用飞书 / 孟浩是做落地页的" ref={inputRef} value={text} />
+                <span className="onboarding-label">{tx('s.onboarding.PersonalOnboarding.20')}</span>
+                <input maxLength={500} onChange={event => setText(event.target.value)} placeholder={tx('s.onboarding.PersonalOnboarding.21')} ref={inputRef} value={text} />
               </label>
-              <button aria-label="发送" className="btn btn-secondary" disabled={!text.trim() || sending} type="submit"><Send size={14} /></button>
+              <button aria-label={tx('s.onboarding.PersonalOnboarding.22')} className="btn btn-secondary" disabled={!text.trim() || sending} type="submit"><Send size={14} /></button>
             </form>
           </main>
         </div>
@@ -170,7 +173,7 @@ export default function PersonalOnboarding({ checkSavedConnection, initialView, 
 function StepView({ active, onDone, onExit, onFinish, onRedo, onSkip, onTalk, onView, step, view }) {
   const status = stepStatus(view, step);
   const done = status === 'done';
-  if (!active && status === 'skipped') return <PiSay muted><p className="onboarding-say">先跳过了：{ONBOARDING_STEPS.find(item => item.id === step)?.label}。</p></PiSay>;
+  if (!active && status === 'skipped') return <PiSay muted><p className="onboarding-say">{tx('onboarding.page.skippedStep', { step: ONBOARDING_STEPS.find(item => item.id === step)?.label || '' })}</p></PiSay>;
   const body = {
     know: <OnboardingKnowStep onSkip={onSkip} onTalk={onTalk} onView={onView} view={view} />,
     messages: <OnboardingMessagesStep done={done} onDone={onDone} onSkip={onSkip} />,
@@ -182,8 +185,19 @@ function StepView({ active, onDone, onExit, onFinish, onRedo, onSkip, onTalk, on
     <section aria-label={ONBOARDING_STEPS.find(item => item.id === step)?.label} className="personal-onboarding-section">
       {body}
       {active && status !== 'pending' && step !== 'report' ? (
-        <p className="onboarding-note">这一步{status === 'done' ? '做完了' : '跳过了'}。<button className="onboarding-link" onClick={onRedo} type="button">重新做</button></p>
+        <p className="onboarding-note">{status === 'done' ? tx('onboarding.page.stepDone') : tx('onboarding.page.stepSkipped')} <button className="onboarding-link" onClick={onRedo} type="button">{tx('s.onboarding.PersonalOnboarding.27')}</button></p>
       ) : null}
     </section>
+  );
+}
+
+// 首次打开就在上手页，语言开关得在这里就能找到，不用先进设置。
+function LanguageSwitch() {
+  const { changeLanguage, language } = useI18n();
+  const next = language === 'en-US' ? 'zh-CN' : 'en-US';
+  return (
+    <button aria-label={tx('onboarding.page.language')} onClick={() => changeLanguage(next).catch(() => {})} title={tx('onboarding.page.language')} type="button">
+      <Languages aria-hidden="true" size={14} />{next === 'en-US' ? 'English' : '中文'}
+    </button>
   );
 }

@@ -1,5 +1,6 @@
 import { isManualWork } from './workBoardModel.js';
 import { holdReasonLabel } from './projectHold.js';
+import { tx } from '../i18n/tx.js';
 
 const STARTABLE_STATUSES = new Set(['triage']);
 const CANCELLABLE_STATUSES = new Set(['triage', 'todo', 'in_progress', 'needs_user', 'failed']);
@@ -39,8 +40,8 @@ export function defaultWorkDetailTab(status, { selectedHandoffId = '', selectedR
 // 未返回 schedule 的旧响应 / 创建草稿仍显示已有项目事实；新投影由共享组件呈现。
 export function workBlockReason(work, project) {
   if (!work || !project || !['todo', 'triage'].includes(work.status) || isManualWork(work)) return '';
-  if (project.hold) return `项目已暂停（${holdReasonLabel(project.hold.reason)}），恢复后才会开始。`;
-  if (work.status === 'todo' && Number(project.auto_run) !== 1) return '项目未开启自动执行，排队的任务不会自动开始。';
+  if (project.hold) return tx('s.workDetailModel.1', { holdReasonLabel: holdReasonLabel(project.hold.reason) });
+  if (work.status === 'todo' && Number(project.auto_run) !== 1) return tx('s.workDetailModel.2');
   return '';
 }
 

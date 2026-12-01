@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 const MAX_PROJECT_SUGGESTIONS = 12;
 
 export function buildPiChatProjectSuggestions(projects = []) {
@@ -5,7 +6,7 @@ export function buildPiChatProjectSuggestions(projects = []) {
     id: `pi-project-${project.id}`,
     trigger: '@',
     label: `@${project.name || project.id}`,
-    description: project.cwd || '把本次玄武助手对话绑定到这个项目',
+    description: project.cwd || tx('s.piChatComposer.1'),
     insertText: `@${project.id}`,
     reference: {
       type: 'project',
@@ -29,8 +30,8 @@ function projectReferenceDetail(reference, projectMap) {
     ...reference,
     key: referenceKey(reference),
     status: ready ? 'ready' : 'error',
-    message: ready ? '' : 'Project 不存在或未加载。',
-    summary: ready ? `${project.name || project.id} · ${project.cwd || 'cwd 未知'}` : '缺少 project context',
+    message: ready ? '' : tx('s.piChatComposer.2'),
+    summary: ready ? `${project.name || project.id} · ${project.cwd || tx('s.piChatComposer.3')}` : tx('s.piChatComposer.4'),
   };
 }
 

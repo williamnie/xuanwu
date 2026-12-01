@@ -41,6 +41,7 @@ import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { deleteIssues } from "../../db/repositories/issueActions.ts";
 import { executeSoulProposal } from "../../pi/tools/soulProposalTool.ts";
 import { executeMemoryMutation } from "../../pi/memory/memoryMutationTools.ts";
+import { bt } from "../../i18n/text.ts";
 export { hasPiActionDispatcher } from "./piActionDispatchHandlers.ts";
 
 export type ProjectLoopStarter = (
@@ -176,7 +177,7 @@ export async function steerSession(
   const session = getAgentSession(context.database, `${providerID}:${sessionID}`);
   const sessionIssue = session?.issue_id ? getIssue(context.database, session.issue_id) : null;
   const provider = providersForProjectID(context.database, context.providers, sessionIssue?.project_id ?? "")?.[providerID];
-  if (!provider?.sendSessionMessage) throw new Error(`provider "${providerID}" 不支持 capability "resume_session"`);
+  if (!provider?.sendSessionMessage) throw new Error(bt("b.http.pi.piActionDispatch.1", { providerID }));
   assertWorkspaceWaitSessionControl(context.database, providerID, sessionID);
   const run = session?.issue_id ? listIssueRuns(context.database, session.issue_id).at(-1) : undefined;
   const memoryPrompt = run?.ended_at === "" && run.provider === providerID && run.provider_session_id === sessionID
@@ -206,7 +207,7 @@ export async function dispatchPiAction(
     case "issue.cancel":
       return await updateIssueStatusesAndStartAutoRun(context, action, {
         issue_ids: positiveIDList(payload.issue_ids),
-        reason: cleanString(payload.reason) || cleanString(action.rationale) || "用户明确取消 Issue",
+        reason: cleanString(payload.reason) || cleanString(action.rationale) || bt("b.http.pi.piActionDispatch.2"),
         status: "cancelled"
       });
     case "issue.delete":
@@ -240,7 +241,7 @@ export async function dispatchPiAction(
         restartProcess: context.restartProcess,
         supervisorManaged: context.supervisorManaged
       });
-      if (!result) throw new Error("当前服务不是 launchd/systemd 托管，无法安全重启");
+      if (!result) throw new Error(bt("b.http.pi.piActionDispatch.3"));
       return result;
     }
     case "message.reply_draft":

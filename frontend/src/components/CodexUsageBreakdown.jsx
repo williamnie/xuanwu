@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import './CodexUsagePanel.details.css';
+import { tx } from '../i18n/tx.js';
 
 export default function CodexUsageBreakdown({ projects = [] }) {
   const [expanded, setExpanded] = useState(false);
 
   if (!projects.length) {
     return (
-      <div className="codex-usage-breakdown__empty">
-        暂无可关联的 project/session/issue metadata，后端会把无法关联的数据归入 unknown。
-      </div>
+      <div className="codex-usage-breakdown__empty">{tx('s.components.CodexUsageBreakdown.1')}</div>
     );
   }
   const max = Math.max(1, ...projects.map(project => project.usage?.total_tokens || 0));
@@ -33,13 +32,12 @@ function BreakdownHeader({ expanded, projectCount, onToggle }) {
       className="codex-usage-breakdown__toggle"
     >
       <span>
-        <span className="codex-usage-breakdown__title">Project 用量占比</span>
+        <span className="codex-usage-breakdown__title">{tx('s.components.CodexUsageBreakdown.2')}</span>
         <span className="codex-usage-breakdown__subtitle">
-          {projectCount} 个 project，按 Codex session metadata 的 cwd 关联；点击{expanded ? '收起' : '展开'}明细。
-        </span>
+          {projectCount} {tx('s.components.CodexUsageBreakdown.3')}{expanded ? tx('s.components.CodexUsageBreakdown.4') : tx('s.components.CodexUsageBreakdown.5')}{tx('s.components.CodexUsageBreakdown.6')}</span>
       </span>
       <span className="codex-usage-breakdown__toggle-label">
-        {expanded ? '收起' : '展开'}
+        {expanded ? tx('s.components.CodexUsageBreakdown.4') : tx('s.components.CodexUsageBreakdown.5')}
         <span className={`codex-usage-breakdown__chevron${expanded ? ' is-expanded' : ''}`}>⌄</span>
       </span>
     </button>
@@ -92,7 +90,7 @@ function DrilldownList({ title, items, renderItem }) {
     <div className="codex-usage-breakdown__drilldown-list">
       <div className="codex-usage-breakdown__drilldown-title">{title}</div>
       {items.length === 0 ? (
-        <div className="codex-usage-breakdown__drilldown-empty">无可关联 metadata</div>
+        <div className="codex-usage-breakdown__drilldown-empty">{tx('s.components.CodexUsageBreakdown.7')}</div>
       ) : (
         <div className="codex-usage-breakdown__drilldown-items">{items.map(renderItem)}</div>
       )}

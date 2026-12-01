@@ -10,6 +10,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 /// 扫码或粘贴同一配对串；只有握手通过后才保存。
 class PairPage extends ConsumerStatefulWidget {
@@ -31,7 +32,7 @@ class _PairPageState extends ConsumerState<PairPage> {
   Future<void> _pair([String? scanned]) async {
     if (_busy) return;
     final connection = parsePairingUri(scanned ?? _input.text);
-    if (connection == null) { setState(() => _error = '这不是玄武的配对码'); return; }
+    if (connection == null) { setState(() => _error = tr('m.features.pairing.pair_page.1')); return; }
     setState(() { _busy = true; _error = null; });
     try {
       await ref.read(hubConnectionProvider.notifier).pair(connection);
@@ -39,7 +40,7 @@ class _PairPageState extends ConsumerState<PairPage> {
     } on HubException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } on Object {
-      if (mounted) setState(() => _error = '连不上这台 hub，检查手机和电脑是否在同一个网络');
+      if (mounted) setState(() => _error = tr('m.features.pairing.pair_page.2'));
     } finally { if (mounted) setState(() => _busy = false); }
   }
 
@@ -52,15 +53,15 @@ class _PairPageState extends ConsumerState<PairPage> {
         const SizedBox(height: XwSpace.cardPad),
         const XwOrb(),
         const SizedBox(height: XwSpace.cardPad),
-        Text('你好，我是$defaultAssistantName', style: xwText(XwText.title, weight: FontWeight.w800, color: p.tx, height: 1.25)),
+        Text(tr('m.features.pairing.pair_page.3', {'defaultAssistantName': defaultAssistantName}), style: xwText(XwText.title, weight: FontWeight.w800, color: p.tx, height: 1.25)),
         const SizedBox(height: XwSpace.gutter),
-        Text('我在你的电脑上运行。扫一下电脑端「设置 · 远程访问」里的二维码，把这台手机连上。', style: xwText(XwText.say, color: p.tx)),
+        Text(tr('m.features.pairing.pair_page.4'), style: xwText(XwText.say, color: p.tx)),
         const SizedBox(height: XwSpace.cardPad),
         if (_manual) TextField(
           controller: _input, enabled: !_busy, minLines: 2, maxLines: 4,
           autocorrect: false, enableSuggestions: false,
           style: xwText(XwText.sub, color: p.tx, mono: true),
-          decoration: InputDecoration(labelText: '粘贴配对串', hintText: 'xuanwu://pair?hub=…&token=…', filled: true, fillColor: p.s1,
+          decoration: InputDecoration(labelText: tr('m.features.pairing.pair_page.5'), hintText: 'xuanwu://pair?hub=…&token=…', filled: true, fillColor: p.s1,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(XwRadius.inner), borderSide: BorderSide.none)),
         ) else AspectRatio(aspectRatio: 1, child: ClipRRect(
           borderRadius: BorderRadius.circular(XwRadius.sheet),
@@ -70,17 +71,17 @@ class _PairPageState extends ConsumerState<PairPage> {
                 if (barcode.rawValue != null && parsePairingUri(barcode.rawValue!) != null) { _pair(barcode.rawValue); break; }
               }
             },
-            errorBuilder: (_, _) => Center(child: Text('无法使用相机，可粘贴配对串连接', style: xwText(XwText.sub, color: p.tx2))),
+            errorBuilder: (_, _) => Center(child: Text(tr('m.features.pairing.pair_page.6'), style: xwText(XwText.sub, color: p.tx2))),
           ),
         )),
         if (_error != null) Padding(padding: const EdgeInsets.symmetric(vertical: XwSpace.gap), child: Text(_error!, style: xwText(XwText.sub, color: p.bad))),
         const SizedBox(height: XwSpace.cardPad),
-        Text('消息和模型都留在你的电脑上。局域网直接连接；在外使用你自己的 WireGuard。只连接配对码指定的这台 hub。', style: xwText(XwText.sub, color: p.tx2)),
+        Text(tr('m.features.pairing.pair_page.7'), style: xwText(XwText.sub, color: p.tx2)),
         const SizedBox(height: XwSpace.gutter),
-        Row(children: [XwButton(label: _manual ? '返回扫码' : '粘贴配对串', onPressed: _busy ? null : () => setState(() => _manual = !_manual))]),
+        Row(children: [XwButton(label: _manual ? tr('m.features.pairing.pair_page.8') : tr('m.features.pairing.pair_page.5'), onPressed: _busy ? null : () => setState(() => _manual = !_manual))]),
         if (_manual) ...[
           const SizedBox(height: XwSpace.gap),
-          Row(children: [XwButton(label: _busy ? '正在连接…' : '连上', variant: XwButtonVariant.primary, onPressed: _busy ? null : () => _pair())]),
+          Row(children: [XwButton(label: _busy ? tr('m.features.pairing.pair_page.9') : tr('m.features.pairing.pair_page.10'), variant: XwButtonVariant.primary, onPressed: _busy ? null : () => _pair())]),
         ],
       ]),
     )));

@@ -7,6 +7,7 @@ import { type TriageOutputDecision } from "./triageSchema.ts";
 import { clean, clamp01, isoOrEmpty } from "./triageApplyWrites.ts";
 import type { PlannedDecision, TriagePlan } from "./triageApply.ts";
 import { TRIAGE_DRAFT_MAX_CHARS, TRIAGE_MEMORY_LIMIT, isSensitiveText } from "./triageApply.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function normalizeDecision(planned: PlannedDecision, source: TriageOutputDecision, index: number, notes: string[]): PlannedDecision {
   planned.memories = [...(source.memories ?? [])];
@@ -109,8 +110,8 @@ export function finish(plan: TriagePlan, messages: Map<string, TriageContextMess
     }
   }
   if (truncatedCount > 0 && plan.decisions[0]) {
-    const note = `另有 ${truncatedCount} 条更早的消息超过单段上限，只作上下文`;
-    plan.decisions[0].reason = plan.decisions[0].reason ? `${plan.decisions[0].reason}；${note}` : note;
+    const note = bt("b.pi.inbox.triageApplyPlan.1", { truncatedCount });
+    plan.decisions[0].reason = plan.decisions[0].reason ? bt("b.pi.inbox.triageApplyPlan.2", { reason: plan.decisions[0].reason, note }) : note;
     plan.notes.push(`segment truncated: ${truncatedCount} earlier message(s) marked context`);
   }
   return plan;

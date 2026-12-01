@@ -14,6 +14,7 @@ import {
 } from "../../release/releaseUpdateCheck.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 const execFileAsync = promisify(execFile);
 const CHECK_TTL_MS = 5 * 60 * 1000;
@@ -72,7 +73,7 @@ class ReleaseUpdateController {
     const job = await this.latestJob();
     if (!supported) {
       return {
-        check_error: "当前不是支持 UI 升级的 Release 安装",
+        check_error: bt("b.http.settings.releaseUpdateApi.1"),
         checked_at: this.checkedAt,
         current: bunBuildInfo().version,
         job,
@@ -100,14 +101,14 @@ class ReleaseUpdateController {
   }
 
   async enqueue(requestedVersion: string): Promise<Record<string, unknown>> {
-    if (!this.supported()) throw new HttpError(409, "当前不是支持 UI 升级的 Release 安装");
+    if (!this.supported()) throw new HttpError(409, bt("b.http.settings.releaseUpdateApi.1"));
     if (!RELEASE_VERSION_PATTERN.test(requestedVersion)) throw new HttpError(400, "release version is invalid");
-    if (await this.activeJobID()) throw new HttpError(409, "已有升级任务正在执行");
+    if (await this.activeJobID()) throw new HttpError(409, bt("b.http.settings.releaseUpdateApi.2"));
     const check = await this.check(true);
-    if (!check.update_available) throw new HttpError(409, "当前已经是最新版本");
-    if (check.latest !== requestedVersion) throw new HttpError(409, "目标版本已变化，请刷新后重试");
+    if (!check.update_available) throw new HttpError(409, bt("b.http.settings.releaseUpdateApi.3"));
+    if (check.latest !== requestedVersion) throw new HttpError(409, bt("b.http.settings.releaseUpdateApi.4"));
     if (!RELEASE_VERSION_PATTERN.test(check.current) || !RELEASE_VERSION_PATTERN.test(check.latest)) {
-      throw new HttpError(409, "当前安装版本无法安全参与自动升级");
+      throw new HttpError(409, bt("b.http.settings.releaseUpdateApi.5"));
     }
 
     const id = this.context.jobID();
@@ -134,12 +135,12 @@ class ReleaseUpdateController {
       await writeField(jobDir, "error_code", "updater_start_failed");
       await writeField(jobDir, "updated_at", this.context.now().toISOString());
       await removePointerIfMatches(jobsDir, "pending", id);
-      throw new HttpError(503, `无法启动独立升级服务：${safeError(error)}`);
+      throw new HttpError(503, bt("b.http.settings.releaseUpdateApi.6", { safeError: safeError(error) }));
     }
     return {
       accepted: true,
       job: await readJob(jobDir, id),
-      message: "升级任务已启动；服务会在备份验证后短暂重启"
+      message: bt("b.http.settings.releaseUpdateApi.7")
     };
   }
 

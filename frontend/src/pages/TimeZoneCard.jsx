@@ -2,6 +2,7 @@ import { Globe } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useI18n } from '../i18n/context.js';
 import { message } from '../store/toastStore.js';
+import { tx } from '../i18n/tx.js';
 
 const COMMON_ZONES = ['Asia/Shanghai', 'Asia/Hong_Kong', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'America/Los_Angeles', 'America/New_York', 'UTC'];
 
@@ -24,28 +25,28 @@ export default function TimeZoneCard() {
     setSaving(true);
     try {
       await changeTimeZone(next);
-      message.success(english ? 'Time zone saved' : '时区已保存');
+      message.success(tx('s.TimeZoneCard.1'));
     } catch (error) {
-      message.error(error?.message || (english ? 'Failed to save time zone' : '保存时区失败'));
+      message.error(error?.message || (tx('s.TimeZoneCard.2')));
     } finally {
       setSaving(false);
     }
   };
   const hint = timeZone?.source === 'user'
-    ? (english ? 'Triage, reminders, briefs, work hours and every time shown here use it.' : '分拣、提醒、简报、作息和页面上显示的时间都按它算。')
-    : (english ? `Not chosen yet: following the server (${current || 'unknown'}). Pick yours.` : `还没选：当前跟随服务器时区（${current || '未知'}），请选你所在的时区。`);
+    ? (tx('s.TimeZoneCard.3'))
+    : (english ? `Not chosen yet: following the server (${current || 'unknown'}). Pick yours.` : tx('s.TimeZoneCard.5', { value: current || tx('s.TimeZoneCard.4') }));
   return (
     <section className="settings-language-bar">
       <div className="settings-language-label">
         <Globe aria-hidden="true" size={15} />
         <div>
-          <strong>{english ? 'Time zone' : '时区'}</strong>
+          <strong>{tx('s.TimeZoneCard.6')}</strong>
           <p>{hint}</p>
         </div>
-        {saving ? <span>{english ? 'Saving…' : '保存中…'}</span> : null}
+        {saving ? <span>{tx('s.TimeZoneCard.7')}</span> : null}
       </div>
       <div className="settings-language-options">
-        <select aria-label={english ? 'Time zone' : '时区'} className="form-control" disabled={saving || !current} onChange={event => select(event.target.value)} value={current}>
+        <select aria-label={tx('s.TimeZoneCard.6')} className="form-control" disabled={saving || !current} onChange={event => select(event.target.value)} value={current}>
           {options.map(zone => <option key={zone} value={zone}>{zone}</option>)}
         </select>
       </div>

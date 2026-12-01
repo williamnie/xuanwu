@@ -18,6 +18,7 @@ import '../feed/session_card.dart' show sessionRelativeTime;
 import 'thread_controls.dart';
 import '../../state/assistant_name.dart';
 import 'attachment_views.dart';
+import '../../l10n/l10n.dart';
 
 String _clock(DateTime at) =>
     '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
@@ -27,10 +28,10 @@ String _when(DateTime at, DateTime? previous, DateTime now) {
   final today = DateUtils.dateOnly(now);
   final yesterday = DateTime(today.year, today.month, today.day - 1);
   final day = DateUtils.isSameDay(at, today)
-      ? '今天'
+      ? tr('m.features.thread.thread_flow.1')
       : DateUtils.isSameDay(at, yesterday)
-      ? (at.hour >= 18 ? '昨晚' : '昨天')
-      : '${at.month}月${at.day}日';
+      ? (at.hour >= 18 ? tr('m.features.thread.thread_flow.2') : tr('m.features.thread.thread_flow.3'))
+      : tr('m.features.thread.thread_flow.4', {'month': at.month, 'day': at.day});
   return '$day ${_clock(at)}';
 }
 
@@ -42,7 +43,7 @@ enum ThreadPane { feed, chat }
 String _dayLabel(DateTime at, DateTime now) {
   final today = DateUtils.dateOnly(now);
   final yesterday = DateTime(today.year, today.month, today.day - 1);
-  return DateUtils.isSameDay(at, yesterday) ? '昨天' : '${at.month}月${at.day}日';
+  return DateUtils.isSameDay(at, yesterday) ? tr('m.features.thread.thread_flow.3') : tr('m.features.thread.thread_flow.4', {'month': at.month, 'day': at.day});
 }
 
 /// 对话：时间正序，最新在底部（列表反向渲染）。
@@ -95,7 +96,7 @@ List<_FlowRow> _feedRows(ThreadController model) {
     final item = entry.$1;
     if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
       final project = item.card.sessionProject;
-      final label = project == null || project.isEmpty ? '未归属项目' : project;
+      final label = project == null || project.isEmpty ? tr('m.features.thread.thread_flow.5') : project;
       final group = groups.putIfAbsent(label, () {
         final group = _SessionGroup(label);
         grouped.add((group, entry.$2));
@@ -183,7 +184,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     if (rows.isEmpty) {
       return Center(
         child: Text(
-          chat ? '对${assistantNameOf(context)}说点什么，问事、交代事都行' : '都处理完了，暂时没有新动态',
+          chat ? tr('m.features.thread.thread_flow.6', {'v': assistantNameOf(context)}) : tr('m.features.thread.thread_flow.7'),
           style: xwText(XwText.sub, color: context.xw.tx3),
         ),
       );
@@ -236,7 +237,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
       ),
       MessageItem() =>
         item.speaker == Speaker.user
-            ? _Bubble(text: item.text, status: item.about == null ? null : '↳ 说的是：${item.about!.title}', attachments: item.attachments)
+            ? _Bubble(text: item.text, status: item.about == null ? null : tr('m.features.thread.thread_flow.8', {'v': item.about!.title}), attachments: item.attachments)
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -271,8 +272,8 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
         status:
             item.problem ??
             (item.target == InputTarget.global
-                ? '等待连接 · 对${assistantNameOf(context)}说'
-                : '等待连接 · ${item.card?.shortTitle ?? '对${assistantNameOf(context)}说'}'),
+                ? tr('m.features.thread.thread_flow.9', {'v': assistantNameOf(context)})
+                : tr('m.features.thread.thread_flow.10', {'v': item.card?.shortTitle ?? tr('m.features.thread.thread_flow.19', {'v': assistantNameOf(context)})})),
       ),
       _ => throw StateError('Unknown thread entry: ${item.runtimeType}'),
     };
@@ -336,7 +337,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   Widget _swipeBackground(XwPalette p, Alignment alignment) => Container(
     alignment: alignment, padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
     decoration: BoxDecoration(color: p.s2, borderRadius: BorderRadius.circular(XwRadius.card)),
-    child: Text('收起', style: xwText(XwText.body, color: p.tx2, weight: FontWeight.w700)));
+    child: Text(tr('m.features.thread.thread_flow.11'), style: xwText(XwText.body, color: p.tx2, weight: FontWeight.w700)));
 }
 
 class _Bubble extends StatelessWidget {
@@ -399,7 +400,7 @@ String streamTitle(AppCard card) {
   var t = card.headline.replaceFirst(RegExp(r'^#+\s*'), '').trim();
   if (RegExp(r'^(Files mentioned by the user|Context from my IDE|<environment_context>)', caseSensitive: false).hasMatch(t) ||
       t.isEmpty) {
-    t = card.isAgentSession ? '${card.sessionProject ?? '桌面'}会话' : card.label;
+    t = card.isAgentSession ? tr('m.features.thread.thread_flow.12', {'v': card.sessionProject ?? tr('m.features.thread.thread_flow.20')}) : card.label;
   }
   return t;
 }
@@ -427,8 +428,8 @@ class _WorkRow extends StatelessWidget {
         ? [
             if (run != null) run.agent,
             switch (card.isQueued ? card.label : progress?.stage ?? card.label) {
-              'running' => '在跑',
-              'queued' => '排队中',
+              'running' => tr('m.features.thread.thread_flow.13'),
+              'queued' => tr('m.common.queued'),
               final other => other,
             },
           ].join(' · ')
@@ -465,7 +466,7 @@ class _WorkRow extends StatelessWidget {
                               .toDouble(),
                           color: p.run,
                           backgroundColor: p.runSoft,
-                          semanticsLabel: '在跑',
+                          semanticsLabel: tr('m.features.thread.thread_flow.13'),
                         ),
                       ),
                     )
@@ -521,7 +522,7 @@ class _WorkRow extends StatelessWidget {
                 padding: const EdgeInsets.only(top: XwSpace.gap),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: XwButton(label: '拟一个合并部署计划', expand: false, onPressed: onFollowup),
+                  child: XwButton(label: tr('m.features.thread.thread_flow.14'), expand: false, onPressed: onFollowup),
                 ),
               ),
             const SizedBox(height: XwSpace.gap),
@@ -537,7 +538,7 @@ class _WorkRow extends StatelessWidget {
             if (run != null || card.isAgentSession)
               XwLink(
                 run: true,
-                label: card.isAgentSession ? '看会话' : '看运行详情',
+                label: card.isAgentSession ? tr('m.features.thread.thread_flow.15') : tr('m.features.thread.thread_flow.16'),
                 onTap: () => context.push(
                   card.isAgentSession
                       ? '/session/${Uri.encodeComponent(card.subject.id)}'
@@ -550,11 +551,11 @@ class _WorkRow extends StatelessWidget {
               children: [
                 XwLink(
                   run: true,
-                  label: '回复',
+                  label: tr('m.common.reply'),
                   onTap: () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'),
                 ),
                 const SizedBox(width: XwSpace.gap),
-                ThreadAction('先不看', onDismiss),
+                ThreadAction(tr('m.features.thread.thread_flow.17'), onDismiss),
               ],
             ),
         ],
@@ -661,7 +662,7 @@ class _ProjectSessions extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: XwSpace.gap),
-                    Text('${group.sessions.length} 个会话', style: xwText(XwText.cap, color: p.tx2)),
+                    Text(tr('m.features.thread.thread_flow.18', {'length': group.sessions.length}), style: xwText(XwText.cap, color: p.tx2)),
                     Icon(
                       expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
                       color: p.tx3,

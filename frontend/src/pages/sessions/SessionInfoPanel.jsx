@@ -3,6 +3,7 @@ import { ExternalLink, Info, Loader2, Plus } from 'lucide-react';
 import { workApi } from '../../api/work.js';
 import { message as toast } from '../../store/toastStore';
 import { buildSessionIssuePayload } from './sourceIssue';
+import { tx } from '../../i18n/tx.js';
 
 export function SessionInfoPopover({ session, provider, sessionId, model, navigateTo }) {
   const linkedIssue = session?.linked_issue || null;
@@ -12,7 +13,7 @@ export function SessionInfoPopover({ session, provider, sessionId, model, naviga
   const versions = versionSummary(session);
   return (
     <details className="session-info-popover">
-      <summary className="session-info-trigger" title="查看会话信息" aria-label="查看会话信息">
+      <summary className="session-info-trigger" title={tx('s.sessions.SessionInfoPanel.1')} aria-label={tx('s.sessions.SessionInfoPanel.1')}>
         <Info size={14} />
       </summary>
       <div className="session-info-panel">
@@ -20,22 +21,22 @@ export function SessionInfoPopover({ session, provider, sessionId, model, naviga
           <span className="session-info-section-title">Session</span>
           <InfoRow label="ID" value={<code>{displayValue(sessionId)}</code>} />
           <InfoRow label="Coding tool" value={displayValue(provider)} />
-          <InfoRow label="Model" value={displayValue(model, '未提供')} />
+          <InfoRow label="Model" value={displayValue(model, tx('s.sessions.SessionInfoPanel.2'))} />
           {versions.map((item) => <InfoRow key={item.label} label={item.label} value={item.value} />)}
         </div>
         <div className="session-info-section">
-          <span className="session-info-section-title">关联 Issue</span>
+          <span className="session-info-section-title">{tx('s.sessions.SessionInfoPanel.3')}</span>
           {linkedIssue ? (
             <>
-              <InfoRow label="Issue" value={`#${linkedIssue.id} ${linkedIssue.title || '未命名'}`} />
+              <InfoRow label="Issue" value={`#${linkedIssue.id} ${linkedIssue.title || tx('s.sessions.SessionInfoPanel.4')}`} />
               <InfoRow label="Status" value={displayValue(linkedIssue.status)} />
             </>
           ) : (
-            <div className="session-info-empty">未关联</div>
+            <div className="session-info-empty">{tx('s.sessions.SessionInfoPanel.5')}</div>
           )}
         </div>
         <div className="session-info-section">
-          <span className="session-info-section-title">由此讨论创建</span>
+          <span className="session-info-section-title">{tx('s.sessions.SessionInfoPanel.6')}</span>
           {sourceIssues.length > 0 ? (
             sourceIssues.map((issue) => (
               <button
@@ -44,16 +45,16 @@ export function SessionInfoPopover({ session, provider, sessionId, model, naviga
                 className="session-source-issue-link"
                 onClick={() => navigateTo?.('issues', issue.id)}
               >
-                <span>#{issue.id} {issue.title || '未命名'}</span>
+                <span>#{issue.id} {issue.title || tx('s.sessions.SessionInfoPanel.4')}</span>
                 <ExternalLink size={13} />
               </button>
             ))
           ) : (
-            <div className="session-info-empty">暂无来源型 Issue</div>
+            <div className="session-info-empty">{tx('s.sessions.SessionInfoPanel.7')}</div>
           )}
         </div>
         <div className="session-info-section">
-          <span className="session-info-section-title">Token 使用</span>
+          <span className="session-info-section-title">{tx('s.sessions.SessionInfoPanel.8')}</span>
           {tokens ? (
             <>
               <InfoRow label="Total" value={tokens.total} />
@@ -63,7 +64,7 @@ export function SessionInfoPopover({ session, provider, sessionId, model, naviga
               {tokens.capturedAt && <InfoRow label="Updated" value={tokens.capturedAt} />}
             </>
           ) : (
-            <div className="session-info-empty">暂无 token 数据</div>
+            <div className="session-info-empty">{tx('s.sessions.SessionInfoPanel.9')}</div>
           )}
         </div>
         {session?.provider === 'qoder' ? (
@@ -75,10 +76,10 @@ export function SessionInfoPopover({ session, provider, sessionId, model, naviga
                 {credits.lastRequest && <InfoRow label="Last request" value={credits.lastRequest} />}
                 {credits.observed && <InfoRow label="Observed requests" value={credits.observed} />}
                 <InfoRow label="Provenance" value={credits.provenance} />
-                <InfoRow label="Money" value="Unavailable（不换算 USD/CNY）" />
+                <InfoRow label="Money" value={tx('s.sessions.SessionInfoPanel.10')} />
               </>
             ) : (
-              <div className="session-info-empty">暂无 Credits 数据；不推测费用</div>
+              <div className="session-info-empty">{tx('s.sessions.SessionInfoPanel.11')}</div>
             )}
           </div>
         ) : null}
@@ -93,17 +94,17 @@ export function CreateSessionIssueButton({ session, project, navigateTo }) {
   const createIssue = async () => {
     if (creating) return;
     if (!project?.id) {
-      toast.error('未找到当前 Session 对应的 Runner 项目，无法创建 Issue。');
+      toast.error(tx('s.sessions.SessionInfoPanel.12'));
       return;
     }
     setCreating(true);
     try {
       const selectedText = window.getSelection?.().toString() || '';
       const issue = await workApi.createIssue(buildSessionIssuePayload(session, project, { selectedText }));
-      toast.success(`已创建 triage Issue #${issue.id}`);
+      toast.success(tx('s.sessions.SessionInfoPanel.13', { id: issue.id }));
       navigateTo?.('issues', issue.id);
     } catch (err) {
-      toast.error(err.message || '从 Session 创建 Issue 失败');
+      toast.error(err.message || tx('s.sessions.SessionInfoPanel.14'));
     } finally {
       setCreating(false);
     }
@@ -115,11 +116,9 @@ export function CreateSessionIssueButton({ session, project, navigateTo }) {
       className="session-source-issue-button"
       onClick={createIssue}
       disabled={creating}
-      title="从 Session 创建 Issue"
+      title={tx('s.sessions.SessionInfoPanel.15')}
     >
-      {creating ? <Loader2 className="animate-spin" size={13} /> : <Plus size={13} />}
-      从 Session 创建 Issue
-    </button>
+      {creating ? <Loader2 className="animate-spin" size={13} /> : <Plus size={13} />}{tx('s.sessions.SessionInfoPanel.15')}</button>
   );
 }
 
@@ -132,7 +131,7 @@ function InfoRow({ label, value }) {
   );
 }
 
-function displayValue(value, fallback = '未提供') {
+function displayValue(value, fallback = tx('s.sessions.SessionInfoPanel.2')) {
   const text = String(value || '').trim();
   return text || fallback;
 }
@@ -163,7 +162,7 @@ function creditsSummary(credits) {
   const observed = finiteCredit(credits.observed_requests?.value);
   if (session === null && lastRequest === null && observed === null) return null;
   return {
-    session: session === null ? '' : `${formatCredit(session)}（累计语义未验证）`,
+    session: session === null ? '' : tx('s.sessions.SessionInfoPanel.16', { formatCredit: formatCredit(session) }),
     lastRequest: lastRequest === null ? '' : formatCredit(lastRequest),
     observed: observed === null ? '' : `${formatCredit(observed)} / ${Number(credits.observed_requests?.count || 0)} requests`,
     provenance: credits.session?.provenance || credits.observed_requests?.provenance || credits.last_request?.provenance || 'unknown',

@@ -11,6 +11,7 @@ import { stripAttachedFilesBlock } from "./piConversationImages.ts";
 import { APP_NOTICE_CUSTOM_TYPE, appNoticeSyncState, pendingAppNotices, type SessionEntryLike } from "../../app/appNoticeSessionSync.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import { toolActivityLabel, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
+import { bt } from "../../i18n/text.ts";
 
 const LEGACY_APP_SUPPORT_SEGMENT = "/codex-issue-runner-bun-live/";
 const XUANWU_APP_SUPPORT_SEGMENT = "/xuanwu-bun-live/";
@@ -176,7 +177,7 @@ function parseJsonLine(line: string): Record<string, unknown> {
 function messageText(message: Record<string, unknown>, error: string): string {
   const text = collectMessageText(message.content);
   if (text !== "") return text;
-  return error === "" ? "" : `Runner 执行失败：${redactSensitiveText(error)}`;
+  return error === "" ? "" : bt("b.http.pi.piConversationTranscript.1", { redactSensitiveText: redactSensitiveText(error) });
 }
 
 function collectMessageText(content: unknown): string {

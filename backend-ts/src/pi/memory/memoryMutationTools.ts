@@ -7,6 +7,7 @@ import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { containsSensitiveMemoryContent } from "./memoryPolicy.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type MemoryMutationContext = PiActionContext & { projectID?: string };
 type Operation = "update" | "forget";
@@ -18,8 +19,8 @@ const forgetParams = Type.Object(common, { additionalProperties: false });
 export function createMemoryMutationTools(db: RunnerDatabase, context: MemoryMutationContext): ToolDefinition[] {
   return (["update", "forget"] as const).map(operation => ({
     name: `memory_${operation}`,
-    label: operation === "update" ? "修改一条记忆" : "忘记一条记忆",
-    description: `${operation === "update" ? "改正记忆正文" : "将记忆标为过期，保留历史"}。需提供记忆 id 和原因。推断记忆直接执行；用户亲口说过的记忆每次都出确认卡，批准后生效，待确认时不要重复提议。受管记忆只能修改其来源规则。`,
+    label: operation === "update" ? bt("b.pi.memory.memoryMutationTools.1") : bt("b.pi.memory.memoryMutationTools.2"),
+    description: bt("b.pi.memory.memoryMutationTools.5", { value: operation === "update" ? bt("b.pi.memory.memoryMutationTools.3") : bt("b.pi.memory.memoryMutationTools.4") }),
     parameters: operation === "update" ? updateParams : forgetParams,
     async execute(_id: string, params: { id: string; content?: string; reason: string }) {
       let details: unknown;
@@ -33,7 +34,7 @@ export function createMemoryMutationTools(db: RunnerDatabase, context: MemoryMut
 function requireMemory(db: RunnerDatabase, id: string) {
   const item = getPiMemoryItem(db, id);
   if (!item) throw new Error("memory not found");
-  if (item.managed_by) throw new Error(`memory is managed by ${item.managed_by}; 请修改来源规则，玄武不能改这条受管记忆`);
+  if (item.managed_by) throw new Error(bt("b.pi.memory.memoryMutationTools.6", { managed_by: item.managed_by }));
   return item;
 }
 
@@ -53,8 +54,8 @@ function proposeMutation(db: RunnerDatabase, context: MemoryMutationContext, ope
   const projectID = item.scope === "project" ? item.scope_id : context.projectID;
   if (projectID && context.projectID && projectID !== context.projectID) throw new Error("memory project scope mismatch");
   const payload = { ...params, expected_revision: item.revision, previous_content: item.content,
-    title: `${operation === "update" ? "修改" : "忘记"}记忆：${item.id}` };
-  const rationale = `${payload.title}\n原文：${item.content}\n${operation === "update" ? `改为：${params.content}` : "操作：标为过期，不再作为有效记忆使用"}\n原因：${params.reason}`;
+    title: bt("b.pi.memory.memoryMutationTools.9", { value: operation === "update" ? bt("b.pi.memory.memoryMutationTools.7") : bt("b.pi.memory.memoryMutationTools.8"), id: item.id }) };
+  const rationale = bt("b.pi.memory.memoryMutationTools.12", { title: payload.title, content: item.content, value: operation === "update" ? bt("b.pi.memory.memoryMutationTools.10", { content: params.content }) : bt("b.pi.memory.memoryMutationTools.11"), reason: params.reason });
   const request = { actionType: `memory.${operation}`, payload, rationale, projectID };
   if (item.authority === "user_explicit") return createPendingPiAction(db, context, request);
   return executeSafePiAction(db, context, {
@@ -68,9 +69,9 @@ export function executeMemoryMutation(db: RunnerDatabase, operation: Operation, 
   const params = validate(operation, payload);
   return db.transaction(() => {
     const item = requireMemory(db, params.id);
-    if (!approved && item.authority === "user_explicit") throw new Error("用户明示记忆必须逐次确认");
+    if (!approved && item.authority === "user_explicit") throw new Error(bt("b.pi.memory.memoryMutationTools.13"));
     if (!Number.isSafeInteger(payload.expected_revision) || payload.expected_revision !== item.revision) {
-      throw new Error("记忆已经变更，这张确认卡已过时，请重新提议");
+      throw new Error(bt("b.pi.memory.memoryMutationTools.14"));
     }
     const updated = updatePiMemoryItem(db, item.id,
       operation === "update" ? { content: params.content! } : { expires_at: new Date().toISOString() },
@@ -78,7 +79,7 @@ export function executeMemoryMutation(db: RunnerDatabase, operation: Operation, 
     if (updated.revision !== item.revision) recordBrainEvent(db, {
       origin: "memory", kind: operation === "update" ? "memory_updated" : "memory_forgotten",
       subjectRef: `memory:${item.id}`, projectId: item.scope === "project" ? item.scope_id : "",
-      title: `${operation === "update" ? "修改记忆" : "忘记记忆"}：${item.content.slice(0, 60)}`,
+      title: bt("b.pi.memory.memoryMutationTools.17", { value: operation === "update" ? bt("b.pi.memory.memoryMutationTools.15") : bt("b.pi.memory.memoryMutationTools.16"), value2: item.content.slice(0, 60) }),
       detail: { memory_id: item.id, reason: params.reason, revision: updated.revision }
     });
     return { id: updated.id, revision: updated.revision, expires_at: updated.expires_at };

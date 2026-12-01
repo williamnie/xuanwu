@@ -15,6 +15,7 @@ import { prepareReservedIssueRun } from "../domain/run/runPreparation.ts";
 import { insertIssueRunRecord } from "../db/repositories/issueRuns.ts";
 import { recordIssueEvent, listIssueEvents } from "../db/repositories/issueEvents.ts";
 import type { RunnerDatabase } from "../db/database.ts";
+import { bt } from "../i18n/text.ts";
 
 export async function continueSameSession(
   runtime: PiAcceptanceApplicationRuntime,
@@ -28,7 +29,7 @@ export async function continueSameSession(
     return requestUser(runtime, card, {
       ...decision,
       decision: "needs_user",
-      rationale: `无法继续原 Session：当前 Run 没有可恢复的 provider_session_id。${decision.rationale}`
+      rationale: bt("b.runner.piAcceptanceRetry.1", { rationale: decision.rationale })
     });
   }
   const providerID = previousRun.provider;
@@ -39,7 +40,7 @@ export async function continueSameSession(
     return requestUser(runtime, card, {
       ...decision,
       decision: "needs_user",
-      rationale: `Provider ${providerID} 当前不支持在原 Session 续跑。${decision.rationale}`
+      rationale: bt("b.runner.piAcceptanceRetry.2", { providerID, rationale: decision.rationale })
     });
   }
   const project = getProject(db, issue.project_id);
@@ -200,7 +201,7 @@ export function honorAcceptedDeliveryReview(
     decision: "accept",
     evidence_refs: [...new Set([...decision.evidence_refs, `human-review:${review.request_id}`])],
     progress: decision.progress,
-    rationale: `用户已明确接受当前交付及该验收请求列出的取舍；不得因同一缺口重复请求确认、继续执行或启动新的执行 Session。${decision.rationale}`,
+    rationale: bt("b.runner.piAcceptanceRetry.3", { rationale: decision.rationale }),
     unmet_requirements: []
   };
 }
@@ -227,10 +228,10 @@ export async function retryInNewSession(
     return requestUser(runtime, card, {
       ...decision,
       decision: "needs_user",
-      rationale: `自上次人工确认以来，同一 Issue 已自动创建 ${automaticRetries} 个新执行 Session，已达到安全上限；为避免重复执行、并发修改和资源浪费，Runner 已停止继续重试。${decision.rationale}`,
+      rationale: bt("b.runner.piAcceptanceRetry.4", { automaticRetries, rationale: decision.rationale }),
       unmet_requirements: [
         ...decision.unmet_requirements,
-        "需要人工检查现有 Session、工作区改动和失败原因后再决定继续或重试。"
+        bt("b.runner.piAcceptanceRetry.5")
       ]
     });
   }
@@ -245,7 +246,7 @@ export async function retryInNewSession(
     return requestUser(runtime, card, {
       ...decision,
       decision: "needs_user",
-      rationale: `Provider ${providerID} 当前无法创建新的执行 Session。${decision.rationale}`
+      rationale: bt("b.runner.piAcceptanceRetry.6", { providerID, rationale: decision.rationale })
     });
   }
   const reservation = db.transaction(() => {

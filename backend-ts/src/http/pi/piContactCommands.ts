@@ -23,6 +23,7 @@ import { cleanString } from "../../util/values.ts";
 import { resolveInternalActionDecision, resolveProposalDecision } from "../work/attentionDecisionService.ts";
 import type { ProjectLoopStarter } from "./piActionDispatch.ts";
 import { inboxActionLink } from "./piAutonomyDecisions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ContactCommandContext = {
   bus?: EventBus;
@@ -32,7 +33,7 @@ export type ContactCommandContext = {
   now?: () => Date;
 };
 
-export const LOCKED_TO_ASK_NOTE = "这类动作暂不支持自动，只批准了这一次。";
+export const LOCKED_TO_ASK_NOTE = () => (bt("b.http.pi.piContactCommands.1"));
 
 export function createContactCommandHandler(context: ContactCommandContext): ContactCommandHandler {
   return (input) => handleContactCommand(context, input);
@@ -50,35 +51,35 @@ export async function handleContactCommand(context: ContactCommandContext, input
   if (!command) return { handled: false };
   const lookup = lookupContactRef(db, command.shortNo, now);
   if (lookup.status !== "valid") {
-    return finish(db, actor, command, "", lookup.status, `#${command.shortNo} 已失效。`);
+    return finish(db, actor, command, "", lookup.status, bt("b.http.pi.piContactCommands.2", { shortNo: command.shortNo }));
   }
   const ref = lookup.ref.action_id;
   const pending = getPendingDecision(db, ref);
   if (!pending) {
     const summary = describeDecision(db, ref);
-    return finish(db, actor, command, ref, "already_resolved", `#${command.shortNo} 已处理${summary ? `：${summary}` : ""}。`);
+    return finish(db, actor, command, ref, "already_resolved", bt("b.http.pi.piContactCommands.4", { shortNo: command.shortNo, value: summary ? bt("b.http.pi.piContactCommands.3", { summary }) : "" }));
   }
   try {
     if (command.handled) {
       await decide(context, pending, "handled", actor);
-      return finish(db, actor, command, ref, "handled", `好的，#${command.shortNo} 记为你已处理：${pending.summary}`);
+      return finish(db, actor, command, ref, "handled", bt("b.http.pi.piContactCommands.5", { shortNo: command.shortNo, summary: pending.summary }));
     }
     if (!command.approve) {
       await decide(context, pending, "reject", actor);
-      return finish(db, actor, command, ref, "rejected", `已驳回 #${command.shortNo}：${pending.summary}`);
+      return finish(db, actor, command, ref, "rejected", bt("b.http.pi.piContactCommands.6", { shortNo: command.shortNo, summary: pending.summary }));
     }
     const always = command.always && supportsApproveAlways(db, pending);
     const result = await decide(context, pending, always ? "approve_always" : "approve", actor);
-    const note = command.always && !always ? `\n${LOCKED_TO_ASK_NOTE}` : "";
-    const suffix = always ? "（以后同类自动）" : "";
+    const note = command.always && !always ? `\n${LOCKED_TO_ASK_NOTE()}` : "";
+    const suffix = always ? bt("b.http.pi.piContactCommands.7") : "";
     const failure = failureText(result);
     const reply = failure
-      ? `已批准 #${command.shortNo}${suffix}，但执行没成功：${failure}${note}`
-      : `已批准 #${command.shortNo}${suffix}：${pending.summary}${note}`;
+      ? bt("b.http.pi.piContactCommands.8", { shortNo: command.shortNo, suffix, failure, note })
+      : bt("b.http.pi.piContactCommands.9", { shortNo: command.shortNo, suffix, summary: pending.summary, note });
     return finish(db, actor, command, ref, always ? "approved_always" : "approved", reply);
   } catch (error) {
     const message = redactSensitiveText(error instanceof Error ? error.message : String(error)).split("\n", 1)[0]!.slice(0, 200);
-    return finish(db, actor, command, ref, "failed", `#${command.shortNo} 没办成：${message}`);
+    return finish(db, actor, command, ref, "failed", bt("b.http.pi.piContactCommands.10", { shortNo: command.shortNo, message }));
   }
 }
 
@@ -106,7 +107,7 @@ function releasable(type: string, status: unknown): boolean {
 async function decide(
   context: ContactCommandContext, pending: PendingDecision, action: "approve" | "approve_always" | "reject" | "handled", actor: string
 ): Promise<unknown> {
-  const body = { actor, reason: `联系我渠道指令：${action}` };
+  const body = { actor, reason: bt("b.http.pi.piContactCommands.11", { action }) };
   // 「已处理」只对提案有意义（PI 动作没有"已办"）：PI 动作按驳回处理以免误执行。
   if (action === "handled") {
     if (pending.kind === "proposal") return await resolveProposalDecision(context, pending.id, "reject", { ...body, reason_code: "handled" });
@@ -122,10 +123,10 @@ async function decide(
 
 function failureText(result: unknown): string {
   const record = result && typeof result === "object" ? result as Record<string, unknown> : {};
-  if (record.status === "failed") return cleanString(record.result_json).slice(0, 160) || "执行失败";
+  if (record.status === "failed") return cleanString(record.result_json).slice(0, 160) || bt("b.http.pi.piContactCommands.12");
   const executions = Array.isArray(record.executions) ? record.executions as Array<Record<string, unknown>> : [];
   const failed = executions.find((execution) => execution.execution_status === "failed");
-  return failed ? cleanString(failed.error).slice(0, 160) || "执行失败" : "";
+  return failed ? cleanString(failed.error).slice(0, 160) || bt("b.http.pi.piContactCommands.12") : "";
 }
 
 function finish(

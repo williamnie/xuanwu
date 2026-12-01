@@ -1,12 +1,13 @@
 /** 简报正文的确定性兜底：无模型或生成失败时直接发事实清单，结构与模型正文一致。事实见 `briefFacts.ts`。 */
 import type { BriefFacts, BriefKind } from "./briefFacts.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type BriefFormatOptions = { assistantName?: string; timeZone?: string };
 
-const PLUGIN_STATE_LABELS: Record<string, string> = { degraded: "降级", unhealthy: "异常", failed: "故障", stopped: "停了", offline: "离线" };
+const PLUGIN_STATE_LABELS = (): Record<string, string> => ({ degraded: bt("b.pi.briefs.briefFormat.1"), unhealthy: bt("b.pi.briefs.briefFormat.2"), failed: bt("b.pi.briefs.briefFormat.3"), stopped: bt("b.pi.briefs.briefFormat.4"), offline: bt("b.pi.briefs.briefFormat.5") });
 
 export function briefTitle(kind: BriefKind): string {
-  return kind === "morning" ? "早报" : kind === "evening" ? "晚报" : "简报";
+  return kind === "morning" ? bt("b.pi.briefs.briefFormat.6") : kind === "evening" ? bt("b.pi.briefs.briefFormat.7") : bt("b.pi.briefs.briefFormat.8");
 }
 
 /** 有没有值得讲的健康变化：新出现 / 状态变化的插件异常，或断档变多了。 */
@@ -29,75 +30,75 @@ function decisions(facts: BriefFacts): BriefFacts["pending"] {
 
 /** 开头那一句：最该先看的那件事（确定性兜底；模型写正文时自己挑）。 */
 function headline(facts: BriefFacts): string {
-  const lead = facts.kind === "evening" ? "还等你的" : "今天先看";
+  const lead = facts.kind === "evening" ? bt("b.pi.briefs.briefFormat.9") : bt("b.pi.briefs.briefFormat.10");
   const urgent = facts.notices.find((item) => item.urgent);
   const todo = facts.todos.find((item) => item.due_at) ?? facts.todos[0];
   const [due] = facts.inbox.due_today;
   const [stuck] = facts.engineering.stuck;
   const [session] = facts.own_sessions;
   const line = urgent ? urgent.text
-    : decisions(facts).length > 0 ? `${decisions(facts).length} 件事等你拍板。`
+    : decisions(facts).length > 0 ? bt("b.pi.briefs.briefFormat.11", { length: decisions(facts).length })
     : todo ? `${todo.who ? `${todo.who} · ` : ""}${todo.title}`
-    : due ? `今天到期的提醒「${due.title}」`
-    : stuck ? `#${stuck.id} ${stuck.title} 卡住了。`
-    : session ? `你的 ${session.agent} 会话停下来等你。`
+    : due ? bt("b.pi.briefs.briefFormat.12", { title: due.title })
+    : stuck ? bt("b.pi.briefs.briefFormat.13", { id: stuck.id, title: stuck.title })
+    : session ? bt("b.pi.briefs.briefFormat.14", { agent: session.agent })
     : "";
-  if (line) return `${lead}：${line}`;
-  return facts.kind === "evening" ? "今天没有要你接着处理的事。" : "今天没有急事。";
+  if (line) return bt("b.pi.briefs.briefFormat.15", { lead, line });
+  return facts.kind === "evening" ? bt("b.pi.briefs.briefFormat.16") : bt("b.pi.briefs.briefFormat.17");
 }
 
 export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {}): string {
   const title = briefTitle(facts.kind);
-  if (factsAreEmpty(facts)) return `${title}：这段时间没有新的事。`;
-  const name = options.assistantName || "玄武";
+  if (factsAreEmpty(facts)) return bt("b.pi.briefs.briefFormat.18", { title });
+  const name = options.assistantName || bt("b.pi.briefs.briefFormat.19");
   const when = (iso: string, withDate = false) => clock(iso, options.timeZone, withDate);
   const section = (heading: string, lines: string[]) => lines.length > 0 ? [heading, ...lines].join("\n") : "";
 
   const waiting: string[] = [];
   const pending = decisions(facts);
   if (pending.length > 0) {
-    waiting.push(`等你拍板（${pending.length}）：`, ...pending.map((item) => `#${item.short_no} ${item.summary}`),
-      facts.commands_enabled === false ? `请到${name}网页的待你处理查看和决定。` : "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。");
+    waiting.push(bt("b.pi.briefs.briefFormat.20", { pendingLength: pending.length }), ...pending.map((item) => `#${item.short_no} ${item.summary}`),
+      facts.commands_enabled === false ? bt("b.pi.briefs.briefFormat.21", { name }) : bt("b.pi.briefs.briefFormat.22"));
   }
   const learning = facts.pending.filter((item) => item.skill_candidate);
   if (learning.length > 0) {
-    waiting.push(`${name}想学（${learning.length}）：`, ...learning.map((item) => {
+    waiting.push(bt("b.pi.briefs.briefFormat.23", { name, learningLength: learning.length }), ...learning.map((item) => {
       const count = item.skill_candidate!.evidence_count;
-      return `#${item.short_no} ${item.summary}（${count > 0 ? `从你 ${count} 次处理里总结的做法，` : ""}可以留下或删掉，不急）`;
+      return bt("b.pi.briefs.briefFormat.25", { short_no: item.short_no, summary: item.summary, value: count > 0 ? bt("b.pi.briefs.briefFormat.24", { count }) : "" });
     }));
   }
-  if (facts.notices.length > 0) waiting.push(`${name}找过你：`, ...facts.notices.map((item) => `- ${item.urgent ? "[紧急] " : ""}${item.text}`));
+  if (facts.notices.length > 0) waiting.push(bt("b.pi.briefs.briefFormat.26", { name }), ...facts.notices.map((item) => `- ${item.urgent ? bt("b.pi.briefs.briefFormat.27") : ""}${item.text}`));
   if (facts.todos.length > 0) {
-    waiting.push(`你答应过 / 要做的（${facts.todos.length}）：`, ...facts.todos.map((item) =>
-      `- ${item.who ? `${item.who} · ` : ""}${item.title}${item.due_at ? `（${when(item.due_at, true)} 前）` : ""}`));
+    waiting.push(bt("b.pi.briefs.briefFormat.28", { todosLength: facts.todos.length }), ...facts.todos.map((item) =>
+      `- ${item.who ? `${item.who} · ` : ""}${item.title}${item.due_at ? bt("b.pi.briefs.briefFormat.29", { when: when(item.due_at, true) }) : ""}`));
   }
-  if (facts.inbox.due_today.length > 0) waiting.push("今天到期的提醒：", ...facts.inbox.due_today.map((item) => `- ${when(item.due_at)} ${item.title}`));
+  if (facts.inbox.due_today.length > 0) waiting.push(bt("b.pi.briefs.briefFormat.30"), ...facts.inbox.due_today.map((item) => `- ${when(item.due_at)} ${item.title}`));
 
   const work = facts.engineering;
   const doing = [
-    ...work.completed.map((item) => `- 完成 #${item.id} ${item.title}`),
-    ...work.running.map((item) => `- 进行中 #${item.id} ${item.title}`),
-    ...work.stuck.map((item) => `- 卡住 #${item.id} ${item.title}（${item.status === "needs_user" ? "等你" : "失败"}）`),
-    ...facts.auto_done.map((item) => `- 自动做了：${item.summary}`),
-    ...facts.failed.map((item) => `- 没做成${item.status === "unknown" ? "（结果未知）" : ""}：${item.summary}`),
+    ...work.completed.map((item) => bt("b.pi.briefs.briefFormat.31", { id: item.id, title: item.title })),
+    ...work.running.map((item) => bt("b.pi.briefs.briefFormat.32", { id: item.id, title: item.title })),
+    ...work.stuck.map((item) => bt("b.pi.briefs.briefFormat.35", { id: item.id, title: item.title, value: item.status === "needs_user" ? bt("b.pi.briefs.briefFormat.33") : bt("b.pi.briefs.briefFormat.34") })),
+    ...facts.auto_done.map((item) => bt("b.pi.briefs.briefFormat.36", { summary: item.summary })),
+    ...facts.failed.map((item) => bt("b.pi.briefs.briefFormat.38", { value: item.status === "unknown" ? bt("b.pi.briefs.briefFormat.37") : "", summary: item.summary })),
     ...(work.held_project_summaries ?? []).map((item) => `- ${item.summary}`),
-    ...facts.own_sessions.map((item) => `- 你的 ${item.agent} 会话${item.project ? `（${item.project}）` : ""}停下来等你：${item.headline}`)
+    ...facts.own_sessions.map((item) => bt("b.pi.briefs.briefFormat.40", { agent: item.agent, value: item.project ? bt("b.pi.briefs.briefFormat.39", { project: item.project }) : "", headline: item.headline }))
   ];
 
   const attention = facts.health.unhealthy_plugins.map((item) => {
-    const state = PLUGIN_STATE_LABELS[item.state] ?? item.state;
+    const state = PLUGIN_STATE_LABELS()[item.state] ?? item.state;
     return item.is_new
-      ? `- 插件 ${item.id}：${state}${item.reason ? `（${item.reason}）` : ""}`
-      : `- 插件 ${item.id} 从 ${when(item.since, true)} 起一直${state}，还没恢复`;
+      ? bt("b.pi.briefs.briefFormat.42", { id: item.id, state, value: item.reason ? bt("b.pi.briefs.briefFormat.41", { reason: item.reason }) : "" })
+      : bt("b.pi.briefs.briefFormat.43", { id: item.id, when: when(item.since, true), state });
   });
-  if (facts.health.gaps_new) attention.push(`- 消息可能有漏收（${facts.health.open_gaps} 段断档）`);
+  if (facts.health.gaps_new) attention.push(bt("b.pi.briefs.briefFormat.44", { open_gaps: facts.health.open_gaps }));
 
   return [
-    `${title}：${headline(facts)}`,
-    section(facts.kind === "evening" ? "还等你的：" : "今天等你的：", waiting),
-    section("同事那边：", facts.people.map((item) => `- ${item.who}：${item.updates.join("；")}`)),
-    section(`${name}在替你做的：`, doing),
-    section("需要注意：", attention)
+    bt("b.pi.briefs.briefFormat.45", { title, headline: headline(facts) }),
+    section(facts.kind === "evening" ? bt("b.pi.briefs.briefFormat.46") : bt("b.pi.briefs.briefFormat.47"), waiting),
+    section(bt("b.pi.briefs.briefFormat.48"), facts.people.map((item) => bt("b.pi.briefs.briefFormat.50", { who: item.who, value: item.updates.join(bt("b.pi.briefs.briefFormat.49")) }))),
+    section(bt("b.pi.briefs.briefFormat.51", { name }), doing),
+    section(bt("b.pi.briefs.briefFormat.52"), attention)
   ].filter(Boolean).join("\n\n");
 }
 

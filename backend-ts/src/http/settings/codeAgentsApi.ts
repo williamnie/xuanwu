@@ -12,6 +12,7 @@ import { HttpError, json } from "../errors.ts";
 import { parseClaudeMode, switchClaudeMode } from "../../providers/claude/modeSwitch.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piSoulApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type CodeAgentsContext = {
   config: RunnerConfig;
@@ -34,7 +35,7 @@ export function registerCodeAgentsRoutes(router: Router, context: CodeAgentsCont
     try { mode = parseClaudeMode(body.mode); } catch (error) { throw new HttpError(400, (error as Error).message); }
     const config = context.config.providers.claude;
     if (!config) throw new HttpError(404, "code agent \"claude\" is not configured");
-    if (claudeBusy(context)) throw new HttpError(409, "有运行中的 Claude 任务或终端，结束后再切换运行方式");
+    if (claudeBusy(context)) throw new HttpError(409, bt("b.http.settings.codeAgentsApi.1"));
     await switchClaudeMode({ registry: context.providersRegistry, config, stateDir: context.config.stateDir, mode });
     syncReadyProviders(context);
     return json(codeAgentsResponse(context));

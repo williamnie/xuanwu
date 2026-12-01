@@ -4,6 +4,7 @@ import type { RunnerDatabase } from "../database.ts";
 import { getIssue } from "./issues.ts";
 import { ProjectNotFoundError } from "./projects.ts";
 import { optionalString, cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type IssueEvent = {
   created_at: string;
@@ -101,7 +102,7 @@ export type RuntimeEvidenceCorrelation = {
 export function normalizeCommentAuthor(value: unknown): string {
   const author = cleanString(value) || "user";
   if (author === "user" || author === "agent" || author === "system") return author;
-  throw new Error("评论作者必须是 user、agent 或 system");
+  throw new Error(bt("b.db.repositories.issueEventsModel.1"));
 }
 
 export function normalizedEventTypes(values: string[] | undefined): string[] {
@@ -112,7 +113,7 @@ export function normalizedEventTypes(values: string[] | undefined): string[] {
 export function normalizedEventLimit(value: number | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value <= 0 || value > 500) {
-    throw new Error("事件 limit 必须是 1 到 500 的整数");
+    throw new Error(bt("b.db.repositories.issueEventsModel.2"));
   }
   return value;
 }

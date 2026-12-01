@@ -31,6 +31,8 @@ import { createAttachmentUpload, getUpload, uploadContentHeaders } from "../../d
 import { readFileSync } from "node:fs";
 import { saveAppMessageTools } from "../../app/appMessageTools.ts";
 import { mergeToolActivity, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
+import { bt } from "../../i18n/text.ts";
+import { appLanguage } from "../../i18n/language.ts";
 
 export type AppContext = PiConversationContext & {
   nodeHub?: NodeHub;
@@ -44,7 +46,8 @@ export type AppContext = PiConversationContext & {
 export function registerAppRoutes(router: Router, context?: AppContext | { now?: () => Date }): void {
   router.get("/api/app/meta", () => json(appMeta(
     context?.now?.() ?? new Date(),
-    context && "database" in context ? assistantName(context.database) : undefined
+    context && "database" in context ? assistantName(context.database) : undefined,
+    context && "database" in context ? appLanguage(context.database) : undefined
   )));
   if (!context || !("database" in context)) return;
   const active = context as AppContext;
@@ -75,7 +78,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   router.post("/api/app/briefs/:id/read", request => {
     requireAutonomyUser(request);
     const id = Number(decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!));
-    if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "brief id 无效");
+    if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.app.appApi.1"));
     if (!markBriefRead(active.database, id, active.now?.())) throw new HttpError(404, "brief not found");
     bus.publish({ type: "app.feed_changed" });
     return json({ ok: true });
@@ -92,7 +95,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   router.post("/api/app/cards/:id/hide", async request => {
     requireAutonomyUser(request);
     const body = await parseJsonBody(request);
-    if (checkAppContract("app.hide_delivery.v1", body).length) throw new HttpError(400, "交付编号或版本无效");
+    if (checkAppContract("app.hide_delivery.v1", body).length) throw new HttpError(400, bt("b.http.app.appApi.2"));
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
     if (hideAppDelivery(active.database, id, body as AppHideDelivery, active.now?.())) bus.publish({ type: "app.feed_changed" });
     return json({ ok: true });
@@ -109,18 +112,18 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   router.post("/api/app/uploads", async request => {
     requireAutonomyUser(request);
     const file = await request.formData().then(form => form.get("file")).catch(() => null);
-    if (!(file instanceof File)) throw new HttpError(400, "缺少 file 字段");
+    if (!(file instanceof File)) throw new HttpError(400, bt("b.http.app.appApi.3"));
     try {
       const upload = await createAttachmentUpload(active.database, active.database.path.replace(/\/[^/]+$/, ""), file);
       return json(appAttachmentView(upload), { status: 201 });
     } catch (error) {
-      throw new HttpError(400, error instanceof Error ? error.message : "上传失败");
+      throw new HttpError(400, error instanceof Error ? error.message : bt("b.http.app.appApi.4"));
     }
   });
   router.get("/api/app/uploads/:id/content", request => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
     const upload = getUpload(active.database, id);
-    if (!upload) throw new HttpError(404, "附件不存在");
+    if (!upload) throw new HttpError(404, bt("b.http.app.appApi.5"));
     return new Response(readFileSync(upload.storage_path), { headers: uploadContentHeaders(upload) });
   });
   router.post("/api/app/messages", async request => {
@@ -134,11 +137,11 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     let referenced: { card: AppCard; context: string } | undefined;
     if (ref) {
       const item = updates.readFreshPage().items.find(row => row.type === "card" && row.card.id === ref.id);
-      if (item?.type !== "card" || item.card.updated_at !== ref.updated_at) throw new HttpError(409, "引用的卡片已变化，请查看最新卡片");
+      if (item?.type !== "card" || item.card.updated_at !== ref.updated_at) throw new HttpError(409, bt("b.http.app.appApi.6"));
       referenced = { card: item.card, context: appCardContext(item.card) };
     }
     const channelContext = [
-      referenced && "用户正在询问下面引用的手机卡片。用日常语言结合已有依据回答，区分记录中的事实和玄武的推断。\n" + referenced.context,
+      referenced && bt("b.http.app.appApi.7") + referenced.context,
       recentAppCardRefsContext(active.database, referenced?.card.id)
     ].filter(Boolean).join("\n") || undefined;
     // R4：手机上说的每一句话都交给玄武的主回合；要派活时由玄武调 dispatch_start 直接建任务开工。
@@ -169,7 +172,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
       const schedule = () => { if (!timer) timer = setTimeout(() => { timer = undefined; publishReply(partial); }, 100); };
       try {
         const result = await (active.conversationPrompt ?? runPiConversationPrompt)(runtime, {
-          conversationId: MOBILE_CONVERSATION_ID, title: "手机上的玄武", prompt: appPromptWithAttachments(text, attachments), channelContext
+          conversationId: MOBILE_CONVERSATION_ID, title: bt("b.http.app.appApi.8"), prompt: appPromptWithAttachments(text, attachments), channelContext
         }, event => {
           if (event.type === "tool") {
             tools = mergeToolActivity(tools, event.tool);
@@ -185,7 +188,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
         publishReply(result.text);
         return result;
       } catch (error) {
-        publishReply([partial, "回复中断，请稍后重试。"].filter(Boolean).join("\n\n"));
+        publishReply([partial, bt("b.http.app.appApi.9")].filter(Boolean).join("\n\n"));
         throw error;
       } finally {
         clearTimeout(timer);
@@ -211,7 +214,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     void runTurn(delta => send("delta", { delta }), tool => send("tool", { tool })).then(result => {
       send("completed", { ok: true, conversation_id: result.conversation_id });
     }).catch(() => {
-      send("failed", { message: "回复中断，请稍后重试。" });
+      send("failed", { message: bt("b.http.app.appApi.9") });
     }).finally(() => {
       clearHeartbeat();
       output.close();

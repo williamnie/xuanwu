@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 
 export default function PromptEditorReferences({ details = [], onRemove }) {
   const items = useMemo(() => Array.isArray(details) ? details : [], [details]);
@@ -19,7 +20,7 @@ export default function PromptEditorReferences({ details = [], onRemove }) {
             <button
               type="button"
               className="prompt-reference-remove"
-              aria-label={`移除 ${referenceLabel(item)}`}
+              aria-label={tx('s.components.editor.PromptEditorReferences.1', { referenceLabel: referenceLabel(item) })}
               onClick={(event) => {
                 event.stopPropagation();
                 onRemove?.(item.key);

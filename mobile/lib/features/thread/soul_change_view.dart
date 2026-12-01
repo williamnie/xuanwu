@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../contract/soul_change.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
+import '../../l10n/l10n.dart';
 
 /// Uses the existing Markdown code block surface, typography and geometry.
 class SoulChangeView extends StatelessWidget {
@@ -12,12 +13,12 @@ class SoulChangeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.xw;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('修改理由', style: xwText(XwText.cap, color: p.tx2)),
+      Text(tr('m.features.thread.soul_change_view.1'), style: xwText(XwText.cap, color: p.tx2)),
       Text(change.reason, style: xwText(XwText.body, color: p.tx)),
       const SizedBox(height: XwSpace.gap),
-      Text('− 删除行 · + 新增行', style: xwText(XwText.cap, color: p.tx2)),
+      Text(tr('m.features.thread.soul_change_view.2'), style: xwText(XwText.cap, color: p.tx2)),
       if (change.before == null)
-        Text('旧版本内容不可用，请核对新内容后再决定。', style: xwText(XwText.sub, color: p.tx2)),
+        Text(tr('m.features.thread.soul_change_view.3'), style: xwText(XwText.sub, color: p.tx2)),
       Container(
         width: double.infinity,
         padding: const EdgeInsets.all(XwSpace.gap),

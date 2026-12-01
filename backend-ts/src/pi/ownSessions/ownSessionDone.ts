@@ -17,6 +17,7 @@ import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { keywordTokens } from "./ownSessionRelevance.ts";
 import { ownSessionDisplay } from "./ownSessionLinkItem.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const OWN_SESSION_DONE_INTENT = "own_session_done";
 export const OWN_SESSION_DONE_ACTOR = "own_session";
@@ -116,11 +117,11 @@ export function readOwnSessionDone(db: RunnerDatabase, id: number): { status: st
 }
 
 export function ownSessionDoneMessage(db: RunnerDatabase, done: OwnSessionDone): { headline: string; body: string; session: string } {
-  const { text: sessionText, line } = ownSessionDisplay(db, done.session_key, "你自己的一个会话");
-  const what = done.target.kind === "issue" ? "这个任务" : "这张卡";
+  const { text: sessionText, line } = ownSessionDisplay(db, done.session_key, bt("b.pi.ownSessions.ownSessionDone.1"));
+  const what = done.target.kind === "issue" ? bt("b.pi.ownSessions.ownSessionDone.2") : bt("b.pi.ownSessions.ownSessionDone.3");
   return {
-    headline: `${done.target.from ? `${done.target.from}：` : ""}${done.target.title}`,
-    body: `${done.note || `我看你在${sessionText}里已经做了这件事。`}\n${what}我关掉吧？`,
+    headline: `${done.target.from ? bt("b.pi.ownSessions.ownSessionDone.4", { from: done.target.from }) : ""}${done.target.title}`,
+    body: bt("b.pi.ownSessions.ownSessionDone.6", { value: done.note || bt("b.pi.ownSessions.ownSessionDone.5", { sessionText }), what }),
     session: line
   };
 }
@@ -132,13 +133,13 @@ export async function respondOwnSessionDone(
 ): Promise<{ id: number; closed: boolean }> {
   if (!actor || /^(system|pi|gate|inbox_autonomy)(:|$)/i.test(actor)) throw new OwnSessionDoneError(403, "user required");
   const current = readOwnSessionDone(db, id);
-  if (!current) throw new OwnSessionDoneError(404, "这张卡不存在");
-  if (current.status !== "new") throw new OwnSessionDoneError(409, "这张卡已经处理过了");
+  if (!current) throw new OwnSessionDoneError(404, bt("b.pi.ownSessions.ownSessionDone.7"));
+  if (current.status !== "new") throw new OwnSessionDoneError(409, bt("b.pi.ownSessions.ownSessionDone.8"));
   const { done } = current;
   let closed = false;
   if (close && stillOpen(db, done.target)) {
     if (done.target.kind === "issue") await deps.cancelIssue(Number(done.target.id), actor);
-    else rejectActionProposal(db, done.target.id, OWN_SESSION_DONE_ACTOR, `用户确认已在自己的会话里做了（${done.session_key}）`);
+    else rejectActionProposal(db, done.target.id, OWN_SESSION_DONE_ACTOR, bt("b.pi.ownSessions.ownSessionDone.9", { session_key: done.session_key }));
     closed = true;
   }
   const resolution = { close, actor, at: now.toISOString() };
@@ -148,7 +149,7 @@ export async function respondOwnSessionDone(
     decision: close ? "close" : "keep", payload_json: JSON.stringify({ attention_item_id: id, target: done.target, session_key: done.session_key }) });
   recordBrainEvent(db, {
     origin: "owner_decision", kind: "own_session_done", subjectRef: `own_session:${done.session_key}`, now,
-    title: `${close ? "关掉" : "留着"}：${done.target.title}${close ? "（你已经在自己的会话里做了）" : ""}`,
+    title: bt("b.pi.ownSessions.ownSessionDone.13", { value: close ? bt("b.pi.ownSessions.ownSessionDone.10") : bt("b.pi.ownSessions.ownSessionDone.11"), title: done.target.title, value2: close ? bt("b.pi.ownSessions.ownSessionDone.12") : "" }),
     detail: { attention_item_id: id, target: done.target, closed }
   });
   return { id, closed };
@@ -160,10 +161,10 @@ export function ownSessionDoneCard(db: RunnerDatabase, id: number): AppCard | nu
   if (!current || current.status !== "new") return null;
   const message = ownSessionDoneMessage(db, current.done);
   return {
-    schema: "app.card.v1", id: `own-session-done:${id}`, kind: "decide", tone: "wait", label: "要你定 · 你已经做了？",
+    schema: "app.card.v1", id: `own-session-done:${id}`, kind: "decide", tone: "wait", label: bt("b.pi.ownSessions.ownSessionDone.14"),
     subject_ref: { type: "inbox_decision", id: `own-session-done:${id}` }, headline: message.headline, body: message.body,
-    evidence: [{ label: "你的会话", text: message.session }],
-    risk: "low", primary: { label: "关掉", decision: "approve" }, secondary: [{ label: "留着", decision: "reject" }],
+    evidence: [{ label: bt("b.pi.ownSessions.ownSessionDone.15"), text: message.session }],
+    risk: "low", primary: { label: bt("b.pi.ownSessions.ownSessionDone.10"), decision: "approve" }, secondary: [{ label: bt("b.pi.ownSessions.ownSessionDone.11"), decision: "reject" }],
     updated_at: current.updated_at
   };
 }

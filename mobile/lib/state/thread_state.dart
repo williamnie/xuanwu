@@ -14,14 +14,21 @@ import '../data/thread_demo_repository.dart';
 import '../data/thread_decision_guard.dart';
 import 'composer_attachments.dart';
 import 'feed_state.dart';
+import '../l10n/l10n.dart';
 
 extension ThreadCard on AppCard {
-  String? fact(String label) => facts?.where((f) => f.label == label).firstOrNull?.value;
-  String get shortTitle => fact('短标题') ?? headline;
+  /// 按机器键取事实；旧 hub 没有键时按中文标签取。
+  String? fact(String label, {String? key}) =>
+      facts?.where((f) => (key != null && f.key == key) || f.label == label).firstOrNull?.value;
+  String get shortTitle => fact('短标题', key: 'short_title') ?? headline;
+  // 卡片用途优先看 intent（不随 hub 语言变）；旧 hub 没有 intent 时退回中文标签。
+  bool get isReplyIntent => intent == 'reply' || (intent == null && label.contains('回复'));
+  bool get isReviewIntent => intent == 'review' || (intent == null && label.contains('审查'));
+  bool get sendsMessage => primary?.label == '发送' || (isReplyIntent && primary?.decision == Decision.approve);
   String? get destination {
-    final explicit = fact('去向')?.trim();
+    final explicit = fact('去向', key: 'destination')?.trim();
     if (explicit != null && explicit.isNotEmpty) return explicit;
-    if (!label.contains('回复') || source == null) return null;
+    if (!isReplyIntent || source == null) return null;
     final value = source!;
     final separator = value.lastIndexOf(' · ');
     final chat = (separator < 0 ? value : value.substring(0, separator)).trim();
@@ -29,7 +36,7 @@ extension ThreadCard on AppCard {
   }
 
   bool offers(Decision decision) => secondary.any((action) => action.decision == decision);
-  bool get isReply => primary?.label == '发送' || label.contains('回复');
+  bool get isReply => sendsMessage || isReplyIntent;
 
   /// 正文去掉给机器看的尾巴：「## 来源」段、inbox_chat / external_event 编号。
   String? get cleanBody => cleanCardText(body);
@@ -41,11 +48,11 @@ extension ThreadCard on AppCard {
       reviewKind == null &&
       (isSkillCandidate ||
           (subject.type == SubjectType.inboxDecision || subject.type == SubjectType.actionProposal) &&
-              (label.contains('回复') || label.contains('审查')));
+              (isReplyIntent || isReviewIntent));
   // 旧 hub 会省略空字段。少于三段时，第一段也可能是分支或机器名。
   String? get sessionProject {
     final parts = source?.split(' · ');
-    return fact('项目') ?? (parts != null && parts.length == 3 ? parts.first.trim() : null);
+    return fact('项目', key: 'project') ?? (parts != null && parts.length == 3 ? parts.first.trim() : null);
   }
   String? get displaySource {
     final raw = source;
@@ -54,12 +61,12 @@ extension ThreadCard on AppCard {
     final parts = raw.split(' · ');
     final last = parts.last.trim();
     parts[parts.length - 1] = switch (last.toLowerCase()) {
-      'dingtalk' => '钉钉',
-      'feishu-user' || 'feishu' => '飞书',
+      'dingtalk' => tr('m.state.thread_state.1'),
+      'feishu-user' || 'feishu' => tr('m.state.thread_state.2'),
       'gmail' => 'Gmail',
-      'jsonl-file' => '本地文件',
-      'wecom' => '企业微信',
-      'wechat' => '微信',
+      'jsonl-file' => tr('m.state.thread_state.3'),
+      'wecom' => tr('m.state.thread_state.4'),
+      'wechat' => tr('m.state.thread_state.5'),
       'slack' => 'Slack',
       'telegram' => 'Telegram',
       'lark' => 'Lark',
@@ -69,11 +76,11 @@ extension ThreadCard on AppCard {
   }
 
   String get primaryLabel {
-    if (isAgentPermission) return '仅本次允许';
-    final label = primary?.label ?? '查看详情';
-    if (isAgentSession) return primaryNavigation?.label ?? '看会话';
-    if (label == '发送' || (destination != null && label.startsWith('发到'))) {
-      return destination == null ? '去向待核实' : '发到 $destination';
+    if (isAgentPermission) return tr('m.state.thread_state.6');
+    final label = primary?.label ?? tr('m.state.thread_state.7');
+    if (isAgentSession) return primaryNavigation?.label ?? tr('m.state.thread_state.8');
+    if (sendsMessage || (destination != null && label.startsWith('发到'))) {
+      return destination == null ? tr('m.state.thread_state.9') : tr('m.state.thread_state.10', {'destination': destination});
     }
     return label;
   }
@@ -281,7 +288,7 @@ class ThreadController extends ChangeNotifier {
   Future<void> _commitHide(FeedItem item) async {
     try {
       if (!feed.items.any((live) => _sameItem(live, item))) return;
-      if (!online) throw const HubRequestFailed(503, '连不上电脑');
+      if (!online) throw HubRequestFailed(503, tr('m.state.thread_state.11'));
       switch (item) {
         case BriefItem():
           await _feed.markBriefRead(item);
@@ -297,7 +304,7 @@ class ThreadController extends ChangeNotifier {
       }
     } catch (error) {
       if (!_disposed) {
-        _setDismissalError('收起失败：${userFacingError(error)}');
+        _setDismissalError(tr('m.state.thread_state.12', {'v': userFacingError(error)}));
       }
     } finally {
       if (identical(_sendingHides[item.id], item)) _sendingHides.remove(item.id);
@@ -312,13 +319,13 @@ class ThreadController extends ChangeNotifier {
       final pending = await ThreadDecisionGuard.forRepository(repo).restore();
       if (_disposed) return;
       for (final id in pending.keys) {
-        unknown[id] = '上次操作送达待确认，请先查一下。';
+        unknown[id] = tr('m.state.thread_state.13');
       }
       protectionReady = true;
       generalError = null;
     } catch (_) {
       if (_disposed) return;
-      _setGeneralError('无法读取上次操作的状态，暂时不能提交决定。');
+      _setGeneralError(tr('m.state.thread_state.14'));
     }
     _changed();
   }
@@ -446,10 +453,10 @@ class ThreadController extends ChangeNotifier {
     }
     selected = null;
     final detail = duration != null
-        ? '15 分钟后再看'
+        ? tr('m.state.thread_state.15')
         : quiet
-        ? '本次会话中降低这类事项优先级'
-        : '排到最后';
+        ? tr('m.state.thread_state.16')
+        : tr('m.state.thread_state.17');
     receipts.add(ThreadReceipt('${card.shortTitle} · $detail', null, time: now()));
     _syncSelection();
     _changed();
@@ -472,7 +479,7 @@ class ThreadController extends ChangeNotifier {
     n.error = null;
     n.failedDecision = null;
     success = null;
-    status = decision == Decision.approve && card.isReply ? '正在发送' : '正在处理';
+    status = decision == Decision.approve && card.isReply ? tr('m.state.thread_state.18') : tr('m.state.thread_state.19');
     _changed();
     try {
       await _feed.decide(
@@ -486,25 +493,25 @@ class ThreadController extends ChangeNotifier {
       if (_disposed) return;
       final title = switch (decision) {
         Decision.approve =>
-          card.fact('回执') ??
-              (card.isAgentSession ? '已读 · ${card.shortTitle}' : card.primary?.label == '发送'
-                  ? '已提交到 ${card.destination}'
+          card.fact('回执', key: 'receipt') ??
+              (card.isAgentSession ? tr('m.state.thread_state.20', {'shortTitle': card.shortTitle}) : card.sendsMessage
+                  ? tr('m.state.thread_state.21', {'destination': card.destination})
                   : card.isAgentPermission
-                  ? '已仅本次允许 · ${card.shortTitle}'
-                  : '已${card.primary?.label ?? '处理'} · ${card.shortTitle}'),
+                  ? tr('m.state.thread_state.22', {'shortTitle': card.shortTitle})
+                  : tr('m.state.thread_state.23', {'v': card.primary?.label ?? tr('m.state.thread_state.53'), 'shortTitle': card.shortTitle})),
         Decision.requestChanges =>
-          card.reviewKind != null ? '已退回修改 · ${card.shortTitle}' : '已提意见 · ${card.shortTitle}',
+          card.reviewKind != null ? tr('m.state.thread_state.24', {'shortTitle': card.shortTitle}) : tr('m.state.thread_state.25', {'shortTitle': card.shortTitle}),
         Decision.reject => switch (reason) {
-          'handled' => '你已处理 · ${card.shortTitle}',
-          'ignore' => '不用${card.isReply ? '回' : '做'} · ${card.shortTitle}',
-          'todo' => '记成待办 · ${card.shortTitle}',
-          _ when card.isSuggestion => '不用了 · ${card.shortTitle}',
-          _ => '已拒绝 · ${card.shortTitle}',
+          'handled' => tr('m.state.thread_state.26', {'shortTitle': card.shortTitle}),
+          'ignore' => tr('m.state.thread_state.27', {'v': card.isReply ? tr('m.state.thread_state.54') : tr('m.state.thread_state.55'), 'shortTitle': card.shortTitle}),
+          'todo' => tr('m.state.thread_state.28', {'shortTitle': card.shortTitle}),
+          _ when card.isSuggestion => tr('m.state.thread_state.29', {'shortTitle': card.shortTitle}),
+          _ => tr('m.state.thread_state.30', {'shortTitle': card.shortTitle}),
         },
-        Decision.snooze => '稍后再提醒 · ${card.shortTitle}',
-        _ => '已处理 · ${card.shortTitle}',
+        Decision.snooze => tr('m.state.thread_state.31', {'shortTitle': card.shortTitle}),
+        _ => tr('m.state.thread_state.32', {'shortTitle': card.shortTitle}),
       };
-      success = decision == Decision.approve && card.primary?.label == '发送' ? '已提交' : '好了';
+      success = decision == Decision.approve && card.sendsMessage ? tr('m.state.thread_state.33') : tr('m.state.thread_state.34');
       status = null;
       _changed();
       await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -530,12 +537,12 @@ class ThreadController extends ChangeNotifier {
       if (_disposed) return;
       // 丢失响应、代理超时等都没有外部送达证明。只读核对，永不自动重放。
       if (deliveryMayBeUnknown(error)) {
-        unknown[card.id] = '送达待确认。草稿还在，请先查一下。';
+        unknown[card.id] = tr('m.state.thread_state.35');
       } else {
         n.failedDecision = decision;
         n.failedReason = reason;
         n.failedInstruction = instruction;
-        n.error = '没发出去：${userFacingError(error)}。草稿还在。';
+        n.error = tr('m.state.thread_state.36', {'v': userFacingError(error)});
       }
       status = null;
     } finally {
@@ -578,18 +585,18 @@ class ThreadController extends ChangeNotifier {
           .where((i) => i.card.id == id && i.card.kind == CardKind.decide)
           .firstOrNull;
       if (unknown.containsKey(id)) {
-        unknown[id] = live == null ? '卡片已离开待办。外部送达仍待核实，请到目标处查看。' : '电脑仍列着这件事，尚无送达凭据。请稍后再查。';
+        unknown[id] = live == null ? tr('m.state.thread_state.37') : tr('m.state.thread_state.38');
       } else if (live != null && live.card.updatedAt != unresolvedRevisions[id]) {
         _feed.acceptInspectedCard(live);
         unresolvedRevisions.remove(id);
         notes(id).revisionError = null;
       } else {
-        notes(id).revisionError = '电脑尚未返回新版草稿，请稍后再查。';
+        notes(id).revisionError = tr('m.state.thread_state.39');
       }
     } catch (error) {
       if (!_disposed) {
         if (error is HubUnauthorized) _feed.reportUnauthorized(error);
-        final message = '暂时查不到：${userFacingError(error)}';
+        final message = tr('m.state.thread_state.40', {'v': userFacingError(error)});
         if (unknown.containsKey(id)) {
           unknown[id] = message;
         } else {
@@ -625,12 +632,12 @@ class ThreadController extends ChangeNotifier {
   /// 带附件的一句话：只能在线发，不进离线队列；改稿模式下不带附件（附件只给玄武看，不进草稿）。
   Future<void> _submitWithAttachments(String text) async {
     if (!attachments.ready) {
-      _setGeneralError(attachments.failed ? '有附件没传上去，重试或去掉后再发。' : '附件还在上传，传完再发。');
+      _setGeneralError(attachments.failed ? tr('m.state.thread_state.41') : tr('m.state.thread_state.42'));
       _changed();
       throw StateError('attachments not ready');
     }
     if (!online) {
-      _setGeneralError('连上电脑后才能发附件。');
+      _setGeneralError(tr('m.state.thread_state.43'));
       _changed();
       throw StateError('offline');
     }
@@ -640,7 +647,7 @@ class ThreadController extends ChangeNotifier {
       await _feed.say(text, card: card, attachments: attachments.uploaded);
       attachments.clear();
     } catch (error) {
-      _setGeneralError(error is HubRequestFailed ? userFacingError(error) : '发言未获确认，请先查看对话。');
+      _setGeneralError(error is HubRequestFailed ? userFacingError(error) : tr('m.state.thread_state.44'));
       _changed();
       rethrow;
     }
@@ -654,7 +661,7 @@ class ThreadController extends ChangeNotifier {
       try {
         await _feed.say(entry.text, card: card);
       } catch (error) {
-        _setGeneralError(error is HubRequestFailed && error.status == 409 ? userFacingError(error) : '发言未获确认，请先查看对话。');
+        _setGeneralError(error is HubRequestFailed && error.status == 409 ? userFacingError(error) : tr('m.state.thread_state.44'));
         _changed();
         rethrow;
       }
@@ -683,13 +690,13 @@ class ThreadController extends ChangeNotifier {
         final card = entry.card;
         if (entry.target != InputTarget.global &&
             !cards.any((c) => c.id == card?.id && c.updatedAt == card?.updatedAt)) {
-          entry.problem = '原卡已变化，保留原话供核对';
+          entry.problem = tr('m.state.thread_state.45');
         } else {
           try {
             await _speak(entry);
             queued.remove(entry);
           } catch (_) {
-            entry.problem = '未获确认，请核对原话';
+            entry.problem = tr('m.state.thread_state.46');
           }
         }
       }
@@ -723,7 +730,7 @@ class ThreadController extends ChangeNotifier {
           .decide(
             card,
             Decision.requestChanges,
-            instruction: exact || undo ? '请将草稿原样改为：\n$instruction' : instruction,
+            instruction: exact || undo ? tr('m.state.thread_state.47', {'instruction': instruction}) : instruction,
           )
           .timeout(const Duration(seconds: 30));
       if (_disposed) return;
@@ -732,21 +739,21 @@ class ThreadController extends ChangeNotifier {
       if (_disposed) return;
       final live = page.items.whereType<CardItem>().where((i) => i.card.id == card.id).firstOrNull;
       if (live == null || live.card.updatedAt == card.updatedAt) {
-        n.revisionError = '新版草稿尚待确认，请查一下。';
+        n.revisionError = tr('m.state.thread_state.48');
       } else {
         _feed.acceptInspectedCard(live);
         unresolvedRevisions.remove(card.id);
         n.undoBody = undo ? null : card.body;
         n.undoConsumed = undo;
-        status = '改好了';
-        if ((exact || undo) && live.card.body != instruction) n.revisionError = '电脑返回的草稿和输入不同，请核对原文。';
+        status = tr('m.state.thread_state.49');
+        if ((exact || undo) && live.card.body != instruction) n.revisionError = tr('m.state.thread_state.50');
       }
     } catch (error) {
       if (_disposed) return;
       if (error is! HubException) unresolvedRevisions[card.id] = card.updatedAt;
       n.revisionError = unresolvedRevisions.containsKey(card.id)
-          ? '改稿结果待确认，请查一下。'
-          : '没改成：${userFacingError(error)}。草稿还在，可以直接点原文编辑。';
+          ? tr('m.state.thread_state.51')
+          : tr('m.state.thread_state.52', {'v': userFacingError(error)});
     } finally {
       if (!_disposed) {
         busyId = null;

@@ -4,8 +4,8 @@ import { Cable, RefreshCw, Settings2, ShieldX, TestTube2 } from 'lucide-react';
 import { message } from '../store/toastStore';
 import { PanelLoader } from '../components/TurtleLoader';
 import { configureGuide } from './settingsProductModels.js';
-import { useI18n } from '../i18n/context.js';
 import './ConnectorDiagnosticsPanel.css';
+import { tx } from '../i18n/tx.js';
 
 const CONNECTOR_STATUSES = ['configured', 'disabled', 'misconfigured', 'error'];
 
@@ -34,8 +34,8 @@ function loadConnectors(setState) {
     .catch(error => setState(previous => ({
       ...previous,
       data: error.status === 404 ? { connectors: [] } : previous.data,
-      error: error.status === 404 ? '' : error.message || '读取 connector 诊断失败',
-      notice: error.status === 404 ? 'Connector API coming soon；当前 runtime 尚未启用 connector diagnostics。' : '',
+      error: error.status === 404 ? '' : error.message || tx('s.ConnectorDiagnosticsPanel.1'),
+      notice: error.status === 404 ? tx('s.ConnectorDiagnosticsPanel.2') : '',
       loading: false
     })));
 }
@@ -47,27 +47,23 @@ function PanelHeader({ loading, onRefresh }) {
         <h2 className="connector-diagnostics__heading">
           <Cable size={16} color="var(--primary)" /> Integration health
         </h2>
-        <p className="connector-diagnostics__description">
-          查看 Feishu、Git、Tracker、Webhook 与本地 connector 的配置健康；测试和撤销均使用现有受审计 API。
-        </p>
+        <p className="connector-diagnostics__description">{tx('s.ConnectorDiagnosticsPanel.3')}</p>
       </div>
       <button className="btn btn-secondary" disabled={loading} onClick={onRefresh} type="button">
-        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />
-        刷新
-      </button>
+        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} />{tx('s.ConnectorDiagnosticsPanel.4')}</button>
     </div>
   );
 }
 
 function ConnectorBody({ connectors, loading, notice, onConfigure, onRevoke, onTest, state }) {
   if (loading && connectors.length === 0) {
-    return <PanelLoader label="正在检查 Connector…" />;
+    return <PanelLoader label={tx('s.ConnectorDiagnosticsPanel.5')} />;
   }
   if (notice) {
     return <div className="connector-diagnostics__empty">{notice}</div>;
   }
   if (connectors.length === 0) {
-    return <div className="connector-diagnostics__empty">暂无 connector manifest。</div>;
+    return <div className="connector-diagnostics__empty">{tx('s.ConnectorDiagnosticsPanel.6')}</div>;
   }
   return (
     <div className="connector-diagnostics__body">
@@ -113,21 +109,21 @@ function ConnectorCard({ connector, onConfigure, onRevoke, onTest, state }) {
       <ConnectorMeta label="Health" ok={status === 'configured'} value={healthText(connector)} />
       <ConnectorMeta label="Missing" ok={(connector.missing_required || []).length === 0} value={missingText(connector)} />
       <ConnectorMeta label="Manifest" ok value={connector.manifest_file || connector.summary?.callback_path || (connector.manifest?.contract_version ? `contract v${connector.manifest.contract_version}` : 'n/a')} />
-      <ConnectorMeta label="最近同步" ok={Boolean(connector.health?.last_sync_at)} value={connector.health?.last_sync_at || '尚无同步记录'} />
-      <ConnectorMeta label="权限" ok value={permissionText(connector)} />
-      <ConnectorMeta label="退避" ok={!connector.health?.backoff?.blocked} value={backoffText(connector)} />
+      <ConnectorMeta label={tx('s.ConnectorDiagnosticsPanel.7')} ok={Boolean(connector.health?.last_sync_at)} value={connector.health?.last_sync_at || tx('s.ConnectorDiagnosticsPanel.8')} />
+      <ConnectorMeta label={tx('s.ConnectorDiagnosticsPanel.9')} ok value={permissionText(connector)} />
+      <ConnectorMeta label={tx('s.ConnectorDiagnosticsPanel.10')} ok={!connector.health?.backoff?.blocked} value={backoffText(connector)} />
       <ConnectorEnv env={connector.env || []} />
       <SecretRefs refs={connector.secret_refs || []} />
       <div className="connector-diagnostics__actions">
-        <button className="btn btn-secondary" onClick={() => onConfigure(connector)} type="button"><Settings2 size={14} />配置</button>
+        <button className="btn btn-secondary" onClick={() => onConfigure(connector)} type="button"><Settings2 size={14} />{tx('s.ConnectorDiagnosticsPanel.11')}</button>
         {connector.test_connection?.supported && <button className="btn btn-secondary" disabled={testing || connector.health?.backoff?.blocked}
-          onClick={() => onTest(connector)} type="button"><TestTube2 size={14} />{testing ? '测试中…' : '测试连接'}</button>}
+          onClick={() => onTest(connector)} type="button"><TestTube2 size={14} />{testing ? tx('s.ConnectorDiagnosticsPanel.12') : tx('s.ConnectorDiagnosticsPanel.13')}</button>}
         {revocable && state.revoke !== revokeKey && <button className="btn btn-secondary" disabled={revoking}
-          onClick={() => onRevoke(connector, revocable)} type="button"><ShieldX size={14} />撤销凭据</button>}
+          onClick={() => onRevoke(connector, revocable)} type="button"><ShieldX size={14} />{tx('s.ConnectorDiagnosticsPanel.14')}</button>}
         {revocable && state.revoke === revokeKey && <>
           <button className="btn btn-danger" disabled={revoking} onClick={() => onRevoke(connector, revocable)} type="button">
-            {revoking ? '撤销中…' : '确认撤销'}</button>
-          <button className="btn btn-secondary" disabled={revoking} onClick={() => onRevoke(null, null)} type="button">取消</button>
+            {revoking ? tx('s.ConnectorDiagnosticsPanel.15') : tx('s.ConnectorDiagnosticsPanel.16')}</button>
+          <button className="btn btn-secondary" disabled={revoking} onClick={() => onRevoke(null, null)} type="button">{tx('s.ConnectorDiagnosticsPanel.17')}</button>
         </>}
       </div>
       {state.configure === connector.id && <ConnectorConfigureGuide connector={connector} />}
@@ -136,16 +132,14 @@ function ConnectorCard({ connector, onConfigure, onRevoke, onTest, state }) {
 }
 
 function ConnectorConfigureGuide({ connector }) {
-  const { language } = useI18n();
-  const english = language === 'en-US';
-  const guide = configureGuide(connector, language);
+  const guide = configureGuide(connector);
   return (
     <div className="connector-diagnostics__guide">
       <strong>{guide.title}</strong>
       <span className="connector-diagnostics__muted">{guide.body}</span>
       {guide.refs && <code className="connector-diagnostics__refs">{guide.refs}</code>}
-      {connector.id === 'feishu' && <a className="btn btn-secondary" href="#/settings?section=integrations&channel=feishu">{english ? 'Open Feishu settings' : '前往飞书配置'}</a>}
-      {connector.id === 'telegram' && <a className="btn btn-secondary" href="#/settings?section=integrations&channel=telegram">{english ? 'Open Telegram settings' : '前往 Telegram 配置'}</a>}
+      {connector.id === 'feishu' && <a className="btn btn-secondary" href="#/settings?section=integrations&channel=feishu">{tx('s.ConnectorDiagnosticsPanel.18')}</a>}
+      {connector.id === 'telegram' && <a className="btn btn-secondary" href="#/settings?section=integrations&channel=telegram">{tx('s.ConnectorDiagnosticsPanel.19')}</a>}
     </div>
   );
 }
@@ -196,25 +190,25 @@ function healthText(connector) {
 
 function permissionText(connector) {
   const permissions = connector.permissions || [];
-  if (!permissions.length) return '未声明';
+  if (!permissions.length) return tx('s.ConnectorDiagnosticsPanel.20');
   return permissions.map(item => `${item.capability_id} (${item.authorization})`).join(' · ');
 }
 
 function backoffText(connector) {
   const backoff = connector.health?.backoff;
-  if (!backoff?.blocked) return '未退避';
-  return `第 ${backoff.attempt} 次失败，${backoff.retry_at} 后重试`;
+  if (!backoff?.blocked) return tx('s.ConnectorDiagnosticsPanel.21');
+  return tx('s.ConnectorDiagnosticsPanel.22', { attempt: backoff.attempt, retry_at: backoff.retry_at });
 }
 
 async function testConnector(connector, state, setState) {
   setState({ ...state, busy: `test:${connector.id}` });
   try {
     const response = await connectorsApi.testPiConnector(connector.id);
-    message[response.result?.ok ? 'success' : 'error'](response.result?.ok ? '连接测试通过' : response.result?.error?.message || '连接测试失败');
+    message[response.result?.ok ? 'success' : 'error'](response.result?.ok ? tx('s.ConnectorDiagnosticsPanel.23') : response.result?.error?.message || tx('s.ConnectorDiagnosticsPanel.24'));
     await loadConnectors(setState);
     setState(previous => ({ ...previous, busy: '' }));
   } catch (error) {
-    message.error(error.message || '连接测试失败');
+    message.error(error.message || tx('s.ConnectorDiagnosticsPanel.24'));
     setState(previous => ({ ...previous, busy: '' }));
   }
 }
@@ -232,16 +226,16 @@ async function revokeConnectorSecret(connector, ref, state, setState) {
   setState(previous => ({ ...previous, busy: `revoke:${connector.id}` }));
   try {
     await connectorsApi.revokePiConnectorSecret(connector.id, ref.ref);
-    message.success('凭据已撤销并从当前运行态失效');
+    message.success(tx('s.ConnectorDiagnosticsPanel.25'));
     await loadConnectors(setState);
     setState(previous => ({ ...previous, busy: '', revoke: '' }));
   } catch (error) {
-    message.error(error.message || '撤销凭据失败');
+    message.error(error.message || tx('s.ConnectorDiagnosticsPanel.26'));
     setState(previous => ({ ...previous, busy: '' }));
   }
 }
 
 function missingText(connector) {
   const missing = connector.missing_required || [];
-  return missing.length > 0 ? missing.join(', ') : '无';
+  return missing.length > 0 ? missing.join(', ') : tx('s.ConnectorDiagnosticsPanel.27');
 }

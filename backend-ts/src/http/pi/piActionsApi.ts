@@ -16,6 +16,7 @@ import {
 import type { Router } from "../router.ts";
 
 import { piActionPage } from "./piActionPages.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiActionsContext = {
   auditSystemRestart?: (event: SystemRestartAuditEvent) => void;
@@ -43,7 +44,7 @@ export function registerPiActionRoutes(router: Router, context: PiActionsContext
 
 function actionResponse(context: PiActionsContext, request: Request): Response {
   const action = getPiAction(context.database, actionID(request));
-  if (!action) throw new HttpError(404, "PI action 不存在");
+  if (!action) throw new HttpError(404, bt("b.http.pi.piActionsApi.1"));
   return json(action);
 }
 
@@ -56,7 +57,7 @@ async function legacyActionDecision(context: PiActionsContext, request: Request,
 function actionID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("actions") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "PI action id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piActionsApi.2"));
   return decodeURIComponent(value);
 }
 

@@ -10,6 +10,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { AttachmentError, fetchEventAttachment, parseAttachmentRef, type AttachmentFetch } from "../../pi/inbox/attachments.ts";
 import { HttpError } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerInboxAttachmentRoutes(
   router: Router, context: { database: RunnerDatabase; stateDir?: string; fetch: AttachmentFetch }
@@ -17,8 +18,8 @@ export function registerInboxAttachmentRoutes(
   router.get("/api/pi/inbox/attachments/:ref", async (request) => {
     const url = new URL(request.url);
     const ref = parseAttachmentRef(decodeURIComponent(url.pathname.split("/")[5] ?? ""));
-    if (!ref) throw new HttpError(400, "附件引用应为 <事件 id>:<序号>");
-    if (!context.stateDir) throw new HttpError(503, "没有数据目录，不能缓存附件");
+    if (!ref) throw new HttpError(400, bt("b.http.pi.inboxAttachmentsApi.1"));
+    if (!context.stateDir) throw new HttpError(503, bt("b.http.pi.inboxAttachmentsApi.2"));
     try {
       const file = await fetchEventAttachment(context.database, { stateDir: context.stateDir, fetch: context.fetch }, ref.eventId, ref.index);
       const disposition = url.searchParams.get("download") === "1" ? "attachment" : "inline";

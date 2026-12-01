@@ -7,13 +7,14 @@ import type { BriefWriter } from "../briefs/briefs.ts";
 import { readContactSettings } from "../contact/contactSettings.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 import { buildProactivePrompt, defaultProactiveDecide, type ProactiveDecide } from "./proactiveTurn.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 主动回合版本的写手。拿不到合格输出时抛错。 */
 export function proactiveBriefWriter(db: RunnerDatabase, decide: ProactiveDecide = defaultProactiveDecide): BriefWriter {
   return async ({ facts, factsText }) => {
     const output = await decide(db, buildProactivePrompt(db, { kind: "brief", brief_kind: facts.kind, facts_text: factsText }));
     recordBrainEvent(db, {
-      origin: "proactive", kind: "brief_turn", title: `${facts.kind === "evening" ? "晚报" : "早报"}回合${output?.speak ? "写好了正文" : "没有合格输出"}`,
+      origin: "proactive", kind: "brief_turn", title: bt("b.pi.brain.proactiveBriefWriter.5", { value: facts.kind === "evening" ? bt("b.pi.brain.proactiveBriefWriter.1") : bt("b.pi.brain.proactiveBriefWriter.2"), value2: output?.speak ? bt("b.pi.brain.proactiveBriefWriter.3") : bt("b.pi.brain.proactiveBriefWriter.4") }),
       detail: { trigger: "brief", brief_kind: facts.kind, ok: Boolean(output?.speak), reason: output?.reason ?? "" }
     });
     if (!output?.speak) throw new Error("proactive brief turn returned no text");

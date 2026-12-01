@@ -21,6 +21,7 @@ import {
   writeIssueLogArtifactAsync
 } from "./issueEventsArtifactWrite.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function listIssueEvents(
   db: RunnerDatabase,
@@ -69,7 +70,7 @@ export function latestIssueEventsByIssueID(
 export function createIssueComment(db: RunnerDatabase, issueID: number, input: CreateIssueCommentInput): IssueEvent {
   ensureIssueExists(db, issueID);
   const body = cleanString(input.body);
-  if (body === "") throw new Error("评论内容不能为空");
+  if (body === "") throw new Error(bt("b.db.repositories.issueEvents.1"));
   const author = normalizeCommentAuthor(input.author);
   const timestamp = issueTimestamp();
   const payload = JSON.stringify({ author, body });

@@ -16,6 +16,7 @@ import type { Router } from "../router.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { cleanString, isRecord, objectValue } from "../../util/values.ts";
 import { numberInput } from "./piToolRegistryApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiMcpDiscoveryContext = { database: RunnerDatabase };
 
@@ -78,14 +79,14 @@ async function patchServerResponse(context: PiMcpDiscoveryContext, request: Requ
     revokePiMcpApprovalGrants(context.database, { serverID: id });
   }
   const server = patchPiMcpServer(context.database, id, patch);
-  if (!server) throw new HttpError(404, "MCP server 不存在");
+  if (!server) throw new HttpError(404, bt("b.http.pi.piMcpDiscoveryApi.1"));
   if (patch.enabled === false || body.transport !== undefined) await closeMcpClient(id);
   return json(redactSecrets({ server: publicServer(server) }));
 }
 
 async function deleteServerResponse(context: PiMcpDiscoveryContext, request: Request): Promise<Response> {
   const id = pathID(request, "servers");
-  if (!deletePiMcpServer(context.database, id)) throw new HttpError(404, "MCP server 不存在");
+  if (!deletePiMcpServer(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMcpDiscoveryApi.1"));
   await closeMcpClient(id);
   return json({ ok: true });
 }
@@ -97,11 +98,11 @@ async function introspectResponse(context: PiMcpDiscoveryContext, request: Reque
 async function refreshServerCapabilities(database: RunnerDatabase, id: string): Promise<Record<string, unknown>> {
   const context = { database };
   const server = getPiMcpServer(context.database, id);
-  if (!server) throw new HttpError(404, "MCP server 不存在");
+  if (!server) throw new HttpError(404, bt("b.http.pi.piMcpDiscoveryApi.1"));
   const result = await introspectMcpServer(server);
   const current = getPiMcpServer(context.database, id);
   if (!current || JSON.stringify(current) !== JSON.stringify(server)) {
-    throw new HttpError(409, "MCP server 在检查期间发生变化，请重试");
+    throw new HttpError(409, bt("b.http.pi.piMcpDiscoveryApi.2"));
   }
   // Introspection is the authority for tool schemas and annotations. Revoke
   // project grants before replacing that contract so stale grants never remain
@@ -123,13 +124,13 @@ async function patchCapabilityResponse(context: PiMcpDiscoveryContext, request: 
     revokePiMcpApprovalGrants(context.database, { capabilityID: id });
   }
   const capability = patchPiMcpCapability(context.database, id, capabilityPatch(body));
-  if (!capability) throw new HttpError(404, "MCP capability 不存在");
+  if (!capability) throw new HttpError(404, bt("b.http.pi.piMcpDiscoveryApi.3"));
   return json(redactSecrets({ capability: publicCapability(capability) }));
 }
 
 function revokeGrantResponse(context: PiMcpDiscoveryContext, request: Request): Response {
   if (!revokePiMcpApprovalGrant(context.database, pathID(request, "approval-grants"))) {
-    throw new HttpError(404, "MCP approval grant 不存在");
+    throw new HttpError(404, bt("b.http.pi.piMcpDiscoveryApi.4"));
   }
   return json({ ok: true });
 }
@@ -156,7 +157,7 @@ function patchInput(body: Record<string, unknown>): Partial<PiMcpServerInput> {
   const transport = body.transport === undefined ? undefined : transportInput(objectValue(body.transport));
   const approvalMode = cleanString(body.approval_mode ?? body.approvalMode);
   if (approvalMode && !["dangerous_only", "every_write", "read_only"].includes(approvalMode)) {
-    throw new HttpError(400, "approval_mode 不合法");
+    throw new HttpError(400, bt("b.http.pi.piMcpDiscoveryApi.5"));
   }
   const grantsApproval = body.enabled === true || approvalMode !== "";
   return { ...(body.enabled === undefined ? {} : { enabled: body.enabled === true }),
@@ -209,7 +210,7 @@ function publicApprovalGrant(grant: ReturnType<typeof listPiMcpApprovalGrants>[n
 export function pathID(request: Request, marker: string): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf(marker) + 1]?.trim() ?? "";
-  if (!value) throw new HttpError(400, "id 不能为空");
+  if (!value) throw new HttpError(400, bt("b.http.pi.piMcpDiscoveryApi.6"));
   return decodeURIComponent(value);
 }
 

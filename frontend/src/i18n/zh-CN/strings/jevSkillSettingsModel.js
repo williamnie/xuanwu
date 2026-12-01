@@ -1,0 +1,16 @@
+export default Object.freeze({
+  "s.jevSkillSettingsModel.1": "Web 对话",
+  "s.jevSkillSettingsModel.2": "飞书",
+  "s.jevSkillSettingsModel.3": "后台任务",
+  "s.jevSkillSettingsModel.4": "配置已保存，后续调用使用新配置。",
+  "s.jevSkillSettingsModel.5": "请填写有效的 Jev 模型名称。",
+  "s.jevSkillSettingsModel.6": "最低置信度需要在 0.5 到 1 之间。",
+  "s.jevSkillSettingsModel.7": "超时需要填写 500 到 30000 之间的整数毫秒数。",
+  "s.jevSkillSettingsModel.8": "已配置",
+  "s.jevSkillSettingsModel.9": "已停用",
+  "s.jevSkillSettingsModel.10": "未配置 Key",
+  "s.jevSkillSettingsModel.11": "技能包缺失",
+  "s.jevSkillSettingsModel.12": "配置无效",
+  "s.jevSkillSettingsModel.13": "故障冷却中",
+  "s.jevSkillSettingsModel.14": "等待状态",
+});

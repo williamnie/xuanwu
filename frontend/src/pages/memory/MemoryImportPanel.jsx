@@ -6,7 +6,9 @@ import {
   DEFAULT_IMPORT_FILTERS, filterImportCandidates, IMPORT_GROUPS, IMPORT_KINDS, importEdits, importGroupCounts, importPreview,
   importProjectName, importProjectOptions, originLabel,
 } from './memoryPageModel.js';
+import { memorySectionLabel } from './memorySections.js';
 import '../PiMemoryPanel.css';
+import { tx } from '../../i18n/tx.js';
 
 /**
  * TD-9 第 4 节 + 朱雀 ImportMemory 的筛选方式：打开即重新扫描（只读源文件）；按"偏好与经验 / 历史任务"、项目和关键词筛，
@@ -29,7 +31,7 @@ export default function MemoryImportPanel({ onImported }) {
       });
       setSelected(new Set());
     } catch (error) {
-      setState(current => ({ ...current, loading: false, error: error.message || '扫描失败' }));
+      setState(current => ({ ...current, loading: false, error: error.message || tx('s.memory.MemoryImportPanel.1') }));
     }
   }, []);
   useEffect(() => { void scan(); }, [scan]);
@@ -44,11 +46,11 @@ export default function MemoryImportPanel({ onImported }) {
     setBusy(`${candidate.id}:${action}`);
     try {
       await decide(candidate, action, drafts);
-      message.success(action === 'accept' ? '已收进记忆' : '已忽略，同一内容不再出现');
+      message.success(action === 'accept' ? tx('s.memory.MemoryImportPanel.2') : tx('s.memory.MemoryImportPanel.3'));
       removeHandled([candidate.id]);
       if (action === 'accept') onImported?.();
     } catch (error) {
-      message.error(error.message || '操作失败');
+      message.error(error.message || tx('s.memory.MemoryImportPanel.4'));
     } finally {
       setBusy('');
     }
@@ -66,12 +68,12 @@ export default function MemoryImportPanel({ onImported }) {
         await decide(candidate, action, drafts);
         done.push(candidate.id);
       } catch (error) {
-        failures.push(error.message || '操作失败');
+        failures.push(error.message || tx('s.memory.MemoryImportPanel.4'));
       }
     }
     removeHandled(done);
-    if (done.length) message.success(`${done.length} 条已${action === 'accept' ? '收进记忆' : '忽略'}`);
-    if (failures.length) message.error(`${failures.length} 条没成：${[...new Set(failures)].join('；')}`);
+    if (done.length) message.success(tx('s.memory.MemoryImportPanel.7', { doneLength: done.length, value: action === 'accept' ? tx('s.memory.MemoryImportPanel.5') : tx('s.memory.MemoryImportPanel.6') }));
+    if (failures.length) message.error(tx('s.memory.MemoryImportPanel.9', { failuresLength: failures.length, value: [...new Set(failures)].join(tx('s.memory.MemoryImportPanel.8')) }));
     if (action === 'accept' && done.length) onImported?.();
     setBusy('');
   };
@@ -117,29 +119,25 @@ export function MemoryImportView({
   const allShownChosen = shown.length > 0 && chosen.length === shown.length;
   const set = (key, value) => onFiltersChange?.({ ...filters, [key]: value });
   return (
-    <section aria-busy={state.loading} aria-label="导入记忆" className="pi-memory-import">
+    <section aria-busy={state.loading} aria-label={tx('s.memory.MemoryImportPanel.10')} className="pi-memory-import">
       <header className="pi-memory-import__head">
         <span className="pi-memory-label">IMPORT · CODEX / CLAUDE CODE</span>
-        <span className="pi-memory-muted">{state.candidates.length} 条待筛选{state.blocked.length ? ` · ${state.blocked.length} 条已拦截` : ''}</span>
+        <span className="pi-memory-muted">{state.candidates.length} {tx('s.memory.MemoryImportPanel.11')}{state.blocked.length ? tx('s.memory.MemoryImportPanel.12', { blockedLength: state.blocked.length }) : ''}</span>
         <button className="btn btn-secondary" disabled={state.loading || Boolean(busy)} onClick={onRescan} type="button">
-          <RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} />重新扫描
-        </button>
+          <RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} />{tx('s.memory.MemoryImportPanel.13')}</button>
       </header>
-      <p className="pi-memory-muted">
-        别的 agent 的记忆里有不少是写给它自己的指令，所以每一条都要过你的手：收进来的记成"我说的"并带上出处，忽略的以后不再出现。
-        「历史任务」是 Codex 每次干活的回顾，通常只值得留下少数几条。
-      </p>
-      {!state.serverLocal ? <p className="pi-memory-notice"><AlertTriangle size={14} />本机读取的是服务器上的目录，同时扫描在线节点。</p> : null}
+      <p className="pi-memory-muted">{tx('s.memory.MemoryImportPanel.14')}</p>
+      {!state.serverLocal ? <p className="pi-memory-notice"><AlertTriangle size={14} />{tx('s.memory.MemoryImportPanel.15')}</p> : null}
       {state.machines?.map(machine => (
         <p className={machine.errors.length ? 'pi-memory-notice' : 'pi-memory-muted'} key={machine.machine}>
-          {machine.machine_name} · {machine.count} 条{machine.truncated ? '（结果已截断）' : ''}
-          {machine.errors.length ? ` · ${machine.errors.join('；')}` : ''}
+          {machine.machine_name} · {machine.count} {tx('s.memory.MemoryImportPanel.16')}{machine.truncated ? tx('s.memory.MemoryImportPanel.17') : ''}
+          {machine.errors.length ? ` · ${machine.errors.join(tx('s.memory.MemoryImportPanel.8'))}` : ''}
         </p>
       ))}
       {state.error ? <p className="pi-memory-error" role="alert">{state.error}</p> : null}
       {state.candidates.length > 0 ? (
         <div className="pi-memory-filters">
-          <div aria-label="候选类型" className="pi-memory-tabs" role="tablist">
+          <div aria-label={tx('s.memory.MemoryImportPanel.18')} className="pi-memory-tabs" role="tablist">
             {IMPORT_GROUPS.map(group => (
               <button aria-selected={filters.group === group.id} key={group.id || 'all'} onClick={() => set('group', group.id)} role="tab" type="button">
                 {group.label} {counts[group.id]}
@@ -149,12 +147,12 @@ export function MemoryImportView({
           <div className="pi-memory-filter-row">
             <label className="pi-memory-search">
               <Search size={14} />
-              <input aria-label="搜索候选" className="form-control" onChange={event => set('q', event.target.value)} placeholder="搜正文、段落或项目" value={filters.q} />
+              <input aria-label={tx('s.memory.MemoryImportPanel.19')} className="form-control" onChange={event => set('q', event.target.value)} placeholder={tx('s.memory.MemoryImportPanel.20')} value={filters.q} />
             </label>
             <label className="pi-memory-select">
               <span className="pi-memory-label">PROJECT</span>
               <select className="form-control" onChange={event => set('project', event.target.value)} value={filters.project}>
-                <option value="">全部</option>
+                <option value="">{tx('s.memory.MemoryImportPanel.21')}</option>
                 {projects.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
               </select>
             </label>
@@ -162,19 +160,19 @@ export function MemoryImportView({
           <div className="pi-memory-bulk">
             <span className="pi-memory-label">SELECTED · {chosen.length}</span>
             <button className="btn btn-secondary" disabled={shown.length === 0 || Boolean(busy)} onClick={() => onSelectShown?.(allShownChosen ? [] : shown.map(candidate => candidate.id))} type="button">
-              {allShownChosen ? '取消勾选' : `勾选筛选出的 ${shown.length} 条`}
+              {allShownChosen ? tx('s.memory.MemoryImportPanel.22') : tx('s.memory.MemoryImportPanel.23', { shownLength: shown.length })}
             </button>
             <button className="btn btn-secondary" data-action="bulk-accept" disabled={chosen.length === 0 || Boolean(busy)} onClick={() => onBulk?.('accept')} type="button">
-              <Check size={14} />{busy === 'bulk:accept' ? '处理中…' : `收进勾选的 ${chosen.length} 条`}
+              <Check size={14} />{busy === 'bulk:accept' ? tx('s.memory.MemoryImportPanel.24') : tx('s.memory.MemoryImportPanel.25', { chosenLength: chosen.length })}
             </button>
             <button className="btn btn-secondary" data-action="bulk-ignore" disabled={chosen.length === 0 || Boolean(busy)} onClick={() => onBulk?.('ignore')} type="button">
-              <EyeOff size={14} />{busy === 'bulk:ignore' ? '处理中…' : `忽略勾选的 ${chosen.length} 条`}
+              <EyeOff size={14} />{busy === 'bulk:ignore' ? tx('s.memory.MemoryImportPanel.24') : tx('s.memory.MemoryImportPanel.26', { chosenLength: chosen.length })}
             </button>
           </div>
         </div>
       ) : null}
-      {!state.loading && !state.error && state.candidates.length === 0 ? <p className="pi-memory-muted">没有新的候选。源文件更新后重新扫描会出现新内容；忽略过的不再出现。</p> : null}
-      {state.candidates.length > 0 && shown.length === 0 ? <p className="pi-memory-muted">没有符合筛选条件的候选。</p> : null}
+      {!state.loading && !state.error && state.candidates.length === 0 ? <p className="pi-memory-muted">{tx('s.memory.MemoryImportPanel.27')}</p> : null}
+      {state.candidates.length > 0 && shown.length === 0 ? <p className="pi-memory-muted">{tx('s.memory.MemoryImportPanel.28')}</p> : null}
       {shown.length > 0 ? (
         <ul className="pi-memory-import__list">
           {shown.map(candidate => (
@@ -192,11 +190,11 @@ export function MemoryImportView({
         </ul>
       ) : null}
       {state.blocked.length > 0 ? (
-        <ul className="pi-memory-import__list" aria-label="已拦截的候选">
+        <ul className="pi-memory-import__list" aria-label={tx('s.memory.MemoryImportPanel.29')}>
           {state.blocked.map(candidate => (
             <li className="pi-memory-candidate is-blocked" key={candidate.id}>
               <CandidateHead candidate={candidate} />
-              <p className="pi-memory-error">{candidate.block_reason || '内容像秘密，不能导入'}；改掉源文件后重新扫描。</p>
+              <p className="pi-memory-error">{candidate.block_reason || tx('s.memory.MemoryImportPanel.30')}{tx('s.memory.MemoryImportPanel.31')}</p>
             </li>
           ))}
         </ul>
@@ -210,12 +208,12 @@ function CandidateHead({ candidate, checked, disabled, onSelect }) {
   return (
     <div className="pi-memory-candidate__head">
       {onSelect ? (
-        <input aria-label="勾选这条候选" checked={Boolean(checked)} disabled={disabled} onChange={event => onSelect(candidate.id, event.target.checked)} type="checkbox" />
+        <input aria-label={tx('s.memory.MemoryImportPanel.32')} checked={Boolean(checked)} disabled={disabled} onChange={event => onSelect(candidate.id, event.target.checked)} type="checkbox" />
       ) : null}
       <span className="pi-memory-pill">{originLabel(candidate.origin)}</span>
-      <span className="pi-memory-muted" title={candidate.machine || 'local'}>{candidate.machine_name || (candidate.machine && candidate.machine !== 'local' ? candidate.machine : '本机')}</span>
-      {candidate.section ? <span className="pi-memory-card__path">{candidate.section}</span> : null}
-      {project ? <span className="pi-memory-muted" title={candidate.project_hint}>项目 {project}</span> : null}
+      <span className="pi-memory-muted" title={candidate.machine || 'local'}>{candidate.machine_name || (candidate.machine && candidate.machine !== 'local' ? candidate.machine : tx('s.memory.MemoryImportPanel.33'))}</span>
+      {candidate.section ? <span className="pi-memory-card__path">{memorySectionLabel(candidate.section)}</span> : null}
+      {project ? <span className="pi-memory-muted" title={candidate.project_hint}>{tx('s.memory.MemoryImportPanel.34')} {project}</span> : null}
       <span className="pi-memory-muted" title={candidate.file}>{candidate.file}</span>
     </div>
   );
@@ -232,12 +230,12 @@ function ImportCandidate({ busy, candidate, checked, draft, onAction, onDraftCha
     <li className="pi-memory-candidate">
       <CandidateHead candidate={candidate} checked={checked} disabled={locked} onSelect={onSelect} />
       {editing
-        ? <textarea aria-label="候选正文" className="form-control pi-memory-card__content" onChange={event => onDraftChange(candidate.id, { content: event.target.value })} rows={6} value={content} />
+        ? <textarea aria-label={tx('s.memory.MemoryImportPanel.35')} className="form-control pi-memory-card__content" onChange={event => onDraftChange(candidate.id, { content: event.target.value })} rows={6} value={content} />
         : <p className="pi-memory-card__text">{preview.text}</p>}
       <div className="pi-memory-card__actions">
         {!editing && (preview.clipped || open) ? (
           <button className="btn btn-secondary" onClick={() => onDraftChange(candidate.id, { open: !open })} type="button">
-            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{open ? '收起' : `展开全文（${String(content).length} 字）`}
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{open ? tx('s.memory.MemoryImportPanel.36') : tx('s.memory.MemoryImportPanel.37', { length: String(content).length })}
           </button>
         ) : null}
         <label className="pi-memory-select">
@@ -246,12 +244,12 @@ function ImportCandidate({ busy, candidate, checked, draft, onAction, onDraftCha
             {IMPORT_KINDS.map(entry => <option key={entry} value={entry}>{entry}</option>)}
           </select>
         </label>
-        <button className="btn btn-secondary" disabled={locked} onClick={() => onDraftChange(candidate.id, { editing: !editing })} type="button"><Pencil size={14} />{editing ? '收起编辑' : '编辑'}</button>
+        <button className="btn btn-secondary" disabled={locked} onClick={() => onDraftChange(candidate.id, { editing: !editing })} type="button"><Pencil size={14} />{editing ? tx('s.memory.MemoryImportPanel.38') : tx('s.memory.MemoryImportPanel.39')}</button>
         <button className="btn btn-secondary" data-action="accept" disabled={locked || !String(content).trim()} onClick={() => onAction(candidate, 'accept')} type="button">
-          <Check size={14} />{busy === `${candidate.id}:accept` ? '处理中…' : '收进来'}
+          <Check size={14} />{busy === `${candidate.id}:accept` ? tx('s.memory.MemoryImportPanel.24') : tx('s.memory.MemoryImportPanel.40')}
         </button>
         <button className="btn btn-secondary" data-action="ignore" disabled={locked} onClick={() => onAction(candidate, 'ignore')} type="button">
-          <EyeOff size={14} />{busy === `${candidate.id}:ignore` ? '处理中…' : '忽略'}
+          <EyeOff size={14} />{busy === `${candidate.id}:ignore` ? tx('s.memory.MemoryImportPanel.24') : tx('s.memory.MemoryImportPanel.6')}
         </button>
       </div>
     </li>

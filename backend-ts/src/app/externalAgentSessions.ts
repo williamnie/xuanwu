@@ -19,6 +19,7 @@ import type { AppAgentSession } from "./appSessionContract.ts";
 import { agentSessionHeadline, displayTitleLine, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 import { sessionNotifyMode, sessionUnseenDelayMs, UNSEEN_AFTER_MS } from "./sessionNotifyMode.ts";
+import { bt } from "../i18n/text.ts";
 export { UNSEEN_AFTER_MS };
 const KEEP_TURNS = 20;
 const KEEP_DAYS = 7;
@@ -128,7 +129,7 @@ function sessionDisplayTitle(db: RunnerDatabase, row: SessionRow): string {
   if (title) return title;
   // 老版本可能存下了 IDE 上下文首行，尝试从保留的最早请求恢复。
   const prompts = desktopTurns(db, row.id).filter(turn => turn.user_text);
-  return prompts.map(turn => displayTitleLine(turn.user_text)).find(Boolean) || `${row.agent} 会话`;
+  return prompts.map(turn => displayTitleLine(turn.user_text)).find(Boolean) || bt("b.app.externalAgentSessions.1", { agent: row.agent });
 }
 
 /** Finished turns nobody answered on the desktop for the session-notify delay (default {@link UNSEEN_AFTER_MS}) and not yet dismissed on the phone. */
@@ -147,13 +148,13 @@ export function unseenAgentSessionCards(db: RunnerDatabase, now = new Date()): A
     const summary = summarizeAgentReply(reply);
     const body = summary === headline ? "" : summary;
     const card: AppCard = {
-      schema: "app.card.v1", id: agentSessionCardId(row.id), kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", label: `${row.agent} · ${question ? "在问你" : "跑完了"}`,
+      schema: "app.card.v1", id: agentSessionCardId(row.id), kind: question ? "decide" : "delivered", tone: question ? "wait" : "done", label: `${row.agent} · ${question ? bt("b.app.externalAgentSessions.2") : bt("b.app.externalAgentSessions.3")}`,
       subject_ref: { type: "agent_session", id: row.id },
       headline,
       ...(body ? { body } : {}),
-      ...(name ? { facts: [{ label: "项目", value: name }] } : {}),
+      ...(name ? { facts: [{ key: "project", label: bt("b.app.feedProjection.project"), value: name }] } : {}),
       source: [name, row.branch, row.machine].filter(Boolean).join(" · ") || undefined,
-      risk: "low", primary_navigation: { label: "看会话", action: "open_session" }, secondary: [{ label: "先不看", decision: "approve" }],
+      risk: "low", primary_navigation: { label: bt("b.app.externalAgentSessions.4"), action: "open_session" }, secondary: [{ label: bt("b.app.externalAgentSessions.5"), decision: "approve" }],
       resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`,
       updated_at: row.last_turn_at
     };

@@ -5,6 +5,7 @@ import '../../design/markdown.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../l10n/l10n.dart';
 
 /// The latest unread brief. Reading removes it; history remains on Web.
 class BriefCard extends StatefulWidget {
@@ -84,11 +85,11 @@ class _BriefCardState extends State<BriefCard> {
                     textStyle: xwText(XwText.sub, weight: FontWeight.w600),
                   ),
                   onPressed: () => setState(() => _expanded = !_expanded),
-                  child: Text(_expanded ? '收起' : '展开全文'),
+                  child: Text(_expanded ? tr('m.features.feed.brief_card.1') : tr('m.features.feed.brief_card.2')),
                 ),
               ),
               XwButton(
-                label: widget.reading ? '处理中…' : '已读',
+                label: widget.reading ? tr('m.features.feed.brief_card.3') : tr('m.features.feed.brief_card.4'),
                 expand: false,
                 onPressed: widget.reading ? null : widget.onRead,
               ),

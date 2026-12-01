@@ -12,11 +12,12 @@ import Sessions from '../Sessions.jsx';
 import { runsApi } from '../../api/runs.js';
 import { providerLabel, runIssueId, runStatusLabel } from './runPageModel.js';
 import { mergeRunTranscriptPage, runAttemptProviderSessionRef, runTerminalNotices, selectedRunAttempt } from './runDetailModel.js';
+import { tx } from '../../i18n/tx.js';
 
 const DETAIL_SECTIONS = [
-  { id: 'provider', icon: Terminal, label: '对话' },
-  { id: 'summary', icon: Activity, label: '概览' },
-  { id: 'logs', icon: FileText, label: '日志' },
+  { id: 'provider', icon: Terminal, label: tx('s.runs.RunDetail.1') },
+  { id: 'summary', icon: Activity, label: tx('s.runs.RunDetail.2') },
+  { id: 'logs', icon: FileText, label: tx('s.runs.RunDetail.3') },
 ];
 
 export default function RunDetail({ navigateTo, run }) {
@@ -37,7 +38,7 @@ function RunDetailContent({ navigateTo, run }) {
 
   return (
     <div className="run-detail-workspace">
-      <nav aria-label="执行详情分区" className="run-detail-section-tabs">
+      <nav aria-label={tx('s.runs.RunDetail.4')} className="run-detail-section-tabs">
         {DETAIL_SECTIONS.map(section => {
           const Icon = section.icon;
           return (
@@ -54,8 +55,8 @@ function RunDetailContent({ navigateTo, run }) {
       </nav>
 
       {attempts.length > 1 ? (
-        <div aria-label="执行尝试" className="run-attempt-tabs" role="tablist">
-          <span className="run-attempt-tabs-label">尝试</span>
+        <div aria-label={tx('s.runs.RunDetail.5')} className="run-attempt-tabs" role="tablist">
+          <span className="run-attempt-tabs-label">{tx('s.runs.RunDetail.6')}</span>
           {attempts.map(attempt => (
             <button
               aria-selected={attempt.id === selectedAttempt?.id}
@@ -66,7 +67,7 @@ function RunDetailContent({ navigateTo, run }) {
               type="button"
             >
               <i />
-              <span>第 {attempt.sequence} 次尝试</span>
+              <span>{tx('s.runs.RunDetail.7')} {attempt.sequence} {tx('s.runs.RunDetail.8')}</span>
               <small>{runStatusLabel(attempt.status)}</small>
             </button>
           ))}
@@ -109,13 +110,13 @@ function ProviderSessionConversation({ attempt, navigateTo, run, sessionRef }) {
     return { ...merged, data: merged.data.map(turn => ({ ...turn, runId: run.id })) };
   }, [attempt?.id, run.id]);
   if (!sessionRef) {
-    return <EmptyState icon={Terminal} text="这次尝试暂无可查看的对话，可在概览或日志中查看执行情况。" />;
+    return <EmptyState icon={Terminal} text={tx('s.runs.RunDetail.9')} />;
   }
   return (
     <section className="run-provider-drilldown">
       <header>
-        <div><Terminal size={15} /><strong>{providerLabel(attempt?.provider_ref?.provider || run.provider)} 对话</strong></div>
-        <span>所选尝试的对话记录</span>
+        <div><Terminal size={15} /><strong>{providerLabel(attempt?.provider_ref?.provider || run.provider)} {tx('s.runs.RunDetail.1')}</strong></div>
+        <span>{tx('s.runs.RunDetail.10')}</span>
       </header>
       <ProviderTranscriptBoundary key={sessionRef} sessionRef={sessionRef}>
         <Sessions
@@ -139,7 +140,7 @@ class ProviderTranscriptBoundary extends Component {
   }
 
   static getDerivedStateFromError(error) {
-    return { error: error?.message || '对话记录加载失败' };
+    return { error: error?.message || tx('s.runs.RunDetail.11') };
   }
 
   componentDidUpdate(previousProps) {
@@ -159,9 +160,9 @@ function RunAttention({ attempt, run }) {
   if (!notices.length && !waiting && !progress.stalled?.detected) return null;
   return (
     <div className="run-attention-card run-detail-attention" role="status">
-      {notices.map(notice => <span key={notice.scope}>{notice.scope === 'attempt' ? '所选尝试' : '整次执行'}：{runStatusLabel(notice.status)}{notice.reason ? ` · ${displayAgentText(notice.reason)}` : ''}</span>)}
-      {waiting ? <strong>等待审批</strong> : null}
-      {progress.stalled?.detected ? <strong>执行可能卡住{progress.stalled.since ? ` · 自 ${formatTime(progress.stalled.since)}` : ''}</strong> : null}
+      {notices.map(notice => <span key={notice.scope}>{notice.scope === 'attempt' ? tx('s.runs.RunDetail.12') : tx('s.runs.RunDetail.13')}{tx('s.runs.RunDetail.14')}{runStatusLabel(notice.status)}{notice.reason ? ` · ${displayAgentText(notice.reason)}` : ''}</span>)}
+      {waiting ? <strong>{tx('s.runs.RunDetail.15')}</strong> : null}
+      {progress.stalled?.detected ? <strong>{tx('s.runs.RunDetail.16')}{progress.stalled.since ? tx('s.runs.RunDetail.17', { formatTime: formatTime(progress.stalled.since) }) : ''}</strong> : null}
     </div>
   );
 }

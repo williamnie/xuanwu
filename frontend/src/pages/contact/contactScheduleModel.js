@@ -1,11 +1,12 @@
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 // TD-6 / TD-5 F10：联系我、作息、简报设置的表单模型。与后端 pi/contact/{contactSettings,userSchedule}.ts 的校验规则一致。
 
 export const WEEKDAYS = [
-  [1, '一'], [2, '二'], [3, '三'], [4, '四'], [5, '五'], [6, '六'], [0, '日'],
+  [1, tx('s.contact.contactScheduleModel.1')], [2, tx('s.contact.contactScheduleModel.2')], [3, tx('s.contact.contactScheduleModel.3')], [4, tx('s.contact.contactScheduleModel.4')], [5, tx('s.contact.contactScheduleModel.5')], [6, tx('s.contact.contactScheduleModel.6')], [0, tx('s.contact.contactScheduleModel.7')],
 ];
 export const CONTACT_CHANNELS = [
-  ['', '暂不选择主联系会话'], ['feishu', '飞书机器人'], ['telegram', 'Telegram'],
+  ['', tx('s.contact.contactScheduleModel.8')], ['feishu', tx('s.contact.contactScheduleModel.9')], ['telegram', 'Telegram'],
 ];
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DEFAULT_MORNING = '08:45';
@@ -50,20 +51,20 @@ export function toggleWorkday(workdays, day) {
 
 /** 返回第一条校验错误（中文），没有错误返回 ''。 */
 export function validateForm(form) {
-  if (form.channel && !form.chatId.trim()) return '请选择或填写主联系会话';
-  if (!form.dailyUnlimited && !integerIn(form.dailyLimit, 1, 1000)) return '每日上限要是 1 到 1000 的整数';
-  if (!form.urgentUnlimited && !integerIn(form.urgentPerDay, 0, 50)) return '每天紧急次数要是 0 到 50 的整数';
-  if (!integerIn(form.proactiveWaitMinutes, 10, 1440)) return '等多久提醒要是 10 到 1440 的整数（分钟）';
-  if (!form.proactiveDailyUnlimited && !integerIn(form.proactiveEventDailyLimit, 0, 100)) return '每天提醒次数要是 0 到 100 的整数';
-  if (!form.proactiveGapUnlimited && !integerIn(form.proactiveEventMinGap, 0, 720)) return '提醒间隔要是 0 到 720 的整数（分钟）';
-  if (form.proactiveMiddayEnabled && !CLOCK.test(form.proactiveMiddayAt)) return '午间时间要写成 HH:MM';
-  if (!form.timezone.trim()) return '时区不能为空';
-  for (const [label, value] of [['上班时间', form.workStart], ['下班时间', form.workEnd]]) {
-    if (!CLOCK.test(value)) return `${label}要写成 HH:MM`;
+  if (form.channel && !form.chatId.trim()) return tx('s.contact.contactScheduleModel.10');
+  if (!form.dailyUnlimited && !integerIn(form.dailyLimit, 1, 1000)) return tx('s.contact.contactScheduleModel.11');
+  if (!form.urgentUnlimited && !integerIn(form.urgentPerDay, 0, 50)) return tx('s.contact.contactScheduleModel.12');
+  if (!integerIn(form.proactiveWaitMinutes, 10, 1440)) return tx('s.contact.contactScheduleModel.13');
+  if (!form.proactiveDailyUnlimited && !integerIn(form.proactiveEventDailyLimit, 0, 100)) return tx('s.contact.contactScheduleModel.14');
+  if (!form.proactiveGapUnlimited && !integerIn(form.proactiveEventMinGap, 0, 720)) return tx('s.contact.contactScheduleModel.15');
+  if (form.proactiveMiddayEnabled && !CLOCK.test(form.proactiveMiddayAt)) return tx('s.contact.contactScheduleModel.16');
+  if (!form.timezone.trim()) return tx('s.contact.contactScheduleModel.17');
+  for (const [label, value] of [[tx('s.contact.contactScheduleModel.18'), form.workStart], [tx('s.contact.contactScheduleModel.19'), form.workEnd]]) {
+    if (!CLOCK.test(value)) return tx('s.contact.contactScheduleModel.20', { label });
   }
-  if (form.workStart === form.workEnd) return '上班和下班时间不能相同';
-  if (form.morningEnabled && !CLOCK.test(form.morningBrief)) return '早报时间要写成 HH:MM';
-  if (form.eveningEnabled && !CLOCK.test(form.eveningBrief)) return '晚报时间要写成 HH:MM';
+  if (form.workStart === form.workEnd) return tx('s.contact.contactScheduleModel.21');
+  if (form.morningEnabled && !CLOCK.test(form.morningBrief)) return tx('s.contact.contactScheduleModel.22');
+  if (form.eveningEnabled && !CLOCK.test(form.eveningBrief)) return tx('s.contact.contactScheduleModel.23');
   return '';
 }
 
@@ -102,32 +103,32 @@ export function schedulePayload(form) {
 /** 作息状态一句话：在班 / 值守到何时。 */
 export function dutyText(view, formatTime = value => new Date(value).toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }))) {
   if (!view) return '';
-  if (view.on_duty) return '现在是上班时间';
-  return view.next_work_start ? `现在下班值守，${formatTime(view.next_work_start)} 恢复` : '现在下班值守（没有工作日）';
+  if (view.on_duty) return tx('s.contact.contactScheduleModel.24');
+  return view.next_work_start ? tx('s.contact.contactScheduleModel.25', { formatTime: formatTime(view.next_work_start) }) : tx('s.contact.contactScheduleModel.26');
 }
 
-export const BRIEF_KIND_LABELS = { morning: '早报', evening: '晚报', manual: '简报' };
+export const BRIEF_KIND_LABELS = { morning: tx('s.contact.contactScheduleModel.27'), evening: tx('s.contact.contactScheduleModel.28'), manual: tx('s.contact.contactScheduleModel.29') };
 
 export function briefAgeDays(createdAt, now = Date.now()) {
   const age = now - Date.parse(createdAt);
   return Number.isFinite(age) ? Math.max(0, Math.floor(age / 86_400_000)) : 0;
 }
 
-const BRIEF_DELIVERY_TARGETS = new Map([['sent', '联系我'], ['app_delivered', '手机 App']]);
+const BRIEF_DELIVERY_TARGETS = new Map([['sent', tx('s.contact.contactScheduleModel.30')], ['app_delivered', tx('s.contact.contactScheduleModel.31')]]);
 
 export function briefGeneratedMessage(brief) {
   const target = BRIEF_DELIVERY_TARGETS.get(brief?.delivery_status);
-  return target ? `简报已生成并发到${target}` : '简报已生成';
+  return target ? tx('s.contact.contactScheduleModel.32', { target }) : tx('s.contact.contactScheduleModel.33');
 }
 
 export function briefMeta(brief) {
   if (!brief) return '';
-  const kind = BRIEF_KIND_LABELS[brief.kind] || '简报';
-  const how = brief.generated_by === 'model' ? '玄武写的' : '事实清单';
+  const kind = BRIEF_KIND_LABELS[brief.kind] || tx('s.contact.contactScheduleModel.29');
+  const how = brief.generated_by === 'model' ? tx('s.contact.contactScheduleModel.34') : tx('s.contact.contactScheduleModel.35');
   const target = BRIEF_DELIVERY_TARGETS.get(brief.delivery_status);
-  const delivered = target ? `已发到${target}`
-    : brief.delivery_status === 'queued' ? '已排队，等待送达'
-      : brief.delivery_status === 'not_configured' ? '尚未选择主联系会话，只在这里' : brief.delivery_status || '未发送';
+  const delivered = target ? tx('s.contact.contactScheduleModel.36', { target })
+    : brief.delivery_status === 'queued' ? tx('s.contact.contactScheduleModel.37')
+      : brief.delivery_status === 'not_configured' ? tx('s.contact.contactScheduleModel.38') : brief.delivery_status || tx('s.contact.contactScheduleModel.39');
   return `${kind} · ${how} · ${delivered}`;
 }
 

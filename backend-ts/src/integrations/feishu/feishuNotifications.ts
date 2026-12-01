@@ -22,6 +22,7 @@ import { listAgentSessions } from "../../db/repositories/agentSessions.ts";
 import { humanFeedbackNotificationText } from "../../notifications/humanFeedbackPresentation.ts";
 import { readHumanFeedback } from "../../domain/review/humanFeedback.ts";
 import { readIssueDecisionProjection } from "../../domain/review/humanReview.ts";
+import { bt } from "../../i18n/text.ts";
 export { resolvePiApprovalRequestFromFeishu } from "./feishuApprovalRequests.ts";
 export { queueFeishuIssueStatusNotification } from "./feishuLifecycleNotifications.ts";
 export { listPiApprovalRequests } from "../../db/repositories/pi.ts";
@@ -82,9 +83,9 @@ export function piActionNotificationDetail(payloadJSON: string | undefined): str
   const target = provider && tool ? `${provider}:${tool}` : capability;
   const input = parseObject(payload.input);
   const inputText = Object.keys(input).length > 0 ? redactSensitiveText(JSON.stringify(input)) : "";
-  return [target ? `目标 ${target}` : "", permission ? `权限 ${permission}` : "", inputText ? `输入 ${inputText}` : ""]
+  return [target ? bt("b.integrations.feishu.feishuNotifications.1", { target }) : "", permission ? bt("b.integrations.feishu.feishuNotifications.2", { permission }) : "", inputText ? bt("b.integrations.feishu.feishuNotifications.3", { inputText }) : ""]
     .filter(Boolean)
-    .join("；");
+    .join(bt("b.integrations.feishu.feishuNotifications.4"));
 }
 
 export function recordUnroutablePiActionNotification(db: RunnerDatabase, input: {
@@ -239,7 +240,7 @@ export function queueFeishuPiNeedsUserNotification(
       nextStep: safeText(payload.next_step) || safeText(payload.nextStep),
       provider: safeText(payload.provider),
       userFacingMessage: safeText(payload.user_facing_message)
-    }), reviewID ? `请求 ${reviewID} · 版本 ${decision!.request!.revision}；可在当前 IM 对话回答。` : "", feedbackText].filter(Boolean).join("\n"),
+    }), reviewID ? bt("b.integrations.feishu.feishuNotifications.5", { reviewID, revision: decision!.request!.revision }) : "", feedbackText].filter(Boolean).join("\n"),
     deepLink: issue ? `#/work/${encodeURIComponent(`xw:work:issues:${issueID}`)}` : undefined,
     conversationID: finalTarget.threadID || finalTarget.chatID,
     idempotencyKey: `pi_needs_user:${notifyID}`,
@@ -345,7 +346,7 @@ export function queueFeishuHandoffNotification(db: RunnerDatabase, event: AppEve
     : `#/work/${encodeURIComponent(`xw:work:issues:${issueID}`)}/delivery/${encodeURIComponent(handoffID)}`;
   const notificationID = `${handoffID}:${revision}:${status}`;
   const result = routeNotification(db, {
-    content: `Handoff ${status}：${safeText(payload.summary) || handoffID}`,
+    content: bt("b.integrations.feishu.feishuNotifications.6", { status, value: safeText(payload.summary) || handoffID }),
     conversationID: target.threadID || target.chatID,
     deepLink,
     idempotencyKey: `handoff:${notificationID}`,

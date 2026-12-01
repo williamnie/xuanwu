@@ -7,6 +7,7 @@ import { type ChannelConnector, type OutboundEnvelope } from "../../integrations
 import { IM_OUTBOUND_SCHEMA_VERSION, createImOutboundEnvelope, imTargetUri, type ImInteractionActionV1, type ImOutboundPayloadV1 } from "../../integrations/im/imChannelContracts.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { declares, targetConversationID, receiveIDType, approvalRequestID, piActionIDFromApprovalActionID } from "./imReplyOutboxFailures.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * Build only the canonical provider-neutral payload. Provider presentation
@@ -109,17 +110,17 @@ export function interactionSpec(db: RunnerDatabase, outbox: SyncOutboxRecord): {
     const action = getPiAction(db, piActionID);
     if (!action) return null;
     const actions: ImInteractionActionV1[] = [
-      { action_id: "approve", label: "批准执行", style: "primary" },
-      ...(action.action_type === "mcp.tool.call" ? [{ action_id: "approve_always", label: "当前项目始终允许", style: "default" as const }] : []),
-      { action_id: "reject", label: "拒绝", style: "danger" },
-      { action_id: "request_changes", label: "要求修改", style: "default" },
-      { action_id: "snooze", label: "暂缓 30 分钟", style: "default" }
+      { action_id: "approve", label: bt("b.pi.notifications.imReplyOutboxEnvelope.1"), style: "primary" },
+      ...(action.action_type === "mcp.tool.call" ? [{ action_id: "approve_always", label: bt("b.pi.notifications.imReplyOutboxEnvelope.2"), style: "default" as const }] : []),
+      { action_id: "reject", label: bt("b.pi.notifications.imReplyOutboxEnvelope.3"), style: "danger" },
+      { action_id: "request_changes", label: bt("b.pi.notifications.imReplyOutboxEnvelope.4"), style: "default" },
+      { action_id: "snooze", label: bt("b.pi.notifications.imReplyOutboxEnvelope.5"), style: "default" }
     ];
     return {
       actions,
       kind: "pi_action",
       ref: `pi_actions:${piActionID}`,
-      title: outbox.issue_id > 0 ? `Issue #${outbox.issue_id} 等待 Supervisor 动作确认` : "Supervisor 动作等待确认",
+      title: outbox.issue_id > 0 ? bt("b.pi.notifications.imReplyOutboxEnvelope.6", { issue_id: outbox.issue_id }) : bt("b.pi.notifications.imReplyOutboxEnvelope.7"),
       values: { approve: "approve", approve_always: "approve_always", reject: "reject", request_changes: "request_changes", snooze: "snooze:30" }
     };
   }
@@ -127,14 +128,14 @@ export function interactionSpec(db: RunnerDatabase, outbox: SyncOutboxRecord): {
   if (!approval) return null;
   return {
     actions: [
-      { action_id: "approve_once", label: "批准一次", style: "primary" },
-      { action_id: "approve_session", label: "本 session 批准", style: "primary" },
-      { action_id: "deny", label: "拒绝", style: "danger" },
-      { action_id: "defer", label: "暂缓", style: "default" }
+      { action_id: "approve_once", label: bt("b.pi.notifications.imReplyOutboxEnvelope.8"), style: "primary" },
+      { action_id: "approve_session", label: bt("b.pi.notifications.imReplyOutboxEnvelope.9"), style: "primary" },
+      { action_id: "deny", label: bt("b.pi.notifications.imReplyOutboxEnvelope.3"), style: "danger" },
+      { action_id: "defer", label: bt("b.pi.notifications.imReplyOutboxEnvelope.10"), style: "default" }
     ],
     kind: "approval",
     ref: `pi_approval_requests:${approval.approval_id}`,
-    title: approval.issue_id > 0 || outbox.issue_id > 0 ? `Issue #${approval.issue_id || outbox.issue_id} 等待授权` : "Code Agent 等待授权",
+    title: approval.issue_id > 0 || outbox.issue_id > 0 ? bt("b.pi.notifications.imReplyOutboxEnvelope.11", { value: approval.issue_id || outbox.issue_id }) : bt("b.pi.notifications.imReplyOutboxEnvelope.12"),
     values: { approve_once: "approve:turn", approve_session: "approve_session:session", defer: "defer:turn", deny: "deny:turn" }
   };
 }

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { History } from 'lucide-react';
 import { soulApi } from '../../api/soul.js';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 // 历史版本：首次展开才读取；回滚产生新版本。有未保存草稿时禁用回滚，避免草稿被悄悄覆盖。
 export default function SoulHistory({ currentRevision, disabled, onRevert }) {
@@ -15,16 +16,16 @@ export default function SoulHistory({ currentRevision, disabled, onRevert }) {
       setItems((await soulApi.history())?.items || []);
       setError('');
     } catch (loadError) {
-      setError(loadError.message || '读取历史版本失败');
+      setError(loadError.message || tx('s.soul.SoulHistory.1'));
     }
   };
 
   return (
     <details className="settings-more-disclosure soul-history" onToggle={loadOnOpen}>
-      <summary><span><strong><History size={14} /> 历史版本</strong><small>每次保存都会留一版，可以查看和回滚</small></span></summary>
+      <summary><span><strong><History size={14} /> {tx('s.soul.SoulHistory.2')}</strong><small>{tx('s.soul.SoulHistory.3')}</small></span></summary>
       {error ? <p className="settings-inline-error" role="alert">{error}</p> : null}
-      {items === null && !error ? <p className="soul-empty">正在读取…</p> : null}
-      {items?.length === 0 ? <p className="soul-empty">还没有保存过。</p> : null}
+      {items === null && !error ? <p className="soul-empty">{tx('s.soul.SoulHistory.4')}</p> : null}
+      {items?.length === 0 ? <p className="soul-empty">{tx('s.soul.SoulHistory.5')}</p> : null}
       {items?.length ? (
         <ol className="soul-history__list">
           {items.map(item => (
@@ -34,10 +35,10 @@ export default function SoulHistory({ currentRevision, disabled, onRevert }) {
                 <time dateTime={item.updated_at}>{formatTime(item.updated_at)}</time>
                 <span className="soul-history__actor">{item.updated_by || '—'}</span>
                 <button className="btn btn-secondary btn-sm" onClick={() => setOpenRevision(openRevision === item.revision ? 0 : item.revision)} type="button">
-                  {openRevision === item.revision ? '收起' : '查看'}
+                  {openRevision === item.revision ? tx('s.soul.SoulHistory.6') : tx('s.soul.SoulHistory.7')}
                 </button>
                 <button className="btn btn-secondary btn-sm" disabled={disabled || item.revision === currentRevision} onClick={() => onRevert(item.revision)} type="button">
-                  {item.revision === currentRevision ? '当前版本' : '回滚到此版本'}
+                  {item.revision === currentRevision ? tx('s.soul.SoulHistory.8') : tx('s.soul.SoulHistory.9')}
                 </button>
               </div>
               {openRevision === item.revision ? <pre className="soul-preview soul-preview--compact">{item.content}</pre> : null}
@@ -45,7 +46,7 @@ export default function SoulHistory({ currentRevision, disabled, onRevert }) {
           ))}
         </ol>
       ) : null}
-      {disabled && items?.length ? <p className="soul-empty">有未保存的修改时不能回滚，先保存或放弃修改。</p> : null}
+      {disabled && items?.length ? <p className="soul-empty">{tx('s.soul.SoulHistory.10')}</p> : null}
     </details>
   );
 }

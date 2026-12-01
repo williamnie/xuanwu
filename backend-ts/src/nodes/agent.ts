@@ -5,6 +5,7 @@ import { stat, realpath } from "node:fs/promises";
 import { executeSessionHooks } from "./sessionHooks.ts";
 import { NODE_APP_EVENT_STREAM, NODE_HELLO_PATH, NODE_MESSAGES_MAX_BATCH, NODE_MESSAGES_PATH, NODE_PROTOCOL_VERSION, NODE_STREAM_IDLE_MS, NODE_STREAM_PATH, type NodeCommand, type NodeEventMessage, type NodeHelloResponse, type NodeResponseMessage } from "./protocol.ts";
 import { hostname as osHostname } from "node:os";
+import { bt } from "../i18n/text.ts";
 
 export const RECONNECT_MIN_MS = 1_000;
 
@@ -40,7 +41,7 @@ export const builtinHandlers: Record<string, NodeCommandHandler> = {
   "hooks.install": async (params, agent) => {
     const token = isRecord(params) ? params.token : undefined;
     if (token !== undefined && (typeof token !== "string" || !/^xw_device_[A-Za-z0-9_-]{43}$/.test(token))) {
-      throw new Error("会话上报令牌无效");
+      throw new Error(bt("b.nodes.agent.1"));
     }
     return executeSessionHooks(agent.hubUrl, "hooks.install", token);
   },

@@ -1,6 +1,7 @@
 import { apiUrl, request } from './base.js';
 import { authHeader } from './authToken.js';
 import { ApiError } from './errors.js';
+import { tx } from '../i18n/tx.js';
 
 export function evidenceListPath({
   cursor = '',
@@ -36,7 +37,7 @@ export const evidenceApi = {
     });
     if (!response.ok) {
       const text = await response.text();
-      let message = text || `下载失败: ${response.status}`;
+      let message = text || tx('s.api.evidence.1', { status: response.status });
       try {
         message = JSON.parse(text)?.message || message;
       } catch {

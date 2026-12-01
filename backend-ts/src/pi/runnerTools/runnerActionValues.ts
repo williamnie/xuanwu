@@ -5,6 +5,7 @@ import { getAgentSessionByReference } from "../../db/repositories/agentSessions.
 import { observeSessionProgress } from "./sessionObserver.ts";
 import { cleanString } from "../../util/values.ts";
 import { IssueListInput, PiRunnerActionContext, IssueQueryScope, SessionListInput } from "./runnerActionInputs.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function normalizeIssueFilter(input: IssueListInput, context: PiRunnerActionContext) {
   const explicitProjectID = cleanString(input.project_id);
@@ -43,7 +44,7 @@ export function normalizeSessionFilter(input: SessionListInput, context: PiRunne
 export function requiredCreateProjectID(id: unknown): string {
   const projectID = cleanString(id);
   if (projectID === "") {
-    throw new Error("issue_create_project_required: 创建 Issue 需要 project_id，但当前工具输入未提供目标 Project 信息");
+    throw new Error(bt("b.pi.runnerTools.runnerActionValues.1"));
   }
   return projectID;
 }
@@ -66,7 +67,7 @@ export function explicitIssues(db: RunnerDatabase, ids: number[]): Issue[] {
 
 export function singleProjectID(projectIDs: string[]): string {
   const unique = [...new Set(projectIDs.filter(Boolean))];
-  if (unique.length !== 1) throw new Error("批量 Issue 操作必须属于同一个项目");
+  if (unique.length !== 1) throw new Error(bt("b.pi.runnerTools.runnerActionValues.2"));
   return unique[0]!;
 }
 
@@ -92,7 +93,7 @@ export function systemRestartContext(context: PiRunnerActionContext) {
 export function readSessionSummary(db: RunnerDatabase, sessionKey: string) {
   const key = cleanString(sessionKey);
   const session = getAgentSessionByReference(db, key);
-  if (!session) throw new Error("session 不存在");
+  if (!session) throw new Error(bt("b.pi.runnerTools.runnerActionValues.3"));
   return {
     agent_role: session.agent_role,
     issue_id: session.issue_id,

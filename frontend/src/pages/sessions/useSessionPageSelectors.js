@@ -6,6 +6,7 @@ import { buildSessionComposerSuggestions } from './sessionComposerAssist';
 import { providerSupports } from './sessionOptions';
 import { buildReferenceDetails, referenceValidation } from './sessionReferences';
 import { sessionRuntimeSettingsKey } from './sessionRuntimeSettings';
+import { tx } from '../../i18n/tx.js';
 
 const EMPTY_CAPABILITIES = { skills: [], plugins: [] };
 
@@ -97,7 +98,7 @@ export default function useSessionPageSelectors({
       }).catch((error) => {
         if (alive) {
           setPathReferences({ files: [], folders: [] });
-          if (pathSearchRequest.remote) toast.error(error.message || '远程文件引用读取失败');
+          if (pathSearchRequest.remote) toast.error(error.message || tx('s.sessions.useSessionPageSelectors.1'));
         }
       });
     }, 120);

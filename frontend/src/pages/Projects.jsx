@@ -9,6 +9,7 @@ import ProjectSettingsEditor from './ProjectSettingsEditor';
 import ModalOverlay from '../components/ModalOverlay.jsx';
 import { codexImportNote, codexImportVisible, useCodexImportPreview } from './codexImportPreview.js';
 import useProjectsActions from './projects/useProjectsActions.js';
+import { tx } from '../i18n/tx.js';
 
 export default function Projects() {
   const nodesById = useProjectNodes();
@@ -28,17 +29,16 @@ export default function Projects() {
   return (
     <section className="glass-card settings-project-panel">
       <div className="settings-project-panel-header">
-        <p className="settings-project-panel-note">开启自动执行后，玄武会依次处理项目中排队的任务。{showCodexImport ? `“从 Codex 导入”：${codexImportNote(codexImport)}` : ''}</p>
+        <p className="settings-project-panel-note">{tx('s.Projects.1')}{showCodexImport ? tx('s.Projects.2', { codexImportNote: codexImportNote(codexImport) }) : ''}</p>
         <div className="settings-project-panel-actions">
           {showCodexImport ? (
             <button className="btn btn-secondary" onClick={handleSyncCodexProjects} disabled={syncing} type="button">
               <RefreshCw size={16} className={syncing ? 'animate-spin' : ''} />
-              {syncing ? '正在导入…' : '从 Codex 导入'}
+              {syncing ? tx('s.Projects.3') : tx('s.Projects.4')}
             </button>
           ) : null}
           <button className="btn btn-primary" onClick={handleOpenCreateModal} type="button">
-            <FolderPlus size={16} /> 添加项目
-          </button>
+            <FolderPlus size={16} /> {tx('s.Projects.5')}</button>
         </div>
       </div>
 
@@ -47,8 +47,8 @@ export default function Projects() {
           <div className="glass-card projects-notice is-error">
             <AlertCircle className="projects-notice-icon" color="var(--error)" size={16} />
             <div>
-              <h4 className="projects-notice-title">API 连接错误</h4>
-              <p className="projects-notice-copy">加载数据失败，请检查当前 Runner 后端服务连接。</p>
+              <h4 className="projects-notice-title">{tx('s.Projects.6')}</h4>
+              <p className="projects-notice-copy">{tx('s.Projects.7')}</p>
             </div>
           </div>
         )}
@@ -62,19 +62,16 @@ export default function Projects() {
             )}
             <div className="projects-notice-body">
               <h4 className="projects-notice-title">
-                {syncResult.error ? '同步失败' : 'Codex 项目同步完成'}
+                {syncResult.error ? tx('s.Projects.8') : tx('s.Projects.9')}
               </h4>
               {syncResult.error ? (
                 <p className="projects-notice-copy">{syncResult.error}</p>
               ) : (
                 <>
-                  <p className="projects-notice-copy">
-                    新增 {syncResult.summary?.created || 0} 个，已存在 {syncResult.summary?.existing || 0} 个，
-                    跳过 {syncResult.summary?.skipped || 0} 个。来源：{syncResult.source}
+                  <p className="projects-notice-copy">{tx('s.Projects.10')} {syncResult.summary?.created || 0} {tx('s.Projects.11')} {syncResult.summary?.existing || 0} {tx('s.Projects.12')} {syncResult.summary?.skipped || 0} {tx('s.Projects.13')}{syncResult.source}
                   </p>
                   {(syncResult.skipped || []).length > 0 && (
-                    <p className="projects-notice-detail">
-                      跳过示例：{syncResult.skipped.slice(0, 3).map(item => `${item.cwd} (${item.reason})`).join('；')}
+                    <p className="projects-notice-detail">{tx('s.Projects.14')}{syncResult.skipped.slice(0, 3).map(item => `${item.cwd} (${item.reason})`).join(tx('s.Projects.15'))}
                     </p>
                   )}
                 </>
@@ -88,16 +85,14 @@ export default function Projects() {
           <div className="glass-card projects-empty">
             <Folder className="projects-empty-icon" size={34} color="var(--text-muted)" />
             <div>
-              <h3 className="projects-empty-title">暂无监控项目</h3>
-              <p className="projects-empty-copy">{showCodexImport ? '添加本地项目路径，或从已有 Codex 项目中导入。' : '添加本地项目路径。'}</p>
+              <h3 className="projects-empty-title">{tx('s.Projects.16')}</h3>
+              <p className="projects-empty-copy">{showCodexImport ? tx('s.Projects.17') : tx('s.Projects.18')}</p>
             </div>
-            <button className="btn btn-secondary projects-empty-primary" onClick={handleOpenCreateModal}>
-              添加项目
-            </button>
+            <button className="btn btn-secondary projects-empty-primary" onClick={handleOpenCreateModal}>{tx('s.Projects.5')}</button>
             {showCodexImport ? (
               <button className="btn btn-secondary" onClick={handleSyncCodexProjects} disabled={syncing} type="button">
                 <RefreshCw size={16} className={syncing ? 'animate-spin' : ''} />
-                {syncing ? '正在导入…' : '从 Codex 导入'}
+                {syncing ? tx('s.Projects.3') : tx('s.Projects.4')}
               </button>
             ) : null}
           </div>
@@ -121,11 +116,11 @@ export default function Projects() {
           <div className={`modal-content project-config-modal project-config-modal-${modalMode}`}>
             <div className="project-config-modal-header">
               <div>
-                <h2>{modalMode === 'create' ? '添加项目' : `编辑 ${selectedProject.name}`}</h2>
-                <p>{modalMode === 'create' ? '只需填写项目路径；不确定的选项保持默认即可。' : '修改这个项目的默认运行设置。'}</p>
+                <h2>{modalMode === 'create' ? tx('s.Projects.5') : tx('s.Projects.19', { name: selectedProject.name })}</h2>
+                <p>{modalMode === 'create' ? tx('s.Projects.20') : tx('s.Projects.21')}</p>
               </div>
               <button
-                aria-label={modalMode === 'create' ? '关闭添加项目' : '关闭编辑项目'}
+                aria-label={modalMode === 'create' ? tx('s.Projects.22') : tx('s.Projects.23')}
                 className="project-config-modal-close"
                 onClick={closeModal}
                 type="button"
@@ -162,16 +157,14 @@ export default function Projects() {
                 <Trash2 size={16} />
               </div>
               <div>
-                <div className="project-delete-modal-eyebrow">危险操作</div>
-                <h2 id="project-delete-dialog-title">删除 {deleteProject.name}？</h2>
-                <p id="project-delete-dialog-description">
-                  将同时删除 {deleteProjectIssueCount} 个关联 Issue，且无法从界面恢复。
-                </p>
+                <div className="project-delete-modal-eyebrow">{tx('s.Projects.24')}</div>
+                <h2 id="project-delete-dialog-title">{tx('s.Projects.25')} {deleteProject.name}{tx('s.Projects.26')}</h2>
+                <p id="project-delete-dialog-description">{tx('s.Projects.27')} {deleteProjectIssueCount} {tx('s.Projects.28')}</p>
               </div>
             </div>
 
             <div className="project-delete-modal-project">
-              <span>项目路径</span>
+              <span>{tx('s.Projects.29')}</span>
               <code>{deleteProject.node_id ? `${nodesById.get(deleteProject.node_id)?.name || deleteProject.node_id}:${deleteProject.node_path}` : deleteProject.cwd}</code>
             </div>
 
@@ -181,9 +174,7 @@ export default function Projects() {
                 disabled={Boolean(deletingProjectId)}
                 onClick={closeDeleteModal}
                 type="button"
-              >
-                取消
-              </button>
+              >{tx('s.Projects.30')}</button>
               <button
                 className="btn project-delete-confirm-button"
                 disabled={Boolean(deletingProjectId)}
@@ -191,7 +182,7 @@ export default function Projects() {
                 type="button"
               >
                 <Trash2 size={14} />
-                {deletingProjectId ? '正在删除…' : '确认删除'}
+                {deletingProjectId ? tx('s.Projects.31') : tx('s.Projects.32')}
               </button>
             </div>
           </div>

@@ -22,6 +22,7 @@ import { pauseUndispatchedContinuation } from "./piAcceptanceDispatchGuard.ts";
 import { githubWorkAcceptanceProblem } from "../integrations/github/issueWorkflow.ts";
 import { deferLimitedAcceptance } from "./piAcceptanceProviderWait.ts";
 import { issueExecutionContextFull } from "../domain/work/issueExecutionAuthority.ts";
+import { bt } from "../i18n/text.ts";
 
 export const PI_ACCEPTANCE_DECISION_EVENT = "issue.pi_acceptance_decision.v1";
 
@@ -156,7 +157,7 @@ export function requestUser(
   });
   createHumanReviewRequest(runtime.database, card.issue.id, {
     acceptance_summary: decision.evidence_refs,
-    consequences: decision.unmet_requirements.join("；"),
+    consequences: decision.unmet_requirements.join(bt("b.runner.piAcceptanceApplication.1")),
     evidence_refs: [`completion-card:${card.fingerprint}`, ...decision.evidence_refs],
     // 缺少结构化类型时按普通决策处理，绝不能把补充信息或授权误当成接受当前交付。
     kind: decision.human_review_kind ?? "decision",
@@ -231,7 +232,7 @@ export async function applyPiAcceptanceDecision(
       if (!runIDs.has(card.run.id)) recordIssueEvent(runtime.database, card.issue.id, "github.acceptance_contract_failed.v1", { run_id: card.run.id, problem });
       effectiveDecision = { ...effectiveDecision,
         decision: runIDs.size >= 2 ? "needs_user" : "continue_same_session", human_review_kind: "decision",
-        rationale: runIDs.size >= 2 ? `交付报告与运行事实连续无法关联，已停止重复执行；需要检查报告或集成观测数据。${problem}` : problem,
+        rationale: runIDs.size >= 2 ? bt("b.runner.piAcceptanceApplication.2", { problem }) : problem,
         follow_up_prompt: `${problem} 仅 prior_evidence 中 reusable 且输入/环境覆盖范围已确认的原始命令可复用；若只是报告字段缺失，不重复执行这些命令。revalidation_required 按 reasons 选择必要补验；revalidation_commands 是来源索引，不得自动重放修改或外部副作用。`, unmet_requirements: [problem] };
     }
   }
@@ -251,11 +252,11 @@ export async function applyPiAcceptanceDecision(
       decision: "needs_user",
       // 执行者已报完成、只是 PI 无法核验时，交给人判断是否接受当前交付；否则只能“确认决策/要求修改”，人工核验后无法收口。
       human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
-      rationale: `连续 ${continuation.noProgressStreak} 个 Run 没有实质进展，Runner 已暂停自动 continue，避免原地循环和持续消耗资源。${effectiveDecision.rationale}`,
-      user_question: `「${card.issue.title}」连续 ${continuation.noProgressStreak} 轮返工都没有实质进展，我先停了，免得原地打转。卡住的地方：${stuckPoint(effectiveDecision)} 你想让它换个思路继续，还是先放一放？`,
+      rationale: bt("b.runner.piAcceptanceApplication.3", { noProgressStreak: continuation.noProgressStreak, rationale: effectiveDecision.rationale }),
+      user_question: bt("b.runner.piAcceptanceApplication.4", { title: card.issue.title, noProgressStreak: continuation.noProgressStreak, stuckPoint: stuckPoint(effectiveDecision) }),
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
-        "需要人工检查当前 Provider Session，并决定继续、调整提示词、切换模型或终止。"
+        bt("b.runner.piAcceptanceApplication.5")
       ]
     });
   }
@@ -264,11 +265,11 @@ export async function applyPiAcceptanceDecision(
       ...effectiveDecision,
       decision: "needs_user",
       human_review_kind: card.provider_outcome.outcome === "completed" ? "acceptance" : "decision",
-      rationale: `自上次人工介入以来已自动续跑 ${continuation.continuationCount - 1} 次仍未验收，Runner 已暂停自动 continue，避免同一缺口反复续跑。${effectiveDecision.rationale}`,
-      user_question: `「${card.issue.title}」已经自动返工 ${continuation.continuationCount - 1} 次还没通过验收，我先停了。还差：${stuckPoint(effectiveDecision)} ${card.provider_outcome.outcome === "completed" ? "你看过觉得可以就接受，或者告诉我还要改什么。" : "要继续改，还是调整要求？"}`,
+      rationale: bt("b.runner.piAcceptanceApplication.6", { value: continuation.continuationCount - 1, rationale: effectiveDecision.rationale }),
+      user_question: bt("b.runner.piAcceptanceApplication.9", { title: card.issue.title, value: continuation.continuationCount - 1, stuckPoint: stuckPoint(effectiveDecision), value2: card.provider_outcome.outcome === "completed" ? bt("b.runner.piAcceptanceApplication.7") : bt("b.runner.piAcceptanceApplication.8") }),
       unmet_requirements: [
         ...effectiveDecision.unmet_requirements,
-        "需要人工判断是否接受当前交付、补充验收证据，或调整要求后继续。"
+        bt("b.runner.piAcceptanceApplication.10")
       ]
     });
   }
@@ -278,7 +279,7 @@ export async function applyPiAcceptanceDecision(
 /** Host 代为转人工时，给用户看的“卡在哪”：取第一条未满足项，没有则取验收理由，限长并补句号。 */
 function stuckPoint(decision: PiAcceptanceDecision): string {
   const text = (decision.unmet_requirements[0] ?? decision.rationale).trim().slice(0, 300);
-  return /[。！？.!?]$/.test(text) ? text : `${text}。`;
+  return /[。！？.!?]$/.test(text) ? text : bt("b.runner.piAcceptanceApplication.11", { text });
 }
 
 export function continuationPrompt(
@@ -330,9 +331,9 @@ export function retryPrompt(issue: Issue, decision: PiAcceptanceDecision, humanR
 export function humanReviewContext(review: CompletionCard["human_review"]): string {
   if (!review) return "";
   return [
-    `已认证的人类回复类型：${review.request.kind}`,
-    `原人类问题：${review.request.question}`,
-    `已认证的人类回复动作：${review.action}`,
-    review.comment ? `已认证的人类回复：${review.comment}` : ""
+    bt("b.runner.piAcceptanceApplication.12", { kind: review.request.kind }),
+    bt("b.runner.piAcceptanceApplication.13", { question: review.request.question }),
+    bt("b.runner.piAcceptanceApplication.14", { action: review.action }),
+    review.comment ? bt("b.runner.piAcceptanceApplication.15", { comment: review.comment }) : ""
   ].filter(Boolean).join("\n");
 }

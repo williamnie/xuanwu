@@ -7,6 +7,7 @@ import { parseBatchTriageScope, type BatchTriageScope } from "./runnerBatchTriag
 import { scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";
 import { attachRunGroupEnqueueAction, createBatchRunGroup, updateRunGroupEnqueueResult } from "../reports/runGroupService.ts";
 import { cleanString, errorMessage, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type NextTriageIssueInput = { project_id?: string; rationale?: string };
 export type BatchTriageIssueInput = {
@@ -170,7 +171,7 @@ function compactIssue(issue: Issue, result: Record<string, unknown> = {}): Recor
 
 function noNextTriageCandidate(projectID: string) {
   return {
-    message: "没有可继续的 triage issue",
+    message: bt("b.pi.runnerTools.runnerNextTriageActions.1"),
     project_id: projectID,
     source: "issue_enqueue_next_triage",
     status: "no_candidate"
@@ -181,7 +182,7 @@ function noBatchTriageCandidate(projectID: string) {
   return {
     enqueued: [],
     enqueued_count: 0,
-    message: "没有可批量继续的 triage issue",
+    message: bt("b.pi.runnerTools.runnerNextTriageActions.2"),
     project_id: projectID,
     skipped: [],
     source: "issue_enqueue_batch_triage",

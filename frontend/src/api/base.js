@@ -1,6 +1,7 @@
 import { authHeader, getAuthToken } from './authToken.js';
 import { ApiError } from './errors.js';
 import { storedLanguage } from '../i18n/translations.js';
+import { tx } from '../i18n/tx.js';
 
 const API_BASE = import.meta.env?.VITE_API_BASE_URL || '';
 const inflightGetRequests = new Map();
@@ -19,7 +20,7 @@ export function sharedRead(path, maxAge, { fresh = false } = {}) {
   sharedReads.set(path, entry);
   entry.result = executeRequest(path, {}).then(value => {
     if (token !== getAuthToken() || language !== storedLanguage()) {
-      throw new DOMException('读取上下文已切换', 'AbortError');
+      throw new DOMException(tx('s.api.base.1'), 'AbortError');
     }
     // 写入或 SSE 已使旧读失效时，迟到的响应也必须交付最新值。
     if (sharedReads.get(path) !== entry) return sharedRead(path, maxAge);
@@ -129,12 +130,12 @@ async function responseError(response) {
 async function readErrorMessage(response) {
   const text = await response.text();
   if (!text) {
-    return `请求失败: ${response.status}`;
+    return tx('s.api.base.2', { status: response.status });
   }
 
   try {
     const data = JSON.parse(text);
-    return data.message || `请求失败: ${response.status}`;
+    return data.message || tx('s.api.base.2', { status: response.status });
   } catch {
     return text;
   }

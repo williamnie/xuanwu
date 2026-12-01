@@ -15,6 +15,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { parseOptionalObjectBody as optionalObjectBody } from "../readApiRoutes.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ImReplyOutboxContext = {
   config?: FeishuConnectorConfig;
@@ -88,9 +89,9 @@ function queryFilter(request: Request): { source: string; status: string } {
 function draftID(request: Request): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf("im-reply-drafts") + 1] ?? "";
-  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, "im reply draft id 不合法");
+  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, bt("b.http.ingress.imReplyOutboxApi.1"));
   const id = Number(raw);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "im reply draft id 不合法");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.ingress.imReplyOutboxApi.1"));
   return id;
 }
 

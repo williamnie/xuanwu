@@ -16,6 +16,7 @@ import { visibleLoginOutput } from "./pluginLogin.ts";
 import { compareVersions, fetchNpmLatest, normalizeVersion, parseVersion } from "./cliVersions.ts";
 import { defaultWhich, resolveBinary, upgradeCommandFor, type CliUpgradeMethod, type CliUpgradePlan } from "./cliUpgradeCommand.ts";
 import { safeError as errorText } from "../../util/text.ts";
+import { bt } from "../../i18n/text.ts";
 
 export { compareVersions, fetchNpmLatest, normalizeVersion, parseVersion };
 
@@ -116,11 +117,11 @@ export class CliUpdateChecker {
   /** 发起升级（后台运行）；返回初始进度。已在升级时返回当前进度。 */
   startUpgrade(bin: string, actor: string): CliUpgradeView {
     const target = this.targetsByBin().get(bin);
-    if (!target) throw new CliUpdateError("unknown_bin", `没有插件依赖 ${bin}`);
+    if (!target) throw new CliUpdateError("unknown_bin", bt("b.integrations.sourcePlugins.pluginCliUpdates.1", { bin }));
     const existing = this.upgrades.get(bin);
     if (existing?.state === "running") return existing;
     const plan = this.upgradeCommand(target);
-    if (!plan) throw new CliUpdateError("manual_only", `${bin} 的安装方式不支持自动升级，请按安装说明手动升级`);
+    if (!plan) throw new CliUpdateError("manual_only", bt("b.integrations.sourcePlugins.pluginCliUpdates.2", { bin }));
     const view: CliUpgradeView = {
       bin, state: "running", method: plan.method, from: this.statuses.get(bin)?.current ?? "", to: "",
       output: `$ ${[plan.command.executable, ...(plan.command.args ?? [])].join(" ")}\n`, started_at: this.iso(), finished_at: ""
@@ -170,19 +171,19 @@ export class CliUpdateChecker {
     const errors: string[] = [];
     try {
       base.current = await this.currentVersion(target);
-      if (!base.current) errors.push(`没能从 ${bin} 的输出里读到版本号`);
+      if (!base.current) errors.push(bt("b.integrations.sourcePlugins.pluginCliUpdates.3", { bin }));
     } catch (error) {
       errors.push(errorText(error));
     }
     try {
       base.latest = normalizeVersion(await (this.options.fetchLatest ?? fetchNpmLatest)(update.npm));
-      if (!base.latest) errors.push("npm 上没有读到最新版本");
+      if (!base.latest) errors.push(bt("b.integrations.sourcePlugins.pluginCliUpdates.4"));
     } catch (error) {
-      errors.push(`读取最新版本失败：${errorText(error)}`);
+      errors.push(bt("b.integrations.sourcePlugins.pluginCliUpdates.5", { errorText: errorText(error) }));
     }
     base.method = this.upgradeCommand(target)?.method ?? "manual";
     base.available = Boolean(base.current && base.latest && compareVersions(base.latest, base.current) > 0);
-    base.error = redactSensitiveText(errors.join("；")).slice(0, 300);
+    base.error = redactSensitiveText(errors.join(bt("b.integrations.sourcePlugins.pluginCliUpdates.6"))).slice(0, 300);
     return base;
   }
 
@@ -190,7 +191,7 @@ export class CliUpdateChecker {
     const { requirement, plugin } = target;
     const command = requirement.check ?? { executable: requirement.bin, args: ["--version"] };
     const result = await this.run(plugin, command, CLI_VERSION_TIMEOUT_MS);
-    if (result.error && result.status === null) throw new Error(`${requirement.bin} 没能运行：${result.error}`);
+    if (result.error && result.status === null) throw new Error(bt("b.integrations.sourcePlugins.pluginCliUpdates.7", { bin: requirement.bin, error: result.error }));
     return parseVersion(`${result.stdout}\n${result.stderr}`);
   }
 
@@ -207,7 +208,7 @@ export class CliUpdateChecker {
       const result = await this.run(target.plugin, command, CLI_UPGRADE_TIMEOUT_MS);
       view.output = tail(view.output + visibleLoginOutput([result.stdout, result.stderr, result.error ?? ""].filter(Boolean).join("\n")));
       ok = result.status === 0;
-      if (!ok) view.output = tail(`${view.output}\n升级命令退出码 ${result.status ?? "无"}`);
+      if (!ok) view.output = tail(bt("b.integrations.sourcePlugins.pluginCliUpdates.9", { output: view.output, value: result.status ?? bt("b.integrations.sourcePlugins.pluginCliUpdates.8") }));
     } catch (error) {
       view.output = tail(`${view.output}\n${errorText(error)}`);
     }
@@ -215,14 +216,14 @@ export class CliUpdateChecker {
     view.to = status?.current ?? "";
     if (ok && status && status.current && view.from && compareVersions(status.current, view.from) <= 0) {
       ok = false;
-      view.output = tail(`${view.output}\n升级命令成功，但版本仍是 ${status.current}`);
+      view.output = tail(bt("b.integrations.sourcePlugins.pluginCliUpdates.10", { output: view.output, current: status.current }));
     }
     view.state = ok ? "succeeded" : "failed";
     view.finished_at = this.iso();
     for (const id of target.instances) this.options.audit?.(id, ok ? "cli_upgraded" : "cli_upgrade_failed", { bin, method: view.method, from: view.from, to: view.to, actor });
     if (ok && this.options.restart) {
       await this.options.restart(target.instances).catch((error) => {
-        view.output = tail(`${view.output}\n插件重启失败：${errorText(error)}`);
+        view.output = tail(bt("b.integrations.sourcePlugins.pluginCliUpdates.11", { output: view.output, errorText: errorText(error) }));
       });
     }
   }

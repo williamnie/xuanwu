@@ -13,6 +13,7 @@ import '../features/session/agent_session_page.dart';
 import '../features/thread/demo_pairing_page.dart';
 import '../features/thread/thread_screen.dart';
 import 'providers.dart';
+import '../l10n/l10n.dart';
 
 const threadHomeRouteName = 'thread-home';
 
@@ -128,7 +129,7 @@ class _UnpairedHome extends StatelessWidget {
                   const XwOrb(),
                   const SizedBox(width: XwSpace.gap),
                   Text(
-                    '玄武',
+                    tr('m.app.router.1'),
                     style: xwText(
                       XwText.h,
                       weight: FontWeight.w800,
@@ -139,12 +140,12 @@ class _UnpairedHome extends StatelessWidget {
               ),
               const Spacer(),
               Text(
-                '还没连接电脑',
+                tr('m.app.router.2'),
                 style: xwText(XwText.h, weight: FontWeight.w700, color: p.tx),
               ),
               const SizedBox(height: XwSpace.gap),
               XwButton(
-                label: demoMode ? '连接演示' : '扫码配对',
+                label: demoMode ? tr('m.app.router.3') : tr('m.app.router.4'),
                 expand: false,
                 variant: XwButtonVariant.primary,
                 onPressed: () => context.go('/pair'),

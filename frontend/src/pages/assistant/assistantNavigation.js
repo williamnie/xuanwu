@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 // 「圈子」页（docs/design/personal-agent-experience.md 5.3）：Pi 认识的项目和人。
 // 原助理页的底层数据（原始记忆、导入、排查、Soul、放权）在 设置（settingsNavigation.js 的 settingsRouteForAssistant）。
 export const ASSISTANT_SECTIONS = Object.freeze([
@@ -7,8 +8,8 @@ export const ASSISTANT_SECTIONS = Object.freeze([
 
 const COPY = {
   'zh-CN': {
-    people: { title: '人', hint: '玄武从消息里认识的人', description: '同事发来消息后玄武记住的人：他做什么、在哪些项目里、你给他定的规则。玄武猜的那条点"对"或"不对"。' },
-    projects: { title: '项目', hint: '玄武写的介绍，你点头或改一句', description: '玄武给每个项目写一段介绍：是什么、大家怎么称呼、环境与部署、相关的人。分拣靠它认出同事说的是哪个项目；你确认或改过的地方，玄武之后只提建议。' },
+    people: { title: tx('s.assistant.assistantNavigation.1'), hint: tx('s.assistant.assistantNavigation.2'), description: tx('s.assistant.assistantNavigation.3') },
+    projects: { title: tx('s.assistant.assistantNavigation.4'), hint: tx('s.assistant.assistantNavigation.5'), description: tx('s.assistant.assistantNavigation.6') },
   },
   'en-US': {
     people: { title: 'People', hint: 'People Xuanwu met through messages', description: 'People Xuanwu remembers from your messages: what they do, which projects they are in, and the rules you set. Mark Xuanwu\'s guesses right or wrong.' },

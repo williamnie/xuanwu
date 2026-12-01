@@ -25,6 +25,7 @@ import {
   readIssueDecisionProjection,
   type HumanReviewRequest
 } from "./humanReview.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 只接受仓库根目录、干净索引/工作树、无进行中 Git 操作的稳定观察。 */
 async function observeWaitWorkspace(cwd: string): Promise<WaitWorkspace | null> {
@@ -86,7 +87,7 @@ export async function prepareWorkspaceReacquisition(db: RunnerDatabase, issueID:
   const wait = readWorkspaceWait(db, issueID);
   if (!wait || wait.state === "consumed") return null;
   if (getIssue(db, issueID)?.status !== "needs_user" || workspaceExecutionBusy(db, issueID, true)) {
-    throw new HumanReviewConflictError("工作目录仍有执行或未释放的等待任务，请稍后重新回答");
+    throw new HumanReviewConflictError(bt("b.domain.review.workspaceWait.1"));
   }
   const epoch = workspaceExecutionEpoch(db, issueID);
   const input = workspaceWaitInput(db, issueID);
@@ -94,7 +95,7 @@ export async function prepareWorkspaceReacquisition(db: RunnerDatabase, issueID:
   const workspace = await observeWaitWorkspace(project.cwd);
   const token = { wait, epoch, input };
   assertWorkspaceReacquisition(db, issueID, request, token);
-  if (!workspace) throw new HumanReviewConflictError("工作区不干净或无法核验，保持等待；请处理改动后重新回答");
+  if (!workspace) throw new HumanReviewConflictError(bt("b.domain.review.workspaceWait.2"));
   if (wait.request_id !== request.id || wait.revision !== request.revision || input !== wait.input
     || listIssueRuns(db, issueID).at(-1)?.id !== wait.run_id
     || !sameWorkspace(workspace, wait.workspace)) {
@@ -102,7 +103,7 @@ export async function prepareWorkspaceReacquisition(db: RunnerDatabase, issueID:
       assertWorkspaceReacquisition(db, issueID, request, token);
       renewReview(db, issueID, request, workspace);
     }).immediate();
-    throw new HumanReviewConflictError("工作区或输入版本已变化，原回答已过期；请刷新并重新确认新的审批请求");
+    throw new HumanReviewConflictError(bt("b.domain.review.workspaceWait.3"));
   }
   return token;
 }
@@ -114,7 +115,7 @@ export function assertWorkspaceReacquisition(db: RunnerDatabase, issueID: number
     || workspaceExecutionEpoch(db, issueID) !== token.epoch || workspaceExecutionBusy(db, issueID, true)
     || workspaceWaitInput(db, issueID) !== token.input
     || JSON.stringify(readWorkspaceWait(db, issueID)) !== JSON.stringify(token.wait)) {
-    throw new HumanReviewConflictError("工作目录或审批请求在核验期间变化，请稍后重新回答");
+    throw new HumanReviewConflictError(bt("b.domain.review.workspaceWait.4"));
   }
 }
 
@@ -174,7 +175,7 @@ export function restoreUnstartedWorkspaceWait(db: RunnerDatabase, issueID: numbe
 function renewReview(db: RunnerDatabase, issueID: number, request: HumanReviewRequest,
   workspace: WaitWorkspace | null): void {
   const fresh = createHumanReviewRequest(db, issueID, { ...request,
-    consequences: `${request.consequences}\n工作区或输入版本已变化，必须基于当前版本重新确认。`.trim() });
+    consequences: bt("b.domain.review.workspaceWait.5", { consequences: request.consequences }).trim() });
   recordIssueEvent(db, issueID, "issue.workspace_answer_expired.v1", {
     old_request_id: request.id, old_revision: request.revision, request_id: fresh.id, revision: fresh.revision
   });

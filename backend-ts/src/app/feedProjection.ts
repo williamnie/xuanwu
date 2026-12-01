@@ -27,6 +27,7 @@ import { unseenAgentSessionCards } from "./externalAgentSessions.ts";
 import { linkedContinuationCards } from "./linkedSessionContinuations.ts";
 import { listAppMessageAttachments } from "./appMessageAttachments.ts";
 import { listAppMessageCardRefs } from "./appMessageCardRefs.ts";
+import { bt } from "../i18n/text.ts";
 
 /** 交付记录的摘要写给审计看；手机上只留验收说明本身。 */
 export function deliveryBody(summary: string): string {
@@ -44,9 +45,9 @@ export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_s
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
-const secondary: AppCard["secondary"] = [
-  { label: "改一下", decision: "request_changes" }, { label: "不用", decision: "reject" }, { label: "稍后", decision: "snooze" }
-];
+const secondary = (): AppCard["secondary"] => ([
+  { label: bt("b.app.feedProjection.1"), decision: "request_changes" }, { label: bt("b.app.feedProjection.2"), decision: "reject" }, { label: bt("b.app.feedProjection.3"), decision: "snooze" }
+]);
 
 /** 已交付卡在手机信息流里保留的天数。 */
 export const DELIVERED_CARD_DAYS = 3;
@@ -92,7 +93,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       if(run)card.run_ref={run_id:run.run_id,agent:run.provider};
       rememberAppRun(db,card.run_ref.run_id,now);
       const notes=db.sqlite.query<{text:string},[string]>("select text from app_run_messages where run_id=? and noted_at<>'' and undone_at='' order by created_at desc limit 3").all(card.run_ref.run_id);
-      if(notes.length)card.facts=[...(card.facts??[]),...notes.map(n=>({label:"你的约定",value:n.text}))];
+      if(notes.length)card.facts=[...(card.facts??[]),...notes.map(n=>({label:bt("b.app.feedProjection.4"),value:n.text}))];
     }
     cards.set(card.id, card); targets.set(card.id, target);
   };
@@ -118,11 +119,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (item?.kind === "engineering") {
       const issue = getIssue(db, Number(item.issue_id));
       if (!issue || !row.work_id) continue;
-      add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: "要你定 · 开始任务",
+      add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: bt("b.app.feedProjection.5"),
         subject_ref: { type: "work", id: row.work_id }, headline: issue.title,
         body: str(item.plan), risk: "high", source: str(item.project_name),
-        primary: { label: "开始", decision: "approve" }, secondary: secondary.filter(action => action.decision !== "request_changes"),
-        evidence: [{ label: "原消息", text: str(item.quote) }, { label: "我的理由", text: str(item.reason) }].filter(evidence => evidence.text),
+        primary: { label: bt("b.app.feedProjection.6"), decision: "approve" }, secondary: secondary().filter(action => action.decision !== "request_changes"),
+        evidence: [{ label: bt("b.app.feedProjection.7"), text: str(item.quote) }, { label: bt("b.app.feedProjection.8"), text: str(item.reason) }].filter(evidence => evidence.text),
         updated_at: issue.updated_at
       }, { kind: "engineering", id: String(issue.id) });
       continue;
@@ -140,18 +141,19 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const reply = item.kind === "reply_draft";
     add({
       schema: "app.card.v1", id, kind: "decide", tone: "wait",
-      label: `要你定 · ${{ reply_draft: "回复", reminder: "提醒", triage_issue: "任务", todo: "待办", skill_run: "按上次的做法" }[str(item.kind)]}`,
+      intent: ({ reply_draft: "reply", reminder: "reminder", triage_issue: "task", todo: "todo", skill_run: "skill_run" } as Record<string, string>)[str(item.kind)],
+      label: bt("b.app.feedProjection.14", { value: { reply_draft: bt("b.app.feedProjection.9"), reminder: bt("b.app.feedProjection.10"), triage_issue: bt("b.app.feedProjection.11"), todo: bt("b.app.feedProjection.12"), skill_run: bt("b.app.feedProjection.13") }[str(item.kind)] }),
       subject_ref: { type: decision ? "inbox_decision" : "action_proposal", id: String(decision?.id ?? proposal?.id ?? todoId) },
-      headline: str(item.title) || str(item.summary) || "有一件事要你定",
+      headline: str(item.title) || str(item.summary) || bt("b.app.feedProjection.15"),
       body: str(item.draft) || str(item.body) || str(item.summary) || undefined,
       source: str(chat.label) ? `${chat.label} · ${str(chat.source)}` : undefined,
       evidence: [
-        ...(str(item.quote) ? [{ label: "原消息", text: str(item.quote) }] : []),
-        ...(str(item.reason) ? [{ label: "我的理由", text: str(item.reason) }] : [])
+        ...(str(item.quote) ? [{ label: bt("b.app.feedProjection.7"), text: str(item.quote) }] : []),
+        ...(str(item.reason) ? [{ label: bt("b.app.feedProjection.8"), text: str(item.reason) }] : [])
       ],
       risk: reply || item.risk !== "low" ? "high" : "low",
-      primary: { label: reply ? "发送" : todo ? "完成" : item.kind === "skill_run" ? "执行" : "同意", decision: "approve" },
-      secondary: todo ? secondary.filter(action => action.decision !== "request_changes") : secondary,
+      primary: { label: reply ? bt("b.app.feedProjection.16") : todo ? bt("b.app.feedProjection.17") : item.kind === "skill_run" ? bt("b.app.feedProjection.run") : bt("b.app.feedProjection.18"), decision: "approve" },
+      secondary: todo ? secondary().filter(action => action.decision !== "request_changes") : secondary(),
       updated_at: proposal?.updated_at ?? todo!.updated_at
     }, { kind: proposal ? "proposal" : "todo", id: proposal?.id ?? String(todoId) });
   }
@@ -162,12 +164,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const plan=db.sqlite.query<{provider:string;acceptance:string;parent_run_id:string;parent_summary:string},[string]>("select provider,acceptance,parent_run_id,parent_summary from app_plans where proposal_id=?").get(proposal.id);
     const payload=proposal.actions[0]?.payload;
 
-    add({ schema: "app.card.v1", id: proposalCardId(db, proposal.id), kind: "decide", tone: "wait", label: "要你定 · 计划",
-      subject_ref: { type: "action_proposal", id: proposal.id }, headline: proposal.summary || "请确认计划",
+    add({ schema: "app.card.v1", id: proposalCardId(db, proposal.id), kind: "decide", tone: "wait", intent: "plan", label: bt("b.app.feedProjection.19"),
+      subject_ref: { type: "action_proposal", id: proposal.id }, headline: proposal.summary || bt("b.app.feedProjection.20"),
       risk: proposal.actions.every(action => action.risk === "low") ? "low" : "high",
-      primary: { label: plan ? "开始" : "同意", decision: "approve" },
-      facts: plan ? [{label:"项目",value:String(payload?.project_id)},{label:"做什么",value:String(payload?.body).split("\n\n验收：")[0]!.split("\n\n上次 Run：")[0]!},{label:"验收",value:plan.acceptance},{label:"谁来做",value:plan.provider},...(plan.parent_run_id ? [{label:"上次 Run",value:plan.parent_run_id},{label:"上次交付",value:plan.parent_summary.slice(0,400)}] : [])] : undefined,
-      secondary: plan ? secondary : secondary.filter(action => action.decision !== "request_changes"),
+      primary: { label: plan ? bt("b.app.feedProjection.6") : bt("b.app.feedProjection.18"), decision: "approve" },
+      facts: plan ? [{key:"project",label:bt("b.app.feedProjection.project"),value:String(payload?.project_id)},{key:"what",label:bt("b.app.feedProjection.what"),value:String(payload?.body).split("\n\n验收：")[0]!.split("\n\n上次 Run：")[0]!},{key:"acceptance",label:bt("b.app.feedProjection.21"),value:plan.acceptance},{key:"provider",label:bt("b.app.feedProjection.22"),value:plan.provider},...(plan.parent_run_id ? [{label:bt("b.app.feedProjection.23"),value:plan.parent_run_id},{label:bt("b.app.feedProjection.24"),value:plan.parent_summary.slice(0,400)}] : [])] : undefined,
+      secondary: plan ? secondary() : secondary().filter(action => action.decision !== "request_changes"),
       evidence: proposal.actions.map(action => ({ label: action.type, text: action.summary || action.rationale || action.type })),
       updated_at: proposal.updated_at
     }, { kind: "proposal", id: proposal.id });
@@ -191,11 +193,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const id = `action:${str(action.local_id)}`;
     // host_shell 的单条简单命令可以「以后都允许」这个程序。
     const program = str(details.always_allow_program);
-    add({ schema: "app.card.v1", id, kind: "decide", tone: "wait", label: "要你定 · 操作",
+    add({ schema: "app.card.v1", id, kind: "decide", tone: "wait", intent: "action", label: bt("b.app.feedProjection.25"),
       subject_ref: { type: "action_proposal", id: str(action.local_id) }, headline: str(details.title) || str(item.summary),
       soul_change: details.soul_change as SoulChange | undefined,
-      body: str(item.summary), risk: "high", primary: { label: "同意", decision: "approve" },
-      secondary: program ? [{ label: `以后都允许 ${program}`, decision: "approve_always" as const }, ...secondary] : secondary,
+      body: str(item.summary), risk: "high", primary: { label: bt("b.app.feedProjection.18"), decision: "approve" },
+      secondary: program ? [{ label: bt("b.app.feedProjection.26", { program }), decision: "approve_always" as const }, ...secondary()] : secondary(),
       updated_at: str(item.updated_at)
     }, { kind: "attention", id: row.attention_id });
   }
@@ -209,12 +211,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const interrupted = !queued && detail?.attempts.at(-1)?.status === "interrupted";
     if (!["running", "recovering"].includes(str(run.status)) && item.status !== "todo" && !interrupted) continue;
     const id = workCardId(str(item.id));
-    add({ schema: "app.card.v1", id, kind: interrupted ? "decide" : "running", tone: interrupted ? "problem" : "run", label: interrupted ? "已停下 · 跟 agent 说一句继续" : queued ? "排队中" : "在跑",
-      subject_ref: { type: "work", id: str(item.id) }, headline: str(item.title), risk: "low", secondary: interrupted ? [{label:"稍后",decision:"snooze"}] : [],
-      primary: interrupted ? {label:"就这样",decision:"approve"} : undefined,
-      choices: interrupted ? [{id:"continue",label:"继续当前任务",detail:"保留已有要求，接着做"},{id:"stay_stopped",label:"先停在这里"}] : undefined,
+    add({ schema: "app.card.v1", id, kind: interrupted ? "decide" : "running", tone: interrupted ? "problem" : "run", ...(queued && !interrupted ? { intent: "queued" } : {}), label: interrupted ? bt("b.app.feedProjection.27") : queued ? bt("b.app.feedProjection.queued") : bt("b.app.feedProjection.28"),
+      subject_ref: { type: "work", id: str(item.id) }, headline: str(item.title), risk: "low", secondary: interrupted ? [{label:bt("b.app.feedProjection.3"),decision:"snooze"}] : [],
+      primary: interrupted ? {label:bt("b.app.feedProjection.29"),decision:"approve"} : undefined,
+      choices: interrupted ? [{id:"continue",label:bt("b.app.feedProjection.30"),detail:bt("b.app.feedProjection.31")},{id:"stay_stopped",label:bt("b.app.feedProjection.32")}] : undefined,
       default_choice: interrupted ? "stay_stopped" : undefined,
-      progress: { stage: queued ? "已排队，等待执行" : str(run.phase) || "正在执行" },
+      progress: { stage: queued ? bt("b.app.feedProjection.33") : str(run.phase) || bt("b.app.feedProjection.34") },
       run_ref: str(run.id) ? { run_id: str(run.id), agent: str(run.provider) || "agent" } : undefined, updated_at: str(run.updated_at) || str(item.updated_at)
     }, { kind: "work", id: str(item.id) });
   }
@@ -234,10 +236,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     const id = workCardId(str(item.work_id));
     const latest = latestByWork.get(str(item.work_id));
     if (cards.has(id)) continue;
-    add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: "已交付",
-      subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || "任务已交付",
+    add({ schema: "app.card.v1", id, kind: "delivered", tone: "done", label: bt("b.app.feedProjection.35"),
+      subject_ref: { type: "handoff", id: str(item.id) }, headline: str(issue.title) || str(item.summary) || bt("b.app.feedProjection.36"),
       body: deliveryBody(str(item.summary)) || undefined, source: str(item.project_id) || undefined,
-      facts: Number(item.risk_count) > 0 ? [{ label: "待核对", value: `${Number(item.risk_count)} 条风险，到电脑上看交付记录` }] : undefined,
+      facts: Number(item.risk_count) > 0 ? [{ label: bt("b.app.feedProjection.37"), value: bt("b.app.feedProjection.38", { Number: Number(item.risk_count) }) }] : undefined,
       risk: "low", secondary: [], hide_delivery_revision: Number(item.revision), updated_at: str(item.updated_at),
       run_ref: latest ? {run_id:latest.id,agent:latest.provider} : undefined, followup_available: issue.status === "done"
     }, { kind: "handoff", id: str(item.id) });
@@ -246,15 +248,15 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   for (const row of commandCenterInboxReaders(db, () => []).human_review()) {
     const review = row.request;
     if (!review || !row.work_id) continue;
-    add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: "要你定 · 验收",
+    add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", intent: "acceptance", label: bt("b.app.feedProjection.39"),
       subject_ref: { type: "work", id: row.work_id }, headline: review.question,
       body: review.recommendation || undefined, risk: "high", review_kind: review.kind, followup_available: review.kind === "acceptance",
-      primary: { label: "接受", decision: "approve" },
+      primary: { label: bt("b.app.feedProjection.40"), decision: "approve" },
       secondary: [
-        ...(review.kind !== "risk_acceptance" ? [{ label: "改一下", decision: "request_changes" as const }] : []),
-        ...(review.kind !== "acceptance" ? [{ label: "拒绝", decision: "reject" as const }] : [])
+        ...(review.kind !== "risk_acceptance" ? [{ label: bt("b.app.feedProjection.1"), decision: "request_changes" as const }] : []),
+        ...(review.kind !== "acceptance" ? [{ label: bt("b.app.feedProjection.41"), decision: "reject" as const }] : [])
       ],
-      evidence: review.acceptance_summary.map(text => ({ label: "验收结果", text })), updated_at: review.created_at,
+      evidence: review.acceptance_summary.map(text => ({ label: bt("b.app.feedProjection.42"), text })), updated_at: review.created_at,
       run_ref: review.origin_run_id ? { run_id: review.origin_run_id, agent: "agent" } : undefined
     }, { kind: "review", id: review.id, issueId: review.issue_id, revision: review.revision, reviewKind: review.kind });
   }
@@ -288,12 +290,12 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     ...(cardRefs.get(message.id) ? { about: cardRefs.get(message.id) } : {}),
     ...(attachments.get(message.id) ? { attachments: attachments.get(message.id) } : {}),
     ...(tools.get(message.id) ? { tools: tools.get(message.id) } : {}),
-    ...(message.id.startsWith("run-note:") ? {links:[{label:"撤销",href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
+    ...(message.id.startsWith("run-note:") ? {links:[{label:bt("b.app.feedProjection.43"),href:`/api/app/notes/${message.id.slice(9)}/undo`}]} : {}) });
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   mark("messages");
   return { page: { contract: "app.v1", items, status: {
     waiting: [...cards.values()].filter(card => card.kind === "decide").length,
     ...activeWorkCounts(cards.values()),
-    state_text: "已连接"
+    state_text: bt("b.app.feedProjection.44")
   } }, targets, timings };
 }

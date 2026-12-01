@@ -93,7 +93,7 @@ function dispatchEventMessage(event) {
       subscriber.onEvent?.(data);
     }
   } catch (err) {
-    console.error('解析 SSE 消息失败:', err, event.data);
+    console.error('Failed to parse SSE message:', err, event.data);
   }
 }
 

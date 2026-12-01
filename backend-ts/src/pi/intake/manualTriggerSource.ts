@@ -5,6 +5,7 @@ import { type ManualContextBundleRequest } from "./contextBundleBuilder.ts";
 import { cleanString, type JsonObject, firstText } from "../../util/values.ts";
 import { type ManualContextIntakeInput, DEFAULT_LOOKBACK_MINUTES, ManualContextIntakeResult } from "./manualTrigger.ts";
 import { emptyValue } from "./manualSourcePull.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function resolveManualSource(
   db: RunnerDatabase,
@@ -95,18 +96,18 @@ export function manualTriggerMetadata(input: ManualContextIntakeInput, prompt: s
 }
 
 export function contextHelp(source: string, reason: string): string {
-  if (reason === "requested_attachment_not_found") return `已找到 ${source} 的消息，但没有匹配的附件；请放宽附件条件或补充消息位置。`;
-  if (reason === "source_has_no_events") return `来源 ${source} 还没有可用上下文；请先授权或同步该来源。`;
-  return `没有在 ${source} 找到匹配的最近上下文；请补充时间、thread/message 或重新授权同步。`;
+  if (reason === "requested_attachment_not_found") return bt("b.pi.intake.manualTriggerSource.1", { source });
+  if (reason === "source_has_no_events") return bt("b.pi.intake.manualTriggerSource.2", { source });
+  return bt("b.pi.intake.manualTriggerSource.3", { source });
 }
 
 export function sourceHelp(reason: string, sources: string[]): string {
-  if (reason === "source_unavailable_or_needs_authorization") return "指定来源不可用，可能需要先授权或同步。";
-  return sources.length === 0 ? "需要先指定并授权一个上下文来源。" : `请指定来源：${sources.join(", ")}。`;
+  if (reason === "source_unavailable_or_needs_authorization") return bt("b.pi.intake.manualTriggerSource.4");
+  return sources.length === 0 ? bt("b.pi.intake.manualTriggerSource.5") : bt("b.pi.intake.manualTriggerSource.6", { value: sources.join(", ") });
 }
 
 export function successText(bundle: ContextBundleRecord): string {
-  return `已读取 ${bundle.source} 最近上下文，形成 context bundle #${bundle.id}；请由 PI 根据 bundle 内容决定是否追问或调用后续工具。`;
+  return bt("b.pi.intake.manualTriggerSource.7", { source: bundle.source, id: bundle.id });
 }
 
 export function needsUser(reason: string, text: string, request?: ManualContextBundleRequest): ManualContextIntakeResult {

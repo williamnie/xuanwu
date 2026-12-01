@@ -6,6 +6,7 @@ import { getIssue } from "../db/repositories/issues.ts";
 import { zonedParts } from "../schedule/cronSchedule.ts";
 import type { AutomationExecutor } from "./automationScheduler.ts";
 import { startProjectLoop, type ProjectLoopRuntime } from "./projectLoopManager.ts";
+import { bt } from "../i18n/text.ts";
 
 const CREATED_EVENT = "automation.issue_created.v1";
 const OPEN_STATUSES = new Set(["triage", "todo", "in_progress", "needs_user"]);
@@ -32,7 +33,7 @@ export function createScheduledRecurringIssue(
     }
     const previous = latestOpenIssue(database, automation.id);
     if (previous) {
-      return { outcome: "skipped" as const, detail: `上一次的 Issue #${previous} 还没结束，本次跳过`, issueID: previous, wake: false };
+      return { outcome: "skipped" as const, detail: bt("b.runner.scheduledRecurringIssue.1", { previous }), issueID: previous, wake: false };
     }
     const issue = createIssue(database, {
       description: issueDescription(config.task_goal ?? "", automation.name, run.scheduled_for, config.timezone),
@@ -69,7 +70,7 @@ function latestOpenIssue(database: RunnerDatabase, automationID: string): number
   return 0;
 }
 
-function createdDetail(issueID: number): string { return `已新建 Issue #${issueID} 并入队`; }
+function createdDetail(issueID: number): string { return bt("b.runner.scheduledRecurringIssue.2", { issueID }); }
 
 function issueTitle(base: string, scheduledFor: string, timezone: string): string {
   const suffix = ` · ${slotLabel(scheduledFor, timezone)}`;
@@ -82,7 +83,7 @@ function issueDescription(goal: string, name: string, scheduledFor: string, time
     goal.trim(),
     "",
     "---",
-    `由周期任务「${name}」在 ${slotLabel(scheduledFor, timezone)}（${timezone}）自动创建。`
+    bt("b.runner.scheduledRecurringIssue.3", { name, slotLabel: slotLabel(scheduledFor, timezone), timezone })
   ].join("\n").trim();
 }
 

@@ -1,7 +1,7 @@
 import { readAppSource } from '../../test-support/readAppSource.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import {
   cronFromForm, describeFrequency, emptyScheduleForm, filterSchedules, frequencyFromCron, issueScheduleForm,
   localInputValue, scheduleCreateRequest, scheduleFormFromView, scheduleUpdatePayload, todoScheduleForm, validateScheduleForm

@@ -1,0 +1,15 @@
+{
+ "b.cli.project.1": "That folder doesn't exist on the node",
+ "b.cli.project.2": "That folder doesn't exist on this machine",
+ "b.cli.project.3": "path-check didn't return suggested_id",
+ "b.cli.project.4": "id\tname\tlocation\tnode_id\n",
+ "b.cli.open.1": "Can't find the remote access token. Make sure Xuanwu is installed, or set XUANWU_AUTH_TOKEN_FILE to point to the token file.",
+ "b.cli.open.2": "Opened Xuanwu in your browser. If nothing appeared, copy this link and open it (it includes sign-in credentials; don't share it):\n{url}\n",
+ "b.cli.open.3": "Copy this link into your browser (it includes sign-in credentials; don't share it):\n{url}\n",
+ "b.cli.node.1": "id\tname\tstatus\tavailable providers\tversion\n",
+ "b.cli.attachment.1": "usage: xuanwu attachment get <event id>:<index> [--out <dir>]",
+ "b.cli.attachment.2": "Can't get attachment {ref}: {status} {message}",
+ "b.cli.issue.1": "No questions are waiting for a human answer; PI is still responsible for deciding or continuing on its own",
+ "b.cli.issue.2": "Invalid issue id",
+ "b.cli.issue.3": "human-review action must be accept, reject or request_changes"
+}

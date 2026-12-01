@@ -5,6 +5,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/foreground_notice.dart';
 import '../../state/push_state.dart';
+import '../../l10n/l10n.dart';
 
 class ForegroundNoticeBanner extends ConsumerWidget {
   const ForegroundNoticeBanner({super.key, required this.child});
@@ -75,7 +76,7 @@ class ForegroundNoticeBanner extends ConsumerWidget {
                               .read(pushControllerProvider.notifier)
                               .openForegroundNotice(notice),
                           trailing: IconButton(
-                            icon: Icon(Icons.close_rounded, color: p.onRun, semanticLabel: '关闭提醒'),
+                            icon: Icon(Icons.close_rounded, color: p.onRun, semanticLabel: tr('m.features.notifications.foreground_notice_banner.1')),
                             onPressed: dismiss,
                           ),
                         ),

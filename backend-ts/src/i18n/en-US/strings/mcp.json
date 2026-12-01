@@ -1,0 +1,9 @@
+{
+ "b.mcp.client.mcpOAuth.1": "Only remote (HTTP/SSE) MCP servers support OAuth",
+ "b.mcp.client.mcpOAuth.2": "The authorization link expired or doesn't belong to this server; click \"Sign in\" again",
+ "b.mcp.client.mcpOAuth.3": "Authorization timed out (15 minutes); click \"Sign in\" again",
+ "b.mcp.client.mcpOAuth.4": "Authorization denied: {cleanString}",
+ "b.mcp.client.mcpOAuth.5": "MCP server not found",
+ "b.mcp.client.mcpOAuth.6": "Paste the full address from the browser address bar after authorizing",
+ "b.mcp.policy.1": "Invalid MCP capability id: {id}"
+}

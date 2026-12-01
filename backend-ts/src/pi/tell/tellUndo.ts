@@ -8,17 +8,18 @@ import { createPiActionEvent, listPiActionEvents } from "../../db/repositories/p
 import { cleanString } from "../../util/values.ts";
 import { reopenChatItems } from "../inbox/replyClose.ts";
 import { TELL_EVENT, TellError, type TellChange } from "./tellPi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const TELL_UNDONE_EVENT = "tell.undone";
 
 export function undoTell(db: RunnerDatabase, undoId: unknown, actor: string, now = new Date()): { undone: true } {
   const id = cleanString(undoId);
-  if (!/^tell:[0-9a-f-]{36}$/.test(id)) throw new TellError(400, "undo_id 不合法");
+  if (!/^tell:[0-9a-f-]{36}$/.test(id)) throw new TellError(400, bt("b.pi.tell.tellUndo.1"));
   const applied = listPiActionEvents(db, { actionId: id, eventType: TELL_EVENT })[0];
-  if (!applied) throw new TellError(404, "找不到这次改动");
-  if (listPiActionEvents(db, { actionId: id, eventType: TELL_UNDONE_EVENT }).length) throw new TellError(409, "已经撤销过了");
+  if (!applied) throw new TellError(404, bt("b.pi.tell.tellUndo.2"));
+  if (listPiActionEvents(db, { actionId: id, eventType: TELL_UNDONE_EVENT }).length) throw new TellError(409, bt("b.pi.tell.tellUndo.3"));
   const change = (JSON.parse(applied.payload_json || "{}") as { change?: TellChange }).change;
-  if (!change) throw new TellError(409, "这次改动没有可撤销的内容");
+  if (!change) throw new TellError(409, bt("b.pi.tell.tellUndo.4"));
   db.transaction(() => {
     if (change.kind === "memory") {
       if (getPiMemoryItem(db, change.memory_id)) deletePiMemoryItem(db, change.memory_id);

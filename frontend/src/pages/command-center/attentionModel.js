@@ -1,4 +1,5 @@
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 
 export function attentionActionPayload(item, action, { nonce = eventNonce(), occurredAt = new Date().toISOString() } = {}) {
@@ -20,28 +21,28 @@ export function attentionActionPayload(item, action, { nonce = eventNonce(), occ
 export function attentionView(item, now = new Date()) {
   const snoozed = item?.snoozed_until && new Date(item.snoozed_until).getTime() > now.getTime();
   return {
-    actionLabel: item?.next_action || '查看来源并处理该事项',
+    actionLabel: item?.next_action || tx('s.command-center.attentionModel.1'),
     canAcknowledge: item?.status === 'open' || item?.status === 'waiting',
     canSnooze: item?.status === 'open' || item?.status === 'acknowledged',
-    statusLabel: snoozed ? `已暂停至 ${new Date(item.snoozed_until).toLocaleTimeString(getAppLocale(), withAppTimeZone({ hour12: false }))}` : statusLabel(item?.status),
+    statusLabel: snoozed ? tx('s.command-center.attentionModel.2', { value: new Date(item.snoozed_until).toLocaleTimeString(getAppLocale(), withAppTimeZone({ hour12: false })) }) : statusLabel(item?.status),
     tone: item?.priority || 'p3',
     typeLabel: typeLabel(item?.type),
   };
 }
 
 function statusLabel(status) {
-  return ({ acknowledged: '已确认', open: '待处理', waiting: '等待中' })[status] || '待处理';
+  return ({ acknowledged: tx('s.command-center.attentionModel.3'), open: tx('s.command-center.attentionModel.4'), waiting: tx('s.command-center.attentionModel.5') })[status] || tx('s.command-center.attentionModel.4');
 }
 
 function typeLabel(type) {
   return ({
-    approval_required: '等待审批',
-    blocker: '阻塞',
-    connection_issue: '连接异常',
-    failure: '失败',
-    input_required: '等待输入',
-    verification_required: '待验收',
-  })[type] || '需要关注';
+    approval_required: tx('s.command-center.attentionModel.6'),
+    blocker: tx('s.command-center.attentionModel.7'),
+    connection_issue: tx('s.command-center.attentionModel.8'),
+    failure: tx('s.command-center.attentionModel.9'),
+    input_required: tx('s.command-center.attentionModel.10'),
+    verification_required: tx('s.command-center.attentionModel.11'),
+  })[type] || tx('s.command-center.attentionModel.12');
 }
 
 function eventNonce() {

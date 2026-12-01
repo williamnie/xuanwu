@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 // 手动添加 MCP server：本机 stdio 进程，或远程 HTTP / SSE 服务。
 
 export function ManualServerForm({ form, saving, setForm, submit }) {
@@ -12,8 +13,8 @@ export function ManualServerForm({ form, saving, setForm, submit }) {
         <label className="form-group pi-mcp-panel__field">
           <span className="ds-mono-label">transport</span>
           <select aria-label="MCP transport" className="form-control" onChange={(event) => update('type', event.target.value)} value={form.type}>
-            <option value="stdio">stdio（本机进程）</option>
-            <option value="http">HTTP（自动回退 SSE）</option>
+            <option value="stdio">{tx('s.PiMcpManualServerForm.1')}</option>
+            <option value="http">{tx('s.PiMcpManualServerForm.2')}</option>
             <option value="sse">SSE</option>
           </select>
         </label>

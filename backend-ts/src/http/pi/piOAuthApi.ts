@@ -8,6 +8,7 @@ import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { dirname, join } from "node:path";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiOAuthLoginCallbacks = {
   onAuth: (info: OAuthAuthInfo) => void;
@@ -116,7 +117,7 @@ export async function completeLogin(
   state.instructions = undefined;
   state.error = undefined;
   state.prompt = null;
-  state.message = `${providerLabel(state)} OAuth 登录成功`;
+  state.message = bt("b.http.pi.piOAuthApi.1", { providerLabel: providerLabel(state) });
   state.phase = "complete";
   recordOAuthAudit(db, "provider_oauth_configured", "succeeded", "", state);
 }
@@ -188,22 +189,22 @@ export async function cancelPendingLogin(state: LoginState, reason: Exclude<Logi
 export function publicLoginFailure(state: LoginState, diagnostic?: PiOAuthFailureDiagnostic): { code: string; message: string } {
   const label = providerLabel(state);
   if (state.abortReason === "timeout") {
-    return { code: "oauth_login_timeout", message: `${label} OAuth 登录已超时，请重新生成登录地址` };
+    return { code: "oauth_login_timeout", message: bt("b.http.pi.piOAuthApi.2", { label }) };
   }
   if (state.abortReason === "restarted") {
-    return { code: "oauth_login_restarted", message: `已生成新的 ${label} OAuth 登录地址` };
+    return { code: "oauth_login_restarted", message: bt("b.http.pi.piOAuthApi.3", { label }) };
   }
   if (state.abortReason === "logout") {
-    return { code: "oauth_login_cancelled", message: `${label} OAuth 登录已取消` };
+    return { code: "oauth_login_cancelled", message: bt("b.http.pi.piOAuthApi.4", { label }) };
   }
-  const detail = diagnostic?.category === "network" ? "后端网络请求失败"
-    : diagnostic?.category === "provider_http" ? `交换凭据失败（HTTP ${diagnostic.http_status}）`
-    : diagnostic?.category === "credential_storage" ? "本地凭据读写失败"
-    : diagnostic?.category === "runtime_sync" ? "凭据已保存，但本地模型状态同步失败"
-    : diagnostic?.category === "invalid_token_response" ? "授权服务返回的凭据格式异常"
-    : diagnostic?.category === "callback" ? "授权回调失败"
-    : "授权流程失败";
-  return { code: "oauth_login_failed", message: `${label} OAuth 登录失败：${detail}。请查看服务日志 [pi-oauth]（诊断 ID：${state.attemptId}），然后重新生成登录地址` };
+  const detail = diagnostic?.category === "network" ? bt("b.http.pi.piOAuthApi.5")
+    : diagnostic?.category === "provider_http" ? bt("b.http.pi.piOAuthApi.6", { http_status: diagnostic.http_status })
+    : diagnostic?.category === "credential_storage" ? bt("b.http.pi.piOAuthApi.7")
+    : diagnostic?.category === "runtime_sync" ? bt("b.http.pi.piOAuthApi.8")
+    : diagnostic?.category === "invalid_token_response" ? bt("b.http.pi.piOAuthApi.9")
+    : diagnostic?.category === "callback" ? bt("b.http.pi.piOAuthApi.10")
+    : bt("b.http.pi.piOAuthApi.11");
+  return { code: "oauth_login_failed", message: bt("b.http.pi.piOAuthApi.12", { label, detail, attemptId: state.attemptId }) };
 }
 
 export function withRunnerOAuthOriginator(info: OAuthAuthInfo): OAuthAuthInfo {
@@ -286,8 +287,8 @@ export async function discoverPiOAuthProviderModels(context: PiOAuthContext, pro
 
 export function requireOAuthProvider(runtime: PiOAuthRuntime, providerId: string): Provider {
   const provider = runtime.getProvider(providerId);
-  if (!provider) throw new HttpError(404, `没有这个模型服务商：${providerId}`);
-  if (!provider.auth.oauth) throw new HttpError(400, `${provider.name} 不支持订阅登录`);
+  if (!provider) throw new HttpError(404, bt("b.http.pi.piOAuthApi.13", { providerId }));
+  if (!provider.auth.oauth) throw new HttpError(400, bt("b.http.pi.piOAuthApi.14", { name: provider.name }));
   return provider;
 }
 
@@ -396,7 +397,7 @@ export function registerPiOAuthRoutes(router: Router, context: PiOAuthContext): 
 function providerParam(request: Request): string {
   const segment = new URL(request.url).pathname.split("/").filter(Boolean)[3] ?? "";
   const provider = decodeURIComponent(segment).trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(provider)) throw new HttpError(400, "provider 不合法");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(provider)) throw new HttpError(400, bt("b.http.pi.piOAuthApi.15"));
   return provider;
 }
 
@@ -407,9 +408,9 @@ async function optionalJsonBody(request: Request): Promise<Record<string, unknow
   try {
     value = JSON.parse(text);
   } catch {
-    throw new HttpError(400, "请求体必须是 JSON");
+    throw new HttpError(400, bt("b.http.pi.piOAuthApi.16"));
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "请求体必须是 JSON 对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.pi.piOAuthApi.17"));
   return value as Record<string, unknown>;
 }
 
@@ -431,7 +432,7 @@ export async function startProviderLogin(context: PiOAuthContext, providerId: st
   recordOAuthAudit(context.database, "provider_oauth_login_started", "pending", "", state);
   await waitBounded(beginLogin(context, state, runtime), FIRST_INTERACTION_WAIT_MS);
   if (state.status === "error" && state.events.length === 0 && state.prompt === null) {
-    throw new HttpError(502, state.message || `${provider.name} 登录初始化失败，请重试`);
+    throw new HttpError(502, state.message || bt("b.http.pi.piOAuthApi.18", { name: provider.name }));
   }
   return await providerStatusResponse(context, providerId, false);
 }

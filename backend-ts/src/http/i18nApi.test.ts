@@ -24,6 +24,7 @@ describe("i18n API", () => {
         time_zone: expect.any(String),
         time_zone_source: "system",
         language: "zh-CN",
+        language_source: "default",
         supported_languages: ["zh-CN", "en-US"],
         chat_language_mode: "system",
         supported_chat_language_modes: ["system", "follow_user"]
@@ -35,7 +36,7 @@ describe("i18n API", () => {
         body: JSON.stringify({ language: "en-US" })
       }));
       expect(saved.status).toBe(200);
-      expect(await saved.json()).toMatchObject({ language: "en-US" });
+      expect(await saved.json()).toMatchObject({ language: "en-US", language_source: "user" });
 
       // 时区是用户设置：保存后成为整个玄武的本地时间口径，非法值 400。
       const zoned = await router.handle(new Request(`${BASE_URL}/api/i18n`, {

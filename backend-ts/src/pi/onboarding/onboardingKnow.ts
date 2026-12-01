@@ -26,6 +26,7 @@ import { modelJson, OnboardingError } from "./onboardingErrors.ts";
 import { folderRepos, isDirectory } from "./onboardingFolders.ts";
 import { readOnboardingState, updateOnboardingState, type KnowCard, type KnowProject, type OnboardingState } from "./onboardingState.ts";
 import { trimSlash } from "../../util/text.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const KNOW_SCHEMA_ID = "onboarding.know.v1";
 const PROJECT_LIMIT = 30;
@@ -80,8 +81,8 @@ export async function buildKnowCard(db: RunnerDatabase, options: BuildKnowOption
   let about: string[] = [];
   let habits: string[] = [];
   let model = "";
-  if (!options.model) notes.push("没有可用模型：先只列出项目，接好模型后可以重新整理");
-  else if (candidates.length === 0 && projects.length === 0) notes.push("Codex 和 Claude Code 里都没有找到记忆或项目");
+  if (!options.model) notes.push(bt("b.pi.onboarding.onboardingKnow.1"));
+  else if (candidates.length === 0 && projects.length === 0) notes.push(bt("b.pi.onboarding.onboardingKnow.2"));
   else {
     try {
       const response = await options.model({
@@ -98,7 +99,7 @@ export async function buildKnowCard(db: RunnerDatabase, options: BuildKnowOption
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      notes.push(error instanceof TriageModelUnavailableError ? `没有可用模型：${message}` : `模型整理失败：${message}`);
+      notes.push(error instanceof TriageModelUnavailableError ? bt("b.pi.onboarding.onboardingKnow.3", { message }) : bt("b.pi.onboarding.onboardingKnow.4", { message }));
     }
   }
   const card: KnowCard = {
@@ -234,16 +235,16 @@ export function acceptKnowCard(db: RunnerDatabase, input: AcceptKnowInput): Acce
   const now = input.now ?? new Date();
   const state = readOnboardingState(db);
   const card = state.know_card;
-  if (!card) throw new OnboardingError(409, "还没有整理汇总卡，先扫描");
+  if (!card) throw new OnboardingError(409, bt("b.pi.onboarding.onboardingKnow.5"));
   const lines = [...stringList(input.about), ...stringList(input.habits)];
   for (const line of lines) {
-    if (line.length > 300) throw new OnboardingError(400, "每一行不超过 300 字");
+    if (line.length > 300) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingKnow.6"));
     const secret = memoryImportSecretReason(line);
-    if (secret) throw new OnboardingError(400, `「${line.slice(0, 20)}…」${secret}`);
+    if (secret) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingKnow.7", { value: line.slice(0, 20), secret }));
   }
   const paths = stringList(input.addPaths).map(trimSlash);
   const addable = new Map(card.projects.filter((project) => !project.project_id && project.path).map((project) => [project.path, project]));
-  for (const path of paths) if (!addable.has(path)) throw new OnboardingError(400, `${path} 不在汇总卡的新项目里`);
+  for (const path of paths) if (!addable.has(path)) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingKnow.8", { path }));
   const actor = cleanString(input.actor) || "operator";
   return db.transaction(() => {
     const memories = lines.map((line) => rememberOnboardingLine(db, line, actor, now));
@@ -276,12 +277,12 @@ function rememberOnboardingLine(db: RunnerDatabase, line: string, actor: string,
     id: crypto.randomUUID(), scope: "global", scope_id: "", memory_key: memoryKey, kind: "user_preference", content: line,
     layer: "long_term", confidence: "high", authority: "user_explicit", authorized_by: actor, authorized_at: now.toISOString(),
     source_type: "onboarding", source_id: "know_card", citation_type: "onboarding", citation_id: "know_card",
-    citation_label: "上手 · 从 Codex / Claude 记忆整理"
+    citation_label: bt("b.pi.onboarding.onboardingKnow.9")
   });
 }
 
 function stringList(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
-  if (!Array.isArray(raw)) throw new OnboardingError(400, "需要字符串数组");
+  if (!Array.isArray(raw)) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingKnow.10"));
   return [...new Set(raw.map((item) => cleanString(item)).filter(Boolean))];
 }

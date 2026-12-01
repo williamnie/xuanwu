@@ -43,6 +43,16 @@ records unless that index says otherwise.
 - Update both `README.md` and `README.zh-CN.md` when public setup, naming, or product behavior
   changes.
 
+## Translations (zh-CN / en-US)
+
+Xuanwu ships in Simplified Chinese and English. User-facing text never goes inline in code; add a key to both catalogs instead.
+
+- **Web** (`frontend/`): call `tx('key')` (or `txParts('key', { name: <strong>…</strong> })` for sentences with embedded elements). Keys live in `src/i18n/zh-CN/` and `src/i18n/en-US/`; `src/i18n/hardcodedText.test.js` fails on new inline Chinese. Changing the language reloads the page.
+- **Backend** (`backend-ts/`): call `bt("key", vars)` from `src/i18n/text.ts`; catalogs are `src/i18n/{zh-CN,en-US}/strings/*.json`. Text follows the system language (`PUT /api/i18n`). Model prompts, SQL and data that other code matches on stay as they are. Don't call `bt()` at module top level; wrap such constants in a function.
+- **Mobile** (`mobile/`): call `tr('key')` from `lib/l10n/l10n.dart`; catalogs are `lib/l10n/strings_{zh,en}.dart`. The app follows the hub language from `app.meta.v1`. Decide card behavior from `intent` / fact `key`, never from the (translated) `label`.
+
+Every catalog test checks that both languages have the same keys and `{placeholders}`, and that the English copy has no Chinese.
+
 ## Verification
 
 Run checks proportional to the change. The release baseline is:

@@ -21,6 +21,7 @@ import { DEFAULT_DOMAIN_SKILL_ID } from "../../skills/builtinDomainProposal.ts";
 import { buildIntakeSkillInput } from "../../pi/intake/intakeSkillInput.ts";
 import { runDomainSkillAndMarkProposal } from "../../pi/tools/domainSkillRun.ts";
 import { getContextBundle } from "../../db/repositories/contextBundles.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type SkillRouteContext = { config?: RunnerConfig; database: RunnerDatabase; localSkillHomeDir?: string };
 
@@ -66,7 +67,7 @@ export function decorateSkills(registry: SkillRegistryView, includeInstructions:
 }
 
 export function jevSkillView(settings: Record<string, unknown>): JsonObject {
-  return { id: "jev-assist", name: "Jev 辅助判断", description: "可选的报告分类与信息完整性判断；不可用时继续正常处理任务。",
+  return { id: "jev-assist", name: bt("b.http.pi.piSkillsApi.1"), description: bt("b.http.pi.piSkillsApi.2"),
     optional: true, enabled: settings.enabled, installed: settings.installed, availability_status: settings.availability,
     runtime_status: "optional", discovery_status: settings.installed ? "discovered" : "missing", executable: false,
     required_tools: ["jev-assist:tool:jev_classify_report"] };
@@ -161,7 +162,7 @@ export function toolAliases(metadata: Record<string, unknown> | undefined): stri
 export function runStatus(value: string | null): IntakeRunStatus | undefined {
   const status = cleanParam(value);
   if (status === "") return undefined;
-  if (!RUN_STATUSES.has(status)) throw new HttpError(400, "run status 不合法");
+  if (!RUN_STATUSES.has(status)) throw new HttpError(400, bt("b.http.pi.piSkillsApi.3"));
   return status as IntakeRunStatus;
 }
 
@@ -200,7 +201,7 @@ export function skillResponse(request: Request, context?: SkillRouteContext): Re
   const registry = readRegistry(context);
   const skill = findSkill(registry.items, id);
   if (!skill && id === "jev-assist" && registry.jev) return json({ diagnostics: [], skill: jevSkillView(registry.jev) });
-  if (!skill) throw new HttpError(404, `skill 不存在: ${id}`);
+  if (!skill) throw new HttpError(404, bt("b.http.pi.piSkillsApi.4", { id }));
   return json({ diagnostics: registry.diagnostics, skill: decoratedSkill(skill, registry, true) });
 }
 
@@ -295,19 +296,19 @@ export async function requireRuntimeSkill(
   const id = skillID(request);
   const registry = readRegistry(context);
   const skill = findSkill(registry.items, id);
-  if (!skill) throw new HttpError(404, `skill 不存在: ${id}`);
-  if (registry.disabled?.includes(skill.id)) throw new HttpError(409, "技能已停用");
+  if (!skill) throw new HttpError(404, bt("b.http.pi.piSkillsApi.4", { id }));
+  if (registry.disabled?.includes(skill.id)) throw new HttpError(409, bt("b.http.pi.piSkillsApi.5"));
   if (context) {
     const installed = visibleManagedSkills(dirname(context.database.path)).find(item => item.id === skill.id);
     if (installed) {
       try { await validateManagedSkill(dirname(context.database.path), installed); }
-      catch { throw new HttpError(409, "技能完整性检查失败，请更新或重新安装"); }
+      catch { throw new HttpError(409, bt("b.http.pi.piSkillsApi.6")); }
     }
   }
-  if (skill.kind !== kind) throw new HttpError(400, `skill kind 必须是 ${kind}`);
-  if (kind === "domain" && !skill.execution) throw new HttpError(400, "domain skill 缺少可执行 runtime");
+  if (skill.kind !== kind) throw new HttpError(400, bt("b.http.pi.piSkillsApi.7", { kind }));
+  if (kind === "domain" && !skill.execution) throw new HttpError(400, bt("b.http.pi.piSkillsApi.8"));
   const diagnostics = skillDiagnostics(skill, registry.diagnostics);
-  if (diagnostics.length > 0) throw new HttpError(400, "skill 存在诊断，不能手动运行");
+  if (diagnostics.length > 0) throw new HttpError(400, bt("b.http.pi.piSkillsApi.9"));
   return skill;
 }
 
@@ -319,14 +320,14 @@ export function findSkill(skills: SkillMetadata[], id: string): SkillMetadata | 
 export function positiveBodyID(body: JsonObject, field: "bundle_id" | "item_id"): number {
   const camel = field === "bundle_id" ? "bundleId" : "itemId";
   const id = positiveInteger(body[field] || body[camel]);
-  if (!id) throw new HttpError(400, `${field} 必须是正整数`);
+  if (!id) throw new HttpError(400, bt("b.http.pi.piSkillsApi.10", { field }));
   return id;
 }
 
 export function skillID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("skills") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "skill id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piSkillsApi.11"));
   return decodeURIComponent(value);
 }
 

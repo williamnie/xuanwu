@@ -9,6 +9,7 @@ import 'foreground_notice.dart';
 import '../app/router.dart';
 import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
+import '../l10n/l10n.dart';
 
 final pushAvailableProvider = Provider<bool>((ref) => false);
 // Android 插件把最后一条前台消息存在进程级 LiveData，按返回键退出后再进 App（进程仍在、引擎重建）
@@ -59,7 +60,7 @@ class PushController extends Notifier<String> {
     final connection = ref.watch(hubConnectionProvider);
     ref.watch(_pushMessagesProvider);
     final online = ref.watch(appForegroundProvider);
-    if (!available || connection == null) return '推送暂不可用，对话仍会实时更新';
+    if (!available || connection == null) return tr('m.state.push_state.1');
     final client = HubClient(connection);
     var disposed = false;
     ref.onDispose(() { disposed = true; client.close(); _heartbeat?.cancel(); });
@@ -71,12 +72,12 @@ class PushController extends Notifier<String> {
         }
         if (disposed) return;
         final granted = settings.authorizationStatus == AuthorizationStatus.authorized;
-        state = granted ? '已开启 · 通知不含消息正文' : '通知未开启，后台有事时无法提醒你';
+        state = granted ? tr('m.state.push_state.2') : tr('m.state.push_state.3');
         final token = granted ? await FirebaseMessaging.instance.getToken() : null;
         if (!disposed) await client.postJson('/api/app/push-token', PushTokenRequest(token).toJson());
         final health = PushHealth.fromJson(await client.getJson('/api/app/push-health'));
-        if (!disposed) state = '${granted ? "已开启 · 通知不含消息正文" : "通知未开启，后台有事时无法提醒你"}\n${health.label}${health.lastFailureAt == null ? "" : "\n最近失败：${health.lastFailureAt}"}';
-      } catch (_) { if (!disposed) state = '推送连接暂不可用，回到 App 后会重试'; }
+        if (!disposed) state = '${granted ? tr('m.state.push_state.2') : tr('m.state.push_state.3')}\n${health.label}${health.lastFailureAt == null ? "" : "\n${tr('m.common.last_failure', {'at': health.lastFailureAt})}"}';
+      } catch (_) { if (!disposed) state = tr('m.state.push_state.4'); }
     }
     Future<void> presence() async {
       try { await client.postJson('/api/app/presence', PresenceRequest(online).toJson()); } catch (_) {}
@@ -85,7 +86,7 @@ class PushController extends Notifier<String> {
     if (online) _heartbeat = Timer.periodic(const Duration(seconds: 30), (_) { unawaited(presence()); unawaited(register()); });
     final refresh = FirebaseMessaging.instance.onTokenRefresh.listen((_) => unawaited(register()));
     ref.onDispose(() => unawaited(refresh.cancel()));
-    return '正在连接推送';
+    return tr('m.state.push_state.5');
   }
   void openNotification(RemoteMessage message) {
     final id = message.data['card_id'];
@@ -120,7 +121,7 @@ final pushControllerProvider = NotifierProvider<PushController, String>(PushCont
 final pushTestRequestProvider = Provider<Future<PushTestResult> Function()>((ref) {
   final connection = ref.watch(hubConnectionProvider);
   return () async {
-    if (connection == null) throw const HubUnauthorized();
+    if (connection == null) throw HubUnauthorized();
     final client = HubClient(connection);
     try {
       return PushTestResult.fromJson(await client.postJson('/api/app/push-test', {}).timeout(const Duration(seconds: 35)));

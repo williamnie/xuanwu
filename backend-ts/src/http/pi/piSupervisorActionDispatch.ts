@@ -22,6 +22,7 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { assertWorkspaceWaitSessionControl } from "../../db/repositories/workspaceWaits.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ProjectLoopStarter = (
   runtime: ProjectLoopRuntime,
@@ -49,7 +50,7 @@ export function prepareSupervisorResumeAttempt(
   const run = db.sqlite.query<{ provider: string; run_id: string }, [string]>(
     "select provider, run_id from issue_runs where id=?"
   ).get(issueRunID);
-  if (!run?.run_id.startsWith("xw:run:")) throw new Error(`Run ${issueRunID} 不存在`);
+  if (!run?.run_id.startsWith("xw:run:")) throw new Error(bt("b.http.pi.piSupervisorActionDispatch.1", { issueRunID }));
   const attempt = db.sqlite.query<{
     provider_session_id: string;
     revision: number;
@@ -58,7 +59,7 @@ export function prepareSupervisorResumeAttempt(
     select revision, status, provider_session_id from run_attempts
     where issue_run_id=? order by sequence desc limit 1
   `).get(issueRunID);
-  if (!attempt) throw new Error(`Run ${issueRunID} 缺少 Attempt`);
+  if (!attempt) throw new Error(bt("b.http.pi.piSupervisorActionDispatch.2", { issueRunID }));
   const runID = run.run_id as `xw:run:${string}:${string}`;
   return prepareRunAttempt(db, {
     audit: {
@@ -143,7 +144,7 @@ export function recordSupervisorResult(
 
 export function sessionProviderSessionID(payload: Record<string, unknown>): string {
   const id = cleanString(payload.provider_session_id) || sessionIDFromKey(cleanString(payload.session_key));
-  if (id === "") throw new Error("session id 不能为空");
+  if (id === "") throw new Error(bt("b.http.pi.piSupervisorActionDispatch.3"));
   return id;
 }
 
@@ -176,7 +177,7 @@ export async function resumeSessionFollowup(
   const prompt = requiredText(payload.prompt, "prompt");
   const provider = providersForProjectID(context.database, context.providers, getIssue(context.database, issueID)?.project_id ?? "")?.[providerID];
   assertWorkspaceWaitSessionControl(context.database, providerID, sessionID);
-  if (!provider?.recover) throw new Error(`provider "${providerID}" 不支持 managed recovery`);
+  if (!provider?.recover) throw new Error(bt("b.http.pi.piSupervisorActionDispatch.4", { providerID }));
   const replay = await resolveResumeFollowupReplay(context.database, { action, issueID, payload, provider, providerID, sessionID });
   if (replay) {
     recordSupervisorResult(context.database, action, payload, replay.result);

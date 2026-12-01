@@ -8,6 +8,7 @@ import type { Router } from "../router.ts";
 import { providerStatus } from "../system/systemStatus.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { parsePayload as parseJsonObject } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiReportsContext = {
   bus?: EventBus;
@@ -53,7 +54,7 @@ function listReports(context: PiReportsContext, request: Request): unknown {
 
 function reportDetail(context: PiReportsContext, request: Request): unknown {
   const report = getPiReportRecord(context.database, numericID(request));
-  if (!report) throw new HttpError(404, "资源不存在");
+  if (!report) throw new HttpError(404, bt("b.http.pi.piReportsApi.1"));
   return { ...parseJsonObject(report.body_json), report_id: report.id };
 }
 
@@ -83,7 +84,7 @@ export async function objectBody(request: Request): Promise<Record<string, unkno
     const body = await parseJsonBody(request);
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
   } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
+    if (error instanceof HttpError) throw new HttpError(400, bt("b.http.pi.piReportsApi.2"));
     throw error;
   }
 }
@@ -91,7 +92,7 @@ export async function objectBody(request: Request): Promise<Record<string, unkno
 function numericID(request: Request): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const id = Number(parts[parts.indexOf("reports") + 1] ?? 0);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "report id 不合法");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.pi.piReportsApi.3"));
   return id;
 }
 

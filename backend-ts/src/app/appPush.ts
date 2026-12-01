@@ -12,6 +12,7 @@ import { FcmClient, type PushResult, type PushHealth, type SessionPushNotice } f
 import { agentSessionPromptTitle } from "./externalAgentSessions.ts";
 import { sessionNotifyMode, type SessionNotifyMode } from "./sessionNotifyMode.ts";
 import { appContactCardTarget, isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
+import { bt } from "../i18n/text.ts";
 
 type Pending = { id: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
@@ -40,7 +41,7 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
   if (card.subject_ref.type !== "agent_session") return;
   const agent = card.subject_ref.id.split(":")[0];
   if (agent !== "codex" && agent !== "claude") return;
-  const project = card.facts?.find(fact => fact.label === "项目")?.value ?? "";
+  const project = card.facts?.find(fact => fact.key === "project" || fact.label === "项目")?.value ?? "";
   return { agent, project, headline: agentSessionPromptTitle(db, card.subject_ref.id), question: card.kind === "decide" };
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
@@ -129,7 +130,7 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       const messageID = rows.at(-1)!.id;
       const contact = messageID.startsWith("contact:");
       const result: PushResult = await sender.send(device.push_token, contact ? appContactCardTarget(db, messageID) : messageID, page.status.waiting,
-        createHash("sha256").update(group).digest("hex").slice(0, 24), contact ? "玄武有话跟你说" : undefined, sessionNotice);
+        createHash("sha256").update(group).digest("hex").slice(0, 24), contact ? bt("b.app.appPush.1") : undefined, sessionNotice);
       testHealth.delete(db);
       for (const row of activeRows) {
         db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", [row.id, device.id, result, now.toISOString()]);
@@ -152,7 +153,7 @@ export async function testAppPush(db: RunnerDatabase, deviceId: string, sender: 
   const device = db.sqlite.query<{ push_token: string }, [string]>("select push_token from app_devices where id=? and scope='app' and revoked_at=''").get(deviceId);
   let result: AppPushTestResult["result"] = !sender ? "NOT_CONFIGURED" : !device?.push_token ? "UNREGISTERED" : "UNKNOWN";
   if (device?.push_token && sender) {
-    try { result = await sender.send(device.push_token, "push-test", 0, `test:${deviceId}`, "这是一条测试通知"); } catch { result = "UNKNOWN"; }
+    try { result = await sender.send(device.push_token, "push-test", 0, `test:${deviceId}`, bt("b.app.appPush.2")); } catch { result = "UNKNOWN"; }
   }
   const at = new Date().toISOString();
   db.sqlite.run("insert into app_push_audit(card_id,device_id,result,created_at) values(?,?,?,?)", ["push-test", deviceId, result, at]);

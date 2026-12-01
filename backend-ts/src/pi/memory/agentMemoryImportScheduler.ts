@@ -4,6 +4,7 @@ import { localDateKey, readUserSchedule, todayAt } from "../contact/userSchedule
 import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { scanMemoryImportMachines } from "./memoryImportMachines.ts";
 import { tryImportAgentMemory } from "./agentMemoryImport.ts";
+import { bt } from "../../i18n/text.ts";
 
 const LAST_DATE_KEY = "pi.agent_memory_import.last_date";
 type Context = { database: RunnerDatabase; nodeHub?: NodeHub; localSkillHomeDir?: string };
@@ -44,7 +45,7 @@ export async function runAgentMemoryImportOnce(context: Context, options: { now?
     on conflict(key) do update set value=excluded.value,updated_at=excluded.updated_at`,
     ["pi.agent_memory_import.finished_date", date, now.toISOString()]);
   recordBrainEvent(db, { origin: "memory", kind: "agent_memory_import", now,
-    title: `记忆扫描 ${result.machines} 台机器，导入 ${result.imported} 条，${result.failed} 台失败`,
+    title: bt("b.pi.memory.agentMemoryImportScheduler.1", { machines: result.machines, imported: result.imported, failed: result.failed }),
     detail: { date, timezone, ...result } });
   return result;
 }

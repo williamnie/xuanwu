@@ -9,6 +9,7 @@ import {
   ListOrdered,
   Quote,
 } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 
 export default function PromptEditorToolbar({ editor, onPickImage, uploading }) {
   const button = (label, icon, active, onClick) => (
@@ -18,16 +19,16 @@ export default function PromptEditorToolbar({ editor, onPickImage, uploading }) 
   );
   return (
     <div className="prompt-toolbar">
-      {button('标题', <Heading2 size={15} />, editor.isActive('heading', { level: 2 }), () => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-      {button('加粗', <Bold size={15} />, editor.isActive('bold'), () => editor.chain().focus().toggleBold().run())}
-      {button('斜体', <Italic size={15} />, editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run())}
-      {button('行内代码', <Code size={15} />, editor.isActive('code'), () => editor.chain().focus().toggleCode().run())}
-      {button('列表', <List size={15} />, editor.isActive('bulletList'), () => editor.chain().focus().toggleBulletList().run())}
-      {button('有序列表', <ListOrdered size={15} />, editor.isActive('orderedList'), () => editor.chain().focus().toggleOrderedList().run())}
-      {button('引用', <Quote size={15} />, editor.isActive('blockquote'), () => editor.chain().focus().toggleBlockquote().run())}
-      {button('链接', <LinkIcon size={15} />, editor.isActive('link'), () => setLink(editor))}
-      <button type="button" className="prompt-tool image" onClick={onPickImage} disabled={uploading} title="上传图片">
-        <ImagePlus size={15} /> {uploading ? '上传中' : '图片'}
+      {button(tx('s.components.editor.PromptEditorToolbar.1'), <Heading2 size={15} />, editor.isActive('heading', { level: 2 }), () => editor.chain().focus().toggleHeading({ level: 2 }).run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.2'), <Bold size={15} />, editor.isActive('bold'), () => editor.chain().focus().toggleBold().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.3'), <Italic size={15} />, editor.isActive('italic'), () => editor.chain().focus().toggleItalic().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.4'), <Code size={15} />, editor.isActive('code'), () => editor.chain().focus().toggleCode().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.5'), <List size={15} />, editor.isActive('bulletList'), () => editor.chain().focus().toggleBulletList().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.6'), <ListOrdered size={15} />, editor.isActive('orderedList'), () => editor.chain().focus().toggleOrderedList().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.7'), <Quote size={15} />, editor.isActive('blockquote'), () => editor.chain().focus().toggleBlockquote().run())}
+      {button(tx('s.components.editor.PromptEditorToolbar.8'), <LinkIcon size={15} />, editor.isActive('link'), () => setLink(editor))}
+      <button type="button" className="prompt-tool image" onClick={onPickImage} disabled={uploading} title={tx('s.components.editor.PromptEditorToolbar.9')}>
+        <ImagePlus size={15} /> {uploading ? tx('s.components.editor.PromptEditorToolbar.10') : tx('s.components.editor.PromptEditorToolbar.11')}
       </button>
     </div>
   );
@@ -35,7 +36,7 @@ export default function PromptEditorToolbar({ editor, onPickImage, uploading }) 
 
 function setLink(editor) {
   const previous = editor.getAttributes('link').href || '';
-  const href = window.prompt('输入链接 URL', previous);
+  const href = window.prompt(tx('s.components.editor.PromptEditorToolbar.12'), previous);
   if (href === null) return;
   if (href === '') {
     editor.chain().focus().extendMarkRange('link').unsetLink().run();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -23,8 +23,8 @@ test('native metadata field names are separate from controls and option values',
     }
   }
   const presets = source('pages/ExecutionPresetsPanel.jsx');
-  assert.match(presets, /<label className="form-group"><span className="ds-mono-label">\{english \? 'Project' : '项目'\}<\/span>\s*<select/);
-  assert.match(presets, /<label className="form-group"><span className="ds-mono-label">\{english \? 'Execution preset' : '执行预设'\}<\/span>\s*<select/);
+  assert.match(presets, /<label className="form-group"><span className="ds-mono-label">项目<\/span>\s*<select/);
+  assert.match(presets, /<label className="form-group"><span className="ds-mono-label">执行预设<\/span>\s*<select/);
   assert.doesNotMatch(css, /(?:^|\n)\.(?:form-group|skill-library|activity-filter|delivery-filters|github-settings__fields) label[, {]/);
   assert.doesNotMatch(css, /(?:^|\n)(?:label|input|select|option|textarea|button)[, {]/);
 });

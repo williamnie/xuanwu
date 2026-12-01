@@ -6,6 +6,7 @@ import {
   type NotificationPresentation
 } from "../../notifications/notificationPresentation.ts";
 import { oneLine } from "./guardianAlertText.ts";
+import { bt } from "../../i18n/text.ts";
 
 export async function sendMissedDigestPendingFallback(
   db: RunnerDatabase,
@@ -30,9 +31,9 @@ function missedDigestText(alert: PiGuardianAlert, presentation: NotificationPres
     ].join("\n");
   }
   return [
-    `${presentation.display_name}：有一份通知摘要还没送达。`,
-    `项目 ${field(alert.project_id)}，级别 ${severityLabel(alert.severity)}，发现时间 ${field(alert.watchdog_seen_at)}。`,
-    "摘要发送暂不可用或没有有效目标，请查看 Guardian 横幅和恢复摘要。"
+    bt("b.pi.guardian.guardianMissedDigestFallback.1", { display_name: presentation.display_name }),
+    bt("b.pi.guardian.guardianMissedDigestFallback.2", { field: field(alert.project_id), severityLabel: severityLabel(alert.severity), field2: field(alert.watchdog_seen_at) }),
+    bt("b.pi.guardian.guardianMissedDigestFallback.3")
   ].join("\n");
 }
 
@@ -41,7 +42,7 @@ function isMissedDigestPending(alert: PiGuardianAlert | null): alert is PiGuardi
 }
 
 function severityLabel(value: string): string {
-  return value === "urgent" ? "紧急" : value === "watch" ? "关注" : field(value);
+  return value === "urgent" ? bt("b.pi.guardian.guardianMissedDigestFallback.4") : value === "watch" ? bt("b.pi.guardian.guardianMissedDigestFallback.5") : field(value);
 }
 
 function field(value: string): string {

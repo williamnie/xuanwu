@@ -1,6 +1,7 @@
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 const DEFAULT_RESTART_DELAY_MS = 250;
 const PROVIDER_STOP_TIMEOUT_MS = 2_500;
@@ -28,7 +29,7 @@ export function registerSystemRestartRoute(router: Router, context: SystemRestar
     const result = scheduleSystemRestart(context);
     if (!result) {
       recordRestartAudit(context, "rejected", "service is not managed by launchd/systemd");
-      return json({ ok: false, message: "当前服务不是 launchd/systemd 托管，无法从 UI 安全重启" }, { status: 501 });
+      return json({ ok: false, message: bt("b.http.system.systemRestartApi.1") }, { status: 501 });
     }
     return json(result, { status: 202 });
   });
@@ -42,7 +43,7 @@ export function scheduleSystemRestart(context: SystemRestartContext): Record<str
   return {
     ok: true,
     delay_ms: delayMs,
-    message: "重启请求已接受，服务会短暂断开并由守护进程拉起",
+    message: bt("b.http.system.systemRestartApi.2"),
     restart_scheduled: true
   };
 }

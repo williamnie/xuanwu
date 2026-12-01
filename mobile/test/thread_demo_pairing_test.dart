@@ -124,7 +124,7 @@ void main() {
     );
     connection.replace(nextHub);
     container.read(feedControllerProvider);
-    old.response.completeError(const HubUnauthorized());
+    old.response.completeError(HubUnauthorized());
     await late;
     expect(connection.disconnects, 0);
     expect(container.read(hubConnectionProvider), same(nextHub));
@@ -152,7 +152,7 @@ void main() {
     );
     container
         .read(feedControllerProvider.notifier)
-        .reportUnauthorized(const HubUnauthorized());
+        .reportUnauthorized(HubUnauthorized());
     await tester.pumpAndSettle();
     expect(find.byType(PairPage), findsOneWidget);
     expect(find.byType(ThreadScreen), findsNothing);

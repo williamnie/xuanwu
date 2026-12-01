@@ -19,6 +19,6 @@ test("default revision and missing historical revision are explicit", async () =
   const { DEFAULT_SOUL } = await import("../pi/soul/soul.ts");
   const db = await open();
   const action = (expected_revision: number) => ({ action_type: "soul.update", payload_json: JSON.stringify({ content: "新内容", reason: "理由", expected_revision }) });
-  expect(soulChangeFields(db, action(0)).soul_change?.before).toBe(DEFAULT_SOUL);
+  expect(soulChangeFields(db, action(0)).soul_change?.before).toBe(DEFAULT_SOUL());
   expect(soulChangeFields(db, action(999)).soul_change).toMatchObject({ before: null, after: "新内容", lines: [] });
 });

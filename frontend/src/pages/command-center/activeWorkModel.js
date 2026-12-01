@@ -1,5 +1,6 @@
 import { RUN_PHASE_META, runPhaseLabel } from '../runs/runPhaseLabels.js';
 import { runAvailableActions } from '../runs/runPageModel.js';
+import { tx } from '../../i18n/tx.js';
 
 const ACTIVE_WORK_STATUSES = new Set(['todo', 'in_progress', 'needs_user']);
 
@@ -15,7 +16,7 @@ export function activeWorkView(item, runDetail, now = new Date()) {
     progressAt,
     progressText: progress.latest?.summary || progressFallback(phase),
     stalled: Boolean(stalled.detected),
-    stalledLabel: stalled.reason === 'waiting_approval' ? '等待审批' : '进展停滞',
+    stalledLabel: stalled.reason === 'waiting_approval' ? tx('s.command-center.activeWorkModel.1') : tx('s.command-center.activeWorkModel.2'),
     tone: (RUN_PHASE_META[phase] || RUN_PHASE_META.unknown).tone,
   };
 }
@@ -70,31 +71,31 @@ export function buildActiveWorkActionPayload(item, action, {
 export function formatRelativeTime(value, now = new Date()) {
   const elapsed = timestamp(now) - timestamp(value);
   if (!value || !Number.isFinite(elapsed) || elapsed < 0) return '';
-  if (elapsed < 60_000) return '刚刚';
-  if (elapsed < 3_600_000) return `${Math.floor(elapsed / 60_000)} 分钟前`;
-  if (elapsed < 86_400_000) return `${Math.floor(elapsed / 3_600_000)} 小时前`;
-  return `${Math.floor(elapsed / 86_400_000)} 天前`;
+  if (elapsed < 60_000) return tx('s.command-center.activeWorkModel.3');
+  if (elapsed < 3_600_000) return tx('s.command-center.activeWorkModel.4', { value: Math.floor(elapsed / 60_000) });
+  if (elapsed < 86_400_000) return tx('s.command-center.activeWorkModel.5', { value: Math.floor(elapsed / 3_600_000) });
+  return tx('s.command-center.activeWorkModel.6', { value: Math.floor(elapsed / 86_400_000) });
 }
 
 function progressFallback(phase) {
-  if (phase === 'queued') return '等待 Runner 领取';
-  if (phase === 'pi_deciding') return '玄武助手正在读取 Session 并决定后续';
-  if (phase === 'recovering') return '正在恢复执行';
-  if (phase === 'waiting_approval') return '等待确定性权限门禁';
-  return '等待 provider 进展事件';
+  if (phase === 'queued') return tx('s.command-center.activeWorkModel.7');
+  if (phase === 'pi_deciding') return tx('s.command-center.activeWorkModel.8');
+  if (phase === 'recovering') return tx('s.command-center.activeWorkModel.9');
+  if (phase === 'waiting_approval') return tx('s.command-center.activeWorkModel.10');
+  return tx('s.command-center.activeWorkModel.11');
 }
 
 function formatDuration(milliseconds) {
   const totalSeconds = Math.floor(milliseconds / 1000);
-  if (totalSeconds < 60) return `${Math.max(totalSeconds, 0)} 秒`;
+  if (totalSeconds < 60) return tx('s.command-center.activeWorkModel.12', { value: Math.max(totalSeconds, 0) });
   const totalMinutes = Math.floor(totalSeconds / 60);
-  if (totalMinutes < 60) return `${totalMinutes} 分`;
+  if (totalMinutes < 60) return tx('s.command-center.activeWorkModel.13', { totalMinutes });
   const totalHours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  if (totalHours < 24) return minutes > 0 ? `${totalHours} 小时 ${minutes} 分` : `${totalHours} 小时`;
+  if (totalHours < 24) return minutes > 0 ? tx('s.command-center.activeWorkModel.14', { totalHours, minutes }) : tx('s.command-center.activeWorkModel.15', { totalHours });
   const days = Math.floor(totalHours / 24);
   const hours = totalHours % 24;
-  return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  return hours > 0 ? tx('s.command-center.activeWorkModel.16', { days, hours }) : tx('s.command-center.activeWorkModel.17', { days });
 }
 
 function timestamp(value) {

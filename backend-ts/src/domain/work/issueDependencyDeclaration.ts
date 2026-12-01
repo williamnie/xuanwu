@@ -1,3 +1,4 @@
+import { bt } from "../../i18n/text.ts";
 const DEPENDENCY_HEADING = /^#{1,6}\s*(?:依赖|dependencies?)\s*$/i;
 const NEXT_HEADING = /^#{1,6}\s+/;
 const ISSUE_REFERENCE = /(?:\bIssue\s*)?#(\d+)\b/gi;
@@ -15,12 +16,12 @@ export function normalizeIssueDependencyDeclaration(
 ): IssueDependencyDeclaration {
   if (explicit !== undefined) {
     if (!Array.isArray(explicit)) {
-      throw new Error("depends_on_issue_ids 必须是正整数数组");
+      throw new Error(bt("b.domain.work.issueDependencyDeclaration.1"));
     }
     const issueIDs = positiveIssueIDs(explicit);
     const duplicate = issueIDs.find((id, index) => issueIDs.indexOf(id) !== index);
     if (duplicate !== undefined) {
-      throw new Error(`depends_on_issue_ids 不能重复包含 Issue #${duplicate}`);
+      throw new Error(bt("b.domain.work.issueDependencyDeclaration.2", { duplicate }));
     }
     return {
       error: "",
@@ -40,7 +41,7 @@ export function assertIssueDependencyDeclarationMatches(
   if (declaration.error !== "") throw new Error(declaration.error);
   const expected = [...dependencyIssueIDs].sort((left, right) => left - right);
   if (JSON.stringify(declaration.issue_ids) !== JSON.stringify(expected)) {
-    throw new Error("正文依赖章节必须与 depends_on_issue_ids 完全一致；请同时更新正文和结构化依赖");
+    throw new Error(bt("b.domain.work.issueDependencyDeclaration.3"));
   }
 }
 
@@ -60,7 +61,7 @@ export function parseIssueDependencyDeclaration(description: string): IssueDepen
   const ids = [...content.matchAll(ISSUE_REFERENCE)].map((match) => Number.parseInt(match[1]!, 10));
   if (ids.length === 0) {
     return {
-      error: "依赖章节存在，但没有可解析的 Issue #<id> 引用",
+      error: bt("b.domain.work.issueDependencyDeclaration.4"),
       issue_ids: [],
       present: true
     };
@@ -75,7 +76,7 @@ function uniquePositiveIssueIDs(values: unknown[]): number[] {
 function positiveIssueIDs(values: unknown[]): number[] {
   return values.map((value) => {
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-      throw new Error("depends_on_issue_ids 必须只包含正整数");
+      throw new Error(bt("b.domain.work.issueDependencyDeclaration.5"));
     }
     return value;
   });

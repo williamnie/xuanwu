@@ -9,6 +9,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { approveActionProposal, getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import { adoptSkillCandidate, AUTO_REVISION_ACTOR, getSkillCandidate } from "./skillCandidates.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type AutoRevisionResult = { applied: true; revision: string } | { applied: false; reason: string };
 
@@ -29,7 +30,7 @@ export async function autoApplySkillRevision(db: RunnerDatabase, candidateId: st
   const summary = String(action.payload.change_summary ?? "").trim();
   recordBrainEvent(db, {
     origin: "skill", kind: "skill_revision_auto_applied", subjectRef: `skill_candidate:${candidate.id}`,
-    title: `玄武改了技能「${candidate.skill_id}」${summary ? `：${summary}` : ""}`.slice(0, 300), importance: "info",
+    title: bt("b.skills.business.skillAutoRevision.2", { skill_id: candidate.skill_id, value: summary ? bt("b.skills.business.skillAutoRevision.1", { summary }) : "" }).slice(0, 300), importance: "info",
     detail: { skill_id: candidate.skill_id, revision: adopted.revision, granted: adopted.granted }
   });
   return { applied: true, revision: String(adopted.revision ?? "") };

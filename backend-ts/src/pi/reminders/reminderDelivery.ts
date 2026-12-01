@@ -25,6 +25,7 @@ import { REMINDER_NOTIFY_WORKFLOW_REF } from "./reminderContract.ts";
 
 import { hasAppPushRecipient } from "../../app/appPushRecipients.ts";
 import { deliverAppContactMessage } from "../contact/appContactDelivery.ts";
+import { bt } from "../../i18n/text.ts";
 export { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "./reminderContract.ts";
 export const REMINDER_DUE_INTENT = "reminder_due";
 export const REMINDER_SKILL_ID = "reminder.notify.v1";
@@ -84,7 +85,7 @@ export function deliverDueReminder(
   // T1 第 2 步：没有联系渠道、也没有 reminders.notify_route，但有 App 设备时，写进 App 对话流。
   const appMessageId = outboxId === null && hasAppPushRecipient(db) ? deliverAppContactMessage(db, {
     idempotencyKey: `reminder:${reminder.id}:${reminder.due_at}`, text: reminderText(reminder, late), sourceKind: "reminder_due",
-    summary: redactSensitiveText(`提醒到期：${reminder.title}`), projectID: reminder.project_id || undefined,
+    summary: redactSensitiveText(bt("b.pi.reminders.reminderDelivery.1", { title: reminder.title })), projectID: reminder.project_id || undefined,
     sourceEventID: `reminder:${reminder.id}`, payload: { reminder_id: reminder.id, automation_id: reminder.automation_id }, now
   }).messageID : "";
   if (attentionId === 0 && outboxId === null && !appMessageId) {
@@ -99,9 +100,9 @@ export function deliverDueReminder(
 }
 
 function reminderText(reminder: ReminderRecord, late: boolean): string {
-  const lines = [`提醒：${reminder.title}`];
+  const lines = [bt("b.pi.reminders.reminderDelivery.2", { title: reminder.title })];
   if (reminder.summary && reminder.summary !== reminder.title) lines.push(reminder.summary);
-  if (late) lines.push(`（原定 ${reminder.due_at}，玄武当时未运行，现补发）`);
+  if (late) lines.push(bt("b.pi.reminders.reminderDelivery.3", { due_at: reminder.due_at }));
   return redactSensitiveText(lines.join("\n"));
 }
 
@@ -118,7 +119,7 @@ function attentionFor(db: RunnerDatabase, reminder: ReminderRecord, late: boolea
   }, now);
   return createAttentionInboxItem(db, {
     source, bundle_id: bundle.id, intake_run_id: run.id,
-    title: redactSensitiveText(`提醒：${reminder.title}`),
+    title: redactSensitiveText(bt("b.pi.reminders.reminderDelivery.2", { title: reminder.title })),
     summary: reminderText(reminder, late),
     primary_intent: REMINDER_DUE_INTENT, suggested_actions: ["acknowledge"], confidence: 1, urgency: "high",
     evidence_refs: reminder.evidence_refs,
@@ -149,7 +150,7 @@ function notify(db: RunnerDatabase, reminder: ReminderRecord, late: boolean, now
     severity: "actionable",
     sourceEventID: `reminder:${reminder.id}`,
     sourceEventType: "reminder.due",
-    summary: `提醒到期：${redactSensitiveText(reminder.title)}`
+    summary: bt("b.pi.reminders.reminderDelivery.4", { redactSensitiveText: redactSensitiveText(reminder.title) })
   })[0];
   return result?.outboxID ?? 0;
 }

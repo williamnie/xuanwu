@@ -1,9 +1,10 @@
+import { tx } from '../i18n/tx.js';
 // 聊天页待批卡的纯数据转换：只展示本会话仍有效的待批动作。
 
 const KIND_LABELS = {
-  'host.shell_exec': 'HOST SHELL · 等你批准',
-  'mcp.tool.call': 'MCP · 等你批准',
-  'mcp.server.install': 'MCP · 安装 server',
+  'host.shell_exec': tx('s.piChatPendingActions.1'),
+  'mcp.tool.call': tx('s.piChatPendingActions.2'),
+  'mcp.server.install': tx('s.piChatPendingActions.3'),
 };
 
 /** 这些动作的审批卡带「以后都允许 …」：host_shell 按程序，MCP 按工具（所有对话生效）。 */
@@ -31,8 +32,8 @@ export function pendingActionView(action, now = Date.now()) {
   const rationale = text(action.rationale).split('\n')[0];
   return {
     id: String(action.id),
-    kind: KIND_LABELS[action.action_type] || `${String(action.action_type || 'ACTION').toUpperCase()} · 等你批准`,
-    title: text(payload.reason) || rationale || '玄武请求执行一个动作',
+    kind: KIND_LABELS[action.action_type] || tx('s.piChatPendingActions.4', { value: String(action.action_type || 'ACTION').toUpperCase() }),
+    title: text(payload.reason) || rationale || tx('s.piChatPendingActions.5'),
     command: text(payload.command) || text(payload.command_preview),
     cwd: text(payload.cwd),
     program: ALWAYS_ALLOW_TYPES.has(action.action_type) ? text(payload.always_allow_program) : '',
@@ -55,8 +56,8 @@ export function skillCandidateViews(candidates) {
     .map(item => ({
       id: String(item.id),
       proposalId: String(item.proposal_id),
-      kind: item.kind === 'revision' ? 'SKILL · 修订技能' : 'SKILL · 新技能',
-      title: `${item.skill_id}：${text(item.description) || '候选技能'}`,
+      kind: item.kind === 'revision' ? tx('s.piChatPendingActions.6') : tx('s.piChatPendingActions.7'),
+      title: tx('s.piChatPendingActions.9', { skill_id: item.skill_id, value: text(item.description) || tx('s.piChatPendingActions.8') }),
       summary: text(item.change_summary),
       skillMd: text(item.skill_md),
       actionsJson: text(item.actions_json),

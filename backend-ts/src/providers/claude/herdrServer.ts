@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { bt } from "../../i18n/text.ts";
 
 /** 玄武专用的 herdr 会话：与用户自己的默认会话隔离，用户可 `herdr session attach xuanwu` 接手。 */
 export const XUANWU_HERDR_SESSION = "xuanwu";
@@ -17,19 +18,19 @@ export type HerdrServerStart = { started: boolean; reason?: string };
 export function ensureHerdrServer(herdr: string, socket: string, session: string, env: Record<string, string | undefined>, ping: () => boolean): HerdrServerStart {
   if (isSocket(socket) && ping()) return { started: false };
   const now = Date.now();
-  if (now - (lastAttempt.get(socket) ?? 0) < RETRY_INTERVAL_MS) return { started: false, reason: "herdr 服务刚尝试启动失败，稍后自动重试。" };
+  if (now - (lastAttempt.get(socket) ?? 0) < RETRY_INTERVAL_MS) return { started: false, reason: bt("b.providers.claude.herdrServer.1") };
   lastAttempt.set(socket, now);
   try {
     launchDetached(herdr, session, env);
   } catch (error) {
-    return { started: false, reason: `无法启动 herdr 服务：${error instanceof Error ? error.message : String(error)}` };
+    return { started: false, reason: bt("b.providers.claude.herdrServer.2", { value: error instanceof Error ? error.message : String(error) }) };
   }
   const deadline = Date.now() + START_WAIT_MS;
   while (Date.now() < deadline) {
     if (isSocket(socket) && ping()) { lastAttempt.delete(socket); return { started: true }; }
     Bun.sleepSync(200);
   }
-  return { started: false, reason: "已尝试启动 herdr 服务，但 10 秒内未就绪。" };
+  return { started: false, reason: bt("b.providers.claude.herdrServer.3") };
 }
 
 function launchDetached(herdr: string, session: string, env: Record<string, string | undefined>): void {

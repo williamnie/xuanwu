@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nContext } from '../../i18n/context.js';
 import { translate } from '../../i18n/translations.js';

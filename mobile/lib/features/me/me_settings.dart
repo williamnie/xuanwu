@@ -9,6 +9,7 @@ import '../../design/widgets.dart';
 import '../../state/settings_state.dart';
 import '../../state/assistant_name.dart';
 import '../thread/thread_controls.dart';
+import '../../l10n/l10n.dart';
 
 /// 「我」里的设置（ADR-0099 2.7 修订 2026-11-11、2.11 修订 2026-11-16）：会话跑完怎么提醒、玄武多久主动看一眼、以后都允许的命令程序。
 /// 只复用主题选择用的分段胶囊和 XwCard，不新增令牌。
@@ -21,7 +22,7 @@ class MeSettingsSection extends ConsumerWidget {
     final state = ref.watch(appSettingsControllerProvider);
     final view = state.value;
     if (view == null) {
-      if (state.hasError) return Text('设置读不到：${userFacingError(state.error!)}', key: const ValueKey('settings-error'), style: xwText(XwText.sub, color: p.bad));
+      if (state.hasError) return Text(tr('m.features.me.me_settings.1', {'v': userFacingError(state.error!)}), key: const ValueKey('settings-error'), style: xwText(XwText.sub, color: p.bad));
       return const SizedBox.shrink();
     }
     final settings = view.settings;
@@ -32,7 +33,7 @@ class MeSettingsSection extends ConsumerWidget {
     final name = settings.assistantName;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (name != null) ...[
-        Text('名字', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+        Text(tr('m.features.me.me_settings.2'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
         const SizedBox(height: 8),
         XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
@@ -40,87 +41,87 @@ class MeSettingsSection extends ConsumerWidget {
             TextButton(
               key: const ValueKey('assistant-rename'),
               onPressed: busy ? null : () async {
-                final next = await threadTextInput(context, '给它起个名字', name, maxLength: 12, singleLine: true);
+                final next = await threadTextInput(context, tr('m.features.me.me_settings.3'), name, maxLength: 12, singleLine: true);
                 if (next != null && next != name) await controller.updateAssistantName(next);
               },
-              child: Text('改名', style: xwText(XwText.sub, color: busy ? p.tx3 : p.tx)),
+              child: Text(tr('m.features.me.me_settings.4'), style: xwText(XwText.sub, color: busy ? p.tx3 : p.tx)),
             ),
           ]),
-          Text('只改称呼，记忆和学会的做法都不变。', style: xwText(XwText.sub, color: p.tx2)),
+          Text(tr('m.features.me.me_settings.5'), style: xwText(XwText.sub, color: p.tx2)),
         ])),
         const SizedBox(height: XwSpace.gutter),
       ],
       if (settings.sessionNotifySupported) ...[
-        Text('电脑上的会话跑完', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+        Text(tr('m.features.me.me_settings.6'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
         const SizedBox(height: 8),
         XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text(switch (settings.sessionNotify) {
-            SessionNotify.immediate => '跑完就推送，即使你还在电脑前。',
-            SessionNotify.unseen => '跑完 2 分钟里你没在电脑上接着说，才推送。',
-            SessionNotify.off => '不推送；回到 App 仍能在信息流里看到。',
+            SessionNotify.immediate => tr('m.features.me.me_settings.7'),
+            SessionNotify.unseen => tr('m.features.me.me_settings.8'),
+            SessionNotify.off => tr('m.features.me.me_settings.9'),
           }, key: const ValueKey('session-notify-hint'), style: xwText(XwText.sub, color: p.tx2)),
           _Choice<SessionNotify>(
-            key: const ValueKey('session-notify'), label: '提醒我', value: settings.sessionNotify, enabled: !busy,
-            options: const [(SessionNotify.immediate, '立即'), (SessionNotify.unseen, '没看到再提醒'), (SessionNotify.off, '不推送')],
+            key: const ValueKey('session-notify'), label: tr('m.features.me.me_settings.10'), value: settings.sessionNotify, enabled: !busy,
+            options: [(SessionNotify.immediate, tr('m.features.me.me_settings.11')), (SessionNotify.unseen, tr('m.features.me.me_settings.12')), (SessionNotify.off, tr('m.features.me.me_settings.13'))],
             onChanged: controller.updateSessionNotify,
           ),
         ])),
         const SizedBox(height: XwSpace.gutter),
       ],
-      Text('${ref.watch(assistantNameProvider)}主动找你', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+      Text(tr('m.features.me.me_settings.14', {'v': ref.watch(assistantNameProvider)}), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('早晚报由${ref.watch(assistantNameProvider)}结合最近的事写；要你定的事等太久，${ref.watch(assistantNameProvider)}会提醒一句。不值得打扰的就不说。', style: xwText(XwText.sub, color: p.tx2)),
+        Text(tr('m.features.me.me_settings.15', {'v': ref.watch(assistantNameProvider)}), style: xwText(XwText.sub, color: p.tx2)),
         const SizedBox(height: 12),
         _Choice<bool>(
-          key: const ValueKey('proactive-enabled'), label: '主动看一眼', value: proactive.enabled, enabled: !busy,
-          options: const [(true, '开'), (false, '关')], onChanged: (value) => update({'enabled': value}),
+          key: const ValueKey('proactive-enabled'), label: tr('m.features.me.me_settings.16'), value: proactive.enabled, enabled: !busy,
+          options: [(true, tr('m.features.me.me_settings.17')), (false, tr('m.features.me.me_settings.18'))], onChanged: (value) => update({'enabled': value}),
         ),
         if (proactive.enabled) ...[
           _Choice<int>(
-            key: const ValueKey('proactive-wait'), label: '事情等多久提醒', value: proactive.waitMinutes, enabled: !busy,
-            options: const [(30, '半小时'), (60, '1 小时'), (120, '2 小时'), (240, '4 小时')],
-            format: (value) => '$value 分钟', onChanged: (value) => update({'wait_minutes': value}),
+            key: const ValueKey('proactive-wait'), label: tr('m.features.me.me_settings.19'), value: proactive.waitMinutes, enabled: !busy,
+            options: [(30, tr('m.features.me.me_settings.20')), (60, tr('m.features.me.me_settings.21')), (120, tr('m.features.me.me_settings.22')), (240, tr('m.features.me.me_settings.23'))],
+            format: (value) => tr('m.features.me.me_settings.24', {'value': value}), onChanged: (value) => update({'wait_minutes': value}),
           ),
           _Choice<int?>(
-            key: const ValueKey('proactive-limit'), label: '每天最多提醒', value: proactive.eventDailyLimit, enabled: !busy,
-            options: const [(null, '不限'), (0, '不提醒'), (4, '4 次'), (12, '12 次'), (24, '24 次')],
-            format: (value) => '$value 次', onChanged: (value) => update({'event_daily_limit': value}),
+            key: const ValueKey('proactive-limit'), label: tr('m.features.me.me_settings.25'), value: proactive.eventDailyLimit, enabled: !busy,
+            options: [(null, tr('m.features.me.me_settings.26')), (0, tr('m.features.me.me_settings.27')), (4, tr('m.features.me.me_settings.28')), (12, tr('m.features.me.me_settings.29')), (24, tr('m.features.me.me_settings.30'))],
+            format: (value) => tr('m.features.me.me_settings.31', {'value': value}), onChanged: (value) => update({'event_daily_limit': value}),
           ),
           _Choice<int?>(
-            key: const ValueKey('proactive-gap'), label: '两次之间至少隔', value: proactive.eventMinGapMinutes, enabled: !busy,
-            options: const [(null, '不限'), (15, '15 分'), (30, '30 分'), (60, '1 小时'), (120, '2 小时')],
-            format: (value) => '$value 分钟', onChanged: (value) => update({'event_min_gap_minutes': value}),
+            key: const ValueKey('proactive-gap'), label: tr('m.features.me.me_settings.32'), value: proactive.eventMinGapMinutes, enabled: !busy,
+            options: [(null, tr('m.features.me.me_settings.26')), (15, tr('m.features.me.me_settings.33')), (30, tr('m.features.me.me_settings.34')), (60, tr('m.features.me.me_settings.21')), (120, tr('m.features.me.me_settings.22'))],
+            format: (value) => tr('m.features.me.me_settings.24', {'value': value}), onChanged: (value) => update({'event_min_gap_minutes': value}),
           ),
           _Choice<String>(
-            key: const ValueKey('proactive-midday'), label: '午间看一眼',
+            key: const ValueKey('proactive-midday'), label: tr('m.features.me.me_settings.35'),
             value: proactive.middayEnabled ? proactive.middayAt : '', enabled: !busy,
-            options: const [('', '不看'), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
+            options: [('', tr('m.features.me.me_settings.36')), ('12:00', '12:00'), ('12:30', '12:30'), ('13:30', '13:30')],
             format: (value) => value,
             onChanged: (value) => update(value.isEmpty ? {'midday_enabled': false} : {'midday_enabled': true, 'midday_at': value}),
           ),
         ],
       ])),
       const SizedBox(height: XwSpace.gutter),
-      Text('以后都允许的命令', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
+      Text(tr('m.features.me.me_settings.37'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),
       const SizedBox(height: 8),
       XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (settings.hostShellAllowed.isEmpty)
-          Text('还没有。${ref.watch(assistantNameProvider)}要在电脑上跑命令时，在卡片上点「以后都允许」才会加到这里。', style: xwText(XwText.sub, color: p.tx2))
+          Text(tr('m.features.me.me_settings.38', {'v': ref.watch(assistantNameProvider)}), style: xwText(XwText.sub, color: p.tx2))
         else
           for (final item in settings.hostShellAllowed)
             Row(key: ValueKey('allowed-${item.program}'), children: [
               Expanded(child: Text(item.program, style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx, mono: true))),
               TextButton(
                 onPressed: busy ? null : () => controller.revokeProgram(item.program),
-                child: Text('收回', style: xwText(XwText.sub, color: busy ? p.tx3 : p.bad)),
+                child: Text(tr('m.features.me.me_settings.39'), style: xwText(XwText.sub, color: busy ? p.tx3 : p.bad)),
               ),
             ]),
       ])),
       if (view.error != null)
         Padding(
           padding: const EdgeInsets.only(top: 8),
-          child: Text('没改成：${userFacingError(view.error!)}', key: const ValueKey('settings-error'), style: xwText(XwText.sub, color: p.bad)),
+          child: Text(tr('m.features.me.me_settings.40', {'v': userFacingError(view.error!)}), key: const ValueKey('settings-error'), style: xwText(XwText.sub, color: p.bad)),
         ),
     ]);
   }

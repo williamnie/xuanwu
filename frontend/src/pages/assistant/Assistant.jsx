@@ -4,6 +4,7 @@ import CircleProjectsPanel from '../circle/CircleProjectsPanel.jsx';
 import { useI18n } from '../../i18n/context.js';
 import { ASSISTANT_SECTIONS, assistantSectionCopy, resolveAssistantSection } from './assistantNavigation.js';
 import '../Settings.css';
+import { tx } from '../../i18n/tx.js';
 
 // 版式沿用设置页（左侧目录 + 右侧分区）；圈子只有项目和人两个分区，切换即卸载。
 export default function Assistant({ initialSection = 'projects', navigateTo, onSectionChange }) {
@@ -23,13 +24,13 @@ export default function Assistant({ initialSection = 'projects', navigateTo, onS
     onSectionChange?.(id);
   };
   const copy = assistantSectionCopy(section, locale);
-  const label = locale === 'en-US' ? 'Circle sections' : '圈子目录';
+  const label = tx('s.assistant.Assistant.1');
   return (
     <div className="settings-page bg-grid-tech">
       <header className="settings-header">
         <div className="settings-title-row">
           <div>
-            <h1>{locale === 'en-US' ? 'Circle' : '圈子'}</h1>
+            <h1>{tx('s.assistant.Assistant.2')}</h1>
           </div>
         </div>
       </header>
@@ -52,7 +53,7 @@ export default function Assistant({ initialSection = 'projects', navigateTo, onS
               );
             })}
           </div>
-          <p className="settings-directory-note">{locale === 'en-US' ? 'Raw memory, import, triage review, Soul and autonomy rules are in Settings.' : '原始记忆、导入、分拣排查、Soul 与放权规则在 设置 里。'}</p>
+          <p className="settings-directory-note">{tx('s.assistant.Assistant.3')}</p>
         </nav>
         <label className="settings-mobile-directory">
           <span className="ds-mono-label">{label}</span>

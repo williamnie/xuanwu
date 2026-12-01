@@ -10,6 +10,7 @@ import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types
 import { cancelIssueWithInterrupt, interruptIssueForStatusTransition, retryIssueWithInterrupt } from "../../runner/interrupt.ts";
 import { WORK_STATE_TRANSITIONS, WORK_STATUSES, type WorkStatus } from "../../domain/work/contracts.ts";
 import { cleanString, errorMessage } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type IssueStatusUpdateInput = {
   error?: string;
@@ -42,12 +43,12 @@ export function prepareIssueStatusUpdate(
   const ids = uniqueIssueIDs(input.issue_ids);
   const issues = ids.map((id) => mustGetIssue(db, id));
   const projectIDs = new Set(issues.map((issue) => issue.project_id));
-  if (projectIDs.size !== 1) throw new Error("一次只能更新同一项目内的 Issue");
+  if (projectIDs.size !== 1) throw new Error(bt("b.pi.runnerTools.runnerIssueStatusActions.1"));
   for (const issue of issues) {
     if (issue.status === "needs_user" && input.status === "in_progress") {
       throw new Error(
-        `Issue #${issue.id} 正在等待 human review；请使用 human_review_response 回答当前验收请求，` +
-        "不要用 issue_status_update 隐式创建新的 Run/Session"
+        bt("b.pi.runnerTools.runnerIssueStatusActions.2", { id: issue.id }) +
+        bt("b.pi.runnerTools.runnerIssueStatusActions.3")
       );
     }
     assertStatusTransition(issue, input.status);
@@ -158,15 +159,15 @@ function assertStatusTransition(issue: Issue, target: WorkStatus): void {
   const allowed = allowedIssueStatusTargets(issue.status);
   if (allowed.includes(target)) return;
   throw new Error(
-    `Issue #${issue.id} 不允许从 ${issue.status} 移动到 ${target}；可用目标：${allowed.join(", ") || "无"}`
+    bt("b.pi.runnerTools.runnerIssueStatusActions.5", { id: issue.id, status: issue.status, target, value: allowed.join(", ") || bt("b.pi.runnerTools.runnerIssueStatusActions.4") })
   );
 }
 
 function uniqueIssueIDs(rawIDs: number[]): number[] {
   const ids = [...new Set(rawIDs)];
-  if (ids.length === 0) throw new Error("issue_ids 不能为空");
-  if (ids.length > 40) throw new Error("一次最多更新 40 个 Issue");
-  if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) throw new Error("issue_ids 必须是正整数");
+  if (ids.length === 0) throw new Error(bt("b.pi.runnerTools.runnerIssueStatusActions.6"));
+  if (ids.length > 40) throw new Error(bt("b.pi.runnerTools.runnerIssueStatusActions.7"));
+  if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) throw new Error(bt("b.pi.runnerTools.runnerIssueStatusActions.8"));
   return ids;
 }
 

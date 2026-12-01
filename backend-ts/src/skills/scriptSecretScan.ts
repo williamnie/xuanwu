@@ -10,6 +10,7 @@
  * 文字文件仍走通用规则，不受影响。
  */
 import { redactionRegistry } from "../security/redactionRegistry.ts";
+import { bt } from "../i18n/text.ts";
 
 const ALWAYS_SECRET = [
   /-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----/i,
@@ -26,7 +27,7 @@ const BEARER = /\bBearer\s+([^\s"'`,;)]+)/i;
 export function scriptSecretLine(text: string): string {
   const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
-    if (scriptLineHasSecret(lines[index]!)) return `第 ${index + 1} 行疑似含有秘密`;
+    if (scriptLineHasSecret(lines[index]!)) return bt("b.skills.scriptSecretScan.1", { value: index + 1 });
   }
   return "";
 }

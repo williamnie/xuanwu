@@ -8,6 +8,7 @@ import '../../design/markdown.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/run_turn_detail_state.dart';
+import '../../l10n/l10n.dart';
 
 class RunTurnDetailView extends ConsumerStatefulWidget {
   const RunTurnDetailView({
@@ -38,7 +39,7 @@ class _RunTurnDetailViewState extends ConsumerState<RunTurnDetailView> {
         Text(message, style: xwText(XwText.sub, color: p.tx2)),
         TextButton(
           onPressed: () => ref.invalidate(runTurnDetailProvider(key)),
-          child: Text('重试读取', style: xwText(XwText.sub, color: p.run)),
+          child: Text(tr('m.features.run.run_turn_detail.1'), style: xwText(XwText.sub, color: p.run)),
         ),
       ],
     );
@@ -48,15 +49,15 @@ class _RunTurnDetailViewState extends ConsumerState<RunTurnDetailView> {
         TextButton(
           onPressed: () => setState(() => open = !open),
           child: Text(
-            open ? '收起过程' : '看完整过程',
+            open ? tr('m.features.run.run_turn_detail.2') : tr('m.features.run.run_turn_detail.3'),
             style: xwText(XwText.sub, color: p.run),
           ),
         ),
         if (detail != null)
           detail.when(
             loading: () =>
-                Text('正在读取完整过程…', style: xwText(XwText.sub, color: p.tx3)),
-            error: (_, _) => retry('完整过程现在读不到：请求失败，请重试'),
+                Text(tr('m.features.run.run_turn_detail.4'), style: xwText(XwText.sub, color: p.tx3)),
+            error: (_, _) => retry(tr('m.features.run.run_turn_detail.5')),
             data: (value) => value.available
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -84,10 +85,10 @@ class NativeTurnItem extends StatelessWidget {
     final command = item['type'] == 'commandExecution';
     final files = item['type'] == 'fileChange';
     final title = command
-        ? '${item['command'] ?? '命令'} · 退出码 ${item['exitCode'] ?? '未知'}'
+        ? tr('m.features.run.run_turn_detail.6', {'v': item['command'] ?? tr('m.features.run.run_turn_detail.8'), 'v2': item['exitCode'] ?? tr('m.features.run.run_turn_detail.9')})
         : files
-        ? '文件变更'
-        : '${item['type'] ?? '过程记录'}';
+        ? tr('m.features.run.run_turn_detail.7')
+        : '${item['type'] ?? tr('m.common.process_record')}';
     final body = command
         ? '${item['aggregatedOutput'] ?? item['output'] ?? ''}'
         : const JsonEncoder.withIndent('  ')

@@ -2,12 +2,13 @@ import DeliveryEffectivenessSection from './command-center/DeliveryEffectiveness
 import CodexUsagePanel from '../components/CodexUsagePanel.jsx';
 import AttentionSection from './command-center/AttentionSection.jsx';
 import './Analytics.css';
+import { tx } from '../i18n/tx.js';
 
 export default function Analytics() {
   return <div className="analytics-page bg-grid-tech">
     <header className="analytics-intro">
-      <h1>统计分析</h1>
-      <p>任务交付得怎么样，AI 用了多少，玄武自己修好了哪些问题。</p>
+      <h1>{tx('s.Analytics.1')}</h1>
+      <p>{tx('s.Analytics.2')}</p>
     </header>
     <DeliveryEffectivenessSection />
     <CodexUsagePanel />

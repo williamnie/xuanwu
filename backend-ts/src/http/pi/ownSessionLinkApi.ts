@@ -14,11 +14,12 @@ import type { AppContext } from "../app/appApi.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import { respondOwnSessionDone, OwnSessionDoneError } from "../../pi/ownSessions/ownSessionDone.ts";
 import { createReadApiDomainHandlers } from "../readApiDomain.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function ownSessionLinkDeps(context: AppContext, continuations?: SessionContinuations): OwnSessionLinkDeps {
   return {
     send: async (sessionKey, text, clientMessageId) => {
-      if (!continuations) throw new Error("这台 hub 还不能往会话里发话");
+      if (!continuations) throw new Error(bt("b.http.pi.ownSessionLinkApi.1"));
       await continuations.send(sessionKey, text, clientMessageId);
     },
     approveProposal: async (proposalId, actor) => {
@@ -26,7 +27,7 @@ export function ownSessionLinkDeps(context: AppContext, continuations?: SessionC
       const failed = (result.executions ?? []).find(item => ["failed", "denied", "rejected"].includes(item.execution_status));
       if (failed) {
         const reason = typeof failed.error === "string" ? redactSensitiveText(failed.error).split("\n", 1)[0]?.slice(0, 50) : "";
-        throw new HttpError(422, reason ? `任务没建成：${reason}` : "任务没建成");
+        throw new HttpError(422, reason ? bt("b.http.pi.ownSessionLinkApi.2", { reason }) : bt("b.http.pi.ownSessionLinkApi.3"));
       }
     }
   };

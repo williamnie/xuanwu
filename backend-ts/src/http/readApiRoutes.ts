@@ -10,6 +10,7 @@ import type { Router } from "./router.ts";
 import { HumanReviewConflictError } from "../domain/review/humanReview.ts";
 import { cleanString } from "../util/values.ts";
 import { objectBody as parseObjectBody } from "./pi/piReportsApi.ts";
+import { bt } from "../i18n/text.ts";
 
 export function registerCoreReadRoutes(router: Router, context: ReadApiContext): void {
   const handlers = createReadApiDomainHandlers(context);
@@ -38,7 +39,7 @@ function registerProjectRoutes(
     const params = new URL(request.url).searchParams;
     const nodeID = cleanString(params.get("node_id"));
     if (nodeID !== "") {
-      if (!context.nodeHub) throw new HttpError(409, "远程节点不可用");
+      if (!context.nodeHub) throw new HttpError(409, bt("b.http.readApiRoutes.1"));
       return json(await checkRemoteProjectPath(context.database, context.nodeHub, nodeID, params.get("cwd") ?? ""));
     }
     return json(await readHandlers.projects.checkPath(params.get("cwd")));
@@ -62,7 +63,7 @@ async function remoteProjectBody(
   current?: Project
 ): Promise<Record<string, unknown>> {
   if (!context.nodeHub) {
-    if (cleanString(body.node_id) !== "") throw new HttpError(409, "远程节点不可用");
+    if (cleanString(body.node_id) !== "") throw new HttpError(409, bt("b.http.readApiRoutes.1"));
     const { node_id: _ignored, ...rest } = body;
     return rest;
   }
@@ -147,7 +148,7 @@ export async function parseOptionalObjectBody(request: Request): Promise<Record<
     const body = JSON.parse(text);
     return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
   } catch {
-    throw new HttpError(400, "请求体不是合法 JSON");
+    throw new HttpError(400, bt("b.http.readApiRoutes.2"));
   }
 }
 
@@ -178,7 +179,7 @@ function writeResponse(write: () => unknown, status = 200): Response {
 function issueFilter(request: Request): IssueListFilter {
   const params = new URL(request.url).searchParams;
   const view = cleanParam(params.get("view")) || "full";
-  if (view !== "full" && view !== "summary") throw new HttpError(400, "view 必须是 full 或 summary");
+  if (view !== "full" && view !== "summary") throw new HttpError(400, bt("b.http.readApiRoutes.3"));
   return {
     view,
     limit: optionalPositiveIntegerParam(params, "limit", 100) ?? 100,
@@ -192,9 +193,9 @@ function issueFilter(request: Request): IssueListFilter {
 function optionalNonNegativeIntegerParam(params: URLSearchParams, key: string): number | undefined {
   const raw = cleanParam(params.get(key));
   if (raw === "") return undefined;
-  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, `${key} 必须是非负整数`);
+  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, bt("b.http.readApiRoutes.4", { key }));
   const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, `${key} 必须是非负整数`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new HttpError(400, bt("b.http.readApiRoutes.4", { key }));
   return value;
 }
 
@@ -203,7 +204,7 @@ function issueEventFilter(request: Request): ListIssueEventsOptions {
   const beforeID = optionalPositiveIntegerParam(params, "before_id");
   const afterID = optionalPositiveIntegerParam(params, "after_id");
   if (beforeID !== undefined && afterID !== undefined) {
-    throw new HttpError(400, "before_id 和 after_id 不能同时使用");
+    throw new HttpError(400, bt("b.http.readApiRoutes.5"));
   }
   return {
     afterID,
@@ -224,11 +225,11 @@ export function eventTypeParams(params: URLSearchParams, key: string): string[] 
 function optionalPositiveIntegerParam(params: URLSearchParams, key: string, maximum?: number): number | undefined {
   const raw = cleanParam(params.get(key));
   if (raw === "") return undefined;
-  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, `${key} 必须是正整数`);
+  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, bt("b.http.readApiRoutes.6", { key }));
   const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value <= 0) throw new HttpError(400, `${key} 必须是正整数`);
+  if (!Number.isSafeInteger(value) || value <= 0) throw new HttpError(400, bt("b.http.readApiRoutes.6", { key }));
   if (maximum !== undefined && value > maximum) {
-    throw new HttpError(400, `${key} 不能大于 ${maximum}`);
+    throw new HttpError(400, bt("b.http.readApiRoutes.7", { key, maximum }));
   }
   return value;
 }
@@ -241,16 +242,16 @@ export function actionOptions(body: Record<string, unknown>): IssueActionOptions
 
 function projectID(request: Request): string {
   const id = new URL(request.url).pathname.split("/").pop()?.trim() ?? "";
-  if (id === "") throw new HttpError(400, "project id 不能为空");
+  if (id === "") throw new HttpError(400, bt("b.http.readApiRoutes.8"));
   return decodeURIComponent(id);
 }
 
 function issueID(request: Request): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf("issues") + 1] ?? "";
-  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, "issue id 不合法");
+  if (!/^[0-9]+$/.test(raw)) throw new HttpError(400, bt("b.http.readApiRoutes.9"));
   const id = Number(raw);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "issue id 不合法");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.readApiRoutes.9"));
   return id;
 }
 

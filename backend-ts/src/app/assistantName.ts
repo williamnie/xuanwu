@@ -3,8 +3,9 @@
  * 改名只影响助理怎么称呼自己、App 里怎么称呼它；产品名、升级提示等仍叫玄武。
  */
 import type { RunnerDatabase } from "../db/database.ts";
+import { bt } from "../i18n/text.ts";
 
-export const DEFAULT_ASSISTANT_NAME = "玄武";
+export const DEFAULT_ASSISTANT_NAME = () => (bt("b.app.assistantName.1"));
 export const ASSISTANT_NAME_PREFERENCE_KEY = "app.assistant_name";
 export const ASSISTANT_NAME_MAX = 12;
 
@@ -18,7 +19,7 @@ export function normalizeAssistantName(value: unknown): string | null {
 
 export function assistantName(db: RunnerDatabase): string {
   const row = db.sqlite.query<{ value: unknown }, [string]>("select value from app_preferences where key=?").get(ASSISTANT_NAME_PREFERENCE_KEY);
-  return normalizeAssistantName(row?.value) ?? DEFAULT_ASSISTANT_NAME;
+  return normalizeAssistantName(row?.value) ?? DEFAULT_ASSISTANT_NAME();
 }
 
 export function saveAssistantName(db: RunnerDatabase, name: string, now = new Date()): void {
@@ -29,6 +30,6 @@ export function saveAssistantName(db: RunnerDatabase, name: string, now = new Da
 /** 放进每回合上下文：默认名字时不加，改名后立即生效。 */
 export function assistantNamePrompt(db: RunnerDatabase): string {
   const name = assistantName(db);
-  if (name === DEFAULT_ASSISTANT_NAME) return "";
+  if (name === DEFAULT_ASSISTANT_NAME()) return "";
   return `Your name: the user named you "${name}". Refer to yourself as ${name}, not 玄武; 玄武 (Xuanwu) is the product's name.`;
 }

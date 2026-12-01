@@ -19,11 +19,12 @@ import {
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerPiModelPolicyRoutes(router: Router, context: { database: RunnerDatabase }): void {
   router.get("/api/pi/model-policy", () => json(modelPolicyView(context.database)));
   router.put("/api/pi/model-policy", async (request) => {
-    if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, "托管执行者不能修改模型设置");
+    if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, bt("b.http.pi.piModelPolicyApi.1"));
     const body = await parseJsonBody(request);
     try {
       const policy = saveModelPolicy(context.database, body);

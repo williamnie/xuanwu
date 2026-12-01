@@ -2,6 +2,7 @@ import { addDimensionUsage, finishDimensions, newDimensionState } from "./dimens
 import { addUsage, dayKey, isoWeekKey, monthKey, normalizeRateLimits, timestamp, timestampMs, tokenUsage, zeroUsage } from "./helpers.ts";
 import { readUsageSnapshot } from "./reader.ts";
 import type { RateLimits, TokenEvent, TokenUsage, UsageBucket, UsageOptions, UsageRecord, UsageReport } from "./types.ts";
+import { bt } from "../i18n/text.ts";
 
 const MAX_DAILY_PERIODS = 31;
 const MAX_WEEKLY_PERIODS = 12;
@@ -17,7 +18,7 @@ export async function readCodexUsage(input: {
   root: string;
 }): Promise<UsageReport> {
   const root = input.root.trim();
-  if (root === "") throw new Error("codex sessions dir 未配置");
+  if (root === "") throw new Error(bt("b.usage.codex.1"));
   const options = input.options ?? {};
   const snapshot = await readUsageSnapshot(root, options.limit ?? 0, {
     backgroundRefresh: input.backgroundRefresh,

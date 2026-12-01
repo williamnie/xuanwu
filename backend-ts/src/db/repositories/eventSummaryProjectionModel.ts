@@ -1,5 +1,6 @@
 import type { RunnerDatabase } from "../database.ts";
 import { hydrateStoredIssueLogPayload } from "./issueEvents.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const EVENT_SUMMARY_PROJECTION_ID = "issue_events_summary_v1";
 
@@ -101,7 +102,7 @@ export function getEventProjectionWatermark(db: RunnerDatabase): EventProjection
 export function normalizedLimit(value: number | undefined): number | undefined {
   if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value <= 0 || value > 500) {
-    throw new Error("事件摘要 limit 必须是 1 到 500 的整数");
+    throw new Error(bt("b.db.repositories.eventSummaryProjectionModel.1"));
   }
   return value;
 }

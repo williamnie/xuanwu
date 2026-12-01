@@ -16,6 +16,7 @@ import { providerLabel } from './sessionPageRuntime.js';
 import { projectForSession } from './projectSessionGrouping';
 import './ProjectSessionPagination.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 function projectNameFromPath(cwd) {
   const trimmed = String(cwd || '').trim().replace(/[\\/]+$/, '');
@@ -27,7 +28,7 @@ function formatRelativeTime(seconds) {
   if (!seconds) return '';
   const now = Math.floor(Date.now() / 1000);
   const diff = now - seconds;
-  if (diff < 60) return '刚刚';
+  if (diff < 60) return tx('s.sessions.VirtualSessionList.1');
   if (diff < 3600) return `${Math.floor(diff / 60)}m`;
   if (diff < 86400) return `${Math.floor(diff / 3600)}h`;
   if (diff < 2592000) return `${Math.floor(diff / 86400)}d`;
@@ -215,11 +216,11 @@ export default function VirtualSessionList({
       <div className="project-session-groups">
         {hasActiveFilter && filteredGroups.length === 0 && (
           <div className="session-list-empty-state">
-            <strong>没有匹配的 session</strong>
-            <span>请换个关键词，或继续加载更多已存在的 provider sessions。</span>
+            <strong>{tx('s.sessions.VirtualSessionList.2')}</strong>
+            <span>{tx('s.sessions.VirtualSessionList.3')}</span>
             {hasMore && (
               <button type="button" className="project-group-load-more" onClick={onLoadMore} disabled={loadingMore}>
-                {loadingMore ? <Loader2 size={14} /> : null}<span>继续加载</span>
+                {loadingMore ? <Loader2 size={14} /> : null}<span>{tx('s.sessions.VirtualSessionList.4')}</span>
               </button>
             )}
           </div>
@@ -265,7 +266,7 @@ export default function VirtualSessionList({
               {!isCollapsed && (
                 <div className="project-group-sessions animate-slide-down">
                   {isUnsupported ? (
-                    <div className="project-group-empty unsupported">编程工具不支持 Sessions</div>
+                    <div className="project-group-empty unsupported">{tx('s.sessions.VirtualSessionList.5')}</div>
                   ) : hasSessions ? (
                     visibleSessions.map((session) => (
                       <SessionItem
@@ -276,7 +277,7 @@ export default function VirtualSessionList({
                       />
                     ))
                   ) : (
-                    <div className="project-group-empty">暂无对话</div>
+                    <div className="project-group-empty">{tx('s.sessions.VirtualSessionList.6')}</div>
                   )}
                   {hasSessions && showLoadMore && (
                     <button
@@ -286,7 +287,7 @@ export default function VirtualSessionList({
                       disabled={loadingMore && !moreState.canRevealLoaded}
                     >
                       {loadingMore && !moreState.canRevealLoaded ? <Loader2 size={14} /> : null}
-                      <span>{moreState.canRevealLoaded ? `更多 ${Math.min(moreState.hiddenLoadedCount, PROJECT_SESSION_PAGE_SIZE)} 个` : '继续加载'}</span>
+                      <span>{moreState.canRevealLoaded ? tx('s.sessions.VirtualSessionList.7', { value: Math.min(moreState.hiddenLoadedCount, PROJECT_SESSION_PAGE_SIZE) }) : tx('s.sessions.VirtualSessionList.4')}</span>
                     </button>
                   )}
                 </div>
@@ -295,7 +296,7 @@ export default function VirtualSessionList({
           );
         })}
       </div>
-      {loadingMore && <div className="session-list-loading">继续加载 provider sessions...</div>}
+      {loadingMore && <div className="session-list-loading">{tx('s.sessions.VirtualSessionList.8')}</div>}
     </div>
   );
 }

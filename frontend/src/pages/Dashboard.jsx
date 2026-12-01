@@ -12,11 +12,12 @@ import OnboardingResumeHint from './onboarding/OnboardingResumeHint.jsx';
 import { selectBackendOnline, selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
 import { useI18n } from '../i18n/context.js';
 import './Dashboard.css';
+import { tx } from '../i18n/tx.js';
 
 // 新建任务弹窗带着富文本编辑器，点了「新建任务」再加载，不进首屏。
 const WorkEditorDialog = lazy(() => import('./work/WorkEditorDialog.jsx'));
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const WEEKDAYS = [tx('s.Dashboard.1'), tx('s.Dashboard.2'), tx('s.Dashboard.3'), tx('s.Dashboard.4'), tx('s.Dashboard.5'), tx('s.Dashboard.6'), tx('s.Dashboard.7')];
 function todayLine(now = new Date()) {
   return `${WEEKDAYS[now.getDay()]} ${String(now.getMonth() + 1).padStart(2, '0')}·${String(now.getDate()).padStart(2, '0')}`;
 }
@@ -53,8 +54,8 @@ export default function Dashboard({ navigateTo }) {
         {!backendOnline && (
           <div className="dashboard-connection-error" role="alert">
             <AlertTriangle size={16} />
-            <div><strong>暂时无法连接玄武</strong><p>当前内容可能不是最新状态，恢复连接后可继续查看。</p></div>
-            <button className="btn btn-secondary" onClick={() => refreshData(['projects', 'workSummary'])} type="button">重试连接</button>
+            <div><strong>{tx('s.Dashboard.8')}</strong><p>{tx('s.Dashboard.9')}</p></div>
+            <button className="btn btn-secondary" onClick={() => refreshData(['projects', 'workSummary'])} type="button">{tx('s.Dashboard.10')}</button>
           </div>
         )}
         <OnboardingResumeHint onOpen={() => navigateTo('onboarding')} />

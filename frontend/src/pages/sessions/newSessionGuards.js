@@ -1,5 +1,6 @@
-export const PROJECT_REQUIRED_MESSAGE = '需要先选择项目';
-export const SESSIONS_UNSUPPORTED_MESSAGE = '所选 provider 不支持 Sessions，请改用 Issue 执行';
+import { tx } from '../../i18n/tx.js';
+export const PROJECT_REQUIRED_MESSAGE = tx('s.sessions.newSessionGuards.1');
+export const SESSIONS_UNSUPPORTED_MESSAGE = tx('s.sessions.newSessionGuards.2');
 
 export function canCreateSession({ projectId, cwd, prompt, selectedProject, providerId = '', providerStatus = null, references = [] }) {
   if (!String(prompt || '').trim() && (!Array.isArray(references) || references.length === 0)) {
@@ -12,7 +13,7 @@ export function canCreateSession({ projectId, cwd, prompt, selectedProject, prov
     return { ok: false, reason: 'missing_project', message: PROJECT_REQUIRED_MESSAGE };
   }
   if (providerStatus && (providerStatus.ready === false || providerStatus.available === false)) {
-    return { ok: false, reason: 'provider_not_ready', message: providerStatus.readiness_reason || `${providerId || 'Coding tool'} 尚未就绪` };
+    return { ok: false, reason: 'provider_not_ready', message: providerStatus.readiness_reason || tx('s.sessions.newSessionGuards.3', { value: providerId || 'Coding tool' }) };
   }
   const statusCapabilities = Array.isArray(providerStatus?.capabilities) ? providerStatus.capabilities : null;
   if ((statusCapabilities && !statusCapabilities.includes('sessions')) || (!statusCapabilities && selectedProject && !providerSupportsSessions(selectedProject))) {

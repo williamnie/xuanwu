@@ -5,14 +5,15 @@ import { getRemoteNode } from "../../db/repositories/nodes.ts";
 import { readNativeTurnDetail, unavailableTurn, TURN_DETAIL_VERSION, type NativeTurnDetail } from "../../providers/codex/nativeTurnDetail.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
 import { HttpError } from "../errors.ts";
+import { bt } from "../../i18n/text.ts";
 
-const reasons = { unsupported: "此机器的 Codex 不支持读取完整过程", session_unavailable: "原生会话不存在或已被删除",
-  turn_not_found: "原生会话中找不到这一轮", read_failed: "原生会话读取失败，请稍后重试",
-  node_offline: "节点离线", node_upgrade_required: "需升级节点后才能读取完整过程" };
+const reasons = () => ({ unsupported: bt("b.http.work.runTurnDetail.1"), session_unavailable: bt("b.http.work.runTurnDetail.2"),
+  turn_not_found: bt("b.http.work.runTurnDetail.3"), read_failed: bt("b.http.work.runTurnDetail.4"),
+  node_offline: bt("b.http.work.runTurnDetail.5"), node_upgrade_required: bt("b.http.work.runTurnDetail.6") });
 export async function runTurnDetail(context: ReadApiContext, run: RunDetail, turnId: string, sessionId?: string) {
   const matches = completedRunTurns(context.database, run).filter(turn => turn.turn_id === turnId && (!sessionId || turn.session_id === sessionId));
-  if (!matches.length) throw new HttpError(404, "轮次不存在");
-  if (matches.length !== 1) throw new HttpError(409, "轮次编号不唯一，请指定会话");
+  if (!matches.length) throw new HttpError(404, bt("b.http.work.runTurnDetail.7"));
+  if (matches.length !== 1) throw new HttpError(409, bt("b.http.work.runTurnDetail.8"));
   const turn = matches[0]!;
   const machine = turn.node_id ? getRemoteNode(context.database, turn.node_id)?.name || turn.node_id : hostname();
   let result: NativeTurnDetail;
@@ -23,12 +24,12 @@ export async function runTurnDetail(context: ReadApiContext, run: RunDetail, tur
       const value = await context.nodeHub.request(turn.node_id, "sessions.turnDetail", { version: TURN_DETAIL_VERSION, session_id: turn.session_id, turn_id: turn.turn_id }, 30_000) as NativeTurnDetail & { version?: number };
       if (value?.version !== TURN_DETAIL_VERSION) result = unavailableTurn("node_upgrade_required");
       else if (value.available === true && Array.isArray(value.items)) result = { available: true, items: value.items };
-      else if (value.available === false && value.reason in reasons) result = unavailableTurn(value.reason);
+      else if (value.available === false && value.reason in reasons()) result = unavailableTurn(value.reason);
       else result = unavailableTurn("read_failed");
     } catch (error) {
       result = unavailableTurn(error instanceof Error && /unknown method|unsupported.*version/i.test(error.message) ? "node_upgrade_required" : "read_failed");
     }
   }
   return { ...result, machine, session_id: turn.session_id, turn_id: turn.turn_id,
-    ...(!result.available ? { message: `完整过程在 ${machine} 上，现在读不到：${reasons[result.reason]}` } : {}) };
+    ...(!result.available ? { message: bt("b.http.work.runTurnDetail.9", { machine, value: reasons()[result.reason] }) } : {}) };
 }

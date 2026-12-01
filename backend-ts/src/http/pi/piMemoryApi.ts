@@ -19,6 +19,7 @@ import { cleanString } from "../../util/values.ts";
 import { registerPiMemoryPageRoutes, type PiMemoryPageContext } from "./piMemoryPageApi.ts";
 import { writeResponse, integerFlag, hasValue } from "./piApi.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiMemoryContext = PiMemoryPageContext;
 
@@ -77,7 +78,7 @@ async function createMemoryResponse(context: PiMemoryContext, request: Request):
 
 async function confirmMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   const raw = await parseObjectBody(request);
   const unknown = Object.keys(raw).filter((key) => !["content", "expected_revision"].includes(key));
   if (unknown.length) throw new HttpError(400, `unsupported confirm fields: ${unknown.join(", ")}`);
@@ -94,7 +95,7 @@ async function confirmMemoryResponse(context: PiMemoryContext, request: Request)
 
 async function rejectMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   const raw = await parseObjectBody(request);
   return writeResponse(() => rejectInferredMemory(context.database, id, { expectedRevision: expectedRevision(raw) }));
 }
@@ -102,7 +103,7 @@ async function rejectMemoryResponse(context: PiMemoryContext, request: Request):
 async function patchMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
   const current = getPiMemoryItem(context.database, id);
-  if (!current) throw new HttpError(404, "资源不存在");
+  if (!current) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   const raw = await parseObjectBody(request);
   if (current.authority === "source_inferred") return patchInferredMemoryResponse(context, id, raw);
   const body = normalizeMemoryInput(raw, false);
@@ -137,32 +138,32 @@ function expectedRevision(input: Record<string, unknown>): number | undefined {
 function enableMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
   const item = getPiMemoryItem(context.database, id);
-  if (!item) throw new HttpError(404, "资源不存在");
+  if (!item) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   assertReusableManualMemory(item);
   return writeResponse(() => updatePiMemoryItem(context.database, id, { disabled: 0 }));
 }
 
 function disableMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   return writeResponse(() => updatePiMemoryItem(context.database, id, { disabled: 1 }));
 }
 
 function deleteMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   return writeResponse(() => ({ deleted: deletePiMemoryItem(context.database, id) }));
 }
 
 function forgetMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   return writeResponse(() => ({ forgotten: deletePiMemoryItem(context.database, id) }));
 }
 
 function pinMemoryResponse(context: PiMemoryContext, request: Request): Promise<Response> {
   const id = memoryID(request);
-  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, "资源不存在");
+  if (!getPiMemoryItem(context.database, id)) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
   return writeResponse(() => updatePiMemoryItem(context.database, id, { pinned: 1 }));
 }
 
@@ -198,14 +199,14 @@ const FLAG_FIELDS = ["pinned", "disabled"] as const;
 function memoryID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("memory") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "PI memory id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piMemoryApi.2"));
   return decodeURIComponent(value);
 }
 
 function batchAction(value: unknown): PiMemoryBatchAction {
   const action = cleanString(value);
   if (["disable", "enable", "forget", "pin"].includes(action)) return action as PiMemoryBatchAction;
-  throw new HttpError(400, "不支持的 memory batch action");
+  throw new HttpError(400, bt("b.http.pi.piMemoryApi.3"));
 }
 
 function assertReusableManualMemory(input: PiMemoryItemInput): void {
@@ -233,7 +234,7 @@ function retiredReviewQueueResponse(): never {
 }
 
 function idList(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new HttpError(400, "memory batch ids 必须是数组");
+  if (!Array.isArray(value)) throw new HttpError(400, bt("b.http.pi.piMemoryApi.4"));
   return value.map(cleanString).filter(Boolean);
 }
 

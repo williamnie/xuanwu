@@ -5,6 +5,7 @@ import { eventsApi, isStreamingEvent } from '../api/events.js';
 import { message } from '../store/toastStore.js';
 import { isPendingActionEvent, pendingActionViews } from './piChatPendingActions.js';
 import './command-center/TaskRequestsSection.css';
+import { tx } from '../i18n/tx.js';
 
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 15_000;
@@ -14,7 +15,7 @@ export function PiChatPendingActions({ conversationId, sending }) {
   const { actions, decide, busyId } = usePendingActions(conversationId, sending);
   if (!conversationId || actions.length === 0) return null;
   return (
-    <section className="pi-chat-pending-actions" aria-label="等你批准的动作">
+    <section className="pi-chat-pending-actions" aria-label={tx('s.PiChatPendingActions.1')}>
       {actions.map(action => <PendingActionCard action={action} busy={busyId === action.id} disabled={Boolean(busyId)} key={action.id} onDecide={decide} />)}
     </section>
   );
@@ -31,9 +32,9 @@ export function PendingActionCard({ action, busy = false, disabled = false, onDe
         {action.cwd ? <div className="pi-chat-pending-action-meta"><span className="kind">CWD</span><span>{action.cwd}</span></div> : null}
       </div>
       <div className="actions">
-        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'reject')} type="button"><ShieldX size={14} />拒绝</button>
-        {action.program ? <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'approve_always')} type="button"><ShieldCheck size={14} />以后都允许 <span className="pi-chat-pending-action-program">{action.program}</span></button> : null}
-        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'approve')} type="button"><ShieldCheck size={14} />{busy ? '处理中…' : '批准一次'}</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'reject')} type="button"><ShieldX size={14} />{tx('s.PiChatPendingActions.2')}</button>
+        {action.program ? <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'approve_always')} type="button"><ShieldCheck size={14} />{tx('s.PiChatPendingActions.3')} <span className="pi-chat-pending-action-program">{action.program}</span></button> : null}
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(action.id, 'approve')} type="button"><ShieldCheck size={14} />{busy ? tx('s.PiChatPendingActions.4') : tx('s.PiChatPendingActions.5')}</button>
       </div>
     </article>
   );
@@ -88,7 +89,7 @@ function usePendingActions(conversationId, sending) {
       await piActionsApi.decide(actionId, decision);
       setActions(current => current.filter(action => action.id !== actionId));
     } catch (error) {
-      message.error(error?.message || '暂时无法处理，请重试');
+      message.error(error?.message || tx('s.PiChatPendingActions.6'));
     } finally {
       setBusyId('');
       load();

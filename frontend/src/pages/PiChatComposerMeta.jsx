@@ -1,5 +1,6 @@
 import { Brain, Cpu, FolderGit2, Sparkles } from 'lucide-react';
 import { useI18n } from '../i18n/context.js';
+import { tx } from '../i18n/tx.js';
 
 export default function PiChatComposerMeta({ project, supervisor }) {
   const { t } = useI18n();
@@ -36,5 +37,5 @@ function supervisorModelLabel(supervisor) {
 }
 
 function thinkingLabel(value) {
-  return ({ minimal: 'Min', low: '低', medium: '中', high: '高', xhigh: '超高' })[value] || value;
+  return ({ minimal: 'Min', low: tx('s.PiChatComposerMeta.1'), medium: tx('s.PiChatComposerMeta.2'), high: tx('s.PiChatComposerMeta.3'), xhigh: tx('s.PiChatComposerMeta.4') })[value] || value;
 }

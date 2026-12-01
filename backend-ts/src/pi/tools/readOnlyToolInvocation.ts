@@ -12,6 +12,7 @@ import { assessDataEgress } from "../../security/promptInjectionDefense.ts";
 import type { PiGatePolicy } from "../actions/actionGate.ts";
 import { JEV_CAPABILITY_ID, JEV_TOOL_NAME } from "../../skills/jev/config.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ReadOnlyToolInvocationInput = {
   authorization?: PiGatePolicy;
@@ -46,7 +47,7 @@ export async function invokeReadOnlyAssistantTool(input: ReadOnlyToolInvocationI
     input: input.input, auditContext: { ...input.auditContext, projectID: input.projectID || input.auditContext?.projectID }, invocationID: clock.invocationID
   });
   const target = findInvocationTarget(input);
-  if (!target) throw new ToolInvocationNotFoundError(`tool 不存在: ${input.providerID}:${input.toolName}`);
+  if (!target) throw new ToolInvocationNotFoundError(bt("b.pi.tools.readOnlyToolInvocation.1", { providerID: input.providerID, toolName: input.toolName }));
   const maxPermission = input.maxPermission ?? "read";
   if (permissionRank(target.tool.permission) > permissionRank(maxPermission)) {
     return auditLocalResult(input, target.tool, deniedResult(clock, target.tool, maxPermission));

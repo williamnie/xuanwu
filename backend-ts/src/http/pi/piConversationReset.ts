@@ -4,6 +4,7 @@ import { createPiActionEvent, getPiConversation } from "../../db/repositories/pi
 import { HttpError } from "../errors.ts";
 import { resolvePiConversationSessionFile } from "./piConversationTranscript.ts";
 import { activePiRuns } from "./piConversationView.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiConversationResetResult = {
   conversation_id: string;
@@ -23,9 +24,9 @@ export function resetPiConversationSession(
   now: Date = new Date()
 ): PiConversationResetResult {
   const conversation = getPiConversation(db, id);
-  if (!conversation) throw new HttpError(404, "资源不存在");
+  if (!conversation) throw new HttpError(404, bt("b.http.pi.piConversationReset.1"));
   if (activePiRuns.has(id)) {
-    throw new HttpError(409, "这条对话正在回复，等它结束后再重置");
+    throw new HttpError(409, bt("b.http.pi.piConversationReset.2"));
   }
   const file = resolvePiConversationSessionFile(conversation.session_file);
   if (file === "" || !existsSync(file)) return { conversation_id: id, reset: false, archived_file: "" };

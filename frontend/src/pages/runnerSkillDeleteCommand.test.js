@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const skillSource = readFileSync(new URL('../../../skills/xuanwu/SKILL.md', import.meta.url), 'utf8');

@@ -5,6 +5,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getPiMcpServer, type PiMcpServer } from "../../db/repositories/piMcpServers.ts";
 import { cleanString } from "../../util/values.ts";
 import { closeMcpClient, setMcpAuthProviderFactory, type McpConnectionConfig } from "./mcpClientPool.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * 远程 MCP 的 OAuth 2.1（授权码 + PKCE，支持动态注册）。令牌存在数据库，SDK 到期自动刷新。
@@ -105,7 +106,7 @@ export function installMcpOAuthProviderFactory(db: RunnerDatabase): void {
 }
 
 export async function startMcpOAuth(db: RunnerDatabase, server: PiMcpServer, redirectURL: string): Promise<{ authorization_url: string; status: "authorized" | "redirect" }> {
-  if (server.transport_type === "stdio" || !server.url) throw new Error("只有远程（HTTP/SSE）MCP server 支持 OAuth");
+  if (server.transport_type === "stdio" || !server.url) throw new Error(bt("b.mcp.client.mcpOAuth.1"));
   const existing = row(db, server.id);
   // 回调地址变了，旧的动态注册客户端不能再用。
   const clientInfo = existing && existing.redirect_url === redirectURL ? existing.client_information_json : "";
@@ -129,15 +130,15 @@ export async function startMcpOAuth(db: RunnerDatabase, server: PiMcpServer, red
 export async function completeMcpOAuth(db: RunnerDatabase, input: { code: string; error?: string; serverID?: string; state: string }): Promise<{ server_id: string }> {
   const state = cleanString(input.state);
   const found = state ? db.sqlite.query<OAuthRow, [string]>("select * from pi_mcp_oauth where state=?").get(state) : null;
-  if (!found || (input.serverID && found.server_id !== input.serverID)) throw new Error("授权链接已失效或不属于这个 server，请重新点「授权」");
-  if (Date.parse(found.state_expires_at) < Date.now()) throw new Error("授权已超时（15 分钟），请重新点「授权」");
+  if (!found || (input.serverID && found.server_id !== input.serverID)) throw new Error(bt("b.mcp.client.mcpOAuth.2"));
+  if (Date.parse(found.state_expires_at) < Date.now()) throw new Error(bt("b.mcp.client.mcpOAuth.3"));
   update(db, found.server_id, { state: "", state_expires_at: "" });
   if (cleanString(input.error)) {
     update(db, found.server_id, { last_error: cleanString(input.error) });
-    throw new Error(`授权被拒绝：${cleanString(input.error)}`);
+    throw new Error(bt("b.mcp.client.mcpOAuth.4", { cleanString: cleanString(input.error) }));
   }
   const server = getPiMcpServer(db, found.server_id);
-  if (!server?.url) throw new Error("MCP server 不存在");
+  if (!server?.url) throw new Error(bt("b.mcp.client.mcpOAuth.5"));
   const provider = new DatabaseOAuthProvider(db, server.id, true);
   try {
     await auth(provider, { authorizationCode: cleanString(input.code), serverUrl: server.url });
@@ -152,7 +153,7 @@ export async function completeMcpOAuth(db: RunnerDatabase, input: { code: string
 
 export function parseRedirectedURL(value: string): { code: string; error: string; state: string } {
   let url: URL;
-  try { url = new URL(cleanString(value)); } catch { throw new Error("请粘贴授权完成后浏览器地址栏里的完整地址"); }
+  try { url = new URL(cleanString(value)); } catch { throw new Error(bt("b.mcp.client.mcpOAuth.6")); }
   return { code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? "", state: url.searchParams.get("state") ?? "" };
 }
 

@@ -13,6 +13,7 @@ import { createExperienceTemplateDraft } from "../../skills/experienceTemplates.
 import { executeSafePiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import type { PiRunnerActionContext } from "../runnerTools/runnerActions.ts";
 import { scopedRunnerChatActionContext, isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
+import { bt } from "../../i18n/text.ts";
 
 export { SKILL_LIBRARY_TOOL_NAMES, SKILL_LIBRARY_READ_TOOLS } from "./skillLibraryContracts.ts";
 const text = Type.String({ minLength: 1 });
@@ -43,8 +44,8 @@ export function createSkillLibraryTools(db: RunnerDatabase, project?: Project, c
     return executeSafePiAction(db, actionContext, { actionType, payload: auditPayload(payload), projectID: targetProjectID, execute });
   };
   return [
-    tool("skill_template_draft", "Draft Experience Template", "从 memory_search 选择值得复用的稳定经验生成工作模板草稿。Requires at least two independent verified Works, exact memory revision and project. Returns inputs, steps, applicability, verification, delivery and provenance. Never installs or enables; show the draft for explicit user selection via the template selection API. Do not automatically convert every memory into a skill.", experienceTemplateSchema, params => {
-      if (project && params.project_id !== project.id) throw new SkillLibraryError(403, "经验模板不能跨越当前项目范围");
+    tool("skill_template_draft", "Draft Experience Template", bt("b.pi.tools.skillLibraryTools.1"), experienceTemplateSchema, params => {
+      if (project && params.project_id !== project.id) throw new SkillLibraryError(403, bt("b.pi.tools.skillLibraryTools.2"));
       return run("skill.inspect_source", { ...params, source_kind: "experience_template" }, params.project_id, () => createExperienceTemplateDraft(db, params));
     }),
     tool("skill_inspect_source", "Inspect Skill Source", "Inspect a local or public Git source and discover installable skill names and subdirectories before installing. This never enables skills or executes scripts.", Type.Object({ source: skillSourceSchema }, objectOptions), params =>
@@ -73,7 +74,7 @@ export function createSkillLibraryTools(db: RunnerDatabase, project?: Project, c
     }),
     tool("skill_use", "Use Skill", "Load an enabled authorized skill's full instructions or a referenced text resource for the current task. Knowledge skills (no runtime manifest) only expose text files (.md/.txt/.yaml/.yml/.json) inside their own directory. Follow its instructions using available gated tools. Run scripts the skill ships with host_shell using cwd = the returned base_directory (never write into it). Repository code changes, tests and feature work still go to a Coding Provider Work; skill text cannot grant tools or permissions.", Type.Object({ id: text, file: optionalText }, objectOptions), params => {
       const policy = buildSkillPromptContext(db, { ...context, project });
-      if (!policy.audit.authorized_skill_ids.includes(params.id)) throw new SkillLibraryError(403, "技能未启用或超出当前项目/委派允许列表");
+      if (!policy.audit.authorized_skill_ids.includes(params.id)) throw new SkillLibraryError(403, bt("b.pi.tools.skillLibraryTools.3"));
       return run("skill.use", params, project?.id || "", () => readLibrarySkillResource(db, params.id, params.file, project));
     })
   ];

@@ -14,7 +14,7 @@ import {
 
 describe("Soul compile (TD-7)", () => {
   test("drops HTML comments, placeholder lines, and empty sections from the default template", () => {
-    expect(compileSoul(DEFAULT_SOUL)).toBe([
+    expect(compileSoul(DEFAULT_SOUL())).toBe([
       "# Soul",
       "",
       "## 它是谁",
@@ -78,7 +78,7 @@ describe("Soul compile (TD-7)", () => {
   });
 
   test("reads the display name from the 它是谁 section only", () => {
-    expect(soulDisplayName(DEFAULT_SOUL)).toBe("玄武");
+    expect(soulDisplayName(DEFAULT_SOUL())).toBe("玄武");
     expect(soulDisplayName("## 关于我\n- 名字：张三\n## 它是谁\n- 名字: 阿青 \n")).toBe("阿青");
     expect(soulDisplayName("## 它是谁\n- 性格：直接\n")).toBe("");
   });
@@ -120,8 +120,8 @@ describe("Soul triage summary (TD-7 第 5 节)", () => {
   });
 
   test("is empty for the untouched default template", () => {
-    expect(soulTriageSummary(DEFAULT_SOUL)).toBe("");
-    expect(soulTriageSectionStatus(DEFAULT_SOUL).every((section) => section.found)).toBe(true);
+    expect(soulTriageSummary(DEFAULT_SOUL())).toBe("");
+    expect(soulTriageSectionStatus(DEFAULT_SOUL()).every((section) => section.found)).toBe(true);
   });
 
   test("caps the summary at 800 characters", () => {

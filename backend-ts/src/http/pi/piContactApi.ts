@@ -22,6 +22,7 @@ import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiContactRouteContext = { database: RunnerDatabase; briefWriter?: BriefWriter; bus?: EventBus };
 
@@ -41,7 +42,7 @@ function postBriefRead(context: PiContactRouteContext, request: Request): Respon
   requireAutonomyUser(request);
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const id = Number(parts[parts.indexOf("briefs") + 1]);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "brief id 无效");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.pi.piContactApi.1"));
   const brief = markBriefRead(context.database, id);
   if (!brief) throw new HttpError(404, "brief not found");
   context.bus?.publish({ type: "app.feed_changed" });
@@ -59,7 +60,7 @@ async function putContactSettings(db: RunnerDatabase, request: Request): Promise
         (!("chat_id" in body) || cleanString(body.chat_id) === current.chat_id);
       if ("user_id" in body && cleanString(body.user_id) !== "" &&
         (!sameTarget || cleanString(body.user_id) !== current.user_id)) {
-        throw new ContactSettingsError("审批身份需在主联系会话内发送绑定口令验证，不能直接填写用户 ID");
+        throw new ContactSettingsError(bt("b.http.pi.piContactApi.2"));
       }
       return writeContactSettings(db, body);
     }).immediate();
@@ -92,11 +93,11 @@ function postContactBinding(db: RunnerDatabase, request: Request): Response {
 async function postContactTest(db: RunnerDatabase, request: Request): Promise<Response> {
   const actor = requireAutonomyUser(request);
   const body = await objectBody(request);
-  const text = cleanString(body.text) || "这是一条联系我测试消息。收到就说明设置好了。";
+  const text = cleanString(body.text) || bt("b.http.pi.piContactApi.3");
   const result = sendContactMessage(db, {
-    kind: "contact_test", text, idempotencyKey: `contact_test:${crypto.randomUUID()}`, summary: "联系我测试消息", bypassHold: true
+    kind: "contact_test", text, idempotencyKey: `contact_test:${crypto.randomUUID()}`, summary: bt("b.http.pi.piContactApi.4"), bypassHold: true
   });
-  if (result.status === "not_configured") throw new HttpError(409, "联系我渠道还没有设置");
+  if (result.status === "not_configured") throw new HttpError(409, bt("b.http.pi.piContactApi.5"));
   audit(db, actor, "contact_settings", "contact.test_sent", request, { status: result.status, intent_id: result.intent?.id ?? "" });
   return json({ status: result.status, outbox_id: result.outboxID });
 }

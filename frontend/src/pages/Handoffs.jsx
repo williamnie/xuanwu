@@ -11,6 +11,7 @@ import { selectProjects, useDataStore } from '../store/dataStore';
 
 import { displayRef, handoffHref } from './handoffPageModel.js';
 import './Handoffs.css';
+import { tx } from '../i18n/tx.js';
 
 const STATUS_OPTIONS = ['', 'draft', 'ready', 'delivered', 'superseded'];
 const MODE_OPTIONS = ['', 'local_changes', 'branch_commit', 'push', 'draft_pr', 'ready_pr', 'deploy', 'release'];
@@ -47,7 +48,7 @@ export default function Handoffs({ selectedHandoffId = '' }) {
         setSelectedId(current => current || nextItems[0]?.id || '');
       })
       .catch((loadError) => {
-        if (active) setError(loadError.message || '加载 Handoff 失败');
+        if (active) setError(loadError.message || tx('s.Handoffs.1'));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -67,7 +68,7 @@ export default function Handoffs({ selectedHandoffId = '' }) {
         if (active) setDetail(response);
       })
       .catch((loadError) => {
-        if (active) setError(loadError.message || '加载 Handoff 详情失败');
+        if (active) setError(loadError.message || tx('s.Handoffs.2'));
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -93,12 +94,11 @@ export default function Handoffs({ selectedHandoffId = '' }) {
       <header className="handoff-header">
         <div>
           <span className="handoff-kicker"><PackageCheck size={14} /> Delivery protocol</span>
-          <h1>Handoff 审计</h1>
-          <p>高级审计视图；日常查看请从对应 Issue / Work 的“交付”页签进入。</p>
+          <h1>{tx('s.Handoffs.3')}</h1>
+          <p>{tx('s.Handoffs.4')}</p>
         </div>
         <button className="handoff-refresh" disabled={loading || detailLoading} onClick={refresh} type="button">
-          <RefreshCw className={loading || detailLoading ? 'is-spinning' : ''} size={15} /> 刷新交付状态
-        </button>
+          <RefreshCw className={loading || detailLoading ? 'is-spinning' : ''} size={15} /> {tx('s.Handoffs.5')}</button>
         <div className="handoff-stats" aria-label="Handoff summary">
           <HandoffStat label="Visible" value={items.length} />
           <HandoffStat label="Ready" tone="blue" value={stats.ready} />
@@ -110,7 +110,7 @@ export default function Handoffs({ selectedHandoffId = '' }) {
       <div className="handoff-authority-note">
         <span />
         <strong>Facts stay with Git, Evidence, review and delivery audit.</strong>
-        <p>当前列表读取 append-only Handoff stream；刷新只重读本地 outbox/交付事实，不触发外部写。</p>
+        <p>{tx('s.Handoffs.6')}</p>
         <code>issue_events:handoff.*.v1</code>
       </div>
 
@@ -130,8 +130,8 @@ export default function Handoffs({ selectedHandoffId = '' }) {
       {error ? (
         <div className="handoff-error" role="alert">
           <AlertTriangle size={16} />
-          <div><strong>Handoff 暂不可用</strong><span>{error}</span></div>
-          <button onClick={refresh} type="button">重试</button>
+          <div><strong>{tx('s.Handoffs.7')}</strong><span>{error}</span></div>
+          <button onClick={refresh} type="button">{tx('s.Handoffs.8')}</button>
         </div>
       ) : (
         <div className="handoff-workspace" aria-busy={loading || detailLoading}>
@@ -148,7 +148,7 @@ export default function Handoffs({ selectedHandoffId = '' }) {
                   <StatusBadge status={item.delivery_status?.overall || item.status} />
                   <time>{formatTime(item.updated_at)}</time>
                 </span>
-                <strong>{item.issue?.id ? `#${item.issue.id} ` : ''}{item.issue?.title || '未关联 Issue 标题'}</strong>
+                <strong>{item.issue?.id ? `#${item.issue.id} ` : ''}{item.issue?.title || tx('s.Handoffs.9')}</strong>
                 <span className="handoff-list-summary">{item.summary}</span>
                 <span className="handoff-list-ref">
                   {item.delivery?.branch_ref ? <><GitBranch size={13} /> {displayRef(item.delivery.branch_ref, 18, 8)}</> : item.delivery?.mode}
@@ -158,13 +158,13 @@ export default function Handoffs({ selectedHandoffId = '' }) {
                 </span>
               </button>
             )) : (
-              <div className="handoff-empty">{loading ? '正在读取交付记录…' : '当前过滤条件下没有 Handoff。'}</div>
+              <div className="handoff-empty">{loading ? tx('s.Handoffs.10') : tx('s.Handoffs.11')}</div>
             )}
           </aside>
 
           <main className="handoff-detail">
             {detail ? <HandoffDetail detail={detail} onRefresh={refresh} /> : (
-              <div className="handoff-empty-detail"><PackageCheck size={34} /><strong>选择一个 Handoff</strong><span>查看交付 refs、Evidence、风险和下一步。</span></div>
+              <div className="handoff-empty-detail"><PackageCheck size={34} /><strong>{tx('s.Handoffs.12')}</strong><span>{tx('s.Handoffs.13')}</span></div>
             )}
           </main>
         </div>

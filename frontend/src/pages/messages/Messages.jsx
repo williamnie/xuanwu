@@ -6,6 +6,7 @@ import { MessagesChatList, MessagesEmpty } from './MessagesChatList.jsx';
 import { NARROW_QUERY, RECENT_TRIAGE_COUNT, paneMode } from './messagesModel.js';
 import { useMessagesState } from './useMessagesState.js';
 import './Messages.css';
+import { tx } from '../../i18n/tx.js';
 
 // TD-5 第 2 节：消息页（路由 messages）。桌面两栏；760px 以下单列，先列表，点进详情，头部带返回。
 export default function Messages({ navigateTo }) {
@@ -13,12 +14,12 @@ export default function Messages({ navigateTo }) {
   const state = useMessagesState(narrow);
   const mode = paneMode({ narrow, selectedId: state.selectedId });
 
-  if (state.loading && !state.chats) return <PanelLoader label="正在读取会话…" />;
+  if (state.loading && !state.chats) return <PanelLoader label={tx('s.messages.Messages.1')} />;
   if (!state.chats) {
     return (
       <div className="messages-page-error" role="alert">
-        <span>{state.error || '会话暂不可用'}</span>
-        <button className="btn btn-secondary" onClick={() => state.loadChats()} type="button">重试</button>
+        <span>{state.error || tx('s.messages.Messages.2')}</span>
+        <button className="btn btn-secondary" onClick={() => state.loadChats()} type="button">{tx('s.messages.Messages.3')}</button>
       </div>
     );
   }
@@ -27,12 +28,12 @@ export default function Messages({ navigateTo }) {
       <label className="messages-filter-check">
         <input type="checkbox" role="switch" checked={state.autoEnabled === true}
           disabled={state.autoEnabled === null || state.savingAuto} onChange={event => state.saveAuto(event.target.checked)} />
-        <span>自动分拣</span>
+        <span>{tx('s.messages.Messages.4')}</span>
       </label>
       {state.settingsError ? (
-        <span role="alert">{state.settingsError} <button className="messages-link" type="button" onClick={state.loadAuto}>重试</button></span>
+        <span role="alert">{state.settingsError} <button className="messages-link" type="button" onClick={state.loadAuto}>{tx('s.messages.Messages.3')}</button></span>
       ) : (
-        <span>{state.autoEnabled === null ? '读取中…' : '开启后，自动处理各会话中积压及新到的待分拣消息。'}</span>
+        <span>{state.autoEnabled === null ? tx('s.messages.Messages.5') : tx('s.messages.Messages.6')}</span>
       )}
     </div>
   );
@@ -61,7 +62,7 @@ export default function Messages({ navigateTo }) {
           onTierChange={value => state.patchChat('tier', { tier: value || null })}
           onTriageNow={() => state.triageNow(0)}
         />
-      ) : state.selectedId ? <PanelLoader label="正在读取会话…" /> : <p className="messages-list-empty">选一个会话查看消息</p>}
+      ) : state.selectedId ? <PanelLoader label={tx('s.messages.Messages.1')} /> : <p className="messages-list-empty">{tx('s.messages.Messages.7')}</p>}
       list={(
         <MessagesChatList
           chats={state.visibleChats}
@@ -100,8 +101,8 @@ export function MessagesLayout({ autoControl, detail, list, mode }) {
   return (
     <div className="messages-page" data-pane={mode}>
       {autoControl}
-      {mode !== 'detail' ? <aside aria-label="会话列表" className="messages-list-pane">{list}</aside> : null}
-      {mode !== 'list' ? <section aria-label="会话详情" className="messages-detail-pane">{detail}</section> : null}
+      {mode !== 'detail' ? <aside aria-label={tx('s.messages.Messages.8')} className="messages-list-pane">{list}</aside> : null}
+      {mode !== 'list' ? <section aria-label={tx('s.messages.Messages.9')} className="messages-detail-pane">{detail}</section> : null}
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { cleanProjectText, referenceKey } from './piChatProjectContext';
 import { sortPiConversationsByActivity } from './piChatPresentation';
 import { baselinePiChatReadActivity, markPiChatConversationRead, parsePiChatReadActivity, PI_CHAT_READ_ACTIVITY_KEY, unreadPiConversationIds } from './piChatUnread';
 import { applyConversationDetail } from './piChatRuntime.js';
+import { tx } from '../i18n/tx.js';
 
 const DEFAULT_TRANSCRIPT = [];
 
@@ -96,7 +97,7 @@ export function usePiChatFields(onConversationChange) {
       setError('');
     } catch (err) {
       if (selectionRequestRef.current !== requestID) return;
-      setError(err.message || '读取 Chat 详情失败');
+      setError(err.message || tx('s.piChatFields.1'));
     } finally {
       if (selectionRequestRef.current === requestID) setLoading(false);
     }
@@ -150,7 +151,7 @@ export function usePiChatLoader(setters) {
         setProjects(projectList || []);
         setError('');
       })
-      .catch((err) => setError(err.message || '读取 Chat 状态失败'))
+      .catch((err) => setError(err.message || tx('s.piChatFields.2')))
       .finally(() => {
         if (!background) setLoading(false);
       });

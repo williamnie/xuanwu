@@ -1,0 +1,6 @@
+{
+ "b.release.releaseUpdateMonitor.1": "玄武 {latest} 可更新",
+ "b.release.releaseUpdateMonitor.2": "{display_name}：玄武有新版本 {latest}，当前是 {current}。",
+ "b.release.releaseUpdateMonitor.3": "请打开 Runner 网页 → 设置 → 项目 → 安全升级。",
+ "b.release.releaseUpdateMonitor.4": "升级会先生成备份并完成隔离恢复演练，随后服务会短暂重启；失败时会恢复上一份 Release。"
+}

@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 const SUPPORTED_REFERENCE_TYPES = new Set(['file', 'folder', 'issue', 'skill', 'plugin']);
 const LARGE_FILE_BYTES = 256 * 1024;
 const LARGE_FOLDER_FILES = 500;
@@ -29,7 +30,7 @@ export function buildReferenceDetails(references = [], context = {}) {
 export function referenceValidation(details = []) {
   const items = Array.isArray(details) ? details : [];
   if (items.some((item) => item.status === 'error')) {
-    return { hasErrors: true, message: '请先移除 invalid reference 再发送。' };
+    return { hasErrors: true, message: tx('s.sessions.sessionReferences.1') };
   }
   return { hasErrors: false, message: '' };
 }
@@ -95,28 +96,28 @@ function referenceDetail(reference, context) {
 function issueDetail(reference, issues = [], currentProjectId = '') {
   if (!Array.isArray(issues) || issues.length === 0) {
     const id = reference.id ? `#${reference.id}` : 'Issue';
-    return withStatus(reference, 'ready', '', `${id} · ${reference.label || '已附加 issue reference'}`);
+    return withStatus(reference, 'ready', '', `${id} · ${reference.label || tx('s.sessions.sessionReferences.2')}`);
   }
   const issue = issues.find((item) => String(item.id) === String(reference.id));
-  if (!reference.id || !issue) return withStatus(reference, 'error', 'Issue 不存在或未加载。', '缺少 issue context');
+  if (!reference.id || !issue) return withStatus(reference, 'error', tx('s.sessions.sessionReferences.3'), tx('s.sessions.sessionReferences.4'));
   const crossProject = currentProjectId && issue.project_id && issue.project_id !== currentProjectId;
-  return withStatus(reference, crossProject ? 'warning' : 'ready', crossProject ? '跨 project issue，仅附加上下文，不切换执行项目。' : '',
+  return withStatus(reference, crossProject ? 'warning' : 'ready', crossProject ? tx('s.sessions.sessionReferences.5') : '',
     `#${issue.id} · ${issue.status || 'unknown'} · ${issue.title || reference.label || 'Untitled issue'}`);
 }
 
 function pathDetail(reference, isFolder) {
   const path = reference.path || reference.id || reference.label;
-  if (!path) return withStatus(reference, 'error', `${isFolder ? '目录' : '文件'}路径缺失。`, '路径缺失');
+  if (!path) return withStatus(reference, 'error', tx('s.sessions.sessionReferences.8', { value: isFolder ? tx('s.sessions.sessionReferences.6') : tx('s.sessions.sessionReferences.7') }), tx('s.sessions.sessionReferences.9'));
   const size = Number(reference.metadata?.size_bytes || 0);
   const count = Number(reference.metadata?.file_count || 0);
   const warning = (!isFolder && size > LARGE_FILE_BYTES) || (isFolder && count > LARGE_FOLDER_FILES);
-  const summary = isFolder ? `${path} · ${count ? `${count} 个文件` : '目录摘要'}` : `${path} · ${size ? formatBytes(size) : '文件摘要'}`;
-  return withStatus(reference, warning ? 'warning' : 'ready', warning ? '上下文较大，发送前请确认范围。' : '', summary);
+  const summary = isFolder ? `${path} · ${count ? tx('s.sessions.sessionReferences.10', { count }) : tx('s.sessions.sessionReferences.11')}` : `${path} · ${size ? formatBytes(size) : tx('s.sessions.sessionReferences.12')}`;
+  return withStatus(reference, warning ? 'warning' : 'ready', warning ? tx('s.sessions.sessionReferences.13') : '', summary);
 }
 
 function registryDetail(reference) {
   const name = reference.name || reference.id || reference.label;
-  if (!name) return withStatus(reference, 'error', `${reference.type} 名称缺失。`, '名称缺失');
+  if (!name) return withStatus(reference, 'error', tx('s.sessions.sessionReferences.14', { type: reference.type }), tx('s.sessions.sessionReferences.15'));
   return withStatus(reference, 'ready', '', reference.metadata?.summary || reference.label || name);
 }
 

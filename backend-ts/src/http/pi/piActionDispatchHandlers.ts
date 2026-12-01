@@ -15,6 +15,7 @@ import { createAgentWorkflowProposal, type AgentWorkflowInput } from "../../pi/r
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { createIssue } from "../../db/repositories/issueCreate.ts";
 import { getAgentSession, upsertAgentSession } from "../../db/repositories/agentSessions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PI_ACTION_DISPATCH_TYPES = new Set([
   "host.shell_exec",
@@ -323,12 +324,12 @@ export function sessionProviderID(payload: Record<string, unknown>): ExecutorPro
   const sessionKey = cleanString(payload.session_key);
   const provider = cleanString(payload.provider) || sessionKey.split(":")[0] || "codex";
   if (isExecutorProviderId(provider)) return provider;
-  throw new Error("session provider 暂不支持");
+  throw new Error(bt("b.http.pi.piActionDispatchHandlers.1"));
 }
 
 export function sessionProviderSessionID(payload: Record<string, unknown>): string {
   const id = cleanString(payload.provider_session_id) || sessionIDFromKey(cleanString(payload.session_key));
-  if (id === "") throw new Error("session id 不能为空");
+  if (id === "") throw new Error(bt("b.http.pi.piActionDispatchHandlers.2"));
   return id;
 }
 

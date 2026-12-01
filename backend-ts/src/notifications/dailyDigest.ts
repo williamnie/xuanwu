@@ -16,6 +16,7 @@ import { isContactKind, coveredContactIntentIDs } from "../pi/contact/contactDel
 import { isContactRoute, readContactSettings } from "../pi/contact/contactSettings.ts";
 import { readUserSchedule } from "../pi/contact/userSchedule.ts";
 import { parseRecord } from "../util/json.ts";
+import { bt } from "../i18n/text.ts";
 
 function briefsReplaceDailyDigest(db: RunnerDatabase): boolean {
   const schedule = readUserSchedule(db);
@@ -221,11 +222,11 @@ function digestPayload(intents: PiNotificationIntent[], bucket: string): Record<
 function formatDailyDigest(payload: Record<string, unknown>): string {
   const items = Array.isArray(payload.items) ? payload.items as Array<Record<string, unknown>> : [];
   return [
-    `Daily Digest · ${cleanString(payload.bucket)} · ${positiveInteger(payload.total)} 条`,
+    bt("b.notifications.dailyDigest.1", { cleanString: cleanString(payload.bucket), positiveInteger: positiveInteger(payload.total) }),
     ...items.slice(0, 20).map((item) => {
       const link = safeDeepLink(item.deep_link);
       const suffix = link === "" ? "" : ` · ${link}`;
-      return `- ${cleanString(item.kind)}：${redactSensitiveText(cleanString(item.summary))}${suffix}`;
+      return bt("b.notifications.dailyDigest.2", { cleanString: cleanString(item.kind), redactSensitiveText: redactSensitiveText(cleanString(item.summary)), suffix });
     })
   ].join("\n");
 }

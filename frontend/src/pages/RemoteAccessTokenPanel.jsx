@@ -3,6 +3,7 @@ import { Check, Copy, KeyRound, RefreshCw, ShieldCheck, TriangleAlert } from 'lu
 import { setAuthToken } from '../api/authToken.js';
 import { systemApi } from '../api/system.js';
 import { message } from '../store/toastStore.js';
+import { tx } from '../i18n/tx.js';
 
 export default function RemoteAccessTokenPanel() {
   const [status, setStatus] = useState(null);
@@ -15,7 +16,7 @@ export default function RemoteAccessTokenPanel() {
   useEffect(() => {
     systemApi.getAuthTokenStatus()
       .then(value => { setStatus(value); setError(''); })
-      .catch(err => setError(err.message || '读取 Remote access token 状态失败'))
+      .catch(err => setError(err.message || tx('s.RemoteAccessTokenPanel.1')))
       .finally(() => setLoading(false));
   }, []);
 
@@ -27,9 +28,9 @@ export default function RemoteAccessTokenPanel() {
       setAuthToken(result.token);
       setRevealedToken(result.token);
       setConfirming(false);
-      message.success('Remote access token 已轮换；其他浏览器需要使用新 token 重新连接');
+      message.success(tx('s.RemoteAccessTokenPanel.2'));
     } catch (err) {
-      setError(err.message || '轮换 Remote access token 失败');
+      setError(err.message || tx('s.RemoteAccessTokenPanel.3'));
     } finally {
       setRotating(false);
     }
@@ -38,9 +39,9 @@ export default function RemoteAccessTokenPanel() {
   const copy = async () => {
     try {
       await copyText(revealedToken);
-      message.success('新 token 已复制');
+      message.success(tx('s.RemoteAccessTokenPanel.4'));
     } catch (err) {
-      message.error(err.message || '复制失败');
+      message.error(err.message || tx('s.RemoteAccessTokenPanel.5'));
     }
   };
 
@@ -51,7 +52,7 @@ export default function RemoteAccessTokenPanel() {
         <div>
           <div className="settings-entry-eyebrow">Access security</div>
           <h2><KeyRound size={16} /> Remote access token</h2>
-          <p>保护 Web UI、API 和内部 Agentic Worker。token 永远不会出现在状态接口或诊断日志中。</p>
+          <p>{tx('s.RemoteAccessTokenPanel.6')}</p>
         </div>
         <TokenStatus status={status} loading={loading} />
       </div>
@@ -61,24 +62,24 @@ export default function RemoteAccessTokenPanel() {
       {revealedToken ? (
         <div className="remote-token-reveal" role="status">
           <div className="remote-token-reveal-heading">
-            <div><ShieldCheck size={16} /><strong>新 token 只显示这一次</strong></div>
-            <button className="btn btn-secondary" onClick={copy} type="button"><Copy size={15} />复制</button>
+            <div><ShieldCheck size={16} /><strong>{tx('s.RemoteAccessTokenPanel.7')}</strong></div>
+            <button className="btn btn-secondary" onClick={copy} type="button"><Copy size={15} />{tx('s.RemoteAccessTokenPanel.8')}</button>
           </div>
           <code>{revealedToken}</code>
-          <p>当前浏览器已经切换到新 token。请立即保存；其他浏览器中的旧 token 已失效。</p>
-          <button className="btn btn-primary" onClick={() => setRevealedToken('')} type="button"><Check size={15} />我已保存</button>
+          <p>{tx('s.RemoteAccessTokenPanel.9')}</p>
+          <button className="btn btn-primary" onClick={() => setRevealedToken('')} type="button"><Check size={15} />{tx('s.RemoteAccessTokenPanel.10')}</button>
         </div>
       ) : confirming ? (
         <div className="remote-token-confirm" role="alert">
           <TriangleAlert size={16} />
           <div>
-            <strong>确认轮换 Remote access token？</strong>
-            <p>旧 token 会立即失效，其他浏览器和使用该 token 的 API 客户端都需要重新配置。</p>
+            <strong>{tx('s.RemoteAccessTokenPanel.11')}</strong>
+            <p>{tx('s.RemoteAccessTokenPanel.12')}</p>
             <div className="remote-token-actions">
-              <button className="btn btn-secondary" disabled={rotating} onClick={() => setConfirming(false)} type="button">取消</button>
+              <button className="btn btn-secondary" disabled={rotating} onClick={() => setConfirming(false)} type="button">{tx('s.RemoteAccessTokenPanel.13')}</button>
               <button className="btn btn-primary" disabled={rotating} onClick={rotate} type="button">
                 <RefreshCw className={rotating ? 'spin-animation' : ''} size={15} />
-                {rotating ? '正在轮换…' : '生成并替换'}
+                {rotating ? tx('s.RemoteAccessTokenPanel.14') : tx('s.RemoteAccessTokenPanel.15')}
               </button>
             </div>
           </div>
@@ -86,14 +87,13 @@ export default function RemoteAccessTokenPanel() {
       ) : (
         <div className="remote-token-summary">
           <div>
-            <strong>{status?.source === 'environment' ? '由服务器环境变量管理' : '由服务器安全文件管理'}</strong>
+            <strong>{status?.source === 'environment' ? tx('s.RemoteAccessTokenPanel.16') : tx('s.RemoteAccessTokenPanel.17')}</strong>
             <p>{status?.source === 'environment'
-              ? '环境变量优先级最高；请在部署环境中更改并重启服务。'
-              : '可在这里生成新 token。文件会以 0600 权限原子替换，运行中的服务会自动加载。'}</p>
+              ? tx('s.RemoteAccessTokenPanel.18')
+              : tx('s.RemoteAccessTokenPanel.19')}</p>
           </div>
           <button className="btn btn-secondary" disabled={loading || !status?.rotatable} onClick={() => setConfirming(true)} type="button">
-            <RefreshCw size={15} />轮换 token
-          </button>
+            <RefreshCw size={15} />{tx('s.RemoteAccessTokenPanel.20')}</button>
         </div>
       )}
     </section>
@@ -102,10 +102,10 @@ export default function RemoteAccessTokenPanel() {
 }
 
 function TokenStatus({ loading, status }) {
-  if (loading) return <span className="remote-token-badge">正在确认…</span>;
+  if (loading) return <span className="remote-token-badge">{tx('s.RemoteAccessTokenPanel.21')}</span>;
   return (
     <span className="remote-token-badge active">
-      <ShieldCheck size={14} />{status?.configured ? '已启用' : '未配置'}
+      <ShieldCheck size={14} />{status?.configured ? tx('s.RemoteAccessTokenPanel.22') : tx('s.RemoteAccessTokenPanel.23')}
     </span>
   );
 }

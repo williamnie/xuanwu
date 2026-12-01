@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 // TD-8 L4：Pi SDK 各家 provider 的订阅登录（OAuth）。
 // openai-codex 沿用原有的 `openai-codex-responses` 连接（保留"复用 Codex 登录"）；
 // 其他 provider 的订阅连接用 `pi-oauth` 标记：凭据在玄武自己的 auth.json，模型取 SDK 内置目录，不写模型连接配置。
@@ -57,17 +58,17 @@ export function loginInteraction(status) {
 
 export function subscriptionStatusLabel(status, configured) {
   const lifecycle = oauthLifecycle(status);
-  if (lifecycle === 'pending') return { tone: 'pending', text: '等待授权' };
-  if (lifecycle === 'error') return { tone: 'error', text: '授权失败' };
-  return configured ? { tone: 'ready', text: '已授权' } : { tone: 'idle', text: '未授权' };
+  if (lifecycle === 'pending') return { tone: 'pending', text: tx('s.piSubscriptionLogin.1') };
+  if (lifecycle === 'error') return { tone: 'error', text: tx('s.piSubscriptionLogin.2') };
+  return configured ? { tone: 'ready', text: tx('s.piSubscriptionLogin.3') } : { tone: 'idle', text: tx('s.piSubscriptionLogin.4') };
 }
 
 export function importResultMessage(result) {
   const imported = result?.imported || [];
   const skipped = result?.skipped || [];
-  if (imported.length === 0 && skipped.length === 0) return '本机 Pi 没有可导入的凭据';
+  if (imported.length === 0 && skipped.length === 0) return tx('s.piSubscriptionLogin.5');
   const parts = [];
-  if (imported.length) parts.push(`已导入 ${imported.join('、')}`);
-  if (skipped.length) parts.push(`已有、未覆盖 ${skipped.join('、')}`);
-  return parts.join('；');
+  if (imported.length) parts.push(tx('s.piSubscriptionLogin.7', { value: imported.join(tx('s.piSubscriptionLogin.6')) }));
+  if (skipped.length) parts.push(tx('s.piSubscriptionLogin.8', { value: skipped.join(tx('s.piSubscriptionLogin.6')) }));
+  return parts.join(tx('s.piSubscriptionLogin.9'));
 }

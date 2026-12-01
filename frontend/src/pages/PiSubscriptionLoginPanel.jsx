@@ -2,6 +2,7 @@ import { Copy, Download, ExternalLink, KeyRound, Loader2, LogOut, RefreshCw, Sen
 import { useState } from 'react';
 import { useI18n } from '../i18n/context.js';
 import { CODEX_PROVIDER, subscriptionConfigured, subscriptionStatusLabel } from './piSubscriptionLogin.js';
+import { tx } from '../i18n/tx.js';
 
 /**
  * TD-8 L4：订阅账号登录。服务商列表来自 Pi SDK（支持 OAuth 的 provider），登录时按 SDK 的要求展示链接、设备码，
@@ -22,10 +23,10 @@ export function SubscriptionLoginPanel({ state, showLocalImport = true }) {
       <LoginInteraction state={state} />
       <div className="supervisor-oauth-controls">
         <button className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.startSubscriptionLogin} type="button">
-          {state.oauthBusy ? <Loader2 size={14} className="spin-animation" /> : <KeyRound size={14} />} {configured ? '重新登录' : '登录'}
+          {state.oauthBusy ? <Loader2 size={14} className="spin-animation" /> : <KeyRound size={14} />} {configured ? tx('s.PiSubscriptionLoginPanel.1') : tx('s.PiSubscriptionLoginPanel.2')}
         </button>
-        <button aria-label="刷新登录状态" className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.loadOAuthStatus} title="刷新登录状态" type="button"><RefreshCw size={14} /></button>
-        <button className="btn btn-secondary" disabled={state.oauthBusy || !configured} onClick={state.logoutSubscription} type="button"><LogOut size={14} /> 退出登录</button>
+        <button aria-label={tx('s.PiSubscriptionLoginPanel.3')} className="btn btn-secondary" disabled={state.oauthBusy} onClick={state.loadOAuthStatus} title={tx('s.PiSubscriptionLoginPanel.3')} type="button"><RefreshCw size={14} /></button>
+        <button className="btn btn-secondary" disabled={state.oauthBusy || !configured} onClick={state.logoutSubscription} type="button"><LogOut size={14} /> {tx('s.PiSubscriptionLoginPanel.4')}</button>
       </div>
       {showLocalImport ? <LocalPiImport state={state} /> : null}
     </div>
@@ -40,13 +41,13 @@ function SubscriptionProviderPicker({ state }) {
     <label className="subscription-provider-field">
       <span className="ds-mono-label">PROVIDER</span>
       <select
-        aria-label="订阅服务商"
+        aria-label={tx('s.PiSubscriptionLoginPanel.5')}
         className="form-control"
         onChange={(event) => state.selectSubscriptionProvider(event.target.value)}
         value={state.subscriptionProvider}
       >
         {providers.map((provider) => (
-          <option key={provider.id} value={provider.id}>{provider.oauth_name || provider.name}{provider.configured ? ' · 已登录' : ''}</option>
+          <option key={provider.id} value={provider.id}>{provider.oauth_name || provider.name}{provider.configured ? tx('s.PiSubscriptionLoginPanel.6') : ''}</option>
         ))}
       </select>
     </label>
@@ -57,7 +58,7 @@ function SubscriptionStatusLine({ configured, status }) {
   const label = subscriptionStatusLabel(status, configured);
   return (
     <div className="supervisor-oauth-status" role="status">
-      <span><i className={label.tone} />授权：{label.text}</span>
+      <span><i className={label.tone} />{tx('s.PiSubscriptionLoginPanel.7')}{label.text}</span>
       {status?.message ? <span className={label.tone === 'error' ? 'oauth-error' : ''}>{status.message}</span> : null}
     </div>
   );
@@ -71,23 +72,23 @@ function LoginInteraction({ state }) {
       {authUrl ? (
         <div className="subscription-login-step">
           <span className="ds-mono-label">AUTH URL</span>
-          <p>{instructions || '在已登录该服务商账号的浏览器里打开授权页，完成后回到这里。'}</p>
+          <p>{instructions || tx('s.PiSubscriptionLoginPanel.8')}</p>
           <code>{authUrl}</code>
           <div className="supervisor-oauth-controls">
-            <button className="btn btn-secondary" onClick={state.openSubscriptionUrl} type="button"><ExternalLink size={14} /> 打开授权页</button>
-            <button className="btn btn-secondary" onClick={state.copySubscriptionUrl} type="button"><Copy size={14} /> 复制登录地址</button>
+            <button className="btn btn-secondary" onClick={state.openSubscriptionUrl} type="button"><ExternalLink size={14} /> {tx('s.PiSubscriptionLoginPanel.9')}</button>
+            <button className="btn btn-secondary" onClick={state.copySubscriptionUrl} type="button"><Copy size={14} /> {tx('s.PiSubscriptionLoginPanel.10')}</button>
           </div>
         </div>
       ) : null}
       {deviceCode ? (
         <div className="subscription-login-step">
           <span className="ds-mono-label">DEVICE CODE</span>
-          <p>打开验证页并输入下面的设备码：</p>
+          <p>{tx('s.PiSubscriptionLoginPanel.11')}</p>
           <strong className="subscription-device-code">{deviceCode.userCode}</strong>
           <code>{deviceCode.verificationUri}</code>
           <div className="supervisor-oauth-controls">
-            <button className="btn btn-secondary" onClick={state.openDeviceVerification} type="button"><ExternalLink size={14} /> 打开验证页</button>
-            <button className="btn btn-secondary" onClick={state.copyDeviceCode} type="button"><Copy size={14} /> 复制设备码</button>
+            <button className="btn btn-secondary" onClick={state.openDeviceVerification} type="button"><ExternalLink size={14} /> {tx('s.PiSubscriptionLoginPanel.12')}</button>
+            <button className="btn btn-secondary" onClick={state.copyDeviceCode} type="button"><Copy size={14} /> {tx('s.PiSubscriptionLoginPanel.13')}</button>
           </div>
         </div>
       ) : null}
@@ -129,13 +130,12 @@ function LoginPrompt({ prompt, state }) {
           autoComplete="off"
           className="form-control"
           onChange={(event) => setValue(event.target.value)}
-          placeholder={prompt.placeholder || (prompt.type === 'manual_code' ? '粘贴授权码或浏览器地址栏里的回调 URL' : '')}
+          placeholder={prompt.placeholder || (prompt.type === 'manual_code' ? tx('s.PiSubscriptionLoginPanel.14') : '')}
           type={prompt.type === 'secret' ? 'password' : 'text'}
           value={value}
         />
         <button className="btn btn-secondary" disabled={submitting || !value.trim()} type="submit">
-          {submitting ? <Loader2 size={14} className="spin-animation" /> : <Send size={14} />} 提交
-        </button>
+          {submitting ? <Loader2 size={14} className="spin-animation" /> : <Send size={14} />} {tx('s.PiSubscriptionLoginPanel.15')}</button>
       </div>
     </form>
   );
@@ -145,9 +145,8 @@ function LocalPiImport({ state }) {
   return (
     <div className="subscription-local-import">
       <button className="btn btn-secondary" disabled={state.importingLocalPi} onClick={state.importLocalPi} type="button">
-        {state.importingLocalPi ? <Loader2 size={14} className="spin-animation" /> : <Download size={14} />} 从本机 Pi 导入
-      </button>
-      <span>一次性复制本机 ~/.pi/agent 里已登录的凭据，玄武已有的不覆盖；只能在玄武所在的机器上本机打开设置页时使用。</span>
+        {state.importingLocalPi ? <Loader2 size={14} className="spin-animation" /> : <Download size={14} />} {tx('s.PiSubscriptionLoginPanel.16')}</button>
+      <span>{tx('s.PiSubscriptionLoginPanel.17')}</span>
     </div>
   );
 }

@@ -14,6 +14,7 @@ import '../../state/foreground_notice.dart';
 import '../../state/session_reply_state.dart';
 import '../../data/hub_client.dart' show HubRequestFailed, userFacingError;
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 class AgentSessionPage extends ConsumerStatefulWidget {
   const AgentSessionPage({
@@ -89,7 +90,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
       (message) => !['completed', 'failed'].contains(message.status),
     );
     final waiting =
-        localPending || session?.continuation?.reason == '上一条消息仍在处理';
+        localPending || _isBusyReason(session?.continuation?.reason);
     final canReply =
         session?.continuation?.canReply == true &&
         !reply.submitting &&
@@ -123,7 +124,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            session?.title ?? '会话',
+                            session?.title ?? tr('m.features.session.agent_session_page.1'),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: xwText(
@@ -134,7 +135,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                           ),
                           Text(
                             session == null
-                                ? '正在连接…'
+                                ? tr('m.features.session.agent_session_page.2')
                                 : [
                                     session.agent,
                                     session.project,
@@ -159,7 +160,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      '● ${session.open ? '会话开着' : '会话已关'} · 最近 ${_time(session.lastActiveAt)}',
+                      tr('m.features.session.agent_session_page.3', {'v': session.open ? tr('m.features.session.agent_session_page.22') : tr('m.features.session.agent_session_page.23'), 'v2': _time(session.lastActiveAt)}),
                       style: xwText(XwText.cap, color: p.run),
                     ),
                   ),
@@ -211,9 +212,9 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                       ),
                                       child: Text(
                                         waiting
-                                            ? '请等待上一条消息处理完，状态会自动更新。'
+                                            ? tr('m.features.session.agent_session_page.4')
                                             : _failureDescription(
-                                                session.continuation?.reason ?? '这台电脑上的玄武尚不支持续聊，请先升级电脑上的玄武。',
+                                                session.continuation?.reason ?? tr('m.features.session.agent_session_page.5'),
                                               ),
                                         style: xwText(
                                           waiting ? XwText.cap : XwText.sub,
@@ -224,7 +225,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                   XwComposer(
                                     run: true,
                                     enabled: canReply,
-                                    hint: '直接对 ${session.agent} 说',
+                                    hint: tr('m.features.session.agent_session_page.6', {'agent': session.agent}),
                                     focusNode: _focus,
                                     textController: _text,
                                     onSubmit: (text) async {
@@ -234,7 +235,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                               SnackBar(
                                                 backgroundColor: p.s2,
                                                 content: Text(
-                                                  '这一条最多 4000 字，请分开发送',
+                                                  tr('m.features.session.agent_session_page.7'),
                                                   style: xwText(
                                                     XwText.sub,
                                                     color: p.tx,
@@ -275,7 +276,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                                           ),
                                         ),
                                         IconButton(
-                                          tooltip: _copied ? '已复制' : '复制继续命令',
+                                          tooltip: _copied ? tr('m.features.session.agent_session_page.8') : tr('m.features.session.agent_session_page.9'),
                                           onPressed: () async {
                                             try {
                                               await Clipboard.setData(
@@ -379,7 +380,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
       itemBuilder: (context, index) {
         if (ordered.isEmpty) {
           return Text(
-            '还没有内容',
+            tr('m.features.session.agent_session_page.10'),
             textAlign: TextAlign.center,
             style: xwText(XwText.sub, color: context.xw.tx3),
           );
@@ -443,7 +444,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
                           await Clipboard.setData(ClipboardData(text: text));
                           if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('已复制，可粘贴到电脑上的会话里')),
+                              SnackBar(content: Text(tr('m.features.session.agent_session_page.11'))),
                             );
                           }
                         }
@@ -469,7 +470,7 @@ class _AgentSessionPageState extends ConsumerState<AgentSessionPage> {
 
   String _errorText(Object error) =>
       error is HubRequestFailed && error.status == 404
-      ? '这段会话已经不在了。请回到首页，打开最新的会话卡。'
+      ? tr('m.features.session.agent_session_page.12')
       : userFacingError(error);
 }
 
@@ -493,8 +494,7 @@ class _MessageStatus extends StatelessWidget {
     if (status == 'failed') {
       final uncertain =
           deliveryUnconfirmed ||
-          reason?.contains('未确认送达') == true ||
-          reason?.contains('投递结果未知') == true;
+          _isUnconfirmedReason(reason);
       return Semantics(
         liveRegion: true,
         child: DecoratedBox(
@@ -517,7 +517,7 @@ class _MessageStatus extends StatelessWidget {
                       size: XwText.h,
                     ),
                     Text(
-                      uncertain ? '送达待确认' : '续聊失败',
+                      uncertain ? tr('m.features.session.agent_session_page.13') : tr('m.features.session.agent_session_page.14'),
                       style: xwText(
                         XwText.body,
                         weight: FontWeight.w700,
@@ -533,11 +533,11 @@ class _MessageStatus extends StatelessWidget {
                   style: xwText(XwText.sub, color: p.tx),
                 ),
                 if (onRetry != null)
-                  XwLink(run: true, label: '重试发送', onTap: onRetry!),
+                  XwLink(run: true, label: tr('m.features.session.agent_session_page.15'), onTap: onRetry!),
                 if (onCopy != null)
-                  XwLink(run: true, label: '复制内容', onTap: onCopy!),
+                  XwLink(run: true, label: tr('m.features.session.agent_session_page.16'), onTap: onCopy!),
                 if (onEdit != null)
-                  XwLink(run: true, label: '重新编辑', onTap: onEdit!),
+                  XwLink(run: true, label: tr('m.features.session.agent_session_page.17'), onTap: onEdit!),
               ],
             ),
           ),
@@ -569,19 +569,20 @@ class _MessageStatus extends StatelessWidget {
 
 String _failureDescription(String? reason) {
   final detail = reason?.trim() ?? '';
-  if (detail == '续聊未确认送达，请查看电脑会话；不会自动重发') {
-    return '电脑没有确认收到这条消息。请先在电脑上查看原会话，确认没有这条消息后再发送。';
+  // hub 的原因文案随系统语言变：中英文都认。
+  if (detail == '续聊未确认送达，请查看电脑会话；不会自动重发' || detail.startsWith('Delivery of the continued message isn')) {
+    return tr('m.features.session.agent_session_page.18');
   }
-  if (detail.contains('已重启') && detail.contains('投递结果未知')) {
-    return '服务在发送时重启，无法确认结果。请先在电脑上查看原会话，确认没有这条消息后再发送。';
+  if ((detail.contains('已重启') && detail.contains('投递结果未知')) || (detail.contains('restarted') && detail.contains('delivery result is unknown'))) {
+    return tr('m.features.session.agent_session_page.19');
   }
   if (detail.isEmpty || detail == '续聊失败，请在电脑上查看会话') {
-    return '没有收到具体的错误原因。请在电脑上查看原会话，确认消息是否已执行，再决定是否重发。';
+    return tr('m.features.session.agent_session_page.20');
   }
-  if (detail.contains('请') || detail.contains('后再') || detail.contains('可在')) {
+  if (detail.contains('请') || detail.contains('后再') || detail.contains('可在') || appLanguage.value == 'en-US') {
     return detail;
   }
-  return '$detail。请在电脑上检查原会话，排除问题后再发送。';
+  return tr('m.features.session.agent_session_page.21', {'detail': detail});
 }
 
 String _time(String iso) {
@@ -609,4 +610,13 @@ class _Turn extends StatelessWidget {
       if (turn.assistant != null) XwMarkdown(data: turn.assistant!),
     ],
   );
+}
+
+/// hub 的原因文案随系统语言变，中英文都认。
+bool _isBusyReason(String? reason) =>
+    reason == '上一条消息仍在处理' || reason == 'The previous message is still being processed';
+
+bool _isUnconfirmedReason(String? reason) {
+  final text = reason ?? '';
+  return text.contains('未确认送达') || text.contains('投递结果未知') || text.contains('isn\'t confirmed') || text.contains('delivery result is unknown');
 }

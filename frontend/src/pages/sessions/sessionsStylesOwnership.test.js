@@ -1,6 +1,7 @@
 import { readStylesheet } from '../../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const sessionsCss = readStylesheet(new URL('./Sessions.css', import.meta.url));

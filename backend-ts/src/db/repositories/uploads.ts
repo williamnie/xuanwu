@@ -4,6 +4,7 @@ import { basename, dirname, extname, join } from "node:path";
 import type { RunnerDatabase } from "../database.ts";
 import { issueTimestamp } from "./issueCreate.ts";
 import { ProjectNotFoundError } from "./projects.ts";
+import { bt } from "../../i18n/text.ts";
 
 type Upload = {
   created_at: string; id: string; mime_type: string; original_name: string;
@@ -26,7 +27,7 @@ const EXT_MIMES: Record<string, string> = {
 
 export async function createImageUpload(db: RunnerDatabase, stateDir: string, file: File): Promise<Upload> {
   const data = Buffer.from(await file.arrayBuffer());
-  if (data.byteLength > MAX_IMAGE_BYTES) throw new Error("图片不能超过 10MB");
+  if (data.byteLength > MAX_IMAGE_BYTES) throw new Error(bt("b.db.repositories.uploads.1"));
   const mime = detectImage(data, file.name, file.type);
   return storeUpload(db, stateDir, data, safeOriginalName(file.name, "image"), mime, "images", imageExt(mime));
 }
@@ -40,8 +41,8 @@ export async function createAttachmentUpload(db: RunnerDatabase, stateDir: strin
   if (magicMime(data)) {
     return createImageUpload(db, stateDir, file);
   }
-  if (data.byteLength === 0) throw new Error("文件是空的");
-  if (data.byteLength > MAX_FILE_BYTES) throw new Error("文件不能超过 20MB");
+  if (data.byteLength === 0) throw new Error(bt("b.db.repositories.uploads.2"));
+  if (data.byteLength > MAX_FILE_BYTES) throw new Error(bt("b.db.repositories.uploads.3"));
   const name = safeOriginalName(file.name, "file");
   const ext = extname(name).toLowerCase();
   const mime = fileMime(cleanMime(file.type), ext);
@@ -80,7 +81,7 @@ export function mustGetUpload(db: RunnerDatabase, id: string): Upload {
 function detectImage(data: Buffer, filename: string, fallbackType: string): string {
   const ext = extname(filename).toLowerCase();
   const type = magicMime(data) || (ext === ".webp" ? "image/webp" : cleanMime(fallbackType));
-  if (!IMAGE_MIMES.includes(type)) throw new Error("仅支持 png/jpg/webp/gif 图片");
+  if (!IMAGE_MIMES.includes(type)) throw new Error(bt("b.db.repositories.uploads.4"));
   return type;
 }
 

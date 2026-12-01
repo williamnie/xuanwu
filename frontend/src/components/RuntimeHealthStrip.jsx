@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight } from 'lucide-react';
 import { buildRuntimeHealth, shouldShowRuntimeHealth } from './runtimeHealth';
 import './RuntimeHealthStrip.css';
+import { tx } from '../i18n/tx.js';
 
 export default function RuntimeHealthStrip({ backendOnline, navigateTo }) {
   const [status, setStatus] = useState(null);
@@ -18,7 +19,7 @@ export default function RuntimeHealthStrip({ backendOnline, navigateTo }) {
       })
       .catch(err => {
         if (!alive) return;
-        setError(err.message || '读取 runtime status 失败');
+        setError(err.message || tx('s.components.RuntimeHealthStrip.1'));
       });
     return () => { alive = false; };
   }, []);
@@ -35,12 +36,11 @@ export default function RuntimeHealthStrip({ backendOnline, navigateTo }) {
       <div className="runtime-health-alert-copy">
         <span className="runtime-health-alert-icon"><AlertTriangle size={16} /></span>
         <div>
-          <strong>运行环境需要关注</strong>
+          <strong>{tx('s.components.RuntimeHealthStrip.2')}</strong>
           <p>{health.reason}</p>
         </div>
       </div>
-      <button className="btn btn-secondary" onClick={() => navigateTo('settings')}>
-        查看设置 <ArrowRight size={13} />
+      <button className="btn btn-secondary" onClick={() => navigateTo('settings')}>{tx('s.components.RuntimeHealthStrip.3')} <ArrowRight size={13} />
       </button>
     </section>
   );

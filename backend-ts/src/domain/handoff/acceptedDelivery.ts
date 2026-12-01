@@ -11,6 +11,7 @@ import { runGit, withGitWorkspaceObservation } from "../run/gitWorkspaceObservat
 import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
 import type { HandoffRecord } from "./contracts.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const ACCEPTED_DELIVERY_SOURCE = "pi-accepted-delivery";
 type Scope = { baseline: string; final: string; paths: string[]; problems: string[] };
@@ -26,9 +27,9 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
   const sourceRef = `completion-card:${card.fingerprint}`;
   const scope = await deliveryScope(db, card, runs[0]?.id ?? card.run.id);
   const stored = listStoredEvidence(db, { work_id: workID, run_ids: runIDs, limit: 200 });
-  if (stored.has_more || stored.skipped_invalid || runs.length > 256) scope.problems.push("执行或验证记录超出摘要上限，交付记录尚不完整。");
-  if (card.commands.omitted) scope.problems.push("完成卡片省略了部分命令，不能据此声明所有验证已通过。");
-  if (card.session.inspected && !card.session.latest_turn_matches_run) scope.problems.push("Provider Session 已有更新的 Turn，本凭证只记录当前 Run。");
+  if (stored.has_more || stored.skipped_invalid || runs.length > 256) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.1"));
+  if (card.commands.omitted) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.2"));
+  if (card.session.inspected && !card.session.latest_turn_matches_run) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.3"));
   const baseEvidence = (suffix: string, kind: EvidenceRecord["kind"], status: EvidenceRecord["status"], summary: string): EvidenceRecord => ({
     schema_version: 1, id: makeDomainID("evidence", "issue_events", `accepted-${card.fingerprint}-${suffix}`),
     work_id: workID, run_id: runID, revision: 0, kind, status,
@@ -41,7 +42,7 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
   const commands = card.commands.items.map((command, index) => {
     const passed = command.exit_code === 0 && command.status === "completed";
     const evidence = baseEvidence(`command-${index}`, "shell", passed ? "passed" : "failed",
-      `命令观察：${command.command}`.slice(0, 4096));
+      bt("b.domain.handoff.acceptedDelivery.4", { command: command.command }).slice(0, 4096));
     evidence.observed_at = new Date(command.observed_at).toISOString();
     evidence.decisive_output = {
       summary: evidence.decisive_output.summary, excerpt: command.output_excerpt, exit_code: command.exit_code,
@@ -54,7 +55,7 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
     return redactEvidenceRecord(evidence, "evidence-redaction:v1");
   });
   const git = baseEvidence("git", "git", scope.problems.length ? "blocked" : "passed",
-    scope.problems.length ? "工作区观察存在归属或完整性缺口，详见交付风险。" : "已关联执行前后 Git 观察及本任务可归属的文件列表。");
+    scope.problems.length ? bt("b.domain.handoff.acceptedDelivery.5") : bt("b.domain.handoff.acceptedDelivery.6"));
   git.observed_at = new Date(card.git.observed_at).toISOString();
   git.decisive_output.facts = {
     base_revision: scope.baseline, head_revision: card.git.final_revision || null,
@@ -65,25 +66,25 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
   };
   const evidence = [...commands, redactEvidenceRecord(git, "evidence-redaction:v1")];
   const linked = [...stored.items.map(item => item.evidence), ...evidence];
-  if (linked.some(item => item.status !== "passed")) scope.problems.push("保留了未通过或受阻的验证记录；PI 接受任务不等于这些检查已通过。");
-  if (!scope.paths.length && scope.baseline !== scope.final) scope.problems.push("执行前后引用不同但没有可归属文件，保留草稿供核查。");
+  if (linked.some(item => item.status !== "passed")) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.7"));
+  if (!scope.paths.length && scope.baseline !== scope.final) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.8"));
   const problems = [...new Set(scope.problems)];
   const handoff: HandoffRecord = {
     schema_version: 1, id: makeDomainID("handoff", "derived", `accepted-${card.fingerprint}`),
     work_id: workID, run_ids: runIDs, evidence_ids: [...new Set(linked.map(item => item.id))],
     revision: 0, status: problems.length ? "draft" : "ready", created_at: now, updated_at: now,
-    summary: redactSensitiveText(`本凭证关联执行事实，仅记录本地产物，不声明推送、PR、部署或发布结果。\nPI 已接受任务「${card.issue.title}」。${decision.result_summary ? `结果：${decision.result_summary.replace(/\s*\n\s*/g, " ")}\n` : ""}验收说明：${decision.rationale}`).slice(0, 4096),
+    summary: redactSensitiveText(bt("b.domain.handoff.acceptedDelivery.10", { title: card.issue.title, value: decision.result_summary ? bt("b.domain.handoff.acceptedDelivery.9", { value: decision.result_summary.replace(/\s*\n\s*/g, " ") }) : "", rationale: decision.rationale })).slice(0, 4096),
     baseline_revision: scope.baseline, final_revision: scope.final, review_ref: `pi-acceptance:${card.fingerprint}`,
     changed_files: scope.paths, delivery: { mode: "local_changes", working_tree_ref: scope.final }, delivery_actions: [],
     risks: problems.map((summary, index) => ({ id: `observation_${index}`, severity: "medium", summary,
-      mitigation: "核对关联的执行、完成卡片与验证事实；无需为补交付记录重新执行任务。", source_refs: [sourceRef] })),
+      mitigation: bt("b.domain.handoff.acceptedDelivery.11"), source_refs: [sourceRef] })),
     rollback: scope.paths.length ? {
-      availability: "blocked", destructive: false, reason: "未生成回滚操作；请根据关联基线逐项审查，避免覆盖共享工作区。", refs: [scope.baseline],
-    } : { availability: "not_required", destructive: false, reason: "本凭证没有执行工作区或外部写入。", refs: [] },
+      availability: "blocked", destructive: false, reason: bt("b.domain.handoff.acceptedDelivery.12"), refs: [scope.baseline],
+    } : { availability: "not_required", destructive: false, reason: bt("b.domain.handoff.acceptedDelivery.13"), refs: [] },
     review: { required: false, state: "not_applicable", reviewer_refs: [] },
   };
   if (scope.paths.length) handoff.risks.push({ id: "shared_workspace_rollback", severity: "low",
-    summary: "自动交付记录不提供覆盖共享工作区的回滚操作。", mitigation: "按文件与基线审查后再决定回滚。", source_refs: [sourceRef] });
+    summary: bt("b.domain.handoff.acceptedDelivery.14"), mitigation: bt("b.domain.handoff.acceptedDelivery.15"), source_refs: [sourceRef] });
   return { evidence, handoff, recorded_at: now };
 }
 
@@ -95,7 +96,7 @@ export async function deliveryScope(db: RunnerDatabase, card: CompletionCard, fi
   if (baseline) scope.baseline = workspaceRef(baseline);
   if (final) scope.final = workspaceRef(final);
   if (!baseline || !final) {
-    scope.problems.push("缺少可信的执行前或执行后工作区快照，未将当前脏文件归属到本任务。");
+    scope.problems.push(bt("b.domain.handoff.acceptedDelivery.16"));
     return scope;
   }
   const project = getProject(db, card.issue.project_id);
@@ -109,7 +110,7 @@ export async function deliveryScope(db: RunnerDatabase, card: CompletionCard, fi
       }) : null;
     } catch { committed = null; }
   }
-  if (!committed) scope.problems.push("无法读取执行前后提交的文件差异，已保留未知状态。");
+  if (!committed) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.17"));
   const before = new Map(baseline.entries.map(entry => [entry.path, entry]));
   const after = new Map(final.entries.map(entry => [entry.path, entry]));
   const paths = new Set<string>();
@@ -124,9 +125,9 @@ export async function deliveryScope(db: RunnerDatabase, card: CompletionCard, fi
   }
   for (const path of before.keys()) if (!after.has(path)) uncertain.add(path);
   for (const path of uncertain) paths.delete(path);
-  if (uncertain.size) scope.problems.push(`有 ${uncertain.size} 个执行前已存在的改动路径发生变化，已排除其归属，需人工核查。`);
+  if (uncertain.size) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.18", { size: uncertain.size }));
   scope.paths = [...paths].sort().slice(0, 4096);
-  if (paths.size > 4096) scope.problems.push("可归属文件超过交付摘要上限，文件列表不完整。");
+  if (paths.size > 4096) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.19"));
   return scope;
 }
 

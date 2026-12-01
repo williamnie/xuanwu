@@ -1,12 +1,13 @@
+import { tx } from '../../i18n/tx.js';
 // 从上手对话临时去设置页时记一笔（personal-agent-experience 10.2）：设置页顶部挂回程条，
 // 回到待我处理时自动接着打开上手。只存在本标签页的 sessionStorage 里，读写失败当作没有。
 
 const KEY = 'xuanwu-onboarding-return';
 
 export const RETURN_STEP_LABELS = Object.freeze({
-  contact: '第 3 步：怎么找你',
-  model: '第 1 步：接上模型',
-  preferences: '第 3 步：时区与作息',
+  contact: tx('s.onboarding.onboardingReturn.1'),
+  model: tx('s.onboarding.onboardingReturn.2'),
+  preferences: tx('s.onboarding.onboardingReturn.3'),
 });
 
 export function rememberOnboardingReturn(step, storage = globalThis.sessionStorage) {

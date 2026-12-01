@@ -11,13 +11,14 @@ import { cleanString } from "../../util/values.ts";
 import { PiRunnerActionContext, IssueCancelInput, HumanReviewResponseInput, IssueDeleteInput, RunnerSettingsUpdateInput, SystemRestartInput } from "./runnerActionInputs.ts";
 import { issueStatusRuntime } from "./runnerCompletionActions.ts";
 import { cleanObjectPayload, mustGetIssue, explicitIssues, singleProjectID, runnerSettingsContext, systemRestartContext } from "./runnerActionValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function cancelIssues(
   db: RunnerDatabase,
   context: PiRunnerActionContext,
   input: IssueCancelInput
 ) {
-  const reason = cleanString(input.rationale) || "用户明确取消 Issue";
+  const reason = cleanString(input.rationale) || bt("b.pi.runnerTools.runnerIssueMutations.1");
   const statusInput: IssueStatusUpdateInput = { issue_ids: input.issue_ids, reason, status: "cancelled" };
   const prepared = prepareIssueStatusUpdate(db, statusInput);
   const projectID = prepared.projectID;
@@ -159,7 +160,7 @@ export function restartSystemProposal(
     rationale: input.reason
   }, () => {
     const result = scheduleSystemRestart(systemRestartContext(context));
-    if (!result) throw new Error("当前服务不是 launchd/systemd 托管，无法安全重启");
+    if (!result) throw new Error(bt("b.pi.runnerTools.runnerIssueMutations.2"));
     return result;
   });
 }

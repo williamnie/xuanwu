@@ -17,6 +17,7 @@ import type { Router } from "../router.ts";
 import { createPiActionEvent } from "../../db/repositories/pi.ts";
 import { createDatabaseSecretService, type SecretService } from "../../security/secrets/service.ts";
 import { objectBody } from "../pi/piReportsApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type FeishuSettingsContext = {
   config?: RunnerConfig;
@@ -47,14 +48,14 @@ export function registerFeishuSettingsRoutes(router: Router, context: FeishuSett
   router.post("/api/integrations/feishu/discover-source", async (request) => {
     const body = await parseJsonBody(request);
     if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length > 0) {
-      throw new HttpError(400, "来源识别仅使用已保存的配置，不接受请求参数");
+      throw new HttpError(400, bt("b.http.settings.feishuSettingsApi.1"));
     }
     const config = currentConfig(activeContext);
-    if (!feishuConnectorStatus(config).enabled) throw new HttpError(400, "请先保存完整的飞书应用配置");
+    if (!feishuConnectorStatus(config).enabled) throw new HttpError(400, bt("b.http.settings.feishuSettingsApi.2"));
     const checked = await (activeContext.validateCredentials ?? ((config) => validateFeishuCredentials({ config })))(config);
     if (!checked.ok) {
-      if (checked.kind === "auth") throw new HttpError(400, "飞书应用凭据无效，请检查已保存的配置");
-      throw new HttpError(502, checked.kind === "timeout" ? "飞书凭据校验超时，请稍后重试" : "无法连接飞书校验凭据，请稍后重试");
+      if (checked.kind === "auth") throw new HttpError(400, bt("b.http.settings.feishuSettingsApi.3"));
+      throw new HttpError(502, checked.kind === "timeout" ? bt("b.http.settings.feishuSettingsApi.4") : bt("b.http.settings.feishuSettingsApi.5"));
     }
     return json({ ok: true, sources: recentFeishuSources(activeContext.database) });
   });

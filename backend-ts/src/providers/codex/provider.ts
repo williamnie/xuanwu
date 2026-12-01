@@ -10,6 +10,7 @@ import { CodexThreadNaming, type CodexThreadTitleGenerator } from "./threadNamin
 import { PROVIDER_CODEX, CodexIssueAdapter, DEFAULT_DEVELOPER_INSTRUCTIONS, CodexEventSource, CodexRuntimeControl } from "./providerModel.ts";
 import { turnStartedEvent, runID, sessionRef, createResult } from "./providerEvents.ts";
 import { nativePolicyString, codexUserInputs, threadOptions, turnOptions, sameThreadEvent, providerEventItemID, terminalCodexEvent } from "./providerOptions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export class CodexExecutorProvider implements ExecutorProvider {
   private accountRefresh?: Promise<void>;
@@ -146,7 +147,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
       await this.adapter.initialize();
       if (input.mode?.trim() === "steer") {
         const turnID = input.turnId?.trim() ?? "";
-        if (turnID === "") throw new Error("当前 session 没有可引导的运行中 turn");
+        if (turnID === "") throw new Error(bt("b.providers.codex.provider.1"));
         const turn = await this.adapter.steerTurn(threadID, turnID, codexUserInputs(input));
         lease.bind(turn.provider_session_id, turn.turn_id);
         return turn;
@@ -204,7 +205,7 @@ export class CodexExecutorProvider implements ExecutorProvider {
   }
 
   async resolveApproval(requestId: string, decision: ApprovalDecision): Promise<void> {
-    if (!this.adapter.resolveApproval) throw new Error("provider codex 暂不支持 approval resolve");
+    if (!this.adapter.resolveApproval) throw new Error(bt("b.providers.codex.provider.2"));
     await this.adapter.resolveApproval(requestId, decision);
   }
 

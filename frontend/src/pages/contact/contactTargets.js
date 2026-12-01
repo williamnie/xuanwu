@@ -1,6 +1,7 @@
 import { connectorsApi } from '../../api/connectors.js';
+import { tx } from '../../i18n/tx.js';
 
-const CHANNEL_LABELS = { feishu: '飞书机器人', telegram: 'Telegram' };
+const CHANNEL_LABELS = { feishu: tx('s.contact.contactTargets.1'), telegram: 'Telegram' };
 
 export function contactTargetKey(channel, chatId) {
   return channel && chatId ? JSON.stringify([channel, chatId]) : '';
@@ -27,20 +28,20 @@ export async function loadContactCandidates(api = connectorsApi) {
   results.forEach((result, index) => {
     const channel = channels[index];
     if (result.status === 'rejected') {
-      notices.push(`${CHANNEL_LABELS[channel]}会话暂时读取失败，可手动指定或稍后刷新。`);
+      notices.push(tx('s.contact.contactTargets.2', { value: CHANNEL_LABELS[channel] }));
       return;
     }
     const candidate = contactTargetCandidate(channel, result.value);
     if (candidate) candidates.push(candidate);
     else if (result.value?.enabled && result.value?.default_user_id && !result.value?.default_chat_id) {
-      notices.push(`${CHANNEL_LABELS[channel]}当前只配置了用户收件人；请手动填写你与机器人的单聊会话 ID。`);
+      notices.push(tx('s.contact.contactTargets.3', { value: CHANNEL_LABELS[channel] }));
     }
   });
   return { candidates, notices };
 }
 
 export function testDeliveryMessage(status) {
-  if (status === 'queued') return '测试消息已排队，等待送达';
-  if (status === 'sent') return '测试消息已送达';
-  return `测试消息未送达：${status || '未知'}`;
+  if (status === 'queued') return tx('s.contact.contactTargets.4');
+  if (status === 'sent') return tx('s.contact.contactTargets.5');
+  return tx('s.contact.contactTargets.7', { value: status || tx('s.contact.contactTargets.6') });
 }

@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { dayKey, isoWeekKey, monthKey, zeroUsage } from "./helpers.ts";
 import type { TokenUsage } from "./types.ts";
 import { cleanString, objectValue } from "../util/values.ts";
+import { bt } from "../i18n/text.ts";
 
 type ProviderUsageRow = {
   captured_at: string;
@@ -28,7 +29,7 @@ export function readRunnerProviderUsage(
   now = new Date()
 ): Record<string, unknown> {
   const provider = clean(providerID);
-  if (provider === "") throw new Error("provider 不能为空");
+  if (provider === "") throw new Error(bt("b.usage.providers.1"));
   const rows = database.sqlite.query<ProviderUsageRow, [string]>(`
     select attempt.cost_json,
       coalesce(nullif(attempt.ended_at, ''), nullif(attempt.updated_at, ''),

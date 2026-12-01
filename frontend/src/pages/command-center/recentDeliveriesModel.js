@@ -3,32 +3,33 @@ import {
   handoffRouteFromHash,
   safeExternalUrl,
 } from '../handoffPageModel.js';
+import { tx } from '../../i18n/tx.js';
 
 const MODE_META = {
-  local_changes: { label: '本地改动快照', operation: '本地交付' },
-  branch_commit: { label: '本地分支与 commit', operation: 'Commit' },
-  push: { label: '推送远端', operation: 'Push' },
-  draft_pr: { label: '草稿 PR', operation: 'Pull request' },
-  ready_pr: { label: '待评审 PR', operation: 'Pull request' },
-  deploy: { label: '部署', operation: 'Deploy' },
-  release: { label: '发布', operation: 'Release' },
+  local_changes: { label: tx('s.command-center.recentDeliveriesModel.1'), operation: tx('s.command-center.recentDeliveriesModel.2') },
+  branch_commit: { label: tx('s.command-center.recentDeliveriesModel.3'), operation: 'Commit' },
+  push: { label: tx('s.command-center.recentDeliveriesModel.4'), operation: 'Push' },
+  draft_pr: { label: tx('s.command-center.recentDeliveriesModel.5'), operation: 'Pull request' },
+  ready_pr: { label: tx('s.command-center.recentDeliveriesModel.6'), operation: 'Pull request' },
+  deploy: { label: tx('s.command-center.recentDeliveriesModel.7'), operation: 'Deploy' },
+  release: { label: tx('s.command-center.recentDeliveriesModel.8'), operation: 'Release' },
 };
 
 const STATUS_LABELS = {
-  delivered: '已交付',
-  delivering: '交付中',
-  draft: '草稿',
-  failed: '失败',
-  ready: '可交付',
-  superseded: '已替代',
+  delivered: tx('s.command-center.recentDeliveriesModel.9'),
+  delivering: tx('s.command-center.recentDeliveriesModel.10'),
+  draft: tx('s.command-center.recentDeliveriesModel.11'),
+  failed: tx('s.command-center.recentDeliveriesModel.12'),
+  ready: tx('s.command-center.recentDeliveriesModel.13'),
+  superseded: tx('s.command-center.recentDeliveriesModel.14'),
 };
 
 const REVIEW_LABELS = {
-  approved: '评审已通过',
-  changes_requested: '需要修改',
-  not_applicable: '无需评审',
-  not_requested: '尚未请求评审',
-  pending: '等待评审',
+  approved: tx('s.command-center.recentDeliveriesModel.15'),
+  changes_requested: tx('s.command-center.recentDeliveriesModel.16'),
+  not_applicable: tx('s.command-center.recentDeliveriesModel.17'),
+  not_requested: tx('s.command-center.recentDeliveriesModel.18'),
+  pending: tx('s.command-center.recentDeliveriesModel.19'),
 };
 
 export function recentDeliveryView(item) {
@@ -44,7 +45,7 @@ export function recentDeliveryView(item) {
     detailRoute: recentDeliveryDetailRoute(item),
     evidenceCount,
     evidencePassed: false,
-    evidenceLabel: `${evidenceCount} 条验证记录 · 查看结果`,
+    evidenceLabel: tx('s.command-center.recentDeliveriesModel.20', { evidenceCount }),
     externalHref: safeExternalUrl(delivery.url || delivery.external_url),
     mode,
     modeLabel: modeMeta.label,
@@ -54,7 +55,7 @@ export function recentDeliveryView(item) {
     reviewLabel: REVIEW_LABELS[reviewState] || reviewState,
     reviewState,
     riskCount,
-    riskLabel: riskCount === 0 ? '未记录风险' : `${riskCount} 项风险`,
+    riskLabel: riskCount === 0 ? tx('s.command-center.recentDeliveriesModel.21') : tx('s.command-center.recentDeliveriesModel.22', { riskCount }),
     status,
     statusLabel: STATUS_LABELS[status] || status,
     statusTone: deliveryTone(status),

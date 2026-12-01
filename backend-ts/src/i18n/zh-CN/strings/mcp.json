@@ -1,0 +1,9 @@
+{
+ "b.mcp.client.mcpOAuth.1": "只有远程（HTTP/SSE）MCP server 支持 OAuth",
+ "b.mcp.client.mcpOAuth.2": "授权链接已失效或不属于这个 server，请重新点「授权」",
+ "b.mcp.client.mcpOAuth.3": "授权已超时（15 分钟），请重新点「授权」",
+ "b.mcp.client.mcpOAuth.4": "授权被拒绝：{cleanString}",
+ "b.mcp.client.mcpOAuth.5": "MCP server 不存在",
+ "b.mcp.client.mcpOAuth.6": "请粘贴授权完成后浏览器地址栏里的完整地址",
+ "b.mcp.policy.1": "MCP capability id 不合法: {id}"
+}

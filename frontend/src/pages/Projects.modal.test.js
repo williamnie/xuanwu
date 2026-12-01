@@ -1,6 +1,6 @@
 import { readStylesheet } from '../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 const source = [
@@ -122,10 +122,10 @@ test('project config modal reads Provider catalog and models from generic APIs',
   // 远程项目读取节点上的模型列表，本机项目 nodeId 为空。
   assert.match(editorSource, /systemApi\.getProviderModels\(provider, \{ nodeId \}\)/);
   assert.match(editorSource, /providerOptionsFromCatalog\(ui\.providerCatalog\)/);
-  assert.match(editorSource, /buildProviderModelOptions\(ui\.formProvider, ui\.codexModels, \[ui\.formModel\], language\)/);
+  assert.match(editorSource, /buildProviderModelOptions\(ui\.formProvider, ui\.codexModels, \[ui\.formModel\]\)/);
   assert.match(editorSource, /modelOptions\.map\(option =>/);
   assert.match(editorSource, /模型列表读取失败，已保留当前值/);
-  assert.match(editorSource, /<select aria-label=\{english \? 'Default model' : '默认模型'\}/);
+  assert.match(editorSource, /<select aria-label="默认模型"/);
   assert.doesNotMatch(editorSource, /<input[^>]*formModel/);
   assert.match(editorSource, /executionPolicyPresets\(ui\.providerCatalog, ui\.formProvider/);
   assert.match(editorSource, /isolationLabel\(ui\.providerCatalog, ui\.formProvider\)/);

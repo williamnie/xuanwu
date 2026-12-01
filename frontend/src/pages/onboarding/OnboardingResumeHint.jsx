@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { onboardingApi } from '../../api/onboarding.js';
 import { resumeHint, stepLabel } from './onboardingModel.js';
 import './PersonalOnboarding.css';
+import { tx } from '../../i18n/tx.js';
 
 // 待我处理顶部：上手开始过但没做完时提示一行，点"继续"回到上手对话。
 export default function OnboardingResumeHint({ onOpen }) {
@@ -15,8 +16,8 @@ export default function OnboardingResumeHint({ onOpen }) {
   return (
     <div className="onboarding-resume" role="status">
       <span className="status-dot personal-onboarding-dot" aria-hidden="true" />
-      <p>上手还差 {hint.left} 步{hint.step ? `：${stepLabel(hint.step)}` : ''}。玄武知道得越多，替你分拣得越准。</p>
-      <button className="btn btn-secondary" onClick={onOpen} type="button">继续</button>
+      <p>{hint.step ? tx('onboarding.resume.leftWithStep', { count: hint.left, step: stepLabel(hint.step) }) : tx('onboarding.resume.left', { count: hint.left })}</p>
+      <button className="btn btn-secondary" onClick={onOpen} type="button">{tx('s.onboarding.OnboardingResumeHint.5')}</button>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
 import { createDeviceToken, deviceToken, scopedDevice } from "./deviceTokens.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const AGENT_REPORT_PATH = "/api/agent-sessions/report";
 const noStore = (value: unknown) => json(value, { headers: { "cache-control": "no-store" } });
@@ -20,7 +21,7 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     const body = await parseJsonBody(request) as Record<string, unknown> | null;
     const machine = typeof body?.machine === "string" ? body.machine.trim().slice(0, 60) : "";
     if (!machine) throw new HttpError(400, "machine name is required");
-    const result = createDeviceToken(db, `开发机 hook · ${machine}`, "agent_report");
+    const result = createDeviceToken(db, bt("b.http.app.agentSessionApi.1", { machine }), "agent_report");
     return noStore({ ...result, shown_once: true });
   });
   router.post(AGENT_REPORT_PATH, async request => {
@@ -36,7 +37,7 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     return noStore({ ok: true, accepted: reports.length });
   });
   const submitMessage = async (request: Request) => {
-    if (!continuations) throw new HttpError(409, "此 hub 尚不支持续聊");
+    if (!continuations) throw new HttpError(409, bt("b.http.app.agentSessionApi.2"));
     const body = await parseJsonBody(request) as { text?: unknown; client_message_id?: unknown } | null;
     if (!body || Object.keys(body).some(key => !["text", "client_message_id"].includes(key)) || typeof body.text !== "string" || !body.text.trim() || body.text.length > 4000 || typeof body.client_message_id !== "string" || !/^[A-Za-z0-9_-]{8,100}$/.test(body.client_message_id)) throw new HttpError(400, "invalid session message");
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!);
@@ -76,7 +77,7 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
       // 玄武转进去的续聊卡（没送进 / 跑完了）按卡上的时间核对，见 linkedSessionContinuations.ts。
       const linked = linkedContinuationCards(db, now?.()).find(item => item.key === id)?.card;
       const linkedSeen = linked?.secondary.length && linked.updated_at === body.expected_updated_at;
-      if (!linkedSeen && (current.last_turn_at !== body.expected_updated_at || current.last_prompt_at >= current.last_turn_at)) throw new HttpError(409, "会话已更新，请刷新后再处理");
+      if (!linkedSeen && (current.last_turn_at !== body.expected_updated_at || current.last_prompt_at >= current.last_turn_at)) throw new HttpError(409, bt("b.http.app.agentSessionApi.3"));
       markAgentSessionSeen(db, id, now?.());
     }).immediate();
     bus.publish({ type: "app.feed_changed" });

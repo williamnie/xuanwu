@@ -6,6 +6,7 @@ import {
   ANNOTATION_NOTE_MAX, NOTE_SUGGESTIONS, annotationDraft, annotationSummary, changeDraftConclusion, conclusionOptions,
   conclusionView, validateAnnotation,
 } from './triageDebugModel.js';
+import { tx } from '../../i18n/tx.js';
 
 // TD-5 第 7 节：在一次分拣上标"判断错了"及期望结论（写入 TD-1 标注集）。
 // 校验先在前端做一遍（与后端同一套规则），后端仍会再校验；按钮全部 secondary（同一交互层不放主色实底）。
@@ -26,7 +27,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
 
   if (!run) return null;
   if (!run.annotatable) {
-    return <p className="triage-debug-muted">这次分拣没有落地结论（{run.status}），不能标注。</p>;
+    return <p className="triage-debug-muted">{tx('s.triage-debug.TriageAnnotationForm.1')}{run.status}{tx('s.triage-debug.TriageAnnotationForm.2')}</p>;
   }
   const predicted = run.predicted || '';
   const startEditing = () => { setDraft(annotationDraft(annotation)); setErrors({}); setServerError(''); setEditing(true); };
@@ -40,12 +41,12 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
       await onSave(checked.payload);
       setEditing(false);
     } catch (error) {
-      setServerError(error?.message || '保存标注失败');
+      setServerError(error?.message || tx('s.triage-debug.TriageAnnotationForm.3'));
     }
   };
   const remove = async () => {
     setServerError('');
-    try { await onRemove(); } catch (error) { setServerError(error?.message || '撤销标注失败'); }
+    try { await onRemove(); } catch (error) { setServerError(error?.message || tx('s.triage-debug.TriageAnnotationForm.4')); }
   };
 
   if (!editing) {
@@ -58,18 +59,18 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
             </span>
             <span>{annotationSummary(annotation)}</span>
             {annotation.expected_project ? <span className="ds-mono-label">PROJECT · {annotation.expected_project}</span> : null}
-            {annotation.note ? <span className="triage-debug-muted">备注：{annotation.note}</span> : null}
+            {annotation.note ? <span className="triage-debug-muted">{tx('s.triage-debug.TriageAnnotationForm.5')}{annotation.note}</span> : null}
           </div>
         ) : (
-          <p className="triage-debug-muted">玄武这次判为「{conclusionView(predicted).text || '无结论'}」{predictedProjectText(run)}。判断错了就标出你期望的结论（结论对但项目错了，也可只纠正项目），会进入分拣标注集。</p>
+          <p className="triage-debug-muted">{tx('s.triage-debug.TriageAnnotationForm.6')}{conclusionView(predicted).text || tx('s.triage-debug.TriageAnnotationForm.7')}{tx('s.triage-debug.TriageAnnotationForm.8')}{predictedProjectText(run)}{tx('s.triage-debug.TriageAnnotationForm.9')}</p>
         )}
         <div className="triage-annotation-actions">
           <button className="btn btn-secondary" data-action="annotate" disabled={Boolean(busy)} onClick={startEditing} type="button">
-            <Flag size={14} />{annotation ? '修改标注' : '判断错了'}
+            <Flag size={14} />{annotation ? tx('s.triage-debug.TriageAnnotationForm.10') : tx('s.triage-debug.TriageAnnotationForm.11')}
           </button>
           {annotation ? (
             <button className="btn btn-secondary" data-action="remove" disabled={Boolean(busy)} onClick={remove} type="button">
-              <Trash2 size={14} />{busy === 'remove' ? '撤销中…' : '撤销标注'}
+              <Trash2 size={14} />{busy === 'remove' ? tx('s.triage-debug.TriageAnnotationForm.12') : tx('s.triage-debug.TriageAnnotationForm.13')}
             </button>
           ) : null}
         </div>
@@ -92,7 +93,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
           onChange={event => setDraft(current => changeDraftConclusion(current, event.target.value))}
           value={draft.expected_conclusion}
         >
-          <option value="">选择期望结论</option>
+          <option value="">{tx('s.triage-debug.TriageAnnotationForm.14')}</option>
           {conclusionOptions(predicted).map(option => (
             <option disabled={option.disabled} key={option.value} value={option.value}>{optionText(option)}</option>
           ))}
@@ -110,7 +111,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
           onChange={event => setDraft(current => ({ ...current, expected_project: event.target.value }))}
           value={draft.expected_project}
         >
-          <option value="">{issue ? '选择项目' : '只有 triage_issue 需要项目'}</option>
+          <option value="">{issue ? tx('s.triage-debug.TriageAnnotationForm.15') : tx('s.triage-debug.TriageAnnotationForm.16')}</option>
           {projects.map(project => <option value={project.id} key={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}
         </select>
         {errors.expected_project ? <small className="triage-annotation-error" id="triage-annotation-project-error" role="alert">{errors.expected_project}</small> : null}
@@ -124,7 +125,7 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
           list="triage-annotation-note-suggestions"
           name="note"
           onChange={event => setDraft(current => ({ ...current, note: event.target.value }))}
-          placeholder="可选，比如 self_handled / chitchat / notice"
+          placeholder={tx('s.triage-debug.TriageAnnotationForm.17')}
           value={draft.note}
         />
         <datalist id="triage-annotation-note-suggestions">
@@ -134,10 +135,9 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
       </label>
       <div className="triage-annotation-actions">
         <button className="btn btn-secondary" data-action="cancel" disabled={Boolean(busy)} onClick={() => setEditing(false)} type="button">
-          <X size={14} />取消
-        </button>
+          <X size={14} />{tx('s.triage-debug.TriageAnnotationForm.18')}</button>
         <button className="btn btn-secondary" data-action="save" disabled={Boolean(busy)} type="submit">
-          <Save size={14} />{busy === 'save' ? '保存中…' : '保存标注'}
+          <Save size={14} />{busy === 'save' ? tx('s.triage-debug.TriageAnnotationForm.19') : tx('s.triage-debug.TriageAnnotationForm.20')}
         </button>
       </div>
       {serverError ? <div className="settings-inline-error" role="alert">{serverError}</div> : null}
@@ -147,11 +147,11 @@ export default function TriageAnnotationForm({ run, projects = [], busy = '', on
 
 function optionText(option) {
   if (!option.predicted) return option.label;
-  return option.disabled ? `${option.label}（玄武的判断）` : `${option.label}（玄武的判断，可纠正项目）`;
+  return option.disabled ? tx('s.triage-debug.TriageAnnotationForm.21', { label: option.label }) : tx('s.triage-debug.TriageAnnotationForm.22', { label: option.label });
 }
 
 function predictedProjectText(run) {
   if (run.predicted !== 'triage_issue') return '';
-  const projects = (run.predicted_projects || []).map(id => id || '未归属');
-  return projects.length ? `，项目「${projects.join('、')}」` : '';
+  const projects = (run.predicted_projects || []).map(id => id || tx('s.triage-debug.TriageAnnotationForm.23'));
+  return projects.length ? tx('s.triage-debug.TriageAnnotationForm.25', { value: projects.join(tx('s.triage-debug.TriageAnnotationForm.24')) }) : '';
 }

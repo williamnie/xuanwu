@@ -1,4 +1,5 @@
 import { issueBodySections } from "../../pi/issues/issuePlanningBody.ts";
+import { bt } from "../../i18n/text.ts";
 
 type WorkExecutionInput = { title?: string; goal?: string; description?: string; manual_execution_only?: boolean };
 
@@ -18,10 +19,10 @@ export function isManualWork(work?: WorkExecutionInput | null): boolean {
     && !headings.has("自动验证") && !headings.has("automated validation");
 }
 
-export const MANUAL_WORK_QUEUE_MESSAGE = "此任务需人工处理，不能加入自动执行队列";
+export const MANUAL_WORK_QUEUE_MESSAGE = () => (bt("b.domain.work.manualWork.1"));
 
 export class ManualWorkQueueError extends Error {
-  constructor() { super(MANUAL_WORK_QUEUE_MESSAGE); }
+  constructor() { super(MANUAL_WORK_QUEUE_MESSAGE()); }
 }
 
 export function assertAutomaticWork(work: WorkExecutionInput): void {

@@ -3,6 +3,7 @@ import { projectReferenceContext } from '../../components/editor/projectReferenc
 import { projectsApi } from '../../api/projects.js';
 import { buildSessionComposerSuggestions } from '../sessions/sessionComposerAssist.js';
 import { addSessionReference, buildReferenceDetails, removeSessionReference } from '../sessions/sessionReferences.js';
+import { tx } from '../../i18n/tx.js';
 
 // 只为远程任务启用引用；结果和附件均绑定项目，切换项目不能带入旧路径。
 export default function useWorkFileReferences(project) {
@@ -25,7 +26,7 @@ export default function useWorkFileReferences(project) {
     const timer = window.setTimeout(() => {
       projectsApi.searchProjectReferences(projectId, { type: 'file', query, limit: 40 })
         .then(value => { if (active) setResult({ key, files: value?.files || [], error: '' }); })
-        .catch(error => { if (active) setResult({ key, files: [], error: error.message || '远程文件引用读取失败' }); });
+        .catch(error => { if (active) setResult({ key, files: [], error: error.message || tx('s.work.useWorkFileReferences.1') }); });
     }, 120);
     return () => { active = false; window.clearTimeout(timer); };
   }, [remote, projectId, query, key]);

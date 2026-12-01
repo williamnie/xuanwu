@@ -1,3 +1,4 @@
+import { bt } from "../i18n/text.ts";
 export type SkillScope = "instance" | "project";
 export type SkillSource = {
   kind: "local" | "git" | "inline";
@@ -35,7 +36,7 @@ export class SkillLibraryError extends Error {
 }
 export function skillID(value: unknown): string {
   if (typeof value !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) || value.length > 64) {
-    throw new SkillLibraryError(400, "技能名称须为不超过 64 位的小写字母、数字和连字符");
+    throw new SkillLibraryError(400, bt("b.skills.managedTypes.1"));
   }
   return value;
 }

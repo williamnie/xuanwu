@@ -7,6 +7,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { isRecord, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ToolRegistryContext = { config?: RunnerConfig; database: RunnerDatabase };
 
@@ -19,7 +20,7 @@ export function registerPiToolRegistryRoutes(router: Router, context: ToolRegist
 
 async function callToolResponse(context: ToolRegistryContext, request: Request): Promise<Response> {
   const parsed = parseToolRef(request);
-  if (!parsed.providerID) throw new HttpError(400, "tool 调用需使用 provider:name");
+  if (!parsed.providerID) throw new HttpError(400, bt("b.http.pi.piToolRegistryApi.1"));
   const body = objectBody(await parseJsonBody(request));
   const result = await invokeReadOnlyAssistantTool({
     auditContext: auditContext(body),
@@ -39,7 +40,7 @@ async function callToolResponse(context: ToolRegistryContext, request: Request):
 function toolResponse(context: ToolRegistryContext, request: Request): Response {
   const snapshot = registrySnapshot(context);
   const tool = findTool(context.database, snapshot.tools, request);
-  if (!tool) throw new HttpError(404, `tool 不存在: ${toolID(request)}`);
+  if (!tool) throw new HttpError(404, bt("b.http.pi.piToolRegistryApi.2", { toolID: toolID(request) }));
   return json({ tool: publicTool(tool, providerByID(snapshot.providers).get(tool.provider_id)) });
 }
 
@@ -74,7 +75,7 @@ function findTool(db: RunnerDatabase, tools: AssistantTool[], request: Request):
   if (parsed.providerID) return getStoredAssistantTool(db, parsed.providerID, parsed.name) ?? tools.find((tool) =>
     tool.provider_id === parsed.providerID && tool.name === parsed.name);
   const matches = tools.filter((tool) => tool.name === parsed.name);
-  if (matches.length > 1) throw new HttpError(400, "tool id 需使用 provider:name");
+  if (matches.length > 1) throw new HttpError(400, bt("b.http.pi.piToolRegistryApi.3"));
   return matches[0];
 }
 
@@ -90,7 +91,7 @@ function parseToolRef(request: Request): { name: string; providerID: string } | 
 function toolID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("tools") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "tool id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piToolRegistryApi.4"));
   return decodeURIComponent(value);
 }
 

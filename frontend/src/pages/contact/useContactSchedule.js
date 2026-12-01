@@ -3,6 +3,7 @@ import { contactApi } from '../../api/contact.js';
 import { message } from '../../store/toastStore';
 import { contactPayload, formFromServer, schedulePayload, validateForm } from './contactScheduleModel.js';
 import { loadContactCandidates, testDeliveryMessage } from './contactTargets.js';
+import { tx } from '../../i18n/tx.js';
 
 export function useContactSchedule() {
   const [saved, setSaved] = useState(null);
@@ -32,7 +33,7 @@ export function useContactSchedule() {
       apply(contact.settings, scheduleView);
       setError('');
     } catch (loadError) {
-      setError(loadError.message || '读取联系我与通知失败');
+      setError(loadError.message || tx('s.contact.useContactSchedule.1'));
     } finally {
       setLoading(false);
     }
@@ -62,9 +63,9 @@ export function useContactSchedule() {
       const scheduleView = await contactApi.saveSchedule(schedulePayload(form));
       apply(contact.settings, scheduleView);
       setError('');
-      message.success('联系我与通知已保存');
+      message.success(tx('s.contact.useContactSchedule.2'));
     } catch (saveError) {
-      setError(saveError.message || '保存失败');
+      setError(saveError.message || tx('s.contact.useContactSchedule.3'));
     } finally {
       setSaving(false);
     }
@@ -77,7 +78,7 @@ export function useContactSchedule() {
       const report = ['sent', 'queued'].includes(result?.status) ? message.success : message.error;
       report(testDeliveryMessage(result?.status));
     } catch (testError) {
-      message.error(testError.message || '测试消息发送失败');
+      message.error(testError.message || tx('s.contact.useContactSchedule.4'));
     } finally {
       setTesting(false);
     }
@@ -94,7 +95,7 @@ export function useContactSchedule() {
         setError('');
       }
     } catch (bindingError) {
-      if (revision === targetRevision.current) setError(bindingError.message || '生成绑定指令失败');
+      if (revision === targetRevision.current) setError(bindingError.message || tx('s.contact.useContactSchedule.5'));
     } finally {
       setBindingBusy(false);
     }

@@ -8,6 +8,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { fillInboxGroupName, unnamedGroupKeys } from "../../db/repositories/inbox/inboxChats.ts";
 import type { DirectoryEntry, DirectoryResult } from "../../integrations/sourcePlugins/pluginDirectory.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SELF_KEY = "__self__";
 const FRESH_MS = 7 * 86_400_000;
@@ -16,9 +17,9 @@ const ACTIVE_DAYS = 30;
 const BATCH = 20;
 
 export type Relation = "reports_to_you" | "your_manager" | "same_department" | "other_department" | "";
-export const RELATION_LABELS: Record<Exclude<Relation, "">, string> = {
-  reports_to_you: "汇报给你", your_manager: "你的主管", same_department: "同部门", other_department: "跨部门"
-};
+export const RELATION_LABELS = (): Record<Exclude<Relation, "">, string> => ({
+  reports_to_you: bt("b.pi.circle.personDirectory.1"), your_manager: bt("b.pi.circle.personDirectory.2"), same_department: bt("b.pi.circle.personDirectory.3"), other_department: bt("b.pi.circle.personDirectory.4")
+});
 
 export type DirectoryRecord = DirectoryEntry & { fetched_at: string; error: string };
 export type DirectoryLookup = (source: string, keys: string[], groups?: string[]) => Promise<DirectoryResult>;
@@ -48,7 +49,7 @@ export async function refreshDirectory(db: RunnerDatabase, options: GroupDirecto
     if (result.self) write(db, source, SELF_KEY, result.self, at, "");
     for (const key of keys) {
       const entry = result.people.get(key) ?? null;
-      write(db, source, key, entry, at, entry ? "" : "通讯录里没有这个人");
+      write(db, source, key, entry, at, entry ? "" : bt("b.pi.circle.personDirectory.5"));
       if (entry) found++;
     }
   }

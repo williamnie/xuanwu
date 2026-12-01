@@ -3,6 +3,7 @@ import type { PiAction } from "../../db/repositories/pi.ts";
 import { evaluatePiActionFreshness } from "./actionFreshness.ts";
 import { cleanString } from "../../util/values.ts";
 import { parseObject } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiGateLayer =
   | "action_gate"
@@ -113,12 +114,12 @@ function userAction(
   freshness: PiActionGateDiagnostic["freshness"],
   canApprove: boolean
 ): string {
-  if (freshness === "expired") return "审批已过期；刷新目标状态后重新发起动作。";
-  if (freshness === "stale") return "目标状态已经变化；拒绝旧请求并基于最新状态重新发起。";
-  if (freshness === "terminal") return "该请求已经结束，无需再次批准。";
-  if (canApprove) return "核对目标、范围和风险后，批准一次或拒绝。";
-  if (action.gate_decision === "deny") return "当前请求不可批准；调整权限或目标后重新发起。";
-  return "刷新当前状态并查看审计记录。";
+  if (freshness === "expired") return bt("b.pi.actions.actionGateDiagnostic.1");
+  if (freshness === "stale") return bt("b.pi.actions.actionGateDiagnostic.2");
+  if (freshness === "terminal") return bt("b.pi.actions.actionGateDiagnostic.3");
+  if (canApprove) return bt("b.pi.actions.actionGateDiagnostic.4");
+  if (action.gate_decision === "deny") return bt("b.pi.actions.actionGateDiagnostic.5");
+  return bt("b.pi.actions.actionGateDiagnostic.6");
 }
 
 function resultReason(value: string): string {

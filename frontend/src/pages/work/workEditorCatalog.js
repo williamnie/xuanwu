@@ -1,4 +1,5 @@
 import { availableAgentProfiles, codeAgentAvailable, effectiveProjectProvider } from '../../utils/codeAgents.js';
+import { tx } from '../../i18n/tx.js';
 
 // projectId 与 nodeId 一起隔离结果，切换后的首帧也不能沿用旧目录。
 export function workCatalogKey(projectId, nodeId = '') {
@@ -28,7 +29,7 @@ export function loadWorkCatalog({ key, projectId, getProfiles, getProviders, pub
       profiles: Array.isArray(items) ? items : items?.items || [],
       catalog: Array.isArray(catalog) ? catalog : [] });
   }).catch(error => {
-    if (active) publish({ key, loading: false, error: error.message || '编程工具加载失败', profiles: [], catalog: [] });
+    if (active) publish({ key, loading: false, error: error.message || tx('s.work.workEditorCatalog.1'), profiles: [], catalog: [] });
   });
   return () => { active = false; };
 }

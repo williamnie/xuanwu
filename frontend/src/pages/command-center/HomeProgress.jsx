@@ -5,6 +5,7 @@ import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { message as toast } from '../../store/toastStore.js';
 import { deliveryLineItems, progressRows, systemLine } from './homeProgressModel.js';
 import './HomeProgress.css';
+import { tx } from '../../i18n/tx.js';
 
 const REFRESH_EVENTS = /^(issue|run|work|handoff)\./;
 
@@ -27,7 +28,7 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
       setSummary(await promise);
       setError('');
     } catch (loadError) {
-      if (loadError?.name !== 'AbortError') setError(loadError.message || '读不到进展');
+      if (loadError?.name !== 'AbortError') setError(loadError.message || tx('s.command-center.HomeProgress.1'));
     } finally {
       if (requestRef.current?.promise === promise) requestRef.current = null;
     }
@@ -56,19 +57,19 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
   const status = systemLine({ backendOnline, health: sections.system_health, error });
   const open = row => (row.runId ? navigateTo('runs', null, row.runId) : navigateTo('tasks', row.workId));
   const openDelivery = item => {
-    if (!item.route) { toast.error('这个交付的链接无效'); return; }
+    if (!item.route) { toast.error(tx('s.command-center.HomeProgress.2')); return; }
     navigateTo(item.route.page, item.route.workId || item.workId, '', item.route.handoffId);
   };
   const hidden = Math.max(0, (sections.active_work?.counts?.total || 0) - rows.length);
-  const more = [hidden ? `还有 ${hidden} 个在进行` : '', queued ? `排队 ${queued} 个` : '', automations ? `自动化 ${automations} 个开着` : ''].filter(Boolean).join(' · ');
+  const more = [hidden ? tx('s.command-center.HomeProgress.3', { hidden }) : '', queued ? tx('s.command-center.HomeProgress.4', { queued }) : '', automations ? tx('s.command-center.HomeProgress.5', { automations }) : ''].filter(Boolean).join(' · ');
 
   return <>
-    <section className="home-progress" aria-label="玄武在做的">
+    <section className="home-progress" aria-label={tx('s.command-center.HomeProgress.6')}>
       <header className="home-progress-head">
-        <span className="ds-mono-label">玄武在做的</span>
-        <button className="home-progress-link" onClick={() => navigateTo('runs')} type="button">执行记录 <ArrowRight size={13} /></button>
+        <span className="ds-mono-label">{tx('s.command-center.HomeProgress.6')}</span>
+        <button className="home-progress-link" onClick={() => navigateTo('runs')} type="button">{tx('s.command-center.HomeProgress.7')} <ArrowRight size={13} /></button>
       </header>
-      {rows.length === 0 ? <p className="home-progress-empty">{summary ? '现在没有在跑的任务。' : error ? '读不到进展，稍后会自动重试。' : '正在读…'}</p> : null}
+      {rows.length === 0 ? <p className="home-progress-empty">{summary ? tx('s.command-center.HomeProgress.8') : error ? tx('s.command-center.HomeProgress.9') : tx('s.command-center.HomeProgress.10')}</p> : null}
       {rows.map(row => (
         <button className="home-progress-row" key={row.key} onClick={() => open(row)} type="button">
           <span className={`status-dot ${row.tone}`} aria-hidden="true" />
@@ -82,14 +83,14 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
     </section>
 
     {deliveries.items.length ? (
-      <section className="home-progress home-progress-line" aria-label="最近交付">
-        <span className="ds-mono-label">最近交付</span>
+      <section className="home-progress home-progress-line" aria-label={tx('s.command-center.HomeProgress.11')}>
+        <span className="ds-mono-label">{tx('s.command-center.HomeProgress.11')}</span>
         <span className="home-progress-deliveries">
           {deliveries.items.map((item, index) => (
-            <span key={item.key}>{index ? '、' : ''}<button className="home-progress-inline" onClick={() => openDelivery(item)} type="button">{item.title}</button></span>
+            <span key={item.key}>{index ? tx('s.command-center.HomeProgress.12') : ''}<button className="home-progress-inline" onClick={() => openDelivery(item)} type="button">{item.title}</button></span>
           ))}
         </span>
-        <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'done' })} type="button">全部 <ArrowRight size={13} /></button>
+        <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'done' })} type="button">{tx('s.command-center.HomeProgress.13')} <ArrowRight size={13} /></button>
       </section>
     ) : null}
 
@@ -97,7 +98,7 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
       <span className={`status-dot ${status.tone}`} aria-hidden="true" />
       <span>{status.text}</span>
       {status.detail ? <span>{status.detail}</span> : null}
-      <button className="home-progress-inline" onClick={() => navigateTo('analytics')} type="button">自动运维与统计</button>
+      <button className="home-progress-inline" onClick={() => navigateTo('analytics')} type="button">{tx('s.command-center.HomeProgress.14')}</button>
     </footer>
   </>;
 }

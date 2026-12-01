@@ -12,6 +12,7 @@ import {
 } from "../../providers/core/policyPersistence.ts";
 import { cleanString } from "../../util/values.ts";
 import { normalizeIdentifier } from "./projectUtils.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type AgentProfile = {
   approval_policy: string;
@@ -60,8 +61,8 @@ export function getAgentProfile(db: RunnerDatabase, id: string): AgentProfile | 
 
 export function createAgentProfile(db: RunnerDatabase, input: AgentProfileInput): AgentProfile {
   const profile = normalizeAgentProfile(input);
-  if (profile.id === "") throw new Error("agent profile id 不能为空");
-  if (profile.name === "") throw new Error("agent profile name 不能为空");
+  if (profile.id === "") throw new Error(bt("b.db.repositories.agentProfiles.1"));
+  if (profile.name === "") throw new Error(bt("b.db.repositories.agentProfiles.2"));
   const timestamp = issueTimestamp();
   db.sqlite.run(`insert into agent_profiles
     (id, name, provider, model, reasoning_effort, approval_policy, sandbox, execution_policy_json,
@@ -78,7 +79,7 @@ export function updateAgentProfile(db: RunnerDatabase, id: string, input: AgentP
   const current = getAgentProfile(db, profileID);
   if (!current) throw new ProjectNotFoundError();
   const next = normalizeAgentProfile(profileUpdateInput(current, input, profileID));
-  if (next.name === "") throw new Error("agent profile name 不能为空");
+  if (next.name === "") throw new Error(bt("b.db.repositories.agentProfiles.2"));
   db.sqlite.run(`update agent_profiles set name=?, provider=?, model=?, reasoning_effort=?,
     approval_policy=?, sandbox=?, execution_policy_json=?, service_tier=?, default_instructions=?, skill_intents_json=?,
     plugin_intents_json=?, updated_at=? where id=?`,

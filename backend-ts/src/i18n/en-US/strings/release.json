@@ -1,0 +1,6 @@
+{
+ "b.release.releaseUpdateMonitor.1": "Xuanwu {latest} is available",
+ "b.release.releaseUpdateMonitor.2": "{display_name}: Xuanwu has a new version {latest}; you're on {current}.",
+ "b.release.releaseUpdateMonitor.3": "Open the Runner web page → Settings → Projects → Safe upgrade.",
+ "b.release.releaseUpdateMonitor.4": "The upgrade first creates a backup and runs an isolated restore drill, then the service restarts briefly; on failure it restores the previous release."
+}

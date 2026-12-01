@@ -4,6 +4,7 @@ import { message as toast } from '../../store/toastStore';
 import { isInterruptPendingForSession, interruptRequestNotice, interruptFailureNotice } from './sessionInterrupt';
 import { showToastNotice } from './sessionNotices.js';
 import { setSessionRunningInList } from './sessionPageRuntime';
+import { tx } from '../../i18n/tx.js';
 
 export default function useSessionActions({
   approvalRequest,
@@ -22,7 +23,7 @@ export default function useSessionActions({
       await runsApi.resolveCodexApproval(approvalRequest.id, { decision, scope });
       setApprovalQueue((current) => removeApprovalRequest(current, approvalRequest));
     } catch (err) {
-      toast.error(err.message || '提交授权决策失败');
+      toast.error(err.message || tx('s.sessions.useSessionActions.1'));
     } finally {
       setApprovalSubmitting(false);
     }
@@ -35,7 +36,7 @@ export default function useSessionActions({
       sessionId: requestId,
       status: 'pending',
       tone: 'info',
-      text: '正在发送中断请求...',
+      text: tx('s.sessions.useSessionActions.2'),
     });
     try {
       const result = await runsApi.interruptSession(requestId);

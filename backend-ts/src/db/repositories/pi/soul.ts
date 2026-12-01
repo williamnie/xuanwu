@@ -49,7 +49,7 @@ export function getPiSoul(db: RunnerDatabase): PiSoul {
   const row = db.sqlite.query<Record<string, unknown>, []>(
     "select content, revision, updated_by, updated_at from pi_soul where id=1"
   ).get();
-  if (!row) return { content: DEFAULT_SOUL, revision: 0, updated_by: "", updated_at: "", is_default: true };
+  if (!row) return { content: DEFAULT_SOUL(), revision: 0, updated_by: "", updated_at: "", is_default: true };
   return {
     content: String(row.content ?? ""),
     revision: Number(row.revision),

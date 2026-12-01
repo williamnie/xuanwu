@@ -6,6 +6,7 @@ import { interruptedClaudeSdkEvent, projectClaudeSdkMessage, timedOutClaudeSdkEv
 import { ClaudeTranscriptSnapshot } from "./liveSessionSnapshot.ts";
 import { type Turn, createClaudeLiveTurn, userMessage, sessionRef, scratchState, asProgress } from "./liveSessionTurn.ts";
 import { type LiveProcess, type ClaudeLiveSessionHost, type ClaudeLiveTurnRequest, type ClaudeLiveSubmission, INTERRUPT_GRACE_MS, boundedInterrupt, ACCEPT_WAIT_MS, createInputQueue, CLAUDE_SESSION_STATE_EVENTS_ENV } from "./liveSessionModel.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * 一个 Claude 会话对应一个常驻 SDK Query：普通消息在本地串行排队（CLI 会把排队消息合并成一轮，
@@ -46,7 +47,7 @@ export class ClaudeLiveSession {
 
   steer(prompt: string): string {
     const turn = this.current;
-    if (!turn || !this.proc) throw new Error("当前 session 没有可引导的运行中 turn");
+    if (!turn || !this.proc) throw new Error(bt("b.providers.claude.liveSession.1"));
     this.proc.input.push(userMessage(crypto.randomUUID(), this.sessionId, prompt, "next"));
     return turn.request.id;
   }

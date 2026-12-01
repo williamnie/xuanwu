@@ -13,6 +13,7 @@ import { latestDesktopTurn } from "./desktopTurnStore.ts";
 import { agentSessionCardId, agentSessionLabel } from "./externalAgentSessions.ts";
 import { agentReplyAsksUser, summarizeAgentReply } from "./agentSessionSummary.ts";
 import { terminalContinuation } from "./sessionContinuationStore.ts";
+import { bt } from "../i18n/text.ts";
 
 /** 会话关联卡发续聊时用的 client_message_id 前缀（后接关联卡的 attention item id）。 */
 export const OWN_SESSION_LINK_MESSAGE_PREFIX = "own-session-link-";
@@ -40,39 +41,39 @@ export function linkedContinuationCards(db: RunnerDatabase, now = new Date()): A
 function cardFor(db: RunnerDatabase, row: Row): AppCard | null {
   const link = linkItem(db, row.client_message_id);
   const session = agentSessionLabel(db, row.session_key);
-  const sessionTitle = session ? `「${session.title}」` : "你的会话";
+  const sessionTitle = session ? bt("b.app.linkedSessionContinuations.1", { title: session.title }) : bt("b.app.linkedSessionContinuations.2");
   const base = {
     schema: "app.card.v1" as const, id: agentSessionCardId(row.session_key),
     subject_ref: { type: "agent_session" as const, id: row.session_key },
-    headline: link.title || session?.title || `${row.agent} 会话`,
+    headline: link.title || session?.title || bt("b.app.linkedSessionContinuations.3", { agent: row.agent }),
     ...(session ? { source: session.line } : {}),
-    risk: "low" as const, primary_navigation: { label: "看会话", action: "open_session" as const },
+    risk: "low" as const, primary_navigation: { label: bt("b.app.linkedSessionContinuations.4"), action: "open_session" as const },
     resume_command: row.agent === "claude" ? `claude --resume ${row.session_id}` : `codex resume ${row.session_id}`
   };
-  const seen = [{ label: "先不看", decision: "approve" as const }];
+  const seen = [{ label: bt("b.app.linkedSessionContinuations.5"), decision: "approve" as const }];
   if (!terminalContinuation(row.status)) {
     if (row.status === "waiting_approval") {
       // 仍算在跑；授权只能在电脑上点，不给「回复」。
-      return { ...base, kind: "running", tone: "wait", label: `${row.agent} · 待电脑授权`,
-        body: `玄武转进了${sessionTitle}，${row.agent} 在等你在电脑上授权。`, secondary: [], updated_at: row.updated_at };
+      return { ...base, kind: "running", tone: "wait", label: bt("b.app.linkedSessionContinuations.6", { agent: row.agent }),
+        body: bt("b.app.linkedSessionContinuations.7", { sessionTitle, agent: row.agent }), secondary: [], updated_at: row.updated_at };
     }
     const queued = row.status === "sending" && Boolean(row.reason);
-    return { ...base, kind: "running", tone: "run", label: queued ? "排队中" : "在跑",
-      body: `玄武转进了${sessionTitle}，${row.agent} 正在做。`,
-      progress: { stage: queued ? row.reason : "在你的会话里做" }, secondary: [], updated_at: row.updated_at };
+    return { ...base, kind: "running", tone: "run", ...(queued ? { intent: "queued" } : {}), label: queued ? bt("b.app.feedProjection.queued") : bt("b.app.linkedSessionContinuations.8"),
+      body: bt("b.app.linkedSessionContinuations.9", { sessionTitle, agent: row.agent }),
+      progress: { stage: queued ? row.reason : bt("b.app.linkedSessionContinuations.10") }, secondary: [], updated_at: row.updated_at };
   }
   if (row.status === "failed") {
     // 发送当场失败时关联卡已经退回另开任务 / 起草，任务那边看得到，不再重复提示。
     if (link.fallback || row.updated_at <= row.seen_at) return null;
-    return { ...base, kind: "decide", tone: "problem", label: `${row.agent} · 没送进会话`,
-      body: row.reason || "没能把话转进会话，请到电脑上看看原会话。", secondary: seen, updated_at: row.updated_at };
+    return { ...base, kind: "decide", tone: "problem", label: bt("b.app.linkedSessionContinuations.11", { agent: row.agent }),
+      body: row.reason || bt("b.app.linkedSessionContinuations.12"), secondary: seen, updated_at: row.updated_at };
   }
   const turn = latestDesktopTurn(db, row.session_key);
   if (!turn || turn.seq !== row.turn_seq || !turn.finished_at || row.last_turn_at <= row.seen_at) return null;
   const question = agentReplyAsksUser(turn.assistant_text);
   const summary = summarizeAgentReply(turn.assistant_text);
   return { ...base, kind: question ? "decide" : "delivered", tone: question ? "wait" : "done",
-    label: `${row.agent} · ${question ? "在问你" : "跑完了"}`, ...(summary ? { body: summary } : {}),
+    label: `${row.agent} · ${question ? bt("b.app.linkedSessionContinuations.13") : bt("b.app.linkedSessionContinuations.14")}`, ...(summary ? { body: summary } : {}),
     secondary: seen, updated_at: row.last_turn_at };
 }
 

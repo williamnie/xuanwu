@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { evidenceApi } from '../../api/evidence.js';
-import { useI18n } from '../../i18n/context.js';
 import './WorkDeliveryEvidence.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function WorkDeliveryEvidence({ id, workId }) {
-  const { language } = useI18n();
-  const english = language === 'en-US';
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -37,14 +35,14 @@ export default function WorkDeliveryEvidence({ id, workId }) {
 
   return <div className="work-delivery-evidence-detail">
     <code>{id}</code>
-    <button aria-expanded={open} onClick={() => setOpen(value => !value)} type="button">{open ? (english ? 'Hide checks' : '收起验证结果') : (english ? 'View checks' : '查看验证结果')}</button>
+    <button aria-expanded={open} onClick={() => setOpen(value => !value)} type="button">{open ? (tx('s.work.WorkDeliveryEvidence.1')) : (tx('s.work.WorkDeliveryEvidence.2'))}</button>
     {open ? <div>
-      {error ? <p role="alert">{error} <button onClick={() => setRetry(value => value + 1)} type="button">{english ? 'Retry' : '重试'}</button></p> : !detail ? <p role="status">{english ? 'Loading checks…' : '正在读取验证结果…'}</p> : null}
+      {error ? <p role="alert">{error} <button onClick={() => setRetry(value => value + 1)} type="button">{tx('s.work.WorkDeliveryEvidence.3')}</button></p> : !detail ? <p role="status">{tx('s.work.WorkDeliveryEvidence.4')}</p> : null}
       {detail ? <>
         <p>{detail.evidence.status} · {detail.evidence.decisive_output?.summary}</p>
         {Number.isInteger(detail.evidence.decisive_output?.exit_code) ? <p>Exit code: {detail.evidence.decisive_output.exit_code}</p> : null}
         {detail.evidence.decisive_output?.excerpt ? <pre>{detail.evidence.decisive_output.excerpt}</pre> : null}
-        {(detail.artifacts || []).map((artifact, index) => <button disabled={!artifact.downloadable} key={`${artifact.ref}-${index}`} onClick={() => download(index)} type="button">{artifact.label || artifact.kind || 'Artifact'}{!artifact.downloadable ? ` · ${artifact.unavailable_reason || (english ? 'Unavailable' : '不可用')}` : ''}</button>)}
+        {(detail.artifacts || []).map((artifact, index) => <button disabled={!artifact.downloadable} key={`${artifact.ref}-${index}`} onClick={() => download(index)} type="button">{artifact.label || artifact.kind || 'Artifact'}{!artifact.downloadable ? ` · ${artifact.unavailable_reason || (tx('s.work.WorkDeliveryEvidence.5'))}` : ''}</button>)}
       </> : null}
     </div> : null}
   </div>;

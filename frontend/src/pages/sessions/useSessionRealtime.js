@@ -5,6 +5,7 @@ import { enqueueApprovalNotice, removeApprovalRequest, removeApprovalsForSession
 import { message as toast } from '../../store/toastStore';
 import { isSessionStopEvent, isInterruptPendingForSession, interruptCompletionNotice } from './sessionInterrupt';
 import { showToastNotice } from './sessionNotices.js';
+import { tx } from '../../i18n/tx.js';
 
 const SESSION_LIST_REFRESH_DELAY_MS = 800;
 const SESSION_DETAIL_REFRESH_DELAY_MS = 250;
@@ -61,7 +62,7 @@ export default function useSessionRealtime({
       const requestSessionKey = eventKey || eventSessionKeyFromPayload(request) || selectedIdRef.current;
       setApprovalQueue((current) => enqueueApprovalNotice(current, { request, sessionId: requestSessionKey }));
       if (requestSessionKey && requestSessionKey !== selectedIdRef.current) {
-        toast.info('编程工具正在等待审批，切回对应 session 后可处理。');
+        toast.info(tx('s.sessions.useSessionRealtime.1'));
       }
     }
     if (event.method === 'approval/resolved') {

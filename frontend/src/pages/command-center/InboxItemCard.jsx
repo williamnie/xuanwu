@@ -7,6 +7,7 @@ import {
   rejectReasonError, replyDraftError, switchSessionChoices,
 } from './inboxItemsModel.js';
 import './InboxItemCard.css';
+import { tx } from '../../i18n/tx.js';
 
 const ACTION_ICONS = {
   create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
@@ -46,7 +47,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
       setSwitching(false);
       await onHandled?.();
     } catch (error) {
-      const handled = failure ? failure(error) : { message: error?.message || '操作失败', invalidated: false };
+      const handled = failure ? failure(error) : { message: error?.message || tx('s.command-center.InboxItemCard.1'), invalidated: false };
       message.error(handled.message);
       if (handled.invalidated) await onHandled?.();
     } finally {
@@ -86,7 +87,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
             <span className="ds-mono-label">DRAFT</span>
             <textarea
               aria-invalid={Boolean(draftError) || undefined}
-              aria-label="回复草稿"
+              aria-label={tx('s.command-center.InboxItemCard.2')}
               className="form-control"
               onChange={event => setText(event.target.value)}
               readOnly={!editing}
@@ -97,11 +98,11 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
           </label>
         ) : null}
         {view.detail ? <div className="detail">{view.detail}</div> : null}
-        {inbox?.session ? <div className="detail">{`你的会话：${inbox.session}`}</div> : null}
+        {inbox?.session ? <div className="detail">{tx('s.command-center.InboxItemCard.3', { session: inbox.session })}</div> : null}
         {rejecting ? (
           <fieldset className="inbox-item-reject" aria-describedby={`inbox-reject-hint-${inbox.proposal_id}`}>
             <legend className="ds-mono-label">REJECT REASON</legend>
-            <small className="inbox-item-reject-hint" id={`inbox-reject-hint-${inbox.proposal_id}`}>驳回会让玄武少提这一类；原因会记下来，用来改进判断。只是你已经做完了，请点「已处理」。</small>
+            <small className="inbox-item-reject-hint" id={`inbox-reject-hint-${inbox.proposal_id}`}>{tx('s.command-center.InboxItemCard.4')}</small>
             {REJECT_REASONS.map(reason => (
               <label className="inbox-item-reject-option" key={reason.code}>
                 <input
@@ -116,19 +117,19 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
               </label>
             ))}
             <input
-              aria-label="驳回原因补充"
+              aria-label={tx('s.command-center.InboxItemCard.5')}
               className="form-control"
               disabled={Boolean(busy)}
               maxLength={REJECT_NOTE_MAX_LENGTH}
               onChange={event => setRejectNote(event.target.value)}
-              placeholder={rejectCode === 'other' ? '写一句原因（必填）' : '补充一句（可选）'}
+              placeholder={rejectCode === 'other' ? tx('s.command-center.InboxItemCard.6') : tx('s.command-center.InboxItemCard.7')}
               value={rejectNote}
             />
             {rejectCode && rejectError ? <small className="inbox-item-error">{rejectError}</small> : null}
             <div>
-              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setRejecting(false)} type="button">取消</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setRejecting(false)} type="button">{tx('s.command-center.InboxItemCard.8')}</button>
               <button className="btn btn-secondary btn-danger" disabled={Boolean(busy) || Boolean(rejectError)} onClick={() => run('reject')} type="button">
-                <X size={13} />{busy === 'reject' ? '处理中…' : '确认驳回'}
+                <X size={13} />{busy === 'reject' ? tx('s.command-center.InboxItemCard.9') : tx('s.command-center.InboxItemCard.10')}
               </button>
             </div>
           </fieldset>
@@ -136,7 +137,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
         {switching ? (
           <fieldset className="inbox-item-reject inbox-item-picker" aria-describedby={`inbox-switch-hint-${inbox.attention_item_id}`}>
             <legend className="ds-mono-label">SWITCH SESSION</legend>
-            <small className="inbox-item-reject-hint" id={`inbox-switch-hint-${inbox.attention_item_id}`}>玄武挑错了会话时，选对的那个：对方原话会发进去接着做，不另开任务；也会记下这次关联错了。</small>
+            <small className="inbox-item-reject-hint" id={`inbox-switch-hint-${inbox.attention_item_id}`}>{tx('s.command-center.InboxItemCard.11')}</small>
             {sessionOptions.map(option => (
               <label className="inbox-item-reject-option" key={option.id}>
                 <input
@@ -151,20 +152,20 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
               </label>
             ))}
             <div>
-              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setSwitching(false)} type="button">取消</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setSwitching(false)} type="button">{tx('s.command-center.InboxItemCard.8')}</button>
               <button className="btn btn-secondary" disabled={Boolean(busy) || !switchTo} onClick={() => run(switchTo)} type="button">
-                <CornerDownRight size={13} />{busy === switchTo && switchTo ? '发送中…' : '发进这个会话'}
+                <CornerDownRight size={13} />{busy === switchTo && switchTo ? tx('s.command-center.InboxItemCard.12') : tx('s.command-center.InboxItemCard.13')}
               </button>
             </div>
           </fieldset>
         ) : null}
         {confirming ? (
           <div aria-labelledby={`inbox-send-confirm-${inbox.proposal_id}`} className="inbox-item-confirm" role="alertdialog">
-            <span id={`inbox-send-confirm-${inbox.proposal_id}`}>{`确认发送到 ${inbox.chat?.label || '该会话'}？发出后无法撤回。`}</span>
+            <span id={`inbox-send-confirm-${inbox.proposal_id}`}>{tx('s.command-center.InboxItemCard.15', { value: inbox.chat?.label || tx('s.command-center.InboxItemCard.14') })}</span>
             <div>
-              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setConfirming(false)} type="button">取消</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setConfirming(false)} type="button">{tx('s.command-center.InboxItemCard.8')}</button>
               <button className="btn btn-secondary" disabled={Boolean(busy) || Boolean(draftError)} onClick={() => run('send')} type="button">
-                <Send size={13} />{busy === 'send' ? '发送中…' : '确认发送'}
+                <Send size={13} />{busy === 'send' ? tx('s.command-center.InboxItemCard.12') : tx('s.command-center.InboxItemCard.16')}
               </button>
             </div>
           </div>
@@ -183,7 +184,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
               onClick={() => select(action)}
               type="button"
             >
-              {Icon ? <Icon size={13} /> : null}{busy === action.id && action.id !== 'reject' ? '处理中…' : action.label}
+              {Icon ? <Icon size={13} /> : null}{busy === action.id && action.id !== 'reject' ? tx('s.command-center.InboxItemCard.9') : action.label}
             </button>
           );
         })}

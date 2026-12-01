@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { orderedProjectsAfterMove } from './projectOrder';
 import { projectsApi } from '../../api/projects.js';
 import { message as toast } from '../../store/toastStore';
+import { tx } from '../../i18n/tx.js';
 
 export default function useSessionProjectActions({
   sessionProjects,
@@ -38,7 +39,7 @@ export default function useSessionProjectActions({
       setProjects(updated || nextProjects);
     } catch (err) {
       setProjects(projects);
-      toast.error(err.message || '保存项目顺序失败');
+      toast.error(err.message || tx('s.sessions.useSessionProjectActions.1'));
     } finally {
       setSavingProjectOrder(false);
     }

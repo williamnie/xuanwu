@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import { codexImportNote, codexImportVisible } from './codexImportPreview.js';
 
 const ready = summary => ({ status: 'ready', preview: { available: true, summary } });

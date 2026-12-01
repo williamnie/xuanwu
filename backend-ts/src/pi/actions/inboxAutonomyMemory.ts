@@ -10,17 +10,18 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createPiMemoryItem, getPiMemoryItem, getPiMemoryItemByKey, updatePiMemoryItem, type PiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { setAutonomyRuleMemoryItem, type AutonomyRuleRecord } from "../../db/repositories/pi/autonomyRules.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const AUTONOMY_MEMORY_OWNER = "autonomy_rule";
 const MANAGED = { managedBy: AUTONOMY_MEMORY_OWNER } as const;
 
-const SOURCE_NAMES: Record<string, string> = {
-  dingtalk: "钉钉", "feishu-user": "飞书", feishu: "飞书", gmail: "Gmail", wechat: "微信", telegram: "Telegram", slack: "Slack"
-};
-const ACTION_NAMES: Record<string, { noun: string; verb: string }> = {
-  "reminder.create": { noun: "建提醒", verb: "建" },
-  "issue.create": { noun: "建 triage issue", verb: "建" }
-};
+const SOURCE_NAMES = (): Record<string, string> => ({
+  dingtalk: bt("b.pi.actions.inboxAutonomyMemory.1"), "feishu-user": bt("b.pi.actions.inboxAutonomyMemory.2"), feishu: bt("b.pi.actions.inboxAutonomyMemory.2"), gmail: "Gmail", wechat: bt("b.pi.actions.inboxAutonomyMemory.3"), telegram: "Telegram", slack: "Slack"
+});
+const ACTION_NAMES = (): Record<string, { noun: string; verb: string }> => ({
+  "reminder.create": { noun: bt("b.pi.actions.inboxAutonomyMemory.4"), verb: bt("b.pi.actions.inboxAutonomyMemory.5") },
+  "issue.create": { noun: bt("b.pi.actions.inboxAutonomyMemory.6"), verb: bt("b.pi.actions.inboxAutonomyMemory.5") }
+});
 
 export function autonomyMemoryKey(ruleId: number): string {
   return `autonomy.rule.${ruleId}`;
@@ -28,14 +29,14 @@ export function autonomyMemoryKey(ruleId: number): string {
 
 /** 记忆正文模板，例如"钉钉里『张三（单聊）』引起的建提醒，可以直接建，不用问我。" */
 export function autonomyMemoryText(rule: Pick<AutonomyRuleRecord, "action_type" | "source" | "scope_kind" | "scope_key" | "label" | "mode">): string {
-  const source = SOURCE_NAMES[rule.source] ?? rule.source;
+  const source = SOURCE_NAMES()[rule.source] ?? rule.source;
   const skill = /^skill\.run:(.+)$/.exec(rule.action_type)?.[1];
-  const action = ACTION_NAMES[rule.action_type] ?? (skill ? { noun: `照上次的做法（${skill}）办的事`, verb: "办" } : { noun: rule.action_type, verb: "执行" });
+  const action = ACTION_NAMES()[rule.action_type] ?? (skill ? { noun: bt("b.pi.actions.inboxAutonomyMemory.7", { skill }), verb: bt("b.pi.actions.inboxAutonomyMemory.8") } : { noun: rule.action_type, verb: bt("b.pi.actions.inboxAutonomyMemory.run") });
   const label = rule.label || rule.scope_key;
-  const scope = rule.scope_kind === "chat" ? `『${label}』这个会话`
-    : rule.scope_kind === "person" ? `『${label}』这个人（跨会话）` : "任何会话";
-  const tail = rule.mode === "deny" ? `不要${action.verb}，也不用问我` : `可以直接${action.verb}，不用问我`;
-  return `${source}里${scope}引起的${action.noun}，${tail}。`;
+  const scope = rule.scope_kind === "chat" ? bt("b.pi.actions.inboxAutonomyMemory.9", { label })
+    : rule.scope_kind === "person" ? bt("b.pi.actions.inboxAutonomyMemory.10", { label }) : bt("b.pi.actions.inboxAutonomyMemory.11");
+  const tail = rule.mode === "deny" ? bt("b.pi.actions.inboxAutonomyMemory.12", { verb: action.verb }) : bt("b.pi.actions.inboxAutonomyMemory.13", { verb: action.verb });
+  return bt("b.pi.actions.inboxAutonomyMemory.14", { source, scope, noun: action.noun, tail });
 }
 
 /** 规则 mode 变化后调用，使记忆与规则一致。返回当前对应的记忆（没有则 null）。 */
@@ -66,7 +67,7 @@ export function syncAutonomyRuleMemory(db: RunnerDatabase, rule: AutonomyRuleRec
     source_id: String(rule.id),
     citation_type: "autonomy_rule",
     citation_id: String(rule.id),
-    citation_label: `放权规则 #${rule.id}`,
+    citation_label: bt("b.pi.actions.inboxAutonomyMemory.15", { id: rule.id }),
     managed_by: AUTONOMY_MEMORY_OWNER,
     layer: "long_term",
     confidence: "high"

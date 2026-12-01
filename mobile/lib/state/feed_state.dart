@@ -10,6 +10,7 @@ import '../data/feed_repository.dart';
 import '../data/hub_client.dart';
 import '../data/thread_decision_guard.dart';
 import '../design/widgets.dart' show FeedFilter;
+import '../l10n/l10n.dart';
 
 /// 对话流状态：按时间从早到晚排列；同一 id 只有一项（卡片原地更新，ADR 2.2）。
 class FeedState {
@@ -264,16 +265,16 @@ class FeedController extends Notifier<FeedState> {
       if (guardDelivery) {
         await guard.reserve(card.id, card.updatedAt);
       } else if ((await guard.restore()).containsKey(card.id)) {
-        throw const HubRequestFailed(423, '上次操作送达待确认，请在首页查一下');
+        throw HubRequestFailed(423, tr('m.state.feed_state.1'));
       }
     } catch (error) {
       final failure = error is HubRequestFailed ? error :
-          const HubRequestFailed(423, '无法确认上次操作的状态，请在首页查一下');
+          HubRequestFailed(423, tr('m.state.feed_state.2'));
       if (isCurrent()) _handleError(failure);
       throw failure;
     }
     try {
-      if (!isCurrent()) throw const HubUnauthorized();
+      if (!isCurrent()) throw HubUnauthorized();
       final send = repo.decide(card, CardDecisionRequest(
         decision: decision, expectedUpdatedAt: card.updatedAt, instruction: instruction, reason: reason, choiceId: choiceId,
       ));
@@ -305,7 +306,7 @@ class FeedController extends Notifier<FeedState> {
   Future<void> undoNote(String href) => _send((repo) => repo.undoNote(href));
   Future<void> say(String text, {AppCard? card, List<AppAttachment> attachments = const []}) => _send((repo) {
     if (attachments.isEmpty) return repo.say(text, card: card);
-    if (repo is! AttachmentRepository) throw const HubRequestFailed(400, '当前连接不支持发送附件');
+    if (repo is! AttachmentRepository) throw HubRequestFailed(400, tr('m.state.feed_state.3'));
     return (repo as AttachmentRepository).sayWithAttachments(text, attachments, card: card);
   });
 

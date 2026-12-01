@@ -1,6 +1,7 @@
 import { readStylesheet } from '../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../test-support/localizedSource.js';
 import test from 'node:test';
 
 const root = new URL('./', import.meta.url);

@@ -4,6 +4,7 @@ import 'markdown.dart';
 import 'theme.dart';
 import 'tokens.g.dart';
 import 'widgets.dart';
+import '../l10n/l10n.dart';
 
 /// Shared by plan cards, the decision dock and expanded activity cards.
 class FactValue extends StatefulWidget {
@@ -82,7 +83,7 @@ class _FactValueState extends State<FactValue> {
             alignment: Alignment.centerLeft,
             child: XwLink(
               run: true,
-              label: _expanded ? '收起全文' : '展开全文',
+              label: _expanded ? tr('m.design.fact_value.1') : tr('m.design.fact_value.2'),
               onTap: () => setState(() => _expanded = !_expanded),
             ),
           ),

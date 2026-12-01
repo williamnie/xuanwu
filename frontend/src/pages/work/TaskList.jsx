@@ -16,6 +16,7 @@ import { TASK_SCOPES, scopeCount, workGoalSummary } from './taskListModel.js';
 import { executeWorkMove, workRowActions } from './workActions.js';
 import './TaskList.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 
 const PAGE_SIZE = 30;
@@ -75,7 +76,7 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
     setBusyId(work.id);
     try {
       const result = await executeWorkMove(work, action.target);
-      message.success(result.operation === 'cancel' ? t('work.cancelled') : result.operation === 'retry' ? t('work.requeued') : result.operation === 'enqueue' ? t('work.enqueued') : '任务已更新');
+      message.success(result.operation === 'cancel' ? t('work.cancelled') : result.operation === 'retry' ? t('work.requeued') : result.operation === 'enqueue' ? t('work.enqueued') : tx('s.work.TaskList.1'));
       setConfirming(null);
       setExpandedId('');
       await load();
@@ -97,7 +98,7 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
   return (
     <section className="task-list">
       <div className="task-list-filters">
-        <div className="task-list-scopes" role="group" aria-label="任务筛选">
+        <div className="task-list-scopes" role="group" aria-label={tx('s.work.TaskList.2')}>
           {TASK_SCOPES.map(item => (
             <button aria-pressed={scope === item.id} key={item.id} onClick={() => onScopeChange(item.id)} type="button">
               {item.label}
@@ -116,14 +117,14 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
       ) : null}
 
       {loading && items.length === 0 && !error ? (
-        <div className="task-list-state"><LoaderCircle className="is-spinning" size={14} /> 正在读取任务…</div>
+        <div className="task-list-state"><LoaderCircle className="is-spinning" size={14} /> {tx('s.work.TaskList.3')}</div>
       ) : null}
 
       {!loading && !error && items.length === 0 ? (
         <div className="task-list-empty">
           <Inbox size={34} />
-          <p>{query || projectId || source ? '没有符合条件的任务' : scope === 'attention' ? '没有需要你处理的任务' : scope === 'active' ? '当前没有进行中的任务' : scope === 'done' ? '还没有已完成的任务' : '这里还没有任务'}</p>
-          <button className="btn btn-secondary" onClick={onCreate} type="button">新建任务</button>
+          <p>{query || projectId || source ? tx('s.work.TaskList.4') : scope === 'attention' ? tx('s.work.TaskList.5') : scope === 'active' ? tx('s.work.TaskList.6') : scope === 'done' ? tx('s.work.TaskList.7') : tx('s.work.TaskList.8')}</p>
+          <button className="btn btn-secondary" onClick={onCreate} type="button">{tx('s.work.TaskList.9')}</button>
         </div>
       ) : null}
 
@@ -136,7 +137,7 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
             const primary = actions.find(action => action.primary);
             const secondary = actions.filter(action => action !== primary);
             const issueId = issueIdFromWorkId(work.id);
-            const detail = isWaitingForProjectNode(work, project, nodesById) ? '等待节点上线' : workScheduleSummary(work, t) || workBlockReason(work, project) || workGoalSummary(work.goal);
+            const detail = isWaitingForProjectNode(work, project, nodesById) ? tx('s.work.TaskList.10') : workScheduleSummary(work, t) || workBlockReason(work, project) || workGoalSummary(work.goal);
             const expanded = expandedId === work.id;
             const canEdit = work.status !== 'in_progress';
             return (
@@ -156,19 +157,18 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
                 </button>
                 <div className="task-list-actions">
                   {work.status === 'needs_user' || manualTriage ? (
-                    <button className="btn btn-secondary btn-sm" onClick={() => navigateTo('tasks', work.id)} type="button">{manualTriage ? t('work.manualInstructions') : '去处理'}</button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => navigateTo('tasks', work.id)} type="button">{manualTriage ? t('work.manualInstructions') : tx('s.work.TaskList.11')}</button>
                   ) : primary ? (
                     <button className="btn btn-secondary btn-sm" disabled={Boolean(busyId)} onClick={() => request(work, primary)} type="button">{primary.label}</button>
                   ) : null}
                   {secondary.length > 0 || canEdit ? (
                     <button
                       aria-expanded={expanded}
-                      aria-label={`更多操作：${work.title}`}
+                      aria-label={tx('s.work.TaskList.12', { title: work.title })}
                       className="task-list-more"
                       onClick={() => setExpandedId(expanded ? '' : work.id)}
                       type="button"
-                    >
-                      更多 <ChevronDown size={13} />
+                    >{tx('s.work.TaskList.13')} <ChevronDown size={13} />
                     </button>
                   ) : null}
                 </div>
@@ -182,11 +182,11 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
                   </div>
                 ) : null}
                 {confirming?.work.id === work.id ? (
-                  <div className="task-list-confirm" role="alertdialog" aria-label={`确认${confirming.action.label}`}>
+                  <div className="task-list-confirm" role="alertdialog" aria-label={tx('s.work.TaskList.14', { label: confirming.action.label })}>
                     <AlertTriangle size={14} />
-                    <span>确认{confirming.action.label}“{work.title}”？{work.status === 'in_progress' ? '当前执行会被中断。' : ''}操作会写入审计记录。</span>
-                    <button className="btn btn-secondary btn-sm" disabled={busyId === work.id} onClick={() => setConfirming(null)} type="button">返回</button>
-                    <button className={`btn btn-secondary btn-sm${confirming.action.danger ? ' is-danger' : ''}`} disabled={busyId === work.id} onClick={() => perform(work, confirming.action)} type="button">{busyId === work.id ? '提交中…' : '确认'}</button>
+                    <span>{tx('s.work.TaskList.15')}{confirming.action.label}“{work.title}{tx('s.work.TaskList.16')}{work.status === 'in_progress' ? tx('s.work.TaskList.17') : ''}{tx('s.work.TaskList.18')}</span>
+                    <button className="btn btn-secondary btn-sm" disabled={busyId === work.id} onClick={() => setConfirming(null)} type="button">{tx('s.work.TaskList.19')}</button>
+                    <button className={`btn btn-secondary btn-sm${confirming.action.danger ? ' is-danger' : ''}`} disabled={busyId === work.id} onClick={() => perform(work, confirming.action)} type="button">{busyId === work.id ? tx('s.work.TaskList.20') : tx('s.work.TaskList.15')}</button>
                   </div>
                 ) : null}
               </li>
@@ -197,7 +197,7 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
 
       {hasMore ? (
         <button className="task-list-load-more" disabled={loadingMore} onClick={() => load(true)} type="button">
-          {loadingMore ? '加载中…' : '加载更多'}
+          {loadingMore ? tx('s.work.TaskList.21') : tx('s.work.TaskList.22')}
         </button>
       ) : null}
     </section>
@@ -209,9 +209,9 @@ function relativeTime(value, language) {
   const time = Date.parse(value || '');
   if (!Number.isFinite(time)) return '';
   const minutes = Math.round((Date.now() - time) / 60000);
-  if (minutes < 1) return language === 'en-US' ? 'just now' : '刚刚';
-  if (minutes < 60) return language === 'en-US' ? `${minutes}m ago` : `${minutes} 分钟前`;
+  if (minutes < 1) return tx('s.work.TaskList.23');
+  if (minutes < 60) return language === 'en-US' ? `${minutes}m ago` : tx('s.work.TaskList.24', { minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return language === 'en-US' ? `${hours}h ago` : `${hours} 小时前`;
+  if (hours < 24) return language === 'en-US' ? `${hours}h ago` : tx('s.work.TaskList.25', { hours });
   return new Date(time).toLocaleDateString(language, withAppTimeZone());
 }

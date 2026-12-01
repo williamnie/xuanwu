@@ -11,6 +11,7 @@ import '../../design/tokens.g.dart';
 import '../../state/feed_state.dart';
 import '../feed/card_view.dart';
 import '../../data/hub_client.dart' show userFacingError;
+import '../../l10n/l10n.dart';
 
 /// 主动弹出 coding agent 的权限请求（ADR 2.10，设计稿 17）。
 ///
@@ -135,7 +136,7 @@ class _ApprovalSheetState extends ConsumerState<ApprovalSheet> {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: XwSpace.cardPad),
-            child: Text('${current.runRef?.agent ?? 'agent'} 停下来等你授权，批准前不会继续',
+            child: Text(tr('m.features.approval.approval_sheet.1', {'v': current.runRef?.agent ?? 'agent'}),
                 style: xwText(XwText.sub, color: p.tx2)),
           ),
           AbsorbPointer(
@@ -158,7 +159,7 @@ class _ApprovalSheetState extends ConsumerState<ApprovalSheet> {
             ),
           TextButton(
             onPressed: _busy ? null : _close,
-            child: Text('稍后再说', style: xwText(XwText.sub, color: p.tx2)),
+            child: Text(tr('m.features.approval.approval_sheet.2'), style: xwText(XwText.sub, color: p.tx2)),
           ),
         ]),
       ),

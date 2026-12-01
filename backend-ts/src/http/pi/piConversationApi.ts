@@ -35,6 +35,7 @@ import { startProjectLoop } from "../../runner/projectLoopManager.ts";
 import { worldDigestEnabled } from "../../pi/brain/brainSettings.ts";
 import { buildWorldDigest } from "../../pi/brain/worldDigest.ts";
 import { memoryDigestPrompt } from "../../pi/memory/memoryDigest.ts";
+import { bt } from "../../i18n/text.ts";
 export { steerActivePiConversation, waitForPiConversationIdle } from "./piConversationSteer.ts";
 export { registerPiConversationRoutes } from "./piConversationTurnStream.ts";
 
@@ -104,7 +105,7 @@ export async function piConversationCreateResponse(context: PiConversationContex
 
 export async function piConversationResponse(context: PiConversationContext, request: Request): Promise<Response> {
   const conversation = getPiConversation(context.database, pathPart(request, "conversations"));
-  if (!conversation) throw new HttpError(404, "资源不存在");
+  if (!conversation) throw new HttpError(404, bt("b.http.pi.piConversationApi.1"));
   // 转录读取会让出事件循环；保留请求开始时的运行态，避免流中快照被终态覆盖。
   const runtimeState = piConversationRuntimeState(conversation);
   return json({
@@ -192,33 +193,33 @@ export function conversationOutputLanguage(
 export function optionalConversationProject(db: RunnerDatabase, id: string): Project | undefined {
   if (id === "") return undefined;
   const project = getProject(db, id);
-  if (!project) throw new HttpError(404, "资源不存在");
+  if (!project) throw new HttpError(404, bt("b.http.pi.piConversationApi.1"));
   return project;
 }
 
 export function conversationAgent(db: RunnerDatabase): PiAgent {
   ensureDefaultPiAgent(db);
   const agent = getPiSupervisor(db);
-  if (!agent) throw new HttpError(500, "Supervisor 配置不可用");
+  if (!agent) throw new HttpError(500, bt("b.http.pi.piConversationApi.2"));
   if (agent.enabled !== 1) throw new HttpError(400, "disabled Supervisor cannot start conversation");
   return agent;
 }
 
 export function requireConversation(db: RunnerDatabase, id: string): PiConversation {
   const conversation = getPiConversation(db, id);
-  if (!conversation) throw new HttpError(404, "资源不存在");
+  if (!conversation) throw new HttpError(404, bt("b.http.pi.piConversationApi.1"));
   return conversation;
 }
 
 export function requireConversationProject(db: RunnerDatabase, conversation: PiConversation): Project {
   const project = getProject(db, conversation.project_id);
-  if (!project) throw new HttpError(404, "资源不存在");
+  if (!project) throw new HttpError(404, bt("b.http.pi.piConversationApi.1"));
   return project;
 }
 
 export function requireConversationAgent(db: RunnerDatabase, conversation: PiConversation): PiAgent {
   const agent = getPiAgent(db, conversation.pi_agent_id);
-  if (!agent) throw new HttpError(400, "Conversation Supervisor 不存在");
+  if (!agent) throw new HttpError(400, bt("b.http.pi.piConversationApi.3"));
   if (agent.enabled !== 1) throw new HttpError(400, "disabled Supervisor cannot start conversation");
   return agent;
 }

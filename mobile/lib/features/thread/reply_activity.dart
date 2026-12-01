@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
+import '../../l10n/l10n.dart';
 
 /// 玄武这一回合在做什么：一行摘要（只有一个转圈），调用过的工具默认折叠，点开逐行列出。
 /// 与网页对话的执行摘要同一套文案；颜色只用中性色和 good / bad，不用萤火绿或水蓝。
@@ -107,12 +108,12 @@ String replyActivitySummary(List<ToolActivity> tools, {required bool running, St
   if (running) {
     final current = tools.lastWhere((t) => t.state == ToolState.running, orElse: () => const ToolActivity(id: '', name: '', label: '', state: ToolState.done));
     if (current.id.isNotEmpty) {
-      final calling = '正在调用 ${current.label.isNotEmpty ? '${current.name} · ${current.label}' : current.name}';
-      return count > 1 ? '$calling · 已用 $count 个' : calling;
+      final calling = tr('m.features.thread.reply_activity.1', {'v': current.label.isNotEmpty ? '${current.name} · ${current.label}' : current.name});
+      return count > 1 ? tr('m.features.thread.reply_activity.2', {'calling': calling, 'count': count}) : calling;
     }
-    final base = text.trim().isNotEmpty ? '正在回复…' : '正在想…';
-    return count > 0 ? '$base · 已用 $count 个' : base;
+    final base = text.trim().isNotEmpty ? tr('m.features.thread.reply_activity.3') : tr('m.features.thread.reply_activity.4');
+    return count > 0 ? tr('m.features.thread.reply_activity.5', {'base': base, 'count': count}) : base;
   }
   final errors = tools.where((t) => t.state == ToolState.error).length;
-  return errors > 0 ? '用了 $count 个工具 · $errors 个出错' : '用了 $count 个工具';
+  return errors > 0 ? tr('m.features.thread.reply_activity.6', {'count': count, 'errors': errors}) : tr('m.features.thread.reply_activity.7', {'count': count});
 }

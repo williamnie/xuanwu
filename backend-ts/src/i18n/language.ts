@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
+import { setSystemLanguage } from "./text.ts";
 
 export const APP_LANGUAGES = ["zh-CN", "en-US"] as const;
 export type AppLanguage = typeof APP_LANGUAGES[number];
@@ -10,7 +11,17 @@ export function appLanguage(db: RunnerDatabase): AppLanguage {
   const row = db.sqlite.query<{ value: unknown }, [string]>(
     "select value from app_preferences where key=?"
   ).get(APP_LANGUAGE_PREFERENCE_KEY);
-  return normalizeAppLanguage(row?.value);
+  const language = normalizeAppLanguage(row?.value);
+  setSystemLanguage(language);
+  return language;
+}
+
+/** 用户是否选过语言；没选过时前端会把浏览器语言存上来。 */
+export function appLanguageSource(db: RunnerDatabase): "user" | "default" {
+  const row = db.sqlite.query<{ value: unknown }, [string]>(
+    "select value from app_preferences where key=?"
+  ).get(APP_LANGUAGE_PREFERENCE_KEY);
+  return row ? "user" : "default";
 }
 
 export function saveAppLanguage(db: RunnerDatabase, value: unknown, now = new Date()): AppLanguage {
@@ -20,6 +31,7 @@ export function saveAppLanguage(db: RunnerDatabase, value: unknown, now = new Da
      on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at`,
     [APP_LANGUAGE_PREFERENCE_KEY, language, now.toISOString()]
   );
+  setSystemLanguage(language);
   return language;
 }
 

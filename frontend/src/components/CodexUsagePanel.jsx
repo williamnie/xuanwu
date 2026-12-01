@@ -13,6 +13,7 @@ import {
 import './CodexUsagePanel.css';
 import './CodexUsagePanel.details.css';
 import { withAppTimeZone } from '../utils/appTime.js';
+import { tx } from '../i18n/tx.js';
 
 export default function CodexUsagePanel() {
   const [state, setState] = useState(() => ({ loading: true, data: readCodexUsageCache(), status: null, error: '' }));
@@ -34,7 +35,7 @@ export default function CodexUsagePanel() {
       setState(prev => ({
         ...prev,
         loading: false,
-        error: err.message || '读取编程工具用量失败',
+        error: err.message || tx('s.components.CodexUsagePanel.1'),
       }));
     }
   }, []);
@@ -73,13 +74,13 @@ function UsageHeader({ data, loading, onProviderChange, onRefresh, providers, se
   return (
     <header className="codex-usage-header">
       <div>
-        <h3><Zap size={16} /> AI 用量</h3>
-        <p>展示当前启用编程工具的今日用量、账户额度与玄武助手消耗。</p>
+        <h3><Zap size={16} /> {tx('s.components.CodexUsagePanel.2')}</h3>
+        <p>{tx('s.components.CodexUsagePanel.3')}</p>
       </div>
       <div className="codex-usage-actions">
         {providers.length > 1 ? (
           <label className="codex-provider-select">
-            <span className="codex-visually-hidden">当前编程工具</span>
+            <span className="codex-visually-hidden">{tx('s.components.CodexUsagePanel.4')}</span>
             <select value={selectedProvider?.id || ''} onChange={(event) => onProviderChange(event.target.value)}>
               {providers.map(provider => <option key={provider.id} value={provider.id}>{provider.label || provider.id}</option>)}
             </select>
@@ -88,7 +89,7 @@ function UsageHeader({ data, loading, onProviderChange, onRefresh, providers, se
         <span>{formatUpdatedAt(data?.generated_at)}</span>
         <button className="btn btn-secondary" onClick={() => onRefresh()} disabled={loading} type="button">
           <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-          {loading ? '刷新中' : '刷新'}
+          {loading ? tx('s.components.CodexUsagePanel.5') : tx('s.components.CodexUsagePanel.6')}
         </button>
       </div>
     </header>
@@ -97,10 +98,10 @@ function UsageHeader({ data, loading, onProviderChange, onRefresh, providers, se
 
 function UsageContent({ data, loading, piUsage, provider }) {
   if (loading && !data) {
-    return <div className="codex-usage-loading">正在读取编程工具用量…</div>;
+    return <div className="codex-usage-loading">{tx('s.components.CodexUsagePanel.7')}</div>;
   }
-  if (!provider) return <div className="codex-usage-empty">当前没有可展示的编程工具，请先完成编程工具配置。</div>;
-  if (!data) return <div className="codex-usage-empty">当前编程工具暂无用量数据。</div>;
+  if (!provider) return <div className="codex-usage-empty">{tx('s.components.CodexUsagePanel.8')}</div>;
+  if (!data) return <div className="codex-usage-empty">{tx('s.components.CodexUsagePanel.9')}</div>;
   return (
     <div className="codex-usage-content">
       <ProviderUsageRow data={data} provider={provider} />
@@ -111,7 +112,7 @@ function UsageContent({ data, loading, piUsage, provider }) {
 }
 
 function UsageError({ message }) {
-  return <div className="codex-usage-error">暂时无法更新用量：{message}</div>;
+  return <div className="codex-usage-error">{tx('s.components.CodexUsagePanel.10')}{message}</div>;
 }
 
 function ProviderUsageRow({ data, provider }) {
@@ -123,17 +124,17 @@ function ProviderUsageRow({ data, provider }) {
       <div className="codex-provider-identity">
         <strong>{provider.label || provider.id}</strong>
         <span className={providerAvailable(provider) ? 'is-available' : 'is-unavailable'}>
-          {providerAvailable(provider) ? '可用' : '需配置'}
+          {providerAvailable(provider) ? tx('s.components.CodexUsagePanel.11') : tx('s.components.CodexUsagePanel.12')}
         </span>
       </div>
-      <CompactMetric label={data.provider?.scope === 'runner_attempts' ? 'Runner 今日' : '今日'} value={usageAvailable ? formatTokens(today?.total_tokens || 0) : '—'} />
+      <CompactMetric label={data.provider?.scope === 'runner_attempts' ? tx('s.components.CodexUsagePanel.13') : tx('s.components.CodexUsagePanel.14')} value={usageAvailable ? formatTokens(today?.total_tokens || 0) : '—'} />
       {today?.money?.amount_micros != null ? (
-        <CompactMetric label="今日成本" value={formatMoney(today.money)} />
+        <CompactMetric label={tx('s.components.CodexUsagePanel.15')} value={formatMoney(today.money)} />
       ) : null}
       <div className="codex-compact-limits">
         {limits.length > 0
           ? limits.map((window, index) => <CompactLimit key={`${window.window_minutes || index}`} kind={index === 0 ? 'primary' : 'secondary'} window={window} />)
-          : <span className="codex-no-limit">未提供账户额度</span>}
+          : <span className="codex-no-limit">{tx('s.components.CodexUsagePanel.16')}</span>}
       </div>
     </article>
   );
@@ -150,7 +151,7 @@ function CompactLimit({ kind, window }) {
     <div className={`codex-compact-limit ${limitTone(used)}`}>
       <span>{windowTitle(kind, window)}</span>
       <div
-        aria-label={`${windowTitle(kind, window)}已使用 ${used.toFixed(1)}%`}
+        aria-label={tx('s.components.CodexUsagePanel.17', { windowTitle: windowTitle(kind, window), value: used.toFixed(1) })}
         aria-valuemax="100"
         aria-valuemin="0"
         aria-valuenow={used}
@@ -159,7 +160,7 @@ function CompactLimit({ kind, window }) {
       >
         <span style={{ width: `${used}%` }} />
       </div>
-      <strong>{remaining.toFixed(0)}% 可用</strong>
+      <strong>{remaining.toFixed(0)}{tx('s.components.CodexUsagePanel.18')}</strong>
       <small>{formatResetTime(window.resets_at_iso)}</small>
     </div>
   );
@@ -171,8 +172,8 @@ function PiTodayUsage({ data }) {
     : formatTokens(data?.summary?.today?.total_tokens || 0);
   return (
     <div className="codex-today-usage">
-      <div><span>玄武助手今日总消耗</span><strong>{piToday}</strong></div>
-      <p>数据范围：Runner 玄武助手会话</p>
+      <div><span>{tx('s.components.CodexUsagePanel.19')}</span><strong>{piToday}</strong></div>
+      <p>{tx('s.components.CodexUsagePanel.20')}</p>
     </div>
   );
 }
@@ -182,8 +183,8 @@ function UsageDetails({ data }) {
     <details className="codex-usage-details">
       <summary>
         <span>
-          <strong>查看用量详情</strong>
-          <small>周期汇总、Project 归因与输入/输出拆分</small>
+          <strong>{tx('s.components.CodexUsagePanel.21')}</strong>
+          <small>{tx('s.components.CodexUsagePanel.22')}</small>
         </span>
         <ChevronDown size={16} />
       </summary>
@@ -197,9 +198,9 @@ function UsageDetails({ data }) {
 
 function SummaryGrid({ summary }) {
   const cards = [
-    ['本周', summary?.this_week],
-    ['本月', summary?.this_month],
-    ['累计', summary?.all_time],
+    [tx('s.components.CodexUsagePanel.23'), summary?.this_week],
+    [tx('s.components.CodexUsagePanel.24'), summary?.this_month],
+    [tx('s.components.CodexUsagePanel.25'), summary?.all_time],
   ];
   return (
     <div className="codex-summary-grid">
@@ -213,15 +214,15 @@ function TokenStat({ label, usage }) {
     <div className="codex-token-stat">
       <span>{label}</span>
       <strong>{formatTokens(usage?.total_tokens || 0)}</strong>
-      <small>输入 {formatTokens(usage?.input_tokens || 0)} · 输出 {formatTokens(usage?.output_tokens || 0)}</small>
+      <small>{tx('s.components.CodexUsagePanel.26')} {formatTokens(usage?.input_tokens || 0)} {tx('s.components.CodexUsagePanel.27')} {formatTokens(usage?.output_tokens || 0)}</small>
     </div>
   );
 }
 
 function windowTitle(kind, window) {
-  if (window?.window_minutes === 300) return '5 小时限额';
-  if (window?.window_minutes === 10080) return '周限额';
-  return kind === 'primary' ? '主限额' : '次级限额';
+  if (window?.window_minutes === 300) return tx('s.components.CodexUsagePanel.28');
+  if (window?.window_minutes === 10080) return tx('s.components.CodexUsagePanel.29');
+  return kind === 'primary' ? tx('s.components.CodexUsagePanel.30') : tx('s.components.CodexUsagePanel.31');
 }
 
 function providerAvailable(provider) {
@@ -245,23 +246,23 @@ function formatMoney(money) {
 }
 
 function formatUpdatedAt(value) {
-  if (!value) return '等待更新';
+  if (!value) return tx('s.components.CodexUsagePanel.32');
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '更新时间未知';
-  return `更新于 ${date.toLocaleTimeString('zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' }))}`;
+  if (Number.isNaN(date.getTime())) return tx('s.components.CodexUsagePanel.33');
+  return tx('s.components.CodexUsagePanel.34', { value: date.toLocaleTimeString('zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' })) });
 }
 
 function formatResetTime(value) {
-  if (!value) return '重置时间未知';
+  if (!value) return tx('s.components.CodexUsagePanel.35');
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '重置时间未知';
+  if (Number.isNaN(date.getTime())) return tx('s.components.CodexUsagePanel.35');
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const resetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
   const days = Math.round((resetDay.getTime() - today.getTime()) / 86_400_000);
-  const dayLabel = days === 0 ? '今天' : days === 1 ? '明天' : date.toLocaleDateString('zh-CN', withAppTimeZone({ month: 'numeric', day: 'numeric' }));
+  const dayLabel = days === 0 ? tx('s.components.CodexUsagePanel.36') : days === 1 ? tx('s.components.CodexUsagePanel.37') : date.toLocaleDateString('zh-CN', withAppTimeZone({ month: 'numeric', day: 'numeric' }));
   const time = date.toLocaleTimeString('zh-CN', withAppTimeZone({ hour: '2-digit', minute: '2-digit' }));
-  return `${dayLabel} ${time} 重置`;
+  return tx('s.components.CodexUsagePanel.38', { dayLabel, time });
 }
 
 function limitTone(used) {

@@ -5,6 +5,7 @@ import { message } from '../store/toastStore';
 import { piChatMessageWithProjectContext, projectFromPrompt } from './piChatProjectContext';
 import { applyPiConversationActivityEvent, conversationTranscript } from './piChatRuntimeState';
 import { appendPiTurnDelta, applyPiTurnTool, hydrateCompletedPiTurn } from './piChatTurn';
+import { tx } from '../i18n/tx.js';
 
 const STOP_RETRY_COUNT = 4;
 
@@ -23,10 +24,10 @@ export function useCreatePiConversation(state) {
       state.notifyConversationChange(conversation.id);
       state.setTranscript([]);
       state.setReferences([]);
-      if (options.notify) message.success('Chat 已创建');
+      if (options.notify) message.success(tx('s.piChatMessageActions.1'));
       return conversation.id;
     } catch {
-      message.error('创建 Chat 失败，请重试');
+      message.error(tx('s.piChatMessageActions.2'));
       return '';
     } finally {
       state.setSending(false);
@@ -57,14 +58,14 @@ export function useStopPiMessage(state, turnManager) {
       if (result?.interrupted) {
         turnManager.cancel('stop');
         clearPiTurnState(state);
-        message.success('已请求停止 Xuanwu');
+        message.success(tx('s.piChatMessageActions.3'));
         return;
       }
       state.setStopping(false);
-      message.error('当前没有可停止的 Xuanwu 执行');
+      message.error(tx('s.piChatMessageActions.4'));
     } catch {
       state.setStopping(false);
-      message.error('停止 Xuanwu 失败，请重试');
+      message.error(tx('s.piChatMessageActions.5'));
     }
   }, [state, turnManager]);
 }
@@ -146,8 +147,8 @@ export function clearPiTurnState(state) {
 
 function piTurnErrorMessage(error) {
   if (error instanceof PiConversationStreamError) return error.message;
-  if (error?.name === 'AbortError') return '消息流已关闭';
-  return error?.message || '发送失败，请重试';
+  if (error?.name === 'AbortError') return tx('s.piChatMessageActions.6');
+  return error?.message || tx('s.piChatMessageActions.7');
 }
 
 async function interruptActivePiConversation(conversationId) {
@@ -193,8 +194,8 @@ function applyConversationTitle(state, conversationId, title) {
 function runnerReplyText(result) {
   const text = String(result?.text || '').trim();
   if (text) return text;
-  if (result?.status === 'failed') return 'Xuanwu 执行失败，未返回错误详情';
-  return 'Xuanwu 未返回内容';
+  if (result?.status === 'failed') return tx('s.piChatMessageActions.8');
+  return tx('s.piChatMessageActions.9');
 }
 
 function currentProjectId(state, project = null) {

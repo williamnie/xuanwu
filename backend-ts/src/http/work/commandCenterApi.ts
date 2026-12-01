@@ -22,6 +22,7 @@ import { resolveAttentionDecision } from "./attentionDecisionService.ts";
 import type { Router } from "../router.ts";
 import { getActionProposal, getPiAction, getPiApprovalRequest } from "../../db/repositories/pi.ts";
 import { soulChangeFields } from "../../app/soulChangeProjection.ts";
+import { bt } from "../../i18n/text.ts";
 export { attentionHandling, readInboxAttention, attentionIsVisible, COMMAND_CENTER_COMPATIBILITY_POLICY, COMMAND_CENTER_SUMMARY_CONTRACT } from "./commandCenterAttentionDetails.ts";
 
 export type CommandCenterSectionName = typeof COMMAND_CENTER_SECTIONS[number];
@@ -432,10 +433,10 @@ export function attentionDecisionDetails(db: RunnerDatabase, attention: Attentio
           decision: "ask",
           expires_at: "",
           freshness: ["pending", "delivered", "resolve_failed"].includes(approval.status) ? "current" : "terminal",
-          reason: approval.summary || approval.request_summary || "Provider 工具调用需要确认",
+          reason: approval.summary || approval.request_summary || bt("b.http.work.commandCenterApi.1"),
           reason_code: "provider_tool_approval_required",
           scope: compactRecord({ project_id: approval.project_id, run_id: approval.run_id || approval.session_id }),
-          user_action: "核对 Provider 工具调用及目标后，批准当前调用或拒绝。"
+          user_action: bt("b.http.work.commandCenterApi.2")
         },
         kind: "provider_approval",
         ref: `approval:${approval.approval_id}`,
@@ -493,7 +494,7 @@ export function attentionDecisionDetails(db: RunnerDatabase, attention: Attentio
         reason: proposal.summary,
         reason_code: "source_proposal_approval_required",
         scope: {},
-        user_action: "核对来源事实和每个动作后，批准或拒绝整份 Proposal。"
+        user_action: bt("b.http.work.commandCenterApi.3")
       },
       kind: "proposal",
       ref,

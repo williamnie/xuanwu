@@ -7,6 +7,7 @@ import { loadAssistantToolRegistrySnapshot } from "../tools/toolRegistrySnapshot
 import type { ToolCallAuditContext } from "../actions/toolCallAudit.ts";
 import type { AssistantTool, ToolProvider, ToolResult } from "../tools/toolProviderEnvelope.ts";
 import { cleanString, positiveInteger, type JsonObject, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ManualSourcePullOptions = {
   auditContext?: Partial<ToolCallAuditContext>;
@@ -198,7 +199,7 @@ function needsUserFromToolResult(
     status: "needs_user",
     text: reason === "source_pull_unauthorized"
       ? authorizationText(source)
-      : `来源 ${source} 的上下文拉取失败：${result.error?.message ?? result.status}`,
+      : bt("b.pi.intake.manualSourcePull.1", { source, value: result.error?.message ?? result.status }),
     tool_name: target.tool.name
   };
 }
@@ -207,7 +208,7 @@ function unavailable(source: string, providerID: string, toolName: string): Targ
   const target = [providerID, toolName].filter(Boolean).join(":");
   return {
     reason: "source_pull_unavailable",
-    text: `来源 ${source} 没有可用的 read-only pull connector${target ? `（${target}）` : ""}；请先授权、配置或同步该来源。`
+    text: bt("b.pi.intake.manualSourcePull.3", { source, value: target ? bt("b.pi.intake.manualSourcePull.2", { target }) : "" })
   };
 }
 
@@ -215,19 +216,19 @@ function ambiguous(source: string, targets: SourcePullTarget[]): TargetSelection
   const names = targets.map((target) => `${target.provider.id}:${target.tool.name}`).slice(0, 5).join(", ");
   return {
     reason: "source_pull_ambiguous",
-    text: `找到多个可能的来源 connector（${names}），请指定 source_provider_id/source_tool_name。${source ? ` 当前来源：${source}。` : ""}`
+    text: bt("b.pi.intake.manualSourcePull.5", { names, value: source ? bt("b.pi.intake.manualSourcePull.4", { source }) : "" })
   };
 }
 
 function unauthorized(source: string, providerID: string, toolName: string): TargetSelection {
   return {
     reason: "source_pull_unauthorized",
-    text: `${authorizationText(source)}${providerID ? `（${[providerID, toolName].filter(Boolean).join(":")}）` : ""}`
+    text: `${authorizationText(source)}${providerID ? bt("b.pi.intake.manualSourcePull.6", { value: [providerID, toolName].filter(Boolean).join(":") }) : ""}`
   };
 }
 
 function authorizationText(source: string): string {
-  return `来源 ${source} 未授权或 connector 不允许只读拉取；请先完成授权/配置后重试。`;
+  return bt("b.pi.intake.manualSourcePull.7", { source });
 }
 
 function disabledProvider(providers: ToolProvider[], providerID: string): boolean {

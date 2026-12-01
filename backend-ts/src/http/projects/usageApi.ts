@@ -9,6 +9,7 @@ import type { UsageIssueRef, UsageProjectRef } from "../../usage/types.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 type UsageApiContext = {
   codexSessionsDir?: string;
@@ -130,6 +131,6 @@ function usageLimit(request: Request): number {
   const raw = new URL(request.url).searchParams.get("limit")?.trim();
   if (!raw) return 0;
   const limit = Number(raw);
-  if (!Number.isInteger(limit) || limit < 0) throw new HttpError(400, "limit 必须是非负整数");
+  if (!Number.isInteger(limit) || limit < 0) throw new HttpError(400, bt("b.http.projects.usageApi.1"));
   return limit;
 }

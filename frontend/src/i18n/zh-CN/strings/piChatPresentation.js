@@ -1,0 +1,18 @@
+export default Object.freeze({
+  "s.piChatPresentation.1": "可重试或复制诊断信息",
+  "s.piChatPresentation.2": "需要重试",
+  "s.piChatPresentation.3": "正在读取对话记录",
+  "s.piChatPresentation.4": "载入中",
+  "s.piChatPresentation.5": "Xuanwu 正在更新此 Chat",
+  "s.piChatPresentation.6": "处理中",
+  "s.piChatPresentation.7": "开始新的 Chat",
+  "s.piChatPresentation.8": "准备就绪",
+  "s.piChatPresentation.9": "可重试或继续说明",
+  "s.piChatPresentation.10": "上次未完成",
+  "s.piChatPresentation.11": "已归档",
+  "s.piChatPresentation.12": "等待你的目标",
+  "s.piChatPresentation.13": "等待输入",
+  "s.piChatPresentation.14": "已更新",
+  "s.piChatPresentation.15": "{count} 条消息",
+  "s.piChatPresentation.16": "暂无消息",
+});

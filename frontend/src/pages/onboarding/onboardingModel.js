@@ -1,11 +1,12 @@
+import { tx } from '../../i18n/tx.js';
 // 上手对话的纯逻辑：步骤文案、汇总卡的取舍、汇报句子。组件只负责渲染与调用接口。
 
 export const ONBOARDING_STEPS = [
-  { id: 'know', label: '认识你和你的项目' },
-  { id: 'messages', label: '接上你的消息' },
-  { id: 'contact', label: '有事怎么找你' },
-  { id: 'boundaries', label: '我会怎么做事' },
-  { id: 'report', label: '第一次汇报' },
+  { id: 'know', label: tx('s.onboarding.onboardingModel.1') },
+  { id: 'messages', label: tx('s.onboarding.onboardingModel.2') },
+  { id: 'contact', label: tx('s.onboarding.onboardingModel.3') },
+  { id: 'boundaries', label: tx('s.onboarding.onboardingModel.4') },
+  { id: 'report', label: tx('s.onboarding.onboardingModel.5') },
 ];
 
 export const DEFAULT_FOLDER = '~/Documents';
@@ -52,28 +53,28 @@ export function removeLine(selection, group, line) {
 
 export function sourceLabel(counts) {
   const parts = [];
-  if (counts?.codex) parts.push(`Codex 的 ${counts.codex} 条`);
-  if (counts?.claude_code) parts.push(`Claude Code 的 ${counts.claude_code} 条`);
-  return parts.length ? `读了 ${parts.join('和 ')}记忆` : '没找到 Codex / Claude Code 的记忆';
+  if (counts?.codex) parts.push(tx('s.onboarding.onboardingModel.6', { codex: counts.codex }));
+  if (counts?.claude_code) parts.push(tx('s.onboarding.onboardingModel.7', { claude_code: counts.claude_code }));
+  return parts.length ? tx('s.onboarding.onboardingModel.9', { value: parts.join(tx('s.onboarding.onboardingModel.8')) }) : tx('s.onboarding.onboardingModel.10');
 }
 
 export function profilesLine(profiles) {
   if (!profiles || profiles.total === 0) return '';
-  if (profiles.running) return `正在给每个项目写名片（${profiles.done} / ${profiles.total}）`;
-  return profiles.failed ? `名片写好了 ${profiles.done - profiles.failed} 个，${profiles.failed} 个没写成` : `${profiles.total} 个项目的名片写好了`;
+  if (profiles.running) return tx('s.onboarding.onboardingModel.11', { done: profiles.done, total: profiles.total });
+  return profiles.failed ? tx('s.onboarding.onboardingModel.12', { value: profiles.done - profiles.failed, failed: profiles.failed }) : tx('s.onboarding.onboardingModel.13', { total: profiles.total });
 }
 
-const CONCLUSION_LABELS = { ignore: '不用管', reply_draft: '拟了回复', todo: '记成待办', reminder: '设了提醒', triage_issue: '建了任务', remember: '记住了' };
+const CONCLUSION_LABELS = { ignore: tx('s.onboarding.onboardingModel.14'), reply_draft: tx('s.onboarding.onboardingModel.15'), todo: tx('s.onboarding.onboardingModel.16'), reminder: tx('s.onboarding.onboardingModel.17'), triage_issue: tx('s.onboarding.onboardingModel.18'), remember: tx('s.onboarding.onboardingModel.19') };
 
 export function reportSentence(report) {
   if (!report) return '';
-  if (report.new_messages === 0) return '过去 24 小时还没有消息进来。接上消息以后，我会在待我处理里给你汇报。';
+  if (report.new_messages === 0) return tx('s.onboarding.onboardingModel.20');
   const handled = Object.entries(report.conclusions || {})
     .filter(([key, count]) => count > 0 && CONCLUSION_LABELS[key])
-    .map(([key, count]) => `${CONCLUSION_LABELS[key]} ${count} 件`);
-  const head = `过去 24 小时收到 ${report.new_messages} 条消息，来自 ${report.chats} 段对话。`;
-  const need = report.needs_you_total > 0 ? `有 ${report.needs_you_total} 件需要你。` : '眼下没有需要你决定的事。';
-  return `${head}${need}${handled.length ? `其余的我处理了：${handled.join('、')}。` : ''}`;
+    .map(([key, count]) => tx('s.onboarding.onboardingModel.21', { value: CONCLUSION_LABELS[key], count }));
+  const head = tx('s.onboarding.onboardingModel.22', { new_messages: report.new_messages, chats: report.chats });
+  const need = report.needs_you_total > 0 ? tx('s.onboarding.onboardingModel.23', { needs_you_total: report.needs_you_total }) : tx('s.onboarding.onboardingModel.24');
+  return `${head}${need}${handled.length ? tx('s.onboarding.onboardingModel.26', { value: handled.join(tx('s.onboarding.onboardingModel.25')) }) : ''}`;
 }
 
 export function browserTimeZone() {
@@ -84,14 +85,14 @@ export function browserTimeZone() {
   }
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const WEEKDAYS = [tx('s.onboarding.onboardingModel.27'), tx('s.onboarding.onboardingModel.28'), tx('s.onboarding.onboardingModel.29'), tx('s.onboarding.onboardingModel.30'), tx('s.onboarding.onboardingModel.31'), tx('s.onboarding.onboardingModel.32'), tx('s.onboarding.onboardingModel.33')];
 
 export function scheduleLine(schedule) {
   if (!schedule) return '';
   const days = [...(schedule.workdays || [])].sort((a, b) => a - b);
-  const range = days.join(',') === '1,2,3,4,5' ? '周一到周五' : days.map(day => WEEKDAYS[day]).join('、');
-  const brief = schedule.morning_brief ? `，早上 ${schedule.morning_brief} 发一份简报` : '';
-  return `${range} ${schedule.work_start}–${schedule.work_end} 上班。下班后不打扰${brief}。`;
+  const range = days.join(',') === '1,2,3,4,5' ? tx('s.onboarding.onboardingModel.34') : days.map(day => WEEKDAYS[day]).join(tx('s.onboarding.onboardingModel.25'));
+  const brief = schedule.morning_brief ? tx('s.onboarding.onboardingModel.35', { morning_brief: schedule.morning_brief }) : '';
+  return tx('s.onboarding.onboardingModel.36', { range, work_start: schedule.work_start, work_end: schedule.work_end, brief });
 }
 
 /** 钉钉 / 飞书这类消息来源插件在上手里的状态。 */

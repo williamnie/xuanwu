@@ -11,6 +11,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, numberValue, objectValue } from "../../util/values.ts";
 import { safeText } from "./piGuardianApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiSupervisorApiContext = { database: RunnerDatabase };
 type RetryAfterEvidence = {
@@ -23,7 +24,7 @@ export function registerPiSupervisorRoutes(router: Router, context: PiSupervisor
 
 function issueSupervisorView(db: RunnerDatabase, id: number): Record<string, unknown> {
   const issue = getIssue(db, id);
-  if (!issue) throw new HttpError(404, "资源不存在");
+  if (!issue) throw new HttpError(404, bt("b.http.pi.piSupervisorApi.1"));
   // The history panel only renders the latest rows. Keep special latest values
   // as targeted queries so a large historical signal backlog never has to be
   // materialized and redacted on the HTTP event loop.
@@ -225,6 +226,6 @@ function issueID(request: Request): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf("issues") + 1] ?? "";
   const id = Number(raw);
-  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, "issue id 不合法");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, bt("b.http.pi.piSupervisorApi.2"));
   return id;
 }

@@ -1,5 +1,6 @@
 import type { IssueStateDiagnostic } from "../issues/issueStateManager.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type NightRunIssueSummary = Record<string, unknown> & {
   error?: string; evidence_links?: Record<string, string>; id: number; status: string; title: string;
@@ -53,33 +54,33 @@ function categorizeIssues(input: NightRunSummaryInput): NightRunIssueCategories 
 function chineseSummary(input: NightRunSummaryInput, categories: NightRunIssueCategories): string {
   const total = input.allIssues.length;
   const lines = [
-    `${input.projectLabel || "全部项目"} 的夜间任务有结果了，统计范围是 ${input.window.since} 至 ${input.window.until}。`,
-    `来源 ${input.source || "manual"}；Delegation ${input.delegationID || "无"}；Heartbeat ${input.heartbeatIDs.join(", ") || "无"}。`
+    bt("b.pi.reports.nightRunSummary.2", { value: input.projectLabel || bt("b.pi.reports.nightRunSummary.1"), since: input.window.since, until: input.window.until }),
+    bt("b.pi.reports.nightRunSummary.4", { value: input.source || "manual", value2: input.delegationID || bt("b.pi.reports.nightRunSummary.3"), value3: input.heartbeatIDs.join(", ") || bt("b.pi.reports.nightRunSummary.3") })
   ];
-  if (total === 0) return [...lines, "这段时间没有任务活动。"].join("\n");
-  lines.push(`共 ${total} 个任务：完成 ${categories.completed.length}，失败 ${categories.failed.length}，需要你处理 ${categories.needs_user.length}，阻塞 ${categories.blocked.length}。`);
-  lines.push(...categoryLines("完成", categories.completed, false));
-  lines.push(...categoryLines("失败", categories.failed, true));
-  lines.push(...categoryLines("需用户", categories.needs_user, true));
-  lines.push(...categoryLines("阻塞", categories.blocked, true));
+  if (total === 0) return [...lines, bt("b.pi.reports.nightRunSummary.5")].join("\n");
+  lines.push(bt("b.pi.reports.nightRunSummary.6", { total, completedLength: categories.completed.length, failedLength: categories.failed.length, needs_userLength: categories.needs_user.length, blockedLength: categories.blocked.length }));
+  lines.push(...categoryLines(bt("b.pi.reports.nightRunSummary.7"), categories.completed, false));
+  lines.push(...categoryLines(bt("b.pi.reports.nightRunSummary.8"), categories.failed, true));
+  lines.push(...categoryLines(bt("b.pi.reports.nightRunSummary.9"), categories.needs_user, true));
+  lines.push(...categoryLines(bt("b.pi.reports.nightRunSummary.10"), categories.blocked, true));
   return lines.join("\n");
 }
 
 function categoryLines(label: string, issues: NightRunIssueSummary[], includeReason: boolean): string[] {
-  if (issues.length === 0) return [`${label}：无。`];
-  return [`${label}：`].concat(issues.map((issue) => `- ${issueLine(issue, includeReason)}`));
+  if (issues.length === 0) return [bt("b.pi.reports.nightRunSummary.11", { label })];
+  return [bt("b.pi.reports.nightRunSummary.12", { label })].concat(issues.map((issue) => `- ${issueLine(issue, includeReason)}`));
 }
 
 function issueLine(issue: NightRunIssueSummary, includeReason: boolean): string {
   const title = cleanString(issue.title) || `Issue ${issue.id}`;
-  const reason = includeReason && cleanString(issue.error) ? `；原因：${cleanString(issue.error)}` : "";
-  return `#${issue.id} ${title}${reason}；链接：${linksText(issue.evidence_links)}`;
+  const reason = includeReason && cleanString(issue.error) ? bt("b.pi.reports.nightRunSummary.13", { cleanString: cleanString(issue.error) }) : "";
+  return bt("b.pi.reports.nightRunSummary.14", { id: issue.id, title, reason, linksText: linksText(issue.evidence_links) });
 }
 
 function linksText(links: Record<string, string> | undefined): string {
   const entries = Object.entries(links ?? {}).filter(([, value]) => cleanString(value) !== "");
-  if (entries.length === 0) return "无";
-  return entries.map(([key, value]) => `${key}=${value}`).join("，");
+  if (entries.length === 0) return bt("b.pi.reports.nightRunSummary.3");
+  return entries.map(([key, value]) => `${key}=${value}`).join(bt("b.pi.reports.nightRunSummary.15"));
 }
 
 function severitiesByIssue(diagnostics: IssueStateDiagnostic[]): Map<number, Set<IssueStateDiagnostic["severity"]>> {

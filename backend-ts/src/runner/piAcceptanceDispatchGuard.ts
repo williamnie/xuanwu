@@ -2,6 +2,7 @@ import { listIssueRuns, type IssueRun } from "../db/repositories/issues.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
 import { type PiAcceptanceApplicationRuntime, requestUser } from "./piAcceptanceApplication.ts";
+import { bt } from "../i18n/text.ts";
 
 // 只匹配 Host/Provider 适配层自己写入 issue_runs.error 的启动失败文案，不看模型输出。
 // herdr 启动失败均带「未发送任务」；节点离线来自 NodeOfflineError。
@@ -33,10 +34,10 @@ export function pauseUndispatchedContinuation(
     ...decision,
     decision: "needs_user",
     human_review_kind: "decision",
-    rationale: `执行环境未就绪，任务没有发送给执行者${repeated ? "，且连续两个 Run 都是同样情况" : ""}；Runner 已暂停自动${decision.decision === "retry" ? "重试" : "续跑"}，避免继续产生秒级失败的 Run。${failure}`,
+    rationale: bt("b.runner.piAcceptanceDispatchGuard.4", { value: repeated ? bt("b.runner.piAcceptanceDispatchGuard.1") : "", value2: decision.decision === "retry" ? bt("b.runner.piAcceptanceDispatchGuard.2") : bt("b.runner.piAcceptanceDispatchGuard.3"), failure }),
     unmet_requirements: [
       ...decision.unmet_requirements,
-      "需要先恢复执行环境（节点在线、herdr 终端登录与 hooks 就绪），再决定继续。"
+      bt("b.runner.piAcceptanceDispatchGuard.5")
     ]
   });
 }

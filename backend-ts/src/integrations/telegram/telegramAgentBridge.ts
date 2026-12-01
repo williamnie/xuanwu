@@ -25,6 +25,7 @@ import { ingestPiGuardianEvent } from "../../pi/guardian/guardianEventIngest.ts"
 import { isPiConversationBusyError } from "../../pi/runtime/piConversationBusy.ts";
 import { isContactBindingCommand } from "../../pi/contact/contactBinding.ts";
 import { createImConversationCoordinator } from "../im/imConversationCoordinator.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type TelegramSupervisorConversation = (input: {
   channelContext: string;
@@ -197,13 +198,13 @@ export async function sendSelection(options: Options, input: BridgeInput, run: R
   }).immediate();
   const interaction: ImInteractionV1 = {
     actions,
-    body: "检测到多个可能的项目；本次选择只用于继续当前这条请求。",
+    body: bt("b.integrations.telegram.telegramAgentBridge.1"),
     expires_at: selection.expires_at,
     interaction_id: binding.interaction_id,
     kind: "choice",
     revision: binding.revision,
     schema_version: "xuanwu.im-interaction.v1",
-    title: "选择项目"
+    title: bt("b.integrations.telegram.telegramAgentBridge.2")
   };
   const target = {
     connector_id: "telegram",
@@ -429,21 +430,21 @@ export function projectSelectionText(db: RunnerDatabase): string {
   const presentation = notificationPresentation(db);
   return presentation.language === "en-US"
     ? `${presentation.display_name}: Choose the project for this request.`
-    : `${presentation.display_name}：请选择这条请求对应的项目。`;
+    : bt("b.integrations.telegram.telegramAgentBridge.3", { display_name: presentation.display_name });
 }
 
 export function projectSelectedText(db: RunnerDatabase, projectID: string): string {
   const presentation = notificationPresentation(db);
   return presentation.language === "en-US"
     ? `${presentation.display_name}: I will use ${projectID} for your previous request.`
-    : `${presentation.display_name}：已选择 ${projectID}，我会用它处理刚才的请求。`;
+    : bt("b.integrations.telegram.telegramAgentBridge.4", { display_name: presentation.display_name, projectID });
 }
 
 export function projectSelectionErrorText(db: RunnerDatabase, projectID: string, error: string): string {
   const presentation = notificationPresentation(db);
   return presentation.language === "en-US"
     ? `${presentation.display_name}: ${projectID} was selected, but I could not continue: ${error}.`
-    : `${presentation.display_name}：已选择 ${projectID}，但继续处理时出错：${error}。`;
+    : bt("b.integrations.telegram.telegramAgentBridge.5", { display_name: presentation.display_name, projectID, error });
 }
 
 export async function sendStandaloneText(options: Options, chatId: string, text: string, key: string, threadId = ""): Promise<void> {

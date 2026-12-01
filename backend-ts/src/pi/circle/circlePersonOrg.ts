@@ -40,7 +40,7 @@ export function personOrg(db: RunnerDatabase, source: string, key: string, now =
     title: entry?.title ?? "",
     departments: (entry?.departments ?? []).map((item) => item.name).filter(Boolean),
     relation,
-    relation_label: relation ? RELATION_LABELS[relation] : "",
+    relation_label: relation ? RELATION_LABELS()[relation] : "",
     week_messages: Number(week),
     direct_chat_id: direct,
     open_items: direct ? openChatItems(db, direct).length : 0,

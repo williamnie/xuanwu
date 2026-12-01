@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'feed_repository.dart';
+import '../l10n/l10n.dart';
 
 /// 对外决定在发 POST 之前先占位。程序在写出请求后退出也不会误发第二遍。
 /// 安全存储只保留 hub origin、卡片 ID 和版本，不保存令牌、正文或去向。
@@ -48,7 +49,7 @@ class ThreadDecisionGuard {
   Future<Map<String, String>> _read() async {
     final storage = _storage;
     if (storage == null) return Map.of(_memory);
-    if (_generation != _pairingGeneration) throw StateError('配对已更换');
+    if (_generation != _pairingGeneration) throw StateError(tr('m.data.thread_decision_guard.1'));
     final raw = await storage.read(key: _key);
     if (raw == null) return {};
     final ledger = jsonDecode(raw) as Map<String, dynamic>;
@@ -73,7 +74,7 @@ class ThreadDecisionGuard {
     return _serial(() async {
       final cards = await _read();
       // 同一 ID 即使换了版本，旧操作也可能已经对外生效。
-      if (cards.containsKey(id)) throw StateError('上次请求仍待核实');
+      if (cards.containsKey(id)) throw StateError(tr('m.data.thread_decision_guard.2'));
       cards[id] = version;
       await _write(cards);
     });

@@ -30,6 +30,7 @@ import {
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerPiSoulRoutes(router: Router, context: { database: RunnerDatabase }): void {
   router.get("/api/pi/soul", () => json(soulView(getPiSoul(context.database))));
@@ -50,7 +51,7 @@ export function soulView(soul: PiSoul) {
     triage_summary_max_chars: SOUL_TRIAGE_SUMMARY_MAX_CHARS,
     triage_sections: sections,
     warnings: sections.filter((section) => !section.found)
-      .map((section) => `没有找到二级标题“${section.title}”，分拣读不到这一节`)
+      .map((section) => bt("b.http.pi.piSoulApi.1", { title: section.title }))
   };
 }
 
@@ -88,7 +89,7 @@ function exportSoul(db: RunnerDatabase): Response {
 
 function requireSoulUser(request: Request): string {
   if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") {
-    throw new HttpError(403, "只有用户能修改 Soul");
+    throw new HttpError(403, bt("b.http.pi.piSoulApi.2"));
   }
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }

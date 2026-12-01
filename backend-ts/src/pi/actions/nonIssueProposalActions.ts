@@ -11,6 +11,7 @@ import { createReminder } from "../../db/repositories/pi/reminders.ts";
 import { REMINDER_NOTIFY_WORKFLOW_REF, REMINDER_PERMISSION_POLICY_REF } from "../reminders/reminderContract.ts";
 import { cleanString, stringList, type JsonObject, positiveID, firstString } from "../../util/values.ts";
 import { parseScheduleTime, planCron, ScheduleInputError, scheduleTimeZone } from "../../schedule/scheduleInputs.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function askUserActionResult(action: PiAction, payload: JsonObject): JsonObject {
   const question = firstString(payload.question, payload.prompt, payload.message);
@@ -93,12 +94,12 @@ export function createMemoryFromAction(db: RunnerDatabase, action: PiAction, pay
  * 一次性提醒给 due_at（RFC3339，或按 timezone 理解的当地时间如 "2026-11-30 18:00"）；周期提醒给 cron。
  */
 export function createReminderFromAction(db: RunnerDatabase, action: PiAction, payload: JsonObject): JsonObject {
-  const title = firstString(payload.title, payload.summary, "提醒");
+  const title = firstString(payload.title, payload.summary, bt("b.pi.actions.nonIssueProposalActions.1"));
   const projectID = firstString(payload.project_id, action.project_id);
   const timezone = scheduleTimeZone(db, cleanString(payload.timezone));
   const cron = cleanString(payload.cron);
   const rawDueAt = firstString(payload.due_at, payload.next_run_at, payload.remind_at);
-  if (cron !== "" && rawDueAt !== "") throw new ScheduleInputError("提醒只能二选一：一次性给 due_at，周期给 cron");
+  if (cron !== "" && rawDueAt !== "") throw new ScheduleInputError(bt("b.pi.actions.nonIssueProposalActions.2"));
   if (cron === "" && rawDueAt === "") throw new Error("reminder.create due_at is required");
   const plan = cron !== "" ? planCron(cron, timezone, new Date()) : null;
   const nextRunAt = plan ? plan.next_run_at : parseScheduleTime(rawDueAt, timezone);

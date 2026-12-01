@@ -8,6 +8,7 @@ import { introspectMcpServer } from "../../mcp/discovery/introspector.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { createPendingPiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * 玄武提议安装 MCP server：生成一张待确认卡，用户同意后才写入配置、启动并读取工具清单。
@@ -22,25 +23,25 @@ const SECRET_NAME_RE = /secret|token|password|passwd|credential|api[_-]?key|auth
 const TRANSPORT_TYPES = ["stdio", "http", "sse", "streamable_http"] as const;
 type TransportType = (typeof TRANSPORT_TYPES)[number];
 
-const parameters = Type.Object({
-  name: Type.String({ minLength: 1, maxLength: 80, description: "server 名称，例如 GitHub、Filesystem" }),
-  reason: Type.String({ minLength: 1, maxLength: 300, description: "为什么需要它、要用来做什么；显示在待确认卡上" }),
+const parameters = () => (Type.Object({
+  name: Type.String({ minLength: 1, maxLength: 80, description: bt("b.pi.mcp.mcpInstallProposal.1") }),
+  reason: Type.String({ minLength: 1, maxLength: 300, description: bt("b.pi.mcp.mcpInstallProposal.2") }),
   transport: Type.Object({
-    type: Type.Union(TRANSPORT_TYPES.map((item) => Type.Literal(item)), { description: "stdio=本机进程；http/streamable_http/sse=远程服务" }),
-    command: Type.Optional(Type.String({ maxLength: 300, description: "stdio：可执行程序，例如 npx、uvx、node；不要写 shell 管道" })),
+    type: Type.Union(TRANSPORT_TYPES.map((item) => Type.Literal(item)), { description: bt("b.pi.mcp.mcpInstallProposal.3") }),
+    command: Type.Optional(Type.String({ maxLength: 300, description: bt("b.pi.mcp.mcpInstallProposal.4") })),
     args: Type.Optional(Type.Array(Type.String({ maxLength: 500 }), { maxItems: 40 })),
     cwd: Type.Optional(Type.String({ maxLength: 500 })),
-    url: Type.Optional(Type.String({ maxLength: 1000, description: "远程 MCP 的 https 地址" })),
-    env: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 1000 }), { description: "非机密环境变量；机密用 required_secrets" })),
-    headers: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 1000 }), { description: "非机密 header；机密用 required_secrets" }))
+    url: Type.Optional(Type.String({ maxLength: 1000, description: bt("b.pi.mcp.mcpInstallProposal.5") })),
+    env: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 1000 }), { description: bt("b.pi.mcp.mcpInstallProposal.6") })),
+    headers: Type.Optional(Type.Record(Type.String(), Type.String({ maxLength: 1000 }), { description: bt("b.pi.mcp.mcpInstallProposal.7") }))
   }, { additionalProperties: false }),
   required_secrets: Type.Optional(Type.Array(Type.Object({
-    name: Type.String({ minLength: 1, maxLength: 120, description: "环境变量名或 header 名，例如 GITHUB_TOKEN、Authorization" }),
+    name: Type.String({ minLength: 1, maxLength: 120, description: bt("b.pi.mcp.mcpInstallProposal.8") }),
     kind: Type.Union([Type.Literal("env"), Type.Literal("header")]),
-    description: Type.Optional(Type.String({ maxLength: 300, description: "去哪里获取、需要什么权限" }))
+    description: Type.Optional(Type.String({ maxLength: 300, description: bt("b.pi.mcp.mcpInstallProposal.9") }))
   }, { additionalProperties: false }), { maxItems: 10 })),
-  source_url: Type.Optional(Type.String({ maxLength: 500, description: "这个 MCP 的主页或仓库，方便用户核对" }))
-}, { additionalProperties: false });
+  source_url: Type.Optional(Type.String({ maxLength: 500, description: bt("b.pi.mcp.mcpInstallProposal.10") }))
+}, { additionalProperties: false }));
 
 type InstallParams = {
   name: string;
@@ -54,19 +55,19 @@ type InstallParams = {
 };
 
 export function createMcpInstallTools(db: RunnerDatabase, context: PiActionContext): ToolDefinition[] {
-  const tool: ToolDefinition<typeof parameters> = {
+  const tool: ToolDefinition<ReturnType<typeof parameters>> = {
     name: "mcp_install_propose",
-    label: "提议安装 MCP",
-    description: "提议安装一个 MCP server（本机 stdio 进程或远程 HTTP 服务），生成待确认卡；用户同意后才安装。" +
-      "安装后默认只启用只读工具，写工具由用户在 MCP 设置里勾选。需要 token/API key 时只在 required_secrets 里列出名字和获取方式，" +
-      "不要把密钥写进 env/headers，也不要向用户索要密钥；用户会在 MCP 设置里填写。只提议来源清楚的 server，并给出 source_url。卡片待确认时不要重复提议。",
-    parameters,
+    label: bt("b.pi.mcp.mcpInstallProposal.11"),
+    description: bt("b.pi.mcp.mcpInstallProposal.12") +
+      bt("b.pi.mcp.mcpInstallProposal.13") +
+      bt("b.pi.mcp.mcpInstallProposal.14"),
+    parameters: parameters(),
     async execute(_id, params) {
       const payload = installPayload(db, params as InstallParams);
       const details = await createPendingPiAction(db, context, {
         actionType: MCP_SERVER_INSTALL_ACTION,
         payload,
-        rationale: `安装 MCP「${payload.name}」：${payload.command_preview}\n${payload.reason}`
+        rationale: bt("b.pi.mcp.mcpInstallProposal.15", { name: payload.name, command_preview: payload.command_preview, reason: payload.reason })
       });
       return { content: [{ type: "text", text: formatModelVisibleToolOutput(details, { source: "tool_output" }) }], details };
     }
@@ -77,11 +78,11 @@ export function createMcpInstallTools(db: RunnerDatabase, context: PiActionConte
 function installPayload(db: RunnerDatabase, params: InstallParams): Record<string, unknown> {
   const name = cleanString(params.name);
   const reason = cleanString(params.reason);
-  if (!name || !reason) throw new Error("name 和 reason 不能为空");
+  if (!name || !reason) throw new Error(bt("b.pi.mcp.mcpInstallProposal.16"));
   const serverID = normalizeID(name);
-  if (!serverID) throw new Error("name 需要包含字母或数字");
+  if (!serverID) throw new Error(bt("b.pi.mcp.mcpInstallProposal.17"));
   const existing = getPiMcpServer(db, serverID);
-  if (existing) throw new Error(`已经有同名 MCP server「${existing.name}」（${existing.enabled ? "已启用" : "未启用"}）；换个名字，或请用户在 MCP 设置里修改它`);
+  if (existing) throw new Error(bt("b.pi.mcp.mcpInstallProposal.20", { name: existing.name, value: existing.enabled ? bt("b.pi.mcp.mcpInstallProposal.18") : bt("b.pi.mcp.mcpInstallProposal.19") }));
   const transport = normalizedTransport(params.transport);
   const secrets = (params.required_secrets ?? []).map((item) => ({
     description: cleanString(item.description), kind: item.kind, name: cleanString(item.name)
@@ -99,19 +100,19 @@ function installPayload(db: RunnerDatabase, params: InstallParams): Record<strin
 
 function normalizedTransport(raw: InstallParams["transport"]): InstallParams["transport"] {
   const type = raw.type;
-  if (!TRANSPORT_TYPES.includes(type)) throw new Error("transport.type 不合法");
+  if (!TRANSPORT_TYPES.includes(type)) throw new Error(bt("b.pi.mcp.mcpInstallProposal.21"));
   if (type === "stdio") {
     const command = cleanString(raw.command);
-    if (!command) throw new Error("stdio MCP 需要 transport.command");
-    if (/[|;&><`$]/.test(command) || /\s/.test(command)) throw new Error("command 只写可执行程序本身（如 npx），参数放 args，不要用 shell 语法");
+    if (!command) throw new Error(bt("b.pi.mcp.mcpInstallProposal.22"));
+    if (/[|;&><`$]/.test(command) || /\s/.test(command)) throw new Error(bt("b.pi.mcp.mcpInstallProposal.23"));
     return { args: (raw.args ?? []).map(String), command, ...(cleanString(raw.cwd) ? { cwd: cleanString(raw.cwd) } : {}),
       env: plainValues(raw.env, "env"), type };
   }
   const url = cleanString(raw.url);
   let parsed: URL;
-  try { parsed = new URL(url); } catch { throw new Error("远程 MCP 需要合法的 transport.url"); }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error("transport.url 必须是 http(s) 地址");
-  if (parsed.username || parsed.password) throw new Error("不要把凭据写进 URL；用 required_secrets");
+  try { parsed = new URL(url); } catch { throw new Error(bt("b.pi.mcp.mcpInstallProposal.24")); }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") throw new Error(bt("b.pi.mcp.mcpInstallProposal.25"));
+  if (parsed.username || parsed.password) throw new Error(bt("b.pi.mcp.mcpInstallProposal.26"));
   return { headers: plainValues(raw.headers, "headers"), type, url };
 }
 
@@ -120,7 +121,7 @@ function plainValues(value: Record<string, string> | undefined, field: string): 
   for (const [key, child] of Object.entries(value ?? {})) {
     const name = cleanString(key);
     if (!name) continue;
-    if (SECRET_NAME_RE.test(name)) throw new Error(`${field}.${name} 看起来是机密，改放到 required_secrets，由用户在设置里填写`);
+    if (SECRET_NAME_RE.test(name)) throw new Error(bt("b.pi.mcp.mcpInstallProposal.27", { field, name }));
     out[name] = String(child ?? "");
   }
   return out;
@@ -135,8 +136,8 @@ function commandPreview(transport: InstallParams["transport"]): string {
 export async function executeMcpServerInstall(db: RunnerDatabase, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   const serverID = cleanString(payload.server_id);
   const name = cleanString(payload.name);
-  if (!serverID || !name) throw new Error("安装请求缺少 server 名称");
-  if (getPiMcpServer(db, serverID)) throw new Error(`MCP server「${name}」已经存在，这次安装作废`);
+  if (!serverID || !name) throw new Error(bt("b.pi.mcp.mcpInstallProposal.28"));
+  if (getPiMcpServer(db, serverID)) throw new Error(bt("b.pi.mcp.mcpInstallProposal.29", { name }));
   const transport = objectValue(payload.transport) as InstallParams["transport"];
   const secrets = Array.isArray(payload.required_secrets) ? payload.required_secrets.map(objectValue) : [];
   const env = transport.type === "stdio" ? transport.env ?? {} : {};
@@ -163,7 +164,7 @@ export async function executeMcpServerInstall(db: RunnerDatabase, payload: Recor
     return {
       enabled: false,
       missing_secrets: secrets.map((item) => cleanString(item.name)),
-      next_step: "已保存但未启用：请在「设置 → 高级 → MCP」里填写所需密钥，然后启用并点「检查」读取工具清单。",
+      next_step: bt("b.pi.mcp.mcpInstallProposal.30"),
       server_id: serverID,
       status: "needs_secrets"
     };
@@ -182,7 +183,7 @@ export async function executeMcpServerInstall(db: RunnerDatabase, payload: Recor
     return {
       diagnostics: result.diagnostics,
       enabled: true,
-      next_step: "已保存，但启动或读取工具清单失败；看诊断信息修正命令/地址后，在 MCP 设置里重新「检查」。",
+      next_step: bt("b.pi.mcp.mcpInstallProposal.31"),
       server_id: serverID,
       status: "failed"
     };
@@ -191,7 +192,7 @@ export async function executeMcpServerInstall(db: RunnerDatabase, payload: Recor
     disabled_write_tools: capabilities.filter((item) => item.kind === "tool" && !item.enabled).map((item) => item.name),
     enabled: true,
     enabled_tools: capabilities.filter((item) => item.enabled).map((item) => item.name),
-    next_step: "只读工具已可用（capability_search 能搜到）；写工具需要用户在 MCP 设置里勾选启用。",
+    next_step: bt("b.pi.mcp.mcpInstallProposal.32"),
     server_id: serverID,
     status: "installed"
   };

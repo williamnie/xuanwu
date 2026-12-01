@@ -8,6 +8,7 @@ import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../design/markdown.dart';
 import 'session_card.dart';
+import '../../l10n/l10n.dart';
 
 typedef CardDecisionCallback = void Function(AppCard card, CardAction action, {String? choiceId});
 
@@ -56,7 +57,7 @@ class _CardViewState extends State<CardView> {
       final count = progress?.total == null ? '' : ' ${progress?.done ?? 0} / ${progress!.total}';
       return Semantics(
         button: card.runRef != null,
-        label: '进去看看',
+        label: tr('m.features.feed.card_view.1'),
         child: InkWell(
           borderRadius: BorderRadius.circular(XwRadius.card),
           onTap: card.runRef == null ? null : () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
@@ -68,7 +69,7 @@ class _CardViewState extends State<CardView> {
             const SizedBox(width: XwSpace.gap),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(card.headline, style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
-              Text('${card.runRef?.agent ?? ''} · ${progress?.stage ?? '在跑'}$count', style: xwText(XwText.sub, color: p.tx2)),
+              Text('${card.runRef?.agent ?? ''} · ${progress?.stage ?? tr('m.features.thread.thread_flow.13')}$count', style: xwText(XwText.sub, color: p.tx2)),
             ])),
           ])),
         ),
@@ -87,18 +88,18 @@ class _CardViewState extends State<CardView> {
           widget.onChoiceChanged?.call(id);
         }),
       if (card.evidence != null && card.evidence!.isNotEmpty)
-        XwLink(label: '原消息和我的理由', onTap: () => showEvidenceSheet(context, card)),
+        XwLink(label: tr('m.features.feed.card_view.2'), onTap: () => showEvidenceSheet(context, card)),
       if (card.primary != null && card.secondary.length > 2) ...[
         Row(children: [XwButton(label: card.primary!.label, variant: XwButtonVariant.primary,
           onPressed: () => widget.onDecision(card, card.primary!, choiceId: _choice))]),
         Row(children: _actions(card, includePrimary: false)),
       ] else if (_actions(card).isNotEmpty) Row(children: _actions(card)),
       if (card.followupAvailable == true && widget.onFollowup != null)
-        XwLink(label: card.reviewKind == 'acceptance' ? '接受，合并部署到 dev' : '合并部署到 dev', onTap: widget.onFollowup!),
+        XwLink(label: card.reviewKind == 'acceptance' ? tr('m.features.feed.card_view.3') : tr('m.features.feed.card_view.4'), onTap: widget.onFollowup!),
       if (card.runRef != null)
         XwLink(
           run: true,
-          label: card.kind == CardKind.decide && !card.isAgentPermission ? '都不对，我自己跟 ${card.runRef!.agent} 说' : '看 ${card.runRef!.agent} 的进度',
+          label: card.kind == CardKind.decide && !card.isAgentPermission ? tr('m.features.feed.card_view.5', {'v': card.runRef!.agent}) : tr('m.features.feed.card_view.6', {'v': card.runRef!.agent}),
           onTap: widget.onOpenRun ?? () => context.push('/run/${Uri.encodeComponent(card.runRef!.runId)}'),
         ),
     ];
@@ -108,7 +109,7 @@ class _CardViewState extends State<CardView> {
         icon: cardTypeIcon(card),
         label: card.label,
         trailing: card.revisedByUser == true
-            ? const XwStatusPill(tone: CardTone.xuanwu, label: '已按你说的改')
+            ? XwStatusPill(tone: CardTone.xuanwu, label: tr('m.features.feed.card_view.7'))
             : card.source == null
             ? null
             : ConstrainedBox(
@@ -278,7 +279,7 @@ Future<void> showEvidenceSheet(BuildContext context, AppCard card) {
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(card.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.wait)),
           const SizedBox(height: 4),
-          Text('我为什么这么判断', style: xwText(22, weight: FontWeight.w800, color: p.tx, height: 1.35)),
+          Text(tr('m.features.feed.card_view.8'), style: xwText(22, weight: FontWeight.w800, color: p.tx, height: 1.35)),
           const SizedBox(height: 16),
           for (final e in card.evidence ?? const <Evidence>[]) ...[
             Text(e.label, style: xwText(XwText.cap, weight: FontWeight.w700, color: p.tx3)),

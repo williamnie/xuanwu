@@ -12,6 +12,7 @@ import type { SourcePluginRuntime } from "../../integrations/sourcePlugins/sourc
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type CliUpgradeRouteHelpers = {
   requireUser: (request: Request) => string;
@@ -25,7 +26,7 @@ export function registerCliUpgradeRoutes(router: Router, runtime: SourcePluginRu
     const record = helpers.requireInstalled(runtime, request);
     const bin = cleanString((await helpers.objectBody(request)).bin);
     const plugin = runtime.registry.plugin(record);
-    if (!plugin?.manifest.requires?.some((item) => item.bin === bin && item.update)) throw new HttpError(400, "这个插件没有可升级的依赖程序");
+    if (!plugin?.manifest.requires?.some((item) => item.bin === bin && item.update)) throw new HttpError(400, bt("b.http.settings.sourcePluginCliUpgradeApi.1"));
     try {
       return json({ upgrade: runtime.cliUpdates.startUpgrade(bin, actor) });
     } catch (error) {

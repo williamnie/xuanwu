@@ -14,6 +14,7 @@
   "facts": [
     {
       "label": "原因",
+      "key": "reason",
       "value": "推送修复分支，准备开 PR"
     }
   ],

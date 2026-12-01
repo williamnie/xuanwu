@@ -21,6 +21,7 @@ import { PluginLoginSessions, visibleLoginOutput, type PluginLoginView } from ".
 import { AUTH_CHECK_TIMEOUT_MS } from "./pluginSupervisor.ts";
 import { CliUpdateChecker, cliTargets, type CliUpdateCheckerOptions, type CliUpdateStatus } from "./pluginCliUpdates.ts";
 import { sendCliUpdateNotice } from "./cliUpdateNotice.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SOURCE_PLUGIN_ALERT_TYPE = "source_plugin_failed";
 export const OUTBOX_INTERVAL_MS = 5_000;
@@ -265,7 +266,7 @@ export class SourcePluginRuntime {
         alert_type: SOURCE_PLUGIN_ALERT_TYPE,
         run_group_id: `source-plugin:${id}`,
         severity: "high",
-        message: `来源插件 ${id} 已停止：${failureLabel(snapshot.reason)}`,
+        message: bt("b.integrations.sourcePlugins.sourcePluginRuntime.1", { id, failureLabel: failureLabel(snapshot.reason) }),
         evidence_json: JSON.stringify({ instance: id, reason: snapshot.reason, last_error: snapshot.last_error, stderr_tail: snapshot.stderr_tail })
       });
     } catch (error) {
@@ -282,9 +283,9 @@ export function defaultRoots(stateDir?: string): CatalogRoot[] {
 
 function failureLabel(reason: string): string {
   switch (reason) {
-    case "circuit_open": return "1 小时内重启次数过多，已熔断";
-    case "auth_required": return "需要重新登录";
-    case "requires_missing": return "依赖程序缺失";
-    default: return reason || "启动失败";
+    case "circuit_open": return bt("b.integrations.sourcePlugins.sourcePluginRuntime.2");
+    case "auth_required": return bt("b.integrations.sourcePlugins.sourcePluginRuntime.3");
+    case "requires_missing": return bt("b.integrations.sourcePlugins.sourcePluginRuntime.4");
+    default: return reason || bt("b.integrations.sourcePlugins.sourcePluginRuntime.5");
   }
 }

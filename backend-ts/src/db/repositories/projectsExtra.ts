@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../database.ts";
 import { issueTimestamp } from "./issueCreate.ts";
 import { getProject, listProjects, ProjectNotFoundError, type Project } from "./projects.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function deleteProject(db: RunnerDatabase, id: string): void {
   const result = db.sqlite.run("delete from projects where id=?", [id.trim()]);
@@ -30,10 +31,10 @@ export function clearProjectHold(db: RunnerDatabase, id: string): Project {
 }
 
 function validateProjectOrder(db: RunnerDatabase, ids: string[]): void {
-  if (ids.length === 0) throw new Error("project order 不能为空");
+  if (ids.length === 0) throw new Error(bt("b.db.repositories.projectsExtra.1"));
   const unique = new Set(ids);
-  if (unique.size !== ids.length) throw new Error("project id 重复");
+  if (unique.size !== ids.length) throw new Error(bt("b.db.repositories.projectsExtra.2"));
   const existing = db.sqlite.query<{ id: string }, []>("select id from projects").all().map((row) => row.id);
-  if (existing.length !== ids.length) throw new Error("project order 必须包含全部项目");
-  for (const id of existing) if (!unique.has(id)) throw new Error(`project order 缺少项目: ${id}`);
+  if (existing.length !== ids.length) throw new Error(bt("b.db.repositories.projectsExtra.3"));
+  for (const id of existing) if (!unique.has(id)) throw new Error(bt("b.db.repositories.projectsExtra.4", { id }));
 }

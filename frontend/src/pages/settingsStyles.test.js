@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import { readStylesheet } from '../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
 

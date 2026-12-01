@@ -11,6 +11,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { safeText } from "./piGuardianApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiGuardianAlertsContext = { database: RunnerDatabase };
 
@@ -67,14 +68,14 @@ function alertResponse(alert: PiGuardianAlert): Record<string, unknown> {
 
 function requireAlert(db: RunnerDatabase, id: string): PiGuardianAlert {
   const alert = getPiGuardianAlert(db, id);
-  if (!alert) throw new HttpError(404, "资源不存在");
+  if (!alert) throw new HttpError(404, bt("b.http.pi.piGuardianAlertsApi.1"));
   return alert;
 }
 
 function alertID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("alerts") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "guardian alert id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piGuardianAlertsApi.2"));
   return decodeURIComponent(value);
 }
 

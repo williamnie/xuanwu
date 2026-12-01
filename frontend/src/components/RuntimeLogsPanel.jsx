@@ -1,6 +1,7 @@
 import { Copy, FileText } from 'lucide-react';
 import { runtimeLogStats } from '../utils/runtimeLogs';
 import './RuntimeLogsPanel.css';
+import { tx } from '../i18n/tx.js';
 
 export default function RuntimeLogsPanel({ logs, loading, error, onCopy }) {
   const stats = runtimeLogStats(logs);
@@ -12,16 +13,13 @@ export default function RuntimeLogsPanel({ logs, loading, error, onCopy }) {
             <FileText size={16} color="var(--primary)" />
             Runtime Logs
           </div>
-          <div className="runtime-logs-panel__summary">
-            最近 {logs?.line_limit || 120} 行摘要 · errors {stats.errors} · warnings {stats.warnings} · missing {stats.missing}
+          <div className="runtime-logs-panel__summary">{tx('s.components.RuntimeLogsPanel.1')} {logs?.line_limit || 120} {tx('s.components.RuntimeLogsPanel.2')} {stats.errors} · warnings {stats.warnings} · missing {stats.missing}
           </div>
         </div>
         <button className="btn btn-secondary" onClick={onCopy} disabled={!logs || loading}>
-          <Copy size={15} />
-          复制日志摘要
-        </button>
+          <Copy size={15} />{tx('s.components.RuntimeLogsPanel.3')}</button>
       </div>
-      {loading && !logs && <div className="runtime-logs-panel__empty">正在读取 runtime logs...</div>}
+      {loading && !logs && <div className="runtime-logs-panel__empty">{tx('s.components.RuntimeLogsPanel.4')}</div>}
       {error && <div className="runtime-logs-panel__error">{error}</div>}
       {!error && logs && <RuntimeLogsBody logs={logs} />}
     </div>
@@ -31,8 +29,8 @@ export default function RuntimeLogsPanel({ logs, loading, error, onCopy }) {
 function RuntimeLogsBody({ logs }) {
   return (
     <div className="runtime-logs-panel__body">
-      <ImportantLogLines title="最近错误" lines={logs.recent_errors || []} empty="最近日志中未发现 error/panic/failed。" tone="error" />
-      <ImportantLogLines title="最近 warning" lines={logs.recent_warnings || []} empty="最近日志中未发现 warning。" tone="warning" />
+      <ImportantLogLines title={tx('s.components.RuntimeLogsPanel.5')} lines={logs.recent_errors || []} empty={tx('s.components.RuntimeLogsPanel.6')} tone="error" />
+      <ImportantLogLines title={tx('s.components.RuntimeLogsPanel.7')} lines={logs.recent_warnings || []} empty={tx('s.components.RuntimeLogsPanel.8')} tone="warning" />
       <LogPathList logs={logs.logs || []} />
     </div>
   );
@@ -68,18 +66,18 @@ function LogLine({ line, tone }) {
 
 function LogPathList({ logs }) {
   if (logs.length === 0) {
-    return <div className="runtime-logs-panel__section-empty">未配置 runtime 日志路径。</div>;
+    return <div className="runtime-logs-panel__section-empty">{tx('s.components.RuntimeLogsPanel.9')}</div>;
   }
   return (
     <div>
-      <div className="runtime-logs-panel__section-title">日志路径</div>
+      <div className="runtime-logs-panel__section-title">{tx('s.components.RuntimeLogsPanel.10')}</div>
       <div className="runtime-logs-panel__lines">
         {logs.map(log => (
           <div className={`runtime-logs-panel__path${log.available ? '' : ' is-unavailable'}`} key={`${log.source}-${log.path}`}>
             <span className={`status-dot runtime-logs-panel__path-dot ${log.available ? 'active' : 'idle'}`}></span>
             <span className="runtime-logs-panel__path-copy">
               <strong>{log.source || 'runtime'}:</strong> {log.path || 'unknown'}
-              {!log.available && <span> · {log.error || '不可用'}</span>}
+              {!log.available && <span> · {log.error || tx('s.components.RuntimeLogsPanel.11')}</span>}
             </span>
           </div>
         ))}

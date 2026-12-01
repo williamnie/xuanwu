@@ -7,6 +7,7 @@ import { TurnItem, OptimisticUserMessageBubble, LiveTurnItem } from './SessionTr
 import { ChevronDown } from 'lucide-react';
 import './SessionCommandReplay.css';
 import './SessionTranscript.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function SessionTranscript({
   compactOnMobile,
@@ -74,7 +75,7 @@ export default function SessionTranscript({
               onClick={loadOlderTurns}
               type="button"
             >
-              {turnsLoading ? '正在加载…' : '加载更早记录'}
+              {turnsLoading ? tx('s.sessions.SessionTranscript.1') : tx('s.sessions.SessionTranscript.2')}
             </button>
           ) : null}
           {turns.map((turn, index) => (
@@ -103,9 +104,7 @@ export default function SessionTranscript({
       </div>
       {showScrollButton && (
         <button type="button" className="session-scroll-bottom-button" onClick={scrollToLatest}>
-          <ChevronDown size={14} />
-          回到底部
-        </button>
+          <ChevronDown size={14} />{tx('s.sessions.SessionTranscript.3')}</button>
       )}
     </div>
   );

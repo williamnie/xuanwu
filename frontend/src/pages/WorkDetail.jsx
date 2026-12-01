@@ -15,6 +15,7 @@ import useWorkDetail from './work/useWorkDetail.js';
 import { WorkStateSummary, WorkDetailLoading, WorkDetailFailure, SectionHeading, EmptySection, ResourceError, InlineConfirmation } from './work/WorkDetailStates.jsx';
 import { formatTime } from './work/workDetailFormatting.js';
 import './WorkDetail.css';
+import { tx } from '../i18n/tx.js';
 
 export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChanged, projects = [], selectedHandoffId = '', selectedRunId = '', workId }) {
   const {
@@ -62,7 +63,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
           <h1>{work.title}</h1>
         </div>
         <div className="work-detail-meta"><span>{projectName}</span><RemoteProjectBadge project={project} nodesById={nodesById} /><span>{t('work.updated', { time: formatTime(work.updated_at, language) })}</span></div>
-        {isWaitingForProjectNode(work, project, nodesById) ? <div className="work-block-reason" role="status">等待节点上线</div> : null}
+        {isWaitingForProjectNode(work, project, nodesById) ? <div className="work-block-reason" role="status">{tx('s.WorkDetail.1')}</div> : null}
       </header>
 
       {pendingAction ? <InlineConfirmation busy={submitting} onCancel={() => setPendingAction('')} onConfirm={() => submitAction(pendingAction)} /> : null}

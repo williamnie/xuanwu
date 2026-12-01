@@ -16,6 +16,7 @@ import {
   runProviderSessionRef,
 } from './runs/runPageModel.js';
 import './runs/Runs.css';
+import { tx } from '../i18n/tx.js';
 
 const RUN_PAGE_SIZE = 30;
 
@@ -64,7 +65,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       setTotalPages(Number(response?.total_pages || 0));
       setError('');
     } catch (loadError) {
-      if (loadError?.name !== 'AbortError') setError(loadError.message || '加载执行记录失败');
+      if (loadError?.name !== 'AbortError') setError(loadError.message || tx('s.Runs.1'));
     } finally {
       if (listRequest.current === pending) {
         listRequest.current = null;
@@ -90,7 +91,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       setPage(Number(response?.page || page + 1));
       setTotalPages(Number(response?.total_pages || totalPages));
     } catch (loadError) {
-      if (loadError?.name !== 'AbortError') toast.error(loadError.message || '继续加载执行记录失败');
+      if (loadError?.name !== 'AbortError') toast.error(loadError.message || tx('s.Runs.2'));
     } finally {
       if (loadMoreController.current === controller) {
         loadMoreController.current = null;
@@ -150,10 +151,10 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       .then(response => {
         if (!active) return;
         setRunDetail(response?.run || null);
-        if (!response?.run) setDetailError('找不到这条执行记录');
+        if (!response?.run) setDetailError(tx('s.Runs.3'));
       })
       .catch(detailError => {
-        if (active && detailError?.name !== 'AbortError') setDetailError(detailError.message || '读取执行详情失败');
+        if (active && detailError?.name !== 'AbortError') setDetailError(detailError.message || tx('s.Runs.4'));
       });
     return () => {
       active = false;
@@ -242,8 +243,8 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       ) : !activeRunId ? (
         <div className="run-detail-loading">
           <History size={16} />
-          <strong>{!loading && !error && !runs.length ? '暂无执行记录' : '从左侧列表选择任务查看执行详情'}</strong>
-          {onOpenRunList && <button className="btn btn-secondary" onClick={onOpenRunList} type="button">打开执行记录列表</button>}
+          <strong>{!loading && !error && !runs.length ? tx('s.Runs.5') : tx('s.Runs.6')}</strong>
+          {onOpenRunList && <button className="btn btn-secondary" onClick={onOpenRunList} type="button">{tx('s.Runs.7')}</button>}
         </div>
       ) : runDetail?.id === activeRunId ? (
         <div className="run-detail-surface">
@@ -264,7 +265,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       ) : detailError ? (
         <RunLoadError error={detailError} onBack={showAllRuns} onRetry={() => setDetailReloadToken(value => value + 1)} />
       ) : (
-        <div className="run-detail-loading"><TurtleLoader label="正在读取执行详情…" /></div>
+        <div className="run-detail-loading"><TurtleLoader label={tx('s.Runs.8')} /></div>
       )}
     </section>
   );

@@ -15,6 +15,7 @@ import type { ScheduleView } from "../../schedule/scheduleViews.ts";
 import { createPendingPiAction, executeSafePiAction, type PiActionContext } from "../actions/actionEngine.ts";
 import { scopedRunnerChatActionContext } from "./runnerChatAuthorization.ts";
 import { cleanString, compactObject as cleanObject } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type IssueScheduleEnqueueInput = {
   issue_id: number;
@@ -64,23 +65,23 @@ export function createScheduleAction(db: RunnerDatabase, context: IssueScheduleC
   const what = cleanString(input.what);
   const at = cleanString(input.at);
   const cron = cleanString(input.cron);
-  if ((at === "") === (cron === "")) throw new ScheduleInputError("schedule_create 需要 at（一次性）或 cron（周期）其中之一");
+  if ((at === "") === (cron === "")) throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.1"));
   if (what === "remind") return createReminderScheduleAction(db, context, input, at, cron);
   if (what === "run_issue") {
-    if (cron) throw new ScheduleInputError("run_issue 只支持一次性的 at；要周期执行请用 what=new_issue 加 cron");
-    if (!input.issue_id) throw new ScheduleInputError("run_issue 需要 issue_id");
+    if (cron) throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.2"));
+    if (!input.issue_id) throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.3"));
     return createIssueScheduleEnqueueAction(db, context, {
       issue_id: input.issue_id, name: input.name, next_run_at: at, rationale: input.rationale, timezone: input.timezone
     });
   }
   if (what === "new_issue") {
-    if (at) throw new ScheduleInputError("new_issue 只支持周期 cron；一次性的先建 Issue，再用 what=run_issue 加 at");
+    if (at) throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.4"));
     return createRecurringScheduleAction(db, context, {
       cron, goal: cleanString(input.goal), name: input.name, project_id: input.project_id,
       rationale: input.rationale, timezone: input.timezone, title: cleanString(input.title)
     });
   }
-  throw new ScheduleInputError(`未知的 what：${what}（可选 remind / run_issue / new_issue）`);
+  throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.5", { what }));
 }
 
 /** 提醒只通知用户本人：项目可选，没有项目时归属本机控制面。 */
@@ -88,7 +89,7 @@ function createReminderScheduleAction(
   db: RunnerDatabase, context: IssueScheduleContext, input: ScheduleCreateInput, at: string, cron: string
 ): unknown {
   const title = cleanString(input.title);
-  if (!title) throw new ScheduleInputError("提醒需要 title（到点要提醒的内容）");
+  if (!title) throw new ScheduleInputError(bt("b.pi.runnerTools.runnerIssueScheduleActions.6"));
   const projectID = cleanString(input.project_id) || cleanString(context.project?.id);
   const payload = cleanObject({
     cron: cron || undefined,

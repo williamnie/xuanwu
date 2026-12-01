@@ -30,6 +30,6 @@ export function replayDeniedAction(db: RunnerDatabase, conversationID: string, e
     requires_confirmation: envelope.requires_confirmation, risk_level: envelope.risk_level,
     status: "denied", decision: "deny", gate_reason: "conversation denied action limit reached",
     guardian_decision_id: envelope.guardian_decision_id ?? "", idempotency_key: envelope.idempotency_key ?? "",
-    retry_advice: DENIED_ACTION_RETRY_ADVICE
+    retry_advice: DENIED_ACTION_RETRY_ADVICE()
   };
 }

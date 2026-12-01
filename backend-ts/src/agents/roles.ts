@@ -1,3 +1,4 @@
+import { bt } from "../i18n/text.ts";
 export const PI_MANAGER_ROLE = "pi_manager" as const;
 
 export const EXECUTION_AGENT_ROLES = ["executor", "reviewer", "reporter"] as const;
@@ -11,13 +12,13 @@ export function normalizeAgentSessionRole(value: unknown): AgentSessionRole | ""
   if (role === "") return "";
   if (role === "pi") return PI_MANAGER_ROLE;
   if (isAgentSessionRole(role)) return role;
-  throw new Error("agent role 不合法");
+  throw new Error(bt("b.agents.roles.1"));
 }
 
 export function normalizeExecutionAgentRole(value: unknown): ExecutionAgentRole {
   const role = roleText(value) || "executor";
   if (isExecutionAgentRole(role)) return role;
-  throw new Error("agent role 不合法");
+  throw new Error(bt("b.agents.roles.1"));
 }
 
 function isAgentSessionRole(value: string): value is AgentSessionRole {

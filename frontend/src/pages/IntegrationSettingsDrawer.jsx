@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import ModalOverlay from '../components/ModalOverlay.jsx';
-import { useI18n } from '../i18n/context.js';
+import { tx } from '../i18n/tx.js';
 
 export default function IntegrationSettingsDrawer({ children, onClose, open, title }) {
-  const { language } = useI18n();
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const bodyRef = useRef(null);
@@ -34,8 +33,8 @@ export default function IntegrationSettingsDrawer({ children, onClose, open, tit
     <ModalOverlay className={`settings-connection-overlay${open ? '' : ' is-closed'}`} onBackdropMouseDown={onClose}>
       <section className="modal-content settings-connection-drawer" role="dialog" aria-modal="true" aria-labelledby="connection-drawer-title" ref={dialogRef}>
         <header className="settings-connection-drawer-header">
-          <h2 id="connection-drawer-title">{title} · {language === 'en-US' ? 'Settings' : '设置'}</h2>
-          <button className="btn btn-secondary" type="button" onClick={onClose} ref={closeRef}>{language === 'en-US' ? 'Close' : '关闭'}</button>
+          <h2 id="connection-drawer-title">{title} · {tx('s.IntegrationSettingsDrawer.1')}</h2>
+          <button className="btn btn-secondary" type="button" onClick={onClose} ref={closeRef}>{tx('s.IntegrationSettingsDrawer.2')}</button>
         </header>
         <div className="settings-connection-drawer-body" ref={bodyRef}>{children}</div>
       </section>

@@ -5,6 +5,7 @@ import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
 import './WorkRunList.css';
 import { withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 const RUN_PAGE_SIZE = 10;
 
@@ -31,7 +32,7 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
       setTotal(Number(response?.total || items.length));
       setListError('');
     } catch (error) {
-      if (version === listVersion.current) setListError(error.message || '读取执行列表失败');
+      if (version === listVersion.current) setListError(error.message || tx('s.work.WorkRunList.1'));
     } finally {
       if (version === listVersion.current) setListLoading(false);
     }
@@ -80,20 +81,20 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
       setPage(page + 1);
       setTotal(Number(response?.total || total));
     } catch (error) {
-      setListError(error.message || '读取更早的执行失败');
+      setListError(error.message || tx('s.work.WorkRunList.2'));
     } finally {
       setLoadingMore(false);
     }
   };
 
   if (listLoading && runs.length === 0) {
-    return <div className="work-section-empty"><LoaderCircle className="is-spinning" size={16} /><span>正在读取执行…</span></div>;
+    return <div className="work-section-empty"><LoaderCircle className="is-spinning" size={16} /><span>{tx('s.work.WorkRunList.3')}</span></div>;
   }
   if (listError && runs.length === 0) {
-    return <div className="work-resource-error" role="alert">{listError}<button onClick={() => loadRuns()} type="button">重试</button></div>;
+    return <div className="work-resource-error" role="alert">{listError}<button onClick={() => loadRuns()} type="button">{tx('s.work.WorkRunList.4')}</button></div>;
   }
   if (runs.length === 0) {
-    return <div className="work-section-empty"><History size={16} /><span>还没有执行。任务开始后，每次执行会列在这里。</span></div>;
+    return <div className="work-section-empty"><History size={16} /><span>{tx('s.work.WorkRunList.5')}</span></div>;
   }
 
   return (
@@ -107,23 +108,23 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
           onClick={() => onSelectRun(run.id)}
           type="button"
         >
-          <span>第 {run.sequence || total - index} 次执行</span>
+          <span>{tx('s.work.WorkRunList.6')} {run.sequence || total - index} {tx('s.work.WorkRunList.7')}</span>
           <small>{runStatusLabel(run.status)} · {formatTime(run.started_at || run.created_at)}</small>
           {run.id === selectedRunId && <Check aria-hidden="true" size={13} />}
         </button>
       )) : (
-        <ul aria-label="执行列表">
+        <ul aria-label={tx('s.work.WorkRunList.8')}>
           {runs.map((run, index) => {
             const error = run.status === 'failed' ? run.legacy?.error || '' : '';
             return (
               <li aria-current={run.id === selectedRunId || undefined} data-status={run.status || 'unknown'} key={run.id}>
                 <i aria-hidden="true" />
                 <div className="work-run-list-main">
-                  <strong>第 {run.sequence || total - index} 次执行</strong>
-                  <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} 次尝试 · {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
+                  <strong>{tx('s.work.WorkRunList.6')} {run.sequence || total - index} {tx('s.work.WorkRunList.7')}</strong>
+                  <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} {tx('s.work.WorkRunList.9')} {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
                   {error ? <p>{error}</p> : null}
                 </div>
-                <button onClick={() => navigateTo?.('runs', null, run.id)} type="button">查看执行记录 <ArrowUpRight size={13} /></button>
+                <button onClick={() => navigateTo?.('runs', null, run.id)} type="button">{tx('s.work.WorkRunList.10')} <ArrowUpRight size={13} /></button>
               </li>
             );
           })}
@@ -131,7 +132,7 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
       )}
       {runs.length < total ? (
         <button className="work-run-list-more" disabled={loadingMore} onClick={loadMore} type="button">
-          {loadingMore ? '加载中…' : `更早的 ${total - runs.length} 次`}
+          {loadingMore ? tx('s.work.WorkRunList.11') : tx('s.work.WorkRunList.12', { value: total - runs.length })}
         </button>
       ) : null}
     </div>

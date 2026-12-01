@@ -34,6 +34,7 @@ import { requestPeerAddress } from "../peerAddress.ts";
 import type { Router } from "../router.ts";
 import { cleanString, isRecord } from "../../util/values.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { bt } from "../../i18n/text.ts";
 
 type NodesApiContext = {
   database: RunnerDatabase;
@@ -55,7 +56,7 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
     const body = await parseObjectBody(request);
     const name = typeof body.name === "string" ? body.name.trim() : "";
-    if (!name || name.length > 64) return jsonError(400, "节点名称须为 1 到 64 个字符");
+    if (!name || name.length > 64) return jsonError(400, bt("b.http.nodes.nodesApi.1"));
     const node = renameRemoteNode(context.database, id, name);
     if (!node) return jsonError(404, "node not found");
     return json({ node: nodeView(context, node) });
@@ -97,7 +98,7 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
     const node = listRemoteNodes(context.database).find((item) => item.id === id && !item.revoked_at);
     if (!node) return jsonError(404, "node not found");
-    if (!context.hub.isOnline(id)) return jsonError(409, "节点离线，上线后再切换");
+    if (!context.hub.isOnline(id)) return jsonError(409, bt("b.http.nodes.nodesApi.2"));
     const body = await parseObjectBody(request);
     try {
       const result = await context.hub.request(id, "provider.claude_mode", { mode: body.mode }, 60_000);
@@ -105,7 +106,7 @@ export function registerNodesRoutes(router: Router, context: NodesApiContext): v
       return json({ result, node: updated ? nodeView(context, updated) : null });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes("unknown method")) return jsonError(409, "节点版本过旧，升级 xuanwu node 后才能在页面切换");
+      if (message.includes("unknown method")) return jsonError(409, bt("b.http.nodes.nodesApi.3"));
       return jsonError(409, redactSensitiveText(message).slice(0, 300));
     }
   });

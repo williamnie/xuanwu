@@ -8,6 +8,7 @@
 library;
 
 import 'soul_change.dart';
+import '../l10n/l10n.dart';
 
 const String appContract = 'app.v1';
 
@@ -129,13 +130,17 @@ class Evidence {
 }
 
 class Fact {
-  const Fact({required this.label, required this.value});
-  factory Fact.fromJson(Json json) => Fact(label: _str(json, 'label'), value: _str(json, 'value'));
+  const Fact({required this.label, required this.value, this.key});
+  factory Fact.fromJson(Json json) =>
+      Fact(label: _str(json, 'label'), value: _str(json, 'value'), key: json['key'] as String?);
 
   final String label;
   final String value;
 
-  Json toJson() => {'label': label, 'value': value};
+  /// 机器可读的键（project / what / short_title …）；label 随 hub 语言变，按它取值。旧 hub 没有。
+  final String? key;
+
+  Json toJson() => _compact({'label': label, 'value': value, 'key': key});
 }
 
 class ProgressStep {
@@ -237,6 +242,7 @@ class AppCard {
     this.person,
     this.revisedByUser,
     this.reviewKind,
+    this.intent,
     this.followupAvailable,
     this.hideDeliveryRevision,
     this.undo,
@@ -269,6 +275,7 @@ class AppCard {
       person: json['person'] == null ? null : PersonRef.fromJson(_map(json['person'])),
       revisedByUser: json['revised_by_user'] as bool?,
       reviewKind: json['review_kind'] as String?,
+      intent: json['intent'] as String?,
       followupAvailable: json['followup_available'] as bool?,
       hideDeliveryRevision: _optInt(json, 'hide_delivery_revision'),
       undo: json['undo'] == null ? null : UndoRef.fromJson(_map(json['undo'])),
@@ -300,6 +307,9 @@ class AppCard {
   final PersonRef? person;
   final bool? revisedByUser;
   final String? reviewKind;
+
+  /// 卡片用途（reply / reminder / task / todo / skill_run / plan / action / queued / acceptance），不随语言变；旧 hub 没有。
+  final String? intent;
   final bool? followupAvailable;
   final int? hideDeliveryRevision;
   bool get canHideDelivery => kind == CardKind.delivered && subject.type == SubjectType.handoff && hideDeliveryRevision != null;
@@ -327,7 +337,7 @@ class AppCard {
     if (!isAgentSession) return null;
     final seen = secondary.where((action) => action.decision == Decision.approve).firstOrNull;
     // Older hubs expose only the decision primary "知道了".
-    return seen ?? (primary?.decision == Decision.approve ? const CardAction(label: '先不看', decision: Decision.approve) : null);
+    return seen ?? (primary?.decision == Decision.approve ? CardAction(label: tr('m.contract.app_contract.1'), decision: Decision.approve) : null);
   }
   bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
 
@@ -357,6 +367,7 @@ class AppCard {
         'person': person?.toJson(),
         'revised_by_user': revisedByUser,
         'review_kind': reviewKind,
+        'intent': intent,
         'followup_available': followupAvailable,
         'hide_delivery_revision': hideDeliveryRevision,
         'undo': undo?.toJson(),
@@ -530,7 +541,7 @@ final class BriefItem extends FeedItem {
   final String readAt;
 
   String get label => switch (kind) {
-    BriefKind.morning => '早报', BriefKind.evening => '晚报', BriefKind.manual => '简报',
+    BriefKind.morning => tr('m.contract.app_contract.2'), BriefKind.evening => tr('m.contract.app_contract.3'), BriefKind.manual => tr('m.contract.app_contract.4'),
   };
 
   @override
@@ -683,12 +694,13 @@ class CardDecisionRequest {
 }
 
 class AppMeta {
-  const AppMeta({required this.contract, required this.supportedContracts, required this.serverTime, this.assistantName});
+  const AppMeta({required this.contract, required this.supportedContracts, required this.serverTime, this.assistantName, this.language});
   factory AppMeta.fromJson(Json json) => AppMeta(
         contract: _str(json, 'contract'),
         supportedContracts: (json['supported_contracts'] as List).cast<String>(),
         serverTime: _str(json, 'server_time'),
         assistantName: json['assistant_name'] as String?,
+        language: json['language'] as String?,
       );
 
   final String contract;
@@ -697,6 +709,9 @@ class AppMeta {
 
   /// 用户给助理起的名字（2026-11-28）；旧 hub 不发时为 null，App 用「玄武」。
   final String? assistantName;
+
+  /// hub 的系统语言（zh-CN / en-US）；旧 hub 不发时为 null。
+  final String? language;
 
   /// App 只说 app.v1；hub 不支持时提示升级 hub。
   bool get compatible => supportedContracts.contains(appContract);
@@ -721,12 +736,12 @@ class PushTestResult {
   final String result;
   Json toJson() => {'result': result};
   String get label => switch (result) {
-    'OK' => '测试通知已发送，请确认手机是否收到',
-    'NOT_CONFIGURED' => '玄武尚未配置推送服务，请先在电脑上配置服务账号',
-    'AUTH_ERROR' => '玄武的推送凭据认证失败，请在电脑上检查服务账号',
-    'UNAVAILABLE' => '推送服务暂不可用，稍后再试',
-    'UNREGISTERED' || 'INVALID_ARGUMENT' => '这台手机尚未注册推送，请开启通知并检查 Google 服务',
-    _ => '发送结果未能确认，请先查看手机是否收到通知',
+    'OK' => tr('m.contract.app_contract.5'),
+    'NOT_CONFIGURED' => tr('m.contract.app_contract.6'),
+    'AUTH_ERROR' => tr('m.contract.app_contract.7'),
+    'UNAVAILABLE' => tr('m.contract.app_contract.8'),
+    'UNREGISTERED' || 'INVALID_ARGUMENT' => tr('m.contract.app_contract.9'),
+    _ => tr('m.contract.app_contract.10'),
   };
 }
 
@@ -737,11 +752,11 @@ class PushHealth {
   factory PushHealth.fromJson(Json json) => PushHealth(json['status']! as String, json['last_failure_at'] as String?, json['next_attempt_at'] as String?);
   Json toJson() => {'status': status, 'last_failure_at': lastFailureAt, 'next_attempt_at': nextAttemptAt};
   String get label => switch(status) {
-    'not_configured' => 'hub 未配置推送',
-    'pending' => 'hub 推送待验证',
-    'ready' => 'hub 推送正常',
-    'auth_error' => 'hub 推送鉴权失败，请检查电脑上的配置',
-    _ => 'hub 最近推送失败',
+    'not_configured' => tr('m.contract.app_contract.11'),
+    'pending' => tr('m.contract.app_contract.12'),
+    'ready' => tr('m.contract.app_contract.13'),
+    'auth_error' => tr('m.contract.app_contract.14'),
+    _ => tr('m.contract.app_contract.15'),
   };
 }
 

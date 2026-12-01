@@ -8,12 +8,13 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/todo_state.dart';
 import 'thread_controls.dart';
+import '../../l10n/l10n.dart';
 
 /// 动态头部「待办」打开的底部面板：开着的（可完成，点一行回到动态里那张卡）和最近关掉的（可重新打开）。
 /// 返回要在动态里定位的卡片 id。
 Future<String?> showTodoSheet(BuildContext context, WidgetRef ref) {
   ref.invalidate(todoControllerProvider);
-  return threadSheet<String>(context, '待办', (sheet) => const TodoSheetBody());
+  return threadSheet<String>(context, tr('m.features.thread.todo_sheet.1'), (sheet) => const TodoSheetBody());
 }
 
 class TodoSheetBody extends ConsumerStatefulWidget {
@@ -55,13 +56,13 @@ class _TodoSheetBodyState extends ConsumerState<TodoSheetBody> {
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                note('读不到待办：${todoFailure(async.error!)}', color: p.bad),
-                ThreadAction('重试', controller.reload),
+                note(tr('m.features.thread.todo_sheet.2', {'v': todoFailure(async.error!)}), color: p.bad),
+                ThreadAction(tr('m.features.thread.todo_sheet.3'), controller.reload),
               ],
             )
           : async.isLoading
-          ? note('正在读…')
-          : note('连上电脑后才能看待办。');
+          ? note(tr('m.features.thread.todo_sheet.4'))
+          : note(tr('m.features.thread.todo_sheet.5'));
     }
     final busy = view.busyId != null;
     Future<void> act(Future<bool> Function() call, String done, Future<bool> Function() undo) async {
@@ -69,11 +70,11 @@ class _TodoSheetBodyState extends ConsumerState<TodoSheetBody> {
       if (await call() && mounted) _offerUndo((done, undo));
     }
 
-    void complete(AppTodo t) => act(() => controller.complete(t.id), '已完成 · ${t.title}', () => controller.reopen(t.id));
-    void dismiss(AppTodo t) => act(() => controller.dismiss(t.id), '已忽略 · ${t.title}', () => controller.reopen(t.id));
+    void complete(AppTodo t) => act(() => controller.complete(t.id), tr('m.features.thread.todo_sheet.6', {'title': t.title}), () => controller.reopen(t.id));
+    void dismiss(AppTodo t) => act(() => controller.dismiss(t.id), tr('m.features.thread.todo_sheet.7', {'title': t.title}), () => controller.reopen(t.id));
     void reopen(AppTodo t) => act(
       () => controller.reopen(t.id),
-      '已重新打开，回到动态',
+      tr('m.features.thread.todo_sheet.8'),
       () => t.status == TodoStatus.dismissed ? controller.dismiss(t.id) : controller.complete(t.id),
     );
 
@@ -89,28 +90,28 @@ class _TodoSheetBodyState extends ConsumerState<TodoSheetBody> {
             child: Row(
               children: [
                 Expanded(child: Text(done, maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
-                ThreadAction('撤销', busy ? null : () {
+                ThreadAction(tr('m.features.thread.todo_sheet.9'), busy ? null : () {
                   _offerUndo(null);
                   undo();
                 }),
               ],
             ),
           ),
-        if (view.list.open.isEmpty) note('没有开着的待办。'),
+        if (view.list.open.isEmpty) note(tr('m.features.thread.todo_sheet.10')),
         for (final todo in view.list.open)
           _TodoSwipe(
             todo: todo,
             enabled: !busy,
-            right: ('完成', () => complete(todo)),
-            left: ('忽略', () => dismiss(todo)),
+            right: (tr('m.features.thread.todo_sheet.11'), () => complete(todo)),
+            left: (tr('m.features.thread.todo_sheet.12'), () => dismiss(todo)),
             child: ThreadRow(
               todo.title,
               () => Navigator.pop(context, todo.cardId),
-              subtitle: view.busyId == todo.id ? '处理中…' : todoMeta(todo),
+              subtitle: view.busyId == todo.id ? tr('m.features.thread.todo_sheet.13') : todoMeta(todo),
               leading: _TodoToggle(
                 icon: Icons.radio_button_unchecked,
                 color: p.wait,
-                label: '完成',
+                label: tr('m.features.thread.todo_sheet.11'),
                 onTap: busy ? null : () => complete(todo),
               ),
             ),
@@ -119,24 +120,24 @@ class _TodoSheetBodyState extends ConsumerState<TodoSheetBody> {
           const SizedBox(height: XwSpace.gap),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text('最近 ${view.list.closedDays} 天关掉的', style: xwText(XwText.cap, color: p.tx3)),
+            child: Text(tr('m.features.thread.todo_sheet.14', {'closedDays': view.list.closedDays}), style: xwText(XwText.cap, color: p.tx3)),
           ),
           for (final todo in view.list.closed)
             _TodoSwipe(
               todo: todo,
               enabled: !busy,
-              right: ('重新打开', () => reopen(todo)),
-              left: ('重新打开', () => reopen(todo)),
+              right: (tr('m.features.thread.todo_sheet.15'), () => reopen(todo)),
+              left: (tr('m.features.thread.todo_sheet.15'), () => reopen(todo)),
               child: ThreadRow(
                 todo.title,
                 null,
                 subtitle: view.busyId == todo.id
-                    ? '处理中…'
+                    ? tr('m.features.thread.todo_sheet.13')
                     : [todoMeta(todo), if (todo.closedWhy.isNotEmpty && todo.closedBy != TodoClosedBy.you) todo.closedWhy].join('\n'),
                 leading: _TodoToggle(
                   icon: todo.status == TodoStatus.dismissed ? Icons.remove_circle_outline : Icons.check_circle_outline,
                   color: p.tx3,
-                  label: '重新打开',
+                  label: tr('m.features.thread.todo_sheet.15'),
                   onTap: busy ? null : () => reopen(todo),
                 ),
               ),

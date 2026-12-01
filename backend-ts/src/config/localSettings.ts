@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanString, objectValue } from "../util/values.ts";
 
 import type { WebSearchSettings } from "../pi/tools/webSearch/client.ts";
+import { bt } from "../i18n/text.ts";
 
 const LOCAL_SETTINGS_FILENAME = "runner-settings.local.json";
 
@@ -80,7 +81,7 @@ export async function readLocalSettingsFile(path: string): Promise<RunnerLocalSe
     return normalizeLocalSettings(JSON.parse(await readFile(path, "utf8")));
   } catch (error) {
     if (isMissingFileError(error)) return {};
-    if (error instanceof SyntaxError) throw new Error("runner-settings.local.json 不是合法 JSON");
+    if (error instanceof SyntaxError) throw new Error(bt("b.config.localSettings.1"));
     throw error;
   }
 }

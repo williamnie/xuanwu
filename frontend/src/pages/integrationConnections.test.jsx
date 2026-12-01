@@ -1,12 +1,14 @@
 import { readStylesheet } from '../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import IntegrationConnectionList from './IntegrationConnectionList.jsx';
 import { connectionHealth, integrationChannelFromHash, loadConnectionStatus, receiverState } from './integrationConnections.js';
 import { I18nContext } from '../i18n/context.js';
 import { configureGuide } from './settingsProductModels.js';
+import { withLanguage } from '../i18n/tx.js';
 
 const read = path => (path.endsWith('.css') ? readStylesheet : readFileSync)(new URL(path, import.meta.url), 'utf8');
 const diagnostics = [{ id: 'feishu', health: { state: 'healthy' } }, { id: 'telegram', health: { state: 'failed' } }];
@@ -40,7 +42,7 @@ test('missing receiver and failed registry use neutral unknown without hiding he
   assert.equal(receiverState([{ id: 'feishu' }], 'feishu'), 'unknown');
   assert.equal(receiverState([{ id: 'telegram', receiver: {} }], 'telegram'), 'unknown');
   assert.match(render([{ id: 'feishu' }, registry[1]]), /polling/);
-  assert.match(render([], [], 'en-US'), /Unknown/);
+  assert.match(withLanguage('en-US', () => render([], [])), /Unknown/);
 });
 
 test('diagnostic failures and slow registry requests do not block independent statuses', async () => {
@@ -80,7 +82,7 @@ test('registry fields remain covered by connection rows and full diagnostics bef
   for (const channel of ['feishu', 'telegram']) {
     assert.ok(panel.includes(`#/settings?section=integrations&channel=${channel}`));
     assert.match(configureGuide({ id: channel }).body, /设置抽屉/);
-    assert.match(configureGuide({ id: channel }, 'en-US').body, /settings drawer/);
+    assert.match(withLanguage('en-US', () => configureGuide({ id: channel })).body, /settings drawer/);
   }
   for (const suffix of ['jsx', 'css']) assert.equal(existsSync(new URL(`./ImChannelRegistryPanel.${suffix}`, import.meta.url)), false);
 });

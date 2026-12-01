@@ -26,6 +26,7 @@ import { createTodoFromProposal } from "../../pi/inbox/todos.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type AttentionDecisionContext = {
   bus?: EventBus;
@@ -149,7 +150,7 @@ export async function resolveProviderApprovalDecision(
   body: DecisionBody = {}
 ): Promise<unknown> {
   const approval = getPiApprovalRequest(context.database, approvalID);
-  if (!approval) throw new HttpError(404, "PI approval request 不存在");
+  if (!approval) throw new HttpError(404, bt("b.http.work.attentionDecisionService.1"));
   const decision = providerDecision(action, body);
   try {
     const result = await resolvePiApprovalRequestFromFeishu(context.database, {

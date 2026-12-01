@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowUpRight, Pencil, ShieldCheck } from 'lucide-react';
 import { useDataStore } from '../../store/dataStore';
 import { issueIdFromWorkId, workNeedsAttention } from '../workBoardModel.js';
 import { useI18n } from '../../i18n/context.js';
+import { tx } from '../../i18n/tx.js';
 
 const STATUS_META = {
   triage: { label: 'Triage', tone: 'amber' },
@@ -98,19 +99,17 @@ export default function WorkColumn({
 
 function WorkColumnEmpty({ loadState, onRetry }) {
   if (loadState === 'not_loaded') {
-    return <div className="work-column-empty">滚动到此列后加载历史任务</div>;
+    return <div className="work-column-empty">{tx('s.work.WorkColumn.1')}</div>;
   }
   if (loadState === 'loading') {
-    return <div className="work-column-empty">正在加载历史任务…</div>;
+    return <div className="work-column-empty">{tx('s.work.WorkColumn.2')}</div>;
   }
   if (loadState === 'error') {
     return (
-      <button className="work-column-load-more" onClick={onRetry} type="button">
-        历史任务加载失败，重试
-      </button>
+      <button className="work-column-load-more" onClick={onRetry} type="button">{tx('s.work.WorkColumn.3')}</button>
     );
   }
-  return <div className="work-column-empty">此列暂无任务</div>;
+  return <div className="work-column-empty">{tx('s.work.WorkColumn.4')}</div>;
 }
 function WorkCard({ dragging, moving, navigateTo, onDragEnd, onDragStart, onEdit, onEvidence, projectName, work }) {
   const { t } = useI18n();

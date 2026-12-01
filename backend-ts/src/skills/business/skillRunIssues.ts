@@ -12,6 +12,7 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { validateAppPlan, type MobilePlan } from "../../app/appPlans.ts";
 import { renderSkillReply, type SkillIssue } from "./skillActions.ts";
 import type { BusinessSkill } from "./skillGrants.ts";
+import { bt } from "../../i18n/text.ts";
 
 const SKILL_STEPS_CHARS = 3000;
 
@@ -30,12 +31,12 @@ export type RenderedSkillIssue = { id: string; project: string; provider: "codex
 /** 展开模板；缺值时报错（任务不能带空洞派出去）。 */
 export function renderSkillIssue(db: RunnerDatabase, issue: SkillIssue, params: Record<string, string>, output: Record<string, string>): RenderedSkillIssue {
   const project = getProject(db, issue.project);
-  if (!project) throw new Error(`技能要派活的项目 ${issue.project} 没有登记`);
+  if (!project) throw new Error(bt("b.skills.business.skillRunIssues.1", { project: issue.project }));
   const fields = { title: issue.title, body: issue.body, acceptance: issue.acceptance };
   const rendered: Record<string, string> = {};
   for (const [name, template] of Object.entries(fields)) {
     const { text, missing } = renderSkillReply(template, params, output);
-    if (missing.length) throw new Error(`任务 ${issue.id} 的 ${name} 缺少 ${missing.join("、")}`);
+    if (missing.length) throw new Error(bt("b.skills.business.skillRunIssues.3", { id: issue.id, name, value: missing.join(bt("b.skills.business.skillRunIssues.2")) }));
     rendered[name] = text;
   }
   const provider = issue.provider || (project.provider === "claude" ? "claude" : "codex");
@@ -54,7 +55,7 @@ export function runSkillIssues(
     const { project, profile } = validateAppPlan({ database: db }, plan);
     // 返回任务号才提交；建单抛错时，外层可以据此确认此次建单已回滚。
     const created = db.transaction(() => ops.createIssue({
-      title: issue.title, description: `${body}\n\n验收：${issue.acceptance}`, status: "triage", project_id: project.id,
+      title: issue.title, description: bt("b.skills.business.skillRunIssues.4", { body, acceptance: issue.acceptance }), status: "triage", project_id: project.id,
       ...source(payload, actionId),
       ...(project.provider !== issue.provider && profile ? { agent_profile_id: profile.id } : {})
     }))();
@@ -80,10 +81,10 @@ function source(payload: Record<string, unknown>, actionId: string): Record<stri
 function provenance(found: BusinessSkill, payload: Record<string, unknown>): string {
   const refs = Array.isArray(payload.evidence_refs) ? payload.evidence_refs.map(String).slice(0, 5) : [];
   return [
-    "## 技能执行说明",
-    `按业务技能「${found.skill.id}」办（版本 ${found.skill.revision}）。下面是用户采纳过的做法，照着做，结果以实际执行和验证为准：`,
+    bt("b.skills.business.skillRunIssues.5"),
+    bt("b.skills.business.skillRunIssues.6", { id: found.skill.id, revision: found.skill.revision }),
     skillSteps(found.directory).split("\n").map(line => `> ${line}`).join("\n"),
-    `触发：收件箱会话 #${Number(payload.inbox_chat_id) || 0}${refs.length ? `，消息 ${refs.join("、")}` : ""}（原文不在这里，需要时让玄武查）。`
+    bt("b.skills.business.skillRunIssues.8", { value: Number(payload.inbox_chat_id) || 0, value2: refs.length ? bt("b.skills.business.skillRunIssues.7", { value: refs.join(bt("b.skills.business.skillRunIssues.2")) }) : "" })
   ].join("\n");
 }
 
@@ -93,6 +94,6 @@ function skillSteps(directory: string): string {
     const characters = Array.from(text);
     return characters.length > SKILL_STEPS_CHARS ? `${characters.slice(0, SKILL_STEPS_CHARS).join("")}…` : text;
   } catch {
-    return "（没读到技能说明）";
+    return bt("b.skills.business.skillRunIssues.9");
   }
 }

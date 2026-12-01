@@ -2,6 +2,7 @@
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
 import { memoryCategory, type MemoryCategory } from "./memoryPolicy.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const MEMORY_PAGE_STATUSES = ["active", "disabled", "expired", "pending_review"] as const;
 export const MEMORY_PAGE_CATEGORIES = ["fact", "episode", "procedure"] as const;
@@ -44,10 +45,10 @@ export function filterMemoryPageItems(items: PiMemoryItem[], filter: MemoryPageF
   });
 }
 
-const CATEGORY_TITLES: Record<Exclude<MemoryCategory, "">, string> = { fact: "事实", episode: "情景", procedure: "程序" };
-const AUTHORITY_LABELS: Record<string, string> = {
-  user_explicit: "我说的", evidence_backed: "经验", source_inferred: "推断", advisory: "旧记录"
-};
+const CATEGORY_TITLES = (): Record<Exclude<MemoryCategory, "">, string> => ({ fact: bt("b.pi.memory.memoryExport.1"), episode: bt("b.pi.memory.memoryExport.2"), procedure: bt("b.pi.memory.memoryExport.3") });
+const AUTHORITY_LABELS = (): Record<string, string> => ({
+  user_explicit: bt("b.pi.memory.memoryExport.4"), evidence_backed: bt("b.pi.memory.memoryExport.5"), source_inferred: bt("b.pi.memory.memoryExport.6"), advisory: bt("b.pi.memory.memoryExport.7")
+});
 
 /**
  * 按层分节，每条一行：正文 + 括号里的权威与来源；受管记忆单独一节"放权规则"。
@@ -59,13 +60,13 @@ export function exportMemoryMarkdown(items: PiMemoryItem[], options: { includeDi
   const managed = visible.filter((item) => item.managed_by !== "");
   const regular = visible.filter((item) => item.managed_by === "");
   const sections: Array<{ title: string; items: PiMemoryItem[] }> = [
-    ...(Object.keys(CATEGORY_TITLES) as Array<Exclude<MemoryCategory, "">>).map((category) => ({
-      title: CATEGORY_TITLES[category], items: regular.filter((item) => memoryCategory(item.kind) === category)
+    ...(Object.keys(CATEGORY_TITLES()) as Array<Exclude<MemoryCategory, "">>).map((category) => ({
+      title: CATEGORY_TITLES()[category], items: regular.filter((item) => memoryCategory(item.kind) === category)
     })),
-    { title: "其他", items: regular.filter((item) => memoryCategory(item.kind) === "") },
-    { title: "放权规则", items: managed }
+    { title: bt("b.pi.memory.memoryExport.8"), items: regular.filter((item) => memoryCategory(item.kind) === "") },
+    { title: bt("b.pi.memory.memoryExport.9"), items: managed }
   ];
-  const lines = ["# 记忆", "", `导出时间：${now.toISOString()}`];
+  const lines = [bt("b.pi.memory.memoryExport.10"), "", bt("b.pi.memory.memoryExport.11", { value: now.toISOString() })];
   for (const section of sections) {
     if (section.items.length === 0) continue;
     lines.push("", `## ${section.title}`, "");
@@ -81,16 +82,16 @@ function sortForExport(items: PiMemoryItem[]): PiMemoryItem[] {
 
 function exportLine(item: PiMemoryItem, now: Date): string {
   const text = item.content.replace(/\s*\r?\n\s*/g, " ").trim();
-  const notes = [AUTHORITY_LABELS[item.authority] ?? item.authority, memorySourceLabel(item)].filter(Boolean);
-  if (item.disabled) notes.push("已停用");
-  else if (memoryExpired(item, now)) notes.push("已过期");
-  return `${text}（${notes.join(" · ")}）`;
+  const notes = [AUTHORITY_LABELS()[item.authority] ?? item.authority, memorySourceLabel(item)].filter(Boolean);
+  if (item.disabled) notes.push(bt("b.pi.memory.memoryExport.12"));
+  else if (memoryExpired(item, now)) notes.push(bt("b.pi.memory.memoryExport.13"));
+  return bt("b.pi.memory.memoryExport.14", { text, value: notes.join(" · ") });
 }
 
 /** 给人看的来源：推断记忆的来源标签、经验的 issue / run、导入的原文件、受管记忆的规则。 */
 export function memorySourceLabel(item: PiMemoryItem): string {
-  if (item.managed_by) return `规则 ${item.source_id}`;
-  if (item.source_type.startsWith("import:")) return item.citation_id ? `导入自 ${item.citation_id}` : item.source_type;
+  if (item.managed_by) return bt("b.pi.memory.memoryExport.15", { source_id: item.source_id });
+  if (item.source_type.startsWith("import:")) return item.citation_id ? bt("b.pi.memory.memoryExport.16", { citation_id: item.citation_id }) : item.source_type;
   if (item.citation_label) return item.citation_label;
   if (item.citation_type && item.citation_id) return `${item.citation_type}:${item.citation_id}`;
   return item.source_type;

@@ -62,8 +62,10 @@ export const AppCardSchema = Type.Object({
   kind: literals(APP_CARD_KINDS),
   /** 卡片顶部状态标签的颜色语义；卡住的在跑卡是 kind=decide + tone=problem。 */
   tone: literals(APP_CARD_TONES),
-  /** 状态标签文案，如「要你定 · 回复」。 */
+  /** 状态标签文案，如「要你定 · 回复」。随系统语言变化，客户端不要按它判断卡片类型，用 intent。 */
   label: text,
+  /** 卡片用途（机器可读，不随语言变）：reply / reminder / task / todo / skill_run / plan / action / queued / acceptance。旧 hub 没有。 */
+  intent: Type.Optional(Type.String()),
   subject_ref: Type.Object({ type: literals(APP_SUBJECT_TYPES), id: text }, { additionalProperties: false }),
   headline: text,
   /** 来源一行，如「孟浩 · 钉钉」。 */
@@ -81,7 +83,11 @@ export const AppCardSchema = Type.Object({
     source_ref: Type.Optional(Type.String())
   }, { additionalProperties: false }))),
   /** 计划卡的键值行（项目 / 做什么 / 验收 / 谁来做）。 */
-  facts: Type.Optional(Type.Array(Type.Object({ label: text, value: text }, { additionalProperties: false }))),
+  facts: Type.Optional(Type.Array(Type.Object({
+    label: text, value: text,
+    /** 机器可读的键（project / what / acceptance / provider / short_title …），label 随语言变时按它取值。 */
+    key: Type.Optional(Type.String())
+  }, { additionalProperties: false }))),
   /** 卡住时给出的选项（单选），用户选中后随 primary 一起提交。 */
   choices: Type.Optional(Type.Array(AppCardChoiceSchema)),
   default_choice: Type.Optional(Type.String()),
@@ -225,7 +231,9 @@ export const AppMetaSchema = Type.Object({
   supported_contracts: Type.Array(text),
   server_time: isoTime,
   /** 助理的名字（2026-11-28）：App 握手时拿到，所有称呼助理的地方用它；旧 hub 不发时 App 用「玄武」。 */
-  assistant_name: Type.Optional(Type.String({ minLength: 1, maxLength: 12 }))
+  assistant_name: Type.Optional(Type.String({ minLength: 1, maxLength: 12 })),
+  /** 系统语言（zh-CN / en-US）：App 的界面文案跟它走；旧 hub 不发时 App 用上次记住的语言或手机语言。 */
+  language: Type.Optional(Type.String())
 }, { $id: "app.meta.v1", additionalProperties: false });
 
 export const AppRunEntrySchema = Type.Object({
@@ -280,10 +288,11 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.meta.v1": AppMetaSchema
 };
 
-export function appMeta(now: Date = new Date(), assistantName?: string): AppMeta {
+export function appMeta(now: Date = new Date(), assistantName?: string, language?: string): AppMeta {
   return {
     contract: APP_CONTRACT, supported_contracts: [...APP_SUPPORTED_CONTRACTS], server_time: now.toISOString(),
-    ...(assistantName ? { assistant_name: assistantName } : {})
+    ...(assistantName ? { assistant_name: assistantName } : {}),
+    ...(language ? { language } : {})
   };
 }
 

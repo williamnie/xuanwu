@@ -12,6 +12,7 @@ import { removePiRunGroupIssue, syncPiRunGroupsForIssueStatus } from "./pi/runGr
 import { getProject, ProjectNotFoundError } from "./projects.ts";
 import { readWorkspaceWait } from "./workspaceWaits.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 const STATUS_TODO = "todo";
 const STATUS_IN_PROGRESS = "in_progress";
@@ -102,7 +103,7 @@ export function deleteIssues(db: RunnerDatabase, ids: number[]): { deleted_issue
     const issues = issueIDs.map((issueID) => mustGetIssue(db, issueID));
     for (const issue of issues) {
       if (issue.status === "in_progress" || hasOpenIssueRun(db, issue.id)) {
-        throw new Error("运行中的 issue 不能删除，请先取消执行");
+        throw new Error(bt("b.db.repositories.issueActions.1"));
       }
     }
     for (const issue of issues) {
@@ -256,7 +257,7 @@ function mustGetRunnableIssue(db: RunnerDatabase, id: number): Issue {
   const project = getProject(db, issue.project_id);
   if (!project) throw new ProjectNotFoundError();
   if (!project.provider_capabilities.includes("issue_execution")) {
-    throw new Error(`project ${project.id} provider "${project.provider}" 暂不支持`);
+    throw new Error(bt("b.db.repositories.issueActions.2", { id: project.id, provider: project.provider }));
   }
   return issue;
 }

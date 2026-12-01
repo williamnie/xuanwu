@@ -9,15 +9,16 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { cleanString } from "../../util/values.ts";
 import { OnboardingError } from "./onboardingErrors.ts";
 import { updateOnboardingState } from "./onboardingState.ts";
+import { bt } from "../../i18n/text.ts";
 
 const FOLDER_REPO_LIMIT = 50;
 
 /** 用户同意后才调用：记下授权目录。目录必须存在，且不是下载、照片、iCloud 这类私人目录。 */
 export function authorizeFolder(db: RunnerDatabase, rawDir: unknown, now = new Date()): string {
   const dir = expandHome(cleanString(rawDir));
-  if (!dir || !isAbsolute(dir)) throw new OnboardingError(400, "目录必须是绝对路径或以 ~/ 开头");
-  if (!isDirectory(dir)) throw new OnboardingError(400, `找不到目录 ${dir}`);
-  if (privateFolder(dir)) throw new OnboardingError(400, "下载、照片、音乐、iCloud 这类私人目录不扫描");
+  if (!dir || !isAbsolute(dir)) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingFolders.1"));
+  if (!isDirectory(dir)) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingFolders.2", { dir }));
+  if (privateFolder(dir)) throw new OnboardingError(400, bt("b.pi.onboarding.onboardingFolders.3"));
   updateOnboardingState(db, (state) => { if (!state.authorized_dirs.includes(dir)) state.authorized_dirs.push(dir); }, now);
   return dir;
 }

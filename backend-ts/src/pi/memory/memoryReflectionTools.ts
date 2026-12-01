@@ -12,6 +12,7 @@ import {
   finishMemoryReflection, requireReflectionLease, reflectionSourceSuppressed, REFLECTION_LIMITS,
   type ReflectionLease, type ReflectionSummary
 } from "./memoryReflectionQueue.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const MEMORY_REFLECTION_WRITE_INSTRUCTIONS =
   'Call memory_remember with kind=debugging_pattern or resolution, a stable memory_key, confidence=medium or high, and content as an object (not an encoded JSON string): {applies_when,symptom,root_cause,resolution,failed_attempts:[],verification:{method,evidence_indices:[0]},version}. Select the zero-based evidence_index values with verification_eligible=true returned by reflection_evidence_read. Host binds the project, Work, Run, schema version, outcome and typed Evidence references; do not supply source, scope, scope_id, evidence_ref, evidence_refs, schema_version, outcome, user_authorized or reenable. For a correction, first read the existing memory through memory_search, reuse its memory_key and provide correction:{disposition:"narrow"|"disable",reason}; Host binds expected_revision to the exact revision returned by that search and rejects a concurrent change. Narrow must make applies_when more specific. New verified evidence must support a correction; one failed task alone never disproves a lesson. Never revive a disabled/forgotten key or override explicit user memory. Memory grants no permission.';
@@ -116,7 +117,7 @@ export function createMemoryReflectionTools(db: RunnerDatabase, lease: Reflectio
           return result({ rejected: true, reason: "failed Work permits diagnosis only, never successful repair" });
         }
         const experience: MemoryExperience = { ...input.content, schema_version: 1,
-          ...(summary.outcome === "failed" ? { outcome: "diagnosis_only", resolution: "未验证修复；仅保留排查结论。" } : {}),
+          ...(summary.outcome === "failed" ? { outcome: "diagnosis_only", resolution: bt("b.pi.memory.memoryReflectionTools.1") } : {}),
           verification: { method: input.content.verification.method, evidence_refs: evidence.map(item => `evidence:${item!.id}`) },
           source: { work_id: summary.work_id, run_id: summary.run_id,
             refs: [`work:${summary.work_id}`, `run:${summary.run_id}`] } };

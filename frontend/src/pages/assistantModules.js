@@ -1,4 +1,5 @@
 import { PRODUCT_NAV_LABELS } from '../brand.js';
+import { tx } from '../i18n/tx.js';
 
 export const PRODUCT_NAV_ITEMS = Object.freeze([
   {
@@ -104,21 +105,21 @@ export const PI_ASSISTANT_CONFIG_MODULES = [
     tab: 'skills',
     label: 'Skills',
     title: 'Skills',
-    description: '查看 intake/domain skill、依赖工具、schema 与运行历史。'
+    description: tx('s.assistantModules.1')
   },
   {
     page: 'pi-activity',
     tab: 'activity',
     label: 'Activity',
     title: 'Activity',
-    description: '查看 raw event、intake run、skill run、proposal 与 tool call 的审计时间线。'
+    description: tx('s.assistantModules.2')
   },
   {
     page: 'pi-policies',
     tab: 'policies',
     label: 'Policies',
     title: 'Policies',
-    description: '管理项目级重试、并发与验证门禁；自动接管由项目绑定统一启用。'
+    description: tx('s.assistantModules.3')
   }
 ];
 

@@ -12,6 +12,7 @@ import { guardianIncidentFirstSeenAt } from "../../observability/processGroupMem
 import { guardianAlertPresentation } from "./guardianAlertPresentation.ts";
 import { resolvePiNotificationPreference } from "../notifications/notificationPreferenceResolver.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type GuardianOperationsSummary = {
   active_pi_handling: number;
@@ -125,7 +126,7 @@ export function queueGuardianOperationsDailyReports(
       severity: "info",
       sourceEventID: reportKey,
       sourceEventType: "pi.operations.daily_digest",
-      summary: `PI 运维日报 ${stamp.date}`
+      summary: bt("b.pi.guardian.guardianOperationsDailyReport.1", { date: stamp.date })
     })[0];
     if (!routed) {
       result.skipped += 1;
@@ -165,15 +166,15 @@ export function latestGuardianOperationsReport(
 
 export function formatGuardianOperationsDailyReport(snapshot: GuardianOperationsSnapshot, bucket: string): string {
   const value = snapshot.summary;
-  const scope = snapshot.project_id ? `项目 ${snapshot.project_id}` : "Runner 系统";
+  const scope = snapshot.project_id ? bt("b.pi.guardian.guardianOperationsDailyReport.2", { project_id: snapshot.project_id }) : bt("b.pi.guardian.guardianOperationsDailyReport.3");
   const lines = [
-    `PI 运维日报 · ${bucket} · ${scope}`,
-    `过去 24 小时发现 ${value.alerts_detected} 个运行告警，已自动恢复 ${value.alerts_recovered} 个。`,
-    `恢复会话 ${value.session_recoveries} 个，自动重试并恢复 Issue ${value.issue_retries_recovered} 个。`,
+    bt("b.pi.guardian.guardianOperationsDailyReport.4", { bucket, scope }),
+    bt("b.pi.guardian.guardianOperationsDailyReport.5", { alerts_detected: value.alerts_detected, alerts_recovered: value.alerts_recovered }),
+    bt("b.pi.guardian.guardianOperationsDailyReport.6", { session_recoveries: value.session_recoveries, issue_retries_recovered: value.issue_retries_recovered }),
     value.active_user_action_required > 0
-      ? `仍有 ${value.active_user_action_required} 项需要你处理，已集中放入 Dashboard。`
-      : `当前没有需要你介入的运行告警。`,
-    value.active_pi_handling > 0 ? `PI 正在继续处理 ${value.active_pi_handling} 项，其余过程不会逐条打扰你。` : "PI 当前没有待处理的运行告警。"
+      ? bt("b.pi.guardian.guardianOperationsDailyReport.7", { active_user_action_required: value.active_user_action_required })
+      : bt("b.pi.guardian.guardianOperationsDailyReport.8"),
+    value.active_pi_handling > 0 ? bt("b.pi.guardian.guardianOperationsDailyReport.9", { active_pi_handling: value.active_pi_handling }) : bt("b.pi.guardian.guardianOperationsDailyReport.10")
   ];
   return lines.join("\n");
 }

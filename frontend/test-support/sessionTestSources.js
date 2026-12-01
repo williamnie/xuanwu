@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from './localizedSource.js';
 
 function readSources(files) {
   return files.map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');

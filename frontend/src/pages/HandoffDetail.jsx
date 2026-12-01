@@ -7,6 +7,7 @@ import { displayRef, handoffCopyText, handoffHref, handoffRiskPresentation, safe
 
 import { StatusBadge } from './HandoffStatusBadge.jsx';
 import { formatHandoffTime as formatTime } from './handoffTime.js';
+import { tx } from '../i18n/tx.js';
 export default function HandoffDetail({ detail, onRefresh }) {
   const handoff = detail.handoff;
   const delivery = handoff.delivery || {};
@@ -17,9 +18,9 @@ export default function HandoffDetail({ detail, onRefresh }) {
   const copy = async (value, label) => {
     try {
       await navigator.clipboard.writeText(value);
-      message.success(`${label} 已复制`);
+      message.success(tx('s.HandoffDetail.1', { label }));
     } catch {
-      message.error(`${label} 复制失败`);
+      message.error(tx('s.HandoffDetail.2', { label }));
     }
   };
 
@@ -28,15 +29,15 @@ export default function HandoffDetail({ detail, onRefresh }) {
       <header>
         <div>
           <StatusBadge status={status} />
-          <h2>{detail.issue?.id ? `#${detail.issue.id} ` : ''}{detail.issue?.title || '交付审计记录'}</h2>
+          <h2>{detail.issue?.id ? `#${detail.issue.id} ` : ''}{detail.issue?.title || tx('s.HandoffDetail.3')}</h2>
           <p className="handoff-detail-raw-summary">{handoff.summary}</p>
           <button className="handoff-id-copy" onClick={() => copy(handoff.id, 'Handoff ID')} title={handoff.id} type="button">
             {displayRef(handoff.id, 28, 12)} <Copy size={13} />
           </button>
         </div>
         <div className="handoff-detail-actions">
-          <a href={handoffHref(handoff.id, handoff.work_id)}>打开所属 Issue 交付</a>
-          <button onClick={() => copy(handoffCopyText(detail), '交付摘要')} type="button"><Copy size={14} /> Copy summary</button>
+          <a href={handoffHref(handoff.id, handoff.work_id)}>{tx('s.HandoffDetail.4')}</a>
+          <button onClick={() => copy(handoffCopyText(detail), tx('s.HandoffDetail.5'))} type="button"><Copy size={14} /> Copy summary</button>
           {externalUrl ? <a href={externalUrl} rel="noreferrer noopener" target="_blank"><ExternalLink size={14} /> Open delivery</a> : null}
           <button onClick={onRefresh} type="button"><RefreshCw size={14} /> Refresh</button>
         </div>

@@ -11,6 +11,7 @@ import { HttpError, json } from "../errors.ts";
 import { INBOX_REVIEW_PREFERENCE_KEY, WORLD_DIGEST_PREFERENCE_KEY, inboxReviewMode, worldDigestEnabled } from "../../pi/brain/brainSettings.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 const MAX_HOURS = 24 * 30;
 
@@ -29,11 +30,11 @@ export function registerPiBrainRoutes(router: Router, context: { database: Runne
   router.put("/api/pi/brain/settings", async (request) => {
     requireAutonomyUser(request);
     const body = await request.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "需要 JSON 对象");
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, bt("b.http.pi.piBrainApi.1"));
     const unknown = Object.keys(body).filter(key => key !== "inbox_review" && key !== "world_digest");
-    if (unknown.length) throw new HttpError(400, `未知设置：${unknown.join(", ")}`);
-    if ("inbox_review" in body && !["off", "shadow", "on"].includes(String(body.inbox_review))) throw new HttpError(400, "inbox_review 只能是 off、shadow、on");
-    if ("world_digest" in body && !["on", "off"].includes(String(body.world_digest))) throw new HttpError(400, "world_digest 只能是 on、off");
+    if (unknown.length) throw new HttpError(400, bt("b.http.pi.piBrainApi.2", { value: unknown.join(", ") }));
+    if ("inbox_review" in body && !["off", "shadow", "on"].includes(String(body.inbox_review))) throw new HttpError(400, bt("b.http.pi.piBrainApi.3"));
+    if ("world_digest" in body && !["on", "off"].includes(String(body.world_digest))) throw new HttpError(400, bt("b.http.pi.piBrainApi.4"));
     const now = new Date().toISOString();
     const write = (key: string, value: string) => context.database.sqlite.run(
       "insert into app_preferences (key, value, updated_at) values (?, ?, ?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at",

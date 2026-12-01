@@ -11,6 +11,7 @@ import '../../design/widgets.dart';
 import '../../state/thread_state.dart';
 import 'thread_controls.dart';
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 class ThreadDock extends StatefulWidget {
   const ThreadDock({super.key, required this.model, required this.card, required this.onEdit, required this.onAsk});
@@ -57,8 +58,8 @@ class _ThreadDockState extends State<ThreadDock> {
     final revisionPending = model.unresolvedRevisions.containsKey(card.id);
     final frozen = busy || unknown != null || revisionPending;
     final stagedChange = !card.canReviseDraft && card.offers(Decision.requestChanges);
-    final changeLabel = card.reviewKind != null ? '退回修改' : '把意见交给${assistantNameOf(context)}';
-    final readOnly = card.primary?.label == '发送' && card.destination == null;
+    final changeLabel = card.reviewKind != null ? tr('m.features.thread.thread_dock.1') : tr('m.features.thread.thread_dock.2', {'v': assistantNameOf(context)});
+    final readOnly = card.sendsMessage && card.destination == null;
     final choice = n.choice ?? card.defaultChoice;
     final canAct = model.canAct && !frozen && !readOnly && ((card.choices ?? []).isEmpty || choice != null);
     void move(int delta) {
@@ -84,23 +85,23 @@ class _ThreadDockState extends State<ThreadDock> {
 
     final String actionLabel;
     if (unknown != null || revisionPending) {
-      actionLabel = '查一下';
+      actionLabel = tr('m.features.thread.thread_dock.3');
     } else if (model.success != null) {
       actionLabel = '✓ ${model.success}';
     } else if (busy) {
-      actionLabel = model.status?.startsWith('正在处理：') == true ? '发送中…' : '处理中…';
+      actionLabel = model.status?.startsWith('${tr('m.state.thread_state.19')}：') == true ? tr('m.features.thread.thread_dock.4') : tr('m.features.thread.thread_dock.5');
     } else if (n.error != null && n.failedDecision != null) {
       final retryLabel = switch (n.failedDecision) {
-        Decision.reject => '拒绝 · ${card.shortTitle}',
-        Decision.snooze => '稍后提醒',
+        Decision.reject => tr('m.features.thread.thread_dock.6', {'shortTitle': card.shortTitle}),
+        Decision.snooze => tr('m.features.thread.thread_dock.7'),
         Decision.requestChanges => changeLabel,
         _ => card.primaryLabel,
       };
-      actionLabel = '重试 · $retryLabel';
+      actionLabel = tr('m.features.thread.thread_dock.8', {'retryLabel': retryLabel});
     } else if (stagedChange && (model.editing || n.pendingInstruction != null)) {
       actionLabel = changeLabel;
     } else {
-      actionLabel = card.soulChange == null ? card.primaryLabel : '批准一次';
+      actionLabel = card.soulChange == null ? card.primaryLabel : tr('m.features.thread.thread_dock.9');
     }
     final VoidCallback? primaryTap;
     if (unknown != null || revisionPending) {
@@ -143,10 +144,10 @@ class _ThreadDockState extends State<ThreadDock> {
             child: XwButton(
               expand: false,
               label: model.editing
-                  ? '改好了'
+                  ? tr('m.features.thread.thread_dock.10')
                   : stagedChange
-                  ? '提意见'
-                  : '改一下',
+                  ? tr('m.features.thread.thread_dock.11')
+                  : tr('m.features.thread.thread_dock.12'),
               onPressed: frozen || !model.online
                   ? null
                   : model.editing
@@ -168,7 +169,7 @@ class _ThreadDockState extends State<ThreadDock> {
           if (card.reviewKind != null) {
             secondary.add(
               chip(action.label, () async {
-                final reason = await threadTextInput(context, '拒绝意见', '');
+                final reason = await threadTextInput(context, tr('m.features.thread.thread_dock.13'), '');
                 if (reason != null) await model.act(card, Decision.reject, instruction: reason);
               }),
             );
@@ -176,19 +177,19 @@ class _ThreadDockState extends State<ThreadDock> {
             secondary.add(chip(action.label, () => model.act(card, Decision.reject)));
           } else {
             if (card.soulChange != null && !_soulRejecting) {
-              secondary.add(chip('拒绝', () => setState(() => _soulRejecting = true)));
+              secondary.add(chip(tr('m.features.thread.thread_dock.14'), () => setState(() => _soulRejecting = true)));
               break;
             }
             for (final reason in {
-              'handled': '我已处理',
-              'ignore': card.isReply ? '不用回 · 闲聊或分错了' : '不用做 · 分错了',
-              'todo': '记成待办',
+              'handled': tr('m.features.thread.thread_dock.15'),
+              'ignore': card.isReply ? tr('m.features.thread.thread_dock.16') : tr('m.features.thread.thread_dock.17'),
+              'todo': tr('m.features.thread.thread_dock.18'),
             }.entries) {
               secondary.add(chip(reason.value, () => model.act(card, Decision.reject, reason: reason.key)));
             }
           }
         case Decision.snooze:
-          secondary.add(chip('稍后', () => model.act(card, Decision.snooze)));
+          secondary.add(chip(tr('m.features.thread.thread_dock.19'), () => model.act(card, Decision.snooze)));
         case Decision.approve:
         case Decision.approveAlways:
           secondary.add(chip(action.label, () => model.act(card, action.decision)));
@@ -220,7 +221,7 @@ class _ThreadDockState extends State<ThreadDock> {
             label: card.label,
             padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
             top: Semantics(
-              label: '收起',
+              label: tr('m.features.thread.thread_dock.20'),
               button: true,
               child: InkWell(
                 onTap: model.toggleCollapsed,
@@ -241,13 +242,13 @@ class _ThreadDockState extends State<ThreadDock> {
             ),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
-                tooltip: '上一件',
+                tooltip: tr('m.features.thread.thread_dock.21'),
                 onPressed: !busy && index > 0 ? () => move(-1) : null,
                 icon: const Icon(Icons.chevron_left),
               ),
               Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
               IconButton(
-                tooltip: '下一件',
+                tooltip: tr('m.features.thread.thread_dock.22'),
                 onPressed: !busy && index + 1 < cards.length ? () => move(1) : null,
                 icon: const Icon(Icons.chevron_right),
               ),
@@ -270,7 +271,7 @@ class _ThreadDockState extends State<ThreadDock> {
                           style: xwText(XwText.cap, color: p.tx3),
                           children: [
                             TextSpan(text: '$clock  ${card.displaySource ?? ''}'),
-                            if (card.fact('截止') case final due?)
+                            if (card.fact('截止', key: 'due') case final due?)
                               TextSpan(
                                 text: ' · $due',
                                 style: TextStyle(color: p.wait),
@@ -286,7 +287,7 @@ class _ThreadDockState extends State<ThreadDock> {
                       const SizedBox(height: 8),
                       if (card.soulChange case final change?) SoulChangeView(change: change),
                       if (card.isSkillCandidate) SkillCandidateView(card: card),
-                      if (card.soulChange == null && !card.isSkillCandidate && (draft != null || card.fact('范围') != null))
+                      if (card.soulChange == null && !card.isSkillCandidate && (draft != null || card.fact('范围', key: 'scope') != null))
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
@@ -299,7 +300,7 @@ class _ThreadDockState extends State<ThreadDock> {
                             children: [
                               if (destination != null)
                                 Text(
-                                  '${card.label.contains('审查') ? '拟评论' : '拟回复'} → $destination',
+                                  '${card.isReviewIntent ? tr('m.common.draft_comment') : tr('m.common.draft_reply')} → $destination',
                                   style: xwText(XwText.cap, color: p.tx2),
                                 ),
                               if (previous != null)
@@ -314,14 +315,14 @@ class _ThreadDockState extends State<ThreadDock> {
                               InkWell(
                                 onTap: card.canReviseDraft && !frozen && model.online
                                     ? () async {
-                                        final text = await threadTextInput(context, '编辑待发原文', draft ?? '');
+                                        final text = await threadTextInput(context, tr('m.features.thread.thread_dock.23'), draft ?? '');
                                         if (text != null && text != draft) {
                                           await model.revise(card, text, exact: true);
                                         }
                                       }
                                     : null,
                                 child: Text(
-                                  draft ?? card.fact('范围')!,
+                                  draft ?? card.fact('范围', key: 'scope')!,
                                   style: xwText(XwText.body, color: p.tx, mono: card.isAgentPermission),
                                 ),
                               ),
@@ -329,9 +330,9 @@ class _ThreadDockState extends State<ThreadDock> {
                                 Wrap(
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    Text('已按你说的改 · 还没发', style: xwText(XwText.cap, color: p.tx2)),
+                                    Text(tr('m.features.thread.thread_dock.24'), style: xwText(XwText.cap, color: p.tx2)),
                                     link(
-                                      '撤销',
+                                      tr('m.features.thread.thread_dock.25'),
                                       frozen || !model.online || !card.canReviseDraft
                                           ? null
                                           : () => model.revise(card, previous, undo: true),
@@ -342,7 +343,8 @@ class _ThreadDockState extends State<ThreadDock> {
                           ),
                         ),
                       for (final fact in card.facts ?? const <Fact>[])
-                        if (!const {'短标题', '回执', '范围', '去向', '截止'}.contains(fact.label))
+                        if (!const {'short_title', 'receipt', 'scope', 'destination', 'due'}.contains(fact.key) &&
+                            !const {'短标题', '回执', '范围', '去向', '截止'}.contains(fact.label))
                           FactValue(label: fact.label, value: fact.value, style: xwText(XwText.sub, color: p.tx2)),
                       if (card.choices case final choices?)
                         for (final c in choices)
@@ -372,45 +374,45 @@ class _ThreadDockState extends State<ThreadDock> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text('你的意见 · 未提交', style: xwText(XwText.cap, color: p.tx2)),
+                                Text(tr('m.features.thread.thread_dock.26'), style: xwText(XwText.cap, color: p.tx2)),
                                 Text(text, style: xwText(XwText.body, color: p.tx)),
                               ],
                             ),
                           ),
-                        link('放弃', frozen ? null : () => model.clearInstruction(card)),
+                        link(tr('m.features.thread.thread_dock.27'), frozen ? null : () => model.clearInstruction(card)),
                       ],
                       if (n.later)
                         Wrap(
                           children: [
                             link(
-                              '15 分钟后',
+                              tr('m.features.thread.thread_dock.28'),
                               () => model.deferLocal(card, duration: const Duration(minutes: 15)),
                             ),
-                            link('排到最后', () => model.deferLocal(card)),
-                            if (card.fact('截止') == null)
-                              link('这类以后不急', () => model.deferLocal(card, quiet: true)),
+                            link(tr('m.features.thread.thread_dock.29'), () => model.deferLocal(card)),
+                            if (card.fact('截止', key: 'due') == null)
+                              link(tr('m.features.thread.thread_dock.30'), () => model.deferLocal(card, quiet: true)),
                           ],
                         ),
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
                         children: [
-                          link('问${assistantNameOf(context)}', frozen || !model.online ? null : widget.onAsk),
+                          link(tr('m.features.thread.thread_dock.31', {'v': assistantNameOf(context)}), frozen || !model.online ? null : widget.onAsk),
                           if (!n.why)
-                            link('为什么提醒你', frozen ? null : () => model.showWhy(card)),
+                            link(tr('m.features.thread.thread_dock.32'), frozen ? null : () => model.showWhy(card)),
                           if (card.runRef case final run?)
                             link(
-                              '看运行详情',
+                              tr('m.features.thread.thread_dock.33'),
                               () => context.push('/run/${Uri.encodeComponent(run.runId)}'),
                               color: p.run,
                             ),
                           if (card.isAgentSession)
                             link(
-                              '回复',
+                              tr('m.common.reply'),
                               () => context.push('/session/${Uri.encodeComponent(card.subject.id)}?reply=1'),
                               color: p.run,
                             ),
                           if (card.followupAvailable == true)
-                            link('拟合并部署计划', canAct ? () => model.followup(card) : null),
+                            link(tr('m.features.thread.thread_dock.34'), canAct ? () => model.followup(card) : null),
                         ],
                       ),
                     ],
@@ -419,7 +421,7 @@ class _ThreadDockState extends State<ThreadDock> {
               ),
               if (!model.online || unknown != null || n.error != null || readOnly)
                 Text(
-                  !model.online ? '连不上电脑，暂时不能提交决定。' : unknown ?? n.error ?? '卡片缺少发送去向，请在电脑核对。',
+                  !model.online ? tr('m.features.thread.thread_dock.35') : unknown ?? n.error ?? tr('m.features.thread.thread_dock.36'),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: xwText(XwText.cap, color: p.bad),

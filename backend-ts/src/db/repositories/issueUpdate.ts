@@ -24,6 +24,7 @@ import {
   syncPiRunGroupItems
 } from "./issueUpdateDependencies.ts";
 import { closeOpenIssueRun } from "./issueUpdateRuns.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function updateIssue(db: RunnerDatabase, id: number, input: UpdateIssueInput): Issue {
   const write = db.transaction(() => {
@@ -43,7 +44,7 @@ export function updateIssue(db: RunnerDatabase, id: number, input: UpdateIssueIn
     if (Object.hasOwn(patch, "description") && !dependencyRequested
       && parseIssueDependencyDeclaration(next.description).present
       && !sameIssueDependencies(dependencyState, dependencyIssueIDs)) {
-      throw new Error("现有结构化依赖快照与硬依赖边不一致；请同时提供 depends_on_issue_ids 以原子修复");
+      throw new Error(bt("b.db.repositories.issueUpdate.1"));
     }
     const dependencyNeedsSync = dependencyRequested && !sameIssueDependencies(dependencyState, dependencyIssueIDs);
     const changedFields = PATCH_FIELDS.filter((field) => (

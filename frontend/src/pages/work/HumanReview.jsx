@@ -3,6 +3,7 @@ import { CheckCircle2, RefreshCw, XCircle } from 'lucide-react';
 import ModalOverlay from '../../components/ModalOverlay.jsx';
 import { useI18n } from '../../i18n/context.js';
 import { workHumanReviewActions, workHumanReviewCopy } from '../workHumanReviewCopy.js';
+import { tx } from '../../i18n/tx.js';
 
 export function HumanReviewCard({ compact = false, disabled, onSelect, request }) {
   const { t } = useI18n();
@@ -11,11 +12,11 @@ export function HumanReviewCard({ compact = false, disabled, onSelect, request }
   return <article className={`work-human-review-card${compact ? ' is-compact' : ''}`}>
     <span>{copy.pending}</span>
     <h3>{request.question}</h3>
-    {request.recommendation ? <p><strong>{t('work.piRecommendation')}：</strong>{request.recommendation}</p> : null}
+    {request.recommendation ? <p><strong>{t('work.piRecommendation')}{tx('s.work.HumanReview.1')}</strong>{request.recommendation}</p> : null}
     {!compact && request.acceptance_summary?.length ? <div><strong>{t('work.acceptanceIncludes')}</strong><ul>{request.acceptance_summary.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
     {!compact && request.excluded_scope?.length ? <div><strong>{t('work.notIncluded')}</strong><ul>{request.excluded_scope.map(item => <li key={item}>{item}</li>)}</ul></div> : null}
     {!compact && request.evidence_refs?.length ? <details><summary>{t('work.reviewEvidence')}</summary><ul>{request.evidence_refs.map(item => <li key={item}><code>{item}</code></li>)}</ul></details> : null}
-    {request.consequences ? <p><strong>{t('work.approvalConsequences')}：</strong>{request.consequences}</p> : null}
+    {request.consequences ? <p><strong>{t('work.approvalConsequences')}{tx('s.work.HumanReview.1')}</strong>{request.consequences}</p> : null}
     <div className="work-review-actions">
       {actions.includes('accept') ? <button disabled={disabled} onClick={() => onSelect('accept')} type="button"><CheckCircle2 size={14} /> {copy.accept}</button> : null}
       {actions.includes('request_changes') ? <button disabled={disabled} onClick={() => onSelect('request_changes')} type="button"><RefreshCw size={14} /> {t('work.changes')}</button> : null}

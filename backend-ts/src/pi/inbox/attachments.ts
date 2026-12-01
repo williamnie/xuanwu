@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { basename, extname, join, relative } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { normalizeAttachments, type ExternalEventAttachment } from "../../db/repositories/externalEventAttachments.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type AttachmentFetch = (source: string, ref: string, outDir: string) => Promise<{ ok: true; files: string[] } | { ok: false; error: string }>;
 export type AttachmentFile = { path: string; name: string; mime: string; size: number; kind: string };
@@ -52,7 +53,7 @@ export function eventAttachmentViews(db: RunnerDatabase, eventIds: number[]): Ma
   return result;
 }
 
-export const ISSUE_ATTACHMENT_HEADING = "## 附件";
+export const ISSUE_ATTACHMENT_HEADING = () => (bt("b.pi.inbox.attachments.1"));
 
 /**
  * Pi 建 issue 时写进描述的附件清单（personal-agent-experience 10.4）。evidence_refs 里的 `external_event:<id>` 有附件时才有内容。
@@ -66,11 +67,11 @@ export function issueAttachmentSection(db: RunnerDatabase, evidenceRefs: string[
     for (const view of views) {
       // 不按大小设限：视频、压缩包也可能就是要处理的东西，全部默认勾选；不需要的在开始前取消勾选。
       const mark = "x";
-      lines.push(`- [${mark}] ${view.name}（${who?.actor || "未知"} · ${(who?.occurred_at || "").slice(0, 16).replace("T", " ")}） \`xuanwu attachment get ${view.ref}\``);
+      lines.push(bt("b.pi.inbox.attachments.3", { mark, name: view.name, value: who?.actor || bt("b.pi.inbox.attachments.2"), value2: (who?.occurred_at || "").slice(0, 16).replace("T", " "), ref: view.ref }));
     }
   }
   if (lines.length === 0) return "";
-  return [ISSUE_ATTACHMENT_HEADING, "勾选的开工时玄武已先取好；在工作区里运行后面的命令，文件会放进 `.xuanwu/attachments/`。", ...lines].join("\n");
+  return [ISSUE_ATTACHMENT_HEADING(), bt("b.pi.inbox.attachments.4"), ...lines].join("\n");
 }
 
 /** 消息里有附件时，在 issue 描述末尾附上清单。 */
@@ -81,7 +82,7 @@ export function withIssueAttachmentList<T extends Record<string, unknown>>(db: R
 
 /** 从 issue 描述里读回附件清单：返回勾选与否和引用。 */
 export function parseIssueAttachments(description: string): Array<{ ref: string; checked: boolean }> {
-  const start = description.indexOf(ISSUE_ATTACHMENT_HEADING);
+  const start = description.indexOf(ISSUE_ATTACHMENT_HEADING());
   if (start < 0) return [];
   return [...description.slice(start).matchAll(/^- \[( |x)\] .*`xuanwu attachment get (\d+:\d+)`/gm)]
     .map((match) => ({ checked: match[1] === "x", ref: match[2]! }));
@@ -103,21 +104,21 @@ export function fetchEventAttachment(
 
 async function fetchInside(db: RunnerDatabase, options: { stateDir: string; fetch: AttachmentFetch }, eventId: number, index: number): Promise<AttachmentFile> {
   const row = db.sqlite.query<{ source: string; attachments_json: string }, [number]>("select source, attachments_json from external_events where id=?").get(eventId);
-  if (!row) throw new AttachmentError("找不到这条消息", 404);
+  if (!row) throw new AttachmentError(bt("b.pi.inbox.attachments.5"), 404);
   const attachments = normalizeAttachments(safeJson(row.attachments_json));
   const item = attachments[index];
-  if (!item) throw new AttachmentError("这条消息没有这个附件", 404);
+  if (!item) throw new AttachmentError(bt("b.pi.inbox.attachments.6"), 404);
   const root = attachmentsRoot(options.stateDir);
   if (item.local_ref !== "") {
     const cached = join(root, item.local_ref);
     if (existsSync(cached) && statSync(cached).isFile()) return fileView(cached, item);
   }
-  if (item.remote_ref === "") throw new AttachmentError("这个附件没有取法", 404);
+  if (item.remote_ref === "") throw new AttachmentError(bt("b.pi.inbox.attachments.7"), 404);
   const outDir = join(root, String(eventId), String(index));
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   const result = await options.fetch(row.source, item.remote_ref, outDir);
-  if (!result.ok) throw new AttachmentError(`取不到附件：${result.error}`, 502);
+  if (!result.ok) throw new AttachmentError(bt("b.pi.inbox.attachments.8", { error: result.error }), 502);
   const picked = result.files[refIndex(item.remote_ref)] ?? result.files[0]!;
   const path = join(outDir, picked);
   const next = attachments.map((entry, position) => position === index
@@ -153,7 +154,7 @@ export function mimeFor(path: string): string {
 }
 
 function defaultName(kind: string, index: number): string {
-  const label = { image: "图片", video: "视频", audio: "语音", file: "文件" }[kind] ?? "附件";
+  const label = { image: bt("b.pi.inbox.attachments.9"), video: bt("b.pi.inbox.attachments.10"), audio: bt("b.pi.inbox.attachments.11"), file: bt("b.pi.inbox.attachments.12") }[kind] ?? bt("b.pi.inbox.attachments.13");
   return `${label} ${index + 1}`;
 }
 

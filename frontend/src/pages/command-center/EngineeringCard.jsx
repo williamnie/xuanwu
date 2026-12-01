@@ -8,6 +8,7 @@ import { projectOptionLabel } from '../../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../../store/useProjectNodes.js';
 import { ENGINEERING_ACTIONS, engineeringSuccess, engineeringView } from './engineeringCardModel.js';
 import './InboxItemCard.css';
+import { tx } from '../../i18n/tx.js';
 
 const ICONS = { start: Play, open: ArrowRight, project: FolderInput, cancel: X };
 
@@ -30,7 +31,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
       setPicking(false);
       await onHandled?.();
     } catch (error) {
-      message.error(error?.message || '没做成');
+      message.error(error?.message || tx('s.command-center.EngineeringCard.1'));
     } finally {
       setBusy('');
     }
@@ -56,13 +57,13 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
         <div className="inbox-item-did">{view.did}</div>
         {view.why ? <div className="detail">{view.why}</div> : null}
         {picking ? (
-          <div className="inbox-item-confirm" role="group" aria-label="改到别的项目">
-            <select aria-label="改到哪个项目" className="form-control" onChange={event => setProjectId(event.target.value)} value={projectId}>
+          <div className="inbox-item-confirm" role="group" aria-label={tx('s.command-center.EngineeringCard.2')}>
+            <select aria-label={tx('s.command-center.EngineeringCard.3')} className="form-control" onChange={event => setProjectId(event.target.value)} value={projectId}>
               {projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name || project.id)}</option>)}
             </select>
             <div>
-              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setPicking(false)} type="button">取消</button>
-              <button className="btn btn-secondary" disabled={Boolean(busy) || projectId === inbox.project_id} onClick={moveProject} type="button">改到这个项目</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy)} onClick={() => setPicking(false)} type="button">{tx('s.command-center.EngineeringCard.4')}</button>
+              <button className="btn btn-secondary" disabled={Boolean(busy) || projectId === inbox.project_id} onClick={moveProject} type="button">{tx('s.command-center.EngineeringCard.5')}</button>
             </div>
           </div>
         ) : null}
@@ -72,7 +73,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
           const Icon = ICONS[action.id];
           return (
             <button className="btn btn-secondary" data-action={action.id} disabled={Boolean(busy)} key={action.id} onClick={() => select(action.id)} type="button">
-              <Icon size={13} />{busy === action.id ? '处理中…' : action.label}
+              <Icon size={13} />{busy === action.id ? tx('s.command-center.EngineeringCard.6') : action.label}
             </button>
           );
         })}

@@ -5,6 +5,7 @@ import { message } from '../../store/toastStore.js';
 import ProjectIntro from './ProjectIntro.jsx';
 import { batchLine } from './circleModel.js';
 import './Circle.css';
+import { tx } from '../../i18n/tx.js';
 
 const BATCH_POLL_MS = 3000;
 
@@ -18,7 +19,7 @@ export default function CircleProjectsPanel() {
       const data = await circleApi.projects();
       setState({ loading: false, projects: data.projects || [], needing: data.needing_profile || 0, batch: data.batch || null, error: '' });
     } catch (error) {
-      setState(current => ({ ...current, loading: false, error: error.message || '读不到项目' }));
+      setState(current => ({ ...current, loading: false, error: error.message || tx('s.circle.CircleProjectsPanel.1') }));
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -36,7 +37,7 @@ export default function CircleProjectsPanel() {
       if (success) message.success(success);
       await load();
     } catch (error) {
-      message.error(error.message || '没做成');
+      message.error(error.message || tx('s.circle.CircleProjectsPanel.2'));
     } finally {
       setBusy('');
     }
@@ -48,24 +49,24 @@ export function CircleProjectsView({ busy = '', currentId, onSelect, run = () =>
   const projects = state.projects;
   const current = projects.find(project => project.project_id === currentId) || projects[0];
   const banner = batchLine(state.batch, state.needing);
-  if (state.loading && projects.length === 0) return <p className="circle-note">正在读项目…</p>;
+  if (state.loading && projects.length === 0) return <p className="circle-note">{tx('s.circle.CircleProjectsPanel.3')}</p>;
   if (state.error) return <p className="circle-note" role="alert">{state.error}</p>;
-  if (projects.length === 0) return <p className="circle-note">还没有项目。上手时我会从 Codex / Claude 里找；也可以在 设置 · 项目 里添加。</p>;
+  if (projects.length === 0) return <p className="circle-note">{tx('s.circle.CircleProjectsPanel.4')}</p>;
   return (
     <div className="circle-panel">
       {banner ? (
         <div className="circle-banner" role="status">
           <span>{banner}</span>
-          {!state.batch?.running ? <button className="btn btn-primary" disabled={Boolean(busy)} onClick={() => run('batch', () => circleApi.draftAll())} type="button">一次写好</button> : null}
+          {!state.batch?.running ? <button className="btn btn-primary" disabled={Boolean(busy)} onClick={() => run('batch', () => circleApi.draftAll())} type="button">{tx('s.circle.CircleProjectsPanel.5')}</button> : null}
         </div>
       ) : null}
       <div className="circle-split">
-        <nav aria-label="项目" className="circle-list">
+        <nav aria-label={tx('s.circle.CircleProjectsPanel.6')} className="circle-list">
           {projects.map(project => (
             <button aria-current={project === current ? 'true' : undefined} className={`circle-list-item${project === current ? ' active' : ''}`} key={project.project_id} onClick={() => onSelect(project.project_id)} type="button">
               <strong>{project.name}</strong>
-              <small>{String(project.fields?.summary?.value || '').trim() || (project.drafted_at ? '说不清是做什么的' : '还没有介绍')}</small>
-              {project.guessed?.length ? <em>{project.guessed.length} 处猜的</em> : null}
+              <small>{String(project.fields?.summary?.value || '').trim() || (project.drafted_at ? tx('s.circle.CircleProjectsPanel.7') : tx('s.circle.CircleProjectsPanel.8'))}</small>
+              {project.guessed?.length ? <em>{project.guessed.length} {tx('s.circle.CircleProjectsPanel.9')}</em> : null}
             </button>
           ))}
         </nav>
@@ -73,12 +74,12 @@ export function CircleProjectsView({ busy = '', currentId, onSelect, run = () =>
           <ProjectIntro
             busy={busy}
             key={current.project_id}
-            onConfirmAll={() => run('confirm', () => circleApi.confirmGuesses(current.project_id), '记下了，都按这个来')}
+            onConfirmAll={() => run('confirm', () => circleApi.confirmGuesses(current.project_id), tx('s.circle.CircleProjectsPanel.10'))}
             onEdit={(changes, unchanged) => run('edit', async () => {
               for (const change of changes) await projectProfilesApi.edit(current.project_id, change.id, change.value);
               for (const id of unchanged) await projectProfilesApi.confirm(current.project_id, id);
-            }, '改好了，以后我只会提建议，不会覆盖')}
-            onRedraft={() => run('draft', () => projectProfilesApi.draft(current.project_id), '重新整理好了')}
+            }, tx('s.circle.CircleProjectsPanel.11'))}
+            onRedraft={() => run('draft', () => projectProfilesApi.draft(current.project_id), tx('s.circle.CircleProjectsPanel.12'))}
             onSuggestion={(field, action) => run('suggestion', () => projectProfilesApi.suggestion(current.project_id, field, action))}
             project={current}
           />

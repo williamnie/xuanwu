@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../l10n/l10n.dart';
 
 /// 次要动作沿用胶囊和 44px 触区。链接使用同一触区和中性色。
 class ThreadAction extends StatelessWidget {
@@ -210,10 +211,10 @@ Future<String?> threadTextInput(BuildContext context, String title, String initi
         const SizedBox(height: XwSpace.gap),
         Row(
           children: [
-            XwButton(label: '取消', onPressed: () => Navigator.pop(context)),
+            XwButton(label: tr('m.features.thread.thread_controls.1'), onPressed: () => Navigator.pop(context)),
             const SizedBox(width: XwSpace.gap),
             XwButton(
-              label: '确定',
+              label: tr('m.features.thread.thread_controls.2'),
               variant: XwButtonVariant.primary,
               onPressed: () {
                 if (value.isNotEmpty) Navigator.pop(context, value);

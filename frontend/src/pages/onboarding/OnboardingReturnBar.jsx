@@ -4,6 +4,7 @@ import { contactApi } from '../../api/contact.js';
 import { connectorsApi } from '../../api/connectors.js';
 import { contactReady, readOnboardingReturn, RETURN_STEP_LABELS } from './onboardingReturn.js';
 import './PersonalOnboarding.css';
+import { tx } from '../../i18n/tx.js';
 
 const POLL_MS = 4000;
 
@@ -27,15 +28,15 @@ export default function OnboardingReturnBar({ onReturn }) {
   }, [pending]);
   if (!pending) return null;
   const done = state.ready || state.bot;
-  const label = RETURN_STEP_LABELS[pending.step] || '还没走完';
+  const label = RETURN_STEP_LABELS[pending.step] || tx('s.onboarding.OnboardingReturnBar.1');
   return (
     <div className={`onboarding-return ${done ? 'is-done' : ''}`} role="status">
       <span className={`status-dot ${done ? 'active' : 'onboarding-return-dot'}`} aria-hidden="true" />
       <p>
-        <strong>{done ? (state.ready ? '联系渠道接好了' : '机器人接好了') : `正在上手 · ${label}`}</strong>
-        <span>{done ? (state.ready ? '回上手接着走下一步。' : '回上手里选会话、发一句口令就行。') : '在这里设置好后回来继续。'}</span>
+        <strong>{done ? (state.ready ? tx('s.onboarding.OnboardingReturnBar.2') : tx('s.onboarding.OnboardingReturnBar.3')) : tx('s.onboarding.OnboardingReturnBar.4', { label })}</strong>
+        <span>{done ? (state.ready ? tx('s.onboarding.OnboardingReturnBar.5') : tx('s.onboarding.OnboardingReturnBar.6')) : tx('s.onboarding.OnboardingReturnBar.7')}</span>
       </p>
-      <button className={`btn ${done ? 'btn-primary' : 'btn-secondary'}`} onClick={onReturn} type="button">回到上手 <ArrowRight size={13} /></button>
+      <button className={`btn ${done ? 'btn-primary' : 'btn-secondary'}`} onClick={onReturn} type="button">{tx('s.onboarding.OnboardingReturnBar.8')} <ArrowRight size={13} /></button>
     </div>
   );
 }

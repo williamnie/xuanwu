@@ -4,6 +4,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { cleanString } from "../util/values.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import { publishPiNeedsUserNotification } from "../notifications/piNotifier.ts";
+import { bt } from "../i18n/text.ts";
 
 export function ensureWatchdogAttention(
   db: RunnerDatabase,
@@ -185,8 +186,8 @@ export function publishNeedsUser(
     database: input.database,
     diagnosis,
     issue: { id: row.id, project_id: row.project_id, status: row.status, title: row.title },
-    message: `issue #${row.id} 停在 todo，watchdog kick 后仍没有 open run 或 active session。`,
-    nextStep: "请检查 runner loop/provider 状态；恢复后 retry 或重新触发项目执行。",
+    message: bt("b.runner.issueWatchdogAlerts.1", { id: row.id }),
+    nextStep: bt("b.runner.issueWatchdogAlerts.2"),
     now,
     project: { id: row.project_id, name: row.project_name },
     provider: row.provider
@@ -246,7 +247,7 @@ export function handleTerminalSessionMismatches(
         alert_type: alertType,
         evidence_json: [`issue:${row.id}`, "diagnosis:in_progress_session_ended"],
         issue_id: row.id,
-        message: `issue #${row.id} 的 Provider Session 已结束，但 Issue/Run 仍为 in_progress。`,
+        message: bt("b.runner.issueWatchdogAlerts.3", { id: row.id }),
         project_id: row.project_id,
         run_group_id: stateKey,
         severity: "high",
@@ -269,8 +270,8 @@ export function handleTerminalSessionMismatches(
         status: row.status,
         title: row.title
       },
-      message: "Provider Session 已结束，但 Runner 没有完成状态对账，自动队列仍被占用。",
-      nextStep: "PI 将继续尝试状态修复；若告警持续，请检查最近的 Supervisor 决策和恢复动作。",
+      message: bt("b.runner.issueWatchdogAlerts.4"),
+      nextStep: bt("b.runner.issueWatchdogAlerts.5"),
       now,
       project: { id: row.project_id, name: row.project_name },
       provider: row.provider

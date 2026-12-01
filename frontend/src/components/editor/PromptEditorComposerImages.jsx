@@ -3,12 +3,13 @@ import { FileText, ImageOff, LoaderCircle, X } from 'lucide-react';
 import { authHeader } from '../../api/authToken.js';
 import { resolveAttachmentSrc } from './attachments';
 import './PromptEditorComposerImages.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function PromptEditorComposerImages({ attachments = [], onRemove }) {
   if (!attachments.length) return null;
 
   return (
-    <div className="prompt-image-attachment-area" aria-label="已附加的图片和文件">
+    <div className="prompt-image-attachment-area" aria-label={tx('s.components.editor.PromptEditorComposerImages.1')}>
       {attachments.map((attachment, index) => (
         <div className={`prompt-image-attachment-card ${attachment.kind === 'file' ? 'file' : ''}`.trim()} key={`${attachment.src}-${index}`}>
           {attachment.kind === 'file' ? <FilePreview name={attachment.alt} /> : <AttachmentPreview attachment={attachment} />}
@@ -18,7 +19,7 @@ export default function PromptEditorComposerImages({ attachments = [], onRemove 
           <button
             type="button"
             className="prompt-image-attachment-remove"
-            aria-label={`移除${attachment.kind === 'file' ? '文件' : '图片'} ${attachment.alt || index + 1}`}
+            aria-label={tx('s.components.editor.PromptEditorComposerImages.4', { value: attachment.kind === 'file' ? tx('s.components.editor.PromptEditorComposerImages.2') : tx('s.components.editor.PromptEditorComposerImages.3'), value2: attachment.alt || index + 1 })}
             onClick={() => onRemove?.(index)}
           >
             <X size={13} />
@@ -44,10 +45,10 @@ function FilePreview({ name = '' }) {
 function AttachmentPreview({ attachment }) {
   const { error, previewSrc } = useAuthenticatedPreview(attachment.src);
   if (error) {
-    return <div className="prompt-image-attachment-state error" title={error}><ImageOff size={16} /><span>预览失败</span></div>;
+    return <div className="prompt-image-attachment-state error" title={error}><ImageOff size={16} /><span>{tx('s.components.editor.PromptEditorComposerImages.5')}</span></div>;
   }
   if (!previewSrc) {
-    return <div className="prompt-image-attachment-state loading"><LoaderCircle className="animate-spin" size={14} /><span>读取中</span></div>;
+    return <div className="prompt-image-attachment-state loading"><LoaderCircle className="animate-spin" size={14} /><span>{tx('s.components.editor.PromptEditorComposerImages.6')}</span></div>;
   }
   return <img src={previewSrc} alt="" />;
 }
@@ -66,7 +67,7 @@ function useAuthenticatedPreview(source) {
     setState({ error: '', previewSrc: '' });
     fetch(resolved, { headers: authHeader(), signal: controller.signal })
       .then((response) => {
-        if (!response.ok) throw new Error(`预览读取失败 (${response.status})`);
+        if (!response.ok) throw new Error(tx('s.components.editor.PromptEditorComposerImages.7', { status: response.status }));
         return response.blob();
       })
       .then((blob) => {
@@ -75,7 +76,7 @@ function useAuthenticatedPreview(source) {
         setState({ error: '', previewSrc: objectURL });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setState({ error: error.message || '预览读取失败', previewSrc: '' });
+        if (!controller.signal.aborted) setState({ error: error.message || tx('s.components.editor.PromptEditorComposerImages.8'), previewSrc: '' });
       });
     return () => {
       controller.abort();

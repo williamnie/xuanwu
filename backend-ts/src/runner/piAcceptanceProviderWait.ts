@@ -5,6 +5,7 @@ import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import type { PiAcceptanceDecision } from "../pi/issues/issueAcceptance.ts";
 import { parseIssueEventProviderError } from "../pi/supervisor/providerErrorParser.ts";
 import { type PiAcceptanceApplicationRuntime, requestUser } from "./piAcceptanceApplication.ts";
+import { bt } from "../i18n/text.ts";
 
 const WAIT_EVENT = "issue.pi_acceptance_provider_wait.v1";
 
@@ -39,8 +40,8 @@ export function deferLimitedAcceptance(
   if (signal.category !== "rate_limit" && signal.category !== "quota") return null;
   const retryAt = signal.retry_after_at;
   if (!retryAt) return requestUser(runtime, card, { ...decision, decision: "needs_user",
-    human_review_kind: "decision", rationale: `供应商额度耗尽，未提供可靠恢复时间，已停止自动续跑。${terminal.provider_reason}`,
-    user_question: `「${card.issue.title}」做到一半，执行账户的额度用完了，也查不到什么时候恢复，我先停了。额度恢复后跟我说一声继续，或者换一个可用的执行账户。`,
+    human_review_kind: "decision", rationale: bt("b.runner.piAcceptanceProviderWait.1", { provider_reason: terminal.provider_reason }),
+    user_question: bt("b.runner.piAcceptanceProviderWait.2", { title: card.issue.title }),
     follow_up_prompt: "请在额度恢复后继续，或选择可用的执行账户。" });
   if (Date.parse(retryAt) <= now.getTime()) return null;
   if (acceptanceProviderWait(runtime.database, card.issue.id) !== retryAt) {

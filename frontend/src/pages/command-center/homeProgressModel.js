@@ -1,6 +1,7 @@
 import { activeWorkPhase, formatRelativeTime } from './activeWorkModel.js';
 import { recentDeliveryDetailRoute } from './recentDeliveriesModel.js';
 import { runPhaseLabel } from '../runs/runPhaseLabels.js';
+import { tx } from '../../i18n/tx.js';
 
 // 待我处理下半部分的纯函数（personal-agent-experience 10.1）。
 
@@ -16,7 +17,7 @@ export function progressRows(section, now = new Date()) {
       key: String(item.id),
       workId: String(item.id),
       runId: item?.latest_run?.id ? String(item.latest_run.id) : '',
-      title: item.title || '未命名任务',
+      title: item.title || tx('s.command-center.homeProgressModel.1'),
       meta: [runPhaseLabel(phase), progress, at ? formatRelativeTime(at, now) : ''].filter(Boolean).join(' · '),
       tone: waiting ? 'warning' : running ? 'running' : 'idle',
     };
@@ -28,7 +29,7 @@ export function deliveryLineItems(section) {
   const items = (section?.items || []).slice(0, 3).map(item => ({
     key: String(item.id),
     workId: item.work_id || '',
-    title: `${item.issue?.id ? `#${item.issue.id} ` : ''}${item.issue?.title || item.summary || '交付'}`,
+    title: `${item.issue?.id ? `#${item.issue.id} ` : ''}${item.issue?.title || item.summary || tx('s.command-center.homeProgressModel.2')}`,
     route: recentDeliveryDetailRoute(item),
   }));
   return { items, total: section?.counts?.total ?? items.length };
@@ -36,11 +37,11 @@ export function deliveryLineItems(section) {
 
 /** 底部一行系统状态：只有要你动手时才变色。 */
 export function systemLine({ backendOnline, health, error }) {
-  if (backendOnline === false) return { tone: 'error', text: '连不上玄武', detail: '恢复后会自动刷新' };
+  if (backendOnline === false) return { tone: 'error', text: tx('s.command-center.homeProgressModel.3'), detail: tx('s.command-center.homeProgressModel.4') };
   const warnings = health?.summary?.warnings || [];
-  if (warnings.length) return { tone: 'warning', text: `有 ${warnings.length} 条运行提醒`, detail: warningText(warnings[0]) };
-  if (error) return { tone: 'idle', text: '进展暂时读不到', detail: '' };
-  return { tone: 'active', text: '系统正常', detail: '' };
+  if (warnings.length) return { tone: 'warning', text: tx('s.command-center.homeProgressModel.5', { warningsLength: warnings.length }), detail: warningText(warnings[0]) };
+  if (error) return { tone: 'idle', text: tx('s.command-center.homeProgressModel.6'), detail: '' };
+  return { tone: 'active', text: tx('s.command-center.homeProgressModel.7'), detail: '' };
 }
 
 function warningText(warning) {

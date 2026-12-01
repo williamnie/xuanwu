@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mcpServerLifecycleStates } from '../utils/mcpLifecycle.js';

@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
-import { APP_LANGUAGES, appLanguage, saveAppLanguage } from "../i18n/language.ts";
+import { APP_LANGUAGES, appLanguage, appLanguageSource, saveAppLanguage } from "../i18n/language.ts";
 import { CHAT_LANGUAGE_MODES, chatLanguageMode, saveChatLanguageMode } from "../i18n/chatLanguageMode.ts";
 import { readUserTimeZone, UserScheduleError, writeUserSchedule } from "../pi/contact/userSchedule.ts";
 import { HttpError, json, parseJsonBody } from "./errors.ts";
@@ -35,6 +35,7 @@ function languageResponse(db: RunnerDatabase): Record<string, unknown> {
     time_zone: zone.time_zone,
     time_zone_source: zone.source,
     language: appLanguage(db),
+    language_source: appLanguageSource(db),
     supported_languages: APP_LANGUAGES,
     chat_language_mode: chatLanguageMode(db),
     supported_chat_language_modes: CHAT_LANGUAGE_MODES

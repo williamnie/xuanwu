@@ -7,6 +7,7 @@ import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../contract/agent_session_contract.dart';
 import 'assistant_name.dart';
+import '../l10n/l10n.dart';
 
 class ForegroundNotice {
   const ForegroundNotice(this.id, this.label, {this.title, this.chat = false});
@@ -55,8 +56,8 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
           return;
         }
         final label = card.isAgentSession
-            ? (card.kind == CardKind.decide ? '会话在问你' : '会话有新回复')
-            : (card.kind == CardKind.decide ? '有新的待处理事项' : '有新的交付');
+            ? (card.kind == CardKind.decide ? tr('m.state.foreground_notice.1') : tr('m.state.foreground_notice.2'))
+            : (card.kind == CardKind.decide ? tr('m.state.foreground_notice.3') : tr('m.state.foreground_notice.4'));
         final target = card.isAgentSession ? '$agentSessionCardPrefix${card.subject.id}' : card.id;
         _show(
           ForegroundNotice(target, label, title: card.headline),
@@ -64,7 +65,7 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
         );
       case BriefItem():
         if (previous == null && item.readAt.isEmpty) {
-          _show(ForegroundNotice(item.id, '收到新${item.label}'));
+          _show(ForegroundNotice(item.id, tr('m.state.foreground_notice.5', {'label': item.label})));
         }
     }
   }
@@ -76,18 +77,18 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
     final last = previous.turns.where((t) => t.assistant?.isNotEmpty == true).lastOrNull;
     if (last != null && turn.seq <= last.seq) return;
     _show(
-      ForegroundNotice('$agentSessionCardPrefix${next.id}', '会话有新回复', title: next.title),
+      ForegroundNotice('$agentSessionCardPrefix${next.id}', tr('m.state.foreground_notice.2'), title: next.title),
       version: DateTime.tryParse(turn.at),
     );
   }
 
   void fromPush(String id) {
     if (id == 'push-test') {
-      _show(const ForegroundNotice('push-test', '已收到测试通知'));
+      _show(ForegroundNotice('push-test', tr('m.state.foreground_notice.6')));
       return;
     }
     _show(
-      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? '会话有新消息' : '${ref.read(assistantNameProvider)}有新动态'),
+      ForegroundNotice(id, id.startsWith(agentSessionCardPrefix) ? tr('m.state.foreground_notice.7') : tr('m.state.foreground_notice.8', {'v': ref.read(assistantNameProvider)})),
       pushOnly: true,
     );
   }

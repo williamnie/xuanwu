@@ -16,6 +16,7 @@ import { applyInboxApproval, applyInboxRejection, grantInboxApproveAlways, inbox
 import { grantHostShellProgram } from "../../pi/tools/hostShellAllow.ts";
 import { alwaysAllowableProgram } from "../../pi/tools/hostShell.ts";
 import { getPiMcpCapability } from "../../db/repositories/piMcpCapabilities.ts";
+import { bt } from "../../i18n/text.ts";
 
 export async function approveAction(context: PiActionDecisionContext, id: string, actorID: string): Promise<PiAction> {
   const action = requireCurrentApprovableAction(context.database, id);
@@ -124,7 +125,7 @@ export function statusResult(action: PiAction, status: string): Record<string, u
 
 export function requireAction(db: RunnerDatabase, id: string): PiAction {
   const action = getPiAction(db, id);
-  if (!action) throw new HttpError(404, "资源不存在");
+  if (!action) throw new HttpError(404, bt("b.http.pi.piActionDecision.1"));
   return action;
 }
 
@@ -276,7 +277,7 @@ async function approveAlwaysHostShellAction(context: PiActionDecisionContext, id
   assertApprovableGate(action);
   const command = cleanString(parsePayload(action.payload_json).command);
   const program = alwaysAllowableProgram(command);
-  if (!program) throw new HttpError(400, "这条命令不能设为以后都允许（不是单条简单命令，或程序不允许长期放行）");
+  if (!program) throw new HttpError(400, bt("b.http.pi.piActionDecision.2"));
   grantHostShellProgram(context.database, { program, grantedBy: actorID, example: command });
   recordPiActionAuditEvent(context.database, action, "host_shell_always_allow_granted", { actor: actorID, decision: "approve_always", payload: { program } });
   return await approveAction(context, id, actorID);
@@ -384,8 +385,8 @@ export function snoozeAction(
 }
 
 export function assertSnoozedUntil(until: string): void {
-  if (until === "") throw new HttpError(400, "snoozed_until 不能为空");
-  if (!Number.isFinite(Date.parse(until))) throw new HttpError(400, "snoozed_until 必须是合法时间");
+  if (until === "") throw new HttpError(400, bt("b.http.pi.piActionDecision.3"));
+  if (!Number.isFinite(Date.parse(until))) throw new HttpError(400, bt("b.http.pi.piActionDecision.4"));
 }
 
 export function isExecuted(action: PiAction): boolean {

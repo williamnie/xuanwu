@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react';
 import { request } from '../api/base.js';
 import './SessionHooksControl.css';
+import { tx } from '../i18n/tx.js';
 
 function buttonLabel(online, busy, error, status) {
-  if (!online) return '节点离线';
-  if (busy) return '正在安装…';
-  if (error) return '重新检查';
-  if (!status) return '正在检查…';
-  if (status.installed) return '已安装 hooks';
-  return status.repair ? '修复 hooks' : '安装 hooks';
+  if (!online) return tx('s.SessionHooksControl.1');
+  if (busy) return tx('s.SessionHooksControl.2');
+  if (error) return tx('s.SessionHooksControl.3');
+  if (!status) return tx('s.SessionHooksControl.4');
+  if (status.installed) return tx('s.SessionHooksControl.5');
+  return status.repair ? tx('s.SessionHooksControl.6') : tx('s.SessionHooksControl.7');
 }
 
-export default function SessionHooksControl({ nodeId, name = '主节点', online = true }) {
+export default function SessionHooksControl({ nodeId, name = tx('s.SessionHooksControl.8'), online = true }) {
   const path = nodeId ? `/api/nodes/${encodeURIComponent(nodeId)}/session-hooks` : '/api/system/session-hooks';
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
@@ -38,10 +39,10 @@ export default function SessionHooksControl({ nodeId, name = '主节点', online
   const label = buttonLabel(online, busy, error, status);
   return (
     <div className="session-hooks-control">
-      <button type="button" className="btn btn-secondary" aria-label={`${name}：${label}`}
+      <button type="button" className="btn btn-secondary" aria-label={tx('s.SessionHooksControl.9', { name, label })}
         disabled={!online || busy || (!status && !error) || (installed && !error)} onClick={error ? retry : install}>{label}</button>
       {online && error && <span className="settings-inline-error" role="alert">{error}</span>}
-      {installed && !error && <span role="status">请重开{status.agents.includes('codex') ? '会话，并在 Codex 中信任新 hook' : ' Claude Code 会话'}。</span>}
+      {installed && !error && <span role="status">{tx('s.SessionHooksControl.10')}{status.agents.includes('codex') ? tx('s.SessionHooksControl.11') : tx('s.SessionHooksControl.12')}{tx('s.SessionHooksControl.13')}</span>}
     </div>
   );
 }

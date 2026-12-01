@@ -20,6 +20,7 @@ import { confirmField } from "../../pi/projectProfile/profileFields.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerCircleRoutes(router: Router, context: { database: RunnerDatabase; model?: () => TriageModel | undefined }): void {
   const db = context.database;
@@ -52,6 +53,6 @@ export function registerCircleRoutes(router: Router, context: { database: Runner
 }
 
 function requireUser(request: Request): string {
-  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, "托管执行者不能修改圈子");
+  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, bt("b.http.pi.circleApi.1"));
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }

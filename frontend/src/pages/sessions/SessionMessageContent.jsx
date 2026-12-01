@@ -1,13 +1,14 @@
 import { displayAgentText } from '../../utils/agentOutcome.js';
 import { textFromUserContent } from './sourceIssue';
 import MarkdownPreview from '../../components/editor/MarkdownPreview';
+import { tx } from '../../i18n/tx.js';
 
 export function UserMessageBubble({ item, timestamp }) {
   const text = textFromUserContent(item.content);
   return (
     <div className="chat-bubble-container user session-user-message">
       <div className="chat-bubble-content">
-        <MessageHeader avatar="IN" role="任务输入" timestamp={timestamp} />
+        <MessageHeader avatar="IN" role={tx('s.sessions.SessionMessageContent.1')} timestamp={timestamp} />
         <div className="chat-bubble-body">
           <MarkdownText text={text} />
         </div>

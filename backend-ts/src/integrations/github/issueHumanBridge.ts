@@ -4,6 +4,7 @@ import { readIssueDecisionProjection, reviewHumanIssue, type HumanReviewRuntime 
 import { GitHubIssueClient, githubRepositoryPath, type GitHubObject } from "./issueClient.ts";
 import { auditGitHubCase, getGitHubIssueCase, queueGitHubWrite, updateGitHubIssueCase, type GitHubIssueCase } from "./issueCaseStore.ts";
 import { publicGitHubSummary, object } from "./issueOutbox.ts";
+import { bt } from "../../i18n/text.ts";
 
 export async function syncGitHubHumanReview(input: {
   database: RunnerDatabase; client: GitHubIssueClient; record: GitHubIssueCase;
@@ -15,13 +16,13 @@ export async function syncGitHubHumanReview(input: {
   if (request?.status !== "open") return;
   if (record.work_source_revision !== record.source_revision) return;
   const binding = { request_id: request.id, review_revision: request.revision, source_revision: record.source_revision };
-  const body = ["玄武需要补充信息或决策：", request.question,
-    request.recommendation ? `建议：${request.recommendation}` : "",
-    request.consequences ? `影响：${request.consequences}` : "",
-    "报告者可在本 Issue 补充事实。维护者确认后，请新建评论（不要编辑旧评论）：",
-    `\`/xuanwu answer ${request.id} ${request.revision} 具体回答\``,
-    request.kind === "acceptance" ? `接受当前交付：\`/xuanwu accept ${request.id} ${request.revision} 接受理由\`` : "",
-    "回答只对当前问题版本有效；没有回答时会保持等待。"
+  const body = [bt("b.integrations.github.issueHumanBridge.1"), request.question,
+    request.recommendation ? bt("b.integrations.github.issueHumanBridge.2", { recommendation: request.recommendation }) : "",
+    request.consequences ? bt("b.integrations.github.issueHumanBridge.3", { consequences: request.consequences }) : "",
+    bt("b.integrations.github.issueHumanBridge.4"),
+    bt("b.integrations.github.issueHumanBridge.5", { id: request.id, revision: request.revision }),
+    request.kind === "acceptance" ? bt("b.integrations.github.issueHumanBridge.6", { id: request.id, revision: request.revision }) : "",
+    bt("b.integrations.github.issueHumanBridge.7")
   ].filter(Boolean).join("\n\n");
   db.transaction(() => {
     updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { review_binding_json: JSON.stringify(binding) });

@@ -1,3 +1,4 @@
+import { bt } from "../../i18n/text.ts";
 /** 上手接口的业务错误：status 直接作为 HTTP 状态码返回。 */
 export class OnboardingError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -10,8 +11,8 @@ export function modelJson(raw: unknown): Record<string, unknown> {
     const body = raw.replace(/```(?:json)?/gi, "");
     const start = body.indexOf("{");
     const end = body.lastIndexOf("}");
-    try { value = JSON.parse(start >= 0 && end > start ? body.slice(start, end + 1) : body); } catch { throw new Error("模型输出不是 JSON"); }
+    try { value = JSON.parse(start >= 0 && end > start ? body.slice(start, end + 1) : body); } catch { throw new Error(bt("b.pi.onboarding.onboardingErrors.1")); }
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("模型输出不是 JSON 对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(bt("b.pi.onboarding.onboardingErrors.2"));
   return value as Record<string, unknown>;
 }

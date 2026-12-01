@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../contract/agent_session_contract.dart';
 import '../contract/app_contract.dart';
 import 'hub_client.dart';
+import '../l10n/l10n.dart';
 
 /// 会话快照与幂等续聊（ADR 2.11）。页面开着时定时重拉，新轮次自动出现。
 abstract interface class AgentSessionRepository {
@@ -64,13 +65,13 @@ class HubAgentSessionRepository implements AgentSessionRepository {
 }
 
 String _sendFailureMessage(int status, String body) => switch (status) {
-  403 => '当前设备不能发送续聊消息。请用电脑上玄武的配对码重新配对。',
-  404 => '这段会话已找不到。请回到首页，打开最新的会话卡。',
+  403 => tr('m.data.agent_session_repository.1'),
+  404 => tr('m.data.agent_session_repository.2'),
   400 || 409 =>
     hubBusinessMessage(body) ??
-        (status == 400 ? '消息格式有误。请检查文字后重新发送。' : '会话状态已变化。请重新打开会话后再发送。'),
-  >= 500 => '玄武服务暂时无法确认发送结果（$status）。请稍后点「重试发送」。',
-  _ => '电脑端拒绝了发送请求（$status）。请检查电脑上的服务和配对后再试。',
+        (status == 400 ? tr('m.data.agent_session_repository.3') : tr('m.data.agent_session_repository.4')),
+  >= 500 => tr('m.data.agent_session_repository.5', {'status': status}),
+  _ => tr('m.data.agent_session_repository.6', {'status': status}),
 };
 
 class DemoAgentSessionRepository implements AgentSessionRepository {

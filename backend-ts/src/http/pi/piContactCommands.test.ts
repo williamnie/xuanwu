@@ -98,7 +98,7 @@ describe("text commands (3.4)", () => {
     const { shortNo, proposal } = await numbered(f, { type: "message.reply_draft", summary: "回复确认" });
     const result = await handleContactCommand(context(f), fromOwner(`批准 ${shortNo} 以后自动`));
     expect(result.handled).toBe(true);
-    expect((result as { reply: string }).reply).toContain(LOCKED_TO_ASK_NOTE);
+    expect((result as { reply: string }).reply).toContain(LOCKED_TO_ASK_NOTE());
     expect((result as { reply: string }).reply).not.toContain("以后同类自动");
     expect(getActionProposal(f.db, proposal.id)!.status).toBe("approved");
     expect(f.db.sqlite.query("select 1 from pi_autonomy_rules where mode='auto'").all()).toEqual([]);

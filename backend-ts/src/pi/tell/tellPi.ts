@@ -25,6 +25,7 @@ import { modelJson, OnboardingError as TellError } from "../onboarding/onboardin
 import { neutralize } from "../inbox/triageContext.ts";
 import { profileSummaryLine } from "../projectProfile/profileFields.ts";
 import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
+import { bt } from "../../i18n/text.ts";
 
 export { TellError };
 export const TELL_SCHEMA_ID = "tell.v1";
@@ -87,7 +88,7 @@ export function parseTellOutput(raw: unknown): { reply: string; action: TellActi
   const value = modelJson(raw);
   const actions: TellAction[] = ["remember_person", "remember_project", "bind_project", "person_tier", "mark_done"];
   return {
-    reply: cleanString(value.reply).slice(0, 300) || "好的。",
+    reply: cleanString(value.reply).slice(0, 300) || bt("b.pi.tell.tellPi.1"),
     action: actions.includes(value.action as TellAction) ? value.action as TellAction : "none",
     text: cleanString(value.text).slice(0, 120),
     project_id: cleanString(value.project_id),
@@ -100,11 +101,11 @@ export async function tellPi(
   db: RunnerDatabase, input: { text: unknown; chatId: number; actor: string; model?: TriageModel; signal?: AbortSignal; now?: Date }
 ): Promise<TellResult> {
   const text = cleanString(input.text);
-  if (!text) throw new TellError(400, "说点什么吧");
-  if (text.length > TELL_MAX) throw new TellError(400, `一次不超过 ${TELL_MAX} 字`);
-  if (!input.model) throw new TellError(409, "还没接上模型，Pi 暂时没法理解这句话");
+  if (!text) throw new TellError(400, bt("b.pi.tell.tellPi.2"));
+  if (text.length > TELL_MAX) throw new TellError(400, bt("b.pi.tell.tellPi.3", { TELL_MAX }));
+  if (!input.model) throw new TellError(409, bt("b.pi.tell.tellPi.4"));
   const context = tellContext(db, input.chatId);
-  if (input.chatId > 0 && !context.chat) throw new TellError(404, "会话不存在");
+  if (input.chatId > 0 && !context.chat) throw new TellError(404, bt("b.pi.tell.tellPi.5"));
   const response = await input.model({
     systemPrompt: TELL_SYSTEM_PROMPT, userPrompt: tellUserPrompt(db, context, text), schema: TELL_OUTPUT_SCHEMA,
     schemaId: TELL_SCHEMA_ID, attempt: 1, signal: input.signal ?? new AbortController().signal
@@ -151,7 +152,7 @@ function applyTell(db: RunnerDatabase, context: TellContext, parsed: ReturnType<
     }
     case "mark_done": {
       if (!chat || parsed.refs.length === 0) return null;
-      const record = closeChatItems(db, chat.id, parsed.refs, { actor, why: `你说"${said.slice(0, 40)}"`, by: "tell", now });
+      const record = closeChatItems(db, chat.id, parsed.refs, { actor, why: bt("b.pi.tell.tellPi.6", { value: said.slice(0, 40) }), by: "tell", now });
       return record ? { kind: "closed", closed_id: record.undo_id, titles: record.items.map((item) => item.title) } : null;
     }
     default:
@@ -165,19 +166,19 @@ function remember(db: RunnerDatabase, scope: string, scopeId: string, kind: stri
   const memory = rememberPiMemoryItem(db, {
     id: crypto.randomUUID(), scope, scope_id: scopeId, memory_key: memoryKey, kind, content, layer: "long_term", confidence: "high",
     authority: "user_explicit", authorized_by: actor, authorized_at: now.toISOString(), source_type: USER_TELL_SOURCE, source_id: "tell",
-    citation_type: "tell", citation_id: "tell", citation_label: `你说"${said.slice(0, 40)}"`
+    citation_type: "tell", citation_id: "tell", citation_label: bt("b.pi.tell.tellPi.6", { value: said.slice(0, 40) })
   }, { reenable: true }); // 用户亲口又说了一遍：撤销 / 遗忘过的同一句话可以重新记
   return { kind: "memory", memory_id: memory.id, content };
 }
 
-const TIER_WORDS: Record<string, string> = { triage: "都过一遍", context_only: "只当背景看", excluded: "不再看", "": "按默认" };
+const TIER_WORDS = (): Record<string, string> => ({ triage: bt("b.pi.tell.tellPi.7"), context_only: bt("b.pi.tell.tellPi.8"), excluded: bt("b.pi.tell.tellPi.9"), "": bt("b.pi.tell.tellPi.10") });
 
 function receiptOf(db: RunnerDatabase, change: TellChange): string {
-  if (change.kind === "memory") return `我记下了：${change.content}`;
+  if (change.kind === "memory") return bt("b.pi.tell.tellPi.11", { content: change.content });
   if (change.kind === "bind_project") {
     const name = getProject(db, change.after)?.name || change.after;
-    return `改好了：这个会话里 ${change.issues.length} 件还没开始的工程活已改到 ${name}`;
+    return bt("b.pi.tell.tellPi.12", { issuesLength: change.issues.length, name });
   }
-  if (change.kind === "closed") return `关掉了：${change.titles.join("、")}`;
-  return `好的：以后他的消息我${TIER_WORDS[change.after]}`;
+  if (change.kind === "closed") return bt("b.pi.tell.tellPi.14", { value: change.titles.join(bt("b.pi.tell.tellPi.13")) });
+  return bt("b.pi.tell.tellPi.15", { value: TIER_WORDS()[change.after] });
 }

@@ -1,8 +1,9 @@
+import { tx } from '../i18n/tx.js';
 export function promptWithProjectContext(text, project) {
   if (!project?.id) return text;
   return [
-    `目标项目：@project:${project.id} ${project.name || project.id}`,
-    `项目路径：${project.cwd || '未记录'}`,
+    tx('s.piChatProjectContext.1', { id: project.id, value: project.name || project.id }),
+    tx('s.piChatProjectContext.3', { value: project.cwd || tx('s.piChatProjectContext.2') }),
     '',
     text
   ].join('\n');

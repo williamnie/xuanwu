@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 export const LAST_TASK_PROJECT_KEY = 'xuanwu-last-task-project';
 
 // 新建时项目取：打开时的上下文项目 → 上次使用的项目 → 第一个项目；编辑时始终沿用任务原项目。
@@ -17,10 +18,10 @@ export function editorDraft(work, projects, { initialProject = '', lastProject =
 }
 
 export function profilePreviewText(preview) {
-  const tool = preview.provider || '编程工具';
-  const model = preview.model || '默认模型';
-  const source = preview.source === 'work' ? '来自所选预设' : preview.source === 'project_default' ? '来自项目默认预设' : '来自项目设置';
-  return `将使用：${tool} · ${model}（${source}）`;
+  const tool = preview.provider || tx('s.work.workProfileRouting.1');
+  const model = preview.model || tx('s.work.workProfileRouting.2');
+  const source = preview.source === 'work' ? tx('s.work.workProfileRouting.3') : preview.source === 'project_default' ? tx('s.work.workProfileRouting.4') : tx('s.work.workProfileRouting.5');
+  return tx('s.work.workProfileRouting.6', { tool, model, source });
 }
 
 export function effectiveProfilePreview(explicitProfileId, project, profiles) {
@@ -38,22 +39,22 @@ export function effectiveProfilePreview(explicitProfileId, project, profiles) {
 }
 
 const PROFILE_SOURCE_LABELS = {
-  project_default: '项目默认预设',
-  project_provider: '项目默认编程工具',
-  strategy: '自动匹配的预设',
-  work: '任务指定',
+  project_default: tx('s.work.workProfileRouting.7'),
+  project_provider: tx('s.work.workProfileRouting.8'),
+  strategy: tx('s.work.workProfileRouting.9'),
+  work: tx('s.work.workProfileRouting.10'),
 };
 
 export function workProfileSummary(work, latestRun) {
   const effective = work?.effective_agent_profile || {};
   const source = effective.source || 'project_provider';
   return {
-    selection: work?.agent_profile_id || '跟随项目设置',
-    effectiveProfile: effective.name || effective.id || '不使用预设',
+    selection: work?.agent_profile_id || tx('s.work.workProfileRouting.11'),
+    effectiveProfile: effective.name || effective.id || tx('s.work.workProfileRouting.12'),
     effectiveProvider: work?.effective_provider || effective.provider || 'unknown',
-    effectiveModel: effective.model || '编程工具默认',
+    effectiveModel: effective.model || tx('s.work.workProfileRouting.13'),
     source,
     sourceLabel: PROFILE_SOURCE_LABELS[source] || source,
-    runProvider: latestRun?.provider || '尚未执行',
+    runProvider: latestRun?.provider || tx('s.work.workProfileRouting.14'),
   };
 }

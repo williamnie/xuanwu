@@ -1,4 +1,5 @@
 import { normalizeReferences } from './sessionReferences.js';
+import { tx } from '../../i18n/tx.js';
 
 const ACTIVE_STATUSES = new Set(['pending', 'sending', 'failed']);
 
@@ -41,7 +42,7 @@ export function markQueuedSessionMessageSending(queue, id) {
 }
 
 export function markQueuedSessionMessageFailed(queue, id, error) {
-  return queue.map((item) => item.id === id ? { ...item, status: 'failed', error: String(error || '发送失败') } : item);
+  return queue.map((item) => item.id === id ? { ...item, status: 'failed', error: String(error || tx('s.sessions.sessionMessageQueue.1')) } : item);
 }
 
 export function retryQueuedSessionMessage(queue, id) {
@@ -60,7 +61,7 @@ function normalizeQueuedMessage(item) {
       settings: copyMessageSettings(item.settings),
       references: normalizeReferences(item.references),
       status: 'failed',
-      error: item.error || '页面刷新时消息正在发送，已暂停以避免重复发送。',
+      error: item.error || tx('s.sessions.sessionMessageQueue.2'),
     };
   }
   return {

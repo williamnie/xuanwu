@@ -11,6 +11,7 @@ import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { objectBody } from "./piReportsApi.ts";
 import { writeResponse, pathPart } from "./piApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiHeartbeatApiContext = { database: RunnerDatabase };
 type HeartbeatControlAction = "pause" | "resume";
@@ -52,6 +53,6 @@ function diagnosticsResponse(context: PiHeartbeatApiContext, request: Request): 
 
 function requireProjectID(db: RunnerDatabase, request: Request): string {
   const id = pathPart(request, "projects");
-  if (!getProject(db, id)) throw new HttpError(404, "资源不存在");
+  if (!getProject(db, id)) throw new HttpError(404, bt("b.http.pi.piHeartbeatApi.1"));
   return id;
 }

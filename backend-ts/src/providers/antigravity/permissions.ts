@@ -3,6 +3,7 @@ import { normalizedRunEvent } from "../runEvents.ts";
 import type { ApprovalDecision, ProviderEvent, ProviderRunInput } from "../types.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PROVIDER = "antigravity" as const;
 
@@ -88,8 +89,8 @@ export function agyPolicyEnforceable(requested: AgyRequestedPolicy, toolPermissi
 }
 
 export function agyPolicyNotEnforceableMessage(requested: AgyRequestedPolicy, toolPermission: string): string {
-  return `Antigravity 使用你本机 agy 的 toolPermission=${toolPermission}，工具会直接执行，玄武无法落实「${requested.access} / ${requested.approval}」策略；` +
-    "请改用无人值守策略，或把 agy 的 toolPermission 设为 strict，或在玄武配置 providers.antigravity.appDataDir 使用隔离目录";
+  return bt("b.providers.antigravity.permissions.1", { toolPermission, access: requested.access, approval: requested.approval }) +
+    bt("b.providers.antigravity.permissions.2");
 }
 
 export function agyPolicyDecision(

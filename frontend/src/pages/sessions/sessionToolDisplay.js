@@ -1,4 +1,5 @@
 import { firstNonEmpty } from './sessionProviderEvents.js';
+import { tx } from '../../i18n/tx.js';
 
 export function isRenderableToolItem(item) {
   if (!item || isMessageItem(item)) return false;
@@ -49,13 +50,13 @@ export function reasoningDisplay(item) {
 export function approvalDisplay(item) {
   return {
     kind: 'approval',
-    title: '等待审批',
+    title: tx('s.sessions.sessionToolDisplay.1'),
     body: firstNonEmpty(item.text, detailJSON(item)),
   };
 }
 
 export function toolCallDisplay(item) {
-  const title = `调用工具：${item.name || toolTypeLabel(item.type)}`;
+  const title = tx('s.sessions.sessionToolDisplay.2', { value: item.name || toolTypeLabel(item.type) });
   const body = firstNonEmpty(
     formatMaybeJSON(item.arguments),
     formatMaybeJSON(item.input),
@@ -71,7 +72,7 @@ export function toolOutputDisplay(item) {
     formatMaybeJSON(item.tools),
     formatMaybeJSON(item.content),
   );
-  return body ? { kind: 'generic', title: '工具输出', body } : null;
+  return body ? { kind: 'generic', title: tx('s.sessions.sessionToolDisplay.3'), body } : null;
 }
 
 export function genericDisplay(item) {
@@ -125,7 +126,7 @@ export function toolTypeLabel(type) {
     qoderNative: 'Coding tool event',
     subagent: 'Subagent',
   };
-  return labels[type] || type || '事件详情';
+  return labels[type] || type || tx('s.sessions.sessionToolDisplay.4');
 }
 
 export function hasDisplayValue(value) {

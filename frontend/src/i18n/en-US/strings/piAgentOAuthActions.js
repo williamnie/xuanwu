@@ -1,0 +1,16 @@
+export default Object.freeze({
+  "s.piAgentOAuthActions.1": "Couldn't load Codex OAuth status",
+  "s.piAgentOAuthActions.2": "Couldn't load sign-in status",
+  "s.piAgentOAuthActions.3": "Couldn't start sign-in",
+  "s.piAgentOAuthActions.4": "Submit failed; refresh the status and try again",
+  "s.piAgentOAuthActions.5": "Signed out",
+  "s.piAgentOAuthActions.6": "Couldn't sign out",
+  "s.piAgentOAuthActions.7": "Import only works when the settings page is opened locally on the machine running Xuanwu",
+  "s.piAgentOAuthActions.8": "Couldn't import from local Pi",
+  "s.piAgentOAuthActions.9": "OAuth sign-in URL",
+  "s.piAgentOAuthActions.10": "No {label} to copy right now",
+  "s.piAgentOAuthActions.11": "This browser can't copy directly; select the {label} and copy it manually",
+  "s.piAgentOAuthActions.12": "Copied {label}",
+  "s.piAgentOAuthActions.13": "Couldn't copy {label}",
+  "s.piAgentOAuthActions.14": "Couldn't load the active prompt summary",
+});

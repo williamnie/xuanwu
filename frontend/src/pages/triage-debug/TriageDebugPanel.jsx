@@ -10,6 +10,7 @@ import {
 } from './triageDebugModel.js';
 import './TriageDebug.css';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 // TD-5 第 7 节：设置 · 高级 · 处理记录 · 分拣调试。按会话、按 run 看分拣输入（上下文快照）、输出、校验结果、token；
 // 可标注"判断错了"及期望结论，写入 TD-1 的标注集。本区块不放主色实底按钮。
@@ -43,7 +44,7 @@ export default function TriageDebugPanel() {
       setState(previous => ({ ...previous, loading: false, error: '' }));
     } catch (error) {
       if (requestId !== listRequest.current) return;
-      setState(previous => ({ ...previous, loading: false, error: error.status === 404 ? '当前 runtime 尚未提供分拣调试接口。' : (error.message || '读取分拣记录失败') }));
+      setState(previous => ({ ...previous, loading: false, error: error.status === 404 ? tx('s.triage-debug.TriageDebugPanel.1') : (error.message || tx('s.triage-debug.TriageDebugPanel.2')) }));
     }
   }, []);
   useEffect(() => { void load(filters); }, [filters, load]);
@@ -56,7 +57,7 @@ export default function TriageDebugPanel() {
     setState(previous => ({ ...previous, detailLoading: true }));
     inboxApi.getTriageRun(selectedId)
       .then(result => { if (!cancelled && result?.run?.id === selectedId) setDetail(result); })
-      .catch(error => { if (!cancelled) { setDetail(null); message.error(error.message || '读取分拣详情失败'); } })
+      .catch(error => { if (!cancelled) { setDetail(null); message.error(error.message || tx('s.triage-debug.TriageDebugPanel.3')); } })
       .finally(() => { if (!cancelled) setState(previous => ({ ...previous, detailLoading: false })); });
     return () => { cancelled = true; };
   }, [selectedId]);
@@ -72,19 +73,19 @@ export default function TriageDebugPanel() {
   const saveAnnotation = runId => payload => withBusy('save', async () => {
     const result = await inboxApi.saveTriageAnnotation(runId, payload);
     applyAnnotation(runId, result?.annotation);
-    message.success('已记入分拣标注集');
+    message.success(tx('s.triage-debug.TriageDebugPanel.4'));
   });
   const removeAnnotation = runId => () => withBusy('remove', async () => {
     await inboxApi.removeTriageAnnotation(runId);
     applyAnnotation(runId, null);
-    message.success('已撤销标注');
+    message.success(tx('s.triage-debug.TriageDebugPanel.5'));
   });
   const exportLabels = () => withBusy('export', async () => {
     const result = await inboxApi.exportTriageAnnotations();
     const count = Array.isArray(result?.labels) ? result.labels.length : 0;
-    if (count === 0) { message.info('还没有标注'); return; }
+    if (count === 0) { message.info(tx('s.triage-debug.TriageDebugPanel.6')); return; }
     downloadText(labelsJsonl(result), `xuanwu-triage-labels-${new Date().toISOString().slice(0, 10)}.jsonl`);
-  }).catch(error => message.error(error.message || '导出标注集失败'));
+  }).catch(error => message.error(error.message || tx('s.triage-debug.TriageDebugPanel.7')));
 
   // 只渲染与当前选择一致的详情（双保险：旧请求即便晚到也不会接上新选择的标注操作）。
   const currentDetail = detail && detail.run?.id === selectedId ? detail : null;
@@ -92,17 +93,15 @@ export default function TriageDebugPanel() {
   return (
     <section className="settings-matrix-block triage-debug" aria-busy={state.loading}>
       <div className="triage-debug-head">
-        <div className="settings-block-title"><Bug size={14} /> 分拣调试</div>
+        <div className="settings-block-title"><Bug size={14} /> {tx('s.triage-debug.TriageDebugPanel.8')}</div>
         <div className="triage-debug-head-actions">
           <button className="btn btn-secondary" data-action="export" disabled={Boolean(state.busy)} onClick={exportLabels} type="button">
-            <Download size={14} />导出标注集
-          </button>
-          <button aria-label="刷新分拣记录" className="btn btn-secondary" disabled={state.loading} onClick={() => load(filters)} type="button">
-            <RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} />刷新
-          </button>
+            <Download size={14} />{tx('s.triage-debug.TriageDebugPanel.9')}</button>
+          <button aria-label={tx('s.triage-debug.TriageDebugPanel.10')} className="btn btn-secondary" disabled={state.loading} onClick={() => load(filters)} type="button">
+            <RefreshCw className={state.loading ? 'is-spinning' : ''} size={14} />{tx('s.triage-debug.TriageDebugPanel.11')}</button>
         </div>
       </div>
-      <p className="triage-debug-copy">每次分拣看到了什么、输出了什么、校验改了什么、花了多少 token。判断错了可以标出期望结论，进入分拣标注集，用于回放评测。</p>
+      <p className="triage-debug-copy">{tx('s.triage-debug.TriageDebugPanel.12')}</p>
       <TriageDebugFilters chats={chats} filters={filters} onChange={patch => setFilters(current => ({ ...current, ...patch }))} />
       {state.error ? <div className="settings-inline-error" role="alert">{state.error}</div> : null}
       <div className="triage-debug-body">
@@ -132,20 +131,20 @@ export function TriageDebugFilters({ chats = [], filters, onChange }) {
     <div className="triage-debug-filters">
       <label>
         <span className="ds-mono-label">CHAT</span>
-        <select aria-label="按会话筛选" className="form-control" onChange={event => onChange({ chatId: event.target.value })} value={filters.chatId}>
-          <option value="">全部会话</option>
-          {chats.map(chat => <option key={chat.id} value={String(chat.id)}>{chat.label || chat.chat_key || `会话 ${chat.id}`}</option>)}
+        <select aria-label={tx('s.triage-debug.TriageDebugPanel.13')} className="form-control" onChange={event => onChange({ chatId: event.target.value })} value={filters.chatId}>
+          <option value="">{tx('s.triage-debug.TriageDebugPanel.14')}</option>
+          {chats.map(chat => <option key={chat.id} value={String(chat.id)}>{chat.label || chat.chat_key || tx('s.triage-debug.TriageDebugPanel.15', { id: chat.id })}</option>)}
         </select>
       </label>
       <label>
         <span className="ds-mono-label">STATUS</span>
-        <select aria-label="按状态筛选" className="form-control" onChange={event => onChange({ status: event.target.value })} value={filters.status}>
+        <select aria-label={tx('s.triage-debug.TriageDebugPanel.16')} className="form-control" onChange={event => onChange({ status: event.target.value })} value={filters.status}>
           {STATUS_FILTER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
       <label>
         <span className="ds-mono-label">LABEL</span>
-        <select aria-label="按标注筛选" className="form-control" onChange={event => onChange({ annotated: event.target.value })} value={filters.annotated}>
+        <select aria-label={tx('s.triage-debug.TriageDebugPanel.17')} className="form-control" onChange={event => onChange({ annotated: event.target.value })} value={filters.annotated}>
           {ANNOTATED_FILTER_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
@@ -154,11 +153,11 @@ export function TriageDebugFilters({ chats = [], filters, onChange }) {
 }
 
 export function TriageRunList({ runs = [], selectedId = null, loading = false, hasMore = false, onSelect, onLoadMore }) {
-  if (loading && runs.length === 0) return <p className="triage-debug-copy"><RefreshCw className="is-spinning" size={14} />加载分拣记录…</p>;
-  if (runs.length === 0) return <div className="settings-empty-state">还没有分拣记录。消息页的会话被分拣后，每一次都会出现在这里。</div>;
+  if (loading && runs.length === 0) return <p className="triage-debug-copy"><RefreshCw className="is-spinning" size={14} />{tx('s.triage-debug.TriageDebugPanel.18')}</p>;
+  if (runs.length === 0) return <div className="settings-empty-state">{tx('s.triage-debug.TriageDebugPanel.19')}</div>;
   return (
     <div className="triage-run-list">
-      <ul aria-label="分拣记录">
+      <ul aria-label={tx('s.triage-debug.TriageDebugPanel.20')}>
         {runs.map(run => {
           const status = runStatusView(run.status);
           const predicted = conclusionView(run.predicted);
@@ -180,14 +179,14 @@ export function TriageRunList({ runs = [], selectedId = null, loading = false, h
           );
         })}
       </ul>
-      {hasMore ? <button className="btn btn-secondary" disabled={loading} onClick={onLoadMore} type="button">{loading ? '加载中…' : '更早的记录'}</button> : null}
+      {hasMore ? <button className="btn btn-secondary" disabled={loading} onClick={onLoadMore} type="button">{loading ? tx('s.triage-debug.TriageDebugPanel.21') : tx('s.triage-debug.TriageDebugPanel.22')}</button> : null}
     </div>
   );
 }
 
 export function TriageRunDetail({ detail, loading = false, projects = [], busy = '', onSave, onRemove }) {
   if (!detail) {
-    return <div className="triage-run-detail triage-debug-muted">{loading ? '加载分拣详情…' : '选择左侧一次分拣查看详情。'}</div>;
+    return <div className="triage-run-detail triage-debug-muted">{loading ? tx('s.triage-debug.TriageDebugPanel.23') : tx('s.triage-debug.TriageDebugPanel.24')}</div>;
   }
   const { run, input, output, decisions = [] } = detail;
   const validation = validationView(output?.validation);
@@ -208,11 +207,11 @@ export function TriageRunDetail({ detail, loading = false, projects = [], busy =
       </dl>
       {run.error ? <div className="settings-inline-error" role="alert">{run.error}</div> : null}
 
-      <section className="triage-debug-section" aria-label="分拣输入">
+      <section className="triage-debug-section" aria-label={tx('s.triage-debug.TriageDebugPanel.25')}>
         <h4 className="ds-mono-label">01 · INPUT · CONTEXT SNAPSHOT</h4>
         {input ? (
           <>
-            {trimmed.length ? <p className="triage-debug-muted">{trimmed.join('；')}</p> : null}
+            {trimmed.length ? <p className="triage-debug-muted">{trimmed.join(tx('s.triage-debug.TriageDebugPanel.26'))}</p> : null}
             <ol className="triage-snapshot">
               {snapshotMessages(input).map(item => (
                 <li data-role={item.role} key={`${item.ref}:${item.event_id}`}>
@@ -222,10 +221,10 @@ export function TriageRunDetail({ detail, loading = false, projects = [], busy =
               ))}
             </ol>
           </>
-        ) : <p className="triage-debug-muted">这次分拣没有保存上下文快照。</p>}
+        ) : <p className="triage-debug-muted">{tx('s.triage-debug.TriageDebugPanel.27')}</p>}
       </section>
 
-      <section className="triage-debug-section" aria-label="分拣输出">
+      <section className="triage-debug-section" aria-label={tx('s.triage-debug.TriageDebugPanel.28')}>
         <h4 className="ds-mono-label">02 · OUTPUT · DECISIONS</h4>
         {decisions.length ? (
           <ul className="triage-decisions">
@@ -240,22 +239,22 @@ export function TriageRunDetail({ detail, loading = false, projects = [], busy =
               );
             })}
           </ul>
-        ) : <p className="triage-debug-muted">没有落地结论。</p>}
+        ) : <p className="triage-debug-muted">{tx('s.triage-debug.TriageDebugPanel.29')}</p>}
         {output?.model_output ? (
           <details className="triage-debug-raw">
-            <summary>模型原始输出</summary>
+            <summary>{tx('s.triage-debug.TriageDebugPanel.30')}</summary>
             <pre>{prettyJson(output.model_output)}</pre>
           </details>
         ) : null}
         {output?.raw?.length ? (
           <details className="triage-debug-raw">
-            <summary>未通过校验的原始输出（{output.raw.length}）</summary>
+            <summary>{tx('s.triage-debug.TriageDebugPanel.31')}{output.raw.length}{tx('s.triage-debug.TriageDebugPanel.32')}</summary>
             <pre>{prettyJson(output.raw)}</pre>
           </details>
         ) : null}
       </section>
 
-      <section className="triage-debug-section" aria-label="校验结果">
+      <section className="triage-debug-section" aria-label={tx('s.triage-debug.TriageDebugPanel.33')}>
         <h4 className="ds-mono-label">03 · VALIDATION</h4>
         <p className="triage-debug-validation">
           <span className="triage-debug-pill" data-tone={validation.tone}>{validation.label}</span>
@@ -266,7 +265,7 @@ export function TriageRunDetail({ detail, loading = false, projects = [], busy =
         ) : null}
       </section>
 
-      <section className="triage-debug-section" aria-label="标注">
+      <section className="triage-debug-section" aria-label={tx('s.triage-debug.TriageDebugPanel.34')}>
         <h4 className="ds-mono-label">04 · LABEL</h4>
         <TriageAnnotationForm busy={busy} onRemove={onRemove} onSave={onSave} projects={projects} run={run} />
       </section>

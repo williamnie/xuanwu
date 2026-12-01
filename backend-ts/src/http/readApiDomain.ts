@@ -23,6 +23,7 @@ import { actionOptions } from "./readApiRoutes.ts";
 import { listIssueEventsAsync } from "../db/asyncIssueEvents.ts";
 import { auditIssueSkillIntents } from "../skills/intentAudit.ts";
 import { readIssueDecisionProjections } from "../domain/review/humanReviewBatch.ts";
+import { bt } from "../i18n/text.ts";
 
 export class ManagedExecutorLifecycleMutationError extends Error {
   constructor(message: string) {
@@ -131,12 +132,12 @@ export function assertExecutorDoesNotOwnLifecycle(
     diagnosis: "executor_self_lifecycle_mutation_denied",
     issue,
     message: `Executor attempted to ${operation} its own Issue. Xuanwu denied the control-plane mutation and left lifecycle ownership with the Host and PI.`,
-    nextStep: "请检查 Issue 中是否混入了创建期/triage 状态指令；当前 executor 应通过 RUNNER_OUTCOME 报告结果或阻塞。",
+    nextStep: bt("b.http.readApiDomain.1"),
     project: { id: issue.project_id, name: project?.name ?? issue.project_id },
     provider: issue.latest_run?.provider ?? "",
-    userFacingMessage: `玄武已阻止 Issue #${issue.id} 的 executor 修改自己的生命周期。\n` +
-      `尝试动作：${operation}\n` +
-      "Issue/Run 未被该请求取消；请检查任务正文中的创建期门禁，执行结果应交由 PI 判断。"
+    userFacingMessage: bt("b.http.readApiDomain.2", { id: issue.id }) +
+      bt("b.http.readApiDomain.3", { operation }) +
+      bt("b.http.readApiDomain.4")
   });
   throw new ManagedExecutorLifecycleMutationError(
     `managed executor cannot ${operation} its own Issue #${issue.id}; report RUNNER_OUTCOME and let the Host/PI reconcile lifecycle`
@@ -272,7 +273,7 @@ export async function updateIssueAndKickLoop(
   if (isStartIssuePatch(body)) return startIssueFromPatch(context, id, body, actor);
   const requestedStatus = cleanString(body.status);
   if (requestedStatus === "failed" || requestedStatus === "needs_user") {
-    throw new Error(`${requestedStatus} 只能由 PI 语义决策写入`);
+    throw new Error(bt("b.http.readApiDomain.5", { requestedStatus }));
   }
   const issue = requestedStatus === "done"
     ? requestIssuePiAcceptance(context.database, id, {

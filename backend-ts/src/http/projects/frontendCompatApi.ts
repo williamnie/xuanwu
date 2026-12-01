@@ -9,6 +9,7 @@ import {
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
 import { objectBody } from "../pi/piReportsApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function registerFrontendCompatRoutes(router: Router, context: FrontendCompatContext): void {
   const handlers = createFrontendCompatHandlers(context);
@@ -98,7 +99,7 @@ function registerUploadRoutes(router: Router, handlers: FrontendCompatHandlers):
 
 async function uploadFile(request: Request): Promise<File> {
   const file = (await request.formData()).get("file");
-  if (!(file instanceof File)) throw new Error("缺少 file 字段");
+  if (!(file instanceof File)) throw new Error(bt("b.http.projects.frontendCompatApi.1"));
   return file;
 }
 
@@ -147,7 +148,7 @@ function projectReferenceFilter(request: Request): { limit: number; query: strin
 
 function approvalID(request: Request): string { return pathPart(request, 2); }
 function uploadID(request: Request): string { return pathPart(request, 1); }
-function notificationID(request: Request): number { return numericPathPart(request, 1, "notification id 不合法"); }
+function notificationID(request: Request): number { return numericPathPart(request, 1, bt("b.http.projects.frontendCompatApi.2")); }
 function numericPathPart(request: Request, index: number, message: string): number {
   const id = Number(pathPart(request, index));
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpError(400, message);
@@ -155,7 +156,7 @@ function numericPathPart(request: Request, index: number, message: string): numb
 }
 function projectIDAt(request: Request, index: number): string {
   const id = pathPart(request, index);
-  if (id === "") throw new HttpError(400, "project id 不能为空");
+  if (id === "") throw new HttpError(400, bt("b.http.projects.frontendCompatApi.3"));
   return id;
 }
 function lastPathPart(request: Request): string {

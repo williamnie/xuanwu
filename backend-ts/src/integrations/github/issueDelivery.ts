@@ -17,6 +17,7 @@ import { githubRepositoryPath, GitHubIssueClient, GitHubIssueApiError, type GitH
 import type { GitHubIssueRepository } from "./issueSyncConfig.ts";
 import { readAcceptedGitHubReport } from "./issueWorkflow.ts";
 import { publicGitHubSummary, object } from "./issueOutbox.ts";
+import { bt } from "../../i18n/text.ts";
 
 type DeliveryManifest = {
   sourceRevision: number; cardFingerprint: string; baseline: string; branch: string; baseBranch: string;
@@ -109,9 +110,9 @@ export class GitHubIssueDelivery {
     if (pr && pr.state !== "open") throw new Error("Existing PR was closed; new delivery requires a decision");
     if (!pr) {
       await assertRemoteIntakeCurrent(client, record, policy);
-      const body = publicGitHubSummary([`Refs #${record.issue_number}`, "", accepted.report.summary, "", "验证：",
-        ...accepted.report.regression_commands.map(command => `- ${command}`), "", "玄武已完成本地修复与回归，等待人工评审和合并。",
-        "维护者也可在本 PR 新建评论 `/xuanwu revise <完整 head SHA> 具体修改意见` 请求继续；回复只对指定版本有效。"].join("\n"));
+      const body = publicGitHubSummary([`Refs #${record.issue_number}`, "", accepted.report.summary, "", bt("b.integrations.github.issueDelivery.1"),
+        ...accepted.report.regression_commands.map(command => `- ${command}`), "", bt("b.integrations.github.issueDelivery.2"),
+        bt("b.integrations.github.issueDelivery.3")].join("\n"));
       pr = (await client.request(`${path}/pulls`, { method: "POST", body: { title: `fix: address #${record.issue_number}`,
         head: manifest.branch, base: manifest.baseBranch, draft: true, body } })).data;
     }
@@ -129,7 +130,7 @@ export class GitHubIssueDelivery {
         gate_decision: "allow" as const, outcome: "succeeded" as const, audit_event_ref: `issue_events:${event.id}` };
       const delivered: HandoffRecord = { ...handoff, id: `xw:handoff:derived:github-${record.issue_id}-${manifest.commit}-${manifest.cardFingerprint}`, revision: 0,
         created_at: now, updated_at: now, status: "ready", baseline_revision: manifest.baseline, final_revision: manifest.commit!, review_ref: String(pr!.html_url),
-        summary: "已发布经过验证的修复草稿 PR，等待人工评审；尚未合并或发布。",
+        summary: bt("b.integrations.github.issueDelivery.4"),
         delivery: { mode: "draft_pr", branch_ref: `refs/heads/${manifest.branch}`, commit_ref: manifest.commit!, remote_ref: `${policy.repository}#refs/heads/${manifest.branch}`, pull_request_ref: String(pr!.html_url), url: String(pr!.html_url) },
         delivery_actions: [
           { ...actionBase, action: "commit", target: manifest.commit!, after_ref: manifest.commit! },
@@ -142,7 +143,7 @@ export class GitHubIssueDelivery {
       }
       updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { pull_request_number: number, head_sha: manifest.commit!, stage: "review", last_error: "" });
       queueGitHubWrite(db, record, { kind: "progress", repository: record.repository, issueNumber: record.issue_number,
-        issueNodeId: record.issue_node_id, sourceRevision: record.source_revision, body: `修复与回归已完成，草稿 PR：${String(pr!.html_url)}\n\n等待评审和合并，尚未上线。` }, `pr:${record.issue_node_id}:${manifest.commit}`);
+        issueNodeId: record.issue_node_id, sourceRevision: record.source_revision, body: bt("b.integrations.github.issueDelivery.5", { String: String(pr!.html_url) }) }, `pr:${record.issue_node_id}:${manifest.commit}`);
     }).immediate();
     if (recordedHandoff) recordHandoffLedger(db, { issueId: record.issue_id!, handoff: recordedHandoff });
   }
@@ -171,12 +172,12 @@ export class GitHubIssueDelivery {
     }
     await assertRemoteIntakeCurrent(client, record, policy);
     if (checks.failed.length && policy.ciFailureMode === "report_only") {
-      const reason = publicGitHubSummary(`CI 未通过：${checks.failed.join("、")}。仅记录，不自动重试：${policy.ciFailureReason}。仍等待人工评审；不视为 CI 通过或合并授权。`);
+      const reason = publicGitHubSummary(bt("b.integrations.github.issueDelivery.7", { value: checks.failed.join(bt("b.integrations.github.issueDelivery.6")), ciFailureReason: policy.ciFailureReason }));
       if (record.last_error !== reason) {
         updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { last_error: reason });
         auditGitHubCase(db, record.issue_node_id, record.project_id, "ci_failure_reported", { head_sha: record.head_sha, failed: checks.failed, reason: publicGitHubSummary(policy.ciFailureReason) });
         queueGitHubWrite(db, record, { kind: "progress", repository: record.repository, issueNumber: record.issue_number,
-          issueNodeId: record.issue_node_id, sourceRevision: record.source_revision, body: `草稿 PR：${String(pr.html_url)}\n\n${reason}` },
+          issueNodeId: record.issue_node_id, sourceRevision: record.source_revision, body: bt("b.integrations.github.issueDelivery.8", { String: String(pr.html_url), reason }) },
         `ci-report:${record.issue_node_id}:${fingerprint({ head: record.head_sha, failed: checks.failed, reason: policy.ciFailureReason })}`);
       }
     }
@@ -187,7 +188,7 @@ export class GitHubIssueDelivery {
       const previous = db.sqlite.query("select id from issue_events where issue_id=? and type='github.review_followup.v1' and json_valid(payload) and json_extract(payload,'$.decision_id')=?")
         .get(record.issue_id, `github-ci:${key}`);
       if (!previous) {
-        this.continueRepair(record, policy, `github-ci:${key}`, `草稿 PR 的 CI 检查失败：${checks.failed.join("、")}。读取实际失败日志，判断是本次修改、环境故障还是旧失败；仅修复本任务回归，无法自行处理时求助。`, "github-ci", record.review_cursor);
+        this.continueRepair(record, policy, `github-ci:${key}`, bt("b.integrations.github.issueDelivery.9", { value: checks.failed.join(bt("b.integrations.github.issueDelivery.6")) }), "github-ci", record.review_cursor);
       }
     };
     const reviews = await client.all(`${path}/pulls/${record.pull_request_number}/reviews?per_page=100`);

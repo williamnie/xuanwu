@@ -34,6 +34,7 @@ import { chatView, messageView, decisionView, personView, runView } from "./piIn
 import { rulesView, rulesAudit, requireUser, audit, decisionSender, tierValue, rejectProjectBinding, recentValue, requireChat, requireChatById, dataDir, clock, optionalObjectBody, pathID, positiveInt } from "./piInboxRequest.ts";
 import { cleanParam } from "../readApiRoutes.ts";
 import { objectBody } from "./piInboxTriageDebugValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiInboxApiContext = {
   database: RunnerDatabase;
@@ -75,7 +76,7 @@ export function publishInboxChatUpdated(bus: EventBus | undefined, chatId: numbe
 function chatList(context: PiInboxApiContext, request: Request): JsonObject[] {
   const params = new URL(request.url).searchParams;
   const state = cleanParam(params.get("state"));
-  if (state !== "" && !INBOX_CHAT_STATES.includes(state as InboxChatState)) throw new HttpError(400, "state 不合法");
+  if (state !== "" && !INBOX_CHAT_STATES.includes(state as InboxChatState)) throw new HttpError(400, bt("b.http.pi.piInboxApi.1"));
   return listInboxChatSummaries(context.database, {
     source: cleanParam(params.get("source")) || undefined,
     state: (state || undefined) as InboxChatState | undefined,
@@ -115,7 +116,7 @@ async function patchChat(context: PiInboxApiContext, request: Request): Promise<
   const body = await objectBody(request);
   const hasTier = Object.hasOwn(body, "tier");
   rejectProjectBinding(body);
-  if (!hasTier) throw new HttpError(400, "需要 tier");
+  if (!hasTier) throw new HttpError(400, bt("b.http.pi.piInboxApi.2"));
   const tier = hasTier ? tierValue(body.tier) : undefined;
   const now = clock(context);
   const changes: string[] = [];
@@ -142,7 +143,7 @@ async function patchChat(context: PiInboxApiContext, request: Request): Promise<
 async function putTriageSettings(context: PiInboxApiContext, request: Request): Promise<Response> {
   const actor = requireUser(request);
   const { enabled } = await objectBody(request);
-  if (typeof enabled !== "boolean") throw new HttpError(400, "enabled 必须是布尔值");
+  if (typeof enabled !== "boolean") throw new HttpError(400, bt("b.http.pi.piInboxApi.3"));
   const now = clock(context);
   const result = context.database.transaction(() => {
     if (autoTriageEnabled(context.database) === enabled) return { changed: false, archived: 0 };
@@ -167,7 +168,7 @@ async function triageNow(context: PiInboxApiContext, request: Request): Promise<
   const outcome = context.database.transaction(() => {
     const reopened = recent > 0 ? reopenRecentInboxContextEvents(context.database, chat.id, recent) : 0;
     const result = requestInboxTriageNow(context.database, chat.id, now);
-    if (result === "busy" && reopened > 0) throw new HttpError(409, "会话正在分拣，稍后再试");
+    if (result === "busy" && reopened > 0) throw new HttpError(409, bt("b.http.pi.piInboxApi.4"));
     if (result === "scheduled") {
       audit(context.database, actor, "inbox.triage_requested", `inbox-chat:${chat.id}`, {
         chat_id: chat.id, source: chat.source, recent, reopened, previous_state: chat.state
@@ -175,7 +176,7 @@ async function triageNow(context: PiInboxApiContext, request: Request): Promise<
     }
     return { result, reopened };
   }).immediate();
-  if (outcome.result === "busy") throw new HttpError(409, "会话正在分拣，稍后再试");
+  if (outcome.result === "busy") throw new HttpError(409, bt("b.http.pi.piInboxApi.4"));
   if (outcome.result === "not_found") throw new HttpError(404, "inbox chat not found");
   if (outcome.result === "scheduled") publishInboxChatUpdated(context.bus, chat.id, "triage_requested");
   return json({ result: outcome.result, reopened: outcome.reopened, chat_id: chat.id },
@@ -185,7 +186,7 @@ async function triageNow(context: PiInboxApiContext, request: Request): Promise<
 function peopleList(context: PiInboxApiContext, request: Request): JsonObject[] {
   const params = new URL(request.url).searchParams;
   const source = cleanParam(params.get("source"));
-  if (source === "") throw new HttpError(400, "需要 source");
+  if (source === "") throw new HttpError(400, bt("b.http.pi.piInboxApi.5"));
   return listInboxPeople(context.database, source, positiveInt(params.get("limit"))).map(personView);
 }
 
@@ -194,7 +195,7 @@ async function patchPerson(context: PiInboxApiContext, request: Request): Promis
   const person = getInboxPerson(context.database, pathID(request, "people"));
   if (!person) throw new HttpError(404, "inbox person not found");
   const body = await objectBody(request);
-  if (!Object.hasOwn(body, "tier")) throw new HttpError(400, "需要 tier");
+  if (!Object.hasOwn(body, "tier")) throw new HttpError(400, bt("b.http.pi.piInboxApi.2"));
   const tier = tierValue(body.tier);
   if (tier === person.tier_override) return json({ changed: false, person: personView(person) });
   const saved = context.database.transaction(() => {
@@ -210,12 +211,12 @@ async function patchPerson(context: PiInboxApiContext, request: Request): Promis
 async function putRules(context: PiInboxApiContext, request: Request): Promise<Response> {
   const actor = requireUser(request);
   const body = await objectBody(request);
-  if (typeof body.content !== "string") throw new HttpError(400, "content 必须是字符串");
+  if (typeof body.content !== "string") throw new HttpError(400, bt("b.http.pi.piInboxApi.6"));
   let saved: { before: TriageRulesDocument; after: TriageRulesDocument };
   try {
     saved = saveTriageRules(dataDir(context), body.content);
   } catch (error) {
-    if (error instanceof TriageRulesTooLongError) throw new HttpError(400, `分拣规则超过 ${TRIAGE_RULES_MAX_CHARS} 字`);
+    if (error instanceof TriageRulesTooLongError) throw new HttpError(400, bt("b.http.pi.piInboxApi.7", { TRIAGE_RULES_MAX_CHARS }));
     throw error;
   }
   // 规则是用户写的文本，可能含个人信息：审计只记长度与哈希，不记原文。
@@ -241,7 +242,7 @@ async function appendChitchatRule(context: PiInboxApiContext, request: Request):
   try {
     appended = appendTriageRule(dataDir(context), rule);
   } catch (error) {
-    if (error instanceof TriageRulesTooLongError) throw new HttpError(400, `分拣规则超过 ${TRIAGE_RULES_MAX_CHARS} 字`);
+    if (error instanceof TriageRulesTooLongError) throw new HttpError(400, bt("b.http.pi.piInboxApi.7", { TRIAGE_RULES_MAX_CHARS }));
     throw error;
   }
   const after = readTriageRules(dataDir(context));

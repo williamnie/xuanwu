@@ -8,6 +8,7 @@ import { openSupervisorSettings } from './piChatNavigation.js';
 import { displayAgentText } from '../utils/agentOutcome.js';
 import { withAppTimeZone } from '../utils/appTime.js';
 import { PiChatActivity } from './PiChatActivity.jsx';
+import { tx } from '../i18n/tx.js';
 
 export function ChatThread({ embedded = false, navigateTo, state }) {
   const { t } = useI18n();
@@ -37,7 +38,7 @@ export function ChatThread({ embedded = false, navigateTo, state }) {
     <div className="pi-chat-thread-frame">
       <div className="pi-chat-thread" ref={scrollRef} onScroll={handleScroll}>
         <div className="pi-chat-thread-content" ref={contentRef}>
-          {state.transcript.length === 0 ? (embedded ? <p className="onboarding-delivery-empty">当前会话用于这次交付检查。可以在下方说明需要协助的事项。</p> : <EmptyChat
+          {state.transcript.length === 0 ? (embedded ? <p className="onboarding-delivery-empty">{tx('s.PiChatThread.1')}</p> : <EmptyChat
               navigateTo={navigateTo}
               hasRuntime={Boolean(state.supervisor)}
               onPromptSelect={state.setPrompt}

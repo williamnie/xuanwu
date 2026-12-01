@@ -3,6 +3,7 @@ import { runsApi } from '../../api/runs.js';
 import { mergeRefreshedSessions, mergeSessions, isSessionRunning, chronologicalTurns, syncSessionRuntimeInList, normalizePendingApprovals, mergeTurnPages } from './sessionPageRuntime';
 import { message as toast } from '../../store/toastStore';
 import { syncApprovalsForSession } from './approvalQueue';
+import { tx } from '../../i18n/tx.js';
 
 const PAGE_SIZE = 50;
 const SESSION_TURN_PAGE_SIZE = 20;
@@ -49,7 +50,7 @@ export default function useSessionLoaders({
       setSelectedId((current) => current || (autoSelectFirstSessionRef.current ? data[0]?.id || '' : ''));
       autoSelectFirstSessionRef.current = false;
     } catch (err) {
-      if (reportErrors) toast.error(err.message || '加载 provider sessions 失败');
+      if (reportErrors) toast.error(err.message || tx('s.sessions.useSessionLoaders.1'));
     } finally {
       if (!silent) setLoading(false);
     }
@@ -63,7 +64,7 @@ export default function useSessionLoaders({
       setSessions((prev) => mergeSessions(prev, result.data || []));
       setCursor(result.nextCursor || '');
     } catch (err) {
-      toast.error(err.message || '继续加载 sessions 失败');
+      toast.error(err.message || tx('s.sessions.useSessionLoaders.2'));
     } finally {
       setLoadingMore(false);
     }
@@ -108,7 +109,7 @@ export default function useSessionLoaders({
       await promise;
     } catch (err) {
       if (selectedIdRef.current !== requestId) return;
-      const message = err.message || '读取 session 详情失败';
+      const message = err.message || tx('s.sessions.useSessionLoaders.3');
       setDetailError(message);
       toast.error(message);
     } finally {
@@ -137,7 +138,7 @@ export default function useSessionLoaders({
         : current);
       setTurnCursor(page.nextCursor || '');
     } catch (err) {
-      if (selectedIdRef.current === requestId) toast.error(err.message || '读取更早记录失败');
+      if (selectedIdRef.current === requestId) toast.error(err.message || tx('s.sessions.useSessionLoaders.4'));
     } finally {
       if (turnsRequestRef.current === promise) turnsRequestRef.current = null;
       if (selectedIdRef.current === requestId) setTurnsLoading(false);

@@ -1,4 +1,5 @@
 import { message } from '../store/toastStore.js';
+import { tx } from '../i18n/tx.js';
 
 function cleanText(value) {
   return String(value || '').trim();
@@ -52,7 +53,7 @@ export async function copyPiDebugText(text, successText) {
     await copyTextToClipboard(text);
     message.success(successText);
   } catch (err) {
-    message.error(err.message || '复制诊断信息失败');
+    message.error(err.message || tx('s.piChatDiagnostics.1'));
   }
 }
 
@@ -67,5 +68,5 @@ async function copyTextToClipboard(text) {
   textarea.select();
   const ok = document.execCommand('copy');
   document.body.removeChild(textarea);
-  if (!ok) throw new Error('当前浏览器不支持复制到剪贴板');
+  if (!ok) throw new Error(tx('s.piChatDiagnostics.2'));
 }

@@ -11,13 +11,14 @@ import { ModelPolicySettings } from './PiModelPolicySettings.jsx';
 import './PiAgentSettingsPanel.css';
 export { CodexLoginReuse } from './PiCodexOAuthPanel.jsx';
 import './settings-styles/more-disclosure.css';
+import { tx } from '../i18n/tx.js';
 
 export default function PiAgentSettingsPanel() {
   const state = usePiAgentSettingsState();
   return (
     <section className="supervisor-settings-panel">
       <PanelHeader loading={state.loading} onRefresh={state.loadSettings} />
-      {state.loading ? <PanelLoader label="正在读取玄武助手配置…" /> : <SupervisorSettingsForm state={state} />}
+      {state.loading ? <PanelLoader label={tx('s.PiAgentSettingsPanel.1')} /> : <SupervisorSettingsForm state={state} />}
     </section>
   );
 }
@@ -27,23 +28,23 @@ function SupervisorSettingsForm({ state }) {
     <>
       <SupervisorReadiness state={state} />
       <ConfigurationStage
-        description="填写模型服务提供的 API 地址和 Key，或使用账号快捷登录。选择模型和思考强度后，保存为默认配置。"
+        description={tx('s.PiAgentSettingsPanel.2')}
         index="01"
-        title="连接助手模型"
+        title={tx('s.PiAgentSettingsPanel.3')}
       >
         <ProviderConnectionSettings state={state} />
       </ConfigurationStage>
       <ConfigurationStage
-        description="分拣、记忆整理、简报、通知改写可以各用各的模型；不指定就跟随上面的默认模型。"
+        description={tx('s.PiAgentSettingsPanel.4')}
         index="02"
-        title="按用途分模型"
+        title={tx('s.PiAgentSettingsPanel.5')}
       >
         <ModelPolicySettings state={state} />
       </ConfigurationStage>
       <ConfigurationStage
-        description="设置玄武助手的启用状态和长期说明。"
+        description={tx('s.PiAgentSettingsPanel.6')}
         index="03"
-        title="助手偏好"
+        title={tx('s.PiAgentSettingsPanel.7')}
       >
         <SupervisorBehaviorSettings state={state} />
       </ConfigurationStage>
@@ -59,9 +60,9 @@ export function SupervisorReadiness({ state }) {
   const modelSelected = Boolean(state.form.modelId.trim());
   return (
     <div className="supervisor-readiness" aria-label="Xuanwu assistant readiness">
-      <ReadinessItem label="Connection" ready={connectionSaved} value={sourceForForm(state.form) === 'codex_login' ? t('credential.reuse') : connectionSaved ? connectionApiLabel(state.form.api) : '待配置'} />
-      <ReadinessItem label="Model" ready={modelSelected} value={modelSelected ? state.form.modelId : '待选择'} />
-      <ReadinessItem label="玄武助手" ready={state.form.enabled} value={state.form.enabled ? '已启用' : '已停用'} />
+      <ReadinessItem label="Connection" ready={connectionSaved} value={sourceForForm(state.form) === 'codex_login' ? t('credential.reuse') : connectionSaved ? connectionApiLabel(state.form.api) : tx('s.PiAgentSettingsPanel.8')} />
+      <ReadinessItem label="Model" ready={modelSelected} value={modelSelected ? state.form.modelId : tx('s.PiAgentSettingsPanel.9')} />
+      <ReadinessItem label={tx('s.PiAgentSettingsPanel.10')} ready={state.form.enabled} value={state.form.enabled ? tx('s.PiAgentSettingsPanel.11') : tx('s.PiAgentSettingsPanel.12')} />
     </div>
   );
 }
@@ -90,10 +91,9 @@ function ConfigurationStage({ children, description, index, title }) {
 function PanelHeader({ loading, onRefresh }) {
   return (
     <div className="supervisor-settings-header">
-      <h3>玄武助手</h3>
+      <h3>{tx('s.PiAgentSettingsPanel.10')}</h3>
       <button className="btn btn-secondary" onClick={onRefresh} disabled={loading} type="button">
-        <RefreshCw size={14} className={loading ? 'spin-animation' : ''} /> 刷新
-      </button>
+        <RefreshCw size={14} className={loading ? 'spin-animation' : ''} /> {tx('s.PiAgentSettingsPanel.13')}</button>
     </div>
   );
 }

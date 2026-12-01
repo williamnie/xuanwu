@@ -11,6 +11,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { bt } from "../../i18n/text.ts";
 
 export const MEMORY_IMPORT_ORIGINS = ["codex", "claude_code"] as const;
 export type MemoryImportOrigin = (typeof MEMORY_IMPORT_ORIGINS)[number];
@@ -229,7 +230,7 @@ function fileReader(root: string): FileReader {
   const items: RawMemoryCandidate[] = [];
   const errors: string[] = [];
   const failed = (path: string, cause: unknown) => {
-    if ((cause as NodeJS.ErrnoException).code !== "ENOENT") errors.push(`${path}：${(cause as Error).message}`);
+    if ((cause as NodeJS.ErrnoException).code !== "ENOENT") errors.push(bt("b.pi.memory.memoryImportSources.9", { path, message: (cause as Error).message }));
   };
   return {
     items,

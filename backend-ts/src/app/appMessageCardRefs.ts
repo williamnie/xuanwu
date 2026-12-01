@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { formatModelVisibleToolOutput } from "../security/promptInjectionDefense.ts";
 import type { AppCard } from "./appContract.ts";
+import { bt } from "../i18n/text.ts";
 
 /** 之前引用过的卡片最多带几张进上下文，以及往回看多少句用户发言。 */
 const RECENT_REF_LIMIT = 2;
@@ -15,7 +16,7 @@ export function appCardContext(card: AppCard): string {
 }
 
 export function appCardTitle(card: AppCard): string {
-  return card.facts?.find(fact => fact.label === "短标题")?.value || card.headline;
+  return card.facts?.find(fact => fact.key === "short_title" || fact.label === "短标题")?.value || card.headline;
 }
 
 export function saveAppMessageCardRef(db: RunnerDatabase, messageId: string, card: AppCard, context: string, at: string): void {
@@ -36,11 +37,11 @@ export function recentAppCardRefsContext(db: RunnerDatabase, excludeCardId?: str
   for (const row of rows) {
     if (seen.has(row.card_id)) continue;
     seen.add(row.card_id);
-    picked.push(`- 用户问「${row.text.slice(0, 200)}」时引用的卡片（当时的内容，现在可能已处理或变化）：\n${row.context}`);
+    picked.push(bt("b.app.appMessageCardRefs.1", { value: row.text.slice(0, 200), context: row.context }));
     if (picked.length >= RECENT_REF_LIMIT) break;
   }
   if (!picked.length) return "";
-  return "手机对话里最近引用过的卡片。用户后续说「刚才那条」等可能指它们；与当前这句无关就忽略。\n" + picked.join("\n");
+  return bt("b.app.appMessageCardRefs.2") + picked.join("\n");
 }
 
 export function listAppMessageCardRefs(db: RunnerDatabase, messageIds: string[]): Map<string, AppMessageCardRef> {

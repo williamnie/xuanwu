@@ -10,6 +10,7 @@ import { readDirectory } from "../circle/personDirectory.ts";
 import { compareRankedMemory, rankMemoryCandidates, type MemoryScope } from "../memory/memoryRetrieval.ts";
 import type { BrainEvent } from "./brainLedger.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionSummaries.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const knowLookupParameters = Type.Object({
   project: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
@@ -39,7 +40,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
   const project = input.project?.trim();
   const person = input.person?.trim();
   const query = input.query?.trim();
-  if (!project && !person && !query) throw new Error("至少提供 project、person、query 之一");
+  if (!project && !person && !query) throw new Error(bt("b.pi.brain.knowLookup.1"));
   const limit = Math.min(24, Math.max(1, Math.floor(input.limit ?? 8)));
   const projects = listProjects(db).map(row => ({
     project_id: row.id, name: row.name, fields: Object.fromEntries(
@@ -124,7 +125,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
     people: take(selectedPeople.filter(row => related(row, row.projects.find(p => projectIds.has(p.project_id))?.project_id,
       [`${row.source}:${row.person_key}`]) && keyword(row))),
     issues: take(issues), own_sessions: take(ownSessions), ledger: take(ledger),
-    ...(scanLimited ? { note: "记忆按每个 scope 最近 512 条检索，部分窗口已截断" } : {})
+    ...(scanLimited ? { note: bt("b.pi.brain.knowLookup.2") } : {})
   };
 }
 

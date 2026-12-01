@@ -1,31 +1,32 @@
+import { tx } from '../../i18n/tx.js';
 const MODE_META = {
   local_changes: {
-    label: '本地改动快照',
-    summary: '已记录本次 Work 可归属的代码改动；Handoff 本身没有创建 commit、push 或部署。',
+    label: tx('s.work.workDeliveryModel.1'),
+    summary: tx('s.work.workDeliveryModel.2'),
   },
   branch_commit: {
-    label: '本地分支与 commit',
-    summary: '已为本次 Work 创建可审计的本地分支和 commit；尚不代表已经推送远端。',
+    label: tx('s.work.workDeliveryModel.3'),
+    summary: tx('s.work.workDeliveryModel.4'),
   },
   push: {
-    label: '推送远端',
-    summary: '本次 Work 的代码已推送到远端引用。',
+    label: tx('s.work.workDeliveryModel.5'),
+    summary: tx('s.work.workDeliveryModel.6'),
   },
   draft_pr: {
-    label: '草稿 PR',
-    summary: '已创建草稿 PR，仍需继续完善或评审。',
+    label: tx('s.work.workDeliveryModel.7'),
+    summary: tx('s.work.workDeliveryModel.8'),
   },
   ready_pr: {
-    label: '待评审 PR',
-    summary: 'PR 已准备好，等待评审或合并。',
+    label: tx('s.work.workDeliveryModel.9'),
+    summary: tx('s.work.workDeliveryModel.10'),
   },
   deploy: {
-    label: '部署',
-    summary: '已记录部署交付及其环境引用。',
+    label: tx('s.work.workDeliveryModel.11'),
+    summary: tx('s.work.workDeliveryModel.12'),
   },
   release: {
-    label: '发布',
-    summary: '已记录正式发布及其版本引用。',
+    label: tx('s.work.workDeliveryModel.13'),
+    summary: tx('s.work.workDeliveryModel.14'),
   },
 };
 
@@ -40,12 +41,12 @@ const MODE_META_EN = {
 };
 
 const STATUS_LABELS = {
-  delivered: '已对外交付',
-  delivering: '交付进行中',
-  draft: '交付凭证未完成',
-  failed: '交付失败',
-  ready: '交付凭证已就绪',
-  superseded: '已被新版本替代',
+  delivered: tx('s.work.workDeliveryModel.15'),
+  delivering: tx('s.work.workDeliveryModel.16'),
+  draft: tx('s.work.workDeliveryModel.17'),
+  failed: tx('s.work.workDeliveryModel.18'),
+  ready: tx('s.work.workDeliveryModel.19'),
+  superseded: tx('s.work.workDeliveryModel.20'),
 };
 
 const STATUS_LABELS_EN = {
@@ -54,13 +55,13 @@ const STATUS_LABELS_EN = {
 };
 
 const ACTION_LABELS = {
-  commit: '创建 commit',
-  deploy: '完成部署',
-  pull_request: '创建 PR',
-  open_pull_request: '创建 PR',
-  push: '推送代码',
-  release: '完成发布',
-  tracker_update: '更新外部任务',
+  commit: tx('s.work.workDeliveryModel.21'),
+  deploy: tx('s.work.workDeliveryModel.22'),
+  pull_request: tx('s.work.workDeliveryModel.23'),
+  open_pull_request: tx('s.work.workDeliveryModel.23'),
+  push: tx('s.work.workDeliveryModel.24'),
+  release: tx('s.work.workDeliveryModel.25'),
+  tracker_update: tx('s.work.workDeliveryModel.26'),
 };
 
 const ACTION_LABELS_EN = {
@@ -74,7 +75,7 @@ export function workDeliveryView({ detail, evidence = [], language = 'zh-CN', wo
   if (!handoff || (work?.id && handoff.work_id !== work.id)) return emptyDeliveryView(work, language);
   const mode = handoff.delivery?.mode || 'unknown';
   const english = language === 'en-US';
-  const meta = (english ? MODE_META_EN : MODE_META)[mode] || { label: mode, summary: english ? 'The delivery credential is recorded.' : '已记录交付凭证。' };
+  const meta = (english ? MODE_META_EN : MODE_META)[mode] || { label: mode, summary: tx('s.work.workDeliveryModel.27') };
   const status = detail?.delivery_status?.overall || handoff.status || 'draft';
   const linkedIDs = new Set(Array.isArray(handoff.evidence_ids) ? handoff.evidence_ids : []);
   const linkedEvidence = evidence.filter(item => linkedIDs.has(item?.id));
@@ -95,12 +96,12 @@ export function workDeliveryView({ detail, evidence = [], language = 'zh-CN', wo
 
   return {
     changedFileCount: Array.isArray(handoff.changed_files) ? handoff.changed_files.length : 0,
-    deliverySummary: status === 'failed' ? (english ? 'Delivery failed; inspect the recorded action results below.' : '交付操作失败，请检查下方各项实际结果。')
+    deliverySummary: status === 'failed' ? (tx('s.work.workDeliveryModel.28'))
       : pendingActions.length > 0 || !['ready', 'delivered'].includes(status)
-        ? (english ? 'Delivery is not complete. See the recorded results below.' : '交付尚未完成，请以下方实际操作结果为准。')
-        : !modeConfirmed ? (english ? 'Only the delivery type and references are recorded; completion requires action evidence.' : '当前仅记录交付类型与引用；实际完成情况需核对操作凭证。')
-          : mode === 'local_changes' && handoff.changed_files?.length === 0 ? (english ? 'Recorded verification and workspace snapshot; no code changes claimed.' : '已记录验证和工作区快照；没有声明代码改动。') : meta.summary,
-    changeSummary: handoff.summary || (english ? 'No change summary recorded' : '尚未记录改动摘要'),
+        ? (tx('s.work.workDeliveryModel.29'))
+        : !modeConfirmed ? (tx('s.work.workDeliveryModel.30'))
+          : mode === 'local_changes' && handoff.changed_files?.length === 0 ? (tx('s.work.workDeliveryModel.31')) : meta.summary,
+    changeSummary: handoff.summary || (tx('s.work.workDeliveryModel.32')),
     milestones,
     unverified: deliveryUnverified(detail, evidence, language),
     missingEvidence,
@@ -110,7 +111,7 @@ export function workDeliveryView({ detail, evidence = [], language = 'zh-CN', wo
     evidencePassed: passedEvidence,
     highRiskCount,
     mode,
-    modeLabel: mode === 'local_changes' && handoff.changed_files?.length === 0 ? (english ? 'Read-only check receipt' : '只读检查凭证') : meta.label,
+    modeLabel: mode === 'local_changes' && handoff.changed_files?.length === 0 ? (tx('s.work.workDeliveryModel.33')) : meta.label,
     nextAction: nextDeliveryAction({ failedEvidence, unpassedEvidence, highRiskCount, language, linkedCount: linkedIDs.size, missingEvidence, pendingActions, reviewState, status, work }),
     riskCount: risks.length,
     status,
@@ -118,7 +119,7 @@ export function workDeliveryView({ detail, evidence = [], language = 'zh-CN', wo
   };
 }
 
-export function deliveryEvidenceRows(detail, evidence = [], language = 'zh-CN') {
+export function deliveryEvidenceRows(detail, evidence = []) {
   const ids = Array.isArray(detail?.handoff?.evidence_ids) ? detail.handoff.evidence_ids : [];
   const byID = new Map(evidence.map(item => [item?.id, item]));
   return ids.map(id => {
@@ -128,25 +129,24 @@ export function deliveryEvidenceRows(detail, evidence = [], language = 'zh-CN') 
       kind: item?.kind || evidenceKindFromID(id),
       loaded: Boolean(item),
       status: item?.status || 'linked',
-      summary: item?.decisive_summary || (language === 'en-US' ? 'Checks are linked; its detailed summary has not loaded.' : '验证结果已关联；详细摘要尚未加载。'),
+      summary: item?.decisive_summary || (tx('s.work.workDeliveryModel.34')),
       observedAt: item?.observed_at || item?.completed_at || '',
     };
   });
 }
 
-export function deliveryRefRows(handoff, language = 'zh-CN') {
+export function deliveryRefRows(handoff) {
   const delivery = handoff?.delivery || {};
-  const english = language === 'en-US';
   return [
-    [english ? 'Branch' : '分支', delivery.branch_ref],
+    [tx('s.work.workDeliveryModel.35'), delivery.branch_ref],
     ['Commit', delivery.commit_ref],
-    [english ? 'Remote ref' : '远端引用', delivery.remote_ref],
+    [tx('s.work.workDeliveryModel.36'), delivery.remote_ref],
     ['Pull request', delivery.pull_request_ref],
-    [english ? 'Deployment' : '部署', delivery.deployment_ref],
-    [english ? 'Environment' : '环境', delivery.environment],
-    [english ? 'Version' : '版本', delivery.version],
-    [english ? 'Release' : '发布', delivery.release_ref],
-    [english ? 'Workspace snapshot' : '工作区快照', delivery.working_tree_ref],
+    [tx('s.work.workDeliveryModel.11'), delivery.deployment_ref],
+    [tx('s.work.workDeliveryModel.37'), delivery.environment],
+    [tx('s.work.workDeliveryModel.38'), delivery.version],
+    [tx('s.work.workDeliveryModel.13'), delivery.release_ref],
+    [tx('s.work.workDeliveryModel.39'), delivery.working_tree_ref],
   ].flatMap(([label, value]) => value ? [{ label, value }] : []);
 }
 
@@ -155,49 +155,48 @@ export function deliveryHistoryLabel(item, language = 'zh-CN') {
   const revision = Number(item?.revision ?? 0);
   const english = language === 'en-US';
   return {
-    issueLabel: issue?.id ? `Issue #${issue.id}` : item?.work_id || (english ? 'Related Work' : '关联 Work'),
-    revisionLabel: revision > 0 ? (english ? `Revision ${revision + 1}` : `版本 ${revision + 1}`) : (english ? 'Initial revision' : '初始版本'),
-    statusLabel: (english ? STATUS_LABELS_EN : STATUS_LABELS)[item?.delivery_status?.overall || item?.status] || item?.status || (english ? 'Unknown status' : '未知状态'),
+    issueLabel: issue?.id ? `Issue #${issue.id}` : item?.work_id || (tx('s.work.workDeliveryModel.40')),
+    revisionLabel: revision > 0 ? (english ? `Revision ${revision + 1}` : tx('s.work.workDeliveryModel.41', { value: revision + 1 })) : (tx('s.work.workDeliveryModel.42')),
+    statusLabel: (english ? STATUS_LABELS_EN : STATUS_LABELS)[item?.delivery_status?.overall || item?.status] || item?.status || (tx('s.work.workDeliveryModel.43')),
   };
 }
 
-function emptyDeliveryView(work, language) {
-  const english = language === 'en-US';
+function emptyDeliveryView(work) {
   return {
     changedFileCount: 0,
     deliverySummary: work?.status === 'done'
-      ? (english ? 'This historical completion has no queryable Handoff delivery credential.' : '该历史完成记录没有可查询的 Handoff 交付凭证。')
-      : (english ? 'A delivery credential may appear after Work completes.' : 'Work 完成后可能在这里生成交付凭证。'),
+      ? (tx('s.work.workDeliveryModel.44'))
+      : (tx('s.work.workDeliveryModel.45')),
     evidenceFailed: 0,
     evidenceLinked: 0,
     evidenceLoaded: 0,
     evidencePassed: 0,
     highRiskCount: 0,
     mode: '',
-    modeLabel: english ? 'No delivery' : '尚无交付',
-    nextAction: work?.status === 'done' ? (english ? 'Add a delivery credential to the historical record' : '历史记录待补充交付凭证') : (english ? 'Wait for Work to complete' : '等待 Work 完成'),
+    modeLabel: tx('s.work.workDeliveryModel.46'),
+    nextAction: work?.status === 'done' ? (tx('s.work.workDeliveryModel.47')) : (tx('s.work.workDeliveryModel.48')),
     riskCount: 0,
     status: 'missing',
-    statusLabel: english ? 'No Handoff' : '无 Handoff',
+    statusLabel: tx('s.work.workDeliveryModel.49'),
   };
 }
 
 function nextDeliveryAction({ failedEvidence, unpassedEvidence, highRiskCount, language, linkedCount, missingEvidence, pendingActions, reviewState, status, work }) {
   const english = language === 'en-US';
-  if (status === 'failed') return english ? 'Inspect the delivery failure' : '检查交付失败原因';
-  if (highRiskCount > 0) return english ? 'Inspect high-risk attribution issues' : '检查高风险归因问题';
-  if (failedEvidence > 0) return english ? 'Resolve failed checks' : '处理未通过的验证';
-  if (unpassedEvidence > 0) return english ? 'Complete pending or blocked checks' : '补齐等待中或受阻的验证';
-  if (missingEvidence > 0 || linkedCount === 0) return english ? 'Load or complete verification checks' : '读取或补齐验证结果';
-  if (reviewState === 'changes_requested') return english ? 'Address the review feedback' : '处理评审提出的修改要求';
-  if (reviewState === 'pending') return english ? 'Review this delivery' : '完成交付评审';
+  if (status === 'failed') return tx('s.work.workDeliveryModel.50');
+  if (highRiskCount > 0) return tx('s.work.workDeliveryModel.51');
+  if (failedEvidence > 0) return tx('s.work.workDeliveryModel.52');
+  if (unpassedEvidence > 0) return tx('s.work.workDeliveryModel.53');
+  if (missingEvidence > 0 || linkedCount === 0) return tx('s.work.workDeliveryModel.54');
+  if (reviewState === 'changes_requested') return tx('s.work.workDeliveryModel.55');
+  if (reviewState === 'pending') return tx('s.work.workDeliveryModel.56');
   if (pendingActions.length > 0) {
-    const action = (english ? ACTION_LABELS_EN : ACTION_LABELS)[pendingActions[0]?.action] || pendingActions[0]?.action || (english ? 'delivery action' : '交付操作');
-    return english ? `Wait to ${action}` : `等待${action}`;
+    const action = (english ? ACTION_LABELS_EN : ACTION_LABELS)[pendingActions[0]?.action] || pendingActions[0]?.action || (tx('s.work.workDeliveryModel.57'));
+    return english ? `Wait to ${action}` : tx('s.work.workDeliveryModel.58', { action });
   }
-  if (work?.status === 'needs_user') return english ? 'Answer the Xuanwu assistant question' : '处理玄武助手提出的明确问题';
-  if (!['ready', 'delivered'].includes(status)) return english ? 'Complete the delivery check' : '完成交付检查';
-  return english ? 'No further action' : '无需额外操作';
+  if (work?.status === 'needs_user') return tx('s.work.workDeliveryModel.59');
+  if (!['ready', 'delivered'].includes(status)) return tx('s.work.workDeliveryModel.60');
+  return tx('s.work.workDeliveryModel.61');
 }
 
 function evidenceKindFromID(id) {
@@ -211,20 +210,20 @@ function actionOutcome(detail, action) {
 
 export function deliveryMilestones(detail, evidence = [], language = 'zh-CN') {
   const english = language === 'en-US';
-  const rows = deliveryEvidenceRows(detail, evidence, language);
+  const rows = deliveryEvidenceRows(detail, evidence);
   const checks = rows.filter(row => ['test', 'lint', 'build', 'shell', 'command', 'http', 'browser'].includes(row.kind));
   const checkStatus = !checks.length ? 'unknown' : checks.some(row => row.status === 'failed') ? 'failed'
     : checks.every(row => row.status === 'passed') ? 'succeeded' : 'unknown';
   const statuses = english
     ? { succeeded: 'Confirmed', failed: 'Failed', pending: 'Pending', unknown: 'Not verified', not_recorded: 'Not recorded' }
-    : { succeeded: '已确认', failed: '失败', pending: '待完成', unknown: '未验证', not_recorded: '未记录' };
+    : { succeeded: tx('s.work.workDeliveryModel.62'), failed: tx('s.work.workDeliveryModel.63'), pending: tx('s.work.workDeliveryModel.64'), unknown: tx('s.work.workDeliveryModel.65'), not_recorded: tx('s.work.workDeliveryModel.66') };
   const milestones = [
-    { key: 'checks', label: english ? 'Recorded checks' : '已记录验证', status: checkStatus },
+    { key: 'checks', label: tx('s.work.workDeliveryModel.67'), status: checkStatus },
     // Handoff 没有 CI/merge authority，不能从本地测试、PR 或 Work done 推断。
     { key: 'ci', label: 'CI', status: 'not_recorded' },
-    { key: 'merge', label: english ? 'Merge' : '合并', status: 'not_recorded' },
+    { key: 'merge', label: tx('s.work.workDeliveryModel.68'), status: 'not_recorded' },
   ];
-  for (const [key, zh, en] of [['commit', '提交', 'Commit'], ['push', '推送', 'Push'], ['deploy', '部署', 'Deployment'], ['release', '发布', 'Release']]) {
+  for (const [key, zh, en] of [['commit', tx('s.work.workDeliveryModel.69'), 'Commit'], ['push', tx('s.work.workDeliveryModel.70'), 'Push'], ['deploy', tx('s.work.workDeliveryModel.11'), 'Deployment'], ['release', tx('s.work.workDeliveryModel.13'), 'Release']]) {
     const actions = (detail?.handoff?.delivery_actions || []).filter(action => action.action === key);
     const results = actions.map(action => actionOutcome(detail, action));
     const status = !results.length ? 'not_recorded' : results.includes('failed') ? 'failed'
@@ -236,15 +235,15 @@ export function deliveryMilestones(detail, evidence = [], language = 'zh-CN') {
 
 function deliveryUnverified(detail, evidence, language) {
   const english = language === 'en-US';
-  const rows = deliveryEvidenceRows(detail, evidence, language);
+  const rows = deliveryEvidenceRows(detail, evidence);
   const milestones = deliveryMilestones(detail, evidence, language);
   return [
     ...rows.filter(row => row.status !== 'passed').map(row => !row.loaded
-      ? (english ? `Checks not loaded: ${row.id}` : `验证结果尚未加载：${row.id}`)
-      : `${row.kind} · ${row.status}：${row.summary}`),
-    ...(rows.length === 0 ? [english ? 'No verification checks linked.' : '尚未关联验证结果。'] : []),
-    english ? 'This credential does not provide CI or merge results.' : '当前凭证未提供 CI、合并结果。',
+      ? (english ? `Checks not loaded: ${row.id}` : tx('s.work.workDeliveryModel.71', { id: row.id }))
+      : tx('s.work.workDeliveryModel.72', { kind: row.kind, status: row.status, summary: row.summary })),
+    ...(rows.length === 0 ? [tx('s.work.workDeliveryModel.73')] : []),
+    tx('s.work.workDeliveryModel.74'),
     ...(milestones.find(row => row.key === 'deploy')?.status !== 'succeeded'
-      ? [english ? 'Deployment is not confirmed.' : '部署尚未确认。'] : []),
+      ? [tx('s.work.workDeliveryModel.75')] : []),
   ];
 }

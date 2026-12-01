@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getProjectProfile } from "../../db/repositories/projectProfiles.ts";
 import { personOrg } from "../circle/circlePersonOrg.ts";
 import { isSystemAccountName } from "../inbox/systemAccounts.ts";
+import { bt } from "../../i18n/text.ts";
 
 const since = (now: Date) => new Date(now.getTime() - 14 * 86_400_000).toISOString();
 const brief = (text: string, limit: number) => text.replace(/\s+/g, " ").trim().slice(0, limit);
@@ -26,7 +27,7 @@ export function digestProjects(db: RunnerDatabase, now: Date): string {
     const count = db.sqlite.query<{ n: number }, [string]>(
       "select count(*) as n from issues where project_id=? and status='in_progress'"
     ).get(project.id)!.n;
-    return `${brief(project.name, 40)}：${brief(typeof summary === "string" ? summary : "", 70) || "（暂无介绍）"}；最近交付 ${brief(delivered?.title ?? "（暂无）", 60)}；进行中 ${count} 件`;
+    return bt("b.pi.memory.memoryDigestSources.3", { brief: brief(project.name, 40), value: brief(typeof summary === "string" ? summary : "", 70) || bt("b.pi.memory.memoryDigestSources.1"), brief2: brief(delivered?.title ?? bt("b.pi.memory.memoryDigestSources.2"), 60), count });
   }).join("\n");
 }
 
@@ -45,7 +46,7 @@ export function digestPeople(db: RunnerDatabase, now: Date, limit = 6): string {
   ).all(since(now)).filter(row => !isSystemAccountName(row.name)).slice(0, limit);
   return rows.map(person => {
     const org = personOrg(db, person.source, person.sender_key, now);
-    const topics = Date.parse(org.topics_at) >= Date.parse(since(now)) ? org.topics.map(topic => topic.text).join("、") : "";
-    return `${brief(person.name, 10)}（${brief(org.title || org.relation_label || "联系人", 8)}）：最近在聊 ${brief(topics || person.content, 18)}`;
+    const topics = Date.parse(org.topics_at) >= Date.parse(since(now)) ? org.topics.map(topic => topic.text).join(bt("b.pi.memory.memoryDigestSources.4")) : "";
+    return bt("b.pi.memory.memoryDigestSources.6", { brief: brief(person.name, 10), brief2: brief(org.title || org.relation_label || bt("b.pi.memory.memoryDigestSources.5"), 8), brief3: brief(topics || person.content, 18) });
   }).join("\n");
 }

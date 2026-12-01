@@ -3,6 +3,7 @@ import { parseCommandArgs } from "./common.ts";
 import { deleteJSON, getJSON, patchJSON, postJSON } from "./http.ts";
 import { formatIssue, formatIssueEvents, formatJSON } from "./output.ts";
 import type { EnvReader, Fetcher, IssueDTO, IssueEventDTO } from "./types.ts";
+import { bt } from "../i18n/text.ts";
 
 const CREATE_FLAGS = [
   { name: "project", required: true },
@@ -126,7 +127,7 @@ async function postHumanReviewResponse(
   const current = await getJSON<IssueDTO>(fetcher, common, `/api/issues/${issueIDValue}`);
   const request = current.decision?.request;
   if (current.decision?.owner !== "human" || request?.status !== "open" || !request.id || !request.revision) {
-    throw new Error("当前没有等待人类回答的问题；PI 仍负责自主判断或继续处理");
+    throw new Error(bt("b.cli.issue.1"));
   }
   const review = {
     action: normalizeReviewAction(action),
@@ -204,7 +205,7 @@ function intentList(value: string | undefined): string[] {
 
 function issueID(value: string): string {
   const id = value.trim();
-  if (!/^[0-9]+$/.test(id) || Number(id) <= 0) throw new Error("issue id 不合法");
+  if (!/^[0-9]+$/.test(id) || Number(id) <= 0) throw new Error(bt("b.cli.issue.2"));
   return id;
 }
 
@@ -221,5 +222,5 @@ function normalizeReviewAction(action: string): string {
   if (normalized === "accept" || normalized === "reject" || normalized === "request-changes") {
     return normalized.replaceAll("-", "_");
   }
-  throw new Error("human-review action 必须是 accept、reject 或 request_changes");
+  throw new Error(bt("b.cli.issue.3"));
 }

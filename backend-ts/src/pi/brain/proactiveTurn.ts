@@ -27,6 +27,7 @@ import { listBrainEvents, recordBrainEvent, type BrainEvent } from "./brainLedge
 import { buildWorldDigest } from "./worldDigest.ts";
 import { ownWorkLines } from "../ownSessions/ownSessionSummaries.ts";
 import { briefStructureRules } from "../briefs/briefStructure.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const PROACTIVE_SOURCE = "pi_proactive_turn";
 export const PROACTIVE_TIMEOUT_MS = 120_000;
@@ -162,18 +163,18 @@ export function buildProactivePrompt(db: RunnerDatabase, trigger: ProactiveTrigg
 
 function ownWorkSection(db: RunnerDatabase, now: Date): string[] {
   const lines = ownWorkLines(db, now, { hours: 24, limit: 10, timeZone: readUserSchedule(db).timezone });
-  return lines.length ? [formatUntrustedContent(lines.join("\n"), "tool_output")] : ["（没有）"];
+  return lines.length ? [formatUntrustedContent(lines.join("\n"), "tool_output")] : [bt("b.pi.brain.proactiveTurn.1")];
 }
 
 function triggerLabel(trigger: ProactiveTrigger): string {
-  if (trigger.kind === "brief") return trigger.brief_kind === "morning" ? "上班（早报）" : trigger.brief_kind === "evening" ? "下班前（晚报）" : "简报";
-  if (trigger.kind === "midday") return "午间看一眼";
-  return "有要用户定的事等了一阵还没处理";
+  if (trigger.kind === "brief") return trigger.brief_kind === "morning" ? bt("b.pi.brain.proactiveTurn.2") : trigger.brief_kind === "evening" ? bt("b.pi.brain.proactiveTurn.3") : bt("b.pi.brain.proactiveTurn.4");
+  if (trigger.kind === "midday") return bt("b.pi.brain.proactiveTurn.5");
+  return bt("b.pi.brain.proactiveTurn.6");
 }
 
 function triggerDetail(trigger: ProactiveTrigger): string[] {
-  if (trigger.kind === "brief") return ["", "## 简报事实清单", formatUntrustedContent(trigger.facts_text, "tool_output")];
-  if (trigger.kind === "event") return ["", "## 在等用户的事",
+  if (trigger.kind === "brief") return ["", bt("b.pi.brain.proactiveTurn.7"), formatUntrustedContent(trigger.facts_text, "tool_output")];
+  if (trigger.kind === "event") return ["", bt("b.pi.brain.proactiveTurn.8"),
     formatUntrustedContent(trigger.items.map(item => ({ ref: item.subject_ref, since: item.created_at, title: item.title })), "tool_output")];
   return [];
 }
@@ -274,7 +275,7 @@ async function runTurn(
     failure = redactSensitiveText(errorMessage(error)).slice(0, 200);
   }
   if (!output) {
-    recordBrainEvent(db, { origin: "proactive", kind, title: `${trigger.kind === "midday" ? "午间" : "事件"}回合失败`, now,
+    recordBrainEvent(db, { origin: "proactive", kind, title: bt("b.pi.brain.proactiveTurn.11", { value: trigger.kind === "midday" ? bt("b.pi.brain.proactiveTurn.9") : bt("b.pi.brain.proactiveTurn.10") }), now,
       detail: { trigger: trigger.kind, subject_refs: subjectRefs, status: "failed", error: failure } });
     return { status: "failed", reason: failure };
   }
@@ -291,7 +292,7 @@ async function runTurn(
   }
   recordBrainEvent(db, {
     origin: "proactive", kind, now,
-    title: output.speak ? `主动找用户：${output.text}` : `${trigger.kind === "midday" ? "午间" : "事件"}看过，不用打扰`,
+    title: output.speak ? bt("b.pi.brain.proactiveTurn.12", { text: output.text }) : bt("b.pi.brain.proactiveTurn.13", { value: trigger.kind === "midday" ? bt("b.pi.brain.proactiveTurn.9") : bt("b.pi.brain.proactiveTurn.10") }),
     importance: output.speak ? "notice" : "info",
     detail: { trigger: trigger.kind, subject_refs: subjectRefs, speak: output.speak, urgent: output.urgent, delivery, reason: output.reason, refs: output.refs }
   });

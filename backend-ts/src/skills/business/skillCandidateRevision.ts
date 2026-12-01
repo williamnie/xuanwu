@@ -10,6 +10,7 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { SKILL_CANDIDATE_ACTION } from "./skillCandidates.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type CandidateRevisionState = { status: "revising" | "failed"; instruction: string; error?: string; at: string };
 type Revise = (db: RunnerDatabase, id: string, instruction: string, model?: TriageModel) => Promise<unknown>;
@@ -29,13 +30,13 @@ export function candidateRevisionState(proposalId: string): CandidateRevisionSta
 /** 开始一次后台改写；已有一份在改时返回 false。 */
 export function startCandidateRevision(db: RunnerDatabase, proposalId: string, instruction: string, revise: Revise, model?: TriageModel): boolean {
   const text = instruction.trim();
-  if (!text) throw new Error("说一句要改什么");
+  if (!text) throw new Error(bt("b.skills.business.skillCandidateRevision.1"));
   if (running.has(proposalId)) return false;
   states.set(proposalId, { status: "revising", instruction: text.slice(0, 500), at: new Date().toISOString() });
   const job = revise(db, proposalId, text, model)
     .then(() => {
       states.delete(proposalId);
-      recordBrainEvent(db, { origin: "skill", kind: "skill_candidate_revised", subjectRef: `proposal:${proposalId}`, title: `按你说的改了候选技能：${text}` });
+      recordBrainEvent(db, { origin: "skill", kind: "skill_candidate_revised", subjectRef: `proposal:${proposalId}`, title: bt("b.skills.business.skillCandidateRevision.2", { text }) });
     })
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);

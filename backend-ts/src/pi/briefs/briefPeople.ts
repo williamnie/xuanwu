@@ -6,6 +6,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import { bt } from "../../i18n/text.ts";
 
 const PEOPLE_LIMIT = 8;
 const UPDATES_PER_PERSON = 3;
@@ -22,7 +23,7 @@ export function peopleUpdates(db: RunnerDatabase, from: string, to: string): Bri
     order by created_at desc, rowid desc limit ${ROW_LIMIT}`).all(from, to).reverse();
   const groups = new Map<string, string[]>();
   for (const row of rows) {
-    const who = aboutLabel(db, row.scope, row.scope_id) || "其他";
+    const who = aboutLabel(db, row.scope, row.scope_id) || bt("b.pi.briefs.briefPeople.1");
     const list = groups.get(who) ?? [];
     if (!groups.has(who)) {
       if (groups.size >= PEOPLE_LIMIT) continue;

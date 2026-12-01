@@ -2,7 +2,6 @@ import { useProjectPresetCatalog } from './useProjectPresetCatalog.js';
 import { projectOptionLabel } from '../utils/projectOptionLabel.js';
 import { useProjectNodes } from '../store/useProjectNodes.js';
 import { useEffect, useState } from 'react';
-import { useI18n } from '../i18n/context.js';
 import { projectsApi } from '../api/projects.js';
 import { systemApi } from '../api/system.js';
 import { selectProjects, selectRefreshData, useDataStore } from '../store/dataStore.js';
@@ -13,11 +12,10 @@ import AgentProfileSelectOptions from '../components/AgentProfileSelectOptions.j
 import AgentProfileManager from './AgentProfileManager.jsx';
 import { providerOptionsFromCatalog } from './sessions/sessionOptions.js';
 import { buildProviderModelOptions, normalizeProviderModel } from './projectModelOptions.js';
+import { tx } from '../i18n/tx.js';
 
 export default function ExecutionPresetsPanel() {
   const nodesById = useProjectNodes();
-  const { language } = useI18n();
-  const english = language === 'en-US';
   const projects = useDataStore(selectProjects);
   const refreshData = useDataStore(selectRefreshData);
   const [profiles, setProfiles] = useState([]);
@@ -67,12 +65,12 @@ export default function ExecutionPresetsPanel() {
   const handleProfileSubmit = async () => {
     const payload = agentProfilePayload(form);
     if (!payload.name) {
-      setError(english ? 'Enter a preset name.' : '请填写预设名称。');
+      setError(tx('s.ExecutionPresetsPanel.1'));
       return;
     }
     const existing = profiles.find(profile => profile.id === payload.id);
     if (!providerOptions.some(option => option.value === payload.provider) && existing?.provider !== payload.provider) {
-      setError(english ? 'Choose an enabled, available coding tool.' : '请选择当前已启用且可用的编程工具。');
+      setError(tx('s.ExecutionPresetsPanel.2'));
       return;
     }
     setError('');
@@ -83,14 +81,14 @@ export default function ExecutionPresetsPanel() {
           project_id: projectID,
           policy: payload.execution_policy,
         });
-        if (preview?.supported === false) throw new Error(preview.reason || (english ? 'This execution policy is unsupported.' : '当前编程工具不支持所选执行策略。'));
+        if (preview?.supported === false) throw new Error(preview.reason || (tx('s.ExecutionPresetsPanel.3')));
       }
       const saved = existing
         ? await projectsApi.updateAgentProfile(payload.id, payload)
         : await projectsApi.createAgentProfile(payload);
       setProfiles(current => [...current.filter(profile => profile.id !== saved.id), saved]);
       setForm(normalizeAgentProfileForm(saved));
-      message.success(english ? 'Preset saved.' : '执行预设已保存。');
+      message.success(tx('s.ExecutionPresetsPanel.4'));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -102,7 +100,7 @@ export default function ExecutionPresetsPanel() {
     if (!project || assignmentCatalog.loading || assignmentCatalog.error) return;
     const changed = profileID !== (project.default_agent_profile_id || '');
     if (changed && profileID && !availableAgentProfiles(profiles, assignmentCatalog.catalog).some(profile => profile.id === profileID)) {
-      setAssignmentError(english ? 'Choose an available preset or use project defaults.' : '请选择可用预设，或沿用项目设置。');
+      setAssignmentError(tx('s.ExecutionPresetsPanel.5'));
       return;
     }
     setAssignmentError('');
@@ -110,7 +108,7 @@ export default function ExecutionPresetsPanel() {
     try {
       await projectsApi.updateProject(projectID, { default_agent_profile_id: profileID });
       await refreshData(['projects']);
-      message.success(english ? 'Project preset saved.' : '项目执行预设已保存。');
+      message.success(tx('s.ExecutionPresetsPanel.6'));
     } catch (error) {
       setAssignmentError(error.message);
     } finally {
@@ -121,23 +119,23 @@ export default function ExecutionPresetsPanel() {
   return (
     <div className="project-profile-fields">
       <section className="project-profile-manager">
-        <h3 className="settings-subsection-title">{english ? 'Project preset' : '项目执行预设'}</h3>
-        <p className="project-profile-copy">{english ? 'Choose which preset a project uses by default. Task overrides still take priority.' : '选择项目默认使用的预设；任务单独指定的预设仍优先。'}</p>
+        <h3 className="settings-subsection-title">{tx('s.ExecutionPresetsPanel.7')}</h3>
+        <p className="project-profile-copy">{tx('s.ExecutionPresetsPanel.8')}</p>
         <div className="project-settings-grid">
-          <label className="form-group"><span className="ds-mono-label">{english ? 'Project' : '项目'}</span>
+          <label className="form-group"><span className="ds-mono-label">{tx('s.ExecutionPresetsPanel.9')}</span>
             <select className="form-control" value={projectID} disabled={assignmentSaving} onChange={event => {
               const id = event.target.value;
               setProjectID(id);
               setProfileID(projects.find(item => item.id === id)?.default_agent_profile_id || '');
               setAssignmentError('');
             }}>
-              <option value="">{english ? 'Select a project' : '选择项目'}</option>
+              <option value="">{tx('s.ExecutionPresetsPanel.10')}</option>
               {projects.map(project => <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name)}</option>)}
             </select>
           </label>
-          <label className="form-group"><span className="ds-mono-label">{english ? 'Execution preset' : '执行预设'}</span>
+          <label className="form-group"><span className="ds-mono-label">{tx('s.ExecutionPresetsPanel.11')}</span>
             <select className="form-control" value={profileID} disabled={!project || loading || assignmentSaving || assignmentCatalog.loading || Boolean(assignmentCatalog.error)} onChange={event => setProfileID(event.target.value)}>
-              <option value="">{english ? 'Use project defaults' : '沿用项目设置'}</option>
+              <option value="">{tx('s.ExecutionPresetsPanel.12')}</option>
               <AgentProfileSelectOptions catalog={assignmentCatalog.catalog} profiles={profiles} selectedProfileID={profileID} />
             </select>
           </label>
@@ -145,13 +143,13 @@ export default function ExecutionPresetsPanel() {
         {assignmentCatalog.error ? <p className="project-profile-error" role="alert">{assignmentCatalog.error}</p> : null}
         {assignmentError ? <p className="project-profile-error" role="alert">{assignmentError}</p> : null}
         <div className="project-profile-actions">
-          <button className="btn btn-secondary" type="button" disabled={!project || loading || assignmentSaving || assignmentCatalog.loading || Boolean(assignmentCatalog.error)} onClick={saveProjectPreset}>{english ? 'Save project preset' : '保存项目预设'}</button>
+          <button className="btn btn-secondary" type="button" disabled={!project || loading || assignmentSaving || assignmentCatalog.loading || Boolean(assignmentCatalog.error)} onClick={saveProjectPreset}>{tx('s.ExecutionPresetsPanel.13')}</button>
         </div>
       </section>
       <AgentProfileManager
         profiles={profiles} loading={loading} saving={saving} form={form} error={error}
         models={models} modelsLoading={modelsLoading} modelsError={modelsError}
-        modelOptions={buildProviderModelOptions(form.provider, models, [form.model], language)}
+        modelOptions={buildProviderModelOptions(form.provider, models, [form.model])}
         providerCatalog={providerCatalog} providerOptions={providerOptions}
         onFieldChange={(field, value) => setForm(current => field === 'provider'
           ? { ...current, provider: value, model: normalizeProviderModel(value, ''), reasoning_effort: '', service_tier: '' }

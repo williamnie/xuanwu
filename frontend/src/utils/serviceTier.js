@@ -1,9 +1,10 @@
+import { tx } from '../i18n/tx.js';
 export const SERVICE_TIER_STANDARD = '';
 export const SERVICE_TIER_FAST = 'priority';
 
 export const SERVICE_TIER_OPTIONS = [
-  { value: SERVICE_TIER_STANDARD, label: '标准', shortLabel: '标准' },
-  { value: SERVICE_TIER_FAST, label: '快速', shortLabel: '快速', description: '1.5x speed, increased usage' },
+  { value: SERVICE_TIER_STANDARD, label: tx('s.utils.serviceTier.1'), shortLabel: tx('s.utils.serviceTier.1') },
+  { value: SERVICE_TIER_FAST, label: tx('s.utils.serviceTier.2'), shortLabel: tx('s.utils.serviceTier.2'), description: '1.5x speed, increased usage' },
 ];
 
 export function serviceTierOptions(selectedValue = SERVICE_TIER_STANDARD) {

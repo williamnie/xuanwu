@@ -1,18 +1,19 @@
+import { tx } from '../../i18n/tx.js';
 // 消息页上 Pi 的那部分（docs/design/personal-agent-experience.md 5.4）：结论做到了哪一步、Pi 认识的这个人。纯函数。
 
-const ISSUE_STATUS = { triage: '等你说开始', todo: '排队中', in_progress: '进行中', needs_user: '等你', done: '已完成', failed: '失败了', cancelled: '不做了' };
+const ISSUE_STATUS = { triage: tx('s.messages.messagesPiModel.1'), todo: tx('s.messages.messagesPiModel.2'), in_progress: tx('s.messages.messagesPiModel.3'), needs_user: tx('s.messages.messagesPiModel.4'), done: tx('s.messages.messagesPiModel.5'), failed: tx('s.messages.messagesPiModel.6'), cancelled: tx('s.messages.messagesPiModel.7') };
 
 /** 结论行后面那半句：Pi 做到了哪一步。 */
 export function outcomeText(outcome, conclusion) {
   if (!outcome?.state) return '';
-  if (outcome.issue) return `建好了 issue #${outcome.issue.id}，${ISSUE_STATUS[outcome.issue.status] || outcome.issue.status}`;
+  if (outcome.issue) return tx('s.messages.messagesPiModel.8', { id: outcome.issue.id, value: ISSUE_STATUS[outcome.issue.status] || outcome.issue.status });
   switch (outcome.state) {
-    case 'waiting': return conclusion === 'reply_draft' ? '草稿拟好了，等你发' : '等你点头';
-    case 'replied': return '你已经回过了，草稿收起来了';
-    case 'declined': return '你没要';
-    case 'open': return '待办还开着';
-    case 'closed': return '待办处理完了';
-    case 'done': return conclusion === 'reminder' ? '提醒设好了' : '做完了';
+    case 'waiting': return conclusion === 'reply_draft' ? tx('s.messages.messagesPiModel.9') : tx('s.messages.messagesPiModel.10');
+    case 'replied': return tx('s.messages.messagesPiModel.11');
+    case 'declined': return tx('s.messages.messagesPiModel.12');
+    case 'open': return tx('s.messages.messagesPiModel.13');
+    case 'closed': return tx('s.messages.messagesPiModel.14');
+    case 'done': return conclusion === 'reminder' ? tx('s.messages.messagesPiModel.15') : tx('s.messages.messagesPiModel.16');
     default: return '';
   }
 }
@@ -25,9 +26,9 @@ export function outcomeMap(circle) {
 export function personLines(person) {
   if (!person) return [];
   const lines = [];
-  if (person.projects?.length) lines.push(`在 ${person.projects.map(item => (item.role ? `${item.name}（${item.role}）` : item.name)).join('、')}`);
-  if (person.chats || person.messages) lines.push(`${person.chats} 个会话里找过你，共 ${person.messages} 条消息`);
+  if (person.projects?.length) lines.push(tx('s.messages.messagesPiModel.19', { value: person.projects.map(item => (item.role ? tx('s.messages.messagesPiModel.17', { name: item.name, role: item.role }) : item.name)).join(tx('s.messages.messagesPiModel.18')) }));
+  if (person.chats || person.messages) lines.push(tx('s.messages.messagesPiModel.20', { chats: person.chats, messages: person.messages }));
   return lines;
 }
 
-export const TELL_HINTS = ['不是这个项目，是 …', '他是做落地页的', '这个人的闲聊都不用管'];
+export const TELL_HINTS = [tx('s.messages.messagesPiModel.21'), tx('s.messages.messagesPiModel.22'), tx('s.messages.messagesPiModel.23')];

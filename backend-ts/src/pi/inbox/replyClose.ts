@@ -11,6 +11,7 @@ import { createPiActionEvent, listPiActionEvents } from "../../db/repositories/p
 import { updateIssue } from "../../db/repositories/issueUpdate.ts";
 import { updateAttentionInboxItemStatus } from "../../db/repositories/intakeRunsInbox.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const ITEMS_CLOSED_EVENT = "inbox.items_closed";
 export const ITEMS_REOPENED_EVENT = "inbox.items_reopened";
@@ -57,8 +58,8 @@ export function closeChatItems(
 export function reopenChatItems(db: RunnerDatabase, undoId: unknown, actor: string, now = new Date()): { reopened: number } {
   const id = cleanString(undoId);
   const closed = /^closed:[0-9a-f-]{36}$/.test(id) ? listPiActionEvents(db, { actionId: id, eventType: ITEMS_CLOSED_EVENT })[0] : undefined;
-  if (!closed) throw new Error("找不到这次关闭");
-  if (listPiActionEvents(db, { actionId: id, eventType: ITEMS_REOPENED_EVENT }).length) throw new Error("已经撤销过了");
+  if (!closed) throw new Error(bt("b.pi.inbox.replyClose.1"));
+  if (listPiActionEvents(db, { actionId: id, eventType: ITEMS_REOPENED_EVENT }).length) throw new Error(bt("b.pi.inbox.replyClose.2"));
   const record = JSON.parse(closed.payload_json || "{}") as ClosedRecord;
   let reopened = 0;
   db.transaction(() => {

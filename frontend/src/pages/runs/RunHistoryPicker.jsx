@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import WorkRunList from '../work/WorkRunList.jsx';
+import { tx } from '../../i18n/tx.js';
 
 export default function RunHistoryPicker({ run, onSelect }) {
   const [open, setOpen] = useState(false);
@@ -53,16 +54,15 @@ export default function RunHistoryPicker({ run, onSelect }) {
       <button
         aria-controls={open ? id : undefined}
         aria-expanded={open}
-        aria-label="切换执行记录"
+        aria-label={tx('s.runs.RunHistoryPicker.1')}
         className="run-work-link"
         onClick={() => setOpen(value => !value)}
         ref={trigger}
         type="button"
-      >
-        第 {run.sequence || '?'} 次执行 <ChevronDown size={13} />
+      >{tx('s.runs.RunHistoryPicker.2')} {run.sequence || '?'} {tx('s.runs.RunHistoryPicker.3')} <ChevronDown size={13} />
       </button>
       {open && (
-        <div aria-label="历次执行" className="run-history-panel" id={id} ref={panel} role="group">
+        <div aria-label={tx('s.runs.RunHistoryPicker.4')} className="run-history-panel" id={id} ref={panel} role="group">
           <WorkRunList
             onSelectRun={runId => {
               close();

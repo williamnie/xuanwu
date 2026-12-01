@@ -20,6 +20,7 @@ import type { Router } from "../router.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
 import { cleanParam } from "../readApiRoutes.ts";
 import { positiveInt as queryInt } from "./piInboxRequest.ts";
+import { bt } from "../../i18n/text.ts";
 
 type AttentionInboxContext = { database: RunnerDatabase };
 const ITEM_STATUSES = new Set(["new", "triaged", "proposal_created", "actioned", "ignored", "failed"]);
@@ -245,19 +246,19 @@ export async function objectBody(request: Request): Promise<JsonObject> {
 function pathID(request: Request, segment: string): number {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = parts[parts.indexOf(segment) + 1] ?? "";
-  if (!/^\d+$/.test(raw)) throw new HttpError(400, `${segment} id 不合法`);
+  if (!/^\d+$/.test(raw)) throw new HttpError(400, bt("b.http.pi.piAttentionInboxApi.1", { segment }));
   return Number(raw);
 }
 
 function itemStatus(value: unknown): AttentionInboxItemStatus {
   const status = cleanString(value);
-  if (!ITEM_STATUSES.has(status)) throw new HttpError(400, "attention inbox status 不合法");
+  if (!ITEM_STATUSES.has(status)) throw new HttpError(400, bt("b.http.pi.piAttentionInboxApi.2"));
   return status as AttentionInboxItemStatus;
 }
 
 function runStatus(value: string | null): "running" | "succeeded" | "failed" | undefined {
   const status = cleanParam(value);
   if (status === "") return undefined;
-  if (!RUN_STATUSES.has(status)) throw new HttpError(400, "intake run status 不合法");
+  if (!RUN_STATUSES.has(status)) throw new HttpError(400, bt("b.http.pi.piAttentionInboxApi.3"));
   return status as "running" | "succeeded" | "failed";
 }

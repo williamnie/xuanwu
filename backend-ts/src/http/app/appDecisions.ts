@@ -24,29 +24,30 @@ import type { AppContext } from "./appApi.ts";
 import { reviewHumanIssue } from "../../domain/review/humanReview.ts";
 import { resolveInternalActionDecision, resolveProviderApprovalDecision } from "../work/attentionDecisionService.ts";
 import { markAgentSessionSeen } from "../../app/externalAgentSessions.ts";
+import { bt } from "../../i18n/text.ts";
 
 const inFlight = new WeakMap<object, Set<string>>();
 export async function decideAppCard(context: AppContext, id: string, body: AppCardDecisionRequest): Promise<void> {
   const db = context.database;
   let locks = inFlight.get(db);
   if (!locks) { locks = new Set(); inFlight.set(db, locks); }
-  if (locks.has(id)) throw new HttpError(409, "卡片正在处理");
+  if (locks.has(id)) throw new HttpError(409, bt("b.http.app.appDecisions.1"));
   locks.add(id);
   try {
     const projected = projectAppFeed(db, context.now?.());
     const item = projected.page.items.find(item => item.type === "card" && item.card.id === id);
     const target = projected.targets.get(id);
-    if (!item || item.type !== "card" || !target) throw new HttpError(409, "卡片已处理，请刷新");
+    if (!item || item.type !== "card" || !target) throw new HttpError(409, bt("b.http.app.appDecisions.2"));
     const card = item.card;
     const handledProposal = target.kind === "proposal" && body.decision === "reject" && body.reason === "handled";
-    if (card.updated_at !== body.expected_updated_at) throw new HttpError(409, "卡片已更新，请重新查看");
+    if (card.updated_at !== body.expected_updated_at) throw new HttpError(409, bt("b.http.app.appDecisions.3"));
     if (![card.primary, ...card.secondary].some(action => action?.decision === body.decision)) throw new HttpError(400, "unsupported card decision");
     if (target.kind === "review") {
       const allowed = target.reviewKind === "risk_acceptance" ? ["approve", "reject"]
         : target.reviewKind === "decision" ? ["approve", "request_changes", "reject"] : ["approve", "request_changes"];
       if (!allowed.includes(body.decision)) throw new HttpError(400, "unsupported review decision");
       if (body.decision === "reject" && (!body.instruction?.trim() || body.instruction.length > 4000)) {
-        throw new HttpError(400, "请写一句拒绝意见");
+        throw new HttpError(400, bt("b.http.app.appDecisions.4"));
       }
     }
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
@@ -54,8 +55,8 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     // 候选技能（ADR-XW-0101）的「删除」就是不要，不问 Inbox 分拣原因；App 也不会带。
     const rejectsWithoutReason = ["review", "approval", "rule_suggestion", "own_session_link", "own_session_done"].includes(target.kind)
       || card.subject_ref.type === "skill_candidate";
-    if (!rejectsWithoutReason && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, "请选择不用的原因");
-    if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, "请说一句哪里要改");
+    if (!rejectsWithoutReason && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, bt("b.http.app.appDecisions.5"));
+    if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, bt("b.http.app.appDecisions.6"));
     const actor = "user:mobile";
     const now = new Date().toISOString();
     const internal = (path: string, value: unknown) => new Request(`http://internal${path}`, {
@@ -64,7 +65,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     if (target.kind === "own_session_done") {
       await decideOwnSessionDone(context, Number(target.id), body.decision === "approve", actor);
     } else if (target.kind === "own_session_link") {
-      if (body.decision !== "approve" || !body.choice_id) throw new HttpError(400, "请选一个处理方式");
+      if (body.decision !== "approve" || !body.choice_id) throw new HttpError(400, bt("b.http.app.appDecisions.7"));
       await decideOwnSessionLink(context, context.continuations, Number(target.id), body.choice_id, actor);
     } else if (target.kind === "rule_suggestion") {
       respondRuleSuggestion(db, Number(target.id), body.decision === "approve", actor, context.now?.());
@@ -87,8 +88,8 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         on conflict(id) do update set snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at`,
       [id, new Date(Date.now() + 60 * 60_000).toISOString(), now]);
     } else if (target.kind === "work" && card.run_ref && body.decision === "approve") {
-      if(!["continue","stay_stopped"].includes(body.choice_id??""))throw new HttpError(400,"请选择如何继续");
-      if(body.choice_id==="continue")await sayToAppRun(context,card.run_ref.run_id,"继续当前任务，保留用户已有要求。","after_step");
+      if(!["continue","stay_stopped"].includes(body.choice_id??""))throw new HttpError(400,bt("b.http.app.appDecisions.8"));
+      if(body.choice_id==="continue")await sayToAppRun(context,card.run_ref.run_id,bt("b.http.app.appDecisions.9"),"after_step");
     } else if (target.kind === "engineering") {
       const handlers = createReadApiDomainHandlers(context);
       const mobileActor = { kind: "operator" as const, source: actor, threadID: "" };
@@ -100,11 +101,11 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
           action: body.decision === "approve" ? "accept" : body.decision,
           review_request_id: target.id, review_revision: target.revision, comment: body.instruction?.trim() ?? ""
         }, context);
-      } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : "验收失败"); }
+      } catch (error) { throw new HttpError(409, error instanceof Error ? error.message : bt("b.http.app.appDecisions.10")); }
     } else if (target.kind === "todo") {
       const router = createRouter(); registerPiInboxItemRoutes(router, context);
       const response = await router.handle(internal(`/api/pi/inbox/todos/${target.id}/${body.decision === "approve" ? "complete" : "dismiss"}`, {}));
-      if (!response.ok) throw new HttpError(response.status, "待办处理失败");
+      if (!response.ok) throw new HttpError(response.status, bt("b.http.app.appDecisions.11"));
     } else if (target.kind === "proposal") {
       const proposal = getActionProposal(db, target.id)!;
       if (body.decision === "request_changes" && isSkillCandidateProposal(db, target.id)) {
@@ -126,7 +127,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       } else if (body.decision === "approve" && proposal.actions.length === 1 && proposal.actions[0].type === "message.reply_draft") {
         const router = createRouter(); registerPiInboxItemRoutes(router, context);
         const response = await router.handle(internal(`/api/pi/inbox/proposals/${encodeURIComponent(target.id)}/send`, {}));
-        if (!response.ok) throw new HttpError(response.status, "回复未发送，请重新查看卡片");
+        if (!response.ok) throw new HttpError(response.status, bt("b.http.app.appDecisions.12"));
       } else {
         const result = await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
         for (const action of result.executions ?? []) assertActionExecution(action.execution_status, action.error);
@@ -134,7 +135,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       if(body.decision === "approve" && db.sqlite.query("select 1 from app_plans where proposal_id=?").get(target.id)) {
         const approved=getActionProposal(db,target.id);
         const issueID=approved?.actions[0]?.result?.id;
-        if(typeof issueID !== "number")throw new HttpError(409,"任务未创建，请在桌面检查执行结果");
+        if(typeof issueID !== "number")throw new HttpError(409,bt("b.http.app.appDecisions.13"));
         await createReadApiDomainHandlers(context).issues.enqueue(issueID,{}, {kind:"operator",source:actor,threadID:""});
       }
       const decision = handledProposal ? null : getInboxDecisionByProposal(db, target.id);
@@ -158,5 +159,5 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
 function assertActionExecution(status: string, error: unknown): void {
   if (!["failed", "denied", "rejected"].includes(status)) return;
   const reason = typeof error === "string" ? redactSensitiveText(error).split("\n", 1)[0]?.trim().slice(0, 50) : "";
-  throw new HttpError(422, reason ? `动作执行失败：${reason}` : "动作执行失败");
+  throw new HttpError(422, reason ? bt("b.http.app.appDecisions.14", { reason }) : bt("b.http.app.appDecisions.15"));
 }

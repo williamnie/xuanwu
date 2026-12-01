@@ -9,6 +9,7 @@ import {
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiSourcePolicyContext = { database: RunnerDatabase };
 
@@ -39,7 +40,7 @@ function profilePolicy(profile: SourceProfile): JsonObject {
 }
 
 function projectPolicy(db: RunnerDatabase, projectID: string): JsonObject {
-  if (!getProject(db, projectID)) throw new HttpError(404, "project 不存在");
+  if (!getProject(db, projectID)) throw new HttpError(404, bt("b.http.pi.piSourcePoliciesApi.1"));
   const managed = getProjectPiSettings(db, projectID) !== null;
   return {
     managed,

@@ -11,7 +11,7 @@ export function soulChangeFields(db: RunnerDatabase, action: Pick<PiAction, "act
   try { payload = JSON.parse(action.payload_json); } catch { return {}; }
   if (!payload || typeof payload.content !== "string") return {};
   const revision = payload.expected_revision;
-  const before = revision === 0 ? DEFAULT_SOUL : typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0
+  const before = revision === 0 ? DEFAULT_SOUL() : typeof revision === "number" && Number.isSafeInteger(revision) && revision > 0
     ? getPiSoulHistoryEntry(db, revision)?.content ?? null : null;
   return { soul_change: {
     reason: typeof payload.reason === "string" ? payload.reason : "",

@@ -27,6 +27,7 @@ import './GeekWorkbench.css';
 import './GeekWorkbenchPages.css';
 import './components/Metadata.css';
 import { useI18n } from './i18n/context.js';
+import { tx } from './i18n/tx.js';
 
 // 页面仅在用户实际访问时下载，避免 Dashboard 首屏载入编辑器和会话历史等重型依赖。
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -214,7 +215,7 @@ export default function App() {
 
       {/* 右侧主工作区 */}
       <main className="main-content" ref={mainContentRef} aria-busy={pagePending} inert={isMobileViewport && mobileSidebarOpen ? true : undefined}>
-        {pagePending ? <span className="page-navigation-status" role="status">正在打开页面…</span> : null}
+        {pagePending ? <span className="page-navigation-status" role="status">{tx('s.App.1')}</span> : null}
         <GuardianAlertBanner />
         {loading ? (
           <div className="app-loading-stage">

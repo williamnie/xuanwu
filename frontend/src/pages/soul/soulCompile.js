@@ -1,8 +1,12 @@
+import { tx } from '../../i18n/tx.js';
 // 与后端 backend-ts/src/pi/soul/soul.ts 同一套规则，只用于草稿的实时预览；
 // 保存后的“Pi 实际看到的”以后端返回的 compiled / triage_summary 为准。
 export const SOUL_MAX_CHARS = 10000;
 export const SOUL_TRIAGE_SUMMARY_MAX_CHARS = 800;
-export const SOUL_TRIAGE_SECTIONS = ['关于我', '我在意的'];
+// 分拣只读这两节；中文、英文标题都认（与后端 SECTION_ALIASES 一致），提示里用当前语言的写法。
+const SECTION_ALIASES = [['关于我', 'About me'], ['我在意的', 'What I care about']];
+export const SOUL_TRIAGE_SECTIONS = [tx('s.soul.soulCompile.1'), tx('s.soul.soulCompile.2')];
+const isSection = (title, index) => SECTION_ALIASES[index].some(alias => headingKey(alias) === headingKey(title));
 
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const PLACEHOLDER_LINE = /^\s*[-*]?\s*[（(][^）)]*[）)]\s*$/;
@@ -57,9 +61,10 @@ function level2Sections(text) {
 
 export function soulTriageSummary(content, maxChars = SOUL_TRIAGE_SUMMARY_MAX_CHARS) {
   const sections = level2Sections(compileSoul(content));
-  const parts = SOUL_TRIAGE_SECTIONS.flatMap(wanted => {
-    const body = sections.find(item => headingKey(item.title) === headingKey(wanted))?.body.join('\n').trim() || '';
-    return body ? [`### ${wanted}\n${body}`] : [];
+  const parts = SOUL_TRIAGE_SECTIONS.flatMap((wanted, index) => {
+    const section = sections.find(item => isSection(item.title, index));
+    const body = section?.body.join('\n').trim() || '';
+    return body ? [`### ${SECTION_ALIASES[index].find(alias => headingKey(alias) === headingKey(section.title))}\n${body}`] : [];
   });
   const chars = [...parts.join('\n')];
   if (chars.length <= maxChars) return chars.join('');
@@ -68,5 +73,5 @@ export function soulTriageSummary(content, maxChars = SOUL_TRIAGE_SUMMARY_MAX_CH
 
 export function soulTriageSectionStatus(content) {
   const raw = level2Sections(String(content || '').replace(/<!--[\s\S]*?-->/g, ''));
-  return SOUL_TRIAGE_SECTIONS.map(title => ({ title, found: raw.some(item => headingKey(item.title) === headingKey(title)) }));
+  return SOUL_TRIAGE_SECTIONS.map((title, index) => ({ title, found: raw.some(item => isSection(item.title, index)) }));
 }

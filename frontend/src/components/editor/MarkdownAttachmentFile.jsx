@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { FileText, LoaderCircle } from 'lucide-react';
 import { fetchBlob } from '../../api/base.js';
 import { message } from '../../store/toastStore';
+import { tx } from '../../i18n/tx.js';
 
 /** 对话里的文件附件（`[名字](attachment://id)`）：点一下带登录头下载，不在页面里打开。 */
 export default function MarkdownAttachmentFile({ href, children }) {
   const [loading, setLoading] = useState(false);
-  const name = textOf(children) || '附件';
+  const name = textOf(children) || tx('s.components.editor.MarkdownAttachmentFile.1');
   async function download(event) {
     event.preventDefault();
     if (loading) return;
@@ -20,13 +21,13 @@ export default function MarkdownAttachmentFile({ href, children }) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (error) {
-      message.error(`下载失败：${error.message || '网络异常'}`);
+      message.error(tx('s.components.editor.MarkdownAttachmentFile.3', { value: error.message || tx('s.components.editor.MarkdownAttachmentFile.2') }));
     } finally {
       setLoading(false);
     }
   }
   return (
-    <a className="markdown-attachment-file" href={href} onClick={download} title={`下载 ${name}`}>
+    <a className="markdown-attachment-file" href={href} onClick={download} title={tx('s.components.editor.MarkdownAttachmentFile.4', { name })}>
       {loading ? <LoaderCircle className="animate-spin" size={14} /> : <FileText size={14} />}
       <span>{name}</span>
     </a>

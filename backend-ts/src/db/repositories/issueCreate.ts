@@ -10,6 +10,7 @@ import {
 } from "../../domain/work/issueDependencyDeclaration.ts";
 import { cleanString } from "../../util/values.ts";
 import { normalizeIdentifier } from "./projectUtils.ts";
+import { bt } from "../../i18n/text.ts";
 
 type CreateIssueInput = Partial<Record<keyof NormalizedIssueWrite, unknown>> & {
   depends_on_issue_ids?: unknown;
@@ -99,15 +100,15 @@ function createdEventPayload(options: CreateIssueOptions, dependencyIssueIDs: nu
 
 function validateIssueForCreate(db: RunnerDatabase, issue: NormalizedIssueWrite): void {
   if (!projectExists(db, issue.project_id)) throw new ProjectNotFoundError();
-  if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error("status 不合法");
-  if (issue.title === "") throw new Error("issue 内容不能为空");
+  if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error(bt("b.db.repositories.issueCreate.1"));
+  if (issue.title === "") throw new Error(bt("b.db.repositories.issueCreate.2"));
   if (issue.status === "todo") assertAutomaticWork(issue);
   if (issue.dependency_declaration_error !== "") throw new Error(issue.dependency_declaration_error);
   for (const dependencyID of issue.dependency_issue_ids) {
     const dependency = getIssue(db, dependencyID);
-    if (!dependency) throw new Error(`依赖 Issue #${dependencyID} 不存在`);
+    if (!dependency) throw new Error(bt("b.db.repositories.issueCreate.3", { dependencyID }));
     if (dependency.project_id !== issue.project_id) {
-      throw new Error(`依赖 Issue #${dependencyID} 不属于项目 ${issue.project_id}`);
+      throw new Error(bt("b.db.repositories.issueCreate.4", { dependencyID, project_id: issue.project_id }));
     }
   }
 }
@@ -211,7 +212,7 @@ function normalizeIssueLogMode(value: unknown): "debug" | "normal" {
   const mode = cleanString(value);
   if (mode === "" || mode === "normal") return "normal";
   if (mode === "debug") return "debug";
-  throw new Error("issue_log_mode 只支持 normal 或 debug");
+  throw new Error(bt("b.db.repositories.issueCreate.5"));
 }
 
 function mustGetIssue(db: RunnerDatabase, id: number): Issue {

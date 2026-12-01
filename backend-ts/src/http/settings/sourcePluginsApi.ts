@@ -28,6 +28,7 @@ import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { objectBody } from "../pi/piInboxTriageDebugValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type SourcePluginsApiContext = {
   database: RunnerDatabase;
@@ -57,7 +58,7 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
     const actor = requireUser(request);
     const record = requireInstalled(active.runtime, request);
     const body = await objectBody(request);
-    if (!Number.isSafeInteger(body.chat_id) || typeof body.openDingtalkId !== "string") throw new HttpError(400, "缺少会话或对方 ID");
+    if (!Number.isSafeInteger(body.chat_id) || typeof body.openDingtalkId !== "string") throw new HttpError(400, bt("b.http.settings.sourcePluginsApi.1"));
     return json(await guarded(() => active.runtime.registry.recoverDirectPeer(record.id, Number(body.chat_id), String(body.openDingtalkId), actor)));
   });
   router.post("/api/source-plugins/:id/retry-gap", async request => {
@@ -68,12 +69,12 @@ export function registerSourcePluginRoutes(router: Router, context: SourcePlugin
     const { start, end } = body;
     if (record.plugin_id !== "dingtalk" || !Number.isSafeInteger(body.chat_id) || chatId <= 0 ||
         typeof start !== "string" || typeof end !== "string" || !Number.isFinite(Date.parse(start)) ||
-        !Number.isFinite(Date.parse(end)) || Date.parse(start) > Date.parse(end)) throw new HttpError(400, "需要有效断档区间与目标会话");
+        !Number.isFinite(Date.parse(end)) || Date.parse(start) > Date.parse(end)) throw new HttpError(400, bt("b.http.settings.sourcePluginsApi.2"));
     const supervisor = active.runtime.supervisor(record.id);
-    if (!supervisor) throw new HttpError(409, "插件未运行");
+    if (!supervisor) throw new HttpError(409, bt("b.http.settings.sourcePluginsApi.3"));
     active.runtime.registry.recordGapRetry(record.id, actor, chatId, start, end);
     const report = await supervisor.retryGap(start, end, chatId);
-    if (!report) throw new HttpError(409, "断档不可重试或已有补拉在执行");
+    if (!report) throw new HttpError(409, bt("b.http.settings.sourcePluginsApi.4"));
     return json(report);
   });
   // 本人 ID 候选：从已收到的消息里按"出现在几个不同单聊"排序，供用户选，不自动写入。
@@ -229,7 +230,7 @@ async function putSettings(context: Required<SourcePluginsApiContext>, request: 
 async function restart(context: Required<SourcePluginsApiContext>, request: Request): Promise<Response> {
   const actor = requireUser(request);
   const record = requireInstalled(context.runtime, request);
-  if (!record.enabled) throw new HttpError(409, "插件未启用，无需重启");
+  if (!record.enabled) throw new HttpError(409, bt("b.http.settings.sourcePluginsApi.5"));
   await context.runtime.restart(record.id, actor);
   return json(currentView(context.runtime, record.id));
 }
@@ -238,7 +239,7 @@ async function startLogin(context: Required<SourcePluginsApiContext>, request: R
   const actor = requireUser(request);
   const id = requireKnown(context.runtime, request);
   const plugin = context.runtime.catalog.get(context.runtime.registry.get(id)?.plugin_id ?? id);
-  if (!plugin?.manifest.auth?.login) throw new HttpError(400, "该插件没有登录命令");
+  if (!plugin?.manifest.auth?.login) throw new HttpError(400, bt("b.http.settings.sourcePluginsApi.6"));
   return json({ login: await context.runtime.startLogin(id, actor) });
 }
 
@@ -264,7 +265,7 @@ async function guarded<T>(run: () => Promise<T> | T): Promise<T> {
 
 function requireUser(request: Request): string {
   if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") {
-    throw new HttpError(403, "托管执行者不能修改来源插件");
+    throw new HttpError(403, bt("b.http.settings.sourcePluginsApi.7"));
   }
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }
@@ -272,7 +273,7 @@ function requireUser(request: Request): string {
 function routeId(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const raw = decodeURIComponent(parts[parts.indexOf("source-plugins") + 1] ?? "");
-  if (!/^[a-z0-9][a-z0-9._-]*$/.test(raw)) throw new HttpError(400, "plugin id 不合法");
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(raw)) throw new HttpError(400, bt("b.http.settings.sourcePluginsApi.8"));
   return raw;
 }
 
@@ -284,12 +285,12 @@ function requireKnown(runtime: SourcePluginRuntime, request: Request): string {
 
 function requireInstalled(runtime: SourcePluginRuntime, request: Request): SourcePluginRecord {
   const record = runtime.registry.get(routeId(request));
-  if (!record) throw new HttpError(404, "插件未安装");
+  if (!record) throw new HttpError(404, bt("b.http.settings.sourcePluginsApi.9"));
   return record;
 }
 
 function optionalObject(value: unknown, name: string): JsonObject {
   if (value === undefined || value === null) return {};
-  if (typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, `${name} 必须是对象`);
+  if (typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.settings.sourcePluginsApi.10", { name }));
   return value as JsonObject;
 }

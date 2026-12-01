@@ -10,6 +10,7 @@ import type { TriageModel } from "../inbox/triageRunner.ts";
 import { rankMemoryCandidates } from "./memoryRetrieval.ts";
 import { resolveCandidateScope } from "./memoryCandidateScope.ts";
 import { containsSensitiveMemoryContent } from "./memoryPolicy.ts";
+import { bt } from "../../i18n/text.ts";
 
 const text = (maxLength: number) => Type.String({ minLength: 1, maxLength, pattern: "\\S" });
 const schema = Type.Union([
@@ -66,7 +67,7 @@ export async function runMemoryConsolidate(db: RunnerDatabase, options: { date: 
     }
   }
   recordBrainEvent(db, { origin: "memory", kind: "memory_consolidate", now,
-    title: `每日记忆对账：新增 ${counts.added}、更新 ${counts.updated}、过期 ${counts.expired}、建议 ${counts.suggested}`,
+    title: bt("b.pi.memory.memoryConsolidate.1", { added: counts.added, updated: counts.updated, expired: counts.expired, suggested: counts.suggested }),
     detail: { date: options.date, ...counts } });
   return counts;
 }
@@ -75,9 +76,9 @@ function apply(db: RunnerDatabase, candidate: Candidate, decision: Decision, sco
   now: Date, memories: ReturnType<typeof getPiMemoryItem>[], touched: Set<string>, unresolved = "") {
   if (decision.operation === "noop") return null;
   // 解析不到的人名 / 项目名留在正文里，归入全局的记忆仍能按关键词找到。
-  const subject = decision.operation === "add" && unresolved && !candidate.text.includes(unresolved) ? `关于 ${unresolved}：` : "";
+  const subject = decision.operation === "add" && unresolved && !candidate.text.includes(unresolved) ? bt("b.pi.memory.memoryConsolidate.2", { unresolved }) : "";
   const content = subject + (decision.operation === "update" ? decision.content : candidate.text) +
-    (candidate.may_expire ? `\n失效条件：${candidate.may_expire}` : "");
+    (candidate.may_expire ? bt("b.pi.memory.memoryConsolidate.3", { may_expire: candidate.may_expire }) : "");
   if (containsSensitiveMemoryContent(content)) throw new Error("sensitive content");
   if (decision.operation === "add") {
     const item = createPiMemoryItem(db, { id: crypto.randomUUID(), scope, scope_id: scopeId,
@@ -98,9 +99,9 @@ function apply(db: RunnerDatabase, candidate: Candidate, decision: Decision, sco
       actionType: decision.operation === "update" ? "memory.update" : "memory.forget",
       projectID: scope === "project" ? scopeId : undefined,
       idempotencyKey: `memory_consolidate:${candidate.id}:${item.id}:${item.revision}`,
-      rationale: `${decision.reason}\n原文：${item.content}\n${decision.operation === "update" ? `改为：${content}` : "建议标为过期"}`,
+      rationale: bt("b.pi.memory.memoryConsolidate.6", { reason: decision.reason, content: item.content, value: decision.operation === "update" ? bt("b.pi.memory.memoryConsolidate.4", { content }) : bt("b.pi.memory.memoryConsolidate.5") }),
       payload: { id: item.id, reason: decision.reason, expected_revision: item.revision, previous_content: item.content,
-        title: `建议${decision.operation === "update" ? "修改" : "忘记"}记忆`, ...(decision.operation === "update" ? { content } : {}) }
+        title: bt("b.pi.memory.memoryConsolidate.9", { value: decision.operation === "update" ? bt("b.pi.memory.memoryConsolidate.7") : bt("b.pi.memory.memoryConsolidate.8") }), ...(decision.operation === "update" ? { content } : {}) }
     });
     return { kind: "suggested" as const, id: item.id };
   }

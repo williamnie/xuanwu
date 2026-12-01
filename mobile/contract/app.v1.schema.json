@@ -994,6 +994,9 @@
                 "minLength": 1,
                 "type": "string"
               },
+              "intent": {
+                "type": "string"
+              },
               "subject_ref": {
                 "additionalProperties": false,
                 "type": "object",
@@ -1165,6 +1168,9 @@
                     },
                     "value": {
                       "minLength": 1,
+                      "type": "string"
+                    },
+                    "key": {
                       "type": "string"
                     }
                   }
@@ -2058,6 +2064,9 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "intent": {
+                    "type": "string"
+                  },
                   "subject_ref": {
                     "additionalProperties": false,
                     "type": "object",
@@ -2229,6 +2238,9 @@
                         },
                         "value": {
                           "minLength": 1,
+                          "type": "string"
+                        },
+                        "key": {
                           "type": "string"
                         }
                       }
@@ -2603,6 +2615,9 @@
           "minLength": 1,
           "type": "string"
         },
+        "intent": {
+          "type": "string"
+        },
         "subject_ref": {
           "additionalProperties": false,
           "type": "object",
@@ -2774,6 +2789,9 @@
               },
               "value": {
                 "minLength": 1,
+                "type": "string"
+              },
+              "key": {
                 "type": "string"
               }
             }
@@ -3331,6 +3349,9 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "intent": {
+                  "type": "string"
+                },
                 "subject_ref": {
                   "additionalProperties": false,
                   "type": "object",
@@ -3502,6 +3523,9 @@
                       },
                       "value": {
                         "minLength": 1,
+                        "type": "string"
+                      },
+                      "key": {
                         "type": "string"
                       }
                     }
@@ -4172,6 +4196,9 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "intent": {
+                        "type": "string"
+                      },
                       "subject_ref": {
                         "additionalProperties": false,
                         "type": "object",
@@ -4343,6 +4370,9 @@
                             },
                             "value": {
                               "minLength": 1,
+                              "type": "string"
+                            },
+                            "key": {
                               "type": "string"
                             }
                           }
@@ -5018,6 +5048,9 @@
                           "minLength": 1,
                           "type": "string"
                         },
+                        "intent": {
+                          "type": "string"
+                        },
                         "subject_ref": {
                           "additionalProperties": false,
                           "type": "object",
@@ -5189,6 +5222,9 @@
                               },
                               "value": {
                                 "minLength": 1,
+                                "type": "string"
+                              },
+                              "key": {
                                 "type": "string"
                               }
                             }
@@ -5804,6 +5840,9 @@
         "assistant_name": {
           "minLength": 1,
           "maxLength": 12,
+          "type": "string"
+        },
+        "language": {
           "type": "string"
         }
       }

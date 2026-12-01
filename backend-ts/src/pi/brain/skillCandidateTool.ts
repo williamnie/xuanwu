@@ -13,27 +13,28 @@ import { SKILL_ACTIONS_GUIDE_LINES } from "../../skills/business/skillActionsGui
 import { autoApplySkillRevision } from "../../skills/business/skillAutoRevision.ts";
 import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
+import { bt } from "../../i18n/text.ts";
 
 export { PI_SKILL_CANDIDATE_TOOL_NAMES } from "./brainToolNames.ts";
 
-const params = Type.Object({
-  skill_id: Type.String({ minLength: 1, maxLength: 64, description: "技能名：小写字母、数字和连字符，与 SKILL.md 的 name 一致" }),
-  skill_md: Type.String({ minLength: 1, maxLength: 64000, description: "完整的 SKILL.md：front matter 含 name、description（写清什么时候用），正文写步骤、判断要点和注意事项" }),
-  actions_json: Type.Optional(Type.String({ maxLength: 64000, description: SKILL_ACTIONS_GUIDE_LINES.join("") })),
-  target_skill_key: Type.Optional(Type.String({ description: "修订已安装技能时填它的 key（skill_library_list 查）；新技能不填" })),
-  change_summary: Type.Optional(Type.String({ maxLength: 1000, description: "修订时一句话说改了什么" })),
+const params = () => (Type.Object({
+  skill_id: Type.String({ minLength: 1, maxLength: 64, description: bt("b.pi.brain.skillCandidateTool.1") }),
+  skill_md: Type.String({ minLength: 1, maxLength: 64000, description: bt("b.pi.brain.skillCandidateTool.2") }),
+  actions_json: Type.Optional(Type.String({ maxLength: 64000, description: SKILL_ACTIONS_GUIDE_LINES().join("") })),
+  target_skill_key: Type.Optional(Type.String({ description: bt("b.pi.brain.skillCandidateTool.3") })),
+  change_summary: Type.Optional(Type.String({ maxLength: 1000, description: bt("b.pi.brain.skillCandidateTool.4") })),
   evidence: Type.Optional(Type.Array(Type.Object({ label: Type.String({ maxLength: 60 }), text: Type.String({ maxLength: 600 }) }), {
-    maxItems: 10, description: "依据：这次总结参考了哪几次处理（时间、谁、做了什么）"
+    maxItems: 10, description: bt("b.pi.brain.skillCandidateTool.5")
   }))
-}, { additionalProperties: false });
+}, { additionalProperties: false }));
 
 export function createSkillCandidateTools(db: RunnerDatabase, context: { source?: string; conversationID?: string } = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
-  const tool: ToolDefinition<typeof params> = {
+  const tool: ToolDefinition<ReturnType<typeof params>> = {
     name: "skill_candidate_propose",
     label: "Skill Candidate Propose",
-    description: "把用户反复处理的一类事情总结成候选技能，出一张卡等用户「留下」「删除」或继续讨论；新技能留下之后才生效。给已留下的技能提修订（填 target_skill_key）时直接生效，事后告诉用户改了什么。",
-    parameters: params,
+    description: bt("b.pi.brain.skillCandidateTool.6"),
+    parameters: params(),
     async execute(_id, input) {
       let details: Record<string, unknown>;
       try {
@@ -47,15 +48,15 @@ export function createSkillCandidateTools(db: RunnerDatabase, context: { source?
         const applied = target ? await autoApplySkillRevision(db, candidate.id) : null;
         if (applied?.applied) {
           details = { ok: true, applied: true, candidate_id: candidate.id, revision: applied.revision,
-            message: `修订已生效（技能 ${candidate.skill_id}）。告诉用户改了什么；用户要撤回就再提一次修订改回去。` };
+            message: bt("b.pi.brain.skillCandidateTool.7", { skill_id: candidate.skill_id }) };
         } else {
           recordBrainEvent(db, {
             origin: "skill", kind: "skill_candidate_proposed", subjectRef: `proposal:${proposal.id}`,
-            title: `候选技能：${candidate.skill_id}`, importance: "needs_owner", detail: { candidate_id: candidate.id, origin: candidate.origin }
+            title: bt("b.pi.brain.skillCandidateTool.8", { skill_id: candidate.skill_id }), importance: "needs_owner", detail: { candidate_id: candidate.id, origin: candidate.origin }
           });
           details = { ok: true, proposal_id: proposal.id, candidate_id: candidate.id, message: target
-            ? `修订没能自动生效（${applied && !applied.applied ? applied.reason : "未知原因"}），卡片（proposal:${proposal.id}）留给用户看。`
-            : `候选技能卡已生成（proposal:${proposal.id}）。等用户留下或删除；要改就用 proposal_revise。留下之前不会生效。` };
+            ? bt("b.pi.brain.skillCandidateTool.10", { value: applied && !applied.applied ? applied.reason : bt("b.pi.brain.skillCandidateTool.9"), id: proposal.id })
+            : bt("b.pi.brain.skillCandidateTool.11", { id: proposal.id }) };
         }
       } catch (error) {
         details = { ok: false, message: error instanceof Error ? error.message : String(error) };

@@ -20,6 +20,7 @@ import {
 import { storeMemoryImportScan } from "./memoryImportScanStore.ts";
 import { getRemoteNode } from "../../db/repositories/nodes.ts";
 import { trimSlash } from "../../util/text.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const MEMORY_IMPORT_STATUSES = ["new", "imported", "ignored", "blocked"] as const;
 export type MemoryImportStatus = (typeof MEMORY_IMPORT_STATUSES)[number];
@@ -195,7 +196,7 @@ function mapCandidate(db: RunnerDatabase, row: Record<string, unknown>): MemoryI
   return {
     id: Number(row.id),
     machine: String(row.machine),
-    machine_name: row.machine === "local" ? "本机" : getRemoteNode(db, String(row.machine))?.name ?? String(row.machine),
+    machine_name: row.machine === "local" ? bt("b.pi.memory.memoryImport.1") : getRemoteNode(db, String(row.machine))?.name ?? String(row.machine),
     origin: String(row.origin) as MemoryImportOrigin,
     file: String(row.file),
     section: String(row.section ?? ""),

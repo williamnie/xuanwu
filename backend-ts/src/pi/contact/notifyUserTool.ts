@@ -16,6 +16,7 @@ import { zonedDayStart } from "../actions/inboxAutonomySettings.ts";
 import { sendContactMessage, type ContactMessageResult } from "./contactDelivery.ts";
 import { readContactSettings } from "./contactSettings.ts";
 import { readUserSchedule } from "./userSchedule.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const NOTIFY_USER_TOOL_NAME = "notify_user";
 export const PI_CONTACT_TOOL_NAMES = [NOTIFY_USER_TOOL_NAME] as const;
@@ -30,16 +31,16 @@ export type NotifyUserContext = {
   source?: string;
 };
 
-const params = Type.Object({
-  text: Type.String({ minLength: 1, maxLength: NOTIFY_USER_MAX_CHARS, description: "要转达给用户的原话（≤ 1000 字），会原样送达" }),
-  urgent: Type.Optional(Type.Boolean({ description: "确实需要用户马上知道时才设为 true；下班时只有紧急的会立即送达" })),
+const params = () => (Type.Object({
+  text: Type.String({ minLength: 1, maxLength: NOTIFY_USER_MAX_CHARS, description: bt("b.pi.contact.notifyUserTool.1") }),
+  urgent: Type.Optional(Type.Boolean({ description: bt("b.pi.contact.notifyUserTool.2") })),
   related: Type.Optional(Type.Object({
     issue_id: Type.Optional(Type.Integer({ minimum: 1 })),
     action_id: Type.Optional(Type.String({ minLength: 1 }))
   }, { additionalProperties: false }))
-}, { additionalProperties: false });
+}, { additionalProperties: false }));
 
-type NotifyUserParams = Static<typeof params>;
+type NotifyUserParams = Static<ReturnType<typeof params>>;
 
 /** 分拣（Inbox triage）会话的来源标记。 */
 export function isTriageSource(source: unknown): boolean {
@@ -48,11 +49,11 @@ export function isTriageSource(source: unknown): boolean {
 
 export function createPiContactTools(db: RunnerDatabase, context: NotifyUserContext = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
-  const tool: ToolDefinition<typeof params> = {
+  const tool: ToolDefinition<ReturnType<typeof params>> = {
     name: NOTIFY_USER_TOOL_NAME,
     label: "Notify User",
     description: "Proactively send the user a message through their configured contact channel (Feishu bot or Telegram). Your text is delivered verbatim. Use it only when the user genuinely needs to know or decide something; set urgent only when it cannot wait until they are back at work.",
-    parameters: params,
+    parameters: params(),
     async execute(toolCallID, input) {
       const details = notifyUser(db, context, input, toolCallID);
       return toolResult(details);
@@ -81,7 +82,7 @@ export function notifyUser(
   const downgraded = requestedUrgent && settings.urgent_per_day !== null && urgentCountToday(db, conversationID, now) >= settings.urgent_per_day;
   const urgent = requestedUrgent && !downgraded;
   const issueID = positiveInteger(input.related?.issue_id) || positiveInteger(context.issueID);
-  const prefix = [urgent ? "紧急：" : "", issueID > 0 ? `（任务 #${issueID}）` : ""].join("");
+  const prefix = [urgent ? bt("b.pi.contact.notifyUserTool.3") : "", issueID > 0 ? bt("b.pi.contact.notifyUserTool.4", { issueID }) : ""].join("");
   const result = sendContactMessage(db, {
     kind: "pi_user_notice",
     text: `${prefix}${text}`,
@@ -129,15 +130,15 @@ function urgentCountToday(db: RunnerDatabase, conversationID: string, now: Date)
 }
 
 function outcomeMessage(status: ContactMessageResult["status"], downgraded: boolean): string {
-  const note = downgraded ? "今天这个会话的紧急次数已用完，已按非紧急处理。" : "";
+  const note = downgraded ? bt("b.pi.contact.notifyUserTool.5") : "";
   switch (status) {
-    case "sent": return `${note}已发给用户。`;
-    case "queued": return `${note}消息已排队，等待渠道确认送达。`;
-    case "held": return `${note}用户下班了，已攒着，上班或早报时告诉用户。`;
-    case "capped": return `${note}今天给用户的消息已到上限，已暂存；有定时简报时汇总发送，否则次日按额度和作息恢复投递。`;
-    case "app_delivered": return "已发到用户的手机 App（写进 App 对话流，App 不在前台时会推送提醒）；不代表用户已读。";
-    case "not_configured": return "尚未选择主联系会话，这条消息没有投递；现有通知仍按原配置发送，可以在对话里直接告诉用户。";
-    default: return `${note}同样的消息已有发送记录，请查看投递状态，不要重复发送。`;
+    case "sent": return bt("b.pi.contact.notifyUserTool.6", { note });
+    case "queued": return bt("b.pi.contact.notifyUserTool.7", { note });
+    case "held": return bt("b.pi.contact.notifyUserTool.8", { note });
+    case "capped": return bt("b.pi.contact.notifyUserTool.9", { note });
+    case "app_delivered": return bt("b.pi.contact.notifyUserTool.10");
+    case "not_configured": return bt("b.pi.contact.notifyUserTool.11");
+    default: return bt("b.pi.contact.notifyUserTool.12", { note });
   }
 }
 

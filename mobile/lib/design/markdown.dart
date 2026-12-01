@@ -8,6 +8,7 @@ import 'theme.dart';
 import 'chinese_emphasis.dart';
 import 'tokens.g.dart';
 import 'widgets.dart';
+import '../l10n/l10n.dart';
 
 /// Shared, bounded Markdown rendering. Images are text-only, including file/data URLs.
 class XwMarkdown extends StatefulWidget {
@@ -60,7 +61,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
         /* Present a short failure instead of a platform error. */
       }
     }
-    if (!success && mounted) _notice(context, '链接暂时打不开');
+    if (!success && mounted) _notice(context, tr('m.design.markdown.1'));
   }
 
   @override
@@ -147,7 +148,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
             codeblockDecoration: const BoxDecoration(),
           ),
           imageBuilder: (_, _, alt) => Text(
-            alt?.isNotEmpty == true ? alt! : '图片',
+            alt?.isNotEmpty == true ? alt! : tr('m.design.markdown.2'),
             style: xwText(XwText.sub, color: p.tx3),
           ),
           checkboxBuilder: (checked) => Icon(
@@ -165,7 +166,7 @@ class _XwMarkdownState extends State<XwMarkdown> {
             alignment: Alignment.centerLeft,
             child: XwLink(
               run: true,
-              label: _expanded ? '收起全文' : '展开全文',
+              label: _expanded ? tr('m.design.markdown.3') : tr('m.design.markdown.4'),
               onTap: () => setState(() => _expanded = !_expanded),
             ),
           ),
@@ -197,15 +198,15 @@ class _CodeBuilder extends MarkdownElementBuilder {
     final code = element.textContent.replaceFirst(RegExp(r'\n$'), '');
     final p = context.xw;
     return Semantics(
-      label: '长按复制代码',
+      label: tr('m.design.markdown.5'),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: () async {
-          var message = '代码已复制';
+          var message = tr('m.design.markdown.6');
           try {
             await Clipboard.setData(ClipboardData(text: code));
           } on PlatformException {
-            message = '复制失败，请重试';
+            message = tr('m.design.markdown.7');
           }
           if (context.mounted) _notice(context, message);
         },

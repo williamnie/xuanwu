@@ -1,0 +1,19 @@
+{
+ "b.nodes.agent.1": "Invalid session reporting token",
+ "b.nodes.providerCatalog.1": "Claude native terminal (herdr)",
+ "b.nodes.remoteProjects.1": "That folder doesn't exist on the node",
+ "b.nodes.remoteProjects.2": "Node not found",
+ "b.nodes.remoteProjects.3": "Enter the absolute path of a folder on the node",
+ "b.nodes.remoteProjects.4": "The node is offline, so the path can't be checked",
+ "b.nodes.nodeExecutor.1": "This directory is outside the node's allowed scope; configure allowed roots on the node",
+ "b.nodes.nodeExecutor.2": "Upgrade the node to continue the chat",
+ "b.nodes.cli.1": "usage: xuanwu node [--hub <url>] [--token <key>] [--root <dir>]... [--config <file>]\n       xuanwu node install [--hub <url>] [--token <key>] [--root <dir>]... [--start]\n       xuanwu node uninstall [--stop]\n\n  install    writes ~/.xuanwu/node.json (0600) and creates a systemd user service / launchd service that starts at boot and restarts on exit\n  uninstall  removes the service definition (keeps node.json)\n\n  --hub      center address, e.g. http://100.64.0.1:8787\n  --token    the key the center gave when adding the node (or use the XUANWU_NODE_TOKEN environment variable to keep it out of the process list)\n  --root     a directory the center may run agents in; repeatable. Without it all projects are refused\n  --max-parallel  max tasks this node runs at once, default 1\n  --config   config file, default ~/.xuanwu/node.json: {\"hub\": \"...\", \"token\": \"...\", \"roots\": [\"...\"]}\n",
+ "b.nodes.cli.2": "start",
+ "b.nodes.cli.3": "stop",
+ "b.nodes.cli.4": "\n{value} service:\n{value2}\n",
+ "b.nodes.nodeMemories.1": "Upgrade the node to scan memories",
+ "b.nodes.sessionHooks.1": "This machine needs Node.js installed and on the Xuanwu service's PATH",
+ "b.nodes.nodeClaudeMode.1": "The node has running tasks; switch Claude's run mode after they finish",
+ "b.nodes.nodeClaudeMode.2": "The node has a running Claude terminal; switch the run mode after it finishes",
+ "b.nodes.remoteMemories.1": "The node's memory scan response has an invalid format"
+}

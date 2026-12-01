@@ -1,12 +1,13 @@
 import { projectExecutionPolicy } from '../../utils/executionPolicy.js';
+import { tx } from '../../i18n/tx.js';
 
 export const REASONING_EFFORT_OPTIONS = [
-  { value: '', label: '默认', shortLabel: '默认' },
+  { value: '', label: tx('s.sessions.sessionOptions.1'), shortLabel: tx('s.sessions.sessionOptions.1') },
   { value: 'minimal', label: 'Minimal', shortLabel: 'Min' },
-  { value: 'low', label: '低', shortLabel: '低' },
-  { value: 'medium', label: '中', shortLabel: '中' },
-  { value: 'high', label: '高', shortLabel: '高' },
-  { value: 'xhigh', label: '超高', shortLabel: '超高' },
+  { value: 'low', label: tx('s.sessions.sessionOptions.2'), shortLabel: tx('s.sessions.sessionOptions.2') },
+  { value: 'medium', label: tx('s.sessions.sessionOptions.3'), shortLabel: tx('s.sessions.sessionOptions.3') },
+  { value: 'high', label: tx('s.sessions.sessionOptions.4'), shortLabel: tx('s.sessions.sessionOptions.4') },
+  { value: 'xhigh', label: tx('s.sessions.sessionOptions.5'), shortLabel: tx('s.sessions.sessionOptions.5') },
 ];
 
 export const SERVICE_TIER_STANDARD = '';
@@ -43,7 +44,7 @@ export function providerLabel(value, catalog) {
   const entry = (Array.isArray(catalog) ? catalog : []).find((item) => item?.id === value);
   if (entry?.label) return entry.label;
   const option = PROVIDER_OPTIONS.find((item) => item.value === value);
-  return option?.label || value || '未配置';
+  return option?.label || value || tx('s.sessions.sessionOptions.6');
 }
 
 export function providerCapabilities(project) {
@@ -125,14 +126,14 @@ export function supportedEffortValues(model) {
 
 export function serviceTierOptions(model, selectedValue = SERVICE_TIER_STANDARD) {
   const tiers = Array.isArray(model?.serviceTiers) ? model.serviceTiers : [];
-  const options = [{ value: SERVICE_TIER_STANDARD, label: '标准', shortLabel: '标准' }];
+  const options = [{ value: SERVICE_TIER_STANDARD, label: tx('s.sessions.sessionOptions.7'), shortLabel: tx('s.sessions.sessionOptions.7') }];
   for (const tier of tiers) {
     const value = tier?.id || '';
     if (!value) continue;
     options.push({
       value,
       label: tier.name || value,
-      shortLabel: tier.name === 'Fast' ? '快速' : tier.name || value,
+      shortLabel: tier.name === 'Fast' ? tx('s.sessions.sessionOptions.8') : tier.name || value,
       description: tier.description || '',
     });
   }

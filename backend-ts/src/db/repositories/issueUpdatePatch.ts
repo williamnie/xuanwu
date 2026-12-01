@@ -7,6 +7,7 @@ import { normalizeSkillIntentList } from "../../skills/intents.ts";
 import { getProject, ProjectNotFoundError } from "./projects.ts";
 import { cleanString } from "../../util/values.ts";
 import { normalizeIdentifier } from "./projectUtils.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type UpdateIssueInput = Partial<Record<keyof NormalizedIssuePatch, unknown>> & {
   depends_on_issue_ids?: unknown;
@@ -96,21 +97,21 @@ export function validateIssuePatch(
   issue: NormalizedIssuePatch
 ): void {
   if (Object.hasOwn(patch, "project_id")) {
-    if (current.status !== "triage") throw new Error("只有 Triage 状态的 Issue 可以更换所属项目");
+    if (current.status !== "triage") throw new Error(bt("b.db.repositories.issueUpdatePatch.1"));
     if (issue.project_id === "" || !getProject(db, issue.project_id)) throw new ProjectNotFoundError();
     if (issue.project_id !== current.project_id && issueHasStructuralRelations(db, current.id)) {
-      throw new Error("存在结构化依赖关系的 Issue 不能更换所属项目");
+      throw new Error(bt("b.db.repositories.issueUpdatePatch.2"));
     }
   }
   if (Object.hasOwn(patch, "status") && current.status === "in_progress" && issue.status === "todo") {
-    throw new Error("运行中的 Issue 请使用 retry 操作，避免重复创建 Session");
+    throw new Error(bt("b.db.repositories.issueUpdatePatch.3"));
   }
   if (issue.status === "todo" && (current.status !== "todo" || current.title !== issue.title || current.description !== issue.description)) assertAutomaticWork(issue);
-  if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error("status 不合法");
+  if (!VALID_ISSUE_STATUSES.has(issue.status)) throw new Error(bt("b.db.repositories.issueUpdatePatch.4"));
   if (issue.issue_log_mode !== "normal" && issue.issue_log_mode !== "debug") {
-    throw new Error("issue_log_mode 只支持 normal 或 debug");
+    throw new Error(bt("b.db.repositories.issueUpdatePatch.5"));
   }
-  if (issue.title === "") throw new Error("issue 内容不能为空");
+  if (issue.title === "") throw new Error(bt("b.db.repositories.issueUpdatePatch.6"));
 }
 
 function issueHasStructuralRelations(db: RunnerDatabase, issueID: number): boolean {
@@ -151,7 +152,7 @@ export function issueToPatchShape(issue: Issue): NormalizedIssuePatch {
 function normalizeIssueLogMode(value: unknown): "debug" | "normal" {
   const mode = cleanString(value);
   if (mode === "normal" || mode === "debug") return mode;
-  throw new Error("issue_log_mode 只支持 normal 或 debug");
+  throw new Error(bt("b.db.repositories.issueUpdatePatch.5"));
 }
 
 export function mustGetIssue(db: RunnerDatabase, id: number): Issue {

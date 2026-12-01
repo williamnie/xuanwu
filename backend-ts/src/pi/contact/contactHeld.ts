@@ -11,6 +11,7 @@ import { getPendingDecision } from "./pendingDecisions.ts";
 import { isOnDuty, readUserSchedule } from "./userSchedule.ts";
 import type { HeldFlushResult } from "./contactDelivery.ts";
 import { DAILY_CAP_ERROR, HELD_CONTACT_KINDS, HELD_LIST_MAX, outboxReceipt, payloadOf, reconcileContactDeliveries, sendContactMessage } from "./contactDelivery.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 在途汇总已经承担这些成员的发送；失败才释放，unknown 不能另发。 */
 export function coveredContactIntentIDs(db: RunnerDatabase): Set<string> {
@@ -83,7 +84,7 @@ export function flushHeldContactIntents(
     const result = sendContactMessage(db, {
       kind: "pending_digest", text: snapshot.text,
       idempotencyKey: `held_flush:${snapshot.covered.join(",")}`,
-      summary: "下班期间攒下的",
+      summary: bt("b.pi.contact.contactHeld.1"),
       payload: { covered_intent_ids: snapshot.covered, notification_subjects: snapshot.subjects, held_flush: true },
       now
     });
@@ -107,8 +108,8 @@ export function heldSummary(db: RunnerDatabase, intents: PiNotificationIntent[],
     return members.length > 0 && members.every(ref => shown.has(ref) || !getPendingDecision(db, ref));
   }).map(intent => intent.id)].sort();
   const sections: string[] = [];
-  if (notices.length) sections.push([`下班期间 Pi 找过你 ${notices.length} 次：`, ...notices.map(intent => `- ${cleanString(payloadOf(intent).content)}`)].join("\n"));
-  if (pending.length) sections.push([`有 ${pending.length} 件事等你决定：`, "", ...pending.flatMap(item => [item.line, ""]),
-    readContactSettings(db).user_id ? "回复「批准 编号」「驳回 编号」「已处理 编号」，或「批准 编号 以后自动」。" : "请到网页待我处理确认；绑定本人后可在这里回复批准编号。"].join("\n").trim());
-  return { text: sections.length ? [`下班期间攒下的：`, ...sections].join("\n\n") : "", covered, subjects };
+  if (notices.length) sections.push([bt("b.pi.contact.contactHeld.2", { noticesLength: notices.length }), ...notices.map(intent => `- ${cleanString(payloadOf(intent).content)}`)].join("\n"));
+  if (pending.length) sections.push([bt("b.pi.contact.contactHeld.3", { pendingLength: pending.length }), "", ...pending.flatMap(item => [item.line, ""]),
+    readContactSettings(db).user_id ? bt("b.pi.contact.contactHeld.4") : bt("b.pi.contact.contactHeld.5")].join("\n").trim());
+  return { text: sections.length ? [bt("b.pi.contact.contactHeld.6"), ...sections].join("\n\n") : "", covered, subjects };
 }

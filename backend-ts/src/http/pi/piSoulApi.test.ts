@@ -21,7 +21,7 @@ describe("Soul API (TD-7 第 8 节)", () => {
     const response = await call(router, "/api/pi/soul");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      content: DEFAULT_SOUL,
+      content: DEFAULT_SOUL(),
       revision: 0,
       is_default: true,
       max_chars: SOUL_MAX_CHARS,

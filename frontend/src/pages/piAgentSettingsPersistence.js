@@ -2,6 +2,7 @@ import { assistantApi } from '../api/assistant.js';
 import { message } from '../store/toastStore';
 import { providerPayload, supervisorPayload, formFromState } from './piAgentSettingsForm.js';
 import { GENERIC_OAUTH_API } from './piSubscriptionLogin.js';
+import { tx } from '../i18n/tx.js';
 
 export async function savePiConnectionAndSupervisor({ form, setForm, setPromptSummary, setProviders, setSaving }) {
   if (!isValidForm(form)) return false;
@@ -14,13 +15,13 @@ export async function savePiConnectionAndSupervisor({ form, setForm, setPromptSu
     connectionSaved = true;
     await saveSupervisor(supervisorPayload(form));
     setPromptSummary(null);
-    message.success('模型连接已保存并设为玄武助手默认模型');
+    message.success(tx('s.piAgentSettingsPersistence.1'));
     await refreshAfterSave(setProviders, setForm);
     return true;
   } catch (err) {
     message.error(connectionSaved
-      ? '连接参数已保存，但设置玄武助手默认模型失败，请重试'
-      : err.message || '保存模型连接失败');
+      ? tx('s.piAgentSettingsPersistence.2')
+      : err.message || tx('s.piAgentSettingsPersistence.3'));
     return false;
   } finally {
     setSaving(false);
@@ -33,11 +34,11 @@ export async function savePiSupervisorSettings({ form, providers, setForm, setPr
   try {
     await ensureSelectedProviderModel(form, providers);
     await saveSupervisor(supervisorPayload(form));
-    message.success('玄武助手行为设置已保存');
+    message.success(tx('s.piAgentSettingsPersistence.4'));
     setPromptSummary(null);
     await refreshAfterSave(setProviders, setForm);
   } catch (err) {
-    message.error(err.message || '保存玄武助手行为设置失败');
+    message.error(err.message || tx('s.piAgentSettingsPersistence.5'));
   } finally {
     setSaving(false);
   }
@@ -77,12 +78,12 @@ export async function loadOAuthProviderList() {
 
 function isValidForm(form) {
   if (form.modelProvider.trim() && form.modelId.trim() && form.api.trim()) return true;
-  message.error('API 协议和模型不能为空');
+  message.error(tx('s.piAgentSettingsPersistence.6'));
   return false;
 }
 
 function isValidAgentForm(form) {
   if (form.modelProvider.trim() && form.modelId.trim()) return true;
-  message.error('请先在上方选择默认模型');
+  message.error(tx('s.piAgentSettingsPersistence.7'));
   return false;
 }

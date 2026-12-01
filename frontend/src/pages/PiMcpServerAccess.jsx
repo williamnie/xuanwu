@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { tx } from '../i18n/tx.js';
 
 // MCP server 的访问凭据：玄武安装时列出的密钥、远程 server 的 OAuth 登录。
 
@@ -13,7 +14,7 @@ export function SecretsForm({ onSave, server }) {
   const missing = required.filter((item) => !stored(item));
   return (
     <div className="pi-mcp-panel__capability-group">
-      <span className="ds-mono-label">{missing.length ? '需要填写的密钥' : '密钥（已保存）'}</span>
+      <span className="ds-mono-label">{missing.length ? tx('s.PiMcpServerAccess.1') : tx('s.PiMcpServerAccess.2')}</span>
       {required.map((item) => (
         <label className="form-group pi-mcp-panel__field" key={`${item.kind}:${item.name}`}>
           <span className="ds-mono-label">{item.kind} {item.name}</span>
@@ -22,7 +23,7 @@ export function SecretsForm({ onSave, server }) {
         </label>
       ))}
       <div className="pi-mcp-panel__actions">
-        <button className="btn btn-secondary" disabled={!Object.values(values).some(Boolean)} onClick={() => { onSave(server, values); setValues({}); }} type="button">保存密钥</button>
+        <button className="btn btn-secondary" disabled={!Object.values(values).some(Boolean)} onClick={() => { onSave(server, values); setValues({}); }} type="button">{tx('s.PiMcpServerAccess.3')}</button>
       </div>
     </div>
   );
@@ -34,23 +35,23 @@ export function RemoteSignIn({ server, state }) {
   const signIn = server.sign_in;
   const needsAuth = server.readiness === 'auth_required';
   if (!signIn && !needsAuth) {
-    return <div className="pi-mcp-panel__actions"><button className="btn btn-secondary" onClick={() => state.signIn(server)} type="button">授权登录（OAuth）</button></div>;
+    return <div className="pi-mcp-panel__actions"><button className="btn btn-secondary" onClick={() => state.signIn(server)} type="button">{tx('s.PiMcpServerAccess.4')}</button></div>;
   }
   return (
     <div className="pi-mcp-panel__capability-group">
       <div className="pi-mcp-panel__muted">
-        {signIn?.connected ? 'OAuth 已连接，令牌到期会自动刷新。' : needsAuth ? '这个 server 需要登录授权。' : 'OAuth 未完成。'}
-        {signIn?.last_error ? ` 上次错误：${signIn.last_error}` : ''}
+        {signIn?.connected ? tx('s.PiMcpServerAccess.5') : needsAuth ? tx('s.PiMcpServerAccess.6') : tx('s.PiMcpServerAccess.7')}
+        {signIn?.last_error ? tx('s.PiMcpServerAccess.8', { last_error: signIn.last_error }) : ''}
       </div>
       <div className="pi-mcp-panel__actions">
-        <button className="btn btn-secondary" onClick={() => state.signIn(server)} type="button">{signIn?.connected ? '重新授权' : '授权登录'}</button>
-        {signIn?.connected && <button className="btn btn-secondary" onClick={() => state.signOut(server)} type="button">断开授权</button>}
+        <button className="btn btn-secondary" onClick={() => state.signIn(server)} type="button">{signIn?.connected ? tx('s.PiMcpServerAccess.9') : tx('s.PiMcpServerAccess.10')}</button>
+        {signIn?.connected && <button className="btn btn-secondary" onClick={() => state.signOut(server)} type="button">{tx('s.PiMcpServerAccess.11')}</button>}
       </div>
       {signIn?.pending && <>
-        <div className="pi-mcp-panel__muted">授权后如果浏览器停在打不开的页面，把地址栏里的完整地址粘贴到这里。</div>
+        <div className="pi-mcp-panel__muted">{tx('s.PiMcpServerAccess.12')}</div>
         <div className="pi-mcp-panel__actions">
-          <input aria-label={`${server.name || server.id} 授权跳转地址`} className="form-control" onChange={(event) => setPasted(event.target.value)} placeholder={signIn.redirect_url ? `${signIn.redirect_url}?code=…` : 'http://…?code=…&state=…'} value={pasted} />
-          <button className="btn btn-secondary" disabled={!pasted} onClick={() => { state.completeSignIn(server, pasted); setPasted(''); }} type="button">完成授权</button>
+          <input aria-label={tx('s.PiMcpServerAccess.13', { value: server.name || server.id })} className="form-control" onChange={(event) => setPasted(event.target.value)} placeholder={signIn.redirect_url ? `${signIn.redirect_url}?code=…` : 'http://…?code=…&state=…'} value={pasted} />
+          <button className="btn btn-secondary" disabled={!pasted} onClick={() => { state.completeSignIn(server, pasted); setPasted(''); }} type="button">{tx('s.PiMcpServerAccess.14')}</button>
         </div>
       </>}
     </div>

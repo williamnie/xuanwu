@@ -1,6 +1,7 @@
 import { projectsApi } from '../../api/projects.js';
 import { useImmer } from 'use-immer';
 import { message } from '../../store/toastStore';
+import { tx } from '../../i18n/tx.js';
 
 export default function useProjectsActions({ projects, workSummary, refreshData, refreshCodexImport }) {
   const [ui, updateUi] = useImmer({
@@ -48,7 +49,7 @@ export default function useProjectsActions({ projects, workSummary, refreshData,
       await Promise.all([refreshData(['projects', 'workSummary']), refreshCodexImport()]);
     } catch (err) {
       updateUi(draft => {
-        draft.syncResult = { error: err.message || '同步 Codex 项目失败' };
+        draft.syncResult = { error: err.message || tx('s.projects.useProjectsActions.1') };
       });
     } finally {
       updateUi(draft => {
@@ -96,10 +97,10 @@ export default function useProjectsActions({ projects, workSummary, refreshData,
       updateUi(draft => {
         draft.deleteProjectId = '';
       });
-      message.success(`项目 ${projectToDelete.name} 已删除`);
+      message.success(tx('s.projects.useProjectsActions.2', { name: projectToDelete.name }));
       await refreshData(['projects', 'workSummary']);
     } catch (err) {
-      message.error(err.message || '删除失败');
+      message.error(err.message || tx('s.projects.useProjectsActions.3'));
     } finally {
       updateUi(draft => {
         draft.deletingProjectId = '';
@@ -113,9 +114,9 @@ export default function useProjectsActions({ projects, workSummary, refreshData,
     });
     try {
       await projectsApi.resumeProjectHold(id);
-      message.success('项目 hold 已恢复');
+      message.success(tx('s.projects.useProjectsActions.4'));
     } catch (err) {
-      message.error('恢复失败，hold 已保留: ' + err.message);
+      message.error(tx('s.projects.useProjectsActions.5') + err.message);
     } finally {
       updateUi(draft => {
         draft.resumingHoldProjectId = '';

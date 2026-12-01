@@ -1,7 +1,8 @@
+import { bt } from "../../i18n/text.ts";
 export function projectSelectionCallbackAcceptedBody(): Record<string, unknown> {
   return {
     toast: {
-      content: "已收到项目选择，正在继续处理。",
+      content: bt("b.integrations.feishu.feishuCardCallbackResponse.1"),
       type: "info"
     }
   };

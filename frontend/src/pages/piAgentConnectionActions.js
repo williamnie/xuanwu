@@ -5,6 +5,7 @@ import { clearFirstDeliveryConnectionTest, recordFirstDeliveryConnectionTest } f
 import { loadPiCodexOAuthStatus } from './piAgentOAuthActions.js';
 import { loadOAuthProviderList, refreshAfterSave } from './piAgentSettingsPersistence.js';
 import { providerPayload, formFromState, codexLoginForm } from './piAgentSettingsForm.js';
+import { tx } from '../i18n/tx.js';
 
 export function loadPiSettings(setProviders, setProviderCatalog, setForm, setLoading, setPromptSummary, setModelDiscovery, setOauthStatus, onboarding, isCurrent, setOauthProviders = () => {}) {
   setLoading(true);
@@ -22,7 +23,7 @@ export function loadPiSettings(setProviders, setProviderCatalog, setForm, setLoa
       setPromptSummary(null);
       if (nextForm === savedForm && sourceForForm(nextForm) !== 'codex_login') void discoverPiModels(nextForm, setModelDiscovery, isCurrent);
     })
-    .catch((err) => message.error(err.message || '读取玄武助手设置失败'))
+    .catch((err) => message.error(err.message || tx('s.piAgentConnectionActions.1')))
     .finally(() => setLoading(false));
 }
 
@@ -41,14 +42,14 @@ export async function discoverPiModels(form, setModelDiscovery, isCurrent = () =
       busy: false,
       providerId,
       credentialSource,
-      result: { error: 'request_failed', message: err.message || '读取远端模型列表失败', models: [], ok: false, status: 'failed' }
+      result: { error: 'request_failed', message: err.message || tx('s.piAgentConnectionActions.2'), models: [], ok: false, status: 'failed' }
     } : current);
   }
 }
 
 export async function testPiConnection(form, setConnectionTest, setModelDiscovery, isCurrent = () => true) {
   const providerId = form.modelProvider.trim();
-  if (!providerId) return message.error('请先选择 provider');
+  if (!providerId) return message.error(tx('s.piAgentConnectionActions.3'));
   const credentialSource = sourceForForm(form);
   setConnectionTest({ busy: true, providerId, credentialSource, result: null });
   try {
@@ -57,15 +58,15 @@ export async function testPiConnection(form, setConnectionTest, setModelDiscover
     recordFirstDeliveryConnectionTest(result);
     setConnectionTest({ busy: false, providerId, credentialSource, result });
     setModelDiscovery({ busy: false, providerId, credentialSource, result });
-    if (result.ok) message.success(result.message || '模型连接成功');
-    else message.error(result.message || '模型连接失败');
+    if (result.ok) message.success(result.message || tx('s.piAgentConnectionActions.4'));
+    else message.error(result.message || tx('s.piAgentConnectionActions.5'));
     return result;
   } catch (err) {
     if (!isCurrent()) return null;
     clearFirstDeliveryConnectionTest();
-    setConnectionTest({ busy: false, providerId, credentialSource, result: { error: 'request_failed', message: err.message || '模型连接失败', ok: false, status: 'failed' } });
-    setModelDiscovery({ busy: false, providerId, credentialSource, result: { error: 'request_failed', message: err.message || '读取远端模型列表失败', models: [], ok: false, status: 'failed' } });
-    message.error(err.message || '模型连接失败');
+    setConnectionTest({ busy: false, providerId, credentialSource, result: { error: 'request_failed', message: err.message || tx('s.piAgentConnectionActions.5'), ok: false, status: 'failed' } });
+    setModelDiscovery({ busy: false, providerId, credentialSource, result: { error: 'request_failed', message: err.message || tx('s.piAgentConnectionActions.2'), models: [], ok: false, status: 'failed' } });
+    message.error(err.message || tx('s.piAgentConnectionActions.5'));
     return null;
   }
 }
@@ -90,10 +91,10 @@ export async function deletePiProviderConnection({
     const refreshes = [refreshAfterSave(setProviders, setForm)];
     if (providerId === 'openai-codex') refreshes.push(loadPiCodexOAuthStatus(setOauthStatus, setOauthBusy));
     await Promise.all(refreshes);
-    message.success('模型连接已删除');
+    message.success(tx('s.piAgentConnectionActions.6'));
     return true;
   } catch (err) {
-    message.error(err.message || '删除模型连接失败');
+    message.error(err.message || tx('s.piAgentConnectionActions.7'));
     return false;
   } finally {
     setDeletingProviderId('');

@@ -8,6 +8,7 @@ import type { TriageModel } from "../inbox/triageRunner.ts";
 import { containsSensitiveMemoryContent } from "./memoryPolicy.ts";
 import { ruleCorrections, ruleScopeExists } from "./ruleLearnSources.ts";
 import { createRuleSuggestion, normalizeRuleText } from "./ruleSuggestions.ts";
+import { bt } from "../../i18n/text.ts";
 const itemSchema = Type.Object({
   text: Type.String({ minLength: 3, maxLength: 1000 }),
   scope: Type.Union([Type.Literal("global"), Type.Literal("project"), Type.Literal("inbox_chat"), Type.Literal("person")]),
@@ -43,6 +44,6 @@ export async function runRuleLearn(db: RunnerDatabase, options: { now?: Date; mo
       if (createRuleSuggestion(db, { text, scope: item.scope, scope_id: scopeId, evidence, normalized: normalizeRuleText(text) }, now)) result.suggested++;
     }
   } catch (error) { result.error = error instanceof Error ? error.message : String(error); }
-  recordBrainEvent(db, { origin: "memory", kind: "rule_learn", now, title: `从纠正归纳规矩：建议 ${result.suggested} 条`, detail: result });
+  recordBrainEvent(db, { origin: "memory", kind: "rule_learn", now, title: bt("b.pi.memory.ruleLearn.1", { suggested: result.suggested }), detail: result });
   return result;
 }

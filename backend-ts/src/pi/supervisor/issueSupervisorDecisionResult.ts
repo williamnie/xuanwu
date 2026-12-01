@@ -7,6 +7,7 @@ import type { IssueSupervisorRecoveryContext } from "./issueSupervisorContext.ts
 import { type AppLanguage } from "../../i18n/language.ts";
 import { cleanString } from "../../util/values.ts";
 import { extractJson } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function parseDecision(
   raw: string,
@@ -63,10 +64,10 @@ export function fallbackDecision(context: IssueSupervisorRecoveryContext, reason
     confidence: "low",
     decision: "noop",
     evidence_refs: ["supervisor_decision_invalid", ...candidateEvidence(context)],
-    expected_outcome: chinese ? "Supervisor 在冷却后重试决策，且不修改 Issue 或 Run" : "Supervisor retries its decision after cooldown without mutating the Issue or Run",
+    expected_outcome: chinese ? bt("b.pi.supervisor.issueSupervisorDecisionResult.1") : "Supervisor retries its decision after cooldown without mutating the Issue or Run",
     fallback_if_no_progress: "blocked",
     rationale: reason,
-    recovery_message: chinese ? "玄武 Supervisor 返回了无效决策；保持当前状态不变，并在冷却后重试决策。" : "Xuanwu Supervisor returned an invalid decision; keep current state unchanged and retry the decision after cooldown.",
+    recovery_message: chinese ? bt("b.pi.supervisor.issueSupervisorDecisionResult.2") : "Xuanwu Supervisor returned an invalid decision; keep current state unchanged and retry the decision after cooldown.",
     risk_level: "medium"
   };
 }

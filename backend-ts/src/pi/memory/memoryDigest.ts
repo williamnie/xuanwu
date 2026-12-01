@@ -7,6 +7,7 @@ import { memoryExpired } from "./memoryRetrieval.ts";
 import { digestPeople, digestProjects } from "./memoryDigestSources.ts";
 import { ownWorkLines } from "../ownSessions/ownSessionSummaries.ts";
 import { readUserSchedule } from "../contact/userSchedule.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type MemoryDigest = {
   content: string;
@@ -31,7 +32,7 @@ export function refreshMemoryDigest(db: RunnerDatabase, now = new Date(), forceR
     const current = readMemoryDigest(db);
     if (!forceRule && current?.generated_by === "model" && now.getTime() - Date.parse(current.generated_at) < 24 * HOUR) return current;
     const { about_you, projects, people, rules } = collectDigestMaterials(db, now);
-    const content = `关于你\n${about_you}\n\n最近在忙\n${projects}\n\n常找你的人\n${people}\n\n你定的规矩\n${rules}`;
+    const content = bt("b.pi.memory.memoryDigest.1", { about_you, projects, people, rules });
     db.sqlite.run(`insert into pi_memory_digest
       (id,content,about_you,projects,people,rules,revision,generated_at,generated_by)
       values (1,?,?,?,?,?,?,?,'rule') on conflict(id) do update set
@@ -55,7 +56,7 @@ export function memoryDigestPrompt(db: RunnerDatabase, now = new Date()): string
 }
 
 function section(text: string, limit: number): string {
-  const value = neutralize(text.trim()) || "（暂无）";
+  const value = neutralize(text.trim()) || bt("b.pi.memory.memoryDigest.2");
   if (value.length <= limit) return value;
   // Avoid splitting a surrogate pair while retaining a strict JS length bound.
   let clipped = value.slice(0, limit - 1);
@@ -73,7 +74,7 @@ export function collectDigestMaterials(db: RunnerDatabase, now: Date, multiplier
   const about_you = section(about, 290 * multiplier);
   // ADR-XW-0102：你自己开的会话在前，玄武派的 issue 在后；两者都算"最近在忙"。
   const own = ownWorkLines(db, now, { hours: 72, limit: 5 * multiplier, timeZone: readUserSchedule(db).timezone });
-  const projects = section([own.length ? `你自己在做：\n${own.join("\n")}` : "", digestProjects(db, now)].filter(Boolean).join("\n"), 580 * multiplier);
+  const projects = section([own.length ? bt("b.pi.memory.memoryDigest.3", { value: own.join("\n") }) : "", digestProjects(db, now)].filter(Boolean).join("\n"), 580 * multiplier);
   const people = section(digestPeople(db, now, 6 * multiplier), 290 * multiplier);
   const rules = section(memories.filter(item => item.kind === "workflow").map(item => item.content).join("\n"), 290 * multiplier);
   return { about_you, projects, people, rules };

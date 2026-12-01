@@ -6,6 +6,7 @@ import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { PiRiskClassification, SAFE_ACTIONS, CONFIRM_ACTIONS, HIGH_RISK_ACTIONS, type PiActionEnvelope, type PiGatePolicy, type PiGateDecision, PiRiskGate, READ_ONLY_ACTIONS } from "./actionGate.ts";
 import { isRiskLevel, gateFor, risk, withScopeReason, stringList, cleanID, timeMs, authorizedByEnvelope } from "./actionAuthorizationValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function classifyPiActionRisk(actionType: string, override: Partial<PiRiskClassification> = {}): PiRiskClassification {
   const base = baseRisk(actionType);
@@ -56,9 +57,9 @@ export function decidePiAuthorization(
     }
     return { decision: "execute", reason: withScopeReason("trusted read-only action is allowed by gate", scopeDecision.reason) };
   }
-  if (envelope.action_type === "soul.update") return { decision: "ask", reason: "Soul 修改每次都需要用户确认" };
+  if (envelope.action_type === "soul.update") return { decision: "ask", reason: bt("b.pi.actions.actionAuthorization.1") };
   if (["memory.update", "memory.forget"].includes(envelope.action_type) && envelope.requires_confirmation) {
-    return { decision: "ask", reason: "用户明示记忆每次修改或遗忘都需要确认" };
+    return { decision: "ask", reason: bt("b.pi.actions.actionAuthorization.2") };
   }
   const mode = policy.mode ?? "attended";
   const contract = piActionContract(envelope.action_type);

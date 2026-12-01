@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
+import '../../l10n/l10n.dart';
 
 class DemoPairingPage extends ConsumerWidget {
   const DemoPairingPage({super.key});
@@ -18,10 +19,10 @@ class DemoPairingPage extends ConsumerWidget {
             children: [
               const XwOrb(),
               const SizedBox(height: XwSpace.gap),
-              const Text('演示配对已失效'),
+              Text(tr('m.features.thread.demo_pairing_page.1')),
               const SizedBox(height: XwSpace.gap),
               XwButton(
-                label: '重新连接演示',
+                label: tr('m.features.thread.demo_pairing_page.2'),
                 expand: false,
                 variant: XwButtonVariant.primary,
                 onPressed: () {

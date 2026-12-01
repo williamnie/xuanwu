@@ -9,6 +9,7 @@ import { requestPeerAddress } from "../peerAddress.ts";
 import type { Router } from "../router.ts";
 import { insertPiCredentialsIfAbsent } from "./piCredentialFile.ts";
 import { type PiOAuthContext, piAuthPath } from "./piOAuthApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type LocalPiImportResult = {
   imported: string[];
@@ -19,7 +20,7 @@ export type LocalPiImportResult = {
 
 export function registerPiLocalImportRoutes(router: Router, context: PiOAuthContext): void {
   router.post("/api/pi/credentials/import-local-pi", async (request) => {
-    if (!isLocalRequest(request)) throw new HttpError(403, "只能在玄武所在的这台机器上本机访问时导入本机 Pi 的凭据");
+    if (!isLocalRequest(request)) throw new HttpError(403, bt("b.http.pi.piLocalPiImportApi.1"));
     return json(await importLocalPiCredentials(context));
   });
 }
@@ -61,16 +62,16 @@ async function readSource(path: string): Promise<Record<string, unknown>> {
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") throw new HttpError(404, `没找到本机 Pi 的凭据文件：${path}`);
-    throw new HttpError(500, `读不了本机 Pi 的凭据文件：${path}`);
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") throw new HttpError(404, bt("b.http.pi.piLocalPiImportApi.2", { path }));
+    throw new HttpError(500, bt("b.http.pi.piLocalPiImportApi.3", { path }));
   }
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    throw new HttpError(422, `${path} 不是有效的 JSON`);
+    throw new HttpError(422, bt("b.http.pi.piLocalPiImportApi.4", { path }));
   }
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(422, `${path} 格式不对`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(422, bt("b.http.pi.piLocalPiImportApi.5", { path }));
   return value as Record<string, unknown>;
 }
 

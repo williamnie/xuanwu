@@ -26,6 +26,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { registerScheduleRoutes } from "./scheduleApi.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type AutomationApiContext = { bus?: EventBus; database: RunnerDatabase };
 export const AUTOMATION_API_AUTHORITY = {
@@ -59,7 +60,7 @@ function listResponse(db: RunnerDatabase, request: Request): Response {
 function detailResponse(db: RunnerDatabase, request: Request): Response {
   const id = automationID(request);
   const automation = getAutomation(db, id);
-  if (!automation) throw new HttpError(404, "automation 不存在");
+  if (!automation) throw new HttpError(404, bt("b.http.work.automationApi.1"));
   return json({
     authority: AUTOMATION_API_AUTHORITY,
     automation,
@@ -113,7 +114,7 @@ async function triggerResponse(context: AutomationApiContext, request: Request):
   const id = automationID(request);
   const expectedRevision = revision(body.expected_revision);
   const current = getAutomation(context.database, id);
-  if (!current) throw new HttpError(404, "automation 不存在");
+  if (!current) throw new HttpError(404, bt("b.http.work.automationApi.1"));
   if (current.revision !== expectedRevision) throw new HttpError(409, "automation revision conflict");
   const trigger = triggerInput(body.trigger);
   const now = new Date();
@@ -173,7 +174,7 @@ function definitionPatch(body: JsonObject): AutomationDefinitionPatch {
   if (body.permission_policy_ref !== undefined) patch.permission_policy_ref = requiredText(body.permission_policy_ref, "permission_policy_ref");
   if (body.mode !== undefined) patch.mode = automationMode(body.mode);
   if (body.next_run_at !== undefined) patch.next_run_at = cleanString(body.next_run_at) || null;
-  if (Object.keys(patch).length === 0) throw new HttpError(400, "没有可更新的 automation 字段");
+  if (Object.keys(patch).length === 0) throw new HttpError(400, bt("b.http.work.automationApi.2"));
   return patch;
 }
 
@@ -184,7 +185,7 @@ function triggerInput(value: unknown): AutomationTriggerConfig {
   const config = objectValue(input.config ?? {}, "trigger.config");
   if (type === "continuous") return { type, config: { poll_interval_seconds: positiveInteger(config.poll_interval_seconds, "poll_interval_seconds") } };
   if (type === "webhook") return { type, config: { event_type: requiredText(config.event_type, "event_type"), ...(cleanString(config.secret_ref) ? { secret_ref: cleanString(config.secret_ref) } : {}) } };
-  throw new HttpError(400, "定时任务请使用 /api/schedules（定时执行 Issue 或周期任务）");
+  throw new HttpError(400, bt("b.http.work.automationApi.3"));
 }
 
 function initialNextRun(trigger: AutomationTriggerConfig, now: Date): string | null {
@@ -233,37 +234,37 @@ function automationID(request: Request): AutomationID {
 function createID(value: unknown): AutomationID {
   const text = requiredText(value, "automation id");
   const id = (text.startsWith("automation:") ? text : `automation:${text}`) as AutomationID;
-  if (!/^automation:[a-z][a-z0-9._-]{0,127}$/.test(id)) throw new HttpError(400, "automation id 不合法");
+  if (!/^automation:[a-z][a-z0-9._-]{0,127}$/.test(id)) throw new HttpError(400, bt("b.http.work.automationApi.4"));
   return id;
 }
 
 function automationStatus(value: unknown, fallback?: AutomationStatus): AutomationStatus {
   const text = cleanString(value) || fallback || "";
   if (["draft", "active", "paused", "archived"].includes(text)) return text as AutomationStatus;
-  throw new HttpError(400, "automation status 不合法");
+  throw new HttpError(400, bt("b.http.work.automationApi.5"));
 }
 
 function automationMode(value: unknown): AutomationMode {
   const text = cleanString(value) || "propose";
   if (["observe", "propose", "execute_allowed"].includes(text)) return text as AutomationMode;
-  throw new HttpError(400, "automation mode 不合法");
+  throw new HttpError(400, bt("b.http.work.automationApi.6"));
 }
 
 function triggerType(value: unknown): AutomationTriggerConfig["type"] {
   const text = cleanString(value);
   if (["cron", "manual", "webhook", "continuous"].includes(text)) return text as AutomationTriggerConfig["type"];
-  throw new HttpError(400, "automation trigger_type 不合法");
+  throw new HttpError(400, bt("b.http.work.automationApi.7"));
 }
 
 function revision(value: unknown): number {
   const result = Number(value);
-  if (!Number.isSafeInteger(result) || result < 0) throw new HttpError(400, "expected_revision 必须是非负整数");
+  if (!Number.isSafeInteger(result) || result < 0) throw new HttpError(400, bt("b.http.work.automationApi.8"));
   return result;
 }
 
 function positiveInteger(value: unknown, label: string): number {
   const result = Number(value);
-  if (!Number.isSafeInteger(result) || result < 1) throw new HttpError(400, `${label} 必须是正整数`);
+  if (!Number.isSafeInteger(result) || result < 1) throw new HttpError(400, bt("b.http.work.automationApi.9", { label }));
   return result;
 }
 
@@ -272,13 +273,13 @@ async function objectBody(request: Request): Promise<JsonObject> {
 }
 
 function objectValue(value: unknown, label: string): JsonObject {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, `${label} 必须是对象`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.work.automationApi.10", { label }));
   return value as JsonObject;
 }
 
 function requiredText(value: unknown, label: string): string {
   const result = cleanString(value);
-  if (!result) throw new HttpError(400, `${label} 不能为空`);
+  if (!result) throw new HttpError(400, bt("b.http.work.automationApi.11", { label }));
   return result;
 }
 

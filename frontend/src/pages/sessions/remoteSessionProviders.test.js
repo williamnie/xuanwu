@@ -23,9 +23,9 @@ test('empty or failed node catalog never falls back to local tools', () => {
 });
 
 test('project-scoped requests discard stale responses and both submit paths honor node availability', async () => {
-  const { readFile } = await import('node:fs/promises');
-  const hook = await readFile(new URL('./useNewSessionProviders.js', import.meta.url), 'utf8');
-  const workspace = await readFile(new URL('./NewSessionWorkspace.jsx', import.meta.url), 'utf8');
+  const { readLocalizedSource } = await import('../../../test-support/localizedSource.js');
+  const hook = readLocalizedSource(new URL('./useNewSessionProviders.js', import.meta.url));
+  const workspace = readLocalizedSource(new URL('./NewSessionWorkspace.jsx', import.meta.url));
   const page = readSessionPageSource();
   assert.match(hook, /getProviders\(\{ projectId, signal: controller.signal \}\)/);
   assert.match(hook, /remoteCatalog\?\.projectId === projectId/);

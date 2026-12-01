@@ -15,6 +15,7 @@ import { relayNativeGitHubQuestion } from "./nativeQuestionBridge.ts";
 import { interruptIssueForStatusTransition } from "../../runner/interrupt.ts";
 import { isExecutorProviderId } from "../../providers/types.ts";
 import { providersForProjectID } from "../../nodes/remoteExecution.ts";
+import { bt } from "../../i18n/text.ts";
 
 type RepositoryCursor = { since?: string; cooldownUntil?: string; repositoryId?: number; query?: string; etag?: string };
 type RuntimeOptions = {
@@ -217,7 +218,7 @@ export class GitHubIssueSyncRuntime {
     if (!record.issue_id || (record.work_source_revision !== record.source_revision && issue && ["done", "failed", "cancelled"].includes(issue.status))) {
       record = createGitHubCaseWork(db, record, policy, "investigate");
       this.startWork(record, policy);
-      this.progress(record, "已接收，正在查证预期行为并尝试复现。", "intake");
+      this.progress(record, bt("b.integrations.github.issueSyncRuntime.1"), "intake");
       return;
     }
     if (!issue) return;
@@ -225,7 +226,7 @@ export class GitHubIssueSyncRuntime {
     if (issue.status === "triage" && policy.autoEnqueue) this.startWork(record, policy);
     if (issue.status === "needs_user") {
       await syncGitHubHumanReview({ database: db, client: this.client, record, actorLogin: this.actorLogin, runtime: this.options.runtime });
-      this.progress(record, "等待补充信息或决策，具体问题见本 Issue 评论。", `waiting:${issue.updated_at}`);
+      this.progress(record, bt("b.integrations.github.issueSyncRuntime.2"), `waiting:${issue.updated_at}`);
       return;
     }
     if (issue.status !== "done") return;
@@ -244,16 +245,16 @@ export class GitHubIssueSyncRuntime {
     if (record.stage === "investigate" && accepted.report.result === "bug" && policy.allowFix) {
       record = createGitHubCaseWork(db, record, policy, "repair", JSON.stringify(accepted.report));
       this.startWork(record, policy);
-      this.progress(record, "已基于证据确认问题，进入修复与回归验证。", "repair");
+      this.progress(record, bt("b.integrations.github.issueSyncRuntime.3"), "repair");
       return;
     }
     if (record.stage === "repair") {
       if (this.options.advanceDelivery) await this.options.advanceDelivery(record, policy, this.client);
-      else this.progress(record, "修复与本地验证已完成，等待交付处理。", "delivery");
+      else this.progress(record, bt("b.integrations.github.issueSyncRuntime.4"), "delivery");
       return;
     }
-    const labels: Record<string, string> = { as_designed: "现有证据支持符合设计", duplicate: "关联到已有问题", question: "使用问题已调查", change_request: "属于产品变更请求", not_reproduced: "当前条件下未复现", bug: "已确认问题，等待修复授权" };
-    this.progress(record, `${labels[accepted.report.result] ?? "调查完成"}。\n\n${publicGitHubSummary(accepted.report.summary)}\n\n本结论不自动关闭 Issue。`, `report:${accepted.card.fingerprint}`);
+    const labels: Record<string, string> = { as_designed: bt("b.integrations.github.issueSyncRuntime.5"), duplicate: bt("b.integrations.github.issueSyncRuntime.6"), question: bt("b.integrations.github.issueSyncRuntime.7"), change_request: bt("b.integrations.github.issueSyncRuntime.8"), not_reproduced: bt("b.integrations.github.issueSyncRuntime.9"), bug: bt("b.integrations.github.issueSyncRuntime.10") };
+    this.progress(record, bt("b.integrations.github.issueSyncRuntime.12", { value: labels[accepted.report.result] ?? bt("b.integrations.github.issueSyncRuntime.11"), publicGitHubSummary: publicGitHubSummary(accepted.report.summary) }), `report:${accepted.card.fingerprint}`);
     updateGitHubIssueCase(db, record.issue_node_id, record.source_revision, { stage: "paused" });
   }
 

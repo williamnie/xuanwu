@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
 import { selectedCredentialSource, credentialSource, type CredentialSource } from "../../pi/runtime/piModelRuntime.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiProviderSettingsContext = {
   database: RunnerDatabase;
@@ -122,7 +123,7 @@ export async function upsertProviderSettings(
 
 export function providerCatalog() {
   return {
-    presets: PROVIDER_PRESETS.map((preset) => ({
+    presets: PROVIDER_PRESETS().map((preset) => ({
       ...preset,
       models: builtinModelCatalog(preset.id)
     }))
@@ -216,7 +217,7 @@ export async function parseObjectBody(request: Request): Promise<Record<string, 
     const body = await parseJsonBody(request);
     return isRecord(body) ? body : {};
   } catch (error) {
-    if (error instanceof HttpError) throw new HttpError(400, "请求体不是合法 JSON");
+    if (error instanceof HttpError) throw new HttpError(400, bt("b.http.pi.piProviderSettingsApi.1"));
     throw error;
   }
 }
@@ -224,7 +225,7 @@ export async function parseObjectBody(request: Request): Promise<Record<string, 
 export function providerID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = decodeURIComponent(parts[parts.indexOf("provider-settings") + 1] ?? "").trim();
-  if (value === "") throw new HttpError(400, "provider id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piProviderSettingsApi.2"));
   return value;
 }
 
@@ -303,7 +304,7 @@ export async function testProviderConnection(
   const startedAt = Date.now();
   const config = await readModelsConfig(modelsPath(context.database));
   const current = config.providers[id] ?? {};
-  const preset = PROVIDER_PRESETS.find((item) => item.id === id);
+  const preset = PROVIDER_PRESETS().find((item) => item.id === id);
   const result = await discoverProviderModels(context, id, body, current, preset, modelToCall(body));
   recordProviderConnectionAudit(context.database, id, body, current, preset, result, Date.now() - startedAt);
   return result;
@@ -327,7 +328,7 @@ export async function discoverProviderModels(
   }
   const config = current ? undefined : await readModelsConfig(modelsPath(context.database));
   const activeCurrent = current ?? config?.providers[id] ?? {};
-  const activePreset = preset ?? PROVIDER_PRESETS.find((item) => item.id === id);
+  const activePreset = preset ?? PROVIDER_PRESETS().find((item) => item.id === id);
   // 预设标为 OAuth 的（Codex），或网页声明这是订阅登录连接（TD-8：任意支持 OAuth 的 SDK provider）。
   if ((activePreset?.auth ?? "api_key") === "oauth" || body.auth === "oauth") {
     const discovered = await oauthModelDiscoveryResult(context, id, source);
@@ -341,11 +342,11 @@ async function withOAuthModelCall(
   context: PiProviderSettingsContext, id: string, source: CredentialSource | undefined, modelId: string, discovered: ProviderConnectionResult
 ): Promise<ProviderConnectionResult> {
   if (source !== undefined && source !== selectedCredentialSource(context.database)) {
-    return { ...discovered, message: `${discovered.message}；保存后会再实际调用一次 ${modelId} 确认` };
+    return { ...discovered, message: bt("b.http.pi.piProviderSettingsApi.3", { message: discovered.message, modelId }) };
   }
   const call = await (context.oauthModelCall ?? callOAuthModelWithRuntime)(context.database, id, modelId);
-  if (!call.ok) return { ...discovered, ok: false, status: "failed", error: call.error, message: `能登录，但模型 ${modelId} 调不通：${call.message}` };
-  return { ...discovered, message: `连接成功，${modelId} 回复正常（共 ${discovered.models.length} 个模型可选）`, model_call: { model: modelId, latency_ms: call.latency_ms } };
+  if (!call.ok) return { ...discovered, ok: false, status: "failed", error: call.error, message: bt("b.http.pi.piProviderSettingsApi.4", { modelId, message: call.message }) };
+  return { ...discovered, message: bt("b.http.pi.piProviderSettingsApi.5", { modelId, modelsLength: discovered.models.length }), model_call: { model: modelId, latency_ms: call.latency_ms } };
 }
 
 export function recordProviderConnectionAudit(

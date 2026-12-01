@@ -13,6 +13,7 @@ import { publicGitHubSummary } from "../../integrations/github/issueOutbox.ts";
 import type { GitHubIssueSyncRuntime } from "../../integrations/github/issueSyncRuntime.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 type Context = {
   config?: RunnerConfig;
@@ -50,10 +51,10 @@ export function registerGitHubSettingsRoutes(router: Router, context: Context): 
         checkRevision(body.revision, current);
         const next = savedSettings(context, current);
         checkMappings(context, next);
-        if (!context.githubIssueSync || !context.config) throw new HttpError(503, "runtime_unavailable：配置已保存，需启动或重启服务后生效");
+        if (!context.githubIssueSync || !context.config) throw new HttpError(503, bt("b.http.settings.githubSettingsApi.1"));
         const config = { ...context.config.integrations.github, issueSync: next };
         try { context.githubIssueSync.reload(config); }
-        catch { throw new HttpError(409, "reload_failed：配置已保存但未应用；轮询可能正在运行，请稍后重试。现有运行配置保持不变"); }
+        catch { throw new HttpError(409, bt("b.http.settings.githubSettingsApi.2")); }
         context.config.integrations.github = config;
         audit(context, "applied", next);
         return current;
@@ -91,7 +92,7 @@ async function readSettings(context: Context) {
       mode: "explicit_reload", active_enabled: active.enabled, active_settings: active },
     runtime: { available: Boolean(snapshot), enabled: snapshot?.enabled ?? false, running: snapshot?.running ?? false,
       last_run_at: snapshot?.last_run_at ?? "", last_error: publicGitHubSummary(String(snapshot?.last_error ?? "")) },
-    permissions: { merge: false, deploy: false, note: "接管规则不替代 Action Gate、项目执行策略或人工审批；不授予自动合并和部署权限。" },
+    permissions: { merge: false, deploy: false, note: bt("b.http.settings.githubSettingsApi.3") },
     projects: listProjects(context.database).map(p => ({ id: p.id, name: p.name, approval_policy: p.approval_policy, sandbox: p.sandbox })),
     repositories: [...repositories.values()].map(policy => {
       const cases = context.database.sqlite.query<GitHubIssueCase, [string]>("select * from github_issue_cases where repository=? order by updated_at desc, issue_number limit 100").all(policy.repository);
@@ -111,7 +112,7 @@ async function readSettings(context: Context) {
 
 function savedSettings(context: Context, local: RunnerLocalSettings): GitHubIssueSyncConfig {
   try { return buildGitHubIssueSyncConfig(local.integrations?.github?.issueSync ?? connector(context).issueSync); }
-  catch { throw new HttpError(409, "config_invalid：已保存的 GitHub 接管配置无效，请修正本地设置后重试"); }
+  catch { throw new HttpError(409, bt("b.http.settings.githubSettingsApi.4")); }
 }
 
 function submittedSettings(context: Context, value: unknown): GitHubIssueSyncConfig {
@@ -122,29 +123,29 @@ function submittedSettings(context: Context, value: unknown): GitHubIssueSyncCon
     const auth = object(raw.auth);
     only(auth, ["mode", "appId", "installationId", "privateKeyRef"]);
     strings(auth, ["mode", "appId", "installationId", "privateKeyRef"]);
-    if (auth.privateKeyRef && !/^(secret|env):\/\/[^\s]+$/.test(String(auth.privateKeyRef))) throw new HttpError(400, "只接受 privateKeyRef 凭据引用，不能提交私钥或 token");
+    if (auth.privateKeyRef && !/^(secret|env):\/\/[^\s]+$/.test(String(auth.privateKeyRef))) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.5"));
   }
-  if (!Array.isArray(raw.repositories)) throw new HttpError(400, "repositories 必须是数组");
+  if (!Array.isArray(raw.repositories)) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.6"));
   for (const value of raw.repositories) {
     const row = object(value);
     only(row, REPOSITORY_FIELDS);
     booleanFields(row, ["autoEnqueue", "allowFix", "allowPullRequest", "closeOnMerge"]);
     strings(row, ["repository", "projectId", "intakeLabel", "baseBranch", "ciFailureMode", "ciFailureReason"]);
-    if (!String(row.intakeLabel ?? "").trim()) throw new HttpError(400, "请明确填写接管标签");
+    if (!String(row.intakeLabel ?? "").trim()) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.7"));
   }
   let next: GitHubIssueSyncConfig;
   try { next = buildGitHubIssueSyncConfig(raw); }
-  catch { throw new HttpError(400, "GitHub 接管配置无效，请检查仓库、标签、凭据引用、轮询间隔及 CI 策略"); }
-  if (!Number.isInteger(next.pollIntervalSeconds)) throw new HttpError(400, "轮询间隔必须是整数");
-  for (const policy of next.repositories) if (!getProject(context.database, policy.projectId)) throw new HttpError(400, "mapped_project_missing：请选择已注册项目");
+  catch { throw new HttpError(400, bt("b.http.settings.githubSettingsApi.8")); }
+  if (!Number.isInteger(next.pollIntervalSeconds)) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.9"));
+  for (const policy of next.repositories) if (!getProject(context.database, policy.projectId)) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.10"));
   return next;
 }
 
 function checkMappings(context: Context, next: GitHubIssueSyncConfig) {
   for (const policy of next.repositories) {
-    if (!getProject(context.database, policy.projectId)) throw new HttpError(400, "mapped_project_missing：请选择已注册项目");
+    if (!getProject(context.database, policy.projectId)) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.10"));
     const conflict = context.database.sqlite.query("select 1 from github_issue_cases where repository=? and project_id<>? limit 1").get(policy.repository, policy.projectId);
-    if (conflict) throw new HttpError(409, "mapping_conflict：仓库已有属于其他项目的 Case，不能静默迁移");
+    if (conflict) throw new HttpError(409, bt("b.http.settings.githubSettingsApi.11"));
   }
 }
 
@@ -169,7 +170,7 @@ async function probeRepository(client: GitHubIssueClient, policy: GitHubIssueSyn
 }
 
 function checkRevision(revision: unknown, current: RunnerLocalSettings) {
-  if (typeof revision !== "string" || revision !== fingerprint(current)) throw new HttpError(409, "config_conflict：设置已被修改，请刷新并核对草稿后重试");
+  if (typeof revision !== "string" || revision !== fingerprint(current)) throw new HttpError(409, bt("b.http.settings.githubSettingsApi.12"));
 }
 function audit(context: Context, action: string, settings: GitHubIssueSyncConfig) {
   createPiActionEvent(context.database, { actor: "user", action_id: `github-settings:${crypto.randomUUID()}`, event_type: `github.settings_${action}`,
@@ -178,23 +179,23 @@ function audit(context: Context, action: string, settings: GitHubIssueSyncConfig
 function settingsError(error: unknown) {
   if (error instanceof HttpError) return error;
   const code = (error as { code?: string })?.code;
-  return code === "EACCES" || code === "EPERM" ? new HttpError(403, "settings_permission_denied：没有本地设置文件的读写权限")
-    : new HttpError(500, "settings_io_failed：设置文件读写失败，请检查文件权限及 JSON；未确认生效");
+  return code === "EACCES" || code === "EPERM" ? new HttpError(403, bt("b.http.settings.githubSettingsApi.13"))
+    : new HttpError(500, bt("b.http.settings.githubSettingsApi.14"));
 }
 function stateDir(context: Context) { return context.config?.stateDir || dirname(context.database.path); }
 function path(context: Context) { return localSettingsPath(stateDir(context)); }
 function connector(context: Context) { return context.config?.integrations.github ?? buildGitHubConnectorConfig(); }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "设置必须是 JSON 对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.15"));
   return value as Record<string, unknown>;
 }
 function safeObject(value: string) { try { return object(JSON.parse(value)); } catch { return {}; } }
 function only(value: Record<string, unknown>, allowed: string[]) {
-  if (Object.keys(value).some(key => !allowed.includes(key))) throw new HttpError(400, "包含不支持的接管设置字段；不得提交 token 或额外权限");
+  if (Object.keys(value).some(key => !allowed.includes(key))) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.16"));
 }
 function booleanFields(value: Record<string, unknown>, names: string[]) {
-  if (names.some(key => value[key] !== undefined && typeof value[key] !== "boolean")) throw new HttpError(400, "允许操作必须是布尔值");
+  if (names.some(key => value[key] !== undefined && typeof value[key] !== "boolean")) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.17"));
 }
 function strings(value: Record<string, unknown>, names: string[]) {
-  if (names.some(key => value[key] !== undefined && typeof value[key] !== "string")) throw new HttpError(400, "配置字段必须是字符串");
+  if (names.some(key => value[key] !== undefined && typeof value[key] !== "string")) throw new HttpError(400, bt("b.http.settings.githubSettingsApi.18"));
 }

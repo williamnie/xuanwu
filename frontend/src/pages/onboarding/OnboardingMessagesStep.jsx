@@ -3,6 +3,7 @@ import { sourcePluginsApi } from '../../api/sourcePlugins.js';
 import { selfIdValue, settingsDraft, settingsPayload } from '../source-plugins/sourcePluginsModel.js';
 import { Actions, ErrorLine, MeSay, PiCard, PiSay, Working } from './onboardingParts.jsx';
 import { pluginStage, selfSetting } from './onboardingModel.js';
+import { tx, txParts } from '../../i18n/tx.js';
 
 const LOGIN_POLL_MS = 2000;
 // 开发调试用的来源（读本地 JSONL 文件），上手时不拿出来问用户。
@@ -19,7 +20,7 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    sourcePluginsApi.list().then(data => setPlugins((data?.plugins || []).filter(plugin => !DEV_ONLY_PLUGINS.has(plugin.id)))).catch(err => { setPlugins([]); setError(err.message || '读不到消息来源'); });
+    sourcePluginsApi.list().then(data => setPlugins((data?.plugins || []).filter(plugin => !DEV_ONLY_PLUGINS.has(plugin.id)))).catch(err => { setPlugins([]); setError(err.message || tx('s.onboarding.OnboardingMessagesStep.1')); });
   }, []);
 
   const findSelf = useCallback(async plugin => {
@@ -62,7 +63,7 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       await findSelf(current);
     } catch (err) {
       setPhase('');
-      setError(err.message || '没接上，再试一次');
+      setError(err.message || tx('s.onboarding.OnboardingMessagesStep.2'));
     }
   }, [findSelf]);
 
@@ -90,69 +91,69 @@ export default function OnboardingMessagesStep({ done, onDone, onSkip }) {
       setPhase('ready');
     } catch (err) {
       setPhase('ask-self');
-      setError(err.message || '没保存上');
+      setError(err.message || tx('s.onboarding.OnboardingMessagesStep.3'));
     }
   };
 
-  if (done) return <PiSay><p className="onboarding-say">消息接好了。同事找你的事，我会先过一遍。</p></PiSay>;
-  if (plugins === null) return <PiSay><Working>正在看有哪些消息来源…</Working></PiSay>;
+  if (done) return <PiSay><p className="onboarding-say">{tx('s.onboarding.OnboardingMessagesStep.4')}</p></PiSay>;
+  if (plugins === null) return <PiSay><Working>{tx('s.onboarding.OnboardingMessagesStep.5')}</Working></PiSay>;
   return (
     <>
       <PiSay>
-        <p className="onboarding-say">接下来接上你的消息，这样同事找你的事我能先过一遍。你平时用哪个？</p>
+        <p className="onboarding-say">{tx('s.onboarding.OnboardingMessagesStep.6')}</p>
         {!chosen && !phase ? (
           <Actions>
             {plugins.map(plugin => <button className="btn btn-secondary" key={plugin.id} onClick={() => advance(plugin)} type="button">{plugin.name}</button>)}
-            <button className="btn btn-secondary" onClick={onSkip} type="button">先不接</button>
+            <button className="btn btn-secondary" onClick={onSkip} type="button">{tx('s.onboarding.OnboardingMessagesStep.7')}</button>
           </Actions>
         ) : null}
-        {plugins.length === 0 ? <p className="onboarding-note">还没有可用的消息来源插件，可以之后在 设置 · 消息来源 里装。</p> : null}
+        {plugins.length === 0 ? <p className="onboarding-note">{tx('s.onboarding.OnboardingMessagesStep.8')}</p> : null}
         <ErrorLine error={error} />
       </PiSay>
-      {chosen || phase ? <MeSay>{chosen?.name || '这个'}</MeSay> : null}
-      {['install', 'check', 'enable'].includes(phase) ? <PiSay><Working>{{ install: '正在安装…', check: '正在检查登录…', enable: '正在启用…' }[phase]}</Working></PiSay> : null}
+      {chosen || phase ? <MeSay>{chosen?.name || tx('s.onboarding.OnboardingMessagesStep.9')}</MeSay> : null}
+      {['install', 'check', 'enable'].includes(phase) ? <PiSay><Working>{{ install: tx('s.onboarding.OnboardingMessagesStep.10'), check: tx('s.onboarding.OnboardingMessagesStep.11'), enable: tx('s.onboarding.OnboardingMessagesStep.12') }[phase]}</Working></PiSay> : null}
       {phase === 'missing' ? (
         <PiSay>
-          <p className="onboarding-say">接 {chosen?.name} 之前，这台电脑上还要先装一个小工具：{missing.map(item => item.bin).join('、')}。按下面的说明装好，回来点「装好了」。</p>
+          <p className="onboarding-say">{tx('onboarding.messages.missingTools', { source: chosen?.name || '', tools: missing.map(item => item.bin).join(tx('s.onboarding.OnboardingMessagesStep.15')) })}</p>
           <ul className="onboarding-lines plain">
             {missing.map(item => (
-              <li key={item.bin}><span><strong>{item.bin}</strong>{item.doc ? <> · <a className="onboarding-link" href={item.doc} rel="noreferrer" target="_blank">安装说明</a></> : null}</span></li>
+              <li key={item.bin}><span><strong>{item.bin}</strong>{item.doc ? <> · <a className="onboarding-link" href={item.doc} rel="noreferrer" target="_blank">{tx('s.onboarding.OnboardingMessagesStep.17')}</a></> : null}</span></li>
             ))}
           </ul>
           <Actions>
-            <button className="btn btn-primary" onClick={() => advance(chosen)} type="button">装好了，再试一次</button>
-            <button className="btn btn-secondary" onClick={onSkip} type="button">先不接</button>
+            <button className="btn btn-primary" onClick={() => advance(chosen)} type="button">{tx('s.onboarding.OnboardingMessagesStep.18')}</button>
+            <button className="btn btn-secondary" onClick={onSkip} type="button">{tx('s.onboarding.OnboardingMessagesStep.7')}</button>
           </Actions>
         </PiSay>
       ) : null}
       {phase === 'login' ? (
         <PiSay>
-          <p className="onboarding-say">要先登录一下。按下面的提示操作（扫码或打开链接），登好了我接着往下走。</p>
+          <p className="onboarding-say">{tx('s.onboarding.OnboardingMessagesStep.19')}</p>
           <PiCard label={`LOGIN · ${String(login?.state || 'starting').toUpperCase()}`}>
-            <pre className="onboarding-terminal">{login?.output || '等待登录程序输出…'}</pre>
+            <pre className="onboarding-terminal">{login?.output || tx('s.onboarding.OnboardingMessagesStep.20')}</pre>
           </PiCard>
         </PiSay>
       ) : null}
-      {phase === 'self' ? <PiSay><Working>正在从消息里认你…</Working></PiSay> : null}
+      {phase === 'self' ? <PiSay><Working>{tx('s.onboarding.OnboardingMessagesStep.21')}</Working></PiSay> : null}
       {phase === 'ask-self' || phase === 'saving' ? (
         <PiSay>
           {candidate ? (
             <>
-              <p className="onboarding-say">我在消息里看到 <strong>{candidate.name}</strong> 出现在 {candidate.direct_chats} 个不同的单聊里，这是你吧？认出你以后，你自己回过的事我就不会再当成待办。</p>
+              <p className="onboarding-say">{txParts('onboarding.messages.askSelf', { name: <strong>{candidate.name}</strong>, count: candidate.direct_chats })}</p>
               <Actions>
-                <button className="btn btn-primary" disabled={phase === 'saving'} onClick={confirmSelf} type="button">是我</button>
-                <button className="btn btn-secondary" disabled={phase === 'saving'} onClick={() => { setCandidate(null); setPhase('ready'); }} type="button">不是</button>
+                <button className="btn btn-primary" disabled={phase === 'saving'} onClick={confirmSelf} type="button">{tx('s.onboarding.OnboardingMessagesStep.25')}</button>
+                <button className="btn btn-secondary" disabled={phase === 'saving'} onClick={() => { setCandidate(null); setPhase('ready'); }} type="button">{tx('s.onboarding.OnboardingMessagesStep.26')}</button>
               </Actions>
             </>
           ) : (
-            <p className="onboarding-say">还认不出你：在 {chosen?.name} 里给两个不同的人各回一条单聊消息，我就能认出来，之后在 设置 · 消息来源 里点一下。</p>
+            <p className="onboarding-say">{tx('onboarding.messages.cannotFindSelf', { source: chosen?.name || '' })}</p>
           )}
         </PiSay>
       ) : null}
       {phase === 'ready' || (phase === 'ask-self' && !candidate) ? (
         <PiSay>
-          <p className="onboarding-say">{chosen?.name} 已经接上，在收你的单聊和群里 @你 的消息。</p>
-          <Actions><button className="btn btn-primary" onClick={onDone} type="button">下一步</button></Actions>
+          <p className="onboarding-say">{tx('onboarding.messages.connected', { source: chosen?.name || '' })}</p>
+          <Actions><button className="btn btn-primary" onClick={onDone} type="button">{tx('s.onboarding.OnboardingMessagesStep.30')}</button></Actions>
         </PiSay>
       ) : null}
     </>

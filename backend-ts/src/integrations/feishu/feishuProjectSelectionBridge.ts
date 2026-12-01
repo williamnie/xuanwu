@@ -16,6 +16,7 @@ import type { FeishuProjectSelectionAction } from "./feishuProjectSelection.ts";
 import type { ChannelConnector } from "../channelConnectorContracts.ts";
 import { deliverImOutboundNow } from "../im/imOutboundDelivery.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type FeishuProjectSelectionBridgeOptions = {
   clock?: FeishuConversationClock;
@@ -51,20 +52,20 @@ export async function resolveFeishuProjectSelectionBusinessAction(
     );
     return { reason: `project_selection_${consumed.status}`, replied: true };
   }
-  await sendActionText(options, action.chat_id, `已选择 ${action.project_id}，我会用它处理刚才这句。`, action.selection_id);
+  await sendActionText(options, action.chat_id, bt("b.integrations.feishu.feishuProjectSelectionBridge.1", { project_id: action.project_id }), action.selection_id);
   return continuePendingPrompt(options, consumed.selection, action.project_id);
 }
 
 function selectionFailureText(status: string, selectedProjectID = ""): string {
   if (status === "already_consumed") {
     return selectedProjectID === ""
-      ? "这个项目选择已经处理过了，不会重复执行。"
-      : `这个项目选择已经用 ${selectedProjectID} 处理过了，不会重复执行。`;
+      ? bt("b.integrations.feishu.feishuProjectSelectionBridge.2")
+      : bt("b.integrations.feishu.feishuProjectSelectionBridge.3", { selectedProjectID });
   }
-  if (status === "expired") return "这个项目选择已过期，请重新发送原请求。";
-  if (status === "source_mismatch") return "这个项目选择不属于当前会话或当前用户，请从原消息重新操作。";
-  if (status === "invalid_project") return "这个项目不在本次候选列表中，请重新发送请求并写明项目名或 issue id。";
-  return "没有找到这次项目选择，请重新发送原请求。";
+  if (status === "expired") return bt("b.integrations.feishu.feishuProjectSelectionBridge.4");
+  if (status === "source_mismatch") return bt("b.integrations.feishu.feishuProjectSelectionBridge.5");
+  if (status === "invalid_project") return bt("b.integrations.feishu.feishuProjectSelectionBridge.6");
+  return bt("b.integrations.feishu.feishuProjectSelectionBridge.7");
 }
 
 async function continuePendingPrompt(
@@ -94,7 +95,7 @@ async function savedOnly(
   chatId: string,
   projectId: string
 ): Promise<FeishuBridgeHandleResult> {
-  await sendActionText(options, chatId, `已选择 ${projectId}。请把项目名或 issue id 写在具体请求里。`, `saved:${projectId}`);
+  await sendActionText(options, chatId, bt("b.integrations.feishu.feishuProjectSelectionBridge.8", { projectId }), `saved:${projectId}`);
   return { reason: "project_selection_saved", replied: true };
 }
 
@@ -104,7 +105,7 @@ async function continueFailure(
   projectId: string,
   error: unknown
 ): Promise<FeishuBridgeHandleResult> {
-  await sendActionText(options, chatId, `已选择 ${projectId}，但继续处理刚才请求时出错：${safeError(error)}。你可以稍后重试。`, `failed:${projectId}`);
+  await sendActionText(options, chatId, bt("b.integrations.feishu.feishuProjectSelectionBridge.9", { projectId, safeError: safeError(error) }), `failed:${projectId}`);
   return { reason: "project_selection_continue_failed", replied: true };
 }
 

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../contract/app_contract.dart';
 import '../contract/run_contract.dart';
 import 'hub_client.dart';
+import '../l10n/l10n.dart';
 
 abstract interface class RunRepository {
   Stream<RunTimeline> watch(String id);
@@ -69,10 +70,10 @@ class DemoRunRepository implements RunRepository {
     String id,
     String session,
     String turn,
-  ) async => const RunTurnDetail({
+  ) async => RunTurnDetail({
     'available': false,
     'items': [],
-    'message': '完整过程在 演示机器 上，现在读不到：演示会话没有原生记录',
+    'message': tr('m.data.run_repository.1'),
   });
   @override
   Stream<RunTimeline> watch(String id) async* {

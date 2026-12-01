@@ -1,11 +1,12 @@
 import { BRAND_STATES } from './brandState.js';
 import { turtleAssetForState } from './brandAssets.js';
 import './TurtleLoader.css';
+import { tx } from '../i18n/tx.js';
 
 export default function TurtleLoader({
   className = '',
   compact = false,
-  label = '玄武正在整理工作区…',
+  label = tx('s.components.TurtleLoader.1'),
 }) {
   const classes = ['turtle-loader', compact ? 'compact' : '', className]
     .filter(Boolean)
@@ -28,7 +29,7 @@ export default function TurtleLoader({
   );
 }
 
-export function PanelLoader({ className = '', label = '玄武正在读取数据…' }) {
+export function PanelLoader({ className = '', label = tx('s.components.TurtleLoader.2') }) {
   return (
     <div className={['panel-loading-state', className].filter(Boolean).join(' ')}>
       <TurtleLoader compact label={label} />

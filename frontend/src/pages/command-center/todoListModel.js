@@ -1,5 +1,6 @@
+import { tx } from '../../i18n/tx.js';
 // 待办列表（/api/pi/inbox/todos）：开着的和最近关掉的，每条一行。
-const CLOSED_BY = { you: '你点的', reply: '你回复后自动关掉', tell: '你说办完了' };
+const CLOSED_BY = { you: tx('s.command-center.todoListModel.1'), reply: tx('s.command-center.todoListModel.2'), tell: tx('s.command-center.todoListModel.3') };
 
 function shortDate(iso, now = new Date()) {
   const date = new Date(iso);
@@ -17,7 +18,7 @@ export function todoRow(todo, now = new Date()) {
       meta: [chat, shortDate(todo.created_at, now)].filter(Boolean).join(' · '), note: '',
     };
   }
-  const state = todo.status === 'dismissed' ? '已忽略' : '已办';
+  const state = todo.status === 'dismissed' ? tx('s.command-center.todoListModel.4') : tx('s.command-center.todoListModel.5');
   return {
     key: `todo-${todo.id}`, id: todo.id, title: todo.title, open: false, tone: 'idle',
     meta: [state, CLOSED_BY[todo.closed_by] || '', chat, shortDate(todo.closed_at || todo.created_at, now)].filter(Boolean).join(' · '),

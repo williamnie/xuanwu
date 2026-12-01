@@ -14,6 +14,7 @@ import {
 } from './sessionOptions';
 import { addSessionReference, hasComposerContent, removeSessionReference } from './sessionReferences';
 import { applyExecutionPolicy, executionPolicyPresets, executionPolicyValue, isolationLabel, policyFromValue, settingsExecutionPolicy } from '../../utils/executionPolicy';
+import { tx } from '../../i18n/tx.js';
 
 export default function NewSessionWorkspace({
   selectedProject,
@@ -54,10 +55,8 @@ export default function NewSessionWorkspace({
     <div className="new-session-container animate-fade-in">
       <div className="new-session-center-card">
         <header className="new-session-head">
-          <h1 className="new-session-title">
-            我们应该在 <em>{selectedProject?.name || '当前工作区'}</em> 中构建什么？
-          </h1>
-          <p className="new-session-subtitle">描述目标，所选编程工具会在这个项目中启动独立会话。</p>
+          <h1 className="new-session-title">{tx('s.sessions.NewSessionWorkspace.1')} <em>{selectedProject?.name || tx('s.sessions.NewSessionWorkspace.2')}</em> {tx('s.sessions.NewSessionWorkspace.3')}</h1>
+          <p className="new-session-subtitle">{tx('s.sessions.NewSessionWorkspace.4')}</p>
         </header>
 
         <div className="new-session-composer-wrapper">
@@ -76,7 +75,7 @@ export default function NewSessionWorkspace({
           <PromptEditor
             value={prompt}
             onChange={setPrompt}
-            placeholder="尽管问"
+            placeholder={tx('s.sessions.NewSessionWorkspace.5')}
             minHeight={80}
             variant="composer"
             suggestions={sessionComposerSuggestions}
@@ -118,9 +117,9 @@ export default function NewSessionWorkspace({
         <div className="new-session-bottom-tags">
           <div className="bottom-tag-select">
             <Folder size={13} />
-            <span>项目: {selectedProject ? projectOptionLabel(selectedProject, nodesById, selectedProject.name || '未选择') : '未选择'}</span>
+            <span>{tx('s.sessions.NewSessionWorkspace.6')} {selectedProject ? projectOptionLabel(selectedProject, nodesById, selectedProject.name || tx('s.sessions.NewSessionWorkspace.7')) : tx('s.sessions.NewSessionWorkspace.7')}</span>
             <select value={projectId} onChange={(event) => handleProjectChange(event.target.value)}>
-              <option value="">选择项目</option>
+              <option value="">{tx('s.sessions.NewSessionWorkspace.8')}</option>
               {sessionProjects.map((project) => (
                 <option key={project.id} value={project.id}>{projectOptionLabel(project, nodesById, project.name)}</option>
               ))}
@@ -129,20 +128,20 @@ export default function NewSessionWorkspace({
 
           <div className="bottom-tag-select">
             <SlidersHorizontal size={13} />
-            <span>Coding tool: {selectedProviderAvailable ? providerOptions.find(option => option.id === sessionSettings.provider)?.label : '未选择'}</span>
+            <span>Coding tool: {selectedProviderAvailable ? providerOptions.find(option => option.id === sessionSettings.provider)?.label : tx('s.sessions.NewSessionWorkspace.7')}</span>
             <select value={selectedProviderAvailable ? sessionSettings.provider : ''} onChange={(event) => handleSettingChange('provider', event.target.value)}>
-              {!selectedProviderAvailable ? <option disabled value="">选择可用编程工具</option> : null}
+              {!selectedProviderAvailable ? <option disabled value="">{tx('s.sessions.NewSessionWorkspace.9')}</option> : null}
               {providerOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </div>
 
-          <div className="bottom-tag-select" title="编程工具声明的隔离能力">
+          <div className="bottom-tag-select" title={tx('s.sessions.NewSessionWorkspace.10')}>
             <SlidersHorizontal size={13} />
             <span>{isolationLabel(providerCatalog, sessionSettings.provider)}</span>
           </div>
         </div>
 
-        <p className="new-session-starters-label">快捷开始</p>
+        <p className="new-session-starters-label">{tx('s.sessions.NewSessionWorkspace.11')}</p>
         <div className="new-session-starters">
           {NEW_SESSION_STARTERS.map((starter) => (
             <button key={starter.title} onClick={() => setPrompt(starter.prompt)} type="button">
@@ -157,9 +156,9 @@ export default function NewSessionWorkspace({
 }
 
 const NEW_SESSION_STARTERS = [
-  { title: '修复一个 Issue', detail: '@ 引用 issue 编号，创建修复 run 并跟踪执行。', prompt: '修复 Issue #' },
-  { title: '复盘最近的 Run', detail: '分析最近一次失败 run 的根因与 evidence。', prompt: '复盘最近一次失败的 run，给出根因分析与修复建议' },
-  { title: '自由编码任务', detail: '直接描述需求，由 provider 在当前项目落地。', prompt: '我想实现：' },
+  { title: tx('s.sessions.NewSessionWorkspace.12'), detail: tx('s.sessions.NewSessionWorkspace.13'), prompt: tx('s.sessions.NewSessionWorkspace.14') },
+  { title: tx('s.sessions.NewSessionWorkspace.15'), detail: tx('s.sessions.NewSessionWorkspace.16'), prompt: tx('s.sessions.NewSessionWorkspace.17') },
+  { title: tx('s.sessions.NewSessionWorkspace.18'), detail: tx('s.sessions.NewSessionWorkspace.19'), prompt: tx('s.sessions.NewSessionWorkspace.20') },
 ];
 
 function NewSessionPermissionControl({ settings, onSettingChange, providerCatalog }) {
@@ -169,7 +168,7 @@ function NewSessionPermissionControl({ settings, onSettingChange, providerCatalo
   return (
     <div className="composer-embedded-select danger">
       <ShieldAlert size={13} />
-      <span>{selected?.label || '执行策略'}</span>
+      <span>{selected?.label || tx('s.sessions.NewSessionWorkspace.21')}</span>
       <select
         value={selected?.value || ''}
         onChange={(event) => {
@@ -179,7 +178,7 @@ function NewSessionPermissionControl({ settings, onSettingChange, providerCatalo
           onSettingChange('approvalPolicy', next.approvalPolicy);
         }}
       >
-        {presets.map(option => <option disabled={option.disabled} key={option.id} value={option.value}>{option.label}{option.disabled ? '（当前 transport 不支持）' : ''}</option>)}
+        {presets.map(option => <option disabled={option.disabled} key={option.id} value={option.value}>{option.label}{option.disabled ? tx('s.sessions.NewSessionWorkspace.22') : ''}</option>)}
       </select>
     </div>
   );
@@ -191,11 +190,11 @@ function NewSessionComposerActions({ settings, models, modelsError, modelsLoadin
   const tierOptions = serviceTierOptions(effectiveModelForSettings({ ...settings, model: selectedModel }, modelOptions), settings.serviceTier);
   return (
     <>
-      <div className="composer-embedded-select" title={modelsError ? `模型列表暂未加载：${modelsError}` : '模型'}>
+      <div className="composer-embedded-select" title={modelsError ? tx('s.sessions.NewSessionWorkspace.23', { modelsError }) : tx('s.sessions.NewSessionWorkspace.24')}>
         <Brain size={13} />
-        <span>{modelsLoading ? '读取模型' : selectedModel ? compactModelName(selectedModel) : `${projectProviderLabel(settings.provider)} 默认`}</span>
-        <select aria-label="模型" disabled={modelsLoading} value={selectedModel} onChange={(event) => onModelChange(event.target.value)}>
-          <option value="">{projectProviderLabel(settings.provider)} 默认</option>
+        <span>{modelsLoading ? tx('s.sessions.NewSessionWorkspace.25') : selectedModel ? compactModelName(selectedModel) : tx('s.sessions.NewSessionWorkspace.26', { projectProviderLabel: projectProviderLabel(settings.provider) })}</span>
+        <select aria-label={tx('s.sessions.NewSessionWorkspace.24')} disabled={modelsLoading} value={selectedModel} onChange={(event) => onModelChange(event.target.value)}>
+          <option value="">{projectProviderLabel(settings.provider)} {tx('s.sessions.NewSessionWorkspace.27')}</option>
           {modelOptions.map((model) => (
             <option key={model.id || model.model} value={model.id || model.model}>
               {compactModelName(modelLabel(model))}
@@ -217,7 +216,7 @@ function NewSessionComposerActions({ settings, models, modelsError, modelsLoadin
         className="composer-circle-submit"
         disabled={sending || !canSubmit}
         onClick={onSubmit}
-        title="发送并新建会话"
+        title={tx('s.sessions.NewSessionWorkspace.28')}
       >
         {sending ? <Loader2 className="animate-spin" size={16} /> : <ArrowUp size={16} strokeWidth={2} />}
       </button>
@@ -243,5 +242,5 @@ function effectiveModelForSettings(settings, models) {
 function serviceTierLabel(settings, models) {
   const options = serviceTierOptions(effectiveModelForSettings(settings, models), settings.serviceTier);
   const option = options.find((item) => item.value === (settings.serviceTier || ''));
-  return option?.shortLabel || option?.label || '标准';
+  return option?.shortLabel || option?.label || tx('s.sessions.NewSessionWorkspace.29');
 }

@@ -1,5 +1,6 @@
 import { sourceForForm, sourceMatches } from './piCredentialSource.js';
 import { GENERIC_OAUTH_API, isOAuthApi } from './piSubscriptionLogin.js';
+import { tx } from '../i18n/tx.js';
 
 export const DEFAULT_PI_AGENT_FORM = {
   api: 'openai-responses',
@@ -7,7 +8,7 @@ export const DEFAULT_PI_AGENT_FORM = {
   baseUrl: 'https://api.openai.com/v1',
   credentialSource: 'stored',
   enabled: true,
-  instructions: '先回答用户真正关心的问题，再补必要理由；说人话，避免不必要的内部术语和流程播报。',
+  instructions: tx('s.piAgentSettingsForm.1'),
   modelId: 'gpt-5.4',
   modelProvider: 'openai',
   thinkingLevel: 'medium',

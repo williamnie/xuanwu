@@ -5,6 +5,7 @@ import {
 } from "../../db/repositories/pi.ts";
 import { cleanString } from "../../util/values.ts";
 import { integer } from "../heartbeat/heartbeatSignals.ts";
+import { bt } from "../../i18n/text.ts";
 
 export class PiNotificationPreferenceValidationError extends Error {
   constructor(message: string) {
@@ -115,8 +116,8 @@ function confirmationText(input: Omit<NormalizedPreferenceCandidate, "confirmati
   const ids = scopeIDText(input);
   const notifyOn = input.notifyOn.length > 0 ? input.notifyOn.join(",") : "default";
   const expiresAt = input.expiresAt || "none";
-  const coverage = "覆盖关系=run_group > conversation > project > global；admin_enforced project policy overrides lower scopes";
-  return `已保存通知偏好：scope=${input.scope}${ids}；mode=${input.mode}；notify_on=${notifyOn}；expires_at=${expiresAt}；ttl=${expiry.ttlLabel}；${coverage}。`;
+  const coverage = bt("b.pi.notifications.notificationPreferenceService.1");
+  return bt("b.pi.notifications.notificationPreferenceService.2", { scope: input.scope, ids, mode: input.mode, notifyOn, expiresAt, ttlLabel: expiry.ttlLabel, coverage });
 }
 
 function scopeIDText(input: Omit<NormalizedPreferenceCandidate, "confirmationText">): string {

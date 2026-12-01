@@ -1,0 +1,15 @@
+{
+ "b.cli.project.1": "节点上不存在该文件夹",
+ "b.cli.project.2": "本机上不存在该文件夹",
+ "b.cli.project.3": "path-check 未返回 suggested_id",
+ "b.cli.project.4": "id\t名称\t位置\tnode_id\n",
+ "b.cli.open.1": "找不到 remote access token。请确认玄武已安装，或设置 XUANWU_AUTH_TOKEN_FILE 指向 token 文件。",
+ "b.cli.open.2": "已在浏览器打开玄武。如果没有弹出，复制这个链接打开（含登录凭据，别发给别人）：\n{url}\n",
+ "b.cli.open.3": "复制这个链接到浏览器打开（含登录凭据，别发给别人）：\n{url}\n",
+ "b.cli.node.1": "id\t名称\t状态\t可用 provider\t版本\n",
+ "b.cli.attachment.1": "usage: xuanwu attachment get <事件 id>:<序号> [--out <目录>]",
+ "b.cli.attachment.2": "取不到附件 {ref}：{status} {message}",
+ "b.cli.issue.1": "当前没有等待人类回答的问题；PI 仍负责自主判断或继续处理",
+ "b.cli.issue.2": "issue id 不合法",
+ "b.cli.issue.3": "human-review action 必须是 accept、reject 或 request_changes"
+}

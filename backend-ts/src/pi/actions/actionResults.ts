@@ -1,6 +1,7 @@
 import type { PiAction } from "../../db/repositories/pi.ts";
+import { bt } from "../../i18n/text.ts";
 
-export const DENIED_ACTION_RETRY_ADVICE = "这个动作在当前会话不被允许，请不要重试，也不要换参数再试；如果确实需要，在本轮结论里写明需要用户处理的事项。";
+export const DENIED_ACTION_RETRY_ADVICE = () => (bt("b.pi.actions.actionResults.1"));
 
 export function actionResult(id: string, action: Pick<PiAction, "action_type" | "issue_id" | "requires_confirmation" | "risk_level" | "status">) {
   return {
@@ -21,7 +22,7 @@ export function actionResultFromRecord(action: PiAction) {
     guardian_decision_id: action.guardian_decision_id,
     idempotency_key: action.idempotency_key,
     ...completedResult(action),
-    ...(action.status === "denied" ? { retry_advice: DENIED_ACTION_RETRY_ADVICE } : {})
+    ...(action.status === "denied" ? { retry_advice: DENIED_ACTION_RETRY_ADVICE() } : {})
   };
 }
 

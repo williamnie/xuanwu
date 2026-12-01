@@ -7,6 +7,7 @@ import {
 import { normalizeSkillIntentList } from "../../../skills/intents.ts";
 import { getByID, now, requiredString } from "./common.ts";
 import { cleanString } from "../../../util/values.ts";
+import { bt } from "../../../i18n/text.ts";
 
 type ProjectPiRetryPolicy = { enabled: boolean; max_attempts: number; backoff_minutes: number[] };
 type ProjectPiConcurrencyPolicy = { max_parallel_issues: number; max_parallel_pi_cycles: number };
@@ -205,7 +206,7 @@ function cleanActionList(values: string[]): string[] {
 
 function assertValidActionID(id: string): void {
   if (id.length > MAX_ACTION_ID_LENGTH || !ACTION_ID_RE.test(id)) {
-    throw new Error(`allowed_actions id 不合法: ${id}`);
+    throw new Error(bt("b.db.repositories.pi.projectPolicies.1", { id }));
   }
 }
 

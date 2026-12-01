@@ -15,6 +15,7 @@ import 'delivered_group.dart';
 import 'agent_session_digest.dart';
 import 'brief_card.dart';
 import '../../state/assistant_name.dart';
+import '../../l10n/l10n.dart';
 
 /// App 的唯一主界面：和玄武的一条对话（ADR 2.1，设计稿 01）。
 class ConversationScreen extends ConsumerStatefulWidget {
@@ -143,12 +144,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 Text(ref.watch(assistantNameProvider), style: xwText(18, weight: FontWeight.w800, color: p.tx, height: 1.2)),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(waiting && allVisible.isNotEmpty ? '第 ${index + 1} 件，共 ${allVisible.length} 件' : state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
+                  child: Text(waiting && allVisible.isNotEmpty ? tr('m.features.feed.conversation_screen.1', {'v': index + 1, 'length': allVisible.length}) : state.status.stateText ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(13, color: p.tx3)),
                 ),
                 SizedBox.square(
                   dimension: XwSize.touch,
                   child: IconButton(
-                    tooltip: '我',
+                    tooltip: tr('m.features.feed.conversation_screen.2'),
                     onPressed: () => context.push('/me'),
                     style: IconButton.styleFrom(backgroundColor: p.s2, foregroundColor: p.tx),
                     icon: const Icon(Icons.person_outline_rounded, size: 20),
@@ -156,7 +157,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
                 ),
               ]),
               const SizedBox(height: 12),
-              if (target != null) TextButton(onPressed: () => context.go('/'), child: Text(targeted ? '查看全部对话' : '这件事已处理，查看全部对话', style: xwText(XwText.sub, color: p.tx))),
+              if (target != null) TextButton(onPressed: () => context.go('/'), child: Text(targeted ? tr('m.features.feed.conversation_screen.3') : tr('m.features.feed.conversation_screen.4'), style: xwText(XwText.sub, color: p.tx))),
               XwFilterBar(selected: state.filter, status: state.status, onChanged: (filter) { setState(() => _queueIndex = 0); controller.setFilter(filter); }),
             ]),
           ),
@@ -192,18 +193,18 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
           ),
           if (waiting && allVisible.isNotEmpty && _revision == null) ...[
             Text([
-              if ((queueCard!.isAgentSession ? queueCard.sessionSeenAction : queueCard.secondary.where((a) => a.decision == Decision.reject).firstOrNull) case final reject?) '左滑${reject.label.trim().isEmpty ? '不用' : reject.label}',
-              if (!queueCard.isAgentSession && queueCard.primary != null) '右滑${queueCard.primary!.label}',
+              if ((queueCard!.isAgentSession ? queueCard.sessionSeenAction : queueCard.secondary.where((a) => a.decision == Decision.reject).firstOrNull) case final reject?) tr('m.features.feed.conversation_screen.5', {'v': reject.label.trim().isEmpty ? tr('m.features.feed.conversation_screen.22') : reject.label}),
+              if (!queueCard.isAgentSession && queueCard.primary != null) tr('m.features.feed.conversation_screen.6', {'v': queueCard.primary!.label}),
             ].join(' · '), style: xwText(XwText.cap, color: p.tx3)),
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text('上一件', style: xwText(XwText.sub, color: p.tx2))),
-              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = index + 1), child: Text('跳过', style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = (index - 1 + allVisible.length) % allVisible.length), child: Text(tr('m.features.feed.conversation_screen.7'), style: xwText(XwText.sub, color: p.tx2))),
+              TextButton(onPressed: _busy ? null : () => setState(() => _queueIndex = index + 1), child: Text(tr('m.features.feed.conversation_screen.8'), style: xwText(XwText.sub, color: p.tx2))),
             ]),
           ],
           if (_revision != null)
             Padding(padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter), child: Row(children: [
-              Expanded(child: Text('${_composerDecision == Decision.reject ? '拒绝意见' : '正在改'}：${_revision!.headline}', maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
-              IconButton(tooltip: _composerDecision == Decision.reject ? '取消拒绝' : '不改了', onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
+              Expanded(child: Text(tr('m.features.feed.conversation_screen.9', {'v': _composerDecision == Decision.reject ? tr('m.features.feed.conversation_screen.23') : tr('m.features.feed.conversation_screen.24'), 'v2': _revision!.headline}), maxLines: 1, overflow: TextOverflow.ellipsis, style: xwText(XwText.sub, color: p.tx))),
+              IconButton(tooltip: _composerDecision == Decision.reject ? tr('m.features.feed.conversation_screen.10') : tr('m.features.feed.conversation_screen.11'), onPressed: () => setState(() => _revision = null), icon: const Icon(Icons.close)),
             ])),
           if (state.error != null)
             Padding(
@@ -217,7 +218,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
             child: XwComposer(
               chat: _revision == null,
               focusNode: _focus, revising: _revision != null,
-              hint: _revision == null ? '对${ref.watch(assistantNameProvider)}说点什么' : _composerDecision == Decision.reject ? '为什么拒绝？写一句意见' : '哪里要改？说一句就行',
+              hint: _revision == null ? tr('m.features.feed.conversation_screen.12', {'v': ref.watch(assistantNameProvider)}) : _composerDecision == Decision.reject ? tr('m.features.feed.conversation_screen.13') : tr('m.features.feed.conversation_screen.14'),
               onSubmit: (text) async {
                 final card = _revision;
                 if (card == null) { await controller.say(text); }
@@ -238,9 +239,9 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen> {
     backgroundColor: context.xw.s1,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(XwRadius.sheet))),
     builder: (context) => SafeArea(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      for (final reason in const {'handled': '我已经处理了', 'ignore': '不用管', 'todo': '记成待办'}.entries)
+      for (final reason in {'handled': tr('m.features.feed.conversation_screen.15'), 'ignore': tr('m.features.feed.conversation_screen.16'), 'todo': tr('m.features.feed.conversation_screen.17')}.entries)
         ListTile(title: Text(reason.value, style: xwText(XwText.body, color: context.xw.tx)), onTap: () => Navigator.pop(context, reason.key)),
-      TextButton(onPressed: () => Navigator.pop(context), child: Text('取消', style: xwText(XwText.sub, color: context.xw.tx2))),
+      TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('m.features.feed.conversation_screen.18'), style: xwText(XwText.sub, color: context.xw.tx2))),
     ])),
   );
 
@@ -290,9 +291,9 @@ class _Empty extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.xw;
     final text = switch (filter) {
-      FeedFilter.all => '还没有内容',
-      FeedFilter.waiting => '今天的都处理完了',
-      FeedFilter.running => '现在没有在跑的任务',
+      FeedFilter.all => tr('m.features.feed.conversation_screen.19'),
+      FeedFilter.waiting => tr('m.features.feed.conversation_screen.20'),
+      FeedFilter.running => tr('m.features.feed.conversation_screen.21'),
     };
     return Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [

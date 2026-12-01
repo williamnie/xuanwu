@@ -10,6 +10,7 @@ import { getIssue, type Issue } from "../../db/repositories/issues.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { integerValue } from "../reports/projectFindings.ts";
 import { normalizeState as normalizeStatus } from "../actions/actionFreshnessValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 type SessionProgressState = "active" | "done" | "error" | "unknown";
 
@@ -58,7 +59,7 @@ export function observeSessionProgress(
   options: SessionObserverOptions = {}
 ): SessionProgressSummary {
   const session = getAgentSessionByReference(db, sessionKey);
-  if (!session) throw new Error("session 不存在");
+  if (!session) throw new Error(bt("b.pi.runnerTools.sessionObserver.1"));
   return buildSessionProgress(db, session, eventLimit(options));
 }
 

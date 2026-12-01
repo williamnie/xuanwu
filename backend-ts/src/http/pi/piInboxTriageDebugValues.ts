@@ -10,6 +10,7 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, parseJsonBody } from "../errors.ts";
 import type { PiInboxTriageDebugContext } from "./piInboxTriageDebugApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 玄武给 triage_issue 结论选的项目（未归属时为空串），去重。 */
 export function predictedProjects(decisions: InboxDecisionRecord[]): string[] {
@@ -18,35 +19,35 @@ export function predictedProjects(decisions: InboxDecisionRecord[]): string[] {
 
 export function conclusionValue(value: unknown): AnnotationConclusion {
   if (typeof value !== "string" || !ANNOTATION_CONCLUSIONS.includes(value as AnnotationConclusion)) {
-    throw new HttpError(400, `expected_conclusion 必须是 ${ANNOTATION_CONCLUSIONS.join(" / ")} 之一`);
+    throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.1", { value: ANNOTATION_CONCLUSIONS.join(" / ") }));
   }
   return value as AnnotationConclusion;
 }
 
 /** 项目只对 triage_issue 有意义（TD-1 10.2），且必须是已存在的项目。 */
 export function projectValue(db: RunnerDatabase, expected: AnnotationConclusion, value: unknown): string {
-  if (value !== undefined && value !== null && typeof value !== "string") throw new HttpError(400, "expected_project 必须是字符串");
+  if (value !== undefined && value !== null && typeof value !== "string") throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.2"));
   const id = typeof value === "string" ? value.trim() : "";
   if (expected !== "triage_issue") {
-    if (id !== "") throw new HttpError(400, "只有期望结论是 triage_issue 时才填项目");
+    if (id !== "") throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.3"));
     return "";
   }
-  if (id === "") throw new HttpError(400, "期望结论是 triage_issue 时需要选择项目");
-  if (!getProject(db, id)) throw new HttpError(400, `project "${id}" 不存在`);
+  if (id === "") throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.4"));
+  if (!getProject(db, id)) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.5", { id }));
   return id;
 }
 
 export function noteValue(value: unknown): string {
   if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw new HttpError(400, "note 必须是字符串");
+  if (typeof value !== "string") throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.6"));
   const note = value.trim();
-  if (note.length > ANNOTATION_NOTE_MAX_CHARS) throw new HttpError(400, `备注不能超过 ${ANNOTATION_NOTE_MAX_CHARS} 字`);
+  if (note.length > ANNOTATION_NOTE_MAX_CHARS) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.7", { ANNOTATION_NOTE_MAX_CHARS }));
   return note;
 }
 
 export function requireUser(request: Request): string {
   if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") {
-    throw new HttpError(403, "托管执行者不能标注分拣结果");
+    throw new HttpError(403, bt("b.http.pi.piInboxTriageDebugValues.8"));
   }
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }
@@ -86,12 +87,12 @@ export function objectOrNull(value: unknown): JsonObject | null {
 
 export async function objectBody(request: Request): Promise<JsonObject> {
   const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须是 JSON 对象");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.9"));
   return body as JsonObject;
 }
 
 export function idValue(raw: string, name: string): number {
-  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) throw new HttpError(400, `${name} 不合法`);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) <= 0) throw new HttpError(400, bt("b.http.pi.piInboxTriageDebugValues.10", { name }));
   return Number(raw);
 }
 

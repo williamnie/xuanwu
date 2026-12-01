@@ -1,0 +1,16 @@
+export default Object.freeze({
+  "s.piAgentOAuthActions.1": "读取 Codex OAuth 状态失败",
+  "s.piAgentOAuthActions.2": "读取登录状态失败",
+  "s.piAgentOAuthActions.3": "启动登录失败",
+  "s.piAgentOAuthActions.4": "提交失败，刷新状态后重试",
+  "s.piAgentOAuthActions.5": "已退出登录",
+  "s.piAgentOAuthActions.6": "退出登录失败",
+  "s.piAgentOAuthActions.7": "只能在玄武所在的这台机器上本机打开设置页时导入",
+  "s.piAgentOAuthActions.8": "从本机 Pi 导入失败",
+  "s.piAgentOAuthActions.9": "OAuth 登录地址",
+  "s.piAgentOAuthActions.10": "当前没有可复制的{label}",
+  "s.piAgentOAuthActions.11": "当前浏览器不支持直接复制，请手动选中{label}复制",
+  "s.piAgentOAuthActions.12": "已复制{label}",
+  "s.piAgentOAuthActions.13": "复制{label}失败",
+  "s.piAgentOAuthActions.14": "读取生效 prompt 摘要失败",
+});

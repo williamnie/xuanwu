@@ -20,6 +20,7 @@ import {
 import { redactSensitiveText } from "../../util/redact.ts";
 import { validateOutboundEnvelope, type OutboundEnvelope } from "../channelConnectorContracts.ts";
 import { SendNotStarted, sendRequestError, type SendOutcome, type SendRequest } from "./pluginActions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SOURCE_PLUGIN_SEND_OPERATION = "message.send";
 export const SOURCE_PLUGIN_SEND_UNKNOWN_ALERT = "source_plugin_send_unknown";
@@ -170,7 +171,7 @@ function markUnknown(db: RunnerDatabase, row: SyncOutboxRecord, rawReason: strin
     alert_type: SOURCE_PLUGIN_SEND_UNKNOWN_ALERT,
     run_group_id: unknownAlertGroup(row.id),
     severity: "high",
-    message: `来源插件 ${row.source} 代发结果未知，未自动重发，请确认消息是否已发出`,
+    message: bt("b.integrations.sourcePlugins.pluginOutbox.1", { source: row.source }),
     evidence_json: JSON.stringify({ outbox_id: row.id, source: row.source, idempotency_key: row.dedupe_key, reason, text_preview: row.content.slice(0, 200) })
   });
   markSourcePluginSendUnknown(db, row.id, { error: reason, attentionRef: `pi_guardian_alerts:${alert.id}`, now: at });

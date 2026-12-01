@@ -14,6 +14,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import { registerPiGuardianPreferenceRoutes } from "./piGuardianPreferencesApi.ts";
 import type { Router } from "../router.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type PiGuardianContext = { database: RunnerDatabase };
 type BucketCounts = Record<string, number>;
@@ -42,7 +43,7 @@ function runGroupsResponse(db: RunnerDatabase, request: Request): unknown[] {
 
 function runGroupDetailResponse(db: RunnerDatabase, request: Request): unknown {
   const group = getPiRunGroup(db, runGroupID(request));
-  if (!group) throw new HttpError(404, "资源不存在");
+  if (!group) throw new HttpError(404, bt("b.http.pi.piGuardianApi.1"));
   const items = listPiRunGroupItems(db, group.id);
   return {
     ...runGroupSummary(db, group, items, true),
@@ -277,7 +278,7 @@ function positiveNumber(value: unknown): number {
 function runGroupID(request: Request): string {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const value = parts[parts.indexOf("run-groups") + 1]?.trim() ?? "";
-  if (value === "") throw new HttpError(400, "run group id 不能为空");
+  if (value === "") throw new HttpError(400, bt("b.http.pi.piGuardianApi.2"));
   return decodeURIComponent(value);
 }
 

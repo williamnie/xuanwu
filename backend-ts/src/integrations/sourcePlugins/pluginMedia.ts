@@ -6,6 +6,7 @@ import { existsSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { PluginHost } from "./localPluginHost.ts";
 import { runOneShot, type ActionCommand } from "./pluginActions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const MEDIA_TIMEOUT_DEFAULT_MS = 120_000;
 const MEDIA_MAX_FILES = 20;
@@ -26,7 +27,7 @@ export async function runMedia(host: PluginHost, spec: ActionCommand, ref: strin
   if (result.exit.error) return { ok: false, error: `media could not start: ${result.exit.error}` };
   if (result.exit.code !== 0) return { ok: false, error: result.stderr.trim().split("\n").at(-1) || `media exited with code ${result.exit.code}` };
   const files = reported.map((path) => insideDir(outDir, path)).filter((path): path is string => path !== null);
-  return files.length ? { ok: true, files } : { ok: false, error: "插件没有交回文件" };
+  return files.length ? { ok: true, files } : { ok: false, error: bt("b.integrations.sourcePlugins.pluginMedia.1") };
 }
 
 /** 插件报回的路径必须落在 out_dir 里（防 ../ 和软链接逃出去），并且是普通文件。返回相对 out_dir 的路径。 */

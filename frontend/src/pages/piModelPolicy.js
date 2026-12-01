@@ -1,10 +1,11 @@
+import { tx } from '../i18n/tx.js';
 // TD-8 L1/L4：按用途分模型（`pi.model_policy`）。对话模型由上方连接决定；其余用途留空即跟随对话模型。
 
 export const POLICY_PURPOSES = [
-  { id: 'triage', label: 'TRIAGE', name: '分拣', hint: '收件箱消息分拣，量大，适合便宜的小模型。' },
-  { id: 'memory', label: 'MEMORY', name: '记忆整理', hint: '从对话与事件里整理长期记忆。' },
-  { id: 'brief', label: 'BRIEF', name: '简报', hint: '每日 / 每周简报。' },
-  { id: 'notification', label: 'NOTIFY', name: '通知改写', hint: '把系统通知改写成人话。' },
+  { id: 'triage', label: 'TRIAGE', name: tx('s.piModelPolicy.1'), hint: tx('s.piModelPolicy.2') },
+  { id: 'memory', label: 'MEMORY', name: tx('s.piModelPolicy.3'), hint: tx('s.piModelPolicy.4') },
+  { id: 'brief', label: 'BRIEF', name: tx('s.piModelPolicy.5'), hint: tx('s.piModelPolicy.6') },
+  { id: 'notification', label: 'NOTIFY', name: tx('s.piModelPolicy.7'), hint: tx('s.piModelPolicy.8') },
 ];
 
 /** 从服务端读到的已保存策略得到编辑草稿：每个用途 `{ custom, provider, model }`。 */
@@ -40,8 +41,8 @@ export function policyPayload(chat, draft) {
 }
 
 export function resolvedLabel(resolved) {
-  if (!resolved) return '未配置';
-  const source = resolved.source === 'purpose' ? '单独指定' : '跟随对话模型';
+  if (!resolved) return tx('s.piModelPolicy.9');
+  const source = resolved.source === 'purpose' ? tx('s.piModelPolicy.10') : tx('s.piModelPolicy.11');
   return `${resolved.provider} / ${resolved.model} · ${source}`;
 }
 

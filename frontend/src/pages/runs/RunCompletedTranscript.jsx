@@ -3,6 +3,7 @@ import { Terminal } from 'lucide-react';
 import { runsApi } from '../../api/runs.js';
 import { TurnItem } from '../sessions/SessionTranscriptTurns.jsx';
 import { EmptyState, ErrorState } from './RunDetailPrimitives.jsx';
+import { tx } from '../../i18n/tx.js';
 
 /** Completed attempts can be read even when their native session is unavailable. */
 export default function RunCompletedTranscript({ run, attempt, children }) {
@@ -14,7 +15,7 @@ export default function RunCompletedTranscript({ run, attempt, children }) {
     let active = true;
     runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', limit: 200 })
       .then(result => { if (active) { setPage(result); setError(''); } })
-      .catch(reason => { if (active) setError(reason.message || '读取轮次摘要失败'); });
+      .catch(reason => { if (active) setError(reason.message || tx('s.runs.RunCompletedTranscript.1')); });
     return () => { active = false; };
   }, [run.id, attempt?.id, revision]);
   // React Compiler 负责记忆化；手写 useCallback 的依赖与 page.nextCursor 不一致会让 lint 失败。
@@ -24,16 +25,16 @@ export default function RunCompletedTranscript({ run, attempt, children }) {
       const older = await runsApi.getRunTranscript(run.id, { attemptId: attempt?.id || '', beforeId: page.nextCursor, limit: 200 });
       setPage(current => ({ ...older, data: [...older.data, ...current.data] }));
       setError('');
-    } catch (reason) { setError(reason.message || '读取轮次摘要失败'); }
+    } catch (reason) { setError(reason.message || tx('s.runs.RunCompletedTranscript.1')); }
     finally { setLoading(false); }
   };
   if (!page) return error ? <ErrorState error={error} onRetry={() => setRevision(value => value + 1)} />
-    : <EmptyState icon={Terminal} text="正在读取轮次摘要…" />;
+    : <EmptyState icon={Terminal} text={tx('s.runs.RunCompletedTranscript.2')} />;
   if (!page.summary_mode) return children;
   return <section className="run-provider-drilldown client-chat-area">
-    <header><div><Terminal size={15} /><strong>Codex 对话</strong></div><span>已结束轮次摘要</span></header>
+    <header><div><Terminal size={15} /><strong>{tx('s.runs.RunCompletedTranscript.3')}</strong></div><span>{tx('s.runs.RunCompletedTranscript.4')}</span></header>
     <div className="session-transcript">
-      {page.nextCursor ? <button type="button" disabled={loading} onClick={loadMore}>{loading ? '加载中…' : '加载更早'}</button> : null}
+      {page.nextCursor ? <button type="button" disabled={loading} onClick={loadMore}>{loading ? tx('s.runs.RunCompletedTranscript.5') : tx('s.runs.RunCompletedTranscript.6')}</button> : null}
       {error ? <ErrorState error={error} onRetry={loadMore} /> : null}
       <CompletedTurnList runId={run.id} data={page.data} provider="codex" />
     </div>

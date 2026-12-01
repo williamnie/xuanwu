@@ -6,10 +6,11 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listOwnSessionSummaries, type OwnSessionSummary } from "./ownSessionStore.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const OWN_SESSION_CONTEXT_HOURS = 72;
 export const OWN_SESSION_CONTEXT_LIMIT = 6;
-const STATUS_TEXT = { in_progress: "在做", done: "做完了", blocked: "卡住了" } as const;
+const STATUS_TEXT = () => ({ in_progress: bt("b.pi.ownSessions.ownSessionRelevance.1"), done: bt("b.pi.ownSessions.ownSessionRelevance.2"), blocked: bt("b.pi.ownSessions.ownSessionRelevance.3") } as const);
 const STOP_WORDS = new Set(["http", "https", "www", "com", "the", "and", "dev", "app"]);
 
 export type OwnSessionContextRef = { ref: string; session_key: string };
@@ -72,7 +73,7 @@ export function ownSessionLines(rows: OwnSessionSummary[], timeZone: string, neu
     const where = row.project_id || row.cwd.split(/[\\/]/).filter(Boolean).at(-1) || row.agent;
     const people = row.people.length ? `；提到：${row.people.join("、")}` : "";
     const summary = row.summary.replace(/\s+/g, " ").slice(0, 150);
-    return `- s${index + 1} · ${at} · ${row.agent} · ${neutralize(where)} · ${neutralize(row.headline)}（${STATUS_TEXT[row.status]}）：${neutralize(summary)}${neutralize(people)}`;
+    return bt("b.pi.ownSessions.ownSessionRelevance.4", { value: index + 1, at, agent: row.agent, neutralize: neutralize(where), neutralize2: neutralize(row.headline), value2: STATUS_TEXT()[row.status], neutralize3: neutralize(summary), neutralize4: neutralize(people) });
   });
   return { lines, refs };
 }

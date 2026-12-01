@@ -6,6 +6,7 @@ import '../contract/app_contract.dart';
 import 'feed_repository.dart';
 import 'hub_client.dart';
 import 'thread_demo_items.dart';
+import '../l10n/l10n.dart';
 
 enum ThreadDemoFault { sendFailed, deliveryUnknown, reviseFailed, unauthorized }
 
@@ -38,8 +39,8 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
   }
 
   void _requireConnection() {
-    if (!online.value) throw TimeoutException('电脑离线');
-    if (_consume(ThreadDemoFault.unauthorized)) throw const HubUnauthorized();
+    if (!online.value) throw TimeoutException(tr('m.data.thread_demo_repository.1'));
+    if (_consume(ThreadDemoFault.unauthorized)) throw HubUnauthorized();
   }
 
   AppStatus get _status {
@@ -47,7 +48,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     return AppStatus(
       waiting: cards.where((card) => card.kind == CardKind.decide).length,
       running: cards.where((card) => card.kind == CardKind.running).length,
-      stateText: '已连接',
+      stateText: tr('m.data.thread_demo_repository.2'),
     );
   }
 
@@ -68,19 +69,19 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     if (decisionDelay > Duration.zero) await Future<void>.delayed(decisionDelay);
     _requireConnection();
     final index = _items.indexWhere((item) => item is CardItem && item.card.id == card.id);
-    if (index < 0) throw const HubRequestFailed(409, '这件事已经处理过了');
+    if (index < 0) throw HubRequestFailed(409, tr('m.data.thread_demo_repository.3'));
     final item = _items[index] as CardItem;
     final current = item.card;
     if (current.updatedAt != request.expectedUpdatedAt) {
-      throw const HubRequestFailed(409, '这件事有了新变化，请看最新的卡片');
+      throw HubRequestFailed(409, tr('m.data.thread_demo_repository.4'));
     }
     final actions = [current.primary, ...current.secondary];
     if (!actions.any((action) => action?.decision == request.decision)) {
-      throw const HubRequestFailed(400, '这张卡没有这个动作');
+      throw HubRequestFailed(400, tr('m.data.thread_demo_repository.5'));
     }
     if (request.decision == Decision.requestChanges) {
       if (_consume(ThreadDemoFault.reviseFailed)) {
-        throw const HubRequestFailed(502, '玄武暂时改不了这段草稿');
+        throw HubRequestFailed(502, tr('m.data.thread_demo_repository.6'));
       }
       final body = rewriteDemoDraft(current, request.instruction ?? '');
       final revised = AppCard.fromJson({
@@ -99,10 +100,10 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     if (request.decision == Decision.reject &&
         !current.isAgentPermission &&
         !const ['handled', 'ignore', 'todo'].contains(request.reason)) {
-      throw const HubRequestFailed(400, '请选择不用的原因');
+      throw HubRequestFailed(400, tr('m.data.thread_demo_repository.7'));
     }
     if (_consume(ThreadDemoFault.sendFailed)) {
-      throw const HubRequestFailed(422, '渠道拒绝了这次请求');
+      throw HubRequestFailed(422, tr('m.data.thread_demo_repository.8'));
     }
     final unknown = _consume(ThreadDemoFault.deliveryUnknown);
     _items.removeAt(index);
@@ -115,7 +116,7 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
       }
     }
     // 模拟动作已受理但 HTTP 回包及本次增量丢失。查快照即可看到卡片已不再待办。
-    if (unknown) throw TimeoutException('结果尚未确认');
+    if (unknown) throw TimeoutException(tr('m.data.thread_demo_repository.9'));
     _events.add(StatusUpdate(_status));
   }
 
@@ -127,13 +128,13 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
     final version = (card.id, card.subject.id, card.hideDeliveryRevision, card.updatedAt);
     final index = _items.indexWhere((i) => i is CardItem && i.card.id == card.id);
     if (index < 0 && _hiddenDeliveries.contains(version)) return;
-    if (index < 0) throw const HubRequestFailed(404, '交付已不在手机信息流');
+    if (index < 0) throw HubRequestFailed(404, tr('m.data.thread_demo_repository.10'));
     final item = _items[index] as CardItem;
     if (!item.card.canHideDelivery || item.card.subject.id != card.subject.id ||
         item.card.hideDeliveryRevision != card.hideDeliveryRevision || item.card.updatedAt != card.updatedAt) {
-      throw const HubRequestFailed(409, '交付已变化，请查看最新卡片');
+      throw HubRequestFailed(409, tr('m.data.thread_demo_repository.11'));
     }
-    if (_consume(ThreadDemoFault.sendFailed)) throw const HubRequestFailed(422, '电脑未能收起这份交付');
+    if (_consume(ThreadDemoFault.sendFailed)) throw HubRequestFailed(422, tr('m.data.thread_demo_repository.12'));
     _hiddenDeliveries.add(version);
     _items.removeAt(index);
     _events.add(FeedRemove(item.id));
@@ -165,9 +166,9 @@ class ThreadDemoRepository implements FeedRepository, FeedConnectivity, Delivery
         ? null
         : MessageAbout(
             cardId: card.id,
-            title: card.facts?.where((f) => f.label == '短标题').firstOrNull?.value ?? card.headline,
+            title: card.facts?.where((f) => f.key == 'short_title' || f.label == '短标题').firstOrNull?.value ?? card.headline,
           );
-    for (final (speaker, message) in [(Speaker.user, text), (Speaker.xuanwu, '记下了。')]) {
+    for (final (speaker, message) in [(Speaker.user, text), (Speaker.xuanwu, tr('m.data.thread_demo_repository.13'))]) {
       final item = MessageItem(
         id: 'thread-message-${_items.length}-$at',
         at: at,

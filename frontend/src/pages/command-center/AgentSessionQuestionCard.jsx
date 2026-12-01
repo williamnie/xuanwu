@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { agentSessionsApi } from '../../api/agentSessions.js';
 import { message } from '../../store/toastStore.js';
+import { tx } from '../../i18n/tx.js';
 
 export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }) {
   const [busy, setBusy] = useState(false);
@@ -11,7 +12,7 @@ export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }
     try {
       await agentSessionsApi.seen(card.subject_ref.id, card.updated_at);
       await onHandled?.();
-    } catch (error) { message.error(error.message || '暂时无法处理，请重试'); }
+    } catch (error) { message.error(error.message || tx('s.command-center.AgentSessionQuestionCard.1')); }
     finally { setBusy(false); }
   };
   // 玄武转进你会话的续聊也走这里：在跑 / 跑完了只是告知（faint），没送进算失败（error）。
@@ -26,8 +27,8 @@ export default function AgentSessionQuestionCard({ card, navigateTo, onHandled }
       {card.source ? <div className="kind">{card.source}</div> : null}
     </div>
     <div className="actions">
-      <button className="btn btn-secondary" onClick={() => navigateTo?.('runs', null, '', '', { externalSessionId: card.subject_ref.id })} type="button">看会话</button>
-      {dismissible ? <button className="btn btn-secondary" disabled={busy} onClick={dismiss} type="button">{busy ? '处理中…' : '先不看'}</button> : null}
+      <button className="btn btn-secondary" onClick={() => navigateTo?.('runs', null, '', '', { externalSessionId: card.subject_ref.id })} type="button">{tx('s.command-center.AgentSessionQuestionCard.2')}</button>
+      {dismissible ? <button className="btn btn-secondary" disabled={busy} onClick={dismiss} type="button">{busy ? tx('s.command-center.AgentSessionQuestionCard.3') : tx('s.command-center.AgentSessionQuestionCard.4')}</button> : null}
     </div>
   </article>;
 }

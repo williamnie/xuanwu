@@ -7,6 +7,7 @@ import { ClaudeHerdrProvider } from "./herdrProvider.ts";
 import { inspectHerdr } from "./herdrTransport.ts";
 import { createClaudeExecutorProvider } from "./provider.ts";
 import { CLAUDE_EXECUTION_POLICY_CAPABILITIES, claudeExecutionPolicyAdapter } from "./executionPolicy.ts";
+import { bt } from "../../i18n/text.ts";
 
 /**
  * P8：Claude ProviderFactory——SDK 与 CLI transport 共享 manifest/session projection。
@@ -39,10 +40,10 @@ export function claudeManifest(): ExecutorProviderManifest {
         { kind: "enum", key: "mode", label: "Transport", options: [
           { value: "sdk", label: "SDK" },
           { value: "cli-fallback", label: "CLI fallback" },
-          { value: "herdr", label: "herdr 原生终端（herdr 服务由玄武自动启动）" }
+          { value: "herdr", label: bt("b.providers.claude.factory.1") }
         ] },
         { kind: "enum", key: "auth_mode", label: "Auth source", options: [
-          { value: "local-cli", label: "本地 CLI 登录" },
+          { value: "local-cli", label: bt("b.providers.claude.factory.2") },
           { value: "runner-env", label: "Runner env" }
         ] }
       ]

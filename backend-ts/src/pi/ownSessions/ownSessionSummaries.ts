@@ -18,6 +18,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { listOwnSessionSummaries, toSummary, type OwnSessionStatus, type OwnSessionSummary, type SummaryRow } from "./ownSessionStore.ts";
 export { listOwnSessionSummaries, readOwnSessionSummary, type OwnSessionStatus, type OwnSessionSummary } from "./ownSessionStore.ts";
 import { createOwnSessionDoneItems, waitingItems, type WaitingItem } from "./ownSessionDone.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const OWN_SESSION_IDLE_MS = 20 * 60_000;
 export const OWN_SESSION_MAX_PER_CYCLE = 4;
@@ -105,7 +106,7 @@ export async function runOwnSessionSummariesOnce(
   }
   if (result.updated > 0 || result.failed > 0) recordBrainEvent(db, {
     origin: "own_session", kind: "own_session_summarized", now, importance: "info",
-    title: `整理了你自己的 ${result.updated} 个会话${result.failed ? `，${result.failed} 个用了简版` : ""}`,
+    title: bt("b.pi.ownSessions.ownSessionSummaries.2", { updated: result.updated, value: result.failed ? bt("b.pi.ownSessions.ownSessionSummaries.1", { failed: result.failed }) : "" }),
     detail: result
   });
   return result;
@@ -179,7 +180,7 @@ async function summarizeWithModel(
 /** 没有模型或模型失败：首句"你说的"当 headline，最后回复的开头接在旧总结后面。 */
 function ruleSummary(session: SessionRow, prior: OwnSessionSummary | null, turns: DesktopTurn[]): ModelSummary {
   const firstAsk = turns.map(userText).find(Boolean) ?? "";
-  const headline = prior?.headline || clip(displayTitleLine(firstAsk) || displayTitleLine(session.title) || "没有标题的会话", 60);
+  const headline = prior?.headline || clip(displayTitleLine(firstAsk) || displayTitleLine(session.title) || bt("b.pi.ownSessions.ownSessionSummaries.3"), 60);
   const latest = summarizeAgentReply(turns.at(-1)!.assistant_text);
   const summary = clip([prior?.summary ?? "", latest].filter(Boolean).join("\n"), 600) || headline;
   return { headline, summary, status: prior?.status ?? "in_progress", people: prior?.people ?? [] };
@@ -219,7 +220,7 @@ function markExcluded(db: RunnerDatabase, session: SessionRow, now: Date): void 
   );
 }
 
-const STATUS_TEXT: Record<OwnSessionStatus, string> = { in_progress: "在做", done: "做完了", blocked: "卡住了" };
+const STATUS_TEXT = (): Record<OwnSessionStatus, string> => ({ in_progress: bt("b.pi.ownSessions.ownSessionSummaries.4"), done: bt("b.pi.ownSessions.ownSessionSummaries.5"), blocked: bt("b.pi.ownSessions.ownSessionSummaries.6") });
 
 /** 一天的全貌：最近有动静的自开会话，一行一个。给小抄、主动回合用。 */
 export function ownWorkLines(db: RunnerDatabase, now: Date, options: { hours?: number; limit?: number; timeZone?: string } = {}): string[] {
@@ -230,6 +231,6 @@ export function ownWorkLines(db: RunnerDatabase, now: Date, options: { hours?: n
       timeZone: options.timeZone, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false
     });
     const where = names.get(row.project_id) || row.cwd.split(/[\\/]/).filter(Boolean).at(-1) || row.agent;
-    return `${at} ${where} · ${row.headline}（${STATUS_TEXT[row.status]}）`;
+    return bt("b.pi.ownSessions.ownSessionSummaries.7", { at, where, headline: row.headline, value: STATUS_TEXT()[row.status] });
   });
 }

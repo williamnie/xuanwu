@@ -1,0 +1,17 @@
+export default Object.freeze({
+  "s.api.base.1": "读取上下文已切换",
+  "s.api.base.2": "请求失败: {status}",
+  "s.api.deliveryEffectiveness.1": "统计正在处理其他查询，请稍后重试。",
+  "s.api.evidence.1": "下载失败: {status}",
+  "s.api.piMemoryClient.1": "请求失败: {status}",
+  "s.api.piConversationStream.1": "消息接口未返回 SSE: {value}",
+  "s.api.piConversationStream.2": "收到其他 Chat 的流事件，已停止消费",
+  "s.api.piConversationStream.3": "SSE {event} 缺少 turn_id",
+  "s.api.piConversationStream.4": "同一响应中出现多个 Turn，已停止消费",
+  "s.api.piConversationStream.5": "SSE {event} data 不是有效 JSON",
+  "s.api.piConversationStream.6": "Xuanwu 执行失败，未返回错误详情",
+  "s.api.piConversationStream.7": "连接已中断，Xuanwu 可能仍在后台运行；请稍后刷新当前 Chat 获取最终结果",
+  "s.api.piConversationStream.8": "消息连接未能确认，Xuanwu 可能已在后台启动；为避免重复 Turn，本次不会自动重试",
+  "s.api.piConversationStream.9": "请求失败: {status}",
+  "s.api.webSearch.1": "请求失败: {status}",
+});

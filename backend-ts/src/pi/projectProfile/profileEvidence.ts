@@ -11,6 +11,7 @@ import { basename, join } from "node:path";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import type { ProfileEvidenceRef } from "./profileFields.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type ProfileEvidence = ProfileEvidenceRef & { id: string; text: string };
 
@@ -50,8 +51,8 @@ export function collectProfileEvidence(db: RunnerDatabase, project: Project): Pr
   let repoUrl = "";
   const domainSources: string[] = [];
   const repo = localRepoPath(project);
-  if (!repo) notes.push("仓库在远程节点，本次没有读取仓库内容");
-  else if (!existsSync(repo)) notes.push(`本机找不到仓库目录 ${repo}`);
+  if (!repo) notes.push(bt("b.pi.projectProfile.profileEvidence.1"));
+  else if (!existsSync(repo)) notes.push(bt("b.pi.projectProfile.profileEvidence.2", { repo }));
   else {
     repoUrl = gitRemote(repo);
     if (repoUrl) add({ kind: "repo", label: "git remote origin", ref: repo, text: repoUrl });
@@ -65,7 +66,7 @@ export function collectProfileEvidence(db: RunnerDatabase, project: Project): Pr
     if (pkg) add({ kind: "repo", label: "package.json", ref: join(repo, "package.json"), text: pkg });
     const deployFiles = deployFileNames(repo);
     if (deployFiles.length) {
-      add({ kind: "repo", label: "部署 / CI 文件", ref: repo, text: deployFiles.join("\n") });
+      add({ kind: "repo", label: bt("b.pi.projectProfile.profileEvidence.3"), ref: repo, text: deployFiles.join("\n") });
       for (const file of deployFiles.slice(0, 8)) domainSources.push(readText(join(repo, file), FILE_SCAN_CHARS));
     }
     for (const file of ["package.json", ".env.example", "vercel.json", "netlify.toml", "wrangler.toml"]) {
@@ -154,7 +155,7 @@ function projectMemories(db: RunnerDatabase, project: Project): Omit<ProfileEvid
   ).all(new Date().toISOString(), project.id, ...terms.map((term) => `%${term}%`));
   return rows.map((row) => ({
     kind: "memory" as const,
-    label: row.scope === "project" ? "项目记忆" : `记忆（${row.citation_label || row.scope}）`,
+    label: row.scope === "project" ? bt("b.pi.projectProfile.profileEvidence.4") : bt("b.pi.projectProfile.profileEvidence.5", { value: row.citation_label || row.scope }),
     ref: row.id,
     text: row.content
   }));
@@ -167,9 +168,9 @@ function importCandidates(db: RunnerDatabase, project: Project): Omit<ProfileEvi
     "select id, origin, section, content, project_hint from pi_memory_import_candidates where status in ('new','imported') and project_hint<>'' order by id"
   ).all().filter((row) => basename(row.project_hint.replace(/\/+$/, "")) === dir);
   const core = rows.filter((row) => !row.section.startsWith("历史任务")).slice(0, IMPORT_CORE_LIMIT).map((row) => ({
-    kind: "import" as const, label: `${row.origin} · ${row.section || "记忆"}`, ref: String(row.id), text: row.content.slice(0, 600)
+    kind: "import" as const, label: `${row.origin} · ${row.section || bt("b.pi.projectProfile.profileEvidence.6")}`, ref: String(row.id), text: row.content.slice(0, 600)
   }));
   const history = rows.filter((row) => row.section.startsWith("历史任务")).slice(0, IMPORT_HISTORY_LIMIT)
     .map((row) => `- ${row.section.replace(/^历史任务 · /, "")}`);
-  return history.length ? [...core, { kind: "import", label: "Codex 在这个仓库做过的事（标题）", ref: dir, text: history.join("\n") }] : core;
+  return history.length ? [...core, { kind: "import", label: bt("b.pi.projectProfile.profileEvidence.7"), ref: dir, text: history.join("\n") }] : core;
 }

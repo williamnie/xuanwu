@@ -1,3 +1,4 @@
+import { tx } from './i18n/tx.js';
 /* global __XUANWU_APP_VERSION__ */
 
 export const FALLBACK_APP_VERSION = 'unknown';
@@ -28,13 +29,13 @@ export function buildVersionSummary(frontendVersion, status = {}) {
 function versionWarnings(frontendVersion, backendVersion, stampStatus) {
   const warnings = [];
   if (frontendVersion !== backendVersion) {
-    warnings.push(`Frontend ${frontendVersion} 与 Backend ${backendVersion} 不一致`);
+    warnings.push(tx('s.version.1', { frontendVersion, backendVersion }));
   }
   if (frontendVersion === FALLBACK_APP_VERSION || backendVersion === FALLBACK_APP_VERSION) {
-    warnings.push('未检测到可用版本，请确认 build 注入或 git 信息是否可用');
+    warnings.push(tx('s.version.2'));
   }
   if (BAD_STAMP_STATUSES.has(stampStatus)) {
-    warnings.push(`Build stamp 状态异常: ${stampStatus}`);
+    warnings.push(tx('s.version.3', { stampStatus }));
   }
   return warnings;
 }

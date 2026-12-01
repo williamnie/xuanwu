@@ -15,6 +15,7 @@ import { resolvePiNotificationPreference } from "../pi/notifications/notificatio
 import { createExternalLink } from "../db/repositories/externalLinks.ts";
 import { createHash } from "node:crypto";
 import { appIsOnline } from "../app/appPresence.ts";
+import { bt } from "../i18n/text.ts";
 
 export type NotificationRoute = NotificationOutboxTarget & { channel: string };
 
@@ -147,7 +148,7 @@ export function payloadWithDeepLink(payload: Record<string, unknown>, value: str
 
 export function contentWithDeepLink(content: string, value: string | undefined): string {
   const link = safeDeepLink(value);
-  return link === "" || content.includes(link) ? content : `${content}\n查看：${link}`;
+  return link === "" || content.includes(link) ? content : bt("b.notifications.unifiedNotificationPipeline.1", { content, link });
 }
 
 export function safeDeepLink(value: unknown): string {

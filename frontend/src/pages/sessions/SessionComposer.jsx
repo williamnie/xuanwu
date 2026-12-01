@@ -6,6 +6,7 @@ import PromptEditor from '../../components/editor/PromptEditor';
 import SessionCommandPanel from './SessionCommandPanel';
 import { ComposerActions } from './SessionComposerActions.jsx';
 import './SessionComposer.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function SessionComposer({
   id,
@@ -20,7 +21,7 @@ export default function SessionComposer({
   running,
   interruptState,
   selectedId,
-  placeholder = "给当前编程工具 session 发送消息...",
+  placeholder = tx('s.sessions.SessionComposer.1'),
   queuedMessages = [],
   followMode = true,
   onFollowModeChange = null,

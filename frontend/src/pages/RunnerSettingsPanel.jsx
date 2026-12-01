@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { message } from '../store/toastStore';
 import './RunnerSettingsPanel.css';
+import { tx } from '../i18n/tx.js';
 
 const DEFAULT_LIMITS = { max: 8, min: 1 };
 
@@ -24,7 +25,7 @@ export default function RunnerSettingsPanel() {
         setDraft(String(data?.max_parallel_projects || 1));
         setError('');
       })
-      .catch((err) => { if (alive) setError(err.message || '读取并发设置失败'); })
+      .catch((err) => { if (alive) setError(err.message || tx('s.RunnerSettingsPanel.1')); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
@@ -40,9 +41,9 @@ export default function RunnerSettingsPanel() {
       setSettings(updated);
       setDraft(String(updated?.max_parallel_projects || draft));
       setError('');
-      message.success('并发设置已保存');
+      message.success(tx('s.RunnerSettingsPanel.2'));
     } catch (err) {
-      setError(err.message || '保存并发设置失败');
+      setError(err.message || tx('s.RunnerSettingsPanel.3'));
     } finally {
       setSaving(false);
     }
@@ -52,7 +53,7 @@ export default function RunnerSettingsPanel() {
     <form className="runner-settings runner-settings__form" onSubmit={handleSubmit}>
       {error && <div className="runner-settings__error">{error}</div>}
       <label className="runner-settings__field">
-        <span className="runner-settings__label">同时执行的项目数</span>
+        <span className="runner-settings__label">{tx('s.RunnerSettingsPanel.4')}</span>
         <input
           className="form-control"
           disabled={loading || saving}
@@ -64,14 +65,12 @@ export default function RunnerSettingsPanel() {
           value={draft}
         />
       </label>
-      <div className="runner-settings__help">
-        可填 {min}–{max}。同一个项目内的任务依次执行，不同项目在这个上限内同时执行。
-        {settings?.settings_file && <div>配置文件：<code>{settings.settings_file}</code></div>}
+      <div className="runner-settings__help">{tx('s.RunnerSettingsPanel.5')} {min}–{max}{tx('s.RunnerSettingsPanel.6')}{settings?.settings_file && <div>{tx('s.RunnerSettingsPanel.7')}<code>{settings.settings_file}</code></div>}
       </div>
       <div>
         <button className="btn btn-secondary" disabled={loading || saving} type="submit">
           <Save size={15} />
-          {saving ? '保存中…' : '保存'}
+          {saving ? tx('s.RunnerSettingsPanel.8') : tx('s.RunnerSettingsPanel.9')}
         </button>
       </div>
     </form>

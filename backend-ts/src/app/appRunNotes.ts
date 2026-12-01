@@ -6,6 +6,7 @@ import { getPiMemoryItemByKey } from "../db/repositories/pi.ts";
 import { applyPiMemoryBatchAction } from "../pi/memory/memoryLifecycle.ts";
 import { requireAppRun } from "./appRunAccess.ts";
 import { HttpError } from "../http/errors.ts";
+import { bt } from "../i18n/text.ts";
 export type RunMessageRow = {
   id: string;
   run_id: string;
@@ -51,7 +52,7 @@ export function noteRunMessages(db: RunnerDatabase, id: string): void {
       db.sqlite.run("insert or ignore into app_messages values(?,?,?,?)", [
         `run-note:${row.id}`,
         "xuanwu",
-        `记下了：${row.text}${memoryID ? "（已保存为项目约定）" : "（本次任务）"}`,
+        bt("b.app.appRunNotes.3", { text: row.text, value: memoryID ? bt("b.app.appRunNotes.1") : bt("b.app.appRunNotes.2") }),
         now,
       ]);
       db.sqlite.run("update app_run_messages set noted_at=?,memory_id=? where id=?", [now, memoryID, row.id]);
@@ -66,7 +67,7 @@ export function undoRunNote(db: RunnerDatabase, id: string): void {
   requireAppRun(db, row.run_id);
   db.transaction(() => {
     if (row.memory_id && applyPiMemoryBatchAction(db, { action: "disable", ids: [row.memory_id] }).skipped.length)
-      throw new HttpError(409, "约定撤销失败，请重试");
+      throw new HttpError(409, bt("b.app.appRunNotes.4"));
     db.sqlite.run("update app_run_messages set undone_at=? where id=?", [new Date().toISOString(), id]);
     db.sqlite.run("delete from app_messages where id=?", [`run-note:${id}`]);
   }).immediate();

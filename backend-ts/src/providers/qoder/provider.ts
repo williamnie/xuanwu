@@ -8,6 +8,7 @@ import { assertQoderSessionHistoryIdentity, defaultQoderSessionFunctions, public
 import { cleanString } from "../../util/values.ts";
 import { executeQoderInvocation } from "./providerInvocation.ts";
 import { type ActiveInvocation, type QoderExecutorProviderOptions, required, requiredSession, numericCursor, normalizeLimit, qoderModelView, QODER_STATIC_MODEL_SUGGESTIONS, redactModelError } from "./providerModel.ts";
+import { bt } from "../../i18n/text.ts";
 
 export class QoderExecutorProvider implements ExecutorProvider {
   readonly id = "qoder" as const;
@@ -154,7 +155,7 @@ export class QoderExecutorProvider implements ExecutorProvider {
         model: id,
         source: "static_suggestion",
         verified: false,
-        warning: "账号模型发现失败；请从 Qoder 静态建议中选择",
+        warning: bt("b.providers.qoder.provider.1"),
         discovery_error: redactModelError(error)
       }));
     }

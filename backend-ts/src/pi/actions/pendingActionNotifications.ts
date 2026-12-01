@@ -13,6 +13,7 @@ import { routeNotification } from "../../notifications/unifiedNotificationPipeli
 import { redactSensitiveText } from "../../util/redact.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../../xuanwu/userFacingTerminology.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function queuePendingImActionNotifications(
   db: RunnerDatabase,
@@ -112,10 +113,10 @@ function pendingActionText(action: PendingPiActionNotification): string {
     tool: cleanString(payload.tool_name)
   })).slice(0, 360);
   return [
-    `${SUPERVISOR_NOTIFICATION_PREFIX}：${action.issue_id > 0 ? `#${action.issue_id}` : "当前任务"} 有一项操作需要你确认。`,
-    `操作是 ${action.action_type}（${action.id}）。`,
-    detail === "{}" ? "" : `涉及范围：${detail}`,
-    "你可以直接批准、拒绝、要求修改或暂缓。"
+    bt("b.pi.actions.pendingActionNotifications.2", { SUPERVISOR_NOTIFICATION_PREFIX: SUPERVISOR_NOTIFICATION_PREFIX(), value: action.issue_id > 0 ? `#${action.issue_id}` : bt("b.pi.actions.pendingActionNotifications.1") }),
+    bt("b.pi.actions.pendingActionNotifications.3", { action_type: action.action_type, id: action.id }),
+    detail === "{}" ? "" : bt("b.pi.actions.pendingActionNotifications.4", { detail }),
+    bt("b.pi.actions.pendingActionNotifications.5")
   ].filter(Boolean).join("\n");
 }
 

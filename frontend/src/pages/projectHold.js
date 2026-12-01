@@ -1,13 +1,14 @@
+import { tx } from '../i18n/tx.js';
 const HOLD_TEXT_LIMIT = 120;
 
 export function holdReasonLabel(reason = '') {
   switch (reason) {
     case 'usage_limit':
-      return '用量/限额';
+      return tx('s.projectHold.1');
     case 'authentication':
-      return '认证失败';
+      return tx('s.projectHold.2');
     default:
-      return reason || '未知原因';
+      return reason || tx('s.projectHold.3');
   }
 }
 

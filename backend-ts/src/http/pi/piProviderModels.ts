@@ -14,13 +14,14 @@ import { discoverPiOpenAICodexModels, isPiOpenAICodexOAuthConfigured, removePiOp
 import { createPiActionEvent, getPiSupervisor } from "../../db/repositories/pi.ts";
 import { codexLoginFailureCode } from "../../pi/runtime/codexLoginCredentials.ts";
 import { selectedCredentialSource, type CredentialSource } from "../../pi/runtime/piModelRuntime.ts";
+import { bt } from "../../i18n/text.ts";
 
-export const PROVIDER_PRESETS: ProviderPreset[] = [
+export const PROVIDER_PRESETS = (): ProviderPreset[] => ([
   {
     api: "openai-responses",
     auth: "api_key",
     base_url: "https://api.openai.com/v1",
-    description: "使用 OpenAI API key，默认采用稳定的 Responses API 与推荐模型。",
+    description: bt("b.http.pi.piProviderModels.1"),
     id: "openai",
     label: "OpenAI",
     recommended: true,
@@ -30,7 +31,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "openai-codex-responses",
     auth: "oauth",
     base_url: "",
-    description: "通过 ChatGPT OAuth 连接 Codex，不在模型设置中读取或回显 token。",
+    description: bt("b.http.pi.piProviderModels.2"),
     id: "openai-codex",
     label: "Codex",
     recommended: false,
@@ -40,20 +41,20 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "anthropic",
     auth: "api_key",
     base_url: "https://api.anthropic.com/v1",
-    description: "使用 Anthropic API key 与官方模型目录。",
+    description: bt("b.http.pi.piProviderModels.3"),
     id: "anthropic",
     label: "Anthropic",
     recommended: false,
     recommended_model: "claude-sonnet-4-6"
   }
-];
+]);
 
 export async function readModelsConfig(path: string): Promise<ModelsConfig> {
   try {
     return normalizeModelsConfig(JSON.parse(await readFile(path, "utf8")));
   } catch (error) {
     if (isMissingFileError(error)) return { providers: {} };
-    if (error instanceof SyntaxError) throw new HttpError(400, "PI models.json 不是合法 JSON");
+    if (error instanceof SyntaxError) throw new HttpError(400, bt("b.http.pi.piProviderModels.4"));
     throw error;
   }
 }
@@ -194,7 +195,7 @@ export function stripUndefined<T extends Record<string, unknown>>(value: T): T {
 export async function deleteProviderSettings(context: PiProviderSettingsContext, id: string) {
   const supervisor = getPiSupervisor(context.database);
   if (supervisor?.model_provider === id) {
-    throw new HttpError(409, "当前 Supervisor 正在使用此连接，请先切换并保存其他连接");
+    throw new HttpError(409, bt("b.http.pi.piProviderModels.5"));
   }
   const path = modelsPath(context.database);
   const config = await readModelsConfig(path);
@@ -240,16 +241,16 @@ export async function oauthModelDiscoveryResult(context: PiProviderSettingsConte
     status: "failed"
   });
   if (!configured) return selectedCredentialSource(context.database, source) === "codex_login"
-    ? failure("codex_login_missing", "未找到可复用的 Codex 登录，请先在 Codex 中登录")
-    : failure("oauth_not_configured", "请先完成 Codex OAuth 登录");
+    ? failure("codex_login_missing", bt("b.http.pi.piProviderModels.6"))
+    : failure("oauth_not_configured", bt("b.http.pi.piProviderModels.7"));
   try {
     const discover = context.piOpenAICodexModelDiscovery ?? discoverPiOpenAICodexModels;
     const models = modelIDsFromPayload(await discover(context.database, undefined, source));
-    if (models.length === 0) return failure("model_list_empty", "Codex model API 未返回可用模型");
+    if (models.length === 0) return failure("model_list_empty", bt("b.http.pi.piProviderModels.8"));
     return {
       auth: "oauth",
       checked_at: new Date().toISOString(),
-      message: `连接成功，发现 ${models.length} 个模型`,
+      message: bt("b.http.pi.piProviderModels.9", { modelsLength: models.length }),
       models,
       ok: true,
       provider_id: id,
@@ -257,9 +258,9 @@ export async function oauthModelDiscoveryResult(context: PiProviderSettingsConte
     };
   } catch (error) {
     if (selectedCredentialSource(context.database, source) === "codex_login") {
-      return failure(codexLoginFailureCode(error), "Codex 登录暂不可用，请在 Codex 中重新登录或稍后重试");
+      return failure(codexLoginFailureCode(error), bt("b.http.pi.piProviderModels.10"));
     }
-    return failure("model_api_failed", "Codex model API 请求失败");
+    return failure("model_api_failed", bt("b.http.pi.piProviderModels.11"));
   }
 }
 
@@ -280,11 +281,11 @@ async function genericOAuthModelDiscoveryResult(context: PiProviderSettingsConte
     models = await discoverPiOAuthProviderModels(context, id);
   } catch (error) {
     if (error instanceof HttpError) return result(false, [], "oauth_provider_unsupported", error.message);
-    return result(false, [], "model_api_failed", "读取模型目录失败");
+    return result(false, [], "model_api_failed", bt("b.http.pi.piProviderModels.12"));
   }
-  if (models === null) return result(false, [], "oauth_not_configured", "请先完成订阅登录");
-  if (models.length === 0) return result(false, [], "model_list_empty", "这个服务商没有可用模型");
-  return result(true, models, "", `已登录，发现 ${models.length} 个模型`);
+  if (models === null) return result(false, [], "oauth_not_configured", bt("b.http.pi.piProviderModels.13"));
+  if (models.length === 0) return result(false, [], "model_list_empty", bt("b.http.pi.piProviderModels.14"));
+  return result(true, models, "", bt("b.http.pi.piProviderModels.15", { modelsLength: models.length }));
 }
 
 export async function probeApiKeyProvider(
@@ -320,12 +321,12 @@ export async function probeApiKeyProvider(
       throw error;
     }
   }
-  if (!apiKey) return failure("api_key_required", "请先输入或保存 API key");
+  if (!apiKey) return failure("api_key_required", bt("b.http.pi.piProviderModels.16"));
   let url: URL;
   try {
     url = providerModelsURL(baseUrl);
   } catch (error) {
-    return failure("invalid_base_url", error instanceof Error ? error.message : "Base URL 无效");
+    return failure("invalid_base_url", error instanceof Error ? error.message : bt("b.http.pi.piProviderModels.17"));
   }
   try {
     const response = await fetch(url, {
@@ -338,14 +339,14 @@ export async function probeApiKeyProvider(
       return failure("provider_http_error", `Provider returned HTTP ${response.status}`, response.status);
     }
     const models = await discoveredModelIDs(response);
-    if (models.length === 0) return failure("model_list_empty", "Provider model API 未返回可用模型", response.status);
+    if (models.length === 0) return failure("model_list_empty", bt("b.http.pi.piProviderModels.18"), response.status);
     const call = callModelId ? await callApiKeyModel(api, baseUrl, apiKey, callModelId) : null;
-    if (call && !call.ok) return { ...failure(call.error, `能连上服务，但模型 ${callModelId} 调不通：${call.message}`, response.status), models };
+    if (call && !call.ok) return { ...failure(call.error, bt("b.http.pi.piProviderModels.19", { callModelId, message: call.message }), response.status), models };
     return {
       auth: "api_key",
       checked_at: new Date().toISOString(),
       http_status: response.status,
-      message: call?.ok ? `连接成功，${callModelId} 回复正常（共 ${models.length} 个模型可选）` : `连接成功，发现 ${models.length} 个模型`,
+      message: call?.ok ? bt("b.http.pi.piProviderModels.20", { callModelId, modelsLength: models.length }) : bt("b.http.pi.piProviderModels.9", { modelsLength: models.length }),
       ...(call?.ok ? { model_call: { model: callModelId, latency_ms: call.latency_ms } } : {}),
       models,
       ok: true,
@@ -360,9 +361,9 @@ export async function probeApiKeyProvider(
 
 export function providerModelsURL(value: string): URL {
   const url = new URL(value);
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Base URL 仅支持 http/https");
-  if (url.username || url.password) throw new Error("Base URL 不能包含凭据");
-  if (url.search || url.hash) throw new Error("Base URL 不能包含 query 或 fragment");
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error(bt("b.http.pi.piProviderModels.21"));
+  if (url.username || url.password) throw new Error(bt("b.http.pi.piProviderModels.22"));
+  if (url.search || url.hash) throw new Error(bt("b.http.pi.piProviderModels.23"));
   const path = url.pathname.replace(/\/+$/, "");
   url.pathname = path.endsWith("/models") ? path : `${path}/models`;
   return url;

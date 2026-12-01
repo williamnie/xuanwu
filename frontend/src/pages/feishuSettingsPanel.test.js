@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
+import { EN_STRINGS } from '../i18n/strings.js';
 import { connectorsApi } from '../api/connectors.js';
 import { translate } from '../i18n/translations.js';
 
@@ -32,15 +33,17 @@ test('Settings Integrations exposes a Feishu bot configuration panel backed by i
 });
 
 test('Feishu keeps every field within the three explained groups in both languages', () => {
-  for (const label of ['应用凭据', 'App credentials', '事件订阅', 'Event subscription', '通知目标', 'Notification targets']) assert.ok(panelSource.includes(label), label);
+  for (const label of ['应用凭据', '事件订阅', '通知目标']) assert.ok(panelSource.includes(label), label);
+  const english = Object.values(EN_STRINGS);
+  for (const label of ['App credentials', 'Event subscription', 'Notification targets']) assert.ok(english.includes(label), label);
   assert.equal((panelSource.match(/<FieldGroup title=/g) || []).length, 3);
-  assert.equal((panelSource.match(/description=\{english \?/g) || []).length, 3);
+  assert.equal((panelSource.match(/<FieldGroup title="[^"]+" description="/g) || []).length, 3);
   const credentials = panelSource.slice(panelSource.indexOf('<FieldGroup title='), panelSource.indexOf('</FieldGroup>'));
   assert.match(credentials, /App ID/);
   assert.match(credentials, /App Secret/);
-  const events = panelSource.slice(panelSource.indexOf("'Event subscription'"), panelSource.indexOf("'Notification targets'"));
+  const events = panelSource.slice(panelSource.indexOf('title="事件订阅"'), panelSource.indexOf('title="通知目标"'));
   for (const field of ['receive_mode', 'verification_token', 'encrypt_key', 'allowed_chat_ids', 'allowed_user_ids', 'project_mappings']) assert.ok(events.includes(field), field);
-  const targets = panelSource.slice(panelSource.indexOf("'Notification targets'"), panelSource.indexOf('<Footer remote='));
+  const targets = panelSource.slice(panelSource.indexOf('title="通知目标"'), panelSource.indexOf('<Footer remote='));
   assert.match(targets, /default_chat_id/);
   assert.match(targets, /default_user_id/);
 });

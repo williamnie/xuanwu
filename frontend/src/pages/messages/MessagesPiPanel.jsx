@@ -5,32 +5,33 @@ import { introOf } from '../circle/circleModel.js';
 import { personLines, TELL_HINTS } from './messagesPiModel.js';
 import '../circle/Circle.css';
 import './MessagesPi.css';
+import { tx } from '../../i18n/tx.js';
 
 // 右侧"玄武认识的 X"：认识就在旁边（原则 3），不另开一个管记忆的地方。
 export function PiKnowsPanel({ circle }) {
   const person = circle?.person;
   const project = circle?.project;
   if (!person && !project) {
-    return <aside className="messages-pi" aria-label="玄武认识的"><p className="messages-pi-muted">这段对话我还不太了解。在下面告诉我一句就行。</p></aside>;
+    return <aside className="messages-pi" aria-label={tx('s.messages.MessagesPiPanel.1')}><p className="messages-pi-muted">{tx('s.messages.MessagesPiPanel.2')}</p></aside>;
   }
   const intro = project ? introOf(project) : null;
   return (
-    <aside className="messages-pi" aria-label="玄武认识的">
+    <aside className="messages-pi" aria-label={tx('s.messages.MessagesPiPanel.1')}>
       {person ? (
         <section>
-          <span className="ds-mono-label">玄武认识的 {person.name}</span>
+          <span className="ds-mono-label">{tx('s.messages.MessagesPiPanel.1')} {person.name}</span>
           {personLines(person).map(line => <p className="messages-pi-line" key={line}>{line}</p>)}
           {person.memories.map(memory => (
-            <p className="messages-pi-line" key={memory.id}>{memory.confirmed ? memory.content : <span className="circle-guess" title="玄武从消息里猜的">{memory.content}</span>}</p>
+            <p className="messages-pi-line" key={memory.id}>{memory.confirmed ? memory.content : <span className="circle-guess" title={tx('s.messages.MessagesPiPanel.3')}>{memory.content}</span>}</p>
           ))}
-          {!person.memories.length && !person.projects.length ? <p className="messages-pi-muted">还不了解他，只知道他找过你。</p> : null}
+          {!person.memories.length && !person.projects.length ? <p className="messages-pi-muted">{tx('s.messages.MessagesPiPanel.4')}</p> : null}
         </section>
       ) : null}
       {project ? (
         <section>
-          <span className="ds-mono-label">项目 · {project.name}</span>
+          <span className="ds-mono-label">{tx('s.messages.MessagesPiPanel.5')} {project.name}</span>
           {intro.summary ? <p className="messages-pi-line">{intro.summary}</p> : null}
-          {intro.rows.slice(0, 3).map(row => <p className="messages-pi-line" key={row.id}><strong>{row.label}</strong> {row.lines.join('；')}</p>)}
+          {intro.rows.slice(0, 3).map(row => <p className="messages-pi-line" key={row.id}><strong>{row.label}</strong> {row.lines.join(tx('s.messages.MessagesPiPanel.6'))}</p>)}
         </section>
       ) : null}
     </aside>
@@ -53,7 +54,7 @@ export function TellPi({ chatId, onApplied }) {
       setLast({ ...result, undone: false, error: '' });
       if (result.undo_id) await onApplied?.();
     } catch (error) {
-      setLast({ reply: '', receipt: '', undo_id: '', error: error.message || '玄武这次没听懂' });
+      setLast({ reply: '', receipt: '', undo_id: '', error: error.message || tx('s.messages.MessagesPiPanel.7') });
     } finally {
       setBusy(false);
     }
@@ -64,7 +65,7 @@ export function TellPi({ chatId, onApplied }) {
       setLast(current => ({ ...current, undone: true }));
       await onApplied?.();
     } catch (error) {
-      setLast(current => ({ ...current, error: error.message || '没撤销成' }));
+      setLast(current => ({ ...current, error: error.message || tx('s.messages.MessagesPiPanel.8') }));
     }
   };
   return (
@@ -73,15 +74,15 @@ export function TellPi({ chatId, onApplied }) {
         <p className="messages-tell-result" role="status">
           {last.error ? <span className="messages-tell-error">{last.error}</span> : <>
             <span>{last.reply}</span>
-            {last.receipt ? <span> {last.undone ? `已撤销：${last.receipt}` : last.receipt}</span> : null}
-            {last.undo_id && !last.undone ? <button className="messages-link" onClick={undo} type="button">撤销</button> : null}
+            {last.receipt ? <span> {last.undone ? tx('s.messages.MessagesPiPanel.9', { receipt: last.receipt }) : last.receipt}</span> : null}
+            {last.undo_id && !last.undone ? <button className="messages-link" onClick={undo} type="button">{tx('s.messages.MessagesPiPanel.10')}</button> : null}
           </>}
         </p>
       ) : null}
       <label>
-        <span className="ds-mono-label">告诉玄武</span>
-        <input maxLength={500} onChange={event => setText(event.target.value)} placeholder={`比如：${TELL_HINTS.join(' / ')}`} value={text} />
-        <button aria-label="告诉玄武" className="messages-icon-btn" disabled={!text.trim() || busy} type="submit"><Send size={14} /></button>
+        <span className="ds-mono-label">{tx('s.messages.MessagesPiPanel.11')}</span>
+        <input maxLength={500} onChange={event => setText(event.target.value)} placeholder={tx('s.messages.MessagesPiPanel.12', { value: TELL_HINTS.join(' / ') })} value={text} />
+        <button aria-label={tx('s.messages.MessagesPiPanel.11')} className="messages-icon-btn" disabled={!text.trim() || busy} type="submit"><Send size={14} /></button>
       </label>
     </form>
   );

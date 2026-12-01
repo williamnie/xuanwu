@@ -1,11 +1,12 @@
+import { tx } from '../i18n/tx.js';
 export const CODEX_BACKEND_CHOICES = Object.freeze([
   {
-    description: '独立拉起 CLI app-server，适合稳定的后台自动执行。',
+    description: tx('s.utils.codexBackends.1'),
     id: 'cli',
     label: 'Codex CLI',
   },
   {
-    description: '使用 Codex App bundled app-server，适合需要 App / Chrome 集成的任务。',
+    description: tx('s.utils.codexBackends.2'),
     id: 'app',
     label: 'Codex App',
   },
@@ -28,17 +29,17 @@ export function codexBackendUpdatePayload(mode) {
 }
 
 function codexCliBackendStatus(status) {
-  if (!status) return { detail: '尚未检测', ready: false };
+  if (!status) return { detail: tx('s.utils.codexBackends.3'), ready: false };
   return {
-    detail: [status.version, status.path || status.error].filter(Boolean).join(' · ') || status.command || '尚未检测',
+    detail: [status.version, status.path || status.error].filter(Boolean).join(' · ') || status.command || tx('s.utils.codexBackends.3'),
     ready: status.available === true,
   };
 }
 
 function codexAppBackendStatus(status) {
-  if (!status) return { detail: '尚未检测', integrationReady: false, ready: false, running: false };
-  const integration = status.native_host_configured ? 'App 集成已配置' : 'App 集成未配置';
-  const running = status.running ? 'App 运行中' : '未检测到 App 运行态';
+  if (!status) return { detail: tx('s.utils.codexBackends.3'), integrationReady: false, ready: false, running: false };
+  const integration = status.native_host_configured ? tx('s.utils.codexBackends.4') : tx('s.utils.codexBackends.5');
+  const running = status.running ? tx('s.utils.codexBackends.6') : tx('s.utils.codexBackends.7');
   return {
     detail: [status.version, status.path, integration, running].filter(Boolean).join(' · '),
     integrationReady: status.native_host_configured === true,

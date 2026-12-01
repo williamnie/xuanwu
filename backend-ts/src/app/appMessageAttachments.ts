@@ -7,6 +7,7 @@ import { getUpload, isImageUpload } from "../db/repositories/uploads.ts";
 import { HttpError } from "../http/errors.ts";
 import { MAX_PROMPT_ATTACHMENTS } from "../http/pi/piConversationImages.ts";
 import type { AppAttachment } from "./appContract.ts";
+import { bt } from "../i18n/text.ts";
 
 type UploadLike = { id: string; original_name: string; mime_type: string; size_bytes: number };
 
@@ -17,10 +18,10 @@ export function appAttachmentView(upload: UploadLike): AppAttachment {
 /** 校验并按顺序返回附件；重复的只留第一次。 */
 export function resolveAppAttachments(db: RunnerDatabase, ids: string[] | undefined): AppAttachment[] {
   const unique = [...new Set((ids ?? []).map(id => id.trim()).filter(Boolean))];
-  if (unique.length > MAX_PROMPT_ATTACHMENTS) throw new HttpError(400, `一次最多 ${MAX_PROMPT_ATTACHMENTS} 个附件`);
+  if (unique.length > MAX_PROMPT_ATTACHMENTS) throw new HttpError(400, bt("b.app.appMessageAttachments.1", { MAX_PROMPT_ATTACHMENTS }));
   return unique.map(id => {
     const upload = getUpload(db, id);
-    if (!upload) throw new HttpError(400, "附件已失效，请重新添加");
+    if (!upload) throw new HttpError(400, bt("b.app.appMessageAttachments.2"));
     return appAttachmentView(upload);
   });
 }
@@ -50,5 +51,5 @@ export function listAppMessageAttachments(db: RunnerDatabase, messageIds: string
 }
 
 function markdownLabel(name: string): string {
-  return name.replace(/[\\[\]]/g, "\\$&").replace(/\s+/g, " ").trim() || "附件";
+  return name.replace(/[\\[\]]/g, "\\$&").replace(/\s+/g, " ").trim() || bt("b.app.appMessageAttachments.3");
 }

@@ -1,6 +1,7 @@
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { holdReasonLabel, splitHoldText } from './projectHold';
 import './ProjectHoldNotice.css';
+import { tx } from '../i18n/tx.js';
 
 function HoldText({ label, text }) {
   if (!text) return null;
@@ -28,14 +29,14 @@ export default function ProjectHoldNotice({ hold, onResume, resuming }) {
         </strong>
         <button className="btn btn-secondary project-hold-notice__resume" onClick={onResume} disabled={resuming}>
           <RefreshCw size={13} className={resuming ? 'animate-spin' : ''} />
-          {resuming ? '自检中' : '恢复'}
+          {resuming ? tx('s.ProjectHoldNotice.1') : tx('s.ProjectHoldNotice.2')}
         </button>
       </div>
       <HoldText text={hold.message} />
-      {hold.hold_since && <div className="project-hold-notice__meta project-hold-notice__meta--spaced">Hold 于：{hold.hold_since}</div>}
-      {hold.next_check_at && <div className="project-hold-notice__meta">下次自检：{hold.next_check_at}</div>}
-      <HoldText label="最近自检：" text={hold.last_check_error} />
-      <div className="project-hold-notice__help">恢复会先执行只读健康检查，通过后才清除 hold。</div>
+      {hold.hold_since && <div className="project-hold-notice__meta project-hold-notice__meta--spaced">{tx('s.ProjectHoldNotice.3')}{hold.hold_since}</div>}
+      {hold.next_check_at && <div className="project-hold-notice__meta">{tx('s.ProjectHoldNotice.4')}{hold.next_check_at}</div>}
+      <HoldText label={tx('s.ProjectHoldNotice.5')} text={hold.last_check_error} />
+      <div className="project-hold-notice__help">{tx('s.ProjectHoldNotice.6')}</div>
     </div>
   );
 }

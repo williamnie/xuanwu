@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/context.js';
 import { appendFeishuSource, feishuSourceChoices, feishuSourceIncluded, feishuUsersEmpty } from './feishuSourceModel.js';
 import './FeishuSettingsPanel.css';
 import { withAppTimeZone } from '../utils/appTime.js';
+import { tx } from '../i18n/tx.js';
 
 const DEFAULT_FORM = {
   allowed_chat_ids: '',
@@ -72,11 +73,8 @@ function PanelHeader({ enabled, status }) {
     <div className="feishu-settings__header">
       <div>
         <h2 className="feishu-settings__heading">
-          <Bot size={16} color="var(--primary)" /> 飞书 Bot
-        </h2>
-        <p className="feishu-settings__description">
-          默认使用飞书长连接模式，本机 runner 主动连飞书；无需公网域名或内网穿透。
-        </p>
+          <Bot size={16} color="var(--primary)" /> {tx('s.FeishuSettingsPanel.1')}</h2>
+        <p className="feishu-settings__description">{tx('s.FeishuSettingsPanel.2')}</p>
       </div>
       <StatusPill enabled={enabled} status={status} />
     </div>
@@ -94,18 +92,17 @@ function StatusPill({ enabled, status }) {
 }
 
 function SettingsForm({ form, loading, remote, saving, updateField, handleSubmit, discover, discovering, discovery, discoveryError, chooseSource }) {
-  const { language, t } = useI18n();
-  const english = language === 'en-US';
-  if (loading) return <PanelLoader label="玄武正在读取飞书配置…" />;
+  const { t } = useI18n();
+  if (loading) return <PanelLoader label={tx('s.FeishuSettingsPanel.3')} />;
   return (
     <form className="feishu-settings__form" onSubmit={handleSubmit}>
-      <FieldGroup title={english ? 'App credentials' : '应用凭据'} description={english ? 'Identify the Feishu app; leave saved secrets blank to keep them.' : '填写飞书应用身份；已保存的密钥留空即可保留。'}>
+      <FieldGroup title={tx('s.FeishuSettingsPanel.4')} description={tx('s.FeishuSettingsPanel.5')}>
         <div className="feishu-settings__field-grid">
           <TextField label="App ID" value={form.app_id} onChange={(value) => updateField('app_id', value)} placeholder="cli_xxx" />
           <SecretField configured={remote?.app_secret_configured} label="App Secret" value={form.app_secret} onChange={(value) => updateField('app_secret', value)} />
         </div>
       </FieldGroup>
-      <FieldGroup title={english ? 'Event subscription' : '事件订阅'} description={english ? 'Choose how events arrive and which chats and users may trigger tasks.' : '选择事件接收方式，并限制可触发任务的群聊与用户。'}>
+      <FieldGroup title={tx('s.FeishuSettingsPanel.6')} description={tx('s.FeishuSettingsPanel.7')}>
         <ReceiveModeHint callbackPath={remote?.callback_path} receiveMode={form.receive_mode} settingsFile={remote?.settings_file} />
         <ReceiveModeField value={form.receive_mode} onChange={(value) => updateField('receive_mode', value)} />
         <SourceDiscovery {...{ form, remote, saving, discover, discovering, discovery, discoveryError, chooseSource }} />
@@ -118,7 +115,7 @@ function SettingsForm({ form, loading, remote, saving, updateField, handleSubmit
         {feishuUsersEmpty(form) ? <p className="feishu-settings__description" role="note">{t('feishu.emptyUsersHint')}</p> : null}
         <TextAreaField label="Project Mappings" value={form.project_mappings} onChange={(value) => updateField('project_mappings', value)} placeholder="chat:oc_xxx=xuanwu,user:ou_xxx=xuanwu" />
       </FieldGroup>
-      <FieldGroup title={english ? 'Notification targets' : '通知目标'} description={english ? 'Choose the default chat or user for outgoing notifications.' : '设置发送通知时默认使用的群聊或用户。'}>
+      <FieldGroup title={tx('s.FeishuSettingsPanel.8')} description={tx('s.FeishuSettingsPanel.9')}>
         <div className="feishu-settings__field-grid">
           <TextField label="Default Chat ID" value={form.default_chat_id} onChange={(value) => updateField('default_chat_id', value)} placeholder="oc_xxx" />
           <TextField label="Default User ID" value={form.default_user_id} onChange={(value) => updateField('default_user_id', value)} placeholder="ou_xxx" />
@@ -186,11 +183,10 @@ function ReceiveModeHint({ callbackPath, receiveMode, settingsFile }) {
   return (
     <div className="feishu-settings__hint">
       <div className="feishu-settings__hint-title">
-        <KeyRound size={15} color="var(--primary)" /> 飞书事件接收：{isCallback ? 'HTTP 回调' : '长连接'}
+        <KeyRound size={15} color="var(--primary)" /> {tx('s.FeishuSettingsPanel.10')}{isCallback ? tx('s.FeishuSettingsPanel.11') : tx('s.FeishuSettingsPanel.12')}
       </div>
       <div className="feishu-settings__hint-copy">
-        {isCallback ? <>Request URL 填：<code>{callbackPath || '/api/integrations/feishu/events'}</code>；</> : '本机主动连接飞书开放平台，无需公网域名；'}
-        本地配置文件：<code>{settingsFile || 'runner-settings.local.json'}</code>
+        {isCallback ? <>{tx('s.FeishuSettingsPanel.13')}<code>{callbackPath || '/api/integrations/feishu/events'}</code>{tx('s.FeishuSettingsPanel.14')}</> : tx('s.FeishuSettingsPanel.15')}{tx('s.FeishuSettingsPanel.16')}<code>{settingsFile || 'runner-settings.local.json'}</code>
       </div>
     </div>
   );
@@ -201,8 +197,8 @@ function ReceiveModeField({ onChange, value }) {
     <label className="form-group feishu-settings__field">
       <span className="ds-mono-label">Receive Mode</span>
       <select className="form-control" value={value || 'websocket'} onChange={(event) => onChange(event.target.value)}>
-        <option value="websocket">长连接 WebSocket（推荐，无需公网域名）</option>
-        <option value="callback">HTTP Callback（高级，需要 Request URL）</option>
+        <option value="websocket">{tx('s.FeishuSettingsPanel.17')}</option>
+        <option value="callback">{tx('s.FeishuSettingsPanel.18')}</option>
       </select>
     </label>
   );
@@ -220,8 +216,8 @@ function TextField({ label, value, onChange, placeholder }) {
 function SecretField({ configured, label, onChange, optional = false, value }) {
   return (
     <label className="form-group feishu-settings__field">
-      <span className="ds-mono-label">{label} {optional && <small className="feishu-settings__optional">(可选)</small>}</span>
-      <input className="form-control" type="password" value={value} onChange={(event) => onChange(event.target.value)} placeholder={configured ? '已配置，留空不覆盖' : '未配置'} />
+      <span className="ds-mono-label">{label} {optional && <small className="feishu-settings__optional">{tx('s.FeishuSettingsPanel.19')}</small>}</span>
+      <input className="form-control" type="password" value={value} onChange={(event) => onChange(event.target.value)} placeholder={configured ? tx('s.FeishuSettingsPanel.20') : tx('s.FeishuSettingsPanel.21')} />
     </label>
   );
 }
@@ -240,9 +236,9 @@ function Footer({ remote, saving }) {
   return (
     <div className="feishu-settings__footer">
       <div className={`feishu-settings__footer-status${missing.length ? ' is-warning' : ''}`}>
-        {missing.length ? `缺少：${missing.join(', ')}` : <><CheckCircle2 size={14} /> 飞书必填凭据已配置</>}
+        {missing.length ? tx('s.FeishuSettingsPanel.22', { value: missing.join(', ') }) : <><CheckCircle2 size={14} /> {tx('s.FeishuSettingsPanel.23')}</>}
       </div>
-      <button className="btn btn-primary" disabled={saving}>{saving ? '保存中...' : '保存飞书 Bot'}</button>
+      <button className="btn btn-primary" disabled={saving}>{saving ? tx('s.FeishuSettingsPanel.24') : tx('s.FeishuSettingsPanel.25')}</button>
     </div>
   );
 }
@@ -255,7 +251,7 @@ async function loadFeishuSettings(setRemote, setForm, setError, setLoading) {
     setForm(formFromRemote(data));
     setError('');
   } catch (err) {
-    setError(err.message || '加载飞书配置失败');
+    setError(err.message || tx('s.FeishuSettingsPanel.26'));
   } finally {
     setLoading(false);
   }
@@ -269,9 +265,9 @@ async function saveFeishuSettings(event, state) {
     const data = await connectorsApi.updateFeishuSettings(payloadFromForm(state.form));
     state.setRemote(data);
     state.setForm(formFromRemote(data));
-    message.success('飞书 Bot 配置已保存');
+    message.success(tx('s.FeishuSettingsPanel.27'));
   } catch (err) {
-    state.setError(err.message || '保存飞书配置失败');
+    state.setError(err.message || tx('s.FeishuSettingsPanel.28'));
   } finally {
     state.setSaving(false);
   }

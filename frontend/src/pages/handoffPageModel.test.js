@@ -1,6 +1,6 @@
 import { readAppSource } from '../../test-support/readAppSource.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 
 import {

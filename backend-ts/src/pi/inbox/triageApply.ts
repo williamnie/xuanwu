@@ -29,6 +29,7 @@ import { assertSegmentPending, markCovered, markContext, writeMemories, basePayl
 import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 7.2 第 5 条：单段提案上限。 */
 export const TRIAGE_PROPOSAL_LIMIT = 5;
@@ -254,7 +255,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         case "needs_review":
           attentionId = createAttentionInboxItem(db, {
             source: chat.source, bundle_id: input.bundleId, intake_run_id: attentionIntakeRun(),
-            title: `分拣需人工查看：${chat.label || chat.chat_key}`, summary: decision.reason || "needs_review",
+            title: bt("b.pi.inbox.triageApply.1", { value: chat.label || chat.chat_key }), summary: decision.reason || "needs_review",
             primary_intent: "inbox_needs_review", suggested_actions: ["ask_user"], confidence: decision.confidence,
             urgency: decision.risk === "high" ? "high" : "", evidence_refs: evidence,
             schema_item: { inbox_chat_id: chat.id, inbox_triage_run_id: input.runId, reason: decision.reason }

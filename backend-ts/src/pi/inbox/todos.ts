@@ -15,6 +15,7 @@ import { proposalChat } from "../actions/inboxAutonomy.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { ITEMS_CLOSED_EVENT, ITEMS_REOPENED_EVENT } from "./replyClose.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const TODO_REOPENED_EVENT = "inbox.todo_reopened";
 export const TODO_FROM_PROPOSAL_EVENT = "inbox.todo_from_proposal";
@@ -80,9 +81,9 @@ export function closeTodo(db: RunnerDatabase, id: number, status: "actioned" | "
 /** 关掉的待办重新打开：回到 new，卡片重新出现在动态 / 待我处理（清掉「稍后」）；「先不做」的只回到待办列表。 */
 export function reopenTodo(db: RunnerDatabase, id: number, actor: string, now = new Date()): TodoView {
   const item = getAttentionInboxItem(db, id);
-  if (!item || item.kind !== "todo") throw new TodoError(404, "待办不存在");
-  if (item.status === "new") throw new TodoError(409, "待办本来就开着");
-  if (item.status !== "actioned" && item.status !== "ignored") throw new TodoError(409, "这条待办不能重新打开");
+  if (!item || item.kind !== "todo") throw new TodoError(404, bt("b.pi.inbox.todos.1"));
+  if (item.status === "new") throw new TodoError(409, bt("b.pi.inbox.todos.2"));
+  if (item.status !== "actioned" && item.status !== "ignored") throw new TodoError(409, bt("b.pi.inbox.todos.3"));
   db.transaction(() => {
     updateAttentionInboxItemStatus(db, id, "new", now);
     db.sqlite.run("delete from app_card_state where id=?", [`todo:${id}`]);

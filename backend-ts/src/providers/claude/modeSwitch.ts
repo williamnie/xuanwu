@@ -2,13 +2,14 @@ import type { ProviderRuntimeConfig } from "../../config/env.ts";
 import { localSettingsPath, updateLocalSettingsFile } from "../../config/localSettings.ts";
 import type { ProviderRegistry, RegistryEntry } from "../core/registry.ts";
 import { asProviderId } from "../types.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const CLAUDE_MODES = ["sdk", "herdr", "cli-fallback"] as const;
 export type ClaudeMode = (typeof CLAUDE_MODES)[number];
 
 export function parseClaudeMode(value: unknown): ClaudeMode {
   if ((CLAUDE_MODES as readonly string[]).includes(String(value))) return value as ClaudeMode;
-  throw new Error("Claude 运行方式必须是 sdk、herdr 或 cli-fallback");
+  throw new Error(bt("b.providers.claude.modeSwitch.1"));
 }
 
 /**

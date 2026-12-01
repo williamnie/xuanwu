@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Check, Clock, ShieldAlert, X } from 'lucide-react';
 import './ApprovalDialog.css';
+import { tx } from '../../i18n/tx.js';
 
 export default function ApprovalDialog({ request, submitting, queueCount = 0, onResolve }) {
   const firstActionRef = useRef(null);
@@ -23,20 +24,17 @@ export default function ApprovalDialog({ request, submitting, queueCount = 0, on
           <div>
             <h3>{title}</h3>
             <p>{detail.subtitle}</p>
-            {queueCount > 1 && <p className="approval-queue-note">当前显示第 1 个，另有 {queueCount - 1} 个请求排队。</p>}
+            {queueCount > 1 && <p className="approval-queue-note">{tx('s.sessions.ApprovalDialog.1')} {queueCount - 1} {tx('s.sessions.ApprovalDialog.2')}</p>}
           </div>
         </header>
         <ApprovalBody detail={detail} />
         <div className="approval-actions">
           <button ref={firstActionRef} type="button" className="approval-btn ghost" disabled={submitting} onClick={() => onResolve('deny')}>
-            <X size={15} /> 拒绝
-          </button>
+            <X size={15} /> {tx('s.sessions.ApprovalDialog.3')}</button>
           <button type="button" className="approval-btn secondary" disabled={submitting} onClick={() => onResolve('approve_session', 'session')}>
-            <Clock size={15} /> 本会话允许
-          </button>
+            <Clock size={15} /> {tx('s.sessions.ApprovalDialog.4')}</button>
           <button type="button" className="approval-btn secondary" disabled={submitting} onClick={() => onResolve('approve', 'turn')}>
-            <Check size={15} /> 允许
-          </button>
+            <Check size={15} /> {tx('s.sessions.ApprovalDialog.5')}</button>
         </div>
       </section>
     </div>

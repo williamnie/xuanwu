@@ -7,6 +7,7 @@ import { connectionDisplayName } from './piProviderConnectionLabels.js';
 import { isOAuthApi } from './piSubscriptionLogin.js';
 
 import { Field } from './PiSettingsFields.jsx';
+import { tx } from '../i18n/tx.js';
 
 export function ProviderConnectionSettings({ state }) {
   const oauthMode = isOAuthApi(state.form.api);
@@ -36,14 +37,14 @@ function SavedConnectionPicker({ state }) {
         <span className="provider-console-label">CONNECTION</span>
         <div className="provider-connection-picker">
           <label>
-            <span>已有连接</span>
+            <span>{tx('s.PiProviderConnectionSettings.1')}</span>
             <select
-              aria-label="已有连接"
+              aria-label={tx('s.PiProviderConnectionSettings.1')}
               className="form-control"
               onChange={(event) => event.target.value ? state.selectModelProvider(event.target.value) : state.startNewApiConnection()}
               value={provider?.id || ''}
             >
-              <option value="">＋ 新建连接</option>
+              <option value="">{tx('s.PiProviderConnectionSettings.2')}</option>
               {state.providers.map((item) => <option key={item.id} value={item.id}>{connectionDisplayName(item)}</option>)}
             </select>
           </label>
@@ -52,10 +53,10 @@ function SavedConnectionPicker({ state }) {
               className="btn btn-secondary provider-delete-trigger"
               disabled={provider.in_use || deleting}
               onClick={() => setConfirmingDelete(true)}
-              title={provider.in_use ? '当前默认连接不能删除，请先切换并保存其他连接' : '删除此模型连接'}
+              title={provider.in_use ? tx('s.PiProviderConnectionSettings.3') : tx('s.PiProviderConnectionSettings.4')}
               type="button"
             >
-              <Trash2 size={13} /> {provider.in_use ? '默认连接' : '删除连接'}
+              <Trash2 size={13} /> {provider.in_use ? tx('s.PiProviderConnectionSettings.5') : tx('s.PiProviderConnectionSettings.6')}
             </button>
           ) : null}
         </div>
@@ -63,11 +64,11 @@ function SavedConnectionPicker({ state }) {
       {confirmingDelete && provider ? (
         <div aria-labelledby="provider-delete-confirm-title" className="provider-delete-confirm" role="alertdialog">
           <div>
-            <strong id="provider-delete-confirm-title">删除 {connectionDisplayName(provider)}？</strong>
-            <span>{provider.id === 'openai-codex' ? '将同时移除玄武助手的 OAuth 授权。' : '将同时撤销为此连接保存的 API Key。'}</span>
+            <strong id="provider-delete-confirm-title">{tx('s.PiProviderConnectionSettings.7')} {connectionDisplayName(provider)}{tx('s.PiProviderConnectionSettings.8')}</strong>
+            <span>{provider.id === 'openai-codex' ? tx('s.PiProviderConnectionSettings.9') : tx('s.PiProviderConnectionSettings.10')}</span>
           </div>
           <div>
-            <button className="btn btn-secondary" disabled={deleting} onClick={() => setConfirmingDelete(false)} type="button">取消</button>
+            <button className="btn btn-secondary" disabled={deleting} onClick={() => setConfirmingDelete(false)} type="button">{tx('s.PiProviderConnectionSettings.11')}</button>
             <button
               className="btn provider-delete-confirm-button"
               disabled={deleting}
@@ -76,7 +77,7 @@ function SavedConnectionPicker({ state }) {
               }}
               type="button"
             >
-              <Trash2 size={13} /> {deleting ? '正在删除…' : '确认删除'}
+              <Trash2 size={13} /> {deleting ? tx('s.PiProviderConnectionSettings.12') : tx('s.PiProviderConnectionSettings.13')}
             </button>
           </div>
         </div>
@@ -90,10 +91,9 @@ function ModelSelection({ state }) {
   return (
     <section className="provider-model-section">
       <div className="provider-model-heading">
-        <div><strong>获取并选择模型</strong><span>{modelDiscoveryHelp(discovery)}</span></div>
+        <div><strong>{tx('s.PiProviderConnectionSettings.14')}</strong><span>{modelDiscoveryHelp(discovery)}</span></div>
         <button className="btn btn-secondary" disabled={discovery?.busy} onClick={state.discoverModels} type="button">
-          {discovery?.busy ? <Loader2 size={14} className="spin-animation" /> : <RefreshCw size={14} />} 获取模型
-        </button>
+          {discovery?.busy ? <Loader2 size={14} className="spin-animation" /> : <RefreshCw size={14} />} {tx('s.PiProviderConnectionSettings.15')}</button>
       </div>
       <RemoteModelField key={state.form.modelProvider} state={state} />
       <ThinkingField form={state.form} updateField={state.updateField} />
@@ -103,7 +103,7 @@ function ModelSelection({ state }) {
 
 function ThinkingField({ form, updateField }) {
   return (
-    <Field label="思考强度">
+    <Field label={tx('s.PiProviderConnectionSettings.16')}>
       <select className="form-control" value={form.thinkingLevel} onChange={(event) => updateField('thinkingLevel', event.target.value)}>
         {['off', 'minimal', 'low', 'medium', 'high', 'xhigh'].map((level) => <option key={level} value={level}>{level}</option>)}
       </select>
@@ -112,10 +112,10 @@ function ThinkingField({ form, updateField }) {
 }
 
 function modelDiscoveryHelp(discovery) {
-  if (discovery?.busy) return '正在读取远端模型列表…';
-  if (discovery?.result?.ok) return `已读取 ${discovery.result.models?.length || 0} 个模型，选择一个作为默认模型。`;
-  if (discovery?.result && !discovery.result.ok) return discovery.result.message || '远端模型列表不可用，可手动填写模型 ID。';
-  return '先验证凭据，再从远端读取模型列表。';
+  if (discovery?.busy) return tx('s.PiProviderConnectionSettings.17');
+  if (discovery?.result?.ok) return tx('s.PiProviderConnectionSettings.18', { value: discovery.result.models?.length || 0 });
+  if (discovery?.result && !discovery.result.ok) return discovery.result.message || tx('s.PiProviderConnectionSettings.19');
+  return tx('s.PiProviderConnectionSettings.20');
 }
 
 function RemoteModelField({ state }) {
@@ -127,14 +127,14 @@ function RemoteModelField({ state }) {
   return (
     <div className="provider-model-row">
       {manualMode ? (
-        <input aria-label="模型 ID" className="form-control" onChange={(event) => state.updateField('modelId', event.target.value)} placeholder="例如 gpt-5.4 / claude-sonnet-4-6" value={state.form.modelId} />
+        <input aria-label={tx('s.PiProviderConnectionSettings.21')} className="form-control" onChange={(event) => state.updateField('modelId', event.target.value)} placeholder={tx('s.PiProviderConnectionSettings.22')} value={state.form.modelId} />
       ) : (
-        <select aria-label="模型" className="form-control" disabled={!state.modelSelectAvailable || discovery?.busy} onChange={(event) => state.updateField('modelId', event.target.value)} value={state.form.modelId}>
+        <select aria-label={tx('s.PiProviderConnectionSettings.23')} className="form-control" disabled={!state.modelSelectAvailable || discovery?.busy} onChange={(event) => state.updateField('modelId', event.target.value)} value={state.form.modelId}>
           {state.modelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
         </select>
       )}
       <button className="btn btn-secondary" disabled={manualMode && failed} onClick={() => setManual((current) => !current)} type="button">
-        {manualMode ? '使用模型列表' : '手动输入模型 ID'}
+        {manualMode ? tx('s.PiProviderConnectionSettings.24') : tx('s.PiProviderConnectionSettings.25')}
       </button>
     </div>
   );
@@ -144,14 +144,12 @@ function ConnectionActions({ state }) {
   const busy = state.connectionTest.busy && state.connectionTest.providerId === state.form.modelProvider;
   return (
     <footer className="provider-connection-actions">
-      <p>保存后，玄武助手会使用这里选定的连接、默认模型和思考强度。</p>
+      <p>{tx('s.PiProviderConnectionSettings.26')}</p>
       <div>
         <button className="btn btn-secondary" disabled={busy} onClick={state.testConnection} type="button">
-          {busy ? <Loader2 size={14} className="spin-animation" /> : <PlugZap size={14} />} 测试连接
-        </button>
+          {busy ? <Loader2 size={14} className="spin-animation" /> : <PlugZap size={14} />} {tx('s.PiProviderConnectionSettings.27')}</button>
         <button className="btn btn-primary" disabled={state.saving || (isOAuthApi(state.form.api) && !credentialReady(state.form, state.oauthStatus, state.subscriptionStatuses))} onClick={state.handleConnectionApply} type="button">
-          {state.saving ? <Loader2 size={14} className="spin-animation" /> : <Save size={14} />} 保存并设为默认
-        </button>
+          {state.saving ? <Loader2 size={14} className="spin-animation" /> : <Save size={14} />} {tx('s.PiProviderConnectionSettings.28')}</button>
       </div>
     </footer>
   );
@@ -163,7 +161,7 @@ function ConnectionResult({ state }) {
   return (
     <div className={`provider-test-result ${test.result.ok ? 'success' : 'error'}`} role="status">
       {test.result.ok ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-      <span>{test.result.message || (test.result.ok ? '连接成功' : '连接失败')}</span>
+      <span>{test.result.message || (test.result.ok ? tx('s.PiProviderConnectionSettings.29') : tx('s.PiProviderConnectionSettings.30'))}</span>
     </div>
   );
 }
@@ -172,7 +170,7 @@ function ProviderSummary({ providers }) {
   if (providers.length === 0) return null;
   return (
     <details className="provider-saved-connections">
-      <summary>已保存连接 <span>{providers.length}</span></summary>
+      <summary>{tx('s.PiProviderConnectionSettings.31')} <span>{providers.length}</span></summary>
       <div>
         {providers.map((provider) => (
           <span key={provider.id}><KeyRound size={13} color={provider.api_key_configured ? 'var(--success)' : 'var(--text-muted)'} />{connectionDisplayName(provider)}</span>

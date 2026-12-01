@@ -7,6 +7,7 @@ import { collectArtifacts, removeArtifacts } from "./pruneArtifacts.ts";
 import { existingDatabasePath, openReadonly, openWritable } from "./common.ts";
 import { pruneOrphanArtifactFiles, type OrphanFileReport } from "./pruneOrphanArtifacts.ts";
 import { orphanPayloadRule, orphanProjectionRule, pruneRules, type PruneRule } from "./pruneRules.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PruneInput = {
   dbPath: string; apply?: boolean; days?: number; debugDays?: number; guardianDays?: number;
@@ -48,12 +49,12 @@ export async function pruneEvents(input: PruneInput): Promise<PruneReport> {
   const report: PruneReport = {
     operation: "events_prune", dry_run: !input.apply, generated_at: now.toISOString(), rules: [],
     artifacts: { deleted: 0, missing: 0, skipped: 0 }, orphan_files: { matched: 0, bytes: 0, deleted: 0 },
-    hint: `可用 xuanwu maintenance db vacuum --db ${JSON.stringify(dbPath)} 回收空间（需要先停 Core）。附件扫描与删除之间存在极小的并发复用窗口，建议在低峰期执行。`
+    hint: bt("b.events.maintenance.prune.1", { value: JSON.stringify(dbPath) })
   };
   try {
     db.run("pragma busy_timeout=250");
     if (!db.query("select 1 from sqlite_master where type='index' and name='idx_event_summary_projection_compact_payload'").get()) {
-      throw new Error("请先用新版本启动一次 Core 完成迁移（缺少 compact payload_ref 索引）");
+      throw new Error(bt("b.events.maintenance.prune.2"));
     }
     // The main connection stays SQLITE_OPEN_READONLY; only the separate temp database is writable.
     if (!input.apply) db.run("pragma query_only=off");

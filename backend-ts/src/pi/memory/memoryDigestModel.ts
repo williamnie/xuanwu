@@ -6,6 +6,7 @@ import { recordBrainEvent } from "../brain/brainLedger.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
 import { collectDigestMaterials, refreshMemoryDigest } from "./memoryDigest.ts";
+import { bt } from "../../i18n/text.ts";
 
 const text = Type.String({ minLength: 1, pattern: "\\S" });
 const schema = Type.Object({ about_you: text, projects: text, people: text, rules: text }, { additionalProperties: false });
@@ -29,7 +30,7 @@ export async function rewriteMemoryDigest(db: RunnerDatabase, options: { now: Da
       try { output = JSON.parse(output); } catch { throw new Error("invalid_json"); }
     }
     if (!Value.Check(schema, output)) throw new Error("invalid_sections");
-    const content = `关于你\n${output.about_you}\n\n最近在忙\n${output.projects}\n\n常找你的人\n${output.people}\n\n你定的规矩\n${output.rules}`;
+    const content = bt("b.pi.memory.memoryDigestModel.1", { about_you: output.about_you, projects: output.projects, people: output.people, rules: output.rules });
     if (content.length > 1500) throw new Error("too_long");
     validateGrounding(output, materials);
     // Do not clobber a newer digest written while awaiting the model.
@@ -41,7 +42,7 @@ export async function rewriteMemoryDigest(db: RunnerDatabase, options: { now: Da
     reason = error instanceof Error ? error.message : String(error);
   }
   recordBrainEvent(db, { origin: "memory", kind: "memory_digest", now,
-    title: reason ? "小抄模型重写失败，保留规则版" : "小抄已更新为模型版",
+    title: reason ? bt("b.pi.memory.memoryDigestModel.2") : bt("b.pi.memory.memoryDigestModel.3"),
     detail: { status: reason ? "failed" : "completed", reason, reconciliation: options.summary } });
 }
 

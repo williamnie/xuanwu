@@ -32,6 +32,7 @@ import { INBOX_AUTONOMY_SUGGESTION_INTENT, recordInboxApproval, recordInboxRejec
 import { cleanString } from "../../util/values.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import { HttpError } from "../errors.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type AutonomyChangeVia = "approve_always" | "suggestion" | "manual" | "reject" | "flag" | "reset" | "skill_run_failure" | "skill_adopted";
 
@@ -167,17 +168,17 @@ export function flagInboxAutoAction(
 export function revertSkillRuleAfterFailure(db: RunnerDatabase, ruleId: number, action: PiAction): AutonomyModeChange | null {
   const rule = getAutonomyRule(db, ruleId);
   if (action.action_type !== "skill.run" || !rule || rule.mode !== "auto" || !rule.action_type.startsWith("skill.run:") || !rule.updated_by) return null;
-  const piActionId = action.id, reason = cleanString(parseObject(action.result_json).error) || "执行失败";
+  const piActionId = action.id, reason = cleanString(parseObject(action.result_json).error) || bt("b.http.pi.piAutonomyDecisions.1");
   resetInboxStreak(db, rule.id);
   const change = setAutonomyRuleMode(db, rule.id, "ask", rule.updated_by);
   syncAutonomyRuleMemory(db, change.after);
   createPiActionEvent(db, {
     action_id: `autonomy_rule:${rule.id}`, actor: "skill_runtime", event_type: INBOX_AUTONOMY_RULE_CHANGED_EVENT, decision: "ask",
-    reason: `自动执行失败，改回每次问：${reason}`.slice(0, 500),
+    reason: bt("b.http.pi.piAutonomyDecisions.2", { reason }).slice(0, 500),
     payload_json: JSON.stringify({ schema_version: "xw.inbox-autonomy.v1", rule_id: rule.id, before_mode: "auto", after_mode: "ask", via: "skill_run_failure",
       action_type: rule.action_type, source: rule.source, scope_kind: rule.scope_kind, scope_key: rule.scope_key, pi_action_id: piActionId })
   });
-  recordBrainEvent(db, { origin: "skill", kind: "skill_rule_reverted", subjectRef: `pi_action:${piActionId}`, title: `按技能自动办失败，已改回每次问：${rule.action_type.slice(10)}`, importance: "needs_owner", detail: { rule_id: rule.id, reason } });
+  recordBrainEvent(db, { origin: "skill", kind: "skill_rule_reverted", subjectRef: `pi_action:${piActionId}`, title: bt("b.http.pi.piAutonomyDecisions.3", { value: rule.action_type.slice(10) }), importance: "needs_owner", detail: { rule_id: rule.id, reason } });
   return change;
 }
 

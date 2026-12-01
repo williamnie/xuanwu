@@ -12,6 +12,7 @@ import { message as toast } from './store/toastStore';
 
 import { workIdFromIssueId } from './pages/workBoardModel.js';
 import { appHashForRoute, appRouteFromHash } from './appRouteModel.js';
+import { tx } from './i18n/tx.js';
 
 
 export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) {
@@ -122,7 +123,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
     if ((page === 'issues' || page === 'sessions') && resolvedPage !== page && !suppressLegacyWarning) {
       compatibilityApi.recordLegacyRoute({ family: page, target: resolvedPage }).catch(() => {});
       toast.warning(
-        `${page === 'issues' ? 'Issues' : 'Sessions'} 旧入口已迁移到 ${resolvedPage === 'tasks' ? 'Work' : 'Runs'}；compat v1 保留至 v0.3.x。`,
+        tx('s.useAppNavigation.1', { value: page === 'issues' ? 'Issues' : 'Sessions', value2: resolvedPage === 'tasks' ? 'Work' : 'Runs' }),
         6000,
       );
     }

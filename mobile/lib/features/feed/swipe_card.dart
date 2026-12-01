@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import '../../contract/app_contract.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
+import '../../l10n/l10n.dart';
 
 /// Prepare any confirmation first, then await [dismiss] immediately before
 /// submitting the decision. Return false for cancellation or failure.
@@ -298,7 +299,7 @@ class _SwipeCardState extends State<SwipeCard> with TickerProviderStateMixin {
                                                       action.label
                                                           .trim()
                                                           .isEmpty
-                                                  ? '不用'
+                                                  ? tr('m.features.feed.swipe_card.1')
                                                   : action.label,
                                               style: xwText(
                                                 XwText.hQueue,

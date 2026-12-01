@@ -3,6 +3,7 @@ import { getJSON, postJSON } from "./http.ts";
 import { formatJSON, formatProject } from "./output.ts";
 import type { NodeListDTO } from "./node.ts";
 import type { EnvReader, Fetcher, ProjectDTO } from "./types.ts";
+import { bt } from "../i18n/text.ts";
 
 const PROJECT_CREATE_FLAGS = [
   { name: "id" },
@@ -32,9 +33,9 @@ async function createProject(args: string[], env: EnvReader, fetcher: Fetcher): 
     const checked = await getJSON<{ directory: boolean; suggested_id: string }>(
       fetcher, common, `/api/projects/path-check?${query}`
     );
-    if (!checked.directory) throw new Error(values["node-id"] ? "节点上不存在该文件夹" : "本机上不存在该文件夹");
+    if (!checked.directory) throw new Error(values["node-id"] ? bt("b.cli.project.1") : bt("b.cli.project.2"));
     if (!values.id) {
-      if (!checked.suggested_id) throw new Error("path-check 未返回 suggested_id");
+      if (!checked.suggested_id) throw new Error(bt("b.cli.project.3"));
       values.id = checked.suggested_id;
     }
   }
@@ -70,7 +71,7 @@ async function listProjects(args: string[], env: EnvReader, fetcher: Fetcher): P
       : project.cwd
   }));
   if (common.json) return formatJSON(rows);
-  return "id\t名称\t位置\tnode_id\n" + rows.map(project =>
+  return bt("b.cli.project.4") + rows.map(project =>
     `${project.id}\t${project.name ?? ""}\t${project.location}\t${project.node_id}\n`
   ).join("");
 }

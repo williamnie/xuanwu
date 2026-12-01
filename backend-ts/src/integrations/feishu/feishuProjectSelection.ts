@@ -1,6 +1,7 @@
 import { recordValue } from "./feishuShared.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type FeishuProjectSelectionProject = { id: string; name?: string };
 export type FeishuProjectSelectionAction = {
@@ -27,16 +28,16 @@ export function buildFeishuProjectSelectionCard(input: FeishuProjectSelectionCar
   return {
     config: { wide_screen_mode: true },
     elements: [
-      markdown(`我收到你的请求：“${promptPreview(input.originalPrompt)}”\n请选择 Runner 项目。`),
+      markdown(bt("b.integrations.feishu.feishuProjectSelection.1", { promptPreview: promptPreview(input.originalPrompt) })),
       {
         tag: "action",
         actions: buttons
       },
-      markdown("项目不在列表里也可以重新发送请求，并在消息里带上项目名或 issue id。")
+      markdown(bt("b.integrations.feishu.feishuProjectSelection.2"))
     ],
     header: {
       template: "blue",
-      title: { tag: "plain_text", content: "请选择 Runner 项目" }
+      title: { tag: "plain_text", content: bt("b.integrations.feishu.feishuProjectSelection.3") }
     }
   };
 }
@@ -95,7 +96,7 @@ function markdown(content: string): Record<string, unknown> {
 function projectLabel(project: FeishuProjectSelectionProject): string {
   const id = cleanString(project.id);
   const name = cleanString(project.name);
-  return name === "" || name === id ? id : `${name}（${id}）`;
+  return name === "" || name === id ? id : bt("b.integrations.feishu.feishuProjectSelection.4", { name, id });
 }
 
 function promptPreview(value: string): string {

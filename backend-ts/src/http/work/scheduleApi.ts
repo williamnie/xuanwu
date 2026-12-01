@@ -16,6 +16,7 @@ import type { ScheduleView } from "../../schedule/scheduleViews.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 type ScheduleApiContext = { bus?: EventBus; database: RunnerDatabase };
 /**
@@ -74,7 +75,7 @@ export function registerScheduleRoutes(router: Router, context: ScheduleApiConte
   router.post("/api/schedules/:id/status", async (request) => {
     const body = await objectBody(request);
     const status = text(body.status);
-    if (status !== "active" && status !== "paused" && status !== "archived") throw new HttpError(400, "status 只能是 active / paused / archived");
+    if (status !== "active" && status !== "paused" && status !== "archived") throw new HttpError(400, bt("b.http.work.scheduleApi.1"));
     return handle(() => {
       const schedule = setScheduleStatus(context.database, scheduleID(request), status, USER_SCHEDULE_ACTOR);
       publish(context, "automation.status_changed", schedule);
@@ -117,7 +118,7 @@ function scheduleID(request: Request): string {
 
 async function objectBody(request: Request): Promise<JsonObject> {
   const value = await parseJsonBody(request);
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, "request body 必须是对象");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new HttpError(400, bt("b.http.work.scheduleApi.2"));
   return value as JsonObject;
 }
 

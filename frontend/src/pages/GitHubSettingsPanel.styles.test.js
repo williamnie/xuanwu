@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 const css = readFileSync(new URL('./GitHubSettingsPanel.css', import.meta.url), 'utf8');
 const tokens = readFileSync(new URL('../../../docs/design-system/tokens.css', import.meta.url), 'utf8');

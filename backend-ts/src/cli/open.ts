@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { cleanString } from "../util/values.ts";
 import type { EnvReader } from "./types.ts";
+import { bt } from "../i18n/text.ts";
 
 const DEFAULT_ADDR = "127.0.0.1:3008";
 
@@ -30,13 +31,13 @@ export function runOpen(args: string[], env: EnvReader, deps: OpenDeps = {}): st
   }
   const token = findToken(env, deps);
   if (!token) {
-    throw new Error("找不到 remote access token。请确认玄武已安装，或设置 XUANWU_AUTH_TOKEN_FILE 指向 token 文件。");
+    throw new Error(bt("b.cli.open.1"));
   }
   const url = `${baseUrl(addr)}/#token=${encodeURIComponent(token)}`;
   if (!printOnly && (deps.launch ?? launchBrowser)(browserCommand(deps.platform ?? process.platform, url))) {
-    return `已在浏览器打开玄武。如果没有弹出，复制这个链接打开（含登录凭据，别发给别人）：\n${url}\n`;
+    return bt("b.cli.open.2", { url });
   }
-  return `复制这个链接到浏览器打开（含登录凭据，别发给别人）：\n${url}\n`;
+  return bt("b.cli.open.3", { url });
 }
 
 export function tokenFileCandidates(env: EnvReader, home: string): string[] {

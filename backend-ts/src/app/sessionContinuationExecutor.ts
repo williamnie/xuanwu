@@ -11,6 +11,7 @@ import { prepareDesktopTurnMonitor, type DesktopTurnMonitor } from "../providers
 import { CodexThreadLifecycleError } from "../providers/codex/threadLifecycle.ts";
 import { verifyNativeCodex } from "./nativeSessionPaths.ts";
 import type { ContinuationCapability, ContinuationInput, ContinuationUpdate, SessionContinuationExecutor, SessionTarget } from "./sessionContinuationTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 export type ExternalSessionProvider = ExecutorProvider & {
   codexCredentialHome?: string;
@@ -33,31 +34,31 @@ type Options = {
 };
 
 const QUEUE_CLAIM_MS = 10 * 60_000;
-const QUEUE_UNCLAIMED = "已排进会话队列，但 10 分钟内电脑上的 Codex App 没开始跑。请到电脑上的原会话查看；玄武不会自动重发。";
+const QUEUE_UNCLAIMED = () => (bt("b.app.sessionContinuationExecutor.1"));
 
 class BusyBeforeInput extends Error {}
 
 const WRITER_LOCK_HINT_MS = 30 * 60_000;
 
 export function codexWriterLockedReason(sessionId: string) {
-  return `未发送：这段会话正被电脑上的 Codex（App 或另一个终端）打开着，玄武没法同时写入。先在电脑上关掉它（或在那边直接接着说），再回来重发；也可以在终端运行：codex resume ${sessionId}`;
+  return bt("b.app.sessionContinuationExecutor.2", { sessionId });
 }
 
 function failureReason(error: unknown, possibleInput: boolean, sessionId: string) {
   if (error instanceof DesktopContinuationError || error instanceof CodexQueueError) return error.message;
   if (error instanceof CodexThreadLifecycleError && error.detail.method === "thread/resume") {
     if (/active writer|thread-store conflict/i.test(error.detail.message)) return codexWriterLockedReason(sessionId);
-    return `未发送：Codex 无法恢复原会话。请在电脑上确认这段会话可以打开，再回来重新发送；也可以在终端运行：codex resume ${sessionId}`;
+    return bt("b.app.sessionContinuationExecutor.3", { sessionId });
   }
-  if (possibleInput) return "续聊未确认送达。请先到电脑查看原会话，确认没有这条消息后再重新发送。";
-  return error instanceof Error ? error.message : "未发送：无法连接执行器。请确认电脑上的玄武在线，再重试。";
+  if (possibleInput) return bt("b.app.sessionContinuationExecutor.4");
+  return error instanceof Error ? error.message : bt("b.app.sessionContinuationExecutor.5");
 }
 
 function nativeExecutionFailure(agent: string, event: ProviderEvent) {
   const cause = event.error || event.text || "";
-  if (/rate.?limit|quota|usage.?limit/i.test(cause)) return "本轮未完成：模型用量已达上限。请到电脑查看额度恢复时间，恢复后再继续。";
-  if (/unauthori[sz]ed|authentication|not logged in/i.test(cause)) return "本轮未完成：登录已失效。请在电脑重新登录，再回手机继续。";
-  return `本轮执行失败：${agent} 在处理消息时出错。请在电脑上查看原会话的错误和已执行的操作，再决定是否重发。`;
+  if (/rate.?limit|quota|usage.?limit/i.test(cause)) return bt("b.app.sessionContinuationExecutor.6");
+  if (/unauthori[sz]ed|authentication|not logged in/i.test(cause)) return bt("b.app.sessionContinuationExecutor.7");
+  return bt("b.app.sessionContinuationExecutor.8", { agent });
 }
 
 /** Durable admission before any input, and one writer per native session on this machine. */
@@ -72,7 +73,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     if (!/^[0-9a-f-]{36}$/i.test(messageId)) return null;
     const saved = await readFile(join(this.options.stateDir, `${messageId}.json`), "utf8").then(JSON.parse).catch(() => null);
     if (!saved?.update) return null;
-    if (!this.admitted.has(messageId) && !["completed", "failed"].includes(saved.update.status)) return { message_id: messageId, status: "failed", reason: "执行器已重启，投递结果未知，请查看会话；不会自动重发" };
+    if (!this.admitted.has(messageId) && !["completed", "failed"].includes(saved.update.status)) return { message_id: messageId, status: "failed", reason: bt("b.app.sessionContinuationExecutor.9") };
     return saved.update;
   }
 
@@ -85,13 +86,13 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
   private async inspectTarget(target: SessionTarget, reserved = false, viaDesktop = false): Promise<ContinuationCapability & { nativeCwd?: string }> {
     try {
       await this.validate(target);
-      if (!reserved && this.active.has(`${target.agent}:${target.session_id}`)) return { can_reply: false, reason: "上一条消息仍在处理" };
+      if (!reserved && this.active.has(`${target.agent}:${target.session_id}`)) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.10") };
       const provider = this.options.providers()[target.agent];
-      if (!provider?.sendSessionMessage || !provider.readSession) return { can_reply: false, reason: "此机器的 agent 未就绪" };
+      if (!provider?.sendSessionMessage || !provider.readSession) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.11") };
       const runtime = provider.runtimeStatus?.();
-      if (runtime?.ready === false) return { can_reply: false, reason: target.agent === "claude" ? "此机器未安装 herdr 0.9.5+ 或 Claude 未就绪" : "此机器的 Codex 未就绪" };
+      if (runtime?.ready === false) return { can_reply: false, reason: target.agent === "claude" ? bt("b.app.sessionContinuationExecutor.12") : bt("b.app.sessionContinuationExecutor.13") };
       const detail = await provider.readSession(target.session_id, { includeTurns: false });
-      const mismatch = "原生会话目录与上报记录不符";
+      const mismatch = bt("b.app.sessionContinuationExecutor.14");
       if (typeof detail.cwd !== "string" || !isAbsolute(detail.cwd)) throw new Error(mismatch);
       const nativeCwd = await realpath(detail.cwd);
       const reported = await realpath(target.cwd);
@@ -104,11 +105,11 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
         await this.validate({ ...target, cwd: nativeCwd });
       }
       if (target.agent === "claude") {
-        if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: "此机器未安装 herdr 0.9.5+ 或需要升级玄武" };
+        if (!provider.inspectExternalSession || !provider.sendExternalSessionMessage) return { can_reply: false, reason: bt("b.app.sessionContinuationExecutor.15") };
         return { ...await provider.inspectExternalSession({ ...target, cwd: nativeCwd }), nativeCwd };
       }
       const busy = detail.isRunning === true || await (this.options.verifyCodex ?? verifyNativeCodex)(target, detail, provider.codexCredentialHome);
-      if (busy) return { can_reply: true, busy, reason: "电脑上正在运行，结束后自动发送" };
+      if (busy) return { can_reply: true, busy, reason: bt("b.app.sessionContinuations.busy") };
       if (!viaDesktop) {
         // 写锁被别的进程占着时 resume 必然失败：App 认领了就交给 App 自己续，否则不发，直接说明是谁开着。
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(target.session_id, provider.codexCredentialHome);
@@ -121,13 +122,13 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       if (lockedAt && Date.now() - lockedAt < WRITER_LOCK_HINT_MS) return { can_reply: true, busy: false, reason: codexWriterLockedReason(target.session_id) };
       return { can_reply: true, busy: false };
     } catch (error) {
-      return { can_reply: false, reason: error instanceof Error && ["原生会话目录与上报记录不符", "目录不在允许范围", "目录不在本机用户 HOME 允许范围", "该目录不在节点允许范围，可在节点配置 allowed roots", "无法核验原生 Codex 会话", "无法确认电脑会话空闲"].includes(error.message) ? error.message : "无法核验此机器上的原会话，请检查 agent 与目录" };
+      return { can_reply: false, reason: error instanceof Error && [bt("b.app.sessionContinuationExecutor.14"), bt("b.app.sessionContinuationExecutor.16"), bt("b.app.sessionContinuationExecutor.17"), bt("b.app.sessionContinuationExecutor.18"), bt("b.app.sessionContinuationExecutor.19"), bt("b.app.sessionContinuationExecutor.20")].includes(error.message) ? error.message : bt("b.app.sessionContinuationExecutor.21") };
     }
   }
 
   async send(input: ContinuationInput, emit: (update: ContinuationUpdate) => void): Promise<ContinuationUpdate> {
     if (!/^[0-9a-f-]{36}$/i.test(input.message_id) || !input.text.trim() || input.text.length > 16_000) throw new Error("invalid continuation input");
-    if (input.agent === "claude" && (input.text.trim().startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(input.text))) throw new Error("只接受普通文字，不接受终端控制字符或斜杠命令");
+    if (input.agent === "claude" && (input.text.trim().startsWith("/") || /[\x00-\x08\x0b-\x1f\x7f]/.test(input.text))) throw new Error(bt("b.app.sessionContinuationExecutor.22"));
     const hash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
     const file = join(this.options.stateDir, `${input.message_id}.json`);
     const previous = this.admitted.get(input.message_id);
@@ -140,13 +141,13 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     if (existing) {
       if (existing.hash !== hash) throw new Error("message id already used with different input");
       if (!this.admitted.has(input.message_id) && !["completed", "failed"].includes(existing.update.status)) {
-        return { message_id: input.message_id, status: "failed", reason: "执行器已重启，投递结果未知，请查看会话；不会自动重发" };
+        return { message_id: input.message_id, status: "failed", reason: bt("b.app.sessionContinuationExecutor.9") };
       }
       return existing.update;
     }
     const key = `${input.agent}:${input.session_id}`;
     if (this.admitted.get(input.message_id) === hash) return { message_id: input.message_id, status: "sending" };
-    if (this.active.has(key)) throw new Error("上一条消息仍在处理");
+    if (this.active.has(key)) throw new Error(bt("b.app.sessionContinuationExecutor.10"));
     this.active.add(key);
     this.admitted.set(input.message_id, hash);
     let latest: ContinuationUpdate | undefined;
@@ -177,11 +178,11 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
     try {
       await this.validate(input);
       const provider = this.options.providers()[input.agent];
-      if (!provider?.readSession || !provider.sendSessionMessage) throw new Error("agent 未就绪");
+      if (!provider?.readSession || !provider.sendSessionMessage) throw new Error(bt("b.app.sessionContinuationExecutor.23"));
       // 发现桌面 owner 可能耗时；在选定投递目标后、真正写入前重新校验。
       const admit = async (viaDesktop = false) => {
         const capability = await this.inspectTarget(input, true, viaDesktop);
-        if (!capability.can_reply) throw new Error(capability.reason || "电脑上的 agent 未就绪，请打开原会话后重试");
+        if (!capability.can_reply) throw new Error(capability.reason || bt("b.app.sessionContinuationExecutor.24"));
         if (capability.busy) throw new BusyBeforeInput();
         await write({ message_id: input.message_id, status: "sending" });
         possibleInput = true;
@@ -204,7 +205,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
           void monitor.wait(started.turn_id).then(terminal => publish({ ...terminal, turn_id: started.turn_id }));
           return accepted;
         }
-        if (started) throw new DesktopContinuationError("桌面已收件，但无法跟踪回复。请到电脑上的原会话查看结果。", true);
+        if (started) throw new DesktopContinuationError(bt("b.app.sessionContinuationExecutor.25"), true);
         const holder = await (this.options.writerHolder ?? codexWriterHolder)(input.session_id, provider.codexCredentialHome);
         if (holder === "app" && await this.canQueue(provider)) {
           // App 占着写锁、旧 IPC 不可用：排进会话队列，由 App 自己开这一轮，不撞锁、不打断。
@@ -222,7 +223,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
           void queueMonitor.waitForPrompt(input.text, { signal: unclaimed.signal, onTurn: turn_id => { claimed = true; clearTimeout(claimTimer); publish({ status: "running", turn_id }); } })
             .then(({ turn_id, ...terminal }) => {
               clearTimeout(claimTimer);
-              publish(!claimed ? { status: "failed", reason: QUEUE_UNCLAIMED } : { ...terminal, ...(turn_id ? { turn_id } : {}) });
+              publish(!claimed ? { status: "failed", reason: QUEUE_UNCLAIMED() } : { ...terminal, ...(turn_id ? { turn_id } : {}) });
             });
           return accepted;
         }
@@ -231,21 +232,21 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
       const onEvent = (event: ProviderEvent) => {
         if (event.session?.sessionId && event.session.sessionId !== input.session_id) return;
         if (event.type === "text" && event.text) reply = (reply + event.text).slice(-16_000);
-        if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") { awaitingApproval = true; publish({ status: "waiting_approval", reason: "待电脑授权", turn_id: event.session?.turnId }); }
+        if (event.runEvent?.kind === "approval_requested" || event.raw?.method === "approval/requested" || event.raw?.method === "herdr/permission_request") { awaitingApproval = true; publish({ status: "waiting_approval", reason: bt("b.app.sessionContinuationExecutor.26"), turn_id: event.session?.turnId }); }
         if (event.runEvent?.kind === "approval_resolved" || event.raw?.method === "approval/resolved") { awaitingApproval = false; publish({ status: "running", turn_id: event.session?.turnId }); }
         if (event.type === "error" || event.runEvent?.terminal && ["failed", "cancelled", "interrupted"].includes(event.runEvent.outcome)) publish({ status: "failed", reason: nativeExecutionFailure(input.agent, event), turn_id: event.session?.turnId });
         else if (event.type === "done" || event.runEvent?.terminal) publish({ status: "completed", text: redactSensitiveText(reply).slice(-16_000), turn_id: event.session?.turnId });
       };
       const send = input.agent === "claude" ? provider.sendExternalSessionMessage!.bind(provider) : provider.sendSessionMessage.bind(provider);
       const result = await send({ sessionId: input.session_id, cwd, prompt: input.text, onEvent }) as { turn_id?: string };
-      const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: "待电脑授权" } : {}) };
+      const accepted: ContinuationUpdate = { message_id: input.message_id, status: awaitingApproval ? "waiting_approval" : "running", turn_id: result?.turn_id, ...(awaitingApproval ? { reason: bt("b.app.sessionContinuationExecutor.26") } : {}) };
       if (!awaitingApproval) { publish({ status: "delivered", turn_id: result?.turn_id }); publish({ status: "running", turn_id: result?.turn_id }); }
       this.writerLocked.delete(key);
       return accepted;
     } catch (error) {
       if (error instanceof BusyBeforeInput) {
         this.active.delete(key); this.admitted.delete(input.message_id);
-        return { message_id: input.message_id, status: "sending", reason: "电脑上正在运行，结束后自动发送" };
+        return { message_id: input.message_id, status: "sending", reason: bt("b.app.sessionContinuations.busy") };
       }
       // Never retry writes whose transport outcome is unknown.
       const update: ContinuationUpdate = { message_id: input.message_id, status: "failed", reason: failureReason(error, possibleInput, input.session_id) };
@@ -263,7 +264,7 @@ export class NativeSessionContinuationExecutor implements SessionContinuationExe
 
   private async validate(target: SessionTarget) {
     if (!["claude", "codex"].includes(target.agent) || !/^[0-9a-f-]{36}$/i.test(target.session_id) || !isAbsolute(target.cwd)) throw new Error("invalid native session");
-    const allowed = await this.options.resolveAllowedPath(target.cwd).catch(error => { throw new Error(this.options.pathFailureReason || (error instanceof Error ? error.message : "目录不在允许范围")); });
-    if (allowed !== await realpath(target.cwd)) throw new Error("目录不在允许范围");
+    const allowed = await this.options.resolveAllowedPath(target.cwd).catch(error => { throw new Error(this.options.pathFailureReason || (error instanceof Error ? error.message : bt("b.app.sessionContinuationExecutor.16"))); });
+    if (allowed !== await realpath(target.cwd)) throw new Error(bt("b.app.sessionContinuationExecutor.16"));
   }
 }

@@ -8,6 +8,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString, objectValue } from "../../util/values.ts";
 import { pathID, redactSecrets } from "./piMcpDiscoveryApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 远程 MCP 的 OAuth 登录：开始、浏览器回调、手动粘贴跳转地址、断开。 */
 
@@ -25,14 +26,14 @@ export function registerPiMcpOAuthRoutes(router: Router, context: Context, refre
 async function oauthStartResponse(context: Context, request: Request, refreshServerCapabilities: Refresh): Promise<Response> {
   const id = pathID(request, "servers");
   const server = getPiMcpServer(context.database, id);
-  if (!server) throw new HttpError(404, "MCP server 不存在");
+  if (!server) throw new HttpError(404, bt("b.http.pi.piMcpOAuthApi.1"));
   const body = objectValue(await parseJsonBody(request).catch(() => ({})));
   try {
     const started = await startMcpOAuth(context.database, server, oauthRedirectURL(request, cleanString(body.redirect_origin)));
     if (started.status === "authorized") await refreshServerCapabilities(context.database, id).catch(() => undefined);
     return json({ ...started, sign_in: mcpOAuthStatus(context.database, id) });
   } catch (error) {
-    throw new HttpError(502, `无法开始授权：${error instanceof Error ? error.message : String(error)}`);
+    throw new HttpError(502, bt("b.http.pi.piMcpOAuthApi.2", { value: error instanceof Error ? error.message : String(error) }));
   }
 }
 
@@ -65,9 +66,9 @@ async function oauthCallbackResponse(context: Context, request: Request, refresh
     });
     const refreshed = await refreshServerCapabilities(context.database, server_id).catch(() => null);
     const count = Array.isArray(refreshed?.capabilities) ? refreshed.capabilities.length : 0;
-    return oauthPage("已连接", `MCP server 已授权${count ? `，读到 ${count} 个工具和资源` : ""}。可以关闭这个页面，回到玄武的 MCP 设置里启用需要的工具。`);
+    return oauthPage(bt("b.http.pi.piMcpOAuthApi.3"), bt("b.http.pi.piMcpOAuthApi.5", { value: count ? bt("b.http.pi.piMcpOAuthApi.4", { count }) : "" }));
   } catch (error) {
-    return oauthPage("授权没有完成", error instanceof Error ? error.message : String(error), 400);
+    return oauthPage(bt("b.http.pi.piMcpOAuthApi.6"), error instanceof Error ? error.message : String(error), 400);
   }
 }
 

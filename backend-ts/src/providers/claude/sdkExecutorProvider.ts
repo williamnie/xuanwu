@@ -13,6 +13,7 @@ import { PROVIDER, ClaudeSdkProviderOptions, CLAUDE_AGENT_SDK_VERSION, DEFAULT_I
 import { sdkInput } from "./sdkProviderOptions.ts";
 import { resolveClaudeSdkExecutable } from "./sdkExecutable.ts";
 import { registerClaudeAuthSecrets, assertUsableCwd, sessionMessageResult, numericCursor, normalizeLimit, claudeResumeCommand, processKey } from "./sdkProviderValues.ts";
+import { bt } from "../../i18n/text.ts";
 
 export class ClaudeSdkExecutorProvider implements ExecutorProvider {
   readonly capabilities = ["issue_execution", "sessions", "resume_session", "interrupt", "approvals"] as const;
@@ -58,7 +59,7 @@ export class ClaudeSdkExecutorProvider implements ExecutorProvider {
     if (prompt === "") throw new Error("Claude SDK session message requires a prompt");
     if (cleanString(input.mode) === "steer") {
       const live = this.live.get(sessionId);
-      if (!live?.running) throw new Error("当前 session 没有可引导的运行中 turn");
+      if (!live?.running) throw new Error(bt("b.providers.claude.sdkExecutorProvider.1"));
       return sessionMessageResult(sessionId, live.steer(prompt));
     }
     const discovered = cleanString(input.cwd) ? undefined : await this.sessionFunctions().getSessionInfo(sessionId);

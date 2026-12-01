@@ -4,6 +4,7 @@ import { ensureIssueWorkShadow } from "./issueCreate.ts";
 import { ProjectNotFoundError } from "./projects.ts";
 import { syncPiRunGroupsForIssueStatus } from "./pi/runGroups.ts";
 import { type NormalizedIssuePatch } from "./issueUpdatePatch.ts";
+import { bt } from "../../i18n/text.ts";
 
 type IssueDependencyState = {
   declaration_error: string;
@@ -42,13 +43,13 @@ export function sameIssueDependencies(state: IssueDependencyState, issueIDs: num
 
 export function assertUnstartedPlanningUpdate(db: RunnerDatabase, issue: Issue): void {
   if (issue.status !== "triage" && issue.status !== "todo") {
-    throw new Error("title、description 和 depends_on_issue_ids 只能在未开始的 triage 或 todo Issue 上更新");
+    throw new Error(bt("b.db.repositories.issueUpdateDependencies.1"));
   }
   const runCount = db.sqlite.query<{ count: number }, [number]>(
     "select count(*) as count from issue_runs where issue_id=?"
   ).get(issue.id)?.count ?? 0;
   if (issue.attempt_count > 0 || runCount > 0) {
-    throw new Error("Issue 已存在 Run 历史，禁止更新 title、description 或 depends_on_issue_ids");
+    throw new Error(bt("b.db.repositories.issueUpdateDependencies.2"));
   }
 }
 
@@ -59,11 +60,11 @@ export function validateIssueDependencies(
   dependencyIssueIDs: number[]
 ): void {
   for (const dependencyID of dependencyIssueIDs) {
-    if (dependencyID === issueID) throw new Error(`Issue #${issueID} 不能依赖自身`);
+    if (dependencyID === issueID) throw new Error(bt("b.db.repositories.issueUpdateDependencies.3", { issueID }));
     const dependency = getIssue(db, dependencyID);
-    if (!dependency) throw new Error(`依赖 Issue #${dependencyID} 不存在`);
+    if (!dependency) throw new Error(bt("b.db.repositories.issueUpdateDependencies.4", { dependencyID }));
     if (dependency.project_id !== projectID) {
-      throw new Error(`依赖 Issue #${dependencyID} 不属于项目 ${projectID}`);
+      throw new Error(bt("b.db.repositories.issueUpdateDependencies.5", { dependencyID, projectID }));
     }
   }
   const sourceWorkID = issueWorkID(issueID);
@@ -71,7 +72,7 @@ export function validateIssueDependencies(
   adjacency.set(sourceWorkID, dependencyIssueIDs.map(issueWorkID));
   for (const dependencyID of dependencyIssueIDs) {
     if (canReach(adjacency, issueWorkID(dependencyID), sourceWorkID)) {
-      throw new Error(`depends_on_issue_ids 会形成依赖环：Issue #${issueID} -> Issue #${dependencyID}`);
+      throw new Error(bt("b.db.repositories.issueUpdateDependencies.6", { issueID, dependencyID }));
     }
   }
 }

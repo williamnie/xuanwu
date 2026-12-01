@@ -1,3 +1,4 @@
+import { tx } from '../i18n/tx.js';
 export const EXECUTION_POLICY_CONTRACT = 'xw.execution-policy.v1';
 
 export const DEFAULT_EXECUTION_POLICY = Object.freeze({
@@ -7,10 +8,10 @@ export const DEFAULT_EXECUTION_POLICY = Object.freeze({
 });
 
 export const EXECUTION_POLICY_PRESETS = Object.freeze([
-  { id: 'unattended-development', label: '无人值守开发（高权限）', access: 'unrestricted-host', approval: 'unattended', tone: 'danger' },
-  { id: 'controlled-development', label: '受控开发', access: 'provider-native-development', approval: 'ask-sensitive', tone: 'default' },
-  { id: 'confirm-every-side-effect', label: '每次副作用都确认', access: 'unrestricted-host', approval: 'ask-every-side-effect', tone: 'default' },
-  { id: 'read-only', label: '只读检查', access: 'read-only', approval: 'unattended', tone: 'default' },
+  { id: 'unattended-development', label: tx('s.utils.executionPolicy.1'), access: 'unrestricted-host', approval: 'unattended', tone: 'danger' },
+  { id: 'controlled-development', label: tx('s.utils.executionPolicy.2'), access: 'provider-native-development', approval: 'ask-sensitive', tone: 'default' },
+  { id: 'confirm-every-side-effect', label: tx('s.utils.executionPolicy.3'), access: 'unrestricted-host', approval: 'ask-every-side-effect', tone: 'default' },
+  { id: 'read-only', label: tx('s.utils.executionPolicy.4'), access: 'read-only', approval: 'unattended', tone: 'default' },
 ]);
 
 export function normalizeExecutionPolicy(value, fallback = DEFAULT_EXECUTION_POLICY) {
@@ -61,7 +62,7 @@ export function executionPolicyPresets(catalog, providerId, currentPolicy = null
       ...preset,
       value: `${preset.access}|${preset.approval}`,
       disabled: !supported,
-      reason: declaration?.reason || (!supported ? '当前编程工具/transport 不支持该组合' : ''),
+      reason: declaration?.reason || (!supported ? tx('s.utils.executionPolicy.5') : ''),
     };
   });
   const current = currentPolicy ? executionPolicyValue(currentPolicy) : '';
@@ -69,16 +70,16 @@ export function executionPolicyPresets(catalog, providerId, currentPolicy = null
     const normalized = normalizeExecutionPolicy(currentPolicy);
     options.push({
       id: 'historical-custom',
-      label: `历史策略：${normalized.access} / ${normalized.approval}`,
+      label: tx('s.utils.executionPolicy.6', { access: normalized.access, approval: normalized.approval }),
       access: normalized.access,
       approval: normalized.approval,
       value: current,
       disabled: false,
       historical: true,
-      reason: '历史值会保留，修改前请确认当前编程工具支持情况',
+      reason: tx('s.utils.executionPolicy.7'),
     });
   }
-  return includeInherit ? [{ id: 'inherit', label: '沿用项目设置', value: '', disabled: false }, ...options] : options;
+  return includeInherit ? [{ id: 'inherit', label: tx('s.utils.executionPolicy.8'), value: '', disabled: false }, ...options] : options;
 }
 
 export function applyExecutionPolicy(settings, policy) {
@@ -96,9 +97,9 @@ export function isolationLabel(catalog, providerId) {
   const isolation = entry?.execution_policy?.isolation || 'none';
   return ({
     'os-sandbox': 'OS sandbox',
-    'tool-policy': '编程工具工具策略',
-    'tool-selection': '工具选择限制',
-    none: '无额外隔离',
+    'tool-policy': tx('s.utils.executionPolicy.9'),
+    'tool-selection': tx('s.utils.executionPolicy.10'),
+    none: tx('s.utils.executionPolicy.11'),
   })[isolation] || isolation;
 }
 

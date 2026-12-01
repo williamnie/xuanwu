@@ -1,16 +1,17 @@
+import { tx } from '../../i18n/tx.js';
 // 共享展示层：不依赖页面，避免首页与执行页之间循环引用。
 export const RUN_PHASE_META = {
-  queued: { label: '排队中', tone: 'queued' },
-  starting: { label: '启动中', tone: 'running' },
-  running: { label: '执行中', tone: 'running' },
-  waiting_approval: { label: '等待审批', tone: 'waiting' },
-  recovering: { label: '恢复中', tone: 'recovering' },
-  pi_deciding: { label: '玄武助手判断中', tone: 'verifying' },
-  succeeded: { label: '已完成', tone: 'succeeded' },
-  failed: { label: '失败', tone: 'failed' },
-  cancelled: { label: '已取消', tone: 'cancelled' },
-  interrupted: { label: '已中断', tone: 'waiting' },
-  unknown: { label: '状态未知', tone: 'unknown' },
+  queued: { label: tx('s.runs.runPhaseLabels.1'), tone: 'queued' },
+  starting: { label: tx('s.runs.runPhaseLabels.2'), tone: 'running' },
+  running: { label: tx('s.runs.runPhaseLabels.3'), tone: 'running' },
+  waiting_approval: { label: tx('s.runs.runPhaseLabels.4'), tone: 'waiting' },
+  recovering: { label: tx('s.runs.runPhaseLabels.5'), tone: 'recovering' },
+  pi_deciding: { label: tx('s.runs.runPhaseLabels.6'), tone: 'verifying' },
+  succeeded: { label: tx('s.runs.runPhaseLabels.7'), tone: 'succeeded' },
+  failed: { label: tx('s.runs.runPhaseLabels.8'), tone: 'failed' },
+  cancelled: { label: tx('s.runs.runPhaseLabels.9'), tone: 'cancelled' },
+  interrupted: { label: tx('s.runs.runPhaseLabels.10'), tone: 'waiting' },
+  unknown: { label: tx('s.runs.runPhaseLabels.11'), tone: 'unknown' },
 };
 
 export function runPhaseLabel(phase) {

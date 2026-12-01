@@ -3,6 +3,7 @@ import { redactAuditText } from "../../db/repositories/pi/auditRedaction.ts";
 import { SUPERVISOR_NOTIFICATION_PREFIX } from "../../xuanwu/userFacingTerminology.ts";
 import { guardianAlertPresentation, type GuardianAlertPresentation } from "./guardianAlertPresentation.ts";
 import type { NotificationPresentation } from "../../notifications/notificationPresentation.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function formatGuardianAlertText(
   alert: PiGuardianAlert,
@@ -10,7 +11,7 @@ export function formatGuardianAlertText(
   presentation: GuardianAlertPresentation = guardianAlertPresentation(alert, now),
   voice?: Pick<NotificationPresentation, "display_name" | "language">
 ): string {
-  const speaker = voice?.display_name || SUPERVISOR_NOTIFICATION_PREFIX;
+  const speaker = voice?.display_name || SUPERVISOR_NOTIFICATION_PREFIX();
   if (voice?.language === "en-US") {
     return [
       `${speaker}: ${oneLine(presentation.title)}`,
@@ -23,15 +24,15 @@ export function formatGuardianAlertText(
     ].join("\n");
   }
   return [
-    `${speaker}：${oneLine(presentation.title)}`,
-    `发生了什么：${oneLine(presentation.description)}`,
-    `影响位置：${oneLine(presentation.location)}`,
-    `玄武处理：${oneLine(presentation.pi_action)}`,
-    `需要你处理：${oneLine(presentation.user_action)}`,
-    `当前状态：${oneLine(presentation.state_label)}`,
-    `首次发现：${beijingTime(presentation.first_seen_at)}`,
-    `最近确认：${beijingTime(presentation.last_seen_at)}`,
-    `技术信息：${field(alert.alert_type)} · ${field(alert.id)}`
+    bt("b.pi.guardian.guardianAlertText.1", { speaker, oneLine: oneLine(presentation.title) }),
+    bt("b.pi.guardian.guardianAlertText.2", { oneLine: oneLine(presentation.description) }),
+    bt("b.pi.guardian.guardianAlertText.3", { oneLine: oneLine(presentation.location) }),
+    bt("b.pi.guardian.guardianAlertText.4", { oneLine: oneLine(presentation.pi_action) }),
+    bt("b.pi.guardian.guardianAlertText.5", { oneLine: oneLine(presentation.user_action) }),
+    bt("b.pi.guardian.guardianAlertText.6", { oneLine: oneLine(presentation.state_label) }),
+    bt("b.pi.guardian.guardianAlertText.7", { beijingTime: beijingTime(presentation.first_seen_at) }),
+    bt("b.pi.guardian.guardianAlertText.8", { beijingTime: beijingTime(presentation.last_seen_at) }),
+    bt("b.pi.guardian.guardianAlertText.9", { field: field(alert.alert_type), field2: field(alert.id) })
   ].join("\n");
 }
 
@@ -47,5 +48,5 @@ export function oneLine(value: string): string {
 function beijingTime(value: string): string {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return field(value);
-  return `${new Date(timestamp + 8 * 60 * 60_000).toISOString().slice(0, 19).replace("T", " ")}（北京时间）`;
+  return bt("b.pi.guardian.guardianAlertText.10", { value: new Date(timestamp + 8 * 60 * 60_000).toISOString().slice(0, 19).replace("T", " ") });
 }

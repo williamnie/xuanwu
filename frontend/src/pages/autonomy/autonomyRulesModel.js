@@ -2,15 +2,16 @@
 
 import { RULE_MODE_OPTIONS, ruleScopeText, ruleTitle } from '../source-plugins/sourcePluginsModel.js';
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 export { RULE_MODE_OPTIONS, ruleScopeText, ruleTitle };
 
 /** 动作类型的中文名（未登记的保留英文原文，spec 第 8 节）。 */
 const ACTION_LABELS = {
-  'reminder.create': '建提醒',
-  'issue.create': '建 triage issue',
-  'message.reply_send': '代回复',
-  'message.reply_draft': '回复草稿',
+  'reminder.create': tx('s.autonomy.autonomyRulesModel.1'),
+  'issue.create': tx('s.autonomy.autonomyRulesModel.2'),
+  'message.reply_send': tx('s.autonomy.autonomyRulesModel.3'),
+  'message.reply_draft': tx('s.autonomy.autonomyRulesModel.4'),
 };
 
 export function actionLabel(actionType) {
@@ -44,7 +45,7 @@ export function settingsPayload(draft) {
   const raw = String(draft?.daily_cap ?? '').trim();
   if (raw === 'unlimited') return { payload: { enabled: Boolean(draft.enabled), daily_cap: null } };
   const cap = Number(raw);
-  if (raw === '' || !Number.isInteger(cap) || cap < 0 || cap > 1000) return { error: '每日上限须是 0–1000 的整数' };
+  if (raw === '' || !Number.isInteger(cap) || cap < 0 || cap > 1000) return { error: tx('s.autonomy.autonomyRulesModel.5') };
   return { payload: { enabled: Boolean(draft.enabled), daily_cap: cap } };
 }
 

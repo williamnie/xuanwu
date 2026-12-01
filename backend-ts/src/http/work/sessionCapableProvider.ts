@@ -11,6 +11,7 @@ import { runtimeRawRef } from "./sessionRuntimeSettings.ts";
 import { isExecutorProviderId, type ExecutorCapability, type ExecutorProvider, type ExecutorProviderId, type SessionCreateInput, type SessionMessageInput } from "../../providers/types.ts";
 import type { Project } from "../../db/repositories/projects.ts";
 import { upsertAgentSession, type AgentSession } from "../../db/repositories/agentSessions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export async function createSession(context: SessionApiContext, body: Record<string, unknown>) {
   const project = projectForSession(context, stringBody(body, "project_id"));
@@ -34,22 +35,22 @@ export function capableProvider(
   projectID = ""
 ): ExecutorProvider {
   const providerID = rawProviderID.trim();
-  if (!isExecutorProviderId(providerID)) throw new Error(`session provider "${providerID}" 当前 runner 未注册`);
+  if (!isExecutorProviderId(providerID)) throw new Error(bt("b.http.work.sessionCapableProvider.1", { providerID }));
   // 新建会话按所选项目、其余操作按会话所属项目找到它所在的节点。
   const providers = projectID !== ""
     ? providersForProjectID(context.database, context.providers, projectID)
     : sessionProviders(context, sessionKey);
   const provider = providers?.[providerID];
-  if (!provider) throw new Error(`provider "${providerID}" 当前 runner 未注册`);
+  if (!provider) throw new Error(bt("b.http.work.sessionCapableProvider.2", { providerID }));
   // 只开放读取的节点不声明 sessions 能力，但读取方法可用。
   const remoteRead = providers !== context.providers && method === "readSession";
   if (!provider.capabilities.includes(capability) && !remoteRead) {
-    throw new Error(`provider "${providerID}" 不支持 capability "${capability}"`);
+    throw new Error(bt("b.http.work.sessionCapableProvider.3", { providerID, capability }));
   }
-  if (typeof provider[method] !== "function") throw new Error(`provider "${providerID}" 未实现 ${method}`);
+  if (typeof provider[method] !== "function") throw new Error(bt("b.http.work.sessionCapableProvider.4", { providerID, method }));
   const status = provider.runtimeStatus?.();
   if (status?.ready === false) {
-    throw new Error(`provider "${providerID}" 尚未就绪: ${status.reason || "configuration required"}`);
+    throw new Error(bt("b.http.work.sessionCapableProvider.5", { providerID, value: status.reason || "configuration required" }));
   }
   return provider;
 }
@@ -134,7 +135,7 @@ export function parseSessionRef(rawSessionID: string): QualifiedSessionRef {
   const separator = clean.indexOf(":");
   const provider = separator < 0 ? "codex" : clean.slice(0, separator).trim();
   const sessionId = (separator < 0 ? clean : clean.slice(separator + 1)).trim();
-  if (provider === "" || sessionId === "") throw new Error("session ref 无效");
+  if (provider === "" || sessionId === "") throw new Error(bt("b.http.work.sessionCapableProvider.6"));
   return { key: `${provider}:${sessionId}`, provider, sessionId };
 }
 

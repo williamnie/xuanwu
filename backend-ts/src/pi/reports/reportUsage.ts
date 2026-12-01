@@ -6,6 +6,7 @@ import { readCodexUsage } from "../../usage/codex.ts";
 import type { UsageIssueRef, UsageProjectRef } from "../../usage/types.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString, numberValue, objectValue } from "../../util/values.ts";
+import { bt } from "../../i18n/text.ts";
 
 type UsageCostInput = { codexSessionsDir?: string; database: RunnerDatabase; projectID: string };
 
@@ -14,7 +15,7 @@ const ABSOLUTE_PATH_PATTERN = /(?:\/(?:Users|home|private|var|tmp)\/[^\s"'`,;)]*
 export async function buildUsageCostSummary(input: UsageCostInput): Promise<Record<string, unknown>> {
   try {
     const root = cleanString(input.codexSessionsDir);
-    if (root === "") throw new Error("codex sessions dir 未配置");
+    if (root === "") throw new Error(bt("b.pi.reports.reportUsage.1"));
     const report = await readCodexUsage({
       backgroundRefresh: true,
       indexPath: join(dirname(input.database.path), "codex-usage-index-v1.sqlite"),

@@ -11,6 +11,7 @@ import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { archiveStaleSkillCandidates, candidatePatternBlocked, createSkillCandidate } from "./skillCandidates.ts";
 import { collectDiscoveryInput, groupOccurrencesSince, type DiscoveryInput } from "./skillDiscoveryData.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SKILL_DISCOVERY_SETTINGS_KEY = "skill.discovery.settings";
 export const SKILL_DISCOVERY_MAX_CARDS = 5;
@@ -68,7 +69,7 @@ export function readSkillDiscoverySettings(db: RunnerDatabase): SkillDiscoverySe
 
 export function writeSkillDiscoverySettings(db: RunnerDatabase, patch: Partial<SkillDiscoverySettings>, now = new Date()): SkillDiscoverySettings {
   const next = { ...readSkillDiscoverySettings(db), ...patch };
-  if (typeof next.enabled !== "boolean" || !Number.isInteger(next.interval_days) || next.interval_days < 1 || next.interval_days > 30) throw new Error("enabled 须为布尔值，interval_days 须为 1–30 的整数");
+  if (typeof next.enabled !== "boolean" || !Number.isInteger(next.interval_days) || next.interval_days < 1 || next.interval_days > 30) throw new Error(bt("b.skills.business.skillDiscovery.1"));
   db.sqlite.run("insert into app_preferences(key,value,updated_at) values(?,?,?) on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at",
     [SKILL_DISCOVERY_SETTINGS_KEY, JSON.stringify(next), now.toISOString()]);
   return next;
@@ -86,7 +87,7 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
   const input = collectDiscoveryInput(db, now);
   const finish = (result: SkillDiscoveryResult) => {
     writeSkillDiscoverySettings(db, { last_run_at: now.toISOString() }, now);
-    recordBrainEvent(db, { origin: "skill", kind: "skill_discovery_ran", title: `总结技能：${result.candidate_ids.length} 张候选卡`, importance: result.candidate_ids.length ? "needs_owner" : "info",
+    recordBrainEvent(db, { origin: "skill", kind: "skill_discovery_ran", title: bt("b.skills.business.skillDiscovery.2", { candidate_idsLength: result.candidate_ids.length }), importance: result.candidate_ids.length ? "needs_owner" : "info",
       detail: { groups: result.groups, revisions: result.revisions, candidate_ids: result.candidate_ids, rejected: result.rejected.slice(0, 5) }, now });
     return result;
   };
@@ -101,21 +102,21 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
   };
   for (const item of output.candidates) {
     const group = input.groups.find((entry) => entry.key === item.group);
-    if (!group) { rejected.push(`${item.skill_id}: 未知分组 ${item.group}`); continue; }
-    if (candidatePatternBlocked(db, group.key, (iso) => groupOccurrencesSince(input, group.key, iso))) { rejected.push(`${item.skill_id}: 同类候选已处理过，等新依据`); continue; }
+    if (!group) { rejected.push(bt("b.skills.business.skillDiscovery.3", { skill_id: item.skill_id, group: item.group })); continue; }
+    if (candidatePatternBlocked(db, group.key, (iso) => groupOccurrencesSince(input, group.key, iso))) { rejected.push(bt("b.skills.business.skillDiscovery.4", { skill_id: item.skill_id })); continue; }
     propose(() => createSkillCandidate(db, {
       skill_id: item.skill_id, skill_md: item.skill_md, actions_json: item.actions_json, origin: "discovery", pattern_key: group.key,
-      change_summary: item.reason, evidence: group.items.map((entry) => ({ label: `${entry.at.slice(0, 16)} ${group.sender_label || group.chat_label}`, text: `${entry.request} → ${entry.handled}${entry.self_reply ? `：${entry.self_reply}` : ""}` })),
+      change_summary: item.reason, evidence: group.items.map((entry) => ({ label: `${entry.at.slice(0, 16)} ${group.sender_label || group.chat_label}`, text: `${entry.request} → ${entry.handled}${entry.self_reply ? bt("b.skills.business.skillDiscovery.5", { self_reply: entry.self_reply }) : ""}` })),
       source_item_ids: [`inbox_chat:${group.chat_id}`]
     }, now), item.skill_id);
   }
   for (const item of output.revisions) {
     const knowledge = input.knowledge_only.find((entry) => entry.skill_key === item.skill_key);
     const revision = input.revisions.find((entry) => entry.skill_key === item.skill_key)
-      ?? (knowledge ? { skill_key: knowledge.skill_key, skill_id: knowledge.skill_id, problems: [{ at: now.toISOString(), kind: "可以派活", detail: item.change_summary.slice(0, 300) }] } : undefined);
-    if (!revision) { rejected.push(`${item.skill_key}: 不在修订依据里`); continue; }
-    if (knowledge && !item.actions_json.trim()) { rejected.push(`${knowledge.skill_id}: 补派活的修订没有行动清单`); continue; }
-    if (candidatePatternBlocked(db, `revision:${revision.skill_key}`, (iso) => revision.problems.filter((problem) => problem.at > iso).length)) { rejected.push(`${revision.skill_id}: 已有待处理的修订，或删除后没有新问题`); continue; }
+      ?? (knowledge ? { skill_key: knowledge.skill_key, skill_id: knowledge.skill_id, problems: [{ at: now.toISOString(), kind: bt("b.skills.business.skillDiscovery.6"), detail: item.change_summary.slice(0, 300) }] } : undefined);
+    if (!revision) { rejected.push(bt("b.skills.business.skillDiscovery.7", { skill_key: item.skill_key })); continue; }
+    if (knowledge && !item.actions_json.trim()) { rejected.push(bt("b.skills.business.skillDiscovery.8", { skill_id: knowledge.skill_id })); continue; }
+    if (candidatePatternBlocked(db, `revision:${revision.skill_key}`, (iso) => revision.problems.filter((problem) => problem.at > iso).length)) { rejected.push(bt("b.skills.business.skillDiscovery.9", { skill_id: revision.skill_id })); continue; }
     propose(() => createSkillCandidate(db, {
       skill_id: revision.skill_id, skill_md: item.skill_md, actions_json: item.actions_json, change_summary: item.change_summary, origin: "revision",
       kind: "revision", target_skill_key: revision.skill_key, pattern_key: `revision:${revision.skill_key}`,
@@ -125,7 +126,7 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
   // 用户 2026-11-19 定：已留下技能的修订直接生效；不合规的留卡等用户看。
   for (const id of candidateIds) {
     const applied = await autoApplySkillRevision(db, id);
-    if (!applied.applied && applied.reason !== "not_a_pending_revision") rejected.push(`${id}: 修订没能自动生效（${applied.reason}），留卡等用户看`.slice(0, 300));
+    if (!applied.applied && applied.reason !== "not_a_pending_revision") rejected.push(bt("b.skills.business.skillDiscovery.10", { id, reason: applied.reason }).slice(0, 300));
   }
   return finish({ status: candidateIds.length ? "proposed" : "nothing", candidate_ids: candidateIds, rejected, groups: input.groups.length, revisions: input.revisions.length });
 }

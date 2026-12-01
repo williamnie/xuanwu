@@ -1,19 +1,20 @@
 import { agentEventType, eventPayload, firstNonEmpty, approvalItem, liveNormalizedItem, liveEventItem, liveToolFromItem, liveFallbackItem } from './sessionProviderEvents.js';
 import { isRenderableToolItem } from './sessionToolDisplay.js';
+import { tx } from '../../i18n/tx.js';
 
 export function shouldRenderLiveTurn(liveEvents, running) {
   return Boolean(running || hasLiveError(liveEvents) || hasPendingApproval(liveEvents));
 }
 
 export function liveActivityStatus(parsed) {
-  if (parsed.errorText) return { tone: 'error', label: `运行出错：${parsed.errorText}` };
-  if (parsed.approvalPending) return { tone: 'approval', label: '已暂停，等待审批' };
+  if (parsed.errorText) return { tone: 'error', label: tx('s.sessions.sessionLiveEvents.1', { errorText: parsed.errorText }) };
+  if (parsed.approvalPending) return { tone: 'approval', label: tx('s.sessions.sessionLiveEvents.2') };
   const labels = {
-    streaming: '正在输出回复',
-    command: '正在运行命令',
-    'file-change': '正在整理文件改动',
+    streaming: tx('s.sessions.sessionLiveEvents.3'),
+    command: tx('s.sessions.sessionLiveEvents.4'),
+    'file-change': tx('s.sessions.sessionLiveEvents.5'),
   };
-  return { tone: 'running', label: labels[parsed.activity] || '正在思考' };
+  return { tone: 'running', label: labels[parsed.activity] || tx('s.sessions.sessionLiveEvents.6') };
 }
 
 export function parseLiveSessionEvents(liveEvents, persistedTurns = []) {

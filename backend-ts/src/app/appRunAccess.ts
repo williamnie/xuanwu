@@ -4,6 +4,7 @@ import { HttpError } from "../http/errors.ts";
 import type { RunID } from "../domain/run/contracts.ts";
 import { listPiApprovalRequests, type PiApprovalRequest } from "../db/repositories/pi/approvalRequests.ts";
 import type { AppCard } from "./appContract.ts";
+import { bt } from "../i18n/text.ts";
 export function rememberAppRun(db: RunnerDatabase, id: string, now = new Date()): void {
   db.sqlite.run(
     `insert into app_run_access values(?,?) on conflict(run_id) do update set last_seen_at=excluded.last_seen_at
@@ -42,11 +43,11 @@ function approvalDetail(a: PiApprovalRequest, agent: string) {
   const tool = textOf(params.tool_name);
   const toolInput = textOf(params.tool_input_summary) || (Object.keys(record(params.tool_input_summary)).length ? JSON.stringify(params.tool_input_summary) : "");
   const reason = textOf(params.reason);
-  const headline = command || a.request_type === "command" ? `${agent} 想执行一条命令`
-    : path || a.request_type === "file" ? `${agent} 想改文件`
-    : tool ? `${agent} 想用 ${tool}`
-    : a.request_type === "permission" ? `${agent} 要更多权限`
-    : `${agent} 在等你批准这一步`;
+  const headline = command || a.request_type === "command" ? bt("b.app.appRunAccess.1", { agent })
+    : path || a.request_type === "file" ? bt("b.app.appRunAccess.2", { agent })
+    : tool ? bt("b.app.appRunAccess.3", { agent, tool })
+    : a.request_type === "permission" ? bt("b.app.appRunAccess.4", { agent })
+    : bt("b.app.appRunAccess.5", { agent });
   const body = command || path || toolInput || a.request_summary || a.summary;
   return { headline, body: body ? clip(body) : undefined, reason: reason ? clip(reason, 200) : undefined };
 }
@@ -64,15 +65,15 @@ export function providerApprovalCard(a: PiApprovalRequest, run: RunDetail): AppC
     id: `approval:${a.approval_id}`,
     kind: "decide",
     tone: "problem",
-    label: "权限请求",
+    label: bt("b.app.appRunAccess.6"),
     subject_ref: { type: "run", id: run.id },
     headline: detail.headline,
     ...(run.work_title ? { source: run.work_title } : {}),
     ...(detail.body ? { body: detail.body } : {}),
-    ...(detail.reason ? { facts: [{ label: "原因", value: detail.reason }] } : {}),
+    ...(detail.reason ? { facts: [{ label: bt("b.app.appRunAccess.7"), value: detail.reason }] } : {}),
     risk: "high",
-    primary: { label: "仅这一次允许", decision: "approve" },
-    secondary: [{ label: "拒绝", decision: "reject" }],
+    primary: { label: bt("b.app.appRunAccess.8"), decision: "approve" },
+    secondary: [{ label: bt("b.app.appRunAccess.9"), decision: "reject" }],
     run_ref: { run_id: run.id, agent },
     updated_at: a.updated_at,
   };

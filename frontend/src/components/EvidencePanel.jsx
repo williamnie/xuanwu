@@ -17,6 +17,7 @@ import {
 } from './evidencePresentation.js';
 import './EvidencePanel.css';
 import { withAppTimeZone } from '../utils/appTime.js';
+import { tx } from '../i18n/tx.js';
 
 const PAGE_SIZE = 5;
 
@@ -26,7 +27,7 @@ export default function EvidencePanel({
   issueId = '',
   runId = '',
   sessionRef = '',
-  title = '验证结果',
+  title = tx('s.components.EvidencePanel.1'),
   workId = '',
 }) {
   const filters = useMemo(() => ({ issueId, limit: PAGE_SIZE, runId, sessionRef, workId }), [issueId, runId, sessionRef, workId]);
@@ -54,7 +55,7 @@ export default function EvidencePanel({
       setNextCursor(response?.next_cursor || '');
       setError('');
     } catch (loadError) {
-      setError(loadError.message || '读取 Evidence 失败');
+      setError(loadError.message || tx('s.components.EvidencePanel.2'));
     } finally {
       if (append) setLoadingMore(false);
       else setLoading(false);
@@ -82,7 +83,7 @@ export default function EvidencePanel({
         if (active) setDetail(response);
       })
       .catch(detailLoadError => {
-        if (active) setDetailError(detailLoadError.message || '读取 Evidence 详情失败');
+        if (active) setDetailError(detailLoadError.message || tx('s.components.EvidencePanel.3'));
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -104,7 +105,7 @@ export default function EvidencePanel({
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 0);
     } catch (artifactError) {
-      setDownloadError(artifactError.message || '下载 Evidence artifact 失败');
+      setDownloadError(artifactError.message || tx('s.components.EvidencePanel.4'));
     }
   };
 
@@ -114,9 +115,9 @@ export default function EvidencePanel({
         <div>
           <span className="evidence-panel-eyebrow"><ShieldCheck size={13} /> System-verifiable</span>
           <h3>{title}</h3>
-          <p>{loading && items.length === 0 ? '正在读取决定性事实…' : decisiveEvidenceText(decisive)}</p>
+          <p>{loading && items.length === 0 ? tx('s.components.EvidencePanel.5') : decisiveEvidenceText(decisive)}</p>
         </div>
-        <button aria-label="刷新 Evidence" className="evidence-refresh" disabled={loading} onClick={() => load()} type="button">
+        <button aria-label={tx('s.components.EvidencePanel.6')} className="evidence-refresh" disabled={loading} onClick={() => load()} type="button">
           <RefreshCw className={loading ? 'is-spinning' : ''} size={14} />
         </button>
       </header>
@@ -125,14 +126,14 @@ export default function EvidencePanel({
         <div className="evidence-state error" role="alert">
           <AlertTriangle size={16} />
           <span>{error}</span>
-          <button onClick={() => load()} type="button">重试</button>
+          <button onClick={() => load()} type="button">{tx('s.components.EvidencePanel.7')}</button>
         </div>
       ) : !loading && items.length === 0 ? (
         <div className="evidence-state empty">
           <FileCheck2 size={16} />
           <div>
             <strong>{verificationGapTitle(verificationGap?.reason)}</strong>
-            <span>{verificationGap?.detail || 'Agent 自述、普通评论或 Run success 不会自动算作系统证明。'}</span>
+            <span>{verificationGap?.detail || tx('s.components.EvidencePanel.8')}</span>
           </div>
         </div>
       ) : (
@@ -147,7 +148,7 @@ export default function EvidencePanel({
           ))}
           {nextCursor ? (
             <button className="evidence-load-more" disabled={loadingMore} onClick={() => load({ cursor: nextCursor, append: true })} type="button">
-              {loadingMore ? '加载中…' : '继续加载 Evidence'}
+              {loadingMore ? tx('s.components.EvidencePanel.9') : tx('s.components.EvidencePanel.10')}
             </button>
           ) : null}
         </div>
@@ -171,7 +172,7 @@ export default function EvidencePanel({
       ) : null}
 
       {compatibility?.fallback_applied ? (
-        <div className="evidence-compatibility">兼容读取：{(compatibility.fallback_sources || []).join(', ')}；仅 structured Evidence 可作为长期主读。</div>
+        <div className="evidence-compatibility">{tx('s.components.EvidencePanel.11')}{(compatibility.fallback_sources || []).join(', ')}{tx('s.components.EvidencePanel.12')}</div>
       ) : null}
     </section>
   );
@@ -179,12 +180,12 @@ export default function EvidencePanel({
 
 function verificationGapTitle(reason) {
   return {
-    failed: '验证失败',
-    not_captured: '验证结果未捕获',
-    not_executed: '验证尚未执行',
-    run_mismatch: 'Evidence 与当前 Run 不匹配',
-    stale: 'Evidence 已过期',
-  }[reason] || '暂无结构化验证结果';
+    failed: tx('s.components.EvidencePanel.13'),
+    not_captured: tx('s.components.EvidencePanel.14'),
+    not_executed: tx('s.components.EvidencePanel.15'),
+    run_mismatch: tx('s.components.EvidencePanel.16'),
+    stale: tx('s.components.EvidencePanel.17'),
+  }[reason] || tx('s.components.EvidencePanel.18');
 }
 
 function EvidenceRow({ active, item, onOpen }) {
@@ -193,7 +194,7 @@ function EvidenceRow({ active, item, onOpen }) {
     <button className={`evidence-row ${active ? 'active' : ''}`} onClick={onOpen} type="button">
       <span className={`evidence-status ${status.tone}`}>{status.label}</span>
       <span className="evidence-row-main">
-        <strong>{item.decisive_summary || '未提供决定性摘要'}</strong>
+        <strong>{item.decisive_summary || tx('s.components.EvidencePanel.19')}</strong>
         <small>{evidenceScopeLabel(item)} · {formatTimestamp(item.completed_at || item.observed_at)}</small>
       </span>
       {item.artifact_count ? <span className="evidence-artifact-count">{item.artifact_count} artifacts</span> : null}
@@ -203,14 +204,14 @@ function EvidenceRow({ active, item, onOpen }) {
 }
 
 function EvidenceDetail({ detail, downloadError, error, loading, onDownload }) {
-  if (loading) return <div className="evidence-detail-state">正在读取 raw Evidence…</div>;
+  if (loading) return <div className="evidence-detail-state">{tx('s.components.EvidencePanel.20')}</div>;
   if (error) return <div className="evidence-detail-state error" role="alert">{error}</div>;
   if (!detail?.evidence) return null;
   const evidence = detail.evidence;
   return (
     <div className="evidence-detail">
       <div className="evidence-decisive-output">
-        <span>决定性输出</span>
+        <span>{tx('s.components.EvidencePanel.21')}</span>
         <strong>{evidence.decisive_output?.summary}</strong>
         {evidence.decisive_output?.excerpt ? <pre>{evidence.decisive_output.excerpt}</pre> : null}
       </div>
@@ -235,7 +236,7 @@ function EvidenceDetail({ detail, downloadError, error, loading, onDownload }) {
 }
 
 function formatTimestamp(value) {
-  if (!value) return '时间未知';
+  if (!value) return tx('s.components.EvidencePanel.22');
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', withAppTimeZone({ hour12: false }));
 }

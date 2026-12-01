@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../db/database.ts";
+import { bt } from "../i18n/text.ts";
 
 /**
  * 手机对话里玄武主动发的消息（任务做完、联系我、提醒、记下了……）只写进 app_messages，
@@ -54,7 +55,7 @@ export function pendingAppNotices(db: RunnerDatabase, state: { synced: Set<strin
 
 /** 进模型上下文的正文：custom_message 会以 user 角色交给模型，所以写明这是玄武自己先前发出的。 */
 export function appNoticeModelText(notice: AppNotice): string {
-  return `[${notice.created_at} 你（玄武）主动发到手机对话里的消息，用户已在手机上看到，后续对话可能接着它说]\n${notice.text}`;
+  return bt("b.app.appNoticeSessionSync.1", { created_at: notice.created_at, text: notice.text });
 }
 
 type NoticeSession = {

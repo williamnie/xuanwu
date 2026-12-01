@@ -16,6 +16,7 @@ import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../state/composer_attachments.dart';
 import 'thread_controls.dart';
+import '../../l10n/l10n.dart';
 
 /// 图片压到长边 2048、质量 85 再传：截图和照片都远低于 hub 的 10MB 上限。
 const _maxImageSide = 2048.0;
@@ -40,7 +41,7 @@ class AttachmentAddButton extends ConsumerWidget {
     return SizedBox.square(
       dimension: 40,
       child: IconButton(
-        tooltip: full ? '最多 $maxMessageAttachments 个附件' : '添加图片或文件',
+        tooltip: full ? tr('m.features.thread.attachment_views.1', {'maxMessageAttachments': maxMessageAttachments}) : tr('m.features.thread.attachment_views.2'),
         onPressed: !enabled || full ? null : () => _pick(context, ref.read(attachmentPickersProvider)),
         style: IconButton.styleFrom(
           backgroundColor: p.s2,
@@ -58,12 +59,12 @@ class AttachmentAddButton extends ConsumerWidget {
   Future<void> _pick(BuildContext context, AttachmentPickers pickers) async {
     final source = await threadSheet<_Source>(
       context,
-      '添加附件',
+      tr('m.features.thread.attachment_views.3'),
       (sheet) => Column(
         children: [
-          ThreadRow('从相册选', () => Navigator.pop(sheet, _Source.gallery), leading: Icon(Icons.image_outlined, color: sheet.xw.tx2)),
-          ThreadRow('拍一张', () => Navigator.pop(sheet, _Source.camera), leading: Icon(Icons.photo_camera_outlined, color: sheet.xw.tx2)),
-          ThreadRow('选文件', () => Navigator.pop(sheet, _Source.files), leading: Icon(Icons.description_outlined, color: sheet.xw.tx2)),
+          ThreadRow(tr('m.features.thread.attachment_views.4'), () => Navigator.pop(sheet, _Source.gallery), leading: Icon(Icons.image_outlined, color: sheet.xw.tx2)),
+          ThreadRow(tr('m.features.thread.attachment_views.5'), () => Navigator.pop(sheet, _Source.camera), leading: Icon(Icons.photo_camera_outlined, color: sheet.xw.tx2)),
+          ThreadRow(tr('m.features.thread.attachment_views.6'), () => Navigator.pop(sheet, _Source.files), leading: Icon(Icons.description_outlined, color: sheet.xw.tx2)),
         ],
       ),
     );
@@ -77,11 +78,11 @@ class AttachmentAddButton extends ConsumerWidget {
         _Source.files => await pickers.files(),
       };
     } catch (_) {
-      if (context.mounted) _toast(context, source == _Source.camera ? '打不开相机' : '打不开选择器');
+      if (context.mounted) _toast(context, source == _Source.camera ? tr('m.features.thread.attachment_views.7') : tr('m.features.thread.attachment_views.8'));
       return;
     }
     final added = attachments.add(files);
-    if (context.mounted && added < files.length) _toast(context, '一次最多 $maxMessageAttachments 个，多出的 ${files.length - added} 个没加上');
+    if (context.mounted && added < files.length) _toast(context, tr('m.features.thread.attachment_views.9', {'maxMessageAttachments': maxMessageAttachments, 'v': files.length - added}));
   }
 }
 
@@ -161,7 +162,7 @@ class _DraftThumb extends StatelessWidget {
     final p = context.xw;
     final failed = draft.status == DraftStatus.failed;
     return Semantics(
-      label: '${draft.image ? '图片' : '文件'} ${draft.name}${failed ? '，上传失败，点一下重试' : draft.status == DraftStatus.uploading ? '，上传中' : ''}',
+      label: '${draft.image ? tr('m.common.image') : tr('m.common.file')} ${draft.name}${failed ? tr('m.common.upload_failed_retry') : draft.status == DraftStatus.uploading ? tr('m.common.uploading') : ''}',
       child: GestureDetector(
         onTap: failed ? () => attachments.retry(draft) : null,
         child: ClipRRect(
@@ -184,14 +185,14 @@ class _DraftThumb extends StatelessWidget {
               if (failed)
                 ColoredBox(
                   color: p.scrim,
-                  child: Center(child: Text('重试', style: xwText(XwText.cap, weight: FontWeight.w700, color: p.bad))),
+                  child: Center(child: Text(tr('m.features.thread.attachment_views.10'), style: xwText(XwText.cap, weight: FontWeight.w700, color: p.bad))),
                 ),
               Positioned(
                 top: 2, right: 2,
                 child: SizedBox.square(
                   dimension: 28,
                   child: IconButton(
-                    tooltip: '去掉',
+                    tooltip: tr('m.features.thread.attachment_views.11'),
                     padding: EdgeInsets.zero,
                     onPressed: () => attachments.remove(draft),
                     style: IconButton.styleFrom(backgroundColor: p.scrim, foregroundColor: p.tx, shape: const CircleBorder()),
@@ -216,7 +217,7 @@ class _FileFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.xw;
     final dot = name.lastIndexOf('.');
-    final ext = dot > 0 && dot < name.length - 1 ? name.substring(dot + 1).toUpperCase() : '文件';
+    final ext = dot > 0 && dot < name.length - 1 ? name.substring(dot + 1).toUpperCase() : tr('m.features.thread.attachment_views.12');
     return ColoredBox(
       color: p.s2,
       child: Padding(

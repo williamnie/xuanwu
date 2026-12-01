@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
+import { bt } from "../../i18n/text.ts";
 export type RuleEvidence = { source: string; text: string; correction_key: string };
 
 // 旧手机入口把「我已处理」同时写成驳回和一条照抄原结论的标注。两步夜间学习都要排除它们。
@@ -36,9 +37,9 @@ export function ruleScopeExists(db: RunnerDatabase, scope: string, id: string): 
 }
 
 export function ruleScopeLabel(db: RunnerDatabase, scope: string, id: string): string {
-  if (scope === "global") return "全局";
-  if (scope === "project") return `项目 · ${db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(id)?.name || id}`;
-  if (scope === "inbox_chat") return `会话 · ${db.sqlite.query<{ label: string }, [string]>("select label from inbox_chats where id=?").get(id)?.label || id}`;
+  if (scope === "global") return bt("b.pi.memory.ruleLearnSources.1");
+  if (scope === "project") return bt("b.pi.memory.ruleLearnSources.2", { value: db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(id)?.name || id });
+  if (scope === "inbox_chat") return bt("b.pi.memory.ruleLearnSources.3", { value: db.sqlite.query<{ label: string }, [string]>("select label from inbox_chats where id=?").get(id)?.label || id });
   const person = db.sqlite.query<{ display_name: string }, [string]>("select display_name from inbox_people where source||':'||person_key=?").get(id);
-  return `联系人 · ${person?.display_name || id}`;
+  return bt("b.pi.memory.ruleLearnSources.4", { value: person?.display_name || id });
 }

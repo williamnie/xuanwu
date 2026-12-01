@@ -7,6 +7,7 @@ import '../app/providers.dart';
 import '../contract/agent_session_contract.dart';
 import '../data/hub_client.dart';
 import 'agent_session_state.dart';
+import '../l10n/l10n.dart';
 
 final sessionMessageIdProvider = Provider<String Function()>(
   (ref) => () {
@@ -105,7 +106,7 @@ class SessionReplyController extends Notifier<SessionReplyState> {
     if (state.submitting) return;
     text = text.trim();
     if (text.isEmpty) return;
-    if (text.length > 4000) throw const FormatException('这一条最多 4000 字，请分开发送');
+    if (text.length > 4000) throw FormatException(tr('m.state.session_reply_state.1'));
     LocalSessionMessage? previous;
     for (final item in state.messages.reversed) {
       if (item.clientId == retryId ||
@@ -181,10 +182,10 @@ class SessionReplyController extends Notifier<SessionReplyState> {
                         _ => true,
                       },
                       error: switch (error) {
-                        TimeoutException() => '30 秒内没有收到确认。请点「重试发送」，不会重复发送。',
+                        TimeoutException() => tr('m.state.session_reply_state.2'),
                         HubException() ||
                         FormatException() => userFacingError(error),
-                        _ => '没有收到回执。请检查网络连接，再点「重试发送」。',
+                        _ => tr('m.state.session_reply_state.3'),
                       },
                     )
                   : item,
@@ -203,11 +204,11 @@ final sessionReplyProvider =
     );
 
 String sessionMessageLabel(String status, String? reason) => switch (status) {
-  'sending' => reason?.contains('电脑上正在运行') == true ? '等电脑空闲' : '发送中',
-  'delivered' => '已送达',
-  'running' => '运行中',
-  'waiting_approval' => '待电脑授权',
-  'completed' => '完成',
-  'failed' => '失败',
-  _ => '等待更新',
+  'sending' => (reason?.isNotEmpty ?? false) ? tr('m.state.session_reply_state.4') : tr('m.state.session_reply_state.5'),
+  'delivered' => tr('m.state.session_reply_state.6'),
+  'running' => tr('m.state.session_reply_state.7'),
+  'waiting_approval' => tr('m.state.session_reply_state.8'),
+  'completed' => tr('m.state.session_reply_state.9'),
+  'failed' => tr('m.state.session_reply_state.10'),
+  _ => tr('m.state.session_reply_state.11'),
 };

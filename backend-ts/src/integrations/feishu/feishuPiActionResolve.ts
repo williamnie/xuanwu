@@ -8,6 +8,7 @@ import { recordPiActionAuditEvent } from "../../pi/actions/actionEngine.ts";
 import type { FeishuPiActionCardAction } from "./feishuPiActionCards.ts";
 import { parsePayload } from "../../util/json.ts";
 import { snoozedUntil } from "../im/imPiActionResolve.ts";
+import { bt } from "../../i18n/text.ts";
 export { resolvePiActionFromIm } from "../im/imPiActionResolve.ts";
 
 type ResolveContext = {
@@ -28,7 +29,7 @@ export async function resolvePiActionFromFeishu(
   const result = await resolvePiActionDecision(context, {
     actionID: action.piActionID,
     actor,
-    comment: action.comment || "Feishu 要求修改",
+    comment: action.comment || bt("b.integrations.feishu.feishuPiActionResolve.1"),
     decision: action.decision,
     reason: action.comment || `Feishu ${action.decision}`,
     snoozedUntil: action.decision === "snooze" ? snoozedUntil(action.snoozeMinutes) : undefined

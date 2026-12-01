@@ -27,6 +27,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "./piAutonomyApi.ts";
 import { grantAdoptedSkillAutonomy } from "./piAutonomyDecisions.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiSkillCandidatesContext = { database: RunnerDatabase; skillDiscoveryModel?: TriageModel; skillRevisionModel?: TriageModel; awaitDiscovery?: boolean };
 
@@ -48,12 +49,12 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
         ...(typeof body.enabled === "boolean" ? { enabled: body.enabled } : {}),
         ...(body.interval_days !== undefined ? { interval_days: Number(body.interval_days) } : {})
       }));
-    } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : "设置无效"); }
+    } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : bt("b.http.pi.piSkillCandidatesApi.1")); }
   });
   router.post("/api/pi/skill-candidates/discover", async (request) => {
     requireAutonomyUser(request);
     const model = context.skillDiscoveryModel ?? (brainModelConfigured(context.database, "skill_discovery") ? createBrainModel(context.database, "skill_discovery") : null);
-    if (!model) throw new HttpError(409, "还没有配置玄武的对话模型");
+    if (!model) throw new HttpError(409, bt("b.http.pi.piSkillCandidatesApi.2"));
     // 模型起草要几十秒到几分钟，超过网关的等待时间：后台跑，结果写进候选与账本（origin=skill）。
     if (discovering) return json({ status: "running" }, { status: 202 });
     discovering = runSkillDiscovery(context.database, model)
@@ -65,10 +66,10 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
   router.post("/api/pi/skill-candidates/:id/revise", async (request) => {
     requireAutonomyUser(request);
     const candidate = getSkillCandidate(context.database, routeParam(request, "skill-candidates"));
-    if (!candidate) throw new HttpError(404, "没有这个候选技能");
-    if (getActionProposal(context.database, candidate.proposal_id)?.status !== "proposed") throw new HttpError(409, "这张候选卡已经处理过了");
+    if (!candidate) throw new HttpError(404, bt("b.http.pi.piSkillCandidatesApi.3"));
+    if (getActionProposal(context.database, candidate.proposal_id)?.status !== "proposed") throw new HttpError(409, bt("b.http.pi.piSkillCandidatesApi.4"));
     const instruction = cleanString((await objectBody(request)).instruction);
-    if (!instruction) throw new HttpError(400, "说一句要改什么");
+    if (!instruction) throw new HttpError(400, bt("b.http.pi.piSkillCandidatesApi.5"));
     const started = startCandidateRevision(context.database, candidate.proposal_id, instruction, reviseProposal, context.skillRevisionModel);
     return json({ status: started ? "revising" : "already_revising" }, { status: 202 });
   });
@@ -95,14 +96,14 @@ export function registerPiSkillCandidateRoutes(router: Router, context: PiSkillC
     const actor = requireAutonomyUser(request);
     const key = routeParam(request, "business-skills");
     const found = authorizedBusinessSkills(context.database).find((item) => item.skill.key === key);
-    if (!found) throw new HttpError(404, "没有这个已授权的技能");
+    if (!found) throw new HttpError(404, bt("b.http.pi.piSkillCandidatesApi.6"));
     const changes = grantAdoptedSkillAutonomy(context.database, { id: found.skill.id, actions: found.actions }, actor);
     return json({ key, rules: changes.map((change) => ({ id: change.after.id, scope_kind: change.after.scope_kind, mode: change.after.mode })) });
   });
   router.post("/api/pi/business-skills/:key/revoke", async (request) => {
     const actor = requireAutonomyUser(request);
     const key = routeParam(request, "business-skills");
-    if (!authorizedBusinessSkills(context.database).some((item) => item.skill.key === key)) throw new HttpError(404, "没有这个已授权的技能");
+    if (!authorizedBusinessSkills(context.database).some((item) => item.skill.key === key)) throw new HttpError(404, bt("b.http.pi.piSkillCandidatesApi.6"));
     revokeSkillGrant(context.database, key, `revoked by ${actor}: ${cleanString((await objectBody(request)).reason).slice(0, 150)}`);
     return json({ revoked: true, key });
   });

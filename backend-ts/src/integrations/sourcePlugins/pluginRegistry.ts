@@ -14,6 +14,7 @@ import { SECRET_REF_PREFIX } from "../../security/secrets/contracts.ts";
 import { parseGaps } from "./pluginGaps.ts";
 import type { PluginCatalog, CatalogPlugin } from "./pluginCatalog.ts";
 import { hostBaseEnv, mergeSettings, missingRequirements, runPluginCommand, settingValueError } from "./pluginEnv.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SETUP_DEFAULT_TIMEOUT_MS = 300_000;
 export type PluginInstallOptions = { checkRequirements?: boolean; actor?: string };
@@ -143,7 +144,7 @@ export class PluginRegistry {
     const record = this.requireRecord(id);
     const plugin = this.plugin(record);
     if (plugin?.id !== "dingtalk" || record.host !== "local" || !/^[a-zA-Z0-9][a-zA-Z0-9_:+=/.$-]{0,255}$/.test(peer)) {
-      throw new SourcePluginError("invalid_peer", "需要本机钉钉实例与有效的对方 ID");
+      throw new SourcePluginError("invalid_peer", bt("b.integrations.sourcePlugins.pluginRegistry.1"));
     }
     const result = await runPluginCommand(plugin, { executable: "dws", args: ["chat", "+conversation-info", `--open-dingtalk-id=${peer}`, "--format=json"] }, { timeoutMs: 10000 });
     let verifiedConversation = "";
@@ -155,16 +156,16 @@ export class PluginRegistry {
       }
     } catch { /* 缺乏独立映射证据时拒写 */ }
     if (!verifiedConversation) {
-      throw new SourcePluginError("unverified_peer", "钉钉未确认私聊归属");
+      throw new SourcePluginError("unverified_peer", bt("b.integrations.sourcePlugins.pluginRegistry.2"));
     }
     return this.db.sqlite.transaction(() => {
       const chat = getInboxChat(this.db, chatId);
       const self = this.selfIds(id);
       if (!chat || chat.source !== id || chat.chat_type !== "direct" || chat.chat_key !== verifiedConversation ||
-          !self.length || self.includes(peer)) throw new SourcePluginError("invalid_peer", "会话或本人身份校验失败");
+          !self.length || self.includes(peer)) throw new SourcePluginError("invalid_peer", bt("b.integrations.sourcePlugins.pluginRegistry.3"));
       const target = chat.reply_target;
       if ((target.chat && target.chat !== "direct") || (target.conversationId && target.conversationId !== chat.chat_key) ||
-          (target.openDingtalkId && target.openDingtalkId !== peer)) throw new SourcePluginError("peer_conflict", "已有路由冲突");
+          (target.openDingtalkId && target.openDingtalkId !== peer)) throw new SourcePluginError("peer_conflict", bt("b.integrations.sourcePlugins.pluginRegistry.4"));
       const changed = target.chat !== "direct" || target.openDingtalkId !== peer || target.conversationId !== chat.chat_key;
       if (changed) {
         this.db.sqlite.query("update inbox_chats set reply_target_json=?, updated_at=? where id=?").run(

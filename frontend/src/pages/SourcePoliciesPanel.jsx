@@ -2,6 +2,7 @@ import { automationApi } from '../api/automation.js';
 import { useEffect, useState } from 'react';
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import './SourcePoliciesPanel.css';
+import { tx } from '../i18n/tx.js';
 
 export default function SourcePoliciesPanel() {
   const [state, setState] = useState({ data: null, error: '', loading: true });
@@ -18,9 +19,7 @@ export default function SourcePoliciesPanel() {
             <span className="source-policies__pill" key={profile.id}>{profile.id} · {profile.policy?.action_mode}</span>
           ))}
         </div>
-        <small className="source-policies__note">
-          W2 起 Automation 的权限由 permission_policy_ref 管理；旧 pi_automations policy-only 写入已退役。
-        </small>
+        <small className="source-policies__note">{tx('s.SourcePoliciesPanel.1')}</small>
       </div>
     </section>
   );
@@ -33,13 +32,10 @@ function PanelHeader({ loading, onRefresh }) {
         <h2 className="source-policies__heading">
           <ShieldCheck size={16} color="var(--primary)" /> Source Policy
         </h2>
-        <p className="source-policies__description">
-          Source profile 作为只读 intake 默认值；Automation 使用统一权限策略。
-        </p>
+        <p className="source-policies__description">{tx('s.SourcePoliciesPanel.2')}</p>
       </div>
       <button className="btn btn-secondary" disabled={loading} onClick={onRefresh} type="button">
-        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} /> 刷新
-      </button>
+        <RefreshCw size={15} className={loading ? 'spin-animation' : ''} /> {tx('s.SourcePoliciesPanel.3')}</button>
     </div>
   );
 }
@@ -57,5 +53,5 @@ function loadPolicies(setState) {
   setState((previous) => ({ ...previous, loading: true }));
   automationApi.getPiSourcePolicies()
     .then((data) => setState({ data, error: '', loading: false }))
-    .catch((error) => setState((previous) => ({ ...previous, error: error.message || '读取 source policies 失败', loading: false })));
+    .catch((error) => setState((previous) => ({ ...previous, error: error.message || tx('s.SourcePoliciesPanel.4'), loading: false })));
 }

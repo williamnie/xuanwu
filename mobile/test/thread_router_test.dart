@@ -509,7 +509,7 @@ void main() {
     final (_, repo) = await _launch(tester);
     repo.permission('approval:old-hub');
     await tester.pumpAndSettle();
-    repo.updates.addError(const HubUnauthorized());
+    repo.updates.addError(HubUnauthorized());
     await tester.pumpAndSettle();
     expect(find.byType(PairPage), findsOneWidget);
     expect(find.byType(ThreadScreen), findsNothing);

@@ -28,6 +28,7 @@ import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { segments } from "../projectProfileApi.ts";
 import { objectBody as body } from "./tellApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PiOnboardingApiContext = {
   database: RunnerDatabase;
@@ -111,14 +112,14 @@ async function guarded(run: () => Promise<Response>): Promise<Response> {
     return await run();
   } catch (error) {
     if (error instanceof OnboardingError) throw new HttpError(error.status, error.message);
-    if (error instanceof TriageModelUnavailableError) throw new HttpError(409, `还没接上模型：${error.message}`);
+    if (error instanceof TriageModelUnavailableError) throw new HttpError(409, bt("b.http.pi.piOnboardingApi.1", { message: error.message }));
     if (error instanceof HttpError || (error instanceof DOMException && error.name === "AbortError")) throw error;
-    throw new HttpError(502, `Pi 这次没答上来：${error instanceof Error ? error.message : String(error)}`);
+    throw new HttpError(502, bt("b.http.pi.piOnboardingApi.2", { value: error instanceof Error ? error.message : String(error) }));
   }
 }
 
 function requireUser(request: Request): string {
-  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, "托管执行者不能操作上手");
+  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, bt("b.http.pi.piOnboardingApi.3"));
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }
 

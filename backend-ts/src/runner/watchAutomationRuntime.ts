@@ -20,6 +20,7 @@ import { SUPERVISOR_NOTIFICATION_PREFIX } from "../xuanwu/userFacingTerminology.
 import { recordSupervisorCommitmentTerminalOutcome } from "../pi/supervisor/supervisorCommitments.ts";
 import { cleanString } from "../util/values.ts";
 import { parsePayload as parseObject } from "../util/json.ts";
+import { bt } from "../i18n/text.ts";
 
 type WatchAutomationCycleResult = {
   cursor_advanced: number;
@@ -286,16 +287,16 @@ function sourceExternalEventID(value: string): number {
 
 function notificationText(watch: AutomationWatch, match: Match): string {
   const labels: Record<Exclude<AutomationWatchOutcome, "">, string> = {
-    cancelled: "观察目标已取消",
-    completion: "观察目标已完成",
-    failure: "观察目标已失败",
-    thread_event: "外部线程出现新事件",
-    timeout: "观察已到期"
+    cancelled: bt("b.runner.watchAutomationRuntime.1"),
+    completion: bt("b.runner.watchAutomationRuntime.2"),
+    failure: bt("b.runner.watchAutomationRuntime.3"),
+    thread_event: bt("b.runner.watchAutomationRuntime.4"),
+    timeout: bt("b.runner.watchAutomationRuntime.5")
   };
   return [
-    `${SUPERVISOR_NOTIFICATION_PREFIX}：Watch Automation ${labels[match.outcome]}`,
-    `Watch：${redactSensitiveText(watch.automation_id)}`,
-    `结果：${redactSensitiveText(match.matchedRef)}`
+    bt("b.runner.watchAutomationRuntime.6", { SUPERVISOR_NOTIFICATION_PREFIX: SUPERVISOR_NOTIFICATION_PREFIX(), value: labels[match.outcome] }),
+    bt("b.runner.watchAutomationRuntime.7", { redactSensitiveText: redactSensitiveText(watch.automation_id) }),
+    bt("b.runner.watchAutomationRuntime.8", { redactSensitiveText: redactSensitiveText(match.matchedRef) })
   ].join("\n");
 }
 

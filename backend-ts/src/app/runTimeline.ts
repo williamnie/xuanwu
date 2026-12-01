@@ -1,4 +1,5 @@
 import type { AppRunEntry } from "./appContract.ts";
+import { bt } from "../i18n/text.ts";
 const obj = (v: unknown): Record<string, any> => (v && typeof v === "object" ? (v as Record<string, any>) : {});
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 /** Display only: never rewrite persisted provider output. */
@@ -44,17 +45,17 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
     const duration = p.duration_ms ?? item.durationMs;
     const summary = [
       state === "running"
-        ? "正在跑"
+        ? bt("b.app.runTimeline.1")
         : code === 0
-          ? "通过"
+          ? bt("b.app.runTimeline.2")
           : code != null
-            ? `失败 (${code})`
+            ? bt("b.app.runTimeline.3", { code })
             : state === "failed"
-              ? "失败"
-              : "已完成",
+              ? bt("b.app.runTimeline.4")
+              : bt("b.app.runTimeline.5"),
       typeof duration === "number" && Number.isFinite(duration) && duration > 0
         ? (duration < 100 ? "<0.1s" : `${(duration / 1000).toFixed(1)}s`) : "",
-      displayCommand(str(body.command ?? item.command)).startsWith("rg ") && output ? `${output.trim().split("\n").length} 行匹配` : "",
+      displayCommand(str(body.command ?? item.command)).startsWith("rg ") && output ? bt("b.app.runTimeline.6", { length: output.trim().split("\n").length }) : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -63,7 +64,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
         ...base,
         state: code != null && code !== 0 ? "failed" : state,
         kind: "command",
-        text: displayCommand(str(body.command ?? item.command)) || "命令",
+        text: displayCommand(str(body.command ?? item.command)) || bt("b.app.runTimeline.7"),
         summary,
         detail: output,
       },
@@ -79,7 +80,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
             ...base,
             id: `${key}:${n}`,
             kind: "file",
-            text: str(c.path) || "文件修改",
+            text: str(c.path) || bt("b.app.runTimeline.8"),
             detail: diff,
             summary: `+${lines.filter((l) => l.startsWith("+") && !l.startsWith("+++")).length} −${lines.filter((l) => l.startsWith("-") && !l.startsWith("---")).length}`,
           };
@@ -88,9 +89,9 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
           {
             ...base,
             kind: "file",
-            text: "文件修改",
+            text: bt("b.app.runTimeline.8"),
             detail: str(body.text),
-            summary: state === "running" ? "正在跑" : "已完成",
+            summary: state === "running" ? bt("b.app.runTimeline.1") : bt("b.app.runTimeline.5"),
           },
         ];
   }
@@ -109,7 +110,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
           kind: file ? "file" : "command",
           state: "running",
           text: file ? str(input.file_path) || str(block.name) : displayCommand(str(input.command)) || str(block.name),
-          summary: "正在跑",
+          summary: bt("b.app.runTimeline.1"),
           detail: file ? `${before ? "-" + before : ""}\n${after ? "+" + after : ""}` : JSON.stringify(input),
         },
       ];
@@ -122,7 +123,7 @@ export function projectRunLog(id: number, at: string, value: unknown): AppRunEnt
           kind: "command",
           text: "",
           state: block.is_error ? "failed" : "completed",
-          summary: block.is_error ? "失败" : "已完成",
+          summary: block.is_error ? bt("b.app.runTimeline.4") : bt("b.app.runTimeline.5"),
           detail: typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? ""),
         },
       ];
@@ -138,7 +139,7 @@ export function mergeRunEntries(entries: AppRunEntry[]): AppRunEntry[] {
     map.set(entry.id, {
       ...before,
       ...entry,
-      text: entry.text || before?.text || "工具",
+      text: entry.text || before?.text || bt("b.app.runTimeline.9"),
       kind: before?.kind ?? entry.kind,
       ...(before?.kind === "file" && !entry.text
         ? { detail: before.detail, summary: before.detail ? diffSummary(before.detail) : entry.summary }

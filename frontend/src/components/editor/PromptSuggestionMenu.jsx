@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 import { scrollPromptSuggestionIntoView } from './promptEditorSuggestions';
+import { tx } from '../../i18n/tx.js';
 
 export default function PromptSuggestionMenu({ items, activeIndex, onPick }) {
   const activeItemRef = useRef(null);
@@ -9,7 +10,7 @@ export default function PromptSuggestionMenu({ items, activeIndex, onPick }) {
   }, [activeIndex, items]);
 
   return (
-    <div className="prompt-suggestion-menu" role="listbox" aria-label="输入建议">
+    <div className="prompt-suggestion-menu" role="listbox" aria-label={tx('s.components.editor.PromptSuggestionMenu.1')}>
       {items.map((item, index) => (
         <button
           key={item.id || `${item.trigger}-${item.label}`}
@@ -27,7 +28,7 @@ export default function PromptSuggestionMenu({ items, activeIndex, onPick }) {
           {item.description && <span className="prompt-suggestion-description">{item.description}</span>}
         </button>
       ))}
-      <div className="prompt-suggestion-hint">↑↓ 选择 · Enter 插入 · Esc 关闭</div>
+      <div className="prompt-suggestion-hint">{tx('s.components.editor.PromptSuggestionMenu.2')}</div>
     </div>
   );
 }

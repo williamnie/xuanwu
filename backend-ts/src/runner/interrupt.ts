@@ -11,6 +11,7 @@ import { getAgentSession } from "../db/repositories/agentSessions.ts";
 import { providersForProjectID } from "../nodes/remoteExecution.ts";
 import { cancelIssue, forceRetryIssue, requeueUnstartedIssueClaim, retryIssue, type IssueActionOptions } from "../db/repositories/issueActions.ts";
 import { assertAutomaticWork } from "../domain/work/manualWork.ts";
+import { bt } from "../i18n/text.ts";
 
 export type InterruptRuntime = {
   bus?: Pick<EventBus, "publish">;
@@ -38,7 +39,7 @@ export function prepareLinkedRunInterrupt(
   reason: string
 ): PreparedProviderMutation & { lifecycle_event_id: string } {
   const run = issue.latest_run;
-  if (!run) throw new Error("Issue Run 不存在，无法中断");
+  if (!run) throw new Error(bt("b.runner.interrupt.1"));
   const attempt = db.sqlite.query<{
     attempt_id: string;
     provider: string;
@@ -51,7 +52,7 @@ export function prepareLinkedRunInterrupt(
       provider_session_id, provider_turn_id
     from run_attempts where issue_run_id=? order by sequence desc limit 1
   `).get(run.id);
-  if (!attempt) throw new Error("Run Attempt 不存在，无法中断");
+  if (!attempt) throw new Error(bt("b.runner.interrupt.2"));
   const runID = `xw:run:issue_runs:${run.id}` as const;
   const runRevision = readRunRevision(db, issue.id, runID);
   const eventID = interruptLifecycleEventID(attempt.attempt_id, reason, runRevision, attempt.revision);
@@ -152,7 +153,7 @@ export function lastInsertID(db: RunnerDatabase): number {
 
 export function mustGetIssue(db: RunnerDatabase, id: number): Issue {
   const issue = getIssue(db, id);
-  if (!issue) throw new Error("资源不存在");
+  if (!issue) throw new Error(bt("b.runner.interrupt.3"));
   return issue;
 }
 
@@ -325,7 +326,7 @@ export async function interruptIssueForStatusTransition(
   const runtime = issueProjectRuntime(db, issue, projectRuntime);
   if (!shouldInterruptIssue(issue, runtime)) return issue;
   const interrupted = await interruptLinkedIssue(db, issue, reason, runtime);
-  if (!interrupted) throw new Error("旧 Session 中断失败，Issue 状态未更新");
+  if (!interrupted) throw new Error(bt("b.runner.interrupt.4"));
   return issue;
 }
 
@@ -345,10 +346,10 @@ export async function retryIssueWithInterrupt(
   }
   if (!shouldInterruptIssue(issue, runtime)) {
     if (hasDeferredStartupFailure(db, issue)) return requeueUnstartedIssueClaim(db, issueID);
-    throw new Error("Issue 正在启动 provider session，请稍后再重试");
+    throw new Error(bt("b.runner.interrupt.5"));
   }
   const interrupted = await interruptLinkedIssue(db, issue, ISSUE_RETRY_REASON, runtime);
-  if (!interrupted) throw new Error("旧 Session 中断失败，Issue 未重新排队");
+  if (!interrupted) throw new Error(bt("b.runner.interrupt.6"));
   return forceRetryIssue(db, issueID, options);
 }
 

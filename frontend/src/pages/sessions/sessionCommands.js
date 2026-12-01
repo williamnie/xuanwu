@@ -1,24 +1,25 @@
+import { tx } from '../../i18n/tx.js';
 export const RUNNER_COMMANDS = {
   status: {
     name: 'status',
     label: '/status',
-    title: '查询状态',
-    actionLabel: '查询状态',
-    description: '直接读取 runner / issue / system 状态，不发送给 Codex。',
+    title: tx('s.sessions.sessionCommands.1'),
+    actionLabel: tx('s.sessions.sessionCommands.1'),
+    description: tx('s.sessions.sessionCommands.2'),
   },
   issue: {
     name: 'issue',
     label: '/issue',
-    title: '创建 issue draft',
-    actionLabel: '创建 triage draft',
-    description: '用当前 prompt 和 references 创建 triage issue，不会 todo/run。',
+    title: tx('s.sessions.sessionCommands.3'),
+    actionLabel: tx('s.sessions.sessionCommands.4'),
+    description: tx('s.sessions.sessionCommands.5'),
   },
   run: {
     name: 'run',
     label: '/run',
-    title: '运行 issue',
-    actionLabel: '确认 enqueue',
-    description: '确认后 enqueue 指定 issue；取消不会修改状态。',
+    title: tx('s.sessions.sessionCommands.6'),
+    actionLabel: tx('s.sessions.sessionCommands.7'),
+    description: tx('s.sessions.sessionCommands.8'),
     requiresConfirmation: true,
   },
 };
@@ -43,22 +44,22 @@ export function commandRequiresConfirmation(commandState) {
 
 export function commandTargetSummary(commandState, { prompt = '', references = [], linkedIssues = [] } = {}) {
   const issueId = commandIssueId(commandState, { prompt, references, linkedIssues });
-  if (!issueId) return '未选择 issue';
+  if (!issueId) return tx('s.sessions.sessionCommands.9');
   const issue = [...references, ...linkedIssues].find((item) => String(item?.id) === String(issueId));
   return issue?.label || issue?.title ? `#${issueId} ${issue.label || issue.title}` : `#${issueId}`;
 }
 
 export function validateSessionCommand(commandState, context = {}) {
   const name = normalizeCommandName(commandState?.name);
-  if (!RUNNER_COMMANDS[name]) return '请选择 command';
+  if (!RUNNER_COMMANDS[name]) return tx('s.sessions.sessionCommands.10');
   if (name === 'run' && !commandIssueId(commandState, context)) {
-    return '/run 需要选择 issue 或输入 #id';
+    return tx('s.sessions.sessionCommands.11');
   }
   if (name === 'issue' && !context.projectId) {
-    return '/issue 需要选择 project';
+    return tx('s.sessions.sessionCommands.12');
   }
   if (name === 'issue' && !String(context.prompt || '').trim()) {
-    return '/issue 需要先输入 draft 内容';
+    return tx('s.sessions.sessionCommands.13');
   }
   return '';
 }

@@ -7,6 +7,7 @@ import {
 } from './sourcePluginsModel.js';
 import SelfIdPicker from './SelfIdPicker.jsx';
 import SourcePluginRequires from './SourcePluginRequires.jsx';
+import { tx } from '../../i18n/tx.js';
 
 // TD-5 4.2：插件详情（放在 IntegrationSettingsDrawer 里）。四个 Tab：概览 / 设置 / 会话 / 授权。
 // 纯渲染组件：状态与请求在 SourcePluginsPanel。同一模态层只有"保存"一个主色按钮（spec 0.3）。
@@ -14,7 +15,7 @@ export function SourcePluginDetail({ plugin, tab, onTabChange, overview, setting
   if (!plugin) return null;
   return (
     <div className="source-plugin-detail">
-      <div aria-label="插件详情" className="source-plugin-tabs" role="tablist">
+      <div aria-label={tx('s.source-plugins.SourcePluginDetail.1')} className="source-plugin-tabs" role="tablist">
         {PLUGIN_TABS.map(([id, label, code]) => (
           <button
             aria-controls={`source-plugin-tab-${id}`}
@@ -60,25 +61,24 @@ export function OverviewTab({
         <Fact label="STATUS" value={health.label} tone={health.tone} />
       </dl>
       <SourcePluginRequires checks={checks} onUpgrade={onUpgrade} plugin={plugin} upgradeBusy={upgradeBusy} upgrades={upgrades} />
-      <section className="source-plugin-block" aria-label="授权">
+      <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.2')}>
         <h4 className="ds-mono-label">AUTH</h4>
         <div className="source-plugin-row">
           <span>{authStatusText(plugin, checks)}</span>
           {checks?.auth?.detail ? <code className="source-plugin-inline-code">{checks.auth.detail}</code> : null}
           <button className="btn btn-secondary" disabled={checksLoading} onClick={onRefreshChecks} type="button">
-            <RefreshCw className={checksLoading ? 'is-spinning' : ''} size={14} />重新检测
-          </button>
-          {showLogin ? <button className="btn btn-secondary" disabled={loginBusy} onClick={onLogin} type="button"><KeyRound size={14} />登录</button> : null}
+            <RefreshCw className={checksLoading ? 'is-spinning' : ''} size={14} />{tx('s.source-plugins.SourcePluginDetail.3')}</button>
+          {showLogin ? <button className="btn btn-secondary" disabled={loginBusy} onClick={onLogin} type="button"><KeyRound size={14} />{tx('s.source-plugins.SourcePluginDetail.4')}</button> : null}
         </div>
         {login ? (
           <div className="source-plugin-login" aria-live="polite">
             <span className="ds-mono-label">LOGIN · {String(login.state).toUpperCase()}</span>
-            <pre className="source-plugin-terminal">{login.output || '等待登录程序输出…'}</pre>
-            <small>按上面的链接或设备码完成登录；凭据由插件背后的程序自己保管，玄武不读也不存。</small>
+            <pre className="source-plugin-terminal">{login.output || tx('s.source-plugins.SourcePluginDetail.5')}</pre>
+            <small>{tx('s.source-plugins.SourcePluginDetail.6')}</small>
           </div>
         ) : null}
       </section>
-      <section className="source-plugin-block" aria-label="健康">
+      <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.7')}>
         <h4 className="ds-mono-label">HEALTH</h4>
         <div className="source-plugin-row">
           <span className="status-dot source-plugin-dot" data-tone={health.tone} />
@@ -94,7 +94,7 @@ export function OverviewTab({
         ) : null}
       </section>
       {gaps.length ? (
-        <section className="source-plugin-block" aria-label="断档">
+        <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.8')}>
           <h4 className="ds-mono-label">GAPS</h4>
           <ul className="source-plugin-gaps">{gaps.map(text => <li key={text}>{text}</li>)}</ul>
         </section>
@@ -113,11 +113,11 @@ function Fact({ label, value, tone = '' }) {
 }
 
 export function SettingsTab({ plugin, draft, errors = {}, saving = false, notice = '', restarting = false, onChange, onSecretChange, onSave, onRestart }) {
-  if (!plugin.installed) return <p className="source-plugin-muted">插件还没安装。打开列表里的启用开关即可安装并启用。</p>;
+  if (!plugin.installed) return <p className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.9')}</p>;
   const fields = plugin.settings || [];
   return (
     <form className="source-plugin-settings" onSubmit={event => { event.preventDefault(); onSave(); }}>
-      {fields.length === 0 ? <p className="source-plugin-muted">这个插件没有可调的设置。</p> : null}
+      {fields.length === 0 ? <p className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.10')}</p> : null}
       {fields.map(setting => (
         <SettingField
           error={errors[setting.key]}
@@ -131,11 +131,11 @@ export function SettingsTab({ plugin, draft, errors = {}, saving = false, notice
       {notice ? (
         <div className="source-plugin-notice" role="status">
           <span>{notice}</span>
-          {onRestart ? <button className="btn btn-secondary" disabled={restarting} onClick={onRestart} type="button"><RotateCcw size={14} />重启</button> : null}
+          {onRestart ? <button className="btn btn-secondary" disabled={restarting} onClick={onRestart} type="button"><RotateCcw size={14} />{tx('s.source-plugins.SourcePluginDetail.11')}</button> : null}
         </div>
       ) : null}
       <div className="source-plugin-save">
-        <button className="btn btn-primary" disabled={saving || fields.length === 0} type="submit">{saving ? '保存中…' : '保存'}</button>
+        <button className="btn btn-primary" disabled={saving || fields.length === 0} type="submit">{saving ? tx('s.source-plugins.SourcePluginDetail.12') : tx('s.source-plugins.SourcePluginDetail.13')}</button>
       </div>
     </form>
   );
@@ -149,7 +149,7 @@ export function SettingField({ plugin, setting, value, error, onChange }) {
       <label className="ds-mono-label" htmlFor={id}>{settingLabel(setting)}{setting.required ? ' *' : ''}</label>
       {renderControl({ id, plugin, setting, value, onChange })}
       {setting.description ? <small>{setting.description}</small> : null}
-      {setting.type === 'list' ? <small>一行一项</small> : null}
+      {setting.type === 'list' ? <small>{tx('s.source-plugins.SourcePluginDetail.14')}</small> : null}
       {selfId && plugin.installed ? <SelfIdPicker onChange={onChange} plugin={plugin} setting={setting} value={value} /> : null}
       {error ? <small className="source-plugin-field-error">{error}</small> : null}
     </div>
@@ -162,12 +162,12 @@ function renderControl({ id, plugin, setting, value, onChange }) {
     return <input autoComplete="new-password" className="form-control" id={id} onChange={event => onChange(event.target.value)} placeholder={secretPlaceholder(plugin, setting)} spellCheck={false} type="password" value={value} />;
   }
   if (setting.type === 'bool') {
-    return <label className="source-plugin-check"><input checked={value === true} id={id} onChange={event => onChange(event.target.checked)} type="checkbox" /><span>启用</span></label>;
+    return <label className="source-plugin-check"><input checked={value === true} id={id} onChange={event => onChange(event.target.checked)} type="checkbox" /><span>{tx('s.source-plugins.SourcePluginDetail.15')}</span></label>;
   }
   if (setting.type === 'select') {
     return (
       <select className="form-control" id={id} onChange={event => onChange(event.target.value)} value={value || ''}>
-        {!setting.required ? <option value="">未设置</option> : null}
+        {!setting.required ? <option value="">{tx('s.source-plugins.SourcePluginDetail.16')}</option> : null}
         {setting.options.map(option => <option key={option} value={option}>{option}</option>)}
       </select>
     );
@@ -194,23 +194,23 @@ export function ChatsTab({
   chats = [], people = [], selected = new Set(), loading = false, batchTier = '', busy = false,
   onSelect, onSelectAll, onBatchTierChange, onApplyBatch, onChatTier, onPersonTier,
 }) {
-  if (loading && chats.length === 0) return <p className="source-plugin-muted"><RefreshCw className="is-spinning" size={14} />加载会话…</p>;
+  if (loading && chats.length === 0) return <p className="source-plugin-muted"><RefreshCw className="is-spinning" size={14} />{tx('s.source-plugins.SourcePluginDetail.17')}</p>;
   return (
     <div className="source-plugin-chats">
-      <section className="source-plugin-block" aria-label="会话档位">
+      <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.18')}>
         <h4 className="ds-mono-label">CHATS · {chats.length}</h4>
-        {chats.length === 0 ? <p className="source-plugin-muted">这个来源还没有送来会话。</p> : (
+        {chats.length === 0 ? <p className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.19')}</p> : (
           <>
             <div className="source-plugin-batch">
               <label className="source-plugin-check">
                 <input checked={allSelected(chats, selected)} onChange={event => onSelectAll(event.target.checked)} type="checkbox" />
-                <span>全选</span>
+                <span>{tx('s.source-plugins.SourcePluginDetail.20')}</span>
               </label>
-              <span className="source-plugin-muted">已选 {selected.size}</span>
-              <select aria-label="批量档位" className="form-control" onChange={event => onBatchTierChange(event.target.value)} value={batchTier}>
+              <span className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.21')} {selected.size}</span>
+              <select aria-label={tx('s.source-plugins.SourcePluginDetail.22')} className="form-control" onChange={event => onBatchTierChange(event.target.value)} value={batchTier}>
                 {TIER_OPTIONS.map(([value, label]) => <option key={value || 'default'} value={value}>{label}</option>)}
               </select>
-              <button className="btn btn-secondary" disabled={busy || selected.size === 0} onClick={onApplyBatch} type="button">批量改档位</button>
+              <button className="btn btn-secondary" disabled={busy || selected.size === 0} onClick={onApplyBatch} type="button">{tx('s.source-plugins.SourcePluginDetail.23')}</button>
             </div>
             <ul className="source-plugin-list-rows">
               {chats.map(chat => (
@@ -220,7 +220,7 @@ export function ChatsTab({
                     <span className="source-plugin-row-title">{chatTitle(chat)}</span>
                   </label>
                   <span className="ds-mono-label">{chatTypeLabel(chat)} · {TIER_LABELS[chat.tier?.effective] || '—'}</span>
-                  <select aria-label={`${chatTitle(chat)} 档位`} className="form-control" disabled={busy} onChange={event => onChatTier(chat, event.target.value)} value={chat.tier?.override || ''}>
+                  <select aria-label={tx('s.source-plugins.SourcePluginDetail.24', { chatTitle: chatTitle(chat) })} className="form-control" disabled={busy} onChange={event => onChatTier(chat, event.target.value)} value={chat.tier?.override || ''}>
                     {TIER_OPTIONS.map(([value, label]) => <option key={value || 'default'} value={value}>{label}</option>)}
                   </select>
                 </li>
@@ -229,16 +229,16 @@ export function ChatsTab({
           </>
         )}
       </section>
-      <section className="source-plugin-block" aria-label="人的档位">
+      <section className="source-plugin-block" aria-label={tx('s.source-plugins.SourcePluginDetail.25')}>
         <h4 className="ds-mono-label">PEOPLE · {people.length}</h4>
-        <small className="source-plugin-muted">人的档位作用于和这个人的单聊；会话上的设置优先。</small>
-        {people.length === 0 ? <p className="source-plugin-muted">还没有记录到对方。</p> : (
+        <small className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.26')}</small>
+        {people.length === 0 ? <p className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.27')}</p> : (
           <ul className="source-plugin-list-rows">
             {people.map(person => (
               <li key={person.id}>
                 <span className="source-plugin-row-title">{personTitle(person)}</span>
                 <span className="ds-mono-label">{person.person_key}</span>
-                <select aria-label={`${personTitle(person)} 档位`} className="form-control" disabled={busy} onChange={event => onPersonTier(person, event.target.value)} value={person.tier_override || ''}>
+                <select aria-label={tx('s.source-plugins.SourcePluginDetail.28', { personTitle: personTitle(person) })} className="form-control" disabled={busy} onChange={event => onPersonTier(person, event.target.value)} value={person.tier_override || ''}>
                   {TIER_OPTIONS.map(([value, label]) => <option key={value || 'default'} value={value}>{label}</option>)}
                 </select>
               </li>
@@ -251,8 +251,8 @@ export function ChatsTab({
 }
 
 export function RulesTab({ rules = [], loading = false, busy = false, onModeChange }) {
-  if (loading && rules.length === 0) return <p className="source-plugin-muted"><RefreshCw className="is-spinning" size={14} />加载放权规则…</p>;
-  if (rules.length === 0) return <p className="source-plugin-muted">这个来源还没有放权规则。批准过一次这个来源的动作后，规则会出现在这里。</p>;
+  if (loading && rules.length === 0) return <p className="source-plugin-muted"><RefreshCw className="is-spinning" size={14} />{tx('s.source-plugins.SourcePluginDetail.29')}</p>;
+  if (rules.length === 0) return <p className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.30')}</p>;
   return (
     <ul className="source-plugin-list-rows source-plugin-rules">
       {rules.map(rule => (
@@ -260,9 +260,9 @@ export function RulesTab({ rules = [], loading = false, busy = false, onModeChan
           <div className="source-plugin-rule-text">
             <span className="source-plugin-row-title">{ruleTitle(rule)}</span>
             <span className="ds-mono-label">{rule.action_type} · {ruleScopeText(rule)}</span>
-            <small className="source-plugin-muted">连续批准 {rule.streak} · 自动 {rule.auto_runs} 次{rule.last_auto_at ? ` · 最近 ${rule.last_auto_at}` : ''}</small>
+            <small className="source-plugin-muted">{tx('s.source-plugins.SourcePluginDetail.31')} {rule.streak} {tx('s.source-plugins.SourcePluginDetail.32')} {rule.auto_runs} {tx('s.source-plugins.SourcePluginDetail.33')}{rule.last_auto_at ? tx('s.source-plugins.SourcePluginDetail.34', { last_auto_at: rule.last_auto_at }) : ''}</small>
           </div>
-          <select aria-label={`${ruleTitle(rule)} 模式`} className="form-control" disabled={busy} onChange={event => onModeChange(rule, event.target.value)} value={rule.mode}>
+          <select aria-label={tx('s.source-plugins.SourcePluginDetail.35', { ruleTitle: ruleTitle(rule) })} className="form-control" disabled={busy} onChange={event => onModeChange(rule, event.target.value)} value={rule.mode}>
             {RULE_MODE_OPTIONS.map(([value, label]) => <option disabled={value === 'auto' && !rule.releasable} key={value} value={value}>{label}</option>)}
           </select>
         </li>

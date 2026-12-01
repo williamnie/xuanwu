@@ -70,12 +70,17 @@ describe("contact command parsing", () => {
     for (const text of ["已处理 12", "处理了 #12", "做完了12", "已完成 12", "搞定 12", "搞定了 12"]) {
       expect(parseContactCommand(text)).toEqual({ approve: false, shortNo: 12, always: false, handled: true });
     }
+    // 界面语言是英文时提示写的是英文指令，同样要认。
+    expect(parseContactCommand("approve 12")).toEqual({ approve: true, shortNo: 12, always: false });
+    expect(parseContactCommand("Approve #12 always")).toEqual({ approve: true, shortNo: 12, always: true });
+    expect(parseContactCommand("reject 12")).toEqual({ approve: false, shortNo: 12, always: false });
+    expect(parseContactCommand("done 12")).toEqual({ approve: false, shortNo: 12, always: false, handled: true });
     expect(parseContactCommand("已处理 0")).toBeNull();
     expect(parseContactCommand("已处理 12 吧")).toBeNull();
   });
 
   test("the whole message must match, otherwise it is ordinary chat for Pi", () => {
-    for (const text of ["批准", "批准 12 吧", "帮我批准 12", "批准 12，顺便看下 13", "批准 abc", "approve 12", "批准 0", "驳回 12 以后自动", ""]) {
+    for (const text of ["批准", "批准 12 吧", "帮我批准 12", "批准 12，顺便看下 13", "批准 abc", "approve 12 please", "批准 0", "驳回 12 以后自动", "reject 12 always", ""]) {
       expect(parseContactCommand(text)).toBeNull();
     }
   });

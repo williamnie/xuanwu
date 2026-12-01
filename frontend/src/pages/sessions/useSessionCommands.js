@@ -1,5 +1,6 @@
 import { validateSessionCommand, buildRunnerCommandRequest } from './sessionCommands';
 import { systemApi } from '../../api/system.js';
+import { tx } from '../../i18n/tx.js';
 
 export default function useSessionCommands({
   promptCommand,
@@ -64,7 +65,7 @@ export default function useSessionCommands({
       }
       await afterSuccess?.(result);
     } catch (err) {
-      setError(err.message || 'Command 执行失败');
+      setError(err.message || tx('s.sessions.useSessionCommands.1'));
     } finally {
       setCommandExecuting(false);
     }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sourcePluginsApi } from '../../api/sourcePlugins.js';
 import { message } from '../../store/toastStore.js';
+import { tx } from '../../i18n/tx.js';
 
 const LOGIN_POLL_MS = 2000;
 const UPGRADE_POLL_MS = 2000;
@@ -16,7 +17,7 @@ export function useOverview(plugin) {
     try {
       setChecks(await sourcePluginsApi.checks(plugin.id));
     } catch (error) {
-      message.error(error.message || '检测失败');
+      message.error(error.message || tx('s.source-plugins.useSourcePluginOverview.1'));
     } finally {
       setChecksLoading(false);
     }
@@ -41,7 +42,7 @@ export function useOverview(plugin) {
       setLogin(data?.login || null);
       if (data?.login?.state !== 'running') refreshChecks();
     } catch (error) {
-      message.error(error.message || '发起登录失败');
+      message.error(error.message || tx('s.source-plugins.useSourcePluginOverview.2'));
     } finally {
       setLoginBusy(false);
     }
@@ -63,8 +64,8 @@ function useCliUpgrade(plugin, refreshChecks) {
         const next = data?.upgrade;
         if (!next) return;
         setUpgrades(current => ({ ...current, [next.bin]: next }));
-        if (next.state === 'succeeded') message.success(`${next.bin} 已升级到 ${next.to}`);
-        if (next.state === 'failed') message.error(`${next.bin} 升级失败`);
+        if (next.state === 'succeeded') message.success(tx('s.source-plugins.useSourcePluginOverview.3', { bin: next.bin, to: next.to }));
+        if (next.state === 'failed') message.error(tx('s.source-plugins.useSourcePluginOverview.4', { bin: next.bin }));
         if (next.state !== 'running') refreshChecks();
       } catch { /* 下一轮再取 */ }
     }, UPGRADE_POLL_MS);
@@ -76,7 +77,7 @@ function useCliUpgrade(plugin, refreshChecks) {
       const data = await sourcePluginsApi.cliUpgrade(plugin.id, bin);
       if (data?.upgrade) setUpgrades(current => ({ ...current, [bin]: data.upgrade }));
     } catch (error) {
-      message.error(error.message || '发起升级失败');
+      message.error(error.message || tx('s.source-plugins.useSourcePluginOverview.5'));
     } finally {
       setUpgradeBusy('');
     }

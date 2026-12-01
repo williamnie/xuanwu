@@ -18,6 +18,7 @@ import { normalizeID, parseFrontMatter } from "./registry.ts";
 import { decodeKnowledgeText, isImportableSkillPath, isSkillScriptPath, KNOWLEDGE_TEXT_EXTENSIONS } from "./skillKind.ts";
 import { scriptSecretLine } from "./scriptSecretScan.ts";
 import { cleanString } from "../util/values.ts";
+import { bt } from "../i18n/text.ts";
 
 export type LocalSkillAgent = "claude" | "codex" | "pi" | "project-claude";
 export type LocalImportOptions = { home?: string };
@@ -40,7 +41,7 @@ const MAX_CANDIDATES_PER_ROOT = 200;
 const MAX_DEPTH = 6;
 const MAX_ENTRIES = 512;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "__pycache__", "venv"]);
-export const EXECUTABLE_IMPORT_NOTICE = "源技能带 runtime manifest；已去掉 manifest 作为知识型导入。可执行版本需按 ADR-0058 的流程安装。";
+export const EXECUTABLE_IMPORT_NOTICE = () => (bt("b.skills.localImport.1"));
 
 /** 扫描来源（只读）：~/.claude/skills、~/.codex/skills、~/.pi/agent/skills，以及项目目录下的 .claude/skills（按项目范围）。 */
 export function localSkillImportRoots(db: RunnerDatabase, projectID: string | undefined, options: LocalImportOptions = {}): ImportRoot[] {
@@ -52,7 +53,7 @@ export function localSkillImportRoots(db: RunnerDatabase, projectID: string | un
   ];
   if (projectID) {
     const project = getProject(db, projectID);
-    if (!project) throw new SkillLibraryError(404, "项目不存在");
+    if (!project) throw new SkillLibraryError(404, bt("b.skills.localImport.2"));
     if (project.cwd) roots.push({ agent: "project-claude", path: join(project.cwd, ".claude", "skills"), display: `${project.name || project.id}/.claude/skills`, scope: "project", project_id: project.id });
   }
   return roots;
@@ -77,21 +78,21 @@ export async function importLocalSkill(
   options: LocalImportOptions = {}
 ) {
   const root = localSkillImportRoots(db, input.project_id, options).find(item => item.agent === input.agent);
-  if (!root) throw new SkillLibraryError(400, input.agent === "project-claude" ? "项目目录导入需要 project_id" : "未知的导入来源");
-  if (!(await skillDirectoryNames(root)).includes(input.name)) throw new SkillLibraryError(404, "导入来源里没有这个技能目录");
+  if (!root) throw new SkillLibraryError(400, input.agent === "project-claude" ? bt("b.skills.localImport.3") : bt("b.skills.localImport.4"));
+  if (!(await skillDirectoryNames(root)).includes(input.name)) throw new SkillLibraryError(404, bt("b.skills.localImport.5"));
   const plan = await buildImportPlan(join(root.path, input.name));
-  if (!plan) throw new SkillLibraryError(404, "导入来源里没有这个技能目录");
+  if (!plan) throw new SkillLibraryError(404, bt("b.skills.localImport.5"));
   const scope = root.scope === "project" ? "project" : input.scope ?? "instance";
   const projectID = scope === "project" ? root.project_id || cleanString(input.project_id) : "";
   if (scope === "project") {
-    if (!projectID) throw new SkillLibraryError(400, "项目级导入需要 project_id");
-    if (!getProject(db, projectID)) throw new SkillLibraryError(404, "项目不存在");
+    if (!projectID) throw new SkillLibraryError(400, bt("b.skills.localImport.6"));
+    if (!getProject(db, projectID)) throw new SkillLibraryError(404, bt("b.skills.localImport.2"));
   }
   if (plan.blocked.length > 0) {
-    throw new SkillLibraryError(409, `以下文件疑似含有秘密，已拦下；请先改掉源文件再导入：${plan.blocked.map(item => `${item.path}（${item.reason}）`).join("、")}`);
+    throw new SkillLibraryError(409, bt("b.skills.localImport.9", { value: plan.blocked.map(item => bt("b.skills.localImport.7", { path: item.path, reason: item.reason })).join(bt("b.skills.localImport.8")) }));
   }
   const id = importID(plan);
-  if (plan.problems.length > 0 || !id) throw new SkillLibraryError(400, `不能导入：${plan.problems.join("；") || "技能名称无效"}`);
+  if (plan.problems.length > 0 || !id) throw new SkillLibraryError(400, bt("b.skills.localImport.12", { value: plan.problems.join(bt("b.skills.localImport.10")) || bt("b.skills.localImport.11") }));
   const { "SKILL.md": content, ...files } = plan.files;
   const source = { kind: "inline" as const, content, files, origin: { agent: root.agent, path: plan.directory, digest: plan.digest } };
   const existing = matchingInstalled(readSkillCatalog(dirname(db.path)).skills, id, scope, projectID);
@@ -102,7 +103,7 @@ export async function importLocalSkill(
     operation = "installed";
   } else {
     const current = currentSkillRevision(existing).source.origin;
-    if (!current || current.path !== plan.directory) throw new SkillLibraryError(409, "同一范围内已有同名技能，且不是从这个目录导入的；请先卸载或改名");
+    if (!current || current.path !== plan.directory) throw new SkillLibraryError(409, bt("b.skills.localImport.13"));
     if (current.digest === plan.digest) { skill = existing; operation = "unchanged"; }
     else {
       skill = await changeManagedSkill(dirname(db.path), { key: existing.key, expected_revision: existing.revision, operation: "update", source });
@@ -136,7 +137,7 @@ function candidateView(root: ImportRoot, name: string, plan: ImportPlan, catalog
   const origin = installed ? currentSkillRevision(installed).source.origin : undefined;
   const conflict = Boolean(installed && origin?.path !== plan.directory);
   const status = !installed || conflict ? "new" : origin?.digest === plan.digest ? "imported" : "update_available";
-  const problems = [...plan.problems, ...(id ? [] : ["SKILL.md 的 name 须为不超过 64 位的小写字母、数字和连字符"]), ...(conflict ? ["同一范围内已有同名技能，且不是从这个目录导入的"] : [])];
+  const problems = [...plan.problems, ...(id ? [] : [bt("b.skills.localImport.14")]), ...(conflict ? [bt("b.skills.localImport.15")] : [])];
   return {
     agent: root.agent,
     source: root.display,
@@ -196,28 +197,28 @@ async function buildImportPlan(entry: string): Promise<ImportPlan | undefined> {
     for (const name of (await readdir(current)).sort()) {
       const path = join(current, name);
       const rel = relative(directory, path).split(sep).join("/");
-      if (++entries > MAX_ENTRIES) { plan.problems.push(`文件数量超过 ${MAX_ENTRIES}`); return; }
+      if (++entries > MAX_ENTRIES) { plan.problems.push(bt("b.skills.localImport.16", { MAX_ENTRIES })); return; }
       const info = await lstat(path);
-      if (name.startsWith(".")) { plan.dropped.push({ path: rel, reason: "隐藏文件" }); continue; }
-      if (info.isSymbolicLink()) { plan.dropped.push({ path: rel, reason: "符号链接" }); continue; }
+      if (name.startsWith(".")) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.17") }); continue; }
+      if (info.isSymbolicLink()) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.18") }); continue; }
       if (info.isDirectory()) {
-        if (SKIPPED_DIRECTORIES.has(name)) plan.dropped.push({ path: `${rel}/`, reason: "依赖或缓存目录" });
-        else if (depth >= MAX_DEPTH) plan.dropped.push({ path: `${rel}/`, reason: "目录层级过深" });
+        if (SKIPPED_DIRECTORIES.has(name)) plan.dropped.push({ path: `${rel}/`, reason: bt("b.skills.localImport.19") });
+        else if (depth >= MAX_DEPTH) plan.dropped.push({ path: `${rel}/`, reason: bt("b.skills.localImport.20") });
         else await walk(path, depth + 1);
         continue;
       }
-      if (!info.isFile()) { plan.dropped.push({ path: rel, reason: "特殊文件" }); continue; }
+      if (!info.isFile()) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.21") }); continue; }
       await planFile(plan, path, rel, info.size);
     }
   }
   await walk(directory, 0);
   const skill = plan.files["SKILL.md"];
-  if (skill === undefined) plan.problems.push("SKILL.md 不是可导入的文字文件");
+  if (skill === undefined) plan.problems.push(bt("b.skills.localImport.22"));
   else {
     plan.frontMatter = parseFrontMatter(skill);
-    if (!cleanString(plan.frontMatter.description)) plan.problems.push("SKILL.md 缺少 description");
+    if (!cleanString(plan.frontMatter.description)) plan.problems.push(bt("b.skills.localImport.23"));
   }
-  if (plan.total_bytes > IMPORT_MAX_TOTAL_BYTES) plan.problems.push("可导入的文字文件合计超过 2MB");
+  if (plan.total_bytes > IMPORT_MAX_TOTAL_BYTES) plan.problems.push(bt("b.skills.localImport.24"));
   plan.digest = digestPlan(plan.files);
   return plan;
 }
@@ -226,21 +227,21 @@ async function buildImportPlan(entry: string): Promise<ImportPlan | undefined> {
 function importNotices(plan: ImportPlan): string[] {
   const scripts = Object.keys(plan.files).filter(isSkillScriptPath).length;
   return [
-    ...(plan.has_runtime_manifest ? [EXECUTABLE_IMPORT_NOTICE] : []),
-    ...(scripts ? [`带 ${scripts} 个脚本，一起导入；玄武用到时在这台机器上运行，非只读命令仍要你批准。`] : [])
+    ...(plan.has_runtime_manifest ? [EXECUTABLE_IMPORT_NOTICE()] : []),
+    ...(scripts ? [bt("b.skills.localImport.25", { scripts })] : [])
   ];
 }
 
 async function planFile(plan: ImportPlan, path: string, rel: string, size: number): Promise<void> {
   const extension = extname(rel).toLowerCase();
-  if (rel === "manifest.json") { plan.has_runtime_manifest = true; plan.dropped.push({ path: rel, reason: "runtime manifest（可执行版本需按 ADR-0058 安装）" }); return; }
+  if (rel === "manifest.json") { plan.has_runtime_manifest = true; plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.26") }); return; }
   // ADR-XW-0101：脚本与 LICENSE / NOTICE 随技能一起导入（仍要求是文字、过秘密扫描）；运行时经 host_shell，非只读命令要批准。
-  if (!KNOWLEDGE_TEXT_EXTENSIONS.has(extension) && !isImportableSkillPath(rel)) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }
-  if (size > IMPORT_MAX_FILE_BYTES) { plan.dropped.push({ path: rel, reason: "超过 256KB" }); return; }
+  if (!KNOWLEDGE_TEXT_EXTENSIONS.has(extension) && !isImportableSkillPath(rel)) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.27") }); return; }
+  if (size > IMPORT_MAX_FILE_BYTES) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.28") }); return; }
   const text = decodeKnowledgeText(await readFile(path));
-  if (text === undefined) { plan.dropped.push({ path: rel, reason: "非文字文件" }); return; }
+  if (text === undefined) { plan.dropped.push({ path: rel, reason: bt("b.skills.localImport.27") }); return; }
   const name = rel.split("/").at(-1)!;
-  const secret = isSecretFileName(name) ? "凭据文件" : isSkillScriptPath(rel) ? scriptSecretLine(text) : secretLine(text);
+  const secret = isSecretFileName(name) ? bt("b.skills.localImport.29") : isSkillScriptPath(rel) ? scriptSecretLine(text) : secretLine(text);
   if (secret) { plan.blocked.push({ path: rel, reason: secret }); return; }
   plan.files[rel] = text;
   plan.total_bytes += Buffer.byteLength(text);
@@ -254,7 +255,7 @@ function secretLine(text: string): string {
   const lines = text.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
-    if (containsSecretLikeValue(line) || redactionRegistry.containsRegistered(line)) return `第 ${index + 1} 行疑似含有秘密`;
+    if (containsSecretLikeValue(line) || redactionRegistry.containsRegistered(line)) return bt("b.skills.localImport.30", { value: index + 1 });
   }
   return "";
 }

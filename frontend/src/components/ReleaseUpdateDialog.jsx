@@ -3,6 +3,7 @@ import { Download, Loader2, ShieldCheck, X } from 'lucide-react';
 import { systemApi } from '../api/system.js';
 import { message } from '../store/toastStore.js';
 import './ReleaseUpdateDialog.css';
+import { tx } from '../i18n/tx.js';
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SNOOZE_MS = 6 * 60 * 60 * 1000;
@@ -85,10 +86,10 @@ export default function ReleaseUpdateDialog({ onOpenSettings }) {
     try {
       await systemApi.startReleaseUpdate(version);
       snooze(version, setSnoozeState);
-      message.success('升级任务已启动，将先完成备份与恢复演练');
+      message.success(tx('s.components.ReleaseUpdateDialog.1'));
       onOpenSettings?.();
     } catch (error) {
-      message.error(error.message || '启动升级失败');
+      message.error(error.message || tx('s.components.ReleaseUpdateDialog.2'));
     } finally {
       setSubmitting(false);
     }
@@ -98,23 +99,21 @@ export default function ReleaseUpdateDialog({ onOpenSettings }) {
   return (
     <div className="release-update-dialog__backdrop">
       <section aria-labelledby="release-update-dialog-title" aria-modal="true" className="release-update-dialog" ref={dialogRef} role="dialog">
-        <button aria-label="稍后提醒" className="release-update-dialog__close" onClick={() => snooze(version, setSnoozeState)} type="button">
+        <button aria-label={tx('s.components.ReleaseUpdateDialog.3')} className="release-update-dialog__close" onClick={() => snooze(version, setSnoozeState)} type="button">
           <X aria-hidden="true" size={14} />
         </button>
         <div className="release-update-dialog__icon"><ShieldCheck aria-hidden="true" size={16} /></div>
         <div className="release-update-dialog__eyebrow">RELEASE UPDATE</div>
-        <h2 id="release-update-dialog-title">玄武新版本 {version}</h2>
-        <p>当前版本 {data.current}。建议现在升级，系统会先生成备份并完成隔离恢复演练，随后服务会短暂重启。</p>
+        <h2 id="release-update-dialog-title">{tx('s.components.ReleaseUpdateDialog.4')} {version}</h2>
+        <p>{tx('s.components.ReleaseUpdateDialog.5')} {data.current}{tx('s.components.ReleaseUpdateDialog.6')}</p>
         <div className="release-update-dialog__facts">
-          <span>备份校验</span><strong>REQUIRED</strong>
-          <span>失败策略</span><strong>ROLLBACK</strong>
+          <span>{tx('s.components.ReleaseUpdateDialog.7')}</span><strong>REQUIRED</strong>
+          <span>{tx('s.components.ReleaseUpdateDialog.8')}</span><strong>ROLLBACK</strong>
         </div>
         <div className="release-update-dialog__actions">
           <button className="btn btn-primary" disabled={submitting} onClick={startUpgrade} ref={primaryRef} type="button">
-            {submitting ? <Loader2 aria-hidden="true" className="spin-animation" size={13} /> : <Download aria-hidden="true" size={13} />}
-            立即升级
-          </button>
-          <button className="btn btn-secondary" disabled={submitting} onClick={() => snooze(version, setSnoozeState)} type="button">稍后提醒</button>
+            {submitting ? <Loader2 aria-hidden="true" className="spin-animation" size={13} /> : <Download aria-hidden="true" size={13} />}{tx('s.components.ReleaseUpdateDialog.9')}</button>
+          <button className="btn btn-secondary" disabled={submitting} onClick={() => snooze(version, setSnoozeState)} type="button">{tx('s.components.ReleaseUpdateDialog.3')}</button>
         </div>
       </section>
     </div>

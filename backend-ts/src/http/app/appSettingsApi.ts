@@ -18,6 +18,7 @@ import { listHostShellAllowedPrograms, revokeHostShellProgram } from "../../pi/t
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export function appSettingsView(db: RunnerDatabase): AppSettings {
   return {
@@ -34,7 +35,7 @@ export function registerAppSettingsRoutes(router: Router, db: RunnerDatabase, bu
     requireAutonomyUser(request);
     const body = await request.json().catch(() => null);
     const errors = checkAppContract("app.proactive_update.v1", body);
-    if (errors.length) throw new HttpError(400, `设置无效：${errors[0]}`);
+    if (errors.length) throw new HttpError(400, bt("b.http.app.appSettingsApi.1", { value: errors[0] }));
     try { writeContactSettings(db, { proactive: body }); }
     catch (error) {
       if (error instanceof ContactSettingsError) throw new HttpError(400, error.message);
@@ -45,7 +46,7 @@ export function registerAppSettingsRoutes(router: Router, db: RunnerDatabase, bu
   router.post("/api/app/settings/session-notify", async request => {
     requireAutonomyUser(request);
     const body = await request.json().catch(() => null);
-    if (checkAppContract("app.session_notify_update.v1", body).length) throw new HttpError(400, "session_notify 无效");
+    if (checkAppContract("app.session_notify_update.v1", body).length) throw new HttpError(400, bt("b.http.app.appSettingsApi.2"));
     saveSessionNotifyMode(db, (body as { session_notify: SessionNotifyMode }).session_notify);
     // 出卡等待随档位变化：立即重新投影，「立即」档下已跑完的会话马上出卡。
     bus?.publish({ type: "app.feed_changed" });
@@ -57,14 +58,14 @@ export function registerAppSettingsRoutes(router: Router, db: RunnerDatabase, bu
     const name = checkAppContract("app.assistant_name_update.v1", body).length
       ? null
       : normalizeAssistantName((body as { assistant_name: string }).assistant_name);
-    if (!name) throw new HttpError(400, "名字要 1–12 个字，不能换行");
+    if (!name) throw new HttpError(400, bt("b.http.app.appSettingsApi.3"));
     saveAssistantName(db, name);
     return json(appSettingsView(db));
   });
   router.post("/api/app/settings/host-shell/revoke", async request => {
     requireAutonomyUser(request);
     const body = await request.json().catch(() => null);
-    if (checkAppContract("app.host_shell_revoke.v1", body).length) throw new HttpError(400, "program 无效");
+    if (checkAppContract("app.host_shell_revoke.v1", body).length) throw new HttpError(400, bt("b.http.app.appSettingsApi.4"));
     revokeHostShellProgram(db, (body as { program: string }).program);
     return json(appSettingsView(db));
   });

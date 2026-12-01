@@ -19,6 +19,7 @@ import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
 import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { addressedToOwner, preparedReply, recipientNames } from "./completionReplyText.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
 export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "") {
@@ -59,7 +60,7 @@ export async function draftCompletionReply(
     messages: messages.map(message => message.content),
     recipients: recipientNames(messages.filter(message => !message.is_self).map(message => message.actor))
   }, options.model);
-  const purpose = `告诉对方 #${issue.id} 已经做完`;
+  const purpose = bt("b.pi.issues.completionReply.1", { id: issue.id });
   const result = db.transaction(() => {
     const prior = getActionProposal(db, id);
     if (prior) return { proposal: prior, created: false };
@@ -82,7 +83,7 @@ export async function draftCompletionReply(
     });
     sendContactMessage(db, {
       kind: "pi_user_notice", idempotencyKey: `completion-reply:issue:${issue.id}`,
-      text: `#${issue.id} ${issue.title} 做完了${handoffResultText(handoff.summary) ? `：${handoffResultText(handoff.summary)}\n` : "，"}要不要给 ${currentChat.label || currentChat.chat_key} 回一句？草稿在待我处理里。`,
+      text: bt("b.pi.issues.completionReply.4", { id: issue.id, title: issue.title, value: handoffResultText(handoff.summary) ? bt("b.pi.issues.completionReply.2", { handoffResultText: handoffResultText(handoff.summary) }) : bt("b.pi.issues.completionReply.3"), value2: currentChat.label || currentChat.chat_key }),
       issueID: issue.id, projectID: issue.project_id,
       payload: { card_id: `proposal:${id}`, proposal_id: id }
     });
@@ -122,7 +123,7 @@ function alreadyAnswered(db: RunnerDatabase, issue: Issue, chatId: number, sourc
   if (!reply) return false;
   recordBrainEvent(db, {
     origin: "handoff", kind: "completion_reply_skipped", subjectRef: `issue:${issue.id}`, projectId: issue.project_id,
-    title: `#${issue.id} 做完后你已经在会话里说过了，不再起草回复`, importance: "info",
+    title: bt("b.pi.issues.completionReply.5", { id: issue.id }), importance: "info",
     detail: { issue_id: issue.id, inbox_chat_id: chatId, reply_event_id: reply.id }
   });
   return true;
@@ -143,7 +144,7 @@ const DRAFT_SYSTEM_PROMPT = [
 async function composeDraft(db: RunnerDatabase, issue: Issue, input: DraftInput, model?: TriageModel) {
   const prepared = redactSensitiveText(preparedReply(input.finalMessage));
   if (prepared && !addressedToOwner(prepared, input.recipients)) return prepared;
-  const fallback = `关于「${issue.title}」，我这边已经有结果了。`;
+  const fallback = bt("b.pi.issues.completionReply.6", { title: issue.title });
   const text = await generateDraft(db, issue, input, prepared, model);
   return text && !addressedToOwner(text, input.recipients) ? text : fallback;
 }

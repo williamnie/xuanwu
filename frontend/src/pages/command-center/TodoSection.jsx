@@ -7,6 +7,7 @@ import { isInboxRefreshEvent } from './inboxController.js';
 import { todoRows } from './todoListModel.js';
 import './HomeProgress.css';
 import './TodoSection.css';
+import { tx } from '../../i18n/tx.js';
 
 const CLOSED_PREVIEW = 5;
 
@@ -24,7 +25,7 @@ export default function TodoSection() {
     if (loading.current) return;
     loading.current = true;
     try { setList(await inboxItemsApi.listTodos(14)); setError(''); }
-    catch (loadError) { setError(loadError?.message || '读不到待办'); }
+    catch (loadError) { setError(loadError?.message || tx('s.command-center.TodoSection.1')); }
     finally { loading.current = false; }
   }, []);
 
@@ -46,25 +47,25 @@ export default function TodoSection() {
       toast.success(done);
       await load();
     } catch (actError) {
-      toast.error(`${failed}：${actError?.message || '请稍后再试'}`);
+      toast.error(tx('s.command-center.TodoSection.3', { failed, value: actError?.message || tx('s.command-center.TodoSection.2') }));
       await load();
     } finally { setBusyId(0); }
   };
-  const reopen = row => act(row, inboxItemsApi.reopenTodo, '已重新打开', '没能重新打开');
-  const complete = row => act(row, inboxItemsApi.completeTodo, `已完成 · ${row.title}`, '没能标为完成');
-  const dismiss = row => act(row, inboxItemsApi.dismissTodo, `已忽略 · ${row.title}`, '没能忽略');
+  const reopen = row => act(row, inboxItemsApi.reopenTodo, tx('s.command-center.TodoSection.4'), tx('s.command-center.TodoSection.5'));
+  const complete = row => act(row, inboxItemsApi.completeTodo, tx('s.command-center.TodoSection.6', { title: row.title }), tx('s.command-center.TodoSection.7'));
+  const dismiss = row => act(row, inboxItemsApi.dismissTodo, tx('s.command-center.TodoSection.8', { title: row.title }), tx('s.command-center.TodoSection.9'));
 
   const rows = todoRows(list);
   const closed = showAll ? rows.closed : rows.closed.slice(0, CLOSED_PREVIEW);
   const hidden = rows.closed.length - closed.length;
 
-  return <section className="home-progress todo-section" aria-label="待办">
+  return <section className="home-progress todo-section" aria-label={tx('s.command-center.TodoSection.10')}>
     <header className="home-progress-head">
-      <span className="ds-mono-label">待办</span>
-      <span className="home-progress-meta todo-section-count">{list ? `开着 ${rows.open.length} · 最近 ${rows.days} 天关掉 ${rows.closed.length}` : ''}</span>
+      <span className="ds-mono-label">{tx('s.command-center.TodoSection.10')}</span>
+      <span className="home-progress-meta todo-section-count">{list ? tx('s.command-center.TodoSection.11', { openLength: rows.open.length, days: rows.days, closedLength: rows.closed.length }) : ''}</span>
     </header>
-    {!list ? <p className="home-progress-empty">{error ? '读不到待办，稍后会自动重试。' : '正在读…'}</p> : null}
-    {list && rows.open.length === 0 ? <p className="home-progress-empty">没有开着的待办。</p> : null}
+    {!list ? <p className="home-progress-empty">{error ? tx('s.command-center.TodoSection.12') : tx('s.command-center.TodoSection.13')}</p> : null}
+    {list && rows.open.length === 0 ? <p className="home-progress-empty">{tx('s.command-center.TodoSection.14')}</p> : null}
     {rows.open.map(row => (
       <div className="home-progress-row todo-row" key={row.key}>
         <span className={`status-dot ${row.tone}`} aria-hidden="true" />
@@ -72,28 +73,27 @@ export default function TodoSection() {
         <span className="home-progress-meta">{row.meta}</span>
         <span className="todo-row-actions">
           <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => complete(row)} type="button">
-            {busyId === row.id ? '处理中…' : '完成'}
+            {busyId === row.id ? tx('s.command-center.TodoSection.15') : tx('s.command-center.TodoSection.16')}
           </button>
-          <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => dismiss(row)} type="button">忽略</button>
+          <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => dismiss(row)} type="button">{tx('s.command-center.TodoSection.17')}</button>
         </span>
       </div>
     ))}
     {rows.closed.length ? <>
       <button aria-expanded={closedOpen} className="home-progress-row is-note todo-closed-toggle" onClick={() => setClosedOpen(open => !open)} type="button">
-        {closedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} 最近关掉的
-      </button>
+        {closedOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {tx('s.command-center.TodoSection.18')}</button>
       {closedOpen ? closed.map(row => (
         <div className="home-progress-row todo-row is-closed" key={row.key}>
           <span className={`status-dot ${row.tone}`} aria-hidden="true" />
           <span className="home-progress-title">{row.title}</span>
           <span className="home-progress-meta">{row.meta}</span>
           <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => reopen(row)} type="button">
-            {busyId === row.id ? '正在打开…' : '重新打开'}
+            {busyId === row.id ? tx('s.command-center.TodoSection.19') : tx('s.command-center.TodoSection.20')}
           </button>
           {row.note ? <span className="todo-row-note">{row.note}</span> : null}
         </div>
       )) : null}
-      {closedOpen && hidden > 0 ? <button className="home-progress-row is-note" onClick={() => setShowAll(true)} type="button">还有 {hidden} 条</button> : null}
+      {closedOpen && hidden > 0 ? <button className="home-progress-row is-note" onClick={() => setShowAll(true)} type="button">{tx('s.command-center.TodoSection.21')} {hidden} {tx('s.command-center.TodoSection.22')}</button> : null}
     </> : null}
   </section>;
 }

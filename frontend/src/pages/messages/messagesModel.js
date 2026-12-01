@@ -1,5 +1,6 @@
 // TD-5 第 2 节 / TD-1 11.3：消息页的纯函数模型。组件只做渲染，取值、映射、筛选、时间线拼装都在这里。
 import { zonedParts } from '../../utils/appTime.js';
+import { tx } from '../../i18n/tx.js';
 
 export const NARROW_QUERY = '(max-width: 760px)';
 export const RECENT_TRIAGE_COUNT = 20;
@@ -9,39 +10,39 @@ export const RECENT_TRIAGE_COUNT = 20;
  * '' 表示不在会话上设，按人 / 系统号 / 插件 / 系统默认解析。
  */
 export const TIER_OPTIONS = [
-  ['', '跟随默认'],
-  ['triage', '帮你盯着'],
-  ['context_only', '只当背景'],
-  ['excluded', '不看'],
+  ['', tx('s.messages.messagesModel.1')],
+  ['triage', tx('s.messages.messagesModel.2')],
+  ['context_only', tx('s.messages.messagesModel.3')],
+  ['excluded', tx('s.messages.messagesModel.4')],
 ];
-export const TIER_LABELS = { triage: '帮你盯着', context_only: '只当背景', excluded: '不看' };
+export const TIER_LABELS = { triage: tx('s.messages.messagesModel.2'), context_only: tx('s.messages.messagesModel.3'), excluded: tx('s.messages.messagesModel.4') };
 export const TIER_HINTS = {
-  triage: '要你做的、要你回的提出来；闲聊不管',
-  context_only: '不提醒你，但判断别处的事时会参考',
-  excluded: '不读、不记，像没接进来',
+  triage: tx('s.messages.messagesModel.5'),
+  context_only: tx('s.messages.messagesModel.6'),
+  excluded: tx('s.messages.messagesModel.7'),
 };
-const TIER_FROM_LABELS = { chat: '你在这个会话上设的', person: '你对这个人设的', system_account: '系统号，默认不看', plugin: '来源默认', system: '默认' };
+const TIER_FROM_LABELS = { chat: tx('s.messages.messagesModel.8'), person: tx('s.messages.messagesModel.9'), system_account: tx('s.messages.messagesModel.10'), plugin: tx('s.messages.messagesModel.11'), system: tx('s.messages.messagesModel.12') };
 
 /** 会话状态 → status-dot（TD-5 2.2）。tone 对应 spec 5.5 的状态色。 */
 const STATE_VIEWS = {
-  idle: { label: '已就绪', tone: 'muted' },
-  collecting: { label: '等待分拣', tone: 'muted' },
-  triaging: { label: '分拣中', tone: 'running' },
-  waiting_model: { label: '等待模型', tone: 'warning' },
-  failed: { label: '分拣失败', tone: 'error' },
+  idle: { label: tx('s.messages.messagesModel.13'), tone: 'muted' },
+  collecting: { label: tx('s.messages.messagesModel.14'), tone: 'muted' },
+  triaging: { label: tx('s.messages.messagesModel.15'), tone: 'running' },
+  waiting_model: { label: tx('s.messages.messagesModel.16'), tone: 'warning' },
+  failed: { label: tx('s.messages.messagesModel.17'), tone: 'error' },
 };
 
 /** 结论类型 → pill（TD-5 2.2）。reminder 未在 TD-5 列出：与待办同为"等用户处理"，取 warning。 */
 const CONCLUSION_VIEWS = {
-  reply_draft: { label: 'REPLY DRAFT', text: '回复草稿', tone: 'warning' },
-  todo: { label: 'TODO', text: '待办', tone: 'warning' },
-  reminder: { label: 'REMINDER', text: '提醒', tone: 'warning' },
-  triage_issue: { label: 'TRIAGE ISSUE', text: '待确认 issue', tone: 'info' },
-  run_skill: { label: 'RUN SKILL', text: '按上次的做法', tone: 'info' },
-  ignore: { label: 'IGNORE', text: '不用管', tone: 'muted' },
-  remember: { label: 'REMEMBER', text: '记住', tone: 'muted' },
-  needs_review: { label: 'NEEDS REVIEW', text: '需要你看', tone: 'error' },
-  superseded: { label: 'SUPERSEDED', text: '已被重新判断', tone: 'muted' },
+  reply_draft: { label: 'REPLY DRAFT', text: tx('s.messages.messagesModel.18'), tone: 'warning' },
+  todo: { label: 'TODO', text: tx('s.messages.messagesModel.19'), tone: 'warning' },
+  reminder: { label: 'REMINDER', text: tx('s.messages.messagesModel.20'), tone: 'warning' },
+  triage_issue: { label: 'TRIAGE ISSUE', text: tx('s.messages.messagesModel.21'), tone: 'info' },
+  run_skill: { label: 'RUN SKILL', text: tx('s.messages.messagesModel.22'), tone: 'info' },
+  ignore: { label: 'IGNORE', text: tx('s.messages.messagesModel.23'), tone: 'muted' },
+  remember: { label: 'REMEMBER', text: tx('s.messages.messagesModel.24'), tone: 'muted' },
+  needs_review: { label: 'NEEDS REVIEW', text: tx('s.messages.messagesModel.25'), tone: 'error' },
+  superseded: { label: 'SUPERSEDED', text: tx('s.messages.messagesModel.26'), tone: 'muted' },
 };
 
 const REASON_CODES = ['chitchat', 'notification', 'self_handled', 'irrelevant', 'invalid_output', 'not_covered'];
@@ -72,14 +73,14 @@ export function chatTitle(chat) {
     if (label && label !== key && label !== `群聊 …${key.slice(-6)}` && label !== `飞书群 …${key.slice(-6)}`) return label;
     const last = chat.last_message;
     const actor = last && !last.is_self && last.actor !== last.sender_key ? String(last.actor || '').trim() : '';
-    return actor ? `${actor}参与的群聊 · ${chat.id}` : `未命名群聊 · ${chat.id}`;
+    return actor ? tx('s.messages.messagesModel.27', { actor, id: chat.id }) : tx('s.messages.messagesModel.28', { id: chat.id });
   }
-  return chat?.label || chat?.chat_key || `会话 ${chat?.id ?? ''}`.trim();
+  return chat?.label || chat?.chat_key || tx('s.messages.messagesModel.29', { value: chat?.id ?? '' }).trim();
 }
 
 export function chatTypeLabel(chat) {
-  if (chat?.chat_type === 'direct') return '单聊';
-  if (chat?.chat_type === 'group') return '群';
+  if (chat?.chat_type === 'direct') return tx('s.messages.messagesModel.30');
+  if (chat?.chat_type === 'group') return tx('s.messages.messagesModel.31');
   return '';
 }
 
@@ -89,13 +90,13 @@ export function tierLabel(tier) {
 
 export function tierHint(tier) {
   if (!tier) return '';
-  return tier.override ? TIER_FROM_LABELS.chat : (TIER_FROM_LABELS[tier.from] || '默认');
+  return tier.override ? TIER_FROM_LABELS.chat : (TIER_FROM_LABELS[tier.from] || tx('s.messages.messagesModel.12'));
 }
 
 /** 列表元数据行右侧：只数真正要你处理的事（待办、工程活）；没有时只在不是"帮你盯着"的会话上标一下态度。 */
 export function chatBadge(chat) {
   const open = Number(chat?.open_items) || 0;
-  if (open > 0) return { text: `${open} 件`, tone: 'warning' };
+  if (open > 0) return { text: tx('s.messages.messagesModel.32', { open }), tone: 'warning' };
   if (chat?.tier?.effective && chat.tier.effective !== 'triage') return { text: tierLabel(chat.tier), tone: 'muted' };
   return { text: '', tone: 'muted' };
 }
@@ -107,14 +108,14 @@ export function isSystemChat(chat) {
 
 export function chatPreview(chat) {
   const last = chat?.last_message;
-  if (!last) return '还没有消息';
-  const who = last.is_self ? '我' : (last.actor || last.sender_key || '');
+  if (!last) return tx('s.messages.messagesModel.33');
+  const who = last.is_self ? tx('s.messages.messagesModel.34') : (last.actor || last.sender_key || '');
   const text = String(last.content || '').replace(/\s+/g, ' ').trim();
-  return who ? `${who}：${text}` : text;
+  return who ? tx('s.messages.messagesModel.35', { who, text }) : text;
 }
 
 /** 列表上方三个页签：需要你（有待办 / 工程活）· 全部 · 系统通知。 */
-export const CHAT_VIEWS = [['needs', '需要你'], ['all', '全部'], ['system', '系统通知']];
+export const CHAT_VIEWS = [['needs', tx('s.messages.messagesModel.36')], ['all', tx('s.messages.messagesModel.37')], ['system', tx('s.messages.messagesModel.38')]];
 export const DEFAULT_FILTERS = Object.freeze({ view: 'all' });
 
 export function sourceOptions(chats) {
@@ -188,9 +189,9 @@ export function buildTimeline(messages, decisions) {
 }
 
 export function senderLabel(message, people = []) {
-  if (message?.is_self) return '我';
+  if (message?.is_self) return tx('s.messages.messagesModel.34');
   const person = people.find(item => item.person_key === message?.sender_key);
-  return person?.display_name || message?.actor || message?.sender_key || '对方';
+  return person?.display_name || message?.actor || message?.sender_key || tx('s.messages.messagesModel.39');
 }
 
 /**
@@ -200,13 +201,13 @@ export function senderLabel(message, people = []) {
 export function decisionActions(decision) {
   const actions = [];
   if (!decision || decision.status === 'superseded') return actions;
-  if (decision.conclusion === 'ignore' && splitReason(decision.reason).code === 'chitchat') actions.push({ kind: 'chitchat', label: '这是闲聊 → 以后这个人的闲聊都不用管' });
-  if (decision.conclusion === 'reply_draft') actions.push({ kind: 'open-inbox', label: '去处理草稿' });
-  else if (decision.proposal_id || decision.links?.proposal) actions.push({ kind: 'open-inbox', label: '查看提案' });
+  if (decision.conclusion === 'ignore' && splitReason(decision.reason).code === 'chitchat') actions.push({ kind: 'chitchat', label: tx('s.messages.messagesModel.40') });
+  if (decision.conclusion === 'reply_draft') actions.push({ kind: 'open-inbox', label: tx('s.messages.messagesModel.41') });
+  else if (decision.proposal_id || decision.links?.proposal) actions.push({ kind: 'open-inbox', label: tx('s.messages.messagesModel.42') });
   if (decision.conclusion !== 'reply_draft' && (decision.attention_item_id > 0 || decision.links?.attention_item)) {
-    actions.push({ kind: 'open-inbox', label: decision.conclusion === 'todo' ? '查看待办' : '去处理' });
+    actions.push({ kind: 'open-inbox', label: decision.conclusion === 'todo' ? tx('s.messages.messagesModel.43') : tx('s.messages.messagesModel.44') });
   }
-  if ((decision.memory_ids || []).length > 0) actions.push({ kind: 'open-memory', label: `查看记忆 · ${decision.memory_ids.length}` });
+  if ((decision.memory_ids || []).length > 0) actions.push({ kind: 'open-memory', label: tx('s.messages.messagesModel.45', { memory_idsLength: decision.memory_ids.length }) });
   return dedupeActions(actions);
 }
 
@@ -226,42 +227,42 @@ export function detailFacts(detail, formatTime = defaultTime) {
   const lastRun = detail?.triage_runs?.[0];
   const state = stateView(chat.state);
   return [
-    { key: 'messages', label: '消息数', value: detail?.has_more ? `${loaded}+` : String(loaded) },
-    { key: 'pending', label: '待分拣', value: String(Number(chat.pending_count) || 0), tone: Number(chat.pending_count) > 0 ? 'warning' : '' },
-    { key: 'last-triage', label: '上次分拣', value: lastRun ? formatTime(lastRun.created_at) : '—', tone: lastRun?.status === 'failed' ? 'error' : '' },
-    { key: 'state', label: '状态', value: state.label, tone: state.tone === 'muted' ? '' : state.tone },
+    { key: 'messages', label: tx('s.messages.messagesModel.46'), value: detail?.has_more ? `${loaded}+` : String(loaded) },
+    { key: 'pending', label: tx('s.messages.messagesModel.47'), value: String(Number(chat.pending_count) || 0), tone: Number(chat.pending_count) > 0 ? 'warning' : '' },
+    { key: 'last-triage', label: tx('s.messages.messagesModel.48'), value: lastRun ? formatTime(lastRun.created_at) : '—', tone: lastRun?.status === 'failed' ? 'error' : '' },
+    { key: 'state', label: tx('s.messages.messagesModel.49'), value: state.label, tone: state.tone === 'muted' ? '' : state.tone },
   ];
 }
 
 /** 改档位后的提示（TD-5 2.3）：从非 triage 改成 triage 只对之后的消息生效，提供"分拣最近 20 条"。 */
 export function tierChangeNotice(response) {
   if (!response?.tier_applies_to_future_only) return null;
-  return { text: '只对之后的消息生效。', action: `分拣最近 ${RECENT_TRIAGE_COUNT} 条` };
+  return { text: tx('s.messages.messagesModel.50'), action: tx('s.messages.messagesModel.51', { RECENT_TRIAGE_COUNT }) };
 }
 
 export function triageProgress(detail, autoEnabled) {
   const { chat } = detail;
   const count = Number(chat.pending_count) || 0;
   const scheduled = Boolean(chat.manual_queued || autoEnabled);
-  if (chat.state === 'triaging') return '分拣中…';
-  if (chat.state === 'failed') return '分拣失败，可重新分拣';
+  if (chat.state === 'triaging') return tx('s.messages.messagesModel.52');
+  if (chat.state === 'failed') return tx('s.messages.messagesModel.53');
   if (count > 0) {
-    if (scheduled && chat.state === 'waiting_model') return '等待分拣模型可用';
-    if (scheduled && chat.attempts > 0) return '上次分拣失败，已排队重试';
-    if (scheduled && chat.state === 'collecting') return `已排队 · ${count} 条消息`;
-    return `${count} 条消息待分拣`;
+    if (scheduled && chat.state === 'waiting_model') return tx('s.messages.messagesModel.54');
+    if (scheduled && chat.attempts > 0) return tx('s.messages.messagesModel.55');
+    if (scheduled && chat.state === 'collecting') return tx('s.messages.messagesModel.56', { count });
+    return tx('s.messages.messagesModel.57', { count });
   }
   const latest = detail.triage_runs?.[0];
-  if (latest?.status === 'invalid') return '分拣完成，有消息需要复核';
-  if (latest?.status === 'applied' || latest?.status === 'skipped') return '分拣完成';
-  return '没有待分拣的消息';
+  if (latest?.status === 'invalid') return tx('s.messages.messagesModel.58');
+  if (latest?.status === 'applied' || latest?.status === 'skipped') return tx('s.messages.messagesModel.59');
+  return tx('s.messages.messagesModel.60');
 }
 
 export function triageResultText(response) {
   if (response?.result === 'scheduled') {
-    return response.reopened > 0 ? `已安排分拣，重新纳入 ${response.reopened} 条消息` : '已安排分拣';
+    return response.reopened > 0 ? tx('s.messages.messagesModel.61', { reopened: response.reopened }) : tx('s.messages.messagesModel.62');
   }
-  if (response?.result === 'nothing_pending') return '没有待分拣的消息';
+  if (response?.result === 'nothing_pending') return tx('s.messages.messagesModel.60');
   return '';
 }
 

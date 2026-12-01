@@ -8,6 +8,7 @@ import { configureJevStateDirectory, JEV_SKILL_ID, jevCredentialStatus, jevPacka
 import { invokeJevSkill, jevCooldownUntil, resetJevCircuit } from "../../skills/jev/invoke.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
+import { bt } from "../../i18n/text.ts";
 
 type Context = { config?: RunnerConfig; database: RunnerDatabase };
 const KEY_NAME = "skills/jev-assist/api-key";
@@ -73,27 +74,27 @@ export async function saveJevSkillSettings(db: RunnerDatabase, body: Record<stri
 
 function submittedConfig(body: Record<string, unknown>, current: JevSkillConfig): JevSkillConfig {
   const fields = new Set(["enabled", "mode", "model", "scopes", "min_confidence", "timeout_ms", "api_key", "clear_api_key"]);
-  if (Object.keys(body).some(key => !fields.has(key))) throw new HttpError(400, "包含不支持的技能设置字段");
-  if (body.clear_api_key !== undefined && typeof body.clear_api_key !== "boolean") throw new HttpError(400, "clear_api_key 必须是布尔值");
+  if (Object.keys(body).some(key => !fields.has(key))) throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.1"));
+  if (body.clear_api_key !== undefined && typeof body.clear_api_key !== "boolean") throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.2"));
   const key = submittedKey(body);
-  if (body.clear_api_key === true && key) throw new HttpError(400, "移除凭据与输入新 Key 不能同时提交");
+  if (body.clear_api_key === true && key) throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.3"));
   const patch = Object.fromEntries(Object.entries(body).filter(([key]) => !["api_key", "clear_api_key", "min_confidence", "timeout_ms"].includes(key)));
   try { return parseJevConfig({ ...current, ...patch,
     ...(body.min_confidence === undefined ? {} : { minConfidence: body.min_confidence }),
     ...(body.timeout_ms === undefined ? {} : { timeoutMs: body.timeout_ms }),
     ...(body.clear_api_key === true ? { apiKeyRef: "", apiKeyEnvFile: "" } : {}) }); }
-  catch { throw new HttpError(400, "Jev 设置无效，请检查模式、模型、使用范围、置信度和超时"); }
+  catch { throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.4")); }
 }
 function submittedKey(body: Record<string, unknown>): string {
   if (body.api_key === undefined) return "";
-  if (typeof body.api_key !== "string") throw new HttpError(400, "API Key 必须是字符串");
+  if (typeof body.api_key !== "string") throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.5"));
   const key = body.api_key.trim();
   if (key) registerSecretForRedaction(key);
-  if (key.length > 4096 || /\s/.test(key)) throw new HttpError(400, "API Key 格式无效");
+  if (key.length > 4096 || /\s/.test(key)) throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.6"));
   return key;
 }
 async function bodyObject(request: Request): Promise<Record<string, unknown>> {
   const body = await parseJsonBody(request);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "请求体必须为对象");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, bt("b.http.settings.jevSkillSettingsApi.7"));
   return body as Record<string, unknown>;
 }

@@ -1,6 +1,6 @@
 import { readStylesheet } from '../../test-support/readStylesheet.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readLocalizedSource as readFileSync } from '../../test-support/localizedSource.js';
 import test from 'node:test';
 import { translate } from '../i18n/translations.js';
 
@@ -217,7 +217,7 @@ test('connection choices reuse radio cards, OAuth secondary actions are disclose
   assert.match(panelSource, /name="assistant-connection-mode"/);
   assert.match(panelSource, /className="supervisor-oauth-panel subscription-login-panel"/);
   assert.match(panelSource, /授权：\{label\.text\}/);
-  assert.match(panelSource, /'Tested and available' : '已测试可用'/);
+  assert.match(panelSource, /'已测试可用'/);
   assert.match(panelSource, /piConnectionStatus\(state\)/);
   assert.match(stateSource, /if \(key === 'modelId'\) invalidateConnectionTest\(\)/);
   assert.match(panelStylesSource, /@media \(max-width: 760px\)[\s\S]*?\.provider-mode-tabs \{ grid-template-columns: 1fr;/);

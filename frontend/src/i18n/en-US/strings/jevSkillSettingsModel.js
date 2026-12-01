@@ -1,0 +1,16 @@
+export default Object.freeze({
+  "s.jevSkillSettingsModel.1": "Web chat",
+  "s.jevSkillSettingsModel.2": "Feishu",
+  "s.jevSkillSettingsModel.3": "Background tasks",
+  "s.jevSkillSettingsModel.4": "Configuration saved; later calls use the new configuration.",
+  "s.jevSkillSettingsModel.5": "Enter a valid Jev model name.",
+  "s.jevSkillSettingsModel.6": "Minimum confidence must be between 0.5 and 1.",
+  "s.jevSkillSettingsModel.7": "Timeout must be an integer from 500 to 30000 milliseconds.",
+  "s.jevSkillSettingsModel.8": "Configured",
+  "s.jevSkillSettingsModel.9": "Disabled",
+  "s.jevSkillSettingsModel.10": "No key configured",
+  "s.jevSkillSettingsModel.11": "Skill package missing",
+  "s.jevSkillSettingsModel.12": "Invalid configuration",
+  "s.jevSkillSettingsModel.13": "Cooling down after failure",
+  "s.jevSkillSettingsModel.14": "Waiting for status",
+});

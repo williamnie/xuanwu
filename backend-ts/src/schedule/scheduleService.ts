@@ -36,6 +36,7 @@ import {
   type ScheduleActor
 } from "./scheduleInputs.ts";
 import { scheduleView, type ScheduleView } from "./scheduleViews.ts";
+import { bt } from "../i18n/text.ts";
 
 export { parseScheduleTime, PI_SCHEDULE_ACTOR, ScheduleInputError, USER_SCHEDULE_ACTOR, type ScheduleActor } from "./scheduleInputs.ts";
 
@@ -58,9 +59,9 @@ export type ScheduleListFilter = { include_archived?: boolean; issue_id?: number
 
 export function scheduleIssueOnce(db: RunnerDatabase, input: IssueOnceInput, actor: ScheduleActor, now = new Date()) {
   const issue = getIssue(db, positive(input.issue_id, "issue_id"));
-  if (!issue) throw new ScheduleInputError(`Issue #${input.issue_id} 不存在`);
+  if (!issue) throw new ScheduleInputError(bt("b.schedule.scheduleService.1", { issue_id: input.issue_id }));
   if (!ONCE_STATUSES.has(issue.status)) {
-    throw new ScheduleInputError(`Issue #${issue.id} 当前是 ${issue.status}，只有待分拣或待执行的 Issue 才能定时执行`);
+    throw new ScheduleInputError(bt("b.schedule.scheduleService.2", { id: issue.id, status: issue.status }));
   }
   try { assertAutomaticWork(issue); } catch (error) { throw new ScheduleInputError((error as Error).message); }
   const timezone = scheduleTimeZone(db, input.timezone);
@@ -80,7 +81,7 @@ export function scheduleIssueOnce(db: RunnerDatabase, input: IssueOnceInput, act
       id,
       idempotency_namespace: issueScheduleEnqueueNamespace(issue.id, id),
       mode: "execute_allowed",
-      name: cleanString(input.name) || `定时执行 #${issue.id} ${issue.title}`.slice(0, 120),
+      name: cleanString(input.name) || bt("b.schedule.scheduleService.3", { id: issue.id, title: issue.title }).slice(0, 120),
       next_run_at: runAt,
       owner: { kind: "project", project_id: issue.project_id },
       permission_policy_ref: `project-policy:${issue.project_id}`,
@@ -96,7 +97,7 @@ export function scheduleIssueOnce(db: RunnerDatabase, input: IssueOnceInput, act
 
 export function createRecurringSchedule(db: RunnerDatabase, input: RecurringInput, actor: ScheduleActor, now = new Date()) {
   const projectID = cleanString(input.project_id);
-  if (!projectID || !getProject(db, projectID)) throw new ScheduleInputError("周期任务必须选择一个存在的项目");
+  if (!projectID || !getProject(db, projectID)) throw new ScheduleInputError(bt("b.schedule.scheduleService.4"));
   const template = recurringTemplate(db, input, now);
   const id = `automation:recurring-${crypto.randomUUID()}` as const;
   createAutomation(db, {
@@ -117,19 +118,19 @@ export function createRecurringSchedule(db: RunnerDatabase, input: RecurringInpu
 
 export function updateSchedule(db: RunnerDatabase, rawID: string, patch: SchedulePatch, actor: ScheduleActor, now = new Date()) {
   const { automation, kind, trigger } = requireSchedule(db, rawID);
-  if (automation.status === "archived") throw new ScheduleInputError("已结束的定时任务不能修改");
+  if (automation.status === "archived") throw new ScheduleInputError(bt("b.schedule.scheduleService.5"));
   const name = patch.name === undefined ? undefined : cleanString(patch.name);
   if (kind === "issue_once") {
     const timezone = scheduleTimeZone(db, patch.timezone);
     const runAt = patch.run_at === undefined ? undefined : parseScheduleTime(patch.run_at, timezone);
-    if (runAt === undefined && !name) throw new ScheduleInputError("没有可修改的字段");
+    if (runAt === undefined && !name) throw new ScheduleInputError(bt("b.schedule.scheduleService.6"));
     updateAutomationDefinition(db, automation.id, {
       ...(name ? { name } : {}),
       ...(runAt ? { next_run_at: runAt } : {})
     }, automation.revision, audit(actor, automation.id, "update", now, "update one-time schedule"));
     return requireView(db, automation.id);
   }
-  if (kind !== "recurring_issue" || trigger?.type !== "cron") throw new ScheduleInputError("这类定时任务不支持在这里修改");
+  if (kind !== "recurring_issue" || trigger?.type !== "cron") throw new ScheduleInputError(bt("b.schedule.scheduleService.7"));
   const current = trigger.config;
   const template = recurringTemplate(db, {
     expression: patch.expression ?? current.expression,
@@ -180,7 +181,7 @@ export function setScheduleStatus(
 
 export function runScheduleNow(db: RunnerDatabase, rawID: string, actor: ScheduleActor, now = new Date()): AutomationRun {
   const { automation } = requireSchedule(db, rawID);
-  if (automation.status !== "active") throw new ScheduleInputError("只有生效中的定时任务可以立即执行");
+  if (automation.status !== "active") throw new ScheduleInputError(bt("b.schedule.scheduleService.8"));
   return enqueueAutomationRunNow(db, automation.id, automation.revision,
     audit(actor, automation.id, "run-now", now, "run schedule now"), now);
 }
@@ -207,9 +208,9 @@ function recurringTemplate(db: RunnerDatabase, input: Omit<RecurringInput, "name
   const expression = cleanString(input.expression);
   const timezone = scheduleTimeZone(db, input.timezone);
   if (!title || [...title].length > RECURRING_TITLE_MAX_RUNES) {
-    throw new ScheduleInputError(`标题不能为空，且不超过 ${RECURRING_TITLE_MAX_RUNES} 字`);
+    throw new ScheduleInputError(bt("b.schedule.scheduleService.9", { RECURRING_TITLE_MAX_RUNES }));
   }
-  if (!goal || goal.length > CRON_TASK_GOAL_MAX_LENGTH) throw new ScheduleInputError("每次要做什么（目标）不能为空");
+  if (!goal || goal.length > CRON_TASK_GOAL_MAX_LENGTH) throw new ScheduleInputError(bt("b.schedule.scheduleService.10"));
   try { assertAutomaticWork({ title, description: goal }); } catch (error) { throw new ScheduleInputError((error as Error).message); }
   const plan = planCron(expression, timezone, now);
   return { config: { expression: plan.expression, task_goal: goal, task_title: title, timezone }, next_run_at: plan.next_run_at, title };
@@ -233,7 +234,7 @@ function requireSchedule(db: RunnerDatabase, rawID: string) {
   const id = (text.startsWith("automation:") ? text : `automation:${text}`) as AutomationID;
   const automation = getAutomation(db, id);
   const trigger = automation ? getAutomationTrigger(db, id) : null;
-  if (!automation) throw new ScheduleNotFoundError(`定时任务 ${text} 不存在`);
+  if (!automation) throw new ScheduleNotFoundError(bt("b.schedule.scheduleService.11", { text }));
   return { automation, kind: scheduleKind(automation, trigger), trigger };
 }
 
@@ -242,7 +243,7 @@ export class ScheduleNotFoundError extends Error {}
 function requireView(db: RunnerDatabase, id: AutomationID, withRuns = false): ScheduleView {
   const automation = getAutomation(db, id);
   const view = automation && scheduleView(db, automation, withRuns);
-  if (!view) throw new ScheduleNotFoundError(`定时任务 ${id} 不存在`);
+  if (!view) throw new ScheduleNotFoundError(bt("b.schedule.scheduleService.12", { id }));
   return view;
 }
 

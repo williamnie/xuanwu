@@ -20,6 +20,7 @@ import { sessionMessageInput } from "./sessionApi.ts";
 import { runtimeRawRef } from "./sessionRuntimeSettings.ts";
 import type { Router } from "../router.ts";
 import { runTurnDetail } from "./runTurnDetail.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type PageInput = { page: number; page_size: number };
 
@@ -293,7 +294,7 @@ export async function continueInterruptedSession(
   context: ReadApiContext, run: RunDetail, provider: ExecutorProvider, input: SessionMessageInput
 ): Promise<SessionMessageResult> {
   const attempt = latestAttempt(run);
-  if (attempt.status !== "interrupted") throw runError(409, "run_control_conflict", "当前任务尚未中断，请引导当前回合或等它结束");
+  if (attempt.status !== "interrupted") throw runError(409, "run_control_conflict", bt("b.http.work.runApi.1"));
   const eventID = `session-continue:${crypto.randomUUID()}`;
   const audit = auditInput({
     actor: { kind: "user", id: "session-composer" }, event_id: eventID, correlation_id: eventID,

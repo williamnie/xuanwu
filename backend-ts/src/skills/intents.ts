@@ -1,5 +1,6 @@
 import { cleanString } from "../util/values.ts";
 import { parseJSON } from "../util/json.ts";
+import { bt } from "../i18n/text.ts";
 
 type SkillPolicy = {
   allowed?: string[];
@@ -66,6 +67,6 @@ function cleanList(values: string[]): string[] {
 
 function assertValidSkillIntentID(id: string): void {
   if (id.length > MAX_SKILL_INTENT_ID_LENGTH || !SKILL_INTENT_ID_RE.test(id)) {
-    throw new Error(`skill id 不合法: ${id}`);
+    throw new Error(bt("b.skills.intents.1", { id }));
   }
 }

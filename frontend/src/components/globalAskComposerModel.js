@@ -1,19 +1,20 @@
 import { buildPiChatProjectSuggestions } from '../pages/piChatComposer.js';
+import { tx } from '../i18n/tx.js';
 
 export const GLOBAL_COMPOSER_PERMISSION_MODES = [
-  { value: 'controlled', label: '受控操作' },
-  { value: 'read_only', label: '只读' },
+  { value: 'controlled', label: tx('s.components.globalAskComposerModel.1') },
+  { value: 'read_only', label: tx('s.components.globalAskComposerModel.2') },
 ];
 
 const PAGE_LABELS = {
   'ask-xuanwu': 'Ask Xuanwu',
   automations: 'Automations',
-  analytics: '统计分析',
-  'command-center': '工作台',
-  inbox: '工作台',
+  analytics: tx('s.components.globalAskComposerModel.3'),
+  'command-center': tx('s.components.globalAskComposerModel.4'),
+  inbox: tx('s.components.globalAskComposerModel.4'),
   handoffs: 'Handoffs',
-  messages: '消息',
-  assistant: '助理',
+  messages: tx('s.components.globalAskComposerModel.5'),
+  assistant: tx('s.components.globalAskComposerModel.6'),
   issues: 'Work',
   projects: 'Projects',
   runs: 'Runs',
@@ -137,7 +138,7 @@ function workSuggestion(work) {
   const issueId = issueIdFromWorkId(work.id);
   const labelId = issueId ? `#${issueId}` : compactId(work.id);
   return {
-    description: `${clean(work.owner?.project_id) || 'project 未知'} · ${clean(work.status) || 'status 未知'}`,
+    description: `${clean(work.owner?.project_id) || tx('s.components.globalAskComposerModel.7')} · ${clean(work.status) || tx('s.components.globalAskComposerModel.8')}`,
     id: `global-work-${work.id}`,
     insertText: issueId ? `#${issueId}` : work.id,
     label: `@Work ${labelId} · ${clean(work.title) || 'Untitled Work'}`,
@@ -167,9 +168,9 @@ function projectReferenceDetail(reference, projects) {
   return {
     ...reference,
     key: referenceKey(reference),
-    message: project ? '' : 'Project 不存在或未加载。',
+    message: project ? '' : tx('s.components.globalAskComposerModel.9'),
     status: project ? 'ready' : 'error',
-    summary: project ? `${project.name || project.id} · ${project.cwd || 'cwd 未知'}` : '缺少 project context',
+    summary: project ? `${project.name || project.id} · ${project.cwd || tx('s.components.globalAskComposerModel.10')}` : tx('s.components.globalAskComposerModel.11'),
   };
 }
 
@@ -178,9 +179,9 @@ function workReferenceDetail(reference, works) {
   return {
     ...reference,
     key: referenceKey(reference),
-    message: work ? '' : 'Work 不存在或未加载。',
+    message: work ? '' : tx('s.components.globalAskComposerModel.12'),
     status: work ? 'ready' : 'error',
-    summary: work ? `${work.owner?.project_id || 'project 未知'} · ${work.status || 'status 未知'}` : '缺少 Work context',
+    summary: work ? `${work.owner?.project_id || tx('s.components.globalAskComposerModel.7')} · ${work.status || tx('s.components.globalAskComposerModel.8')}` : tx('s.components.globalAskComposerModel.13'),
   };
 }
 

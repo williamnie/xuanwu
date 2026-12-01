@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
+import '../l10n/l10n.dart';
 
 /// 待办面板（2026-11-23）：开着的和最近关掉的待办。开着的在动态里另有「要你定 · 待办」卡；
 /// 关掉的只在这里看得到，关错了可以重新打开。页面不直接发请求：经 [TodoApi]，测试可替换。
@@ -101,19 +102,19 @@ String todoMeta(AppTodo todo, {DateTime? now}) {
     final local = time.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
     final today = local.year == clock.year && local.month == clock.month && local.day == clock.day;
-    return today ? '${two(local.hour)}:${two(local.minute)}' : '${local.month} 月 ${local.day} 日';
+    return today ? '${two(local.hour)}:${two(local.minute)}' : tr('m.state.todo_state.1', {'month': local.month, 'day': local.day});
   }
 
   final chat = todo.chat?.label;
   if (todo.isOpen) return [?chat, when(todo.createdAtTime)].join(' · ');
   final how = switch (todo.closedBy) {
-    TodoClosedBy.you => '你点的',
-    TodoClosedBy.reply => '你回复后自动关掉',
-    TodoClosedBy.tell => '你说办完了',
+    TodoClosedBy.you => tr('m.state.todo_state.2'),
+    TodoClosedBy.reply => tr('m.state.todo_state.3'),
+    TodoClosedBy.tell => tr('m.state.todo_state.4'),
     TodoClosedBy.unknown => null,
   };
   return [
-    todo.status == TodoStatus.dismissed ? '已忽略' : '已办',
+    todo.status == TodoStatus.dismissed ? tr('m.state.todo_state.5') : tr('m.state.todo_state.6'),
     ?how,
     ?chat,
     when(todo.closedAtTime ?? todo.createdAtTime),
@@ -121,8 +122,8 @@ String todoMeta(AppTodo todo, {DateTime? now}) {
 }
 
 String todoFailure(Object error) => switch (error) {
-  HubRequestFailed(status: 409) => '这条待办已经在别处处理过了',
-  HubRequestFailed(status: 404) => '这条待办已经不在了',
+  HubRequestFailed(status: 409) => tr('m.state.todo_state.7'),
+  HubRequestFailed(status: 404) => tr('m.state.todo_state.8'),
   HubException(:final message) => message,
-  _ => '没处理成功，请稍后再试',
+  _ => tr('m.state.todo_state.9'),
 };

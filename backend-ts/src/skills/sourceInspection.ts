@@ -5,6 +5,7 @@ import { normalizeSkillSource, resolveSkillSourceRoot } from "./managedSource.ts
 import { skillStoreRoot } from "./managedStore.ts";
 import { readSkillRegistry } from "./registry.ts";
 import { SkillLibraryError } from "./managedTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 export async function inspectSkillSource(stateDir: string, input: unknown) {
   const source = normalizeSkillSource(input);
@@ -30,7 +31,7 @@ export async function inspectSkillSource(stateDir: string, input: unknown) {
       }
     }
     await visit(resolved.directory, 0);
-    if (!candidates.length) throw new SkillLibraryError(400, "来源中未找到有效的 SKILL.md，请检查仓库或子目录");
+    if (!candidates.length) throw new SkillLibraryError(400, bt("b.skills.sourceInspection.1"));
     return { candidates, resolved_ref: resolved.resolved_ref || "", truncated: visited > 1024 || candidates.length >= 100 };
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }

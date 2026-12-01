@@ -11,6 +11,7 @@ import { cleanString } from "../../util/values.ts";
 import { modelJson } from "../onboarding/onboardingErrors.ts";
 import { closeChatItems, openChatItems, type OpenItem } from "./replyClose.ts";
 import type { TriageModel } from "./triageRunner.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const SELF_REPLY_REVIEW_KEY = "pi.self_reply_review";
 export const SELF_REPLY_SETTLE_MS = 60_000;
@@ -148,7 +149,7 @@ export async function reviewSelfReplies(db: RunnerDatabase, model: TriageModel, 
         });
         const parsed = parseReviewOutput(response.output, items);
         const record = parsed.done.length
-          ? closeChatItems(db, chat.id, parsed.done, { actor: SELF_REPLY_REVIEW_ACTOR, why: parsed.why || `你说"${selfReplies.at(-1)!.content.slice(0, 40)}"`, by: "reply", now })
+          ? closeChatItems(db, chat.id, parsed.done, { actor: SELF_REPLY_REVIEW_ACTOR, why: parsed.why || bt("b.pi.inbox.selfReplyReview.1", { value: selfReplies.at(-1)!.content.slice(0, 40) }), by: "reply", now })
           : null;
         closed += record?.items.length ?? 0;
       } catch {

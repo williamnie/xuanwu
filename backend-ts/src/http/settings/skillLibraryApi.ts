@@ -11,6 +11,7 @@ import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { importLocalSkill, listLocalSkillImportCandidates } from "../../skills/localImport.ts";
 import { isLocalRequest } from "../pi/piLocalPiImportApi.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type SkillLibraryRouteOptions = { localHomeDir?: string };
 
@@ -31,7 +32,7 @@ export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase, o
   })));
   router.post("/api/pi/skill-library/local-import", async request => {
     const body = await parseJsonBody(request);
-    if (!Value.Check(localImportSchema, body)) throw new HttpError(400, "导入请求需要 agent 与技能目录名");
+    if (!Value.Check(localImportSchema, body)) throw new HttpError(400, bt("b.http.settings.skillLibraryApi.1"));
     return response(async () => ({ ...await importLocalSkill(db, body, { home: options.localHomeDir }), server_local: isLocalRequest(request) }));
   });
   router.get("/api/pi/skill-library/:key", request => response(async () => {
@@ -44,7 +45,7 @@ export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase, o
       const body = await parseJsonBody(request);
       const project = libraryProject(db, body && typeof body === "object" && "project_id" in body && typeof body.project_id === "string" ? body.project_id : undefined);
       const definition = createSkillLibraryTools(db, project, { source: "runner_chat" }).find(item => item.name === toolName)!;
-      if (!Value.Check(definition.parameters, body)) throw new HttpError(400, "技能请求字段不完整或格式错误");
+      if (!Value.Check(definition.parameters, body)) throw new HttpError(400, bt("b.http.settings.skillLibraryApi.2"));
       return (await definition.execute(`web:${crypto.randomUUID()}`, body as never, undefined, undefined, undefined as never)).details;
     });
   router.post("/api/pi/skill-library/inspect", action("skill_inspect_source"));
@@ -60,7 +61,7 @@ export function registerSkillLibraryRoutes(router: Router, db: RunnerDatabase, o
       key: Type.Optional(Type.String({ minLength: 1 })), expected_revision: Type.Optional(Type.String({ minLength: 1 })),
       revision: Type.Optional(Type.String({ minLength: 1 }))
     }, { additionalProperties: false });
-    if (!Value.Check(schema, body)) throw new HttpError(400, "请明确选择草稿、版本及保存或启用操作");
+    if (!Value.Check(schema, body)) throw new HttpError(400, bt("b.http.settings.skillLibraryApi.3"));
     libraryProject(db, body.project_id);
     return selectExperienceTemplate(db, body);
   }));

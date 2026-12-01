@@ -26,6 +26,7 @@ import { peopleUpdates, type BriefPersonUpdates } from "./briefPeople.ts";
 import { listTodos } from "../inbox/todos.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionStore.ts";
 import { parseObject as parse } from "../../util/json.ts";
+import { bt } from "../../i18n/text.ts";
 
 export type BriefKind = "morning" | "evening" | "manual";
 export const BRIEF_KINDS: readonly BriefKind[] = ["morning", "evening", "manual"];
@@ -166,7 +167,7 @@ function autoDoneFacts(db: RunnerDatabase, from: string, to: string): BriefFacts
     const action = db.sqlite.query<{ rationale: string; action_type: string }, [string]>("select rationale, action_type from pi_actions where id=?").get(row.action_id);
     const label = actionLabel(cleanString(payload.action_type) || action?.action_type || "");
     const detail = text(action?.rationale ?? "", 120);
-    return { summary: detail ? `${label}：${detail}` : label, at: row.created_at };
+    return { summary: detail ? bt("b.pi.briefs.briefFacts.1", { label, detail }) : label, at: row.created_at };
   });
 }
 
@@ -184,7 +185,7 @@ function failedFacts(db: RunnerDatabase, from: string, to: string): BriefFacts["
     select source, content, updated_at from sync_outbox
     where status='unknown' and julianday(updated_at) > julianday(?) and julianday(updated_at) <= julianday(?)
     order by updated_at asc limit ${LIST_MAX}
-  `).all(from, to).map((row) => ({ summary: `发往 ${row.source} 的消息：${text(row.content, 80)}`, status: "unknown", at: row.updated_at }));
+  `).all(from, to).map((row) => ({ summary: bt("b.pi.briefs.briefFacts.2", { source: row.source, text: text(row.content, 80) }), status: "unknown", at: row.updated_at }));
   return [...actions, ...unknownSends].slice(0, LIST_MAX);
 }
 

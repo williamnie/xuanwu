@@ -19,6 +19,7 @@ import { createDecisionProposal } from "../inbox/triageApplyWrites.ts";
 import { choicesFor, continuationText, ownSessionDisplay, readOwnSessionLink, requestTitle, SWITCH_SESSION_PREFIX, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
 import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
 import { OWN_SESSION_LINK_MESSAGE_PREFIX } from "../../app/linkedSessionContinuations.ts";
+import { bt } from "../../i18n/text.ts";
 export { OWN_SESSION_LINK_INTENT, OWN_SESSION_LINK_CHOICES, SWITCH_SESSION_PREFIX, choicesFor, linkChoices, createOwnSessionLinkItem, notRelatedLinkCorrections, ownSessionLinkCard, ownSessionLinkMessage, readOwnSessionLink, type OwnSessionLink, type OwnSessionLinkChoice } from "./ownSessionLinkItem.ts";
 
 export type OwnSessionLinkDeps = {
@@ -35,13 +36,13 @@ export async function respondOwnSessionLink(
 ): Promise<OwnSessionLinkResult> {
   if (!actor || /^(system|pi|gate|inbox_autonomy)(:|$)/i.test(actor)) throw new OwnSessionLinkError(403, "user required");
   const current = readOwnSessionLink(db, id);
-  if (!current) throw new OwnSessionLinkError(404, "这张卡不存在");
-  if (current.status !== "new") throw new OwnSessionLinkError(409, "这张卡已经处理过了");
+  if (!current) throw new OwnSessionLinkError(404, bt("b.pi.ownSessions.ownSessionLinks.1"));
+  if (current.status !== "new") throw new OwnSessionLinkError(409, bt("b.pi.ownSessions.ownSessionLinks.2"));
   const { link } = current;
   // 改选的会话不要求还在卡上的候选里（候选随最近活跃变化），只要是上报过、hub 认得的会话。
   const switched = choice.startsWith(SWITCH_SESSION_PREFIX) ? choice.slice(SWITCH_SESSION_PREFIX.length) : "";
-  if (switched && (switched === link.session_key || !agentSessionLabel(db, switched))) throw new OwnSessionLinkError(400, "找不到这个会话，请重新选");
-  if (!switched && !choicesFor(link).some(item => item.id === choice)) throw new OwnSessionLinkError(400, "请选一个处理方式");
+  if (switched && (switched === link.session_key || !agentSessionLabel(db, switched))) throw new OwnSessionLinkError(400, bt("b.pi.ownSessions.ownSessionLinks.3"));
+  if (!switched && !choicesFor(link).some(item => item.id === choice)) throw new OwnSessionLinkError(400, bt("b.pi.ownSessions.ownSessionLinks.4"));
   const picked = (switched ? "continue" : choice) as OwnSessionLinkChoice;
   const sessionKey = switched || link.session_key;
   let proposalId = "";
@@ -65,15 +66,15 @@ export async function respondOwnSessionLink(
     decision: picked, reason: fallback, payload_json: JSON.stringify({ attention_item_id: id, session_key: sessionKey, suggested_session_key: link.session_key, proposal_id: proposalId, todo_id: todoId }) });
   recordBrainEvent(db, {
     origin: "owner_decision", kind: "own_session_link", subjectRef: `own_session:${sessionKey}`, now,
-    title: `${switched ? `玄武关联错了会话，改到${ownSessionDisplay(db, switched, "另一个会话").text}里接着做` : CHOICE_TITLES[picked]}：${requestTitle(link)}${fallback ? `（发不进会话：${fallback}，已改为${link.decision.conclusion === "reply_draft" ? "起草回复" : "另开"}）` : ""}`,
+    title: bt("b.pi.ownSessions.ownSessionLinks.10", { value: switched ? bt("b.pi.ownSessions.ownSessionLinks.6", { text: ownSessionDisplay(db, switched, bt("b.pi.ownSessions.ownSessionLinks.5")).text }) : CHOICE_TITLES()[picked], requestTitle: requestTitle(link), value2: fallback ? bt("b.pi.ownSessions.ownSessionLinks.9", { fallback, value: link.decision.conclusion === "reply_draft" ? bt("b.pi.ownSessions.ownSessionLinks.7") : bt("b.pi.ownSessions.ownSessionLinks.8") }) : "" }),
     detail: { attention_item_id: id, choice: picked, proposal_id: proposalId, fallback_reason: fallback, session_key: sessionKey, suggested_session_key: link.session_key }
   });
   return { id, choice: picked, proposal_id: proposalId, fallback_reason: fallback, session_key: sessionKey, todo_id: todoId };
 }
 
-const CHOICE_TITLES: Record<OwnSessionLinkChoice, string> = {
-  continue: "接着在自己的会话里做", new_issue: "另开", done: "已经在自己的会话里做完了", later: "先不做，记成待办", not_related: "不是那个会话"
-};
+const CHOICE_TITLES = (): Record<OwnSessionLinkChoice, string> => ({
+  continue: bt("b.pi.ownSessions.ownSessionLinks.11"), new_issue: bt("b.pi.ownSessions.ownSessionLinks.8"), done: bt("b.pi.ownSessions.ownSessionLinks.12"), later: bt("b.pi.ownSessions.ownSessionLinks.13"), not_related: bt("b.pi.ownSessions.ownSessionLinks.14")
+});
 
 /**
  * 「先不做」：记成一条待办，沿用这张卡的上下文包，标题是对方要的事，说明里带上相关的会话。
@@ -82,7 +83,7 @@ const CHOICE_TITLES: Record<OwnSessionLinkChoice, string> = {
 function createLaterTodo(db: RunnerDatabase, id: number, link: OwnSessionLink, now: Date): number {
   const item = getAttentionInboxItem(db, id)!;
   const session = ownSessionDisplay(db, link.session_key, "").text;
-  const summary = [link.note, session ? `相关会话：${session}` : ""].filter(Boolean).join("\n") || requestTitle(link);
+  const summary = [link.note, session ? bt("b.pi.ownSessions.ownSessionLinks.15", { session }) : ""].filter(Boolean).join("\n") || requestTitle(link);
   return createAttentionInboxItem(db, {
     kind: "todo", source: item.source, bundle_id: item.bundle_id, intake_run_id: item.intake_run_id,
     title: requestTitle(link).slice(0, 200), summary, primary_intent: "todo", suggested_actions: ["todo"], confidence: 1,

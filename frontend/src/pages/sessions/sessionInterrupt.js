@@ -1,3 +1,4 @@
+import { tx } from '../../i18n/tx.js';
 export const INTERRUPT_STATUS_PENDING = 'pending';
 export const INTERRUPT_STATUS_DONE = 'done';
 export const INTERRUPT_STATUS_ERROR = 'error';
@@ -13,16 +14,16 @@ export function interruptRequestNotice(sessionId, result = {}) {
       sessionId,
       status: INTERRUPT_STATUS_DONE,
       tone: 'info',
-      text: '当前没有可中断的 Codex turn。',
+      text: tx('s.sessions.sessionInterrupt.1'),
     };
   }
   const issue = result.issue;
-  const issueText = issue?.id ? `，关联 Issue #${issue.id} 状态保持 ${issue.status || '原状态'}` : '';
+  const issueText = issue?.id ? tx('s.sessions.sessionInterrupt.3', { id: issue.id, value: issue.status || tx('s.sessions.sessionInterrupt.2') }) : '';
   return {
     sessionId,
     status: INTERRUPT_STATUS_PENDING,
     tone: 'info',
-    text: `已请求中断${issueText}，等待 Codex turn completed/cancelled/error 事件。`,
+    text: tx('s.sessions.sessionInterrupt.4', { issueText }),
   };
 }
 
@@ -31,7 +32,7 @@ export function interruptFailureNotice(sessionId, error) {
     sessionId,
     status: INTERRUPT_STATUS_ERROR,
     tone: 'error',
-    text: `中断请求失败：${error?.message || '未知错误'}`,
+    text: tx('s.sessions.sessionInterrupt.6', { value: error?.message || tx('s.sessions.sessionInterrupt.5') }),
   };
 }
 
@@ -42,7 +43,7 @@ export function interruptCompletionNotice(sessionId, event) {
       sessionId,
       status: INTERRUPT_STATUS_ERROR,
       tone: 'error',
-      text: `中断后 turn 返回错误：${eventErrorText(event)}`,
+      text: tx('s.sessions.sessionInterrupt.7', { eventErrorText: eventErrorText(event) }),
     };
   }
   if (kind === 'cancelled') {
@@ -50,14 +51,14 @@ export function interruptCompletionNotice(sessionId, event) {
       sessionId,
       status: INTERRUPT_STATUS_DONE,
       tone: 'success',
-      text: '中断已生效，Codex turn 已取消。',
+      text: tx('s.sessions.sessionInterrupt.8'),
     };
   }
   return {
     sessionId,
     status: INTERRUPT_STATUS_DONE,
     tone: 'success',
-    text: 'Codex turn 已结束，中断状态已回收。',
+    text: tx('s.sessions.sessionInterrupt.9'),
   };
 }
 
@@ -85,7 +86,7 @@ export function sessionStopKind(event) {
 }
 
 function eventErrorText(event) {
-  return event?.error || event?.text || payloadErrorText(event?.payload) || '未知错误';
+  return event?.error || event?.text || payloadErrorText(event?.payload) || tx('s.sessions.sessionInterrupt.5');
 }
 
 function payloadErrorText(payload) {

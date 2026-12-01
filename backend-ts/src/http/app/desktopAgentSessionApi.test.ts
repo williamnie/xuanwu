@@ -107,7 +107,7 @@ test("nested session cwd uses the closest registered project on its reporting no
     recordAgentSessionReport(db, device.device.id, { agent: "claude", event: "stop", session_id: id, cwd, at: "2026-11-08T09:00:00Z" }, now);
     expect(readAgentSession(db, `claude:${id}`)?.project).toBe(expected);
     const card = unseenAgentSessionCards(db, now).find(item => item.key === `claude:${id}`)!.card;
-    expect(card.facts).toContainEqual({label: "项目", value: expected});
+    expect(card.facts).toContainEqual({key: "project", label: "项目", value: expected});
     expect(card.source).toBe(expected);
   }
 });

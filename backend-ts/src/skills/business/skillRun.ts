@@ -25,6 +25,7 @@ export const SKILL_RUN_ACTION = "skill.run";
 export const SKILL_RUN_STARTED_EVENT = "skill_runtime.started";
 export { SKILL_RUN_COMPLETED_EVENT, skillRunsToday } from "../../pi/actions/inboxAutonomySkill.ts";
 import { SKILL_RUN_COMPLETED_EVENT } from "../../pi/actions/inboxAutonomySkill.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** 放权规则里的类别：每个技能单独一类，规则范围仍是会话 / 人 / 来源。 */
 export function skillRunAutonomyType(skillId: string): string {
@@ -75,7 +76,7 @@ export async function executeSkillRun(
 ): Promise<SkillRunResult> {
   const skillKey = String(payload.skill_key ?? "");
   const found = await verifiedBusinessSkill(db, skillKey);
-  if (found.skill.revision !== payload.revision || found.digest !== payload.actions_digest) throw new Error("技能在出卡之后有了新版本，请让玄武重新分拣这条消息");
+  if (found.skill.revision !== payload.revision || found.digest !== payload.actions_digest) throw new Error(bt("b.skills.business.skillRun.1"));
   const params = validateSkillParams(found.actions, payload.params);
   const commands = renderSkillCommands(found.actions, params, found.directory);
   const event = (type: string, extra: Record<string, unknown>) => createPiActionEvent(db, {
@@ -93,7 +94,7 @@ export async function executeSkillRun(
     });
     if (executed.exit_code !== 0 || executed.timed_out) {
       result.status = "failed";
-      result.error = executed.timed_out ? `命令 ${command.id} 超时` : `命令 ${command.id} 退出码 ${executed.exit_code}`;
+      result.error = executed.timed_out ? bt("b.skills.business.skillRun.2", { id: command.id }) : bt("b.skills.business.skillRun.3", { id: command.id, exit_code: executed.exit_code });
       break;
     }
     output = { ...output, ...parseCommandOutput(executed.stdout) };
@@ -102,14 +103,14 @@ export async function executeSkillRun(
   let retrySafe = false;
   if (result.status === "succeeded" && found.actions.issues.length) {
     try {
-      if (!issueOps) throw new Error("这里不能派活（缺少建任务的执行环境）");
+      if (!issueOps) throw new Error(bt("b.skills.business.skillRun.4"));
       issueRefs = runSkillIssues(db, found, params, output, payload, issueOps, result.issues, actionId);
     } catch (error) {
       result.status = "failed";
       // 这一步在回复草稿之前。只有尚未跑命令、也没有提交任何任务才可重试。
       retrySafe = commands.length === 0 && result.issues.length === 0;
-      result.error = `派活失败：${error instanceof Error ? error.message : String(error)}`;
-      if (result.issues.length) result.error += `。已建任务 ${result.issues.map(issue => `#${issue.issue_id}`).join("、")}，请核对任务状态`;
+      result.error = bt("b.skills.business.skillRun.5", { value: error instanceof Error ? error.message : String(error) });
+      if (result.issues.length) result.error += bt("b.skills.business.skillRun.7", { value: result.issues.map(issue => `#${issue.issue_id}`).join(bt("b.skills.business.skillRun.6")) });
     }
   }
   if (result.status === "succeeded" && !result.issues.length) {
@@ -123,10 +124,10 @@ export async function executeSkillRun(
   event(SKILL_RUN_COMPLETED_EVENT, { status: result.status, retry_safe: retrySafe, error: result.error ?? "", commands: result.commands.map(({ output_tail: _, ...rest }) => rest), issues: result.issues, reply_proposal_ids: result.reply_proposal_ids });
   recordBrainEvent(db, {
     origin: "skill", kind: result.status === "succeeded" ? "skill_run_succeeded" : "skill_run_failed", subjectRef: `pi_action:${actionId}`,
-    title: `${result.status === "succeeded" ? "照上次的做法办完" : "照上次的做法没办成"}：${found.actions.trigger.summary.slice(0, 60)}（${found.skill.id}）`, importance: result.status === "succeeded" ? "info" : "needs_owner",
+    title: bt("b.skills.business.skillRun.10", { value: result.status === "succeeded" ? bt("b.skills.business.skillRun.8") : bt("b.skills.business.skillRun.9"), value2: found.actions.trigger.summary.slice(0, 60), id: found.skill.id }), importance: result.status === "succeeded" ? "info" : "needs_owner",
     detail: { skill_id: found.skill.id, error: result.error ?? "", issues: result.issues, reply_proposal_ids: result.reply_proposal_ids }
   });
-  if (result.status === "failed") throw Object.assign(new Error(`${result.error}；技能 ${found.skill.id} 没有执行完`), { skillRun: result });
+  if (result.status === "failed") throw Object.assign(new Error(bt("b.skills.business.skillRun.11", { error: result.error, id: found.skill.id })), { skillRun: result });
   return result;
 }
 
@@ -135,7 +136,7 @@ function createReplyDraft(db: RunnerDatabase, payload: Record<string, unknown>, 
   if (!chat || !text.trim()) return "";
   const evidence = Array.isArray(payload.evidence_refs) ? payload.evidence_refs.map(String) : [];
   const draft = redactSensitiveText(text);
-  const purpose = `技能「${skillId}」办完后回复请求人`;
+  const purpose = bt("b.skills.business.skillRun.12", { skillId });
   const record = createActionProposal(db, {
     id: `skill-run-reply-${actionId}-${replyId}`, origin: "inbox", skill_run_id: `skill_run:${actionId}`,
     source_item_ids: [`inbox_chat:${chat.id}`], summary: purpose, evidence_refs: evidence, confidence: 1, status: "proposed",

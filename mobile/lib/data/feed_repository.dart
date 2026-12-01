@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../contract/app_contract.dart';
 import 'hub_client.dart';
+import '../l10n/l10n.dart';
 
 /// 对话流的数据来源。界面和状态只依赖这个接口。
 abstract interface class FeedRepository {
@@ -39,7 +40,7 @@ abstract interface class DeliveryHidingRepository {
 extension FeedDeliveryHiding on FeedRepository {
   Future<void> hideDelivery(AppCard card) {
     if (this case final DeliveryHidingRepository repository) return repository.hideDelivery(card);
-    throw UnsupportedError('当前数据源不支持收起交付');
+    throw UnsupportedError(tr('m.data.feed_repository.1'));
   }
 }
 
@@ -82,7 +83,7 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
   @override
   Future<void> hideDelivery(AppCard card) async {
     final revision = card.hideDeliveryRevision;
-    if (!card.canHideDelivery || revision == null) throw const HubRequestFailed(400, '此卡不支持收起交付');
+    if (!card.canHideDelivery || revision == null) throw HubRequestFailed(400, tr('m.data.feed_repository.2'));
     await client.postJson('/api/app/cards/${Uri.encodeComponent(card.id)}/hide', HideDeliveryRequest(
       handoffId: card.subject.id, expectedRevision: revision, expectedUpdatedAt: card.updatedAt,
     ).toJson());
@@ -213,7 +214,7 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
               flush ??= Timer(liveReplyInterval, emit);
             }
             if (type == 'failed' && !accepted) {
-              final message = decoded['message'] is String ? decoded['message'] as String : '请求没有成功';
+              final message = decoded['message'] is String ? decoded['message'] as String : tr('m.data.feed_repository.3');
               throw HubRequestFailed(500, message);
             }
           }
@@ -279,7 +280,7 @@ class DemoFeedRepository implements FeedRepository, AttachmentRepository {
       id: 'demo-${DateTime.now().microsecondsSinceEpoch}',
       at: DateTime.now().toUtc().toIso8601String(),
       speaker: Speaker.xuanwu,
-      text: request.decision == Decision.requestChanges ? '好，我按「${request.instruction}」改一下。' : '好了。',
+      text: request.decision == Decision.requestChanges ? tr('m.data.feed_repository.4', {'instruction': request.instruction}) : tr('m.data.feed_repository.5'),
     )));
   }
 

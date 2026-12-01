@@ -6,6 +6,7 @@ import type { PiRuntimeSession } from "./piRuntime.ts";
 import { type PiTurnSessionEvent } from "./piSessionEvents.ts";
 import { cleanString } from "../../util/values.ts";
 import { mergeToolActivity, type ToolActivity } from "../../pi/runtime/toolActivity.ts";
+import { bt } from "../../i18n/text.ts";
 
 /** Runner Chat conversation presentation: titles, live-turn runtime state and result text. */
 
@@ -119,7 +120,7 @@ export function piConversationResultText(session: AgentSession): string {
   if (text) return text;
   const error = session.state.errorMessage || lastAssistantErrorMessage(session);
   if (error === "Request was aborted") return "";
-  return error ? `Runner 执行失败：${redactSensitiveText(error)}` : "";
+  return error ? bt("b.http.pi.piConversationView.1", { redactSensitiveText: redactSensitiveText(error) }) : "";
 }
 
 export function lastAssistantErrorMessage(session: AgentSession): string {

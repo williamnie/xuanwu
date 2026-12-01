@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { isImageUpload, mustGetUpload } from "../../db/repositories/uploads.ts";
 import { HttpError } from "../errors.ts";
+import { bt } from "../../i18n/text.ts";
 
 const ATTACHMENT_URL_PATTERN = /attachment:\/\/([A-Za-z0-9_-]+)/g;
 /** 一句话最多带几个附件（图片和文件合计，2026-11-28 用户定为 10）。 */
@@ -60,7 +61,7 @@ function attachmentIDs(prompt: string): string[] {
     seen.add(id);
     ids.push(id);
   }
-  if (ids.length > MAX_PROMPT_ATTACHMENTS) throw new HttpError(400, `一次最多 ${MAX_PROMPT_ATTACHMENTS} 个附件`);
+  if (ids.length > MAX_PROMPT_ATTACHMENTS) throw new HttpError(400, bt("b.http.pi.piConversationImages.1", { MAX_PROMPT_ATTACHMENTS }));
   return ids;
 }
 

@@ -16,6 +16,7 @@ import { supersedeDraftsOnSelfReply } from "./selfReplySupersede.ts";
 
 import { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC, effectiveQuietWindow } from "./quietWindow.ts";
 import { clampIso as clampTime } from "./inboxScheduler.ts";
+import { bt } from "../../i18n/text.ts";
 export { DEFAULT_QUIET_SEC, DEFAULT_MAX_WAIT_SEC } from "./quietWindow.ts";
 
 export type InboxIngestOptions = {
@@ -103,7 +104,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     event_type: "message",
     occurred_at: event.occurred_at,
     actor: event.sender.name,
-    content: event.text.trim() === "" ? "[空消息]" : event.text,
+    content: event.text.trim() === "" ? bt("b.pi.inbox.inboxIngest.1") : event.text,
     trust_level: "untrusted",
     // 附件只记元数据和插件的取法 ref，文件在用到时才取（personal-agent-experience 10.4）
     attachments: (event.attachments ?? []).map((item) => ({ kind: item.kind, name: item.name, remote_ref: item.ref })),

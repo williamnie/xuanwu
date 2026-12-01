@@ -5,10 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/hub_client.dart';
+import '../l10n/l10n.dart';
 
 /// 助理的默认名字，也是产品名。用户在「我」里改名后，App 里称呼助理的地方都跟着变；
 /// 「升级玄武」「电脑上的玄武」这类指软件本身的文案仍叫玄武。
-const defaultAssistantName = '玄武';
+String get defaultAssistantName => tr('m.state.assistant_name.1');
 
 /// 连上 hub 后读一次握手里的名字；测试可替换。
 final assistantNameLoaderProvider = Provider<Future<String?> Function()?>((ref) {

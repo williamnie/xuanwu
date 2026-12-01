@@ -208,7 +208,7 @@ export function workErrorResponse(error: unknown): Response {
     return json({ code: "project_not_found", message: "Project not found" }, { status: 404 });
   }
   if (error instanceof Error && (
-    error.message.startsWith("依赖 Issue #") ||
+    error.message.startsWith("依赖 Issue #") || error.message.startsWith("Dependency issue #") ||
     error.message.startsWith("depends_on_issue_ids")
   )) {
     return json({ code: "invalid_request", message: error.message }, { status: 400 });

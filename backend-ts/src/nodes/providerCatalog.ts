@@ -3,6 +3,7 @@ import { catalogEntryFromRegistry, type ProviderCatalogEntry } from "../provider
 import type { ProviderCapabilities } from "../providers/core/manifest.ts";
 import { asProviderId } from "../providers/types.ts";
 import { remoteProviderManifest } from "./remoteProvider.ts";
+import { bt } from "../i18n/text.ts";
 
 type NodeProviderCatalogEntry = ProviderCatalogEntry & { node_id: string; node_online: boolean };
 
@@ -32,7 +33,7 @@ export function catalogForRemoteNode(node: RemoteNode, online: boolean): NodePro
           state: "ready",
           manifest: {
             id: asProviderId(provider.id),
-            displayName: `${node.name} · ${provider.mode === "herdr" ? "Claude 原生终端（herdr）" : builtin?.displayName ?? provider.id}`,
+            displayName: `${node.name} · ${provider.mode === "herdr" ? bt("b.nodes.providerCatalog.1") : builtin?.displayName ?? provider.id}`,
             supportLevel: builtin?.supportLevel ?? "experimental",
             transports: ["rpc"],
             capabilities,

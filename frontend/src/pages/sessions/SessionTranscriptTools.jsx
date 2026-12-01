@@ -4,6 +4,7 @@ import { isInspectableToolItem, toolDisplayForItem } from './sessionTranscriptIt
 import { Loader2, CircleAlert, Pause, SlidersHorizontal, ChevronDown, FileCode } from 'lucide-react';
 import { projectNameFromPath, filesFromFileChangeTool } from './sessionTranscriptDiff.js';
 import { MarkdownText } from './SessionMessageContent.jsx';
+import { tx } from '../../i18n/tx.js';
 
 export function ToolsCollapsible({ tools, liveStatus }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -16,8 +17,8 @@ export function ToolsCollapsible({ tools, liveStatus }) {
   const progressCount = normalizedTools.length - actionCount;
   const canExpand = detailItems.length > 0;
   const summary = liveStatus?.label || (actionCount > 0
-    ? `执行过程 · ${actionCount} 个动作`
-    : `执行过程 · ${progressCount} 条进展`);
+    ? tx('s.sessions.SessionTranscriptTools.1', { actionCount })
+    : tx('s.sessions.SessionTranscriptTools.2', { progressCount }));
   const tone = liveStatus?.tone || 'idle';
   const StatusIcon = tone === 'running' ? Loader2
     : tone === 'error' ? CircleAlert
@@ -27,7 +28,7 @@ export function ToolsCollapsible({ tools, liveStatus }) {
     <div className="tools-collapsible-wrapper">
       <button
         type="button"
-        aria-label={canExpand && liveStatus ? `${summary}，执行详情` : summary}
+        aria-label={canExpand && liveStatus ? tx('s.sessions.SessionTranscriptTools.3', { summary }) : summary}
         aria-expanded={canExpand ? isOpen : undefined}
         aria-controls={canExpand && isOpen ? detailsId : undefined}
         className={`tools-trigger-btn session-execution-summary ${isOpen ? 'open' : ''} ${canExpand ? '' : 'static'}`}
@@ -45,7 +46,7 @@ export function ToolsCollapsible({ tools, liveStatus }) {
         </span>
         {canExpand && (
           <span className="session-execution-details-label">
-            {liveStatus ? '执行详情' : null}
+            {liveStatus ? tx('s.sessions.SessionTranscriptTools.4') : null}
             <span className="tools-trigger-chevron" aria-hidden="true">
               <ChevronDown size={14} />
             </span>
@@ -109,13 +110,13 @@ export function ToolDetailItem({ tool }) {
           <div className="diff-file-card">
             <div className="diff-file-header">
               <span className="diff-file-icon"><FileCode size={14} /></span>
-              <span className="diff-file-path">文件改动详情</span>
+              <span className="diff-file-path">{tx('s.sessions.SessionTranscriptTools.5')}</span>
             </div>
             <div className="diff-file-body session-transcript-empty-diff">
               {diffText ? (
                 <pre className="session-transcript-empty-diff__text">{diffText}</pre>
               ) : (
-                <span className="session-transcript-empty-diff__placeholder">无具体的代码差异（可能是新增空白文件、修改文件属性或未完成保存）</span>
+                <span className="session-transcript-empty-diff__placeholder">{tx('s.sessions.SessionTranscriptTools.6')}</span>
               )}
             </div>
           </div>

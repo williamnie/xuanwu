@@ -6,6 +6,7 @@ import { skillCandidateViews } from './piChatPendingActions.js';
 import { SkillCandidateReviseButton, SkillCandidateReviseForm, SkillCandidateRevisionNote } from './skills/SkillCandidateRevise.jsx';
 import './command-center/TaskRequestsSection.css';
 import './skills/BusinessSkillsPanel.css';
+import { tx } from '../i18n/tx.js';
 
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 15_000;
@@ -15,7 +16,7 @@ export function PiChatSkillCandidates({ conversationId, sending }) {
   const { candidates, decide, busyId, reload } = useSkillCandidates(conversationId, sending);
   if (!conversationId || candidates.length === 0) return null;
   return (
-    <section className="pi-chat-pending-actions" aria-label="候选技能">
+    <section className="pi-chat-pending-actions" aria-label={tx('s.PiChatSkillCandidates.1')}>
       {candidates.map(item => <SkillCandidateCard busy={busyId === item.id} candidate={item} disabled={Boolean(busyId)} key={item.id} onDecide={decide} onRevised={reload} />)}
     </section>
   );
@@ -31,17 +32,17 @@ export function SkillCandidateCard({ candidate, busy = false, disabled = false, 
         <div className="title">{candidate.title}</div>
         {candidate.summary ? <div className="detail">{candidate.summary}</div> : null}
         <details className="pi-chat-candidate-details">
-          <summary>查看技能内容</summary>
+          <summary>{tx('s.PiChatSkillCandidates.2')}</summary>
           <code className="pi-chat-pending-action-command">{candidate.skillMd}</code>
-          {candidate.actionsJson ? <code className="pi-chat-pending-action-command">{candidate.actionsJson}</code> : <div className="pi-chat-pending-action-meta"><span className="kind">TYPE</span><span>说明型技能，不自动执行</span></div>}
+          {candidate.actionsJson ? <code className="pi-chat-pending-action-command">{candidate.actionsJson}</code> : <div className="pi-chat-pending-action-meta"><span className="kind">TYPE</span><span>{tx('s.PiChatSkillCandidates.3')}</span></div>}
         </details>
         <SkillCandidateRevisionNote revision={candidate.revision} />
         {revising ? <SkillCandidateReviseForm candidateId={candidate.id} onCancel={() => setRevising(false)} onSubmitted={() => { setRevising(false); onRevised?.(); }} /> : null}
       </div>
       <div className="actions">
         <SkillCandidateReviseButton disabled={disabled || candidate.revision?.status === 'revising'} onToggle={() => setRevising(value => !value)} open={revising} />
-        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'remove')} type="button"><Trash2 size={14} />删除</button>
-        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'keep')} type="button"><Check size={14} />{busy ? '处理中…' : '留下'}</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'remove')} type="button"><Trash2 size={14} />{tx('s.PiChatSkillCandidates.4')}</button>
+        <button className="btn btn-secondary" disabled={disabled} onClick={() => onDecide?.(candidate, 'keep')} type="button"><Check size={14} />{busy ? tx('s.PiChatSkillCandidates.5') : tx('s.PiChatSkillCandidates.6')}</button>
       </div>
     </article>
   );
@@ -86,11 +87,11 @@ function useSkillCandidates(conversationId, sending) {
     try {
       const result = action === 'keep' ? await skillCandidatesApi.keep(candidate.proposalId) : await skillCandidatesApi.remove(candidate.proposalId);
       const failed = (result?.executions || []).find(item => item?.execution_status === 'failed');
-      if (failed) message.error(failed.error || '安装没有成功');
-      else message.success(action === 'keep' ? '已留下，技能生效了' : '已删除这个候选');
+      if (failed) message.error(failed.error || tx('s.PiChatSkillCandidates.7'));
+      else message.success(action === 'keep' ? tx('s.PiChatSkillCandidates.8') : tx('s.PiChatSkillCandidates.9'));
       setCandidates(current => current.filter(item => item.id !== candidate.id));
     } catch (error) {
-      message.error(error?.message || '暂时无法处理，请重试');
+      message.error(error?.message || tx('s.PiChatSkillCandidates.10'));
     } finally {
       setBusyId('');
       load();

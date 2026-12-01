@@ -1,5 +1,6 @@
 import type { AttentionInboxItemRecord } from "../db/repositories/intakeRuns.ts";
 import { cleanString, numberValue, type JsonObject } from "../util/values.ts";
+import { bt } from "../i18n/text.ts";
 
 type ActionRisk = "low" | "medium" | "high";
 
@@ -34,8 +35,8 @@ export type DomainSkillOutput = {
   summary: string;
 };
 
-const STATUS_DRAFT = "我先查一下相关 issue 状态，并以当前记录为准同步进展。";
-const REPLY_DRAFT = "已收到，我会基于当前上下文整理一个回复草稿，确认后再发送。";
+const STATUS_DRAFT = () => (bt("b.skills.builtinDomainProposal.1"));
+const REPLY_DRAFT = () => (bt("b.skills.builtinDomainProposal.2"));
 
 export const BUILTIN_DOMAIN_PROPOSAL_HANDLER = "builtin:pi-domain-proposal";
 export const DEFAULT_DOMAIN_SKILL_ID = "pi-domain-proposal";
@@ -56,9 +57,9 @@ export function runBuiltinDomainProposalSkill(
 
 function actionInputsForItem(item: AttentionInboxItemRecord): Omit<DomainSkillActionProposal, "id">[] {
   if (["bug_report", "create_task"].includes(item.primary_intent) && ambiguousProject(item)) return [askUser(item)];
-  if (item.primary_intent === "status_question") return [statusLookup(item), replyDraft(item, STATUS_DRAFT)];
+  if (item.primary_intent === "status_question") return [statusLookup(item), replyDraft(item, STATUS_DRAFT())];
   if (item.primary_intent === "bug_report") return [issueCreate(item)];
-  if (item.primary_intent === "reply_needed") return [replyDraft(item, REPLY_DRAFT)];
+  if (item.primary_intent === "reply_needed") return [replyDraft(item, REPLY_DRAFT())];
   if (shouldWatch(item)) return [watchThread(item)];
   if (hasSuggestedAction(item, "no_action")) return [noAction(item)];
   if (hasSuggestedAction(item, "reminder.create")) return [reminderCreate(item)];
@@ -117,7 +118,7 @@ function retiredMemorySuggestion(item: AttentionInboxItemRecord): Omit<DomainSki
 
 function askUser(item: AttentionInboxItemRecord): Omit<DomainSkillActionProposal, "id"> {
   return action("ask_user", item, {
-    question: `请确认这个事项应该如何处理：${item.title}`,
+    question: bt("b.skills.builtinDomainProposal.3", { title: item.title }),
     target_hints: item.target_hints
   }, "low", false, "Ask the user because the inbox item intent is ambiguous.");
 }

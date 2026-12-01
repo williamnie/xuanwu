@@ -12,6 +12,7 @@ import { changeManagedSkill, currentSkillRevision, installManagedSkill } from ".
 import { publicManagedSkill, requireManagedSkill, verifyLibrarySkill } from "./libraryService.ts";
 import { EXPERIENCE_TEMPLATE_MARKER } from "./experienceTemplateFormat.ts";
 import { SkillLibraryError, skillID, type ManagedSkill } from "./managedTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 type ExperienceTemplateInput = {
   id: string; project_id: string; memory_id: string; expected_memory_revision: number;
@@ -26,17 +27,17 @@ type ExperienceTemplateChoice = ExperienceTemplateInput & {
 export function createExperienceTemplateDraft(db: RunnerDatabase, input: ExperienceTemplateInput, sourceRevision = input.expected_memory_revision) {
   skillID(input.id);
   const memory = getPiMemoryItem(db, input.memory_id);
-  if (!memory || memory.scope !== "project" || memory.scope_id !== input.project_id) throw new SkillLibraryError(403, "经验不属于指定项目");
-  if (memory.disabled) throw new SkillLibraryError(409, "经验已停用");
-  if (memory.revision !== input.expected_memory_revision) throw new SkillLibraryError(409, "经验版本已变化，请重新生成草稿");
+  if (!memory || memory.scope !== "project" || memory.scope_id !== input.project_id) throw new SkillLibraryError(403, bt("b.skills.experienceTemplates.1"));
+  if (memory.disabled) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.2"));
+  if (memory.revision !== input.expected_memory_revision) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.3"));
   if (memory.authority !== "evidence_backed" || !["resolution", "debugging_pattern"].includes(memory.kind) || memory.confidence === "low") {
-    throw new SkillLibraryError(400, "模板需要有可信证据支持的稳定经验");
+    throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.4"));
   }
   let current = parseMemoryExperience(memory.content);
-  if (!current || current.outcome === "diagnosis_only") throw new SkillLibraryError(400, "模板需要经过验证的解决经验");
+  if (!current || current.outcome === "diagnosis_only") throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.5"));
   assertSafeExperience(current);
   const rejection = memoryEvidenceRejection(db, input.project_id, current);
-  if (rejection) throw new SkillLibraryError(409, `当前经验验证失效：${rejection}`);
+  if (rejection) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.6", { rejection }));
   const history = listPiMemoryHistory(db, memory.id);
   if (sourceRevision !== memory.revision) {
     const source = history.find(entry => entry.revision === sourceRevision)?.snapshot;
@@ -45,11 +46,11 @@ export function createExperienceTemplateDraft(db: RunnerDatabase, input: Experie
       source?.scope !== memory.scope || source?.scope_id !== memory.scope_id || source?.kind !== memory.kind ||
       stableKnowledge(experience) !== stableKnowledge(current) || history.some(entry => entry.revision > sourceRevision &&
         ["correct", "edit", "disable", "enable", "forget"].includes(entry.operation))) {
-      throw new SkillLibraryError(409, "历史模板的经验已改变，请重新生成并选择草稿");
+      throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.7"));
     }
     assertSafeExperience(experience);
     const reason = memoryEvidenceRejection(db, input.project_id, experience);
-    if (reason) throw new SkillLibraryError(409, `历史模板验证失效：${reason}`);
+    if (reason) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.8", { reason }));
     current = experience;
   }
   const knowledge = stableKnowledge(current);
@@ -69,11 +70,11 @@ export function createExperienceTemplateDraft(db: RunnerDatabase, input: Experie
     }
     if (["correct", "edit", "disable", "enable"].includes(entry.operation)) break;
   }
-  if (validations.length < 2) throw new SkillLibraryError(409, "模板需要至少两个不同 Work 的可信通过验证；重复复盘或出现次数不能替代验证");
+  if (validations.length < 2) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.9"));
   validations.reverse();
   const provenance = { schema_version: 1 as const, project_id: input.project_id, memory_id: memory.id,
     memory_revision: sourceRevision, validations };
-  if (containsSensitiveMemoryContent(JSON.stringify(provenance))) throw new SkillLibraryError(400, "模板来源包含敏感信息");
+  if (containsSensitiveMemoryContent(JSON.stringify(provenance))) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.10"));
   const content = [
     "---", `name: ${input.id}`, `description: ${JSON.stringify(`经过多次验证的项目经验模板：${current.applies_when}`)}`,
     `${EXPERIENCE_TEMPLATE_MARKER} ${JSON.stringify(provenance)}`, "---", "",
@@ -90,7 +91,7 @@ export function createExperienceTemplateDraft(db: RunnerDatabase, input: Experie
     "模板只提供说明，不增加工具、委派或外部操作权限。安装目录不可变，输出放在新任务工作区。",
     "来源元数据仅用于追溯；不要恢复历史任务状态、沿用历史授权或操作来源 Work/Run。", ""
   ].join("\n");
-  if (Buffer.byteLength(content) > 128 * 1024) throw new SkillLibraryError(400, "模板超过技能正文大小限制");
+  if (Buffer.byteLength(content) > 128 * 1024) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.11"));
   return { schema_version: 1 as const, status: "draft" as const, enabled: false as const, scope: "project" as const,
     ...input, template_revision: createHash("sha256").update(content).digest("hex"), provenance, content,
     selection: { endpoint: "/api/pi/skill-library/templates/select", choices: ["save", "save_and_enable"] } };
@@ -98,22 +99,22 @@ export function createExperienceTemplateDraft(db: RunnerDatabase, input: Experie
 
 // 仅由用户的 HTTP 选择入口调用；不注册成可由模型自行调用的写工具。
 export async function selectExperienceTemplate(db: RunnerDatabase, input: ExperienceTemplateChoice, context: PiActionContext = { source: "runner_chat" }) {
-  if (!["save", "save_and_enable", "enable", "rollback"].includes(input.choice)) throw new SkillLibraryError(400, "请明确选择保存、启用或回滚");
-  if (Boolean(input.key) !== Boolean(input.expected_revision)) throw new SkillLibraryError(400, "更新模板需要 key 和 expected_revision");
+  if (!["save", "save_and_enable", "enable", "rollback"].includes(input.choice)) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.12"));
+  if (Boolean(input.key) !== Boolean(input.expected_revision)) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.13"));
   const existingChoice = input.choice === "enable" || input.choice === "rollback";
-  if (existingChoice && !input.key) throw new SkillLibraryError(400, "启用或回滚需要 key 和 expected_revision");
-  if ((input.choice === "rollback") !== Boolean(input.revision)) throw new SkillLibraryError(400, "仅回滚需要明确的目标 revision");
-  if (input.key && input.choice === "save_and_enable") throw new SkillLibraryError(400, "更新保留原启用状态；请通过模板选择接口单独启用");
+  if (existingChoice && !input.key) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.14"));
+  if ((input.choice === "rollback") !== Boolean(input.revision)) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.15"));
+  if (input.key && input.choice === "save_and_enable") throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.16"));
   let selected: { content: string; memoryRevision: number } | undefined;
   if (input.key) {
     const installed = requireManagedSkill(db, input.key);
-    if (installed.id !== input.id || installed.scope !== "project" || installed.project_id !== input.project_id) throw new SkillLibraryError(403, "模板更新不能改变名称或项目范围");
-    if (installed.revision !== input.expected_revision) throw new SkillLibraryError(409, "技能版本已变化，请刷新后重试");
+    if (installed.id !== input.id || installed.scope !== "project" || installed.project_id !== input.project_id) throw new SkillLibraryError(403, bt("b.skills.experienceTemplates.17"));
+    if (installed.revision !== input.expected_revision) throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.18"));
     if (existingChoice) selected = selectedTemplate(installed, input);
   }
   const draft = createExperienceTemplateDraft(db, input, selected?.memoryRevision);
   if (draft.template_revision !== input.template_revision || (selected && selected.content !== draft.content)) {
-    throw new SkillLibraryError(409, "草稿内容已变化，请重新查看并选择");
+    throw new SkillLibraryError(409, bt("b.skills.experienceTemplates.19"));
   }
   const operation = existingChoice ? input.choice as "enable" | "rollback" : input.key ? "update" : undefined;
   const actionType = operation ? `skill.${operation}` : "skill.install";
@@ -140,9 +141,9 @@ function selectedTemplate(skill: ManagedSkill, input: ExperienceTemplateChoice) 
   const content = revision?.source.kind === "inline" ? revision.source.content : undefined;
   let provenance;
   try { provenance = JSON.parse(content?.match(/^xuanwu-experience-template: (.+)$/m)?.[1] || ""); }
-  catch { throw new SkillLibraryError(400, "选择的版本不是可追溯的经验模板"); }
+  catch { throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.20")); }
   if (!provenance || provenance.schema_version !== 1 || provenance.memory_id !== input.memory_id || provenance.project_id !== input.project_id ||
-    !Number.isSafeInteger(provenance.memory_revision) || provenance.memory_revision < 1) throw new SkillLibraryError(403, "模板来源与选择的经验不匹配");
+    !Number.isSafeInteger(provenance.memory_revision) || provenance.memory_revision < 1) throw new SkillLibraryError(403, bt("b.skills.experienceTemplates.21"));
   return { content: content!, memoryRevision: provenance.memory_revision as number };
 }
 
@@ -152,10 +153,10 @@ function stableKnowledge(experience: MemoryExperience): string {
 }
 
 function assertSafeExperience(experience: MemoryExperience): void {
-  if (containsSensitiveMemoryContent(JSON.stringify(experience))) throw new SkillLibraryError(400, "经验包含敏感信息，不能生成模板");
+  if (containsSensitiveMemoryContent(JSON.stringify(experience))) throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.22"));
   const { source: _source, verification, ...knowledge } = experience;
   const reusableText = JSON.stringify({ ...knowledge, verification: verification.method });
   if (transientStatusSnapshot(reusableText) || /xw:(?:work|run|evidence|handoff):|(?:issue|work|run|任务)\s*#?\d+/i.test(reusableText)) {
-    throw new SkillLibraryError(400, "模板不能携带旧任务状态或绑定旧任务输入");
+    throw new SkillLibraryError(400, bt("b.skills.experienceTemplates.23"));
   }
 }

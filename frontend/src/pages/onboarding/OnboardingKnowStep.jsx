@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { onboardingApi } from '../../api/onboarding.js';
 import { Actions, ErrorLine, MeSay, PiCard, PiSay, Working } from './onboardingParts.jsx';
 import { cardSelection, DEFAULT_FOLDER, newProjects, profilesLine, removeLine, sourceLabel, stepStatus } from './onboardingModel.js';
+import { tx, txParts } from '../../i18n/tx.js';
 
 const PROJECTS_SHOWN = 6;
 
@@ -22,7 +23,7 @@ export default function OnboardingKnowStep({ view, onView, onSkip, onTalk }) {
     try {
       await action();
     } catch (err) {
-      setError(err.message || '没做成，再试一次');
+      setError(err.message || tx('s.onboarding.OnboardingKnowStep.1'));
     } finally {
       setBusy('');
     }
@@ -46,18 +47,18 @@ export default function OnboardingKnowStep({ view, onView, onSkip, onTalk }) {
     const total = (card?.projects || []).filter(project => project.project_id).length;
     return (
       <PiSay>
-        <p className="onboarding-say">收下了。{total ? <>{total} 个项目都在<strong>圈子</strong>里。</> : null}{profilesLine(view.profiles) ? ` ${profilesLine(view.profiles)}。` : ''}</p>
+        <p className="onboarding-say">{tx('s.onboarding.OnboardingKnowStep.2')}{total ? txParts('onboarding.know.acceptedProjects', { total, circle: <strong>{tx('s.onboarding.OnboardingKnowStep.4')}</strong> }) : null}{profilesLine(view.profiles) ? tx('s.onboarding.OnboardingKnowStep.6', { profilesLine: profilesLine(view.profiles) }) : ''}</p>
       </PiSay>
     );
   }
   if (!card) {
     return (
       <PiSay>
-        <p className="onboarding-say">你好，我是玄武。我先看看你在这台电脑上用 Codex 和 Claude Code 做过的项目，好认识你。<strong>只读，不改任何文件</strong>；别的目录我不会碰，除非你同意。</p>
-        {busy === 'scan' ? <Working>正在读 Codex 和 Claude Code 的记忆…</Working> : (
+        <p className="onboarding-say">{txParts('onboarding.know.intro', { readOnly: <strong>{tx('s.onboarding.OnboardingKnowStep.8')}</strong> })}</p>
+        {busy === 'scan' ? <Working>{tx('s.onboarding.OnboardingKnowStep.10')}</Working> : (
           <Actions>
-            <button className="btn btn-primary" onClick={scan} type="button">开始看</button>
-            <button className="btn btn-secondary" onClick={onSkip} type="button">先跳过</button>
+            <button className="btn btn-primary" onClick={scan} type="button">{tx('s.onboarding.OnboardingKnowStep.11')}</button>
+            <button className="btn btn-secondary" onClick={onSkip} type="button">{tx('s.onboarding.OnboardingKnowStep.12')}</button>
           </Actions>
         )}
         <ErrorLine error={error} />
@@ -70,43 +71,43 @@ export default function OnboardingKnowStep({ view, onView, onSkip, onTalk }) {
   const askFolder = !folderDeclined && !(view.authorized_dirs || []).length;
   return (
     <>
-      <MeSay>开始吧</MeSay>
+      <MeSay>{tx('s.onboarding.OnboardingKnowStep.13')}</MeSay>
       <PiSay>
-        <p className="onboarding-say">看完了。{sourceLabel(card.counts)}，找到 <strong>{card.projects.length} 个项目</strong>{fresh.length ? `，其中 ${fresh.length} 个还没加入玄武` : ''}。我整理成下面这样，不对的行点掉就行：</p>
+        <p className="onboarding-say">{txParts('onboarding.know.scanned', { sources: sourceLabel(card.counts), projects: <strong>{tx('onboarding.know.projectCount', { count: card.projects.length })}</strong>, fresh: fresh.length ? tx('s.onboarding.OnboardingKnowStep.17', { freshLength: fresh.length }) : '' })}</p>
         <PiCard>
-          <LineGroup label="关于你" lines={selection.about} onRemove={line => setSelection(current => removeLine(current, 'about', line))} />
-          <LineGroup label="你的习惯" lines={selection.habits} onRemove={line => setSelection(current => removeLine(current, 'habits', line))} />
-          <span className="onboarding-label">你的项目</span>
+          <LineGroup label={tx('s.onboarding.OnboardingKnowStep.19')} lines={selection.about} onRemove={line => setSelection(current => removeLine(current, 'about', line))} />
+          <LineGroup label={tx('s.onboarding.OnboardingKnowStep.20')} lines={selection.habits} onRemove={line => setSelection(current => removeLine(current, 'habits', line))} />
+          <span className="onboarding-label">{tx('s.onboarding.OnboardingKnowStep.21')}</span>
           {shown.map(project => (
             <p className="onboarding-line" key={project.path || project.project_id}>
               <strong>{project.name}</strong>
-              {!project.project_id ? <span className="onboarding-flag"> · 还没加入玄武</span> : null}
-              {project.line ? ` · ${project.line}` : project.mentions ? ` · Codex / Claude 里提到 ${project.mentions} 次` : ''}
+              {!project.project_id ? <span className="onboarding-flag"> {tx('s.onboarding.OnboardingKnowStep.22')}</span> : null}
+              {project.line ? ` · ${project.line}` : project.mentions ? tx('s.onboarding.OnboardingKnowStep.23', { mentions: project.mentions }) : ''}
             </p>
           ))}
           {card.projects.length > PROJECTS_SHOWN && !expanded ? (
-            <button className="onboarding-link" onClick={() => setExpanded(true)} type="button">还有 {card.projects.length - PROJECTS_SHOWN} 个，展开</button>
+            <button className="onboarding-link" onClick={() => setExpanded(true)} type="button">{tx('onboarding.know.showMore', { count: card.projects.length - PROJECTS_SHOWN })}</button>
           ) : null}
           {card.notes?.length ? (
             <p className="onboarding-note">
-              {card.notes.join('；')} {busy === 'scan' ? '正在重新整理…' : <button className="onboarding-link" onClick={scan} type="button">重新整理</button>}
+              {card.notes.join(tx('s.onboarding.OnboardingKnowStep.26'))} {busy === 'scan' ? tx('s.onboarding.OnboardingKnowStep.27') : <button className="onboarding-link" onClick={scan} type="button">{tx('s.onboarding.OnboardingKnowStep.28')}</button>}
             </p>
           ) : null}
-          {busy === 'accept' ? <Working>正在收下…</Working> : (
+          {busy === 'accept' ? <Working>{tx('s.onboarding.OnboardingKnowStep.29')}</Working> : (
             <Actions>
-              <button className="btn btn-primary" onClick={() => accept(false)} type="button">都收下</button>
-              {fresh.length ? <button className="btn btn-secondary" onClick={() => accept(true)} type="button">收下，{fresh.length} 个新项目也管起来</button> : null}
-              <button className="btn btn-secondary" onClick={onTalk} type="button">有不对的，我说</button>
+              <button className="btn btn-primary" onClick={() => accept(false)} type="button">{tx('s.onboarding.OnboardingKnowStep.30')}</button>
+              {fresh.length ? <button className="btn btn-secondary" onClick={() => accept(true)} type="button">{tx('onboarding.know.acceptWithProjects', { count: fresh.length })}</button> : null}
+              <button className="btn btn-secondary" onClick={onTalk} type="button">{tx('s.onboarding.OnboardingKnowStep.33')}</button>
             </Actions>
           )}
         </PiCard>
         {askFolder ? (
           <>
-            <p className="onboarding-say muted">要不要我也看看 {DEFAULT_FOLDER} 下面别的仓库？要你同意我才会读，只看目录名。</p>
-            {busy === 'folder' ? <Working>正在看 {DEFAULT_FOLDER}…</Working> : (
+            <p className="onboarding-say muted">{tx('onboarding.know.askFolder', { folder: DEFAULT_FOLDER })}</p>
+            {busy === 'folder' ? <Working>{tx('onboarding.know.readingFolder', { folder: DEFAULT_FOLDER })}</Working> : (
               <Actions>
-                <button className="btn btn-secondary" onClick={readFolder} type="button">允许读 {DEFAULT_FOLDER}</button>
-                <button className="btn btn-secondary" onClick={() => setFolderDeclined(true)} type="button">不用</button>
+                <button className="btn btn-secondary" onClick={readFolder} type="button">{tx('onboarding.know.allowFolder', { folder: DEFAULT_FOLDER })}</button>
+                <button className="btn btn-secondary" onClick={() => setFolderDeclined(true)} type="button">{tx('s.onboarding.OnboardingKnowStep.38')}</button>
               </Actions>
             )}
           </>
@@ -126,7 +127,7 @@ function LineGroup({ label, lines, onRemove }) {
         {lines.map(line => (
           <li key={line}>
             <span>{line}</span>
-            <button aria-label={`去掉：${line}`} className="onboarding-remove" onClick={() => onRemove(line)} title="这条不对，去掉" type="button"><X size={13} /></button>
+            <button aria-label={tx('s.onboarding.OnboardingKnowStep.39', { line })} className="onboarding-remove" onClick={() => onRemove(line)} title={tx('s.onboarding.OnboardingKnowStep.40')} type="button"><X size={13} /></button>
           </li>
         ))}
       </ul>

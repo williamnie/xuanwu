@@ -15,6 +15,7 @@ import {
 } from "./inboxAutonomy.ts";
 import { autonomyMemoryText } from "./inboxAutonomyMemory.ts";
 import { AUTONOMY_SUGGEST_COOLDOWN_MS, readInboxAutonomySettings } from "./inboxAutonomySettings.ts";
+import { bt } from "../../i18n/text.ts";
 
 export const INBOX_AUTONOMY_SUGGESTION_INTENT = "inbox_autonomy_suggestion";
 export const INBOX_AUTONOMY_SUGGESTION_SHOWN_EVENT = "inbox.autonomy_suggestion_shown";
@@ -92,8 +93,8 @@ export function maybeSuggestInboxAutonomy(
   const preview = autonomyMemoryText({ ...rule, mode: "auto" });
   const item = createAttentionInboxItem(db, {
     source: category.source, bundle_id: bundle.id, intake_run_id: run.id,
-    title: `以后同类自动？${rule.label || category.chat_label}`,
-    summary: `你已经连续批准了 ${rule.streak} 次。点"以后自动"后：${preview}`,
+    title: bt("b.pi.actions.inboxAutonomyRecords.1", { value: rule.label || category.chat_label }),
+    summary: bt("b.pi.actions.inboxAutonomyRecords.2", { streak: rule.streak, preview }),
     primary_intent: INBOX_AUTONOMY_SUGGESTION_INTENT, suggested_actions: ["autonomy_accept", "autonomy_decline"], confidence: 1,
     evidence_refs: category.event_ids.map((id) => `external_event:${id}`),
     schema_item: { autonomy_rule_id: rule.id, action_type: rule.action_type, scope_kind: rule.scope_kind, streak: rule.streak }

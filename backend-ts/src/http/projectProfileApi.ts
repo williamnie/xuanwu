@@ -11,6 +11,7 @@ import { confirmField, editField, isProfileField, resolveSuggestion, type Profil
 import { cleanString } from "../util/values.ts";
 import { HttpError, json, parseJsonBody } from "./errors.ts";
 import type { Router } from "./router.ts";
+import { bt } from "../i18n/text.ts";
 
 export type ProjectProfileApiContext = {
   database: RunnerDatabase;
@@ -80,6 +81,6 @@ function requireField(db: RunnerDatabase, request: Request): { project: Project;
 }
 
 function requireUser(request: Request): string {
-  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, "托管执行者不能修改项目名片");
+  if (cleanString(request.headers.get("x-xuanwu-managed-execution")) === "1") throw new HttpError(403, bt("b.http.projectProfileApi.1"));
   return (cleanString(request.headers.get("x-runner-actor")) || "operator").slice(0, 80);
 }

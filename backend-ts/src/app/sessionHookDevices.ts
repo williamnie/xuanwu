@@ -1,13 +1,14 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { sessionOwner } from "./sessionContinuationTypes.ts";
+import { bt } from "../i18n/text.ts";
 
 type HookDevice = { id: string; scope: string; revoked_at: string; replaced_by: string };
 const device = (db: RunnerDatabase, id: string) => db.sqlite.query<HookDevice, [string]>(
   "select id,scope,revoked_at,replaced_by from app_devices where id=?"
 ).get(id);
 
-export const INSTALL_HOOKS_REASON = "重新安装本机 hooks 后可续聊";
-export const EXPIRED_HOOK_REASON = "这个会话来自已失效的上报凭据，等它在电脑上再跑一轮后可续聊";
+export const INSTALL_HOOKS_REASON = () => (bt("b.app.sessionHookDevices.1"));
+export const EXPIRED_HOOK_REASON = () => (bt("b.app.sessionHookDevices.2"));
 
 /** Read-only, one-hop resolution. A replacement is provenance, never authentication. */
 export function resolveSessionHookDevice(db: RunnerDatabase, id: string) {
@@ -20,7 +21,7 @@ export function resolveSessionHookDevice(db: RunnerDatabase, id: string) {
   }
   const owner = resolved?.scope === "agent_report" && !resolved.revoked_at ? sessionOwner(resolved.id) : null;
   return { deviceId: owner ? resolved!.id : id, owner,
-    reason: source?.revoked_at ? EXPIRED_HOOK_REASON : INSTALL_HOOKS_REASON };
+    reason: source?.revoked_at ? EXPIRED_HOOK_REASON() : INSTALL_HOOKS_REASON() };
 }
 
 /** Called only after hooks.install verifies the exact replacement token on the target machine. */
