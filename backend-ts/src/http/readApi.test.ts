@@ -120,7 +120,8 @@ describe("Bun projects/issues read API", () => {
       expect(cron.headers.get("location")).toBe("/api/automations");
       expect(cron.body).toMatchObject({ contract: "xw.automation-target-primary.v1", deprecated: true, location: "/api/automations" });
       expect(profiles.status).toBe(200);
-      expect(profiles.body.map(({ id, provider }) => ({ id, provider }))).toEqual([
+      // 列表按创建时间（精确到秒）排，建库跨秒时先后会变；这里只看有哪些。
+      expect(profiles.body.map(({ id, provider }) => ({ id, provider })).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
         { id: "xuanwu-provider-antigravity", provider: "antigravity" },
         { id: "xuanwu-provider-claude", provider: "claude" },
         { id: "xuanwu-provider-codex", provider: "codex" },

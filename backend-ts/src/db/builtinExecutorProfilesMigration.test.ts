@@ -15,14 +15,16 @@ test("seeds selectable code agent profiles idempotently", async () => {
   const root = await mkdtemp(join(tmpdir(), "xuanwu-builtin-provider-profiles-"));
   try {
     const first = await openDatabase({ stateDir: root }).then(trackDatabase);
-    expect(listAgentProfiles(first).map((profile) => ({ id: profile.id, provider: profile.provider }))).toEqual([
+    // 列表按创建时间（精确到秒）排，建库跨秒时内置项的先后会变；这里只看内置了哪些。
+    const seeded = listAgentProfiles(first).sort((a, b) => a.id.localeCompare(b.id));
+    expect(seeded.map((profile) => ({ id: profile.id, provider: profile.provider }))).toEqual([
       { id: "xuanwu-provider-antigravity", provider: "antigravity" },
       { id: "xuanwu-provider-claude", provider: "claude" },
       { id: "xuanwu-provider-codex", provider: "codex" },
       { id: "xuanwu-provider-pi", provider: "pi-coding-agent" },
       { id: "xuanwu-provider-qoder", provider: "qoder" }
     ]);
-    expect(listAgentProfiles(first).map((profile) => ({ id: profile.id, sandbox: profile.sandbox }))).toEqual([
+    expect(seeded.map((profile) => ({ id: profile.id, sandbox: profile.sandbox }))).toEqual([
       { id: "xuanwu-provider-antigravity", sandbox: "" },
       { id: "xuanwu-provider-claude", sandbox: "" },
       { id: "xuanwu-provider-codex", sandbox: "" },
