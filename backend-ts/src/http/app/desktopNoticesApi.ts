@@ -5,7 +5,7 @@
  * | PUT  | /api/desktop-notices/:id      | { enabled }：这台电脑弹不弹 |
  * | POST | /api/desktop-notices/:id/test | 立刻试发一条 |
  */
-import type { DesktopNotices } from "../../app/desktopNotices.ts";
+import { LOCAL_TARGET, type DesktopNotices } from "../../app/desktopNotices.ts";
 import { bt } from "../../i18n/text.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
@@ -18,6 +18,7 @@ export function registerDesktopNoticeRoutes(router: Router, notices: DesktopNoti
     requireAutonomyUser(request);
     const id = decodeURIComponent(new URL(request.url).pathname.split("/")[3] ?? "");
     if (!notices.known(id)) throw new HttpError(404, bt("b.http.app.desktopNoticesApi.1"));
+    if (id === LOCAL_TARGET) notices.rememberWebOrigin(request.headers.get("origin") ?? "");
     return id;
   };
   router.get("/api/desktop-notices", view);

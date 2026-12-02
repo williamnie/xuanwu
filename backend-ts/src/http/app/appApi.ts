@@ -72,8 +72,10 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   runtime.continuations = continuations;
   registerOwnSessionLinkRoutes(router, runtime, continuations);
   startAppPush(active.database, updates);
+  // 网页和中心分进程时，中心自己的地址只有接口、没有网页（webDir 为空），退回网页的默认地址。
+  const webAddr = active.config?.webDir ? active.config.addr : undefined;
   registerDesktopNoticeRoutes(router, new DesktopNotices({
-    database: active.database, updates, hub: active.nodeHub, localUrl: localWebOrigin(active.config?.addr), now: active.now
+    database: active.database, updates, hub: active.nodeHub, localUrl: localWebOrigin(webAddr), now: active.now
   }));
   router.get("/api/app/feed", () => {
     const page = updates.readFreshPage();

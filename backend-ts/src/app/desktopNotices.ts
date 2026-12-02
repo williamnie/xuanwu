@@ -20,6 +20,7 @@ import type { AppFeedUpdates } from "./appFeedUpdates.ts";
 import { sessionNotifyMode } from "./sessionNotifyMode.ts";
 
 export const DESKTOP_NOTICE_PREFERENCE_KEY = "desktop.notices.targets";
+const WEB_ORIGIN_PREFERENCE_KEY = "desktop.notices.web_origin";
 export const LOCAL_TARGET = "local";
 const CONTACT_WINDOW_MS = 86_400_000;
 const STATUS_TIMEOUT_MS = 4_000;
@@ -31,12 +32,20 @@ export type DesktopNoticeTarget = {
   id: string; name: string; online: boolean; enabled: boolean;
   supported: boolean; reason: DesktopNoticeSupport["reason"] | "offline" | "outdated";
 };
-export type DesktopNoticeLocal = { status: () => Promise<DesktopNoticeSupport>; show: (notice: DesktopNotice) => Promise<DesktopNoticeOutcome> };
+export type DesktopNoticeLocal = { status: () => Promise<DesktopNoticeSupport>; show: (notice: DesktopNotice, webUrl: string) => Promise<DesktopNoticeOutcome> };
+
+function readPreference(db: RunnerDatabase, key: string): string {
+  return String(db.sqlite.query<{ value: unknown }, [string]>("select value from app_preferences where key=?").get(key)?.value ?? "");
+}
+
+function writePreference(db: RunnerDatabase, key: string, value: string): void {
+  db.sqlite.run(`insert into app_preferences (key, value, updated_at) values (?, ?, ?)
+    on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at`, [key, value, new Date().toISOString()]);
+}
 
 export function enabledDesktopTargets(db: RunnerDatabase): string[] {
-  const row = db.sqlite.query<{ value: unknown }, [string]>("select value from app_preferences where key=?").get(DESKTOP_NOTICE_PREFERENCE_KEY);
   try {
-    const value: unknown = JSON.parse(String(row?.value ?? "[]"));
+    const value: unknown = JSON.parse(readPreference(db, DESKTOP_NOTICE_PREFERENCE_KEY) || "[]");
     return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
   } catch { return []; }
 }
@@ -46,9 +55,7 @@ function saveDesktopTarget(db: RunnerDatabase, id: string, enabled: boolean): vo
     const ids = new Set(enabledDesktopTargets(db));
     if (enabled) ids.add(id);
     else ids.delete(id);
-    db.sqlite.run(`insert into app_preferences (key, value, updated_at) values (?, ?, ?)
-      on conflict(key) do update set value=excluded.value, updated_at=excluded.updated_at`,
-    [DESKTOP_NOTICE_PREFERENCE_KEY, JSON.stringify([...ids]), new Date().toISOString()]);
+    writePreference(db, DESKTOP_NOTICE_PREFERENCE_KEY, JSON.stringify([...ids]));
   }).immediate();
 }
 
@@ -100,7 +107,7 @@ export class DesktopNotices {
   constructor(private readonly options: {
     database: RunnerDatabase; updates: Pick<AppFeedUpdates, "subscribe">; hub?: NodeHub; localUrl: string; local?: DesktopNoticeLocal; now?: () => Date;
   }) {
-    this.local = options.local ?? { status: desktopNoticeSupport, show: notice => showDesktopNotice(options.localUrl, notice) };
+    this.local = options.local ?? { status: desktopNoticeSupport, show: (notice, webUrl) => showDesktopNotice(webUrl, notice) };
     const close = options.database.close.bind(options.database);
     options.database.close = () => { this.stop(); close(); };
     this.sync();
@@ -141,7 +148,7 @@ export class DesktopNotices {
   }
 
   private async send(id: string, notice: DesktopNotice): Promise<DesktopNoticeOutcome | null> {
-    if (id === LOCAL_TARGET) return await this.local.show(notice);
+    if (id === LOCAL_TARGET) return await this.local.show(notice, readPreference(this.options.database, WEB_ORIGIN_PREFERENCE_KEY) || this.options.localUrl);
     const { hub, database } = this.options;
     if (!hub?.isOnline(id) || !listRemoteNodes(database).some(node => node.id === id)) return null;
     const result = await hub.request(id, "desktop.notify", notice, SEND_TIMEOUT_MS) as { outcome?: DesktopNoticeOutcome } | null;
@@ -168,6 +175,14 @@ export class DesktopNotices {
 
   known(id: string): boolean {
     return id === LOCAL_TARGET || listRemoteNodes(this.options.database).some(node => node.id === id);
+  }
+
+  /**
+   * 记下用户打开设置页用的网址，中心本机的通知点开就去那里：登录状态按网址分开存，换个地址（如 127.0.0.1）要重新登录。
+   * 来源已由 CORS 校验为本页或本机。
+   */
+  rememberWebOrigin(origin: string): void {
+    if (/^https?:\/\/[^/\s]+$/.test(origin)) writePreference(this.options.database, WEB_ORIGIN_PREFERENCE_KEY, origin);
   }
 
   setEnabled(id: string, enabled: boolean): void {

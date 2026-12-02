@@ -26,15 +26,15 @@ const page = (...cards: AppCard[]): AppFeedPage => ({
 } as AppFeedPage);
 
 async function fixture() {
-  const db = await database(), shown: DesktopNotice[] = [], listeners = new Set<FeedListener>(), clock = { now: NOON }, outcome = { value: "shown" as DesktopNoticeOutcome };
+  const db = await database(), shown: DesktopNotice[] = [], opened: string[] = [], listeners = new Set<FeedListener>(), clock = { now: NOON }, outcome = { value: "shown" as DesktopNoticeOutcome };
   writeUserSchedule(db, { timezone: "Asia/Shanghai", workdays: [1, 2, 3, 4, 5], work_start: "09:00", work_end: "18:00" });
   const hub = new NodeHub();
   const notices = new DesktopNotices({
     database: db, hub, localUrl: "http://127.0.0.1:3008", now: () => clock.now,
     updates: { subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } },
-    local: { status: async () => ({ supported: true, reason: "" }), show: async notice => { shown.push(notice); return outcome.value; } }
+    local: { status: async () => ({ supported: true, reason: "" }), show: async (notice, webUrl) => { shown.push(notice); opened.push(webUrl); return outcome.value; } }
   });
-  return { db, hub, notices, shown, listeners, clock, outcome };
+  return { db, hub, notices, shown, opened, listeners, clock, outcome };
 }
 
 test("默认不弹也不订阅；打开后已有的事当作看过，只弹新出现的", async () => {
@@ -130,4 +130,15 @@ test("系统没让弹时，试发要说清楚，不能报成功", async () => {
   await expect(f.notices.test("local")).rejects.toThrow("允许");
   f.outcome.value = "denied";
   await expect(f.notices.test("local")).rejects.toThrow("系统设置");
+});
+
+test("点通知打开用户平时用的网址，没记过才用默认地址", async () => {
+  const f = await fixture();
+  const router = createRouter();
+  registerDesktopNoticeRoutes(router, f.notices);
+  const tryIt = (origin?: string) => router.handle(new Request("http://test/api/desktop-notices/local/test", { method: "POST", body: "{}", headers: origin ? { origin } : {} }));
+  await tryIt();
+  await tryIt("http://192.168.1.2:3008");
+  await tryIt("null");
+  expect(f.opened).toEqual(["http://127.0.0.1:3008", "http://192.168.1.2:3008", "http://192.168.1.2:3008"]);
 });
