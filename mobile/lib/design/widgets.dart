@@ -202,32 +202,35 @@ IconData cardTypeIcon(AppCard card) {
   return Icons.help_outline_rounded;
 }
 
-/// 卡头（设计稿 32 · C）：整条铺色调的淡底，类型图标 + 标签用色调前景；不用侧边条。
+/// 卡头（设计稿 33 · C）：一行 [height] 高，铺色调的淡底，类型图标 + 标签用色调前景；不用侧边条。
+/// [tone] 为空时用中性底（待办：只是提醒，不等你定）。
 class XwCardHead extends StatelessWidget {
-  const XwCardHead({super.key, required this.tone, required this.icon, required this.label, this.trailing, this.top, this.padding});
+  const XwCardHead({super.key, required this.tone, required this.icon, required this.label, this.trailing, this.inset = XwSpace.cardPad});
 
-  final CardTone tone;
+  static const double height = 36;
+
+  /// 左右内边距，和卡片正文对齐。
+  final double inset;
+
+  final CardTone? tone;
   final IconData icon;
   final String label;
   final Widget? trailing;
 
-  /// 卡头内标签行之上的内容（停靠卡的收起把手）。
-  final Widget? top;
-  final EdgeInsets? padding;
-
   @override
   Widget build(BuildContext context) {
-    final (fg, bg) = toneColors(context.xw, tone);
+    final p = context.xw;
+    final (fg, bg) = tone == null ? (p.tx2, p.s2) : toneColors(p, tone!);
     return Semantics(
       container: true,
       label: label,
       child: ColoredBox(
         color: bg,
-        child: Padding(
-          padding: padding ?? const EdgeInsets.fromLTRB(XwSpace.cardPad, 10, XwSpace.cardPad, 10),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-            ?top,
-            Row(children: [
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: height),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: inset, vertical: 4),
+            child: Row(children: [
               ExcludeSemantics(child: Icon(icon, size: 16, color: fg)),
               const SizedBox(width: 6),
               Expanded(
@@ -238,7 +241,7 @@ class XwCardHead extends StatelessWidget {
               ),
               if (trailing != null) ...[const SizedBox(width: 8), trailing!],
             ]),
-          ]),
+          ),
         ),
       ),
     );

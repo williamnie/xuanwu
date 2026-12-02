@@ -5,7 +5,7 @@ import '../contract/app_contract.dart';
 import '../data/hub_client.dart';
 import '../l10n/l10n.dart';
 
-/// 待办面板（2026-11-23）：开着的和最近关掉的待办。开着的在动态里另有「要你定 · 待办」卡；
+/// 待办面板（2026-11-23）：开着的和最近关掉的待办。开着的在动态里另有「待办」卡（只当提醒，不算「等你」）；
 /// 关掉的只在这里看得到，关错了可以重新打开。页面不直接发请求：经 [TodoApi]，测试可替换。
 abstract class TodoApi {
   Future<AppTodoList> load();

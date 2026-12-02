@@ -88,6 +88,7 @@
  "b.pi.brain.worldDigest.5": "Running: {running}",
  "b.pi.brain.worldDigest.6": "Recent events (last 24 hours, newest first, at most {RECENT_LIMIT} lines): ",
  "b.pi.brain.worldDigest.7": "- none",
+ "b.pi.brain.worldDigest.8": "To-dos (things the user does themselves, not decisions): {todos}",
  "b.pi.brain.dispatchPlanTool.1": "One sentence describing what to do",
  "b.pi.brain.dispatchPlanTool.2": "What to do, background and scope",
  "b.pi.brain.dispatchPlanTool.3": "An existing project id (look it up with project_list)",

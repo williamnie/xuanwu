@@ -318,7 +318,6 @@ class AppCard {
 
   DateTime get updatedAtTime => DateTime.parse(updatedAt);
 
-  /// 「等你」筛选：所有 decide 卡，以及等你验收的交付卡（tone=wait）。
   /// coding agent 卡在权限请求上（ADR 2.10）：`subject_ref.type = run` 只用于这种卡，App 主动弹出授权面板。
   bool get isAgentPermission => kind == CardKind.decide && subject.type == SubjectType.run;
 
@@ -339,7 +338,11 @@ class AppCard {
     // Older hubs expose only the decision primary "知道了".
     return seen ?? (primary?.decision == Decision.approve ? CardAction(label: tr('m.contract.app_contract.1'), decision: Decision.approve) : null);
   }
-  bool get needsYou => kind == CardKind.decide || (kind == CardKind.delivered && tone == CardTone.wait);
+  /// 待办：你自己要做的事。卡片只是新待办的提醒，不算「等你」；旧 hub 的标签仍带「要你定」，按 id 认。
+  bool get isTodo => id.startsWith('todo:');
+
+  /// 「等你」筛选：待办以外的 decide 卡，以及等你验收的交付卡（tone=wait）。
+  bool get needsYou => (kind == CardKind.decide && !isTodo) || (kind == CardKind.delivered && tone == CardTone.wait);
 
   Json toJson() => _compact({
         'schema': 'app.card.v1',
@@ -549,11 +552,12 @@ final class BriefItem extends FeedItem {
 }
 
 class AppStatus {
-  const AppStatus({required this.waiting, required this.running, this.queued, this.stateText});
+  const AppStatus({required this.waiting, required this.running, this.queued, this.todos, this.stateText});
   factory AppStatus.fromJson(Json json) => AppStatus(
         waiting: (json['waiting'] as num).toInt(),
         running: (json['running'] as num).toInt(),
         queued: (json['queued'] as num?)?.toInt(),
+        todos: (json['todos'] as num?)?.toInt(),
         stateText: _optStr(json, 'state_text'),
       );
 
@@ -562,9 +566,12 @@ class AppStatus {
   final int waiting;
   final int running;
   final int? queued;
+
+  /// 开着的待办数，不算进 [waiting]；旧 hub 没有。
+  final int? todos;
   final String? stateText;
 
-  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'state_text': stateText});
+  Json toJson() => _compact({'waiting': waiting, 'running': running, 'queued': queued, 'todos': todos, 'state_text': stateText});
 }
 
 /// 逐项解析信息流；新版 hub 增加的卡片类型（旧 App 不认识的枚举值）只跳过那一项，不让整页加载失败。

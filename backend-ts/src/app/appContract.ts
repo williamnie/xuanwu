@@ -177,6 +177,8 @@ export const AppStatusSchema = Type.Object({
   waiting: Type.Integer({ minimum: 0 }),
   running: Type.Integer({ minimum: 0 }),
   queued: Type.Optional(Type.Integer({ minimum: 0 })),
+  /** 开着的待办数（你自己要做的事，不算进 waiting）。旧 hub 没有。 */
+  todos: Type.Optional(Type.Integer({ minimum: 0 })),
   /** 玄武名字旁的一句状态，如「刚汇报完」。 */
   state_text: Type.Optional(Type.String())
 }, { $id: "app.status.v1", additionalProperties: false });

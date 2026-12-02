@@ -126,6 +126,7 @@
  "b.app.fcm.3": "你的简报已准备好",
  "b.app.fcm.4": "玄武有话跟你说",
  "b.app.fcm.5": "有 {count} 件等你",
+ "b.app.fcm.6": "新记了一条待办",
  "b.app.sessionContinuations.1": "会话不存在",
  "b.app.sessionContinuations.2": "上一条消息仍在处理",
  "b.app.sessionContinuations.3": "这条消息编号已被使用",

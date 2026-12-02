@@ -15,6 +15,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { getActionProposal, listActionProposals } from "../db/repositories/pi/actionProposals.ts";
 import { getAttentionInboxItem } from "../db/repositories/intakeRuns.ts";
 import { getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
+import { countOpenTodos } from "../pi/inbox/todos.ts";
 import { readInboxPersonalItems } from "../http/work/commandCenterInboxItems.ts";
 import { readInboxAttention } from "../http/work/commandCenterAttentionDetails.ts";
 import { commandCenterSectionReaders } from "../http/work/commandCenterApi.ts";
@@ -142,7 +143,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     add({
       schema: "app.card.v1", id, kind: "decide", tone: "wait",
       intent: ({ reply_draft: "reply", reminder: "reminder", triage_issue: "task", todo: "todo", skill_run: "skill_run" } as Record<string, string>)[str(item.kind)],
-      label: bt("b.app.feedProjection.14", { value: { reply_draft: bt("b.app.feedProjection.9"), reminder: bt("b.app.feedProjection.10"), triage_issue: bt("b.app.feedProjection.11"), todo: bt("b.app.feedProjection.12"), skill_run: bt("b.app.feedProjection.13") }[str(item.kind)] }),
+      // 待办是你自己要做的事，不用你定：卡片只当新待办的提醒，标签不带「要你定」，也不计入 waiting。
+      label: item.kind === "todo" ? bt("b.app.feedProjection.12") : bt("b.app.feedProjection.14", { value: { reply_draft: bt("b.app.feedProjection.9"), reminder: bt("b.app.feedProjection.10"), triage_issue: bt("b.app.feedProjection.11"), skill_run: bt("b.app.feedProjection.13") }[str(item.kind)] }),
       subject_ref: { type: decision ? "inbox_decision" : "action_proposal", id: String(decision?.id ?? proposal?.id ?? todoId) },
       headline: str(item.title) || str(item.summary) || bt("b.app.feedProjection.15"),
       body: str(item.draft) || str(item.body) || str(item.summary) || undefined,
@@ -294,7 +296,8 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id));
   mark("messages");
   return { page: { contract: "app.v1", items, status: {
-    waiting: [...cards.values()].filter(card => card.kind === "decide").length,
+    waiting: [...cards.values()].filter(card => card.kind === "decide" && card.intent !== "todo").length,
+    todos: countOpenTodos(db),
     ...activeWorkCounts(cards.values()),
     state_text: bt("b.app.feedProjection.44")
   } }, targets, timings };

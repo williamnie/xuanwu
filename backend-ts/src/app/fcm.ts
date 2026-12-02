@@ -12,7 +12,7 @@ export function pushMessage(token: string, cardId: string, count: number, group:
   const notification = notice ? {
     title: `${notice.agent}${project ? ` · ${project}` : ""}`,
     body: `${agentSessionHeadline(notice.headline, "", notice.agent, project)} — ${notice.question ? bt("b.app.fcm.1") : bt("b.app.fcm.2")}`
-  } : { title: body?.trim() || (cardId.startsWith("brief:") ? bt("b.app.fcm.3") : cardId.startsWith("contact:") ? bt("b.app.fcm.4") : bt("b.app.fcm.5", { count })) };
+  } : { title: body?.trim() || (cardId.startsWith("brief:") ? bt("b.app.fcm.3") : cardId.startsWith("contact:") ? bt("b.app.fcm.4") : cardId.startsWith("todo:") ? bt("b.app.fcm.6") : bt("b.app.fcm.5", { count })) };
   return { message: { token,
     notification,
     data: { card_id: cardId, count: String(count) },

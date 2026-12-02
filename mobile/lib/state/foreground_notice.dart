@@ -57,6 +57,8 @@ class ForegroundNotices extends Notifier<ForegroundNotice?> {
         }
         final label = card.isAgentSession
             ? (card.kind == CardKind.decide ? tr('m.state.foreground_notice.1') : tr('m.state.foreground_notice.2'))
+            : card.isTodo
+            ? tr('m.state.foreground_notice.9')
             : (card.kind == CardKind.decide ? tr('m.state.foreground_notice.3') : tr('m.state.foreground_notice.4'));
         final target = card.isAgentSession ? '$agentSessionCardPrefix${card.subject.id}' : card.id;
         _show(

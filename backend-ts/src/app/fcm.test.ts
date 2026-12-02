@@ -41,6 +41,7 @@ test("session title is redacted before clipping, Unicode bounded, and falls back
 test("generic and self-test notifications use the content as title without a repeated body or app name", () => {
   const session={agent:"codex" as const,project:"private-project",headline:"private-title",question:false};
   expect(pushMessage("fake","inbox:42",2,"g",undefined,session).message.notification).toEqual({title:"有 2 件等你"});
+  expect(pushMessage("fake","todo:7",0,"g").message.notification).toEqual({title:"新记了一条待办"});
   expect(pushMessage("fake","push-test",0,"g","这是一条测试通知").message.notification).toEqual({title:"这是一条测试通知"});
   expect(pushMessage("fake","inbox:42",2,"g","  ").message.notification).toEqual({title:"有 2 件等你"});
 });

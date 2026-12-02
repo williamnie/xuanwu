@@ -126,6 +126,7 @@
  "b.app.fcm.3": "Your brief is ready",
  "b.app.fcm.4": "Xuanwu has something to tell you",
  "b.app.fcm.5": "{count} items waiting for you",
+ "b.app.fcm.6": "New to-do added",
  "b.app.sessionContinuations.1": "Session not found",
  "b.app.sessionContinuations.2": "The previous message is still being processed",
  "b.app.sessionContinuations.3": "This message ID is already used",

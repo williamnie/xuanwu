@@ -89,7 +89,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         listenable: model,
         builder: (context, _) => Column(
           children: [
-            for (final (index, card) in model.cards.indexed)
+            for (final (index, card) in model.decisions.indexed)
               ThreadRow(
                 card.shortTitle,
                 () => Navigator.pop(sheet, (id: card.id, run: false)),
@@ -208,6 +208,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ? tr('m.features.thread.thread_screen.7')
         : model.status ?? model.feed.status.stateText ?? tr('m.features.thread.thread_screen.16');
     final queued = model.feed.status.queued ?? 0;
+    final todos = model.feed.status.todos ?? 0;
     final running = model.feed.status.queued != null
         ? model.feed.status.running
         : runningWorkItems(model.feed.items).length;
@@ -254,13 +255,30 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             message: tr('m.features.thread.thread_screen.18'),
             child: Semantics(
               button: true,
-              label: tr('m.features.thread.thread_screen.18'),
+              label: todos > 0 ? tr('m.features.thread.thread_screen.39', {'todos': todos}) : tr('m.features.thread.thread_screen.18'),
+              excludeSemantics: true,
+              onTap: model.locked ? null : () => _todos(model),
               child: InkWell(
                 onTap: model.locked ? null : () => _todos(model),
                 borderRadius: BorderRadius.circular(XwRadius.pill),
                 child: SizedBox.square(
                   dimension: XwSize.touch,
-                  child: Icon(Icons.checklist_rounded, color: p.tx),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Icon(Icons.checklist_rounded, color: p.tx),
+                      if (todos > 0)
+                        Positioned(
+                          top: 4,
+                          left: XwSize.touch - 10,
+                          child: Text(
+                            todos > 99 ? '99+' : '$todos',
+                            textScaler: TextScaler.noScaling,
+                            style: xwText(XwText.cap, color: p.tx2, weight: FontWeight.w700, height: 1.2),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

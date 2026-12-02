@@ -1,6 +1,6 @@
 {
   "contract": "app.v1",
-  "status": { "waiting": 3, "running": 2, "state_text": "刚汇报完" },
+  "status": { "waiting": 3, "todos": 2, "running": 2, "state_text": "刚汇报完" },
   "items": [
     {
       "type": "message",

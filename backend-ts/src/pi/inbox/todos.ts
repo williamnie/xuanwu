@@ -1,7 +1,7 @@
 /**
  * 用户本人的待办（attention_inbox_items.kind=todo）：列表、重新打开，以及从提案「记成待办」。
  *
- * 开着的待办在网页只出现在「待办」一节，在 App 另以「要你定 · 待办」卡出现在动态；关掉（你点完成 / 忽略、
+ * 开着的待办在网页只出现在「待办」一节，在 App 另以「待办」卡出现在动态（不计入「等你」）；关掉（你点完成 / 忽略、
  * 你回了对方后玄武顺手关掉）之后只在这里能看到。列表给 Web「待我处理」和 App 的待办面板共用。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
@@ -52,6 +52,11 @@ export function listTodos(db: RunnerDatabase, input: { days?: number; now?: Date
     from attention_inbox_items where kind='todo' and status in ('actioned', 'ignored') and updated_at >= ?
     order by updated_at desc, id desc limit ${CLOSED_LIMIT}`).all(since);
   return { open: open.map(row => view(db, row)), closed: closed.map(row => view(db, row)), closed_days: days };
+}
+
+/** 开着的待办数：和 listTodos 的 open 同一口径（含「先不做」记下的、点了稍后的）。 */
+export function countOpenTodos(db: RunnerDatabase): number {
+  return db.sqlite.query<{ n: number }, []>("select count(*) as n from attention_inbox_items where kind='todo' and status='new'").get()?.n ?? 0;
 }
 
 export function getTodo(db: RunnerDatabase, id: number): TodoView | null {

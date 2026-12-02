@@ -173,6 +173,9 @@ class _ThreadDockState extends State<ThreadDock> {
                 if (reason != null) await model.act(card, Decision.reject, instruction: reason);
               }),
             );
+          } else if (card.isTodo) {
+            // 待办不用说原因，也不该再问「记成待办」；带 ignore 是因为 hub 要求有原因。
+            secondary.add(chip(tr('m.features.thread.todo_sheet.12'), () => model.act(card, Decision.reject, reason: 'ignore')));
           } else if (card.rejectsWithoutReason) {
             secondary.add(chip(action.label, () => model.act(card, Decision.reject)));
           } else {
@@ -208,51 +211,31 @@ class _ThreadDockState extends State<ThreadDock> {
           final velocity = event.primaryVelocity ?? 0;
           if (_drag.abs() >= 60 || velocity.abs() > XwSwipe.velocity) move(_drag < 0 ? 1 : -1);
         },
-        child: XwCard(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: _DockHeadOverlay(
+          onCollapse: model.toggleCollapsed,
+          onPrevious: !busy && index > 0 ? () => move(-1) : null,
+          onNext: !busy && index + 1 < cards.length ? () => move(1) : null,
+          paged: cards.length > 1,
+          child: XwCard(
+          padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 0, XwSpace.gutter, 12),
           flexibleBody: true,
           head: XwCardHead(
-            tone: card.isAgentPermission || card.isAgentSession
+            inset: XwSpace.gutter,
+            tone: card.isTodo
+                ? null
+                : card.isAgentPermission || card.isAgentSession
                 ? CardTone.run
                 : card.isSkillCandidate
                 ? CardTone.xuanwu
                 : CardTone.wait,
             icon: cardTypeIcon(card),
-            label: card.label,
-            padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
-            top: Semantics(
-              label: tr('m.features.thread.thread_dock.20'),
-              button: true,
-              child: InkWell(
-                onTap: model.toggleCollapsed,
-                child: SizedBox(
-                  height: 20,
-                  child: Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: p.s3,
-                        borderRadius: BorderRadius.circular(XwRadius.pill),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(
-                tooltip: tr('m.features.thread.thread_dock.21'),
-                onPressed: !busy && index > 0 ? () => move(-1) : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
-              IconButton(
-                tooltip: tr('m.features.thread.thread_dock.22'),
-                onPressed: !busy && index + 1 < cards.length ? () => move(1) : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ]),
+            label: card.isTodo ? tr('m.features.thread.thread_screen.18') : card.label,
+            trailing: cards.length > 1
+                ? Padding(
+                    padding: const EdgeInsets.only(right: _DockHeadOverlay.pagerWidth - XwSpace.gutter),
+                    child: Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
+                  )
+                : null,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -432,7 +415,73 @@ class _ThreadDockState extends State<ThreadDock> {
             ],
           ),
         ),
+        ),
       ),
+    );
+  }
+}
+
+/// 停靠卡卡头上的手势层：看得见的卡头只有 [XwCardHead.height] 高，点按区仍是 44（往正文里多伸一点）。
+/// 左边点一下收起，右边两个箭头换一件；只有一件时不显示翻页。
+class _DockHeadOverlay extends StatelessWidget {
+  const _DockHeadOverlay({required this.child, required this.onCollapse, required this.onPrevious, required this.onNext, required this.paged});
+  static const double pagerWidth = XwSize.touch * 2;
+  final Widget child;
+  final VoidCallback onCollapse;
+  final VoidCallback? onPrevious, onNext;
+  final bool paged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.xw;
+    Widget arrow(IconData icon, String tip, VoidCallback? onTap) => IconButton(
+      tooltip: tip,
+      onPressed: onTap,
+      padding: const EdgeInsets.only(bottom: XwSize.touch - XwCardHead.height),
+      constraints: const BoxConstraints.tightFor(width: XwSize.touch, height: XwSize.touch),
+      style: const ButtonStyle(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      iconSize: 20,
+      icon: Icon(icon),
+    );
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        Positioned(
+          top: 0,
+          left: 0,
+          right: paged ? pagerWidth : 0,
+          height: XwSize.touch,
+          child: Semantics(
+            label: tr('m.features.thread.thread_dock.20'),
+            button: true,
+            child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onCollapse),
+          ),
+        ),
+        Positioned(
+          top: 5,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: p.s3, borderRadius: BorderRadius.circular(XwRadius.pill)),
+              ),
+            ),
+          ),
+        ),
+        if (paged)
+          Positioned(
+            top: 0,
+            right: 0,
+            child: Row(children: [
+              arrow(Icons.chevron_left, tr('m.features.thread.thread_dock.21'), onPrevious),
+              arrow(Icons.chevron_right, tr('m.features.thread.thread_dock.22'), onNext),
+            ]),
+          ),
+      ],
     );
   }
 }

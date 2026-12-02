@@ -30,14 +30,16 @@ export function buildWorldDigest(db: RunnerDatabase, now = new Date()): string {
     const { page } = projectAppFeed(db, now);
     const cards = page.items.flatMap((item) => item.type === "card" ? [item.card] : [])
       .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-    const decide = cards.filter((card) => card.kind === "decide");
+    const decide = cards.filter((card) => card.kind === "decide" && card.intent !== "todo");
+    const todoCards = cards.filter((card) => card.intent === "todo");
+    const todos = page.status.todos ?? 0;
     const running = cards.filter((card) => card.kind === "running");
     const since = new Date(now.getTime() - 24 * 3600_000);
     const important = listBrainEvents(db, { sinceTime: since, importance: ["notice", "needs_owner"], limit: RECENT_LIMIT });
     const recent = important.length >= RECENT_LIMIT ? important
       : [...important, ...listBrainEvents(db, { sinceTime: since, importance: ["info"], limit: RECENT_LIMIT - important.length })]
         .sort((a, b) => b.id - a.id);
-    if (page.status.waiting === 0 && page.status.running === 0 && recent.length === 0) {
+    if (page.status.waiting === 0 && page.status.running === 0 && todos === 0 && recent.length === 0) {
       return bt("b.pi.brain.worldDigest.1");
     }
     const head = [
@@ -45,6 +47,7 @@ export function buildWorldDigest(db: RunnerDatabase, now = new Date()): string {
       bt("b.pi.brain.worldDigest.3"),
       bt("b.pi.brain.worldDigest.4", { waiting: page.status.waiting }),
       ...decide.slice(0, CARD_LIMIT).map((card) => `- card:${card.id} ${clip(card.label)} · ${clip(card.headline)}`),
+      ...(todos ? [bt("b.pi.brain.worldDigest.8", { todos }), ...todoCards.slice(0, CARD_LIMIT).map((card) => `- card:${card.id} ${clip(card.headline)}`)] : []),
       bt("b.pi.brain.worldDigest.5", { running: page.status.running }),
       ...running.slice(0, CARD_LIMIT).map((card) => `- card:${card.id} ${clip(card.headline)}`)
     ];

@@ -3918,6 +3918,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "todos": {
+          "minimum": 0,
+          "type": "integer"
+        },
         "state_text": {
           "type": "string"
         }
@@ -4763,6 +4767,10 @@
               "type": "integer"
             },
             "queued": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "todos": {
               "minimum": 0,
               "type": "integer"
             },
@@ -5646,6 +5654,10 @@
                   "type": "integer"
                 },
                 "queued": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "todos": {
                   "minimum": 0,
                   "type": "integer"
                 },

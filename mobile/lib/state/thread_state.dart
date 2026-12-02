@@ -213,7 +213,10 @@ class ThreadController extends ChangeNotifier {
     final ordered = live.values.toList();
     return [
       for (final card in ordered)
-        if (!_later.contains(card.id) && !_quietLabels.contains(card.label)) card,
+        if (!_later.contains(card.id) && !_quietLabels.contains(card.label) && !card.isTodo) card,
+      // 待办只是提醒，排在要你定的后面。
+      for (final card in ordered)
+        if (!_later.contains(card.id) && !_quietLabels.contains(card.label) && card.isTodo) card,
       for (final card in ordered)
         if (!_later.contains(card.id) && _quietLabels.contains(card.label)) card,
       for (final id in _later) ?live[id],
@@ -226,7 +229,9 @@ class ThreadController extends ChangeNotifier {
       if (item.card.kind == CardKind.decide && item.card.isAgentSession && !locallyHidden(item)) item,
   ];
 
-  int get waiting => cards.length + questions.length;
+  /// 「等你」的件数：待办不算。
+  int get waiting => decisions.length + questions.length;
+  List<AppCard> get decisions => [for (final card in cards) if (!card.isTodo) card];
 
   AppCard? get current => cards.where((c) => c.id == selected).firstOrNull;
   // 撤销窗口内只改变本机视图；过期后再按原版本提交，不需要跨设备“反向已读”。

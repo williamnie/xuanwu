@@ -88,6 +88,7 @@
  "b.pi.brain.worldDigest.5": "在跑：{running} 个",
  "b.pi.brain.worldDigest.6": "最近发生（24 小时内，新的在前，最多 {RECENT_LIMIT} 行）：",
  "b.pi.brain.worldDigest.7": "- 无",
+ "b.pi.brain.worldDigest.8": "待办（用户自己要做的事，不是等你决定）：{todos} 件",
  "b.pi.brain.dispatchPlanTool.1": "一句话说清要做的事",
  "b.pi.brain.dispatchPlanTool.2": "要做什么、背景、范围",
  "b.pi.brain.dispatchPlanTool.3": "已存在的项目 id（用 project_list 查）",

@@ -416,6 +416,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
 
 - 动态头部「我」左侧加一个「待办」图标，打开底部面板（与「等你和在跑」同一种面板，不是新 Tab、不是新页面，2.1 的两个 Tab 不变）：开着的待办可「完成」，点一行回到动态里那张卡；「最近 14 天关掉的」写明已办 / 已忽略、谁关的（你点的 / 你回复后自动关掉 / 你说办完了）和自动关闭的理由，可「重新打开」，卡片回到动态。
 - 新待办仍由玄武推到动态（2.2 的 `decide` 卡），面板只负责回看和纠错。
+- **2026-12-02 修订**：待办不是要你定的事。卡片 `kind` 仍是 `decide`（旧 App 照常显示），`intent = todo`，标签只写「待办」，不计入 `status.waiting`；`app.status.v1` 新增可选的 `todos`（开着的待办数，含「先不做」和点了稍后的），显示在清单图标上。新待办照常推送，标题为「新记了一条待办」。玄武的现状摘要里待办也单列，不算「等你决定」。
 - 「记成待办」（App 与网页的驳回原因 `todo`）现在真的建一条待办，同一提案只建一次；标注照写。
 - 接口：`GET /api/app/todos?days=14`（`app.todo_list.v1`），`POST /api/app/todos/:id/{complete,dismiss,reopen}`，写后发布 `app.feed_changed`。网页同样的数据走 `GET /api/pi/inbox/todos`、`POST /api/pi/inbox/todos/:id/reopen`，在「待我处理」页新增「待办」一节。玄武多了只读工具 `todo_list`，能回答「我有哪些待办」「那件事办了没」。
 - 实现：`backend-ts/src/pi/inbox/todos.ts`、`http/app/appTodosApi.ts`；`mobile/lib/state/todo_state.dart`、`mobile/lib/features/thread/todo_sheet.dart`；`frontend/src/pages/command-center/TodoSection.jsx`。

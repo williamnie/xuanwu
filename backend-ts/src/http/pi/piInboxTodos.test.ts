@@ -3,6 +3,7 @@ import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { checkAppContract } from "../../app/appContract.ts";
 import { projectAppFeed } from "../../app/feedProjection.ts";
+import { buildWorldDigest } from "../../pi/brain/worldDigest.ts";
 import { closeChatItems } from "../../pi/inbox/replyClose.ts";
 import { autonomyFixture, SOURCE, type AutonomyFixture } from "./piInboxAutonomy.testFixture.ts";
 
@@ -23,7 +24,7 @@ function todo(f: AutonomyFixture, title: string, chat = "chat-a") {
 }
 
 function todoCards(f: AutonomyFixture) {
-  return projectAppFeed(f.db).page.items.filter(item => item.type === "card" && item.card.label === "要你定 · 待办");
+  return projectAppFeed(f.db).page.items.filter(item => item.type === "card" && item.card.intent === "todo");
 }
 
 describe("todo list", () => {
@@ -69,6 +70,23 @@ describe("todo list", () => {
     expect((await f.call(`/api/app/todos/${id}/complete`, { method: "POST" })).status).toBe(409);
     expect((await f.call("/api/app/todos/999/reopen", { method: "POST" })).status).toBe(404);
   });
+});
+
+test("a todo card is a notice: plain label, outside waiting, counted in status.todos", async () => {
+  const f = await setup();
+  const id = todo(f, "发公告");
+  f.inboxProposal({ type: "message.reply_draft" });
+  const { page } = projectAppFeed(f.db);
+  expect(checkAppContract("app.feed_page.v1", page)).toEqual([]);
+  expect(page.status).toMatchObject({ waiting: 1, todos: 1 });
+  expect(todoCards(f).map(item => item.type === "card" && [item.card.id, item.card.label])).toEqual([[`todo:${id}`, "待办"]]);
+  const digest = buildWorldDigest(f.db);
+  expect(digest).toContain("等你决定：1 件");
+  expect(digest).toContain("不是等你决定）：1 件");
+  // 稍后只收起卡片，待办还开着。
+  f.db.sqlite.run("insert into app_card_state(id,snoozed_until,updated_at) values(?,?,?)", [`todo:${id}`, new Date(Date.now() + 3600_000).toISOString(), new Date().toISOString()]);
+  expect(todoCards(f)).toHaveLength(0);
+  expect(projectAppFeed(f.db).page.status).toMatchObject({ waiting: 1, todos: 1 });
 });
 
 describe("记成待办", () => {
