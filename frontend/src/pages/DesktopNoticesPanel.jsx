@@ -10,6 +10,8 @@ const REASONS = {
   no_desktop: tx('s.DesktopNoticesPanel.3'),
   no_tool: tx('s.DesktopNoticesPanel.4'),
   platform: tx('s.DesktopNoticesPanel.5'),
+  no_app: tx('s.DesktopNoticesPanel.17'),
+  denied: tx('s.DesktopNoticesPanel.18'),
 };
 
 export default function DesktopNoticesPanel() {

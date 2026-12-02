@@ -248,4 +248,6 @@ export default Object.freeze({
   "s.DesktopNoticesPanel.14": "可以弹通知",
   "s.DesktopNoticesPanel.15": "试发一条",
   "s.DesktopNoticesPanel.16": "在这台弹",
+  "s.DesktopNoticesPanel.17": "这台 Mac 上的玄武没带通知程序，需在这台 Mac 上用源码构建（要有 Xcode 命令行工具）",
+  "s.DesktopNoticesPanel.18": "没允许弹横幅：系统设置 → 通知 → 玄武，打开后刷新本页",
 });

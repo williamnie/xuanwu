@@ -3,7 +3,7 @@ import { createRemoteNode } from "../db/repositories/nodes.ts";
 import { createRouter } from "../http/router.ts";
 import { registerDesktopNoticeRoutes } from "../http/app/desktopNoticesApi.ts";
 import { NodeHub } from "../nodes/hub.ts";
-import type { DesktopNotice } from "../nodes/desktopNotice.ts";
+import type { DesktopNotice, DesktopNoticeOutcome } from "../nodes/desktopNotice.ts";
 import { writeUserSchedule } from "../pi/contact/userSchedule.ts";
 import { useTestDatabase } from "../testing/harness.ts";
 import type { AppCard, AppFeedPage } from "./appContract.ts";
@@ -26,15 +26,15 @@ const page = (...cards: AppCard[]): AppFeedPage => ({
 } as AppFeedPage);
 
 async function fixture() {
-  const db = await database(), shown: DesktopNotice[] = [], listeners = new Set<FeedListener>(), clock = { now: NOON };
+  const db = await database(), shown: DesktopNotice[] = [], listeners = new Set<FeedListener>(), clock = { now: NOON }, outcome = { value: "shown" as DesktopNoticeOutcome };
   writeUserSchedule(db, { timezone: "Asia/Shanghai", workdays: [1, 2, 3, 4, 5], work_start: "09:00", work_end: "18:00" });
   const hub = new NodeHub();
   const notices = new DesktopNotices({
     database: db, hub, localUrl: "http://127.0.0.1:3008", now: () => clock.now,
     updates: { subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } },
-    local: { status: () => ({ supported: true, reason: "" }), show: async notice => { shown.push(notice); } }
+    local: { status: async () => ({ supported: true, reason: "" }), show: async notice => { shown.push(notice); return outcome.value; } }
   });
-  return { db, hub, notices, shown, listeners, clock };
+  return { db, hub, notices, shown, listeners, clock, outcome };
 }
 
 test("默认不弹也不订阅；打开后已有的事当作看过，只弹新出现的", async () => {
@@ -122,4 +122,12 @@ test("发给打开的在线节点；旧版节点标成需升级，离线的不�
   expect((await call(`/${away.id}/test`, "POST", {})).status).toBe(409);
   expect((await call("/node_missing", "PUT", { enabled: true })).status).toBe(404);
   expect((await call("/local", "PUT", { enabled: "yes" })).status).toBe(400);
+});
+
+test("系统没让弹时，试发要说清楚，不能报成功", async () => {
+  const f = await fixture();
+  f.outcome.value = "asking";
+  await expect(f.notices.test("local")).rejects.toThrow("允许");
+  f.outcome.value = "denied";
+  await expect(f.notices.test("local")).rejects.toThrow("系统设置");
 });

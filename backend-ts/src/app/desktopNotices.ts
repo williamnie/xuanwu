@@ -12,7 +12,7 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { listRemoteNodes } from "../db/repositories/nodes.ts";
 import { bt } from "../i18n/text.ts";
 import type { NodeHub } from "../nodes/hub.ts";
-import { desktopNoticeSupport, showDesktopNotice, type DesktopNotice, type DesktopNoticeSupport } from "../nodes/desktopNotice.ts";
+import { desktopNoticeSupport, showDesktopNotice, type DesktopNotice, type DesktopNoticeOutcome, type DesktopNoticeSupport } from "../nodes/desktopNotice.ts";
 import { isAppContactMessage } from "../pi/contact/appContactDelivery.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppFeedPage } from "./appContract.ts";
@@ -31,7 +31,7 @@ export type DesktopNoticeTarget = {
   id: string; name: string; online: boolean; enabled: boolean;
   supported: boolean; reason: DesktopNoticeSupport["reason"] | "offline" | "outdated";
 };
-export type DesktopNoticeLocal = { status: () => DesktopNoticeSupport; show: (notice: DesktopNotice) => Promise<void> };
+export type DesktopNoticeLocal = { status: () => Promise<DesktopNoticeSupport>; show: (notice: DesktopNotice) => Promise<DesktopNoticeOutcome> };
 
 export function enabledDesktopTargets(db: RunnerDatabase): string[] {
   const row = db.sqlite.query<{ value: unknown }, [string]>("select value from app_preferences where key=?").get(DESKTOP_NOTICE_PREFERENCE_KEY);
@@ -133,22 +133,24 @@ export class DesktopNotices {
     this.seen = new Set(candidates.map(item => item.id));
     const notice = previous && mergeDesktopNotices(candidates.filter(item => !previous.has(item.id)));
     if (!notice) return;
-    await Promise.all(enabledDesktopTargets(db).map(id => this.send(id, notice).catch(error => {
+    await Promise.all(enabledDesktopTargets(db).map(id => this.send(id, notice).then(outcome => {
+      if (outcome === "denied") console.warn(JSON.stringify({ event: "desktop_notice.denied", target: id }));
+    }).catch(error => {
       console.warn(JSON.stringify({ event: "desktop_notice.send_failed", target: id, error: redactSensitiveText(String(error)).slice(0, 200) }));
     })));
   }
 
-  private async send(id: string, notice: DesktopNotice): Promise<void> {
+  private async send(id: string, notice: DesktopNotice): Promise<DesktopNoticeOutcome | null> {
     if (id === LOCAL_TARGET) return await this.local.show(notice);
     const { hub, database } = this.options;
-    if (!hub?.isOnline(id) || !listRemoteNodes(database).some(node => node.id === id)) return;
-    await hub.request(id, "desktop.notify", notice, SEND_TIMEOUT_MS);
+    if (!hub?.isOnline(id) || !listRemoteNodes(database).some(node => node.id === id)) return null;
+    const result = await hub.request(id, "desktop.notify", notice, SEND_TIMEOUT_MS) as { outcome?: DesktopNoticeOutcome } | null;
+    return result?.outcome ?? "shown";
   }
 
   async targets(): Promise<DesktopNoticeTarget[]> {
     const enabled = new Set(enabledDesktopTargets(this.options.database));
-    const local = this.local.status();
-    const nodes = await Promise.all(listRemoteNodes(this.options.database).map(async (node): Promise<DesktopNoticeTarget> => {
+    const [local, nodes] = await Promise.all([this.local.status(), Promise.all(listRemoteNodes(this.options.database).map(async (node): Promise<DesktopNoticeTarget> => {
       const base = { id: node.id, name: node.name, enabled: enabled.has(node.id) };
       const { hub } = this.options;
       if (!hub?.isOnline(node.id)) return { ...base, online: false, supported: false, reason: "offline" };
@@ -160,7 +162,7 @@ export class DesktopNotices {
         const outdated = String(error).includes("unknown method");
         return { ...base, online: outdated, supported: false, reason: outdated ? "outdated" : "offline" };
       }
-    }));
+    }))]);
     return [{ id: LOCAL_TARGET, name: hostname(), online: true, enabled: enabled.has(LOCAL_TARGET), supported: local.supported, reason: local.reason }, ...nodes];
   }
 
@@ -173,9 +175,11 @@ export class DesktopNotices {
     this.sync();
   }
 
-  /** 试发：不看开关和免打扰，失败原样报给设置页。 */
+  /** 试发：不看开关；没弹出来（失败、等授权、没权限）都报给设置页。 */
   async test(id: string): Promise<void> {
     if (id !== LOCAL_TARGET && !this.options.hub?.isOnline(id)) throw new Error(bt("b.app.desktopNotices.offline"));
-    await this.send(id, { title: bt("b.app.appPush.2"), body: bt("b.app.desktopNotices.testBody"), path: "/#/inbox", action: bt("b.app.desktopNotices.open") });
+    const outcome = await this.send(id, { title: bt("b.app.appPush.2"), body: bt("b.app.desktopNotices.testBody"), path: "/#/inbox", action: bt("b.app.desktopNotices.open") });
+    if (outcome === "asking") throw new Error(bt("b.app.desktopNotices.asking"));
+    if (outcome === "denied") throw new Error(bt("b.app.desktopNotices.denied"));
   }
 }

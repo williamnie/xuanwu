@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { clickedNoticeId, desktopNoticeSupport, parseDesktopNotice, showDesktopNotice, type DesktopNoticeDeps } from "./desktopNotice.ts";
 
 const notice = { title: "-要你定", body: "发布 <b>功能</b> & \"回归\"", path: "/#/inbox", action: "打开" };
@@ -22,20 +24,16 @@ test("Linux 走 D-Bus：文字带引号、正文转义，点通知打开本中�
   expect(f.clicks).toEqual([[7, "http://hub.test:3008/#/inbox"]]);
 });
 
-test("没有 gdbus 退回 notify-send；macOS 用 osascript，文字走参数不拼脚本", async () => {
+test("没有 gdbus 退回 notify-send", async () => {
   const plain = deps(["notify-send"]);
   await showDesktopNotice("http://hub.test", notice, plain.deps);
   expect(plain.commands[0]!.slice(-3, -1)).toEqual(["--", "-要你定"]);
-  const mac = deps(["osascript"], { platform: "darwin", env: {} });
-  await showDesktopNotice("http://hub.test", notice, mac.deps);
-  expect(mac.commands[0]!.slice(-3)).toEqual(["--", notice.title, notice.body]);
-  expect(mac.commands[0]!.slice(0, -2).join(" ")).not.toContain("要你定");
 });
 
 test("没有桌面或没有工具时说明原因；命令失败要报错", async () => {
-  expect(desktopNoticeSupport(deps(["gdbus"], { env: {} }).deps)).toEqual({ supported: false, reason: "no_desktop" });
-  expect(desktopNoticeSupport(deps([]).deps)).toEqual({ supported: false, reason: "no_tool" });
-  expect(desktopNoticeSupport(deps([], { platform: "win32" }).deps)).toEqual({ supported: false, reason: "platform" });
+  expect(await desktopNoticeSupport(deps(["gdbus"], { env: {} }).deps)).toEqual({ supported: false, reason: "no_desktop" });
+  expect(await desktopNoticeSupport(deps([]).deps)).toEqual({ supported: false, reason: "no_tool" });
+  expect(await desktopNoticeSupport(deps([], { platform: "win32" }).deps)).toEqual({ supported: false, reason: "platform" });
   const broken = deps(["gdbus"], { run: async () => ({ code: 1, stdout: "", stderr: "no server" }) });
   await expect(showDesktopNotice("http://hub.test", notice, broken.deps)).rejects.toThrow("no server");
 });
@@ -49,4 +47,38 @@ test("节点只接受本中心页面的路径", () => {
 test("只认点击信号", () => {
   expect(clickedNoticeId("/org/freedesktop/Notifications: org.freedesktop.Notifications.ActionInvoked (uint32 6, 'default')")).toBe(6);
   expect(clickedNoticeId("/org/freedesktop/Notifications: org.freedesktop.Notifications.NotificationClosed (uint32 6, uint32 3)")).toBeNull();
+});
+
+/** 假的通知程序：open 启动后读请求、写回结果。 */
+function mac(result: Record<string, string>, code = 0) {
+  const calls: Array<{ command: string[]; request: unknown }> = [];
+  return { calls, deps: {
+    platform: "darwin" as const, macApp: () => "/opt/xuanwu.notifier/Xuanwu.app",
+    run: async (command: string[]) => {
+      const directory = command.at(-1)!;
+      calls.push({ command, request: await Bun.file(join(directory, "request.json")).json() });
+      if (code === 0) await Bun.write(join(directory, "result.json"), JSON.stringify(result));
+      return { code, stdout: "", stderr: code ? "no session" : "" };
+    }
+  } satisfies DesktopNoticeDeps };
+}
+
+test("macOS 用玄武自己的通知程序：内容不进命令行，用完清掉临时目录", async () => {
+  const f = mac({ state: "ok" });
+  expect(await showDesktopNotice("http://hub.test/", notice, f.deps)).toBe("shown");
+  const { command, request } = f.calls[0]!;
+  expect(command.slice(0, 4)).toEqual(["/usr/bin/open", "-n", "-g", "/opt/xuanwu.notifier/Xuanwu.app"]);
+  expect(command.join(" ")).not.toContain("要你定");
+  expect(request).toEqual({ command: "notify", title: notice.title, body: notice.body, url: "http://hub.test/#/inbox" });
+  expect(existsSync(command.at(-1)!)).toBe(false);
+});
+
+test("macOS 等授权、没权限、出错都不算弹成功", async () => {
+  expect(await showDesktopNotice("http://hub.test", notice, mac({ state: "asking" }).deps)).toBe("asking");
+  expect(await showDesktopNotice("http://hub.test", notice, mac({ state: "denied" }).deps)).toBe("denied");
+  await expect(showDesktopNotice("http://hub.test", notice, mac({ state: "failed", detail: "not allowed" }).deps)).rejects.toThrow("not allowed");
+  expect(await desktopNoticeSupport(mac({ state: "undetermined" }).deps)).toEqual({ supported: true, reason: "" });
+  expect(await desktopNoticeSupport(mac({ state: "denied" }).deps)).toEqual({ supported: false, reason: "denied" });
+  expect(await desktopNoticeSupport(mac({}, 1).deps)).toEqual({ supported: false, reason: "no_desktop" });
+  expect(await desktopNoticeSupport({ platform: "darwin", macApp: () => null })).toEqual({ supported: false, reason: "no_app" });
 });

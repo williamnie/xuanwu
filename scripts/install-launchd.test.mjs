@@ -221,3 +221,10 @@ test('Runner-managed provider processes cannot enter live deployment', () => {
     assert.match(daemon.stderr, /live service mutation cannot run from a Runner-managed provider process/);
   }
 });
+
+test('the macOS notifier is built, staged beside the binary and included in runtime backups', () => {
+  const build = readFileSync(new URL('../backend-ts/scripts/build-binary.sh', import.meta.url), 'utf8');
+  assert.match(build, /build-macos-notifier\.sh" "\$OUTFILE\.notifier"/);
+  assert.ok(source.includes('stage_dir_atomically "$BINARY_PATH.notifier" "$LAUNCHD_BINARY_PATH.notifier"'));
+  assert.match(source, /for source in[^\n]*"\$LAUNCHD_BINARY_PATH\.notifier"/);
+});

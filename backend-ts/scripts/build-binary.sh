@@ -157,6 +157,7 @@ bash "$ROOT_DIR/scripts/stage-source-plugins.sh" "$OUTFILE.source-plugins"
 stage_claude_sdk_executable
 stage_qodercli_runtime
 stage_pi_policy_extension
+"$BACKEND_TS_DIR/scripts/build-macos-notifier.sh" "$OUTFILE.notifier" "$(resolve_codesign_identity)"
 sign_binary_if_possible
 printf '%s\n' "$BUILD_STAMP" > "$OUTFILE.build.stamp"
 echo "[bun-build] binary: $OUTFILE"

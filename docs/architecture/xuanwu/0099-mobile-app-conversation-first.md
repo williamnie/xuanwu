@@ -89,7 +89,10 @@ App 打开就是用户和玄武的一条对话，没有底部 Tab，也没有侧
     App 已有对应卡片（Gate 动作卡、仍 open 的验收卡）就靠卡片推送；没有卡片时写一条玄武消息进 App 信息流并推送（`contact:app-primary:*`）。
     没有 App 设备时照旧走 IM。实现见 `backend-ts/src/notifications/appPrimaryRouting.ts`。
 - **电脑上的系统通知（2026-12-02，用户要求：坐在电脑前不用再拿手机看）**：网页走局域网 http，不是安全上下文，浏览器不给 Web 通知 / Web Push，
-  所以由中心本机或节点上的玄武进程弹原生通知（Linux 走桌面通知 D-Bus 接口，点通知打开对应页面；macOS 走 osascript，装了 terminal-notifier 时可点）。
+  所以由中心本机或节点上的玄武进程弹原生通知（Linux 走桌面通知 D-Bus 接口，点通知打开对应页面；macOS 走玄武自己的通知程序）。
+  - macOS 不借用脚本编辑器（osascript）或 terminal-notifier：权限在别的应用名下，没授权时命令报成功、通知却被系统丢掉（2026-12-02 实测）。
+    改为随 macOS 构建打一个不常驻的 `Xuanwu.app`（`backend-ts/native/macos-notifier`），用自己的名字申请权限，点通知打开网页；试发时等授权、没权限都如实报出来。
+    需要在 Mac 上用 swiftc 构建，Linux 上交叉打的发布包不带它，设置页会说明。
   - 内容：新出现的 `decide` 卡（含待办、会话在问你）、玄武联系你、早晚报；会话「跑完了」不弹。同时冒出几件合成一条。走中心与节点的自有连接，不经第三方，带标题和摘要。
   - 默认关，在 设置 → 通知 → 电脑通知 按电脑打开并可试发（`/api/desktop-notices`，节点指令 `desktop.status` / `desktop.notify`）。
   - 与手机推送互不影响；不受下班免打扰限制（横幅不响铃，不在电脑前看不到）。只记内存：打开开关、中心重启时已有的事当作看过，电脑离线时不补发。

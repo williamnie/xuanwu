@@ -248,4 +248,6 @@ export default Object.freeze({
   "s.DesktopNoticesPanel.14": "Ready",
   "s.DesktopNoticesPanel.15": "Send a test",
   "s.DesktopNoticesPanel.16": "Notify here",
+  "s.DesktopNoticesPanel.17": "Xuanwu on this Mac has no notifier. Build it from source on this Mac (needs Xcode Command Line Tools)",
+  "s.DesktopNoticesPanel.18": "Banners are off: System Settings → Notifications → Xuanwu, then refresh this page",
 });

@@ -202,5 +202,7 @@
  "b.app.desktopNotices.open": "打开",
  "b.app.desktopNotices.many": "有 {count} 件新的事",
  "b.app.desktopNotices.offline": "这台电脑不在线",
+ "b.app.desktopNotices.asking": "Mac 右上角在问是否允许玄武发通知，点「允许」后这条会自动弹出来",
+ "b.app.desktopNotices.denied": "这台 Mac 没允许玄武弹横幅。到 系统设置 → 通知 → 玄武，打开通知，样式选「横幅」或「提醒」",
  "b.app.desktopNotices.testBody": "以后有要你定的事，会在这里提醒你"
 }

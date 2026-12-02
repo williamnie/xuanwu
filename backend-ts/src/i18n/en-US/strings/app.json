@@ -202,5 +202,7 @@
  "b.app.desktopNotices.open": "Open",
  "b.app.desktopNotices.many": "{count} new items",
  "b.app.desktopNotices.offline": "This computer is offline",
+ "b.app.desktopNotices.asking": "Your Mac is asking whether Xuanwu may send notifications. Choose Allow and this one will appear",
+ "b.app.desktopNotices.denied": "This Mac does not let Xuanwu show banners. In System Settings → Notifications → Xuanwu, allow notifications and choose Banners or Alerts",
  "b.app.desktopNotices.testBody": "You'll be notified here when something needs you"
 }
