@@ -37,7 +37,6 @@ export default Object.freeze({
   'inbox.source.preparing': "Preparing tasks",
   'inbox.source.failed_work': "Failed tasks",
   'inbox.source.attention': "Approvals and alerts",
-  'inbox.source.agent_session_questions': 'Your sessions',
   'inbox.source.inbox': "Items from messages",
   'inbox.acknowledged': "Item acknowledged",
   'inbox.snoozed': "Reminder set for one hour from now",

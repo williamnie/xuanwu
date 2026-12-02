@@ -37,7 +37,6 @@ export default Object.freeze({
   'inbox.source.preparing': "整理中的任务",
   'inbox.source.failed_work': "失败任务",
   'inbox.source.attention': "审批与告警",
-  'inbox.source.agent_session_questions': '你的会话',
   'inbox.source.inbox': "消息来的事项",
   'inbox.acknowledged': "事项已确认",
   'inbox.snoozed': "将在一小时后提醒",

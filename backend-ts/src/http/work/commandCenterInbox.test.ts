@@ -5,7 +5,7 @@ function item(source: InboxSource, id: string, time = "2026-10-15T00:00:00.000Z"
   return { source, key: `${source}:${id}`, actionable: source !== "preparing", occurred_at: time, work_id: null, project_id: null, attention_id: null };
 }
 function readers(items: InboxItem[]): InboxReaders {
-  return Object.fromEntries(["human_review", "preparing", "failed_work", "attention", "inbox", "agent_session_questions"].map(source => [source, () => items.filter(item => item.source === source)])) as InboxReaders;
+  return Object.fromEntries(["human_review", "preparing", "failed_work", "attention", "inbox"].map(source => [source, () => items.filter(item => item.source === source)])) as InboxReaders;
 }
 function page(items: InboxItem[], params = "") {
   return buildCommandCenterInbox(new Request(`http://fixture/api/command-center/inbox${params ? `?${params}` : ""}`), readers(items));
@@ -38,7 +38,7 @@ test("Inbox live keyset keeps unchanged rows once, picks later insertions and ex
 });
 test("Inbox rejects unknown, repeated, invalid limits and malformed or version-mismatched cursors before source reads", () => {
   let called = false;
-  const sourceReaders = Object.fromEntries(["human_review", "preparing", "failed_work", "attention", "inbox", "agent_session_questions"].map(source => [source, () => { called = true; return [] as InboxItem[]; }])) as InboxReaders;
+  const sourceReaders = Object.fromEntries(["human_review", "preparing", "failed_work", "attention", "inbox"].map(source => [source, () => { called = true; return [] as InboxItem[]; }])) as InboxReaders;
   const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
   for (const params of ["other=1", "limit=0", "limit=51", "limit=1.5", "limit=", "limit=2&limit=2", "cursor=", "cursor=%", "cursor=e30", "cursor=a&cursor=b", `cursor=${encoded({ version: "v0", group: 0, key: "attention:1", occurred_at: "2026-10-15T00:00:00Z" })}`, `cursor=${encoded({ version: COMMAND_CENTER_INBOX_CONTRACT, group: 1, key: "attention:1", occurred_at: "2026-10-15T00:00:00Z" })}`]) {
     expect(() => buildCommandCenterInbox(new Request(`http://fixture/inbox?${params}`), sourceReaders)).toThrow();
@@ -53,5 +53,5 @@ test("Inbox isolates unavailable sources, never reports their absence as a compl
   expect(JSON.stringify(result)).not.toContain("private diagnostic");
   expect(page([])).toMatchObject({ complete: true, total: 0, items: [], next_cursor: null });
   const allFailed = Object.fromEntries(Object.keys(sourceReaders).map(source => [source, sourceReaders.human_review])) as InboxReaders;
-  expect(buildCommandCenterInbox(new Request("http://fixture/inbox"), allFailed)).toMatchObject({ complete: false, total: 0, failed_sources: ["human_review", "preparing", "failed_work", "attention", "inbox", "agent_session_questions"] });
+  expect(buildCommandCenterInbox(new Request("http://fixture/inbox"), allFailed)).toMatchObject({ complete: false, total: 0, failed_sources: ["human_review", "preparing", "failed_work", "attention", "inbox"] });
 });

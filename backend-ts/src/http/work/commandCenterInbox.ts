@@ -1,6 +1,3 @@
-import type { AppCard } from "../../app/appContract.ts";
-import { unseenAgentSessionCards } from "../../app/externalAgentSessions.ts";
-import { linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listIssueBackedWorks, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
 import { readIssueDecisionProjection, type HumanReviewRequest } from "../../domain/review/humanReview.ts";
@@ -10,7 +7,7 @@ import { cardSnoozed } from "../../app/cardIdentity.ts";
 import { readInboxPersonalItems } from "./commandCenterInboxItems.ts";
 
 export const COMMAND_CENTER_INBOX_CONTRACT = "xw.command-center.inbox.v1";
-const INBOX_SOURCES = ["human_review", "preparing", "failed_work", "attention", "inbox", "agent_session_questions"] as const;
+const INBOX_SOURCES = ["human_review", "preparing", "failed_work", "attention", "inbox"] as const;
 export type InboxSource = typeof INBOX_SOURCES[number];
 export type InboxItem = {
   key: string;
@@ -27,12 +24,11 @@ export type InboxItem = {
   attention?: Record<string, unknown>;
   /** 来源 `inbox`（TD-5 第 3 节）：回复草稿 / 提醒 / triage issue / 放开提示（待办只在待办列表） */
   inbox?: Record<string, unknown>;
-  agent_session?: AppCard;
 };
 export type InboxReaders = Record<InboxSource, () => InboxItem[]>;
 type Cursor = { version: typeof COMMAND_CENTER_INBOX_CONTRACT; group: number; occurred_at: string; key: string };
 
-export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () => InboxItem[], now = new Date()): InboxReaders {
+export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () => InboxItem[]): InboxReaders {
   // Both classes share one authoritative read and one replay per needs_user task.
   let needsUser: InboxItem[] | undefined;
   const taskRequests = () => needsUser ??= listInboxWorks(db, "needs_user").map(work => {
@@ -52,19 +48,9 @@ export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () 
     failed_work: () => listInboxWorks(db, "failed").map(work => workItem(work, "failed_work")),
     attention: readAttention,
     // 待办是你自己要做的事，不用拍板：网页只放在「待办」一节（/api/pi/inbox/todos），不在「要你拍板」重复出卡、也不计数。
-    inbox: () => readInboxPersonalItems(db).filter(item => item.inbox?.kind !== "todo"),
-    agent_session_questions: () => agentSessionItems(db, now).map(({ key, card }) => ({
-      key: `agent_session_questions:${key}`, source: "agent_session_questions", actionable: true,
-      occurred_at: card.updated_at, work_id: null, attention_id: null, project_id: null, agent_session: card
-    }))
+    inbox: () => readInboxPersonalItems(db).filter(item => item.inbox?.kind !== "todo")
+    // 你自己在电脑上开的会话也不在这里：放在首页「你的会话」一节（GET /api/agent-sessions）。
   };
-}
-
-/** 桌面会话在问你的，加上玄武转进你会话的续聊（在跑 / 跑完了 / 没送进，同一会话以后者为准）。 */
-function agentSessionItems(db: RunnerDatabase, now: Date | undefined) {
-  const items = new Map(unseenAgentSessionCards(db, now).filter(item => item.card.kind === "decide").map(item => [item.key, item]));
-  for (const item of linkedContinuationCards(db, now)) items.set(item.key, item);
-  return [...items.values()];
 }
 
 function listInboxWorks(db: RunnerDatabase, status: "needs_user" | "failed"): WorkLedgerEntry[] {
@@ -142,7 +128,7 @@ function inboxInput(request: Request): { limit: number; cursor?: Cursor } {
       || cursor.version !== COMMAND_CENTER_INBOX_CONTRACT || ![0, 1].includes(cursor.group)
       || typeof cursor.occurred_at !== "string" || !Number.isFinite(Date.parse(cursor.occurred_at))
       || typeof cursor.key !== "string" || cursor.key.length > 512
-      || !/^(human_review|preparing|failed_work|attention|inbox|agent_session_questions):.+$/.test(cursor.key)
+      || !/^(human_review|preparing|failed_work|attention|inbox):.+$/.test(cursor.key)
       || (cursor.key.startsWith("preparing:") ? 1 : 0) !== cursor.group) throw new Error();
     return { limit: Number(value), cursor };
   } catch { throw new HttpError(400, "invalid or unsupported inbox cursor"); }

@@ -4,10 +4,9 @@ import type { RunnerDatabase } from "../db/database.ts";
 import { createContextBundle } from "../db/repositories/contextBundles.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../db/repositories/intakeRuns.ts";
 import { projectAppFeed } from "./feedProjection.ts";
-import { commandCenterInboxReaders } from "../http/work/commandCenterInbox.ts";
 import { markAgentSessionSeen } from "./externalAgentSessions.ts";
 import { applyContinuationUpdate } from "./sessionContinuationStore.ts";
-import { linkedContinuationCards, OWN_SESSION_LINK_MESSAGE_PREFIX } from "./linkedSessionContinuations.ts";
+import { homeAgentSessionCards, linkedContinuationCards, OWN_SESSION_LINK_MESSAGE_PREFIX } from "./linkedSessionContinuations.ts";
 
 // 全部为构造数据。
 const database = useTestDatabase("linked-session-continuations-");
@@ -43,8 +42,7 @@ test("玄武转进会话的续聊：在跑计入顶部，跑完立刻出跑完�
   let page = projectAppFeed(db, at(1)).page;
   expect(page.status.running).toBe(1);
   expect(feedCard(db, at(1))).toMatchObject({ card: { kind: "running", tone: "run", label: "在跑", headline: "复查修复后的 MR", secondary: [] } });
-  const web = commandCenterInboxReaders(db, () => [], at(1)).agent_session_questions();
-  expect(web.map(item => item.key)).toEqual([`agent_session_questions:${KEY}`]);
+  expect(homeAgentSessionCards(db, at(1)).map(card => card.subject_ref.id)).toEqual([KEY]);
 
   applyContinuationUpdate(db, { message_id: message, status: "completed", text: "复查了 MR !246，两个 P1 都修好了。", turn_id: "t1" }, at(4));
   page = projectAppFeed(db, at(4)).page;

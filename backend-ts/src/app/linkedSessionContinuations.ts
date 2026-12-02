@@ -10,7 +10,7 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import type { AppCard } from "./appContract.ts";
 import { latestDesktopTurn } from "./desktopTurnStore.ts";
-import { agentSessionCardId, agentSessionLabel } from "./externalAgentSessions.ts";
+import { agentSessionCardId, agentSessionLabel, unseenAgentSessionCards } from "./externalAgentSessions.ts";
 import { agentReplyAsksUser, summarizeAgentReply } from "./agentSessionSummary.ts";
 import { terminalContinuation } from "./sessionContinuationStore.ts";
 import { bt } from "../i18n/text.ts";
@@ -36,6 +36,13 @@ export function linkedContinuationCards(db: RunnerDatabase, now = new Date()): A
     const card = cardFor(db, row);
     return card ? [{ key: row.session_key, card }] : [];
   });
+}
+
+/** 网页首页「你的会话」：桌面会话在问你的，加上玄武转进你会话的续聊（同一会话以后者为准），新的在前。 */
+export function homeAgentSessionCards(db: RunnerDatabase, now = new Date()): AppCard[] {
+  const cards = new Map(unseenAgentSessionCards(db, now).filter(item => item.card.kind === "decide").map(item => [item.key, item.card]));
+  for (const item of linkedContinuationCards(db, now)) cards.set(item.key, item.card);
+  return [...cards.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
 }
 
 function cardFor(db: RunnerDatabase, row: Row): AppCard | null {

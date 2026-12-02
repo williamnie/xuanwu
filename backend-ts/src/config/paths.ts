@@ -30,3 +30,11 @@ function cleanPath(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed === "" ? undefined : trimmed;
 }
+
+/** 在本机访问玄武用的地址：按服务实际绑定的地址，通配地址换成回环。 */
+export function localWebOrigin(addr: string = DEFAULT_ADDR): string {
+  const url = new URL(`http://${addr}`);
+  if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
+  if (url.hostname === "[::]") url.hostname = "[::1]";
+  return url.origin;
+}

@@ -42,7 +42,7 @@
 
 ## 外部会话续聊验收（2026-11-08）
 
-网页待回复会话复用 Request card，两个操作都用 secondary；外部会话页复用 Composer 外壳、发送控件、GFM 排版与既有令牌，不新增色彩/几何/动效档位。状态以 info / warning / success / error 表达，用户消息沿用运行态蓝色；无额外权限设置入口。
+网页待回复会话原先复用 Request card，2026-12-02 起改为「你的会话」细线行（见下）；外部会话页复用 Composer 外壳、发送控件、GFM 排版与既有令牌，不新增色彩/几何/动效档位。状态以 info / warning / success / error 表达，用户消息沿用运行态蓝色；无额外权限设置入口。
 浅深色与响应式截图、隔离夹具说明见 [session-reply/screenshots](screenshots/session-reply/README.md)。新 CSS 已纳入 Global.typescale-contract，既有全局样式合同覆盖它。
 
 ## 待我处理 · 待办（2026-11-23）
@@ -52,6 +52,12 @@
 无新颜色、圆角、字号或动效；`TodoSection.css` 已纳入 Global.typescale-contract。浅深 × 1280 / 760 已目检。
 2026-11-30：开着的行尾加「完成 / 忽略」两个 `home-progress-link` 文字按钮（`todo-row-actions` 只排间距），因为「先不做」记下的待办只在这里、不出卡。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 已目检。
 2026-12-02：待办在网页只放这一节，「要你拍板」不再出待办卡。行内加到期（`home-progress-meta`，今天到期 `--warning`、已过期 `--error`），过期和今天到期的排最前；行尾加「更多」（lucide 13px 箭头），展开一行右对齐的「创建 Issue / 创建定时任务」文字按钮。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 / 390 已目检。
+
+## 待我处理 · 你的会话（2026-12-02）
+
+你自己在电脑上开的会话（在问你 / 玄武转进去的续聊）不再出 Request card、不计入「要你拍板」，改放「待办」与「玄武在做的」之间的「你的会话」一节；没有会话时整节不显示。
+复用 `home-progress` 头部、`todo-row` 细线行与 `status-dot`（在问你 `warning`、在跑 `running`、没送进 `error`、跑完了 `idle`），问题摘要用 `todo-row-note`，行尾「看会话 / 先不看」为 `home-progress-link` 文字按钮。
+设置 → 通知新增「电脑通知」：复用 `settings-preference-row`，每台电脑一行，secondary「试发一条」+ 原生勾选框。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 / 390 已目检。
 
 ## 对话附件：图片和文件（2026-11-28）
 

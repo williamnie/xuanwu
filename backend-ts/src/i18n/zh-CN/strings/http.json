@@ -488,5 +488,6 @@
  "b.http.readApiRoutes.8": "project id 不能为空",
  "b.http.readApiRoutes.9": "issue id 不合法",
  "b.http.system.systemRestartApi.1": "当前服务不是 launchd/systemd 托管，无法从 UI 安全重启",
- "b.http.system.systemRestartApi.2": "重启请求已接受，服务会短暂断开并由守护进程拉起"
+ "b.http.system.systemRestartApi.2": "重启请求已接受，服务会短暂断开并由守护进程拉起",
+ "b.http.app.desktopNoticesApi.1": "没有这台电脑"
 }

@@ -198,5 +198,9 @@
  "b.app.feedProjection.project": "项目",
  "b.app.feedProjection.what": "做什么",
  "b.app.feedProjection.queued": "排队中",
- "b.app.sessionContinuations.busy": "电脑上正在运行，结束后自动发送"
+ "b.app.sessionContinuations.busy": "电脑上正在运行，结束后自动发送",
+ "b.app.desktopNotices.open": "打开",
+ "b.app.desktopNotices.many": "有 {count} 件新的事",
+ "b.app.desktopNotices.offline": "这台电脑不在线",
+ "b.app.desktopNotices.testBody": "以后有要你定的事，会在这里提醒你"
 }

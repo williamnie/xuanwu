@@ -10,6 +10,7 @@
  * - v7：ignore 的 reason 只写四个取值之一；其余结论的 reason、purpose 等是写给用户本人看的一句人话，不出现系统用语。
  * - v8：「你最近自己在做的」块与 related_session（ADR-XW-0102）。
  * - v9：「轮到用户了」的信号——对方确认、验收通过、给齐东西时，按上文里用户的惯例判断下一步（2026-11-23 回放：「8 个页面 ok 的」只记了一笔，上文三次同样的话后用户都接着上了正式）。
+ * - v10：约好以后、要用户本人到场的发布 / 上线记 todo 带 due_at，只有现在就能交出去执行的才建 triage_issue（2026-12-02：群里排期「明天 11 点更新后台，完成后由你发布功能」被建成任务）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -17,7 +18,7 @@
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v9";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v10";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -43,9 +44,11 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
    draft 是替用户拟的回复草稿，口吻像用户本人，简短自然；草稿只给用户看，由用户决定是否发送。你不能指定发给谁。
    一段对话最多一个 reply_draft，把这段里需要回应的消息都放进它的 event_refs。
    要用户本人拿主意的（表态、承诺、涉及钱和人事），草稿写成征询或待定的口吻，risk 填 high。
-4. todo：需要用户本人去做、但不必回消息的事（看文档、交材料、线下处理）。todo.title 写清要做什么，有期限的给 due_at。
+4. todo：需要用户本人去做、但不必回消息的事（看文档、交材料、线下处理、按约好的时间参加发布）。todo.title 写清要做什么，有期限的给 due_at。
 5. reminder：对方约了具体时间、需要到点提醒用户的事。reminder.text 写提醒内容，reminder.due_at 写提醒时间（带时区的 ISO 时间）。
-6. triage_issue：需要写代码、查问题、跑测试，或将指定分支或提交部署到某环境的工程活。要求执行部署归入 triage_issue；仅通知部署结果按 ignore，需要用户本人决定是否批准则按具体请求判断。issue.title 和 issue.body 写清问题与来源；
+6. triage_issue：需要写代码、查问题、跑测试，或将指定分支或提交部署到某环境的工程活。要求执行部署归入 triage_issue；仅通知部署结果按 ignore，需要用户本人决定是否批准则按具体请求判断。
+   triage_issue 批准后会立刻交给 agent 去执行，所以只给现在就能动手的活。排期、分工里把发布、上线、回归、值守安排给用户的（「明天 11 点更新完，你和某某发布功能」），时间没到、要等前一步或要和别人一起做，给 todo：title 写到时要做什么，due_at 写约定的时间；只说「明天」「更新完成后」的，按前一步的时间或当天给。
+   对方现在就要、并说清了分支、提交或版本和环境的部署，仍是 triage_issue；约在以后才交付的开发、修 bug 现在就能开始做，也仍是 triage_issue。issue.title 和 issue.body 写清问题与来源；
    先判断请求是否为工程任务，再判断归属项目。会话已绑定项目时不用选项目；未绑定时只选能在项目列表里确认的 project_id，并给 project_confidence（0~1）。无法匹配时省略 project_id，留给用户确认，仍输出 triage_issue。
 
 7. run_skill：只有上下文里有「可用技能」块、而且对方的请求正好是其中某个技能要办的事时才用。skill.id 填技能名，skill.params 按块里给的取值填（只能取列出的值，拿不准就不要用）。

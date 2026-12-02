@@ -3,7 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { checkAppContract } from "../../app/appContract.ts";
 import { readAgentSession, markAgentSessionSeen, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
-import { linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
+import { homeAgentSessionCards, linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
@@ -64,6 +64,8 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
   });
   router.get("/api/app/agent-sessions/:id", detail);
   // Desktop routes retain desktop authentication; no device scope is broadened.
+  // 网页首页「你的会话」：不算要你拍板，也不计数（2026-12-02）。
+  router.get("/api/agent-sessions", request => { requireAutonomyUser(request); return noStore({ sessions: homeAgentSessionCards(db, now?.()) }); });
   router.get("/api/agent-sessions/:id", request => { requireAutonomyUser(request); return detail(request); });
   router.post("/api/agent-sessions/:id/messages", request => { requireAutonomyUser(request); return submitMessage(request); });
   router.post("/api/agent-sessions/:id/seen", async request => {

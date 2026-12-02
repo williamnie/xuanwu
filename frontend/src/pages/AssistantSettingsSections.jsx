@@ -12,6 +12,7 @@ import { tx } from '../i18n/tx.js';
 const ActivityTimelinePanel = lazy(() => import('./ActivityTimelinePanel'));
 const PermissionsSettingsPanel = lazy(() => import('./PermissionsSettingsPanel'));
 const NotificationSettingsPanel = lazy(() => import('./NotificationSettingsPanel'));
+const DesktopNoticesPanel = lazy(() => import('./DesktopNoticesPanel.jsx'));
 const ContactScheduleSettingsPanel = lazy(() => import('./contact/ContactScheduleSettingsPanel.jsx'));
 const SourcePluginsPanel = lazy(() => import('./source-plugins/SourcePluginsPanel.jsx'));
 const RunnerSettingsPanel = lazy(() => import('./RunnerSettingsPanel'));
@@ -78,6 +79,7 @@ function NotificationsTab() {
   return (
     <div className="settings-notifications-page">
       <NotificationSettingsPanel />
+      <DesktopNoticesPanel />
       <ContactScheduleSettingsPanel />
       <h3 className="settings-subsection-title">{tx('s.AssistantSettingsSections.1')}</h3>
       <IntegrationsSettingsTab />

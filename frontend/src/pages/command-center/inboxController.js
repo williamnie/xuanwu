@@ -1,4 +1,4 @@
-export const INBOX_SOURCES = ['human_review', 'preparing', 'failed_work', 'attention', 'inbox', 'agent_session_questions'];
+export const INBOX_SOURCES = ['human_review', 'preparing', 'failed_work', 'attention', 'inbox'];
 export const inboxInitialState = () => ({ items: [], total: null, counts: {}, complete: null, failedSources: [], cursor: null, error: null, loading: true, loadingMore: false });
 
 // EventBus names used by issue mutations, approvals, Attention and PI actionAudit /

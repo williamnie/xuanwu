@@ -1,7 +1,7 @@
 import { replaceSessionHookDevice } from "../../app/sessionHookDevices.ts";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_ADDR } from "../../config/paths.ts";
+import { localWebOrigin } from "../../config/paths.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { listRemoteNodes } from "../../db/repositories/nodes.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
@@ -28,10 +28,7 @@ export function registerSessionHooksRoutes(router: Router, context: Context) {
   const installing = new Set<string>();
   // 使用服务实际绑定的地址；浏览器的 Host 和请求体均不能指定令牌发往哪里。
   const local: HookExecutor = context.local ?? (async (method, token) => {
-    const url = new URL(`http://${context.addr ?? DEFAULT_ADDR}`);
-    if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
-    if (url.hostname === "[::]") url.hostname = "[::1]";
-    return executeSessionHooks(url.origin, method, token);
+    return executeSessionHooks(localWebOrigin(context.addr), method, token);
   });
   const routes = (path: string, remote: boolean) => {
     const handle = async (request: Request, install: boolean) => {

@@ -28,3 +28,18 @@
   .contact-settings-row { align-items: stretch; flex-direction: column; }
   .contact-settings-save > span { flex-basis: 100%; }
 }
+
+.settings-preference-row > .settings-desktop-notice-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.settings-desktop-notice-actions label {
+  align-items: center;
+  color: var(--text-secondary);
+  display: flex;
+  font-size: var(--text-md);
+  gap: var(--space-2);
+}

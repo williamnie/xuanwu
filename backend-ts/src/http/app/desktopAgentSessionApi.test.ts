@@ -28,16 +28,16 @@ async function fixture() {
   return{db,call,turn,phone,hook,sends:()=>sends};
 }
 
-test("web questions and App waiting cards share titles, membership, counts and seen state",async()=>{
+test("web home sessions and App waiting cards share titles, membership and seen state, outside the decision inbox",async()=>{
   const f=await fixture();
   f.turn("question","修复会话卡","全部完成。\n\n需要我继续部署吗？",50);
   f.turn("done","整理文档","全部完成。",51);
   f.turn("question","[ocs wake] agent mentioned you\n执行工具任务","需要我继续吗？",52);
   const app=unseenAgentSessionCards(f.db,now).filter(item=>item.card.kind==="decide");
-  const body=await(await f.call("/api/command-center/inbox?limit=1")).json() as any;
-  expect(body).toMatchObject({total:1,counts:{agent_session_questions:1},complete:true});
-  expect(body.items[0].agent_session).toEqual(app[0]!.card);
-  expect(body.items[0].agent_session).toMatchObject({headline:"修复会话卡",body:"需要我继续吗？",source:"project · test-node"});
+  expect(await(await f.call("/api/command-center/inbox")).json()).toMatchObject({total:0,items:[],complete:true});
+  const body=await(await f.call("/api/agent-sessions")).json() as any;
+  expect(body.sessions).toEqual([app[0]!.card]);
+  expect(body.sessions[0]).toMatchObject({headline:"修复会话卡",body:"需要我继续吗？",source:"project · test-node"});
   expect(readAgentSession(f.db,"codex:question")?.title).toBe("修复会话卡");
   expect(JSON.stringify(body)).not.toContain("ocs wake");
   expect(pushMessage("fixture-token",app[0]!.card.id,1,"session:question",undefined,{agent:"codex",project:"project",headline:agentSessionPromptTitle(f.db,"codex:question"),question:true}).message.notification.body).toBe("修复会话卡 — 在问你");
@@ -45,7 +45,8 @@ test("web questions and App waiting cards share titles, membership, counts and s
   const seen=await f.call("/api/agent-sessions/codex%3Aquestion/seen","admin",{expected_updated_at:app[0]!.card.updated_at});
   expect(seen.status).toBe(200);
   expect(unseenAgentSessionCards(f.db,now).some(item=>item.key==="codex:question")).toBe(false);
-  expect(await(await f.call("/api/command-center/inbox")).json()).toMatchObject({total:0,counts:{agent_session_questions:0}});
+  expect(await(await f.call("/api/agent-sessions")).json()).toEqual({sessions:[]});
+  expect((await f.call("/api/agent-sessions",f.phone.token)).status).toBe(403);
 });
 
 test("a native rename updates both titles, ignores stale names, and stays out of pushes", async () => {

@@ -1,6 +1,7 @@
 import { request } from './base.js';
 const path = id => `/api/agent-sessions/${encodeURIComponent(id)}`;
 export const agentSessionsApi = {
+  list: (options = {}) => request('/api/agent-sessions', options),
   get: (id, options = {}) => request(path(id), options),
   send: (id, { text, client_message_id }, options = {}) => request(`${path(id)}/messages`, { ...options, method: 'POST', body: JSON.stringify({ text, client_message_id }) }),
   seen: (id, expected_updated_at) => request(`${path(id)}/seen`, { method: 'POST', body: JSON.stringify({ expected_updated_at }) }),

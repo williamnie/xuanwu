@@ -9,7 +9,6 @@ import { executeWorkMove } from '../work/workActions.js';
 import { AttentionCard, ApprovalDetail } from './AttentionSection.jsx';
 import BriefCard from './BriefCard.jsx';
 import InboxItemCard from './InboxItemCard.jsx';
-import AgentSessionQuestionCard from './AgentSessionQuestionCard.jsx';
 import EngineeringCard from './EngineeringCard.jsx';
 import InboxDigestLine from './InboxDigestLine.jsx';
 import { inboxFailure, inboxIsEmpty, taskRequestCards } from './taskRequestsModel.js';
@@ -64,7 +63,7 @@ export default function TaskRequestsSection({ pendingTaskCount, navigateTo, onCr
     {inboxIsEmpty(state) ? <div className="task-requests-empty"><CheckCircle2 size={14} /><p>{t('inbox.empty')}</p></div> : null}
     {cards.length > 0 ? <ul className="task-requests-list">
       {cards.map(card => <li key={card.key}>
-        {card.kind === 'agent_session' ? <AgentSessionQuestionCard card={card.session} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'review' ? <div className="task-request-review">
+        {card.kind === 'review' ? <div className="task-request-review">
           <button className="task-request-title" onClick={() => navigateTo('tasks', card.work.id)} type="button">{card.work.title} <ArrowRight size={13} /></button>
           <HumanReviewCard compact disabled={review.submitting} onSelect={action => review.select(card.work, card.request, action)} request={card.request} />
         </div> : card.kind === 'inbox' && card.inbox?.kind === 'engineering' ? <EngineeringCard inbox={card.inbox} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'inbox' ? <InboxItemCard onCreateIssue={onCreate} failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>

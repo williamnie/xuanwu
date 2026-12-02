@@ -6,6 +6,9 @@ import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
 import type { NodeHub } from "../../nodes/hub.ts";
 import { registerAppPushRoutes } from "./appPushApi.ts";
 import { startAppPush } from "../../app/appPush.ts";
+import { DesktopNotices } from "../../app/desktopNotices.ts";
+import { registerDesktopNoticeRoutes } from "./desktopNoticesApi.ts";
+import { localWebOrigin } from "../../config/paths.ts";
 import { markAppPresence } from "../../app/appPresence.ts";
 import { followupAppDelivery } from "./appFollowup.ts";
 import { registerAppRunRoutes } from "./appRunApi.ts";
@@ -69,6 +72,9 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   runtime.continuations = continuations;
   registerOwnSessionLinkRoutes(router, runtime, continuations);
   startAppPush(active.database, updates);
+  registerDesktopNoticeRoutes(router, new DesktopNotices({
+    database: active.database, updates, hub: active.nodeHub, localUrl: localWebOrigin(active.config?.addr), now: active.now
+  }));
   router.get("/api/app/feed", () => {
     const page = updates.readFreshPage();
     // 投影分段耗时，便于在线上定位慢在哪一段（只含段名和毫秒数）。

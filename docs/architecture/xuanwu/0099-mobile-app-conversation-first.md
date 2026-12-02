@@ -88,6 +88,12 @@ App 打开就是用户和玄武的一条对话，没有底部 Tab，也没有侧
     现在只要有登记了推送 token 的 App 设备，找你决定 / 授权 / 找人的通知（`pi_needs_user`、`pi_action_pending`、`approval_requested`；提醒、日报等有自选路由的不变）**一律不发 IM**：
     App 已有对应卡片（Gate 动作卡、仍 open 的验收卡）就靠卡片推送；没有卡片时写一条玄武消息进 App 信息流并推送（`contact:app-primary:*`）。
     没有 App 设备时照旧走 IM。实现见 `backend-ts/src/notifications/appPrimaryRouting.ts`。
+- **电脑上的系统通知（2026-12-02，用户要求：坐在电脑前不用再拿手机看）**：网页走局域网 http，不是安全上下文，浏览器不给 Web 通知 / Web Push，
+  所以由中心本机或节点上的玄武进程弹原生通知（Linux 走桌面通知 D-Bus 接口，点通知打开对应页面；macOS 走 osascript，装了 terminal-notifier 时可点）。
+  - 内容：新出现的 `decide` 卡（含待办、会话在问你）、玄武联系你、早晚报；会话「跑完了」不弹。同时冒出几件合成一条。走中心与节点的自有连接，不经第三方，带标题和摘要。
+  - 默认关，在 设置 → 通知 → 电脑通知 按电脑打开并可试发（`/api/desktop-notices`，节点指令 `desktop.status` / `desktop.notify`）。
+  - 与手机推送互不影响；不受下班免打扰限制（横幅不响铃，不在电脑前看不到）。只记内存：打开开关、中心重启时已有的事当作看过，电脑离线时不补发。
+  - 节点只接受本中心网页的 `/#/…` 路径，地址用节点自己配置的中心地址。实现见 `backend-ts/src/app/desktopNotices.ts`、`backend-ts/src/nodes/desktopNotice.ts`。
 - **在线期间保留待推，离线后补推**（2026-11-07 定）：在线只暂停发送，不消耗新卡的 pending。
   手机显式切后台或 90 秒在线租约过期后，宽限 60 秒再补推；期间回到前台则继续暂停。
   卡片消失或用户已处理才清除待推；已成功发送或发送结果不明的通知不重复发。
@@ -212,6 +218,7 @@ coding agent（codex、claude 等）执行中发起权限请求后会停下来�
 - **审批与 App**：原生/provider 审批仍用既有回调；外部会话尚未绑定活着的 Run，P1 不把它伪装成 2.10 的 Run 权限卡，状态显示「待电脑授权」，去电脑/已有网页审批处理。
   P2 会话页底部复用 run 水蓝 composer/端上语音，按 can_reply 与本地在途状态启用，显示不可用原因并保留复制命令。草稿在 App 本次运行中跨页面保留，断开/更换配对清空；不额外落盘。发送即乐观显示，按 client_message_id/message_id 与原生轮次合并，展示发送中/已送达/运行中/等电脑空闲/待电脑授权/完成/失败及原因；传输失败的重试复用同一 client_message_id，POST 30 秒未返回可手动重试，轮询已确认的状态不被迟到的 HTTP 错误覆盖；后端已确认失败时可重新编辑为新的消息。回复沿用前台轮询与 Markdown；提问卡的回复入口进入会话页并聚焦输入框。
 
+- **2026-12-02 改（用户反馈会话放在「要你拍板」不合适）**：`/api/command-center/inbox` 去掉 `agent_session_questions` 来源和计数，改由 `GET /api/agent-sessions` 供首页「你的会话」一节的细线行，没有会话时不显示；下条的 Request card 与计数说明作废，看会话、先不看的行为不变。App 不变。
 - **网页待回复与 P3**：`GET /api/command-center/inbox` 新增 `agent_session_questions` 来源及 counts，直接复用 App 的 unseen 会话卡投影，仅纳入 `kind=decide`。网页卡显示标题、纯文本摘要、项目/分支/机器，使用现有 Request card 与 secondary 操作。看会话进入 `#/runs?externalSessionId=<agent:session_id>`，不自动标已读；先不看调用下述 seen 路由，复用 markAgentSessionSeen，App 与网页计数一起消除。报告/已读发布 agent_session.changed，网页固定窗口合并刷新并保留低频时间兜底。
   桌面等价路由为 `GET /api/agent-sessions/:id`、`POST /api/agent-sessions/:id/messages {text,client_message_id}`；与 App 共用序列化、续聊服务和本机/远程归属检查。`POST /api/agent-sessions/:id/seen {expected_updated_at}` 在事务中核对最新完成轮次再标已读，旧卡 409 不消除新问题。上述路由只供桌面鉴权，App/agent_report scope 不扩权，托管执行者不可发话或标已读。
   网页同样按 capability 启用输入、乐观显示、重试复用编号、按轮询回执/原生轮次归并、显示七种状态和原因、保留恢复命令；草稿/未合并消息仅在浏览器内存跨页面保存，换凭据清空。页面隐藏时停轮询，恢复时保留旧数据刷新。Markdown 复用既有 GFM 引擎/样式与字号令牌，远程图片只显示 alt、不执行原始 HTML；链接仅允许 http/https/mailto 并在外部打开，超长回复可展开全文。输入沿用桌面 composer 组件语言，隐藏该页的全局玄武 composer，保留单一输入区；不新增权限/模型覆盖项。
@@ -399,7 +406,7 @@ App 的令牌在 `docs/design/mobile-app/mobile-tokens.css`（变量统一以 `-
   - `unseen`（默认，原行为）：跑完 2 分钟没人在桌面上接着说才出卡、推送；
   - `immediate`：跑完就出卡并推送，并跳过刚离开 App 的 60 秒宽限期（仅会话卡；其它卡仍等）。同一会话 60 秒内再跑完仍合并成一条；
   - `off`：照常（2 分钟后）出卡进信息流，但会话卡（含「在问你」）不推送。
-- 出卡等待同时作用于网页指挥中心的 `agent_session_questions`，两边保持一致。
+- 出卡等待同时作用于网页首页的「你的会话」（`GET /api/agent-sessions`），两边保持一致。
 - 接口：`GET /api/app/settings` 增加 `session_notify`；`POST /api/app/settings/session-notify`（合同 `app.session_notify_update.v1`），保存后发布 `app.feed_changed` 立即重投影。`app.v1` 内向后兼容扩展：旧 App 忽略新字段；新 App 连旧 hub 时字段缺失，「我」里不显示这一块。
 - App：「我」新增「电脑上的会话跑完」一块，复用 2.7 设置的分段胶囊：立即 / 没看到再提醒 / 不推送。
 - 实现：`backend-ts/src/app/sessionNotifyMode.ts`、`externalAgentSessions.ts`（`unseenAgentSessionCards` 等待随档位）、`appPush.ts`（推送与宽限期）、`http/app/appSettingsApi.ts`；`mobile/lib/features/me/me_settings.dart`。

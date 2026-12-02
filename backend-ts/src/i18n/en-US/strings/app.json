@@ -198,5 +198,9 @@
  "b.app.feedProjection.project": "Project",
  "b.app.feedProjection.what": "What to do",
  "b.app.feedProjection.queued": "Queued",
- "b.app.sessionContinuations.busy": "Running on the computer; sends automatically when it finishes"
+ "b.app.sessionContinuations.busy": "Running on the computer; sends automatically when it finishes",
+ "b.app.desktopNotices.open": "Open",
+ "b.app.desktopNotices.many": "{count} new items",
+ "b.app.desktopNotices.offline": "This computer is offline",
+ "b.app.desktopNotices.testBody": "You'll be notified here when something needs you"
 }

@@ -5,7 +5,6 @@ import { workRowActions } from '../work/workActions.js';
 export function taskRequestCards(items = [], t = key => key) {
   return items.map(item => {
     const base = { key: item.key, work: item.work };
-    if (item.source === 'agent_session_questions') return { ...base, kind: 'agent_session', session: item.agent_session };
     if (item.source === 'attention') return { ...base, kind: 'attention', attention: item.attention };
     if (item.source === 'inbox') return { ...base, kind: 'inbox', inbox: item.inbox };
     if (item.source === 'human_review' && item.actionable && item.request?.status === 'open') {

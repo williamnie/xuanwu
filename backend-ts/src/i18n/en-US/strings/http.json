@@ -488,5 +488,6 @@
  "b.http.readApiRoutes.8": "project id can't be empty",
  "b.http.readApiRoutes.9": "Invalid issue id",
  "b.http.system.systemRestartApi.1": "The service isn't managed by launchd/systemd, so it can't restart safely from the UI",
- "b.http.system.systemRestartApi.2": "Restart accepted; the service disconnects briefly and is brought back up by the daemon"
+ "b.http.system.systemRestartApi.2": "Restart accepted; the service disconnects briefly and is brought back up by the daemon",
+ "b.http.app.desktopNoticesApi.1": "Computer not found"
 }
