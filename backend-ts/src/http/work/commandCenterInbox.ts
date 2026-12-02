@@ -25,7 +25,7 @@ export type InboxItem = {
   review_request_id?: string;
   review_revision?: number;
   attention?: Record<string, unknown>;
-  /** 来源 `inbox`（TD-5 第 3 节）：回复草稿 / 提醒 / triage issue / 待办 / 放开提示 */
+  /** 来源 `inbox`（TD-5 第 3 节）：回复草稿 / 提醒 / triage issue / 放开提示（待办只在待办列表） */
   inbox?: Record<string, unknown>;
   agent_session?: AppCard;
 };
@@ -51,7 +51,8 @@ export function commandCenterInboxReaders(db: RunnerDatabase, readAttention: () 
     preparing: () => taskRequests().filter(item => item.source === "preparing"),
     failed_work: () => listInboxWorks(db, "failed").map(work => workItem(work, "failed_work")),
     attention: readAttention,
-    inbox: () => readInboxPersonalItems(db),
+    // 待办是你自己要做的事，不用拍板：网页只放在「待办」一节（/api/pi/inbox/todos），不在「要你拍板」重复出卡、也不计数。
+    inbox: () => readInboxPersonalItems(db).filter(item => item.inbox?.kind !== "todo"),
     agent_session_questions: () => agentSessionItems(db, now).map(({ key, card }) => ({
       key: `agent_session_questions:${key}`, source: "agent_session_questions", actionable: true,
       occurred_at: card.updated_at, work_id: null, attention_id: null, project_id: null, agent_session: card

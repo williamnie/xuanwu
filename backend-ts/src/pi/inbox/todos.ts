@@ -1,8 +1,8 @@
 /**
  * 用户本人的待办（attention_inbox_items.kind=todo）：列表、重新打开，以及从提案「记成待办」。
  *
- * 待办开着时以「要你定 · 待办」卡出现在动态 / 待我处理；关掉（你点完成 / 忽略、你回了对方后玄武顺手关掉）
- * 之后只在这里能看到。列表给 Web「待我处理」和 App 的待办面板共用。
+ * 开着的待办在网页只出现在「待办」一节，在 App 另以「要你定 · 待办」卡出现在动态；关掉（你点完成 / 忽略、
+ * 你回了对方后玄武顺手关掉）之后只在这里能看到。列表给 Web「待我处理」和 App 的待办面板共用。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createContextBundle } from "../../db/repositories/contextBundles.ts";
@@ -78,7 +78,7 @@ export function closeTodo(db: RunnerDatabase, id: number, status: "actioned" | "
   return getTodo(db, id)!;
 }
 
-/** 关掉的待办重新打开：回到 new，卡片重新出现在动态 / 待我处理（清掉「稍后」）；「先不做」的只回到待办列表。 */
+/** 关掉的待办重新打开：回到 new，卡片重新出现在 App 动态（清掉「稍后」）；「先不做」的只回到待办列表。 */
 export function reopenTodo(db: RunnerDatabase, id: number, actor: string, now = new Date()): TodoView {
   const item = getAttentionInboxItem(db, id);
   if (!item || item.kind !== "todo") throw new TodoError(404, bt("b.pi.inbox.todos.1"));

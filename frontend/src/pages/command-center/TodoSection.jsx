@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { CalendarClock, ChevronDown, ChevronRight, ListPlus } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { message as toast } from '../../store/toastStore.js';
@@ -10,13 +10,15 @@ import './TodoSection.css';
 import { tx } from '../../i18n/tx.js';
 
 const CLOSED_PREVIEW = 5;
+const REFRESH_MS = 30_000;
 
-// 待办（2026-11-23）：这里列出全部开着的，加上最近关掉的（你点的、你回复后玄武关的），关错了可以重新打开。
-// 开着的行可以直接完成 / 忽略：「先不做」记下的待办只在这里，不在上面出卡（2026-11-30）。
-export default function TodoSection() {
+// 待办：你自己要做的事，网页上只在这里，不在「要你拍板」出卡（2026-12-02）。列出全部开着的，加上最近关掉的
+// （你点的、你回复后玄武关的），关错了可以重新打开。想交给玄武做时，从「更多」创建 Issue / 定时任务。
+export default function TodoSection({ onCreateIssue, onCreateCron }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState(0);
+  const [moreId, setMoreId] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [closedOpen, setClosedOpen] = useState(false);
   const loading = useRef(false);
@@ -36,7 +38,9 @@ export default function TodoSection() {
       if (timer || isStreamingEvent(event) || !isInboxRefreshEvent(event)) return;
       timer = window.setTimeout(() => { timer = 0; load(); }, 500);
     });
-    return () => { window.clearTimeout(timer); unsubscribe(); };
+    // 漏了事件、读失败、到期时间过了，都靠定时重读跟上。
+    const interval = window.setInterval(load, REFRESH_MS);
+    return () => { window.clearTimeout(timer); window.clearInterval(interval); unsubscribe(); };
   }, [load]);
 
   const act = async (row, call, done, failed) => {
@@ -70,13 +74,21 @@ export default function TodoSection() {
       <div className="home-progress-row todo-row" key={row.key}>
         <span className={`status-dot ${row.tone}`} aria-hidden="true" />
         <span className="home-progress-title">{row.title}</span>
+        {row.due ? <span className="home-progress-meta todo-row-due" data-due={row.due.state}>{row.due.text}</span> : null}
         <span className="home-progress-meta">{row.meta}</span>
         <span className="todo-row-actions">
           <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => complete(row)} type="button">
             {busyId === row.id ? tx('s.command-center.TodoSection.15') : tx('s.command-center.TodoSection.16')}
           </button>
           <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => dismiss(row)} type="button">{tx('s.command-center.TodoSection.17')}</button>
+          <button aria-expanded={moreId === row.id} className="home-progress-link" disabled={Boolean(busyId)} onClick={() => setMoreId(id => (id === row.id ? 0 : row.id))} type="button">
+            {tx('s.command-center.TodoSection.23')}{moreId === row.id ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
         </span>
+        {moreId === row.id ? <span className="todo-row-more">
+          <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => onCreateIssue(row.source)} type="button"><ListPlus size={13} />{tx('s.command-center.inboxItemsModel.11')}</button>
+          <button className="home-progress-link" disabled={Boolean(busyId)} onClick={() => onCreateCron(row.source)} type="button"><CalendarClock size={13} />{tx('s.command-center.inboxItemsModel.12')}</button>
+        </span> : null}
       </div>
     ))}
     {rows.closed.length ? <>

@@ -27,7 +27,7 @@ test('digest sentence and the handled-for-you line', () => {
     handled: { ignored: 12, remembered: 0, auto_done: 1, replied_by_you: 2 },
   };
   expect(digestSentence(digest, 3)).toBe('最近 24 小时收到 48 条消息，3 件收件事项需要你，其余的我处理了。还有 1 段对话在分拣。');
-  expect(digestSentence({ ...digest, new_messages: 0, triaging: 0 }, 0)).toBe('最近 24 小时没有新消息，收件箱暂无待处理事项。');
+  expect(digestSentence({ ...digest, new_messages: 0, triaging: 0 }, 0)).toBe('最近 24 小时没有新消息，没有要你拍板的事。');
   expect(handledLine(digest)).toBe('12 条闲聊没管 · 1 件自动做了（含建好的 issue） · 2 件你已经回过了，草稿我收起来了');
   expect(handledCount(digest)).toBe(15);
 });

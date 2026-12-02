@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, CalendarClock, Check, CheckCheck, CornerDownRight, ListPlus, ListTodo, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, Check, CheckCheck, CornerDownRight, ListPlus, ListTodo, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
@@ -10,14 +10,14 @@ import './InboxItemCard.css';
 import { tx } from '../../i18n/tx.js';
 
 const ACTION_ICONS = {
-  create_issue: ListPlus, create_cron: CalendarClock, send: Send, edit: Pencil, discard: Trash2, complete: Check, dismiss: X,
+  send: Send, edit: Pencil, discard: Trash2,
   approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
   continue: CornerDownRight, switch_session: ArrowLeftRight, new_issue: ListPlus, done: CheckCheck, later: ListTodo, not_related: X, close: Check, keep: X,
 };
 
-// TD-5 第 3 节：Inbox 来的回复草稿 / 待办 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
+// TD-5 第 3 节：Inbox 来的回复草稿 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
 // 卡片操作统一 secondary；"发送"二次确认；"驳回"用 danger 并要选原因（会写成分拣标注、让玄武少提这一类）。
-export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHandled, failure }) {
+export default function InboxItemCard({ inbox, onCreateIssue, onHandled, failure }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(inbox?.draft || '');
   const [confirming, setConfirming] = useState(false);
@@ -56,12 +56,8 @@ export default function InboxItemCard({ inbox, onCreateIssue, onCreateCron, onHa
   };
 
   const select = action => {
-    if (action.id === 'create_issue' || action.id === 'edit_issue') {
+    if (action.id === 'edit_issue') {
       onCreateIssue(inbox);
-      return;
-    }
-    if (action.id === 'create_cron') {
-      onCreateCron(inbox);
       return;
     }
     if (action.id === 'edit') {
@@ -203,8 +199,6 @@ function submit(inbox, action, { text, rejectCode, rejectNote }) {
     case 'approve': return inboxItemsApi.approve(inbox.proposal_id);
     case 'handled': return inboxItemsApi.markHandled(inbox.proposal_id);
     case 'reject': return inboxItemsApi.reject(inbox.proposal_id, { reasonCode: rejectCode, note: rejectNote });
-    case 'complete': return inboxItemsApi.completeTodo(inbox.attention_item_id);
-    case 'dismiss': return inboxItemsApi.dismissTodo(inbox.attention_item_id);
     case 'accept': return inboxItemsApi.respondSuggestion(inbox.rule_id, true);
     case 'decline': return inboxItemsApi.respondSuggestion(inbox.rule_id, false);
     default: return Promise.reject(new Error(`unknown inbox action ${action}`));

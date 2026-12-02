@@ -2,7 +2,7 @@
  * TD-5 第 3 节：待我处理里的 Inbox 事项（来源 `inbox`）。
  *
  * - 提案：`pi_action_proposals.origin = inbox` 且仍为 `proposed` 的回复草稿 / 提醒 / triage issue；
- * - 待办：`attention_inbox_items.kind = todo`、`status = new`；
+ * - 待办：`attention_inbox_items.kind = todo`、`status = new`（只给 App 动态出卡；网页由 commandCenterInbox.ts 滤掉，只在「待办」一节）；
  * - 放开提示：`primary_intent = inbox_autonomy_suggestion`、`status = new`（TD-3 A4）；
  * - 工程活：Pi 从消息建好、还在 triage 的 issue（commandCenterEngineeringItems.ts）。
  *

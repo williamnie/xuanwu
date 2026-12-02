@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { todoRows } from './todoListModel.js';
+import { todoDue, todoRows } from './todoListModel.js';
 
 // 本地时间构造，测试不依赖机器时区。
 const local = (month, day, hour, minute = 0) => new Date(2026, month - 1, day, hour, minute).toISOString();
@@ -26,4 +26,22 @@ test('open and closed todos become rows that say where they came from and how th
 
 test('a missing list is empty', () => {
   assert.deepEqual(todoRows(null), { open: [], closed: [], days: 14 });
+});
+
+test('due dates: a bare date lasts the whole day, a time is overdue once passed', () => {
+  const due = value => { const view = todoDue(value, now); return view && [view.state, view.text]; };
+  assert.equal(due(''), null);
+  assert.deepEqual(due('2026-11-22'), ['overdue', '已过期 · 11-22']);
+  assert.deepEqual(due('2026-11-23'), ['today', '今天到期']);
+  assert.deepEqual(due('2026-11-24'), ['later', '到期 11-24']);
+  assert.deepEqual(due(local(11, 23, 9)), ['overdue', '已过期 · 09:00']);
+  assert.deepEqual(due(local(11, 23, 18)), ['today', '今天到期 18:00']);
+  assert.deepEqual(due(local(11, 25, 18)), ['later', '到期 11-25 18:00']);
+});
+
+test('overdue and due-today todos come first; the rest keep newest first and carry what the create dialogs need', () => {
+  const todo = (id, due_at) => ({ ...base, id, title: `t${id}`, due_at, status: 'open', created_at: local(11, 22, 9) });
+  const rows = todoRows({ open: [todo(5, ''), todo(4, '2026-11-30'), todo(3, '2026-11-23'), todo(2, ''), todo(1, '2026-11-20')] }, now);
+  assert.deepEqual(rows.open.map(row => row.id), [1, 3, 5, 4, 2]);
+  assert.deepEqual(rows.open[0].source, { kind: 'todo', attention_item_id: 1, title: 't1', summary: '', due_at: '2026-11-20', chat: base.chat });
 });

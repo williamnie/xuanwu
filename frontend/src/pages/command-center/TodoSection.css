@@ -1,11 +1,14 @@
-/* 待办列表：沿用 HomeProgress 的细线行；关掉的行标题弱化。开着的行尾「完成 / 忽略」、关掉的行尾「重新打开」都是文字按钮。 */
+/* 待办列表：沿用 HomeProgress 的细线行；关掉的行标题弱化。开着的行尾「完成 / 忽略 / 更多」、关掉的行尾「重新打开」都是文字按钮。 */
 .todo-section-count { margin-left: auto; }
 .todo-row { cursor: default; }
 .todo-row:hover { background: transparent; }
 .todo-row.is-closed .home-progress-title { color: var(--text-muted); font-weight: 500; }
 .todo-row-note { color: var(--text-muted); flex-basis: 100%; font-size: var(--text-sm); padding-left: var(--space-4); }
 .todo-row-actions { display: flex; gap: var(--space-3); margin-left: auto; }
-.todo-row-actions .home-progress-link { margin-left: 0; }
+.todo-row-more { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: var(--space-3); justify-content: flex-end; }
+.todo-row-actions .home-progress-link, .todo-row-more .home-progress-link { margin-left: 0; }
+.todo-row-due[data-due='today'] { color: var(--warning); }
+.todo-row-due[data-due='overdue'] { color: var(--error); }
 .todo-row .home-progress-link:disabled { color: var(--text-faint); cursor: not-allowed; }
 .todo-closed-toggle { align-items: center; display: flex; gap: var(--space-1-5); }
 .home-progress .status-dot.idle { background-color: var(--text-faint); }

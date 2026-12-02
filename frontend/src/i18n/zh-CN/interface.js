@@ -27,7 +27,7 @@ export default Object.freeze({
   'inbox.refresh': "刷新待处理事项",
   'inbox.retry': "重试",
   'inbox.loading': "正在读取…",
-  'inbox.empty': '收件箱暂无待处理事项',
+  'inbox.empty': '没有要你拍板的事',
   'inbox.preparing': "玄武正在整理问题。",
   'inbox.failedDetail': "执行没有成功。可重试，或打开任务查看执行记录。",
   'inbox.openTask': "打开任务",

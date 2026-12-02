@@ -1,6 +1,6 @@
 import { getAppLocale, withAppTimeZone } from '../../utils/appTime.js';
 import { tx } from '../../i18n/tx.js';
-// TD-5 第 3 节：待我处理里的 Inbox 事项（回复草稿、待办、提醒、triage issue、放开提示）。
+// TD-5 第 3 节：待我处理里的 Inbox 事项（回复草稿、提醒、triage issue、放开提示）。
 // 纯函数：卡片文案、状态点、操作列表与提交结果判定；组件只做渲染。
 
 /**
@@ -26,7 +26,6 @@ export function rejectReasonError(code, note) {
 const KIND_VIEWS = {
   rule_suggestion: { label: 'RULE', tone: 'warning' },
   reply_draft: { label: 'REPLY DRAFT', tone: 'warning' },
-  todo: { label: 'TODO', tone: 'warning' },
   reminder: { label: 'REMINDER', tone: 'warning' },
   triage_issue: { label: 'TRIAGE ISSUE', tone: 'warning' },
   autonomy_suggestion: { label: 'AUTONOMY', tone: 'idle' },
@@ -43,11 +42,6 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
         { id: 'send', label: tx('s.command-center.inboxItemsModel.7'), confirm: true },
         { id: 'edit', label: editing ? tx('s.command-center.inboxItemsModel.8') : tx('s.command-center.inboxItemsModel.9') },
         { id: 'discard', label: tx('s.command-center.inboxItemsModel.10') },
-      ];
-    case 'todo':
-      return [
-        { id: 'create_issue', label: tx('s.command-center.inboxItemsModel.11') }, { id: 'create_cron', label: tx('s.command-center.inboxItemsModel.12') },
-        { id: 'complete', label: tx('s.command-center.inboxItemsModel.13') }, { id: 'dismiss', label: tx('s.command-center.inboxItemsModel.14') },
       ];
     // 提醒 / triage issue：批准、已处理（你自己办了，不算驳回）、驳回（要选原因）。
     // "以后同类自动"不放在卡上：连续批准后会单独出一张放开提示。
@@ -141,8 +135,6 @@ function inboxTitle(inbox) {
 function inboxDetail(inbox) {
   const due = inbox?.due_at ? tx('s.command-center.inboxItemsModel.34', { formatDue: formatDue(inbox.due_at) }) : '';
   switch (inbox?.kind) {
-    case 'todo':
-      return due || tx('s.command-center.inboxItemsModel.35');
     case 'reminder':
       return [due, inbox.reason].filter(Boolean).join(' · ');
     case 'triage_issue':
@@ -195,8 +187,6 @@ export function inboxActionSuccess(kind, action, result = null) {
   return ({
     send: tx('s.command-center.inboxItemsModel.55'),
     discard: tx('s.command-center.inboxItemsModel.56'),
-    complete: tx('s.command-center.inboxItemsModel.57'),
-    dismiss: tx('s.command-center.inboxItemsModel.58'),
     approve: kind === 'reminder' ? tx('s.command-center.inboxItemsModel.59') : kind === 'skill_run' ? tx('s.command-center.inboxItemsModel.60') : tx('s.command-center.inboxItemsModel.61'),
     handled: tx('s.command-center.inboxItemsModel.62'),
     reject: tx('s.command-center.inboxItemsModel.63'),

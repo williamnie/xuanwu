@@ -9,7 +9,6 @@ const ids = inbox => inboxCardActions(inbox).map(action => action.id);
 
 test('actions per card kind; no approve-always on cards', () => {
   expect(ids({ kind: 'reply_draft' })).toEqual(['send', 'edit', 'discard']);
-  expect(ids({ kind: 'todo' })).toEqual(['create_issue', 'create_cron', 'complete', 'dismiss']);
   expect(ids({ kind: 'reminder', releasable: true })).toEqual(['approve', 'handled', 'reject']);
   expect(ids({ kind: 'triage_issue', project_id: 'demo', releasable: true })).toEqual(['approve', 'edit_issue', 'handled', 'reject']);
   expect(ids({ kind: 'triage_issue', project_id: '' })).toEqual(['edit_issue', 'handled', 'reject']);
@@ -51,7 +50,6 @@ test('card view: mono label with source and chat, title and detail', () => {
   const chat = { label: '甲', source: 'demo-im' };
   expect(inboxCardView({ kind: 'reply_draft', purpose: '确认时间', chat })).toMatchObject({ label: 'REPLY DRAFT · demo-im · 甲', title: '回复：确认时间', tone: 'warning' });
   expect(inboxCardView({ kind: 'reply_draft' }).title).toBe('回复草稿');
-  expect(inboxCardView({ kind: 'todo', title: '交周报' }).detail).toBe('没有到期时间');
   expect(inboxCardView({ kind: 'triage_issue', title: 'bug', project_confirmation_required: true }).detail).toBe('项目待定 · 需确认项目 · 建为 triage，不入队');
   expect(inboxCardView({ kind: 'autonomy_suggestion', summary: '连续批准 5 次' })).toMatchObject({ label: 'AUTONOMY', tone: 'idle', detail: '连续批准 5 次' });
 });

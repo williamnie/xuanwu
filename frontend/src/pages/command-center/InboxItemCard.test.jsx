@@ -8,7 +8,6 @@ import { taskRequestCards } from './taskRequestsModel.js';
 const CHAT = { id: 3, label: '演示会话', source: 'demo-im' };
 const CARDS = {
   reply_draft: { kind: 'reply_draft', proposal_id: 'p-1', purpose: '确认周会时间', draft: '好的，三点见', quote: '周会改到三点可以吗？', chat: CHAT, releasable: false },
-  todo: { kind: 'todo', attention_item_id: 11, title: '交周报', due_at: '2026-11-03T09:00:00.000Z', chat: CHAT },
   reminder: { kind: 'reminder', proposal_id: 'p-2', title: '明早九点交周报', due_at: '2026-11-02T01:00:00.000Z', chat: CHAT, releasable: true },
   triage_issue: { kind: 'triage_issue', proposal_id: 'p-3', title: '导出按钮没反应', project_id: 'demo', chat: CHAT, releasable: true },
   autonomy_suggestion: { kind: 'autonomy_suggestion', attention_item_id: 12, rule_id: 7, title: '以后同类自动？演示会话', summary: '你已经连续批准了 5 次。', chat: CHAT },
@@ -69,9 +68,7 @@ test('a triage issue without a confirmed project cannot be approved as-is: pick 
   }
 });
 
-test('todo shows title and due date with complete / ignore; suggestion shows accept / decline', () => {
-  const todo = render(CARDS.todo);
-  for (const text of ['TODO · demo-im · 演示会话', '交周报', '到期', '创建 Issue', '创建定时任务', '完成', '忽略']) expect(todo).toContain(text);
+test('suggestion shows accept / decline', () => {
   const suggestion = render(CARDS.autonomy_suggestion);
   for (const text of ['AUTONOMY', '以后同类自动？演示会话', '你已经连续批准了 5 次。', '以后自动', '不用了']) expect(suggestion).toContain(text);
   expect(suggestion).toContain('data-tone="idle"');
@@ -87,11 +84,11 @@ test('inbox API exposes only supported card operations', () => {
 test('the inbox source maps to inbox cards without regrouping', () => {
   const cards = taskRequestCards([
     { key: 'inbox:proposal:p-1', source: 'inbox', inbox: CARDS.reply_draft },
-    { key: 'inbox:todo:11', source: 'inbox', inbox: CARDS.todo },
+    { key: 'inbox:proposal:p-2', source: 'inbox', inbox: CARDS.reminder },
   ]);
   expect(cards.map(card => [card.key, card.kind, card.inbox.kind])).toEqual([
     ['inbox:proposal:p-1', 'inbox', 'reply_draft'],
-    ['inbox:todo:11', 'inbox', 'todo'],
+    ['inbox:proposal:p-2', 'inbox', 'reminder'],
   ]);
 });
 

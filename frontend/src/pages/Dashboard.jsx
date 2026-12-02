@@ -34,6 +34,7 @@ export default function Dashboard({ navigateTo }) {
   // 从待我处理的卡片打开新建任务时记下来源，保存后把原卡关掉（待办记完成，triage issue 记为改了再建）。
   const [taskSource, setTaskSource] = useState(null);
 
+  const createFromInbox = inbox => { setTaskSource(inbox || null); setTaskDraft(inbox ? inboxCreateDraft(inbox) : {}); };
   const counts = workSummary?.counts || {};
   const activeLoops = projects.filter(p => p.loop_status === 'running' || p.auto_run === 1).length;
   const queued = counts.todo || 0;
@@ -64,13 +65,15 @@ export default function Dashboard({ navigateTo }) {
         <TaskRequestsSection
           pendingTaskCount={backendOnline ? attentionTaskCount(counts) : null}
           navigateTo={navigateTo}
-          onCreate={inbox => { setTaskSource(inbox || null); setTaskDraft(inbox ? inboxCreateDraft(inbox) : {}); }}
-          onCreateCron={inbox => {
-            setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(inbox));
+          onCreate={createFromInbox}
+        />
+        <TodoSection
+          onCreateCron={todo => {
+            setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(todo));
             navigateTo('automations');
           }}
+          onCreateIssue={createFromInbox}
         />
-        <TodoSection />
         <HomeProgress automations={activeLoops} backendOnline={backendOnline} navigateTo={navigateTo} queued={queued} />
       </div>
 

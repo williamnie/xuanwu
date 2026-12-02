@@ -19,7 +19,7 @@ import './TaskRequestsSection.css';
 
 // Membership, ordering and totals come exclusively from E1. Each card retains
 // its original command adapter: human review, task retry, or Attention.
-export default function TaskRequestsSection({ pendingTaskCount, navigateTo, onCreate, onCreateCron, onSummaryChange }) {
+export default function TaskRequestsSection({ pendingTaskCount, navigateTo, onCreate, onSummaryChange }) {
   const { t } = useI18n();
   const { state, refresh, refreshAutomatically, loadMore } = useInbox();
   const [busyId, setBusyId] = useState('');
@@ -67,7 +67,7 @@ export default function TaskRequestsSection({ pendingTaskCount, navigateTo, onCr
         {card.kind === 'agent_session' ? <AgentSessionQuestionCard card={card.session} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'review' ? <div className="task-request-review">
           <button className="task-request-title" onClick={() => navigateTo('tasks', card.work.id)} type="button">{card.work.title} <ArrowRight size={13} /></button>
           <HumanReviewCard compact disabled={review.submitting} onSelect={action => review.select(card.work, card.request, action)} request={card.request} />
-        </div> : card.kind === 'inbox' && card.inbox?.kind === 'engineering' ? <EngineeringCard inbox={card.inbox} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'inbox' ? <InboxItemCard onCreateIssue={onCreate} onCreateCron={onCreateCron} failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
+        </div> : card.kind === 'inbox' && card.inbox?.kind === 'engineering' ? <EngineeringCard inbox={card.inbox} navigateTo={navigateTo} onHandled={refreshAutomatically} /> : card.kind === 'inbox' ? <InboxItemCard onCreateIssue={onCreate} failure={error => inboxFailure('attention', error, t)} inbox={card.inbox} onHandled={refreshAutomatically} /> : card.kind === 'attention' ? <AttentionCard item={card.attention} onReviewApproval={attention.review} onSubmit={attention.submit} submitting={attention.submitting} /> : <article className="ds-request-card" data-tone={card.tone}>
           <span className="dot" /><div><div className="kind">{card.label}</div><div className="title">{card.work.title}</div><div className="detail">{card.detail}</div></div>
           <div className="actions">
             {card.retry ? <button className="btn btn-secondary" disabled={Boolean(busyId)} onClick={() => retry(card)} type="button">{busyId === card.work.id ? t('inbox.submitting') : t('inbox.retry')}</button> : null}

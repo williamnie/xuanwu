@@ -27,7 +27,7 @@ export default Object.freeze({
   'inbox.refresh': "Refresh inbox",
   'inbox.retry': "Retry",
   'inbox.loading': "Loading…",
-  'inbox.empty': 'No pending inbox items',
+  'inbox.empty': 'Nothing needs your call',
   'inbox.preparing': "Xuanwu is preparing the question.",
   'inbox.failedDetail': "Execution failed. Retry, or open the task to inspect its runs.",
   'inbox.openTask': "Open task",

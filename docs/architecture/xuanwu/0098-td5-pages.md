@@ -77,7 +77,7 @@
 - **简报卡片**：页面顶部，一张 5.8.1 Request card 样式的卡，展示最近一份简报正文（折叠，默认显示前 4 行），右侧 secondary "手动生成"。
 - **Inbox 来的事项**：沿用现有的 Request card 列表，新增卡片类型：
   - 回复草稿：卡内显示对方原话（引用样式）、草稿（可编辑 textarea，沿用现有表单控件）、`purpose`；操作 secondary"发送"、"丢弃"、"改了再发"。"发送"二次确认。
-  - 待办：标题、到期。可用待办内容起草玄武 Issue 或 cron 定时任务，也可选择“完成”或“忽略”。打开草稿不改变待办状态。
+  - 待办：标题、到期。可用待办内容起草玄武 Issue 或 cron 定时任务，也可选择“完成”或“忽略”。打开草稿不改变待办状态。（2026-12-02 改：待办不再出卡，见下方「待办」一节说明）
   - 提醒 / triage issue：沿用现有动作审批卡，按钮增加"批准，以后同类自动"（TD-3），对锁定为问的动作不显示。
   - 放开提示：一句话 + "以后自动" / "不用了"。
 - **待确认记忆**：一行计数链接到记忆页的"待确认"筛选，不在首页逐条展示。
@@ -192,6 +192,7 @@ F4 / F5 实现说明（2026-11-01）：
 - **回复草稿**：引用为结论覆盖的他人原话（≤ 600 字，1px `--border-color-hover` 左边条，与消息页本人消息同一写法）；草稿 textarea 默认只读，"改了再发"切换为可编辑（再点为"取消修改"，恢复原稿），"发送"总是发送框里的当前文字，并在卡内二次确认（"确认发送到 X？发出后无法撤回"）。"丢弃"即驳回提案。
 - **发送路径**（补 TD-1 7.3 / TD-2 7.6 留下的接入）：新增 `POST /api/pi/inbox/proposals/:id/send`（`content` ≤ 2000 字，只接受用户、托管执行者 403）。提案动作由 `message.reply_draft` 改为 `message.reply_send` 后走提案批准路径：生成待批 PI 动作、由用户批准；执行时 Inbox 回复投进来源插件 outbox（`pi/inbox/inboxReplySend.ts`，`authority = human_approval`，`action_gate_ref = pi_action:<id>`，幂等键 `inbox-reply:<PI 动作 id>`）。回复目标与来源一律取会话（`inbox_chats.reply_target`），不读 payload。审计 `inbox.reply_send_requested` 记是否改过与长度，不记正文。
 - **待办**："完成" / "忽略"为 `POST /api/pi/inbox/todos/:id/complete|dismiss`。`attention_inbox_items` 没有 TD-1 3.4 写的 `done / dismissed` 状态，分别落为既有的 `actioned` / `ignored`；审计 `inbox.todo_completed` / `inbox.todo_dismissed`。
+- **待办只放一处（2026-12-02，用户反馈同一条待办在页面上出现两次）**：「要你拍板」只放玄武在等你点头的事；待办是你自己要做的事，只在「待办」一节（`/api/pi/inbox/todos`），`/api/command-center/inbox` 不再返回待办，计数也不含它。到期的待办不例外，在「待办」里标出并排最前。「创建 Issue / 创建定时任务」在行尾「更多」里。App 动态暂时仍出待办卡。
 - **提醒 / triage issue**：沿用提案批准 / 驳回接口；"批准，以后同类自动"即 `decision = approve_always`，卡内一个范围 select（本会话 / 这个人 / 整个来源，默认本会话，TD-3 第 6 节）。是否显示由后端的 `releasable` 决定：只有 `reminder.create` 与 triage 状态的 `issue.create`；回复草稿、非 triage 的 issue 等锁定为问的动作不显示该按钮和范围。卡片没有另开审批模态。
 - **放开提示**："以后自动" / "不用了"调 `POST /api/pi/autonomy/rules/:id/suggestion`（`accept`）。状态点用仅告知的 `--text-faint`。
 - 所有卡片按钮都是 secondary（含二次确认里的"确认发送"）；组件测试逐个断言。

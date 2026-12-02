@@ -70,7 +70,7 @@ describe("TD-5 3 inbox source in the command-center inbox", () => {
     expect(inboxItems(await feed(f))).toHaveLength(0);
   });
 
-  test("todos and autonomy suggestions get their own cards and leave the generic attention list", async () => {
+  test("autonomy suggestions get a card; todos stay in the todo list only, out of the cards, the count and generic attention", async () => {
     const f = await setup();
     const todo = attentionItem(f, { kind: "todo", intent: "todo", title: "交周报", schema: { inbox_chat_id: f.chats["chat-a"], due_at: "2026-11-03" } });
     const suggestion = attentionItem(f, {
@@ -78,10 +78,13 @@ describe("TD-5 3 inbox source in the command-center inbox", () => {
       schema: { autonomy_rule_id: 7, action_type: "reminder.create", scope_kind: "chat", streak: 5 }
     });
     const items = await feed(f);
-    expect(inboxItems(items).map((item) => item.inbox)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: "todo", attention_item_id: todo.id, due_at: "2026-11-03", chat: expect.objectContaining({ label: "chat-a-label" }) }),
+    expect(inboxItems(items).map((item) => item.inbox)).toEqual([
       expect.objectContaining({ kind: "autonomy_suggestion", attention_item_id: suggestion.id, rule_id: 7 })
-    ]));
+    ]);
+    expect((await f.call("/api/command-center/inbox")).body).toMatchObject({ total: 1, counts: { inbox: 1 } });
+    expect((await f.call("/api/pi/inbox/todos")).body.open).toEqual([
+      expect.objectContaining({ id: todo.id, due_at: "2026-11-03", chat: expect.objectContaining({ label: "chat-a-label" }) })
+    ]);
     expect(items.filter((item) => item.source === "attention")).toHaveLength(0);
   });
 });
