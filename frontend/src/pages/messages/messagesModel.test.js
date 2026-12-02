@@ -123,6 +123,10 @@ test('pending messages are queued only when automatic triage or a manual request
   assert.equal(triageProgress(detail, false), '上次分拣失败，已排队重试');
   detail.chat.state = 'waiting_model';
   assert.equal(triageProgress(detail, false), '等待分拣模型可用');
+  detail.chat.state = 'failed';
+  detail.chat.manual_queued = false;
+  assert.equal(triageProgress(detail, true), '上次分拣失败，已排队重试');
+  assert.equal(triageProgress(detail, false), '分拣失败，可重新分拣');
   detail.chat.state = 'triaging';
   assert.equal(triageProgress(detail, false), '分拣中…');
   assert.equal(triageProgress({ chat: { state: 'idle' }, triage_runs: [{ status: 'invalid' }] }, false), '分拣完成，有消息需要复核');

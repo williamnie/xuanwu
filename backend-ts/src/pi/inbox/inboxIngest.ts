@@ -164,7 +164,7 @@ export type ChatActivityInput = {
  * - 任何入库消息都推进 last_event_at，从而推迟 due_at（本人消息也一样）；
  * - 只有 pending 消息能让 idle 会话进入 collecting，并在首次时记 pending_since；
  * - triaging / waiting_model / failed 不在入库时改变状态（由调度器处理），但 pending_since 与 due_at 仍维护；
- * - 处于失败退避（collecting 且 attempts>0）或 waiting_model 时，due_at 只会推后，不会被新消息提前。
+ * - 处于失败退避（collecting 且 attempts>0）、failed 或 waiting_model 时，due_at 只会推后，不会被新消息提前。
  */
 export function nextChatActivity(chat: InboxChatRecord, input: ChatActivityInput): InboxChatActivityPatch {
   const lastEventAt = maxIso(chat.last_event_at, input.at);
@@ -182,7 +182,7 @@ export function nextChatActivity(chat: InboxChatRecord, input: ChatActivityInput
   if (pendingSince !== "" && !chat.manual_queued) {
     const due = computeDueAt(lastEventAt, pendingSince, input.quietSec, input.maxWaitSec);
     // 失败退避与模型复查（S4 调度器写入的 due_at）不能被新消息提前，否则 max_wait 已过的会话会在每条新消息上立即重试。
-    const holding = (state === "collecting" && chat.attempts > 0) || state === "waiting_model";
+    const holding = (state === "collecting" && chat.attempts > 0) || state === "failed" || state === "waiting_model";
     patch.due_at = holding && chat.due_at !== "" ? maxIso(chat.due_at, due) : due;
   }
   return patch;

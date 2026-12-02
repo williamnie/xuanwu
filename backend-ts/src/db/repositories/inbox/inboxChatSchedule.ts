@@ -24,6 +24,17 @@ export function listDueInboxChatIds(db: RunnerDatabase, state: "collecting" | "w
   ).all(state, now, limit).map((row) => row.id);
 }
 
+/**
+ * 到了慢速重试时间的 failed 会话。`due_at` 为空的是旧版本留下的终态行，视为已到期。
+ * 没有 manual_queued 过滤：失败时该标记已清掉，调用方只在自动分拣开启时调用。
+ */
+export function listRetryableFailedInboxChatIds(db: RunnerDatabase, now: string, limit: number): number[] {
+  if (limit <= 0) return [];
+  return db.sqlite.query<{ id: number }, [string, number]>(
+    "select id from inbox_chats where state='failed' and due_at<=? order by due_at, id limit ?"
+  ).all(now, limit).map((row) => row.id);
+}
+
 /** 条件迁移：仅当会话仍处于 `from` 状态时写入 patch；返回是否生效。 */
 export function transitionInboxChat(
   db: RunnerDatabase, id: number, from: InboxChatState | InboxChatState[], patch: InboxChatSchedulePatch, timestamp = new Date()

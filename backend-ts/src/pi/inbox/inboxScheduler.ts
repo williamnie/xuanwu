@@ -5,6 +5,7 @@
  * - 全局并发上限默认 2，单会话同时只有一个分拣（领取即独占）；
  * - 启动时把残留的 triaging 改回 collecting；
  * - 失败退避 30s、2min、10min，达到上限（默认第 3 次）进 failed；
+ * - failed 不是终态：自动分拣开启时按 FAILED_RETRY_SEC 慢速重试，模型恢复后会话自己接着分拣；
  * - 模型不可用时进 waiting_model，不消耗重试次数，定时复查。
  *
  * 本模块不调用模型：分拣本身由注入的 `triage` 处理器完成（S5 的 triageRunner + triageApply）。
@@ -12,7 +13,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
-  claimInboxChat, listDueInboxChatIds, recoverTriagingInboxChats, transitionInboxChat
+  claimInboxChat, listDueInboxChatIds, listRetryableFailedInboxChatIds, recoverTriagingInboxChats, transitionInboxChat
 } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import { getInboxChat, type InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import {
@@ -27,6 +28,8 @@ export const DEFAULT_TRIAGE_CONCURRENCY = 2;
 /** 第 n 次失败后的等待秒数；超过数组长度时用最后一项。 */
 export const TRIAGE_BACKOFF_SEC = [30, 120, 600] as const;
 export const DEFAULT_TRIAGE_MAX_ATTEMPTS = 3;
+/** 进入 failed 后每次重试前的等待秒数；超过数组长度时用最后一项，一直重试到成功。 */
+export const FAILED_RETRY_SEC = [600, 1800] as const;
 /** 5.4：单段最多 40 条他人消息，超出时只分拣最近 40 条，更早的交给 apply 标 context 并在结论里注明。 */
 export const SEGMENT_MAX_MESSAGES = 40;
 /** waiting_model 的复查间隔。 */
@@ -110,7 +113,9 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
     const manualOnly = options.autoEnabled ? !options.autoEnabled() : false;
     let collecting = listDueInboxChatIds(db, "collecting", iso, free, manualOnly);
     const waiting = listDueInboxChatIds(db, "waiting_model", iso, free, manualOnly);
-    if (!collecting.length && !waiting.length) return 0;
+    // failed 只用剩下的名额，不挤占正常会话。
+    const retrying = manualOnly ? [] : listRetryableFailedInboxChatIds(db, iso, free - collecting.length - waiting.length);
+    if (!collecting.length && !waiting.length && !retrying.length) return 0;
     if (options.modelAvailable && !safeAvailable(options.modelAvailable, report)) {
       const due = addSeconds(now, MODEL_RECHECK_SEC);
       for (const id of collecting) {
@@ -121,9 +126,13 @@ export function createInboxScheduler(db: RunnerDatabase, options: InboxScheduler
       }
       return 0;
     }
-    if (waiting.length) {
+    if (waiting.length || retrying.length) {
       for (const id of waiting) {
         if (transitionInboxChat(db, id, "waiting_model", { state: "collecting", due_at: iso }, now)) notify(id);
+      }
+      // attempts 保留：再失败直接回到 failed，不重走快速退避。
+      for (const id of retrying) {
+        if (transitionInboxChat(db, id, "failed", { state: "collecting", due_at: iso }, now)) notify(id);
       }
       collecting = listDueInboxChatIds(db, "collecting", iso, free, manualOnly);
     }
@@ -249,7 +258,10 @@ function finishFailed(
     if (!chat || chat.state !== "triaging") return;
     const attempts = chat.attempts + 1;
     if (attempts >= maxAttempts) {
-      transitionInboxChat(db, chatId, "triaging", { state: "failed", manual_queued: false, attempts, last_error: error, due_at: "" }, now);
+      const retry = FAILED_RETRY_SEC[Math.min(attempts - maxAttempts, FAILED_RETRY_SEC.length - 1)]!;
+      transitionInboxChat(db, chatId, "triaging", {
+        state: "failed", manual_queued: false, attempts, last_error: error, due_at: addSeconds(now, retry)
+      }, now);
       return;
     }
     const wait = backoff[Math.min(attempts, backoff.length) - 1] ?? backoff[backoff.length - 1] ?? 30;

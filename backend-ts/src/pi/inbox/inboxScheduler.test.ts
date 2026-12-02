@@ -291,15 +291,72 @@ describe("TD-1 5.3 failures and model availability", () => {
       expect(scheduler.tick()).toBe(1);
       await scheduler.idle();
       chat = getInboxChat(db, stored.inboxChatId)!;
-      expect([chat.state, chat.attempts, chat.due_at]).toEqual(["failed", 3, ""]);
+      expect([chat.state, chat.attempts, chat.due_at]).toEqual(["failed", 3, iso(1350)]);
       expect(jobs).toHaveLength(3);
-      time.set(10_000);
+      time.set(1349);
       expect(scheduler.tick()).toBe(0);
       expect(listInboxChatEvents(db, stored.inboxChatId).every((row) => row.inbox_status === "pending")).toBe(true);
 
       // 手动立即分拣让 failed 会话重新开始
       expect(requestInboxTriageNow(db, stored.inboxChatId, time.now())).toBe("scheduled");
       expect(getInboxChat(db, stored.inboxChatId)!.attempts).toBe(0);
+    });
+  });
+
+  test("a failed chat keeps retrying slowly and catches up once the model recovers", async () => {
+    await withDb(async (db) => {
+      const time = clock();
+      let broken = true;
+      const { jobs, triage } = recorder(db, () => broken ? { status: "failed", error: "no credits" } : { status: "applied" });
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now });
+      const first = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
+      const run = async (sec: number) => { time.set(sec); const launched = scheduler.tick(); await scheduler.idle(); return launched; };
+      for (const sec of [600, 630, 750]) expect(await run(sec)).toBe(1);
+
+      // 新消息不会提前慢速重试
+      const second = ingest(db, line("m2", 800, "chat-a", "u-alice"), 800);
+      expect(getInboxChat(db, first.inboxChatId)!.due_at).toBe(iso(1350));
+      expect(await run(1349)).toBe(0);
+
+      // 仍然失败：直接回到 failed，间隔拉长到 30 分钟
+      expect(await run(1350)).toBe(1);
+      let chat = getInboxChat(db, first.inboxChatId)!;
+      expect([chat.state, chat.attempts, chat.due_at]).toEqual(["failed", 4, iso(3150)]);
+
+      broken = false;
+      expect(await run(3150)).toBe(1);
+      chat = getInboxChat(db, first.inboxChatId)!;
+      expect([chat.state, chat.attempts, chat.last_error, chat.due_at]).toEqual(["idle", 0, "", ""]);
+      expect(jobs.at(-1)!.pendingEventIds).toEqual([first.eventId, second.eventId]);
+    });
+  });
+
+  test("a failed chat left without due_at by an older version is picked up, but only when auto triage is on", async () => {
+    await withDb(async (db) => {
+      const time = clock(5000);
+      let auto = false;
+      const { triage } = recorder(db);
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now, autoEnabled: () => auto });
+      const stored = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
+      transitionInboxChat(db, stored.inboxChatId, "collecting", { state: "failed", attempts: 3, due_at: "", last_error: "no credits" });
+      expect(scheduler.tick()).toBe(0);
+      auto = true;
+      expect(scheduler.tick()).toBe(1);
+      await scheduler.idle();
+      expect(getInboxChat(db, stored.inboxChatId)!.state).toBe("idle");
+    });
+  });
+
+  test("failed retries only use slots left over by normal chats", async () => {
+    await withDb(async (db) => {
+      const time = clock(5000);
+      const { jobs, triage } = recorder(db);
+      const scheduler = createInboxScheduler(db, { quietSec: 120, maxWaitSec: 600, triage, now: time.now, concurrency: 1 });
+      const stuck = ingest(db, line("m1", 0, "chat-a", "u-alice"), 0);
+      transitionInboxChat(db, stuck.inboxChatId, "collecting", { state: "failed", attempts: 3, due_at: "" });
+      const normal = ingest(db, line("m2", 4000, "chat-b", "u-bob"), 4000);
+      for (let index = 0; index < 2; index++) { expect(scheduler.tick()).toBe(1); await scheduler.idle(); }
+      expect(jobs.map((job) => job.chat.id)).toEqual([normal.inboxChatId, stuck.inboxChatId]);
     });
   });
 

@@ -238,7 +238,7 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 | `collecting` | 有待分拣消息，在等静默 | 新到他人消息 |
 | `triaging` | 正在分拣 | 调度器领取 |
 | `waiting_model` | 没有可用模型，暂停 | 领取时模型不可用（不消耗重试次数，与朱雀一致） |
-| `failed` | 连续失败达上限 | attempts ≥ 3，进 Attention |
+| `failed` | 连续失败达上限，转为慢速重试 | attempts ≥ 3，进 Attention |
 
 `due_at = min(last_event_at + quiet_sec, pending_since + max_wait_sec)`
 
@@ -252,7 +252,7 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 - 每次领取用条件更新 `update ... set state='triaging' where id=? and state='collecting'` 防重入。
 - 全局并发上限默认 2；单会话同时只有一个分拣。
 - 启动时把残留的 `triaging` 改回 `collecting`（结论按 run 原子写入，未完成的 run 不留结论）。
-- 失败退避：30s、2min、10min，第三次失败进 `failed`。
+- 失败退避：30s、2min、10min，第三次失败进 `failed`；`failed` 会继续慢速重试，不是终态。
 
 实现补充（S4，`pi/inbox/inboxScheduler.ts`、`db/repositories/inbox/inboxChatSchedule.ts`，2026-11-01）：
 
@@ -260,8 +260,9 @@ create index if not exists idx_inbox_decisions_chat on inbox_decisions(inbox_cha
 - 段：截止点取领取时会话内最大事件 id；从第一条被分拣的他人消息到截止点之间的本人 / context 消息一并给出，作为段内上下文（5.5）。超过 40 条时只分拣最近 40 条，更早的作为 `truncatedEventIds` 交给 apply 标 `context`。
 - 优先按持久化的手动请求标记记录为 `manual`。其余触发类型由时间推断：静默窗已到为 `quiet_window`；否则 max_wait 已到为 `max_wait`；都没到（手动把 `due_at` 提前）为 `manual`。
 - 退避按第 n 次失败取 30s、2min；默认上限 3 次，第 3 次失败即进 `failed`，所以 10min 一档只在调高上限时使用。手动"立即分拣"会让 `failed` 会话清零重来。
+- `failed` 慢速重试（2026-12-02）：自动分拣开启时，进入 `failed` 10 分钟后重试，仍失败则每 30 分钟一次，直到成功。`attempts` 在成功前不清零，重试只用正常会话剩下的并发名额。此前 `failed` 是终态，模型额度用完再恢复后，会话会一直停在旧消息上。旧版本留下的 `due_at` 为空的 `failed` 行视为已到期。
 - `waiting_model`：领取前模型不可用，或处理器报告模型不可用时进入，不消耗重试次数，60 秒后复查。
-- 处于失败退避（`collecting` 且 `attempts>0`）或 `waiting_model` 时，入库只会推后 `due_at`、不会提前，避免 max_wait 已过的会话在每条新消息上立即重试（`inboxIngest.nextChatActivity`）。
+- 处于失败退避（`collecting` 且 `attempts>0`）、`failed` 或 `waiting_model` 时，入库只会推后 `due_at`、不会提前，避免 max_wait 已过的会话在每条新消息上立即重试（`inboxIngest.nextChatActivity`）。
 - 停机打断进行中的分拣不算失败，会话放回 `collecting`。启动修复同时把这些会话上 `running` 的 run 标为 `failed`。
 
 ### 5.4 默认参数（暂定，由回放决定）

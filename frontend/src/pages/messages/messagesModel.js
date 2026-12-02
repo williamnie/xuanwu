@@ -245,7 +245,7 @@ export function triageProgress(detail, autoEnabled) {
   const count = Number(chat.pending_count) || 0;
   const scheduled = Boolean(chat.manual_queued || autoEnabled);
   if (chat.state === 'triaging') return tx('s.messages.messagesModel.52');
-  if (chat.state === 'failed') return tx('s.messages.messagesModel.53');
+  if (chat.state === 'failed') return tx(autoEnabled ? 's.messages.messagesModel.55' : 's.messages.messagesModel.53');
   if (count > 0) {
     if (scheduled && chat.state === 'waiting_model') return tx('s.messages.messagesModel.54');
     if (scheduled && chat.attempts > 0) return tx('s.messages.messagesModel.55');
