@@ -353,6 +353,9 @@ download_binary() {
     fail "could not install source plugins"
   fi
   if [ -e "$plugins_previous" ]; then rm -rf "$plugins_previous"; fi
+  # 只有 macOS 包带通知程序；装回没有它的旧版本时一并去掉。
+  rm -rf "$BIN_PATH.notifier"
+  if [ -d "$tmp/xuanwu.notifier" ]; then cp -R "$tmp/xuanwu.notifier" "$BIN_PATH.notifier"; fi
   staged="$INSTALL_DIR/.xuanwu.stage.$$"
   install -m 0755 "$tmp/xuanwu" "$staged"
   mv -f "$staged" "$BIN_PATH"

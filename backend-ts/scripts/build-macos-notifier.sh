@@ -1,26 +1,21 @@
 #!/usr/bin/env bash
-# 打出 macOS 通知程序 <目标目录>/Xuanwu.app。只能在装了 Swift 的 Mac 上构建；缺工具时跳过，玄武照常可用，只是不能弹电脑通知。
+# 维护者在 Mac 上运行：编出 macOS 通知程序并放进仓库（native/macos-notifier/prebuilt），随代码提交。
+# 平时构建和发布都直接用这一份（scripts/stage-macos-notifier.sh），只有改了通知程序的源码或图标才需要重跑。
+# 用临时签名（不带个人证书信息）；文件不变，签名就不变，升级玄武不会换掉通知授权认的那个程序。
 set -euo pipefail
 
-target="${1:?notifier destination is required}"
-identity="${2:-}"
 BACKEND_TS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source_dir="$BACKEND_TS_DIR/native/macos-notifier"
+target="$source_dir/prebuilt"
 icon="$BACKEND_TS_DIR/../docs/design/mobile-app/brand/icon-store-512.png"
 
-# 不留旧版：打不出来就没有，设置页会说明原因。
-rm -rf "$target"
-[ "$(uname -s)" = "Darwin" ] || exit 0
-if ! xcrun --find swiftc >/dev/null 2>&1; then
-  echo "[bun-build] macos notifier: skipped (Swift not found; run xcode-select --install)" >&2
-  exit 0
-fi
+[ "$(uname -s)" = "Darwin" ] || { echo "[notifier] must be built on macOS" >&2; exit 1; }
+xcrun --find swiftc >/dev/null 2>&1 || { echo "[notifier] Swift not found; run xcode-select --install" >&2; exit 1; }
 
-mkdir -p "$(dirname "$target")"
-staged="$(mktemp -d "$(dirname "$target")/.notifier-stage.XXXXXX")"
 work="$(mktemp -d)"
-trap 'rm -rf "$staged" "$work"' EXIT
-contents="$staged/Xuanwu.app/Contents"
+trap 'rm -rf "$work"' EXIT
+app="$work/Xuanwu.app"
+contents="$app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources/en.lproj" "$work/AppIcon.iconset"
 cp "$source_dir/Info.plist" "$contents/Info.plist"
 cp -R "$source_dir/zh-Hans.lproj" "$contents/Resources/"
@@ -30,9 +25,20 @@ for size in 16 32 128 256; do
   sips -z "$((size * 2))" "$((size * 2))" "$icon" --out "$work/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$work/AppIcon.iconset" -o "$contents/Resources/AppIcon.icns"
-xcrun swiftc -O -target "$(uname -m)-apple-macos12.0" -o "$contents/MacOS/xuanwu-notifier" "$source_dir/main.swift"
-# 通知权限认签名过的应用；没有证书时用本机临时签名。
-codesign --force --sign "${identity:--}" --timestamp=none "$staged/Xuanwu.app"
-codesign --verify --strict "$staged/Xuanwu.app"
-mv "$staged" "$target"
-echo "[bun-build] macos notifier: $target/Xuanwu.app"
+# Apple 芯片和 Intel 合成一份，两个 macOS 发布包共用。
+for arch in arm64 x86_64; do
+  xcrun swiftc -O -target "$arch-apple-macos12.0" -o "$work/notifier-$arch" "$source_dir/main.swift"
+done
+xcrun lipo -create "$work/notifier-arm64" "$work/notifier-x86_64" -output "$contents/MacOS/xuanwu-notifier"
+xcrun strip -x "$contents/MacOS/xuanwu-notifier"
+xattr -cr "$app"
+codesign --force --sign - --timestamp=none "$app"
+codesign --verify --strict "$app"
+
+rm -rf "$target"
+mkdir -p "$target"
+cp -R "$app" "$target/"
+# 记下是用哪一版源码编的；源码改了没重编时 scripts/macos-notifier.test.mjs 会失败。
+(cd "$source_dir" && shasum -a 256 main.swift Info.plist zh-Hans.lproj/InfoPlist.strings ../../../docs/design/mobile-app/brand/icon-store-512.png) > "$target/sources.sha256"
+echo "[notifier] built: $target/Xuanwu.app ($(xcrun lipo -archs "$target/Xuanwu.app/Contents/MacOS/xuanwu-notifier"))"
+echo "[notifier] commit backend-ts/native/macos-notifier/prebuilt"

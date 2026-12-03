@@ -231,6 +231,9 @@ package_target() {
   cp "$ROOT_DIR/docs/backup-restore.md" "$pkg_dir/docs/backup-restore.md"
   cp "$ROOT_DIR/docs/architecture/xuanwu/0070-db-migration-rehearsal-gate.md" "$pkg_dir/docs/migration-rehearsal.md"
   bash "$ROOT_DIR/scripts/stage-source-plugins.sh" "$outfile.source-plugins"
+  case "$target" in
+    bun-darwin-*) bash "$ROOT_DIR/scripts/stage-macos-notifier.sh" "$outfile.notifier" ;;
+  esac
   stage_pi_package_assets "$pkg_dir"
   stage_pi_policy_extension "$pkg_dir"
   stage_claude_sdk_executable "$target" "$pkg_dir"

@@ -222,9 +222,11 @@ test('Runner-managed provider processes cannot enter live deployment', () => {
   }
 });
 
-test('the macOS notifier is built, staged beside the binary and included in runtime backups', () => {
+test('the macOS notifier is packaged, staged beside the binary and included in runtime backups', () => {
   const build = readFileSync(new URL('../backend-ts/scripts/build-binary.sh', import.meta.url), 'utf8');
-  assert.match(build, /build-macos-notifier\.sh" "\$OUTFILE\.notifier"/);
+  assert.match(build, /stage-macos-notifier\.sh" "\$OUTFILE\.notifier"/);
+  const pack = readFileSync(new URL('./package-release.sh', import.meta.url), 'utf8');
+  assert.match(pack, /bun-darwin-\*\) bash "\$ROOT_DIR\/scripts\/stage-macos-notifier\.sh" "\$outfile\.notifier"/);
   assert.ok(source.includes('stage_dir_atomically "$BINARY_PATH.notifier" "$LAUNCHD_BINARY_PATH.notifier"'));
   assert.match(source, /for source in[^\n]*"\$LAUNCHD_BINARY_PATH\.notifier"/);
 });
