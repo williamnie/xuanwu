@@ -35,7 +35,7 @@ test("real schema: indexed FK migration, dry-run file hashes, linear pruning and
   expect(applied.rules[0]!.modified_rows).toBe(12_000);
   expect(applied.rules.find((r) => r.rule === "orphan_projection_payloads")!.modified_rows).toBe(12_000);
   expect(batchTimes.length).toBe(48);
-  expect(applyMs).toBeLessThan(5000); expect(maxBatchMs).toBeLessThan(250); // 给共享 CI 机器留余量，本机通常远低于 100
+  expect(applyMs).toBeLessThan(5000); expect(maxBatchMs).toBeLessThan(500); // 本机约 30ms，共享 CI 机器到过 212ms
   console.log(`prune real 20k: dry-run=${dryMs.toFixed(1)}ms apply=${applyMs.toFixed(1)}ms maxBatch=${maxBatchMs.toFixed(1)}ms`);
 }, 15_000);
 
