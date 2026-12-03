@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliveryLineItems, progressRows, systemLine } from './homeProgressModel.js';
+import { deliveryRows, progressRows, systemLine } from './homeProgressModel.js';
 
 const NOW = new Date('2026-11-06T02:00:00.000Z');
 
@@ -14,11 +14,18 @@ test('progress rows open the running run, fall back to the task, and mark waitin
   assert.match(rows[0].meta, /跑测试/);
 });
 
-test('deliveries collapse to at most three titled links with their detail route', () => {
-  const line = deliveryLineItems({ counts: { total: 9 }, items: [1, 2, 3, 4].map(n => ({ id: `h${n}`, issue: { id: n, title: `交付 ${n}` } })) });
-  assert.equal(line.items.length, 3);
-  assert.equal(line.items[0].title, '#1 交付 1');
-  assert.equal(line.total, 9);
+test('deliveries show at most three tasks, each with its newest result', () => {
+  const rows = deliveryRows({ items: [
+    { id: 'h5', work_id: 'w1', issue: { id: 1, status: 'done', title: '交付 1' }, result: '已修好，尚未上线。', updated_at: '2026-11-06T01:50:00.000Z' },
+    { id: 'h4', work_id: 'w1', issue: { id: 1, title: '交付 1' }, result: '旧结果' },
+    ...[2, 3, 4].map(n => ({ id: `h-${n}`, work_id: `w${n}`, issue: { id: n, title: `交付 ${n}` } })),
+  ] }, NOW);
+  assert.deepEqual(rows.map(row => row.title), ['#1 交付 1', '#2 交付 2', '#3 交付 3']);
+  assert.equal(rows[0].result, '已修好，尚未上线。');
+  assert.ok(rows[0].time);
+  assert.equal(rows[1].result, '');
+  assert.deepEqual(rows.map(row => row.tone), ['success', 'idle', 'idle']);
+  assert.deepEqual(deliveryRows(undefined), []);
 });
 
 test('status line only changes color when you need to act', () => {

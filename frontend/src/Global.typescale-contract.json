@@ -115,12 +115,6 @@
       "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
     },
     {
-      "file": "pages/command-center/HomeProgress.css",
-      "selector": ".home-progress-line",
-      "property": "padding",
-      "reason": "Spec 4: 14 / 18px panel or page inset; no gap / margin exemption."
-    },
-    {
       "file": "GeekWorkbench.css",
       "selector": ".sidebar-brand-row",
       "property": "padding",

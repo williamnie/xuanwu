@@ -8,6 +8,7 @@ import {
   type StoredHandoffRecord
 } from "../../db/repositories/handoffs.ts";
 import { DELIVERY_MODES, HANDOFF_STATUSES, type HandoffDeliveryAction, type HandoffRecord } from "../../domain/handoff/contracts.ts";
+import { handoffResultText } from "../../domain/handoff/acceptedDelivery.ts";
 import { buildHandoffDiffSummary, type HandoffDiffSummary } from "../../domain/handoff/diffSummary.ts";
 import { buildHandoffNotificationSummary } from "../../notifications/handoffNotifier.ts";
 import { json } from "../errors.ts";
@@ -101,6 +102,7 @@ function handoffSummary(db: RunnerDatabase, record: StoredHandoffRecord): Record
     next_step: notification.next_step,
     notification_summary: notification.summary,
     project_id: record.project_id,
+    result: handoffResultText(record.handoff.summary),
     revision: record.handoff.revision,
     risk_count: record.handoff.risks.length,
     status: record.handoff.status,

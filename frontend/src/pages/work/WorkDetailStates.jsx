@@ -3,7 +3,7 @@ import { workHumanReviewCopy } from '../workHumanReviewCopy';
 import { AlertTriangle, ArrowLeft, CheckCircle2, CircleDot, LoaderCircle } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
 
-export function WorkStateSummary({ status, decision, work }) {
+export function WorkStateSummary({ status, decision, work, result = '' }) {
   const { t } = useI18n();
   const pendingSummary = decision?.owner === 'human'
     ? [workHumanReviewCopy(decision?.request?.kind, t).pending, decision?.request?.question || t('work.state.reviewDetail')]
@@ -18,7 +18,7 @@ export function WorkStateSummary({ status, decision, work }) {
             : [t('work.state.piQueuedTitle'), t('work.state.piQueuedDetail')];
   const summary = {
     cancelled: [t('work.state.cancelledTitle'), t('work.state.cancelledDetail')],
-    done: [t('work.state.doneTitle'), t('work.state.doneDetail')],
+    done: [t('work.state.doneTitle'), result || t('work.state.doneDetail')],
     failed: [t('work.state.failedTitle'), t('work.state.failedDetail')],
     in_progress: decision?.phase?.startsWith('pi_') ? pendingSummary : [t('work.state.runningTitle'), t('work.state.runningDetail')],
     needs_user: pendingSummary,

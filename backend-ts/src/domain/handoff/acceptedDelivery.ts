@@ -161,7 +161,7 @@ function validWorkspaceSnapshot(value: CapturedGitWorkspaceBaseline | undefined,
   return hash === value.snapshot_sha256 ? value : null;
 }
 
-/** 交付记录里写给主人的那句结果（验收时的 result_summary）；没有则为空。 */
+/** 交付记录里写给主人的那句结果（验收时的 result_summary）；没有则为空。中英文写入的记录都认。 */
 export function handoffResultText(summary: string): string {
-  return /(?:^|\n)PI 已接受任务「[^」\n]*」。结果[:：]\s*([^\n]+)/.exec(summary)?.[1]?.trim() ?? "";
+  return /(?:^|\n)PI (?:已接受任务「.*?」。结果[:：]|accepted the task ".*?"\. Result:)\s*([^\n]+)/.exec(summary)?.[1]?.trim() ?? "";
 }

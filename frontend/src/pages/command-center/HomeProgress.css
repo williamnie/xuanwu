@@ -1,4 +1,4 @@
-/* 待我处理下半部分（personal-agent-experience 10.1）：几行摘要，细线分割，不放操作按钮。 */
+/* 待我处理下半部分（personal-agent-experience 10.1）：最近交付带结果、玄武在做的几行摘要，细线分割，不放操作按钮。 */
 .home-progress { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-sm); display: flex; flex-direction: column; }
 .home-progress-head { align-items: center; background: var(--surface-raised); border-bottom: 1px solid var(--border-color); display: flex; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-3-5); }
 .home-progress-link { align-items: center; background: transparent; border: 0; color: var(--primary); cursor: pointer; display: inline-flex; font-size: var(--text-sm); font-weight: 600; gap: var(--space-1); margin-left: auto; padding: 0; }
@@ -8,13 +8,18 @@
 .home-progress-row.is-note { color: var(--text-muted); font-size: var(--text-sm); }
 .home-progress-title { font-weight: 600; min-width: 0; }
 .home-progress-meta { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: .06em; text-transform: uppercase; }
+.home-progress-row.is-delivery { align-items: baseline; cursor: default; flex-wrap: nowrap; }
+.home-progress-row.is-delivery > .status-dot { flex-shrink: 0; }
+.home-progress-delivery { align-items: baseline; display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-1-5) var(--space-2-5); min-width: 0; }
+.home-progress-row.is-delivery:hover { background: transparent; }
+.home-progress-result { color: var(--text-secondary); flex-basis: 100%; font-size: var(--text-sm); line-height: 1.6; margin: 0; overflow-wrap: anywhere; }
 .home-progress-empty { color: var(--text-muted); font-size: var(--text-sm); margin: 0; padding: var(--space-3) var(--space-3-5); }
-.home-progress-line { align-items: center; flex-direction: row; flex-wrap: wrap; gap: var(--space-3); padding: var(--space-3) var(--space-3-5); }
-.home-progress-deliveries { color: var(--text-secondary); font-size: var(--text-sm); min-width: 0; }
 .home-progress-inline { background: transparent; border: 0; color: var(--text-secondary); cursor: pointer; font-size: inherit; padding: 0; text-align: left; }
-.home-progress-inline:hover { color: var(--primary); }
+.home-progress-row .home-progress-inline { color: var(--text-primary); }
+.home-progress-inline:hover, .home-progress-row .home-progress-inline:hover { color: var(--primary); }
 .home-status-line { align-items: center; color: var(--text-muted); display: flex; flex-wrap: wrap; font-family: var(--font-mono); font-size: var(--text-2xs); gap: var(--space-3); letter-spacing: .06em; text-transform: uppercase; }
 .home-status-line .home-progress-inline { color: var(--text-muted); font-family: var(--font-display); letter-spacing: 0; text-transform: none; }
 .home-progress .status-dot.warning, .home-status-line .status-dot.warning { background-color: var(--warning); }
+.home-progress .status-dot.success { background-color: var(--success); }
 .home-progress .status-dot.error, .home-status-line .status-dot.error { background-color: var(--error); }
 .home-progress .status-dot.running { box-shadow: 0 0 0 3px var(--info-glow); }

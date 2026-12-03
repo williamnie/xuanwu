@@ -232,6 +232,16 @@ describe("Command Center aggregate API", () => {
       expect(systemHealth.summary.run_progress.projection_mode).toBe("read_through_rebuild");
     });
 
+  test("recent deliveries carry the full owner-facing result, not the truncated audit summary", async () => {
+      const db = await fixtureDatabase();
+      const issue = createIssue(db, { project_id: "demo", title: "Attribution" });
+      const result = `已修复，尚未上线。${"还差订单标识。".repeat(80)}`;
+      const record = handoff(issue.id);
+      recordHandoff(db, issue.id, { ...record, summary: `本凭证只记录本地产物。\nPI 已接受任务「Attribution」。结果：${result}\n验收说明：已核对。` }, { recorded_at: SOURCE_TIME, source: "test" });
+
+      expect(commandCenterSectionReaders(db).recent_deliveries({ limit: 5, now: new Date(NOW) }).items[0]).toMatchObject({ id: record.id, result });
+    });
+
   test("isolates a failed section and still returns successful requested partitions", async () => {
       const db = await fixtureDatabase();
       insertAttention(db);

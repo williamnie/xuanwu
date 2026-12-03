@@ -238,7 +238,6 @@ export default Object.freeze({
   "s.command-center.HomeProgress.9": "读不到进展，稍后会自动重试。",
   "s.command-center.HomeProgress.10": "正在读…",
   "s.command-center.HomeProgress.11": "最近交付",
-  "s.command-center.HomeProgress.12": "、",
   "s.command-center.HomeProgress.13": "全部",
   "s.command-center.HomeProgress.14": "自动运维与统计",
   "s.command-center.SessionsSection.1": "暂时无法处理，请重试",

@@ -24,15 +24,22 @@ export function progressRows(section, now = new Date()) {
   });
 }
 
-/** 最近交付压成一行：标题（带 issue 号）和详情路由。 */
-export function deliveryLineItems(section) {
-  const items = (section?.items || []).slice(0, 3).map(item => ({
+/** 最近交付：每个任务只留最新一次，带玄武写给你的结果（做了什么、还差什么、要不要你动手）和详情路由。 */
+export function deliveryRows(section, now = new Date()) {
+  const seen = new Set();
+  return (section?.items || []).filter(item => {
+    const key = item.work_id || item.id;
+    return seen.has(key) ? false : seen.add(key);
+  }).slice(0, 3).map(item => ({
     key: String(item.id),
     workId: item.work_id || '',
     title: `${item.issue?.id ? `#${item.issue.id} ` : ''}${item.issue?.title || item.summary || tx('s.command-center.homeProgressModel.2')}`,
+    result: item.result || '',
+    // 交付后又重新开始的任务不再显示为完成。
+    tone: item.status === 'failed' ? 'error' : item.issue?.status === 'done' ? 'success' : 'idle',
+    time: item.updated_at ? formatRelativeTime(item.updated_at, now) : '',
     route: recentDeliveryDetailRoute(item),
   }));
-  return { items, total: section?.counts?.total ?? items.length };
 }
 
 /** 底部一行系统状态：只有要你动手时才变色。 */

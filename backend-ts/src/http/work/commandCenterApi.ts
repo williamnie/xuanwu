@@ -4,6 +4,7 @@ import { guardianOperationsSnapshot, latestGuardianOperationsReport } from "../.
 import { handoffHref } from "../../notifications/handoffNotifier.ts";
 import type { ReadApiContext } from "../readApiContext.ts";
 import { readIssueReadiness } from "../../domain/readiness/contracts.ts";
+import { handoffResultText } from "../../domain/handoff/acceptedDelivery.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import { countIssueBackedWorks, listIssueBackedWorks, workIDToIssueID } from "../../domain/work/issueAdapter.ts";
 import { listLatestRunsForWorkIDs, type RunView, countRunsByStatus } from "../../db/repositories/runs.ts";
@@ -231,6 +232,8 @@ export function handoffSummary(db: RunnerDatabase, record: StoredHandoffRecord):
     project_id: record.project_id,
     review: handoff.review,
     revision: handoff.revision,
+    // 写给主人的结果给全文：summary 会截断，前面还有审计说明。
+    result: handoffResultText(handoff.summary),
     risk_count: handoff.risks.length,
     status: handoff.status,
     summary: boundedText(handoff.summary),

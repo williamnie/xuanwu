@@ -238,7 +238,6 @@ export default Object.freeze({
   "s.command-center.HomeProgress.9": "Couldn't load progress; retrying automatically shortly.",
   "s.command-center.HomeProgress.10": "Loading…",
   "s.command-center.HomeProgress.11": "Recent deliveries",
-  "s.command-center.HomeProgress.12": ",",
   "s.command-center.HomeProgress.13": "All",
   "s.command-center.HomeProgress.14": "Auto-maintenance and statistics",
   "s.command-center.SessionsSection.1": "Couldn't handle it right now. Try again",

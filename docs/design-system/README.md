@@ -59,6 +59,11 @@
 复用 `home-progress` 头部、`todo-row` 细线行与 `status-dot`（在问你 `warning`、在跑 `running`、没送进 `error`、跑完了 `idle`），问题摘要用 `todo-row-note`，行尾「看会话 / 先不看」为 `home-progress-link` 文字按钮。
 设置 → 通知新增「电脑通知」：复用 `settings-preference-row`，每台电脑一行，secondary「试发一条」+ 原生勾选框。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 / 390 已目检。
 
+## 待我处理 · 最近交付带结果（2026-12-02）
+
+「最近交付」从页底一行标题改为「要你拍板」下面的一节，最多 3 个任务：`home-progress` 头部与细线行，`status-dot`（已完成 `success`、失败 `error`、又重新开始 `idle`）+ 标题文字按钮 + 相对时间，结果正文用 `--text-sm` / `--text-secondary` 整行显示，不截断、可选中复制。
+任务详情「现在怎样」在任务完成后直接显示同一句结果，沿用 `work-state-summary`。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 / 390 已目检。
+
 ## 对话附件：图片和文件（2026-11-28）
 
 玄武对话页的 composer 打开 `allowFiles`：左下「+」、粘贴、拖入都收任意文件，与图片合计最多 10 个；代码 agent 会话的 composer 仍只收图片。

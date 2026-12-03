@@ -3,15 +3,16 @@ import { ArrowRight } from 'lucide-react';
 import { commandCenterApi } from '../../api/commandCenter.js';
 import { eventsApi, isStreamingEvent } from '../../api/events.js';
 import { message as toast } from '../../store/toastStore.js';
-import { deliveryLineItems, progressRows, systemLine } from './homeProgressModel.js';
+import { deliveryRows, progressRows, systemLine } from './homeProgressModel.js';
 import './HomeProgress.css';
 import { tx } from '../../i18n/tx.js';
 
 const REFRESH_EVENTS = /^(issue|run|work|handoff)\./;
 
-// 待我处理下半部分（personal-agent-experience 10.1）：玄武在做的几行摘要（点进执行记录）、最近交付一行、底部状态一行。
+// 待我处理「要你拍板」以下（personal-agent-experience 10.1）：最近交付（带结果，紧跟要你拍板）、children（待办、你的会话）、
+// 玄武在做的几行摘要（点进执行记录）、底部状态一行。一条 summary 请求供全部分区。
 // 控制执行的按钮都在执行记录里，这里只放跳转。
-export default function HomeProgress({ backendOnline, navigateTo, queued = 0, automations = 0 }) {
+export default function HomeProgress({ backendOnline, children = null, navigateTo, queued = 0, automations = 0 }) {
   const [summary, setSummary] = useState(null);
   const [error, setError] = useState('');
   const requestRef = useRef(null);
@@ -53,7 +54,7 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
 
   const sections = summary?.sections || {};
   const rows = progressRows(sections.active_work);
-  const deliveries = deliveryLineItems(sections.recent_deliveries);
+  const deliveries = deliveryRows(sections.recent_deliveries);
   const status = systemLine({ backendOnline, health: sections.system_health, error });
   const open = row => (row.runId ? navigateTo('runs', null, row.runId) : navigateTo('tasks', row.workId));
   const openDelivery = item => {
@@ -64,6 +65,27 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
   const more = [hidden ? tx('s.command-center.HomeProgress.3', { hidden }) : '', queued ? tx('s.command-center.HomeProgress.4', { queued }) : '', automations ? tx('s.command-center.HomeProgress.5', { automations }) : ''].filter(Boolean).join(' · ');
 
   return <>
+    {deliveries.length ? (
+      <section className="home-progress" aria-label={tx('s.command-center.HomeProgress.11')}>
+        <header className="home-progress-head">
+          <span className="ds-mono-label">{tx('s.command-center.HomeProgress.11')}</span>
+          <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'done' })} type="button">{tx('s.command-center.HomeProgress.13')} <ArrowRight size={13} /></button>
+        </header>
+        {deliveries.map(item => (
+          <div className="home-progress-row is-delivery" key={item.key}>
+            <span className={`status-dot ${item.tone}`} aria-hidden="true" />
+            <div className="home-progress-delivery">
+              <button className="home-progress-inline home-progress-title" onClick={() => openDelivery(item)} type="button">{item.title}</button>
+              {item.time ? <span className="home-progress-meta">{item.time}</span> : null}
+              {item.result ? <p className="home-progress-result">{item.result}</p> : null}
+            </div>
+          </div>
+        ))}
+      </section>
+    ) : null}
+
+    {children}
+
     <section className="home-progress" aria-label={tx('s.command-center.HomeProgress.6')}>
       <header className="home-progress-head">
         <span className="ds-mono-label">{tx('s.command-center.HomeProgress.6')}</span>
@@ -81,18 +103,6 @@ export default function HomeProgress({ backendOnline, navigateTo, queued = 0, au
         <button className="home-progress-row is-note" onClick={() => navigateTo('tasks', null, '', '', { scope: 'active' })} type="button">{more}</button>
       ) : null}
     </section>
-
-    {deliveries.items.length ? (
-      <section className="home-progress home-progress-line" aria-label={tx('s.command-center.HomeProgress.11')}>
-        <span className="ds-mono-label">{tx('s.command-center.HomeProgress.11')}</span>
-        <span className="home-progress-deliveries">
-          {deliveries.items.map((item, index) => (
-            <span key={item.key}>{index ? tx('s.command-center.HomeProgress.12') : ''}<button className="home-progress-inline" onClick={() => openDelivery(item)} type="button">{item.title}</button></span>
-          ))}
-        </span>
-        <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'done' })} type="button">{tx('s.command-center.HomeProgress.13')} <ArrowRight size={13} /></button>
-      </section>
-    ) : null}
 
     <footer className="home-status-line">
       <span className={`status-dot ${status.tone}`} aria-hidden="true" />

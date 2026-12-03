@@ -24,7 +24,7 @@ function todayLine(now = new Date()) {
 }
 
 // 首页“待我处理”（personal-agent-experience 10.1）：只回答"现在有什么要我做"。
-// 先放 Pi 替你处理了什么、早报和要你拍板的事；Pi 在做的、最近交付各压成几行，点进执行记录 / 交付列表。
+// 先放 Pi 替你处理了什么、早报和要你拍板的事，接着是最近交付的结果；Pi 在做的压成几行，点进执行记录。
 export default function Dashboard({ navigateTo }) {
   const { t } = useI18n();
   const projects = useDataStore(selectProjects);
@@ -68,15 +68,16 @@ export default function Dashboard({ navigateTo }) {
           navigateTo={navigateTo}
           onCreate={createFromInbox}
         />
-        <TodoSection
-          onCreateCron={todo => {
-            setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(todo));
-            navigateTo('automations');
-          }}
-          onCreateIssue={createFromInbox}
-        />
-        <SessionsSection navigateTo={navigateTo} />
-        <HomeProgress automations={activeLoops} backendOnline={backendOnline} navigateTo={navigateTo} queued={queued} />
+        <HomeProgress automations={activeLoops} backendOnline={backendOnline} navigateTo={navigateTo} queued={queued}>
+          <TodoSection
+            onCreateCron={todo => {
+              setNavigationIntent(AUTOMATION_DRAFT_INTENT, inboxTodoDraft(todo));
+              navigateTo('automations');
+            }}
+            onCreateIssue={createFromInbox}
+          />
+          <SessionsSection navigateTo={navigateTo} />
+        </HomeProgress>
       </div>
 
       {taskDraft ? (
