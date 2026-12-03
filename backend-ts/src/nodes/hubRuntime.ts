@@ -182,6 +182,7 @@ export function startNodeHubRuntime(options: HubRuntimeOptions): { hub: NodeHub;
   return {
     hub,
     stop() {
+      hub.stopped = true;
       clearTimeout(graceTimer);
       stopAppEvents();
       stopHello();

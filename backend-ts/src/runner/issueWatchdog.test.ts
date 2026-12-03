@@ -196,6 +196,7 @@ describe("issue watchdog queue readiness", () => {
   });
 
   test("records one capacity wait without needs_user noise and kicks after capacity releases", async () => {
+    setProjectLoopMaxParallelProjects(1); // 全局值，别的测试文件可能改过
     const db = await fixtureDatabase();
     const provider = new FixtureProvider();
     insertProject(db, "busy", provider.id);

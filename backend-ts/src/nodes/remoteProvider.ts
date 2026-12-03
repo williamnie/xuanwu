@@ -212,6 +212,8 @@ function runRemote(options: RemoteProviderOptions, input: ProviderRunInput, sess
       if (changedNodeId !== nodeId) return;
       clearTimeout(offlineTimer);
       offlineTimer = online ? undefined : setTimeout(() => {
+        // 中心已停：运行留给下一个中心进程接回或收口，这里不能再判失败、写库。
+        if (hub.stopped) return;
         unsubscribe();
         settle(new NodeOfflineError(`node ${nodeId} stayed offline for ${graceMs}ms during the run`));
       }, graceMs);

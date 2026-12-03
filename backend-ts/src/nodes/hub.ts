@@ -30,6 +30,8 @@ export class NodeOfflineError extends Error {
  * 指令以 id 关联节点的 POST 响应，运行事件按 runRef 分发并按 seq 去重。
  */
 export class NodeHub {
+  /** 中心运行时已停止；之后不再处理在途运行。 */
+  stopped = false;
   private readonly channels = new Map<string, NodeChannel>();
   private readonly pending = new Map<string, PendingRequest>();
   private readonly runListeners = new Map<string, RunEventListener>();

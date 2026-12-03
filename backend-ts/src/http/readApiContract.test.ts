@@ -189,7 +189,8 @@ describe("read API route contracts", () => {
       "POST /api/automations", "POST /api/automations/:id/run-now", "POST /api/automations/:id/status",
       "POST /api/schedules/:id/run-now", "POST /api/schedules/:id/status", "POST /api/schedules/issue-once", "POST /api/schedules/recurring"
     ]);
-    expect(AUTOMATION_API_AUTHORITY).toMatchObject({
+    // Bun 的 toMatchObject 会把匹配器写进被断言的对象，共享常量只能断言副本。
+    expect({ ...AUTOMATION_API_AUTHORITY }).toMatchObject({
       definition: "automation_definitions",
       dual_read: "none",
       dual_write: "none",
@@ -205,7 +206,7 @@ describe("read API route contracts", () => {
       "GET /api/evidence/:id/artifacts/:index",
       "POST /api/issues/:id/evidence/readiness"
     ]);
-    expect(EVIDENCE_HTTP_COMPATIBILITY_POLICY).toMatchObject({
+    expect({ ...EVIDENCE_HTTP_COMPATIBILITY_POLICY }).toMatchObject({
       dual_write: expect.stringContaining("none"),
       fact_authority: expect.stringContaining("originating"),
       read_authority: "issue_events:evidence.recorded.v1"
