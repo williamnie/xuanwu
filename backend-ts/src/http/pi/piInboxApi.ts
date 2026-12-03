@@ -10,9 +10,7 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
-import { archiveInboxBacklogBefore, requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
-import { zonedDayStart } from "../../pi/actions/inboxAutonomySettings.ts";
-import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
+import { requestInboxTriageNow } from "../../db/repositories/inbox/inboxChatSchedule.ts";
 import { getInboxChatSummary, listInboxChatSummaries, setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxDecision, listInboxDecisions } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { listInboxChatMessages, listInboxChatSenderKeys, reopenRecentInboxContextEvents } from "../../db/repositories/inbox/inboxEvents.ts";
@@ -21,7 +19,7 @@ import { listInboxTriageRuns } from "../../db/repositories/inbox/inboxTriageRuns
 import { INBOX_CHAT_STATES, type InboxChatState } from "../../db/repositories/inbox/inboxTypes.ts";
 import { type PluginDefaultTiers } from "../../pi/inbox/inboxTier.ts";
 import { eventAttachmentViews } from "../../pi/inbox/attachments.ts";
-import { autoTriageEnabled, setAutoTriageEnabled } from "../../pi/inbox/triageSettings.ts";
+import { autoTriageEnabled, setAutoTriageEnabled, turnOnAutoTriage } from "../../pi/inbox/triageSettings.ts";
 import {
   appendTriageRule, chitchatRule, readTriageRules, saveTriageRules, TRIAGE_RULES_MAX_CHARS, TriageRulesTooLongError,
   type TriageRulesDocument
@@ -147,11 +145,9 @@ async function putTriageSettings(context: PiInboxApiContext, request: Request): 
   const now = clock(context);
   const result = context.database.transaction(() => {
     if (autoTriageEnabled(context.database) === enabled) return { changed: false, archived: 0 };
-    setAutoTriageEnabled(context.database, enabled, now);
     // 手动切到自动：今天之前积压的消息只当历史，不再补分拣。
-    const archived = enabled
-      ? archiveInboxBacklogBefore(context.database, zonedDayStart(now, readUserTimeZone(context.database).time_zone).toISOString(), now)
-      : 0;
+    const archived = enabled ? turnOnAutoTriage(context.database, now) : 0;
+    if (!enabled) setAutoTriageEnabled(context.database, false, now);
     audit(context.database, actor, "inbox.triage_settings_updated", "inbox.enabled", { enabled, archived_chats: archived }, request);
     return { changed: true, archived };
   }).immediate();

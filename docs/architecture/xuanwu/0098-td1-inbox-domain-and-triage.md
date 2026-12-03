@@ -614,7 +614,7 @@ Inbox 路径不经过 `isRelated`，直接按 `inbox_chat_id` 查询。
 
 - **Source of truth**：带 `inbox_chat_id` 的事件，以 `inbox_decisions` 为结论真值；旧的 `attention_inbox_items`（非 todo）只服务旧路径。
 - **旧路径**：飞书机器人的 `feishuIntakeBridge` 属于对话入口一侧的群消息 intake，本 TD 不改它的行为，只修 6.2。TD-2 把"用户本人身份读飞书"做成插件后，再评估旧路径的去留。
-- **开关**：`inbox.enabled`（默认关）。消息页通过 `GET/PUT /api/pi/inbox/triage-settings` 读取和修改开关。开启后处理已有及新增的待分拣消息；关闭后只领取显式手动排队的会话，进行中的分拣可完成。
+- **开关**：`inbox.enabled`（默认开，2026-12-02 起；用户明确关过的保持关）。没设过的库首次启动时落成开，今天之前的积压只当历史，不补分拣。消息页通过 `GET/PUT /api/pi/inbox/triage-settings` 读取和修改开关。开启后处理已有及新增的待分拣消息；关闭后只领取显式手动排队的会话，进行中的分拣可完成。
 - **回滚**：关开关；新表保留，不影响旧表；`external_events` 新列有默认值，旧代码不读。
 - **删除门禁**：旧 `routeRawEventToIntake` + `pi-domain-proposal` 两段路径，在所有来源都迁到 Inbox 且回放和线上运行两周无回归后，另立 issue 删除。
 

@@ -9,7 +9,7 @@ import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triage
 import { createBrainModel, type BrainPurpose } from "../pi/brain/brainModel.ts";
 import { deliberateInboxDecision, type InboxDeliberate } from "../pi/brain/inboxDeliberation.ts";
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
-import { autoTriageEnabled } from "../pi/inbox/triageSettings.ts";
+import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
@@ -23,6 +23,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
   model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number; deliberate?: InboxDeliberate
 } = {}) {
+  initializeAutoTriage(db);
   const scheduler = createInboxScheduler(db, {
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
       deliberate: options.deliberate ?? deliberateInboxDecision,

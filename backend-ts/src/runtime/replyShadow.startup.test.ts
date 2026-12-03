@@ -52,6 +52,7 @@ test("shadow runtime scans without a model only while auto triage is enabled", a
   const scan = spyOn(shadow, "scanReplyShadows").mockResolvedValue(empty);
   spies.push(scan);
   await runtime(async ({ db, tick }) => {
+    setAutoTriageEnabled(db, false, new Date());
     await tick();
     expect(scan).not.toHaveBeenCalled();
     setAutoTriageEnabled(db, true, new Date());

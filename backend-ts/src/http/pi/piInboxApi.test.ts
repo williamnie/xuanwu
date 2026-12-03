@@ -91,7 +91,7 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
     const chat = fixture.chats["chat-a"]!;
     const path = `/api/pi/inbox/chats/${chat}`;
     const settingsPath = "/api/pi/inbox/triage-settings";
-    expect((await call(fixture, settingsPath)).body).toEqual({ enabled: false });
+    expect((await call(fixture, settingsPath, { method: "PUT", body: '{"enabled":false}' })).body).toEqual({ enabled: false });
     const reached = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const finished = Promise.withResolvers<void>();
@@ -129,7 +129,8 @@ describe("Inbox HTTP API (TD-1 11.3)", () => {
   test("automatic triage switch persists, validates input and announces changes", async () => {
     const f = await setup();
     const path = "/api/pi/inbox/triage-settings";
-    for (const enabled of [true, false]) {
+    expect((await call(f, path)).body).toEqual({ enabled: true }); // 没设过就是开
+    for (const enabled of [false, true]) {
       expect((await call(f, path, { method: "PUT", body: JSON.stringify({ enabled }) })).body).toMatchObject({ enabled });
       expect((await call(f, path)).body).toEqual({ enabled });
     }
