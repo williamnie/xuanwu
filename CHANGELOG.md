@@ -24,6 +24,10 @@
 - 定时任务一律由 Issue 驱动。
 - 优化任务列表、执行记录与前端加载性能；Core 每天 04:00 自动清理过期事件与日志。
 
+### Security / 安全
+
+- 升级存在已公开漏洞的前后端依赖（MCP SDK、Hono、zod、ws、cross-spawn 等）；Qoder CLI 内的 `sharp` 仍待上游更新。
+
 ## [0.2.15] - 2026-10-12
 
 ### Fixed / 修复

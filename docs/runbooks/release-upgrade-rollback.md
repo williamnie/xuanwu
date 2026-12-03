@@ -96,6 +96,7 @@ xuanwu-update upgrade \
 - operator action：升级前备份并验证 `runner.db`，在隔离副本完成 migration 与恢复演练后再升级。远程节点与中心一起升级。
 - 自动分拣改为默认开启：接入消息来源并配置模型后会消耗模型额度，可在「消息」页关闭。
 - macOS 通知程序为临时签名（未公证），随安装包放在二进制旁的 `xuanwu.notifier/`；电脑通知默认关闭，首次试发时由系统询问权限。更新、快照与回滚一并处理该目录。
+- 安全审计：定向升级 MCP SDK、Hono、zod、ws、cross-spawn、follow-redirects、body-parser、minimatch、qs、fast-uri、ip-address 及前端构建依赖。Qoder CLI 仍固定 `1.1.40`，其 `sharp 0.34.5` 沿用既有三项 high 上游例外，审计通过不代表这些漏洞已修复。
 
 ### v0.2.15
 
