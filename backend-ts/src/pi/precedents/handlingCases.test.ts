@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
-import { findPrecedents, messageFeatures, quickMessageKind } from "./handlingCases.ts";
-import { settleHandlingCases } from "./handlingCaseSettle.ts";
+import { findPrecedents, messageFeatures, messageKindIn, quickMessageKind } from "./handlingCases.ts";
+import { requeueNewKinds, settleHandlingCases } from "./handlingCaseSettle.ts";
 
 const open = useTestDatabase("handling-cases-");
 const NOW = new Date("2026-12-03T12:00:00Z");
@@ -60,6 +60,14 @@ describe("precedents", () => {
     expect(find(db)).toMatchObject({ scope: "person", total: 3 });
     db.sqlite.run("update handling_cases set excluded=1 where decision_id=5");
     expect(find(db)?.total).toBe(2);
+  });
+  test("the same practice under different names is one habit; production is not Dev", async () => {
+    const db = await open();
+    ["部署到 Dev", "合并并部署到 Dev", "部署到 Dev", "合并并部署到 Dev", "部署到 Dev"].forEach((label, i) => settled(db, i + 1, 10 + i, label));
+    expect(find(db)).toMatchObject({ total: 5, stable_action: "部署到 Dev", actions: [{ label: "部署到 Dev", count: 5 }] });
+    settled(db, 8, 2, "部署到正式环境"); settled(db, 9, 1, "上线到正式环境");
+    expect(find(db)?.stable_action).toBe("");
+    expect(find(db)?.actions).toHaveLength(2);
   });
   test("a recent change of habit is not stable", async () => {
     const db = await open();
@@ -123,5 +131,40 @@ describe("backfill", () => {
     for (let i = 0; i < 6; i++) { event(db, 10 + i * 2, 50 - i, `推了 codex/b${i}`); event(db, 11 + i * 2, 49.5 - i, "好", true); decision(db, i + 1, 49.8 - i, "triage_issue", [10 + i * 2]); }
     const result = await settleHandlingCases(db, async () => { throw new Error("down"); }, { now: NOW, onlyQuickKinds: true, max: 60 });
     expect(result.failed).toBe(3);
+  });
+});
+
+describe("the other side accepted what the user delivered", () => {
+  const kind = (db: RunnerDatabase, id: number, text: string) => messageKindIn(db, 1, { event_id: id, text });
+  test("counts only after something was handed over, and not when it is a question or has a reservation", async () => {
+    const db = await open();
+    chat(db);
+    event(db, 9, 30, "页面看了没问题，可以上正式");
+    expect(kind(db, 9, "页面看了没问题，可以上正式")).toBeNull();
+    event(db, 10, 20, "8 个页面已部署到 Dev，请验证", true);
+    event(db, 11, 18, "x");
+    for (const said of ["页面看了没问题，可以上正式", "OK了", "测过了，可以上线"]) expect(kind(db, 11, said)).toBe("confirm");
+    for (const said of ["没问题吧～", "是不是没问题了？", "没问题，不过图标还要改", "没问题的话我就提", "好的", "没问题了 > 引用"]) expect([said, kind(db, 11, said)]).toEqual([said, said.startsWith("没问题了") ? "confirm" : null]);
+    expect(kind(db, 11, "收到\n> 引用 同事A：没问题，可以上线")).toBeNull();
+    event(db, 12, -40, "x");
+    expect(kind(db, 12, "没问题了")).toBeNull();
+  });
+  test("settles with what the user said at review, and old unknown cases are looked at again once", async () => {
+    const db = await open();
+    chat(db);
+    event(db, 10, 60, "已部署到 Dev，请验证", true);
+    event(db, 11, 59, "看了没问题，可以上正式"); decision(db, 1, 58.9, "ignore", [11]);
+    event(db, 12, 50, "哈哈"); decision(db, 2, 49, "ignore", [12]);
+    event(db, 13, 58, "上线了", true);
+    db.sqlite.run("insert into projects (id, name, cwd, created_at, updated_at) values ('site', 'site', '/tmp/site', ?, ?)", [ago(999), ago(999)]);
+    db.sqlite.run("insert into issues (id, project_id, title, description, status, created_at, updated_at) values (5, 'site', '上线页面', 'external_event:11', 'done', ?, ?)", [ago(58.8), ago(58)]);
+    db.sqlite.run("insert into issue_events (issue_id, type, payload, created_at) values (5, 'issue.human_revision_requested.v1', ?, ?)", [JSON.stringify({ feedback: "要发到正式环境才算完" }), ago(58.2)]);
+    for (const id of [1, 2]) db.sqlite.run("insert into handling_cases (decision_id, inbox_chat_id, event_ids_json, state, occurred_at, settled_at) values (?, 1, ?, 'unknown', ?, ?)", [id, JSON.stringify([id === 1 ? 11 : 12]), ago(59), ago(50)]);
+    expect(requeueNewKinds(db, NOW)).toBe(1);
+    expect(requeueNewKinds(db, NOW)).toBe(0);
+    const seen: string[] = [];
+    expect(await settleHandlingCases(db, answer({ kind: "other", action: "上线到正式环境", evidence: ["n1"] }, seen), { now: NOW })).toMatchObject({ settled: 1 });
+    expect(seen[0]).toContain("用户验收时说：要发到正式环境才算完");
+    expect(findPrecedents(db, { chatId: 1, personKey: "im:u1", kind: "confirm", now: NOW })).toMatchObject({ total: 1, actions: [{ label: "上线到正式环境" }] });
   });
 });

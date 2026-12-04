@@ -1,6 +1,7 @@
 /**
  * 分拣结论落库用的辅助（从 triageApply.ts 拆出）：标记消息、写记忆、拼提案载荷、解析项目。
  */
+import { authorizedBusinessSkills } from "../../skills/business/skillGrants.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
@@ -149,6 +150,24 @@ export function createDecisionProposal(db: RunnerDatabase, input: DecisionPropos
       input.project.project_id ? [{ kind: "project", id: input.project.project_id, confidence: input.project.confidence }] : []);
   }
   return "";
+}
+
+/** 技能办不了（参数缺、不合格、已停用）：改成普通任务卡，用户点了才开工。项目沿用技能派活的那个，仍要用户确认。 */
+export function skillFallback(db: RunnerDatabase, decision: PlannedDecision): PlannedDecision {
+  const skillId = decision.skill?.id ?? "";
+  const issue = authorizedBusinessSkills(db).find((item) => item.skill.id === skillId)?.actions.issues[0];
+  const said = getInboxEventTexts(db, decision.event_ids);
+  return { ...decision, conclusion: "triage_issue", issue: {
+    title: (decision.reason || said).replace(/\s+/g, " ").slice(0, 120) || skillId,
+    body: [decision.reason, bt("b.pi.inbox.triageApplyWrites.skillFallback", { skill: skillId }), said && `> ${said.slice(0, 1500).replace(/\n/g, "\n> ")}`].filter(Boolean).join("\n\n"),
+    project_id: issue?.project ?? "", project_confidence: 0
+  } };
+}
+
+function getInboxEventTexts(db: RunnerDatabase, ids: number[]): string {
+  if (ids.length === 0) return "";
+  return db.sqlite.query<{ content: string }, number[]>(`select content from external_events where is_self=0 and id in (${ids.map(() => "?").join(",")}) order by id`)
+    .all(...ids).map((row) => redactSensitiveText(row.content)).join("\n");
 }
 
 /** 7.4：只接受这件事从项目列表里选出的项目，低置信或项目要求确认时标记需确认。 */

@@ -13,7 +13,7 @@ const ACTION_ICONS = {
   send: Send, edit: Pencil, discard: Trash2,
   approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
   continue: CornerDownRight, switch_session: ArrowLeftRight, new_issue: ListPlus, done: CheckCheck, later: ListTodo, not_related: X, close: Check, keep: X,
-  do: Check, always: ShieldCheck, original: ListPlus, reply: Reply, ask: MessageCircleQuestion, skip: X,
+  do: Check, do2: Check, always: ShieldCheck, original: ListPlus, reply: Reply, ask: MessageCircleQuestion, skip: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。

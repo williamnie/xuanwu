@@ -61,6 +61,8 @@
 | 25 | `pi/precedents/handlingCaseSettle.ts`（`settleHandlingCases`） | `createBrainModel(db, "handling_case")`（分拣模型档） | 后台每 30 分钟最多 5 条：消息出结论满 6 小时，且有任务、用户回复或自开会话作依据 | 无 | **是**（消息原文与依据放进 `<xuanwu-source>`） | 先例 `handling_cases`（ADR-XW-0103） | 调用账本 |
 | 26 | `pi/memory/projectNotes.ts`（`runProjectNotes`） | `createBrainModel(db, "project_notes")`（记忆模型档） | 项目有没提炼过的导入笔记时在后台跑，失败一小时后重试 | 无 | **是**（笔记放进 `<xuanwu-source>`） | 项目须知（`pi_memory_items`，ADR-XW-0103 §8.5） | 调用账本 |
 | 27 | `pi/memory/projectNotePick.ts`（`pickProjectNotes`） | `createBrainModel(db, "project_note_pick")`（分拣模型档） | 任务开工前一次，项目有须知才调用，45 秒超时不拦任务 | 无 | **是**（须知和任务正文） | 任务事件 `issue.project_notes_picked.v1` | 调用账本 |
+| 28 | `skills/business/skillAutoCheck.ts`（`skillMayRunUnasked`） | `createBrainModel(db, "skill_auto_check")`（分拣模型档） | 放开自动的技能每次动手前一次，清单写了 `auto_when` 才调用；核对不了就留卡 | 无 | **是**（会话消息放进 `<xuanwu-source>`） | 只决定自动还是留卡（ADR-XW-0103 §7.6） | 账本 `skill_auto_held` |
+| 29 | `pi/backstop/stalledCheck.ts`（`confirmStalledWork`） | `createBrainModel(db, "stalled_check")`（分拣模型档） | 每天早报前最多一次，有停了一天以上的事才调用；核对不了就不提 | 无 | **是**（会话总结和任务标题放进 `<xuanwu-source>`） | 早报「做到一半停下的」（ADR-XW-0103 §6.2） | 调用账本 |
 
 合计：在用的 7 个 Pi 会话 + 15 个直接调用点（第 8–15、17–21、23–24 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
 

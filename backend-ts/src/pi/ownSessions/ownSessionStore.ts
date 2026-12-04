@@ -4,6 +4,8 @@ import type { RunnerDatabase } from "../../db/database.ts";
 export type OwnSessionStatus = "in_progress" | "done" | "blocked";
 export type OwnSessionSummary = {
   session_key: string; agent: string; machine: string; cwd: string; branch: string; project_id: string;
+  /** 停在一半时还差什么；做完了、在等别人、看不出来都为空 */
+  remaining: string;
   headline: string; summary: string; status: OwnSessionStatus; people: string[]; covered_seq: number;
   started_at: string; last_turn_at: string; generated_by: "rule" | "model"; updated_at: string;
 };

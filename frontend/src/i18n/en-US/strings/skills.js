@@ -55,6 +55,7 @@ export default Object.freeze({
   "s.skills.BusinessSkillsPanel.14": "Summarize now",
   "s.skills.BusinessSkillsPanel.15": "Awaiting your decision ·",
   "s.skills.BusinessSkillsPanel.16": ": ",
+  "s.skills.BusinessSkillsPanel.autoWhen": "Runs without asking when: {condition}",
   "s.skills.BusinessSkillsPanel.17": "View skill content",
   "s.skills.BusinessSkillsPanel.18": "Instruction skill; doesn't run automatically",
   "s.skills.BusinessSkillsPanel.19": "Candidate deleted",

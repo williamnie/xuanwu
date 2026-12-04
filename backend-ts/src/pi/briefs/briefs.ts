@@ -22,6 +22,8 @@ import { listPiNotificationIntents } from "../../db/repositories/pi/notification
 import { notificationOwnsDelivery, notificationSubjects, notificationPayload } from "../../notifications/notificationSubjects.ts";
 import { getPendingDecision } from "../contact/pendingDecisions.ts";
 import { collectBriefFacts, heldPendingCardSubjects, type BriefFacts, type BriefKind } from "./briefFacts.ts";
+import { confirmStalledWork } from "../backstop/stalledCheck.ts";
+import type { TriageModel } from "../inbox/triageRunner.ts";
 import { briefTitle, formatFacts, type BriefFormatOptions } from "./briefFormat.ts";
 import { briefStructureRules } from "./briefStructure.ts";
 import { assistantName } from "../../app/assistantName.ts";
@@ -50,13 +52,14 @@ export class BriefModelUnavailableError extends Error {}
 
 export async function createBrief(
   db: RunnerDatabase,
-  input: { kind: BriefKind; now?: Date; write?: BriefWriter; deliver?: boolean }
+  input: { kind: BriefKind; now?: Date; write?: BriefWriter; deliver?: boolean; stalledModel?: TriageModel }
 ): Promise<BriefRecord> {
   const now = input.now ?? new Date();
   reconcileContactDeliveries(db, now);
   const target = contactRoute(readContactSettings(db));
   const appTarget = !target && hasAppPushRecipient(db);
-  let facts = collectBriefFacts(db, { kind: input.kind, now });
+  const stalled = input.kind === "morning" ? await confirmStalledWork(db, now, input.stalledModel) : undefined;
+  let facts = collectBriefFacts(db, { kind: input.kind, now, stalled });
   const format: BriefFormatOptions = { assistantName: assistantName(db), timeZone: readUserSchedule(db).timezone };
   const factsText = formatFacts(facts, format);
   let body = "";
@@ -88,7 +91,7 @@ export async function createBrief(
       if (record) return record;
     }
     // 模型生成期间可能已有卡片接管事项；事务内重取快照，变化时用确定性正文。
-    const currentFacts = collectBriefFacts(db, { kind: input.kind, now, windowStart: facts.window_start });
+    const currentFacts = collectBriefFacts(db, { kind: input.kind, now, windowStart: facts.window_start, stalled });
     if (JSON.stringify(currentFacts) !== JSON.stringify(facts)) {
       facts = currentFacts;
       body = formatFacts(facts, format);
@@ -135,6 +138,7 @@ function bodyCoversFacts(body: string, facts: BriefFacts): boolean {
     new RegExp(`#${item.short_no}(?!\\d)`).test(line) && line.includes(item.summary))) &&
     facts.notices.every(item => body.includes(item.text)) &&
     facts.forgotten.every(item => body.includes(item.title)) &&
+    facts.stalled.every(item => body.includes(item.title)) &&
     (facts.engineering.held_project_summaries ?? []).every(item => body.includes(item.summary));
 }
 

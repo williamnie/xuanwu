@@ -32,6 +32,8 @@
  "b.app.skillCards.20": "Chat {id}",
  "b.app.skillCards.21": ",",
  "b.app.skillCards.22": "When to use",
+ "b.app.skillCards.matches": "Applies to",
+ "b.app.skillCards.autoWhen": "Runs without asking when",
  "b.app.skillCards.23": "Who can trigger",
  "b.app.skillCards.24": "Command {id}",
  "b.app.skillCards.25": "Work {id}",

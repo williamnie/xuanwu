@@ -187,7 +187,7 @@ describe("ADR-XW-0101 business skills", () => {
     expect(() => skillRunProposal(f)).toThrow("skill_not_authorized");
   });
 
-  test("triage turns run_skill into a skill.run card; an unknown skill falls back to needs_review", async () => {
+  test("triage turns run_skill into a skill.run card; a skill that cannot run becomes a regular task card", async () => {
     for (const skillId of ["deploy-order", "deploy-everything"]) {
       const f = await setup();
       await adopt(f);
@@ -203,9 +203,43 @@ describe("ADR-XW-0101 business skills", () => {
         expect(decision.conclusion).toBe("run_skill");
         expect(getActionProposal(f.db, decision.proposal_id)?.actions[0]).toMatchObject({ type: "skill.run", payload: { skill_id: "deploy-order", params: { env: "prod" } } });
       } else {
-        expect(decision).toMatchObject({ conclusion: "needs_review", reason: "skill_not_authorized:deploy-everything", proposal_id: "" });
+        expect(decision.conclusion).toBe("triage_issue");
+        expect(getActionProposal(f.db, decision.proposal_id)).toMatchObject({ status: "proposed", actions: [{ type: "issue.create", payload: { title: "请我上线", project_confirmation_required: true } }] });
       }
     }
+  });
+
+  test("one message with two of the same thing runs the skill once for each; an exact repeat is dropped", async () => {
+    const f = await setup();
+    await adopt(f);
+    const chat = getInboxChat(f.db, f.chats["chat-a"]!)!;
+    const run = (env: string) => ({ event_refs: [`e${f.ids.a1}`], conclusion: "run_skill", skill: { id: "deploy-order", params: { service: "order-service", env } }, reason: `上线到 ${env}`, risk: "low", confidence: 0.9 });
+    const model: TriageModel = async () => ({ output: { summary: "上线请求", decisions: [run("staging"), run("prod"), run("prod"),
+      { event_refs: [`e${f.ids.a2}`], conclusion: "ignore", reason: "chitchat", risk: "low", confidence: 0.9 }] } });
+    const at = new Date("2026-10-31T10:00:00.000Z");
+    await runInboxTriage(f.db, buildTriageJob(f.db, chat, at), new AbortController().signal, { model, now: () => at, rules: { compiled: "", hash: "" } });
+    const cards = listActionProposals(f.db, { status: "proposed" }).filter((item) => item.actions[0]?.type === "skill.run");
+    expect(cards.map((item) => (item.actions[0]!.payload.params as { env: string }).env).sort()).toEqual(["prod", "staging"]);
+  });
+
+  test("triage sees matches; an automatic run is checked against auto_when and otherwise leaves the card", async () => {
+    const f = await setup();
+    const split = JSON.parse(actions(OK));
+    split.trigger = { ...split.trigger, matches: "提到服务发布的消息", auto_when: "对方明确要求现在上线" };
+    await adopt(f, JSON.stringify(split));
+    const events = listInboxChatMessages(f.db, f.chats["chat-a"]!);
+    const context = buildTriageContext(f.db, { chat: getInboxChat(f.db, f.chats["chat-a"]!)!, events, pendingEventIds: events.map((event) => event.id) });
+    expect(context.text).toContain("- deploy-order：提到服务发布的消息");
+    const seen: string[] = [];
+    const says = (output: unknown): TriageModel => async (request) => { seen.push(request.userPrompt); return { output } as never; };
+    const held = skillRunProposal(f);
+    expect(await runInboxProposalAutonomy(f.context, held.id, { skillCheckModel: says('{"ok":false,"why":"还没定时间"}') })).toMatchObject({ status: "asked" });
+    expect(getActionProposal(f.db, held.id)?.status).toBe("proposed");
+    expect(listBrainEvents(f.db, { origin: "skill" }).find((event) => event.kind === "skill_auto_held")?.title).toContain("还没定时间");
+    for (const output of ["看不懂", { ok: "true" }]) expect(await runInboxProposalAutonomy(f.context, held.id, { skillCheckModel: says(output) })).toMatchObject({ status: "asked" });
+    expect(seen[0]).toContain("对方明确要求现在上线");
+    expect(seen[0]).toContain("★");
+    expect(await runInboxProposalAutonomy(f.context, held.id, { skillCheckModel: says({ ok: true, why: "" }) })).toMatchObject({ status: "auto_executed" });
   });
 
   test("web revise runs in the background; bad rewrites are reported and leave the card unchanged", async () => {

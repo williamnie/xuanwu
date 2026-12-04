@@ -39,6 +39,7 @@ export const OWN_SESSION_SUMMARY_SCHEMA = Type.Object({
   summary: Type.String({ minLength: 1, maxLength: 600, pattern: "\\S" }),
   status: Type.Union([Type.Literal("in_progress"), Type.Literal("done"), Type.Literal("blocked")]),
   people: Type.Array(Type.String({ minLength: 1, maxLength: 40 }), { maxItems: 12 }),
+  remaining: Type.Optional(Type.String({ maxLength: 200 })),
   /** ADR-XW-0102 §4.4：这个会话已经做完了哪些"等你处理的事"（w 编号）。 */
   covers: Type.Optional(Type.Array(Type.Object({
     ref: Type.String({ minLength: 1, maxLength: 10 }), note: Type.String({ maxLength: 200 })
@@ -50,10 +51,12 @@ const SYSTEM_PROMPT = [
   "你在替用户整理他自己在电脑上开的一个 Codex / Claude Code 会话，说中文。",
   "输入有这个会话上一版的总结（可能没有），以及之后新增的几轮：每轮是「用户说的话」和「agent 最后的回复」。",
   "输出这个会话到目前为止的总结（不是只总结新增的几轮），只输出一个 JSON 对象：",
-  '{"headline":"一句话：这件事在做什么，不超过 40 字","summary":"几行：做了什么、结论或结果、还差什么","status":"in_progress 或 done 或 blocked","people":["用户说的话里提到的人名，照原文"]}',
+  '{"headline":"一句话：这件事在做什么，不超过 40 字","summary":"几行：做了什么、结论或结果、还差什么","status":"in_progress 或 done 或 blocked","people":["用户说的话里提到的人名，照原文"],"remaining":"还差的那一步，没有就留空"}',
   "- 一个会话里做了好几件事的，headline 写最主要的那件，summary 里逐件写。",
   "- 写给用户本人看，像助理复述：「打好了 1.0.3(143) 签名 AAB，交给了赵艺博，还没传 Play 内测」。不写文件路径、命令和代码。",
   "- status：事情做完了写 done；在等别人或卡住写 blocked；其他写 in_progress。",
+  "- remaining：用户要做的事明确还没做完、接下来该他动手的那一步，一句话，不超过 40 字，例如「分支合好了，还没部署到 Dev」。",
+  "  只写用户说过要做、或这件事不做就不算完的。agent 随口提的建议、可选的优化、「如果需要我可以继续」不算；问答、查资料、看代码这类问完就结束的也不算。看不出来就留空，status 是 done 或 blocked 时一定留空。",
   "- people 只放用户说的话里出现的人名（例如「读下赵艺博 00:11 以后的消息」里的赵艺博），没有就给空数组。",
   "- waiting 是还在等用户处理的事（编号 w1、w2……，比如别人请他做、玄武建好还没开始的任务）。这个会话**已经把其中某件做完了**的，放进 covers：",
   '  [{"ref":"w1","note":"写给用户看的一句话：你在这个会话里已经做了什么"}]。只是相关、还没做完的不要放；拿不准不要放（放了会问用户要不要关掉）。没有就省略 covers。',
@@ -173,7 +176,7 @@ async function summarizeWithModel(
   return {
     headline: redactSensitiveText(output.headline.trim()), summary: redactSensitiveText(output.summary.trim()),
     status: output.status, people: [...new Set(output.people.map(name => name.trim()).filter(Boolean))],
-    covers: output.covers ?? []
+    covers: output.covers ?? [], remaining: output.status === "in_progress" ? redactSensitiveText((output.remaining ?? "").trim()) : ""
   };
 }
 
@@ -192,14 +195,14 @@ function write(
 ): void {
   db.sqlite.run(
     `insert into own_session_summaries
-       (session_key,agent,machine,cwd,branch,project_id,headline,summary,status,people_json,covered_seq,excluded,started_at,last_turn_at,generated_by,updated_at)
-     values (?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)
+       (session_key,agent,machine,cwd,branch,project_id,headline,summary,remaining,status,people_json,covered_seq,excluded,started_at,last_turn_at,generated_by,updated_at)
+     values (?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)
      on conflict(session_key) do update set agent=excluded.agent, machine=excluded.machine, cwd=excluded.cwd, branch=excluded.branch,
-       project_id=excluded.project_id, headline=excluded.headline, summary=excluded.summary, status=excluded.status,
+       project_id=excluded.project_id, headline=excluded.headline, summary=excluded.summary, remaining=excluded.remaining, status=excluded.status,
        people_json=excluded.people_json, covered_seq=excluded.covered_seq, excluded=0, started_at=excluded.started_at,
        last_turn_at=excluded.last_turn_at, generated_by=excluded.generated_by, updated_at=excluded.updated_at`,
     [session.id, session.agent, session.machine, session.cwd, session.branch, projectFor(db, session.cwd),
-      summary.headline, summary.summary, summary.status, JSON.stringify(summary.people), meta.covered,
+      summary.headline, summary.summary, summary.remaining ?? "", summary.status, JSON.stringify(summary.people), meta.covered,
       meta.startedAt, session.last_turn_at, meta.generatedBy, meta.now.toISOString()]
   );
 }

@@ -27,7 +27,7 @@ test("the block states the counts and neutralises quoted text", async () => {
   const context = build(db);
   const text = context.text;
   expect(context.precedents[0]?.precedents.stable_action).toBe("部署到 Dev");
-  expect(text).toContain("e9：同事A发来分支或提交，最近 3 次：部署到 Dev 3 次");
+  expect(text).toContain("e9：同事A发来分支或提交，最近 3 次：部署到 Dev 3 次（惯例是「部署到 Dev」");
   expect(text.slice(text.indexOf(HEADING), text.indexOf("## 待分拣的段"))).not.toContain("xuanwu-source");
 });
 

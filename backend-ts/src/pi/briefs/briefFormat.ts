@@ -18,7 +18,7 @@ export function healthNews(facts: BriefFacts): boolean {
 /** 事实清单是否为空（没有任何值得一提的事）。持续中的插件异常不算新事。 */
 export function factsAreEmpty(facts: BriefFacts): boolean {
   const { engineering: work } = facts;
-  return [facts.pending, facts.notices, facts.todos, facts.forgotten, facts.inbox.due_today, facts.people, facts.auto_done, facts.failed,
+  return [facts.pending, facts.notices, facts.todos, facts.forgotten, facts.stalled, facts.inbox.due_today, facts.people, facts.auto_done, facts.failed,
     work.completed, work.running, work.stuck, work.held_project_summaries ?? [], facts.own_sessions].every((list) => list.length === 0)
     && !healthNews(facts);
 }
@@ -73,6 +73,8 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
       `- ${item.who ? `${item.who} · ` : ""}${item.title}${item.due_at ? bt("b.pi.briefs.briefFormat.29", { when: when(item.due_at, true) }) : ""}`));
   }
   if (facts.forgotten.length > 0) waiting.push(bt("b.pi.backstop.forgotten"), ...facts.forgotten.map((item) => `- ${item.who ? `${item.who} · ` : ""}${item.title}`));
+  if (facts.stalled.length > 0) waiting.push(bt("b.pi.backstop.stalled"), ...facts.stalled.map((item) =>
+    bt("b.pi.backstop.stalledLine", { who: item.who ? `${item.who} · ` : "", title: item.title, remaining: item.remaining ? bt("b.pi.backstop.stalledRemaining", { remaining: item.remaining }) : "", at: when(item.at, true), agent: item.agent })));
   if (facts.inbox.due_today.length > 0) waiting.push(bt("b.pi.briefs.briefFormat.30"), ...facts.inbox.due_today.map((item) => `- ${when(item.due_at)} ${item.title}`));
 
   const work = facts.engineering;

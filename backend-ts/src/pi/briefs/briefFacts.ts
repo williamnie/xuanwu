@@ -24,6 +24,7 @@ import { parseDecisionRef } from "../contact/pendingDecisions.ts";
 import { SKILL_CANDIDATE_ACTION, skillCandidateTitle } from "../../skills/business/skillCandidates.ts";
 import { peopleUpdates, type BriefPersonUpdates } from "./briefPeople.ts";
 import { listTodos } from "../inbox/todos.ts";
+import { stalledWork } from "../backstop/stalledWork.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionStore.ts";
 import { REMIND_AFTER_MS, untouchedMatters } from "../backstop/remind.ts";
 import { parseObject as parse } from "../../util/json.ts";
@@ -47,6 +48,8 @@ export type BriefFacts = {
   todos: Array<{ title: string; who: string; due_at: string }>;
   /** 可能忘了：出卡 2 小时以上、用户一直没动的事（晚报才列；已在「等你决定」里的不重复） */
   forgotten: Array<{ title: string; who: string; at: string }>;
+  /** 做到一半停了超过一天的事（早报才列，一件只说一次） */
+  stalled: Array<{ session_key: string; agent: string; project: string; title: string; remaining: string; who: string; at: string }>;
   /** 同事那边：窗口内从消息里记下的事，按人归纳 */
   people: BriefPersonUpdates[];
   /** 自动做了：放权规则放行的动作 */
@@ -82,7 +85,7 @@ export function briefWindowStart(db: RunnerDatabase, now: Date): string {
   return Number.isFinite(lastAt) && lastAt < now.getTime() ? new Date(lastAt).toISOString() : new Date(now.getTime() - FIRST_WINDOW_MS).toISOString();
 }
 
-export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; now: Date; windowStart?: string }): BriefFacts {
+export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; now: Date; windowStart?: string; stalled?: ReadonlySet<string> }): BriefFacts {
   const windowEnd = input.now.toISOString();
   const windowStart = input.windowStart ?? briefWindowStart(db, input.now);
   return {
@@ -94,6 +97,7 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     notices: noticeFacts(db),
     todos: todoFacts(db, input.now),
     forgotten: input.kind === "morning" ? [] : forgottenFacts(db, input.now),
+    stalled: input.kind === "morning" ? stalledFacts(db, input.now, input.stalled ?? new Set()) : [],
     people: peopleUpdates(db, windowStart, windowEnd),
     auto_done: autoDoneFacts(db, windowStart, windowEnd),
     failed: failedFacts(db, windowStart, windowEnd),
@@ -155,12 +159,20 @@ function forgottenFacts(db: RunnerDatabase, now: Date): BriefFacts["forgotten"] 
 
 const OWN_SESSION_WINDOW_MS = 48 * 60 * 60_000;
 
+const agentName = (agent: string) => agent === "claude" ? "Claude" : agent === "codex" ? "Codex" : agent;
+const projectName = (db: RunnerDatabase, id: string) => id && db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(id)?.name || "";
+
+function stalledFacts(db: RunnerDatabase, now: Date, confirmed: ReadonlySet<string>): BriefFacts["stalled"] {
+  return stalledWork(db, now, confirmed).map(({ project_id, ...item }) => ({
+    ...item, agent: agentName(item.agent), project: projectName(db, project_id), title: text(item.title, 60), remaining: text(item.remaining, 80)
+  }));
+}
+
 function ownSessionFacts(db: RunnerDatabase, now: Date): BriefFacts["own_sessions"] {
   const since = new Date(now.getTime() - OWN_SESSION_WINDOW_MS).toISOString();
   return listOwnSessionSummaries(db, { since, limit: 50 }).filter((row) => row.status === "blocked").slice(0, 10).map((row) => ({
-    agent: row.agent === "claude" ? "Claude" : row.agent === "codex" ? "Codex" : row.agent,
-    project: (row.project_id && db.sqlite.query<{ name: string }, [string]>("select name from projects where id=?").get(row.project_id)?.name) ||
-      row.cwd.split("/").filter(Boolean).pop() || "",
+    agent: agentName(row.agent),
+    project: projectName(db, row.project_id) || row.cwd.split("/").filter(Boolean).pop() || "",
     headline: text(row.headline, 120),
     at: row.last_turn_at
   }));

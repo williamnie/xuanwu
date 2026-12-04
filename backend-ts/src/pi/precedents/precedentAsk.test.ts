@@ -10,7 +10,7 @@ import { readInboxAttention } from "../../http/work/commandCenterAttentionDetail
 import { ingestInboxEvent } from "../inbox/inboxIngest.ts";
 import { buildTriageJob } from "../inbox/inboxScheduler.ts";
 import { runInboxTriage } from "../inbox/triageRunner.ts";
-import { actionFamily } from "./precedentCheck.ts";
+import { actionFamily } from "./actionFamily.ts";
 import { respondPrecedentAsk } from "./precedentAsk.ts";
 
 // 全部为构造数据。
@@ -18,9 +18,13 @@ const database = useTestDatabase("precedent-ask-");
 const NOW = new Date("2026-12-03T10:00:00.000Z");
 const MESSAGE = "昨晚推了 codex/a-page 和 codex/b-page，分支你收到没";
 
-async function setup(decision: Record<string, unknown>, options: { text?: string; labels?: string[]; project?: string } = {}) {
+async function setup(decision: Record<string, unknown>, options: { text?: string; labels?: string[]; project?: string; kind?: string; before?: string } = {}) {
   const db = await database();
   insertProject(db);
+  if (options.before) ingestInboxEvent(db, {
+    type: "event", id: "m0", occurred_at: "2026-12-03T08:00:00.000Z", chat: { key: "c1", type: "direct", label: "同事A" }, thread_key: "",
+    sender: { key: "me", name: "我" }, is_self: true, text: options.before, truncated: false, reply_target: { chat: "c1" }, hints: {}, url: null
+  }, { source: "im", selfIds: ["me"], now: NOW });
   const stored = ingestInboxEvent(db, {
     type: "event", id: "m1", occurred_at: "2026-12-03T09:50:00.000Z", chat: { key: "c1", type: "direct", label: "同事A" }, thread_key: "",
     sender: { key: "u1", name: "同事A" }, is_self: false, text: options.text ?? MESSAGE, truncated: false, reply_target: { chat: "c1" }, hints: {}, url: null
@@ -28,8 +32,8 @@ async function setup(decision: Record<string, unknown>, options: { text?: string
   if (stored.status !== "stored") throw new Error(stored.status);
   (options.labels ?? Array(4).fill("部署到 Dev")).forEach((label, index) => db.sqlite.run(
     `insert into handling_cases (decision_id, inbox_chat_id, person_key, project_id, message_kind, excerpt, action_label, certainty, state, occurred_at, settled_at)
-     values (?, ?, 'im:u1', ?, 'deliver', '推好了', ?, 'observed', 'settled', ?, ?)`,
-    [900 + index, stored.inboxChatId, options.project ?? "demo", label, new Date(NOW.getTime() - (index + 1) * 86_400_000).toISOString(), NOW.toISOString()]));
+     values (?, ?, 'im:u1', ?, ?, '推好了', ?, 'observed', 'settled', ?, ?)`,
+    [900 + index, stored.inboxChatId, options.project ?? "demo", options.kind ?? "deliver", label, new Date(NOW.getTime() - (index + 1) * 86_400_000).toISOString(), NOW.toISOString()]));
   const output = { decisions: [{ event_refs: [`e${stored.eventId}`], reason: "同事A问分支收到没", risk: "low", confidence: 0.95, ...decision }], summary: "分支" };
   await runInboxTriage(db, buildTriageJob(db, getInboxChat(db, stored.inboxChatId)!, NOW), new AbortController().signal,
     { model: async () => ({ output, model: "fake" }), now: () => NOW, rules: { compiled: "", hash: "" } });
@@ -66,12 +70,29 @@ test("ignoring it or only drafting a reply also asks", async () => {
   expect(asks((await setup({ conclusion: "reply_draft", purpose: "确认收到", draft: "收到" })).db)).toHaveLength(1);
 });
 
-test("no question when the decision follows the habit, the sender says otherwise, or there is no history", async () => {
+test("no question when the decision follows the habit, or the sender says otherwise", async () => {
   const same = await setup(DEPLOY);
   expect(asks(same.db)).toHaveLength(0);
   expect(listActionProposals(same.db)).toHaveLength(1);
   expect(asks((await setup({ conclusion: "ignore", reason: "notification" }, { text: "推了 codex/a-page，先别部署，我还要改" })).db)).toHaveLength(0);
-  expect(asks((await setup(CHECK_ONLY, { labels: [] })).db)).toHaveLength(0);
+});
+
+test("without history and without a stated request the user picks from concrete options", async () => {
+  const { db, id } = await setup(CHECK_ONLY, { labels: [] });
+  expect(listActionProposals(db)).toHaveLength(0);
+  const choices = asks(db)[0]!.inbox!.choices as Array<{ id: string; label: string }>;
+  expect(choices.map((choice) => choice.id)).toEqual(["do", "do2", "original", "reply", "ask", "skip"]);
+  expect(choices.slice(0, 2).map((choice) => choice.label)).toEqual(["合并并部署到 Dev", "审查代码"]);
+  const d = deps();
+  const result = await respondPrecedentAsk(db, d.value, id, "do2", "user:web", NOW);
+  expect(result.choice).toBe("do2");
+  expect((getActionProposal(db, result.proposal_id)!.actions[0]!.payload as { title: string }).title).toContain("审查代码");
+  expect(db.sqlite.query("select action_label, outcome_source from handling_cases").all()).toEqual([{ action_label: "审查代码", outcome_source: "user_choice" }]);
+});
+
+test("a stated request is followed without asking, even without history", async () => {
+  expect(asks((await setup(DEPLOY, { labels: [], text: "推了 codex/a-page，有时间上下 dev" })).db)).toHaveLength(0);
+  expect(asks((await setup(CHECK_ONLY, { labels: [], text: "推了 codex/a-page，帮忙看下代码" })).db)).toHaveLength(0);
 });
 
 test("choosing the usual way creates and starts the task, and is remembered as a precedent", async () => {
@@ -117,4 +138,16 @@ test("after the usual way fails to run, picking another choice does not reuse th
   expect(asks(db)).toHaveLength(1);
   const result = await respondPrecedentAsk(db, deps().value, id, "original", "user:web", NOW);
   expect((getActionProposal(db, result.proposal_id)!.actions[0]!.payload as { title: string }).title).toBe("核对两个分支是否收到，不部署");
+});
+
+test("after the other side accepts, doing nothing asks first; production is never offered as always", async () => {
+  const { db, id } = await setup({ conclusion: "ignore", reason: "chitchat" }, { text: "看了没问题，可以上正式", before: "8 个页面已部署到 Dev（codex/a-page），请验证", kind: "confirm", labels: Array(4).fill("上线到正式环境") });
+  const [row] = asks(db);
+  expect(String(row!.inbox!.title)).toContain("没问题了");
+  expect((row!.inbox!.choices as Array<{ id: string }>).map((choice) => choice.id)).toEqual(["do", "reply", "ask", "skip"]);
+  const result = await respondPrecedentAsk(db, deps().value, id, "do", "user:web", NOW);
+  const payload = getActionProposal(db, result.proposal_id)!.actions[0]!.payload as { title: string; body: string };
+  expect(payload.body).toContain("只处理对方验收过的内容");
+  expect(payload.title).toContain("codex/a-page");
+  expect(payload.body.match(/external_event:/g)).toHaveLength(2);
 });

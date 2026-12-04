@@ -13,6 +13,7 @@ import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { findInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
+import type { SkillActions } from "./skillActions.ts";
 import { authorizedBusinessSkills } from "./skillGrants.ts";
 import { installedByID, installedContent } from "./skillCandidates.ts";
 import { bt } from "../../i18n/text.ts";
@@ -108,7 +109,7 @@ export function groupOccurrencesSince(input: DiscoveryInput, key: string, iso: s
 
 function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRevision[] {
   const result: DiscoveryRevision[] = [];
-  for (const { skill } of authorizedBusinessSkills(db)) {
+  for (const { skill, actions } of authorizedBusinessSkills(db)) {
     const problems: DiscoveryRevision["problems"] = [];
     const runs = db.sqlite.query<{ id: string; status: string; result_json: string; created_at: string; payload_json: string }, [string, string]>(
       `select id, status, result_json, created_at, payload_json from pi_actions where action_type='skill.run' and created_at>=?
@@ -125,9 +126,26 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
       `select decision_reason, updated_at from pi_action_proposals where resolution='corrected' and updated_at>=? and actions_json like ?`
     ).all(since, `%"skill_key":"${skill.key}"%`);
     for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || bt("b.skills.business.skillDiscoveryData.4"), 300) });
+    // 有真问题时先修问题，拆条件下次再说。
+    if (problems.length === 0) problems.push(...missingSplit(db, actions));
     if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10), current: installedContent(db, skill) });
   }
   return result;
+}
+
+export const SKILL_NEEDS_SPLIT = "needs_split";
+const SPLIT_MIN_CASES = 3;
+
+/** 旧清单只有 summary，宽了会乱自动、严了分拣认不出。有足够先例时给模型看，补上 matches（ADR-XW-0103 §7.6）。 */
+function missingSplit(db: RunnerDatabase, actions: SkillActions): DiscoveryRevision["problems"] {
+  if (actions.trigger.matches) return [];
+  const people = actions.trigger.people.map((person) => `${person.source}:${person.sender_key}`);
+  if (people.length === 0) return [];
+  const cases = db.sqlite.query<{ excerpt: string; action_label: string; occurred_at: string }, string[]>(
+    `select excerpt, action_label, occurred_at from handling_cases where state='settled' and excluded=0 and message_kind='deliver' and excerpt<>''
+       and person_key in (${people.map(() => "?").join(",")}) order by occurred_at desc limit 8`
+  ).all(...people);
+  return cases.length < SPLIT_MIN_CASES ? [] : cases.map((item) => ({ at: item.occurred_at, kind: SKILL_NEEDS_SPLIT, detail: clip(`${item.excerpt} → ${item.action_label}`, 300) }));
 }
 
 /**

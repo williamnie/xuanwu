@@ -7,7 +7,8 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { bt } from "../../i18n/text.ts";
 import type { PlannedDecision } from "./triageApply.ts";
 import type { SegmentPrecedent } from "../precedents/precedentBlock.ts";
-import { actionFamily, decisionFamily, EXPLICIT_OTHER } from "../precedents/precedentCheck.ts";
+import { actionFamily } from "../precedents/actionFamily.ts";
+import { decisionFamily, EXPLICIT_OTHER } from "../precedents/precedentCheck.ts";
 import { neutralizeSource } from "../precedents/precedentText.ts";
 
 export type IssueGoal = { text: string; basis: string };

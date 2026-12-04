@@ -29,6 +29,10 @@ export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
       'triage:'||triage_run_id||':'||inbox_chat_id from inbox_triage_annotations where not (${MOBILE_HANDLED_ANNOTATION_SQL})
     union all select 'tell_event:'||id,created_at||' '||payload_json,created_at,'tell_event:'||id
       from pi_action_events where event_type='tell.applied'
+    union all select 'issue_review:'||e.id, e.created_at||' 用户验收任务时提出：'||coalesce(json_extract(e.payload,'$.feedback'),json_extract(e.payload,'$.comment'))||' 任务：'||i.title||' project:'||i.project_id,
+      e.created_at,'issue:'||i.id from issue_events e join issues i on i.id=e.issue_id
+      where e.type in ('issue.human_revision_requested.v1','issue.human_review_answered.v1') and json_valid(e.payload)
+        and trim(coalesce(json_extract(e.payload,'$.feedback'),json_extract(e.payload,'$.comment'),''))<>''
   ) where julianday(at) between julianday(?) and julianday(?) order by at desc,source desc limit 350`)
     .all(new Date(+now - 7 * 86400000).toISOString(), now.toISOString());
 }

@@ -15,7 +15,7 @@ import { cleanString } from "../../util/values.ts";
 import { bt } from "../../i18n/text.ts";
 import { isSensitiveText } from "../inbox/triageApply.ts";
 import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
-import { actionFamily } from "./precedentCheck.ts";
+import { actionFamily } from "./actionFamily.ts";
 
 type Context = { source?: string; sourceTurn?: { id?: string; userPrompt?: string } };
 type Params = { operation: "list" | "set" | "revoke"; person?: string; action?: string; mode?: StandingMode; project_id?: string; id?: number };

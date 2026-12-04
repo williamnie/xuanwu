@@ -3,6 +3,7 @@
  * 叶子模块：只依赖数据库。写入在 handlingCaseSettle.ts。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { actionFamily } from "./actionFamily.ts";
 
 /** 对方发来的是什么；不描述该怎么办。 */
 export const MESSAGE_KINDS = ["deliver", "confirm", "problem", "request", "question", "inform", "schedule", "chitchat"] as const;
@@ -58,6 +59,32 @@ export function quickMessageKind(text: string): MessageKind | null {
   return features.branches.length > 0 || (features.commits.length > 0 && /推送|提交|分支|commit|branch|push/i.test(text)) ? "deliver" : null;
 }
 
+/** 引用别人的话不算他自己说的。 */
+const ownWords = (text: string) => text.split(/\n?\s*> ?引用/)[0]!.replace(/\[[^\]\n]{1,8}\]/g, " ").replace(/\s+/g, " ").trim();
+const APPROVED = /没(?:啥|什么|有)?问题(?:了|哈|啦)?|(?:测|看|验收|试)(?:试)?(?:完|过)了?[^，。]{0,6}(?:ok|可以|没问题|通过)|验收通过|可以(?:直接)?(?:上线|上正式|发正式|发布|发版|推正式)|确认发布|(?:^|[^\w])ok(?:了|的|啦)/i;
+const NOT_APPROVED = /[?？]|[吗么]\s*$|吧[~～\s]*$|是不是|还有|但是|不过|除了|应该|没(?:测|验|看)|(?:还是|仍然|又)不|没(?:有|啥)?问题(?:的话|我告|我就|再)|就(?:没|ok|可以)|所以|待会|让\S{1,6}(?:测|看)/i;
+/** 用户在这之前刚交付过什么，对方的「没问题」才是在验收。 */
+const HANDED_OVER = /(?:部署|发|推|更新|上传|改|修|弄)(?:到|了|好|完)|(?:可以|帮忙|麻烦)[^，。]{0,6}(?:测|验|看)|验证|测试(?:下|一下)|\bdev\b|测试环境/i;
+const CONFIRM_MAX = 60;
+const HANDED_OVER_MS = 48 * 3_600_000;
+
+/** 在「交付成果」之外，再认一类拿得准的：对方验收通过。反馈问题和闲聊分不开，用户的处理也不固定，不认。 */
+export function messageKindIn(db: RunnerDatabase, chatId: number, message: { event_id: number; text: string }): MessageKind | null {
+  const delivered = quickMessageKind(message.text);
+  if (delivered) return delivered;
+  const said = ownWords(message.text);
+  return said.length <= CONFIRM_MAX && APPROVED.test(said) && !NOT_APPROVED.test(said) && handedOver(db, chatId, message.event_id) ? "confirm" : null;
+}
+
+/** 对方说话前，用户在这个会话里交付的那条消息；没有返回 null。 */
+export function handedOver(db: RunnerDatabase, chatId: number, eventId: number): { id: number; content: string } | null {
+  const at = db.sqlite.query<{ occurred_at: string }, [number]>("select occurred_at from external_events where id=?").get(eventId)?.occurred_at;
+  if (!at) return null;
+  return db.sqlite.query<{ id: number; content: string }, [number, number, string]>(
+    "select id, content from external_events where inbox_chat_id=? and is_self=1 and id<? and julianday(occurred_at)>=julianday(?) order by id desc limit 5"
+  ).all(chatId, eventId, new Date(Date.parse(at) - HANDED_OVER_MS).toISOString()).find((row) => HANDED_OVER.test(ownWords(row.content))) ?? null;
+}
+
 /** 同一人 + 同类 + 同项目；不够再放宽到同一人 + 同类，再到同会话 + 同类。不跨人借用（群里除外的会话范围只用于没有发送人的来源）。 */
 export function findPrecedents(db: RunnerDatabase, input: {
   chatId: number; personKey: string; kind: MessageKind; projectId?: string; now: Date;
@@ -84,20 +111,33 @@ function listCases(db: RunnerDatabase, where: string, args: Array<string | numbe
   ).all(...args, kind, since, now.toISOString()).map(mapCase);
 }
 
+/** 「部署到 Dev」和「合并并部署到 Dev」是一回事，分开数会把一贯的做法数成做法不一致。其余类别里的事差别大，仍按名字分。 */
+function sameAction(label: string): string {
+  const family = actionFamily(label);
+  return family === "deploy_dev" || family === "deploy_prod" ? family : label;
+}
+
+/** 同一种做法里用得最多的名字；一样多时取最近的。 */
+function usualLabel(cases: HandlingCase[], label: string): string {
+  const same = cases.filter((item) => sameAction(item.action_label) === sameAction(label)).map((item) => item.action_label);
+  const times = (value: string) => same.filter((item) => item === value).length;
+  return same.reduce((best, item) => times(item) > times(best) ? item : best, same[0] ?? label);
+}
+
 export function summarize(scope: Precedents["scope"], kind: MessageKind, cases: HandlingCase[]): Precedents | null {
   if (cases.length === 0) return null;
-  const byLabel = new Map<string, { label: string; count: number; weight: number }>();
+  const byAction = new Map<string, { label: string; count: number; weight: number }>();
   for (const item of cases) {
-    const entry = byLabel.get(item.action_label) ?? { label: item.action_label, count: 0, weight: 0 };
+    const entry = byAction.get(sameAction(item.action_label)) ?? { label: usualLabel(cases, item.action_label), count: 0, weight: 0 };
     entry.count++;
     entry.weight += item.certainty === "observed" ? 1 : 0.5;
-    byLabel.set(item.action_label, entry);
+    byAction.set(sameAction(item.action_label), entry);
   }
-  const actions = [...byLabel.values()].sort((a, b) => b.weight - a.weight || b.count - a.count || a.label.localeCompare(b.label));
+  const actions = [...byAction.values()].sort((a, b) => b.weight - a.weight || b.count - a.count || a.label.localeCompare(b.label));
   const total = actions.reduce((sum, item) => sum + item.weight, 0);
   const top = actions[0]!;
   // 最近两次都换了做法，说明习惯变了，旧的多数不再算数。
-  const changed = cases.length >= 2 && cases.slice(0, 2).every((item) => item.action_label !== top.label);
+  const changed = cases.length >= 2 && cases.slice(0, 2).every((item) => sameAction(item.action_label) !== sameAction(top.label));
   const stable = top.count >= PRECEDENT_MIN_CASES && top.weight / total >= PRECEDENT_STABLE_SHARE && !changed;
   return { scope, message_kind: kind, total: cases.length, actions, stable_action: stable ? top.label : "", examples: cases.slice(0, 3) };
 }

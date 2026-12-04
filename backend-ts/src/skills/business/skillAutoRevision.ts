@@ -9,7 +9,17 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { approveActionProposal, getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import { adoptSkillCandidate, AUTO_REVISION_ACTOR, getSkillCandidate } from "./skillCandidates.ts";
+import { parseSkillActions, type SkillActions } from "./skillActions.ts";
+import { authorizedBusinessSkills } from "./skillGrants.ts";
 import { bt } from "../../i18n/text.ts";
+
+/** 「什么消息用得上」「什么时候能自动做」是用户的授权边界，改了要用户点头（ADR-XW-0103 §7.6）。 */
+function triggerConditionsChanged(db: RunnerDatabase, skillKey: string, actionsJson: string): boolean {
+  const current = authorizedBusinessSkills(db).find((item) => item.skill.key === skillKey)?.actions.trigger;
+  let next: SkillActions["trigger"] | undefined;
+  try { next = actionsJson.trim() ? parseSkillActions(actionsJson).trigger : undefined; } catch { return false; }
+  return Boolean(current && next) && (current!.matches !== next!.matches || current!.auto_when !== next!.auto_when);
+}
 
 export type AutoRevisionResult = { applied: true; revision: string } | { applied: false; reason: string };
 
@@ -19,6 +29,7 @@ export async function autoApplySkillRevision(db: RunnerDatabase, candidateId: st
   const proposal = getActionProposal(db, candidate.proposal_id);
   const action = proposal?.actions[0];
   if (!proposal || !action || proposal.status !== "proposed") return { applied: false, reason: "card_not_pending" };
+  if (triggerConditionsChanged(db, candidate.target_skill_key, String(action.payload.actions_json ?? ""))) return { applied: false, reason: "trigger_conditions_changed" };
   let adopted: Record<string, unknown>;
   try {
     adopted = await adoptSkillCandidate(db, action.payload, AUTO_REVISION_ACTOR);

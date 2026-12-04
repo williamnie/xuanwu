@@ -63,14 +63,17 @@ export function skillsText(db: RunnerDatabase, chat: { id: number; source: strin
 }
 
 /** 技能块的渲染；离线评测（pi/evals/triageEvalData.ts）没有技能文件，直接用接口数据调它。 */
-export function skillsBlockText(skills: Array<{ id: string; params: BusinessSkill["actions"]["params"]; trigger: { summary: string } }>): string {
+export function skillsBlockText(skills: Array<{ id: string; params: BusinessSkill["actions"]["params"]; trigger: { summary: string; matches?: string } }>): string {
   if (skills.length === 0) return "";
   return ["## 可用技能（run_skill 只能用这里列出的；参数只能取给定的值）",
     ...skills.slice(0, 10).map((skill) => {
       const params = Object.entries(skill.params).map(([name, param]) =>
         `${name}${param.description ? `（${neutralizeLine(param.description)}）` : ""}=${param.enum ? param.enum.join(" | ") : param.pattern}`).join("；");
-      return `- ${skill.id}：${neutralizeLine(skill.trigger.summary)}${params ? `。参数：${params}` : "。无参数"}`;
-    })].join("\n");
+      return `- ${skill.id}：${neutralizeLine(skill.trigger.matches ?? skill.trigger.summary)}${params ? `。参数：${params}` : "。无参数"}`;
+    }),
+    // 只有用得上技能的会话才需要这两条，所以不放系统提示词：不相关的会话一个字都不变。
+    "- 技能要的参数在原文里找不全，就当作没有这个技能，照常判断；不要为了补参数去问对方，也不要因此只核对不办。",
+    "- 一条消息里有几件同样的事（例如两个分支），每件各给一个 run_skill，event_refs 可以相同，参数各填各的。"].join("\n");
 }
 
 function neutralizeLine(text: string): string {

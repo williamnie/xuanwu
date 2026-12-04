@@ -24,7 +24,8 @@ export type SkillReply = { id: string; to: "requester"; template: string };
 export type SkillIssue = { id: string; project: string; provider: "codex" | "claude" | ""; title: string; body: string; acceptance: string; start: boolean };
 export type SkillActions = {
   schema_version: typeof SKILL_ACTIONS_SCHEMA;
-  trigger: { summary: string; people: SkillTriggerPerson[]; chats: SkillTriggerChat[] };
+  /** matches：什么消息用得上（分拣看它，可以宽）；auto_when：满足什么才能不问就做（严）。旧清单没有这两项时都按 summary。 */
+  trigger: { summary: string; matches?: string; auto_when?: string; people: SkillTriggerPerson[]; chats: SkillTriggerChat[] };
   params: Record<string, SkillParam>;
   commands: SkillCommand[];
   issues: SkillIssue[];
@@ -153,7 +154,10 @@ function parseTrigger(value: unknown): SkillActions["trigger"] {
     return { id, label: optionalText(chat.label, 100) };
   });
   if (people.length === 0 && chats.length === 0) fail(bt("b.skills.business.skillActions.13"));
-  return { summary, people, chats };
+  // 成对出现：只放宽「用得上」却不写「什么时候能自动做」，等于把自动也放宽了。
+  if ((input.matches === undefined) !== (input.auto_when === undefined)) fail(bt("b.skills.business.skillActions.matchesPair"));
+  if (input.matches === undefined) return { summary, people, chats };
+  return { summary, matches: text(input.matches, "trigger.matches", 200), auto_when: text(input.auto_when, "trigger.auto_when", 300), people, chats };
 }
 
 function parseParams(value: unknown): Record<string, SkillParam> {

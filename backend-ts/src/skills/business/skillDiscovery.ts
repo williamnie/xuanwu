@@ -10,7 +10,7 @@ import { recordBrainEvent } from "../../pi/brain/brainLedger.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { archiveStaleSkillCandidates, candidatePatternBlocked, createSkillCandidate } from "./skillCandidates.ts";
-import { collectDiscoveryInput, groupOccurrencesSince, type DiscoveryInput } from "./skillDiscoveryData.ts";
+import { SKILL_NEEDS_SPLIT, collectDiscoveryInput, groupOccurrencesSince, type DiscoveryInput } from "./skillDiscoveryData.ts";
 import { bt } from "../../i18n/text.ts";
 
 export const SKILL_DISCOVERY_SETTINGS_KEY = "skill.discovery.settings";
@@ -40,6 +40,7 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
 - group 填分组的 key；skill_id 用小写字母、数字和连字符，写清做什么（例如 deploy-order-service）。
 - skill_md 是完整的 SKILL.md：front matter 含 name（等于 skill_id）和 description（一句话写清什么时候用），正文写步骤、判断要点和回复口吻（参考用户自己的回复）。
 - actions_json：只有「命令」里有用户这几次实际跑过的命令，或「任务」里有用户这几次为同类请求交给 coding agent 的任务时才写；否则给空字符串（只出说明型技能）。写的话必须是 xw.skill-actions.v1：
+  trigger.matches 写这类消息是什么事，宽一点（例如「发来某项目的分支或提交号」）；trigger.auto_when 写满足什么才能不问用户直接做，严一点（例如参数齐全、对方没说先别做、用户没在自己做）；trigger.summary 一句话概括；
   trigger.people 用分组的 {source, sender_key, label}；params 每个都要 enum（只列数据里出现过的值）或以 ^ 开头、$ 结尾的 pattern；
   commands 是 argv 数组（{参数} 占位），照搬实际命令，cwd 用实际目录；
   issues 是派给 coding agent 的任务：{id, project（照搬那些任务的 project_id，不能用参数）, title, body, acceptance, start}，title / body / acceptance 参考那些任务写成模板，
@@ -51,6 +52,8 @@ const SYSTEM_PROMPT = `你是玄武，替用户把反复处理的同一类事情
 - 只给「修订依据」里出过问题的技能出修订：在它的 current（现在的 skill_md 和 actions_json 全文）上改，给完整的新 skill_md 和 actions_json，没改的部分照 current 原样保留，change_summary 一句话说改了什么。看不出怎么改就不出。
 - reply_rejected 是用户没发技能起草的回复：对照用户之后实际说的话，改掉或删掉那条 replies，并把 skill_md 里要求这样回复的说明一起改掉；用户之后在会话里说的话就是该怎么回的样子。
 - 「只有说明的技能」还不能自动办：如果「任务」里有用户为这类请求交给 coding agent 的任务（内容、项目对得上），给它出修订补上 actions_json（trigger 照说明里写的人，issues 照那些任务写），skill_md 原样给，change_summary 写依据了哪几个任务。对不上就不出。
+- needs_split 是技能还没区分「用得上」和「能自动做」：照 detail 里用户以往处理过的消息，在 actions_json 的 trigger 里加 matches（这类消息是什么事，要能涵盖这些例子，不写执行条件），auto_when 照抄现在的 summary，其余照 current 原样。
+- 除 needs_split 外不要改 trigger.matches 和 trigger.auto_when。
 - 修订会直接生效（用户已同意），所以拿不准就不出。
 
 最多一共 ${SKILL_DISCOVERY_MAX_CARDS} 个。没有就输出 {"candidates":[],"revisions":[]}。`;
@@ -113,13 +116,15 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
   for (const item of output.revisions) {
     const knowledge = input.knowledge_only.find((entry) => entry.skill_key === item.skill_key);
     const revision = input.revisions.find((entry) => entry.skill_key === item.skill_key)
-      ?? (knowledge ? { skill_key: knowledge.skill_key, skill_id: knowledge.skill_id, problems: [{ at: now.toISOString(), kind: bt("b.skills.business.skillDiscovery.6"), detail: item.change_summary.slice(0, 300) }] } : undefined);
+      ?? (knowledge ? { skill_key: knowledge.skill_key, skill_id: knowledge.skill_id, problems: [{ at: now.toISOString(), kind: bt("b.skills.business.skillDiscovery.6"), detail: item.change_summary.slice(0, 300) }], current: { skill_md: "", actions_json: "" } } : undefined);
     if (!revision) { rejected.push(bt("b.skills.business.skillDiscovery.7", { skill_key: item.skill_key })); continue; }
     if (knowledge && !item.actions_json.trim()) { rejected.push(bt("b.skills.business.skillDiscovery.8", { skill_id: knowledge.skill_id })); continue; }
-    if (candidatePatternBlocked(db, `revision:${revision.skill_key}`, (iso) => revision.problems.filter((problem) => problem.at > iso).length)) { rejected.push(bt("b.skills.business.skillDiscovery.9", { skill_id: revision.skill_id })); continue; }
+    const split = revision.problems.every((problem) => problem.kind === SKILL_NEEDS_SPLIT);
+    const patternKey = `${split ? "split" : "revision"}:${revision.skill_key}`;
+    if (candidatePatternBlocked(db, patternKey, (iso) => revision.problems.filter((problem) => problem.at > iso).length)) { rejected.push(bt("b.skills.business.skillDiscovery.9", { skill_id: revision.skill_id })); continue; }
     propose(() => createSkillCandidate(db, {
-      skill_id: revision.skill_id, skill_md: item.skill_md, actions_json: item.actions_json, change_summary: item.change_summary, origin: "revision",
-      kind: "revision", target_skill_key: revision.skill_key, pattern_key: `revision:${revision.skill_key}`,
+      skill_id: revision.skill_id, ...(split ? splitOnly(revision.current, item.actions_json) : { skill_md: item.skill_md, actions_json: item.actions_json }), change_summary: item.change_summary, origin: "revision",
+      kind: "revision", target_skill_key: revision.skill_key, pattern_key: patternKey,
       evidence: revision.problems.map((problem) => ({ label: `${problem.at.slice(0, 16)} ${problem.kind}`, text: problem.detail }))
     }, now), revision.skill_id);
   }
@@ -129,6 +134,13 @@ export async function runSkillDiscovery(db: RunnerDatabase, model: TriageModel, 
     if (!applied.applied && applied.reason !== "not_a_pending_revision") rejected.push(bt("b.skills.business.skillDiscovery.10", { id, reason: applied.reason }).slice(0, 300));
   }
   return finish({ status: candidateIds.length ? "proposed" : "nothing", candidate_ids: candidateIds, rejected, groups: input.groups.length, revisions: input.revisions.length });
+}
+
+/** 只取模型写的 matches，其余照旧：auto_when 就是原来的 summary，自动的范围不变。 */
+function splitOnly(current: { skill_md: string; actions_json: string }, proposed: string): { skill_md: string; actions_json: string } {
+  const actions = JSON.parse(current.actions_json) as { trigger: Record<string, unknown> };
+  const matches = (JSON.parse(proposed) as { trigger?: { matches?: unknown } }).trigger?.matches;
+  return { skill_md: current.skill_md, actions_json: JSON.stringify({ ...actions, trigger: { ...actions.trigger, matches, auto_when: actions.trigger.summary } }, null, 2) };
 }
 
 function discoveryPrompt(input: DiscoveryInput): string {

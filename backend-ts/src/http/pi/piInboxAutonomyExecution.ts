@@ -14,6 +14,8 @@ import { approveAndExecuteActionProposal } from "./piActionProposalExecution.ts"
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { ownWorkOn, proposalMatter } from "../../pi/backstop/openMatters.ts";
+import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
+import { skillMayRunUnasked } from "../../skills/business/skillAutoCheck.ts";
 import { recordAutonomyLedger } from "../../pi/brain/brainLedgerHooks.ts";
 
 export const INBOX_AUTONOMY_ACTOR = "inbox_autonomy";
@@ -25,7 +27,7 @@ export type InboxProposalAutonomyResult = {
   pi_action_id?: string;
 };
 
-export type InboxProposalAutonomyOptions = { offDuty?: boolean; now?: Date };
+export type InboxProposalAutonomyOptions = { offDuty?: boolean; now?: Date; skillCheckModel?: TriageModel };
 
 export async function runInboxProposalAutonomy(
   context: PiActionDecisionContext & { database: RunnerDatabase }, proposalId: string, options: InboxProposalAutonomyOptions = {}
@@ -43,6 +45,13 @@ export async function runInboxProposalAutonomy(
   if (decision.result !== "auto" || !category) return { proposal_id: proposal.id, status: "asked", decision };
   // ADR-XW-0103 §6.1：用户自己已经在做的，不自动跑技能，留着卡让用户定，避免两个 agent 做同一件事。
   if (action.type === "skill.run" && ownWorkOn(context.database, proposalMatter(context.database, proposal), options.now ?? new Date())) return { proposal_id: proposal.id, status: "asked", decision };
+  if (action.type === "skill.run") {
+    if (!await skillMayRunUnasked(context.database, proposal, { model: options.skillCheckModel, now: options.now })) return { proposal_id: proposal.id, status: "asked", decision };
+    // 核对要几秒，用户可能已经点了这张卡，或改了放权、自己动手了。
+    const current = getActionProposal(context.database, proposal.id);
+    if (current?.status !== "proposed" || evaluateInboxAutonomy(context.database, current, action, { now: options.now, offDuty: options.offDuty }).decision.result !== "auto"
+      || ownWorkOn(context.database, proposalMatter(context.database, current), options.now ?? new Date())) return { proposal_id: proposal.id, status: "asked", decision };
+  }
   const result = await approveAndExecuteActionProposal(context, {
     actor: INBOX_AUTONOMY_ACTOR, proposalID: proposal.id, autonomy: { ruleId: decision.rule_id, category }
   });

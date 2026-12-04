@@ -55,6 +55,7 @@ export default Object.freeze({
   "s.skills.BusinessSkillsPanel.14": "立即总结",
   "s.skills.BusinessSkillsPanel.15": "待你决定 ·",
   "s.skills.BusinessSkillsPanel.16": "：",
+  "s.skills.BusinessSkillsPanel.autoWhen": "满足时直接做：{condition}",
   "s.skills.BusinessSkillsPanel.17": "查看技能内容",
   "s.skills.BusinessSkillsPanel.18": "说明型技能，不自动执行",
   "s.skills.BusinessSkillsPanel.19": "已删除这个候选",

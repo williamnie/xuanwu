@@ -65,6 +65,16 @@ describe("skill actions manifest", () => {
     for (const patch of bad) expect(() => parse(patch)).toThrow("actions.json");
   });
 
+  test("matches and auto_when come together, and manifests without them keep their digest", () => {
+    const trigger = deployActions.trigger;
+    const plain = parse();
+    expect(plain.trigger).not.toHaveProperty("matches");
+    expect(() => parse({ trigger: { ...trigger, matches: "发来分支" } })).toThrow("auto_when");
+    const split = parse({ trigger: { ...trigger, matches: "发来分支", auto_when: "参数齐全" } });
+    expect(split.trigger).toMatchObject({ matches: "发来分支", auto_when: "参数齐全" });
+    expect(skillActionsDigest(split)).not.toBe(skillActionsDigest(plain));
+  });
+
   test("allows fixed interpreter scripts and skill_dir paths", () => {
     const actions = parse({ commands: [{ id: "run", argv: ["bash", "{skill_dir}/scripts/deploy.sh", "{service}"], cwd: "{skill_dir}" }] });
     const [command] = renderSkillCommands(actions, { service: "user-service", env: "prod" }, "/opt/skill dir");

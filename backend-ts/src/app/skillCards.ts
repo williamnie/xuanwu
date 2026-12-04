@@ -47,6 +47,7 @@ function actionFacts(text: string): AppCard["facts"] {
     const who = [...actions.trigger.people.map((person) => person.label || person.sender_key), ...actions.trigger.chats.map((chat) => chat.label || bt("b.app.skillCards.20", { id: chat.id }))].join(bt("b.app.skillCards.21"));
     return [
       { label: bt("b.app.skillCards.22"), value: actions.trigger.summary },
+      ...(actions.trigger.matches ? [{ label: bt("b.app.skillCards.matches"), value: actions.trigger.matches }, { label: bt("b.app.skillCards.autoWhen"), value: actions.trigger.auto_when! }] : []),
       { label: bt("b.app.skillCards.23"), value: who || "—" },
       ...actions.commands.map((command) => ({ label: bt("b.app.skillCards.24", { id: command.id }), value: command.argv.join(" ") })),
       ...actions.issues.map((issue) => ({ label: bt("b.app.skillCards.25", { id: issue.id }), value: bt("b.app.skillCards.26", { project: issue.project, value: issue.provider ? ` · ${issue.provider}` : "", title: issue.title }) })),

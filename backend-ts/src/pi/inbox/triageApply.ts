@@ -26,9 +26,9 @@ import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
 import { precedentGoal, type IssueGoal } from "./issueGoal.ts";
-import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
+import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, skillFallback, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
 import { createPrecedentAskItem } from "../precedents/precedentAskItem.ts";
-import { findPrecedentConflict } from "../precedents/precedentCheck.ts";
+import { findPrecedentConflict, findUnclearDelivery } from "../precedents/precedentCheck.ts";
 import { findStandingMatches } from "../precedents/standingMatch.ts";
 import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
@@ -126,6 +126,11 @@ export function planTriageDecisions(
       }
       return;
     }
+    // 一条消息里有几件同样的事（例如两个分支）：同一个技能按不同参数各办一次。
+    if (fresh.length === 0 && invalid.length === 0 && repeatsSkill(decision, duplicated, planned)) {
+      planned.push(normalizeDecision(make("run_skill", duplicated, clean(decision.reason), decision), decision, index, notes));
+      return;
+    }
     if (fresh.length === 0) { notes.push(`decision ${index}: no uncovered refs; dropped`); return; }
     fresh.forEach((ref) => covered.add(ref));
     const normalized = normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes);
@@ -142,6 +147,13 @@ export function planTriageDecisions(
   decisions = mergeOverflow(decisions, (decision) => ACTIONABLE.has(decision.conclusion), TRIAGE_PROPOSAL_LIMIT, "proposal_limit", notes, make);
   capMemories(decisions, notes);
   return finish({ decisions, notes, status: "applied" }, messages, options.truncatedCount ?? 0);
+}
+
+function repeatsSkill(decision: TriageOutputDecision, refs: string[], planned: PlannedDecision[]): boolean {
+  if (decision.conclusion !== "run_skill" || refs.length === 0) return false;
+  const params = (value: unknown) => JSON.stringify(Object.entries(value ?? {}).sort());
+  const same = planned.filter((item) => item.conclusion === "run_skill" && item.skill?.id === clean(decision.skill?.id) && refs.every((ref) => item.refs.includes(ref)));
+  return same.length > 0 && same.every((item) => params(item.skill!.params) !== params(decision.skill?.params));
 }
 
 const SESSION_LINKABLE = new Set<InboxConclusion>(["triage_issue", "reply_draft", "run_skill"]);
@@ -214,6 +226,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     const memoryIds: string[] = [];
     // ADR-XW-0103 §7.3：和用户以往的做法对不上的那个结论，不照办，先问用户。
     const conflict = findPrecedentConflict(input.plan.decisions, input.context.precedents ?? [], input.context.segment);
+    // §7.3：对方交付了东西、没说要做什么、又没有先例：模型只能猜，先问用户。
+    const unclear = conflict ? null : findUnclearDelivery(input.plan.decisions, input.context.precedents ?? [], input.context.segment, chat.chat_type !== "group");
     // §7.4：用户说过「以后直接做 / 先问我 / 不用管」的，比先例优先。
     const standing = findStandingMatches(db, {
       source: chat.source, chatId: chat.id, chatProjectId: chat.project_id, segment: input.context.segment, decisions: input.plan.decisions, now
@@ -224,12 +238,12 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const dropped = match && (match.index !== index || match.instruction.mode === "ignore");
       const planned: PlannedDecision = dropped ? { ...original, conclusion: "ignore", reason: "standing_instruction" } : original;
       const evidence = evidenceRefs(planned);
-      // ADR-XW-0101：run_skill 由宿主重新核对授权、触发范围与参数；不过关的改为需人工查看并写明原因。
+      // ADR-XW-0101：run_skill 由宿主重新核对授权、触发范围与参数；不过关的退回普通任务，不丢（ADR-XW-0103 §7.6）。
       const skillPlan = planned.conclusion === "run_skill" ? planSkillRun(db, {
         skill_id: planned.skill?.id ?? "", params: planned.skill?.params ?? {}, chat, sender_keys: segmentSenders,
         triage_run_id: input.runId, evidence_refs: evidence, external_event_id: Math.max(0, ...planned.event_ids)
       }) : null;
-      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? { ...planned, conclusion: "needs_review", reason: skillPlan.reason } : planned;
+      const decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : planned;
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
       let proposalId = "";
       let attentionId = 0;
@@ -246,10 +260,10 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
           bundleId: input.bundleId, intakeRunId: attentionIntakeRun()
         });
         standingAskIds.push(attentionId);
-      } else if (!dropped && conflict?.index === index && decision.conclusion !== "needs_review") {
-        const refs = new Set(conflict.group.refs);
+      } else if (!dropped && (conflict ?? unclear)?.index === index && decision.conclusion !== "needs_review") {
+        const refs = new Set(conflict?.group.refs ?? unclear!.refs);
         attentionId = createPrecedentAskItem(db, {
-          runId: input.runId, index, chat, decision, evidence, now, project: projectId, conflict,
+          runId: input.runId, index, chat, decision, evidence, now, project: projectId, conflict: conflict ?? undefined, unclear: unclear ?? undefined,
           skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null,
           eventIds: input.context.segment.filter((message) => refs.has(message.ref)).map((message) => message.event_id),
           bundleId: input.bundleId, intakeRunId: attentionIntakeRun()
@@ -263,7 +277,6 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
             runId: input.runId, index, chat, evidence, decision: goal ? { ...decision, issue: { ...decision.issue!, goal } } : decision, now, project: projectId,
             skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null
           };
-          if (decision.conclusion === "run_skill" && !skillPlan?.ok) break;
           // ADR-XW-0102：和你自己在做的某个会话有关时先问你，不直接出提案。
           if (decision.related_session) attentionId = createOwnSessionLinkItem(db, { ...deferred, bundleId: input.bundleId, intakeRunId: attentionIntakeRun() });
           else proposalId = createDecisionProposal(db, deferred);

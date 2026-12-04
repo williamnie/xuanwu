@@ -9,7 +9,7 @@ import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { bt } from "../../i18n/text.ts";
 import { messageFeatures } from "./handlingCases.ts";
 import type { StandingHold } from "./standingMatch.ts";
-import { precedentAskChoices, precedentAskMessage, precedentAskQuote, readPrecedentAsk, type PrecedentAsk, type PrecedentAskChoice } from "./precedentAskItem.ts";
+import { confirmedDelivery, precedentAskChoices, precedentAskMessage, precedentAskQuote, readPrecedentAsk, type PrecedentAsk, type PrecedentAskChoice } from "./precedentAskItem.ts";
 
 export type PrecedentAskDeps = {
   /** 批准并执行提案；start 时把建好的任务直接入队。返回任务 id（不是任务则为 0）。 */
@@ -24,12 +24,14 @@ export async function respondPrecedentAsk(
   const current = readPrecedentAsk(db, id);
   if (!current) throw new PrecedentAskError(404, bt("b.pi.precedents.ask.missing"));
   if (current.status !== "new") throw new PrecedentAskError(409, bt("b.pi.precedents.ask.answered"));
-  const { ask } = current;
-  const picked = precedentAskChoices(ask).find((item) => item.id === choice)?.id;
+  const choices = precedentAskChoices(current.ask);
+  const picked = choices.find((item) => item.id === choice)?.id;
   if (!picked) throw new PrecedentAskError(400, bt("b.pi.precedents.ask.badChoice"));
+  // 选了另一种做法，后面就都按它来。
+  const ask = picked === "do2" ? { ...current.ask, action: current.ask.alternative! } : current.ask;
   const proposalId = picked === "skip" ? "" : createProposal(db, id, ask, picked === "always" ? "do" : picked, now);
   // 项目定不下来时留着普通的建任务卡，让用户选项目。
-  const doing = picked === "do" || picked === "always";
+  const doing = picked === "do" || picked === "do2" || picked === "always";
   const needsProject = proposalId !== "" && doing && !ask.project_id
     || picked === "original" && ask.decision.conclusion === "triage_issue" && Boolean(ask.project?.confirmation_required);
   const issueId = (doing || picked === "original") && proposalId && !needsProject ? await deps.approveProposal(proposalId, actor, true) : 0;
@@ -46,7 +48,7 @@ export async function respondPrecedentAsk(
       payload_json: JSON.stringify({ attention_item_id: id, action: ask.action, proposal_id: proposalId, issue_id: issueId }) });
     recordBrainEvent(db, {
       origin: "owner_decision", kind: "precedent_ask", subjectRef: `inbox_chat:${ask.inbox_chat_id}`, now,
-      title: `${precedentAskMessage(db, ask).headline} → ${precedentAskChoices(ask).find((item) => item.id === picked)!.label}`,
+      title: `${precedentAskMessage(db, ask).headline} → ${choices.find((item) => item.id === picked)!.label}`,
       detail: { attention_item_id: id, choice: picked, proposal_id: proposalId, issue_id: issueId }
     });
   }).immediate();
@@ -99,7 +101,7 @@ function setHold(db: RunnerDatabase, id: number, ask: PrecedentAsk, hold: Standi
     [JSON.stringify(next), message.headline, message.body, now.toISOString(), id]);
 }
 
-const CHOICE_ORDER: PrecedentAskChoice[] = ["do", "original", "reply", "ask"];
+const CHOICE_ORDER: PrecedentAskChoice[] = ["do", "original", "reply", "ask", "do2"];
 
 function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choice: PrecedentAskChoice, now: Date, auto = false): string {
   const chat = getInboxChat(db, ask.inbox_chat_id);
@@ -108,16 +110,17 @@ function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choic
   // 提案按 run + 序号去重。每个选项各用一个序号：先选的执行失败后改选别的，不能拿回先选的那张。
   const index = (CHOICE_ORDER.indexOf(choice) + 1) * 100 + ask.decision_index;
   const input: DecisionProposalInput = { runId: ask.inbox_triage_run_id, index, chat, evidence: ask.evidence, now, decision: base, project: ask.project, skill: ask.skill };
-  if (choice === "do") {
+  if (choice === "do" || choice === "do2") {
     const quote = precedentAskQuote(db, ask);
-    const { branches, commits } = messageFeatures(quote);
+    const confirmed = confirmedDelivery(db, ask);
+    const { branches, commits } = messageFeatures(confirmed ? `${quote}\n${confirmed.content}` : quote);
     input.skill = null;
     input.project = { project_id: ask.project_id, confidence: ask.project_id ? 1 : 0, confirmation_required: !ask.project_id };
     // 同一批交付可能被拆成几个结论，原文要带齐。
-    input.evidence = [...new Set([...ask.evidence, ...ask.event_ids.map((eventId) => `external_event:${eventId}`)])];
-    input.decision = { ...base, event_ids: ask.event_ids, conclusion: "triage_issue", reason: precedentAskMessage(db, ask).headline, issue: {
+    input.evidence = [...new Set([...ask.evidence, ...(confirmed ? [confirmed.id] : []), ...ask.event_ids].map((ref) => typeof ref === "number" ? `external_event:${ref}` : ref))];
+    input.decision = { ...base, event_ids: [...(confirmed ? [confirmed.id] : []), ...ask.event_ids], conclusion: "triage_issue", reason: precedentAskMessage(db, ask).headline, issue: {
       title: bt("b.pi.precedents.ask.issueTitle", { action: ask.action, what: (branches.length ? branches : commits).join("、").slice(0, 120) || ask.sender_name }),
-      body: bt("b.pi.precedents.ask.issueBody", { action: ask.action }),
+      body: bt(ask.message_kind === "confirm" ? "b.pi.precedents.ask.confirmIssueBody" : "b.pi.precedents.ask.issueBody", { action: ask.action }),
       goal: { text: ask.action, basis: bt(auto ? "b.pi.inbox.issueGoal.standing" : "b.pi.inbox.issueGoal.chosen", { who: ask.sender_name }) },
       project_id: ask.project_id, project_confidence: ask.project_id ? 1 : 0
     } };
@@ -133,7 +136,7 @@ function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choic
 
 /** 用户当面选的就是最可靠的先例，直接记下，不等后台归纳。问对方、照玄武判断办的，等有了结果再归纳。 */
 function recordChoice(db: RunnerDatabase, id: number, ask: PrecedentAsk, choice: PrecedentAskChoice, now: Date): void {
-  const action = choice === "do" || choice === "always" ? ask.action : choice === "reply" ? "回复说明" : choice === "skip" ? "不处理" : "";
+  const action = choice === "do" || choice === "do2" || choice === "always" ? ask.action : choice === "reply" ? "回复说明" : choice === "skip" ? "不处理" : "";
   const decision = db.sqlite.query<{ id: number }, [number]>("select id from inbox_decisions where attention_item_id=? order by id limit 1").get(id);
   if (!action || !decision) return;
   const quote = precedentAskQuote(db, ask);

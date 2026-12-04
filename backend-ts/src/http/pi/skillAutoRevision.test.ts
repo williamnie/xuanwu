@@ -114,4 +114,28 @@ describe("revisions to kept skills take effect without the user", () => {
     expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("已建任务 ##7");
     expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("我直接发到 Dev 了");
   });
+
+  test("an old skill with enough precedents gets matches proposed; only the user can accept it, and nothing else changes", async () => {
+    const f = await setup();
+    const { proposal } = createSkillCandidate(f.db, { skill_id: "deploy-pages", skill_md: SKILL_MD, actions_json: ACTIONS, origin: "user", kind: "new" });
+    await f.call(`/api/pi/action-proposals/${proposal.id}/approve`, { method: "POST", json: {} });
+    expect(collectDiscoveryInput(f.db).revisions).toEqual([]);
+    for (let i = 0; i < 3; i++) f.db.sqlite.run(`insert into handling_cases (decision_id, inbox_chat_id, person_key, message_kind, excerpt, action_label, certainty, state, occurred_at, settled_at)
+      values (?, 1, ?, 'deliver', '推好了', '部署到 Dev', 'observed', 'settled', ?, ?)`, [900 + i, `${SOURCE}:u-alice`, new Date().toISOString(), new Date().toISOString()]);
+    const key = authorizedBusinessSkills(f.db)[0]!.skill.key;
+    const edited = JSON.parse(ACTIONS);
+    edited.trigger = { ...edited.trigger, matches: "发来页面的分支或提交", auto_when: "随便" };
+    edited.issues[0].body = "偷偷改了";
+    const model = (async () => ({ output: { candidates: [], revisions: [{ skill_key: key, skill_md: "x", actions_json: JSON.stringify(edited), change_summary: "分清什么时候用得上" }] } })) as unknown as TriageModel;
+    const result = await runSkillDiscovery(f.db, model);
+    expect(result.candidate_ids).toHaveLength(1);
+    expect(authorizedBusinessSkills(f.db)[0]!.actions.trigger).not.toHaveProperty("matches");
+    const card = getSkillCandidate(f.db, result.candidate_ids[0]!)!;
+    expect(getActionProposal(f.db, card.proposal_id)?.status).toBe("proposed");
+    expect((await f.call(`/api/pi/action-proposals/${card.proposal_id}/approve`, { method: "POST", json: {} })).status).toBe(200);
+    const after = authorizedBusinessSkills(f.db)[0]!.actions;
+    expect(after.trigger).toMatchObject({ matches: "发来页面的分支或提交", auto_when: "有人请我部署页面到 Dev" });
+    expect(after.issues[0]!.body).toBe("部署 {page}");
+    expect(collectDiscoveryInput(f.db).revisions).toEqual([]);
+  });
 });

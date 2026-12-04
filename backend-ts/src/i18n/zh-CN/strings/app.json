@@ -32,6 +32,8 @@
  "b.app.skillCards.20": "会话 {id}",
  "b.app.skillCards.21": "、",
  "b.app.skillCards.22": "什么时候用",
+ "b.app.skillCards.matches": "什么消息用得上",
+ "b.app.skillCards.autoWhen": "什么时候直接做",
  "b.app.skillCards.23": "谁能触发",
  "b.app.skillCards.24": "命令 {id}",
  "b.app.skillCards.25": "派活 {id}",

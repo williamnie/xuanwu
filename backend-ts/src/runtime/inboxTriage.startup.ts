@@ -13,7 +13,7 @@ import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRu
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
-import { settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
+import { requeueNewKinds, settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
@@ -74,6 +74,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   let settling: Promise<unknown> | null = null;
   const settle = () => {
     if (settling || !available() || !autoTriageEnabled(db)) return;
+    try { requeueNewKinds(db); } catch (error) { console.warn("[precedents] requeue failed:", error instanceof Error ? error.message : error); }
     settling = settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal, onlyQuickKinds: true, max: HANDLING_CASE_QUICK_MAX })
       .then(() => settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal }))
       .catch((error) => console.warn("[precedents] settle failed:", error instanceof Error ? error.message : error))

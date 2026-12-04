@@ -29,6 +29,10 @@ export const BRAIN_PURPOSES = {
   handling_case: "triage",
   // ADR-XW-0101：每 2 天把反复处理的事总结成候选技能（要写可执行的清单，用对话模型）。
   skill_discovery: "chat",
+  // ADR-XW-0103 §6.2：早报提「做到一半停下的」之前，核对是不是其实已经做完了。
+  stalled_check: "triage",
+  // ADR-XW-0103 §7.6：放开自动的技能，动手前核对这次满不满足它的自动条件。
+  skill_auto_check: "triage",
   // 会话标题一直用对话模型（Pi Supervisor 的模型），不是分拣模型。
   session_title: "chat"
 } as const satisfies Record<string, ModelPurpose>;

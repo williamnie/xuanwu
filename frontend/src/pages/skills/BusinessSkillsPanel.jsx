@@ -107,7 +107,8 @@ export default function BusinessSkillsPanel() {
         <article className="business-skills-skill" key={skill.key}>
           <div className="business-skills-body">
             <strong>{skill.id}</strong>
-            <p>{skill.trigger?.summary}</p>
+            <p>{skill.trigger?.matches || skill.trigger?.summary}</p>
+            {skill.trigger?.auto_when ? <div className="business-skills-meta"><span className="ds-mono-label">AUTO</span><span>{tx('s.skills.BusinessSkillsPanel.autoWhen', { condition: skill.trigger.auto_when })}</span></div> : null}
             <div className="business-skills-meta"><span className="ds-mono-label">WHO</span><span>{triggerLabel(skill.trigger)}</span></div>
             {(skill.commands || []).map(command => <div className="business-skills-meta" key={command.id}><span className="ds-mono-label">RUN</span><code>{commandLabel(command)}</code></div>)}
             {(skill.replies || []).map(reply => <div className="business-skills-meta" key={reply.id}><span className="ds-mono-label">REPLY</span><span>{reply.template}{tx('s.skills.BusinessSkillsPanel.26')}</span></div>)}
