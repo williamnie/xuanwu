@@ -2,7 +2,7 @@
  * 分拣提示词各段的拼装（从 triageContext.ts 拆出）：消息行、本人、规则、项目、结论、开着的事、记忆、预算裁剪。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { authorizedBusinessSkills, skillTriggerMatches } from "../../skills/business/skillGrants.ts";
+import { authorizedBusinessSkills, skillTriggerMatches, type BusinessSkill } from "../../skills/business/skillGrants.ts";
 import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
 import { type InboxMessageRow } from "../../db/repositories/inbox/inboxEvents.ts";
@@ -59,12 +59,17 @@ export function autonomyText(actions: string[]): string {
 /** ADR-XW-0101：本段可用的业务技能（授权有效、且这个会话或段内发送人在触发范围内）。没有时不出这一块。 */
 export function skillsText(db: RunnerDatabase, chat: { id: number; source: string }, senderKeys: string[]): string {
   const skills = authorizedBusinessSkills(db).filter((item) => skillTriggerMatches(item.actions, { source: chat.source, chat_id: chat.id, sender_keys: senderKeys }));
+  return skillsBlockText(skills.map(({ skill, actions }) => ({ id: skill.id, params: actions.params, trigger: actions.trigger })));
+}
+
+/** 技能块的渲染；离线评测（pi/evals/triageEvalData.ts）没有技能文件，直接用接口数据调它。 */
+export function skillsBlockText(skills: Array<{ id: string; params: BusinessSkill["actions"]["params"]; trigger: { summary: string } }>): string {
   if (skills.length === 0) return "";
   return ["## 可用技能（run_skill 只能用这里列出的；参数只能取给定的值）",
-    ...skills.slice(0, 10).map(({ skill, actions }) => {
-      const params = Object.entries(actions.params).map(([name, param]) =>
+    ...skills.slice(0, 10).map((skill) => {
+      const params = Object.entries(skill.params).map(([name, param]) =>
         `${name}${param.description ? `（${neutralizeLine(param.description)}）` : ""}=${param.enum ? param.enum.join(" | ") : param.pattern}`).join("；");
-      return `- ${skill.id}：${neutralizeLine(actions.trigger.summary)}${params ? `。参数：${params}` : "。无参数"}`;
+      return `- ${skill.id}：${neutralizeLine(skill.trigger.summary)}${params ? `。参数：${params}` : "。无参数"}`;
     })].join("\n");
 }
 
