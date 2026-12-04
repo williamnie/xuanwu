@@ -12,6 +12,7 @@
  * 写操作只接受用户：带 `x-xuanwu-managed-execution: 1` 的托管执行者一律 403（第 6 节：Pi、分拣、插件不能写规则）。
  * 操作者取 `x-runner-actor`（缺省 `operator`），与 Inbox 接口一致。
  */
+import { changeStandingInstruction, listStandingInstructions } from "../../db/repositories/pi/standingInstructions.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
@@ -108,7 +109,9 @@ async function resetRules(context: PiAutonomyApiContext, request: Request): Prom
   const changes = context.database.transaction(() => resetAllInboxAutonomy(
     context.database, actor, cleanString(body.reason) || reasonHeader(request)
   )).immediate();
-  return json({ reset: changes.length, rule_ids: changes.map((change) => change.after.id) });
+  const standing = listStandingInstructions(context.database).filter((item) => item.mode === "auto");
+  for (const item of standing) changeStandingInstruction(context.database, item.id, { mode: "ask" }, actor);
+  return json({ reset: changes.length + standing.length, rule_ids: changes.map((change) => change.after.id) });
 }
 
 async function putSettings(context: PiAutonomyApiContext, request: Request): Promise<Response> {

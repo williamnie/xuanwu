@@ -33,4 +33,13 @@ export default Object.freeze({
   "s.autonomy.AutonomyRulesPanel.27": "自动次数",
   "s.autonomy.AutonomyRulesPanel.28": "最近一次",
   "s.autonomy.AutonomyRulesPanel.29": "{ruleTitle} {actionLabel} 模式",
+  "s.autonomy.standing.title": "你交代过的",
+  "s.autonomy.standing.copy": "你在对话里说「以后这种你直接做」，或在确认卡上点「以后都直接做」，就会记在这里。",
+  "s.autonomy.standing.auto": "直接做",
+  "s.autonomy.standing.ask": "先问我",
+  "s.autonomy.standing.ignore": "不用管",
+  "s.autonomy.standing.used": "用过 {count} 次 · 最近 {time}",
+  "s.autonomy.standing.unused": "还没用到过",
+  "s.autonomy.standing.mode": "{who} 处理方式",
+  "s.autonomy.standing.revoke": "撤销",
 });

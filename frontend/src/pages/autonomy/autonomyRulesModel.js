@@ -6,6 +6,11 @@ import { tx } from '../../i18n/tx.js';
 
 export { RULE_MODE_OPTIONS, ruleScopeText, ruleTitle };
 
+/** 用户说「以后这种你直接做」记下的长期交代（ADR-XW-0103 §7.4）。 */
+export const STANDING_MODE_OPTIONS = [
+  ['auto', tx('s.autonomy.standing.auto')], ['ask', tx('s.autonomy.standing.ask')], ['ignore', tx('s.autonomy.standing.ignore')],
+];
+
 /** 动作类型的中文名（未登记的保留英文原文，spec 第 8 节）。 */
 const ACTION_LABELS = {
   'reminder.create': tx('s.autonomy.autonomyRulesModel.1'),
@@ -30,9 +35,13 @@ export function autonomyRuleRows(rules = []) {
 }
 
 export function lastRunText(rule) {
-  if (!rule?.last_auto_at) return '—';
-  const date = new Date(rule.last_auto_at);
-  return Number.isNaN(date.getTime()) ? String(rule.last_auto_at) : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
+  return timeText(rule?.last_auto_at);
+}
+
+export function timeText(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(getAppLocale(), withAppTimeZone({ hour12: false }));
 }
 
 /** 设置表单草稿（总开关、每日上限）。 */

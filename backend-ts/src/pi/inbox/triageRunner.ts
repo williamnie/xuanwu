@@ -73,6 +73,8 @@ export type TriageRunnerOptions = {
    * 失败只影响自动执行，不影响分拣结果；省略时提案全部等用户确认。
    */
   onProposalsCreated?: (proposalIds: string[]) => Promise<unknown> | unknown;
+  /** ADR-XW-0103 §7.4：命中用户强设定的确认卡，落地后直接照做；失败时卡片留着。 */
+  onStandingAsks?: (askIds: number[]) => Promise<unknown> | unknown;
 };
 
 export type TriageRunResult = InboxTriageOutcome & { runId?: number; plan?: TriagePlan };
@@ -185,6 +187,9 @@ export async function runInboxTriage(
   const proposalIds = applied.decisions.map((decision) => decision.proposal_id).filter(Boolean);
   if (proposalIds.length > 0 && options.onProposalsCreated) {
     try { await options.onProposalsCreated(proposalIds); } catch { /* 自动执行失败时提案仍等用户确认 */ }
+  }
+  if (applied.standingAskIds.length > 0 && options.onStandingAsks) {
+    try { await options.onStandingAsks(applied.standingAskIds); } catch { /* 没做成时确认卡仍在 */ }
   }
   return { status: "applied", runId: run.id, plan };
 }

@@ -41,7 +41,7 @@ export function decisionFamily(decision: PlannedDecision): ActionFamily {
 }
 
 /** 对方这次明说了别的：先别部署、还没做完、已经有人部署、请你审查。有这些话就照模型的结论，不拿先例去问。 */
-const EXPLICIT_OTHER = /先别|先不|暂时?不|别(?:部署|合并|上线|发布|上)|不(?:要|用|需要)(?:管|部署|合并|上线|发布|上)|还没(?:做|写|改|弄|测)|没(?:做|写|改)完|备份一?下|已经?[^，。\n]{0,14}(?:部署|上线|发布)|(?:帮|给)我?[^，。\n]{0,6}(?:看下|看看|看一下)[^。\n]{0,30}(?:代码|写法|对不对)|审查|code\s*review/i;
+export const EXPLICIT_OTHER = /先别|先不|暂时?不|别(?:部署|合并|上线|发布|上)|不(?:要|用|需要)(?:管|部署|合并|上线|发布|上)|还没(?:做|写|改|弄|测)|没(?:做|写|改)完|备份一?下|已经?[^，。\n]{0,14}(?:部署|上线|发布)|(?:帮|给)我?[^，。\n]{0,6}(?:看下|看看|看一下)[^。\n]{0,30}(?:代码|写法|对不对)|审查|code\s*review/i;
 
 export function findPrecedentConflict(
   decisions: PlannedDecision[], groups: SegmentPrecedent[], segment: CheckMessage[]

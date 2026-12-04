@@ -33,4 +33,13 @@ export default Object.freeze({
   "s.autonomy.AutonomyRulesPanel.27": "Automatic runs",
   "s.autonomy.AutonomyRulesPanel.28": "Most recent",
   "s.autonomy.AutonomyRulesPanel.29": "{ruleTitle} {actionLabel} mode",
+  "s.autonomy.standing.title": "What you told me to do",
+  "s.autonomy.standing.copy": "Saying \"from now on just do it\" in chat, or choosing always on a confirmation card, adds an entry here.",
+  "s.autonomy.standing.auto": "Just do it",
+  "s.autonomy.standing.ask": "Ask me first",
+  "s.autonomy.standing.ignore": "Do nothing",
+  "s.autonomy.standing.used": "Used {count} times · last {time}",
+  "s.autonomy.standing.unused": "Not used yet",
+  "s.autonomy.standing.mode": "How to handle {who}",
+  "s.autonomy.standing.revoke": "Remove",
 });

@@ -25,5 +25,8 @@ export const autonomyRulesApi = {
   setMode: (id, mode) => request(`/api/pi/autonomy/rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ mode }) }),
   getSettings: () => request('/api/pi/autonomy/settings'),
   saveSettings: settings => request('/api/pi/autonomy/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  listStanding: () => request('/api/pi/standing-instructions'),
+  setStandingMode: (id, mode) => request(`/api/pi/standing-instructions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ mode }) }),
+  revokeStanding: id => request(`/api/pi/standing-instructions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   resetAll: () => request('/api/pi/autonomy/reset', { method: 'POST', body: JSON.stringify({ reason: 'user reset all rules to ask' }) }),
 };

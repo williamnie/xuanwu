@@ -28,6 +28,7 @@ import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type Tr
 import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
 import { createPrecedentAskItem } from "../precedents/precedentAskItem.ts";
 import { findPrecedentConflict } from "../precedents/precedentCheck.ts";
+import { findStandingMatches } from "../precedents/standingMatch.ts";
 import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
@@ -184,7 +185,11 @@ export type TriageApplyInput = {
   now?: Date;
 };
 
-export type TriageApplyResult = { decisions: InboxDecisionRecord[]; memoryIds: string[] };
+export type TriageApplyResult = {
+  decisions: InboxDecisionRecord[]; memoryIds: string[];
+  /** 命中用户强设定、可以直接做的确认卡（ADR-XW-0103 §7.4） */
+  standingAskIds: number[];
+};
 
 export class TriageSegmentChangedError extends Error {
   constructor(message: string) { super(message); this.name = "TriageSegmentChangedError"; }
@@ -207,7 +212,15 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     const memoryIds: string[] = [];
     // ADR-XW-0103 §7.3：和用户以往的做法对不上的那个结论，不照办，先问用户。
     const conflict = findPrecedentConflict(input.plan.decisions, input.context.precedents ?? [], input.context.segment);
-    input.plan.decisions.forEach((planned, index) => {
+    // §7.4：用户说过「以后直接做 / 先问我 / 不用管」的，比先例优先。
+    const standing = findStandingMatches(db, {
+      source: chat.source, chatId: chat.id, chatProjectId: chat.project_id, segment: input.context.segment, decisions: input.plan.decisions, now
+    });
+    const standingAskIds: number[] = [];
+    input.plan.decisions.forEach((original, index) => {
+      const match = standing.find((item) => item.index === index || item.merged.includes(index));
+      const dropped = match && (match.index !== index || match.instruction.mode === "ignore");
+      const planned: PlannedDecision = dropped ? { ...original, conclusion: "ignore", reason: "standing_instruction" } : original;
       const evidence = evidenceRefs(planned);
       // ADR-XW-0101：run_skill 由宿主重新核对授权、触发范围与参数；不过关的改为需人工查看并写明原因。
       const skillPlan = planned.conclusion === "run_skill" ? planSkillRun(db, {
@@ -221,7 +234,17 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
       memoryIds.push(...writtenMemories);
       const base = basePayload(chat, input.runId, evidence);
-      if (conflict?.index === index && decision.conclusion !== "needs_review") {
+      if (match && !dropped) {
+        const refs = new Set(match.refs);
+        attentionId = createPrecedentAskItem(db, {
+          runId: input.runId, index, chat, decision, now, project: projectId, standing: match,
+          evidence: input.context.segment.filter((message) => refs.has(message.ref)).map((message) => `external_event:${message.event_id}`),
+          skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null,
+          eventIds: input.context.segment.filter((message) => refs.has(message.ref)).map((message) => message.event_id),
+          bundleId: input.bundleId, intakeRunId: attentionIntakeRun()
+        });
+        standingAskIds.push(attentionId);
+      } else if (!dropped && conflict?.index === index && decision.conclusion !== "needs_review") {
         const refs = new Set(conflict.group.refs);
         attentionId = createPrecedentAskItem(db, {
           runId: input.runId, index, chat, decision, evidence, now, project: projectId, conflict,
@@ -288,6 +311,6 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     const cursor = Math.max(0, ...input.job.pendingEventIds, ...input.job.truncatedEventIds);
     db.sqlite.run("update inbox_chats set cursor_event_id=max(cursor_event_id, ?), updated_at=? where id=?", [cursor, now.toISOString(), chat.id]);
     updateInboxTriageRun(db, input.runId, { ...input.runPatch, status: input.plan.status, bundle_id: input.bundleId }, now);
-    return { decisions: records, memoryIds };
+    return { decisions: records, memoryIds, standingAskIds };
   }).immediate();
 }

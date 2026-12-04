@@ -4,6 +4,7 @@ import { createPiDispatchPlanTools, PI_BRAIN_WRITE_TOOL_NAMES } from "../../pi/b
 import { createSkillCandidateTools, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../../pi/brain/skillCandidateTool.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Project } from "../../db/repositories/projects.ts";
+import { createStandingTools } from "../../pi/precedents/standingTool.ts";
 import { createSoulProposalTools } from "../../pi/tools/soulProposalTool.ts";
 import { createHostShellTools, HOST_SHELL_TOOL_NAMES } from "../../pi/tools/hostShellTool.ts";
 import { createPlaybookTools, PI_PLAYBOOK_TOOL_NAMES } from "../../pi/tools/playbookTool.ts";
@@ -43,6 +44,7 @@ export const PI_ALLOWED_TOOLS = [
   ...PI_SKILL_CANDIDATE_TOOL_NAMES,
   ...PI_MCP_TOOL_NAMES,
   "soul_propose",
+  "standing_instruction",
   ...MCP_INSTALL_TOOL_NAMES,
   ...HOST_SHELL_TOOL_NAMES,
   ...PI_PLAYBOOK_TOOL_NAMES
@@ -60,6 +62,7 @@ export function createPiProjectTools(
     ...createHostShellTools(db, context),
     ...createPlaybookTools(),
     ...createSoulProposalTools(db, context),
+    ...createStandingTools(db, context),
     ...createMcpInstallTools(db, context),
     ...createPiSupervisorControlTools(db, project, context),
     ...createPiMemoryTools(db, {

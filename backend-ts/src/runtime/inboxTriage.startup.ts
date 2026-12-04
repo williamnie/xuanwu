@@ -1,4 +1,5 @@
 import { runInboxProposalsAutonomy } from "../http/pi/piInboxAutonomyExecution.ts";
+import { runStandingAsks } from "../http/pi/standingApi.ts";
 import type { PiActionDecisionContext } from "../http/pi/piActionDecision.ts";
 import { dirname } from "node:path";
 import type { RunnerDatabase } from "../db/database.ts";
@@ -34,7 +35,8 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   const scheduler = createInboxScheduler(db, {
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
       deliberate: options.deliberate ?? deliberateInboxDecision,
-      onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids) }),
+      onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids),
+      onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids) }),
     modelAvailable: options.modelAvailable ?? (() => piTriageModelConfigured(db)),
     autoEnabled: () => autoTriageEnabled(db),
     onChatChanged: id => publishInboxChatUpdated(bus, id, "triage_state")

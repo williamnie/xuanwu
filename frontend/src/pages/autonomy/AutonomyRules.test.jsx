@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AutonomyRulesTable, AutonomySettingsBar } from './AutonomyRulesPanel.jsx';
+import { AutonomyRulesTable, AutonomySettingsBar, StandingInstructions } from './AutonomyRulesPanel.jsx';
 import {
   actionLabel, autoRuleCount, autonomyRuleRows, replaceRule, settingsDirty, settingsDraft, settingsPayload,
 } from './autonomyRulesModel.js';
@@ -76,4 +76,14 @@ test('settings bar offers unlimited with a disabled numeric input', () => {
   const html = renderToStaticMarkup(<AutonomySettingsBar {...barProps} draft={{ enabled: true, daily_cap: 'unlimited' }} />);
   expect(html).toContain('不限');
   expect(html).toMatch(/aria-label="每日自动上限"[^>]*disabled=""/);
+});
+
+test('standing instructions: scope sentence, last use, mode and revoke; modes without an action stay off', () => {
+  const item = { id: 1, text: '以后同事A发来分支或提交，我直接「部署到 Dev」', person_name: '同事A', action_label: '部署到 Dev', mode: 'auto', uses: 2, last_used_at: '2026-12-04T02:00:00.000Z' };
+  const html = renderToStaticMarkup(<StandingInstructions items={[item]} onModeChange={noop} onRevoke={noop} />);
+  for (const text of [item.text, '用过 2 次', '直接做', '先问我', '不用管', '撤销']) expect(html).toContain(text);
+  expect(html).not.toContain('btn-primary');
+  const ignored = renderToStaticMarkup(<StandingInstructions items={[{ ...item, action_label: '', mode: 'ignore', uses: 0, last_used_at: '' }]} onModeChange={noop} onRevoke={noop} />);
+  expect(ignored).toContain('还没用到过');
+  expect(ignored).toMatch(/<option disabled="" value="auto">/);
 });

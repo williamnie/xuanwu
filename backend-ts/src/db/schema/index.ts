@@ -10,6 +10,7 @@ import { mcpOAuthMigration } from "./142_mcp_oauth.ts";
 import { appMessageToolsMigration } from "./143_app_message_tools.ts";
 import { proposalResolutionMigration } from "./144_proposal_resolution.ts";
 import { handlingCasesMigration } from "./145_handling_cases.ts";
+import { standingInstructionsMigration } from "./146_standing_instructions.ts";
 import { piMemoryDigestMigration } from "./133_pi_memory_digest.ts";
 import { piMemoryRecentSocialMigration } from "./132_pi_memory_recent_social.ts";
 import { agentTurnProgressMigration } from "./131_agent_turn_progress.ts";
@@ -294,4 +295,5 @@ export const migrations = [
   appMessageToolsMigration,
   proposalResolutionMigration,
   handlingCasesMigration,
+  standingInstructionsMigration,
 ];

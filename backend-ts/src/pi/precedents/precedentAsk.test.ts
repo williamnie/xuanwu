@@ -55,7 +55,7 @@ test("a decision that differs from the stable habit asks the user instead of cre
   expect(listActionProposals(db)).toHaveLength(0);
   const [row] = asks(db);
   expect(String(row!.inbox!.title)).toContain("2 个分支");
-  expect((row!.inbox!.choices as Array<{ id: string }>).map((choice) => choice.id)).toEqual(["do", "original", "reply", "ask", "skip"]);
+  expect((row!.inbox!.choices as Array<{ id: string }>).map((choice) => choice.id)).toEqual(["do", "always", "original", "reply", "ask", "skip"]);
   const card = projectAppFeed(db, NOW).page.items.find((item) => item.type === "card" && item.card.id === `precedent-ask:${id}`);
   expect(card?.type === "card" && card.card.default_choice).toBe("do");
   expect(readInboxAttention(db, NOW).some((item) => (item.attention?.source_refs as Array<{ local_id: string }> | undefined)?.some((ref) => ref.local_id === String(id)))).toBe(false);

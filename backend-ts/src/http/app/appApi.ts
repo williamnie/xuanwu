@@ -1,6 +1,7 @@
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
 import { registerAppTodoRoutes } from "./appTodosApi.ts";
 import { registerPrecedentAskRoutes } from "../pi/precedentAskApi.ts";
+import { registerStandingRoutes } from "../pi/standingApi.ts";
 import { registerOwnSessionLinkRoutes } from "../pi/ownSessionLinkApi.ts";
 import { SessionContinuations } from "../../app/sessionContinuations.ts";
 import { MOBILE_CONVERSATION_ID } from "../../pi/brain/brainPromptSection.ts";
@@ -73,6 +74,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   runtime.continuations = continuations;
   registerOwnSessionLinkRoutes(router, runtime, continuations);
   registerPrecedentAskRoutes(router, runtime);
+  registerStandingRoutes(router, runtime);
   startAppPush(active.database, updates);
   // 网页和中心分进程时，中心自己的地址只有接口、没有网页（webDir 为空），退回网页的默认地址。
   const webAddr = active.config?.webDir ? active.config.addr : undefined;
