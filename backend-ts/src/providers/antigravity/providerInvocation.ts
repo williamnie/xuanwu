@@ -58,10 +58,12 @@ export async function executeAgyPrompt(
   }
   const invocationRef = `agy-acp-${crypto.randomUUID()}`;
   const sink = input.onEvent;
-  const session = agySession(sessionId);
+  // 一开工就带上轮次编号：中途断掉时，恢复要靠它续接。
+  const session = agySession(sessionId, invocationRef);
   sink?.(providerSessionStartedEvent(PROVIDER, sessionId, {
     method: resume ? "antigravity/session_resumed" : "antigravity/session_started",
-    metadata: { model: cleanString(input.model) || host.defaultModel, transport: "acp" }
+    metadata: { model: cleanString(input.model) || host.defaultModel, transport: "acp" },
+    turnId: invocationRef
   }));
   let inactivity: ReturnType<typeof setTimeout> | undefined;
   let failLocal: ((error: Error) => void) | undefined;
@@ -140,7 +142,7 @@ export function handleAgyNotification(active: Map<string, ActiveInvocation>, mes
   invocation.touch();
   const update = objectValue(message.params.update);
   const kind = cleanString(update.sessionUpdate);
-  const session = agySession(sessionId);
+  const session = agySession(sessionId, invocation.invocationRef);
   if (kind === "agent_message_chunk") {
     const content = objectValue(update.content);
     const text = typeof content.text === "string" ? content.text : "";

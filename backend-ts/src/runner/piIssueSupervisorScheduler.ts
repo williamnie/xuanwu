@@ -13,6 +13,8 @@ import { supervisorCandidateReady } from "../pi/supervisor/issueSupervisorSignal
 import { getIssue } from "../db/repositories/issues.ts";
 import { ingestPiGuardianEvent } from "../pi/guardian/guardianEventIngest.ts";
 import { getProject } from "../db/repositories/projects.ts";
+import { sendContactMessage } from "../pi/contact/contactDelivery.ts";
+import { bt } from "../i18n/text.ts";
 import { applyIssueSupervisorDecisionActions } from "../pi/supervisor/issueSupervisorActions.ts";
 
 export type PiIssueSupervisorSchedulerInput = {
@@ -52,6 +54,9 @@ export const DEFAULT_STALE_SECONDS = 5 * 60;
 
 export const MAX_INVALID_DECISIONS_PER_EVIDENCE = 2;
 
+const NOTIFY_AFTER_FAILURES = 3;
+const MAX_FAILED_RECOVERY_WAIT_MS = 60 * 60_000;
+
 export function invalidDecisionBudgetExhausted(db: RunnerDatabase, target: SupervisorTarget): boolean {
   const diagnosis = primaryDiagnosis(target.context);
   const evidenceAt = latestEvidenceTime(target.context);
@@ -80,6 +85,7 @@ export function recentCompletedDecisionExists(db: RunnerDatabase, target: Superv
     eventTypes: ["budget_exhausted", "decision", "decision_failed", "action", "result"],
     issueId: target.issueID
   });
+  if (failedRecoveryHeld(events, target, now)) return true;
   const latestResult = latestSupervisorResult(events);
   if (latestResult === "no_progress" || latestResult === "failed") return false;
   const diagnosis = primaryDiagnosis(target.context);
@@ -104,6 +110,32 @@ export function recentCompletedDecisionExists(db: RunnerDatabase, target: Superv
     return Date.parse(latestDecisionBoundary.created_at) >= failedDecisionCooldown;
   }
   return matching.some((event) => event.event_type !== "decision_failed");
+}
+
+/** 恢复动作连着失败：第一次马上再试，之后每次把间隔翻倍，最长 1 小时，免得一直空转花模型调用。 */
+export function failedRecoveryHeld(events: ReturnType<typeof listIssueSupervisorEvents>, target: SupervisorTarget, now: Date): boolean {
+  const failures = trailingFailures(events);
+  if (failures < 2) return false;
+  const base = Math.max(30, numberValue(target.context.policy.cooldown_seconds) || 300) * 1_000;
+  const wait = Math.min(base * 2 ** Math.min(failures - 2, 10), MAX_FAILED_RECOVERY_WAIT_MS);
+  return now.getTime() - Date.parse(events.filter((event) => event.event_type === "result").at(-1)!.created_at) < wait;
+}
+
+function trailingFailures(events: ReturnType<typeof listIssueSupervisorEvents>): number {
+  const results = events.filter((event) => event.event_type === "result").reverse();
+  const firstOther = results.findIndex((event) => supervisorResultOutcome(event) !== "failed");
+  return firstOther < 0 ? results.length : firstOther;
+}
+
+/** 连着失败到第三次告诉用户一声，同一次运行只说一次；之后仍按拉长的间隔继续试。 */
+function notifyStuckRecovery(db: RunnerDatabase, target: SupervisorTarget, now: Date): void {
+  if (trailingFailures(listIssueSupervisorEvents(db, { eventTypes: ["result"], issueId: target.issueID })) < NOTIFY_AFTER_FAILURES) return;
+  const issue = getIssue(db, target.issueID);
+  if (!issue) return;
+  sendContactMessage(db, {
+    kind: "pi_user_notice", idempotencyKey: `recovery-stuck:${cleanString(target.context.latest_run?.id) || target.issueID}`, now,
+    text: bt("b.runner.recoveryStuck", { id: issue.id, title: issue.title }), issueID: issue.id, projectID: issue.project_id
+  });
 }
 
 export function latestSupervisorResult(events: ReturnType<typeof listIssueSupervisorEvents>): string {
@@ -385,6 +417,7 @@ export async function runPiIssueSupervisorSchedulerOnce(
         providers: input.providers,
         recordDecision: Boolean(input.runDecision) || decision.recordDecision === true
       });
+      notifyStuckRecovery(input.database, target, now);
     } catch (error) {
       result.failed += 1;
       recordFailure(input.database, target, error, now);

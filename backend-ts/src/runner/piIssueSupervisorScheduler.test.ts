@@ -3,7 +3,7 @@ import { listIssueSupervisorEvents, listPiActions, listPiGuardianEvents, upsertP
 import { listIssueEvents } from "../db/repositories/issueEvents.ts";
 import { recordPiRecoveryAttempt } from "../db/repositories/pi/recoveryAttempts.ts";
 import type { ExecutorProvider } from "../providers/types.ts";
-import { runPiIssueSupervisorSchedulerOnce } from "./piIssueSupervisorScheduler.ts";
+import { failedRecoveryHeld, runPiIssueSupervisorSchedulerOnce } from "./piIssueSupervisorScheduler.ts";
 import { NOW, fixtureDb, tempRoot, insertProject, insertRunningIssue, insertIssueEvent, validDecision, noopDecision, resumeDecision, needsUserDecision, SupervisorProvider, stateRepairDecision } from "./piIssueSupervisorSchedulerTestFixtures.ts";
 import { listNotifications } from "../db/repositories/notifications.ts";
 
@@ -347,4 +347,19 @@ describe("PI issue supervisor scheduler", () => {
     expect(listIssueSupervisorEvents(db, { issueId: 513 }).map((event) => event.event_type))
       .toEqual(["decision_failed", "decision_failed", "decision_failed", "signal", "decision", "action", "result"]);
   });
+});
+
+test("repeated recovery failures wait longer each time instead of looping", () => {
+  const at = Date.parse("2026-12-04T08:00:00Z");
+  const failed = (secondsAgo: number, outcome = "failed") => ({
+    event_type: "result", payload_json: JSON.stringify({ outcome }), created_at: new Date(at - secondsAgo * 1000).toISOString()
+  });
+  const held = (...events: ReturnType<typeof failed>[]) =>
+    failedRecoveryHeld(events as never, { context: { policy: { cooldown_seconds: 300 } } } as never, new Date(at));
+  expect(held(failed(10))).toBe(false);
+  expect(held(failed(60), failed(10))).toBe(true);
+  expect(held(failed(900), failed(301))).toBe(false);
+  expect(held(failed(2000), failed(900), failed(301))).toBe(true);
+  expect(held(failed(60), failed(30, "progress"), failed(10))).toBe(false);
+  expect(held(...Array.from({ length: 30 }, () => failed(3601)))).toBe(false);
 });

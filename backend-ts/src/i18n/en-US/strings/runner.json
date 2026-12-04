@@ -56,5 +56,6 @@
  "b.runner.interrupt.3": "Resource not found",
  "b.runner.interrupt.4": "Interrupting the old session failed; the issue status wasn't updated",
  "b.runner.interrupt.5": "The issue is starting a provider session; try again shortly",
- "b.runner.interrupt.6": "Interrupting the old session failed; the issue wasn't requeued"
+ "b.runner.interrupt.6": "Interrupting the old session failed; the issue wasn't requeued",
+ "b.runner.recoveryStuck": "Task #{id} \"{title}\" was interrupted and three attempts to resume it failed. You may want to take a look; Xuanwu will keep retrying less often."
 }

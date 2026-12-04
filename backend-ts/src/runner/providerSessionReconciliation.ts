@@ -5,6 +5,7 @@ import { getProject } from "../db/repositories/projects.ts";
 import { normalizeCodexEvent } from "../providers/codex/events.ts";
 import type { ExecutorProvider } from "../providers/types.ts";
 import type { EventBus } from "../events/bus.ts";
+import { observeAgySession } from "./agySessionReconciliation.ts";
 import { persistRecoveredProviderEvents } from "./providerRuntime.ts";
 
 type ProviderTurnObservation = "unsupported" | "unavailable" | "changed" | "active" | "interrupted" | "reconciled";
@@ -17,6 +18,7 @@ export async function reconcileCurrentProviderTurn(input: {
   bus?: Pick<EventBus, "publish">;
 }): Promise<ProviderTurnObservation> {
   const { database: db, issueID, provider } = input;
+  if (provider?.id === "antigravity") return reconcileAgySession(input, provider);
   // Codex 提供有界的原生回合页；其他适配器仍由其已接入的运行事件处理。
   if (provider?.id !== "codex" || !provider.listSessionTurns) return "unsupported";
   const issue = getIssue(db, issueID);
@@ -63,6 +65,33 @@ export async function reconcileCurrentProviderTurn(input: {
   recordIssueEvent(db, issueID, "issue.provider_session_reconciled.v1", {
     issue_run_id: run.id, provider: provider.id, provider_session_id: run.provider_session_id,
     provider_turn_id: run.provider_turn_id, status, source: "thread/turns/list"
+  });
+  return "reconciled";
+}
+
+/** agy 没有原生轮次页，读会话历史判断；用户在自己的终端里接着做完的，也在这里收口。 */
+async function reconcileAgySession(
+  input: Parameters<typeof reconcileCurrentProviderTurn>[0], provider: ExecutorProvider
+): Promise<ProviderTurnObservation> {
+  const { database: db, issueID } = input;
+  const issue = getIssue(db, issueID);
+  const run = listIssueRuns(db, issueID).at(-1);
+  if (!issue || !run || issue.status !== "in_progress" || run.ended_at !== "" || !run.provider_session_id) return "unsupported";
+  if (run.provider !== provider.id) return "changed";
+  const project = getProject(db, issue.project_id);
+  if (!project) return "unavailable";
+  const observed = await observeAgySession(db, provider, run);
+  if (observed.status !== "completed") return observed.status;
+  const latest = listIssueRuns(db, issueID).at(-1);
+  if (getIssue(db, issueID)?.status !== "in_progress" || latest?.id !== run.id || latest.ended_at !== "" ||
+    latest.provider_turn_id !== run.provider_turn_id || latest.provider_session_id !== run.provider_session_id) return "changed";
+  await persistRecoveredProviderEvents({
+    database: db, bus: input.bus, issueId: issueID, issueRunId: run.id,
+    projectId: issue.project_id, cwd: project.cwd, prompt: ""
+  }, observed.events);
+  recordIssueEvent(db, issueID, "issue.provider_session_reconciled.v1", {
+    issue_run_id: run.id, provider: provider.id, provider_session_id: run.provider_session_id,
+    provider_turn_id: observed.turnId, status: "completed", source: "session/load", continued_outside_turns: observed.turns
   });
   return "reconciled";
 }

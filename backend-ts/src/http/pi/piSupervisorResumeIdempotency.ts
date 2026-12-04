@@ -166,6 +166,8 @@ async function observedProviderTurnID(
 }
 
 async function readProviderTurnID(provider: ExecutorProvider, sessionID: string): Promise<string> {
+  // agy 读回的轮次编号是按顺序现编的，和运行时的编号对不上，不能拿来比较。
+  if (provider.id === "antigravity") return "";
   try {
     if (provider.listSessionTurns) {
       const page = await provider.listSessionTurns(sessionID, { limit: 1, sortDirection: "desc", itemsView: "notLoaded" });

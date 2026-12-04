@@ -56,5 +56,6 @@
  "b.runner.interrupt.3": "资源不存在",
  "b.runner.interrupt.4": "旧 Session 中断失败，Issue 状态未更新",
  "b.runner.interrupt.5": "Issue 正在启动 provider session，请稍后再重试",
- "b.runner.interrupt.6": "旧 Session 中断失败，Issue 未重新排队"
+ "b.runner.interrupt.6": "旧 Session 中断失败，Issue 未重新排队",
+ "b.runner.recoveryStuck": "任务 #{id}「{title}」中断后连续 3 次没能接着做，可能需要你看一下。玄武会隔久一点再试。"
 }

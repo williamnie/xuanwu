@@ -85,6 +85,8 @@ describe("Antigravity ACP provider", () => {
     expect(result.session?.provider).toBe("antigravity");
     expect(result.session?.turnId).toBe(result.runId);
     expect(events[0]?.runEvent?.kind).toBe("started");
+    // 一开工就有轮次编号，中途断掉也能续接。
+    expect(events.map((event) => event.session?.turnId)).toEqual(events.map(() => result.runId));
     expect(events.filter((event) => event.type === "provider.message").map((event) => event.text).join("")).toBe("done");
     const tool = events.find((event) => event.type === "tool");
     expect(tool?.payload).toMatchObject({ type: "commandExecution", command: "git status", aggregatedOutput: "hi", status: "completed" });
