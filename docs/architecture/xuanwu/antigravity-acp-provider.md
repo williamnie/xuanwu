@@ -39,6 +39,13 @@ agy 发来的 `session/request_permission`（strict 下每次调用都发；其�
 - `session/load` 返回的 `currentModelId` 是进程默认模型，不是该会话实际所用模型，因此不作为会话模型展示。
 - ACP 没有消息级 id，turn ref 用玄武生成的 invocation ref。
 
+## 中断与恢复
+
+- 一开工就把 turn ref 写进会话事件，中途断掉也能续接。历史回放里的 `antigravity-turn-N` 是现编的序号，不拿它和 turn ref 比较。
+- 消息增量只给实时界面，不落库；一段话说完补发一条 `item/completed`（`agentMessage`），执行日志、验收和 `RUNNER_OUTCOME` 都读它。
+- 恢复前先读会话（`runner/agySessionReconciliation.ts`）。玄武断开后会话又往前走、已经停下、并以文字回复收尾的，补成正常完成，交给验收；还在动的先等；没人碰过的才续接。
+- 续接连续失败时间隔逐次翻倍，最长 1 小时；第 3 次失败通知用户。
+
 ## 配置
 
 `runner-settings.local.json` 的 `providers.antigravity`：`enabled`、`command`（默认 `agy`）、`appDataDir`（默认空 = 共用本机 agy 目录；填写则进入隔离 strict 模式）、`model`、`timeoutMs`（无活动超时）。对应环境变量 `XUANWU_ANTIGRAVITY_{ENABLED,CMD,APP_DATA_DIR,MODEL,TIMEOUT_MS}`。远程节点按同一套配置注册；中心即使没装 agy，也能用静态 manifest 为节点上的 agy 解析执行策略。

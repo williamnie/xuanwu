@@ -88,6 +88,9 @@ describe("Antigravity ACP provider", () => {
     // 一开工就有轮次编号，中途断掉也能续接。
     expect(events.map((event) => event.session?.turnId)).toEqual(events.map(() => result.runId));
     expect(events.filter((event) => event.type === "provider.message").map((event) => event.text).join("")).toBe("done");
+    // 增量之外还有一条整的，排在完成事件之前。
+    expect(events.filter((event) => event.type === "raw").map((event) => event.text)).toEqual(["done"]);
+    expect(events.at(-2)?.raw?.method).toBe("item/completed");
     const tool = events.find((event) => event.type === "tool");
     expect(tool?.payload).toMatchObject({ type: "commandExecution", command: "git status", aggregatedOutput: "hi", status: "completed" });
     const completed = events.at(-1)!;

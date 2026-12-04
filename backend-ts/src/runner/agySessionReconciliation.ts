@@ -5,7 +5,7 @@
  */
 import type { RunnerDatabase } from "../db/database.ts";
 import type { IssueRun } from "../db/repositories/issues.ts";
-import { agyCompletedEvent, agySession, agyToolCompletedEvent } from "../providers/antigravity/events.ts";
+import { agyCompletedEvent, agyMessageCompletedEvent, agySession, agyToolCompletedEvent } from "../providers/antigravity/events.ts";
 import type { ExecutorProvider, ProviderEvent } from "../providers/types.ts";
 import { cleanString, objectValue } from "../util/values.ts";
 
@@ -42,8 +42,7 @@ export async function observeAgySession(
     const session = agySession(run.provider_session_id, turnId);
     const events = missed.flatMap((turn) => turn.items.flatMap((item): ProviderEvent[] => {
       if (item.type === "agentMessage") {
-        // 整条消息才会进执行日志；增量只给实时界面看，不落库。
-        return cleanString(item.text) ? [{ ...agyToolCompletedEvent(item, session), type: "provider.message", text: cleanString(item.text) }] : [];
+        return cleanString(item.text) ? [agyMessageCompletedEvent(cleanString(item.id), cleanString(item.text), session)] : [];
       }
       return item.type === "commandExecution" || item.type === "fileChange" ? [agyToolCompletedEvent(item, session)] : [];
     }));

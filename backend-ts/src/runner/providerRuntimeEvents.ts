@@ -316,7 +316,9 @@ export function providerEventSink(input: RunnerIssueExecutionInput, activeRunID:
       return;
     }
     const event = JSON.parse(task.serialized) as ProviderEvent;
-    if ((event.type === "provider.message" || event.type === "text") && !event.command && event.text && input.database) {
+    // agy 的整条消息是 raw 事件，引用标记要从整条里认，不能从增量里认。
+    const agyMessage = event.provider === "antigravity" && event.type === "raw";
+    if ((event.type === "provider.message" || event.type === "text" || agyMessage) && !event.command && event.text && input.database) {
       recordExecutorMemoryCitations(input.database, input.issueId, activeRunID, event.text);
     }
     if (task.kind === "citation") return;

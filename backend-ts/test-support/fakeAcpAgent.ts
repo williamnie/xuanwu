@@ -96,6 +96,13 @@ async function prompt(id: number, params: Json): Promise<void> {
   if (edit) {
     await runTool(sessionId, { toolCallId: `call-${++seq}`, name: "write_file", kind: "edit", title: edit, rawInput: { Path: edit, Content: "x" }, locations: [{ path: edit }] }, "");
   }
+  if (text.includes("SPLIT_OUTCOME")) {
+    for (const chunk of ["改好了，测试通过。\n\nRUNNER_OUT", "COME: comp", "leted"]) {
+      update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: chunk } });
+    }
+    write({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "do" } });
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ne" } });
   write({ id, result: { stopReason: "end_turn", usage: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 40, thoughtTokens: 5, totalTokens: 160 } } });

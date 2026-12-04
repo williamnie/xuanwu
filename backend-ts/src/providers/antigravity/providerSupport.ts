@@ -13,6 +13,9 @@ export type ActiveInvocation = {
   interrupted: boolean;
   interruptReason: string;
   invocationRef: string;
+  /** 正在说、还没说完的一段话。 */
+  message: string;
+  messages: number;
   requested: AgyRequestedPolicy;
   sessionId: string;
   sink?: (event: ProviderEvent) => void;

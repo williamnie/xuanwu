@@ -7,6 +7,7 @@ import {
   agyCompletedEvent,
   agyErrorEvent,
   agyInterruptedEvent,
+  agyMessageCompletedEvent,
   agyMessageDeltaEvent,
   agySession,
   agyToolCompletedEvent,
@@ -74,6 +75,8 @@ export async function executeAgyPrompt(
     interrupted: false,
     interruptReason: "",
     invocationRef,
+    message: "",
+    messages: 0,
     requested: agyRequestedPolicy(input),
     sessionId,
     sink,
@@ -103,9 +106,11 @@ export async function executeAgyPrompt(
       throw new ProviderInterruptedError(active.interruptReason || "Antigravity prompt was cancelled");
     }
     if (stopReason === "refusal") throw new Error("Antigravity model refused the request");
+    flushAgyMessage(active);
     sink?.(agyCompletedEvent(agySession(sessionId, invocationRef), result.usage, stopReason));
     return { runId: invocationRef, session: { provider: PROVIDER, sessionId, turnId: invocationRef } };
   } catch (error) {
+    flushAgyMessage(active);
     if (active.interrupted || error instanceof ProviderInterruptedError) {
       const reason = active.interruptReason || (error instanceof Error ? error.message : "interrupted");
       sink?.(agyInterruptedEvent(session, reason));
@@ -133,6 +138,15 @@ async function applyAgySettings(transport: AcpTransport, sessionId: string, inpu
   }
 }
 
+function flushAgyMessage(invocation: ActiveInvocation): void {
+  const text = invocation.message.trim();
+  invocation.message = "";
+  if (!text) return;
+  invocation.messages += 1;
+  invocation.sink?.(agyMessageCompletedEvent(`${invocation.invocationRef}-message-${invocation.messages}`, text,
+    agySession(invocation.sessionId, invocation.invocationRef)));
+}
+
 /** 正在跑的会话的 session/update：消息增量直接转发，工具调用在终态时投影成一条 item。 */
 export function handleAgyNotification(active: Map<string, ActiveInvocation>, message: AcpNotification): void {
   if (message.method !== "session/update") return;
@@ -146,10 +160,12 @@ export function handleAgyNotification(active: Map<string, ActiveInvocation>, mes
   if (kind === "agent_message_chunk") {
     const content = objectValue(update.content);
     const text = typeof content.text === "string" ? content.text : "";
+    invocation.message += text;
     if (text) invocation.sink?.(agyMessageDeltaEvent(text, session));
     return;
   }
   if (kind !== "tool_call" && kind !== "tool_call_update") return;
+  flushAgyMessage(invocation);
   const toolCallId = cleanString(update.toolCallId);
   if (!toolCallId) return;
   const previous = invocation.tools.get(toolCallId);

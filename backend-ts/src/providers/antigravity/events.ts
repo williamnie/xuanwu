@@ -52,6 +52,18 @@ export function agyMessageDeltaEvent(text: string, session: SessionRef | undefin
   };
 }
 
+/** 增量只给实时界面看，不落库；一段话说完补一条整的，执行日志、验收和收尾标记都读它。 */
+export function agyMessageCompletedEvent(id: string, text: string, session: SessionRef | undefined): ProviderEvent {
+  return {
+    provider: PROVIDER,
+    raw: { method: "item/completed", payload: JSON.stringify({ item: { id, type: "agentMessage" } }) },
+    runEvent: normalizedRunEvent({ kind: "progress", method: "item/completed", outcome: "running", provider: PROVIDER, session }),
+    session,
+    text: redactSensitiveText(text),
+    type: "raw"
+  };
+}
+
 export function agyTranscriptToolItem(
   state: AgyToolState,
   update: Record<string, unknown>,
