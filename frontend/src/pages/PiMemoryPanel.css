@@ -57,6 +57,7 @@
 .pi-memory-card__path { color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
 .pi-memory-card__actions { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pi-memory-link { align-items: center; background: transparent; border: 0; color: var(--primary); cursor: pointer; display: inline-flex; font-size: var(--text-sm); gap: var(--space-1); padding: 0; text-decoration: none; }
+.pi-memory-sources { align-self: flex-start; }
 .pi-memory-link:hover { text-decoration: underline; }
 
 /* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */

@@ -28,6 +28,9 @@ export const INBOX_TRIAGE_SOURCE = "inbox_triage";
 // #1076：自动导入使用专门的来源与分类，原分类保留在候选表。
 export const AGENT_IMPORT_SOURCE = "agent_memory_import";
 export const AGENT_IMPORT_KIND = "agent_memory";
+// ADR-XW-0103 §8.5：由导入的笔记提炼出的项目须知，只给任务用。
+export const PROJECT_NOTE_SOURCE = "project_notes";
+export const PROJECT_NOTE_KIND = "project_note";
 // TD-9 4.3：人工逐条选中导入。
 export const USER_IMPORT_SOURCE = "user_import";
 /** 用户在"告诉 Pi"里亲口说的（personal-agent-experience 5.4）：user_explicit，可以是关于人或项目的事实。 */
@@ -37,10 +40,10 @@ export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
 export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
 
 // TD-4 4.2：三层展示由 kind 推导，不加列；未列出的旧 kind 返回 ''。
-export type MemoryCategory = "fact" | "episode" | "procedure" | "";
+export type MemoryCategory = "fact" | "episode" | "procedure" | "project_note" | "imported" | "";
 const MEMORY_CATEGORY_BY_KIND: Record<string, Exclude<MemoryCategory, "">> = {
   user_preference: "fact", project_preference: "fact", constraint: "fact", person_fact: "fact", project_fact: "fact",
-  agent_memory: "episode", decision: "episode", episode: "episode", commitment: "episode",
+  agent_memory: "imported", project_note: "project_note", decision: "episode", episode: "episode", commitment: "episode",
   workflow: "procedure", debugging_pattern: "procedure", resolution: "procedure"
 };
 export function memoryCategory(kind: string): MemoryCategory {
@@ -115,7 +118,7 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
 
 export function retrievableMemoryKind(kind: string): boolean {
   const normalized = cleanString(kind).toLowerCase();
-  return normalized === AGENT_IMPORT_KIND || isReusableMemoryKind(normalized) || isInboxInferredKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
+  return normalized === AGENT_IMPORT_KIND || normalized === PROJECT_NOTE_KIND || isReusableMemoryKind(normalized) || isInboxInferredKind(normalized) || LEGACY_REUSABLE_KINDS.has(normalized);
 }
 
 export function isInboxInferredKind(kind: string): kind is InboxInferredKind {

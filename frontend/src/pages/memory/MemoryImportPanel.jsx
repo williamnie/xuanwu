@@ -2,10 +2,8 @@ import { AlertTriangle, Check, ChevronDown, ChevronRight, EyeOff, Pencil, Refres
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { piMemoryImportApi } from '../../api/piMemoryClient.js';
 import { message } from '../../store/toastStore.js';
-import {
-  DEFAULT_IMPORT_FILTERS, filterImportCandidates, IMPORT_GROUPS, IMPORT_KINDS, importEdits, importGroupCounts, importPreview,
-  importProjectName, importProjectOptions, originLabel,
-} from './memoryPageModel.js';
+import { IMPORT_KINDS, importEdits, originLabel } from './memoryPageModel.js';
+import { DEFAULT_IMPORT_FILTERS, filterImportCandidates, IMPORT_GROUPS, importGroupCounts, importPreview, importProjectName, importProjectOptions } from './memoryImportModel.js';
 import { memorySectionLabel } from './memorySections.js';
 import '../PiMemoryPanel.css';
 import { tx } from '../../i18n/tx.js';

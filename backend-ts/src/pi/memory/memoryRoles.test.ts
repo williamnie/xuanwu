@@ -80,10 +80,9 @@ test("nightly import files notes under their project and disables those whose so
   expect(await run(2)).toMatchObject({ assigned: 3, gone: 0 });
   const id = (content: string) => listMemoryImportCandidates(db).find(row => row.content.includes(content))!.memory_id;
   expect(getPiMemoryItem(db, id("对账"))).toMatchObject({ scope: "project", scope_id: "shop", disabled: 0 });
-  // 项目里只自动带 Claude 写的、对得上任务的；Codex 的碎片只在查询时出现。
+  // 原始笔记不自动带，只在查询时出现；提炼成项目须知后才给任务用（projectNotes.test.ts）。
   const inProject = (extra = {}) => retrievePiMemoryContext(db, { projectID: "shop", taskDescription: "改结算", ...extra }).memory_items.map(item => item.content).join("\n");
-  expect(inProject()).toContain("结算表按月分区");
-  expect(inProject()).not.toContain("716 pass");
+  expect(inProject()).toBe("");
   expect(inProject({ includeImported: true, tokenBudget: 4000 })).toContain("716 pass");
   await rm(join(memories, "b.md"));
   expect(await run(3)).toMatchObject({ gone: 1, restored: 0 });

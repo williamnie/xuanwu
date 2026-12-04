@@ -21,6 +21,7 @@ import { buildIssuePrompt } from "./projectLoop.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import { cleanString } from "../util/values.ts";
 import { appendRunMemoryPrompt } from "../pi/memory/runMemoryContext.ts";
+import { pickProjectNotes } from "../pi/memory/projectNotePick.ts";
 export { reattachProviderEventSink } from "./providerRuntimeEvents.ts";
 
 export const LIVE_PROVIDER_PAYLOAD_MAX_BYTES = 64 * 1024;
@@ -295,6 +296,8 @@ export async function runIssueWithProvider(
     throw new Error('executor provider missing capability "issue_execution"');
   }
   const providerID = provider.id;
+  // 先挑须知再核对 Run：挑的这几十秒里任务可能已被取消。
+  if (input.database) await pickProjectNotes(input.database, input.issueId);
   const activeRun = input.database
     ? mustGetCurrentOpenIssueRun(input.database, input.issueId, cleanString(input.issueRunId))
     : undefined;

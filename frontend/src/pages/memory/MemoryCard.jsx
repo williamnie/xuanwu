@@ -1,8 +1,11 @@
-import { Ban, Check, ExternalLink, History, Pin, RotateCcw, Save, Trash2, X, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { Ban, Check, ExternalLink, FileText, History, Pin, RotateCcw, Save, Trash2, X, XCircle } from 'lucide-react';
 import {
   ACTION_LABELS, authorityLabel, canEditContent, categoryLabel, contentDraft, draftChanged, historyRows, isManaged,
-  memoryActions, memoryMeta, memorySource, scopeText, statusOf,
+  isProjectNote, memoryActions, memoryMeta, needsConfirm, memorySource, originLabel, scopeText, statusOf,
 } from './memoryPageModel.js';
+import { memorySectionLabel } from './memorySections.js';
+import { piMemoryApi } from '../../api/piMemoryClient';
 import { tx } from '../../i18n/tx.js';
 
 const ACTION_ICONS = { revoke: RotateCcw, confirm: Check, reject: Ban, save: Save, enable: Check, disable: XCircle, pin: Pin, forget: Trash2 };
@@ -23,7 +26,7 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
       <header className="pi-memory-card__head">
         <span className="pi-memory-pill" data-tone={status.tone}>{status.label}</span>
         <span className="pi-memory-pill">{categoryLabel(item)}</span>
-        <span className="pi-memory-pill" data-tone={item.authority === 'source_inferred' && !isManaged(item) ? 'warning' : 'muted'}>{authorityLabel(item.authority)}</span>
+        <span className="pi-memory-pill" data-tone={needsConfirm(item) ? 'warning' : 'muted'}>{authorityLabel(item.authority)}</span>
         {isManaged(item) ? <span className="pi-memory-pill" title={tx('s.memory.MemoryCard.1')}>{tx('s.memory.MemoryCard.2')}</span> : null}
         <span className="pi-memory-card__scope">{scopeText(item, projects)}</span>
       </header>
@@ -32,12 +35,12 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
           aria-label={tx('s.memory.MemoryCard.3')}
           className="form-control pi-memory-card__content"
           onChange={event => onDraftChange?.(item.id, event.target.value)}
-          rows={2}
+          rows={isProjectNote(item) ? text.split('\n').length + 1 : 2}
           value={text}
         />
       ) : <p className="pi-memory-card__text">{item.content}</p>}
       <dl className="pi-memory-card__facts">
-        <div><dt>{tx('s.memory.MemoryCard.4')}</dt><dd><MemorySourceValue onOpenSource={onOpenSource} source={source} /></dd></div>
+        {source.kind === 'notes' ? null : <div><dt>{tx('s.memory.MemoryCard.4')}</dt><dd><MemorySourceValue onOpenSource={onOpenSource} source={source} /></dd></div>}
         <div><dt>{tx('s.memory.MemoryCard.5')}</dt><dd>{memoryMeta(item).join(' · ')}</dd></div>
       </dl>
       <div className="pi-memory-card__actions">
@@ -62,6 +65,7 @@ export function MemoryCard({ busy = '', draft, history, item, onAction, onDraftC
           {history ? <X size={14} /> : <History size={14} />}{history ? tx('s.memory.MemoryCard.8') : tx('s.memory.MemoryCard.9')}
         </button>
       </div>
+      {source.kind === 'notes' ? <NoteSources id={item.id} label={source.text} /> : null}
       {history ? <MemoryHistory history={history} /> : null}
     </article>
   );
@@ -75,6 +79,40 @@ function MemorySourceValue({ onOpenSource, source }) {
     return <a className="pi-memory-link" href={source.url} rel="noreferrer" target="_blank">{source.text}<ExternalLink size={13} /></a>;
   }
   return <span className={source.kind === 'import' ? 'pi-memory-card__path' : undefined}>{source.text}</span>;
+}
+
+/** 项目须知的依据：点开才取，按原始笔记列出。 */
+function NoteSources({ id, label }) {
+  const [state, setState] = useState(null);
+  const toggle = async () => {
+    if (state) { setState(null); return; }
+    setState({ loading: true });
+    try { setState({ rows: await piMemoryApi.sources(id) }); }
+    catch (err) { setState({ error: err.message || tx('s.memory.MemoryCard.12') }); }
+  };
+  return (
+    <>
+      <button aria-expanded={Boolean(state)} className="pi-memory-link pi-memory-sources" onClick={toggle} type="button">
+        {state ? <X size={13} /> : <FileText size={13} />}{state ? tx('s.memory.MemoryCard.13') : label}
+      </button>
+      {state?.loading ? <p className="pi-memory-muted">{tx('s.memory.MemoryCard.10')}</p> : null}
+      {state?.error ? <p className="pi-memory-error" role="alert">{state.error}</p> : null}
+      {state?.rows ? <NoteSourceList rows={state.rows} /> : null}
+    </>
+  );
+}
+
+export function NoteSourceList({ rows }) {
+  return (
+    <ol className="pi-memory-history">
+      {rows.map(row => (
+        <li key={row.id}>
+          <span className="pi-memory-history__meta">#{row.id} · {originLabel(row.origin)} · {memorySectionLabel(row.section)}{row.gone ? ` · ${tx('s.memory.MemoryCard.14')}` : ''}</span>
+          <span>{row.content}</span>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function MemoryHistory({ history }) {

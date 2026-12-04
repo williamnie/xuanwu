@@ -43,11 +43,11 @@ export async function runMemoryExtractOnce(db: RunnerDatabase, options: { now?: 
     return true;
   }).immediate();
   if (!claimed) return result;
-  let counts = { issues: 0, corrections: 0, decisions: 0, imports: 0, own_sessions: 0 };
+  let counts = { issues: 0, corrections: 0, decisions: 0, own_sessions: 0 };
   try {
     const materials = collectExtractMaterials(db, now, timezone);
     counts = { issues: materials.issues.length, corrections: materials.corrections.length,
-      decisions: materials.decisions.length, imports: materials.imports.length, own_sessions: materials.own_sessions.length };
+      decisions: materials.decisions.length, own_sessions: materials.own_sessions.length };
     if (!options.model && !brainModelConfigured(db, "memory_extract")) {
       result.reason = "no_model_configured";
     } else {

@@ -1,13 +1,10 @@
 import { expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { MemoryCard } from './MemoryCard.jsx';
+import { MemoryCard, NoteSourceList } from './MemoryCard.jsx';
 import { MemoryImportView } from './MemoryImportPanel.jsx';
 import { MemoryBulkBar, MemoryFilters } from './MemoryToolbar.jsx';
-import {
-  authorityLabel, bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, filterImportCandidates, historyRows, importEdits,
-  importGroupCounts, importPreview, importProjectOptions, inferredChatId, listFilter, NO_PROJECT,
-  memoryActions, memoryCategory, memorySource, scopeText, statusOf,
-} from './memoryPageModel.js';
+import { authorityLabel, bulkConfirmTargets, bulkDisableTargets, DEFAULT_FILTERS, historyRows, importEdits, inferredChatId, listFilter, memoryActions, memoryCategory, memorySource, scopeText, statusOf } from './memoryPageModel.js';
+import { filterImportCandidates, importGroupCounts, importPreview, importProjectOptions, NO_PROJECT } from './memoryImportModel.js';
 
 // TD-9 第 3、4 节：记忆页。全部为构造数据，不含任何真实会话或导出内容。
 const base = {
@@ -96,7 +93,7 @@ test('filters: layer tabs, authority / scope / status selects and the pending qu
     expect(html).toContain(text);
   }
   expect(html).toMatch(/aria-selected="true"[^>]*>事实</);
-  expect(listFilter({ ...DEFAULT_FILTERS, q: '  对账 ', status: 'pending_review' })).toEqual({ q: '对账', status: 'pending_review' });
+  expect(listFilter({ ...DEFAULT_FILTERS, q: '  对账 ', status: 'pending_review' })).toEqual({ q: '对账', status: 'pending_review', hideImported: '1' });
 });
 
 test('bulk: confirm-all targets only inferred memories, disable-all skips managed; both need a second confirmation', () => {
@@ -149,4 +146,25 @@ test('import filters: preferences first, history tasks separate, by project and 
   expect(importPreview('x'.repeat(400)).clipped).toBe(true);
   expect(importPreview('x'.repeat(400), true)).toEqual({ text: 'x'.repeat(400), clipped: false });
   expect(importPreview('短')).toEqual({ text: '短', clipped: false });
+});
+
+test('project notes: editable, show their sources, never ask for confirmation; imported sources only toggle', () => {
+  const note = { ...base, id: 'm-note', kind: 'project_note', category: 'project_note', authority: 'source_inferred', scope: 'project', scope_id: 'p1',
+    content: '对账前先锁表\n什么时候用：改结算时', source_type: 'project_notes', citation_type: 'import_candidates', citation_id: '3,9', citation_label: '结算' };
+  expect(memoryActions(note)).toEqual(['save', 'disable', 'pin']);
+  expect(statusOf(note).id).toBe('active');
+  const html = render(note);
+  expect(html).toContain('依据 2 条笔记');
+  expect(html).not.toContain('待确认');
+  const raw = { ...note, id: 'm-raw', kind: 'agent_memory', category: 'imported', source_type: 'agent_memory_import' };
+  expect(memoryActions(raw)).toEqual(['disable']);
+  expect(bulkConfirmTargets([note, raw, INFERRED])).toEqual([INFERRED]);
+  expect(listFilter(DEFAULT_FILTERS)).toEqual({ hideImported: '1' });
+  expect(listFilter({ ...DEFAULT_FILTERS, category: 'project_note', scopeId: 'p1' })).toEqual({ category: 'project_note', scopeId: 'p1' });
+  const sources = renderToStaticMarkup(<NoteSourceList rows={[{ id: 3, origin: 'codex', section: '教训', content: '没锁表，对账翻倍', gone: 1 }]} />);
+  expect(sources).toContain('没锁表，对账翻倍');
+  expect(sources).toContain('源文件里已没有');
+  const filters = renderToStaticMarkup(<MemoryFilters filters={{ ...DEFAULT_FILTERS, category: 'project_note' }} onChange={() => {}} projects={[{ id: 'p1', name: '商店' }]} />);
+  expect(filters).toContain('商店');
+  expect(filters).not.toContain('AUTHORITY');
 });

@@ -5,12 +5,13 @@ import { memoryCategory, type MemoryCategory } from "./memoryPolicy.ts";
 import { bt } from "../../i18n/text.ts";
 
 export const MEMORY_PAGE_STATUSES = ["active", "disabled", "expired", "pending_review"] as const;
-export const MEMORY_PAGE_CATEGORIES = ["fact", "episode", "procedure"] as const;
+export const MEMORY_PAGE_CATEGORIES = ["fact", "episode", "procedure", "project_note", "imported"] as const;
 
 export type MemoryPageFilter = {
   category?: string;
   status?: string;
   q?: string;
+  hideImported?: boolean;
   now?: Date;
 };
 
@@ -31,7 +32,11 @@ export function filterMemoryPageItems(items: PiMemoryItem[], filter: MemoryPageF
   const status = cleanString(filter.status).toLowerCase();
   const terms = cleanString(filter.q).toLowerCase().split(/\s+/).filter(Boolean);
   return items.filter((item) => {
-    if (category && memoryCategory(item.kind) !== category) return false;
+    const own = memoryCategory(item.kind);
+    // 项目须知和导入的原文不需要用户逐条确认。
+    if (status === "pending_review" && (own === "project_note" || own === "imported")) return false;
+    if (filter.hideImported && !category && own === "imported") return false;
+    if (category && own !== category) return false;
     if (status === "active" || status === "pending_review") {
       if (memoryExpired(item, now)) return false;
     } else if (status === "expired") {
@@ -45,7 +50,7 @@ export function filterMemoryPageItems(items: PiMemoryItem[], filter: MemoryPageF
   });
 }
 
-const CATEGORY_TITLES = (): Record<Exclude<MemoryCategory, "">, string> => ({ fact: bt("b.pi.memory.memoryExport.1"), episode: bt("b.pi.memory.memoryExport.2"), procedure: bt("b.pi.memory.memoryExport.3") });
+const CATEGORY_TITLES = (): Record<Exclude<MemoryCategory, "">, string> => ({ fact: bt("b.pi.memory.memoryExport.1"), episode: bt("b.pi.memory.memoryExport.2"), procedure: bt("b.pi.memory.memoryExport.3"), project_note: bt("b.pi.memory.memoryExport.17"), imported: bt("b.pi.memory.memoryExport.18") });
 const AUTHORITY_LABELS = (): Record<string, string> => ({
   user_explicit: bt("b.pi.memory.memoryExport.4"), evidence_backed: bt("b.pi.memory.memoryExport.5"), source_inferred: bt("b.pi.memory.memoryExport.6"), advisory: bt("b.pi.memory.memoryExport.7")
 });

@@ -2,15 +2,14 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { parseMemoryExperience } from "./memoryExperience.ts";
 import { memoryRank, memoryVerifiedRank, triageTail, usableInTriage } from "./memoryRoles.ts";
-import { AGENT_IMPORT_SOURCE, containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
+import { AGENT_IMPORT_SOURCE, PROJECT_NOTE_SOURCE, containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
 
 // 利用 scope 索引与跨会话部分索引取有界窗口，不扫描 history。
 export const MEMORY_SCAN_LIMIT = 512;
 const MEMORY_CANDIDATE_LIMIT = 24;
 // 导入的笔记单独开窗口，再多也不会把用户自己的偏好挤出去。
 const IMPORT_SCAN_LIMIT = 4096;
-const CURATED_IMPORT_SQL = `exists(select 1 from pi_memory_import_candidates c
-  where c.id=cast(pi_memory_items.source_id as integer) and c.origin='claude_code')`;
+const ON_DEMAND_SOURCES = `('${AGENT_IMPORT_SOURCE}','${PROJECT_NOTE_SOURCE}')`;
 const MEMORY_SCOPE_LIMIT = 10;
 export const MEMORY_TECHNICAL_LIMIT = 3;
 const MAX_CONTENT_CHARS = 16384;
@@ -28,8 +27,10 @@ export type MemoryTaskContext = {
   kind?: string;
   /** 分拣的当前时间；给了就按 memoryRoles.usableInTriage 筛。 */
   triageNow?: Date;
-  /** 查询工具用：把导入的工作笔记也查一遍。默认只带 Claude 写的、且对得上本项目和本任务的。 */
+  /** 查询工具用：把导入的工作笔记和项目须知也查一遍，默认不带。 */
   includeImported?: boolean;
+  /** 任务开工前挑好的项目须知；给了就只取这几条。 */
+  noteIDs?: string[];
 };
 export type MemoryScope = { scope: string; scopeId?: string };
 export type RankedMemory = { item: PiMemoryItem; score: number; reason: string };
@@ -153,20 +154,14 @@ export function rankMemoryCandidates(
   // 旧全局偏好曾用空 scope_id，仍按 runner 全局偏好读取。
   const windows = scopes.flatMap((scope) => scope.scope === "global" && (!scope.scopeId || scope.scopeId === "runner")
     ? [{ scope: "global", scopeId: "runner" }, { scope: "global", scopeId: "" }] : [scope]);
-  const selectedWindows: Array<{ scope: MemoryScope | null; imported: boolean }> =
-    windows.slice(0, MEMORY_SCOPE_LIMIT).map((scope) => ({ scope, imported: false }));
+  const onDemand = input.includeImported || Boolean(input.noteIDs);
+  const selectedWindows: Array<{ scope: MemoryScope | null; imported: boolean }> = windows.slice(0, MEMORY_SCOPE_LIMIT).flatMap((scope) => [
+    ...(input.noteIDs ? [] : [{ scope, imported: false }]), ...(onDemand ? [{ scope, imported: true }] : [])]);
   if (input.includeRecentSocialMemory) selectedWindows.push({ scope: null, imported: false });
-  if (!input.triageNow) {
-    for (const scope of windows.slice(0, MEMORY_SCOPE_LIMIT)) {
-      if (input.includeImported || scope.scope === "project") selectedWindows.push({ scope, imported: true });
-    }
-  }
   const seen = new Set<string>();
   for (const { scope, imported } of selectedWindows) {
     const limit = imported ? IMPORT_SCAN_LIMIT : MEMORY_SCAN_LIMIT;
-    const sourceSQL = imported
-      ? `source_type='${AGENT_IMPORT_SOURCE}'${input.includeImported ? "" : ` and ${CURATED_IMPORT_SQL}`}`
-      : `source_type<>'${AGENT_IMPORT_SOURCE}'`;
+    const sourceSQL = `source_type ${imported ? "in" : "not in"} ${ON_DEMAND_SOURCES}`;
     const windowSQL = scope
       ? `select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_scope where scope=? and scope_id=? and ${sourceSQL} order by updated_at desc, rowid desc limit ?`
       : "select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_recent_social where scope in ('inbox_chat', 'person') order by updated_at desc, rowid desc limit ?";
@@ -191,7 +186,7 @@ export function rankMemoryCandidates(
       if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
         !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
         containsSensitiveMemoryContent(item.content) || (input.kind && item.kind !== input.kind)) { excluded.ineligible++; continue; }
-      if (!filter(item)) continue;
+      if (!filter(item) || (input.noteIDs && !input.noteIDs.includes(item.id))) continue;
       const experience = parseMemoryExperience(item.content);
       const technical = technicalMemory(item);
       if (technical && (!projectID || item.scope !== "project" || item.scope_id !== projectID ||
@@ -205,7 +200,6 @@ export function rankMemoryCandidates(
         hits.push(input.query.trim().slice(0, 128));
       }
       if (input.triageNow && !usableInTriage(item, hits.length, input.triageNow)) { excluded.unrelated++; continue; }
-      if (imported && !input.includeImported && hits.length === 0) { excluded.unrelated++; continue; }
       if (!scope && hits.length === 0) { excluded.unrelated++; continue; }
       // 上下文投影保留作用域策略语义；显式 query 则仍是纯文本查询。
       if (task && hits.length === 0 && (technical || input.query?.trim())) { excluded.unrelated++; continue; }

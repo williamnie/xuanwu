@@ -59,6 +59,8 @@
 | 23 | `skills/business/skillDiscovery.ts`（`runSkillDiscovery`） | `createBrainModel(db, "skill_discovery")`（对话模型档） | `runtime/skillDiscovery.startup.ts` 每 30 分钟检查，满 2 天跑一次；`POST /api/pi/skill-candidates/discover` 手动 | 无 | **是**（已用 `formatUntrustedContent` 包起来） | 候选技能提案（ADR-XW-0101），不安装不授权 | 账本 `origin=skill` |
 | 24 | `pi/ownSessions/ownSessionSummaries.ts`（`runOwnSessionSummariesOnce`） | `createBrainModel(db, "own_session_summary")`（分拣模型档） | agentic 周期：自开会话停下 20 分钟或结束后，每周期最多 4 个 | 无 | **是**（会话原文经 `neutralize` 放进 `<xuanwu-source>`） | 会话总结 `own_session_summaries`（ADR-XW-0102） | 账本 `origin=own_session` |
 | 25 | `pi/precedents/handlingCaseSettle.ts`（`settleHandlingCases`） | `createBrainModel(db, "handling_case")`（分拣模型档） | 后台每 30 分钟最多 5 条：消息出结论满 6 小时，且有任务、用户回复或自开会话作依据 | 无 | **是**（消息原文与依据放进 `<xuanwu-source>`） | 先例 `handling_cases`（ADR-XW-0103） | 调用账本 |
+| 26 | `pi/memory/projectNotes.ts`（`runProjectNotes`） | `createBrainModel(db, "project_notes")`（记忆模型档） | 项目有没提炼过的导入笔记时在后台跑，失败一小时后重试 | 无 | **是**（笔记放进 `<xuanwu-source>`） | 项目须知（`pi_memory_items`，ADR-XW-0103 §8.5） | 调用账本 |
+| 27 | `pi/memory/projectNotePick.ts`（`pickProjectNotes`） | `createBrainModel(db, "project_note_pick")`（分拣模型档） | 任务开工前一次，项目有须知才调用，45 秒超时不拦任务 | 无 | **是**（须知和任务正文） | 任务事件 `issue.project_notes_picked.v1` | 调用账本 |
 
 合计：在用的 7 个 Pi 会话 + 15 个直接调用点（第 8–15、17–21、23–24 行；16、22 未启用）。用 `completeSimple(` 的源文件只有两个：`pi/inbox/triageModel.ts:52`、`pi/runtime/sessionTitleGenerator.ts:51`。
 

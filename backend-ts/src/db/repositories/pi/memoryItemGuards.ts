@@ -5,7 +5,7 @@ import type { RunnerDatabase } from "../../database.ts";
 import { PiMemoryWriteError, type PiMemoryWriteOptions } from "./memoryHistory.ts";
 import { hasPatchValue } from "./common.ts";
 import { normalizeUpdate } from "./memoryItemsModel.ts";
-import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE, INBOX_TRIAGE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
+import { AGENT_IMPORT_KIND, AGENT_IMPORT_SOURCE, INBOX_TRIAGE_SOURCE, PROJECT_NOTE_KIND, PROJECT_NOTE_SOURCE, isInboxInferredKind, MANAGED_MEMORY_OWNERS } from "../../../pi/memory/memoryPolicy.ts";
 import type { PiMemoryItem, PiMemoryItemInput } from "./memoryItems.ts";
 import { getPiMemoryItem } from "./memoryItems.ts";
 import { cleanString } from "../../../util/values.ts";
@@ -20,6 +20,7 @@ export function assertInferredMemoryWrite(record: Pick<PiMemoryItem, "authority"
     if (record.kind !== AGENT_IMPORT_KIND) throw new PiMemoryWriteError("agent import requires agent_memory kind");
     return;
   }
+  if (record.source_type === PROJECT_NOTE_SOURCE && record.kind === PROJECT_NOTE_KIND) return;
   // #1093：每晚对账复用事实/经历分类，不允许写入规则或用户偏好权威。
   if (record.source_type === "memory_consolidate" && ["person_fact", "project_fact", "episode"].includes(record.kind)) return;
   if (record.source_type !== INBOX_TRIAGE_SOURCE) throw new PiMemoryWriteError("source_inferred memory may only be written by inbox_triage");

@@ -58,8 +58,6 @@ test("materials honor local-day boundaries and per-class limits, including tell 
   for (let i = 0; i < 110; i++) {
     db.sqlite.run("insert into issues(project_id,title,status,created_at,updated_at) values('p',?,'done',?,?)", [`done ${i}`, at, at]);
     db.sqlite.run("insert into inbox_decisions(triage_run_id,inbox_chat_id,conclusion,reason,purpose,event_ids_json,created_at) values(1,1,'ignore','reason','private purpose','[]',?)", [at]);
-    db.sqlite.run("insert into pi_memory_import_candidates(id,machine,origin,file,section,content_hash,content,suggested_kind,project_hint,status,block_reason,scanned_at) values(?,'local',?,'f','',?,'x','workflow','','imported','',?)", [i + 1, i < 110 ? "claude_code" : "codex", `h${i}`, at]);
-    db.sqlite.run("insert into pi_memory_items(id,content,scope,kind,source_type,source_id,created_at,updated_at) values(?,?,'global','agent_memory','agent_memory_import',?,?,?)", [`m${i}`, `import ${i}`, String(i + 1), at, at]);
   }
   db.sqlite.run("insert into pi_brain_events(origin,kind,title,created_at) values('owner_decision','reject','correction',?)", [at]);
   db.sqlite.run("insert into inbox_triage_annotations(triage_run_id,inbox_chat_id,expected_conclusion,note,created_at,updated_at) values(1,1,'ignore','annotation',?,?)", [at, at]);
@@ -73,7 +71,6 @@ test("materials honor local-day boundaries and per-class limits, including tell 
   expect(materials.issues).toHaveLength(30);
   expect(materials.issues[0]!.text).toContain("delivered summary");
   expect(materials.decisions).toHaveLength(100);
-  expect(materials.imports).toHaveLength(100);
   expect(materials.corrections.map(item => item.source.split(':')[0]).sort()).toEqual(['brain_event','tell_event','triage_annotation']);
   expect(JSON.stringify(materials.decisions)).not.toContain('private purpose');
   expect(JSON.stringify(materials)).not.toContain('yesterday');

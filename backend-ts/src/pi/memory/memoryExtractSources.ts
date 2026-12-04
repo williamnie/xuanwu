@@ -5,7 +5,7 @@ import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
 import { MOBILE_HANDLED_ANNOTATION_SQL, MOBILE_HANDLED_PROPOSAL_SQL, notRejectionProposalSQL } from "./ruleLearnSources.ts";
 
 type Material = { source: string; text: string };
-export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "imports" | "own_sessions", Material[]>;
+export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "own_sessions", Material[]>;
 
 /** All windows use the user's local midnight, including DST days. */
 export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone: string): ExtractMaterials {
@@ -34,13 +34,6 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
     select 'inbox_decision:'||id as source,conclusion||' '||reason as text from inbox_decisions
     where julianday(created_at) between julianday(?) and julianday(?) order by created_at desc,id desc limit 100
   `).all(from, to);
-  const imports = db.sqlite.query<Material, [string, string]>(`
-    select 'memory:'||id as source,content as text from pi_memory_items
-    where source_type='agent_memory_import' and disabled=0
-      and exists(select 1 from pi_memory_import_candidates c where c.id=cast(source_id as integer) and c.origin='claude_code')
-      and julianday(created_at) between julianday(?) and julianday(?)
-    order by created_at desc,id desc limit 100
-  `).all(todayAt(now, timezone, "23:00").toISOString(), to);
   // ADR-XW-0102：今天你自己开的会话的总结（不是原始对话）。
   const own_sessions = db.sqlite.query<Material, [string, string]>(`
     select 'own_session:'||session_key as source,
@@ -48,5 +41,5 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
     from own_session_summaries where excluded=0 and headline<>'' and julianday(last_turn_at) between julianday(?) and julianday(?)
     order by last_turn_at desc limit 30
   `).all(from, to);
-  return { issues, corrections, decisions, imports, own_sessions };
+  return { issues, corrections, decisions, own_sessions };
 }

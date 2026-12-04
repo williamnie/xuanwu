@@ -3,14 +3,15 @@ import { AUTHORITY_OPTIONS, CATEGORY_TABS, PENDING_STATUS, SCOPE_OPTIONS, STATUS
 import { tx } from '../../i18n/tx.js';
 
 /** TD-9 3.1：搜索、层 Tab（spec 5.3）、权威 / 范围 / 状态筛选与"待确认 N"快捷筛选。 */
-export function MemoryFilters({ filters, onChange, pendingCount = 0 }) {
+export function MemoryFilters({ filters, onChange, pendingCount = 0, projects = [] }) {
   const set = (key, value) => onChange({ ...filters, [key]: value });
+  const byProject = ['project_note', 'imported'].includes(filters.category);
   const pending = filters.status === PENDING_STATUS;
   return (
     <div className="pi-memory-filters">
       <div aria-label={tx('s.memory.MemoryToolbar.1')} className="pi-memory-tabs" role="tablist">
         {CATEGORY_TABS.map(tab => (
-          <button aria-selected={filters.category === tab.id} key={tab.id || 'all'} onClick={() => set('category', tab.id)} role="tab" type="button">{tab.label}</button>
+          <button aria-selected={filters.category === tab.id} key={tab.id || 'all'} onClick={() => onChange({ ...filters, authority: '', category: tab.id, scope: '', scopeId: '' })} role="tab" type="button">{tab.label}</button>
         ))}
       </div>
       <div className="pi-memory-filter-row">
@@ -18,8 +19,14 @@ export function MemoryFilters({ filters, onChange, pendingCount = 0 }) {
           <Search size={14} />
           <input aria-label={tx('s.memory.MemoryToolbar.2')} className="form-control" onChange={event => set('q', event.target.value)} placeholder={tx('s.memory.MemoryToolbar.3')} value={filters.q} />
         </label>
-        <FilterSelect label="AUTHORITY" onChange={value => set('authority', value)} options={AUTHORITY_OPTIONS} value={filters.authority} />
-        <FilterSelect label="SCOPE" onChange={value => set('scope', value)} options={SCOPE_OPTIONS} value={filters.scope} />
+        {byProject ? (
+          <FilterSelect label="PROJECT" onChange={value => set('scopeId', value)} options={projects.map(project => ({ id: String(project.id), label: project.name || project.id }))} value={filters.scopeId} />
+        ) : (
+          <>
+            <FilterSelect label="AUTHORITY" onChange={value => set('authority', value)} options={AUTHORITY_OPTIONS} value={filters.authority} />
+            <FilterSelect label="SCOPE" onChange={value => set('scope', value)} options={SCOPE_OPTIONS} value={filters.scope} />
+          </>
+        )}
         <FilterSelect label="STATUS" onChange={value => set('status', value)} options={[...STATUS_OPTIONS, { id: PENDING_STATUS, label: tx('s.memory.MemoryToolbar.4') }]} value={filters.status} />
         <button aria-pressed={pending} className="btn btn-secondary pi-memory-pending" onClick={() => set('status', pending ? '' : PENDING_STATUS)} type="button">{tx('s.memory.MemoryToolbar.4')} {pendingCount}
         </button>

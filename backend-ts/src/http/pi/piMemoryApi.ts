@@ -1,3 +1,4 @@
+import { noteSourceRows } from "../../pi/memory/projectNotes.ts";
 import { getProject } from "../../db/repositories/projects.ts";
 import { memoryReflectionEnabled, setMemoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
 import {
@@ -40,6 +41,11 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
   // 列表筛选（TD-4 第 7 节、TD-9 I1）、导出（TD-9 3.4）与导入（TD-9 第 4 节）。
   registerPiMemoryPageRoutes(router, context);
   router.get("/api/pi/memory/digest", () => retiredReviewQueueResponse());
+  router.get("/api/pi/memory/:id/sources", (request) => {
+    const item = getPiMemoryItem(context.database, memoryID(request));
+    if (!item) throw new HttpError(404, bt("b.http.pi.piMemoryApi.1"));
+    return json(noteSourceRows(context.database, item));
+  });
   router.get("/api/pi/memory/:id/history", (request) => json(listPiMemoryHistory(context.database, memoryID(request))));
   router.post("/api/pi/memory", async (request) => createMemoryResponse(context, request));
   router.post("/api/pi/memory/batch", async (request) => batchMemoryResponse(context, request));

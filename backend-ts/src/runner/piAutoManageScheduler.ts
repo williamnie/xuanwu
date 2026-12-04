@@ -30,6 +30,7 @@ import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportSchedule
 import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
+import { startProjectNotes } from "../pi/memory/projectNotes.ts";
 import { runMemoryExtractOnce } from "../pi/memory/memoryExtract.ts";
 import { isPiHeartbeatPaused } from "../db/repositories/pi.ts";
 
@@ -414,6 +415,7 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
   // TD-6：早晚报、下班转上班补发、待决汇总（联系我渠道，verbatim）。
   await timedSchedulePhase(timing, "contact_cycle", () => runContactCycleOnce(input.database, { now: optionalDate(input.watchdogNow) }));
   await timedSchedulePhase(timing, "agent_memory_import", () => runAgentMemoryImportOnce(input, { now: optionalDate(input.watchdogNow) }));
+  startProjectNotes(input.database, { now: optionalDate(input.watchdogNow) });
   await timedSchedulePhase(timing, "memory_extract", () => runMemoryExtractOnce(input.database, { now: optionalDate(input.watchdogNow) }));
   // R7：午间和事件主动回合（早晚报回合在 contact_cycle 的简报里）。出错只记账本，不影响后续阶段。
   await timedSchedulePhase(timing, "proactive_turn", () => runProactiveCheckOnce(input.database, { now: optionalDate(input.watchdogNow) })

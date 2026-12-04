@@ -18,7 +18,7 @@ const ALLOWED = [
   ['pages/messages/messagesModel.js', '[:：]'],
   ['pages/messages/messagesModel.js', '`群聊 …'],
   ['pages/onboarding/PersonalOnboarding.jsx', "'English' : '中文'"],
-  ['pages/memory/memoryPageModel.js', "startsWith('历史任务')"],
+  ['pages/memory/memoryImportModel.js', "startsWith('历史任务')"],
   ['pages/memory/memorySections.js', "'用户画像': tx("],
   ['pages/memory/memorySections.js', "'通用技巧': tx("],
   ['pages/memory/memorySections.js', "'教训': tx("],

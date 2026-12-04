@@ -50,7 +50,7 @@ function listMemoryPageItems(context: PiMemoryPageContext, request: Request) {
     throw new HttpError(400, `category must be one of ${MEMORY_PAGE_CATEGORIES.join(", ")}`);
   }
   return filterMemoryPageItems(listPiMemoryItems(context.database, memoryFilter(request)), {
-    category, status: cleanString(params.get("status")).toLowerCase(), q: cleanString(params.get("q"))
+    category, status: cleanString(params.get("status")).toLowerCase(), q: cleanString(params.get("q")), hideImported: params.get("hide_imported") === "1"
   });
 }
 

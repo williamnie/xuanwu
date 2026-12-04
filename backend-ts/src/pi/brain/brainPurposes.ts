@@ -20,6 +20,9 @@ export const BRAIN_PURPOSES = {
   memory_extract: "memory",
   memory_consolidate: "memory",
   memory_digest: "memory",
+  // ADR-XW-0103 §8.5：把导入的笔记提炼成项目须知；任务开工前从中挑几条。
+  project_notes: "memory",
+  project_note_pick: "triage",
   // ADR-XW-0102：用户自开会话的"这件事干了啥"，会话停下来后整理一次。
   own_session_summary: "triage",
   // ADR-XW-0103：消息处理完以后，归纳用户最后做了什么，记成先例。

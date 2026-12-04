@@ -13,6 +13,7 @@ export const piMemoryApi = {
   disable: (id) => post(memoryPath(id, '/disable')),
   forget: (id) => post(memoryPath(id, '/forget')),
   list: (filter = {}) => request(`/api/pi/memory${query(filter)}`),
+  sources: (id) => request(memoryPath(id, '/sources')),
   history: (id) => request(memoryPath(id, '/history')),
   pin: (id) => post(memoryPath(id, '/pin')),
   enable: (id) => post(memoryPath(id, '/enable')),
@@ -54,6 +55,7 @@ function query(filter) {
   addParam(params, 'scope_id', filter.scopeId);
   addParam(params, 'disabled', filter.disabled);
   addParam(params, 'status', filter.status);
+  addParam(params, 'hide_imported', filter.hideImported);
   addParam(params, 'q', filter.q);
   addParam(params, 'memory_type', filter.memoryType);
   addParam(params, 'layer', filter.layer);

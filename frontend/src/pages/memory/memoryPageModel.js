@@ -6,6 +6,8 @@ export const CATEGORY_TABS = [
   { id: 'fact', label: tx('s.memory.memoryPageModel.2') },
   { id: 'episode', label: tx('s.memory.memoryPageModel.3') },
   { id: 'procedure', label: tx('s.memory.memoryPageModel.4') },
+  { id: 'project_note', label: tx('s.memory.memoryPageModel.37') },
+  { id: 'imported', label: tx('s.memory.memoryPageModel.38') },
 ];
 
 export const AUTHORITY_OPTIONS = [
@@ -30,12 +32,13 @@ export const STATUS_OPTIONS = [
 
 export const PENDING_STATUS = 'pending_review';
 
-export const DEFAULT_FILTERS = { q: '', category: '', authority: '', scope: '', status: '' };
+export const DEFAULT_FILTERS = { q: '', category: '', authority: '', scope: '', scopeId: '', status: '' };
 
 // 与后端 memoryPolicy.ts 的 MEMORY_CATEGORY_BY_KIND 一致；接口已返回 category 时以接口为准。
 const CATEGORY_BY_KIND = {
   user_preference: 'fact', project_preference: 'fact', constraint: 'fact', person_fact: 'fact', project_fact: 'fact',
   decision: 'episode', episode: 'episode', commitment: 'episode',
+  project_note: 'project_note', agent_memory: 'imported',
   workflow: 'procedure', debugging_pattern: 'procedure', resolution: 'procedure',
 };
 
@@ -67,6 +70,15 @@ export function isInferred(item) {
   return item?.authority === 'source_inferred' && !isManaged(item);
 }
 
+/** 项目须知和导入的原文由程序维护，不需要逐条确认；改过或停用后玄武不再动它。 */
+export function needsConfirm(item) {
+  return isInferred(item) && !['project_note', 'imported'].includes(memoryCategory(item));
+}
+
+export function isProjectNote(item) {
+  return memoryCategory(item) === 'project_note';
+}
+
 export function isDisabled(item) {
   return Number(item?.disabled) === 1;
 }
@@ -79,13 +91,14 @@ export function isExpired(item, now = new Date()) {
 export function statusOf(item, now = new Date()) {
   if (isDisabled(item)) return { id: 'disabled', label: tx('s.memory.memoryPageModel.14'), tone: 'muted' };
   if (isExpired(item, now)) return { id: 'expired', label: tx('s.memory.memoryPageModel.15'), tone: 'muted' };
-  if (isInferred(item)) return { id: PENDING_STATUS, label: tx('s.memory.memoryPageModel.17'), tone: 'warning' };
+  if (needsConfirm(item)) return { id: PENDING_STATUS, label: tx('s.memory.memoryPageModel.17'), tone: 'warning' };
   return { id: 'active', label: tx('s.memory.memoryPageModel.13'), tone: 'success' };
 }
 
 /**
  * TD-9 3.3 的操作表：
  * - 受管记忆（managed_by = autonomy_rule）只有"撤销"，规则已回到问我（记忆已停用）时没有操作；
+ * - 项目须知：编辑、停用 / 启用、Pin；导入的原文：停用 / 启用；
  * - 推断记忆：确认（可先编辑）、否决、停用、Pin；
  * - 其他：编辑（保存）、停用 / 启用、Pin、遗忘。
  * "查看历史"对任意记忆都在，不计入这里。
@@ -93,6 +106,8 @@ export function statusOf(item, now = new Date()) {
 export function memoryActions(item) {
   if (isManaged(item)) return isDisabled(item) ? [] : ['revoke'];
   const pin = Number(item?.pinned) === 1 ? [] : ['pin'];
+  if (memoryCategory(item) === 'imported' && isInferred(item)) return [isDisabled(item) ? 'enable' : 'disable'];
+  if (isProjectNote(item)) return ['save', isDisabled(item) ? 'enable' : 'disable', ...pin];
   if (isInferred(item)) return ['confirm', 'reject', isDisabled(item) ? 'enable' : 'disable', ...pin];
   return ['save', isDisabled(item) ? 'enable' : 'disable', ...pin, 'forget'];
 }
@@ -127,6 +142,10 @@ export function shortDate(value) {
 export function memorySource(item) {
   if (isManaged(item)) {
     return { kind: 'rule', text: item.citation_label || tx('s.memory.memoryPageModel.25', { source_id: item.source_id }), ruleId: item.source_id };
+  }
+  if (isProjectNote(item)) {
+    const count = String(item.citation_id || '').split(',').filter(Boolean).length;
+    return { kind: 'notes', text: tx('s.memory.memoryPageModel.39', { count }) };
   }
   if (item?.authority === 'source_inferred') {
     const text = [item.source_id, item.citation_label, shortDate(item.created_at)].filter(Boolean).join(' · ');
@@ -170,16 +189,18 @@ export function memoryMeta(item) {
 /** 列表接口的筛选参数；"待确认"快捷筛选即 status = pending_review。 */
 export function listFilter(filters) {
   const output = {};
-  for (const key of ['q', 'category', 'authority', 'scope', 'status']) {
+  for (const key of ['q', 'category', 'authority', 'scope', 'scopeId', 'status']) {
     const value = String(filters?.[key] || '').trim();
     if (value) output[key] = value;
   }
+  // 几千条导入的原文有自己的 Tab，不混进「全部」。
+  if (!output.category) output.hideImported = '1';
   return output;
 }
 
 /** 批量"全部确认"只针对筛选结果里仍待确认的推断记忆。 */
 export function bulkConfirmTargets(items) {
-  return (items || []).filter(item => isInferred(item) && !isDisabled(item));
+  return (items || []).filter(item => needsConfirm(item) && !isDisabled(item));
 }
 
 /** 批量"全部停用"跳过受管记忆（只能经规则撤销）与已停用的。 */
@@ -222,71 +243,4 @@ export function historyRows(entries) {
     content: String(entry.snapshot?.content || ''),
     authority: authorityLabel(entry.snapshot?.authority),
   }));
-}
-
-// 导入页（参照朱雀 ImportMemory）：Codex 的候选绝大多数是"历史任务"回顾，又长又杂；
-// 偏好、用户画像、通用技巧这类少而有用，默认先看它们。
-export const IMPORT_GROUPS = [
-  { id: 'core', label: tx('s.memory.memoryPageModel.34') },
-  { id: 'history', label: tx('s.memory.memoryPageModel.35') },
-  { id: '', label: tx('s.memory.memoryPageModel.1') },
-];
-
-export const DEFAULT_IMPORT_FILTERS = { group: 'core', project: '', q: '' };
-
-/** 正文超过这个长度默认折叠，只显示开头。 */
-export const IMPORT_PREVIEW_CHARS = 280;
-
-export function importGroup(candidate) {
-  return String(candidate?.section || '').startsWith('历史任务') ? 'history' : 'core';
-}
-
-/** `/Users/me/Documents/acme/movo-web` → `movo-web`；没有项目时为空。 */
-export function importProjectName(hint) {
-  const clean = String(hint || '').trim().replace(/\/+$/, '');
-  return clean ? clean.split('/').pop() : '';
-}
-
-/** 候选里出现过的项目，按候选数从多到少；空项目记作"不属于项目"。 */
-export function importProjectOptions(candidates) {
-  const counts = new Map();
-  for (const candidate of candidates || []) {
-    const name = importProjectName(candidate.project_hint) || NO_PROJECT;
-    counts.set(name, (counts.get(name) || 0) + 1);
-  }
-  return [...counts.entries()]
-    .sort((a, b) => (a[0] === NO_PROJECT) - (b[0] === NO_PROJECT) || b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([id, count]) => ({ id, label: `${id === NO_PROJECT ? tx('s.memory.memoryPageModel.36') : id} · ${count}` }));
-}
-
-export const NO_PROJECT = '__none__';
-
-export function importGroupCounts(candidates) {
-  const counts = { core: 0, history: 0, '': 0 };
-  for (const candidate of candidates || []) {
-    counts[importGroup(candidate)] += 1;
-    counts[''] += 1;
-  }
-  return counts;
-}
-
-export function filterImportCandidates(candidates, filters = DEFAULT_IMPORT_FILTERS) {
-  const q = String(filters.q || '').trim().toLowerCase();
-  return (candidates || []).filter(candidate => {
-    if (filters.group && importGroup(candidate) !== filters.group) return false;
-    if (filters.project) {
-      const name = importProjectName(candidate.project_hint) || NO_PROJECT;
-      if (name !== filters.project) return false;
-    }
-    if (!q) return true;
-    return [candidate.content, candidate.section, candidate.file, candidate.project_hint]
-      .some(value => String(value || '').toLowerCase().includes(q));
-  });
-}
-
-/** 折叠时只显示开头；返回 { text, clipped }。 */
-export function importPreview(content, open = false) {
-  const text = String(content || '');
-  if (open || text.length <= IMPORT_PREVIEW_CHARS) return { text, clipped: false };
-  return { text: `${text.slice(0, IMPORT_PREVIEW_CHARS).trimEnd()}…`, clipped: true };
 }

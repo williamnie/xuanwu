@@ -53,7 +53,7 @@ export default function PiMemoryPanel({ navigateTo, onOpenImport }) {
           </div>
         </div>
         {panel === 'create' ? <MemoryCreateForm onCreated={state.load} /> : null}
-        <MemoryFilters filters={state.filters} onChange={state.setFilters} pendingCount={state.pendingCount} />
+        <MemoryFilters filters={state.filters} onChange={state.setFilters} pendingCount={state.pendingCount} projects={projects} />
         <MemoryBulkBar
           busy={state.busy}
           confirmCount={bulkConfirmTargets(state.items).length}

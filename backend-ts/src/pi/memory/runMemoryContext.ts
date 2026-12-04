@@ -3,6 +3,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { logIssueRunError } from "../../observability/issueRunDiagnostics.ts";
 import { getIssue, listIssueRuns } from "../../db/repositories/issues.ts";
+import { withPickedNotes } from "./projectNotePick.ts";
 import { retrievePiMemoryContext, type PiMemoryRetrievalResult } from "./memoryContext.ts";
 
 const SNAPSHOT_EVENT = "issue.run_memory_snapshot.v1";
@@ -45,7 +46,7 @@ export function ensureRunMemorySnapshot(
     const snapshot: RunMemorySnapshot = {
       schema_version: "xw.run-memory.v1", issue_id: issueID, issue_run_id: runID, project_id: issue.project_id,
       captured_at: new Date().toISOString(), captured_for: phase, task_fingerprint: digest(task),
-      memory: executorMemory(retrievePiMemoryContext(db, { issueID, projectID: issue.project_id, ...task }))
+      memory: withPickedNotes(db, issueID, issue.project_id, executorMemory(retrievePiMemoryContext(db, { issueID, projectID: issue.project_id, ...task })))
     };
     const snapshotID = digest(snapshot);
     const event = recordIssueEvent(db, issueID, SNAPSHOT_EVENT, { ...snapshot, snapshot_id: snapshotID });
@@ -98,7 +99,7 @@ export function projectRunMemoryContext(db: RunnerDatabase, issueID: number, run
   };
   const task = taskContext(issue!);
   // 复用 #969 的有界筛选；窗口外条目保守排除，不宣称其一定无效。
-  const current = retrievePiMemoryContext(db, { issueID, projectID, ...task, limit: 24, tokenBudget: 4000 });
+  const current = withPickedNotes(db, issueID, projectID, retrievePiMemoryContext(db, { issueID, projectID, ...task, limit: 24, tokenBudget: 4000 }));
   const applicability = snapshot.memory.memory_items.map((item) => {
     const candidate = current.memory_items.find((value) => value.id === item.id);
     const status = !candidate ? "excluded_not_current_candidate" :
