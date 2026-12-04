@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Check, CheckCheck, CornerDownRight, ListPlus, ListTodo, Pencil, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, Check, CheckCheck, CornerDownRight, ListPlus, ListTodo, MessageCircleQuestion, Pencil, Reply, Send, ShieldCheck, Trash2, X } from 'lucide-react';
 import { inboxItemsApi } from '../../api/inboxItems.js';
 import { message } from '../../store/toastStore.js';
 import {
@@ -13,6 +13,7 @@ const ACTION_ICONS = {
   send: Send, edit: Pencil, discard: Trash2,
   approve: Check, edit_issue: Pencil, handled: CheckCheck, reject: X, accept: ShieldCheck, decline: X,
   continue: CornerDownRight, switch_session: ArrowLeftRight, new_issue: ListPlus, done: CheckCheck, later: ListTodo, not_related: X, close: Check, keep: X,
+  do: Check, original: ListPlus, reply: Reply, ask: MessageCircleQuestion, skip: X,
 };
 
 // TD-5 第 3 节：Inbox 来的回复草稿 / 提醒 / triage issue / 放开提示（5.8.1 Request card）。
@@ -192,6 +193,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onHandled, failure
 function submit(inbox, action, { text, rejectCode, rejectNote }) {
   if (inbox.kind === 'rule_suggestion') return inboxItemsApi.respondRule(inbox.attention_item_id, action === 'accept');
   if (inbox.kind === 'own_session_link') return inboxItemsApi.respondOwnSessionLink(inbox.attention_item_id, action);
+  if (inbox.kind === 'precedent_ask') return inboxItemsApi.respondPrecedentAsk(inbox.attention_item_id, action);
   if (inbox.kind === 'own_session_done') return inboxItemsApi.respondOwnSessionDone(inbox.attention_item_id, action === 'close');
   switch (action) {
     case 'send': return inboxItemsApi.sendReply(inbox.proposal_id, text.trim());

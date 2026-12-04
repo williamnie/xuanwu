@@ -12,6 +12,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { OWN_SESSION_DONE_INTENT, ownSessionDoneMessage, readOwnSessionDone } from "../../pi/ownSessions/ownSessionDone.ts";
 import { OWN_SESSION_LINK_INTENT, linkChoices, ownSessionLinkMessage, readOwnSessionLink } from "../../pi/ownSessions/ownSessionLinkItem.ts";
+import { PRECEDENT_ASK_INTENT, precedentAskChoices, precedentAskMessage, readPrecedentAsk } from "../../pi/precedents/precedentAskItem.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
 import { listActionProposals, type ActionProposalRecord } from "../../db/repositories/pi/actionProposals.ts";
@@ -36,7 +37,7 @@ const PROPOSAL_KINDS: Record<string, InboxCardKind> = {
   // ADR-XW-0101：分拣命中业务技能后的「按技能办」。
   "skill.run": "skill_run"
 };
-const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT]);
+const OWNED_INTENTS = new Set(["todo", INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT, PRECEDENT_ASK_INTENT]);
 const QUOTE_LIMIT = 600;
 
 type AttentionRow = {
@@ -115,17 +116,18 @@ function quoteText(db: RunnerDatabase, chatId: number, proposal: ActionProposalR
 }
 
 function attentionItems(db: RunnerDatabase): InboxItem[] {
-  const rows = db.sqlite.query<AttentionRow, [string, string, string, string]>(
+  const rows = db.sqlite.query<AttentionRow, [string, string, string, string, string]>(
     `select id, title, summary, kind, primary_intent, evidence_refs_json, schema_item_json, status, created_at, updated_at, source
        from attention_inbox_items
-      where status='new' and (kind='todo' or primary_intent in (?, ?, ?, ?))
+      where status='new' and (kind='todo' or primary_intent in (?, ?, ?, ?, ?))
         -- 「先不做」记下的待办只在待办列表里，不出卡。
         and not (kind='todo' and json_valid(schema_item_json) and coalesce(json_extract(schema_item_json, '$.deferred'), 0)=1)
       order by created_at desc, id desc`
-  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT);
+  ).all(INBOX_AUTONOMY_SUGGESTION_INTENT, RULE_SUGGESTION_INTENT, OWN_SESSION_LINK_INTENT, OWN_SESSION_DONE_INTENT, PRECEDENT_ASK_INTENT);
   return rows.flatMap((row): InboxItem[] => {
     const schema = parseObject(row.schema_item_json);
     if (row.primary_intent === OWN_SESSION_LINK_INTENT) return ownSessionLinkItem(db, row);
+    if (row.primary_intent === PRECEDENT_ASK_INTENT) return precedentAskItem(db, row);
     if (row.primary_intent === OWN_SESSION_DONE_INTENT) return ownSessionDoneItem(db, row);
     const suggestion = row.primary_intent === INBOX_AUTONOMY_SUGGESTION_INTENT;
     const chatId = Number(schema.inbox_chat_id ?? 0);
@@ -166,6 +168,24 @@ function ownSessionLinkItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] 
       kind: "own_session_link", attention_item_id: row.id, title: message.headline, summary: message.body,
       session: message.session, session_key: current.link.session_key, done: current.link.done,
       choices: linkChoices(db, current.link), risk: "low",
+      chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
+    }
+  }];
+}
+
+/** ADR-XW-0103 §7.3：和以往的做法对不上时的确认卡。 */
+function precedentAskItem(db: RunnerDatabase, row: AttentionRow): InboxItem[] {
+  const current = readPrecedentAsk(db, row.id);
+  if (!current) return [];
+  const chat = getInboxChat(db, current.ask.inbox_chat_id);
+  const message = precedentAskMessage(db, current.ask);
+  return [{
+    key: `inbox:precedent_ask:${row.id}`, source: "inbox" as const, actionable: true, occurred_at: row.created_at,
+    work_id: null, attention_id: null, project_id: null,
+    inbox: {
+      kind: "precedent_ask", attention_item_id: row.id, title: message.headline, summary: message.body,
+      quote: message.quote.length > QUOTE_LIMIT ? `${message.quote.slice(0, QUOTE_LIMIT)}…` : message.quote,
+      choices: precedentAskChoices(current.ask), risk: "low",
       chat: chat ? { id: chat.id, label: chat.label || chat.chat_key, source: chat.source } : null
     }
   }];

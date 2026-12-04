@@ -168,7 +168,7 @@ async function run(): Promise<void> {
   const cases = jsonl<TriageEvalCase>(join(dir, "cases.jsonl")).filter((item) => only.size === 0 || only.has(item.id));
   const out = join(dir, "runs", flag("out") || new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(join(out, "prompts"), { recursive: true });
-  const prompts = await buildPrompts(data, cases, usePrecedents);
+  const prompts = await buildPrompts(data, cases);
   for (const [id, prompt] of prompts) save(join(out, "prompts", `${id}.txt`), prompt);
   const attempts = Math.max(1, Number(flag("attempts", "3")));
   for (const model of list(flag("model"))) {
@@ -188,7 +188,7 @@ async function run(): Promise<void> {
   report();
 }
 
-async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[], showPrecedents: boolean): Promise<Map<string, string>> {
+async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[]): Promise<Map<string, string>> {
   const root = mkdtempSync(join(tmpdir(), "triage-eval-"));
   try {
     const base = await openDatabase({ stateDir: join(root, "base") });
@@ -207,7 +207,7 @@ async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[], showP
       try {
         db.sqlite.run("pragma foreign_keys = off");
         cutTriageDatabase(db, target.created_at, Math.max(...target.event_ids));
-        prompts.set(item.id, `${triageSystemPrompt()}\n\n---\n\n${rebuildTriagePrompt(db, data, target, { showPrecedents })}\n`);
+        prompts.set(item.id, `${triageSystemPrompt()}\n\n---\n\n${rebuildTriagePrompt(db, data, target)}\n`);
       } finally { db.close(); }
       for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
     }

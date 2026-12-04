@@ -1,4 +1,5 @@
 import { respondRuleSuggestion } from "../pi/piRuleSuggestions.ts";
+import { decidePrecedentAsk } from "../pi/precedentAskApi.ts";
 import { decideOwnSessionDone, decideOwnSessionLink } from "../pi/ownSessionLinkApi.ts";
 import { jsonObject } from "../../db/repositories/intakeRunSupport.ts";
 import { recordOwnerDecisionLedger } from "../../pi/brain/brainLedgerHooks.ts";
@@ -53,7 +54,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     if (target.kind === "approval" && !["approve", "reject"].includes(body.decision)) throw new HttpError(400, "unsupported approval decision");
     if (target.kind === "agent_session" && body.decision !== "approve") throw new HttpError(400, "unsupported session decision");
     // 候选技能（ADR-XW-0101）的「删除」就是不要，不问 Inbox 分拣原因；App 也不会带。
-    const rejectsWithoutReason = ["review", "approval", "rule_suggestion", "own_session_link", "own_session_done"].includes(target.kind)
+    const rejectsWithoutReason = ["review", "approval", "rule_suggestion", "own_session_link", "own_session_done", "precedent_ask"].includes(target.kind)
       || card.subject_ref.type === "skill_candidate";
     if (!rejectsWithoutReason && body.decision === "reject" && !["handled", "ignore", "todo"].includes(body.reason ?? "")) throw new HttpError(400, bt("b.http.app.appDecisions.5"));
     if (body.decision === "request_changes" && (!body.instruction?.trim() || body.instruction.length > 4000)) throw new HttpError(400, bt("b.http.app.appDecisions.6"));
@@ -64,6 +65,9 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
     });
     if (target.kind === "own_session_done") {
       await decideOwnSessionDone(context, Number(target.id), body.decision === "approve", actor);
+    } else if (target.kind === "precedent_ask") {
+      if (body.decision !== "approve" || !body.choice_id) throw new HttpError(400, bt("b.http.app.appDecisions.7"));
+      await decidePrecedentAsk(context, Number(target.id), body.choice_id, actor);
     } else if (target.kind === "own_session_link") {
       if (body.decision !== "approve" || !body.choice_id) throw new HttpError(400, bt("b.http.app.appDecisions.7"));
       await decideOwnSessionLink(context, context.continuations, Number(target.id), body.choice_id, actor);

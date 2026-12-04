@@ -22,7 +22,7 @@ import { userRuleParts } from "./triageUserRules.ts";
 import { quotedContext } from "./quotedMessages.ts";
 
 import { ownSessionLines, relatedOwnSessions, type OwnSessionContextRef } from "../ownSessions/ownSessionRelevance.ts";
-import { precedentMode, precedentText, segmentPrecedents, type SegmentPrecedent } from "../precedents/precedentBlock.ts";
+import { precedentText, segmentPrecedents, type SegmentPrecedent } from "../precedents/precedentBlock.ts";
 export const SOURCE_BLOCK_TAG = "xuanwu-source";
 
 export type TriageContextBudgets = {
@@ -61,8 +61,6 @@ export type TriageContextOptions = {
   timeZone?: string;
   now?: Date;
   budgets?: Partial<TriageContextBudgets>;
-  /** 是否把先例给模型看；省略时按设置（ADR-XW-0103，默认只算不给看） */
-  showPrecedents?: boolean;
 };
 
 export type TriageContextMessage = {
@@ -99,7 +97,7 @@ export type TriageContext = {
   autonomy_auto_actions: string[];
   /** ADR-XW-0102：「你最近自己在做的」里给出的会话，`s1` → session_key */
   own_sessions: OwnSessionContextRef[];
-  /** ADR-XW-0103：段里的消息对应的先例；设置为只记录时也会算，但不出现在正文里 */
+  /** ADR-XW-0103：段里的消息对应的先例 */
   precedents: SegmentPrecedent[];
   /** 所有出现在上下文里的事件 id（上文 + 段），用于快照与审计 */
   event_ids: number[];
@@ -152,9 +150,8 @@ export function buildTriageContext(
   const autonomyBlock = autonomyText(autonomyActions);
   const skillsBlock = skillsText(db, chat, [...new Set(segment.filter((item) => item.to_triage).map((item) => item.sender_key).filter(Boolean))]);
 
-  const mode = precedentMode(db);
-  const precedents = mode === "off" && !options.showPrecedents ? [] : segmentPrecedents(db, { chatId: chat.id, source: chat.source, segment, now });
-  const precedentsBlock = options.showPrecedents ?? mode === "on" ? precedentText(precedents) : "";
+  const precedents = segmentPrecedents(db, { chatId: chat.id, source: chat.source, segment, now });
+  const precedentsBlock = precedentText(precedents);
 
   let memoryItems = memoryFor(db, chat, segment, "", budgets.memory);
   const firstSegmentId = segmentEvents[0]?.id;

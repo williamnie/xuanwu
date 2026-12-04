@@ -16,6 +16,10 @@ const CARDS = {
     summary: '你凌晨已打好签名 AAB，还没传内测。\n要接着在「打签名 AAB」里做吗？',
     choices: [{ id: 'continue', label: '接着在那个会话里做' }, { id: 'new_issue', label: '另开一个任务' }, { id: 'not_related', label: '不是这个' }],
   },
+  precedent_ask: {
+    kind: 'precedent_ask', attention_item_id: 15, title: '同事A发来 3 个分支，也要部署到 Dev吗？', quote: '分支你收到没', summary: '最近 10 次你有 9 次都是「部署到 Dev」。', chat: CHAT,
+    choices: [{ id: 'do', label: '部署到 Dev' }, { id: 'reply', label: '只确认收到' }, { id: 'ask', label: '问问对方' }, { id: 'skip', label: '不用管' }],
+  },
   own_session_done: { kind: 'own_session_done', attention_item_id: 14, title: '演示会话：部署到 Dev', session: 'codex · 部署到 Dev', summary: '你已经部署好了。\n这个任务我关掉吧？', chat: null },
 };
 
@@ -77,7 +81,7 @@ test('suggestion shows accept / decline', () => {
 test('inbox API exposes only supported card operations', () => {
   expect(Object.keys(inboxItemsApi).sort()).toEqual([
     'approve', 'closeAsEdited', 'completeTodo', 'digest', 'discard', 'dismissTodo', 'listTodos',
-    'markHandled', 'reject', 'reopenTodo', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
+    'markHandled', 'reject', 'reopenTodo', 'respondOwnSessionDone', 'respondOwnSessionLink', 'respondPrecedentAsk', 'respondRule', 'respondSuggestion', 'sendReply', 'undoClosed',
   ]);
 });
 
@@ -126,4 +130,13 @@ test('skill runs read as the usual way of doing it, not as a skill', () => {
   const html = render({ kind: 'skill_run', proposal_id: 'p-9', title: '把新页面部署到 Dev', body: '部署 codex/ai-filter-remover', chat: CHAT });
   for (const text of ['USUAL WAY', '按上次的做法 · 部署 codex/ai-filter-remover', '照做']) expect(html).toContain(text);
   expect(html).not.toContain('SKILL');
+});
+
+test('precedent ask shows the message, the count and the choices from the hub, usual way first', async () => {
+  const { inboxActionSuccess } = await import('./inboxItemsModel.js');
+  const html = render(CARDS.precedent_ask);
+  for (const text of ['SAME AS USUAL', '分支你收到没', '你有 9 次都是', '部署到 Dev', '只确认收到', '问问对方', '不用管']) expect(html).toContain(text);
+  expect(html.indexOf('data-action="do"')).toBeLessThan(html.indexOf('data-action="reply"'));
+  expect(inboxActionSuccess('precedent_ask', 'do', {})).toBe('已经开始做了');
+  expect(inboxActionSuccess('precedent_ask', 'do', { needs_project: true })).toContain('选项目');
 });

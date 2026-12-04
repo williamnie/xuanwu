@@ -32,6 +32,7 @@ const KIND_VIEWS = {
   skill_run: { label: 'USUAL WAY', tone: 'warning' },
   own_session_link: { label: 'YOUR SESSION', tone: 'warning' },
   own_session_done: { label: 'ALREADY DONE', tone: 'warning' },
+  precedent_ask: { label: 'SAME AS USUAL', tone: 'warning' },
 };
 
 /** 每种卡片的操作。全部为 secondary（spec 5.8.1 的 2026-10-15 补充）；锁定为问的动作不给"以后同类自动"。 */
@@ -65,6 +66,9 @@ export function inboxCardActions(inbox, { editing = false } = {}) {
       const actions = fixed.map(choice => ({ id: choice.id, label: choice.label }));
       return switchSessionChoices(inbox).length ? [...actions, { id: 'switch_session', label: tx('s.command-center.inboxItemsModel.21') }] : actions;
     }
+    // ADR-XW-0103 §7.3：选项由后端给出，第一个是以往的做法。
+    case 'precedent_ask':
+      return (inbox.choices || []).map(choice => ({ id: choice.id, label: choice.label }));
     case 'own_session_done':
       return [{ id: 'close', label: tx('s.command-center.inboxItemsModel.22') }, { id: 'keep', label: tx('s.command-center.inboxItemsModel.23') }];
     case 'rule_suggestion':
@@ -148,6 +152,7 @@ function inboxDetail(inbox) {
       return inbox.summary || '';
     case 'skill_run':
       return [tx('s.command-center.inboxItemsModel.40'), inbox.body || inbox.reason || ''].filter(Boolean).join(' · ');
+    case 'precedent_ask':
     case 'own_session_link':
     case 'own_session_done':
       return String(inbox.summary || '').replace(/\s*\n\s*/g, ' ');
@@ -182,6 +187,11 @@ export function inboxActionSuccess(kind, action, result = null) {
     if (result?.fallback_reason) return tx('s.command-center.inboxItemsModel.46', { fallback_reason: result.fallback_reason });
     if (isSwitchSessionChoice(action)) return tx('s.command-center.inboxItemsModel.47');
     return ({ continue: tx('s.command-center.inboxItemsModel.48'), new_issue: tx('s.command-center.inboxItemsModel.49'), done: tx('s.command-center.inboxItemsModel.50'), later: tx('s.command-center.inboxItemsModel.51'), not_related: tx('s.command-center.inboxItemsModel.52') })[action] || tx('s.command-center.inboxItemsModel.16');
+  }
+  if (kind === 'precedent_ask') {
+    if (result?.needs_project) return tx('s.command-center.inboxItemsModel.precedentProject');
+    if (action === 'skip') return tx('s.command-center.inboxItemsModel.precedentSkip');
+    return tx(action === 'reply' || action === 'ask' ? 's.command-center.inboxItemsModel.precedentDraft' : 's.command-center.inboxItemsModel.precedentStarted');
   }
   if (kind === 'own_session_done') return action === 'close' ? tx('s.command-center.inboxItemsModel.53') : tx('s.command-center.inboxItemsModel.54');
   return ({

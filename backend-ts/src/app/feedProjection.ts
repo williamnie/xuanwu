@@ -1,3 +1,4 @@
+import { precedentAskCard } from "../pi/precedents/precedentAskItem.ts";
 import { listAppMessageTools } from "./appMessageTools.ts";
 import { handoffResultText } from "../domain/handoff/acceptedDelivery.ts";
 import { skillCandidateCard } from "./skillCards.ts";
@@ -42,7 +43,7 @@ export function deliveryBody(summary: string): string {
     .trim();
 }
 
-export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_session_done" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
+export type CardTarget = { kind: "rule_suggestion" | "own_session_link" | "own_session_done" | "precedent_ask" | "proposal" | "todo" | "attention" | "work" | "handoff" | "review" | "engineering" | "approval" | "agent_session"; id: string; issueId?: number; revision?: number; reviewKind?: "acceptance" | "decision" | "risk_acceptance" };
 export type ProjectedFeed = { page: AppFeedPage; targets: Map<string, CardTarget>; timings: Array<[string, number]> };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === "string" ? value : "";
@@ -105,6 +106,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (item?.kind === "own_session_done") {
       const card = ownSessionDoneCard(db, Number(item.attention_item_id));
       if (card) add(card, { kind: "own_session_done", id: String(item.attention_item_id) });
+      continue;
+    }
+    if (item?.kind === "precedent_ask") {
+      const card = precedentAskCard(db, Number(item.attention_item_id));
+      if (card) add(card, { kind: "precedent_ask", id: String(item.attention_item_id) });
       continue;
     }
     if (item?.kind === "own_session_link") {

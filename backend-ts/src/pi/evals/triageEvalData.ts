@@ -63,7 +63,7 @@ export function cutTriageDatabase(db: RunnerDatabase, at: string, lastEventId: n
 
 /** 在已经裁好的库上，为一次历史分拣重建用户消息正文。 */
 export function rebuildTriagePrompt(
-  db: RunnerDatabase, snapshot: TriageSnapshot, run: { chat_id: number; created_at: string; event_ids: number[] }, options: { showPrecedents?: boolean } = {}
+  db: RunnerDatabase, snapshot: TriageSnapshot, run: { chat_id: number; created_at: string; event_ids: number[] }
 ): string {
   const chat = getInboxChat(db, run.chat_id);
   if (!chat) throw new Error(`chat ${run.chat_id} is not in the snapshot`);
@@ -71,7 +71,7 @@ export function rebuildTriagePrompt(
   const events = listInboxChatMessages(db, chat.id, { afterId: first - 1, limit: 200 });
   const context = buildTriageContext(db, {
     chat, events, pendingEventIds: run.event_ids
-  }, { now: new Date(run.created_at), rules: snapshot.rules, self: snapshot.self, timeZone: snapshot.time_zone, showPrecedents: options.showPrecedents ?? false });
+  }, { now: new Date(run.created_at), rules: snapshot.rules, self: snapshot.self, timeZone: snapshot.time_zone });
   const senders = [...new Set(context.segment.filter((item) => item.to_triage).map((item) => item.sender_key).filter(Boolean))];
   const skills = skillsBlockText(snapshot.skills.filter((skill) => skill.granted_at <= run.created_at
     && skillTriggerMatches({ trigger: skill.trigger } as never, { source: chat.source, chat_id: chat.id, sender_keys: senders })));

@@ -26,6 +26,8 @@ import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
 import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
+import { createPrecedentAskItem } from "../precedents/precedentAskItem.ts";
+import { findPrecedentConflict } from "../precedents/precedentCheck.ts";
 import { createOwnSessionLinkItem } from "../ownSessions/ownSessionLinkItem.ts";
 import { normalizeDecision, mergeOverflow, capMemories, finish } from "./triageApplyPlan.ts";
 import { planSkillRun } from "../../skills/business/skillRun.ts";
@@ -171,7 +173,7 @@ export function planPrefilterSkip(
 
 export type TriageApplyInput = {
   job: Pick<InboxTriageJob, "chat" | "pendingEventIds" | "truncatedEventIds">;
-  context: Pick<TriageContext, "triage_refs" | "segment" | "project">;
+  context: Pick<TriageContext, "triage_refs" | "segment" | "project"> & Partial<Pick<TriageContext, "precedents">>;
   runId: number;
   bundleId: number;
   plan: TriagePlan;
@@ -203,6 +205,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     }, now).id;
     const records: InboxDecisionRecord[] = [];
     const memoryIds: string[] = [];
+    // ADR-XW-0103 §7.3：和用户以往的做法对不上的那个结论，不照办，先问用户。
+    const conflict = findPrecedentConflict(input.plan.decisions, input.context.precedents ?? [], input.context.segment);
     input.plan.decisions.forEach((planned, index) => {
       const evidence = evidenceRefs(planned);
       // ADR-XW-0101：run_skill 由宿主重新核对授权、触发范围与参数；不过关的改为需人工查看并写明原因。
@@ -217,7 +221,15 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
       memoryIds.push(...writtenMemories);
       const base = basePayload(chat, input.runId, evidence);
-      switch (decision.conclusion) {
+      if (conflict?.index === index && decision.conclusion !== "needs_review") {
+        const refs = new Set(conflict.group.refs);
+        attentionId = createPrecedentAskItem(db, {
+          runId: input.runId, index, chat, decision, evidence, now, project: projectId, conflict,
+          skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null,
+          eventIds: input.context.segment.filter((message) => refs.has(message.ref)).map((message) => message.event_id),
+          bundleId: input.bundleId, intakeRunId: attentionIntakeRun()
+        });
+      } else switch (decision.conclusion) {
         case "reply_draft":
         case "run_skill":
         case "triage_issue": {

@@ -6,18 +6,10 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { neutralizeSource } from "./precedentText.ts";
 import { findPrecedents, PRECEDENT_MIN_CASES, quickMessageKind, type Precedents } from "./handlingCases.ts";
 
-export const PRECEDENT_MODE_KEY = "pi.precedents.mode";
-/** off：不用；shadow：只算不给模型看；on：放进分拣上下文并核对结论。 */
-export type PrecedentMode = "off" | "shadow" | "on";
 const GROUP_LIMIT = 3;
 
 export type SegmentPrecedent = { sender_name: string; refs: string[]; precedents: Precedents };
 type SegmentMessage = { ref: string; sender_key: string; sender_name: string; to_triage: boolean; text: string };
-
-export function precedentMode(db: RunnerDatabase): PrecedentMode {
-  const value = db.sqlite.query<{ value: string }, [string]>("select value from app_preferences where key=?").get(PRECEDENT_MODE_KEY)?.value;
-  return value === "off" || value === "on" ? value : "shadow";
-}
 
 /** 段里每个发送人一组；只看程序拿得准类型的消息。 */
 export function segmentPrecedents(db: RunnerDatabase, input: {
