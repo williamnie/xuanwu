@@ -7,6 +7,7 @@ import { isManualWork } from "../../domain/work/manualWork.ts";
  * 数据只读：issue 的 `source_turn_id = inbox_chat:<id>`、`source_excerpt` 首行 `proposal:<id>`（由
  * piActionProposalExecution 的 issueCreatePayload 写入），其余行是被覆盖的原消息 `external_event:<id>`。
  */
+import { bt } from "../../i18n/text.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
@@ -72,9 +73,11 @@ function engineeringItem(db: RunnerDatabase, row: IssueRow): InboxItem {
   };
 }
 
-/** issue 正文里"## 来源"之前是 Pi 写的做法。 */
+/** issue 正文里"## 来源"之前是最终目的、做法和限制；给执行者的那句说明不用给用户看。 */
 function planText(description: string): string {
-  return cleanString(description.split(/\n## 来源/)[0]);
+  return cleanString(description.split(/\n## (?:来源|Source)/)[0]!
+    .replace(bt("b.pi.inbox.issueGoal.note"), "").replace(`${bt("b.pi.inbox.issueGoal.work")}\n`, "")
+    .replace(/^## (最终目的|限制)\n/gm, "$1：").replace(/^## (Goal|Limits)\n/gm, "$1: "));
 }
 
 function clip(text: string, limit: number): string {

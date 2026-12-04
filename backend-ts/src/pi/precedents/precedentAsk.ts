@@ -68,7 +68,7 @@ export async function runStandingAsk(db: RunnerDatabase, deps: PrecedentAskDeps,
   const actor = `standing:${instruction.id}`;
   let issueId: number;
   try {
-    issueId = await deps.approveProposal(createProposal(db, id, ask, "do", now), actor, true);
+    issueId = await deps.approveProposal(createProposal(db, id, ask, "do", now, true), actor, true);
     if (!issueId) throw new Error("standing instruction created no issue");
   } catch (error) {
     console.warn("[standing] run failed:", error instanceof Error ? error.message : error);
@@ -101,7 +101,7 @@ function setHold(db: RunnerDatabase, id: number, ask: PrecedentAsk, hold: Standi
 
 const CHOICE_ORDER: PrecedentAskChoice[] = ["do", "original", "reply", "ask"];
 
-function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choice: PrecedentAskChoice, now: Date): string {
+function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choice: PrecedentAskChoice, now: Date, auto = false): string {
   const chat = getInboxChat(db, ask.inbox_chat_id);
   if (!chat) return "";
   const base = { ...ask.decision, memories: [] };
@@ -113,9 +113,12 @@ function createProposal(db: RunnerDatabase, id: number, ask: PrecedentAsk, choic
     const { branches, commits } = messageFeatures(quote);
     input.skill = null;
     input.project = { project_id: ask.project_id, confidence: ask.project_id ? 1 : 0, confirmation_required: !ask.project_id };
-    input.decision = { ...base, conclusion: "triage_issue", reason: precedentAskMessage(db, ask).headline, issue: {
+    // 同一批交付可能被拆成几个结论，原文要带齐。
+    input.evidence = [...new Set([...ask.evidence, ...ask.event_ids.map((eventId) => `external_event:${eventId}`)])];
+    input.decision = { ...base, event_ids: ask.event_ids, conclusion: "triage_issue", reason: precedentAskMessage(db, ask).headline, issue: {
       title: bt("b.pi.precedents.ask.issueTitle", { action: ask.action, what: (branches.length ? branches : commits).join("、").slice(0, 120) || ask.sender_name }),
-      body: bt("b.pi.precedents.ask.issueBody", { action: ask.action, who: ask.sender_name, quote: quote.split("\n").map((line) => `> ${line}`).join("\n") }),
+      body: bt("b.pi.precedents.ask.issueBody", { action: ask.action }),
+      goal: { text: ask.action, basis: bt(auto ? "b.pi.inbox.issueGoal.standing" : "b.pi.inbox.issueGoal.chosen", { who: ask.sender_name }) },
       project_id: ask.project_id, project_confidence: ask.project_id ? 1 : 0
     } };
   } else if (choice === "reply" || choice === "ask") {

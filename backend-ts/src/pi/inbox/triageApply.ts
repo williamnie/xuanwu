@@ -25,6 +25,7 @@ import { INFERRED_MEMORY_SEGMENT_LIMIT } from "../memory/inferredMemory.ts";
 import type { InboxTriageJob } from "./inboxScheduler.ts";
 import type { TriageContext } from "./triageContext.ts";
 import { TRIAGE_SCHEMA_ID, type TriageOutput, type TriageOutputDecision, type TriageOutputMemory } from "./triageSchema.ts";
+import { precedentGoal, type IssueGoal } from "./issueGoal.ts";
 import { assertSegmentPending, markCovered, markContext, writeMemories, basePayload, createDecisionProposal, proposal, resolveProject, evidenceRefs, clean, clamp01 } from "./triageApplyWrites.ts";
 import { createPrecedentAskItem } from "../precedents/precedentAskItem.ts";
 import { findPrecedentConflict } from "../precedents/precedentCheck.ts";
@@ -71,7 +72,8 @@ export type PlannedDecision = {
   draft?: string;
   todo?: { title: string; due_at: string };
   reminder?: { text: string; due_at: string };
-  issue?: { title: string; body: string; project_id: string; project_confidence: number };
+  /** goal 由程序填，不取模型输出（ADR-XW-0103 §7.5） */
+  issue?: { title: string; body: string; project_id: string; project_confidence: number; goal?: IssueGoal };
   skill?: { id: string; params: Record<string, string> };
   memories: TriageOutputMemory[];
   /** ADR-XW-0102：已核对过 ref 的关联会话；带了它就先问用户，不直接出提案。 */
@@ -256,8 +258,9 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         case "reply_draft":
         case "run_skill":
         case "triage_issue": {
+          const goal = decision.issue ? precedentGoal(decision, input.context.precedents ?? [], input.context.segment) : undefined;
           const deferred = {
-            runId: input.runId, index, chat, decision, evidence, now, project: projectId,
+            runId: input.runId, index, chat, evidence, decision: goal ? { ...decision, issue: { ...decision.issue!, goal } } : decision, now, project: projectId,
             skill: skillPlan?.ok ? { payload: skillPlan.payload, summary: skillPlan.summary } : null
           };
           if (decision.conclusion === "run_skill" && !skillPlan?.ok) break;

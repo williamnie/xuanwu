@@ -82,7 +82,7 @@ test("choosing the usual way creates and starts the task, and is remembered as a
   expect(d.approved).toEqual([[result.proposal_id, true]]);
   const payload = getActionProposal(db, result.proposal_id)!.actions[0]!.payload as { title: string; body: string; project_id: string };
   expect(payload.title).toContain("部署到 Dev");
-  expect(payload.body).toContain("codex/b-page");
+  expect(payload.body).toContain("## 最终目的\n部署到 Dev（依据：用户在确认卡上亲自选的）");
   expect(payload.body).not.toContain("不部署");
   expect(payload.project_id).toBe("demo");
   expect(db.sqlite.query("select action_label, outcome_source from handling_cases where decision_id<900").all()).toEqual([{ action_label: "部署到 Dev", outcome_source: "user_choice" }]);

@@ -39,6 +39,7 @@ test("runs through the real pipeline: one queued task, recorded as automatic rat
   const issues = listIssues(db, {});
   expect(issues.map((issue) => [issue.project_id, issue.status])).toEqual([["demo", "todo"]]);
   expect(issues[0]!.title).toContain("部署到 Dev");
+  expect(issues[0]!.description).toMatch(/## 最终目的\n部署到 Dev（依据：用户交代过[\s\S]*## 要做什么[\s\S]*## 来源[\s\S]*## 原文[\s\S]*codex\/a-page/);
   expect(getActionProposal(db, listActionProposals(db)[0]!.id)).toMatchObject({ approved_by: "inbox_autonomy" });
   expect(listAutonomyRules(db).map((rule) => [rule.mode, rule.streak, rule.approved_count, rule.auto_runs])).toEqual([["ask", 0, 0, 1]]);
   expect(db.sqlite.query("select count(*) as n from pi_brain_events where origin='owner_decision'").get()).toEqual({ n: 0 });

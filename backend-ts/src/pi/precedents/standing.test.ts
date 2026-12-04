@@ -59,7 +59,7 @@ test("one delivery split into several decisions runs once", async () => {
   const { db, approved } = await setup({ texts: ["推了 codex/a-page", "还推了 codex/b-page"], split: true });
   expect(approved).toHaveLength(1);
   expect(listActionProposals(db)).toHaveLength(1);
-  expect((getActionProposal(db, approved[0]!.id)!.actions[0]!.payload as { body: string }).body).toMatch(/a-page[\s\S]*b-page/);
+  expect((getActionProposal(db, approved[0]!.id)!.actions[0]!.payload as { source_links: unknown[] }).source_links).toHaveLength(2);
 });
 
 test("what the sender says this time wins; unrelated messages are untouched", async () => {

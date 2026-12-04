@@ -1,3 +1,4 @@
+import { issueBody } from "../../pi/inbox/issueGoal.ts";
 import { describe, expect, test } from "bun:test";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
@@ -43,13 +44,13 @@ describe("待我处理：工程活", () => {
     const f = await setup();
     const proposal = f.inboxProposal({
       type: "issue.create", event: "a2", summary: "导出按钮没反应",
-      payload: { source: SOURCE, title: "修复导出按钮", body: "复现后修 onClick，再跑导出测试\n\n## 来源\n- demo-im · chat-a", status: "triage", project_id: "demo-project", project_confidence: 0.8 }
+      payload: { source: SOURCE, title: "修复导出按钮", body: `${issueBody({ goal: { text: "修好导出", basis: "惯例" }, work: "复现后修 onClick，再跑导出测试", limits: ["先别上正式"] })}\n\n## 来源\n- demo-im · chat-a`, status: "triage", project_id: "demo-project", project_confidence: 0.8 }
     });
     const result = await runInboxProposalAutonomy(f.context, proposal.id);
     expect(result.status).toBe("auto_executed");
     const card = readInboxPersonalItems(f.db).find((item) => item.inbox?.kind === "engineering");
     expect(card?.inbox).toMatchObject({
-      title: "修复导出按钮", plan: "复现后修 onClick，再跑导出测试", project_id: "demo-project", project_name: "Demo",
+      title: "修复导出按钮", plan: "最终目的：修好导出（依据：惯例）\n\n复现后修 onClick，再跑导出测试\n\n限制：- 「先别上正式」（对方原话）", project_id: "demo-project", project_name: "Demo",
       project_confidence: 0.8, sender: "u-alice-name", quote: "顺便记个 bug：导出按钮没反应", chat: { label: "chat-a-label", source: SOURCE }
     });
     // 已经不再是待批的提案卡，不会一件事两张卡

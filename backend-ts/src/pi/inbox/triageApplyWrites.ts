@@ -3,6 +3,8 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createActionProposal } from "../../db/repositories/pi/actionProposals.ts";
+import { getInboxChatMessagesByIds } from "../../db/repositories/inbox/inboxEvents.ts";
+import { issueBody, statedLimits } from "./issueGoal.ts";
 import type { InboxChatRecord } from "../../db/repositories/inbox/inboxChats.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { rememberInferredMemory, type InferredMemoryCandidate } from "../memory/inferredMemory.ts";
@@ -71,8 +73,9 @@ export function issuePayload(
 ) {
   const links = sourceLinks(db, decision.event_ids);
   const sourceLines = links.map((link) => `- external_event:${link.external_event_id}${link.url ? ` ${link.url}` : ""}`);
+  const said = getInboxChatMessagesByIds(db, chat.id, decision.event_ids).filter((message) => !message.is_self).map((message) => message.content);
   const body = [
-    redactSensitiveText(decision.issue!.body || decision.reason),
+    issueBody({ goal: decision.issue!.goal, work: decision.issue!.body || decision.reason, limits: statedLimits(said) }),
     "",
     bt("b.pi.inbox.triageApplyWrites.1"),
     bt("b.pi.inbox.triageApplyWrites.2", { source: chat.source, value: chat.label || chat.chat_key, id: chat.id }),
