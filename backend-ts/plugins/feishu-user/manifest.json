@@ -18,8 +18,8 @@
   },
   "settings": [
     { "key": "FEISHU_KINDS", "label": "读哪些", "type": "multi",
-      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct"],
-      "description": "at-me：群里 @你；all-direct：所有单聊；all-group：所有群消息（量大）。" },
+      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct", "all-group"],
+      "description": "at-me：群里 @你；all-direct：所有单聊；all-group：所有群消息，只当上下文，不 @ 你的不分拣；关掉就收不到你自己在群里的回复。" },
     { "key": "FEISHU_GROUPS", "label": "另外读的群", "type": "list", "default": [],
       "description": "群的 chat_id（oc_ 开头）。" },
     { "key": "FEISHU_SELF_OPEN_ID", "label": "你的 open_id", "type": "text", "default": "", "role": "self_id",

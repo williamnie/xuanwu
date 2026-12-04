@@ -29,6 +29,7 @@ export async function refreshPersonTopics(db: RunnerDatabase, model: TriageModel
   const people = db.sqlite.query<{ source: string; sender_key: string; n: number; last_id: number; generated_at: string | null; last_event_id: number | null }, [string]>(`
     select e.source, e.sender_key, count(*) as n, max(e.id) as last_id, t.generated_at, t.last_event_id
     from external_events e
+    join inbox_chats ec on ec.id=e.inbox_chat_id and (ec.chat_type='direct' or e.inbox_status<>'context')
     left join inbox_person_topics t on t.source=e.source and t.person_key=e.sender_key
     where e.is_self=0 and e.inbox_chat_id>0 and e.sender_key<>'' and e.occurred_at>?
       and e.inbox_chat_id in (select id from inbox_chats where tier_override<>'excluded')

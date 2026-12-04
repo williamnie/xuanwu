@@ -94,7 +94,7 @@
   },
   "settings": [
     { "key": "DWS_KINDS", "label": "监听范围", "type": "multi",
-      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct"] },
+      "options": ["at-me", "all-direct", "all-group"], "default": ["at-me", "all-direct", "all-group"] },
     { "key": "DWS_GROUPS", "label": "另外监听的群", "type": "list", "default": [] },
     { "key": "DWS_SELF_ID", "label": "你的 openDingTalkId", "type": "text", "required": true,
       "role": "self_id" }

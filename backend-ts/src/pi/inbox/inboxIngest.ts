@@ -85,8 +85,6 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     reply_target: ownLine ? undefined : event.reply_target
   }, now);
 
-  if (!self.isSelf) upsertInboxPerson(db, { source: options.source, person_key: event.sender.key, display_name: event.sender.name }, now);
-
   const tier = resolveInboxTier({
     chatType: chat.chat_type,
     chatOverride: chat.tier_override,
@@ -128,6 +126,11 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     inbox_chat_id: chat.id, sender_key: event.sender.key, is_self: self.isSelf, inbox_status: inboxStatus, origin
   });
 
+  // 收全部群消息时，只把单聊过你或 @ 过你的人当联系人，不把全群的人都放进圈子。
+  if (!self.isSelf && (chat.chat_type === "direct" || inboxStatus === "pending" || event.hints?.mentions_self === true)) {
+    upsertInboxPerson(db, { source: options.source, person_key: event.sender.key, display_name: event.sender.name }, now);
+  }
+
   const patch = nextChatActivity(chat, {
     at: clampTime(event.occurred_at, now),
     isSelf: self.isSelf,
@@ -135,7 +138,7 @@ function ingestInside(db: RunnerDatabase, event: SourceEventLine, options: Inbox
     ...effectiveQuietWindow(db, chat, options)
   });
   updateInboxChatActivity(db, chat.id, patch, now);
-  if (self.isSelf) supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now));
+  if (self.isSelf) supersedeDraftsOnSelfReply(db, chat.id, clampTime(event.occurred_at, now), { content: event.text, actor: event.sender.name });
   return {
     status: "stored", eventId: stored.id, inboxChatId: chat.id, inboxStatus, origin,
     isSelf: self.isSelf, selfCorrected: self.corrected, tier, chat: { ...chat, ...patch }

@@ -16,7 +16,7 @@ function fail(message: string): never {
 
 let subscriptions: Subscription[];
 try {
-  subscriptions = listenSubscriptions(settingList(process.env.DWS_KINDS ?? '["at-me","all-direct"]'), settingList(process.env.DWS_GROUPS));
+  subscriptions = listenSubscriptions(settingList(process.env.DWS_KINDS ?? '["at-me","all-direct","all-group"]'), settingList(process.env.DWS_GROUPS));
 } catch (caught) {
   fail(caught instanceof Error ? caught.message : String(caught));
 }

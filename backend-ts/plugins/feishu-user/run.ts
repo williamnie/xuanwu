@@ -31,7 +31,7 @@ let runs: ReturnType<typeof searchRuns>;
 let botChats: string[];
 const span = pollWindow(process.env.XUANWU_CURSOR, new Date(), INTERVAL_MS);
 try {
-  runs = searchRuns(settingList(process.env.FEISHU_KINDS ?? '["at-me","all-direct"]'), settingList(process.env.FEISHU_GROUPS), span.start, span.end);
+  runs = searchRuns(settingList(process.env.FEISHU_KINDS ?? '["at-me","all-direct","all-group"]'), settingList(process.env.FEISHU_GROUPS), span.start, span.end);
   botChats = settingList(process.env.FEISHU_BOT_CHATS);
 } catch (caught) {
   fail(2, caught instanceof Error ? caught.message : String(caught));

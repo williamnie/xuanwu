@@ -136,7 +136,7 @@ describe("dingtalk plugin via the host", () => {
       ]);
       expect(events.find((event) => event.external_id === "g1")!.content).toContain("> 引用 我：在做了");
       // Each dws listener got SIGTERM and could unsubscribe.
-      expect(lines(join(marks, "unsubscribed")).sort()).toEqual(["all-direct", "at-me"]);
+      expect(lines(join(marks, "unsubscribed")).sort()).toEqual(["all-direct", "all-group", "at-me"]);
     });
   }, 20_000);
 

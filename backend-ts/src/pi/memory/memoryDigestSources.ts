@@ -42,6 +42,7 @@ export function digestPeople(db: RunnerDatabase, now: Date, limit = 6): string {
     where e.is_self=0 and e.sender_key<>'' and e.event_type='message'
       and coalesce(c.tier_override,'')<>'excluded' and coalesce(p.tier_override,'')<>'excluded'
       and julianday(coalesce(nullif(e.occurred_at,''),e.received_at))>=julianday(?)
+      and (c.id is null or c.chat_type='direct' or e.inbox_status<>'context')
     group by e.source,e.sender_key order by count(*) desc,e.source,e.sender_key`
   ).all(since(now)).filter(row => !isSystemAccountName(row.name)).slice(0, limit);
   return rows.map(person => {

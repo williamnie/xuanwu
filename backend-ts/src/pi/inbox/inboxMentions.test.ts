@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDatabase, type RunnerDatabase } from "../../db/database.ts";
 import { getInboxChat, setInboxChatTier } from "../../db/repositories/inbox/inboxChats.ts";
+import { setInboxPersonTier } from "../../db/repositories/inbox/inboxPeople.ts";
 import { listInboxChatEvents } from "../../db/repositories/inbox/inboxEvents.ts";
 import { useDatabaseCleanup } from "../../testing/harness.ts";
 import { ingestInboxEvent, type InboxIngestOptions } from "./inboxIngest.ts";
@@ -68,7 +69,7 @@ for (const guard of ["self", "plugin-self", "excluded", "person-excluded", "hist
     const extra = guard === "history" ? { origin: "history" as const } : guard === "allowPending" ? { allowPending: false } : {};
     const first = stored(db, event, extra);
     if (guard === "excluded" || guard === "triage") setInboxChatTier(db, first.inboxChatId, guard);
-    if (guard === "person-excluded") db.sqlite.run("update inbox_people set tier_override='excluded' where person_key='other'");
+    if (guard === "person-excluded") setInboxPersonTier(db, options.source, "other", "excluded");
     if (guard === "decision") db.sqlite.run("update external_events set inbox_decision_id=123 where id=?", [first.eventId]);
     if (guard === "covered") db.sqlite.run("update external_events set inbox_status='covered' where id=?", [first.eventId]);
     const before = getInboxChat(db, first.inboxChatId);

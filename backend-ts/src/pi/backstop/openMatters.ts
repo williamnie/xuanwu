@@ -9,6 +9,7 @@ import { listActionProposals, type ActionProposalRecord } from "../../db/reposit
 import { agentSessionLabel } from "../../app/externalAgentSessions.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
 import { messageFeatures } from "../precedents/handlingCases.ts";
+import { repliesToSomeoneElse } from "../inbox/selfReplyAddressee.ts";
 import { keywordTokens } from "../ownSessions/ownSessionRelevance.ts";
 
 export type OpenMatter = { ref: string; title: string; chat_id: number; who: string; event_ids: number[]; created_at: string };
@@ -72,11 +73,14 @@ function recentTurns(db: RunnerDatabase, from: string, to: string): TurnRow[] {
   ).all(from, to, from, to);
 }
 
-/** 事情建好之后，用户在这个会话里说过话。 */
+/** 事情建好之后，用户在这个会话里回过。群里明显在回别人的不算。 */
 export function repliedSince(db: RunnerDatabase, item: OpenMatter, now: Date): boolean {
-  return Boolean(db.sqlite.query(
-    "select 1 from external_events where inbox_chat_id=? and is_self=1 and julianday(occurred_at)>julianday(?) and julianday(occurred_at)<=julianday(?) limit 1"
-  ).get(item.chat_id, item.created_at, now.toISOString()));
+  const replies = db.sqlite.query<{ content: string; actor: string }, [number, string, string]>(
+    "select content, actor from external_events where inbox_chat_id=? and is_self=1 and julianday(occurred_at)>julianday(?) and julianday(occurred_at)<=julianday(?)"
+  ).all(item.chat_id, item.created_at, now.toISOString());
+  if (replies.length === 0 || getInboxChat(db, item.chat_id)?.chat_type !== "group") return replies.length > 0;
+  const senders = getInboxChatMessagesByIds(db, item.chat_id, item.event_ids).filter((message) => !message.is_self).map((message) => message.actor);
+  return replies.some((reply) => !repliesToSomeoneElse(reply, senders));
 }
 
 /** 对方又来说同一件事：后来的消息被分拣判为「已有未完成事项」。 */

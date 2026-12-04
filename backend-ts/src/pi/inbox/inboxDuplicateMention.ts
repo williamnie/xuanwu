@@ -1,6 +1,6 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
-import { findInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
+import { findInboxPerson, upsertInboxPerson } from "../../db/repositories/inbox/inboxPeople.ts";
 import type { InboxIngestOptions } from "./inboxIngest.ts";
 import { resolveInboxTier, verifyIsSelf } from "./inboxTier.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
@@ -52,5 +52,6 @@ export function promoteDuplicateMention(
        normalized_message_json=json_set(normalized_message_json, '$.hints.mentions_self', json('true'))
      where id=?`, [eventId]
   );
+  upsertInboxPerson(db, { source: options.source, person_key: row.sender_key, display_name: row.actor });
   return { inboxChatId, promoted: { chat, occurredAt: row.occurred_at } };
 }

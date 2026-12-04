@@ -30,7 +30,7 @@ export function activeInboxChats(db: RunnerDatabase, window: { from: string; to:
   const rows = db.sqlite.query<{ inbox_chat_id: number; n: number; last_at: string }, [string, string]>(`
     select inbox_chat_id, count(*) as n, max(received_at) as last_at from external_events
     where inbox_chat_id>0 and is_self=0 and julianday(received_at) > julianday(?) and julianday(received_at) <= julianday(?)
-    group by inbox_chat_id order by max(received_at) desc, inbox_chat_id desc
+    group by inbox_chat_id order by max(inbox_status<>'context' or inbox_chat_id in (select id from inbox_chats where chat_type='direct')) desc, max(received_at) desc, inbox_chat_id desc
   `).all(window.from, window.to);
   const items: ActiveInboxChat[] = [];
   for (const row of rows) {

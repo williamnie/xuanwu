@@ -60,6 +60,7 @@ function staleKeys(db: RunnerDatabase, source: string, now: Date): string[] {
   const since = new Date(now.getTime() - ACTIVE_DAYS * 86_400_000).toISOString();
   const rows = db.sqlite.query<{ sender_key: string; fetched_at: string | null; error: string | null }, [string, string]>(`
     select e.sender_key, d.fetched_at, d.error from external_events e
+    join inbox_people p on p.source=e.source and p.person_key=e.sender_key
     left join inbox_person_directory d on d.source=e.source and d.person_key=e.sender_key
     where e.source=? and e.is_self=0 and e.sender_key<>'' and e.sender_key not like 'name:%' and e.occurred_at>?
     group by e.sender_key order by max(e.occurred_at) desc limit 200`).all(source, since);
