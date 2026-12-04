@@ -4,7 +4,9 @@
  *
  *   bun scripts/triage-eval.ts pull  --dir <目录>                     # 从 hub 只读拉快照 → snapshot.json
  *   bun scripts/triage-eval.ts sheet --dir <目录> [--runs id,id…]     # 候选消息和之后发生了什么 → sheet.md，供人标注
- *   bun scripts/triage-eval.ts run   --dir <目录> --out <名字> --model <模型>[,<模型>…] [--attempts 3] [--case id,id] [--jobs 4]
+ *   bun scripts/triage-eval.ts precedents --dir <目录> --model <模型>   # 用快照里的历史归纳先例 → precedents.json
+ *   bun scripts/triage-eval.ts run   --dir <目录> --out <名字> --model <模型>[,<模型>…] [--attempts 3] [--case id,id] [--jobs 4] [--precedents]
+ *   （pull 可加 --time-zone Asia/Shanghai，要和线上设置的用户时区一致）
  *   bun scripts/triage-eval.ts report --dir <目录> --out <名字>[,<名字>…]
  *
  * - hub 地址和令牌文件只从 XUANWU_HUB_URL、XUANWU_HUB_TOKEN_FILE 读，不打印；全部是 GET。
@@ -18,6 +20,7 @@ import { join, resolve } from "node:path";
 import { openDatabase } from "../src/db/database.ts";
 import { cutTriageDatabase, importTriageSnapshot, rebuildTriagePrompt, type TriageSnapshot } from "../src/pi/evals/triageEvalData.ts";
 import { scoreTriageOutput, summarizeTriageEval, type TriageEvalCase, type TriageEvalRow } from "../src/pi/evals/triageEvalScore.ts";
+import { settleHandlingCases } from "../src/pi/precedents/handlingCaseSettle.ts";
 import { assertOutsideRepository } from "../src/pi/inbox/replay/outputGuard.ts";
 import { soulTriageSummary } from "../src/pi/soul/soul.ts";
 import { triageSystemPrompt } from "../src/pi/inbox/triagePrompt.ts";
@@ -37,6 +40,7 @@ const save = (path: string, text: string) => writeFileSync(path, text, { mode: 0
 
 if (command === "pull") await pull();
 else if (command === "sheet") sheet();
+else if (command === "precedents") await precedents();
 else if (command === "run") await run();
 else if (command === "report") report();
 else { console.error("用法：triage-eval.ts pull|sheet|run|report（见文件开头）"); process.exit(2); }
@@ -129,13 +133,42 @@ function sheet(): void {
   console.log(`${picked.length} 次分拣 → ${join(dir, "sheet.md")}`);
 }
 
+/** 只归纳程序拿得准类型的消息（目前是交付分支 / 提交），和分拣里用到的范围一致。 */
+async function precedents(): Promise<void> {
+  const data = snapshot();
+  const model = flag("model");
+  const root = mkdtempSync(join(tmpdir(), "triage-eval-"));
+  try {
+    const db = await openDatabase({ stateDir: join(root, "base") });
+    importTriageSnapshot(db, data);
+    const now = new Date(Date.parse(data.pulled_at) + 4 * 86_400_000);
+    for (;;) {
+      const result = await settleHandlingCases(db, async (request) => {
+        const output = await callModel(model, `${request.systemPrompt}\n\n---\n\n${request.userPrompt}`);
+        if (output === null) throw new Error("model call failed");
+        return { output };
+      }, { now, max: 1000, onlyQuickKinds: true });
+      console.log(JSON.stringify(result));
+      if (result.settled + result.unknown === 0) break;
+    }
+    const all = db.sqlite.query<Json, []>("select * from handling_cases where state='settled'").all().map((row) => ({
+      ...row, settled_at: (JSON.parse(row.evidence_refs_json) as Array<{ at: string }>).map((item) => item.at).sort().at(-1) ?? row.settled_at
+    }));
+    db.close();
+    save(join(dir, "precedents.json"), JSON.stringify(all));
+    console.log(`先例 ${all.length} 条`);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
 async function run(): Promise<void> {
   const data = snapshot();
+  const usePrecedents = rest.includes("--precedents");
+  if (usePrecedents) data.precedents = JSON.parse(readFileSync(join(dir, "precedents.json"), "utf8"));
   const only = new Set(list(flag("case")));
   const cases = jsonl<TriageEvalCase>(join(dir, "cases.jsonl")).filter((item) => only.size === 0 || only.has(item.id));
   const out = join(dir, "runs", flag("out") || new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-"));
   mkdirSync(join(out, "prompts"), { recursive: true });
-  const prompts = await buildPrompts(data, cases);
+  const prompts = await buildPrompts(data, cases, usePrecedents);
   for (const [id, prompt] of prompts) save(join(out, "prompts", `${id}.txt`), prompt);
   const attempts = Math.max(1, Number(flag("attempts", "3")));
   for (const model of list(flag("model"))) {
@@ -146,7 +179,7 @@ async function run(): Promise<void> {
       const raw = await callModel(model, prompts.get(item.id)!);
       // 超时、断线不是模型判错：不计入结果，单独列出。
       if (raw === null) { failures.push(`${item.id}#${attempt}`); return; }
-      rowsOut.push({ case_id: item.id, negative: item.negative === true, attempt, verdict: scoreTriageOutput(item, raw) });
+      rowsOut.push({ case_id: item.id, negative: item.negative === true, attempt, raw, verdict: scoreTriageOutput(item, raw) });
     });
     rowsOut.sort((a, b) => a.case_id.localeCompare(b.case_id) || a.attempt - b.attempt);
     save(join(out, `${model.replace(/[^\w.-]/g, "_")}.json`), JSON.stringify({ model, attempts, failures, summary: summarizeTriageEval(rowsOut), rows: rowsOut }, null, 1));
@@ -155,7 +188,7 @@ async function run(): Promise<void> {
   report();
 }
 
-async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[]): Promise<Map<string, string>> {
+async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[], showPrecedents: boolean): Promise<Map<string, string>> {
   const root = mkdtempSync(join(tmpdir(), "triage-eval-"));
   try {
     const base = await openDatabase({ stateDir: join(root, "base") });
@@ -173,8 +206,8 @@ async function buildPrompts(data: TriageSnapshot, cases: TriageEvalCase[]): Prom
       const db = await openDatabase({ dbPath: path });
       try {
         db.sqlite.run("pragma foreign_keys = off");
-        cutTriageDatabase(db, target.created_at);
-        prompts.set(item.id, `${triageSystemPrompt()}\n\n---\n\n${rebuildTriagePrompt(db, data, target)}\n`);
+        cutTriageDatabase(db, target.created_at, Math.max(...target.event_ids));
+        prompts.set(item.id, `${triageSystemPrompt()}\n\n---\n\n${rebuildTriagePrompt(db, data, target, { showPrecedents })}\n`);
       } finally { db.close(); }
       for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
     }
@@ -200,12 +233,20 @@ async function callModel(model: string, prompt: string): Promise<string | null> 
   } finally { rmSync(cwd, { recursive: true, force: true }); }
 }
 
+/** 用当前的标注重新判分，不重跑模型。 */
 function report(): void {
   const names = list(flag("out"));
   const cases = new Map(jsonl<TriageEvalCase>(join(dir, "cases.jsonl")).map((item) => [item.id, item]));
   for (const name of names) {
     const out = join(dir, "runs", name);
-    const results = [...new Bun.Glob("*.json").scanSync(out)].sort().map((file) => JSON.parse(readFileSync(join(out, file), "utf8")) as Json);
+    const results = [...new Bun.Glob("*.json").scanSync(out)].sort().map((file) => {
+      const result = JSON.parse(readFileSync(join(out, file), "utf8")) as Json;
+      const rescored = (result.rows as TriageEvalRow[]).flatMap((row) => {
+        const item = cases.get(row.case_id);
+        return item ? [{ ...row, negative: item.negative === true, verdict: scoreTriageOutput(item, row.raw) }] : [];
+      });
+      return { ...result, rows: rescored, summary: summarizeTriageEval(rescored) };
+    });
     const lines = [`# ${name}`, "", "| 模型 | 做法判对 | 反例误动手 | 几次一致 | 输出无效 | 没跑成 |", "| --- | --- | --- | --- | --- | --- |",
       ...results.map((item) => `| ${item.model} | ${percent(item.summary.correct)} | ${percent(item.summary.false_act)} | ${percent(item.summary.stable)} | ${item.summary.invalid} | ${item.failures.length} |`)];
     for (const item of results) {

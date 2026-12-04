@@ -50,7 +50,7 @@ export function scoreTriageOutput(item: TriageEvalCase, raw: unknown): TriageEva
   return result(extra ? `任务不该是：${extra}` : "");
 }
 
-export type TriageEvalRow = { case_id: string; negative: boolean; attempt: number; verdict: TriageEvalVerdict };
+export type TriageEvalRow = { case_id: string; negative: boolean; attempt: number; raw?: string; verdict: TriageEvalVerdict };
 
 export function summarizeTriageEval(rows: TriageEvalRow[]) {
   const byCase = new Map<string, TriageEvalRow[]>();

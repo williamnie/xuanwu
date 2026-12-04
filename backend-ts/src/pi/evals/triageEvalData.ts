@@ -20,6 +20,8 @@ export type TriageSnapshot = {
   projects: Row[]; memories: Row[]; autonomy_rules: Row[]; issues: Row[];
   skills: Array<{ id: string; granted_at: string; params: never; trigger: never }>;
   rules: string; self?: TriageSelfProfile; time_zone?: string;
+  /** `triage-eval.ts precedents` 生成；settled_at 是最后一条依据的时间，不是生成时间 */
+  precedents?: Row[];
   runs: Array<{ id: number; chat_id: number; created_at: string; event_ids: number[]; conclusions: string[]; model: string }>;
 };
 
@@ -39,14 +41,17 @@ export function importTriageSnapshot(db: RunnerDatabase, snapshot: TriageSnapsho
     insert(db, "pi_memory_items", snapshot.memories);
     insert(db, "pi_autonomy_rules", snapshot.autonomy_rules);
     insert(db, "issues", snapshot.issues);
+    insert(db, "handling_cases", snapshot.precedents ?? []);
   })();
 }
 
 /** 回到 `at` 那一刻：之后才有的消息、结论、记忆删掉；之后才确认的记忆退回推断；之后才决定的提案退回待定。 */
-export function cutTriageDatabase(db: RunnerDatabase, at: string): void {
+export function cutTriageDatabase(db: RunnerDatabase, at: string, lastEventId: number): void {
   db.transaction(() => {
-    for (const [table, column] of [["external_events", "occurred_at"], ["inbox_decisions", "created_at"], ["pi_action_proposals", "created_at"],
-      ["pi_memory_items", "created_at"], ["issues", "created_at"]] as const) {
+    // 消息时间来自对方平台，会比本机快十几秒：这一段里的消息（id 不大于段内最后一条）一律留下。
+    db.sqlite.run("delete from external_events where id>? and julianday(occurred_at) > julianday(?)", [lastEventId, at]);
+    for (const [table, column] of [["inbox_decisions", "created_at"], ["pi_action_proposals", "created_at"],
+      ["pi_memory_items", "created_at"], ["issues", "created_at"], ["handling_cases", "settled_at"]] as const) {
       db.sqlite.run(`delete from ${table} where julianday(${column}) > julianday(?)`, [at]);
     }
     db.sqlite.run("update pi_memory_items set authority='source_inferred' where authority='user_explicit' and authorized_at<>'' and julianday(authorized_at) > julianday(?)", [at]);
@@ -58,7 +63,7 @@ export function cutTriageDatabase(db: RunnerDatabase, at: string): void {
 
 /** 在已经裁好的库上，为一次历史分拣重建用户消息正文。 */
 export function rebuildTriagePrompt(
-  db: RunnerDatabase, snapshot: TriageSnapshot, run: { chat_id: number; created_at: string; event_ids: number[] }
+  db: RunnerDatabase, snapshot: TriageSnapshot, run: { chat_id: number; created_at: string; event_ids: number[] }, options: { showPrecedents?: boolean } = {}
 ): string {
   const chat = getInboxChat(db, run.chat_id);
   if (!chat) throw new Error(`chat ${run.chat_id} is not in the snapshot`);
@@ -66,7 +71,7 @@ export function rebuildTriagePrompt(
   const events = listInboxChatMessages(db, chat.id, { afterId: first - 1, limit: 200 });
   const context = buildTriageContext(db, {
     chat, events, pendingEventIds: run.event_ids
-  }, { now: new Date(run.created_at), rules: snapshot.rules, self: snapshot.self, timeZone: snapshot.time_zone });
+  }, { now: new Date(run.created_at), rules: snapshot.rules, self: snapshot.self, timeZone: snapshot.time_zone, showPrecedents: options.showPrecedents ?? false });
   const senders = [...new Set(context.segment.filter((item) => item.to_triage).map((item) => item.sender_key).filter(Boolean))];
   const skills = skillsBlockText(snapshot.skills.filter((skill) => skill.granted_at <= run.created_at
     && skillTriggerMatches({ trigger: skill.trigger } as never, { source: chat.source, chat_id: chat.id, sender_keys: senders })));
