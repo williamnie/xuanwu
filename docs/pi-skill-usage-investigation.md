@@ -11,7 +11,7 @@
 2. **技能不是 86 个全给玄武。** 每回合只注入"已授权"的技能摘要，最多 5 个（`skills/promptContext.ts:56` 的 `MAX_INJECTED_SKILLS`）。授权来自：项目的 `default_skill_policy.allowed`、运行时或委派授权里的 `allowedSkillIntents`、技能库里被启用（managed enabled）的技能。手机对话没有绑定项目，只剩"技能库里被启用的"这一条来源。其余技能要玄武自己用 `skill_library_list` 查。
 3. **MCP 现在只有一个服务 `jev-assist`**（11-10 线上数字）。MCP 工具不在对话的直接可用清单里，要先 `capability_search` 找到，再经 `capability_invoke` 或 `mcp_tool_call` 调用，每次写操作都过 Action Gate。
 4. **使用记录早就有，只是没人统计。** 每次工具调用都写进 `pi_action_events`（`event_type = tool_call_audit`，见 `pi/actions/toolCallAudit.ts`）。R6.2 另外把"用了哪个技能、哪个 MCP"写进账本，方便玄武自己看。
-5. **记忆每回合最多带 10 条、约 900 token**，按权威等级排序：用户明确说的 > 有证据的 > 推断的。分拣推断的记忆和对话里记下的记忆在检索时同等参与，只是权威等级不同。
+5. **记忆每回合最多带 10 条、约 900 token**，按权威等级排序：用户明确说的 > 有证据的 > 推断的（2026-12-04 起，推断出来的事实经用户确认后仍按推断排，见 ADR-XW-0103 §8）。分拣推断的记忆和对话里记下的记忆在检索时同等参与，只是权威等级不同。
 
 ## 1. 玄武在对话里怎么发现技能（T2 问题 1）
 

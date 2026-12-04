@@ -78,7 +78,7 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
   const scopes = db.sqlite.query<MemoryScope, []>("select distinct scope, scope_id as scopeId from pi_memory_items").all();
   let scanLimited = false;
   const ranked = scopes.flatMap(scope => {
-    const result = rankMemoryCandidates(db, [scope], { query }, scope.scope === "project" ? scope.scopeId : undefined, item => {
+    const result = rankMemoryCandidates(db, [scope], { query, includeImported: true }, scope.scope === "project" ? scope.scopeId : undefined, item => {
       const projectMatch = !project || (item.scope === "project" && projectIds.has(item.scope_id)) ||
         (item.scope === "issue" && projectIds.has(issueProjects.get(item.scope_id) ?? "")) ||
         (item.scope === "inbox_chat" && projectChats.has(item.scope_id)) || matches(item.content, projectTerms);

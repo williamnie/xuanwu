@@ -141,6 +141,7 @@ function searchMemory(
     conversationID: context.conversationID,
     scopes: searchableScopes(scope, context, input, requestedScope === ""),
     query: input.query,
+    includeImported: cleanString(input.query) !== "",
     kind: input.kind,
     taskDescription: input.task_description,
     errorText: input.error_text,

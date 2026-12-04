@@ -153,7 +153,7 @@ export function buildTriageContext(
   const precedents = segmentPrecedents(db, { chatId: chat.id, source: chat.source, segment, now });
   const precedentsBlock = precedentText(precedents);
 
-  let memoryItems = memoryFor(db, chat, segment, "", budgets.memory);
+  let memoryItems = memoryFor(db, chat, segment, chat.project_id, budgets.memory, now);
   const firstSegmentId = segmentEvents[0]?.id;
   let prior = firstSegmentId === undefined ? [] : listInboxChatMessages(db, chat.id, {
     beforeId: firstSegmentId, limit: PRIOR_MESSAGE_LIMIT, newestFirst: true

@@ -36,7 +36,9 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
   `).all(from, to);
   const imports = db.sqlite.query<Material, [string, string]>(`
     select 'memory:'||id as source,content as text from pi_memory_items
-    where source_type='agent_memory_import' and julianday(created_at) between julianday(?) and julianday(?)
+    where source_type='agent_memory_import' and disabled=0
+      and exists(select 1 from pi_memory_import_candidates c where c.id=cast(source_id as integer) and c.origin='claude_code')
+      and julianday(created_at) between julianday(?) and julianday(?)
     order by created_at desc,id desc limit 100
   `).all(todayAt(now, timezone, "23:00").toISOString(), to);
   // ADR-XW-0102：今天你自己开的会话的总结（不是原始对话）。

@@ -1,12 +1,16 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { parseMemoryExperience } from "./memoryExperience.ts";
-import { memoryAuthorityRank } from "../../db/repositories/pi/memoryItemsModel.ts";
-import { containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
+import { memoryRank, memoryVerifiedRank, triageTail, usableInTriage } from "./memoryRoles.ts";
+import { AGENT_IMPORT_SOURCE, containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
 
 // 利用 scope 索引与跨会话部分索引取有界窗口，不扫描 history。
 export const MEMORY_SCAN_LIMIT = 512;
 const MEMORY_CANDIDATE_LIMIT = 24;
+// 导入的笔记单独开窗口，再多也不会把用户自己的偏好挤出去。
+const IMPORT_SCAN_LIMIT = 4096;
+const CURATED_IMPORT_SQL = `exists(select 1 from pi_memory_import_candidates c
+  where c.id=cast(pi_memory_items.source_id as integer) and c.origin='claude_code')`;
 const MEMORY_SCOPE_LIMIT = 10;
 export const MEMORY_TECHNICAL_LIMIT = 3;
 const MAX_CONTENT_CHARS = 16384;
@@ -22,6 +26,10 @@ export type MemoryTaskContext = {
   filePaths?: string[];
   version?: string;
   kind?: string;
+  /** 分拣的当前时间；给了就按 memoryRoles.usableInTriage 筛。 */
+  triageNow?: Date;
+  /** 查询工具用：把导入的工作笔记也查一遍。默认只带 Claude 写的、且对得上本项目和本任务的。 */
+  includeImported?: boolean;
 };
 export type MemoryScope = { scope: string; scopeId?: string };
 export type RankedMemory = { item: PiMemoryItem; score: number; reason: string };
@@ -145,12 +153,22 @@ export function rankMemoryCandidates(
   // 旧全局偏好曾用空 scope_id，仍按 runner 全局偏好读取。
   const windows = scopes.flatMap((scope) => scope.scope === "global" && (!scope.scopeId || scope.scopeId === "runner")
     ? [{ scope: "global", scopeId: "runner" }, { scope: "global", scopeId: "" }] : [scope]);
-  const selectedWindows: Array<MemoryScope | null> = windows.slice(0, MEMORY_SCOPE_LIMIT);
-  if (input.includeRecentSocialMemory) selectedWindows.push(null);
+  const selectedWindows: Array<{ scope: MemoryScope | null; imported: boolean }> =
+    windows.slice(0, MEMORY_SCOPE_LIMIT).map((scope) => ({ scope, imported: false }));
+  if (input.includeRecentSocialMemory) selectedWindows.push({ scope: null, imported: false });
+  if (!input.triageNow) {
+    for (const scope of windows.slice(0, MEMORY_SCOPE_LIMIT)) {
+      if (input.includeImported || scope.scope === "project") selectedWindows.push({ scope, imported: true });
+    }
+  }
   const seen = new Set<string>();
-  for (const scope of selectedWindows) {
+  for (const { scope, imported } of selectedWindows) {
+    const limit = imported ? IMPORT_SCAN_LIMIT : MEMORY_SCAN_LIMIT;
+    const sourceSQL = imported
+      ? `source_type='${AGENT_IMPORT_SOURCE}'${input.includeImported ? "" : ` and ${CURATED_IMPORT_SQL}`}`
+      : `source_type<>'${AGENT_IMPORT_SOURCE}'`;
     const windowSQL = scope
-      ? "select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_scope where scope=? and scope_id=? order by updated_at desc, rowid desc limit ?"
+      ? `select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_scope where scope=? and scope_id=? and ${sourceSQL} order by updated_at desc, rowid desc limit ?`
       : "select rowid as memory_rowid from pi_memory_items indexed by idx_pi_memory_recent_social where scope in ('inbox_chat', 'person') order by updated_at desc, rowid desc limit ?";
     // LIMIT 位于排序/文本匹配之前，查询工作量不随历史条数增长。超出窗口通过元数据明确告知。
     const pool = db.sqlite.query<PiMemoryItem & { suppressed: number }, [string, string, number] | [number]>(`with window as materialized (
@@ -162,11 +180,11 @@ export function rankMemoryCandidates(
         m.expires_at, m.managed_by, m.citation_type, m.citation_id, m.citation_label, m.citation_url, m.revision, m.created_at, m.updated_at,
         exists(select 1 from pi_memory_suppressions s where s.scope=m.scope and s.scope_id=m.scope_id and s.memory_key=m.memory_key) as suppressed
       from window w join pi_memory_items m on m.rowid=w.memory_rowid order by m.updated_at desc, m.rowid desc`)
-      .all(...(scope ? [scope.scope, scope.scopeId ?? "runner", MEMORY_SCAN_LIMIT + 1] as [string, string, number]
-        : [MEMORY_SCAN_LIMIT + 1] as [number]));
-    scanLimited ||= pool.length > MEMORY_SCAN_LIMIT;
-    scanned += Math.min(pool.length, MEMORY_SCAN_LIMIT);
-    for (const item of pool.slice(0, MEMORY_SCAN_LIMIT)) {
+      .all(...(scope ? [scope.scope, scope.scopeId ?? "runner", limit + 1] as [string, string, number]
+        : [limit + 1] as [number]));
+    scanLimited ||= pool.length > limit;
+    scanned += Math.min(pool.length, limit);
+    for (const item of pool.slice(0, limit)) {
       if (!scope && seen.has(item.id)) continue;
       seen.add(item.id);
       // TD-4 第 6 节：到期记忆不进入检索，但仍保留给记忆页和整理流程。
@@ -186,6 +204,8 @@ export function rankMemoryCandidates(
       if (!technical && input.query?.trim() && searchable.toLowerCase().includes(input.query.trim().toLowerCase())) {
         hits.push(input.query.trim().slice(0, 128));
       }
+      if (input.triageNow && !usableInTriage(item, hits.length, input.triageNow)) { excluded.unrelated++; continue; }
+      if (imported && !input.includeImported && hits.length === 0) { excluded.unrelated++; continue; }
       if (!scope && hits.length === 0) { excluded.unrelated++; continue; }
       // 上下文投影保留作用域策略语义；显式 query 则仍是纯文本查询。
       if (task && hits.length === 0 && (technical || input.query?.trim())) { excluded.unrelated++; continue; }
@@ -196,14 +216,14 @@ export function rankMemoryCandidates(
     }
   }
   // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
-  ranked.sort(compareRankedMemory);
+  ranked.sort((a, b) => (input.triageNow ? triageTail(a) - triageTail(b) : 0) || compareRankedMemory(a, b));
   return { candidates: ranked.slice(0, MEMORY_CANDIDATE_LIMIT), scanned, scanLimited, excluded,
     omittedByCandidateLimit: Math.max(0, ranked.length - MEMORY_CANDIDATE_LIMIT) };
 }
 
 /** 统一查询跨 scope 合并时沿用同一排序。 */
 export function compareRankedMemory(a: RankedMemory, b: RankedMemory): number {
-  return memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+  return memoryRank(a.item) - memoryRank(b.item) ||
     Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) || b.score - a.score ||
-    b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id);
+    memoryVerifiedRank(a.item) - memoryVerifiedRank(b.item) || b.item.pinned - a.item.pinned || b.item.updated_at.localeCompare(a.item.updated_at) || a.item.id.localeCompare(b.item.id);
 }

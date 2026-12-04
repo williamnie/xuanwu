@@ -10,13 +10,13 @@ async function fixture() {
   const now = new Date();
   for (let i = 0; i < 3; i++) f.db.sqlite.run("insert into pi_brain_events(origin,kind,title,created_at) values('owner_decision','rejected','不用建任务',?)", [now.toISOString()]);
   const evidence = f.db.sqlite.query<{id:number},[]>("select id from pi_brain_events where origin='owner_decision'").all().map(row => `brain_event:${row.id}`);
-  await runRuleLearn(f.db, { now, model: async () => ({ output: [{text:"以后部署通知不用建任务",scope:"global",evidence}] }) });
+  await runRuleLearn(f.db, { now, model: async () => ({ output: [{when:"部署完成的通知",action:"直接忽略，不建任务",why:"只要知道结果",scope:"global",evidence}] }) });
   const id = f.db.sqlite.query<{id:number},[]>("select id from attention_inbox_items where primary_intent='rule_suggestion'").get()!.id;
   return { ...f, id };
 }
 test("rule card is visible on desktop and mobile with text, evidence and exact decisions", async () => {
   const f = await fixture();
-  expect(readInboxPersonalItems(f.db).find(row => row.inbox?.kind === "rule_suggestion")?.inbox).toMatchObject({ title: "以后部署通知不用建任务", summary: expect.stringContaining("不用建任务") });
+  expect(readInboxPersonalItems(f.db).find(row => row.inbox?.kind === "rule_suggestion")?.inbox).toMatchObject({ title: "以后遇到部署完成的通知：直接忽略，不建任务。原因：只要知道结果", summary: expect.stringContaining("不用建任务") });
   const card = projectAppFeed(f.db).page.items.find(row => row.type === "card" && row.card.subject_ref.type === "rule_suggestion");
   expect(card?.type).toBe("card");
   if (card?.type !== "card") return;

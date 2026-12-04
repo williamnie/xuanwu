@@ -4,7 +4,7 @@ import { type PiMemoryContextItem, PiMemoryTruncationSummary, DEFAULT_MEMORY_LIM
 import { formatMemoryLine } from "./memoryContextProjection.ts";
 import { truncateRunes } from "../../util/text.ts";
 
-export function selectWithinBudget(items: PiMemoryContextItem[], itemLimit: number, tokenBudget: number) {
+export function selectWithinBudget(items: PiMemoryContextItem[], itemLimit: number, tokenBudget: number, lineOf?: (item: PiMemoryContextItem) => string) {
   const selected: PiMemoryContextItem[] = [];
   let tokenEstimate = 0;
   let truncated = items.length > itemLimit;
@@ -12,7 +12,7 @@ export function selectWithinBudget(items: PiMemoryContextItem[], itemLimit: numb
   for (const item of items.slice(0, itemLimit)) {
     const remaining = tokenBudget - tokenEstimate;
     if (remaining <= 0) { stoppedByTokenBudget = true; truncated = true; break; }
-    const next = fitItemToBudget(item, remaining);
+    const next = fitItemToBudget(item, remaining, lineOf);
     if (!next) { stoppedByTokenBudget = true; truncated = true; continue; }
     selected.push(next);
     tokenEstimate += next.token_estimate;
@@ -49,8 +49,8 @@ export function truncationText(itemLimitOmitted: number, budgetOmitted: number, 
   return `${omitted} memory item(s) omitted and ${truncatedItems} item(s) shortened by token budget ${tokenBudget}.`;
 }
 
-export function fitItemToBudget(item: PiMemoryContextItem, tokenBudget: number): PiMemoryContextItem | null {
-  const fullEstimate = itemTokenEstimate(item);
+export function fitItemToBudget(item: PiMemoryContextItem, tokenBudget: number, lineOf?: (item: PiMemoryContextItem) => string): PiMemoryContextItem | null {
+  const fullEstimate = itemTokenEstimate(item, lineOf);
   if (fullEstimate <= tokenBudget) return { ...item, token_estimate: fullEstimate };
   // 经验中的适用条件、反例和版本必须一起保留，不能截成看似通用的修复建议。
   if (item.selection_stage !== "policy") return null;
@@ -59,12 +59,12 @@ export function fitItemToBudget(item: PiMemoryContextItem, tokenBudget: number):
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     const candidate = { ...item, content: truncateRunes(item.content, middle), truncated: true };
-    if (itemTokenEstimate(candidate) <= tokenBudget) low = middle;
+    if (itemTokenEstimate(candidate, lineOf) <= tokenBudget) low = middle;
     else high = middle - 1;
   }
   if (low <= 1) return null;
   const next = { ...item, content: truncateRunes(item.content, low), truncated: true };
-  return { ...next, token_estimate: itemTokenEstimate(next) };
+  return { ...next, token_estimate: itemTokenEstimate(next, lineOf) };
 }
 
 export function scopeKey(input: { scope: string; scopeId?: string }): string {
@@ -97,7 +97,8 @@ export function estimateTokens(value: string): number {
   return Math.ceil([...value].reduce((sum, char) => sum + (char.charCodeAt(0) < 128 ? 0.25 : 1), 0));
 }
 
-export function itemTokenEstimate(item: PiMemoryContextItem): number {
+export function itemTokenEstimate(item: PiMemoryContextItem, lineOf?: (item: PiMemoryContextItem) => string): number {
+  if (lineOf) return estimateTokens(lineOf(item));
   // 工具返回完整 JSON，不能只给正文计费；CJK 也不能当成四字符一个 token。
   return Math.max(estimateTokens(formatMemoryLine(item)), estimateTokens(JSON.stringify({ ...item, token_estimate: 4000 })));
 }

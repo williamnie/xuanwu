@@ -11,14 +11,17 @@
  * - v8：「你最近自己在做的」块与 related_session（ADR-XW-0102）。
  * - v9：「轮到用户了」的信号——对方确认、验收通过、给齐东西时，按上文里用户的惯例判断下一步（2026-11-23 回放：「8 个页面 ok 的」只记了一笔，上文三次同样的话后用户都接着上了正式）。
  * - v10：约好以后、要用户本人到场的发布 / 上线记 todo 带 due_at，只有现在就能交出去执行的才建 triage_issue（2026-12-02：群里排期「明天 11 点更新后台，完成后由你发布功能」被建成任务）。
+ * - v11：写记忆的要求（ADR-XW-0103 §8.4）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
  */
+import { MEMORY_WRITING_RULES } from "../memory/memoryWriting.ts";
+
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v10";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v11";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -55,6 +58,9 @@ export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一�
    用了 run_skill 就不要再为同一件事给 reply_draft：技能办完会自己出回复草稿。没有合适的技能、或请求超出技能范围的，照常按上面六种判断。
 
 一个结论可以顺带记住事实：在 reply_draft、todo、reminder、triage_issue、run_skill 上也可以带 memories。主结论只有一个。
+
+${MEMORY_WRITING_RULES}
+不值得记的，memories 里少写或不写那一条；这不影响消息该给哪种结论。
 
 ## 轮到用户了
 有些消息本身不是请求，却是用户在等的那个信号：对方确认、验收通过、给齐了资料、说可以了。这类消息不要只记一笔，先看上文和记忆里，用户以前收到同样的话之后接着做了什么（例如验收通过后就去上线）。对方发来的本身就是要用户做的工程活（对接说明、接口文档、bug 反馈），照常按 triage_issue 判断，不归这一节。

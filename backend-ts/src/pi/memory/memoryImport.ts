@@ -141,7 +141,7 @@ export function acceptMemoryImportCandidate(
   if (!isMemoryImportKind(kind)) throw new MemoryImportError(400, `kind must be one of ${MEMORY_IMPORT_KINDS.join(", ")}`);
   const authorizedBy = cleanString(input.authorizedBy);
   if (!authorizedBy) throw new MemoryImportError(400, "import requires the confirming user");
-  const project = matchProject(db, candidate.project_hint);
+  const project = matchImportProject(db, candidate.project_hint, candidate.machine);
   const scope = project ? "project" : "global";
   const scopeID = project?.id ?? "";
   const memoryKey = memoryImportKey(candidate.origin, candidate.content_hash);
@@ -173,13 +173,14 @@ function originLabel(origin: MemoryImportOrigin): string {
   return origin === "codex" ? "Codex" : "Claude Code";
 }
 
-/** project_hint 等于某个玄武项目的工作目录或在其下时取该项目（取最长的匹配）；远程项目不参与。 */
-function matchProject(db: RunnerDatabase, hint: string): { id: string; cwd: string } | null {
+/** project_hint 等于某个玄武项目的工作目录或在其下时取该项目（取最长的匹配）；节点上的笔记只对该节点的项目。 */
+export function matchImportProject(db: RunnerDatabase, hint: string, machine = "local"): { id: string; cwd: string } | null {
   const path = trimSlash(cleanString(hint));
   if (!path.startsWith("/")) return null;
   let best: { id: string; cwd: string } | null = null;
   for (const project of listProjects(db)) {
-    const cwd = trimSlash(cleanString(project.cwd));
+    if (cleanString(project.node_id) !== (machine === "local" ? "" : machine)) continue;
+    const cwd = trimSlash(cleanString(project.node_id ? project.node_path : project.cwd));
     if (!cwd.startsWith("/")) continue;
     if ((path === cwd || path.startsWith(`${cwd}/`)) && (!best || cwd.length > best.cwd.length)) best = { id: project.id, cwd };
   }

@@ -1,7 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { MEMORY_TECHNICAL_LIMIT, rankMemoryCandidates, technicalMemory, type MemoryTaskContext, type MemoryScope } from "./memoryRetrieval.ts";
-import { memoryAuthorityRank } from "../../db/repositories/pi/memoryItemsModel.ts";
+import { memoryRank, memoryVerifiedRank, triageTail } from "./memoryRoles.ts";
 import { cleanString, positiveInteger } from "../../util/values.ts";
 import { formatMemoryLine, contextItem } from "./memoryContextProjection.ts";
 import { withIssueTask, memoryLimit, memoryTokenBudget, selectWithinBudget, scopeKey, truncationSummary, scopeRank, cleanScopeID } from "./memoryContextBudget.ts";
@@ -23,6 +23,8 @@ export type PiMemoryPromptContextInput = MemoryTaskContext & {
   tokenBudget?: number;
   scopes?: MemoryScope[];
   selection?: PiMemorySelection[];
+  /** 实际写进 prompt 的那一行；给了就按它计预算，否则按整条 JSON。 */
+  lineOf?: (item: PiMemoryContextItem) => string;
 };
 
 export type PiMemoryContextItem = {
@@ -135,7 +137,7 @@ export function retrievePiMemoryContext(
     excluded: { ineligible: 0, version_mismatch: 0, applicability_mismatch: 0, unrelated: 0 }, omittedByCandidateLimit: 0 }
     : rankMemoryCandidates(db, memoryScopeFilters(input), input, input.projectID);
   const candidates = rawMemoryContextItems(ranked.candidates, input);
-  const selected = selectWithinBudget(candidates, itemLimit, tokenBudget);
+  const selected = selectWithinBudget(candidates, itemLimit, tokenBudget, input.lineOf);
   return {
     limits: {
       item_limit: itemLimit,
@@ -170,9 +172,9 @@ export function rawMemoryContextItems(
   const seen = new Set<string>();
   let technicalCount = 0;
   // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
-  return ranked.sort((a, b) => memoryAuthorityRank(a.item.authority) - memoryAuthorityRank(b.item.authority) ||
+  return ranked.sort((a, b) => (input.triageNow ? triageTail(a) - triageTail(b) : 0) || memoryRank(a.item) - memoryRank(b.item) ||
     Number(technicalMemory(a.item)) - Number(technicalMemory(b.item)) ||
-    b.score - a.score || memoryOrder(a.item, b.item)).flatMap(({ item, reason }) => {
+    b.score - a.score || memoryVerifiedRank(a.item) - memoryVerifiedRank(b.item) || memoryOrder(a.item, b.item)).flatMap(({ item, reason }) => {
     if (seen.has(item.id)) return [];
     seen.add(item.id);
     const technical = technicalMemory(item);

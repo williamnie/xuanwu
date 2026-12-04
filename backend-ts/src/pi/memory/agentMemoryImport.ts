@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { getPiMemoryItemByKey, rememberPiMemoryItem } from "../../db/repositories/pi.ts";
+import { rememberPiMemoryItem } from "../../db/repositories/pi.ts";
 import { PiMemoryWriteError } from "../../db/repositories/pi/memoryHistory.ts";
 import { getMemoryImportCandidate } from "./memoryImport.ts";
 import { memoryImportContentHash, memoryImportSecretReason } from "./memoryImportSafety.ts";
@@ -23,7 +23,9 @@ export function importAgentMemory(db: RunnerDatabase, id: number, now: Date): bo
       db.sqlite.run("update pi_memory_import_candidates set status='imported', memory_id=? where id=?", [prior.memory_id, id]);
       return false;
     }
-    const existing = getPiMemoryItemByKey(db, "global", "", key);
+    // 归到项目以后范围会变，按正文 key 找，不按范围找。
+    const existing = db.sqlite.query<{ id: string }, [string]>(
+      `select id from pi_memory_items where memory_key=? and source_type='${AGENT_IMPORT_SOURCE}' limit 1`).get(key);
     const item = existing ?? rememberPiMemoryItem(db, {
       id: crypto.randomUUID(), scope: "global", scope_id: "", memory_key: key,
       kind: AGENT_IMPORT_KIND, content: candidate.content, layer: "long_term", confidence: "medium",

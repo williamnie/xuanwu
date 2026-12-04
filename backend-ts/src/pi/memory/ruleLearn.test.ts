@@ -15,7 +15,9 @@ async function fixture() {
   [new Date(+now - i * 86400000).toISOString()]);
   return db;
 }
-const candidate = { text: "以后部署通知不用建任务", scope: "global", evidence: ["brain_event:1", "brain_event:2", "brain_event:3"] };
+const learned = { when: "部署完成的通知", action: "直接忽略，不建任务", why: "用户只要知道结果" };
+const learnedText = "以后遇到部署完成的通知：直接忽略，不建任务。原因：用户只要知道结果";
+const candidate = { ...learned, scope: "global", evidence: ["brain_event:1", "brain_event:2", "brain_event:3"] };
 const cards = (db: Awaited<ReturnType<typeof open>>) => db.sqlite.query<{ id: number }, []>("select id from attention_inbox_items where primary_intent='rule_suggestion' and status='new'").all();
 test("夜间提炼和规则学习排除手机已处理的历史驳回和标注，保留真正的纠正", async () => {
   const db = await open();
@@ -42,16 +44,16 @@ test("three corrections produce one deduplicated card; accepting makes explicit 
   expect(cards(db)).toHaveLength(1);
   expect(db.sqlite.query("select * from pi_memory_items").all()).toHaveLength(0);
   respondRuleSuggestion(db, cards(db)[0]!.id, true, "user:test", now);
-  expect(db.sqlite.query("select kind,authority,scope,content from pi_memory_items").get()).toEqual({ kind: "workflow", authority: "user_explicit", scope: "global", content: candidate.text });
-  expect(readMemoryDigest(db)?.rules).toContain(candidate.text);
+  expect(db.sqlite.query("select kind,authority,scope,content from pi_memory_items").get()).toEqual({ kind: "workflow", authority: "user_explicit", scope: "global", content: learnedText });
+  expect(readMemoryDigest(db)?.rules).toContain(learnedText);
   const chat = upsertInboxChat(db, { source: "test", chat_key: "chat" }, now);
-  expect(buildTriageContext(db, { chat, events: [], pendingEventIds: [] }, { now }).text).toContain(candidate.text);
+  expect(buildTriageContext(db, { chat, events: [], pendingEventIds: [] }, { now }).text).toContain(learnedText);
 });
 test("a reworded rule backed by the same corrections in the same scope is not a second card", async () => {
   const db = await fixture();
   const { runRuleLearn } = await import("./ruleLearn.ts");
   await runRuleLearn(db, { now, model: async () => ({ output: [candidate] }) });
-  const reworded = { ...candidate, text: "以后遇到部署通知，先别建任务" };
+  const reworded = { ...candidate, when: "部署成功的消息" };
   await runRuleLearn(db, { now: new Date(+now + 86400000), model: async () => ({ output: [reworded] }) });
   await runRuleLearn(db, { now: new Date(+now + 86400000), model: async () => ({ output: [{ ...reworded, evidence: ["brain_event:2", "brain_event:3"] }] }) });
   expect(cards(db)).toHaveLength(1);
@@ -62,7 +64,7 @@ test("declined normalized text is suppressed for seven days then can be suggeste
   const { respondRuleSuggestion } = await import("../../http/pi/piRuleSuggestions.ts");
   await runRuleLearn(db, { now, model: async () => ({ output: [candidate] }) });
   respondRuleSuggestion(db, cards(db)[0]!.id, false, "user:test", now);
-  const model = async () => ({ output: [{ ...candidate, text: " 以后 部署通知不用建任务。 " }] });
+  const model = async () => ({ output: [{ ...candidate, when: " 部署完成的通知 " }] });
   db.sqlite.run("update pi_brain_events set created_at=?", [new Date(+now + 6 * 86400000).toISOString()]);
   await runRuleLearn(db, { now: new Date(+now + 6 * 86400000), model });
   expect(cards(db)).toHaveLength(0);
@@ -145,4 +147,21 @@ test("triage includes conversation people and possible projects, excludes unrela
   expect(context.blocks.user_rules).toContain('PROJECT_RULE');
   expect(context.blocks.user_rules).not.toContain('WRONG_PERSON');
   expect(context.blocks.user_rules).not.toContain('OLD_RULE');
+});
+
+test("a rule must say what to do; state checks are the program's job and known rules are shown to the model", async () => {
+  const db = await fixture();
+  const { runRuleLearn, unusableRule } = await import("./ruleLearn.ts");
+  createPiMemoryItem(db, { id: "known", scope: "global", scope_id: "", kind: "workflow", authority: "user_explicit", content: "周报只写结果" }, { now });
+  const result = await runRuleLearn(db, { now, model: async request => {
+    expect(request.userPrompt).toContain("周报只写结果");
+    return { output: [
+      { ...candidate, when: "已验收页面请求发布正式环境", action: "先核实该事项是否已经处理，已处理的不要重复推荐" },
+      { ...candidate, when: "用户忽略过的事项", action: "不再列为待回复" },
+      { text: "以后别再提", scope: "global", evidence: candidate.evidence }
+    ] };
+  } });
+  expect(result).toMatchObject({ suggested: 0, discarded: 3 });
+  expect(unusableRule({ when: "同事说页面验收完成", action: "合并到主分支并发布正式环境" })).toBe(false);
+  expect(unusableRule(learned)).toBe(false);
 });
