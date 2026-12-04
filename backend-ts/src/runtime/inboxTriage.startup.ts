@@ -11,6 +11,7 @@ import { deliberateInboxDecision, type InboxDeliberate } from "../pi/brain/inbox
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
+import { settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
@@ -18,6 +19,7 @@ import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
+const HANDLING_CASE_INTERVAL_MS = 30 * 60_000;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
@@ -57,7 +59,16 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
   }, PROFILE_REFRESH_INTERVAL_MS);
+  // 消息处理完以后，看用户最后做了什么，记成先例（ADR-XW-0103 §5）。只记录，不影响分拣。
+  let settling: Promise<unknown> | null = null;
+  const settleTimer = setInterval(() => {
+    if (settling || !available() || !autoTriageEnabled(db)) return;
+    settling = settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal })
+      .catch((error) => console.warn("[precedents] settle failed:", error instanceof Error ? error.message : error))
+      .finally(() => { settling = null; });
+  }, HANDLING_CASE_INTERVAL_MS);
   return async () => {
+    clearInterval(settleTimer);
     clearInterval(reviewTimer);
     clearInterval(refreshTimer);
     reviewAbort.abort();
@@ -67,6 +78,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     await scheduler.idle();
     await reviewing;
     await refreshing;
+    await settling;
     await shadowStopped;
     await discoveryStopped;
   };
