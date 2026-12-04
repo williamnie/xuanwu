@@ -33,6 +33,9 @@ describe("message features", () => {
     expect(quickMessageKind("订单 680ad320-5c6f-4e52-9e9c-72a24c3b24a3 没到账")).toBeNull();
     expect(quickMessageKind("交易 2000001269721873 提交失败")).toBeNull();
     expect(quickMessageKind("语音一下？")).toBeNull();
+    const report = `接口说明：${"字段含义与取值范围。".repeat(20)}已合入 release/20261109-demo，提交 5bf758f`;
+    expect(quickMessageKind(report)).toBeNull();
+    expect(quickMessageKind(`${report}，已推送`)).toBe("deliver");
   });
 });
 

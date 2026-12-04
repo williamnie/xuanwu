@@ -47,9 +47,14 @@ export function messageFeatures(text: string): MessageFeatures {
   };
 }
 
+/** 长文里的分支名、提交号多半只是提到（接口说明、排查报告）；说了推送才算交付。 */
+const SHORT_DELIVERY = 160;
+const PUSHED = /推送|推了|推到|推上|推过|已推|刚推|\bpush(?:ed)?\b/i;
+
 /** 调模型之前的粗分：只认程序拿得准的「交付成果」，其余返回 null（不给先例，好过给错）。 */
 export function quickMessageKind(text: string): MessageKind | null {
   const features = messageFeatures(text);
+  if (text.length > SHORT_DELIVERY && !PUSHED.test(text)) return null;
   return features.branches.length > 0 || (features.commits.length > 0 && /推送|提交|分支|commit|branch|push/i.test(text)) ? "deliver" : null;
 }
 
