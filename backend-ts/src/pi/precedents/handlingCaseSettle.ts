@@ -20,6 +20,9 @@ export const GIVE_UP_AFTER_MS = 72 * 3_600_000;
 const FOLLOW_UP_MS = 24 * 3_600_000;
 const LOOKBACK_DAYS = 60;
 const SCAN_LIMIT = 200;
+const QUICK_SCAN_LIMIT = 3000;
+/** 模型连着失败就先停，下一轮再试。 */
+const MAX_FAILURES_IN_ROW = 3;
 const LABELS_MAX = 20;
 
 type DecisionRow = {
@@ -48,12 +51,16 @@ export async function settleHandlingCases(
   const now = options.now ?? new Date();
   const result: SettleResult = { settled: 0, unknown: 0, waiting: 0, failed: 0 };
   let calls = 0;
-  for (const decision of dueDecisions(db, now, options.since)) {
-    if (options.signal?.aborted || calls >= (options.max ?? 5)) break;
+  let failures = 0;
+  for (const decision of dueDecisions(db, now, options.since, options.onlyQuickKinds ? QUICK_SCAN_LIMIT : SCAN_LIMIT)) {
+    if (options.signal?.aborted || calls >= (options.max ?? 5) || failures >= MAX_FAILURES_IN_ROW) break;
     const events = eventRows(db, parseIds(decision.event_ids_json));
     const text = events.map((event) => event.content).join("\n");
+    const quickKind = quickMessageKind(text);
+    // 只补分拣用得上的类型时，别的先不动，留给平时那一轮。
+    if (options.onlyQuickKinds && !quickKind) continue;
     // 闲聊和通知占了大多数：判成不用管、又没有交付东西的，不花一次模型调用。
-    if (events.length === 0 || ((options.onlyQuickKinds || ["ignore", "remember"].includes(decision.conclusion)) && !quickMessageKind(text))) {
+    if (events.length === 0 || (["ignore", "remember"].includes(decision.conclusion) && !quickKind)) {
       write(db, decision, events, { state: "unknown", now });
       result.unknown++;
       continue;
@@ -68,10 +75,13 @@ export async function settleHandlingCases(
         systemPrompt: SETTLE_SYSTEM_PROMPT, userPrompt: settlePrompt(text, evidence, knownLabels(db)), schema: {}, schemaId: "precedents.settle.v1",
         attempt: 1, signal: options.signal ?? new AbortController().signal
       });
+      failures = 0;
       const parsed = parseSettleOutput(response.output, evidence);
+      // 查先例时类型由程序认，记的时候也以程序认的为准，否则「推了分支，麻烦上 Dev」记成 request 就查不到了。
+      if (quickKind) parsed.kind = quickKind;
       if (parsed.action && parsed.kind) { write(db, decision, events, { state: "settled", now, kind: parsed.kind, action: parsed.action, evidence: parsed.evidence }); result.settled++; }
       else { write(db, decision, events, { state: "unknown", now, kind: parsed.kind }); result.unknown++; }
-    } catch { result.failed++; /* 模型失败：不落行，下一轮再看 */ }
+    } catch { failures++; result.failed++; /* 模型失败：不落行，下一轮再看 */ }
   }
   return result;
 }
@@ -85,7 +95,7 @@ export function parseSettleOutput(raw: unknown, evidence: Evidence[]): { kind: M
   return { kind, action: cited.length ? cleanString(value.action).replace(/[\r\n<>]/g, " ").slice(0, 40) : "", evidence: cited };
 }
 
-function dueDecisions(db: RunnerDatabase, now: Date, since?: string): DecisionRow[] {
+function dueDecisions(db: RunnerDatabase, now: Date, since: string | undefined, limit: number): DecisionRow[] {
   return db.sqlite.query<DecisionRow, [string, string, number]>(
     `select d.id, d.inbox_chat_id, d.conclusion, d.event_ids_json, d.project_id, d.proposal_id, d.created_at, c.source
      from inbox_decisions d join inbox_chats c on c.id=d.inbox_chat_id
@@ -93,7 +103,7 @@ function dueDecisions(db: RunnerDatabase, now: Date, since?: string): DecisionRo
        and julianday(d.created_at)>=julianday(?) and julianday(d.created_at)<=julianday(?)
        and not exists (select 1 from handling_cases h where h.decision_id=d.id)
      order by d.id desc limit ?`
-  ).all(since ?? new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString(), new Date(now.getTime() - SETTLE_AFTER_MS).toISOString(), SCAN_LIMIT);
+  ).all(since ?? new Date(now.getTime() - LOOKBACK_DAYS * 86_400_000).toISOString(), new Date(now.getTime() - SETTLE_AFTER_MS).toISOString(), limit);
 }
 
 function collectEvidence(db: RunnerDatabase, decision: DecisionRow, events: EventRow[], text: string, now: Date): { evidence: Evidence[]; running: boolean } {

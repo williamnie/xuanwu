@@ -20,6 +20,9 @@ import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
 const HANDLING_CASE_INTERVAL_MS = 30 * 60_000;
+/** 启动后先把分拣用得上的先例（交付分支、提交）补齐，不和别的消息排队。 */
+const HANDLING_CASE_FIRST_MS = 60_000;
+const HANDLING_CASE_QUICK_MAX = 60;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
@@ -59,15 +62,19 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .catch((error) => console.warn("[profiles] background refresh failed:", error instanceof Error ? error.message : error))
       .finally(() => { refreshing = null; });
   }, PROFILE_REFRESH_INTERVAL_MS);
-  // 消息处理完以后，看用户最后做了什么，记成先例（ADR-XW-0103 §5）。只记录，不影响分拣。
+  // 消息处理完以后，看用户最后做了什么，记成先例，分拣时用（ADR-XW-0103 §5）。
   let settling: Promise<unknown> | null = null;
-  const settleTimer = setInterval(() => {
+  const settle = () => {
     if (settling || !available() || !autoTriageEnabled(db)) return;
-    settling = settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal })
+    settling = settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal, onlyQuickKinds: true, max: HANDLING_CASE_QUICK_MAX })
+      .then(() => settleHandlingCases(db, model("handling_case"), { signal: reviewAbort.signal }))
       .catch((error) => console.warn("[precedents] settle failed:", error instanceof Error ? error.message : error))
       .finally(() => { settling = null; });
-  }, HANDLING_CASE_INTERVAL_MS);
+  };
+  const firstSettle = setTimeout(settle, HANDLING_CASE_FIRST_MS);
+  const settleTimer = setInterval(settle, HANDLING_CASE_INTERVAL_MS);
   return async () => {
+    clearTimeout(firstSettle);
     clearInterval(settleTimer);
     clearInterval(reviewTimer);
     clearInterval(refreshTimer);

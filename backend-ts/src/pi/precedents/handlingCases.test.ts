@@ -101,3 +101,24 @@ describe("settling", () => {
     expect(await settleHandlingCases(db, answer({ kind: "problem", action: "修复问题", evidence: ["n1"] }), { now: NOW })).toMatchObject({ settled: 1 });
   });
 });
+
+describe("backfill", () => {
+  test("handles delivered branches first, leaves other messages for the normal pass, and records the kind triage looks up", async () => {
+    const db = await open();
+    chat(db);
+    event(db, 10, 200, "推了 codex/a，麻烦上 dev"); decision(db, 1, 199, "triage_issue", [10]);
+    event(db, 11, 198, "已经上了", true);
+    for (let i = 0; i < 6; i++) { event(db, 20 + i, 100 - i, "周会改到几点？"); decision(db, 10 + i, 99 - i, "reply_draft", [20 + i]); }
+    const result = await settleHandlingCases(db, answer({ kind: "request", action: "部署到 Dev", evidence: ["n1"] }), { now: NOW, onlyQuickKinds: true, max: 60 });
+    expect(result).toEqual({ settled: 1, unknown: 0, waiting: 0, failed: 0 });
+    expect(db.sqlite.query("select decision_id, message_kind from handling_cases").all()).toEqual([{ decision_id: 1, message_kind: "deliver" }]);
+    expect(findPrecedents(db, { chatId: 1, personKey: "im:u1", kind: "deliver", now: NOW })?.total).toBe(1);
+  });
+  test("stops after three model failures in a row", async () => {
+    const db = await open();
+    chat(db);
+    for (let i = 0; i < 6; i++) { event(db, 10 + i * 2, 50 - i, `推了 codex/b${i}`); event(db, 11 + i * 2, 49.5 - i, "好", true); decision(db, i + 1, 49.8 - i, "triage_issue", [10 + i * 2]); }
+    const result = await settleHandlingCases(db, async () => { throw new Error("down"); }, { now: NOW, onlyQuickKinds: true, max: 60 });
+    expect(result.failed).toBe(3);
+  });
+});
