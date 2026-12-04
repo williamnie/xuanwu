@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../database.ts";
 import { jsonArray, objectArray, requiredString, stringList } from "../intakeRunSupport.ts";
 import { requiredString as requiredRowString } from "./common.ts";
+import { proposalResolution, type ProposalResolution } from "./proposalResolution.ts";
 import {
   normalizeActionProposalActions,
   normalizedConfidence,
@@ -41,6 +42,8 @@ export type ActionProposalRecord = {
   evidence_refs_json: string;
   id: string;
   origin: ActionProposalOrigin;
+  /** 怎么了结的（ADR-XW-0103 第 4 节）；学习和统计看它，不看 status。 */
+  resolution: ProposalResolution;
   skill_run_id: string;
   source_item_ids: string[];
   source_item_ids_json: string;
@@ -60,7 +63,7 @@ type ActionProposalFilter = {
 const TABLE = "pi_action_proposals";
 const COLUMNS = `id, skill_run_id, source_item_ids_json, summary, actions_json,
   evidence_refs_json, target_hints_json, confidence, status, decision_reason,
-  decided_by, approved_by, created_at, updated_at, origin`;
+  decided_by, approved_by, created_at, updated_at, origin, resolution`;
 
 export function createActionProposal(
   db: RunnerDatabase,
@@ -70,11 +73,11 @@ export function createActionProposal(
   const record = normalizeCreate(input, timestamp);
   const existing = getActionProposal(db, record.id);
   if (existing) return existing;
-  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (${placeholders(15)})`, [
+  db.sqlite.run(`insert into ${TABLE} (${COLUMNS}) values (${placeholders(16)})`, [
     record.id, record.skill_run_id, record.source_item_ids_json, record.summary,
     record.actions_json, record.evidence_refs_json, record.target_hints_json,
     record.confidence, record.status, record.decision_reason, record.decided_by,
-    record.approved_by, record.created_at, record.updated_at, record.origin
+    record.approved_by, record.created_at, record.updated_at, record.origin, record.resolution
   ]);
   return requireActionProposal(db, record.id);
 }
@@ -149,6 +152,10 @@ function normalizeCreate(input: ActionProposalInput, timestamp: Date): ActionPro
     evidence_refs_json: JSON.stringify(evidenceRefs),
     id: proposalID(input.id),
     origin: proposalOrigin(input.origin),
+    resolution: proposalResolution({
+      status: proposalStatus(input.status), decidedBy: cleanString(input.decided_by), reason: cleanString(input.decision_reason),
+      actionTypes: actions.map((action) => action.type)
+    }),
     skill_run_id: requiredString(input.skill_run_id, "skill_run_id"),
     source_item_ids: sourceItemIDs(input.source_item_ids),
     source_item_ids_json: JSON.stringify(sourceItemIDs(input.source_item_ids)),
@@ -170,8 +177,10 @@ function updateProposalDecision(
 ): ActionProposalRecord {
   const current = requireActionProposal(db, id);
   const patch = actorColumn === "approved_by" ? "approved_by=?" : "decided_by=?";
-  db.sqlite.run(`update ${TABLE} set status=?, ${patch}, decision_reason=?, updated_at=? where id=?`, [
-    status, actor, cleanString(reason), new Date().toISOString(), current.id
+  db.sqlite.run(`update ${TABLE} set status=?, ${patch}, decision_reason=?, resolution=?, updated_at=? where id=?`, [
+    status, actor, cleanString(reason),
+    proposalResolution({ status, decidedBy: actor, reason: cleanString(reason), actionTypes: current.actions.map((action) => action.type) }),
+    new Date().toISOString(), current.id
   ]);
   return requireActionProposal(db, current.id);
 }
@@ -190,6 +199,7 @@ export function mapActionProposal(row: Record<string, unknown>): ActionProposalR
     evidence_refs_json: optionalString(row.evidence_refs_json) || "[]",
     id: requiredRowString(row.id, "pi_action_proposals.id"),
     origin: proposalOrigin(row.origin),
+    resolution: optionalString(row.resolution) as ProposalResolution,
     skill_run_id: optionalString(row.skill_run_id),
     source_item_ids: stringList(jsonArray(row.source_item_ids_json)),
     source_item_ids_json: optionalString(row.source_item_ids_json) || "[]",

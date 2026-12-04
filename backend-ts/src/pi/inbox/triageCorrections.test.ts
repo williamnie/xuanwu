@@ -1,3 +1,4 @@
+import { proposalResolution } from "../../db/repositories/pi/proposalResolution.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -48,8 +49,9 @@ function decision(db: RunnerDatabase, chatId: number, eventId: number, conclusio
   const proposalId = proposal ? `proposal-${run.id}` : "";
   if (proposal) {
     const at = new Date(BASE + proposal.at * 1000).toISOString();
-    db.sqlite.run(`insert into pi_action_proposals (id, skill_run_id, source_item_ids_json, summary, status, decision_reason, decided_by, origin, created_at, updated_at)
-      values (?, 'inbox', '["1"]', ?, ?, ?, ?, 'inbox', ?, ?)`, [proposalId, `摘要 ${purpose}`, proposal.status, proposal.reason, proposal.decided_by, at, at]);
+    db.sqlite.run(`insert into pi_action_proposals (id, skill_run_id, source_item_ids_json, summary, status, decision_reason, decided_by, resolution, origin, created_at, updated_at)
+      values (?, 'inbox', '["1"]', ?, ?, ?, ?, ?, 'inbox', ?, ?)`, [proposalId, `摘要 ${purpose}`, proposal.status, proposal.reason, proposal.decided_by,
+      proposalResolution({ status: proposal.status, decidedBy: proposal.decided_by, reason: proposal.reason, actionTypes: [conclusion === "reply_draft" ? "message.reply_draft" : "issue.create"] }), at, at]);
   }
   createInboxDecision(db, { triage_run_id: run.id, inbox_chat_id: chatId, conclusion, purpose, event_ids: [eventId], proposal_id: proposalId });
   return run.id;
@@ -104,6 +106,7 @@ describe("triage context: user corrections of this chat", () => {
       decision(db, chatA, eventA, "reply_draft", "放权引擎拒绝", { status: "rejected", decided_by: "inbox_autonomy", reason: "rule_deny", at: 10 });
       decision(db, chatA, eventA, "reply_draft", "本人已回复作废", { status: "rejected", decided_by: "inbox_self_reply", reason: "user_replied", at: 20 });
       decision(db, chatA, eventA, "todo", "我已经处理了", { status: "rejected", decided_by: "user", reason: "user_handled", at: 30 });
+      decision(db, chatA, eventA, "reply_draft", "丢弃草稿", { status: "rejected", decided_by: "user", reason: "user discarded inbox reply draft", at: 35 });
       decision(db, chatA, eventA, "triage_issue", "改了再建", { status: "rejected", decided_by: "user", reason: "user_edited: 换项目", at: 40 });
       decision(db, chatA, eventA, "todo", "还在等确认", { status: "proposed", decided_by: "", reason: "", at: 50 });
 

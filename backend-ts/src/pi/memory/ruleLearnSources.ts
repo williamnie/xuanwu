@@ -3,10 +3,16 @@ import { bt } from "../../i18n/text.ts";
 export type RuleEvidence = { source: string; text: string; correction_key: string };
 
 // 旧手机入口把「我已处理」同时写成驳回和一条照抄原结论的标注。两步夜间学习都要排除它们。
+// 手机上批准、丢弃时也会照抄一条原结论标注，同样不是纠正。
 export const MOBILE_HANDLED_PROPOSAL_SQL = `subject_ref glob 'proposal:*' and kind in ('reject','rejected','closed')
   and case when json_valid(detail_json) then
     json_extract(detail_json,'$.channel') is 'mobile' and json_extract(detail_json,'$.reason') is 'handled' else 0 end`;
-export const MOBILE_HANDLED_ANNOTATION_SQL = `actor='user:mobile' and note='handled' and expected_conclusion=predicted_conclusion`;
+export const MOBILE_HANDLED_ANNOTATION_SQL = `actor='user:mobile' and note in ('handled','approve','approve_always','reject')
+  and expected_conclusion=predicted_conclusion`;
+
+/** 用户自己处理了、草稿没用上、系统关掉的提案：不是纠正（ADR-XW-0103 第 4 节）。`subject` 是账本行的 subject_ref 列。 */
+export const notRejectionProposalSQL = (subject: string) => `exists (select 1 from pi_action_proposals np
+  where 'proposal:'||np.id=${subject} and np.resolution in ('handled_by_user','draft_unused','expired'))`;
 
 /** Only corrections count, never approvals or extracted candidates themselves. */
 export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
@@ -17,7 +23,7 @@ export function ruleCorrections(db: RunnerDatabase, now: Date): RuleEvidence[] {
         where 'proposal:'||d.proposal_id=b.subject_ref and d.proposal_id<>'' limit 1),
         nullif(b.subject_ref,''),'brain_event:'||b.id) as correction_key
       from pi_brain_events b where b.origin='owner_decision' and b.kind in ('rejected','revised','reject')
-        and not (${MOBILE_HANDLED_PROPOSAL_SQL})
+        and not (${MOBILE_HANDLED_PROPOSAL_SQL}) and not ${notRejectionProposalSQL("b.subject_ref")}
     union all select 'triage_annotation:'||id,
       updated_at||' inbox_chat:'||inbox_chat_id||' project:'||expected_project||' '||expected_conclusion||' '||note,updated_at,
       'triage:'||triage_run_id||':'||inbox_chat_id from inbox_triage_annotations where not (${MOBILE_HANDLED_ANNOTATION_SQL})

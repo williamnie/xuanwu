@@ -103,9 +103,10 @@ export async function resolveProposalDecision(
   let close: ProposalClose | null;
   try { close = parseProposalClose(body); } catch (error) { throw new HttpError(400, error instanceof Error ? error.message : String(error)); }
   // 「我已经处理了」「改了再建」不是驳回：不进放权统计，待办记为已办。
-  const neutral = isNeutralClose(close);
   const reason = close ? closeDecisionReason(close) : cleanString(body.reason);
   const rejected = rejectActionProposal(context.database, proposalID, actor, reason);
+  // 丢弃草稿多半是已经自己回了，也不是驳回（ADR-XW-0103 第 4 节）。
+  const neutral = isNeutralClose(close) || rejected.resolution === "draft_unused";
   // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
   if (wasOpen && !neutral) applyInboxProposalRejection(context.database, rejected, actor, reason);
   if (wasOpen && close && isInboxProposal(rejected)) recordProposalClose(context.database, rejected, close, actor);

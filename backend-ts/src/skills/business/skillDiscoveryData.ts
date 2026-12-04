@@ -122,7 +122,7 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
       problems.push(...rejectedSkillReplies(db, run.id));
     }
     const rejected = db.sqlite.query<{ decision_reason: string; updated_at: string }, [string, string]>(
-      `select decision_reason, updated_at from pi_action_proposals where status='rejected' and updated_at>=? and actions_json like ?`
+      `select decision_reason, updated_at from pi_action_proposals where resolution='corrected' and updated_at>=? and actions_json like ?`
     ).all(since, `%"skill_key":"${skill.key}"%`);
     for (const row of rejected) problems.push({ at: row.updated_at, kind: "card_rejected", detail: clip(row.decision_reason || bt("b.skills.business.skillDiscoveryData.4"), 300) });
     if (problems.length) result.push({ skill_key: skill.key, skill_id: skill.id, problems: problems.slice(0, 10), current: installedContent(db, skill) });
@@ -136,14 +136,16 @@ function collectRevisionProblems(db: RunnerDatabase, since: string): DiscoveryRe
  * （2026-11-23：「已建任务 ##1141，交给 Codex 部署到 Dev」被驳回两次，修订依据里一条都没有）。
  */
 function rejectedSkillReplies(db: RunnerDatabase, actionId: string): DiscoveryRevision["problems"] {
-  const rows = db.sqlite.query<{ actions_json: string; decision_reason: string; updated_at: string }, [string]>(
-    "select actions_json, decision_reason, updated_at from pi_action_proposals where skill_run_id=? and status='rejected'"
+  const rows = db.sqlite.query<{ actions_json: string; resolution: string; updated_at: string }, [string]>(
+    "select actions_json, resolution, updated_at from pi_action_proposals where skill_run_id=? and status='rejected'"
   ).all(`skill_run:${actionId}`);
   return rows.flatMap(row => {
     const action = (parseActions(row.actions_json)[0] ?? {}) as { type?: unknown; payload?: Record<string, unknown> };
     if (action.type !== "message.reply_draft") return [];
     const payload = action.payload ?? {};
     const said = firstSelfReplyAfter(db, Number(payload.inbox_chat_id) || 0, Number(payload.external_event_id) || 0);
+    // 没说不对、也没看到他实际怎么回：不知道草稿为什么没用上，不当修订依据。
+    if (!said && row.resolution !== "corrected") return [];
     const detail = bt("b.skills.business.skillDiscoveryData.5", { clip: clip(String(payload.draft ?? ""), 120) })
       + (said ? bt("b.skills.business.skillDiscoveryData.6", { clip: clip(said, 150) }) : bt("b.skills.business.skillDiscoveryData.7"));
     return [{ at: row.updated_at, kind: "reply_rejected", detail: clip(detail, 300) }];
@@ -155,7 +157,7 @@ function handledBy(db: RunnerDatabase, decision: DecisionRow, selfReply: string)
   if (decision.conclusion === "ignore") return bt("b.skills.business.skillDiscoveryData.8");
   const proposal = decision.proposal_id ? getActionProposal(db, decision.proposal_id) : null;
   if (proposal?.status === "approved") return proposal.actions[0]?.type === "message.reply_draft" ? bt("b.skills.business.skillDiscoveryData.9") : bt("b.skills.business.skillDiscoveryData.10");
-  if (proposal?.status === "rejected" && ["handled", "user_handled", "user_replied", "edited"].includes(proposal.decision_reason)) return bt("b.skills.business.skillDiscoveryData.8");
+  if (proposal?.resolution === "handled_by_user" || proposal?.resolution === "edited") return bt("b.skills.business.skillDiscoveryData.8");
   return selfReply ? bt("b.skills.business.skillDiscoveryData.11") : "";
 }
 

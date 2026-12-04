@@ -102,11 +102,16 @@ describe("revisions to kept skills take effect without the user", () => {
         payload: { draft: "已建任务 ##7，交给 Codex 部署到 Dev。", inbox_chat_id: chatId, external_event_id: f.ids.a1 } }]
     });
     rejectActionProposal(f.db, "skill-run-reply-fixture", "user", "discard");
+    // 只是丢弃、又没看到用户自己怎么回：不知道为什么，不当修订依据（ADR-XW-0103 第 4 节）。
+    expect(collectDiscoveryInput(f.db).revisions.some(item => item.problems.some(problem => problem.kind === "reply_rejected"))).toBe(false);
+    f.db.sqlite.run(`insert into external_events (source, external_id, dedupe_key, event_type, actor, content, inbox_chat_id, is_self, occurred_at)
+      values ('demo-im', 'self-after-draft', 'self-after-draft', 'message', 'me', '我直接发到 Dev 了', ?, 1, ?)`, [chatId, new Date().toISOString()]);
     const revision = collectDiscoveryInput(f.db).revisions.find(item => item.skill_id === "deploy-pages");
     expect(revision?.current.skill_md).toContain("name: deploy-pages");
     expect(JSON.parse(revision!.current.actions_json).schema_version).toBe("xw.skill-actions.v1");
     const problems = revision?.problems ?? [];
     expect(problems).toContainEqual(expect.objectContaining({ kind: "reply_rejected" }));
     expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("已建任务 ##7");
+    expect(problems.find(item => item.kind === "reply_rejected")!.detail).toContain("我直接发到 Dev 了");
   });
 });

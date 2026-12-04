@@ -62,7 +62,7 @@ export const MIGRATIONS = words(`
   112_app_devices 113_app_runs 114_app_push 115_external_agent_sessions 116_projection_payload_ref_index
   117_app_push_offline_grace 118_session_continuations 119_session_hook_replacements 120_app_hidden_deliveries
   121_delivery_range_index 122_pi_brain_events 123_clear_inbox_chat_project_bindings 124_retire_inbox_project_suggestions
-  125_contact_unlimited 126_inbox_autonomy_unlimited 127_proactive_unlimited 128_pi_memory_import_machine 129_agent_turns 130_desktop_turn_sequence 131_agent_turn_progress 132_pi_memory_recent_social 133_pi_memory_digest 134_pi_memory_candidates 135_schedule_kinds 136_pi_skill_business 137_own_session_summaries 138_builtin_antigravity_executor_profile 139_app_message_card_refs 140_app_message_attachments 141_mcp_instance_grants 142_mcp_oauth 143_app_message_tools
+  125_contact_unlimited 126_inbox_autonomy_unlimited 127_proactive_unlimited 128_pi_memory_import_machine 129_agent_turns 130_desktop_turn_sequence 131_agent_turn_progress 132_pi_memory_recent_social 133_pi_memory_digest 134_pi_memory_candidates 135_schedule_kinds 136_pi_skill_business 137_own_session_summaries 138_builtin_antigravity_executor_profile 139_app_message_card_refs 140_app_message_attachments 141_mcp_instance_grants 142_mcp_oauth 143_app_message_tools 144_proposal_resolution
 `);
 
 export const COLUMNS: Record<string, string[]> = {
@@ -82,7 +82,7 @@ export const COLUMNS: Record<string, string[]> = {
   pi_reports: words("delegation_id heartbeat_id issue_ids_json since_at source status until_at"),
   external_events: words("inbox_chat_id sender_key is_self inbox_status inbox_decision_id origin"),
   inbox_chats: words("manual_queued"),
-  pi_action_proposals: words("origin"),
+  pi_action_proposals: words("origin resolution"),
   pi_memory_items: words(`
     citation_id citation_label citation_type citation_url authority authorized_at authorized_by layer memory_type
     expires_at managed_by
