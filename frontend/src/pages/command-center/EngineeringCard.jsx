@@ -55,6 +55,7 @@ export default function EngineeringCard({ inbox, navigateTo, onHandled }) {
         <div className="title">{inbox.title}</div>
         {inbox.quote ? <blockquote className="inbox-item-quote">{inbox.quote}</blockquote> : null}
         <div className="inbox-item-did">{view.did}</div>
+        {inbox.working ? <div className="detail">{inbox.working}</div> : null}
         {view.why ? <div className="detail">{view.why}</div> : null}
         {picking ? (
           <div className="inbox-item-confirm" role="group" aria-label={tx('s.command-center.EngineeringCard.2')}>

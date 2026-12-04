@@ -95,6 +95,7 @@ export default function InboxItemCard({ inbox, onCreateIssue, onHandled, failure
           </label>
         ) : null}
         {view.detail ? <div className="detail">{view.detail}</div> : null}
+        {inbox?.working ? <div className="detail">{inbox.working}</div> : null}
         {inbox?.session ? <div className="detail">{tx('s.command-center.InboxItemCard.3', { session: inbox.session })}</div> : null}
         {rejecting ? (
           <fieldset className="inbox-item-reject" aria-describedby={`inbox-reject-hint-${inbox.proposal_id}`}>

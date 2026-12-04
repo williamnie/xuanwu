@@ -134,6 +134,7 @@ function bodyCoversFacts(body: string, facts: BriefFacts): boolean {
   return facts.pending.every(item => body.split("\n").some(line =>
     new RegExp(`#${item.short_no}(?!\\d)`).test(line) && line.includes(item.summary))) &&
     facts.notices.every(item => body.includes(item.text)) &&
+    facts.forgotten.every(item => body.includes(item.title)) &&
     (facts.engineering.held_project_summaries ?? []).every(item => body.includes(item.summary));
 }
 

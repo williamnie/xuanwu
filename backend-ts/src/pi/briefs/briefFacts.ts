@@ -25,6 +25,7 @@ import { SKILL_CANDIDATE_ACTION, skillCandidateTitle } from "../../skills/busine
 import { peopleUpdates, type BriefPersonUpdates } from "./briefPeople.ts";
 import { listTodos } from "../inbox/todos.ts";
 import { listOwnSessionSummaries } from "../ownSessions/ownSessionStore.ts";
+import { REMIND_AFTER_MS, untouchedMatters } from "../backstop/remind.ts";
 import { parseObject as parse } from "../../util/json.ts";
 import { bt } from "../../i18n/text.ts";
 
@@ -44,6 +45,8 @@ export type BriefFacts = {
   notices: Array<{ text: string; urgent: boolean; at: string; intent_id?: string }>;
   /** 你答应过 / 要做的：开着的待办（多来自分拣里你应下的事） */
   todos: Array<{ title: string; who: string; due_at: string }>;
+  /** 可能忘了：出卡 2 小时以上、用户一直没动的事（晚报才列；已在「等你决定」里的不重复） */
+  forgotten: Array<{ title: string; who: string; at: string }>;
   /** 同事那边：窗口内从消息里记下的事，按人归纳 */
   people: BriefPersonUpdates[];
   /** 自动做了：放权规则放行的动作 */
@@ -90,6 +93,7 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     commands_enabled: Boolean(readContactSettings(db).user_id),
     notices: noticeFacts(db),
     todos: todoFacts(db, input.now),
+    forgotten: input.kind === "morning" ? [] : forgottenFacts(db, input.now),
     people: peopleUpdates(db, windowStart, windowEnd),
     auto_done: autoDoneFacts(db, windowStart, windowEnd),
     failed: failedFacts(db, windowStart, windowEnd),
@@ -142,6 +146,11 @@ function todoFacts(db: RunnerDatabase, now: Date): BriefFacts["todos"] {
   return listTodos(db, { now }).open.slice(0, LIST_MAX).map((todo) => ({
     title: text(todo.title || todo.summary, 120), who: text(todo.chat?.label ?? "", 40), due_at: todo.due_at
   }));
+}
+
+function forgottenFacts(db: RunnerDatabase, now: Date): BriefFacts["forgotten"] {
+  return untouchedMatters(db, now).filter((item) => !item.ref.startsWith("proposal:") && now.getTime() - Date.parse(item.created_at) >= REMIND_AFTER_MS)
+    .slice(0, 10).map((item) => ({ title: item.title, who: text(item.who, 40), at: item.created_at }));
 }
 
 const OWN_SESSION_WINDOW_MS = 48 * 60 * 60_000;

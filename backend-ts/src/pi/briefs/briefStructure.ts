@@ -13,6 +13,7 @@ export function briefStructureRules(kind: string, assistantName = bt("b.pi.brief
     evening
       ? bt("b.pi.briefs.briefStructure.5")
       : bt("b.pi.briefs.briefStructure.6"),
+    ...(evening ? [bt("b.pi.backstop.briefRule")] : []),
     bt("b.pi.briefs.briefStructure.7", { assistantName })
       + bt("b.pi.briefs.briefStructure.8", { assistantName }),
     bt("b.pi.briefs.briefStructure.9"),

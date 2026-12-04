@@ -830,5 +830,14 @@
  "b.pi.precedents.ask.askPurpose": "Check whether they want the next step done",
  "b.pi.precedents.ask.replyPurpose": "Confirm receipt",
  "b.pi.precedents.ask.askDraft": "Got it. Want me to do the usual this time too ({action})?",
- "b.pi.precedents.ask.replyDraft": "Got it"
+ "b.pi.precedents.ask.replyDraft": "Got it",
+ "b.pi.backstop.line": "- {who}: {title}",
+ "b.pi.backstop.again": "- {who} asked again: {title}",
+ "b.pi.backstop.more": "- and {count} more",
+ "b.pi.backstop.one": "Nothing has happened on this yet, so here's a reminder:",
+ "b.pi.backstop.many": "Nothing has happened on these {count} yet, so here's a reminder:",
+ "b.pi.backstop.working": "You seem to be on this already in \"{title}\"",
+ "b.pi.backstop.workingLabel": "What you're doing",
+ "b.pi.backstop.forgotten": "Possibly forgotten (nothing has happened since the card):",
+ "b.pi.backstop.briefRule": "facts.forgotten lists things the user may have forgotten: put them in the part about what is still waiting, under a line \"Possibly forgotten:\", one per line, copying every title exactly; omit it when empty."
 }

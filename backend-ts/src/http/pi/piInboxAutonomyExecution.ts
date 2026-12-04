@@ -13,6 +13,7 @@ import { evaluateInboxAutonomy, isInboxProposal, type InboxAutonomyDecision } fr
 import { approveAndExecuteActionProposal } from "./piActionProposalExecution.ts";
 import type { PiActionDecisionContext } from "./piActionDecision.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
+import { ownWorkOn, proposalMatter } from "../../pi/backstop/openMatters.ts";
 import { recordAutonomyLedger } from "../../pi/brain/brainLedgerHooks.ts";
 
 export const INBOX_AUTONOMY_ACTOR = "inbox_autonomy";
@@ -40,6 +41,8 @@ export async function runInboxProposalAutonomy(
     return { proposal_id: proposal.id, status: "denied", decision };
   }
   if (decision.result !== "auto" || !category) return { proposal_id: proposal.id, status: "asked", decision };
+  // ADR-XW-0103 §6.1：用户自己已经在做的，不自动跑技能，留着卡让用户定，避免两个 agent 做同一件事。
+  if (action.type === "skill.run" && ownWorkOn(context.database, proposalMatter(context.database, proposal), options.now ?? new Date())) return { proposal_id: proposal.id, status: "asked", decision };
   const result = await approveAndExecuteActionProposal(context, {
     actor: INBOX_AUTONOMY_ACTOR, proposalID: proposal.id, autonomy: { ruleId: decision.rule_id, category }
   });

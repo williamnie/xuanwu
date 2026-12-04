@@ -25,6 +25,8 @@ import { INBOX_AUTONOMY_SUGGESTION_INTENT } from "../../pi/actions/inboxAutonomy
 import { cleanString, type JsonObject } from "../../util/values.ts";
 import type { InboxItem } from "./commandCenterInbox.ts";
 import { readEngineeringItems } from "./commandCenterEngineeringItems.ts";
+import { listOpenMatters, ownWorkOn } from "../../pi/backstop/openMatters.ts";
+import { bt } from "../../i18n/text.ts";
 import { cardSnoozed, proposalCardId } from "../../app/cardIdentity.ts";
 import { parseObject } from "../../util/json.ts";
 
@@ -46,12 +48,29 @@ type AttentionRow = {
 };
 
 export function readInboxPersonalItems(db: RunnerDatabase, now = new Date()): InboxItem[] {
-  return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)].filter(item => {
+  const working = workingNotes(db, now);
+  return [...readEngineeringItems(db), ...proposalItems(db), ...attentionItems(db)].map(item => {
+    const note = working.get(matterRef(item.inbox));
+    return note && item.inbox ? { ...item, inbox: { ...item.inbox, working: note } } : item;
+  }).filter(item => {
     const proposalId = cleanString(item.inbox?.proposal_id);
     const id = proposalId ? proposalCardId(db, proposalId)
       : `todo:${item.inbox?.attention_item_id}`;
     return !cardSnoozed(db, id, now);
   });
+}
+
+/** ADR-XW-0103 §6.1：用户自己的会话里好像已经在做的，卡上说一句；卡片照出。 */
+function workingNotes(db: RunnerDatabase, now: Date): Map<string, string> {
+  return new Map(listOpenMatters(db, now, 1).flatMap((item): Array<[string, string]> => {
+    const work = ownWorkOn(db, item, now);
+    return work ? [[item.ref, bt("b.pi.backstop.working", { title: work.title || "Codex / Claude" })]] : [];
+  }));
+}
+
+function matterRef(inbox: InboxItem["inbox"]): string {
+  if (inbox?.kind === "engineering") return `issue:${inbox.issue_id}`;
+  return inbox?.proposal_id ? `proposal:${inbox.proposal_id}` : `attention:${inbox?.attention_item_id}`;
 }
 
 /** 已由 `inbox` 来源呈现的 Attention 条目（待办、放开提示、规矩建议、会话关联卡），Attention 来源不再重复列出。 */

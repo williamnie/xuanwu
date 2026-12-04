@@ -103,6 +103,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   mark("approved_origins");
   for (const row of readInboxPersonalItems(db, now)) {
     const item = row.inbox;
+    const working = str(item?.working) ? [{ label: bt("b.pi.backstop.workingLabel"), text: str(item?.working) }] : [];
     if (item?.kind === "own_session_done") {
       const card = ownSessionDoneCard(db, Number(item.attention_item_id));
       if (card) add(card, { kind: "own_session_done", id: String(item.attention_item_id) });
@@ -110,7 +111,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     }
     if (item?.kind === "precedent_ask") {
       const card = precedentAskCard(db, Number(item.attention_item_id));
-      if (card) add(card, { kind: "precedent_ask", id: String(item.attention_item_id) });
+      if (card) add({ ...card, evidence: [...working, ...(card.evidence ?? [])] }, { kind: "precedent_ask", id: String(item.attention_item_id) });
       continue;
     }
     if (item?.kind === "own_session_link") {
@@ -130,7 +131,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
         subject_ref: { type: "work", id: row.work_id }, headline: issue.title,
         body: str(item.plan), risk: "high", source: str(item.project_name),
         primary: { label: bt("b.app.feedProjection.6"), decision: "approve" }, secondary: secondary().filter(action => action.decision !== "request_changes"),
-        evidence: [{ label: bt("b.app.feedProjection.7"), text: str(item.quote) }, { label: bt("b.app.feedProjection.8"), text: str(item.reason) }].filter(evidence => evidence.text),
+        evidence: [...working, { label: bt("b.app.feedProjection.7"), text: str(item.quote) }, { label: bt("b.app.feedProjection.8"), text: str(item.reason) }].filter(evidence => evidence.text),
         updated_at: issue.updated_at
       }, { kind: "engineering", id: String(issue.id) });
       continue;
@@ -156,6 +157,7 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
       body: str(item.draft) || str(item.body) || str(item.summary) || undefined,
       source: str(chat.label) ? `${chat.label} · ${str(chat.source)}` : undefined,
       evidence: [
+        ...working,
         ...(str(item.quote) ? [{ label: bt("b.app.feedProjection.7"), text: str(item.quote) }] : []),
         ...(str(item.reason) ? [{ label: bt("b.app.feedProjection.8"), text: str(item.reason) }] : [])
       ],

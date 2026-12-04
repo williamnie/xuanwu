@@ -11,6 +11,7 @@ import { deliberateInboxDecision, type InboxDeliberate } from "../pi/brain/inbox
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
+import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
 import { settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
@@ -19,6 +20,7 @@ import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
+const BACKSTOP_INTERVAL_MS = 2 * 60_000;
 const HANDLING_CASE_INTERVAL_MS = 30 * 60_000;
 /** 启动后先把分拣用得上的先例（交付分支、提交）补齐，不和别的消息排队。 */
 const HANDLING_CASE_FIRST_MS = 60_000;
@@ -63,6 +65,10 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
       .finally(() => { refreshing = null; });
   }, PROFILE_REFRESH_INTERVAL_MS);
   // 消息处理完以后，看用户最后做了什么，记成先例，分拣时用（ADR-XW-0103 §5）。
+  // 卡片没人理、用户也没动手的事，替用户记着（ADR-XW-0103 §6）。不调模型。
+  const backstopTimer = setInterval(() => {
+    try { remindUntouchedMatters(db); } catch (error) { console.warn("[backstop] remind failed:", error instanceof Error ? error.message : error); }
+  }, BACKSTOP_INTERVAL_MS);
   let settling: Promise<unknown> | null = null;
   const settle = () => {
     if (settling || !available() || !autoTriageEnabled(db)) return;
@@ -74,6 +80,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   const firstSettle = setTimeout(settle, HANDLING_CASE_FIRST_MS);
   const settleTimer = setInterval(settle, HANDLING_CASE_INTERVAL_MS);
   return async () => {
+    clearInterval(backstopTimer);
     clearTimeout(firstSettle);
     clearInterval(settleTimer);
     clearInterval(reviewTimer);

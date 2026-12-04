@@ -17,7 +17,7 @@ function facts(patch: Partial<BriefFacts> = {}): BriefFacts {
     kind: "morning", window_start: "2026-11-29T11:00:00.000Z", window_end: AT, pending: [], commands_enabled: true, notices: [], todos: [], people: [],
     auto_done: [], failed: [], inbox: { due_today: [] },
     engineering: { completed: [], running: [], stuck: [], held_project_notices: 0, held_project_summaries: [] },
-    own_sessions: [], health: { unhealthy_plugins: [], open_gaps: 0, gaps_new: false }, ...patch
+    forgotten: [], own_sessions: [], health: { unhealthy_plugins: [], open_gaps: 0, gaps_new: false }, ...patch
   };
 }
 

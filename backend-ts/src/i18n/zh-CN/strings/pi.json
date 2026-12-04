@@ -830,5 +830,14 @@
  "b.pi.precedents.ask.askPurpose": "问清楚要不要接着做",
  "b.pi.precedents.ask.replyPurpose": "确认收到",
  "b.pi.precedents.ask.askDraft": "收到了，这次也是「{action}」吗？",
- "b.pi.precedents.ask.replyDraft": "收到了"
+ "b.pi.precedents.ask.replyDraft": "收到了",
+ "b.pi.backstop.line": "- {who}：{title}",
+ "b.pi.backstop.again": "- {who}又来问了：{title}",
+ "b.pi.backstop.more": "- 另外还有 {count} 件",
+ "b.pi.backstop.one": "这件事还没动静，提醒你一下：",
+ "b.pi.backstop.many": "有 {count} 件事还没动静，提醒你一下：",
+ "b.pi.backstop.working": "你好像已经在「{title}」里做这件事了",
+ "b.pi.backstop.workingLabel": "你在做的",
+ "b.pi.backstop.forgotten": "可能忘了（出卡后一直没动静）：",
+ "b.pi.backstop.briefRule": "facts.forgotten 是用户可能忘了的事：放在「还等你的」里，单独一行「可能忘了：」，下面每件一行，标题照抄，一件都不能漏；为空就不写。"
 }
