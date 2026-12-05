@@ -89,7 +89,7 @@ test("agentic cycle orders extraction after import and resumes on the following 
   const phases: string[] = [];
   try {
     await runAgenticCycle({ database: db, localSkillHomeDir: home, watchdogNow: night, runSupervisor: false,
-      runProjectCycle: async () => {}, scheduleTimingObserver: timing => { phases.push(timing.phase); } });
+      scheduleTimingObserver: timing => { phases.push(timing.phase); } });
     expect(phases.indexOf('memory_extract')).toBeGreaterThan(phases.indexOf('agent_memory_import'));
     expect(listBrainEvents(db, { origin: 'memory' }).map(event => event.kind)).toEqual(['memory_digest','memory_extract','agent_memory_import']);
     const tomorrow = new Date(+night + 86400000);

@@ -355,7 +355,7 @@ node --test frontend/src/pages/command-center/attentionModel.test.js
 当前可执行基线：
 
 ```bash
-bun test backend-ts/src/pi/heartbeat/heartbeatOrchestrator.test.ts backend-ts/src/runner/piAutoManageSchedulerWatchdog.test.ts backend-ts/src/pi/heartbeat/heartbeatConcurrency.test.ts
+bun test backend-ts/src/runner/piAutoManageSchedulerWatchdog.test.ts backend-ts/src/pi/heartbeat/heartbeatSignalCollector.test.ts
 node --test frontend/src/pages/command-center/attentionModel.test.js frontend/src/pages/projectHold.test.js
 ```
 

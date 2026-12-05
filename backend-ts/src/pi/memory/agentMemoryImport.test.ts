@@ -141,7 +141,7 @@ test("agentic cycle invokes the nightly importer using its clock and home contex
   const { runAgenticCycle } = await import("../../runner/piAutoManageScheduler.ts");
   const phases: string[] = [];
   await runAgenticCycle({ ...f.context, watchdogNow: night, runSupervisor: false,
-    runProjectCycle: async () => {}, scheduleTimingObserver: timing => { phases.push(timing.phase); } });
+    scheduleTimingObserver: timing => { phases.push(timing.phase); } });
   expect(phases).toContain("agent_memory_import");
   expect(listMemoryImportCandidates(f.db)[0]!.status).toBe("imported");
 });

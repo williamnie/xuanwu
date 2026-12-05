@@ -34,7 +34,6 @@ import { registerPiOAuthRoutes, type PiOpenAICodexModelDiscovery, type PiOpenAIC
 import { registerPiProjectPolicyRoutes } from "./piProjectPolicyApi.ts";
 import { registerPiProviderSettingsRoutes } from "./piProviderSettingsApi.ts";
 import { registerPiProjectControlRoutes } from "./piProjectControlApi.ts";
-import { registerPiHeartbeatRoutes } from "./piHeartbeatApi.ts";
 import { registerPiHeartbeatTimelineRoutes } from "./piHeartbeatTimelineApi.ts";
 import { registerPiGuardianRoutes } from "./piGuardianApi.ts";
 import { registerPiGuardianAlertRoutes } from "./piGuardianAlertsApi.ts";
@@ -94,7 +93,6 @@ export function registerPiRoutes(router: Router, context: PiApiContext): void {
   registerPiProjectControlRoutes(router, context);
   registerPiGuardianRoutes(router, context);
   registerPiGuardianAlertRoutes(router, context);
-  registerPiHeartbeatRoutes(router, context);
   registerPiHeartbeatTimelineRoutes(router, context);
   registerPiReportRoutes(router, context);
   registerPiSourcePolicyRoutes(router, context);

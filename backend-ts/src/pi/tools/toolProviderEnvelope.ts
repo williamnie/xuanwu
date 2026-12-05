@@ -15,7 +15,6 @@ const PI_RUNTIME_TOOL_PROFILES = [
   "review",
   "acceptance",
   "recovery",
-  "manager_cycle",
   "proactive",
   "main"
 ] as const;

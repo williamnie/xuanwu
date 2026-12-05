@@ -23,7 +23,6 @@ describe("native Automation scheduler composition", () => {
       database: db,
       intervalMs: 1,
       providers: { [provider.id]: provider },
-      runProjectCycle: async () => ({}),
       runSupervisor: false,
       watchdogNow: NOW
     });

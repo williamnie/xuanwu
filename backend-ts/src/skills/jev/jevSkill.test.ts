@@ -20,7 +20,6 @@ import { JEV_CAPABILITY_ID, JEV_SKILL_ID, JEV_TOOL_NAME, jevConfigFromSettings, 
 import { invokeJevSkill, jevCooldownUntil } from "./invoke.ts";
 import { jevAllowed, jevScope, managerJevAuthorization } from "./policy.ts";
 import { runStdioProcess } from "../../mcp/stdioProcess.ts";
-import { managerCycleAuthorization } from "../../http/pi/piProjectControlAuthorization.ts";
 import type { PiGatePolicy } from "../../pi/actions/actionGate.ts";
 import type { McpTransportInvokeRequest, McpTransportInvokeResult } from "../../pi/mcp/mcpTransport.ts";
 
@@ -98,7 +97,7 @@ test("all supported channels and Supervisor profiles expose one optional tool an
     expect(buildSkillPromptContext(db, { project, ...context }).audit.injected_skill_ids).toContain(JEV_SKILL_ID);
   }
   const sdk = await loadSmokeRuntime(resolveDefaultRepoRoot());
-  for (const promptProfile of ["chat", "manager_cycle", "recovery", "acceptance"] as const) {
+  for (const promptProfile of ["chat", "recovery", "acceptance"] as const) {
     const kit = createPiRuntimeToolKit(db, project, { source: "runner_chat" }, { promptProfile });
     expect(kit.tools).toContain(JEV_TOOL_NAME);
     const loader = await createPiRuntimeResourceLoader(sdk, db, { promptProfile, project, source: "runner_chat" } as never, {
@@ -145,16 +144,6 @@ test("existing Action Gate denies expired, forbidden, MCP-restricted and cross-p
   expect(jevAllowed(db, { projectID: "demo", authorization: base })).toBe(false);
 });
 
-test("manager uses its actual virtual cycle IDs without granting excluded capabilities or failing on broken optional policy", async () => {
-  const { db, project } = await fixture(); await enable(db);
-  const authorization = managerJevAuthorization(db, project.id, managerCycleAuthorization(project));
-  const context = { projectID: project.id, delegationID: `pi-cycle:${project.id}`, heartbeatID: `pi-cycle:${project.id}:conv`, source: "pi_manager_cycle", authorization };
-  expect(jevAllowed(db, context)).toBe(true);
-  expect(createPiRuntimeToolKit(db, project, context, { promptProfile: "manager_cycle" }).tools).toContain(JEV_TOOL_NAME);
-  expect(jevAllowed(db, { ...context, delegationID: "pi-cycle:other" })).toBe(false);
-  db.sqlite.run("update projects set default_mcp_policy_json='broken' where id='demo'");
-  expect(managerJevAuthorization(db, project.id, authorization)).toBe(authorization);
-});
 
 test("a queued Jev call is cancelled before spawning when the skill is disabled", async () => {
   const { db, root } = await fixture(); await enable(db);

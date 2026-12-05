@@ -43,7 +43,7 @@ for (const profile of ["chat", "proactive"] as const) {
 }
 test("other profiles do not read cross-conversation memory", async () => {
   const db = await fixture([["user", "支付网关"], ["assistant", "支付网关"]]);
-  for (const profile of ["acceptance", "recovery", "notification", "manager_cycle"] as const) {
+  for (const profile of ["acceptance", "recovery", "notification"] as const) {
     expect(buildPiRuntimeContextEnvelope(db, input(profile)).durable_context.memory_items).toEqual([]);
   }
 });

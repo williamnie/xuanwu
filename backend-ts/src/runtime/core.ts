@@ -170,7 +170,6 @@ export async function startAutoRunLoops(
     onError: (error) => {
       console.error(JSON.stringify({ ok: false, service: "xuanwu backend-ts", error: safeError(error) }));
     },
-    runProjectCycle: (input) => agenticClient.runProjectCycle(input),
     runSupervisorDecision: (context) => agenticClient.decideSupervisor(context),
     runWithinActivity: (operation) => processGroupMemory.runMaintenance(operation)
   };

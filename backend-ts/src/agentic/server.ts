@@ -4,7 +4,6 @@ import { getPiSupervisor } from "../db/repositories/pi.ts";
 import { getProject } from "../db/repositories/projects.ts";
 import { HttpError } from "../http/errors.ts";
 import { createAuthTokenManager, requireBearerAuth } from "../http/auth.ts";
-import { runProjectPiCycle } from "../http/pi/piProjectControlApi.ts";
 import { parseListenAddress } from "../config/listenAddress.ts";
 import { decideAgentCommunicationWithRuntime } from "../notifications/agentCommunicationGateway.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
@@ -17,12 +16,10 @@ import {
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
   AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
-  AGENTIC_PROJECT_CYCLE_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
   type AgenticCommunicationDecisionRequest,
   type AgenticIssueAcceptanceRequest,
   type AgenticIssueDispatchReviewRequest,
-  type AgenticProjectCycleRequest,
   type AgenticRpcResponse,
   type AgenticSupervisorDecisionRequest
 } from "./protocol.ts";
@@ -69,14 +66,6 @@ export async function routeAgenticRequest(db: RunnerDatabase, request: Request):
     return agenticResponse({ ok: true, role: "agentic" });
   }
   if (request.method !== "POST") return rpcResponse({ error: "not found", ok: false }, 404);
-  if (path === AGENTIC_PROJECT_CYCLE_PATH) {
-    const input = await requestBody<AgenticProjectCycleRequest>(request);
-    const result = await runProjectPiCycle({ database: db }, {
-      maxActions: positiveInteger(input.maxActions, 5),
-      projectId: requiredString(input.projectId, "projectId")
-    });
-    return rpcResponse({ ok: true, result });
-  }
   if (path === AGENTIC_COMMUNICATION_DECISION_PATH) {
     const input = await requestBody<AgenticCommunicationDecisionRequest>(request);
     const intents = Array.isArray(input.intents) ? input.intents : [];

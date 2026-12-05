@@ -1,11 +1,12 @@
-import type { Project } from "../../db/repositories/projects.ts";
-import { parseMcpPolicy } from "../../mcp/policy.ts";
-import type { PiGatePolicy } from "../../pi/actions/actionGate.ts";
-import { parseSkillPolicy } from "../../skills/intents.ts";
+/** 测试夹具：一个项目范围内的委派授权（原 manager_cycle 的授权面，v0.4.0 M2.6 拆除后仅供测试）。 */
+import type { Project } from "../db/repositories/projects.ts";
+import { parseMcpPolicy } from "../mcp/policy.ts";
+import type { PiGatePolicy } from "../pi/actions/actionGate.ts";
+import { parseSkillPolicy } from "../skills/intents.ts";
 
-export function managerCycleAuthorization(project: Project): PiGatePolicy {
+export function delegatedProjectAuthorization(project: Project): PiGatePolicy {
   const projectID = project.id;
-  const authorizedActions = managerAuthorizedActions(projectID);
+  const authorizedActions = delegatedProjectActions(projectID);
   const skillPolicy = parseSkillPolicy(project.default_skill_policy);
   return {
     allowedActions: [...new Set(authorizedActions.map((action) => action.action_type ?? ""))],
@@ -17,7 +18,7 @@ export function managerCycleAuthorization(project: Project): PiGatePolicy {
   };
 }
 
-function managerAuthorizedActions(projectID: string): NonNullable<PiGatePolicy["authorizedActions"]> {
+function delegatedProjectActions(projectID: string): NonNullable<PiGatePolicy["authorizedActions"]> {
   const actions: NonNullable<PiGatePolicy["authorizedActions"]> = [
     { action_type: "agent.profile_recommend", project_id: projectID },
     { action_type: "agent.workflow_request", project_id: projectID },

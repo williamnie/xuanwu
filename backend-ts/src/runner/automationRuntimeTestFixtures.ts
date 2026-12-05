@@ -67,7 +67,6 @@ export async function cycle(db: RunnerDatabase, provider: FixtureProvider, now: 
   return runScheduleLayerCycle({
     database: db,
     providers: { [provider.id]: provider },
-    runProjectCycle: async () => ({}),
     runSupervisor: false,
     watchdogNow: now
   });

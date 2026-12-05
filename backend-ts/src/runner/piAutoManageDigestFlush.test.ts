@@ -48,7 +48,6 @@ describe("PI auto-manage digest flush integration", () => {
         rationale: "requested run-group digest"
       }),
       database: db,
-      runProjectCycle: async () => ({})
     });
     const intents = listPiNotificationIntents(db, { runGroupId: "group-scheduled" });
 

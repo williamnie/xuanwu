@@ -75,7 +75,6 @@ describe("P08 Automation scheduler", () => {
     const result = await runScheduleLayerCycle({
       database: db,
       runAutomationCore: async ({ automation }) => ({ detail: `ran ${automation.id}` }),
-      runProjectCycle: async () => ({}),
       runSupervisor: false,
       watchdogNow: NOW
     });
@@ -94,7 +93,6 @@ describe("P08 Automation scheduler", () => {
         order.push("automation");
         return { detail: "ran before supervisor" };
       },
-      runProjectCycle: async () => ({}),
       runSupervisorDecision: async () => {
         order.push("supervisor");
         return {

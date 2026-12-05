@@ -18,7 +18,7 @@ test("技能摘要在 300 字边界截断，禁用模型调用的技能仍被过
     await installManagedSkill(stateDir, { id: "manual-only", scope: "instance", source: {
       kind: "inline", content: "---\nname: manual-only\ndescription: Manual fixture.\ndisable-model-invocation: true\n---\nManual.\n"
     } });
-    for (const promptProfile of ["chat", "manager_cycle"]) {
+    for (const promptProfile of ["chat"]) {
       const context = buildSkillPromptContext(db, { promptProfile });
       expect(context.audit.authorized_skill_ids).toHaveLength(5);
       expect(context.audit.injected_skill_ids).toHaveLength(4);

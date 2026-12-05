@@ -19,7 +19,6 @@ describe("PI auto-manage scheduler watchdog integration", () => {
     const db = await openFixtureDatabase();
     const result = await runScheduleLayerCycle({
       database: db,
-      runProjectCycle: async () => ({}),
       watchdogNow: new Date("2026-06-19T01:00:00Z")
     });
 
@@ -57,7 +56,6 @@ describe("PI auto-manage scheduler watchdog integration", () => {
         rationale: "recovery digest"
       }),
       database: db,
-      runProjectCycle: async () => ({}),
       watchdogNow: new Date("2026-06-19T00:10:00Z"),
       watchdogStaleAfterMs: 60_000
     });

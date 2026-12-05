@@ -159,12 +159,6 @@ describe("Xuanwu PI runtime prompt", () => {
             expect(prompt).toContain("only the wording of the user-facing message field");
           }
         }
-        const manager = buildPiRuntimeSystemPrompt({ ...common, promptProfile: "manager_cycle" }, db);
-        expect(manager).toContain("Runtime prompt profile: manager_cycle");
-        expect(manager).toContain("Shared PI runtime context envelope");
-        expect(manager).not.toContain(PI_SOUL_PROMPT_HEADER);
-        expect(manager).not.toContain("SOUL_ABOUT_SENTINEL");
-        expect(manager).not.toContain("Automatic reusable memory policy");
       } finally {
         db.close();
         await rm(root, { recursive: true, force: true });

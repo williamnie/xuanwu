@@ -3,14 +3,11 @@ import {
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
   AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
-  AGENTIC_PROJECT_CYCLE_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
   type AgenticCommunicationDecisionRequest,
   type AgenticCommunicationDecisionResult,
   type AgenticIssueAcceptanceResult,
   type AgenticIssueDispatchReviewResult,
-  type AgenticProjectCycleRequest,
-  type AgenticProjectCycleResult,
   type AgenticRpcResponse,
   type AgenticSupervisorDecisionResult,
   type AgenticWorkerClient
@@ -55,17 +52,14 @@ export function createHttpAgenticWorkerClient(input: {
       const body = await response.json() as { ok?: unknown; role?: unknown };
       if (body.ok !== true || body.role !== "agentic") throw new Error("Agentic Worker returned an invalid health response");
       return { ok: true, role: "agentic" };
-    },
-    runProjectCycle: (body) => activity.run(() => post<AgenticProjectCycleResult>(
-      baseUrl, AGENTIC_PROJECT_CYCLE_PATH, body, authToken(input), timeoutMs, activity.observeWorker
-    ))
+    }
   };
 }
 
 async function post<T>(
   baseUrl: string,
   path: string,
-  body: AgenticCommunicationDecisionRequest | AgenticProjectCycleRequest | Record<string, unknown>,
+  body: AgenticCommunicationDecisionRequest | Record<string, unknown>,
   authToken: string | Promise<string> | undefined,
   timeoutMs: number,
   observeWorker: (input: { pid: number; rss_bytes: number; started_at: string }) => void

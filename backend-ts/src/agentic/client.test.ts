@@ -22,7 +22,7 @@ describe("Agentic Worker HTTP client", () => {
         now: () => new Date(nowMs)
       });
 
-      const request = client.runProjectCycle({ maxActions: 1, projectId: "demo" });
+      const request = client.decideIssueAcceptance!({ issue: { id: 1, project_id: "demo" } } as CompletionCard);
       expect(client.activity()).toEqual({
         in_flight: 1,
         last_activity_at: "2026-07-27T03:00:00.000Z"
@@ -30,7 +30,7 @@ describe("Agentic Worker HTTP client", () => {
 
       nowMs += 45_000;
       release();
-      await expect(request).resolves.toEqual({ accepted: true });
+      await expect(request as Promise<unknown>).resolves.toEqual({ accepted: true });
       expect(client.activity()).toEqual({
         in_flight: 0,
         last_activity_at: "2026-07-27T03:00:45.000Z",
@@ -63,17 +63,14 @@ describe("Agentic Worker HTTP client", () => {
       });
 
       await expect(client.health()).resolves.toEqual({ ok: true, role: "agentic" });
-      await expect(client.runProjectCycle({ maxActions: 3, projectId: "demo" })).resolves.toEqual({ accepted: true });
       const card = { issue: { id: 818, project_id: "demo" } } as CompletionCard;
       await client.decideIssueAcceptance!(card);
       expect(calls.map((call) => call.url)).toEqual([
         "http://127.0.0.1:3010/health",
-        "http://127.0.0.1:3010/api/internal/agentic/project-cycle",
         "http://127.0.0.1:3010/api/internal/agentic/issue-acceptance"
       ]);
       expect(calls[1]?.headers.get("authorization")).toBe("Bearer rpc-secret");
-      expect(calls[1]?.body).toEqual({ maxActions: 3, projectId: "demo" });
-      expect(calls[2]?.body).toEqual({ card });
+      expect(calls[1]?.body).toEqual({ card });
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -87,7 +84,7 @@ describe("Agentic Worker HTTP client", () => {
       })) as typeof fetch;
       const client = createHttpAgenticWorkerClient({ addr: "127.0.0.1:3010", timeoutMs: 10 });
 
-      await expect(client.runProjectCycle({ maxActions: 1, projectId: "demo" }))
+      await expect(client.decideIssueAcceptance!({ issue: { id: 1, project_id: "demo" } } as CompletionCard))
         .rejects.toThrow("Agentic Worker request timed out after 10ms");
     } finally {
       globalThis.fetch = originalFetch;

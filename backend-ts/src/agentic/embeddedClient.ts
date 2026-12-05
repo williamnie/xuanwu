@@ -1,14 +1,13 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { getPiSupervisor } from "../db/repositories/pi.ts";
 import { getProject } from "../db/repositories/projects.ts";
-import { runProjectPiCycle } from "../http/pi/piProjectControlApi.ts";
 import { decideAgentCommunicationWithRuntime } from "../notifications/agentCommunicationGateway.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
 import { runPiIssueAcceptance } from "../pi/issues/issueAcceptance.ts";
 import { runPiIssueDispatchReview, type PiDispatchReviewRequest } from "../pi/issues/issueDispatchReview.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
-import type { AgenticProjectCycleResult, AgenticWorkerClient } from "./protocol.ts";
+import type { AgenticWorkerClient } from "./protocol.ts";
 import { createAgenticActivityTracker } from "./activity.ts";
 
 /** One-process compatibility adapter for `--role all`; split Core never imports this graph. */
@@ -47,9 +46,6 @@ export function createEmbeddedAgenticWorkerClient(db: RunnerDatabase): AgenticWo
         return runPiSupervisorDecision({ agent, context, database: db, project });
       });
     },
-    health: async () => ({ ok: true, role: "agentic" }),
-    runProjectCycle: (input) => activity.run(
-      () => runProjectPiCycle({ database: db }, input) as Promise<AgenticProjectCycleResult>
-    )
+    health: async () => ({ ok: true, role: "agentic" })
   };
 }

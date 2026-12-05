@@ -1,7 +1,7 @@
 import { expect, test, describe } from "bun:test";
 import type { RunnerDatabase } from "../db/database.ts";
 import { getPiGuardianWatchdogStatus, createPiGuardianEvent, listIssueSupervisorEvents, listPiActions, listPiGuardianDecisions, listPiGuardianEvents, pausePiHeartbeat } from "../db/repositories/pi.ts";
-import { createPiAgenticScheduler, createPiAutoManageScheduler, createPiGuardianScheduler, runPiAutoManageCycle, runScheduleLayerCycle } from "./piAutoManageScheduler.ts";
+import { createPiAgenticScheduler, createPiAutoManageScheduler, createPiGuardianScheduler, runScheduleLayerCycle } from "./piAutoManageScheduler.ts";
 import { FakePiCycleRunner, SlowSupervisorDatabase, FakeClock, openFixtureDatabase, insertManagedProject, waitUntil, insertProject, insertSettings, NOW, validDecision, resumeDecision, insertIssueRunSession, ResumeProvider, insertDelegation, heartbeatRunCount } from "./piAutoManageSchedulerTestFixtures.ts";
 
 describe("PI auto-manage scheduler", () => {
@@ -14,7 +14,6 @@ describe("PI auto-manage scheduler", () => {
       clock,
       database: db,
       intervalMs: 1000,
-      runProjectCycle: runner.run.bind(runner)
     });
 
     scheduler.start();
@@ -35,7 +34,6 @@ describe("PI auto-manage scheduler", () => {
       clock,
       database: db,
       intervalMs: 1000,
-      runProjectCycle: runner.run.bind(runner)
     });
 
     scheduler.start();
@@ -55,7 +53,7 @@ describe("PI auto-manage scheduler", () => {
     const errors: unknown[] = [];
     const scheduler = createPiAutoManageScheduler({
       clock, database: wrapped as unknown as RunnerDatabase, intervalMs: 1000,
-      onError: (error) => errors.push(error), runProjectCycle: runner.run.bind(runner),
+      onError: (error) => errors.push(error),
       supervisorIntervalMs: 60_000
     });
 
@@ -83,7 +81,6 @@ describe("PI auto-manage scheduler", () => {
       database: wrapped as unknown as RunnerDatabase,
       intervalMs: 5,
       onError: (error) => errors.push(error),
-      runProjectCycle: runner.run.bind(runner),
       supervisorIntervalMs: 60_000
     });
 
@@ -119,7 +116,6 @@ describe("PI auto-manage scheduler", () => {
     const input = {
       database: db,
       intervalMs: 5,
-      runProjectCycle: runner.run.bind(runner),
       runSupervisor: false,
       runWithinActivity
     };
@@ -148,7 +144,6 @@ describe("PI auto-manage scheduler", () => {
       database: db,
       initialDelayMs: 15_000,
       intervalMs: 30_000,
-      runProjectCycle: runner.run.bind(runner),
       runSupervisor: false
     });
 
@@ -176,7 +171,6 @@ describe("PI auto-manage scheduler", () => {
         database: wrapped as unknown as RunnerDatabase,
         intervalMs: 5,
         providers: { codex: provider },
-        runProjectCycle: runner.run.bind(runner),
         runSupervisorDecision: async () => {
           agenticActive = true;
           await blocked;
@@ -211,39 +205,8 @@ describe("PI auto-manage scheduler", () => {
     }
   });
 
-  test("idles safely when there are no enabled projects", async () => {
-    const db = await openFixtureDatabase();
-    const runner = new FakePiCycleRunner();
-    const result = await runPiAutoManageCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
 
-    expect(result).toEqual({ projects: 0, started: 0, skipped: 0 });
-    expect(runner.calls).toEqual([]);
-  });
 
-  test("scans every project with a PI binding", async () => {
-    const db = await openFixtureDatabase();
-    const runner = new FakePiCycleRunner();
-    insertProject(db, "paused", 1);
-    insertProject(db, "missing-agent", 1);
-    insertManagedProject(db, "enabled");
-
-    const result = await runPiAutoManageCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
-
-    expect(result).toEqual({ projects: 1, started: 1, skipped: 0 });
-    expect(runner.calls).toEqual([{ projectId: "enabled" }]);
-  });
-
-  test("does not run auto-managed project cycles while heartbeat is paused", async () => {
-    const db = await openFixtureDatabase();
-    const runner = new FakePiCycleRunner();
-    insertManagedProject(db, "paused-heartbeat");
-    pausePiHeartbeat(db, { scopeId: "paused-heartbeat", scopeType: "project" });
-
-    const result = await runPiAutoManageCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
-
-    expect(result).toEqual({ projects: 1, started: 0, skipped: 1 });
-    expect(runner.calls).toEqual([]);
-  });
 
   test("ignores legacy delegation carriers without launching ambient project cycles", async () => {
     const db = await openFixtureDatabase();
@@ -251,7 +214,7 @@ describe("PI auto-manage scheduler", () => {
     insertManagedProject(db, "enabled");
     insertDelegation(db, "delegation-bad", "missing-project");
 
-    const result = await runScheduleLayerCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
+    const result = await runScheduleLayerCycle({ database: db });
 
     expect(result.delegations).toEqual({ scanned: 0, started: 0, skipped: 0 });
     expect(result).toMatchObject({ projects: 0, started: 0, skipped: 0, supervisor: { decisions: 0, failed: 0 } });
@@ -275,7 +238,7 @@ describe("PI auto-manage scheduler", () => {
       status: "pending"
     });
 
-    const result = await runScheduleLayerCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
+    const result = await runScheduleLayerCycle({ database: db });
 
     expect(result.guardianDecisions).toMatchObject({ created: 1, scanned: 1 });
     expect(listPiGuardianDecisions(db, { issueId: 901, projectId: "demo" })).toHaveLength(1);
@@ -299,7 +262,7 @@ describe("PI auto-manage scheduler", () => {
       });
     }
 
-    const result = await runScheduleLayerCycle({ database: db, runProjectCycle: runner.run.bind(runner) });
+    const result = await runScheduleLayerCycle({ database: db });
 
     expect(result.guardianDecisions).toMatchObject({ created: 55, scanned: 55 });
     expect(listPiGuardianEvents(db, { projectId: "demo", status: "pending" })).toEqual([]);
@@ -316,7 +279,6 @@ describe("PI auto-manage scheduler", () => {
     const first = await runScheduleLayerCycle({
       database: db,
       providers: { codex: provider },
-      runProjectCycle: runner.run.bind(runner),
       runSupervisorDecision: async () => validDecision(resumeDecision()),
       watchdogNow: NOW
     });

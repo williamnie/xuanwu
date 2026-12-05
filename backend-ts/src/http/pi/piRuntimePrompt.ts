@@ -27,7 +27,6 @@ export function buildPiRuntimeSystemPrompt(input: RuntimeSessionInput, db: Runne
     case "memory_reflection": return buildPiInternalSystemPrompt(input, db);
     case "acceptance": return buildPiInternalSystemPrompt(input, db);
     case "recovery": return buildPiInternalSystemPrompt(input, db);
-    case "manager_cycle": return buildPiManagerCycleSystemPrompt(input, db);
     case "notification": return buildPiInternalSystemPrompt(input, db);
     case "brief": return buildPiBriefSystemPrompt(input, db);
     case "proactive": return buildPiInternalSystemPrompt(input, db);
@@ -127,27 +126,6 @@ function buildPiBriefSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase
 /** TD-7：对话、通知、简报注入 Soul 全文；编译后为空时不注入。 */
 export function buildPiSoulPromptSection(db: RunnerDatabase): string {
   return soulPrompt(getPiSoul(db).content);
-}
-
-function buildPiManagerCycleSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase): string {
-  const promptProject = input.toolProject ?? input.project;
-  const promptInput = { ...input, project: promptProject };
-  const skillContext = buildSkillPromptContext(db, promptInput);
-  recordSkillPromptContextAudit(db, promptInput, skillContext.audit);
-  const runtimeContext = buildPiRuntimeContextEnvelope(db, promptInput);
-  return [
-    internalLanguageContract(runtimeLanguage(input, db)),
-    sharedRuntimeAuthorityInvariant(),
-    "Runtime prompt profile: manager_cycle. This is an internal project-control cycle, not a user chat.",
-    "Use only the bounded project facts, shared durable context, and active tools supplied for this cycle. Do not inherit Chat Persona, channel message history, temporary commitments, or chat-only workflows.",
-    piRuntimeContextEnvelopePrompt(runtimeContext),
-    agentInstructionsSection(input.agent),
-    skillContext.promptSection,
-    "Project default skill policy:",
-    JSON.stringify(parseSkillPolicy(promptProject?.default_skill_policy), null, 2),
-    "Project default MCP policy:",
-    JSON.stringify(parseMcpPolicy(promptProject?.default_mcp_policy), null, 2)
-  ].filter(Boolean).join("\n");
 }
 
 function sharedRuntimeAuthorityInvariant(): string {

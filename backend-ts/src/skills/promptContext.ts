@@ -52,7 +52,7 @@ type SkillPromptContextAudit = {
 
 type AllowSource = { ids: string[]; name: string };
 
-const INJECTING_PROFILES = new Set(["chat", "manager_cycle"]);
+const INJECTING_PROFILES = new Set(["chat"]);
 type SkillPromptSummary = Pick<SkillMetadata,
   "allowed_roles" | "description" | "disable_model_invocation" | "id" | "name" | "risk_level" | "source_path" | "summary" | "trigger_rules"
 >;

@@ -135,13 +135,11 @@ export function needsUserDecision(): PiSupervisorDecisionJson {
 export async function runOutageScheduleClosure(db: DB, runner: FakePiCycleRunner) {
   const first = await runScheduleLayerCycle({
     database: db,
-    runProjectCycle: runner.run.bind(runner),
     watchdogNow: NOW
   });
   db.sqlite.run("update pi_guardian_decisions set cooldown_until='' where project_id='demo'");
   const second = await runScheduleLayerCycle({
     database: db,
-    runProjectCycle: runner.run.bind(runner),
     runSupervisor: false,
     watchdogNow: new Date(NOW.getTime() + 31_000)
   });

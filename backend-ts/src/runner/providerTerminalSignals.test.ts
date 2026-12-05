@@ -50,7 +50,6 @@ describe("provider terminal PI signals", () => {
     const first = await runScheduleLayerCycle({
       database: db,
       providers: { codex: provider },
-      runProjectCycle: async () => ({}),
       runSupervisor: false,
       watchdogNow: NOW
     });
@@ -58,7 +57,6 @@ describe("provider terminal PI signals", () => {
     const second = await runScheduleLayerCycle({
       database: db,
       providers: { codex: provider },
-      runProjectCycle: async () => ({}),
       runSupervisor: false,
       watchdogNow: new Date(NOW.getTime() + 31_000)
     });

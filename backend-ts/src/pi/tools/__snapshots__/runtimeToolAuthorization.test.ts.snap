@@ -2527,23 +2527,3 @@ exports[`direct user chat keeps its tool sets minus tools its allow-list always 
   },
 ]
 `;
-
-exports[`manager_cycle preserves its original trusted read-only tool surface 1`] = `
-[
-  "read",
-  "grep",
-  "find",
-  "ls",
-  "issue_list",
-  "issue_status_summary",
-  "issue_execution_status",
-  "issue_read",
-  "issue_state_diagnose",
-  "project_status",
-  "work_list",
-  "work_read",
-  "run_list",
-  "run_read",
-  "memory_search",
-]
-`;

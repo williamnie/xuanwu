@@ -6,7 +6,7 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { insertProject, useTestDatabase } from "../../testing/harness.ts";
 import { conversationAuthorization } from "../../http/pi/piConversationAuthorization.ts";
 import { PI_RUNNER_CHAT_ACTIONS } from "../../http/pi/piRuntime.ts";
-import { managerCycleAuthorization } from "../../http/pi/piProjectControlAuthorization.ts";
+import { delegatedProjectAuthorization as managerCycleAuthorization } from "../../testing/delegatedProjectAuthorization.ts";
 import { createPiRuntimeToolKit } from "./piRuntimeTools.ts";
 import { listBuiltinAssistantTools } from "./builtinToolRegistry.ts";
 import { ACTION_TOOL_TYPES } from "./actionToolTypes.ts";
@@ -39,19 +39,11 @@ test("direct user chat keeps its tool sets minus tools its allow-list always den
   expect(snapshots).toMatchSnapshot();
 });
 
-test("manager_cycle preserves its original trusted read-only tool surface", async () => {
-  const db = await openFixture(); insertProject(db, "demo"); const project = getProject(db, "demo")!;
-  const kit = createPiRuntimeToolKit(db, project, { authorization: managerCycleAuthorization(project), source: "pi_manager_cycle" }, { promptProfile: "manager_cycle" });
-  expect(kit.readOnlyToolNames).toMatchSnapshot();
-});
 
 test("manager tools and capability routes exclude unauthorized actions while retaining diagnose and trusted reads", async () => {
   const db = await openFixture(); insertProject(db, "demo"); const project = getProject(db, "demo")!;
   const context = { source: "pi_manager_cycle", authorization: managerCycleAuthorization(project) };
-  const manager = createPiRuntimeToolKit(db, project, context, { promptProfile: "manager_cycle" });
-  expect(manager.tools).toContain("issue_state_diagnose"); expect(manager.tools).not.toContain("issue_state_repair_proposal");
-  expect(manager.tools).toEqual(expect.arrayContaining(["work_list", "work_read", "run_list", "run_read"]));
-  // Also cover a background session using the capability-capable surface and the legacy full profile.
+  // A background session using the capability-capable surface and the legacy full profile.
   const full = createPiRuntimeToolKit(db, project, context, { promptProfile: "chat", chatToolMode: "legacy_full" });
   expect(full.customTools.some(tool => tool.name === "issue_state_repair_proposal")).toBe(false);
   const search = full.customTools.find(tool => tool.name === "capability_search")!;

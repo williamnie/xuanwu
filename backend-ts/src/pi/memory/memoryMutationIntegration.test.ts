@@ -1,5 +1,5 @@
 import { getProject } from "../../db/repositories/projects.ts";
-import { managerCycleAuthorization } from "../../http/pi/piProjectControlAuthorization.ts";
+import { delegatedProjectAuthorization as managerCycleAuthorization } from "../../testing/delegatedProjectAuthorization.ts";
 import { expect, test } from "bun:test";
 import { useTestDatabase, insertProject } from "../../testing/harness.ts";
 import { createPiMemoryItem, listPiActions, getPiMemoryItem } from "../../db/repositories/pi.ts";

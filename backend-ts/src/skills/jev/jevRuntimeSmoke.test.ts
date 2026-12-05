@@ -10,7 +10,6 @@ import { createPiConversation, listPiActionEvents, type PiAgent } from "../../db
 import { adoptImConversationState } from "../../db/repositories/imConversationState.ts";
 import { getProject, type Project } from "../../db/repositories/projects.ts";
 import { saveJevSkillSettings } from "../../http/settings/jevSkillSettingsApi.ts";
-import { managerCycleAuthorization } from "../../http/pi/piProjectControlAuthorization.ts";
 import { createPiRuntimeSession, type PiRuntimeSession } from "../../http/pi/piRuntime.ts";
 import { runPiConversationPrompt } from "../../http/pi/piConversationApi.ts";
 import { piInternalReadAuthorization } from "../../pi/actions/internalReadAuthorization.ts";
@@ -247,26 +246,6 @@ test("the actual GitHub acceptance entrypoint keeps its optional tool and comple
   expect(optionalCalls(f.db)).toMatchObject([{ source: "github", reason: "advisory" }]);
 });
 
-test("real manager cycle uses its synthetic delegation and narrowly grants the optional capability", async () => {
-  const f = await fixture();
-  await enable(f, ["background"]);
-  const base = managerCycleAuthorization(f.project);
-  expect(base.allowedMcpCapabilities).toEqual([]);
-  const authorization = managerJevAuthorization(f.db, f.project.id, base);
-  expect(authorization.allowedMcpCapabilities).toEqual([JEV_CAPABILITY_ID]);
-  const faux = fauxResponses();
-  const runtime = await openRuntime(f, {
-    authorization, delegationID: "pi-cycle:demo", heartbeatID: "heartbeat-jev-sdk-smoke",
-    source: "pi_manager_cycle", promptProfile: "manager_cycle",
-  });
-  expect(runtime.session.getActiveToolNames()).toContain(JEV_TOOL_NAME);
-  await prompt(runtime);
-  expect(faux.state.callCount).toBe(2);
-  expect(optionalCalls(f.db)).toMatchObject([{
-    source: "background", reason: "advisory",
-    event: { delegation_id: "pi-cycle:demo", heartbeat_id: "heartbeat-jev-sdk-smoke" },
-  }]);
-});
 
 async function writeFakePackage(packageRoot: string, outcome: "advisory" | "timeout") {
   const skillRoot = join(packageRoot, "skills", JEV_SKILL_ID);

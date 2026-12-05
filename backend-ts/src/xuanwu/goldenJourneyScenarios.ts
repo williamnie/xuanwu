@@ -69,9 +69,8 @@ export const GOLDEN_JOURNEY_SCENARIOS: readonly GoldenJourneyScenario[] = [
   {
     api_paths: ["/api/automations", "/api/pi/guardian/notification-intents", "/api/command-center/summary?sections=attention"],
     backend_tests: [
-      "backend-ts/src/pi/heartbeat/heartbeatOrchestrator.test.ts",
       "backend-ts/src/runner/piAutoManageSchedulerWatchdog.test.ts",
-      "backend-ts/src/pi/heartbeat/heartbeatConcurrency.test.ts"
+      "backend-ts/src/pi/heartbeat/heartbeatSignalCollector.test.ts"
     ],
     fixture_projects: 1,
     frontend_route: "#/automations",

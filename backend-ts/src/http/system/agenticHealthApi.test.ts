@@ -8,7 +8,6 @@ function client(health: AgenticWorkerClient["health"]): AgenticWorkerClient {
     decideCommunication: async () => ({ action: "skip", reason: "unused" }),
     decideSupervisor: async () => ({ decision: { action: "skip", reason: "unused" }, session: {} } as never),
     health,
-    runProjectCycle: async () => ({})
   };
 }
 

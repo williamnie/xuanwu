@@ -9,6 +9,8 @@ const DELETED_SEMANTIC_PLANNERS = [
   "backend-ts/src/pi/recoveryActionPlanner.ts",
   "backend-ts/src/pi/heartbeatPlanner.ts",
   "backend-ts/src/pi/heartbeatVerificationPlanner.ts",
+  "backend-ts/src/pi/heartbeat/heartbeatOrchestrator.ts",
+  "backend-ts/src/pi/brain/inboxDeliberation.ts",
   "backend-ts/src/pi/failurePatternCandidates.ts",
   "backend-ts/src/pi/projectFindingActions.ts",
   "backend-ts/src/integrations/feishuIssueCommand.ts",
@@ -34,7 +36,6 @@ describe("PI-first decision boundary", () => {
       "backend-ts/src/integrations/feishu/feishuAgentBridge.ts",
       "backend-ts/src/pi/intake/attentionRouter.ts",
       "backend-ts/src/pi/guardian/guardianDecisionActionCandidates.ts",
-      "backend-ts/src/pi/heartbeat/heartbeatOrchestrator.ts",
       "backend-ts/src/runner/piIssueSupervisorScheduler.ts"
     ].map(source).join("\n");
     for (const forbidden of [

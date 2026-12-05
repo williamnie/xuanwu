@@ -101,12 +101,6 @@ const RECOVERY_TOOLS = new Set([
 ]);
 const PROACTIVE_TOOLS = new Set<string>(PROACTIVE_TOOL_NAMES);
 const MAIN_TOOLS = new Set<string>(MATTER_TOOL_NAMES);
-const MANAGER_CYCLE_TOOLS = new Set([
-  "project_status", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
-  "issue_comment", "issue_enqueue_next_triage", "issue_enqueue_batch_triage", "issue_state_diagnose",
-  "work_list", "work_read", "work_control", "run_list", "run_read",
-  "memory_search", "memory_remember", "memory_update", "memory_forget", "review_workflow_request", "report_workflow_request", "notify_user", "host_shell"
-]);
 const TOOL_ALIASES: Record<string, string[]> = {
   session_steer_proposal: ["继续用户自己开的 Codex 会话", "继续用户自己开的 Claude 会话", "在原会话里继续", "own_session", "continue desktop session"],
   mcp_install_propose: ["安装 MCP", "接入 MCP", "添加 MCP server", "install mcp server", "connect mcp", "装一个 MCP"],
@@ -219,7 +213,6 @@ function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolP
   if (REVIEW_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("review");
   if (ACCEPTANCE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("acceptance");
   if (RECOVERY_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("recovery");
-  if (MANAGER_CYCLE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("manager_cycle");
   if (PROACTIVE_TOOLS.has(name)) profiles.push("proactive");
   if (MAIN_TOOLS.has(name)) profiles.push("main");
   return {
