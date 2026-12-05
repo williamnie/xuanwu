@@ -40,6 +40,8 @@ const decisionSchema = Type.Object({
   memories: Type.Optional(Type.Array(memorySchema)),
   /** ADR-XW-0102：这件事和「你最近自己在做的」里某个会话有关。 */
   related_session: Type.Optional(Type.Object({ ref: Type.String({ minLength: 1 }), done: Type.Boolean(), note: Type.String() })),
+  /** v0.4.0 T3：这条消息是「还没办完的事」里某件事的后续。 */
+  matter: Type.Optional(Type.Object({ ref: Type.String({ minLength: 1 }) })),
   risk: literals(["low", "high"] as const),
   confidence: Type.Number({ minimum: 0, maximum: 1 })
 });

@@ -12,6 +12,7 @@
  * - v9：「轮到用户了」的信号——对方确认、验收通过、给齐东西时，按上文里用户的惯例判断下一步（2026-11-23 回放：「8 个页面 ok 的」只记了一笔，上文三次同样的话后用户都接着上了正式）。
  * - v10：约好以后、要用户本人到场的发布 / 上线记 todo 带 due_at，只有现在就能交出去执行的才建 triage_issue（2026-12-02：群里排期「明天 11 点更新后台，完成后由你发布功能」被建成任务）。
  * - v11：写记忆的要求（ADR-XW-0103 §8.4）。
+ * - v12：「还没办完的事」块与 matter（v0.4.0 T3）。
  *
  * 用户分拣规则放在用户消息的规则块里（triageContext），不拼进系统提示词；
  * 规则文本的哈希进入 prompt_version，回放可对比规则前后。
@@ -21,7 +22,7 @@ import { MEMORY_WRITING_RULES } from "../memory/memoryWriting.ts";
 import { TRIAGE_OUTPUT_SCHEMA, TRIAGE_SCHEMA_ID } from "./triageSchema.ts";
 
 /** 提示词正文的版本；改动下面的正文时必须升级。 */
-export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v11";
+export const TRIAGE_PROMPT_BASE_VERSION = "inbox.triage.prompt.v12";
 
 export const TRIAGE_SYSTEM_PROMPT = `你是玄武的分拣员，替用户过一遍某个会话里刚停下来的一段对话，说中文。
 
@@ -88,6 +89,12 @@ ${MEMORY_WRITING_RULES}
   - note 例：「你凌晨已打好 1.0.3(143) 签名 AAB 交给了赵艺博，还没传 Play 内测」。
 - 只是同一个项目、但不是同一件事的，不要加。拿不准就不加：加了以后会先问用户，不会自动做任何事。
 - 结论本身照常判断：该建 issue 还是建 issue、该起草回复还是起草回复，related_session 只是附带的线索。
+
+## 还没办完的事
+「还没办完的事」是本会话里玄武已经在跟的事，编号 m1、m2……
+- 新消息是其中某件事的后续（追问进度、补充要求、改主意、确认做完、说没做好），在覆盖它的结论上加 matter：{"ref":"m1"}。
+- 只是同一个人、同一个项目但不是同一件事的，不要加；拿不准就不加。
+- 结论本身照常判断，matter 只是说明它属于哪件事。
 
 ## 写给用户看的字
 除 ignore 外，结论的 reason，以及 purpose、todo.title、reminder.text、issue.title、summary，都会原样显示给用户本人看。

@@ -16,6 +16,7 @@
  * 所有提案 payload 都按白名单由引擎构造：模型输出里的其他字段（例如 auto_reply_enabled、issue_policy）
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
+import { attachTriageMessages } from "../matters/matterTriage.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -78,6 +79,8 @@ export type PlannedDecision = {
   memories: TriageOutputMemory[];
   /** ADR-XW-0102：已核对过 ref 的关联会话；带了它就先问用户，不直接出提案。 */
   related_session?: { session_key: string; done: boolean; note: string };
+  /** v0.4.0 T3：已核对过 ref 的事项；这条消息挂到那件事上，交给主 Pi。 */
+  matter_id?: number;
 };
 
 export type TriagePlan = {
@@ -88,7 +91,7 @@ export type TriagePlan = {
   status: "applied" | "invalid" | "skipped";
 };
 
-type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions">>;
+type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions" | "matters">>;
 
 /** 7.2 第 1–6 条的确定性校验。`output=null` 表示 schema 两次校验都失败。 */
 export function planTriageDecisions(
@@ -134,7 +137,7 @@ export function planTriageDecisions(
     if (fresh.length === 0) { notes.push(`decision ${index}: no uncovered refs; dropped`); return; }
     fresh.forEach((ref) => covered.add(ref));
     const normalized = normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes);
-    planned.push(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes));
+    planned.push(withMatter(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes), decision, context.matters ?? [], index, notes));
   });
 
   const missing = triageRefs.filter((ref) => !covered.has(ref));
@@ -170,6 +173,15 @@ function withRelatedSession(
     return planned;
   }
   return { ...planned, related_session: { session_key: match.session_key, done: related.done, note: clean(related.note).slice(0, 300) } };
+}
+
+/** 只接受本次上下文里给出过的 m 编号。 */
+function withMatter(planned: PlannedDecision, source: TriageOutputDecision, refs: { ref: string; matter_id: number }[], index: number, notes: string[]): PlannedDecision {
+  const ref = source.matter?.ref.trim();
+  if (!ref) return planned;
+  const match = refs.find((item) => item.ref === ref);
+  if (!match) { notes.push(`decision ${index}: matter ${ref} not in context; dropped`); return planned; }
+  return { ...planned, matter_id: match.matter_id };
 }
 
 /** TD-1 第 9 节 skip 模式：整段一个 ignore 结论，reason=prefilter_chitchat。 */
@@ -321,6 +333,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
+      if (decision.matter_id) attachToMatter(db, decision, input.context.segment, now);
       records.push(record);
     });
     markContext(db, chat.id, input.job.truncatedEventIds);
@@ -329,4 +342,10 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     updateInboxTriageRun(db, input.runId, { ...input.runPatch, status: input.plan.status, bundle_id: input.bundleId }, now);
     return { decisions: records, memoryIds, standingAskIds };
   }).immediate();
+}
+
+/** 挂事项失败不能挡住分拣：结论照常落库，这条消息之后由 T2 的派生关系挂靠。 */
+function attachToMatter(db: RunnerDatabase, decision: PlannedDecision, segment: TriageContext["segment"], now: Date): void {
+  try { attachTriageMessages(db, { matterId: decision.matter_id!, conclusion: decision.conclusion, eventIds: decision.event_ids, segment, now }); }
+  catch (error) { console.error(JSON.stringify({ event: "triage_matter_attach_failed", matter_id: decision.matter_id, error: error instanceof Error ? error.message : String(error) })); }
 }
