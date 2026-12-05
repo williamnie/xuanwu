@@ -9,6 +9,7 @@ import { nodeGitHandlers } from "./nodeGit.ts";
 import { nodeRepoReadHandlers } from "./nodeRepoRead.ts";
 import { nodeDeliveryFilesHandlers } from "./nodeDeliveryFiles.ts";
 import { nodeDesktopNoticeHandlers } from "./desktopNotice.ts";
+import { nodeSkillCommandHandlers } from "./nodeSkillCommand.ts";
 import { startNodeProviders } from "./nodeProviders.ts";
 import { nodeClaudeModeHandlers } from "./nodeClaudeMode.ts";
 import { currentNodeCommand, nodeServicePlan, removeNodeService, writeNodeService } from "./service.ts";
@@ -115,7 +116,7 @@ function nodeAgentOptions(
   }
   return {
     ...config,
-    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers, ...nodeRepoReadHandlers, ...nodeDeliveryFilesHandlers, ...nodeDesktopNoticeHandlers },
+    handlers: { ...nodeExecutionHandlers(providers, { workDir }), ...nodeGitHandlers, ...nodeRepoReadHandlers, ...nodeDeliveryFilesHandlers, ...nodeDesktopNoticeHandlers, ...nodeSkillCommandHandlers },
     info: () => ({
       hostname: hostname(),
       ...(config.maxParallel ? { max_parallel: config.maxParallel } : {}),

@@ -1,12 +1,14 @@
 import { NodeOfflineError } from "./hub.ts";
+import { installRemoteSkillCommandRunner, NODE_SKILL_COMMAND_METHOD, skillCommandTimeoutMs } from "./nodeSkillCommand.ts";
+import type { HostShellResult } from "../pi/tools/hostShell.ts";
 import type { NodeGitRunResult } from "./nodeGit.ts";
 import { installRemoteGitRunner } from "./remoteGit.ts";
 import { installRemoteRepoReader } from "./remoteRepoRead.ts";
 import { installRemoteDeliveryFileReader } from "./remoteDeliveryFiles.ts";
 import type { DeliveryFile } from "./nodeDeliveryFiles.ts";
 
-/** Core 代 Agentic Worker 转发到节点的只读命令。 */
-export const NODE_PROXY_READ_METHODS = ["repo.read", "git.run", "workspace.readFiles"] as const;
+/** Core 代 Agentic Worker 转发到节点的命令：只读的仓库 / git / 交付文件，加上已采纳技能声明在该节点上跑的命令（v0.4.0 M2.5）。 */
+export const NODE_PROXY_READ_METHODS = ["repo.read", "git.run", "workspace.readFiles", NODE_SKILL_COMMAND_METHOD] as const;
 
 type ProxyOptions = { coreAddr: string; authToken: () => string | Promise<string>; fetch?: typeof fetch };
 
@@ -24,7 +26,10 @@ export function installCoreNodeReadProxy(options: ProxyOptions): () => void {
   const uninstallDeliveryFiles = installRemoteDeliveryFileReader(async (nodeId, input) => (
     await call(nodeId, "workspace.readFiles", input, 30_000) as DeliveryFile[]
   ));
-  return () => { uninstallRepo(); uninstallGit(); uninstallDeliveryFiles(); };
+  const uninstallSkillCommand = installRemoteSkillCommandRunner(async (nodeId, request) => (
+    await call(nodeId, NODE_SKILL_COMMAND_METHOD, request, skillCommandTimeoutMs(request)) as HostShellResult
+  ));
+  return () => { uninstallRepo(); uninstallGit(); uninstallDeliveryFiles(); uninstallSkillCommand(); };
 }
 
 export async function proxyNodeRead(

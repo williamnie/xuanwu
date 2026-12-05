@@ -39,6 +39,8 @@ export type SkillActions = {
   issues: SkillIssue[];
   replies: SkillReply[];
   limits: { on_duty_only: boolean; daily_cap: number | null };
+  /** v0.4.0 M2.5：命令在哪台机器上跑。不写就在中心本机；写节点 id（node_…）就在那个节点上跑。 */
+  runs_on?: string;
 };
 export type RenderedCommand = { id: string; argv: string[]; command: string; cwd: string; timeout_seconds: number };
 
@@ -63,7 +65,7 @@ export function parseSkillActions(text: string): SkillActions {
   const input = object(raw, bt("b.skills.business.skillActions.3"));
   if (input.schema_version !== SKILL_ACTIONS_SCHEMA) fail(bt("b.skills.business.skillActions.4", { SKILL_ACTIONS_SCHEMA }));
   // 不认识的字段直接拒：线上 2026-11-19 玄武写成 dispatches / project_id，旧解析器静默忽略，卡片看着合规、留下后派活却没了。
-  onlyKeys(input, bt("b.skills.business.skillActions.3"), ["schema_version", "trigger", "params", "commands", "issues", "replies", "limits"], { dispatches: "issues" });
+  onlyKeys(input, bt("b.skills.business.skillActions.3"), ["schema_version", "trigger", "params", "commands", "issues", "replies", "limits", "runs_on"], { dispatches: "issues" });
   const params = parseParams(input.params);
   const actions: SkillActions = {
     schema_version: SKILL_ACTIONS_SCHEMA,
@@ -74,6 +76,13 @@ export function parseSkillActions(text: string): SkillActions {
     replies: [],
     limits: parseLimits(input.limits)
   };
+  if (input.runs_on !== undefined) {
+    const node = typeof input.runs_on === "string" ? input.runs_on.trim() : "";
+    if (!/^node_[A-Za-z0-9_-]{1,64}$/.test(node)) fail("runs_on must be a node id such as node_a5b972921a13");
+    // {skill_dir} 是中心本机的技能目录，节点上没有。
+    if (actions.commands.some((command) => command.cwd === "{skill_dir}" || command.argv.some((arg) => arg.includes("{skill_dir}")))) fail("commands that run on a node cannot use {skill_dir}");
+    actions.runs_on = node;
+  }
   for (const [index, slot] of (actions.trigger.schedule ?? []).entries()) {
     try { validateSkillParams(actions, slot.params); }
     catch (error) { fail(`trigger.schedule[${index}].params: ${error instanceof Error ? error.message : String(error)}`); }

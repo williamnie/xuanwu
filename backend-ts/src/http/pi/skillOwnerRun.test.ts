@@ -7,11 +7,12 @@ import { autonomyFixture, type AutonomyFixture } from "./piInboxAutonomy.testFix
 import { readUserTimeZone } from "../../pi/contact/userSchedule.ts";
 import { localNow, runDueSkillSchedules } from "../../skills/business/skillSchedule.ts";
 import { parseSkillActions } from "../../skills/business/skillActions.ts";
+import { installRemoteSkillCommandRunner } from "../../nodes/nodeSkillCommand.ts";
 
 const setup = autonomyFixture("xuanwu-skill-owner-run-");
 const SKILL_MD = "---\nname: tank-light\ndescription: 开关鱼缸灯\n---\n按主人说的开或关鱼缸灯。\n";
-const actionsJson = (schedule: unknown[] = []) => JSON.stringify({
-  schema_version: "xw.skill-actions.v1",
+const actionsJson = (schedule: unknown[] = [], extra: Record<string, unknown> = {}) => JSON.stringify({
+  schema_version: "xw.skill-actions.v1", ...extra,
   trigger: { summary: "开关鱼缸灯", people: [], chats: [], owner: true, ...(schedule.length ? { schedule } : {}) },
   params: { state: { description: "on 或 off", enum: ["on", "off"] } },
   commands: [{ id: "switch", argv: ["echo", "{\"light\":\"{state}\"}"], cwd: "~" }],
@@ -73,5 +74,23 @@ describe("owner runs an adopted skill with one sentence", () => {
     expect(() => parseSkillActions(JSON.stringify(bare))).toThrow("trigger");
     expect(() => parseSkillActions(actionsJson([{ at: "25:00" }]))).toThrow("HH:MM");
     expect(() => parseSkillActions(actionsJson([{ at: "08:00", params: { state: "purple" } }]))).toThrow("schedule[0].params");
+  });
+
+  test("a skill declared to run on a node sends its commands to that node with the raw cwd", async () => {
+    const f = await setup();
+    await adopt(f, actionsJson([], { runs_on: "node_home1" }));
+    const sent: unknown[] = [];
+    const uninstall = installRemoteSkillCommandRunner(async (nodeId, request) => {
+      sent.push({ nodeId, ...request });
+      return { command: request.command, cwd: "/home/n", exit_code: 0, timed_out: false, duration_ms: 1, stdout: "{\"light\":\"on\"}", stderr: "", stdout_truncated: false, stderr_truncated: false };
+    });
+    try {
+      expect((await call(f, ownerTurn("开鱼缸灯"), { skill_id: "tank-light", params: { state: "on" } })).status).toBe("completed");
+    } finally { uninstall(); }
+    expect(sent).toEqual([{ nodeId: "node_home1", command: "echo '{\"light\":\"on\"}'", cwd: "~", timeout_seconds: expect.any(Number) }]);
+    expect(() => parseSkillActions(actionsJson([], { runs_on: "laptop" }))).toThrow("runs_on");
+    const withSkillDir = JSON.parse(actionsJson([], { runs_on: "node_home1" }));
+    withSkillDir.commands[0].cwd = "{skill_dir}";
+    expect(() => parseSkillActions(JSON.stringify(withSkillDir))).toThrow("{skill_dir}");
   });
 });

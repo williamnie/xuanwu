@@ -20,6 +20,7 @@ import { redactSensitiveText } from "../../util/redact.ts";
 import { parseCommandOutput, renderSkillCommands, renderSkillReply, validateSkillParams } from "./skillActions.ts";
 import { authorizedBusinessSkills, skillTriggerMatches, verifiedBusinessSkill } from "./skillGrants.ts";
 import { runSkillIssues, type SkillIssueOps, type SkillIssueOutcome } from "./skillRunIssues.ts";
+import { runSkillCommandOnNode } from "../../nodes/nodeSkillCommand.ts";
 
 export const SKILL_RUN_ACTION = "skill.run";
 export const SKILL_RUN_STARTED_EVENT = "skill_runtime.started";
@@ -87,7 +88,10 @@ export async function executeSkillRun(
   const result: SkillRunResult = { skill_id: found.skill.id, status: "succeeded", commands: [], issues: [], reply_proposal_ids: [], missing_reply_fields: [] };
   let output: Record<string, string> = {};
   for (const command of commands) {
-    const executed: HostShellResult = await run(normalizeHostShellRequest({ command: command.command, cwd: command.cwd, timeout_seconds: command.timeout_seconds }));
+    // v0.4.0 M2.5：声明了 runs_on 的在那个节点上跑，cwd 原样交给节点按自己的 home 展开。
+    const executed: HostShellResult = found.actions.runs_on
+      ? await runSkillCommandOnNode(found.actions.runs_on, { command: command.command, cwd: command.cwd, timeout_seconds: command.timeout_seconds })
+      : await run(normalizeHostShellRequest({ command: command.command, cwd: command.cwd, timeout_seconds: command.timeout_seconds }));
     result.commands.push({
       id: command.id, command: command.command, exit_code: executed.exit_code, timed_out: executed.timed_out, duration_ms: executed.duration_ms,
       output_tail: redactSensitiveText(`${executed.stdout}\n${executed.stderr}`.trim()).slice(-2000)

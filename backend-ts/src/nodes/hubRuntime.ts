@@ -1,4 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
+import { installRemoteSkillCommandRunner, NODE_SKILL_COMMAND_METHOD, skillCommandTimeoutMs } from "./nodeSkillCommand.ts";
+import type { HostShellResult } from "../pi/tools/hostShell.ts";
 import { recordIssueEvent } from "../db/repositories/issueEvents.ts";
 import { listIssueRuns } from "../db/repositories/issues.ts";
 import { getRemoteNode } from "../db/repositories/nodes.ts";
@@ -97,6 +99,10 @@ export function startNodeHubRuntime(options: HubRuntimeOptions): { hub: NodeHub;
   const uninstallRepoRead = installRemoteRepoReader(async (nodeId, input) => await hub.request(nodeId, "repo.read", input, 15_000));
   const uninstallDeliveryFiles = installRemoteDeliveryFileReader(async (nodeId, input) => (
     await hub.request(nodeId, "workspace.readFiles", input, 30_000) as DeliveryFile[]
+  ));
+  // v0.4.0 M2.5：声明了 runs_on 的技能命令在节点上跑。
+  const uninstallSkillCommand = installRemoteSkillCommandRunner(async (nodeId, request) => (
+    await hub.request(nodeId, NODE_SKILL_COMMAND_METHOD, request, skillCommandTimeoutMs(request)) as HostShellResult
   ));
   const stopWatching = hub.onStatusChange((nodeId, online) => {
     if (!online || !options.onNodeOnline) return;
