@@ -2,6 +2,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { INBOX_REVIEW_TOOL_NAMES, PROACTIVE_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import { MATTER_READ_TOOL_NAMES, MATTER_TOOL_NAMES } from "../matters/matterTools.ts";
+import { OWNER_MATTER_READ_TOOL_NAMES, OWNER_MATTER_TOOL_NAMES } from "../matters/ownerMatterTools.ts";
 import type {
   AssistantTool,
   PiRuntimeToolPolicy,
@@ -55,7 +56,7 @@ const READ_TOOL_NAMES = new Set<string>([
   "memory_search",
   "notification_preference_read",
   ...PI_BRAIN_READ_TOOL_NAMES,
-  ...MATTER_READ_TOOL_NAMES,
+  ...MATTER_READ_TOOL_NAMES, ...OWNER_MATTER_READ_TOOL_NAMES,
   ...SUPERVISOR_CONTROL_READ_TOOL_NAMES
 ]);
 const DANGEROUS_TOOL_NAMES = new Set<string>([
@@ -81,6 +82,7 @@ const CHAT_BOOTSTRAP_TOOLS = new Set([
   "repo_search", "repo_read_excerpt", "repo_tree",
   "memory_search", "memory_remember",
   "host_shell", "playbook_read",
+  ...OWNER_MATTER_TOOL_NAMES,
   ...PI_BRAIN_READ_TOOL_NAMES, ...PI_BRAIN_WRITE_TOOL_NAMES
 ]);
 /** 对话常驻的 SDK 基础工具：只留 read（读技能文件）；grep / find / ls 用 host_shell 或按需搜索。 */

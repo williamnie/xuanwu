@@ -18,6 +18,7 @@ import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefe
 import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 import { PI_BRAIN_WRITE_TOOL_NAMES } from "./brainToolNames.ts";
+import { attachOwnerDispatch, type OwnerTurnContext } from "../matters/ownerMatterTools.ts";
 import { bt } from "../../i18n/text.ts";
 
 export { PI_BRAIN_WRITE_TOOL_NAMES };
@@ -27,7 +28,8 @@ const planParams = () => (Type.Object({
   body: Type.String({ minLength: 1, maxLength: 12000, description: bt("b.pi.brain.dispatchPlanTool.2") }),
   project_id: Type.String({ minLength: 1, description: bt("b.pi.brain.dispatchPlanTool.3") }),
   provider: Type.Union([Type.Literal("codex"), Type.Literal("claude")]),
-  acceptance: Type.String({ minLength: 1, maxLength: 2000, description: bt("b.pi.brain.dispatchPlanTool.4") })
+  acceptance: Type.String({ minLength: 1, maxLength: 2000, description: bt("b.pi.brain.dispatchPlanTool.4") }),
+  matter_id: Type.Optional(Type.Integer({ minimum: 1, description: "Only when this continues an existing matter (see matter_list); otherwise a new matter is opened from the owner's words." }))
 }, { additionalProperties: false }));
 
 const reviseParams = () => (Type.Object({
@@ -42,14 +44,14 @@ const reviseParams = () => (Type.Object({
   change_summary: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: bt("b.pi.brain.dispatchPlanTool.9") }))
 }, { additionalProperties: false }));
 
-export type DispatchContext = { source?: string; onIssueEnqueued?: (projectID: string) => void };
+export type DispatchContext = OwnerTurnContext & { onIssueEnqueued?: (projectID: string) => void };
 
 export function createPiDispatchPlanTools(db: RunnerDatabase, context: DispatchContext = {}): ToolDefinition[] {
   if (isTriageSource(context.source)) return [];
   return [
     tool("dispatch_start", "Dispatch Start",
       bt("b.pi.brain.dispatchPlanTool.10"),
-      planParams(), (input) => startDispatch(db, input as MobilePlan, context)),
+      planParams(), (input) => startDispatch(db, input as MobilePlan & { matter_id?: number }, context)),
     tool("proposal_revise", "Proposal Revise",
       bt("b.pi.brain.dispatchPlanTool.11"),
       reviseParams(), (input) => revise(db, input))
@@ -68,19 +70,23 @@ function tool<T extends TSchema>(name: string, label: string, description: strin
   } as ToolDefinition;
 }
 
-function startDispatch(db: RunnerDatabase, plan: MobilePlan, context: DispatchContext) {
+function startDispatch(db: RunnerDatabase, plan: MobilePlan & { matter_id?: number }, context: DispatchContext) {
   const { project, profile } = validateAppPlan({ database: db }, plan);
   const issue = createIssue(db, {
     title: plan.title, description: bt("b.pi.brain.dispatchPlanTool.12", { body: plan.body, acceptance: plan.acceptance }), status: "triage", project_id: project.id,
     ...(project.provider !== plan.provider && profile ? { agent_profile_id: profile.id } : {})
   });
+  // v0.4.0 M2.1：交代的事是一件 Matter，验收结果交给主 Pi；挂事失败不影响已建的任务。
+  let matterId: number | null = null;
+  try { matterId = attachOwnerDispatch(db, context, { issueId: issue.id, title: plan.title, projectId: project.id, matterId: plan.matter_id }); }
+  catch (error) { console.error(JSON.stringify({ event: "owner_dispatch_matter_failed", issue_id: issue.id, error: error instanceof Error ? error.message : String(error) })); }
   enqueueIssue(db, issue.id);
   context.onIssueEnqueued?.(project.id);
   recordBrainEvent(db, {
     origin: "owner_turn", kind: "dispatch_started", subjectRef: `issue:${issue.id}`, projectId: project.id,
     title: bt("b.pi.brain.dispatchPlanTool.13", { provider: plan.provider, title: plan.title }), importance: "info", detail: { issue_id: issue.id, provider: plan.provider }
   });
-  return { ok: true, issue_id: issue.id, project_id: project.id,
+  return { ok: true, issue_id: issue.id, project_id: project.id, ...(matterId ? { matter_id: matterId } : {}),
     message: bt("b.pi.brain.dispatchPlanTool.14", { id: issue.id, provider: plan.provider }) };
 }
 

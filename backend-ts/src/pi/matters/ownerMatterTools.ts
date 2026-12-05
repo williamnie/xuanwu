@@ -1,0 +1,107 @@
+/**
+ * v0.4.0 M2.1：主人在自己的对话里交代的事也是 Matter（M1 D3 剩下的部分）。
+ * - 派活（dispatch_start）时用主人这一轮的原话建事，或挂到主人点名的那件事上；之后验收结果走主 Pi。
+ * - matter_amend：主人追加或改要求时，原话写成 owner_amendment，并叫主 Pi 处理（补派额度随之清零）。
+ * 原话只认这一轮用户对话的文字；别人的消息、记忆、模型推断都写不进意图。
+ */
+import { Type } from "typebox";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { RunnerDatabase } from "../../db/database.ts";
+import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
+import { cleanString } from "../../util/values.ts";
+import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
+import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, listMatters, resolveMatterId, setMatterStatus } from "./matterStore.ts";
+
+export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; userPrompt?: string } };
+export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend"] as const;
+export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
+const QUOTE_LIMIT = 2000;
+
+/** 只有用户对话、且这一轮有原话时才返回原话。 */
+export function ownerWords(context: OwnerTurnContext): { turnId: string; words: string } | null {
+  const words = cleanString(context.sourceTurn?.userPrompt);
+  const turnId = cleanString(context.sourceTurn?.id);
+  return isRunnerChatSource(context.source) && turnId && words ? { turnId, words } : null;
+}
+
+/**
+ * 派活后把 issue 挂到事上：点名了 matter_id 就挂过去；没点名就用主人这一轮的原话新建一件。
+ * 不是主人对话（拿不到原话）时不建事，交给 T2 的派生挂靠。
+ */
+export function attachOwnerDispatch(db: RunnerDatabase, context: OwnerTurnContext, input: {
+  issueId: number; title: string; projectId: string; matterId?: number; now?: Date;
+}): number | null {
+  if (input.matterId) {
+    const target = resolveMatterId(db, input.matterId);
+    linkEntity(db, { matterId: target, entityType: "issue", entityId: input.issueId, role: "execution", now: input.now });
+    appendMatterEvent(db, { matterId: target, kind: "owner_dispatched", dedupeKey: `issue:${input.issueId}:owner_dispatched`, now: input.now, payload: { issue_id: input.issueId } });
+    return target;
+  }
+  const owner = ownerWords(context);
+  if (!owner) return null;
+  return db.sqlite.transaction(() => {
+    const matter = createMatter(db, { title: input.title, originKind: "owner_chat", originRef: owner.turnId, projectId: input.projectId, status: "in_progress", now: input.now });
+    const quote = owner.words.slice(0, QUOTE_LIMIT);
+    addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "owner", rawQuote: quote, sourceText: quote, sourceRef: `chat_turn:${owner.turnId}`, now: input.now });
+    linkEntity(db, { matterId: matter.id, entityType: "issue", entityId: input.issueId, role: "execution", now: input.now });
+    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:owner_chat:${owner.turnId}:${input.issueId}`, now: input.now });
+    return matter.id;
+  })();
+}
+
+export function createOwnerMatterTools(db: RunnerDatabase, context: OwnerTurnContext & { now?: () => Date } = {}): ToolDefinition[] {
+  if (!isRunnerChatSource(context.source)) return [];
+  const now = () => context.now?.() ?? new Date();
+  return [
+    tool("matter_list", "List the owner's matters that are not finished yet (id, status, title, the requester's words). Use it to find which matter the owner is talking about.",
+      Type.Object({ query: Type.Optional(Type.String({ maxLength: 100 })) }, { additionalProperties: false }),
+      (input: { query?: string }) => listOpen(db, cleanString(input.query))),
+    tool("matter_amend",
+      "The owner adds to or changes what they want for an existing matter. quote must be copied word for word from the owner's message in this turn. The main Pi then decides what to do (for example dispatch a follow-up).",
+      Type.Object({
+        matter_id: Type.Integer({ minimum: 1 }),
+        quote: Type.String({ minLength: 1, maxLength: QUOTE_LIMIT, description: "The owner's own words from this turn, verbatim." })
+      }, { additionalProperties: false }),
+      (input: { matter_id: number; quote: string }) => amend(db, context, input, now()))
+  ];
+}
+
+function listOpen(db: RunnerDatabase, query: string) {
+  const rows = listMatters(db, { limit: 200 }).filter((matter) => !query || matter.title.includes(query));
+  return {
+    matters: rows.slice(0, 20).map((matter) => {
+      const quote = db.sqlite.query<{ raw_quote: string }, [number]>("select raw_quote from matter_intents where matter_id = ? order by id desc limit 1").get(matter.id)?.raw_quote ?? "";
+      return { id: matter.id, status: matter.status, title: matter.title, project_id: matter.project_id, words: quote.slice(0, 200), updated_at: matter.updated_at };
+    })
+  };
+}
+
+function amend(db: RunnerDatabase, context: OwnerTurnContext, input: { matter_id: number; quote: string }, at: Date) {
+  const owner = ownerWords(context);
+  if (!owner) throw new Error("only the owner's own chat turn can amend a matter");
+  const quote = input.quote.trim();
+  if (!owner.words.includes(quote)) throw new Error("quote must be copied word for word from the owner's message in this turn");
+  const matter = getMatter(db, resolveMatterId(db, input.matter_id));
+  if (!matter) throw new Error("matter not found");
+  const intent = addMatterIntent(db, { matterId: matter.id, kind: "owner_amendment", requester: "owner", rawQuote: quote, sourceText: owner.words, sourceRef: `chat_turn:${owner.turnId}`, now: at });
+  appendMatterEvent(db, {
+    matterId: matter.id, kind: "owner_amended", dedupeKey: `matter:${matter.id}:amended:${owner.turnId}:${intent!.id}`, needsDecision: true, now: at,
+    payload: { quote }
+  });
+  if (matter.status === "done" || matter.status === "dropped" || matter.status === "waiting_user") {
+    setMatterStatus(db, matter.id, "open", at);
+  }
+  return { ok: true, matter_id: matter.id, tell_user: `已记下你对「${matter.title}」的新要求，玄武会按它继续办。` };
+}
+
+function tool<P extends ReturnType<typeof Type.Object>>(name: string, description: string, parameters: P, run: (input: any) => unknown): ToolDefinition {
+  return {
+    name, label: name, description, parameters,
+    async execute(_id, input) {
+      let details: unknown;
+      try { details = run(input ?? {}); }
+      catch (error) { details = { ok: false, message: error instanceof Error ? error.message : String(error) }; }
+      return { content: [{ type: "text", text: formatModelVisibleToolOutput(details, { source: "tool_output" }) }], details };
+    }
+  } as ToolDefinition;
+}
