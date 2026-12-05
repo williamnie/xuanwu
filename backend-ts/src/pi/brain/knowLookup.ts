@@ -78,7 +78,8 @@ export function knowLookup(db: RunnerDatabase, input: Input) {
   const scopes = db.sqlite.query<MemoryScope, []>("select distinct scope, scope_id as scopeId from pi_memory_items").all();
   let scanLimited = false;
   const ranked = scopes.flatMap(scope => {
-    const result = rankMemoryCandidates(db, [scope], { query, includeImported: true }, scope.scope === "project" ? scope.scopeId : undefined, item => {
+    // M2.3：纯人物查询不混入导入编码笔记；显式查项目或关键词按需搜索时保留可查性，并通过 memory_type 区分个人/项目上下文。
+    const result = rankMemoryCandidates(db, [scope], { query, includeImported: Boolean(project || query) }, scope.scope === "project" ? scope.scopeId : undefined, item => {
       const projectMatch = !project || (item.scope === "project" && projectIds.has(item.scope_id)) ||
         (item.scope === "issue" && projectIds.has(issueProjects.get(item.scope_id) ?? "")) ||
         (item.scope === "inbox_chat" && projectChats.has(item.scope_id)) || matches(item.content, projectTerms);

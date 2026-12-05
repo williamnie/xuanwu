@@ -28,7 +28,7 @@ export function importAgentMemory(db: RunnerDatabase, id: number, now: Date): bo
       `select id from pi_memory_items where memory_key=? and source_type='${AGENT_IMPORT_SOURCE}' limit 1`).get(key);
     const item = existing ?? rememberPiMemoryItem(db, {
       id: crypto.randomUUID(), scope: "global", scope_id: "", memory_key: key,
-      kind: AGENT_IMPORT_KIND, content: candidate.content, layer: "long_term", confidence: "medium",
+      kind: AGENT_IMPORT_KIND, memory_type: "project", content: candidate.content, layer: "long_term", confidence: "medium",
       authority: "source_inferred", authorized_by: "", authorized_at: "",
       source_type: AGENT_IMPORT_SOURCE, source_id: String(candidate.id),
       citation_type: "file", citation_id: candidate.file,

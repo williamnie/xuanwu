@@ -21,6 +21,7 @@ import {
   mapPiMemoryItem
 } from "./memoryItemsModel.ts";
 import { assertInferredMemoryWrite, assertInferredAuthorityStable, assertManagedMemoryWrite, assertManagedMemoryShape, mustGetPiMemoryItem } from "./memoryItemGuards.ts";
+import { deleteMemoryFtsItem, syncMemoryFtsItem } from "../../../pi/memory/memoryFts.ts";
 import { cleanString } from "../../../util/values.ts";
 
 export { listPiMemoryHistory } from "./memoryHistory.ts";
@@ -95,6 +96,7 @@ function createMemory(db: RunnerDatabase, input: PiMemoryItemInput, options: PiM
       record.memory_key, record.occurrence_count,
       record.last_seen_at || timestamp, record.expires_at, record.managed_by, timestamp, timestamp, revision]);
   const item = mustGetPiMemoryItem(db, record.id);
+  syncMemoryFtsItem(db, item);
   recordMemoryHistory(db, item, "create");
   recordMemoryReceipt(db, item);
   if (item.disabled) suppressMemory(db, item, "disabled");
@@ -182,6 +184,7 @@ function writeMemoryUpdate(
   updateByID<PiMemoryItem>(db, TABLE, UPDATE_COLUMNS, current.id, patch);
   db.sqlite.run("update pi_memory_items set revision=revision+1 where id=?", [current.id]);
   const item = mustGetPiMemoryItem(db, current.id);
+  syncMemoryFtsItem(db, item);
   if (item.disabled) suppressMemory(db, item, "disabled");
   else clearMemorySuppression(db, item);
   recordMemoryHistory(db, item, operation, options.correction ?? (options.historyReason ? { reason: options.historyReason } : undefined));
@@ -227,6 +230,7 @@ export function deletePiMemoryItem(db: RunnerDatabase, id: string, options: Pick
       'id', memory_id, 'revision', revision, 'source_type', json_extract(snapshot_json, '$.source_type'),
       'source_id', json_extract(snapshot_json, '$.source_id')), correction_json='{}' where memory_id=?`, [id]);
     db.sqlite.run("delete from pi_memory_receipts where memory_id=?", [id]);
+    deleteMemoryFtsItem(db, id);
     return deleteByID(db, TABLE, id);
   }).immediate();
 }

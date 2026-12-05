@@ -27,13 +27,17 @@ export function memoryAuthorityRank(authority: string): number {
 
 export function normalizeCreate(input: PiMemoryItemInput): PiMemoryItem {
   const scope = cleanString(input.scope);
+  const sourceType = cleanString(input.source_type);
+  const defaultMemoryType = sourceType === "agent_memory_import" || sourceType === "project_notes"
+    ? "project"
+    : memoryTypeForScope(scope);
   return {
     id: cleanString(input.id), scope, scope_id: cleanString(input.scope_id),
     kind: cleanString(input.kind), content: cleanString(input.content),
-    source_type: cleanString(input.source_type), source_id: cleanString(input.source_id),
+    source_type: sourceType, source_id: cleanString(input.source_id),
     confidence: cleanString(input.confidence) || "medium",
     pinned: integerInput(input.pinned), disabled: integerInput(input.disabled),
-    memory_type: normalizeMemoryType(input.memory_type, memoryTypeForScope(scope)),
+    memory_type: normalizeMemoryType(input.memory_type, defaultMemoryType),
     layer: normalizeMemoryLayer(input.layer),
     citation_type: cleanString(input.citation_type),
     citation_id: cleanString(input.citation_id),

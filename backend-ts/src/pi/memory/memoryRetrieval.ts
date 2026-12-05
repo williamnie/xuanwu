@@ -3,6 +3,8 @@ import type { PiMemoryItem } from "../../db/repositories/pi.ts";
 import { parseMemoryExperience } from "./memoryExperience.ts";
 import { memoryRank, memoryVerifiedRank, triageTail, usableInTriage } from "./memoryRoles.ts";
 import { AGENT_IMPORT_SOURCE, PROJECT_NOTE_SOURCE, containsSensitiveMemoryContent, retrievableMemoryContent, retrievableMemoryKind } from "./memoryPolicy.ts";
+import { queryMemoryFts } from "./memoryFts.ts";
+import { fuseHybridScore, getMemorySemanticScorer, type MemorySemanticScorer } from "./memoryHybridSearch.ts";
 
 // 利用 scope 索引与跨会话部分索引取有界窗口，不扫描 history。
 export const MEMORY_SCAN_LIMIT = 512;
@@ -31,6 +33,8 @@ export type MemoryTaskContext = {
   includeImported?: boolean;
   /** 任务开工前挑好的项目须知；给了就只取这几条。 */
   noteIDs?: string[];
+  /** 可选覆盖语义打分器（未传时使用全局注册的 MemorySemanticScorer）。 */
+  semanticScorer?: MemorySemanticScorer;
 };
 export type MemoryScope = { scope: string; scopeId?: string };
 export type RankedMemory = { item: PiMemoryItem; score: number; reason: string };
@@ -159,6 +163,51 @@ export function rankMemoryCandidates(
     ...(input.noteIDs ? [] : [{ scope, imported: false }]), ...(onDemand ? [{ scope, imported: true }] : [])]);
   if (input.includeRecentSocialMemory) selectedWindows.push({ scope: null, imported: false });
   const seen = new Set<string>();
+  const ftsHits = task && !input.noteIDs
+    ? queryMemoryFts(db, {
+      query: task,
+      scopes: windows.slice(0, MEMORY_SCOPE_LIMIT),
+      includeImported: Boolean(input.includeImported),
+      includeRecentSocial: Boolean(input.includeRecentSocialMemory),
+      limit: 64
+    })
+    : [];
+  const ftsRankById = new Map(ftsHits.map((hit) => [hit.memory_id, hit.rank]));
+  const eligiblePool: Array<{
+    item: PiMemoryItem;
+    experience: ReturnType<typeof parseMemoryExperience>;
+    technical: boolean;
+    searchable: string;
+    hits: string[];
+    keywordScore: number;
+    fromFts: boolean;
+  }> = [];
+
+  const considerItem = (item: PiMemoryItem & { suppressed: number }, fromSocialWindow: boolean, fromFts: boolean) => {
+    if (seen.has(item.id)) return;
+    seen.add(item.id);
+    // TD-4 第 6 节：到期记忆不进入检索，但仍保留给记忆页和整理流程。
+    if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
+      !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
+      containsSensitiveMemoryContent(item.content) || (input.kind && item.kind !== input.kind)) { excluded.ineligible++; return; }
+    if (!filter(item) || (input.noteIDs && !input.noteIDs.includes(item.id))) return;
+    const experience = parseMemoryExperience(item.content);
+    const technical = technicalMemory(item);
+    if (technical && (!projectID || item.scope !== "project" || item.scope_id !== projectID ||
+      item.confidence === "low" || !experience || !task)) { excluded.ineligible++; return; }
+    if (technical && !versionMatches(experience!.version, input)) { excluded.version_mismatch++; return; }
+    if (technical && !applicabilityMatches(experience!.applies_when, task)) { excluded.applicability_mismatch++; return; }
+    // failed_attempts、验证记录和来源不是正向召回信号。
+    const searchable = experience ? `${experience.applies_when}\n${experience.symptom}\n${experience.root_cause}\n${experience.resolution}` : `${item.kind}\n${item.content}`;
+    const hits = matches(searchable, needles);
+    if (!technical && input.query?.trim() && searchable.toLowerCase().includes(input.query.trim().toLowerCase())) {
+      hits.push(input.query.trim().slice(0, 128));
+    }
+    const keywordScore = hits.length + (experience ? matches(experience.symptom, needles).length * 2 : 0);
+    if (fromSocialWindow && hits.length === 0 && !ftsRankById.has(item.id)) { excluded.unrelated++; return; }
+    eligiblePool.push({ item, experience, technical, searchable, hits, keywordScore, fromFts });
+  };
+
   for (const { scope, imported } of selectedWindows) {
     const limit = imported ? IMPORT_SCAN_LIMIT : MEMORY_SCAN_LIMIT;
     const sourceSQL = `source_type ${imported ? "in" : "not in"} ${ON_DEMAND_SOURCES}`;
@@ -179,35 +228,64 @@ export function rankMemoryCandidates(
         : [limit + 1] as [number]));
     scanLimited ||= pool.length > limit;
     scanned += Math.min(pool.length, limit);
-    for (const item of pool.slice(0, limit)) {
-      if (!scope && seen.has(item.id)) continue;
-      seen.add(item.id);
-      // TD-4 第 6 节：到期记忆不进入检索，但仍保留给记忆页和整理流程。
-      if (item.disabled || item.suppressed || !item.content || memoryExpired(item, nowISO) ||
-        !retrievableMemoryKind(item.kind) || !retrievableMemoryContent(item.kind, item.content) ||
-        containsSensitiveMemoryContent(item.content) || (input.kind && item.kind !== input.kind)) { excluded.ineligible++; continue; }
-      if (!filter(item) || (input.noteIDs && !input.noteIDs.includes(item.id))) continue;
-      const experience = parseMemoryExperience(item.content);
-      const technical = technicalMemory(item);
-      if (technical && (!projectID || item.scope !== "project" || item.scope_id !== projectID ||
-        item.confidence === "low" || !experience || !task)) { excluded.ineligible++; continue; }
-      if (technical && !versionMatches(experience!.version, input)) { excluded.version_mismatch++; continue; }
-      if (technical && !applicabilityMatches(experience!.applies_when, task)) { excluded.applicability_mismatch++; continue; }
-      // failed_attempts、验证记录和来源不是正向召回信号。
-      const searchable = experience ? `${experience.applies_when}\n${experience.symptom}\n${experience.root_cause}\n${experience.resolution}` : `${item.kind}\n${item.content}`;
-      const hits = matches(searchable, needles);
-      if (!technical && input.query?.trim() && searchable.toLowerCase().includes(input.query.trim().toLowerCase())) {
-        hits.push(input.query.trim().slice(0, 128));
-      }
-      if (input.triageNow && !usableInTriage(item, hits.length, input.triageNow)) { excluded.unrelated++; continue; }
-      if (!scope && hits.length === 0) { excluded.unrelated++; continue; }
-      // 上下文投影保留作用域策略语义；显式 query 则仍是纯文本查询。
-      if (task && hits.length === 0 && (technical || input.query?.trim())) { excluded.unrelated++; continue; }
-      const score = hits.length + (experience ? matches(experience.symptom, needles).length * 2 : 0);
-      ranked.push({ item, score, reason: technical
-        ? `task terms ${hits.slice(0, 4).join(", ")}; project and version matched; applies_when text overlaps; Pi must verify applicability`
-        : hits.length ? `task terms ${hits.slice(0, 4).join(", ")} matched` : "" });
+    for (const item of pool.slice(0, limit)) considerItem(item, !scope, false);
+  }
+
+  // FTS5 补充召回：把超出 512 条时间窗口但高 BM25 相关的历史老记忆补进候选池。
+  const extraFtsIds = ftsHits.map((hit) => hit.memory_id).filter((id) => !seen.has(id));
+  if (extraFtsIds.length > 0) {
+    const marks = extraFtsIds.map(() => "?").join(",");
+    const ftsRows = db.sqlite.query<PiMemoryItem & { suppressed: number }, string[]>(`
+      select m.id, m.scope, m.scope_id, m.kind,
+        case when length(m.content)<=${MAX_CONTENT_CHARS} then m.content else '' end as content,
+        m.source_type, m.source_id, m.confidence, m.pinned, m.disabled, m.memory_type, m.layer,
+        m.authority, m.authorized_by, m.authorized_at, m.memory_key, m.occurrence_count, m.last_seen_at,
+        m.expires_at, m.managed_by, m.citation_type, m.citation_id, m.citation_label, m.citation_url, m.revision, m.created_at, m.updated_at,
+        exists(select 1 from pi_memory_suppressions s where s.scope=m.scope and s.scope_id=m.scope_id and s.memory_key=m.memory_key) as suppressed
+      from pi_memory_items m where m.id in (${marks})
+    `).all(...extraFtsIds);
+    for (const item of ftsRows) considerItem(item, false, true);
+  }
+
+  // 可插拔语义打分器（未注册时跳过，保持零额外延迟）。
+  const semanticScorer = input.semanticScorer ?? getMemorySemanticScorer();
+  const semanticRankById = new Map<string, number>();
+  if (semanticScorer && task && eligiblePool.length > 0) {
+    const semanticHits = semanticScorer({
+      query: task,
+      candidates: eligiblePool.map(({ item }) => ({
+        id: item.id, content: item.content, kind: item.kind, scope: item.scope, scope_id: item.scope_id
+      })),
+      limit: MEMORY_CANDIDATE_LIMIT * 2
+    }).filter((hit) => Number.isFinite(hit.score) && hit.score > 0)
+      .sort((a, b) => b.score - a.score);
+    semanticHits.forEach((hit, index) => semanticRankById.set(hit.id, index + 1));
+  }
+
+  for (const entry of eligiblePool) {
+    const { item, experience, technical, hits, keywordScore } = entry;
+    const bm25Rank = ftsRankById.get(item.id);
+    const semanticRank = semanticRankById.get(item.id);
+    const matchedAny = hits.length > 0 || bm25Rank !== undefined || semanticRank !== undefined;
+    if (input.triageNow && !usableInTriage(item, matchedAny ? Math.max(1, hits.length) : 0, input.triageNow)) {
+      excluded.unrelated++;
+      continue;
     }
+    if (task && !matchedAny && (technical || input.query?.trim())) { excluded.unrelated++; continue; }
+    if (technical && hits.length === 0) { excluded.unrelated++; continue; }
+    const score = fuseHybridScore({ keywordScore, bm25Rank, semanticRank });
+    const signals = [
+      hits.length ? `task terms ${hits.slice(0, 4).join(", ")}` : "",
+      bm25Rank !== undefined ? `bm25#${bm25Rank}` : "",
+      semanticRank !== undefined ? `semantic#${semanticRank}` : ""
+    ].filter(Boolean);
+    ranked.push({
+      item,
+      score,
+      reason: technical
+        ? `${signals.join("; ")}; project and version matched; applies_when text overlaps; Pi must verify applicability`
+        : signals.length ? `${signals.join("; ")} matched` : ""
+    });
   }
   // TD-4 第 8 节：权威等级是首要排序键；同级内非技术记忆在前，再按相关度。
   ranked.sort((a, b) => (input.triageNow ? triageTail(a) - triageTail(b) : 0) || compareRankedMemory(a, b));
