@@ -31,8 +31,10 @@ export function syncMatterLinks(db: RunnerDatabase, options: { now?: Date; windo
   const summary: MatterLinkSummary = { created: 0, linked: 0 };
   db.sqlite.transaction(() => {
     linkInboxProposals(db, since, now, summary);
+    linkProposalIssues(db, since, summary);
     linkLooseIssues(db, since, now, summary);
     linkCompletionReplies(db, since, summary);
+    linkImReplyDrafts(db, since, summary);
     linkCommitments(db, since, now, summary);
   })();
   return summary;
@@ -71,6 +73,24 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
   }
 }
 
+/** 已挂靠的收件箱提案后来批准建出 issue 时，把 issue 继挂到同一件事上，避免落进 linkLooseIssues 重复建 Matter。 */
+function linkProposalIssues(db: RunnerDatabase, since: string, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<{ id: string; actions_json: string; matter_id: number }, [string]>(
+    `select p.id, p.actions_json, l.matter_id
+     from pi_action_proposals p
+     join matter_links l on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+     where p.origin = 'inbox' and p.status = 'approved' and p.created_at >= ? and p.id not like 'inbox-completion-reply:%'`
+  ).all(since);
+  for (const row of rows) {
+    const actions = parseList<ProposalAction>(row.actions_json);
+    const issueIds = actions
+      .filter((action) => action.type === "issue.create" && action.execution_status === "completed")
+      .map((action) => Number(action.result?.id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+    for (const id of issueIds) link(db, summary, row.matter_id, "issue", id, "execution");
+  }
+}
+
 /** 不是从收件箱来的 issue（小北在对话里交代、App 计划、定时任务）：一个 issue 一件事。 */
 function linkLooseIssues(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
   const rows = db.sqlite.query<IssueRow, [string]>(
@@ -99,6 +119,21 @@ function linkCompletionReplies(db: RunnerDatabase, since: string, summary: Matte
     const issueId = Number(COMPLETION_REPLY.exec(row.id)?.[1] ?? 0);
     const matterId = issueId > 0 ? matterForEntity(db, "issue", issueId) : null;
     if (matterId !== null) link(db, summary, matterId, "pi_action_proposal", row.id, "draft");
+  }
+}
+
+/** im_reply_drafts：若派生自已挂靠的 issue 或外部消息，挂为该 Matter 的草稿。 */
+function linkImReplyDrafts(db: RunnerDatabase, since: string, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<{ id: number; issue_id: number; external_event_id: number }, [string]>(
+    `select d.id, d.issue_id, d.external_event_id
+     from im_reply_drafts d
+     left join matter_links l on l.entity_type = 'im_reply_draft' and l.entity_id = cast(d.id as text)
+     where d.created_at >= ? and l.id is null and (d.issue_id > 0 or d.external_event_id > 0)`
+  ).all(since);
+  for (const row of rows) {
+    const matterId = (row.issue_id > 0 ? matterForEntity(db, "issue", row.issue_id) : null)
+      ?? (row.external_event_id > 0 ? matterForEntity(db, "external_event", row.external_event_id) : null);
+    if (matterId !== null) link(db, summary, matterId, "im_reply_draft", row.id, "draft");
   }
 }
 

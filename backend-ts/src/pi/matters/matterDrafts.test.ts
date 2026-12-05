@@ -26,7 +26,7 @@ function seedReplyProposal(db: Awaited<ReturnType<typeof database>>, id: string,
     chat_key: "cid-1",
     thread_key: "",
     label: "孟浩",
-    chat_kind: "direct",
+    chat_type: "direct",
     reply_target: { conversation_id: "cid-1" }
   });
   const proposal = createActionProposal(db, {
@@ -172,5 +172,49 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     linkEntity(db, { matterId: matter.id, entityType: "im_reply_draft", entityId: draft2.id, role: "draft" });
     voidMatterDraft(db, { draftId: draft2.id, reason: "无需再回" });
     expect(getImReplyDraft(db, draft2.id)?.status).toBe("rejected");
+  });
+
+  test("提案先挂靠后批准建出 issue 及派生的 im_reply_draft 均归入同一 Matter，不重复建事", async () => {
+    const db = await database();
+    const { syncMatterLinks } = await import("./matterLinking.ts");
+    const { listMatters, matterForEntity } = await import("./matterStore.ts");
+    const { updateActionProposalActions, approveActionProposal } = await import("../../db/repositories/pi/actionProposals.ts");
+    const { insertIssue, insertProject } = await import("../../testing/harness.ts");
+    const now = new Date();
+    const at = now.toISOString();
+    insertProject(db, "movo-mobile");
+    // 1) 未批准的 issue.create 提案先被 syncMatterLinks 聚合成一个 Matter
+    createActionProposal(db, {
+      id: "prop-pending-1",
+      origin: "inbox",
+      skill_run_id: "inbox_triage:pending-1",
+      source_item_ids: ["inbox_chat:1"],
+      summary: "帮孟浩合并部署 Dev",
+      status: "proposed",
+      actions: [{
+        id: "a1", type: "issue.create", requires_approval: true, risk: "low", summary: "建单",
+        payload: { project_id: "movo-mobile", title: "合并部署 Dev" }
+      }]
+    });
+    syncMatterLinks(db, { now });
+    const matterId = matterForEntity(db, "pi_action_proposal", "prop-pending-1");
+    expect(matterId).not.toBeNull();
+
+    // 2) 稍后批准并建出 issue + 派生 im_reply_draft
+    const issueId = insertIssue(db, { project_id: "movo-mobile", status: "in_progress", title: "合并部署 Dev" });
+    const current = getActionProposal(db, "prop-pending-1")!;
+    updateActionProposalActions(db, current.id, [{
+      ...current.actions[0]!,
+      execution_status: "completed",
+      result: { id: issueId }
+    }]);
+    approveActionProposal(db, current.id, "user");
+    const imDraft = createImReplyDraft(db, { source: "dingtalk", issue_id: issueId, target_chat_id: "cid-1", content: "正在处理" });
+
+    // 3) 再次 syncMatterLinks：issue 与 im_reply_draft 必须归到同一个 Matter，不新建重复 Matter
+    syncMatterLinks(db, { now: new Date(Date.parse(at) + 1000) });
+    expect(matterForEntity(db, "issue", issueId)).toBe(matterId);
+    expect(matterForEntity(db, "im_reply_draft", imDraft.id)).toBe(matterId);
+    expect(listMatters(db, { open: false })).toHaveLength(1);
   });
 });
