@@ -15,6 +15,7 @@ import { getInboxDecisionByProposal } from "../../db/repositories/inbox/inboxDec
 import { upsertInboxTriageAnnotation, ANNOTATION_CONCLUSIONS, type AnnotationConclusion } from "../../db/repositories/inbox/inboxTriageAnnotations.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { evaluateInboxAutonomy } from "../../pi/actions/inboxAutonomy.ts";
+import { recordCardRevisionPreference } from "../../pi/feedback/behaviorFeedback.ts";
 import { INBOX_AUTONOMY_ACTOR } from "../pi/piInboxAutonomyExecution.ts";
 import { approveAndExecuteActionProposal } from "../pi/piActionProposalExecution.ts";
 import { resolveProposalDecision } from "../work/attentionDecisionService.ts";
@@ -117,6 +118,7 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
         startCandidateRevision(db, target.id, body.instruction ?? "", reviseProposal, context.revisionModel);
       } else if (body.decision === "request_changes") {
         const revised = await reviseProposal(db, target.id, body.instruction!, context.revisionModel);
+        recordCardRevisionPreference(db, { proposal, instruction: body.instruction!, actor, now: context.now?.() });
         db.sqlite.run(`insert into app_card_state(id,previous_body,revised_by_user,updated_at) values(?,?,1,?)
           on conflict(id) do update set previous_body=excluded.previous_body,revised_by_user=1,updated_at=excluded.updated_at`, [id, card.body ?? "", new Date().toISOString()]);
         if (card.risk === "low") {

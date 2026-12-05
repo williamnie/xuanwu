@@ -13,6 +13,7 @@ import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRu
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
 import { remindUntouchedMatters } from "../pi/backstop/remind.ts";
+import { recordSilentIgnoreFeedback } from "../pi/feedback/behaviorFeedback.ts";
 import { requeueNewKinds, settleHandlingCases } from "../pi/precedents/handlingCaseSettle.ts";
 import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
@@ -72,6 +73,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   // 卡片没人理、用户也没动手的事，替用户记着（ADR-XW-0103 §6）。不调模型。
   const backstopTimer = setInterval(() => {
     try { remindUntouchedMatters(db); } catch (error) { console.warn("[backstop] remind failed:", error instanceof Error ? error.message : error); }
+    try { recordSilentIgnoreFeedback(db); } catch (error) { console.warn("[feedback] silent ignore scan failed:", error instanceof Error ? error.message : error); }
   }, BACKSTOP_INTERVAL_MS);
   let settling: Promise<unknown> | null = null;
   const settle = () => {

@@ -13,6 +13,7 @@ import { handlingCasesMigration } from "./145_handling_cases.ts";
 import { ownSessionRemainingMigration } from "./148_own_session_remaining.ts";
 import { mattersMigration } from "./149_matters.ts";
 import { memorySubtractionAndFtsMigration } from "./150_memory_subtraction_and_fts.ts";
+import { behaviorFeedbackMigration } from "./151_behavior_feedback.ts";
 import { projectNotesMigration } from "./147_project_notes.ts";
 import { standingInstructionsMigration } from "./146_standing_instructions.ts";
 import { piMemoryDigestMigration } from "./133_pi_memory_digest.ts";
@@ -304,4 +305,5 @@ export const migrations = [
   ownSessionRemainingMigration,
   mattersMigration,
   memorySubtractionAndFtsMigration,
+  behaviorFeedbackMigration,
 ];

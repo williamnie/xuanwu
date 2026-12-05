@@ -24,6 +24,7 @@ import { inboxDigest } from "../../pi/inbox/inboxDigest.ts";
 import { reopenChatItems } from "../../pi/inbox/replyClose.ts";
 import { INBOX_REPLY_MAX_LENGTH } from "../../pi/inbox/inboxReplySend.ts";
 import { assertDraftFreshForSend, StaleDraftError } from "../../pi/matters/matterDrafts.ts";
+import { recordDraftEditPreference } from "../../pi/feedback/behaviorFeedback.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -94,6 +95,14 @@ async function sendReply(context: PiInboxItemsApiContext, request: Request): Pro
     reason: edited ? "user edited and sent the inbox reply draft" : "user sent the inbox reply draft",
     payload_json: JSON.stringify({ proposal_id: proposal.id, edited, length: content.length })
   });
+  if (edited) {
+    recordDraftEditPreference(context.database, {
+      proposal,
+      originalDraft: original,
+      editedDraft: content,
+      actor
+    });
+  }
   const result = await resolveProposalDecision(context, proposal.id, "approve", { actor, reason: "user sent inbox reply draft" });
   return json(result);
 }

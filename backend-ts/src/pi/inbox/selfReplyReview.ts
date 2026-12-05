@@ -10,6 +10,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { cleanString } from "../../util/values.ts";
 import { modelJson } from "../onboarding/onboardingErrors.ts";
 import { closeChatItems, openChatItems, type OpenItem } from "./replyClose.ts";
+import { recordHandledElsewhere } from "../feedback/behaviorFeedback.ts";
 import type { TriageModel } from "./triageRunner.ts";
 import { bt } from "../../i18n/text.ts";
 
@@ -151,6 +152,21 @@ export async function reviewSelfReplies(db: RunnerDatabase, model: TriageModel, 
         const record = parsed.done.length
           ? closeChatItems(db, chat.id, parsed.done, { actor: SELF_REPLY_REVIEW_ACTOR, why: parsed.why || bt("b.pi.inbox.selfReplyReview.1", { value: selfReplies.at(-1)!.content.slice(0, 40) }), by: "reply", now })
           : null;
+        if (record) {
+          for (const closedItem of record.items) {
+            recordHandledElsewhere(db, {
+              signalKind: "self_reply_closed",
+              subjectRef: closedItem.ref,
+              inboxChatId: chat.id,
+              actor: SELF_REPLY_REVIEW_ACTOR,
+              itemCreatedAt: closedItem.created_at,
+              actedAt: chat.last_self_at,
+              summary: closedItem.title,
+              detail: { why: record.why, undo_id: record.undo_id },
+              now
+            });
+          }
+        }
         closed += record?.items.length ?? 0;
       } catch {
         continue; // 模型失败：游标不动，下一轮再看

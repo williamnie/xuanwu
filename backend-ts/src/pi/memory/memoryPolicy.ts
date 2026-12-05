@@ -35,6 +35,8 @@ export const PROJECT_NOTE_KIND = "project_note";
 export const USER_IMPORT_SOURCE = "user_import";
 /** 用户在"告诉 Pi"里亲口说的（personal-agent-experience 5.4）：user_explicit，可以是关于人或项目的事实。 */
 export const USER_TELL_SOURCE = "user_tell";
+/** v0.4.0 M2.4：用户显式改稿或纠正沉淀的强偏好，只允许 user_explicit 与引擎生成 key。 */
+export const BEHAVIOR_FEEDBACK_SOURCE = "behavior_feedback";
 // TD-4 第 9 节：受管记忆是放权规则（TD-3）的视图，只有规则同步能改。
 export const MANAGED_MEMORY_OWNERS = ["autonomy_rule"] as const;
 export type ManagedMemoryOwner = (typeof MANAGED_MEMORY_OWNERS)[number];
@@ -98,6 +100,7 @@ export function reusableMemoryRejection(input: ReusableMemoryWrite): string | un
   if (cleanString(input.authority) === "source_inferred") return "only inbox_triage can write source_inferred memory";
   if (cleanString(input.source) === USER_IMPORT_SOURCE) return userImportMemoryRejection(input);
   if (cleanString(input.source) === USER_TELL_SOURCE) return userTellMemoryRejection(input);
+  if (cleanString(input.source) === BEHAVIOR_FEEDBACK_SOURCE) return behaviorFeedbackMemoryRejection(input);
   if (!isReusableMemoryKind(input.kind)) return "memory kind is not reusable";
   if (!validMemoryKey(input.memoryKey)) return "memory_key must be a stable lowercase identifier";
   if (cleanString(input.confidence) === "low") return "low-confidence observations are not memory";
@@ -210,6 +213,18 @@ function userTellMemoryRejection(input: ReusableMemoryWrite): string | undefined
   if (!isReusableMemoryKind(input.kind) && !USER_IMPORT_EXTRA_KINDS.has(cleanString(input.kind))) return "memory kind is not allowed";
   if (!/^tell\.[a-z_]+\.[a-f0-9]{12}$/.test(cleanString(input.memoryKey))) return "told memory_key must be tell.<kind>.<hash>";
   if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
+  return undefined;
+}
+
+const BEHAVIOR_FEEDBACK_KINDS = new Set(["user_preference", "project_preference", "workflow", "constraint"]);
+// M2.4：用户显式改稿或纠正沉淀的强偏好。key 由引擎生成（feedback.<kind>.<12 位 hex>），只允许 user_explicit。
+function behaviorFeedbackMemoryRejection(input: ReusableMemoryWrite): string | undefined {
+  if (input.userAuthorized !== true) return "behavior feedback memory requires an explicit user action";
+  if (cleanString(input.authority) !== "user_explicit") return "behavior feedback memory authority must be user_explicit";
+  if (!BEHAVIOR_FEEDBACK_KINDS.has(cleanString(input.kind))) return "behavior feedback memory kind is not allowed";
+  if (!/^feedback\.[a-z_]+\.[a-f0-9]{12}$/.test(cleanString(input.memoryKey))) return "behavior feedback memory_key must be feedback.<kind>.<hash>";
+  if (containsSensitiveMemoryContent(input.content)) return SENSITIVE_MEMORY_ERROR;
+  if (transientStatusSnapshot(input.content)) return "current Work/Run/Issue status snapshots are not memory";
   return undefined;
 }
 

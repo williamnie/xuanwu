@@ -16,6 +16,7 @@ import {
 import { redactSensitiveText } from "../../util/redact.ts";
 import { cleanString } from "../../util/values.ts";
 import { bt } from "../../i18n/text.ts";
+import { recordProposalCorrectionPreference } from "../feedback/behaviorFeedback.ts";
 
 export const PROPOSAL_CLOSE_REASONS = ["handled", "edited", "ignore", "todo", "other"] as const;
 export type ProposalCloseReason = typeof PROPOSAL_CLOSE_REASONS[number];
@@ -59,6 +60,9 @@ export function recordProposalClose(db: RunnerDatabase, proposal: ActionProposal
       predicted_conclusion: decision?.conclusion ?? "", predicted_project: decision?.project_id ?? ""
     })
   });
+  if (close.code !== "handled") {
+    recordProposalCorrectionPreference(db, { proposal, close, decision, actor, now });
+  }
   const expected = EXPECTED[close.code];
   if (!decision || !expected) return false;
   if (close.code === "edited" && (close.project_id === "" || close.project_id === decision.project_id)) return false;

@@ -11,6 +11,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { listActionProposals, rejectActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { isInboxProposal, proposalChat } from "../actions/inboxAutonomy.ts";
+import { recordHandledElsewhere, syncMatterOnSelfReplyDraft } from "../feedback/behaviorFeedback.ts";
 import { repliesToSomeoneElse } from "./selfReplyAddressee.ts";
 
 export const SELF_REPLY_ACTOR = "inbox_self_reply";
@@ -29,6 +30,20 @@ export function supersedeDraftsOnSelfReply(db: RunnerDatabase, chatId: number, r
     createPiActionEvent(db, {
       action_id: `proposal:${proposal.id}`, actor: SELF_REPLY_ACTOR, event_type: "inbox.draft_superseded_by_self_reply",
       reason: SELF_REPLY_REASON, payload_json: JSON.stringify({ proposal_id: proposal.id, inbox_chat_id: chatId, replied_at: repliedAt })
+    });
+    syncMatterOnSelfReplyDraft(db, proposal.id);
+    recordHandledElsewhere(db, {
+      signalKind: "self_reply_draft",
+      subjectRef: `proposal:${proposal.id}`,
+      inboxChatId: chatId,
+      actor: SELF_REPLY_ACTOR,
+      itemCreatedAt: proposal.created_at,
+      actedAt: repliedAt,
+      summary: proposal.summary,
+      detail: {
+        draft: typeof proposal.actions[0]?.payload?.draft === "string" ? proposal.actions[0].payload.draft.slice(0, 240) : "",
+        actual_reply: reply?.content?.slice(0, 240) ?? ""
+      }
     });
     superseded.push(proposal.id);
   }

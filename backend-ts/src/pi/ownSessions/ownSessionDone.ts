@@ -14,6 +14,7 @@ import { createPiActionEvent } from "../../db/repositories/pi/actions.ts";
 import { getIssue } from "../../db/repositories/issues.ts";
 import type { AppCard } from "../../app/appContract.ts";
 import { recordBrainEvent } from "../brain/brainLedger.ts";
+import { recordHandledElsewhere } from "../feedback/behaviorFeedback.ts";
 import { keywordTokens } from "./ownSessionRelevance.ts";
 import { ownSessionDisplay } from "./ownSessionLinkItem.ts";
 import { redactSensitiveText } from "../../util/redact.ts";
@@ -152,6 +153,18 @@ export async function respondOwnSessionDone(
     title: bt("b.pi.ownSessions.ownSessionDone.13", { value: close ? bt("b.pi.ownSessions.ownSessionDone.10") : bt("b.pi.ownSessions.ownSessionDone.11"), title: done.target.title, value2: close ? bt("b.pi.ownSessions.ownSessionDone.12") : "" }),
     detail: { attention_item_id: id, target: done.target, closed }
   });
+  if (close && closed) {
+    recordHandledElsewhere(db, {
+      signalKind: "own_session_done",
+      subjectRef: `${done.target.kind}:${done.target.id}`,
+      actor: OWN_SESSION_DONE_ACTOR,
+      itemCreatedAt: done.target.created_at,
+      actedAt: now.toISOString(),
+      summary: done.target.title,
+      detail: { session_key: done.session_key, note: done.note, attention_item_id: id },
+      now
+    });
+  }
   return { id, closed };
 }
 

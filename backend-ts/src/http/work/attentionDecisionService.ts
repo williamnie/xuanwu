@@ -22,6 +22,7 @@ import { approveAndExecuteActionProposal, type ExecutionSummary } from "../pi/pi
 import { applyInboxProposalRejection } from "../pi/piAutonomyDecisions.ts";
 import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import { closeDecisionReason, isNeutralClose, parseProposalClose, recordProposalClose, type ProposalClose } from "../../pi/inbox/proposalCloseReason.ts";
+import { findSelfReplyForProposal, recordHandledElsewhere, recordSilentIgnore } from "../../pi/feedback/behaviorFeedback.ts";
 import { createTodoFromProposal } from "../../pi/inbox/todos.ts";
 import type { ProjectLoopStarter } from "../pi/piActionDispatch.ts";
 import { HttpError } from "../errors.ts";
@@ -106,21 +107,66 @@ export async function resolveProposalDecision(
   const reason = close ? closeDecisionReason(close) : cleanString(body.reason);
   const rejected = rejectActionProposal(context.database, proposalID, actor, reason);
   // 丢弃草稿多半是已经自己回了，也不是驳回（ADR-XW-0103 第 4 节）。
-  const neutral = isNeutralClose(close) || rejected.resolution === "draft_unused";
-  // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
-  if (wasOpen && !neutral) applyInboxProposalRejection(context.database, rejected, actor, reason);
-  if (wasOpen && close && isInboxProposal(rejected)) recordProposalClose(context.database, rejected, close, actor);
-  // 「记成待办」：真的建一条待办，在待办列表和动态里都看得到（以前只写了分拣标注）。
-  if (wasOpen && close?.code === "todo" && isInboxProposal(rejected) && createTodoFromProposal(context.database, rejected, actor) > 0) {
-    context.bus?.publish({ type: "attention.inbox_todo_updated", payload: JSON.stringify({ proposal_id: rejected.id, status: "new" }), created_at: new Date().toISOString() });
+  let resolvedProposal = rejected;
+  if (wasOpen && isInboxProposal(rejected) && rejected.resolution === "draft_unused") {
+    const matched = findSelfReplyForProposal(context.database, rejected);
+    if (matched.reply) {
+      context.database.sqlite.run(
+        "update pi_action_proposals set resolution = 'handled_by_user' where id = ?",
+        [rejected.id]
+      );
+      resolvedProposal = { ...rejected, resolution: "handled_by_user" };
+      recordHandledElsewhere(context.database, {
+        signalKind: "discard_after_self_reply",
+        subjectRef: `proposal:${rejected.id}`,
+        inboxChatId: matched.chatId,
+        actor,
+        itemCreatedAt: rejected.created_at,
+        actedAt: matched.reply.occurred_at,
+        summary: rejected.summary,
+        detail: {
+          draft: typeof rejected.actions[0]?.payload?.draft === "string" ? rejected.actions[0].payload.draft.slice(0, 240) : "",
+          actual_reply: matched.reply.content.slice(0, 240),
+          reply_event_id: matched.reply.event_id
+        }
+      });
+    } else {
+      recordSilentIgnore(context.database, {
+        signalKind: "discard_without_followup",
+        subjectRef: `proposal:${rejected.id}`,
+        inboxChatId: matched.chatId,
+        actor,
+        summary: rejected.summary,
+        detail: { reason: reason || "discard" }
+      });
+    }
+  } else if (wasOpen && isInboxProposal(rejected) && rejected.resolution === "handled_by_user") {
+    const chatId = Number(/^inbox_chat:(\d+)$/.exec(rejected.source_item_ids[0] ?? "")?.[1] ?? 0);
+    recordHandledElsewhere(context.database, {
+      signalKind: "user_handled",
+      subjectRef: `proposal:${rejected.id}`,
+      inboxChatId: chatId,
+      actor,
+      itemCreatedAt: rejected.created_at,
+      summary: rejected.summary,
+      detail: { reason }
+    });
   }
-  for (const source of rejected.source_item_ids) {
+  const neutral = isNeutralClose(close) || resolvedProposal.resolution === "draft_unused" || resolvedProposal.resolution === "handled_by_user";
+  // TD-3 第 7 节：用户驳回 Inbox 提案计入会话级驳回，并把放行这一类的 auto 规则改回 ask。
+  if (wasOpen && !neutral) applyInboxProposalRejection(context.database, resolvedProposal, actor, reason);
+  if (wasOpen && close && isInboxProposal(resolvedProposal)) recordProposalClose(context.database, resolvedProposal, close, actor);
+  // 「记成待办」：真的建一条待办，在待办列表和动态里都看得到（以前只写了分拣标注）。
+  if (wasOpen && close?.code === "todo" && isInboxProposal(resolvedProposal) && createTodoFromProposal(context.database, resolvedProposal, actor) > 0) {
+    context.bus?.publish({ type: "attention.inbox_todo_updated", payload: JSON.stringify({ proposal_id: resolvedProposal.id, status: "new" }), created_at: new Date().toISOString() });
+  }
+  for (const source of resolvedProposal.source_item_ids) {
     const id = inboxItemID(source);
     if (id > 0) updateAttentionInboxItemStatus(context.database, id, neutral ? "actioned" : "ignored");
   }
-  recordProposalAudit(context.database, rejected, neutral ? "action_proposal.closed_by_user" : "action_proposal.rejected", actor, reason);
-  if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${rejected.id}`, decision: neutral ? "close" : "reject", title: rejected.summary, reason, channel: "web" });
-  return rejected;
+  recordProposalAudit(context.database, resolvedProposal, neutral ? "action_proposal.closed_by_user" : "action_proposal.rejected", actor, reason);
+  if (actor !== MOBILE_ACTOR) recordOwnerDecisionLedger(context.database, { subjectRef: `proposal:${resolvedProposal.id}`, decision: neutral ? "close" : "reject", title: resolvedProposal.summary, reason, channel: "web" });
+  return resolvedProposal;
 }
 
 export async function resolveInternalActionDecision(
