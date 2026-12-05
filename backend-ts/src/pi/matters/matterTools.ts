@@ -7,23 +7,28 @@
 import { Type, type Static, type TSchema } from "typebox";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { RunnerDatabase } from "../../db/database.ts";
+import { enqueueIssue } from "../../db/repositories/issueActions.ts";
+import { createIssue, ISSUE_TITLE_MAX_RUNES } from "../../db/repositories/issueCreate.ts";
+import { getIssue, type Issue } from "../../db/repositories/issues.ts";
+import { getProject } from "../../db/repositories/projects.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import {
-  appendMatterEvent, getMatter, mergeMatters, readMatterView, resolveMatterId, setMatterStatus, type MatterStatus
+  appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, mergeMatters,
+  readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
 } from "./matterStore.ts";
 
 export const MATTER_TOOL_NAMES = [
-  "matter_view", "matter_deliver", "matter_close", "matter_ask_user", "matter_set_status", "matter_merge", "draft_update", "draft_void"
+  "matter_view", "matter_deliver", "matter_close", "matter_redispatch", "matter_ask_user", "matter_set_status", "matter_merge", "draft_update", "draft_void"
 ] as const;
 export const MATTER_READ_TOOL_NAMES = ["matter_view"] as const;
 /** 这些事件说明主 Pi 对这件事做了决定。 */
-export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "asked_user", "status_set", "merged", "draft_updated", "draft_voided"] as const;
+export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided"] as const;
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
-export type MatterToolContext = { source?: string; now?: () => Date };
+export type MatterToolContext = { source?: string; now?: () => Date; onIssueEnqueued?: (projectId: string) => void };
 
 const matterId = Type.Integer({ minimum: 1, description: "Matter id from the turn input." });
 
@@ -50,6 +55,13 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         evidence_refs: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 20 })
       }, { additionalProperties: false }),
       (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, actor, now: now() })),
+    tool("matter_redispatch",
+      "Create and enqueue a follow-up execution issue when the accepted result did not satisfy the original intent. Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
+      Type.Object({
+        matter_id: matterId,
+        instruction: Type.String({ minLength: 1, maxLength: 4000, description: "What is still unmet and the concrete follow-up work to perform." })
+      }, { additionalProperties: false }),
+      (input) => redispatchMatter(db, { matterId: input.matter_id, instruction: input.instruction, actor, now: now(), onIssueEnqueued: context.onIssueEnqueued })),
     tool("matter_ask_user", "The owner must decide something before this matter can move. Sends the question now and marks the matter waiting for the owner.",
       Type.Object({ matter_id: matterId, question: Type.String({ minLength: 1, maxLength: MATTER_TEXT_MAX }) }, { additionalProperties: false }),
       (input) => askUser(db, { matterId: input.matter_id, question: input.question, actor, now: now() })),
@@ -104,6 +116,83 @@ function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: str
     payload: { summary: input.summary, evidence_refs: input.evidenceRefs, actor: input.actor }, now: input.now
   });
   return { matter_id: matter.id, status: matter.status };
+}
+
+export function redispatchMatter(db: RunnerDatabase, input: {
+  matterId: number; instruction: string; actor: string; now: Date; onIssueEnqueued?: (projectId: string) => void;
+}) {
+  const id = resolveMatterId(db, input.matterId);
+  const view = readMatterView(db, id);
+  if (!view) throw new Error(`matter ${id} not found`);
+  const instruction = input.instruction.trim();
+  if (!instruction) throw new Error("redispatch instruction is required");
+  const sourceIssue = latestExecutionIssue(db, view);
+  const projectId = sourceIssue?.project_id || view.project_id;
+  if (!projectId || !getProject(db, projectId)) {
+    throw new Error("cannot redispatch: no project found for this matter; use matter_ask_user instead");
+  }
+  if (!claimRedispatch(db, id, input.now)) {
+    throw new Error(`redispatch limit reached (${MATTER_REDISPATCH_LIMIT}/${MATTER_REDISPATCH_LIMIT}); use matter_ask_user to ask the owner`);
+  }
+  const issue = createIssue(db, {
+    title: clipRunes(`补派：${sourceIssue?.title || view.title}`, ISSUE_TITLE_MAX_RUNES),
+    description: buildRedispatchDescription(view, sourceIssue, instruction),
+    status: "triage",
+    project_id: projectId,
+    ...(sourceIssue?.agent_profile_id ? { agent_profile_id: sourceIssue.agent_profile_id } : {}),
+    ...(sourceIssue?.source_turn_id ? { source_turn_id: sourceIssue.source_turn_id } : {})
+  });
+  enqueueIssue(db, issue.id);
+  linkEntity(db, { matterId: id, entityType: "issue", entityId: issue.id, role: "execution", now: input.now });
+  setMatterStatus(db, id, "in_progress", input.now);
+  appendMatterEvent(db, {
+    matterId: id,
+    kind: "redispatched",
+    dedupeKey: `redispatched:${id}:issue:${issue.id}`,
+    payload: { issue_id: issue.id, previous_issue_id: sourceIssue?.id ?? 0, project_id: projectId, instruction, actor: input.actor },
+    now: input.now
+  });
+  input.onIssueEnqueued?.(projectId);
+  return {
+    matter_id: id,
+    issue_id: issue.id,
+    project_id: projectId,
+    previous_issue_id: sourceIssue?.id ?? 0,
+    redispatch_count: getMatter(db, id)!.redispatch_count,
+    status: "in_progress" as const
+  };
+}
+
+function latestExecutionIssue(db: RunnerDatabase, view: MatterView): Issue | null {
+  for (let i = view.links.length - 1; i >= 0; i--) {
+    const link = view.links[i]!;
+    if (link.role !== "execution" || link.entity_type !== "issue") continue;
+    const issue = getIssue(db, Number(link.entity_id));
+    if (issue) return issue;
+  }
+  return null;
+}
+
+function buildRedispatchDescription(view: MatterView, sourceIssue: Issue | null, instruction: string): string {
+  const parts: string[] = [];
+  if (view.intents.length > 0) {
+    parts.push("## 原始意图（不可改）");
+    for (const intent of view.intents) {
+      const label = intent.kind === "owner_amendment" ? "主人补充" : `发起人（${intent.requester}）原话`;
+      parts.push(`- ${label}：${intent.raw_quote}`);
+      if (intent.done_criteria.length > 0) parts.push(`  完成标准：${intent.done_criteria.join("；")}`);
+    }
+  }
+  if (sourceIssue) {
+    parts.push(`## 原执行任务\n- #${sourceIssue.id} ${sourceIssue.title}（${sourceIssue.status}）`);
+  }
+  parts.push(`## 未满足项与本次补派要求\n${instruction}`);
+  return parts.join("\n\n");
+}
+
+function clipRunes(text: string, maxRunes: number): string {
+  const runes = Array.from(text.trim());
+  return runes.length > maxRunes ? `${runes.slice(0, maxRunes - 1).join("")}…` : runes.join("");
 }
 
 function askUser(db: RunnerDatabase, input: { matterId: number; question: string; actor: string; now: Date }) {

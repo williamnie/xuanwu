@@ -72,4 +72,92 @@ describe("main pi turn", () => {
     });
     expect(readMatterView(db, matter.id)).toMatchObject({ status: "done" });
   });
+
+  test("#1216 场景：验收通过但未满足原意 → 补派一次沿用项目与配置 → 再次未满足达上限只能问小北；主人追加意图后恢复额度", async () => {
+    const db = await open();
+    const { insertIssue, insertProject } = await import("../../testing/harness.ts");
+    const { createAgentProfile } = await import("../../db/repositories/agentProfiles.ts");
+    const { getIssue } = await import("../../db/repositories/issues.ts");
+    const at = new Date(Date.now() - 120_000);
+    insertProject(db, "movo-mobile");
+    createAgentProfile(db, { id: "prof-codex-1", name: "Codex 执行者", provider: "codex", model: "gpt-5" });
+    const origIssueId = insertIssue(db, {
+      project_id: "movo-mobile",
+      title: "核对孟浩三个分支并部署 Dev",
+      status: "done",
+      agent_profile_id: "prof-codex-1"
+    });
+    const matter = createMatter(db, { title: "孟浩三个分支合并并部署 Dev", originKind: "inbox_proposal", projectId: "movo-mobile", now: at });
+    addMatterIntent(db, {
+      matterId: matter.id, kind: "original", requester: "dingtalk:mh",
+      rawQuote: WORDS, sourceText: `三个分支都推了，${WORDS}`, doneCriteria: ["合并到 app-dev", "部署到 Dev 环境"]
+    });
+    linkEntity(db, { matterId: matter.id, entityType: "issue", entityId: origIssueId, role: "execution", now: at });
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run1:accepted", needsDecision: true, now: at,
+      payload: { issue_id: origIssueId, result_summary: "已核对三个分支均已收到，但尚未合并到 app-dev 也未部署 Dev。" }
+    });
+
+    // 第 1 轮：主 Pi 发现未满足「合并并部署 Dev」，调用 matter_redispatch 补派一次
+    let redispatchedIssueId = 0;
+    const firstTurn = await runMainPiOnce(db, {
+      decide: async (_db, prompt) => {
+        expect(prompt).toContain("matter_redispatch");
+        expect(prompt).toContain(WORDS);
+        const res = await call(db, "matter_redispatch", {
+          matter_id: matter.id,
+          instruction: "上次只核对了分支已收到，未执行合并和部署。请把三个分支合入 app-dev 并完成 Dev 环境部署验证。"
+        });
+        redispatchedIssueId = (res.details as { issue_id: number }).issue_id;
+      }
+    });
+    expect(firstTurn).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
+    expect(redispatchedIssueId).toBeGreaterThan(origIssueId);
+
+    const followUp = getIssue(db, redispatchedIssueId)!;
+    expect(followUp.project_id).toBe("movo-mobile");
+    expect(followUp.agent_profile_id).toBe("prof-codex-1");
+    expect(followUp.status).toBe("todo"); // enqueueIssue 已入队
+    expect(followUp.description).toContain(WORDS);
+    expect(followUp.description).toContain(`#${origIssueId}`);
+    expect(followUp.description).toContain("未执行合并和部署");
+
+    const viewAfterFirst = readMatterView(db, matter.id)!;
+    expect(viewAfterFirst.status).toBe("in_progress");
+    expect(viewAfterFirst.redispatch_count).toBe(1);
+    expect(viewAfterFirst.links.some((l) => l.entity_type === "issue" && l.entity_id === String(redispatchedIssueId) && l.role === "execution")).toBe(true);
+    expect(viewAfterFirst.events.some((e) => e.kind === "redispatched")).toBe(true);
+
+    // 第 2 轮：补派任务结束后依然未部署成功 → 再调 matter_redispatch 被上限拒绝，只能改用 matter_ask_user 问小北
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: "issue_accepted", dedupeKey: "1216:run2:accepted", needsDecision: true,
+      now: new Date(Date.now() - 30_000),
+      payload: { issue_id: redispatchedIssueId, result_summary: "已合并到 app-dev，但 Dev 部署权限不足未能部署。" }
+    });
+    let limitError = "";
+    const secondTurn = await runMainPiOnce(db, {
+      decide: async () => {
+        try {
+          await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "再试一次部署" });
+        } catch (error) {
+          limitError = error instanceof Error ? error.message : String(error);
+        }
+        await call(db, "matter_ask_user", {
+          matter_id: matter.id,
+          question: "三个分支已合入 app-dev，但 Dev 部署权限不足，需要你确认或手动触发部署。"
+        });
+      }
+    });
+    expect(secondTurn).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
+    expect(limitError).toContain("matter_ask_user");
+    expect(readMatterView(db, matter.id)).toMatchObject({ status: "waiting_user", redispatch_count: 1 });
+
+    // 主人追加新意图（owner_amendment）后补派额度清零，允许再补派一次
+    addMatterIntent(db, {
+      matterId: matter.id, kind: "owner_amendment", requester: "owner",
+      rawQuote: "Dev 权限已开好，重新部署一遍", sourceText: "Dev 权限已开好，重新部署一遍"
+    });
+    const thirdRes = await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "权限已开，重新执行 Dev 部署" });
+    expect((thirdRes.details as { redispatch_count: number }).redispatch_count).toBe(1);
+  });
 });

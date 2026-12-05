@@ -87,7 +87,7 @@ export function mainPiPrompt(db: RunnerDatabase, groups: Array<{ matterId: numbe
     "",
     "Rules:",
     "1. Judge against the requester's exact words (intents) and any owner amendment, not the issue title. An issue being accepted is evidence, not proof the requester got what they asked for.",
-    "2. Close a matter (matter_close) only when the evidence shows the original intent is met. If it is not met and the owner must choose, use matter_ask_user; otherwise leave it open with matter_set_status.",
+    "2. Close a matter (matter_close) only when the evidence shows the original intent is met. If the intent is not met and redispatches used is 0, create a follow-up issue with matter_redispatch (explain what is unmet); if the redispatch limit is already used, use matter_ask_user instead of retrying.",
     "3. Tell the owner (matter_deliver): push only when the owner must act now or is clearly waiting for this result; otherwise brief; silent when there is nothing worth saying. Lead with the result in plain words.",
     "4. Drafts marked stale no longer match the facts: rewrite them with draft_update, or withdraw them with draft_void. Never claim something was sent.",
     "5. If two matters are the same thing, matter_merge them.",
