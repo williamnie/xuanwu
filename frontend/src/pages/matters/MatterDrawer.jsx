@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, Layers, RefreshCw, X } from 'lucide-react';
 import { mattersApi } from '../../api/matters.js';
+import { tx } from '../../i18n/tx.js';
 import { MatterCard } from './MatterCard.jsx';
 import { MatterDetailPanel } from './MatterDetailPanel.jsx';
 import { countMattersByTab, DRAWER_TABS, filterMatters } from './mattersModel.js';
@@ -21,10 +22,9 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
     setError('');
     try {
       const data = await mattersApi.list({ all: false, limit: 80 });
-      const rows = Array.isArray(data?.matters) ? data.matters : [];
-      setMatters(rows);
+      setMatters(Array.isArray(data?.matters) ? data.matters : []);
     } catch (err) {
-      setError(err?.message || '读取事项失败');
+      setError(err?.message || tx('matters.page.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -62,7 +62,7 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
   };
 
   return (
-    <aside aria-label="事项侧栏" className="matter-drawer">
+    <aside aria-label={tx('matters.drawer.ariaLabel')} className="matter-drawer">
       <header className="matter-drawer-header">
         <div className="matter-drawer-title">
           <Layers aria-hidden="true" size={14} />
@@ -70,20 +70,20 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
         </div>
         <div className="matter-drawer-header-actions">
           <button
-            aria-label="刷新事项"
+            aria-label={tx('matters.drawer.refresh')}
             className="matter-icon-btn"
             disabled={loading}
             onClick={reloadAll}
-            title="刷新事项"
+            title={tx('matters.drawer.refresh')}
             type="button"
           >
             <RefreshCw aria-hidden="true" size={14} />
           </button>
           <button
-            aria-label="收起事项栏"
+            aria-label={tx('matters.drawer.close')}
             className="matter-icon-btn"
             onClick={onClose}
-            title="收起事项栏"
+            title={tx('matters.drawer.close')}
             type="button"
           >
             <X aria-hidden="true" size={14} />
@@ -126,7 +126,7 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
             ) : visible.length === 0 ? (
               <div className="matter-list-empty">
                 <span className="ds-mono-label">{loading ? 'LOADING' : 'EMPTY'}</span>
-                <span>{loading ? '正在加载事项…' : '当前分类暂无未结事项'}</span>
+                <span>{loading ? tx('matters.drawer.loading') : tx('matters.drawer.empty')}</span>
               </div>
             ) : (
               visible.map((matter) => (
@@ -146,7 +146,7 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
               onClick={() => navigateTo?.('matters')}
               type="button"
             >
-              <span>查看全部事项</span>
+              <span>{tx('matters.drawer.viewAll')}</span>
               <ArrowUpRight aria-hidden="true" size={13} />
             </button>
           </footer>

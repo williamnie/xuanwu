@@ -10,7 +10,7 @@ export const PRODUCT_TERMS = Object.freeze({
 
 export const PRODUCT_NAV_LABELS = Object.freeze({
   askXuanwu: tx('s.brand.6'),
-  matters: '事项',
+  matters: tx('nav.matters'),
   messages: tx('s.brand.7'),
   commandCenter: tx('s.brand.2'),
   work: tx('s.brand.3'),

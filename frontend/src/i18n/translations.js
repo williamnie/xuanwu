@@ -8,15 +8,17 @@ import EN_US_chat from './en-US/chat.js';
 import EN_US_automations from './en-US/automations.js';
 import ZH_CN_onboarding from './zh-CN/onboarding.js';
 import EN_US_onboarding from './en-US/onboarding.js';
+import ZH_CN_matters from './zh-CN/matters.js';
+import EN_US_matters from './en-US/matters.js';
 import { EN_STRINGS, ZH_STRINGS } from './strings.js';
 
 export const DEFAULT_LANGUAGE = 'zh-CN';
 export const SUPPORTED_LANGUAGES = Object.freeze(['zh-CN', 'en-US']);
 export const LANGUAGE_STORAGE_KEY = 'xuanwu-language';
 
-const ZH_CN = Object.freeze({ ...ZH_CN_work, ...ZH_CN_interface, ...ZH_CN_chat, ...ZH_CN_automations, ...ZH_STRINGS, ...ZH_CN_onboarding });
+const ZH_CN = Object.freeze({ ...ZH_CN_work, ...ZH_CN_interface, ...ZH_CN_chat, ...ZH_CN_automations, ...ZH_STRINGS, ...ZH_CN_onboarding, ...ZH_CN_matters });
 
-const EN_US = Object.freeze({ ...EN_US_work, ...EN_US_interface, ...EN_US_chat, ...EN_US_automations, ...EN_STRINGS, ...EN_US_onboarding });
+const EN_US = Object.freeze({ ...EN_US_work, ...EN_US_interface, ...EN_US_chat, ...EN_US_automations, ...EN_STRINGS, ...EN_US_onboarding, ...EN_US_matters });
 
 const RESOURCES = Object.freeze({ 'zh-CN': ZH_CN, 'en-US': EN_US });
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, Edit3, Loader2, Send, Trash2, X } from 'lucide-react';
 import { mattersApi } from '../../api/matters.js';
+import { tx } from '../../i18n/tx.js';
 import { canSendMatterDraft } from './mattersModel.js';
 import './MatterDrafts.css';
 
@@ -28,7 +29,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
       setEditingKey('');
       await onChanged?.();
     } catch (err) {
-      setError(err?.message || '发送失败，请稍后重试');
+      setError(err?.message || tx('matters.draft.sendFailed'));
     } finally {
       setBusyKey('');
     }
@@ -42,12 +43,12 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
       await mattersApi.voidDraft(matterId, {
         entityType: draft.entity_type,
         entityId: draft.entity_id,
-        reason: '主人在事项卡片中作废草稿',
+        reason: tx('matters.draft.voidReason'),
       });
       setEditingKey('');
       await onChanged?.();
     } catch (err) {
-      setError(err?.message || '作废草稿失败');
+      setError(err?.message || tx('matters.draft.voidFailed'));
     } finally {
       setBusyKey('');
     }
@@ -73,7 +74,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
               <div className="matter-draft-closed" key={key}>
                 <span className="ds-mono-label">{draft.status === 'rejected' ? 'VOIDED' : 'SENT'}</span>
                 <span className="matter-draft-closed-text">
-                  {draft.target_label} · {draft.status === 'rejected' ? '草稿已作废' : '草稿已发送'}
+                  {draft.target_label} · {draft.status === 'rejected' ? tx('matters.draft.voidedLabel') : tx('matters.draft.sentLabel')}
                 </span>
               </div>
             );
@@ -86,7 +87,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                 {draft.stale ? (
                   <span className="matter-stale-badge">
                     <AlertTriangle aria-hidden="true" size={13} />
-                    <span>过期，主 Pi 正在重写</span>
+                    <span>{tx('matters.draft.staleBadge')}</span>
                   </span>
                 ) : (
                   <span className="ds-mono-label">READY</span>
@@ -95,19 +96,19 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
 
               {isEditing ? (
                 <textarea
-                  aria-label="编辑回复草稿"
+                  aria-label={tx('matters.draft.editLabel')}
                   className="matter-textarea"
                   onChange={(e) => setEditText(e.target.value)}
                   rows={3}
                   value={editText}
                 />
               ) : (
-                <p className={`matter-draft-body ${draft.stale ? 'is-stale' : ''}`}>{draft.content || '（空草稿）'}</p>
+                <p className={`matter-draft-body ${draft.stale ? 'is-stale' : ''}`}>{draft.content || tx('matters.draft.emptyBody')}</p>
               )}
 
               {draft.stale ? (
                 <p className="matter-stale-hint">
-                  事实已变化（{draft.stale_reason || 'fact_changed'}），该草稿已禁止直接发送，等待主 Pi 重写或手动作废。
+                  {tx('matters.draft.staleHint', { reason: draft.stale_reason || 'fact_changed' })}
                 </p>
               ) : null}
 
@@ -121,7 +122,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                       type="button"
                     >
                       {busy ? <Loader2 aria-hidden="true" className="spin" size={13} /> : <Check aria-hidden="true" size={13} />}
-                      <span>改稿并发送</span>
+                      <span>{tx('matters.draft.editAndSend')}</span>
                     </button>
                     <button
                       className="btn btn-secondary btn-sm"
@@ -130,7 +131,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                       type="button"
                     >
                       <X aria-hidden="true" size={13} />
-                      <span>取消</span>
+                      <span>{tx('matters.draft.cancel')}</span>
                     </button>
                   </>
                 ) : (
@@ -139,11 +140,11 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                       className="btn btn-secondary btn-sm"
                       disabled={busy || !canSend}
                       onClick={() => handleSend(draft)}
-                      title={draft.stale ? '草稿已过期，主 Pi 正在重写，暂不可发送' : '发送回复草稿'}
+                      title={draft.stale ? tx('matters.draft.staleTitle') : tx('matters.draft.sendTitle')}
                       type="button"
                     >
                       {busy ? <Loader2 aria-hidden="true" className="spin" size={13} /> : <Send aria-hidden="true" size={13} />}
-                      <span>{draft.stale ? '已过期禁发' : '发送'}</span>
+                      <span>{draft.stale ? tx('matters.draft.staleBlocked') : tx('matters.draft.send')}</span>
                     </button>
                     {draft.editable ? (
                       <button
@@ -153,7 +154,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                         type="button"
                       >
                         <Edit3 aria-hidden="true" size={13} />
-                        <span>改一下</span>
+                        <span>{tx('matters.draft.edit')}</span>
                       </button>
                     ) : null}
                     <button
@@ -163,7 +164,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                       type="button"
                     >
                       <Trash2 aria-hidden="true" size={13} />
-                      <span>作废</span>
+                      <span>{tx('matters.draft.void')}</span>
                     </button>
                   </>
                 )}

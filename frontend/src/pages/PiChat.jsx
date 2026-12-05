@@ -108,10 +108,10 @@ function ChatHeader({ drawerOpen = false, onToggleDrawer = null, state }) {
         {onToggleDrawer ? (
           <button
             aria-expanded={drawerOpen}
-            aria-label={drawerOpen ? '收起事项栏' : '展开事项栏'}
+            aria-label={drawerOpen ? t('matters.drawer.close') : t('matters.drawer.open')}
             className={`pi-chat-matter-toggle ${drawerOpen ? 'active' : ''}`}
             onClick={onToggleDrawer}
-            title={drawerOpen ? '收起事项栏' : '展开事项栏'}
+            title={drawerOpen ? t('matters.drawer.close') : t('matters.drawer.open')}
             type="button"
           >
             <Layers aria-hidden="true" size={13} />

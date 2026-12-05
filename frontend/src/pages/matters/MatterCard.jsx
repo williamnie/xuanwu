@@ -1,4 +1,5 @@
 import { AlertTriangle, FolderGit2, MessageSquareText } from 'lucide-react';
+import { tx } from '../../i18n/tx.js';
 import { formatMatterTime, matterOriginTag, matterStatusMeta } from './mattersModel.js';
 
 export function MatterCard({ matter, selected = false, compact = false, onSelect }) {
@@ -35,12 +36,12 @@ export function MatterCard({ matter, selected = false, compact = false, onSelect
         {hasStaleDraft ? (
           <div className="matter-card-stale-note">
             <AlertTriangle aria-hidden="true" size={13} />
-            <span>过期草稿，主 Pi 正在重写</span>
+            <span>{tx('matters.card.staleNote')}</span>
           </div>
         ) : hasDraft ? (
           <div className="matter-card-draft-note">
             <MessageSquareText aria-hidden="true" size={13} />
-            <span>含待发回复草稿</span>
+            <span>{tx('matters.card.draftNote')}</span>
           </div>
         ) : null}
       </div>

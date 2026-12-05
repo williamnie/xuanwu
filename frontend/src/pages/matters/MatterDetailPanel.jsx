@@ -4,6 +4,7 @@ import {
   FolderGit2, Loader2, MessageSquare, Plus, RotateCcw, XCircle,
 } from 'lucide-react';
 import { mattersApi } from '../../api/matters.js';
+import { tx } from '../../i18n/tx.js';
 import { MatterDraftList } from './MatterDraftList.jsx';
 import { formatMatterTime, isMatterOpen, matterOriginTag, matterStatusMeta } from './mattersModel.js';
 import './MatterDetail.css';
@@ -26,7 +27,7 @@ export function MatterDetailPanel({
     return (
       <div className="matter-detail-empty">
         <Loader2 aria-hidden="true" className="spin" size={16} />
-        <span>正在读取事项详情…</span>
+        <span>{tx('matters.detail.loading')}</span>
       </div>
     );
   }
@@ -34,7 +35,7 @@ export function MatterDetailPanel({
     return (
       <div className="matter-detail-empty" role="alert">
         <span>{error}</span>
-        <button className="btn btn-secondary btn-sm" onClick={onReload} type="button">重试</button>
+        <button className="btn btn-secondary btn-sm" onClick={onReload} type="button">{tx('matters.detail.retry')}</button>
       </div>
     );
   }
@@ -42,7 +43,7 @@ export function MatterDetailPanel({
     return (
       <div className="matter-detail-empty">
         <span className="ds-mono-label">NO MATTER SELECTED</span>
-        <span>从左侧选择一件事项查看原话、草稿与进展</span>
+        <span>{tx('matters.detail.empty')}</span>
       </div>
     );
   }
@@ -66,7 +67,7 @@ export function MatterDetailPanel({
       setAmendText('');
       await onReload?.();
     } catch (err) {
-      setActionError(err?.message || '追加要求失败');
+      setActionError(err?.message || tx('matters.detail.amendFailed'));
     } finally {
       setBusyAction('');
     }
@@ -79,7 +80,7 @@ export function MatterDetailPanel({
       await mattersApi.setStatus(matter.id, nextStatus);
       await onReload?.();
     } catch (err) {
-      setActionError(err?.message || '更新状态失败');
+      setActionError(err?.message || tx('matters.detail.statusFailed'));
     } finally {
       setBusyAction('');
     }
@@ -91,7 +92,7 @@ export function MatterDetailPanel({
         {onBack ? (
           <button className="btn btn-secondary btn-sm" onClick={onBack} type="button">
             <ArrowLeft aria-hidden="true" size={13} />
-            <span>返回</span>
+            <span>{tx('matters.detail.back')}</span>
           </button>
         ) : null}
         <div className="matter-detail-heading">
@@ -118,7 +119,7 @@ export function MatterDetailPanel({
         {onDiscuss ? (
           <button className="btn btn-secondary btn-sm" onClick={() => onDiscuss(matter)} type="button">
             <MessageSquare aria-hidden="true" size={13} />
-            <span>在对话中讨论</span>
+            <span>{tx('matters.detail.discuss')}</span>
           </button>
         ) : null}
         {open ? (
@@ -130,7 +131,7 @@ export function MatterDetailPanel({
               type="button"
             >
               <CheckCircle2 aria-hidden="true" size={13} />
-              <span>标记完成</span>
+              <span>{tx('matters.detail.markDone')}</span>
             </button>
             <button
               className="btn btn-secondary btn-sm"
@@ -139,7 +140,7 @@ export function MatterDetailPanel({
               type="button"
             >
               <XCircle aria-hidden="true" size={13} />
-              <span>放弃</span>
+              <span>{tx('matters.detail.drop')}</span>
             </button>
           </>
         ) : (
@@ -150,7 +151,7 @@ export function MatterDetailPanel({
             type="button"
           >
             <RotateCcw aria-hidden="true" size={13} />
-            <span>重新打开</span>
+            <span>{tx('matters.detail.reopen')}</span>
           </button>
         )}
       </div>
@@ -164,7 +165,7 @@ export function MatterDetailPanel({
             {originalIntent?.requester ? <span className="ds-mono-label">{originalIntent.requester}</span> : null}
           </div>
           <blockquote className="matter-intent-quote">
-            {originalIntent?.raw_quote || '（无原始消息记录）'}
+            {originalIntent?.raw_quote || tx('matters.detail.noOriginalIntent')}
           </blockquote>
           {originalIntent?.done_criteria?.length ? (
             <div className="matter-criteria">
@@ -187,11 +188,11 @@ export function MatterDetailPanel({
           ) : null}
           <form className="matter-amend-form" onSubmit={handleAmend}>
             <input
-              aria-label="追加主人要求"
+              aria-label={tx('matters.detail.amendLabel')}
               className="matter-input"
               disabled={busyAction === 'amend'}
               onChange={(e) => setAmendText(e.target.value)}
-              placeholder="补充或修改你的要求（会交给主 Pi 继续处理）…"
+              placeholder={tx('matters.detail.amendPlaceholder')}
               type="text"
               value={amendText}
             />
@@ -201,7 +202,7 @@ export function MatterDetailPanel({
               type="submit"
             >
               {busyAction === 'amend' ? <Loader2 aria-hidden="true" className="spin" size={13} /> : <Plus aria-hidden="true" size={13} />}
-              <span>追加要求</span>
+              <span>{tx('matters.detail.amendSubmit')}</span>
             </button>
           </form>
         </section>

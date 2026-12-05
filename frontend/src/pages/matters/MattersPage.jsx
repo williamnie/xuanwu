@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Layers, RefreshCw, Search } from 'lucide-react';
 import { mattersApi } from '../../api/matters.js';
 import { PanelLoader } from '../../components/TurtleLoader';
+import { tx } from '../../i18n/tx.js';
 import { MatterCard } from './MatterCard.jsx';
 import { MatterDetailPanel } from './MatterDetailPanel.jsx';
 import {
@@ -34,7 +35,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
       const data = await mattersApi.list({ all: true, limit: 200 });
       setMatters(Array.isArray(data?.matters) ? data.matters : []);
     } catch (err) {
-      setError(err?.message || '读取事项失败');
+      setError(err?.message || tx('matters.page.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -48,7 +49,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
       const data = await mattersApi.get(id);
       setDetail(data?.matter || null);
     } catch (err) {
-      setDetailError(err?.message || '读取事项详情失败');
+      setDetailError(err?.message || tx('matters.page.detailLoadFailed'));
     } finally {
       setDetailLoading(false);
     }
@@ -65,7 +66,6 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
     [matters, tab, scope, origin, query],
   );
 
-  // 当前列表无选中项时自动选第一条（桌面端）
   useEffect(() => {
     if (visible.length === 0) {
       setSelectedId(0);
@@ -95,7 +95,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
     }
   };
 
-  if (loading && !matters) return <PanelLoader label="正在加载事项…" />;
+  if (loading && !matters) return <PanelLoader label={tx('matters.page.loading')} />;
 
   return (
     <div className="matters-page animate-fade-in">
@@ -105,11 +105,11 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
             <Layers aria-hidden="true" size={14} />
             <span className="ds-mono-label">MATTERS · {counts.all_open} OPEN</span>
           </div>
-          <h1>事项</h1>
+          <h1>{tx('matters.title')}</h1>
         </div>
         <button className="btn btn-secondary btn-sm" disabled={loading} onClick={reloadAll} type="button">
           <RefreshCw aria-hidden="true" size={13} />
-          <span>刷新</span>
+          <span>{tx('matters.page.refresh')}</span>
         </button>
       </header>
 
@@ -133,24 +133,24 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
         <label className="matters-filter-group">
           <span className="ds-mono-label">SCOPE</span>
           <select className="matters-select" onChange={(e) => setScope(e.target.value)} value={scope}>
-            <option value="all">全部范围</option>
-            <option value="project">工作项目</option>
-            <option value="personal">私人 · 无项目</option>
+            <option value="all">{tx('matters.page.scopeAll')}</option>
+            <option value="project">{tx('matters.page.scopeProject')}</option>
+            <option value="personal">{tx('matters.page.scopePersonal')}</option>
           </select>
         </label>
         <label className="matters-filter-group">
           <span className="ds-mono-label">ORIGIN</span>
           <select className="matters-select" onChange={(e) => setOrigin(e.target.value)} value={origin}>
-            <option value="all">全部来源</option>
+            <option value="all">{tx('matters.page.originAll')}</option>
             {origins.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
           </select>
         </label>
         <label className="matters-search">
           <Search aria-hidden="true" size={14} />
           <input
-            aria-label="搜索事项"
+            aria-label={tx('matters.page.searchLabel')}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索标题、原话、项目或 #编号…"
+            placeholder={tx('matters.page.searchPlaceholder')}
             type="search"
             value={query}
           />
@@ -162,11 +162,11 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
       ) : null}
 
       <div className={`matters-split ${mobileDetail ? 'show-detail' : ''}`}>
-        <section aria-label="事项列表" className="matters-list-pane">
+        <section aria-label={tx('matters.page.listLabel')} className="matters-list-pane">
           {visible.length === 0 ? (
             <div className="matter-list-empty">
               <Layers aria-hidden="true" size={34} />
-              <span>当前筛选下没有事项</span>
+              <span>{tx('matters.page.emptyFiltered')}</span>
             </div>
           ) : (
             visible.map((matter) => (
@@ -180,7 +180,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
           )}
         </section>
 
-        <section aria-label="事项详情" className="matters-detail-pane">
+        <section aria-label={tx('matters.page.detailLabel')} className="matters-detail-pane">
           <MatterDetailPanel
             error={detailError}
             loading={detailLoading}
