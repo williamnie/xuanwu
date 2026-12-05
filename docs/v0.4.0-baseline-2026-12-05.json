@@ -1,0 +1,181 @@
+{
+  "schema_version": "xw.v04-metrics.v1",
+  "generated_at": "2026-12-05T13:05:44.727Z",
+  "db_path": "~/Library/Application Support/xuanwu-bun-live/state/runner.db",
+  "window": {
+    "since": "2026-11-21T13:00:00.000Z",
+    "until": "2026-12-05T13:00:00.000Z",
+    "days": 14
+  },
+  "pushes": {
+    "total": 237,
+    "per_day": 16.93,
+    "active_days": 10,
+    "per_active_day": 23.7,
+    "action_required": 192,
+    "action_required_ratio": 0.8101,
+    "completion_only_pushes": 10,
+    "by_category": {
+      "rule": 7,
+      "own_session_link": 33,
+      "brief": 11,
+      "inbox": 110,
+      "proposal_other": 2,
+      "action": 23,
+      "contact_proactive": 5,
+      "contact_other": 19,
+      "proposal_completion_reply": 7,
+      "contact_completion": 8,
+      "todo": 10,
+      "work": 2
+    }
+  },
+  "drafts": {
+    "total_decided": 155,
+    "approved_as_is": 92,
+    "edited_or_corrected": 5,
+    "handled_by_user": 48,
+    "unused": 10,
+    "direct_send_ratio": 0.9485,
+    "stale_or_overdue_count": 0,
+    "stale_source": "proposal_age_proxy"
+  },
+  "user_engagement": {
+    "user_messages_total": 10,
+    "assistant_messages_total": 43,
+    "user_messages_per_week": 5,
+    "non_work_messages_est": 1,
+    "non_work_per_week_est": 0.5
+  },
+  "delivery_trust": {
+    "issues_completed": 29,
+    "issues_reopened_or_retried": 6,
+    "matter_redispatches": 0,
+    "matter_reopened": 0,
+    "owner_amendments": 0,
+    "note": "口头纠正的假完成次数与漏报次数需结合周复核记录补充"
+  },
+  "inbox_and_memory": {
+    "attention_by_status": {
+      "actioned": 29,
+      "ignored": 40,
+      "new": 2
+    },
+    "memory_total_all": 4423,
+    "memory_active": 989,
+    "memory_imported_code_notes_all": 3725,
+    "memory_imported_code_notes_active": 574,
+    "memory_personal_preferences": 10,
+    "memory_by_source_type": {
+      "agent_memory_import": 574,
+      "autonomy_rule": 1,
+      "inbox_triage": 381,
+      "memory_consolidate": 4,
+      "onboarding": 9,
+      "pi.conversation": 4,
+      "project_notes": 16
+    }
+  },
+  "model_usage": {
+    "calls_total": 4166,
+    "calls_per_day": 297.57,
+    "input_tokens_total": 12172750,
+    "output_tokens_total": 839288,
+    "total_tokens_per_day": 929431,
+    "by_purpose": {
+      "own_session_summary": {
+        "calls": 1010,
+        "input_tokens": 1523438,
+        "output_tokens": 187447
+      },
+      "memory_extract": {
+        "calls": 14,
+        "input_tokens": 319578,
+        "output_tokens": 29738
+      },
+      "rule_learn": {
+        "calls": 14,
+        "input_tokens": 50856,
+        "output_tokens": 2848
+      },
+      "memory_consolidate": {
+        "calls": 1687,
+        "input_tokens": 3358228,
+        "output_tokens": 258840
+      },
+      "memory_digest": {
+        "calls": 14,
+        "input_tokens": 20862,
+        "output_tokens": 11639
+      },
+      "person_topics": {
+        "calls": 181,
+        "input_tokens": 168838,
+        "output_tokens": 24639
+      },
+      "skill_discovery": {
+        "calls": 65,
+        "input_tokens": 79319,
+        "output_tokens": 9434
+      },
+      "inbox_triage": {
+        "calls": 589,
+        "input_tokens": 4490701,
+        "output_tokens": 133462
+      },
+      "project_profile": {
+        "calls": 69,
+        "input_tokens": 1498836,
+        "output_tokens": 75398
+      },
+      "reply_shadow_judge": {
+        "calls": 34,
+        "input_tokens": 7630,
+        "output_tokens": 3198
+      },
+      "session_title": {
+        "calls": 26,
+        "input_tokens": 41731,
+        "output_tokens": 1497
+      },
+      "self_reply_review": {
+        "calls": 83,
+        "input_tokens": 38095,
+        "output_tokens": 4400
+      },
+      "completion_reply": {
+        "calls": 9,
+        "input_tokens": 9559,
+        "output_tokens": 1181
+      },
+      "tell": {
+        "calls": 1,
+        "input_tokens": 1606,
+        "output_tokens": 166
+      },
+      "handling_case": {
+        "calls": 335,
+        "input_tokens": 310311,
+        "output_tokens": 31091
+      },
+      "project_notes": {
+        "calls": 35,
+        "input_tokens": 253162,
+        "output_tokens": 64310
+      }
+    },
+    "by_model": {
+      "openai/gpt-6.1-sol": {
+        "calls": 4166,
+        "input_tokens": 12172750,
+        "output_tokens": 839288
+      }
+    }
+  },
+  "matters": {
+    "available": false,
+    "total": 0,
+    "by_status": {},
+    "events_by_outcome": {}
+  }
+}
