@@ -8,6 +8,7 @@ import { upsertInboxChat } from "../db/repositories/inbox/inboxChats.ts";
 import { setExternalEventInboxFields } from "../db/repositories/inbox/inboxEvents.ts";
 
 import { writeContactSettings } from "../pi/contact/contactSettings.ts";
+import { matterForEntity, pendingMatterEvents } from "../pi/matters/matterStore.ts";
 
 for (const storageFailure of [false, true]) test(`acceptance drafts once and recovers a partial write (${storageFailure})`, async () => {
   const db = await fixture();
@@ -33,5 +34,9 @@ for (const storageFailure of [false, true]) test(`acceptance drafts once and rec
   const drafts = listActionProposals(db).filter(p => p.actions[0]?.type === "message.reply_draft");
   expect(drafts).toHaveLength(1);
   expect(drafts[0]?.status).toBe("proposed");
-  expect(notices()).toHaveLength(1);
+  // v0.4.0 T5：issue 在事项里时不直接推送，交给主 Pi 决定；结果和新草稿各一条待决事件。
+  expect(notices()).toHaveLength(0);
+  const matterId = matterForEntity(db, "issue", issue.id)!;
+  expect(matterForEntity(db, "pi_action_proposal", drafts[0]!.id)).toBe(matterId);
+  expect(pendingMatterEvents(db).filter((event) => event.matter_id === matterId).map((event) => event.kind).sort()).toEqual(["draft_created", "issue_accepted"]);
 });

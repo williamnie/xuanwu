@@ -1,4 +1,7 @@
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
+import { recordIssueAccepted } from "../pi/matters/matterIssueEvents.ts";
+import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
+import { appendMatterEvent, matterForEntity } from "../pi/matters/matterStore.ts";
 import type { EventBus } from "../events/bus.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { mustGetIssue } from "./piAcceptanceRequest.ts";
@@ -133,9 +136,12 @@ export async function acceptIssue(
   if (result.notification) runtime.bus?.publish({ issueId: write.id, projectId: write.project_id,
     type: "handoff.notification", status: delivery.handoff.status, payload: result.notification.payload });
   publishStatus(runtime, write);
+  // v0.4.0 T5：结果交给这件事的主 Pi 决定怎么告诉主人（推送 / 进简报 / 不说），先写事件再起草，新草稿不会被标过期。
+  const matterId = recordMatterAcceptance(db, write, decision.result_summary ?? "", card.fingerprint);
   // done 已提交，先推送状态和交付通知再起草：模型最长等 30 秒；起草失败仍抛出，由重复验收经 resume 补齐。
-  const reply = await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message });
-  // 没有要回复的外部消息时，单独把结果告诉主人；有的话 completionReply 那一条已带结果。
+  const reply = await draftCompletionReply(db, write, delivery.handoff, { finalMessage: card.final_message, notifyOwner: matterId === null });
+  if (matterId !== null) { linkNewDrafts(db, matterId, reply?.id ?? ""); return write; }
+  // 不在任何一件事里：沿用原路径。没有要回复的外部消息时，单独把结果告诉主人；有的话 completionReply 那一条已带结果。
   if (!reply && decision.result_summary) {
     try { notifyCompletionResult(db, write, decision.result_summary, card.fingerprint); }
     catch (error) { console.error(JSON.stringify({ event: "completion_result_notice_failed", issue_id: write.id, error: error instanceof Error ? error.message : String(error) })); }
@@ -211,7 +217,9 @@ export async function applyPiAcceptanceDecision(
   assertCompletionCardIntegrity(card);
   const replay = getIssue(runtime.database, card.issue.id);
   if (replay?.status === "done" && applied(runtime.database, card.issue.id, card.fingerprint)) {
-    await resumeCompletionReply(runtime.database, replay, card.fingerprint, card.final_message);
+    const matterId = matterOfIssue(runtime.database, replay.id);
+    const reply = await resumeCompletionReply(runtime.database, replay, card.fingerprint, card.final_message, matterId === null);
+    if (matterId !== null) linkNewDrafts(runtime.database, matterId, reply?.id ?? "");
     safelyRequestMemoryReflection(runtime.database, card.issue.id);
     return replay;
   }
@@ -336,4 +344,27 @@ export function humanReviewContext(review: CompletionCard["human_review"]): stri
     bt("b.runner.piAcceptanceApplication.14", { action: review.action }),
     review.comment ? bt("b.runner.piAcceptanceApplication.15", { comment: review.comment }) : ""
   ].filter(Boolean).join("\n");
+}
+
+/** 写事件失败不能挡住验收：退回原路径，由 completionResultNotice 直接告诉主人。 */
+function recordMatterAcceptance(db: RunnerDatabase, issue: Issue, resultSummary: string, fingerprint: string): number | null {
+  try { return recordIssueAccepted(db, issue, { resultSummary, fingerprint }); }
+  catch (error) {
+    console.error(JSON.stringify({ event: "matter_issue_accepted_failed", issue_id: issue.id, error: error instanceof Error ? error.message : String(error) }));
+    return null;
+  }
+}
+
+/** 起草可能比主 Pi 回合晚：草稿挂上后再写一条待决事件，让主 Pi 决定要不要提醒主人回一句。 */
+function linkNewDrafts(db: RunnerDatabase, matterId: number, draftId: string): void {
+  try {
+    syncMatterLinks(db);
+    if (draftId) appendMatterEvent(db, { matterId, kind: "draft_created", dedupeKey: `draft_created:${draftId}`, needsDecision: true, payload: { draft_id: draftId } });
+  }
+  catch (error) { console.error(JSON.stringify({ event: "matter_link_drafts_failed", error: error instanceof Error ? error.message : String(error) })); }
+}
+
+function matterOfIssue(db: RunnerDatabase, issueId: number): number | null {
+  try { syncMatterLinks(db); return matterForEntity(db, "issue", issueId); }
+  catch { return null; }
 }

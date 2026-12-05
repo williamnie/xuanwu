@@ -52,6 +52,8 @@ export type BriefFacts = {
   stalled: Array<{ session_key: string; agent: string; project: string; title: string; remaining: string; who: string; at: string }>;
   /** 同事那边：窗口内从消息里记下的事，按人归纳 */
   people: BriefPersonUpdates[];
+  /** 主 Pi 定为「进简报」的事项结果（v0.4.0 M1.2），正文由主 Pi 写好 */
+  matter_updates?: Array<{ matter_id: number; text: string; at: string }>;
   /** 自动做了：放权规则放行的动作 */
   auto_done: Array<{ summary: string; at: string }>;
   /** 没做成：失败的动作、结果未知的发送 */
@@ -102,7 +104,7 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     auto_done: autoDoneFacts(db, windowStart, windowEnd),
     failed: failedFacts(db, windowStart, windowEnd),
     inbox: inboxFacts(db, input.now),
-    engineering: engineeringFacts(db, windowStart, windowEnd),
+    ...matterFacts(db, windowStart, windowEnd),
     own_sessions: ownSessionFacts(db, input.now),
     health: healthFacts(db, windowEnd)
   };
@@ -176,6 +178,25 @@ function ownSessionFacts(db: RunnerDatabase, now: Date): BriefFacts["own_session
     headline: text(row.headline, 120),
     at: row.last_turn_at
   }));
+}
+
+/** 主 Pi 定为进简报的结果；这些事项挂着的 issue 不再在「完成」里重复一行 #id 标题。 */
+function matterFacts(db: RunnerDatabase, from: string, to: string): Pick<BriefFacts, "matter_updates" | "engineering"> {
+  const rows = db.sqlite.query<{ matter_id: number; payload_json: string; created_at: string }, [string, string]>(`
+    select matter_id, payload_json, created_at from matter_events
+    where kind = 'delivered' and json_extract(payload_json, '$.mode') = 'brief'
+      and julianday(created_at) > julianday(?) and julianday(created_at) <= julianday(?)
+    order by id asc limit ${LIST_MAX}
+  `).all(from, to);
+  const updates = rows.map((row) => ({ matter_id: row.matter_id, text: text(parse(row.payload_json).text, 300), at: row.created_at }))
+    .filter((item) => item.text !== "");
+  const engineering = engineeringFacts(db, from, to);
+  if (updates.length === 0) return { matter_updates: [], engineering };
+  const ids = [...new Set(updates.map((item) => item.matter_id))];
+  const covered = new Set(db.sqlite.query<{ entity_id: string }, number[]>(
+    `select entity_id from matter_links where entity_type = 'issue' and matter_id in (${ids.map(() => "?").join(",")})`
+  ).all(...ids).map((row) => Number(row.entity_id)));
+  return { matter_updates: updates, engineering: { ...engineering, completed: engineering.completed.filter((item) => !covered.has(item.id)) } };
 }
 
 function autoDoneFacts(db: RunnerDatabase, from: string, to: string): BriefFacts["auto_done"] {

@@ -22,10 +22,10 @@ import { addressedToOwner, preparedReply, recipientNames } from "./completionRep
 import { bt } from "../../i18n/text.ts";
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
-export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "") {
+export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "", notifyOwner = true) {
   if (!issue.source_turn_id.startsWith("inbox_chat:")) return null;
   const stored = getStoredHandoff(db, makeDomainID("handoff", "derived", `accepted-${fingerprint}`));
-  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage }) : null;
+  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage, notifyOwner }) : null;
 }
 
 /**
@@ -34,7 +34,7 @@ export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fi
  */
 export async function draftCompletionReply(
   db: RunnerDatabase, issue: Issue, handoff: { summary: string },
-  options: { model?: TriageModel; finalMessage?: string } = {}
+  options: { model?: TriageModel; finalMessage?: string; notifyOwner?: boolean } = {}
 ) {
   const chatId = Number(/^inbox_chat:(\d+)$/.exec(issue.source_turn_id)?.[1]);
   if (issue.status !== "done" || !chatId) return null;
@@ -81,7 +81,8 @@ export async function draftCompletionReply(
         }
       }]
     });
-    sendContactMessage(db, {
+    // v0.4.0 T5：事项里的 issue 由主 Pi 决定要不要提这份草稿；只有不在任何事项里时才直接问主人。
+    if (options.notifyOwner !== false) sendContactMessage(db, {
       kind: "pi_user_notice", idempotencyKey: `completion-reply:issue:${issue.id}`,
       text: bt("b.pi.issues.completionReply.4", { id: issue.id, title: issue.title, value: handoffResultText(handoff.summary) ? bt("b.pi.issues.completionReply.2", { handoffResultText: handoffResultText(handoff.summary) }) : bt("b.pi.issues.completionReply.3"), value2: currentChat.label || currentChat.chat_key }),
       issueID: issue.id, projectID: issue.project_id,
