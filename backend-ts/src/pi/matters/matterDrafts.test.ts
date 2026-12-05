@@ -4,7 +4,7 @@ import { createRouter } from "../../http/router.ts";
 import { registerPiInboxItemRoutes } from "../../http/pi/piInboxItemsApi.ts";
 import { registerImReplyOutboxRoutes } from "../../http/ingress/imReplyOutboxApi.ts";
 import { createActionProposal, getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
-import { createImReplyDraft, getImReplyDraft, approveImReplyDraft } from "../../db/repositories/imReplyOutbox.ts";
+import { createImReplyDraft, getImReplyDraft, approveImReplyDraft, listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";
 import { upsertInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { enqueueInboxReplySend } from "../inbox/inboxReplySend.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
@@ -216,5 +216,126 @@ describe("M1.4 草稿随事实过期拦截、重写与作废（T7）", () => {
     expect(matterForEntity(db, "issue", issueId)).toBe(matterId);
     expect(matterForEntity(db, "im_reply_draft", imDraft.id)).toBe(matterId);
     expect(listMatters(db, { open: false })).toHaveLength(1);
+  });
+
+  test("M1.4 端到端闭环：事实变化 → 草稿过期 → 发送被拦并跳过防抖唤醒主 Pi → draft_update 重写 → 再次发送成功入 outbox", async () => {
+    const db = await database();
+    const { startMainPiWake } = await import("./mainPi.ts");
+    const { createMatterTools } = await import("./matterTools.ts");
+    const { proposal } = seedReplyProposal(db, "draft-e2e-1", "还没部署完成，稍后发你");
+    const matter = createMatter(db, { title: "孟浩 Dev 部署回复", originKind: "inbox" });
+    linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft" });
+
+    // 1) 刚发生部署完成事件（还在 10 秒防抖窗口内）：草稿同事务标 stale
+    appendMatterEvent(db, {
+      matterId: matter.id,
+      kind: "issue_accepted",
+      dedupeKey: "e2e:issue_accepted:1216",
+      payload: { result_summary: "已合并到 app-dev 并部署到 Dev 环境" },
+      needsDecision: true
+    });
+    expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(true);
+
+    // 2) 挂载 startMainPiWake：模拟用户点发送被拦后，主 Pi 被跳过防抖立即唤醒并调用 draft_update
+    const bus = new EventBus();
+    let seenPrompt = "";
+    let resolveWake!: (result: { status: string; decided: number; fallback: number }) => void;
+    const wakeDone = new Promise<{ status: string; decided: number; fallback: number }>((resolve) => { resolveWake = resolve; });
+    const stopWake = startMainPiWake(db, bus, {
+      decide: async (_db, prompt) => {
+        seenPrompt = prompt;
+        const tool = createMatterTools(db, { source: "pi_main" }).find((t) => t.name === "draft_update")!;
+        await tool.execute("call-1", { draft_id: proposal.id, text: "已合并并部署到 Dev 环境，可以验收了" }, undefined, undefined, undefined as never);
+      },
+      onSettled: (result) => resolveWake(result)
+    });
+
+    try {
+      const router = createRouter();
+      registerPiInboxItemRoutes(router, { database: db, bus });
+
+      // 3) 第一次发送被 409 拦下
+      const blocked = await router.handle(new Request(`http://local/api/pi/inbox/proposals/${proposal.id}/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-runner-actor": "user:mobile" },
+        body: JSON.stringify({})
+      }));
+      expect(blocked.status).toBe(409);
+      expect(await blocked.json()).toMatchObject({ message: STALE_DRAFT_BLOCK_MESSAGE });
+
+      // 4) 主 Pi 被立即唤醒并完成重写
+      const wakeResult = await wakeDone;
+      expect(wakeResult).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
+      expect(seenPrompt).toContain("[STALE draft]");
+      expect(seenPrompt).toContain("还没部署完成");
+      expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(false);
+
+      // 5) 用户再次发送成功，投递进插件 outbox 且正文为重写后的最新事实
+      const sent = await router.handle(new Request(`http://local/api/pi/inbox/proposals/${proposal.id}/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-runner-actor": "user:mobile" },
+        body: JSON.stringify({})
+      }));
+      expect(sent.status).toBe(200);
+      expect(getActionProposal(db, proposal.id)?.status).toBe("approved");
+      const outbox = listSyncOutbox(db, { source: "dingtalk" });
+      expect(outbox).toHaveLength(1);
+      expect(outbox[0]?.content).toBe("已合并并部署到 Dev 环境，可以验收了");
+    } finally {
+      stopWake();
+    }
+  });
+
+  test("M1.4 兜底恢复闭环：主 Pi 首次回合失败走 fallback 后，用户点发送仍能重新唤醒主 Pi 作废草稿", async () => {
+    const db = await database();
+    const { runMainPiOnce, startMainPiWake } = await import("./mainPi.ts");
+    const { createMatterTools } = await import("./matterTools.ts");
+    const { proposal } = seedReplyProposal(db, "draft-e2e-fallback", "过时的回复草稿");
+    const matter = createMatter(db, { title: "兜底后二次唤醒", originKind: "inbox" });
+    linkEntity(db, { matterId: matter.id, entityType: "pi_action_proposal", entityId: proposal.id, role: "draft" });
+
+    appendMatterEvent(db, {
+      matterId: matter.id,
+      kind: "new_message",
+      dedupeKey: "e2e:fallback:msg1",
+      payload: { summary: "用户已在钉钉亲自回复" },
+      needsDecision: true,
+      now: new Date(Date.now() - 60_000)
+    });
+
+    // 1) 第一次主 Pi 回合报错走兜底：事件已 settle 为 fallback，但草稿保持 stale
+    const firstRun = await runMainPiOnce(db, { decide: async () => { throw new Error("provider down"); } });
+    expect(firstRun).toMatchObject({ status: "failed", decided: 0, fallback: 1 });
+    expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(true);
+
+    // 2) 用户点发送被拦下：即使原事件已 fallback，也会补写待决 draft_send_blocked 并唤醒主 Pi 作废草稿
+    const bus = new EventBus();
+    let resolveWake!: (result: { status: string; decided: number; fallback: number }) => void;
+    const wakeDone = new Promise<{ status: string; decided: number; fallback: number }>((resolve) => { resolveWake = resolve; });
+    const stopWake = startMainPiWake(db, bus, {
+      decide: async () => {
+        const tool = createMatterTools(db, { source: "pi_main" }).find((t) => t.name === "draft_void")!;
+        await tool.execute("call-void", { draft_id: proposal.id, reason: "小北已在钉钉亲自回复" }, undefined, undefined, undefined as never);
+      },
+      onSettled: (result) => resolveWake(result)
+    });
+
+    try {
+      const router = createRouter();
+      registerPiInboxItemRoutes(router, { database: db, bus });
+      const blocked = await router.handle(new Request(`http://local/api/pi/inbox/proposals/${proposal.id}/send`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-runner-actor": "user:mobile" },
+        body: JSON.stringify({})
+      }));
+      expect(blocked.status).toBe(409);
+
+      const wakeResult = await wakeDone;
+      expect(wakeResult).toMatchObject({ status: "ran", decided: 1, fallback: 0 });
+      expect(getActionProposal(db, proposal.id)?.status).toBe("rejected");
+      expect(draftStaleness(db, "pi_action_proposal", proposal.id).stale).toBe(false);
+    } finally {
+      stopWake();
+    }
   });
 });

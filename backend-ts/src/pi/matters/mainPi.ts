@@ -121,6 +121,11 @@ function linkFacts(db: RunnerDatabase, type: string, id: string): string {
     const draft = draftText(row.actions_json);
     return ` — proposal ${row.status}${draft ? `; draft: ${JSON.stringify(draft.slice(0, 400))}` : ""}`;
   }
+  if (type === "im_reply_draft") {
+    const row = db.sqlite.query<{ status: string; content: string }, [number]>("select status, content from im_reply_drafts where id = ?").get(Number(id));
+    if (!row) return "";
+    return ` — im_reply_draft ${row.status}${row.content ? `; draft: ${JSON.stringify(row.content.slice(0, 400))}` : ""}`;
+  }
   return "";
 }
 
@@ -161,9 +166,15 @@ export const defaultMainPiDecide: MainPiDecide = async (db, prompt) => {
 };
 
 /** 小北点发送被「草稿已过时」拦下时，跳过合并窗口立即叫醒主 Pi 去重写。返回取消订阅。 */
-export function startMainPiWake(db: RunnerDatabase, bus: { observe(handler: (event: { type: string }) => void): () => void }): () => void {
+export function startMainPiWake(
+  db: RunnerDatabase,
+  bus: { observe(handler: (event: { type: string }) => void): () => void },
+  options: { decide?: MainPiDecide; onSettled?: (result: MainPiRunResult) => void } = {}
+): () => void {
   return bus.observe((event) => {
     if (event.type !== MATTER_DRAFT_SEND_BLOCKED_EVENT) return;
-    void runMainPiOnce(db, { immediate: true }).catch((error) => console.warn("[matters] main pi wake failed:", errorMessage(error)));
+    void runMainPiOnce(db, { immediate: true, decide: options.decide })
+      .then((result) => options.onSettled?.(result))
+      .catch((error) => console.warn("[matters] main pi wake failed:", errorMessage(error)));
   });
 }

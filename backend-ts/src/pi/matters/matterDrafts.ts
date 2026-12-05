@@ -9,7 +9,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { getImReplyDraft, rejectImReplyDraft } from "../../db/repositories/imReplyOutbox.ts";
 import { getActionProposal, rejectActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
 import { cleanString } from "../../util/values.ts";
-import { appendMatterEvent, clearDraftStale, draftStaleness, matterForEntity, MatterError } from "./matterStore.ts";
+import { appendMatterEvent, clearDraftStale, findLink, matterForEntity, MatterError } from "./matterStore.ts";
 
 export const MATTER_DRAFT_SEND_BLOCKED_EVENT = "matter.draft_send_blocked";
 export const STALE_DRAFT_BLOCK_MESSAGE = "草稿已过时，正在重写，请稍后再发";
@@ -55,10 +55,25 @@ export function assertDraftFreshForSend(
 ): void {
   const id = String(entityId).trim();
   if (!id) return;
-  const check = draftStaleness(db, entityType, id);
-  if (!check.stale) return;
+  const link = findLink(db, entityType, id);
+  if (!link || link.role !== "draft" || link.stale_at === "") return;
   const matterId = matterForEntity(db, entityType, id);
   if (matterId !== null) {
+    // 若原事实事件已走过 fallback（不再有 pending 事件），补写一条去重的 draft_send_blocked，
+    // 确保 startMainPiWake 立即唤醒主 Pi 时能真正触发重写，而不是返回 idle 卡死。
+    const hasPending = Boolean(db.sqlite.query(
+      "select 1 from matter_events where matter_id = ? and needs_decision = 1 and decision_outcome = 'pending' limit 1"
+    ).get(matterId));
+    if (!hasPending) {
+      appendMatterEvent(db, {
+        matterId,
+        kind: "draft_send_blocked",
+        dedupeKey: `draft_send_blocked:${entityType}:${id}:${link.stale_at}`,
+        payload: { entity_type: entityType, entity_id: id, stale_reason: link.stale_reason },
+        needsDecision: true,
+        now: options.now
+      });
+    }
     options.onStaleBlocked?.(matterId);
   }
   options.bus?.publish({
@@ -67,7 +82,7 @@ export function assertDraftFreshForSend(
       matter_id: matterId,
       entity_type: entityType,
       entity_id: id,
-      reason: check.reason
+      reason: link.stale_reason
     }),
     created_at: (options.now ?? new Date()).toISOString()
   });
@@ -75,7 +90,7 @@ export function assertDraftFreshForSend(
     entityType,
     entityId: id,
     matterId,
-    staleReason: check.reason
+    staleReason: link.stale_reason
   });
 }
 
