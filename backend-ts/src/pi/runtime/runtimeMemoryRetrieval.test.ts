@@ -64,7 +64,7 @@ test("missing history falls back to current prompt and excludes unrelated inferr
   expect(buildPiRuntimeContextEnvelope(db, input("chat", "你好")).durable_context.memory_items).toEqual([]);
 });
 
-test("cross-conversation window uses its partial index and scans only the newest 512 combined rows", async () => {
+test("cross-conversation window uses its partial index with bounded scan and FTS5 recalls older matching rows", async () => {
   const db = await fixture();
   const plan = db.sqlite.query(`explain query plan select rowid from pi_memory_items
     indexed by idx_pi_memory_recent_social where scope in ('inbox_chat', 'person')
@@ -77,8 +77,10 @@ test("cross-conversation window uses its partial index and scans only the newest
     kind: "person_fact", content: "联系人负责其他安排", authority: "source_inferred", source_type: "inbox_triage"
   });
   const result = buildPiRuntimeContextEnvelope(db, input("chat"));
-  expect(result.durable_context.memory_items).toEqual([]);
-  expect(result.durable_context.retrieval).toMatchObject({ scanned: 512, scan_limited: true });
+  // M2.3：主时间窗口依然走部分索引并保持 512 条有界扫描，同时 FTS5 BM25 突破 512 窗口召回两条真正匹配的老记忆。
+  expect(result.durable_context.memory_items.map((x) => x.id).sort()).toEqual(["inbox_chat", "person"]);
+  expect(result.durable_context.retrieval).toMatchObject({ scan_limited: true });
+  expect(result.durable_context.retrieval.scanned).toBeLessThanOrEqual(514);
 });
 
 test("prompt neutralizes inferred text without changing memory identity", async () => {
