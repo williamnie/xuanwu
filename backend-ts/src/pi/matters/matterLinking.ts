@@ -1,0 +1,172 @@
+/**
+ * v0.4.0 M1 T2（docs/v0.4.0-m1-design.md D2）：按确定的派生关系把现有实体挂到 Matter 上，不调模型。
+ *
+ * 真实数据里的链条：
+ * - 收件箱提案（origin=inbox）的 `issue.create` 动作执行后，`actions[].result.id` 就是建出来的 issue；
+ * - 「做完了」回复草稿的提案 id 是 `inbox-completion-reply:issue:<issue id>`；
+ * - 它们的 evidence_refs 都指向同一条原始消息 `external_event:<id>`：一条消息就是一件事。
+ *
+ * 幂等：每轮只处理窗口内还没挂靠的实体，已经挂上的原样跳过。上线时的回填就是第一轮。
+ */
+import type { RunnerDatabase } from "../../db/database.ts";
+import {
+  addMatterIntent, appendMatterEvent, createMatter, findLink, linkEntity, matterForEntity,
+  type MatterLinkRole, type MatterStatus
+} from "./matterStore.ts";
+
+export const MATTER_LINK_WINDOW_DAYS = 14;
+const COMPLETION_REPLY = /^inbox-completion-reply:issue:(\d+)$/;
+const QUOTE_LIMIT = 2000;
+
+type ProposalRow = { id: string; status: string; summary: string; actions_json: string; evidence_refs_json: string; target_hints_json: string; created_at: string };
+type ProposalAction = { type?: string; execution_status?: string; result?: { id?: unknown } | null; evidence_refs?: unknown };
+type IssueRow = { id: number; title: string; project_id: string; status: string; created_at: string };
+type EventRow = { id: number; source: string; content: string; sender_key: string; is_self: number };
+
+export type MatterLinkSummary = { created: number; linked: number };
+
+export function syncMatterLinks(db: RunnerDatabase, options: { now?: Date; windowDays?: number } = {}): MatterLinkSummary {
+  const now = options.now ?? new Date();
+  const since = new Date(now.getTime() - (options.windowDays ?? MATTER_LINK_WINDOW_DAYS) * 86_400_000).toISOString();
+  const summary: MatterLinkSummary = { created: 0, linked: 0 };
+  db.sqlite.transaction(() => {
+    linkInboxProposals(db, since, now, summary);
+    linkLooseIssues(db, since, now, summary);
+    linkCompletionReplies(db, since, summary);
+    linkCommitments(db, since, now, summary);
+  })();
+  return summary;
+}
+
+/** 收件箱提案：按原始消息归到一件事；建出来的 issue 挂为执行。 */
+function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<ProposalRow, [string]>(
+    `select p.id, p.status, p.summary, p.actions_json, p.evidence_refs_json, p.target_hints_json, p.created_at
+     from pi_action_proposals p
+     left join matter_links l on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+     where p.origin = 'inbox' and p.created_at >= ? and l.id is null and p.id not like 'inbox-completion-reply:%'
+     order by p.created_at, p.id`
+  ).all(since);
+  for (const proposal of rows) {
+    const actions = parseList<ProposalAction>(proposal.actions_json);
+    const eventIds = externalEventIds([...parseList<string>(proposal.evidence_refs_json), ...actions.flatMap((action) => listOf(action.evidence_refs))]);
+    const issueIds = actions.filter((action) => action.type === "issue.create" && action.execution_status === "completed")
+      .map((action) => Number(action.result?.id)).filter((id) => Number.isSafeInteger(id) && id > 0);
+    const replyOnly = issueIds.length === 0 && actions.some((action) => action.type?.startsWith("message.reply"));
+    let matterId = eventIds.map((id) => matterForEntity(db, "external_event", id)).find((id) => id !== null)
+      ?? issueIds.map((id) => matterForEntity(db, "issue", id)).find((id) => id !== null) ?? null;
+    if (matterId === null) {
+      const matter = createMatter(db, {
+        title: proposal.summary || `收件箱提案 ${proposal.id}`, originKind: "inbox_proposal", originRef: proposal.id,
+        projectId: projectHint(proposal.target_hints_json), status: proposalStatus(db, proposal.status, issueIds, replyOnly), now
+      });
+      matterId = matter.id;
+      summary.created += 1;
+      recordOriginalIntent(db, matterId, eventIds);
+      appendMatterEvent(db, { matterId, kind: "created", dedupeKey: `matter:created:pi_action_proposal:${proposal.id}`, now });
+    }
+    link(db, summary, matterId, "pi_action_proposal", proposal.id, replyOnly ? "draft" : "origin");
+    for (const id of eventIds) link(db, summary, matterId, "external_event", id, "context");
+    for (const id of issueIds) link(db, summary, matterId, "issue", id, "execution");
+  }
+}
+
+/** 不是从收件箱来的 issue（小北在对话里交代、App 计划、定时任务）：一个 issue 一件事。 */
+function linkLooseIssues(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<IssueRow, [string]>(
+    `select i.id, i.title, i.project_id, i.status, i.created_at from issues i
+     left join matter_links l on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
+     where i.created_at >= ? and l.id is null order by i.id`
+  ).all(since);
+  for (const issue of rows) {
+    const matter = createMatter(db, {
+      title: issue.title, originKind: "issue", originRef: String(issue.id), projectId: issue.project_id, status: issueStatus(issue.status), now
+    });
+    summary.created += 1;
+    link(db, summary, matter.id, "issue", issue.id, "execution");
+    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:issue:${issue.id}`, now });
+  }
+}
+
+/** 「做完了」草稿挂到对应 issue 那件事上，事实一变就会被标为过期。 */
+function linkCompletionReplies(db: RunnerDatabase, since: string, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<{ id: string }, [string]>(
+    `select p.id from pi_action_proposals p
+     left join matter_links l on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+     where p.id like 'inbox-completion-reply:issue:%' and p.created_at >= ? and l.id is null`
+  ).all(since);
+  for (const row of rows) {
+    const issueId = Number(COMPLETION_REPLY.exec(row.id)?.[1] ?? 0);
+    const matterId = issueId > 0 ? matterForEntity(db, "issue", issueId) : null;
+    if (matterId !== null) link(db, summary, matterId, "pi_action_proposal", row.id, "draft");
+  }
+}
+
+/** 同事答应的事：等别人的那一类。 */
+function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
+  const rows = db.sqlite.query<{ id: string; content: string }, [string]>(
+    `select m.id, m.content from pi_memory_items m
+     left join matter_links l on l.entity_type = 'pi_memory_item' and l.entity_id = m.id
+     where m.kind = 'commitment' and m.disabled = 0 and m.created_at >= ? and l.id is null order by m.id`
+  ).all(since);
+  for (const row of rows) {
+    const matter = createMatter(db, { title: row.content.slice(0, 120), originKind: "commitment", originRef: row.id, status: "waiting_others", now });
+    summary.created += 1;
+    link(db, summary, matter.id, "pi_memory_item", row.id, "origin");
+    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:pi_memory_item:${row.id}`, now });
+  }
+}
+
+/** 原始意图：第一条别人发来的消息原文（小北自己发的记为 owner）。 */
+function recordOriginalIntent(db: RunnerDatabase, matterId: number, eventIds: number[]): void {
+  for (const id of eventIds) {
+    const event = db.sqlite.query<EventRow, [number]>("select id, source, content, sender_key, is_self from external_events where id = ?").get(id);
+    const text = event?.content.trim() ?? "";
+    if (!event || !text) continue;
+    addMatterIntent(db, {
+      matterId, kind: "original", requester: event.is_self === 1 ? "owner" : `${event.source}:${event.sender_key}`,
+      rawQuote: text.slice(0, QUOTE_LIMIT), sourceText: text, sourceRef: `external_event:${event.id}`
+    });
+    return;
+  }
+}
+
+function link(db: RunnerDatabase, summary: MatterLinkSummary, matterId: number, entityType: string, entityId: string | number, role: MatterLinkRole): void {
+  const existing = findLink(db, entityType, entityId);
+  if (existing) return;
+  linkEntity(db, { matterId, entityType, entityId, role });
+  summary.linked += 1;
+}
+
+function proposalStatus(db: RunnerDatabase, status: string, issueIds: number[], replyOnly: boolean): MatterStatus {
+  if (status === "proposed") return "waiting_user";
+  if (status === "rejected") return "dropped";
+  const issue = issueIds.length > 0
+    ? db.sqlite.query<{ status: string }, [number]>("select status from issues where id = ?").get(issueIds[0])
+    : null;
+  if (issue) return issueStatus(issue.status);
+  return replyOnly ? "done" : "open";
+}
+
+function issueStatus(status: string): MatterStatus {
+  if (status === "done") return "done";
+  if (status === "cancelled") return "dropped";
+  if (status === "needs_user") return "waiting_user";
+  if (status === "failed" || status === "triage") return "open";
+  return "in_progress";
+}
+
+function externalEventIds(refs: unknown[]): number[] {
+  const ids = refs.map((ref) => /^external_event:(\d+)$/.exec(String(ref))?.[1]).map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
+  return [...new Set(ids)];
+}
+
+function projectHint(json: string): string {
+  const hint = parseList<{ kind?: string; id?: string }>(json).find((item) => item.kind === "project" && typeof item.id === "string");
+  return hint?.id ?? "";
+}
+
+function listOf(value: unknown): unknown[] { return Array.isArray(value) ? value : []; }
+function parseList<T>(json: string): T[] {
+  try { const value = JSON.parse(json) as unknown; return Array.isArray(value) ? value as T[] : []; } catch { return []; }
+}

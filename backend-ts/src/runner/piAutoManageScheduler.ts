@@ -28,6 +28,7 @@ import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotif
 import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushScheduler.ts";
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
+import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { startProjectNotes } from "../pi/memory/projectNotes.ts";
@@ -408,6 +409,11 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     started: acceptance.started
   };
   await timedSchedulePhase(timing, "pending_action_notifications", () => queuePendingImActionNotifications(input.database));
+  // v0.4.0 T2：按确定的派生关系把新实体挂到 Matter 上（第一轮即回填最近 14 天）。出错不影响后续阶段。
+  await timedSchedulePhase(timing, "matter_links", async () => {
+    try { return syncMatterLinks(input.database, { now: optionalDate(input.watchdogNow) }); }
+    catch (error) { return { status: "failed" as const, reason: String(error) }; }
+  });
   // ADR-XW-0102：先整理你自己停下来的会话，小抄和主动回合才读得到。出错不影响后续阶段。
   await timedSchedulePhase(timing, "own_session_summaries", () => runOwnSessionSummariesOnce(input.database, { now: optionalDate(input.watchdogNow) })
     .catch((error) => ({ status: "failed" as const, reason: String(error) })));
