@@ -1,0 +1,99 @@
+.matter-drawer {
+  width: 340px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.matter-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2-5) var(--space-3);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-raised);
+}
+.matter-drawer-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--text-primary);
+}
+.matter-drawer-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.matter-icon-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.matter-icon-btn:hover {
+  background: var(--nav-hover);
+  border-color: var(--border-color);
+  color: var(--text-primary);
+}
+.matter-drawer-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+.matter-drawer-detail-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+}
+.matter-drawer-footer {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-color);
+  background: var(--surface-raised);
+}
+.matter-drawer-all-link {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--button-radius);
+  background: var(--button-secondary-bg);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.matter-drawer-all-link:hover {
+  background: var(--button-secondary-hover);
+  border-color: var(--border-color-hover);
+}
+@media (max-width: 1279px) {
+  .matter-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    background: var(--surface-overlay);
+    box-shadow: var(--shadow-lg);
+    max-width: 92vw;
+  }
+}

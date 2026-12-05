@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import {
   ChartNoAxesCombined,
   CalendarClock,
   BriefcaseBusiness,
+  ChevronDown,
   ChevronLeft,
+  ChevronRight,
   Inbox,
   Bot,
   Layers,
@@ -28,6 +31,7 @@ import './AppSidebar.css';
 const NAV_ICONS = {
   'command-center': LayoutDashboard,
   'ask-xuanwu': MessageSquare,
+  matters: Layers,
   messages: Inbox,
   assistant: Bot,
   work: BriefcaseBusiness,
@@ -38,9 +42,10 @@ const NAV_ICONS = {
 };
 
 const NAV_TRANSLATION_KEYS = {
-  'inbox': 'nav.commandCenter',
   'ask-xuanwu': 'nav.askXuanwu',
+  matters: 'nav.matters',
   messages: 'nav.messages',
+  'inbox': 'nav.commandCenter',
   assistant: 'nav.assistant',
   tasks: 'nav.work',
   runs: 'nav.runs',
@@ -50,14 +55,9 @@ const NAV_TRANSLATION_KEYS = {
 };
 
 const NAV_CODE_PREFIX = {
-  'inbox': '01',
-  tasks: '02',
-  runs: '03',
-  'ask-xuanwu': '04',
-  messages: '05',
-  assistant: '06',
-  analytics: '07',
-  automations: '08',
+  'ask-xuanwu': '01',
+  matters: '02',
+  messages: '03',
 };
 
 export default function AppSidebar({
@@ -75,7 +75,11 @@ export default function AppSidebar({
   const brandState = useRunnerBrandState();
   const activeNavPage = productNavPageForRoute(currentPage);
   const primaryNavItems = PRODUCT_NAV_ITEMS.filter(item => item.placement === 'primary');
+  const secondaryNavItems = PRODUCT_NAV_ITEMS.filter(item => item.placement === 'secondary');
   const footerNavItems = PRODUCT_NAV_ITEMS.filter(item => item.placement === 'footer');
+  const inSecondaryPage = secondaryNavItems.some(item => item.page === activeNavPage);
+  const [secondaryOpen, setSecondaryOpen] = useState(false);
+  const showSecondary = secondaryOpen || inSecondaryPage;
   const navLabel = (item) => t(NAV_TRANSLATION_KEYS[item.page] || item.label);
   const closeMobileDrawer = () => {
     if (isMobileViewport) onMobileClose?.();
@@ -124,6 +128,37 @@ export default function AppSidebar({
             <ProductNavBadge active={activeNavPage === item.page} page={item.page} />
           </button>
         ))}
+      </div>
+
+      <div className="sidebar-secondary-group">
+        <button
+          aria-expanded={showSecondary}
+          className="sidebar-secondary-toggle"
+          onClick={() => setSecondaryOpen((prev) => !prev)}
+          type="button"
+        >
+          {showSecondary ? <ChevronDown aria-hidden="true" size={13} /> : <ChevronRight aria-hidden="true" size={13} />}
+          <span className="ds-mono-label">{t('sidebar.moreViews')}</span>
+        </button>
+        {showSecondary ? (
+          <div className="sidebar-nav-group sidebar-secondary-list">
+            {secondaryNavItems.map((item) => (
+              <button
+                aria-label={navLabel(item)}
+                className={`nav-item nav-item-compact ${activeNavPage === item.page ? 'active' : ''}`}
+                key={item.page}
+                onClick={() => {
+                  navigateTo(item.page);
+                  closeMobileDrawer();
+                }}
+                type="button"
+              >
+                <NavIconLabel Icon={NAV_ICONS[item.icon]} label={navLabel(item)} />
+                <ProductNavBadge active={activeNavPage === item.page} page={item.page} />
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {(currentPage === 'runs' || currentPage === 'ask-xuanwu') && (

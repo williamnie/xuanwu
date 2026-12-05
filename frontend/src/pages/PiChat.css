@@ -16,6 +16,36 @@
   min-width: 0;
 }
 
+.pi-chat-shell.pi-chat-workspace {
+  flex-direction: row;
+  position: relative;
+  overflow: hidden;
+}
+
+.pi-chat-matter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-color);
+  border-radius: var(--button-radius);
+  background: var(--button-secondary-bg);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.pi-chat-matter-toggle:hover {
+  background: var(--button-secondary-hover);
+  border-color: var(--border-color-hover);
+}
+
+.pi-chat-matter-toggle.active {
+  background: var(--nav-active);
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
 .pi-chat-main.glass-card,
 [data-theme="dark"] .pi-chat-main.glass-card {
   background: var(--bg-card);

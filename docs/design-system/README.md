@@ -97,3 +97,8 @@
 
 记忆页的层 Tab 增加「项目须知」「导入原文」，这两个 Tab 下把权威、范围两个下拉换成项目下拉；「全部」不含导入原文。
 须知卡沿用记忆卡，正文下面的「依据 N 条笔记」是 `pi-memory-link` 文字按钮（lucide `FileText` 13px），点开用历史记录的细线列表列出原始笔记。无新颜色、圆角、字号或动效，浅深 × 1280 / 760 / 500 已目检。
+
+## v0.4.0 AI-Native 主对话 + Matter 卡片（2026-12-05）
+
+Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDrawer`）」，侧栏一级导航收敛为 `01 对话 / 02 事项 / 03 消息`，旧工程管理入口收进可折叠次级区，底部保留「设置 + 主题切换」双控件。
+新增 `MattersPage`、`MatterCard`、`MatterDetailPanel`、`MatterDraftList`、`MatterDrawer` 及四份样式文件（`Matters.css`、`MatterDrawer.css`、`MatterDetail.css`、`MatterDrafts.css`），全部纳入 `Global.typescale-contract.json`，严格复用既有令牌与 5.1/5.3/5.5/5.8.1 几何（无新颜色、无新圆角、无新字号、无新动效，重复卡片操作统一 secondary，过期草稿以 `--warning` 标注并禁用发送）。

@@ -20,7 +20,7 @@ const ROUTABLE_PAGES = new Set([
 ]);
 
 export const DEFAULT_APP_ROUTE = Object.freeze({
-  currentPage: 'inbox',
+  currentPage: 'ask-xuanwu',
   filterProject: '',
   selectedHandoffId: '',
   selectedPiConversationId: '',

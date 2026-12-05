@@ -76,21 +76,56 @@ function listOpen(db: RunnerDatabase, query: string) {
   };
 }
 
+/** 主人追加或修改已有 Matter 的要求（对话工具与 HTTP 接口共用）。 */
+export function amendMatter(db: RunnerDatabase, input: {
+  matterId: number;
+  words: string;
+  quote: string;
+  sourceRef: string;
+  now?: Date;
+}) {
+  const at = input.now ?? new Date();
+  const quote = input.quote.trim().slice(0, QUOTE_LIMIT);
+  const words = input.words.trim();
+  if (!quote) throw new Error("quote is required");
+  if (!words.includes(quote)) throw new Error("quote must be copied word for word from the owner's message in this turn");
+  const matter = getMatter(db, resolveMatterId(db, input.matterId));
+  if (!matter) throw new Error("matter not found");
+  return db.sqlite.transaction(() => {
+    const intent = addMatterIntent(db, {
+      matterId: matter.id,
+      kind: "owner_amendment",
+      requester: "owner",
+      rawQuote: quote,
+      sourceText: words,
+      sourceRef: input.sourceRef,
+      now: at
+    });
+    appendMatterEvent(db, {
+      matterId: matter.id,
+      kind: "owner_amended",
+      dedupeKey: `matter:${matter.id}:amended:${input.sourceRef}:${intent!.id}`,
+      needsDecision: true,
+      now: at,
+      payload: { quote }
+    });
+    if (matter.status === "done" || matter.status === "dropped" || matter.status === "waiting_user") {
+      setMatterStatus(db, matter.id, "open", at);
+    }
+    return { matter: getMatter(db, matter.id)!, intent: intent! };
+  })();
+}
+
 function amend(db: RunnerDatabase, context: OwnerTurnContext, input: { matter_id: number; quote: string }, at: Date) {
   const owner = ownerWords(context);
   if (!owner) throw new Error("only the owner's own chat turn can amend a matter");
-  const quote = input.quote.trim();
-  if (!owner.words.includes(quote)) throw new Error("quote must be copied word for word from the owner's message in this turn");
-  const matter = getMatter(db, resolveMatterId(db, input.matter_id));
-  if (!matter) throw new Error("matter not found");
-  const intent = addMatterIntent(db, { matterId: matter.id, kind: "owner_amendment", requester: "owner", rawQuote: quote, sourceText: owner.words, sourceRef: `chat_turn:${owner.turnId}`, now: at });
-  appendMatterEvent(db, {
-    matterId: matter.id, kind: "owner_amended", dedupeKey: `matter:${matter.id}:amended:${owner.turnId}:${intent!.id}`, needsDecision: true, now: at,
-    payload: { quote }
+  const { matter } = amendMatter(db, {
+    matterId: input.matter_id,
+    words: owner.words,
+    quote: input.quote,
+    sourceRef: `chat_turn:${owner.turnId}`,
+    now: at
   });
-  if (matter.status === "done" || matter.status === "dropped" || matter.status === "waiting_user") {
-    setMatterStatus(db, matter.id, "open", at);
-  }
   return { ok: true, matter_id: matter.id, tell_user: `已记下你对「${matter.title}」的新要求，玄武会按它继续办。` };
 }
 

@@ -9,12 +9,13 @@ export const PRODUCT_TERMS = Object.freeze({
 });
 
 export const PRODUCT_NAV_LABELS = Object.freeze({
+  askXuanwu: tx('s.brand.6'),
+  matters: '事项',
+  messages: tx('s.brand.7'),
   commandCenter: tx('s.brand.2'),
   work: tx('s.brand.3'),
   runs: tx('s.brand.4'),
   automations: tx('s.brand.5'),
-  askXuanwu: tx('s.brand.6'),
-  messages: tx('s.brand.7'),
   assistant: tx('s.brand.8'),
   analytics: tx('s.brand.9'),
   projects: tx('s.brand.10'),

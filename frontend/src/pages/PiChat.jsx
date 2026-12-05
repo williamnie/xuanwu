@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowUpRight, BriefcaseBusiness, Code2, Copy, FolderGit2, RefreshCw, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, BriefcaseBusiness, Code2, Copy, FolderGit2, Layers, RefreshCw, Sparkles } from 'lucide-react';
 import { ChatThread } from './PiChatThread.jsx';
 import TurtleLoader from '../components/TurtleLoader';
 import { copyPiDebugText, formatPiErrorDebugInfo } from './piChatDiagnostics';
@@ -10,6 +11,8 @@ import { ChatComposer } from './PiChatComposer.jsx';
 import { PiChatPendingActions } from './PiChatPendingActions.jsx';
 import { PiChatSkillCandidates } from './PiChatSkillCandidates.jsx';
 import { openSupervisorSettings, copyConversationDebugInfo } from './piChatNavigation.js';
+import { MatterDrawer } from './matters/MatterDrawer.jsx';
+import { discussMatterPrompt } from './matters/mattersModel.js';
 import './PiChat.css';
 import './PiChatDiagnostics.css';
 import './PiChatSidebar.css';
@@ -17,21 +20,47 @@ import './PiChatThread.css';
 
 export default function PiChat({ navigateTo, initialConversationId = '', onConversationChange = null, embedded = false }) {
   const state = usePiChatState(initialConversationId, onConversationChange);
+  const { setPrompt } = state;
+  useEffect(() => {
+    try {
+      const pending = sessionStorage.getItem('xuanwu.pending_chat_draft');
+      if (pending) {
+        sessionStorage.removeItem('xuanwu.pending_chat_draft');
+        setPrompt(pending);
+      }
+    } catch { /* ignore */ }
+  }, [setPrompt]);
   return embedded ? <PiChatMain embedded navigateTo={navigateTo} state={state} /> : <PiChatLayout navigateTo={navigateTo} state={state} />;
 }
 
 function PiChatLayout({ navigateTo, state }) {
+  const [drawerOpen, setDrawerOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 1280));
+  const handleDiscussMatter = (matter) => {
+    state.setPrompt(discussMatterPrompt(matter));
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) setDrawerOpen(false);
+  };
   return (
     <div className="pi-chat-page bg-grid-tech animate-fade-in">
       <PiChatSidebar navigateTo={navigateTo} state={state} />
-      <section className="pi-chat-shell">
-        <PiChatMain navigateTo={navigateTo} state={state} />
+      <section className="pi-chat-shell pi-chat-workspace">
+        <PiChatMain
+          drawerOpen={drawerOpen}
+          navigateTo={navigateTo}
+          onToggleDrawer={() => setDrawerOpen((prev) => !prev)}
+          state={state}
+        />
+        <MatterDrawer
+          navigateTo={navigateTo}
+          onClose={() => setDrawerOpen(false)}
+          onDiscussMatter={handleDiscussMatter}
+          open={drawerOpen}
+        />
       </section>
     </div>
   );
 }
 
-function PiChatMain({ embedded = false, navigateTo, state }) {
+function PiChatMain({ embedded = false, drawerOpen = false, onToggleDrawer = null, navigateTo, state }) {
   return (
     <main className="pi-chat-main glass-card">
       {state.error ? (
@@ -42,7 +71,7 @@ function PiChatMain({ embedded = false, navigateTo, state }) {
         />
       ) : state.loading ? <LoadingState /> : (
         <>
-          <ChatHeader state={state} />
+          <ChatHeader drawerOpen={drawerOpen} onToggleDrawer={embedded ? null : onToggleDrawer} state={state} />
           {!embedded ? <ChatContextBar navigateTo={navigateTo} project={state.selectedProject} transcript={state.transcript} /> : null}
           <ChatThread embedded={embedded} navigateTo={navigateTo} state={state} />
           <PiChatPendingActions conversationId={state.runningConversationId || state.selectedConversationId} sending={state.sending} />
@@ -54,7 +83,7 @@ function PiChatMain({ embedded = false, navigateTo, state }) {
   );
 }
 
-function ChatHeader({ state }) {
+function ChatHeader({ drawerOpen = false, onToggleDrawer = null, state }) {
   const { t } = useI18n();
   const title = displayPiConversationTitle(state.selectedConversation, t);
   const summary = piChatStatusSummary({
@@ -76,6 +105,19 @@ function ChatHeader({ state }) {
       </div>
       <div className="pi-chat-header-actions">
         <ChatStatusSummary summary={summary} />
+        {onToggleDrawer ? (
+          <button
+            aria-expanded={drawerOpen}
+            aria-label={drawerOpen ? '收起事项栏' : '展开事项栏'}
+            className={`pi-chat-matter-toggle ${drawerOpen ? 'active' : ''}`}
+            onClick={onToggleDrawer}
+            title={drawerOpen ? '收起事项栏' : '展开事项栏'}
+            type="button"
+          >
+            <Layers aria-hidden="true" size={13} />
+            <span className="ds-mono-label">MATTERS</span>
+          </button>
+        ) : null}
         <button
           aria-label={t('chat.copyConversationDebug')}
           className="pi-chat-copy-button"

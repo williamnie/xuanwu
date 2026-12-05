@@ -3,24 +3,45 @@ import { tx } from '../i18n/tx.js';
 
 export const PRODUCT_NAV_ITEMS = Object.freeze([
   {
+    page: 'ask-xuanwu',
+    label: PRODUCT_NAV_LABELS.askXuanwu,
+    icon: 'ask-xuanwu',
+    placement: 'primary',
+    availability: 'available',
+  },
+  {
+    page: 'matters',
+    label: PRODUCT_NAV_LABELS.matters,
+    icon: 'matters',
+    placement: 'primary',
+    availability: 'available',
+  },
+  {
+    page: 'messages',
+    label: PRODUCT_NAV_LABELS.messages,
+    icon: 'messages',
+    placement: 'primary',
+    availability: 'available',
+  },
+  {
     page: 'inbox',
     label: PRODUCT_NAV_LABELS.commandCenter,
     icon: 'command-center',
-    placement: 'primary',
+    placement: 'secondary',
     availability: 'compatibility',
   },
   {
     page: 'tasks',
     label: PRODUCT_NAV_LABELS.work,
     icon: 'work',
-    placement: 'primary',
+    placement: 'secondary',
     availability: 'compatibility',
   },
   {
     page: 'runs',
     label: PRODUCT_NAV_LABELS.runs,
     icon: 'runs',
-    placement: 'primary',
+    placement: 'secondary',
     availability: 'compatibility',
   },
   {
@@ -32,31 +53,17 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     availability: 'compatibility',
   },
   {
-    page: 'ask-xuanwu',
-    label: PRODUCT_NAV_LABELS.askXuanwu,
-    icon: 'ask-xuanwu',
-    placement: 'primary',
-    availability: 'compatibility',
-  },
-  {
-    page: 'messages',
-    label: PRODUCT_NAV_LABELS.messages,
-    icon: 'messages',
-    placement: 'primary',
-    availability: 'available',
-  },
-  {
     page: 'assistant',
     label: PRODUCT_NAV_LABELS.assistant,
     icon: 'assistant',
-    placement: 'primary',
+    placement: 'secondary',
     availability: 'available',
   },
   {
     page: 'analytics',
     label: PRODUCT_NAV_LABELS.analytics,
     icon: 'analytics',
-    placement: 'primary',
+    placement: 'secondary',
     availability: 'available',
   },
   {

@@ -31,6 +31,7 @@ import { tx } from './i18n/tx.js';
 
 // 页面仅在用户实际访问时下载，避免 Dashboard 首屏载入编辑器和会话历史等重型依赖。
 const Dashboard = lazy(() => import('./pages/Dashboard'));
+const MattersPage = lazy(() => import('./pages/matters/MattersPage.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics'));
 const Messages = lazy(() => import('./pages/messages/Messages.jsx'));
 const WorkBoard = lazy(() => import('./pages/WorkBoard'));
@@ -46,7 +47,7 @@ const Assistant = lazy(() => import('./pages/assistant/Assistant.jsx'));
 const PersonalOnboarding = lazy(() => import('./pages/onboarding/PersonalOnboarding.jsx'));
 
 const MOBILE_PAGE_TITLE_KEYS = {
-  'ask-xuanwu': 'nav.askXuanwu', messages: 'nav.messages', assistant: 'nav.assistant', automations: 'nav.automations',
+  'ask-xuanwu': 'nav.askXuanwu', matters: 'nav.matters', messages: 'nav.messages', assistant: 'nav.assistant', automations: 'nav.automations',
   'inbox': 'nav.commandCenter', analytics: 'nav.analytics', runs: 'nav.runs', settings: 'nav.settings', tasks: 'nav.work',
 };
 
@@ -225,6 +226,8 @@ export default function App() {
           <Suspense fallback={<PageLoadingFallback />}>
             {currentPage === 'inbox' ? (
               <Dashboard navigateTo={navigateTo} />
+            ) : currentPage === 'matters' ? (
+              <MattersPage navigateTo={navigateTo} />
             ) : currentPage === 'analytics' ? (
               <Analytics />
             ) : currentPage === 'messages' ? <Messages navigateTo={navigateTo} /> : currentPage === 'assistant' ? (
@@ -275,7 +278,7 @@ export default function App() {
                 <Settings initialTab={settingsSection || 'preferences'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
               </>
             ) : (
-              <Dashboard navigateTo={navigateTo} />
+              <PiChat navigateTo={navigateTo} initialConversationId={selectedPiConversationId} onConversationChange={rememberPiConversation} />
             )}
           </Suspense>
         )}
