@@ -9,6 +9,7 @@ export const SKILL_ACTIONS_GUIDE_LINES = () => ([
   bt("b.skills.business.skillActionsGuide.1"),
   bt("b.skills.business.skillActionsGuide.2"),
   bt("b.skills.business.skillActionsGuide.conditions"),
+  bt("b.skills.business.skillActionsGuide.triggers"),
   bt("b.skills.business.skillActionsGuide.3"),
   bt("b.skills.business.skillActionsGuide.4"),
   bt("b.skills.business.skillActionsGuide.5"),

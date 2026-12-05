@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createMatterTools } from "../../pi/matters/matterTools.ts";
 import { createOwnerMatterTools } from "../../pi/matters/ownerMatterTools.ts";
+import { createSkillOwnerRunTools } from "../../skills/business/skillOwnerRun.ts";
 import { createPiBrainReadTools, PI_BRAIN_READ_TOOL_NAMES } from "../../pi/brain/brainReadTools.ts";
 import { createPiDispatchPlanTools, PI_BRAIN_WRITE_TOOL_NAMES } from "../../pi/brain/dispatchPlanTool.ts";
 import { createSkillCandidateTools, PI_SKILL_CANDIDATE_TOOL_NAMES } from "../../pi/brain/skillCandidateTool.ts";
@@ -90,6 +91,7 @@ export function createPiProjectTools(
     ...createSkillCandidateTools(db, { source: context.source, conversationID: context.conversationID }),
     ...createMatterTools(db, { source: context.source }),
     ...createOwnerMatterTools(db, { source: context.source, sourceTurn: context.sourceTurn }),
+    ...createSkillOwnerRunTools(db, context),
     ...createPiContactTools(db, {
       conversationID: context.conversationID,
       delegationID: context.delegationID,

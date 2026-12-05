@@ -18,6 +18,8 @@ export const SKILL_ACTIONS_FILE = "actions.json";
 export type SkillTriggerPerson = { source: string; sender_key: string; label: string };
 export type SkillTriggerChat = { id: number; label: string };
 export type SkillParam = { description: string; enum?: string[]; pattern?: string };
+export type SkillSchedule = { at: string; days: string[]; params: Record<string, string> };
+export const SKILL_SCHEDULE_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 export type SkillCommand = { id: string; argv: string[]; cwd: string; timeout_seconds: number };
 export type SkillReply = { id: string; to: "requester"; template: string };
 /** 派给 coding agent 的任务。是否真的开工由执行方式决定：用户点了执行卡才开工，放权自动时只出计划卡。 */
@@ -25,7 +27,13 @@ export type SkillIssue = { id: string; project: string; provider: "codex" | "cla
 export type SkillActions = {
   schema_version: typeof SKILL_ACTIONS_SCHEMA;
   /** matches：什么消息用得上（分拣看它，可以宽）；auto_when：满足什么才能不问就做（严）。旧清单没有这两项时都按 summary。 */
-  trigger: { summary: string; matches?: string; auto_when?: string; people: SkillTriggerPerson[]; chats: SkillTriggerChat[] };
+  trigger: {
+    summary: string; matches?: string; auto_when?: string; people: SkillTriggerPerson[]; chats: SkillTriggerChat[];
+    /** v0.4.0 M2.5：主人一句话就能触发（只给自己用的技能，比如开关家里的设备）。 */
+    owner?: boolean;
+    /** v0.4.0 M2.5：定时触发，主人时区的 HH:MM，days 为空表示每天；params 是固定参数，采纳时一并授权。 */
+    schedule?: SkillSchedule[];
+  };
   params: Record<string, SkillParam>;
   commands: SkillCommand[];
   issues: SkillIssue[];
@@ -66,6 +74,10 @@ export function parseSkillActions(text: string): SkillActions {
     replies: [],
     limits: parseLimits(input.limits)
   };
+  for (const [index, slot] of (actions.trigger.schedule ?? []).entries()) {
+    try { validateSkillParams(actions, slot.params); }
+    catch (error) { fail(`trigger.schedule[${index}].params: ${error instanceof Error ? error.message : String(error)}`); }
+  }
   for (const name of commandParams(actions)) {
     if (params[name]?.enum?.some((value) => !safeValue(value))) fail(bt("b.skills.business.skillActions.5", { name }));
   }
@@ -153,11 +165,26 @@ function parseTrigger(value: unknown): SkillActions["trigger"] {
     if (!Number.isSafeInteger(id) || id <= 0) fail(bt("b.skills.business.skillActions.12", { index }));
     return { id, label: optionalText(chat.label, 100) };
   });
-  if (people.length === 0 && chats.length === 0) fail(bt("b.skills.business.skillActions.13"));
+  if (input.owner !== undefined && typeof input.owner !== "boolean") fail("trigger.owner must be true or false");
+  const owner = input.owner === true;
+  const schedule = list(input.schedule ?? [], "trigger.schedule", 0, 10).map((item, index) => parseSchedule(item, index));
+  if (people.length === 0 && chats.length === 0 && !owner && schedule.length === 0) fail(bt("b.skills.business.skillActions.13"));
+  const extra = { ...(owner ? { owner } : {}), ...(schedule.length ? { schedule } : {}) };
   // 成对出现：只放宽「用得上」却不写「什么时候能自动做」，等于把自动也放宽了。
   if ((input.matches === undefined) !== (input.auto_when === undefined)) fail(bt("b.skills.business.skillActions.matchesPair"));
-  if (input.matches === undefined) return { summary, people, chats };
-  return { summary, matches: text(input.matches, "trigger.matches", 200), auto_when: text(input.auto_when, "trigger.auto_when", 300), people, chats };
+  if (input.matches === undefined) return { summary, people, chats, ...extra };
+  return { summary, matches: text(input.matches, "trigger.matches", 200), auto_when: text(input.auto_when, "trigger.auto_when", 300), people, chats, ...extra };
+}
+
+function parseSchedule(value: unknown, index: number): SkillSchedule {
+  const input = object(value, `trigger.schedule[${index}]`);
+  onlyKeys(input, `trigger.schedule[${index}]`, ["at", "days", "params"]);
+  const at = text(input.at, `trigger.schedule[${index}].at`, 5);
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(at)) fail(`trigger.schedule[${index}].at must be HH:MM`);
+  const days = list(input.days ?? [], `trigger.schedule[${index}].days`, 0, 7).map((day) => String(day).toLowerCase());
+  if (days.some((day) => !(SKILL_SCHEDULE_DAYS as readonly string[]).includes(day))) fail(`trigger.schedule[${index}].days must use ${SKILL_SCHEDULE_DAYS.join("/")}`);
+  const params = input.params === undefined ? {} : object(input.params, `trigger.schedule[${index}].params`);
+  return { at, days: [...new Set(days)], params: Object.fromEntries(Object.entries(params).map(([key, item]) => [key, String(item)])) };
 }
 
 function parseParams(value: unknown): Record<string, SkillParam> {

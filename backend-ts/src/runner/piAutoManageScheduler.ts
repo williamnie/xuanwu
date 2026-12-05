@@ -1,4 +1,5 @@
 import { type IssueWatchdogSummary, runAutoRunIssueWatchdogOnce } from "./issueWatchdog.ts";
+import { startDueSkillSchedules } from "../skills/business/skillSchedule.ts";
 import { type ProviderTerminalBackfillSummary, signalOpenRunTerminalProviderErrors } from "./providerTerminalSignals.ts";
 import type { ImChannelRegistry } from "../integrations/im/imChannelContracts.ts";
 import { type AutomationExecutor, type AutomationSchedulerResult, runDueAutomations } from "./automationScheduler.ts";
@@ -418,6 +419,11 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
   // v0.4.0 T4：有待决的 Matter 事件就叫醒主 Pi（单飞、10 秒合并）。出错不影响后续阶段。
   await timedSchedulePhase(timing, "main_pi", () => runMainPiOnce(input.database, { now: optionalDate(input.watchdogNow) })
     .catch((error) => ({ status: "failed" as const, reason: String(error) })));
+  // v0.4.0 M2.5：到点的定时技能，后台单飞执行。
+  await timedSchedulePhase(timing, "skill_schedule", async () => {
+    try { return startDueSkillSchedules(input.database, optionalDate(input.watchdogNow)); }
+    catch (error) { return { status: "failed" as const, reason: String(error) }; }
+  });
   // ADR-XW-0102：先整理你自己停下来的会话，小抄和主动回合才读得到。出错不影响后续阶段。
   await timedSchedulePhase(timing, "own_session_summaries", () => runOwnSessionSummariesOnce(input.database, { now: optionalDate(input.watchdogNow) })
     .catch((error) => ({ status: "failed" as const, reason: String(error) })));
