@@ -19,6 +19,7 @@ import { isTriageSource } from "../contact/notifyUserTool.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 import { PI_BRAIN_WRITE_TOOL_NAMES } from "./brainToolNames.ts";
 import { attachOwnerDispatch, type OwnerTurnContext } from "../matters/ownerMatterTools.ts";
+import { ERRAND_BRIEF, ensureErrandsProject } from "../matters/errandsProject.ts";
 import { bt } from "../../i18n/text.ts";
 
 export { PI_BRAIN_WRITE_TOOL_NAMES };
@@ -26,7 +27,7 @@ export { PI_BRAIN_WRITE_TOOL_NAMES };
 const planParams = () => (Type.Object({
   title: Type.String({ minLength: 1, maxLength: 200, description: bt("b.pi.brain.dispatchPlanTool.1") }),
   body: Type.String({ minLength: 1, maxLength: 12000, description: bt("b.pi.brain.dispatchPlanTool.2") }),
-  project_id: Type.String({ minLength: 1, description: bt("b.pi.brain.dispatchPlanTool.3") }),
+  project_id: Type.Optional(Type.String({ description: bt("b.pi.brain.dispatchPlanTool.3") + " Leave empty for a personal errand that belongs to no project (research, files, small scripts); it runs in the errands workspace." })),
   provider: Type.Union([Type.Literal("codex"), Type.Literal("claude")]),
   acceptance: Type.String({ minLength: 1, maxLength: 2000, description: bt("b.pi.brain.dispatchPlanTool.4") }),
   matter_id: Type.Optional(Type.Integer({ minimum: 1, description: "Only when this continues an existing matter (see matter_list); otherwise a new matter is opened from the owner's words." }))
@@ -71,6 +72,8 @@ function tool<T extends TSchema>(name: string, label: string, description: strin
 }
 
 function startDispatch(db: RunnerDatabase, plan: MobilePlan & { matter_id?: number }, context: DispatchContext) {
+  // v0.4.0 M2.2：不填项目就是个人事务，派到内置的事务工作区。
+  if (!cleanProjectId(plan.project_id)) plan = { ...plan, project_id: ensureErrandsProject(db).id, body: `${ERRAND_BRIEF}\n\n${plan.body}` };
   const { project, profile } = validateAppPlan({ database: db }, plan);
   const issue = createIssue(db, {
     title: plan.title, description: bt("b.pi.brain.dispatchPlanTool.12", { body: plan.body, acceptance: plan.acceptance }), status: "triage", project_id: project.id,
@@ -109,4 +112,8 @@ function revise(db: RunnerDatabase, input: Record<string, unknown>) {
     title: bt("b.pi.brain.dispatchPlanTool.21", { summary: proposal.summary }), detail: { fields: keys }
   });
   return { ok: true, message: bt("b.pi.brain.dispatchPlanTool.22", { value: keys.join(bt("b.pi.brain.dispatchPlanTool.18")) }) };
+}
+
+function cleanProjectId(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }

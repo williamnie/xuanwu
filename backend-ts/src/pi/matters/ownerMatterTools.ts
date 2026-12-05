@@ -12,7 +12,7 @@ import { cleanString } from "../../util/values.ts";
 import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, listMatters, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
-export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; userPrompt?: string } };
+export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; source?: string; userPrompt?: string } };
 export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend"] as const;
 export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
 const QUOTE_LIMIT = 2000;

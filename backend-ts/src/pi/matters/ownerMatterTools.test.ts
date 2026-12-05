@@ -55,4 +55,23 @@ describe("owner chat turns become matters", () => {
     expect(fromManager.matter_id).toBeUndefined();
     expect(createOwnerMatterTools(db, { source: "manager_cycle" })).toEqual([]);
   });
+
+  test("a dispatch without a project is an errand in the built-in errands workspace and still becomes a matter", async () => {
+    const db = await open();
+    insertProject(db, "xuanwu");
+    const started = await run(createPiDispatchPlanTools(db, turn("帮我查一下 Matter 灯泡支持哪些 CLI，整理成一张表")), "dispatch_start", {
+      title: "查灯泡 CLI", body: "列出支持的 CLI 和协议", provider: "codex", acceptance: "有表格"
+    });
+    expect(started).toMatchObject({ ok: true, project_id: "errands" });
+    const project = db.sqlite.query<{ cwd: string; auto_run: number }, []>("select cwd, auto_run from projects where id = 'errands'").get()!;
+    expect(project.cwd.endsWith("/errands")).toBe(true);
+    expect(project.auto_run).toBe(1);
+    const issue = db.sqlite.query<{ description: string }, [number]>("select description from issues where id = ?").get(started.issue_id)!;
+    expect(issue.description).toContain("不属于任何代码项目");
+    expect(matterForEntity(db, "issue", started.issue_id)).toBe(started.matter_id);
+    const again = await run(createPiDispatchPlanTools(db, turn("再查一下价格", "turn-9")), "dispatch_start", {
+      title: "查价格", body: "价格", project_id: "", provider: "codex", acceptance: "有价格"
+    });
+    expect(again.project_id).toBe("errands");
+  });
 });
