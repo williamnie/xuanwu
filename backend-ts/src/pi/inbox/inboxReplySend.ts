@@ -10,6 +10,7 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import type { PiAction } from "../../db/repositories/pi.ts";
 import { getInboxChat } from "../../db/repositories/inbox/inboxChats.ts";
 import { buildSourcePluginSendEnvelope, enqueueSourcePluginSend } from "../../integrations/sourcePlugins/pluginOutbox.ts";
+import { assertDraftFreshForSend } from "../matters/matterDrafts.ts";
 import { cleanString, type JsonObject } from "../../util/values.ts";
 
 export const INBOX_REPLY_MAX_LENGTH = 2000;
@@ -21,6 +22,8 @@ export function isInboxReplyPayload(payload: JsonObject): boolean {
 
 /** 已批准的 Inbox `message.reply_send` → 来源插件 outbox。同一 PI 动作重复执行返回已有行，不会重发。 */
 export function enqueueInboxReplySend(db: RunnerDatabase, action: PiAction, payload: JsonObject) {
+  const proposalId = cleanString(payload.proposal_id);
+  if (proposalId) assertDraftFreshForSend(db, "pi_action_proposal", proposalId);
   const chat = getInboxChat(db, Number(payload.inbox_chat_id));
   if (!chat) throw new Error("inbox chat for reply not found");
   const text = replyText(payload);

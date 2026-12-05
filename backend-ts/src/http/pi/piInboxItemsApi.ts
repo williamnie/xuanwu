@@ -23,6 +23,7 @@ import { isInboxProposal } from "../../pi/actions/inboxAutonomy.ts";
 import { inboxDigest } from "../../pi/inbox/inboxDigest.ts";
 import { reopenChatItems } from "../../pi/inbox/replyClose.ts";
 import { INBOX_REPLY_MAX_LENGTH } from "../../pi/inbox/inboxReplySend.ts";
+import { assertDraftFreshForSend, StaleDraftError } from "../../pi/matters/matterDrafts.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -70,6 +71,12 @@ async function sendReply(context: PiInboxItemsApiContext, request: Request): Pro
   const action = proposal.actions[0];
   if (proposal.actions.length !== 1 || action?.type !== "message.reply_draft") {
     throw new HttpError(400, "proposal is not a reply draft");
+  }
+  try {
+    assertDraftFreshForSend(context.database, "pi_action_proposal", proposal.id, { bus: context.bus });
+  } catch (error) {
+    if (error instanceof StaleDraftError) throw new HttpError(409, error.message);
+    throw error;
   }
   const original = cleanString(action.payload.draft);
   const content = typeof body.content === "string" ? body.content.trim() : original;

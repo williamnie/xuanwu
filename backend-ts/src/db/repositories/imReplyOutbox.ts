@@ -1,4 +1,5 @@
 import type { RunnerDatabase } from "../database.ts";
+import { draftStaleness } from "../../pi/matters/matterStore.ts";
 import { filterQuery, integerRow, placeholders, positiveID, requiredString, safeContent } from "./imReplyOutboxSupport.ts";
 import type { ImReplyDraftFilter, ImReplyDraftInput, ImReplyDraftRecord, SyncOutboxRecord } from "./imReplyOutboxTypes.ts";
 import { lastInsertID, type SQLValue } from "../sql.ts";
@@ -53,6 +54,9 @@ export function approveImReplyDraft(db: RunnerDatabase, id: number, timestamp = 
 } {
   return db.transaction(() => {
     requirePendingDraft(db, id);
+    if (draftStaleness(db, "im_reply_draft", id).stale) {
+      throw new Error("草稿已过时，正在重写，请稍后再发");
+    }
     const draft = updateDraft(db, id, { status: "approved" }, timestamp);
     return { draft, outbox: createSyncOutbox(db, draft, timestamp) };
   }).immediate();

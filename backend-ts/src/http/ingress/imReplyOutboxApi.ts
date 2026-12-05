@@ -11,6 +11,7 @@ import { createFeishuMessageClient } from "../../integrations/feishu/feishuClien
 import { dispatchFeishuOutbox, type FeishuMessageSender } from "../../integrations/feishu/feishuOutboxDispatcherCompat.ts";
 import type { ImChannelRegistry } from "../../integrations/im/imChannelContracts.ts";
 import { dispatchImOutbox } from "../../pi/notifications/imReplyOutboxDispatcher.ts";
+import { assertDraftFreshForSend, type DraftEventPublisher } from "../../pi/matters/matterDrafts.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { cleanString } from "../../util/values.ts";
@@ -18,6 +19,7 @@ import { parseOptionalObjectBody as optionalObjectBody } from "../readApiRoutes.
 import { bt } from "../../i18n/text.ts";
 
 type ImReplyOutboxContext = {
+  bus?: DraftEventPublisher;
   config?: FeishuConnectorConfig;
   database: RunnerDatabase;
   feishuSender?: FeishuMessageSender;
@@ -41,7 +43,9 @@ function draftResponse(context: ImReplyOutboxContext, request: Request): Respons
 
 function approveResponse(context: ImReplyOutboxContext, request: Request): Response {
   try {
-    return json(approveImReplyDraft(context.database, draftID(request)));
+    const id = draftID(request);
+    assertDraftFreshForSend(context.database, "im_reply_draft", id, { bus: context.bus });
+    return json(approveImReplyDraft(context.database, id));
   } catch (error) {
     throw outboxHttpError(error);
   }

@@ -131,7 +131,10 @@ export async function decideAppCard(context: AppContext, id: string, body: AppCa
       } else if (body.decision === "approve" && proposal.actions.length === 1 && proposal.actions[0].type === "message.reply_draft") {
         const router = createRouter(); registerPiInboxItemRoutes(router, context);
         const response = await router.handle(internal(`/api/pi/inbox/proposals/${encodeURIComponent(target.id)}/send`, {}));
-        if (!response.ok) throw new HttpError(response.status, bt("b.http.app.appDecisions.12"));
+        if (!response.ok) {
+          const detail = await response.json().catch(() => null) as { message?: string; error?: string } | null;
+          throw new HttpError(response.status, detail?.message?.trim() || detail?.error?.trim() || bt("b.http.app.appDecisions.12"));
+        }
       } else {
         const result = await resolveProposalDecision(context, target.id, body.decision, { actor, reason: body.reason, reason_code: body.reason });
         for (const action of result.executions ?? []) assertActionExecution(action.execution_status, action.error);
