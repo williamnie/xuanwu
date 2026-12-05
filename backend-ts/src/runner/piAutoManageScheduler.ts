@@ -22,7 +22,7 @@ import { sendMissedDigestPendingFallback } from "../pi/guardian/guardianMissedDi
 import { runWatchAutomationsOnce } from "./watchAutomationRuntime.ts";
 import { createNativeAutomationExecutor } from "./automationRuntime.ts";
 import { resolveRecoveredAlerts } from "../pi/guardian/guardianWatchdogMaintenance.ts";
-import { runProactiveCheckOnce } from "../pi/brain/proactiveTurn.ts";
+import { raiseOwnerWaitingOnce } from "../pi/brain/proactiveTurn.ts";
 import { runContactCycleOnce } from "../pi/contact/contactScheduler.ts";
 import { queuePendingImActionNotifications } from "../pi/actions/pendingActionNotifications.ts";
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";
@@ -434,8 +434,11 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
   startProjectNotes(input.database, { now: optionalDate(input.watchdogNow) });
   await timedSchedulePhase(timing, "memory_extract", () => runMemoryExtractOnce(input.database, { now: optionalDate(input.watchdogNow) }));
   // R7：午间和事件主动回合（早晚报回合在 contact_cycle 的简报里）。出错只记账本，不影响后续阶段。
-  await timedSchedulePhase(timing, "proactive_turn", () => runProactiveCheckOnce(input.database, { now: optionalDate(input.watchdogNow) })
-    .catch((error) => ({ status: "failed" as const, reason: String(error) })));
+  // v0.4.0 M2.6：午间 / 事件回合已拆；等主人太久的事写成 Matter 事件交给主 Pi。
+  await timedSchedulePhase(timing, "owner_waiting", async () => {
+    try { return raiseOwnerWaitingOnce(input.database, { now: optionalDate(input.watchdogNow) }); }
+    catch (error) { return { status: "failed" as const, reason: String(error) }; }
+  });
   const agentCommunications = await timedSchedulePhase(timing, "agent_communications", () => runAgentCommunicationGatewayOnce(input.database, {
     decide: input.agentCommunicationDecider,
     now: optionalDate(input.watchdogNow)

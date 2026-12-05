@@ -15,8 +15,4 @@ export const PROACTIVE_TOOL_NAMES = [
   ...PI_BRAIN_READ_TOOL_NAMES, "issue_list", "issue_read", "work_list", "work_read", "project_status", "memory_search"
 ] as const;
 
-/** R5：收件箱审议（inbox_review 场景）只给的只读工具。不给写工具、技能、MCP，也不给 R3 的全局工具。 */
-export const INBOX_REVIEW_TOOL_NAMES = [
-  "issue_list", "issue_read", "issue_status_summary", "work_list", "work_read",
-  "project_list", "project_status", "session_list", "memory_search"
-] as const;
+

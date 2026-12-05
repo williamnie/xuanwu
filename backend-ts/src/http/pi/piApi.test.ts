@@ -47,7 +47,7 @@ describe("Bun PI settings API", () => {
     expect(summaryText).not.toContain("做数据平台");
     expect(JSON.parse(summaryText)).toMatchObject({
       runtime_prompt_summary: {
-        profiles: ["chat", "acceptance", "memory_reflection", "recovery", "manager_cycle", "notification", "brief", "inbox_review", "proactive", "main"],
+        profiles: ["chat", "acceptance", "memory_reflection", "recovery", "manager_cycle", "notification", "brief", "proactive", "main"],
         soul_configured: true,
         soul_revision: 1,
         soul_profiles: ["chat", "notification", "brief"],

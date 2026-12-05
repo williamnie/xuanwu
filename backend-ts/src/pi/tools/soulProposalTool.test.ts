@@ -91,7 +91,7 @@ test("Soul tool is available only in conversation profiles", async () => {
   const search = chat.customTools.find(tool => tool.name === "capability_search")!;
   const found = await search.execute("search-soul", { query: "soul_propose" }, undefined, undefined, undefined as never);
   expect(JSON.stringify(found.details)).toContain("runner-builtin:soul_propose");
-  for (const promptProfile of ["inbox_review", "proactive", "manager_cycle", "acceptance", "recovery"] as const) {
+  for (const promptProfile of ["proactive", "manager_cycle", "acceptance", "recovery"] as const) {
     const kit = createPiRuntimeToolKit(db, undefined, context, { promptProfile });
     expect(kit.tools).not.toContain("soul_propose");
     expect(kit.customTools.map(tool => tool.name)).not.toContain("soul_propose");

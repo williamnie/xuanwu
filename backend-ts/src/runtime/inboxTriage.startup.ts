@@ -8,7 +8,6 @@ import { publishInboxChatUpdated } from "../http/pi/piInboxApi.ts";
 import { createInboxScheduler } from "../pi/inbox/inboxScheduler.ts";
 import { createPiTriageModel, piTriageModelConfigured } from "../pi/inbox/triageModel.ts";
 import { createBrainModel, type BrainPurpose } from "../pi/brain/brainModel.ts";
-import { deliberateInboxDecision, type InboxDeliberate } from "../pi/brain/inboxDeliberation.ts";
 import { createInboxTriageHandler, type TriageModel } from "../pi/inbox/triageRunner.ts";
 import { autoTriageEnabled, initializeAutoTriage } from "../pi/inbox/triageSettings.ts";
 import { reviewSelfReplies } from "../pi/inbox/selfReplyReview.ts";
@@ -31,12 +30,11 @@ const HANDLING_CASE_QUICK_MAX = 60;
 
 export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, options: {
   actionContext?: Omit<PiActionDecisionContext, "database" | "bus">;
-  model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number; deliberate?: InboxDeliberate
+  model?: TriageModel; modelAvailable?: () => boolean; intervalMs?: number
 } = {}) {
   initializeAutoTriage(db);
   const scheduler = createInboxScheduler(db, {
     triage: createInboxTriageHandler(db, { model: options.model ?? createPiTriageModel(db), dataDir: dirname(db.path),
-      deliberate: options.deliberate ?? deliberateInboxDecision,
       onProposalsCreated: ids => runInboxProposalsAutonomy({ ...options.actionContext, database: db, bus }, ids),
       onStandingAsks: ids => runStandingAsks({ ...options.actionContext, database: db, bus }, ids) }),
     modelAvailable: options.modelAvailable ?? (() => piTriageModelConfigured(db)),

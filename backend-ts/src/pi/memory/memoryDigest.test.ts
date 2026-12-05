@@ -12,7 +12,7 @@ test("empty digest has four sections and is available in proactive prompts", asy
   expect(digest.content.match(/（暂无）/g)).toHaveLength(4);
   expect(digest.revision).toBe(1);
   const { buildProactivePrompt } = await import("../brain/proactiveTurn.ts");
-  expect(buildProactivePrompt(db, { kind: "midday" }, now)).toContain("玄武的小抄（每回合都带）");
+  expect(buildProactivePrompt(db, { kind: "brief", brief_kind: "manual", facts_text: "" }, now)).toContain("玄武的小抄（每回合都带）");
 });
 
 test("confirmed active global preferences and workflows are bounded and neutralized", async () => {

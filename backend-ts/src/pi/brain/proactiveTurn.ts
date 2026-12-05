@@ -2,9 +2,8 @@ import { memoryDigestPrompt } from "../memory/memoryDigest.ts";
 /**
  * R7：玄武主动回合（设计稿 docs/design/pi-proactive-turn.md）。
  *
- * 玄武被定时或事件叫醒，看一眼现状，自己决定要不要找用户、说什么。
- * - 定时：早报、晚报（简报写手见 proactiveBriefWriter.ts，正文必须说）；午间（可以不说）。
- * - 事件：账本里 needs_owner 的事项等了 wait_minutes 还没处理。同一事项只叫醒一次，有最小间隔和每日上限。
+ * 现在只剩早报、晚报的写手（proactiveBriefWriter.ts，正文必须说）。午间与事件回合于 v0.4.0 M2.6 拆除，
+ * 「等主人太久」改为确定性的 Matter 事件交给主 Pi（见文件末尾 raiseOwnerWaitingOnce）。
  * - 场景 proactive：只读工具，固定 JSON 输出；说话由代码经 sendContactMessage 投递（沿用每日上限、紧急次数、
  *   下班攒着、App 兜底），不建任务、不发外部消息、不批准任何东西。
  * - 每次回合写一行账本（origin = proactive），"同一事项只叫醒一次"也靠它判断，不新建表。
@@ -28,26 +27,20 @@ import { buildWorldDigest } from "./worldDigest.ts";
 import { ownWorkLines } from "../ownSessions/ownSessionSummaries.ts";
 import { briefStructureRules } from "../briefs/briefStructure.ts";
 import { bt } from "../../i18n/text.ts";
+import { appendMatterEvent, matterForEntity } from "../matters/matterStore.ts";
 
 export const PROACTIVE_SOURCE = "pi_proactive_turn";
 export const PROACTIVE_TIMEOUT_MS = 120_000;
 export const PROACTIVE_TEXT_MAX = 300;
-const MIDDAY_GRACE_MS = 2 * 60 * 60_000;
 /** 只看最近一天里还在等的事，更早的交给简报。 */
 const EVENT_LOOKBACK_MS = 24 * 60 * 60_000;
-const EVENT_ITEMS_MAX = 5;
 
-export type ProactiveEventItem = Pick<BrainEvent, "subject_ref" | "title" | "created_at" | "origin">;
-export type ProactiveTrigger =
-  | { kind: "brief"; brief_kind: string; facts_text: string }
-  | { kind: "midday" }
-  | { kind: "event"; items: ProactiveEventItem[] };
+export type ProactiveTrigger = { kind: "brief"; brief_kind: string; facts_text: string };
 
 export type ProactiveOutput = { speak: boolean; urgent: boolean; text: string; refs: string[]; reason: string };
 /** 跑一次回合，返回解析后的输出；拿不到合格输出时返回 null。可在测试里替换。 */
 export type ProactiveDecide = (db: RunnerDatabase, prompt: string, signal?: AbortSignal) => Promise<ProactiveOutput | null>;
 
-export type ProactiveRunResult = { status: "skipped" | "spoke" | "silent" | "failed"; reason: string };
 
 // ---- 回合本身 ----
 
@@ -167,79 +160,49 @@ function ownWorkSection(db: RunnerDatabase, now: Date): string[] {
 }
 
 function triggerLabel(trigger: ProactiveTrigger): string {
-  if (trigger.kind === "brief") return trigger.brief_kind === "morning" ? bt("b.pi.brain.proactiveTurn.2") : trigger.brief_kind === "evening" ? bt("b.pi.brain.proactiveTurn.3") : bt("b.pi.brain.proactiveTurn.4");
-  if (trigger.kind === "midday") return bt("b.pi.brain.proactiveTurn.5");
-  return bt("b.pi.brain.proactiveTurn.6");
+  return trigger.brief_kind === "morning" ? bt("b.pi.brain.proactiveTurn.2") : trigger.brief_kind === "evening" ? bt("b.pi.brain.proactiveTurn.3") : bt("b.pi.brain.proactiveTurn.4");
 }
 
 function triggerDetail(trigger: ProactiveTrigger): string[] {
-  if (trigger.kind === "brief") return ["", bt("b.pi.brain.proactiveTurn.7"), formatUntrustedContent(trigger.facts_text, "tool_output")];
-  if (trigger.kind === "event") return ["", bt("b.pi.brain.proactiveTurn.8"),
-    formatUntrustedContent(trigger.items.map(item => ({ ref: item.subject_ref, since: item.created_at, title: item.title })), "tool_output")];
-  return [];
+  return ["", bt("b.pi.brain.proactiveTurn.7"), formatUntrustedContent(trigger.facts_text, "tool_output")];
 }
 
-// ---- 午间与事件 ----
+// ---- 等主人太久（v0.4.0 M2.6）----
 
-let busy = false;
-
-/** 调度周期调用。一次最多跑一个回合；先看午间，再看事件。 */
-export async function runProactiveCheckOnce(
-  db: RunnerDatabase, options: { now?: Date; decide?: ProactiveDecide; signal?: AbortSignal } = {}
-): Promise<ProactiveRunResult> {
-  if (busy) return { status: "skipped", reason: "busy" };
-  busy = true;
-  try {
-    const now = options.now ?? new Date();
-    const settings = readContactSettings(db);
-    if (!settings.proactive.enabled) return { status: "skipped", reason: "disabled" };
-    if (!contactRoute(settings) && !hasAppPushRecipient(db)) return { status: "skipped", reason: "no_delivery_surface" };
-    const decide = options.decide ?? defaultProactiveDecide;
-    if (middayDue(db, settings.proactive, now)) return await runTurn(db, { kind: "midday" }, decide, now, options.signal);
-    const items = eventItemsDue(db, settings.proactive, now);
-    if (items.length) return await runTurn(db, { kind: "event", items }, decide, now, options.signal);
-    return { status: "skipped", reason: "nothing_due" };
-  } finally {
-    busy = false;
-  }
-}
-
-export function middayDue(db: RunnerDatabase, settings: ProactiveSettings, now: Date): boolean {
-  if (!settings.midday_enabled) return false;
-  const schedule = readUserSchedule(db);
-  if (!isWorkday(schedule, now) || !isOnDuty(schedule, now)) return false;
-  const due = todayAt(now, schedule.timezone, settings.midday_at);
-  if (now.getTime() < due.getTime() || now.getTime() - due.getTime() > MIDDAY_GRACE_MS) return false;
-  const today = localDateKey(now, schedule.timezone);
-  return !listBrainEvents(db, { origin: "proactive", sinceTime: new Date(now.getTime() - 24 * 60 * 60_000), limit: 100 })
-    .some(event => event.kind === "midday_turn" && localDateKey(new Date(event.created_at), schedule.timezone) === today);
-}
-
-/** 等了足够久、还没叫醒过、仍然在等的 needs_owner 事项；受每日上限和最小间隔约束。 */
-export function eventItemsDue(db: RunnerDatabase, settings: ProactiveSettings, now: Date): ProactiveEventItem[] {
-  if (settings.event_daily_limit === 0) return [];
-  const schedule = readUserSchedule(db);
-  const today = localDateKey(now, schedule.timezone);
-  const turns = listBrainEvents(db, { origin: "proactive", sinceTime: new Date(now.getTime() - EVENT_LOOKBACK_MS * 2), limit: 100 })
-    .filter(event => event.kind === "event_turn");
-  if (settings.event_daily_limit !== null && turns.filter(event => localDateKey(new Date(event.created_at), schedule.timezone) === today).length >= settings.event_daily_limit) return [];
-  const last = turns[0];
-  if (settings.event_min_gap_minutes !== null && last && now.getTime() - Date.parse(last.created_at) < settings.event_min_gap_minutes * 60_000) return [];
-  const woken = new Set(listBrainEvents(db, { origin: "proactive", sinceTime: new Date(now.getTime() - EVENT_LOOKBACK_MS * 2), limit: 100 })
-    .flatMap(event => Array.isArray(event.detail.subject_refs) ? event.detail.subject_refs.map(String) : []));
-  const cutoff = now.getTime() - settings.wait_minutes * 60_000;
+/**
+ * 午间回合与事件回合已拆除（14 天线上：午间 10 次全部没说话；事件 14 次、说话 5 次，和主 Pi 的 Matter 事件重叠）。
+ * 现在只做确定性的一步：账本里 needs_owner 的事等了 wait_minutes 还没处理、且属于某件 Matter 时，
+ * 给那件事写一条 owner_waiting 待决事件，由主 Pi 决定要不要推。同一事项只写一次（事件去重键）。
+ * 不属于任何 Matter 的（比如单独的待批动作）留给简报的「还等你的」。
+ */
+export function raiseOwnerWaitingOnce(db: RunnerDatabase, options: { now?: Date } = {}): { status: "skipped" | "raised"; reason: string; count?: number } {
+  const now = options.now ?? new Date();
+  const settings = readContactSettings(db);
+  if (!settings.proactive.enabled) return { status: "skipped", reason: "disabled" };
+  const cutoff = now.getTime() - settings.proactive.wait_minutes * 60_000;
   const recent = listBrainEvents(db, { sinceTime: new Date(now.getTime() - EVENT_LOOKBACK_MS), limit: 100 });
   const seen = new Set<string>();
-  const items: ProactiveEventItem[] = [];
+  let count = 0;
   for (const event of [...recent].reverse()) {
     if (event.importance !== "needs_owner" || !event.subject_ref || seen.has(event.subject_ref)) continue;
     seen.add(event.subject_ref);
-    if (Date.parse(event.created_at) > cutoff || woken.has(event.subject_ref)) continue;
-    if (!stillWaiting(db, event, recent)) continue;
-    items.push({ subject_ref: event.subject_ref, title: event.title, created_at: event.created_at, origin: event.origin });
-    if (items.length >= EVENT_ITEMS_MAX) break;
+    if (Date.parse(event.created_at) > cutoff || !stillWaiting(db, event, recent)) continue;
+    const matterId = matterOfSubject(db, event.subject_ref);
+    if (matterId === null) continue;
+    const created = appendMatterEvent(db, {
+      matterId, kind: "owner_waiting", dedupeKey: `owner_waiting:${event.subject_ref}`, needsDecision: true, now,
+      payload: { subject_ref: event.subject_ref, title: event.title, waiting_since: event.created_at }
+    });
+    if (created.inserted) count += 1;
   }
-  return items;
+  return count ? { status: "raised", reason: "owner_waiting", count } : { status: "skipped", reason: "nothing_due" };
+}
+
+function matterOfSubject(db: RunnerDatabase, ref: string): number | null {
+  const [kind, id] = splitRef(ref);
+  if (kind === "proposal") return matterForEntity(db, "pi_action_proposal", id);
+  if (kind === "issue") return matterForEntity(db, "issue", id);
+  return null;
 }
 
 /** 有权威表的引用读权威表；其余看账本里之后有没有同一事项的新记录（用户处理过通常会留一行）。 */
@@ -259,42 +222,4 @@ function stillWaiting(db: RunnerDatabase, event: BrainEvent, recent: BrainEvent[
 function splitRef(ref: string): [string, string] {
   const index = ref.indexOf(":");
   return index < 0 ? [ref, ""] : [ref.slice(0, index), ref.slice(index + 1)];
-}
-
-async function runTurn(
-  db: RunnerDatabase, trigger: ProactiveTrigger & { kind: "midday" | "event" }, decide: ProactiveDecide, now: Date, signal?: AbortSignal
-): Promise<ProactiveRunResult> {
-  const kind = trigger.kind === "midday" ? "midday_turn" : "event_turn";
-  const subjectRefs = trigger.kind === "event" ? trigger.items.map(item => item.subject_ref) : [];
-  let output: ProactiveOutput | null = null;
-  let failure = "";
-  try {
-    output = await decide(db, buildProactivePrompt(db, trigger, now), signal);
-    if (!output) failure = "invalid output";
-  } catch (error) {
-    failure = redactSensitiveText(errorMessage(error)).slice(0, 200);
-  }
-  if (!output) {
-    recordBrainEvent(db, { origin: "proactive", kind, title: bt("b.pi.brain.proactiveTurn.11", { value: trigger.kind === "midday" ? bt("b.pi.brain.proactiveTurn.9") : bt("b.pi.brain.proactiveTurn.10") }), now,
-      detail: { trigger: trigger.kind, subject_refs: subjectRefs, status: "failed", error: failure } });
-    return { status: "failed", reason: failure };
-  }
-  let delivery = "";
-  if (output.speak) {
-    const text = Array.from(output.text).slice(0, PROACTIVE_TEXT_MAX).join("");
-    const result = sendContactMessage(db, {
-      kind: "pi_user_notice", text, urgent: output.urgent, now,
-      idempotencyKey: `proactive:${kind}:${now.toISOString()}`,
-      summary: Array.from(text.split("\n", 1)[0]!).slice(0, 80).join(""),
-      payload: { proactive: true, trigger: trigger.kind, refs: output.refs }
-    });
-    delivery = result.status;
-  }
-  recordBrainEvent(db, {
-    origin: "proactive", kind, now,
-    title: output.speak ? bt("b.pi.brain.proactiveTurn.12", { text: output.text }) : bt("b.pi.brain.proactiveTurn.13", { value: trigger.kind === "midday" ? bt("b.pi.brain.proactiveTurn.9") : bt("b.pi.brain.proactiveTurn.10") }),
-    importance: output.speak ? "notice" : "info",
-    detail: { trigger: trigger.kind, subject_refs: subjectRefs, speak: output.speak, urgent: output.urgent, delivery, reason: output.reason, refs: output.refs }
-  });
-  return { status: output.speak ? "spoke" : "silent", reason: output.reason };
 }

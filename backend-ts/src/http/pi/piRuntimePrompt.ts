@@ -30,7 +30,6 @@ export function buildPiRuntimeSystemPrompt(input: RuntimeSessionInput, db: Runne
     case "manager_cycle": return buildPiManagerCycleSystemPrompt(input, db);
     case "notification": return buildPiInternalSystemPrompt(input, db);
     case "brief": return buildPiBriefSystemPrompt(input, db);
-    case "inbox_review": return buildPiInternalSystemPrompt(input, db);
     case "proactive": return buildPiInternalSystemPrompt(input, db);
     case "main": return buildPiMainSystemPrompt(input, db);
   }
