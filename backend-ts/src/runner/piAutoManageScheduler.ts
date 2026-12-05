@@ -29,6 +29,7 @@ import { runDigestFlushSchedulerOnce } from "../pi/notifications/digestFlushSche
 import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportScheduler.ts";
 import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
 import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
+import { runMainPiOnce } from "../pi/matters/mainPi.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { startProjectNotes } from "../pi/memory/projectNotes.ts";
@@ -414,6 +415,9 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     try { return syncMatterLinks(input.database, { now: optionalDate(input.watchdogNow) }); }
     catch (error) { return { status: "failed" as const, reason: String(error) }; }
   });
+  // v0.4.0 T4：有待决的 Matter 事件就叫醒主 Pi（单飞、10 秒合并）。出错不影响后续阶段。
+  await timedSchedulePhase(timing, "main_pi", () => runMainPiOnce(input.database, { now: optionalDate(input.watchdogNow) })
+    .catch((error) => ({ status: "failed" as const, reason: String(error) })));
   // ADR-XW-0102：先整理你自己停下来的会话，小抄和主动回合才读得到。出错不影响后续阶段。
   await timedSchedulePhase(timing, "own_session_summaries", () => runOwnSessionSummariesOnce(input.database, { now: optionalDate(input.watchdogNow) })
     .catch((error) => ({ status: "failed" as const, reason: String(error) })));

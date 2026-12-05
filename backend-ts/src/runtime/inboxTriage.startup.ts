@@ -18,6 +18,7 @@ import { refreshStaleProfiles } from "../pi/projectProfile/profileRefresh.ts";
 import { refreshPersonTopics } from "../pi/circle/personTopics.ts";
 import { startReplyShadowRuntime } from "./replyShadow.startup.ts";
 import { startSkillDiscoveryRuntime } from "./skillDiscovery.startup.ts";
+import { startMainPiWake } from "../pi/matters/mainPi.ts";
 
 const SELF_REPLY_REVIEW_INTERVAL_MS = 30_000;
 const PROFILE_REFRESH_INTERVAL_MS = 3 * 60 * 60_000;
@@ -44,6 +45,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
   scheduler.start(options.intervalMs);
   const stopReplyShadow = startReplyShadowRuntime(db);
   const stopSkillDiscovery = startSkillDiscoveryRuntime(db);
+  const stopMainPiWake = startMainPiWake(db, bus);
   // 你回过之后，看看会话里开着的待办 / 工程活是不是已经办完（personal-agent-experience 5.1）。
   // 三个后台用途各记各的调用；测试注入的 options.model 仍然优先。
   const model = (purpose: BrainPurpose) => options.model ?? createBrainModel(db, purpose);
@@ -90,6 +92,7 @@ export function startInboxTriageRuntime(db: RunnerDatabase, bus: EventBus, optio
     clearInterval(refreshTimer);
     reviewAbort.abort();
     const shadowStopped = stopReplyShadow();
+    stopMainPiWake();
     const discoveryStopped = stopSkillDiscovery();
     scheduler.stop();
     await scheduler.idle();

@@ -1,6 +1,7 @@
 import type { RunnerDatabase } from "../../db/database.ts";
 import { INBOX_REVIEW_TOOL_NAMES, PROACTIVE_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
+import { MATTER_READ_TOOL_NAMES, MATTER_TOOL_NAMES } from "../matters/matterTools.ts";
 import type {
   AssistantTool,
   PiRuntimeToolPolicy,
@@ -54,6 +55,7 @@ const READ_TOOL_NAMES = new Set<string>([
   "memory_search",
   "notification_preference_read",
   ...PI_BRAIN_READ_TOOL_NAMES,
+  ...MATTER_READ_TOOL_NAMES,
   ...SUPERVISOR_CONTROL_READ_TOOL_NAMES
 ]);
 const DANGEROUS_TOOL_NAMES = new Set<string>([
@@ -97,6 +99,7 @@ const RECOVERY_TOOLS = new Set([
 ]);
 const INBOX_REVIEW_TOOLS = new Set<string>(INBOX_REVIEW_TOOL_NAMES);
 const PROACTIVE_TOOLS = new Set<string>(PROACTIVE_TOOL_NAMES);
+const MAIN_TOOLS = new Set<string>(MATTER_TOOL_NAMES);
 const MANAGER_CYCLE_TOOLS = new Set([
   "project_status", "issue_list", "issue_status_summary", "issue_execution_status", "issue_read",
   "issue_comment", "issue_enqueue_next_triage", "issue_enqueue_batch_triage", "issue_state_diagnose",
@@ -218,6 +221,7 @@ function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolP
   if (MANAGER_CYCLE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("manager_cycle");
   if (INBOX_REVIEW_TOOLS.has(name)) profiles.push("inbox_review");
   if (PROACTIVE_TOOLS.has(name)) profiles.push("proactive");
+  if (MAIN_TOOLS.has(name)) profiles.push("main");
   return {
     aliases: TOOL_ALIASES[name] ?? [],
     family: toolFamily(name),
