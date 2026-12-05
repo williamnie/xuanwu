@@ -8,7 +8,7 @@ test('purposes left on follow are sent as null so they fall back to the chat mod
   const draft = draftFromPolicy({ chat, triage: { provider: 'openai', model: 'small' }, memory: null });
   assert.deepEqual(draft.triage, { custom: true, provider: 'openai', model: 'small' });
   assert.deepEqual(draft.memory, { custom: false, provider: '', model: '' });
-  assert.deepEqual(policyPayload(chat, draft), { chat, triage: { provider: 'openai', model: 'small' }, memory: null, brief: null, notification: null });
+  assert.deepEqual(policyPayload(chat, draft), { chat, triage: { provider: 'openai', model: 'small' }, memory: null, brief: null });
 });
 
 test('custom purposes need both provider and model; changes are detected against the saved policy', () => {

@@ -136,8 +136,8 @@ describe("Xuanwu PI runtime prompt", () => {
         }
         expect(chat.trim().endsWith("</xuanwu-soul>")).toBe(true);
         expect(chat).toContain("SOUL_ABOUT_SENTINEL");
-        // TD-7：通知、简报读 Soul 全文；验收、恢复、管理周期、记忆反思不注入。
-        for (const profile of ["notification", "brief"] as const) {
+        // TD-7：简报读 Soul 全文；验收、恢复、记忆反思不注入。
+        for (const profile of ["brief"] as const) {
           const prompt = buildPiRuntimeSystemPrompt({ ...common, promptProfile: profile }, db);
           expect(prompt).toContain(`Runtime prompt profile: ${profile}`);
           expect(prompt.split(PI_SOUL_PROMPT_HEADER)).toHaveLength(2);
@@ -146,18 +146,14 @@ describe("Xuanwu PI runtime prompt", () => {
           expect(prompt).not.toContain("CHANNEL_SENTINEL");
           expect(prompt).not.toContain(sharedPolicy);
         }
-        for (const profile of ["acceptance", "recovery", "memory_reflection", "notification"] as const) {
+        for (const profile of ["acceptance", "recovery", "memory_reflection"] as const) {
           const prompt = buildPiRuntimeSystemPrompt({ ...common, promptProfile: profile }, db);
           expect(prompt).toContain(`Runtime prompt profile: ${profile}`);
           expect(prompt).toContain("Shared PI runtime context envelope");
-          if (profile !== "notification") expect(prompt).not.toContain(PI_SOUL_PROMPT_HEADER);
+          expect(prompt).not.toContain(PI_SOUL_PROMPT_HEADER);
           expect(prompt).not.toContain("Manual context trigger workflow:");
           expect(prompt).not.toContain("CHANNEL_SENTINEL");
           expect(prompt).not.toContain(sharedPolicy);
-          if (profile === "notification") {
-            expect(prompt).toContain("authenticated notification presentation block");
-            expect(prompt).toContain("only the wording of the user-facing message field");
-          }
         }
       } finally {
         db.close();
@@ -203,11 +199,10 @@ describe("Xuanwu PI runtime prompt", () => {
           content: "# Soul\n\n## 它是谁\n- 名字：阿青\n- 口吻：短句\n\n## 关于我\n- 做数据平台\n\n## 我在意的\n- 线上故障第一时间告诉我\n\n## 做事偏好\n- （比如）\n",
           expected_revision: 0
         }, { actor: "test" });
-        const sections = Object.fromEntries((["chat", "notification", "brief"] as const).map((profile) => {
+        const sections = Object.fromEntries((["chat", "brief"] as const).map((profile) => {
           const prompt = buildPiRuntimeSystemPrompt({ ...common, promptProfile: profile }, db);
           return [profile, prompt.slice(prompt.indexOf(PI_SOUL_PROMPT_HEADER))];
         }));
-        expect(sections.chat).toBe(sections.notification);
         expect(sections.chat).toBe(sections.brief);
         expect([
           "[DEFAULT]",

@@ -5,7 +5,6 @@ export const POLICY_PURPOSES = [
   { id: 'triage', label: 'TRIAGE', name: tx('s.piModelPolicy.1'), hint: tx('s.piModelPolicy.2') },
   { id: 'memory', label: 'MEMORY', name: tx('s.piModelPolicy.3'), hint: tx('s.piModelPolicy.4') },
   { id: 'brief', label: 'BRIEF', name: tx('s.piModelPolicy.5'), hint: tx('s.piModelPolicy.6') },
-  { id: 'notification', label: 'NOTIFY', name: tx('s.piModelPolicy.7'), hint: tx('s.piModelPolicy.8') },
 ];
 
 /** 从服务端读到的已保存策略得到编辑草稿：每个用途 `{ custom, provider, model }`。 */

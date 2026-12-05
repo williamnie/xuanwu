@@ -9,7 +9,7 @@ import { listExternalLinksByExternal } from "../db/repositories/externalLinks.ts
 import { createIssue } from "../db/repositories/issueCreate.ts";
 import { listSyncOutbox } from "../db/repositories/imReplyOutbox.ts";
 import { listPiActionEvents, listPiNotificationIntents, savePiSoul } from "../db/repositories/pi.ts";
-import { buildAgentCommunicationPrompt, parseAgentCommunicationSessionDecision, runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
+import { decideAgentCommunication, runAgentCommunicationGatewayOnce } from "./agentCommunicationGateway.ts";
 import { routeNotification } from "./unifiedNotificationPipeline.ts";
 import {
   applyNotificationSpeaker,
@@ -80,44 +80,23 @@ describe("Agent-first notification communication", () => {
     const renamed = notificationPresentation(db);
     expect(renamed.display_name).toBe("阿青");
     expect(applyNotificationSpeaker("玄武 Supervisor：任务已结束。", renamed)).toBe("阿青：任务已结束。");
-    expect(buildAgentCommunicationPrompt({
-      intents: [],
-      now: new Date("2026-07-19T12:00:00.000Z")
-    }, presentation)).toContain("This batch does not require the user. Do not ask a question");
-
-    const issue = createIssue(db, { project_id: "demo", status: "needs_user", title: "Approval needed" });
-    stage(db, issue.id, "pi_action_pending", "需要批准后才能继续。", "event-approval", true);
-    expect(buildAgentCommunicationPrompt({
-      intents: listPiNotificationIntents(db, { issueId: issue.id }),
-      now: new Date("2026-07-19T12:00:00.000Z")
-    }, presentation)).toContain("Only ask for a decision that is still outstanding after considering prior Issue exchanges.");
-
-    // 带上标题与目标，模型才能说清是哪件事，而不是只报编号。
-    const withIssue = buildAgentCommunicationPrompt({
-      intents: listPiNotificationIntents(db, { issueId: issue.id }),
-      now: new Date("2026-07-19T12:00:00.000Z")
-    }, presentation, db);
-    expect(withIssue).toContain('"issue_title": "Approval needed"');
-    expect(withIssue).toContain("Never open with a bare Issue number.");
-    expect(withIssue).not.toContain("give short exact reply choices");
   });
 
-  test("accepts schema-valid notification JSON returned only as model thinking", () => {
-    const message = fauxAssistantMessage(fauxThinking(JSON.stringify({
-      decision: "send",
-      message: "需要你决定是否继续。",
-      rationale: "requires_user"
-    })), { stopReason: "stop" });
-    const session = {
-      getLastAssistantText: () => undefined,
-      state: { errorMessage: "", messages: [message] }
-    } as Pick<AgentSession, "getLastAssistantText" | "state">;
 
-    expect(parseAgentCommunicationSessionDecision(session)).toEqual({
-      decision: "send",
-      message: "需要你决定是否继续。",
-      rationale: "requires_user"
-    });
+  test("without an injected decider, routine progress is suppressed and owner decisions go out verbatim", async () => {
+    const db = await fixture();
+    const issue = createIssue(db, { project_id: "demo", status: "in_progress", title: "Deterministic gateway" });
+    stage(db, issue.id, "issue_start", "started", "event-routine");
+    const routine = await runAgentCommunicationGatewayOnce(db, { now: new Date("2026-07-19T12:00:00.000Z") });
+    expect(routine).toMatchObject({ queued: 0, suppressed: 1, failed: 0 });
+    expect(listSyncOutbox(db, { source: "feishu" })).toHaveLength(0);
+
+    const words = "要不要给孟浩发私信：「Dev 已部署，页面 https://app-dev.example/tools」？";
+    stage(db, issue.id, "pi_needs_user", words, "event-owner", true);
+    const owner = await runAgentCommunicationGatewayOnce(db, { now: new Date("2026-07-19T12:01:00.000Z") });
+    expect(owner).toMatchObject({ queued: 1, failed: 0 });
+    expect(listSyncOutbox(db, { source: "feishu" })[0]?.content).toContain("https://app-dev.example/tools");
+    expect(decideAgentCommunication({ intents: [], now: new Date() }).decision).toBe("suppress");
   });
 
   test("batches related intents and writes only the Agent message to outbox", async () => {

@@ -5,19 +5,16 @@ import { getProject } from "../db/repositories/projects.ts";
 import { HttpError } from "../http/errors.ts";
 import { createAuthTokenManager, requireBearerAuth } from "../http/auth.ts";
 import { parseListenAddress } from "../config/listenAddress.ts";
-import { decideAgentCommunicationWithRuntime } from "../notifications/agentCommunicationGateway.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
 import { runPiIssueAcceptance } from "../pi/issues/issueAcceptance.ts";
 import { runPiIssueDispatchReview } from "../pi/issues/issueDispatchReview.ts";
 import { getIssue } from "../db/repositories/issues.ts";
 import { assertCompletionCardIntegrity } from "../domain/acceptance/completionCard.ts";
 import {
-  AGENTIC_COMMUNICATION_DECISION_PATH,
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
   AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
-  type AgenticCommunicationDecisionRequest,
   type AgenticIssueAcceptanceRequest,
   type AgenticIssueDispatchReviewRequest,
   type AgenticRpcResponse,
@@ -66,14 +63,6 @@ export async function routeAgenticRequest(db: RunnerDatabase, request: Request):
     return agenticResponse({ ok: true, role: "agentic" });
   }
   if (request.method !== "POST") return rpcResponse({ error: "not found", ok: false }, 404);
-  if (path === AGENTIC_COMMUNICATION_DECISION_PATH) {
-    const input = await requestBody<AgenticCommunicationDecisionRequest>(request);
-    const intents = Array.isArray(input.intents) ? input.intents : [];
-    const now = new Date(String(input.now));
-    if (intents.length === 0 || !Number.isFinite(now.getTime())) throw new HttpError(400, "invalid communication decision input");
-    const result = await decideAgentCommunicationWithRuntime(db, { intents, now });
-    return rpcResponse({ ok: true, result });
-  }
   if (path === AGENTIC_ISSUE_ACCEPTANCE_PATH) {
     const input = await requestBody<AgenticIssueAcceptanceRequest>(request);
     const card = input.card;

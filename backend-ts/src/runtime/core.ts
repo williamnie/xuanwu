@@ -162,7 +162,6 @@ export async function startAutoRunLoops(
     reviewIssueDispatch: agenticClient.reviewIssueDispatch
       ? (request) => agenticClient.reviewIssueDispatch!(request)
       : undefined,
-    agentCommunicationDecider: (input) => agenticClient.decideCommunication(input),
     providers,
     imChannels,
     guardianAlertDelivery,

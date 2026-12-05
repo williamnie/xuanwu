@@ -2,7 +2,7 @@
  * TD-8 A3「按用途分模型」：系统设置 `pi.model_policy`（存在 app_preferences）。
  *
  * ```jsonc
- * { "chat": { "provider": "anthropic", "model": "…" }, "triage": null, "memory": null, "brief": null, "notification": null }
+ * { "chat": { "provider": "anthropic", "model": "…" }, "triage": null, "memory": null, "brief": null }
  * ```
  *
  * - `chat` 必填，其余为 null 时回落到 chat。
@@ -16,7 +16,9 @@ import { getPiSupervisor, updatePiSupervisor } from "../../db/repositories/pi.ts
 import { bt } from "../../i18n/text.ts";
 
 export const MODEL_POLICY_PREFERENCE_KEY = "pi.model_policy";
-export const MODEL_PURPOSES = ["chat", "triage", "memory", "brief", "notification"] as const;
+export const MODEL_PURPOSES = ["chat", "triage", "memory", "brief"] as const;
+/** v0.4.0 M2.6：通知改写不再调模型；旧客户端还会带上这个键，忽略即可。 */
+const RETIRED_PURPOSES = new Set(["notification"]);
 export type ModelPurpose = typeof MODEL_PURPOSES[number];
 export type ModelChoice = { provider: string; model: string };
 export type ModelPolicy = { chat: ModelChoice | null } & Record<Exclude<ModelPurpose, "chat">, ModelChoice | null>;
@@ -28,7 +30,7 @@ export type ResolvedModel = ModelChoice & {
 
 export class ModelPolicyValidationError extends Error {}
 
-const EMPTY_POLICY: ModelPolicy = { chat: null, triage: null, memory: null, brief: null, notification: null };
+const EMPTY_POLICY: ModelPolicy = { chat: null, triage: null, memory: null, brief: null };
 
 export function isModelPurpose(value: unknown): value is ModelPurpose {
   return typeof value === "string" && (MODEL_PURPOSES as readonly string[]).includes(value);
@@ -68,7 +70,7 @@ export function parseModelPolicy(input: unknown): ModelPolicy {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.1"));
   const record = input as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (!isModelPurpose(key)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.3", { key, value: MODEL_PURPOSES.join(bt("b.pi.runtime.modelPolicy.2")) }));
+    if (!isModelPurpose(key) && !RETIRED_PURPOSES.has(key)) throw new ModelPolicyValidationError(bt("b.pi.runtime.modelPolicy.3", { key, value: MODEL_PURPOSES.join(bt("b.pi.runtime.modelPolicy.2")) }));
   }
   const policy = { ...EMPTY_POLICY };
   for (const purpose of MODEL_PURPOSES) {

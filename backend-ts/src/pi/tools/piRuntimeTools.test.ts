@@ -176,7 +176,7 @@ describe("PI runtime tool registry adapter", () => {
     const review = createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "chat", chatToolMode: "review" });
     const acceptance = createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "acceptance" });
     const recovery = createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "recovery" });
-    const notification = createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "notification" });
+    const notification = createPiRuntimeToolKit(db, undefined, {}, { promptProfile: "brief" });
 
     expect(full.audit.tool_names).toEqual(expect.arrayContaining(["capability_search", "capability_invoke"]));
     expect(full.audit.tool_names).not.toContain("issue_delete");

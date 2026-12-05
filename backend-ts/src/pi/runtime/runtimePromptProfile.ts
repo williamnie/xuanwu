@@ -5,7 +5,6 @@ export const PI_RUNTIME_PROMPT_PROFILES = [
   "acceptance",
   "memory_reflection",
   "recovery",
-  "notification",
   "brief",
   // R7：主动回合（只读工具 + 固定 JSON 输出），见 pi/brain/proactiveTurn.ts。
   "proactive",

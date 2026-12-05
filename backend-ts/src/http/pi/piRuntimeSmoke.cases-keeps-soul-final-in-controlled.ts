@@ -55,8 +55,8 @@ export function registerKeepsSoulFinalInControlledCases(testScope: TestFixture) 
         expect(prompt).not.toContain("Relevant Skill Metadata:");
         expect(tools.length).toBeGreaterThan(0);
       }
-      // 通知与简报是无工具会话，读 Soul 全文。
-      for (const profile of ["notification", "brief"] as const) {
+      // 简报是无工具会话，读 Soul 全文。
+      for (const profile of ["brief"] as const) {
         const runtime = await createPiRuntimeSession(database, {
           agent: agentRecord(),
           conversationID: `controlled-${profile}`,

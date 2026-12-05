@@ -1,11 +1,8 @@
 import {
-  AGENTIC_COMMUNICATION_DECISION_PATH,
   AGENTIC_HEALTH_PATH,
   AGENTIC_ISSUE_ACCEPTANCE_PATH,
   AGENTIC_ISSUE_DISPATCH_REVIEW_PATH,
   AGENTIC_SUPERVISOR_DECISION_PATH,
-  type AgenticCommunicationDecisionRequest,
-  type AgenticCommunicationDecisionResult,
   type AgenticIssueAcceptanceResult,
   type AgenticIssueDispatchReviewResult,
   type AgenticRpcResponse,
@@ -31,9 +28,6 @@ export function createHttpAgenticWorkerClient(input: {
   const activity = createAgenticActivityTracker(input.now);
   return {
     activity: activity.snapshot,
-    decideCommunication: (body) => activity.run(() => post<AgenticCommunicationDecisionResult>(
-      baseUrl, AGENTIC_COMMUNICATION_DECISION_PATH, body, authToken(input), timeoutMs, activity.observeWorker
-    )),
     decideIssueAcceptance: (card) => activity.run(() => post<AgenticIssueAcceptanceResult>(
       baseUrl, AGENTIC_ISSUE_ACCEPTANCE_PATH, { card }, authToken(input), timeoutMs, activity.observeWorker
     )),
@@ -59,7 +53,7 @@ export function createHttpAgenticWorkerClient(input: {
 async function post<T>(
   baseUrl: string,
   path: string,
-  body: AgenticCommunicationDecisionRequest | Record<string, unknown>,
+  body: Record<string, unknown>,
   authToken: string | Promise<string> | undefined,
   timeoutMs: number,
   observeWorker: (input: { pid: number; rss_bytes: number; started_at: string }) => void

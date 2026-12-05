@@ -31,7 +31,7 @@ const chat = { provider: "anthropic", model: "chat-model" };
 describe("resolveModelFor", () => {
   test("没保存过策略：所有用途回落到 Supervisor 的模型", async () => {
     const db = await database();
-    for (const purpose of ["chat", "triage", "memory", "brief", "notification"] as const) {
+    for (const purpose of ["chat", "triage", "memory", "brief"] as const) {
       expect(resolveModelFor(db, purpose)).toEqual({ provider: "supervisor-provider", model: "supervisor-model", purpose, source: "supervisor" });
     }
   });
@@ -43,7 +43,6 @@ describe("resolveModelFor", () => {
     expect(resolveModelFor(db, "triage")).toEqual({ provider: "openai", model: "small", purpose: "triage", source: "purpose" });
     expect(resolveModelFor(db, "memory")).toEqual({ ...chat, purpose: "memory", source: "chat" });
     expect(resolveModelFor(db, "brief")).toEqual({ ...chat, purpose: "brief", source: "chat" });
-    expect(resolveModelFor(db, "notification")).toEqual({ ...chat, purpose: "notification", source: "chat" });
   });
 
   test("连对话模型都没有时返回 null", async () => {
@@ -69,8 +68,9 @@ describe("保存与校验", () => {
     expect(() => parseModelPolicy({ chat, triage: { provider: "openai" } })).toThrow("triage.model");
     expect(() => parseModelPolicy([])).toThrow();
     expect(parseModelPolicy({ chat: { provider: " anthropic ", model: " m " } })).toEqual({
-      chat: { provider: "anthropic", model: "m" }, triage: null, memory: null, brief: null, notification: null
+      chat: { provider: "anthropic", model: "m" }, triage: null, memory: null, brief: null
     });
+    expect(parseModelPolicy({ chat, notification: null })).toMatchObject({ chat });
   });
 
   test("保存 chat 同步 Supervisor；经 PATCH /api/pi/supervisor 改模型时策略里的 chat 跟上", async () => {
@@ -106,7 +106,7 @@ describe("/api/pi/model-policy", () => {
     expect(saved.status).toBe(200);
     const body = await saved.json() as any;
     expect(body.resolved.brief).toEqual({ provider: "openai", model: "brief-model", purpose: "brief", source: "purpose" });
-    expect(body.resolved.notification).toEqual({ ...chat, purpose: "notification", source: "chat" });
+    expect(body.resolved.notification).toBeUndefined();
     const audit = db.sqlite.query<{ n: number }, []>("select count(*) n from pi_action_events where event_type='model_policy_updated'").get();
     expect(audit?.n).toBe(1);
   });

@@ -9,7 +9,6 @@ import {
   listPiNotificationIntents,
   updatePiRunGroup
 } from "../../db/repositories/pi.ts";
-import { buildAgentCommunicationPrompt } from "../../notifications/agentCommunicationGateway.ts";
 import { notificationPresentation } from "../../notifications/notificationPresentation.ts";
 import { flushRunGroupDigest, runDigestFlushSchedulerOnce } from "./digestFlushScheduler.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
@@ -48,20 +47,8 @@ describe("PI digest flush scheduler", () => {
     const intent = digestIntents(listPiNotificationIntents(db, { runGroupId: "limited" }))[0]!;
     expect(JSON.parse(intent.payload_json).issues[0].reason).toContain("5-hour limit");
     expect(JSON.parse(intent.payload_json).issues[0].reason).toContain("verification incomplete");
-    const prompt = () => buildAgentCommunicationPrompt({ intents: [intent], now: new Date(at(30)) },
-      notificationPresentation(db), db);
-    expect(prompt()).toContain("先等着，不重试");
-    const direct = { ...intent, issue_id: 1001, kind: "pi_needs_user", requires_user: 1 };
-    expect(buildAgentCommunicationPrompt({ intents: [direct], now: new Date(at(30)) },
-      notificationPresentation(db), db)).toContain("先等着，不重试");
-    for (const excluded of ["other chat", "other topic", "different issue", "#1001 rejected"]) {
-      expect(prompt()).not.toContain(excluded);
-    }
-    reply(25, "chat", "", "#1001 收到", "恢复后再检查");
-    expect(prompt().indexOf("恢复后再检查")).toBeLessThan(prompt().indexOf("先等着，不重试"));
     event("issue.status_changed", { status: "in_progress" }, 25);
     event("issue.status_changed", { status: "needs_user" }, 26);
-    expect(prompt()).not.toContain("先等着，不重试");
     event("issue.pi_lifecycle_decision.v1", { status: "needs_user", reason: "new decision" }, 26);
     flushRunGroupDigest(db, { runGroupID: "limited", now: at(31) });
     const refreshed = digestIntents(listPiNotificationIntents(db, { runGroupId: "limited" })).find(row => row.flush_reason === "manual")!;

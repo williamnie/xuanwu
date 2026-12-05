@@ -38,8 +38,8 @@ describe("server entrypoint wiring", () => {
     const core = readCoreSource();
 
     expect(core).toContain("createHttpAgenticWorkerClient");
-    expect(core).toContain("agenticClient.runProjectCycle");
-    expect(core).toContain("agenticClient.decideCommunication");
+    expect(core).not.toContain("agenticClient.runProjectCycle");
+    expect(core).not.toContain("agenticClient.decideCommunication");
     expect(core).toContain("agenticClient.decideSupervisor");
     expect(core).not.toContain('from "../http/pi/piProjectControlApi.ts"');
   });

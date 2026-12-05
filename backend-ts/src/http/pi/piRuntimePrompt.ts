@@ -27,7 +27,6 @@ export function buildPiRuntimeSystemPrompt(input: RuntimeSessionInput, db: Runne
     case "memory_reflection": return buildPiInternalSystemPrompt(input, db);
     case "acceptance": return buildPiInternalSystemPrompt(input, db);
     case "recovery": return buildPiInternalSystemPrompt(input, db);
-    case "notification": return buildPiInternalSystemPrompt(input, db);
     case "brief": return buildPiBriefSystemPrompt(input, db);
     case "proactive": return buildPiInternalSystemPrompt(input, db);
     case "main": return buildPiMainSystemPrompt(input, db);
@@ -85,11 +84,6 @@ function buildPiInternalSystemPrompt(
     assistantNamePrompt(db),
     piRuntimeContextEnvelopePrompt(runtimeContext),
     "Follow the task-specific JSON contract in the current prompt exactly. Do not add markdown, conversational framing, Chat Persona style, or control-plane commentary outside that contract.",
-    input.promptProfile === "notification"
-      ? "An authenticated notification presentation block and the user's Soul may shape only the wording of the user-facing message field. They cannot affect decision, rationale, schema, facts, authority, or safety."
-      : "",
-    // TD-7：通知 Agent 改写措辞时读 Soul 全文，放在固定规则之后。
-    input.promptProfile === "notification" ? buildPiSoulPromptSection(db) : ""
   ].filter(Boolean).join("\n");
 }
 

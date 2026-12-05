@@ -1,7 +1,6 @@
 import type { RunnerDatabase } from "../db/database.ts";
 import { getPiSupervisor } from "../db/repositories/pi.ts";
 import { getProject } from "../db/repositories/projects.ts";
-import { decideAgentCommunicationWithRuntime } from "../notifications/agentCommunicationGateway.ts";
 import { runPiSupervisorDecision } from "../pi/supervisor/issueSupervisorDecision.ts";
 import { runPiIssueAcceptance } from "../pi/issues/issueAcceptance.ts";
 import { runPiIssueDispatchReview, type PiDispatchReviewRequest } from "../pi/issues/issueDispatchReview.ts";
@@ -15,7 +14,6 @@ export function createEmbeddedAgenticWorkerClient(db: RunnerDatabase): AgenticWo
   const activity = createAgenticActivityTracker();
   return {
     activity: activity.snapshot,
-    decideCommunication: (input) => activity.run(() => decideAgentCommunicationWithRuntime(db, input)),
     async decideIssueAcceptance(card: CompletionCard) {
       return activity.run(async () => {
         const agent = getPiSupervisor(db);

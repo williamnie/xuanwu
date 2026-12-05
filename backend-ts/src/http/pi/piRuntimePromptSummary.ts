@@ -26,7 +26,7 @@ export function piRuntimePromptSummary(
     soul_configured: Boolean(soul) && soul?.is_default === false,
     soul_revision: soul?.revision ?? 0,
     soul_compiled_chars: [...compiled].length,
-    soul_profiles: ["chat", "notification", "brief"],
+    soul_profiles: ["chat", "brief"],
     soul_triage_sections: soul ? soulTriageSectionStatus(soul.content) : [],
     notification_presentation_fields: ["display_name", "communication_style", "verbosity", "language"],
     language_mode: languageMode

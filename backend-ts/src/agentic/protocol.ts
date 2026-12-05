@@ -1,4 +1,3 @@
-import type { AgentCommunicationDecision, AgentCommunicationDecisionInput } from "../notifications/agentCommunicationGateway.ts";
 import type { IssueSupervisorRecoveryContext } from "../pi/supervisor/issueSupervisorContext.ts";
 import type { PiSupervisorDecisionRuntimeResult } from "../pi/supervisor/issueSupervisorDecision.ts";
 import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
@@ -6,13 +5,10 @@ import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts"
 import type { PiDispatchReviewRequest, PiDispatchReviewResult } from "../pi/issues/issueDispatchReview.ts";
 
 export const AGENTIC_HEALTH_PATH = "/health";
-export const AGENTIC_COMMUNICATION_DECISION_PATH = "/api/internal/agentic/communication-decision";
 export const AGENTIC_SUPERVISOR_DECISION_PATH = "/api/internal/agentic/supervisor-decision";
 export const AGENTIC_ISSUE_ACCEPTANCE_PATH = "/api/internal/agentic/issue-acceptance";
 export const AGENTIC_ISSUE_DISPATCH_REVIEW_PATH = "/api/internal/agentic/issue-dispatch-review";
 
-export type AgenticCommunicationDecisionRequest = AgentCommunicationDecisionInput;
-export type AgenticCommunicationDecisionResult = AgentCommunicationDecision;
 export type AgenticSupervisorDecisionRequest = { context: IssueSupervisorRecoveryContext };
 export type AgenticSupervisorDecisionResult = PiSupervisorDecisionRuntimeResult;
 export type AgenticIssueAcceptanceRequest = { card: CompletionCard };
@@ -30,7 +26,6 @@ export type AgenticActivitySnapshot = {
 
 export type AgenticWorkerClient = {
   activity(): AgenticActivitySnapshot;
-  decideCommunication(input: AgenticCommunicationDecisionRequest): Promise<AgenticCommunicationDecisionResult>;
   decideIssueAcceptance?(card: CompletionCard): Promise<AgenticIssueAcceptanceResult>;
   reviewIssueDispatch?(request: AgenticIssueDispatchReviewRequest): Promise<AgenticIssueDispatchReviewResult>;
   decideSupervisor(context: IssueSupervisorRecoveryContext): Promise<AgenticSupervisorDecisionResult>;
