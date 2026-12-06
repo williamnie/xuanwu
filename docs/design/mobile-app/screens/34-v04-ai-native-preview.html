@@ -1,0 +1,1432 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="night">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>玄武 v0.4.0 App 设计预览（交互原型）</title>
+<style>
+:root, [data-theme="night"] {
+  --m-bg: #0B0C10;
+  --m-s1: #15171D;
+  --m-s2: #1F222B;
+  --m-s3: #262A35;
+  --m-tab-on: #1F222B;
+  --m-tx: #F3F1EA;
+  --m-tx2: #B3B7C2;
+  --m-tx3: #868B99;
+  --m-accent: #D4F25A;
+  --m-on-accent: #0B0C10;
+  --m-accent-ink: #D4F25A;
+  --m-spark: #D4F25A;
+  --m-accent-soft: rgba(212, 242, 90, 0.16);
+  --m-wait: #FFB547;
+  --m-wait-soft: rgba(255, 181, 71, 0.15);
+  --m-run: #93A6FF;
+  --m-run-soft: rgba(147, 166, 255, 0.16);
+  --m-on-run: #0B0C10;
+  --m-good: #7EE0B5;
+  --m-good-soft: rgba(126, 224, 181, 0.14);
+  --m-bad: #FF8270;
+  --m-bad-soft: rgba(255, 130, 112, 0.15);
+  --m-me: #262A35;
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(0, 0, 0, 0.62);
+  --m-shadow: rgba(0, 0, 0, 0.5);
+  --page-bg: #050608;
+  --panel-bg: #111319;
+  --panel-border: rgba(255, 255, 255, 0.09);
+}
+
+[data-theme="day"] {
+  --m-bg: #EEF0F3;
+  --m-s1: #FFFFFF;
+  --m-s2: #E6E9EE;
+  --m-s3: #DDE1E7;
+  --m-tab-on: #FFFFFF;
+  --m-tx: #101218;
+  --m-tx2: #454B59;
+  --m-tx3: #646A7A;
+  --m-accent: #101218;
+  --m-on-accent: #D4F25A;
+  --m-accent-ink: #4A6500;
+  --m-spark: #8DB600;
+  --m-accent-soft: rgba(141, 182, 0, 0.18);
+  --m-wait: #965700;
+  --m-wait-soft: rgba(214, 138, 0, 0.14);
+  --m-run: #3346C4;
+  --m-run-soft: rgba(51, 70, 196, 0.10);
+  --m-on-run: #FFFFFF;
+  --m-good: #11744F;
+  --m-good-soft: rgba(17, 116, 79, 0.11);
+  --m-bad: #B93A28;
+  --m-bad-soft: rgba(185, 58, 40, 0.10);
+  --m-me: #101218;
+  --m-me-tx: #F3F1EA;
+  --m-scrim: rgba(16, 18, 24, 0.35);
+  --m-shadow: rgba(16, 18, 24, 0.12);
+  --page-bg: #E2E5EB;
+  --panel-bg: #F7F8FA;
+  --panel-border: rgba(16, 18, 24, 0.10);
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', 'PingFang SC', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--page-bg);
+  color: var(--m-tx);
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 24px 16px;
+}
+
+.stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 28px;
+  max-width: 1040px;
+  width: 100%;
+}
+
+/* 手机外框 390x844 */
+.phone-frame {
+  width: 390px;
+  height: 844px;
+  flex-shrink: 0;
+  border-radius: 46px;
+  background: var(--m-bg);
+  box-shadow: 0 24px 70px var(--m-shadow), 0 0 0 1px var(--panel-border);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.status-bar {
+  height: 44px;
+  padding: 12px 24px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m-tx);
+  flex-shrink: 0;
+}
+
+.dynamic-island {
+  width: 108px;
+  height: 26px;
+  border-radius: 999px;
+  background: #000;
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* App 顶栏 */
+.app-header {
+  padding: 6px 16px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.brand-cluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spark-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--m-spark);
+  box-shadow: 0 0 0 5px var(--m-accent-soft);
+}
+
+.app-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.app-sub {
+  font-size: 12px;
+  color: var(--m-tx3);
+  margin-top: 1px;
+}
+
+.header-pill {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s1);
+  color: var(--m-tx2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.header-pill .dot-wait {
+  width: 7px; height: 7px; border-radius: 999px; background: var(--m-wait);
+}
+.header-pill.active {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+/* 主滚动区 */
+.screen-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: none;
+}
+.screen-body::-webkit-scrollbar { display: none; }
+
+/* 简报折叠卡 */
+.brief-card {
+  background: var(--m-s1);
+  border-radius: 22px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brief-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--m-tx3);
+  font-weight: 600;
+}
+.brief-text {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--m-tx2);
+  margin: 0;
+}
+.brief-text.folded {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.brief-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+.text-btn {
+  border: 0;
+  background: transparent;
+  color: var(--m-tx2);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 4px;
+  cursor: pointer;
+}
+.ghost-pill {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s2);
+  color: var(--m-tx);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* 对话消息 */
+.time-divider {
+  text-align: center;
+  font-size: 12px;
+  color: var(--m-tx3);
+  margin: 2px 0;
+}
+
+.user-bubble {
+  align-self: flex-end;
+  max-width: 82%;
+  background: var(--m-me);
+  color: var(--m-me-tx);
+  padding: 12px 15px;
+  border-radius: 20px 20px 6px 20px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.user-file-chip {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.08);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+}
+
+/* 玄武说话不加气泡 */
+.ai-say {
+  align-self: flex-start;
+  max-width: 94%;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--m-tx);
+}
+
+/* 紧凑工具/技能执行条 */
+.tool-strip {
+  margin-top: 8px;
+  background: var(--m-s1);
+  border-radius: 16px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--m-tx2);
+  cursor: pointer;
+}
+.tool-strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.tool-strip-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dot-good { width: 8px; height: 8px; border-radius: 999px; background: var(--m-good); }
+.dot-run { width: 8px; height: 8px; border-radius: 999px; background: var(--m-run); }
+.tool-strip-detail {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--m-s2);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--m-tx3);
+  display: none;
+}
+.tool-strip.open .tool-strip-detail { display: block; }
+
+/* Matter 卡片（33-card-tone 方案 C：顶部淡底色卡头） */
+.xw-card {
+  background: var(--m-s1);
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.xw-card-head {
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.xw-card-head.tone-wait { background: var(--m-wait-soft); color: var(--m-wait); }
+.xw-card-head.tone-run { background: var(--m-run-soft); color: var(--m-run); }
+.xw-card-head.tone-accent { background: var(--m-accent-soft); color: var(--m-accent-ink); }
+.xw-card-head.tone-good { background: var(--m-good-soft); color: var(--m-good); }
+
+.xw-card-body {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.xw-card-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--m-tx);
+  margin: 0;
+}
+.xw-card-desc {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--m-tx2);
+  margin: 0;
+}
+
+/* 内嵌草稿/引用块 */
+.xw-quote-box {
+  background: var(--m-s2);
+  border-radius: 16px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--m-tx);
+}
+.xw-quote-label {
+  font-size: 12px;
+  color: var(--m-tx3);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.xw-quote-box.stale {
+  opacity: 0.62;
+  text-decoration: line-through;
+  color: var(--m-tx2);
+}
+.stale-banner {
+  background: var(--m-wait-soft);
+  color: var(--m-wait);
+  border-radius: 14px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.updated-banner {
+  background: var(--m-good-soft);
+  color: var(--m-good);
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mono-code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  background: var(--m-s2);
+  padding: 10px 12px;
+  border-radius: 14px;
+  color: var(--m-tx2);
+  line-height: 1.5;
+}
+
+/* 卡片动作按钮（52px 主胶囊 / 44px 次胶囊） */
+.card-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+.btn-primary-pill {
+  flex: 1;
+  height: 48px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-primary-pill:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.btn-run-pill {
+  flex: 1;
+  height: 48px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-run);
+  color: var(--m-on-run);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-ghost-pill {
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s2);
+  color: var(--m-tx);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.why-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--m-tx3);
+  padding-top: 2px;
+}
+
+/* 输入器（31-composer 方案 A） */
+.composer-wrap {
+  padding: 8px 14px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  background: var(--m-bg);
+}
+.composer-plus {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s1);
+  color: var(--m-tx);
+  font-size: 22px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.composer-box {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  background: var(--m-s1);
+  padding: 4px 6px 4px 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.composer-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--m-tx);
+  font-size: 15px;
+  outline: none;
+}
+.composer-box input::placeholder { color: var(--m-tx3); }
+.composer-mic {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--m-tx2);
+  cursor: pointer;
+  font-size: 15px;
+}
+.composer-send {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* 底部 TabBar（27-tabbar 选中胶囊） */
+.tabbar {
+  height: 74px;
+  padding: 8px 16px 18px;
+  background: var(--m-bg);
+  border-top: 1px solid var(--m-s2);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  flex-shrink: 0;
+}
+.tab-btn {
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--m-tx3);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.tab-btn.active {
+  background: var(--m-tab-on);
+  color: var(--m-tx);
+}
+.tab-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--m-wait-soft);
+  color: var(--m-wait);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 事项页分段胶囊 */
+.seg-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.seg-pill {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s1);
+  color: var(--m-tx2);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg-pill.active {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+}
+
+/* 逐张处理提示 */
+.swipe-hint {
+  text-align: center;
+  font-size: 12px;
+  color: var(--m-tx3);
+  padding: 4px 0 8px;
+}
+.swipe-card-wrap {
+  transition: transform 220ms cubic-bezier(0.4, 0, 1, 1), opacity 180ms ease;
+}
+.swipe-card-wrap.fly-right { transform: translateX(120%) rotate(10deg); opacity: 0; }
+.swipe-card-wrap.fly-left { transform: translateX(-120%) rotate(-10deg); opacity: 0; }
+
+/* 「我」页面列表 */
+.me-section {
+  background: var(--m-s1);
+  border-radius: 22px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.me-section-title {
+  font-size: 12px;
+  color: var(--m-tx3);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.me-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.me-row-title { font-size: 15px; font-weight: 600; color: var(--m-tx); }
+.me-row-sub { font-size: 12px; color: var(--m-tx3); margin-top: 2px; }
+.me-tag {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--m-s2);
+  color: var(--m-tx2);
+}
+.me-tag.good { background: var(--m-good-soft); color: var(--m-good); }
+.me-tag.accent { background: var(--m-accent-soft); color: var(--m-accent-ink); }
+
+/* 底部「原话与依据」Sheet（09-why） */
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--m-scrim);
+  display: none;
+  align-items: flex-end;
+  z-index: 30;
+}
+.sheet-scrim.open { display: flex; }
+.sheet {
+  width: 100%;
+  max-height: 78%;
+  background: var(--m-s1);
+  border-radius: 28px 28px 0 0;
+  padding: 12px 18px 26px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--m-s3);
+  align-self: center;
+}
+.sheet-title { font-size: 18px; font-weight: 700; margin: 0; }
+.sheet-amend-row {
+  display: flex;
+  gap: 8px;
+}
+.sheet-amend-row input {
+  flex: 1;
+  height: 44px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--m-s2);
+  color: var(--m-tx);
+  padding: 0 14px;
+  font-size: 14px;
+  outline: none;
+}
+
+/* 桌面端右侧控制与讨论面板 */
+.side-guide {
+  flex: 1;
+  max-width: 520px;
+  background: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 20px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.side-guide h1 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.side-guide p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--m-tx2);
+}
+.controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ctrl-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  background: var(--m-s1);
+  color: var(--m-tx);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ctrl-btn.active {
+  background: var(--m-accent);
+  color: var(--m-on-accent);
+  border-color: transparent;
+}
+.guide-block {
+  border-top: 1px solid var(--panel-border);
+  padding-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guide-block h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--m-tx);
+}
+.guide-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--m-tx2);
+}
+.toast {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--m-tx);
+  color: var(--m-bg);
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  z-index: 40;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; }
+
+@media (max-width: 860px) {
+  body { padding: 12px; align-items: flex-start; }
+  .stage { flex-direction: column; align-items: center; }
+  .side-guide { max-width: 390px; width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <!-- 手机实时交互原型 -->
+  <div class="phone-frame" id="phone">
+    <div class="dynamic-island"></div>
+    <div class="toast" id="toast"></div>
+
+    <div class="status-bar">
+      <span>10:08</span>
+      <span>5G · 96%</span>
+    </div>
+
+    <header class="app-header">
+      <div class="brand-cluster">
+        <span class="spark-dot"></span>
+        <div>
+          <div class="app-title" id="headerTitle">玄武</div>
+          <div class="app-sub" id="headerSub">Mac mini 在线 · 主 Pi 就绪</div>
+        </div>
+      </div>
+      <button class="header-pill" id="headerActionBtn" type="button" onclick="onHeaderAction()">
+        <span class="dot-wait"></span>
+        <span id="headerActionText">2 件等你定</span>
+      </button>
+    </header>
+
+    <!-- Tab 1: 对话 -->
+    <main class="screen-body" id="view-chat">
+      <!-- 未读早报 -->
+      <section class="brief-card" id="briefCard">
+        <div class="brief-head">
+          <span>早报 · 08:45</span>
+          <span>Mac mini</span>
+        </div>
+        <p class="brief-text folded" id="briefText">
+          今天没有急事。昨夜有 2 件需要你拍板：① 孟浩的 Dev 部署回复草稿已随最新部署结果更新；② 你发来的智能鱼缸灯 CLI 文档已整理成技能候选。另外电脑比价调研已完成，结论已汇总到对应事项。
+        </p>
+        <div class="brief-actions">
+          <button class="text-btn" id="briefToggleBtn" type="button" onclick="toggleBrief()">展开全文</button>
+          <button class="ghost-pill" type="button" onclick="markBriefRead()">已读</button>
+        </div>
+      </section>
+
+      <div class="time-divider">今天 09:40</div>
+
+      <!-- 场景 A: 居家设备（一句话执行技能） -->
+      <div class="user-bubble">把客厅鱼缸灯关了，顺便设成每天晚上 10 点自动关</div>
+      <div class="ai-say">
+        已经关掉了，每天 22:00 的定时关灯也加上了。
+        <div class="tool-strip" onclick="this.classList.toggle('open')">
+          <div class="tool-strip-head">
+            <span class="tool-strip-left"><span class="dot-good"></span><strong>fish-tank-light</strong> · 已执行</span>
+            <span>展开 ›</span>
+          </div>
+          <div class="tool-strip-detail">
+            runs_on: mac-mini (local)<br />
+            cmd: fishtank set --room living --power off<br />
+            schedule: 0 22 * * * (已注册)
+          </div>
+        </div>
+      </div>
+
+      <!-- 场景 B: 私人事务（无项目后台调研 Matter 卡片） -->
+      <div class="user-bubble">帮我对比下 MacBook Pro M4 Max 和 M4 Pro，我要 32GB 内存、静音、两万以内</div>
+      <div class="ai-say">
+        后台调研做完了，按你的预算和静音优先整理好了结论：
+      </div>
+      <article class="xw-card">
+        <div class="xw-card-head tone-good">
+          <span>私人调研 · 已出结论</span>
+          <span>无项目</span>
+        </div>
+        <div class="xw-card-body">
+          <h3 class="xw-card-title">MacBook Pro 选购比价（两万内 / 32GB / 静音）</h3>
+          <p class="xw-card-desc">两万内买不到 M4 Max 36GB；最匹配的是 <strong>14 寸 M4 Pro 12 核 + 48GB</strong>（官网 ¥18,999，低负载风扇几乎不转）。</p>
+          <div class="why-row">
+            <button class="text-btn" type="button" onclick="openSheet('laptop')">原话与依据 ›</button>
+            <span>刚刚更新</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 场景 C: 工作事项 + M1.4 草稿过期拦截与重写 -->
+      <article class="xw-card" id="chatDraftCard">
+        <div class="xw-card-head tone-wait" id="chatDraftHead">
+          <span>钉钉 · 孟浩</span>
+          <span id="chatDraftPill">草稿更新中</span>
+        </div>
+        <div class="xw-card-body">
+          <h3 class="xw-card-title">回复孟浩：三个分支合并并部署 Dev</h3>
+          <div class="stale-banner" id="staleBanner">
+            <span>⚠ 事实已变，主 Pi 正在重写草稿</span>
+            <button class="text-btn" style="color:inherit;padding:0;" type="button" onclick="simulateRewrite()">模拟重写完成</button>
+          </div>
+          <div class="updated-banner" id="updatedBanner" style="display:none;">
+            ✓ 已根据 Dev 部署完成结果重写，可直接发送
+          </div>
+          <div class="xw-quote-box stale" id="chatDraftBox">
+            <div class="xw-quote-label"><span>拟回复 → 孟浩</span><span>钉钉单聊</span></div>
+            <span id="chatDraftText">还没部署完成，合完代码我再发你。</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-primary-pill" id="chatSendBtn" disabled type="button" onclick="sendChatDraft()">已过期，暂不可发</button>
+            <button class="btn-ghost-pill" type="button" onclick="openSheet('menghao')">依据</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 场景 D: 发文档安装技能（采纳即授权） -->
+      <div class="user-bubble">
+        这是家里智能插座的命令行说明，帮我装成技能
+        <div class="user-file-chip">📄 smart-plug-cli.md · 4.2 KB</div>
+      </div>
+      <article class="xw-card" id="skillCandidateCard">
+        <div class="xw-card-head tone-accent" id="skillHead">
+          <span>技能候选 · 待采纳</span>
+          <span>runs_on: mac-mini</span>
+        </div>
+        <div class="xw-card-body">
+          <h3 class="xw-card-title">智能插座控制（smart-plug）</h3>
+          <div class="mono-code">
+            命令: plugctl {room} {on|off|status}<br />
+            触发: 主人一句话 / 定时任务<br />
+            约束: room ∈ [desk, living, bedroom]
+          </div>
+          <div class="card-actions" id="skillActions">
+            <button class="btn-primary-pill" type="button" onclick="adoptSkill()">采纳并授权</button>
+            <button class="btn-ghost-pill" type="button" onclick="showToast('已忽略该技能候选')">不用</button>
+          </div>
+        </div>
+      </article>
+
+      <div id="dynamicMessages"></div>
+    </main>
+
+    <!-- Tab 2: 事项（列表 / 逐张模式） -->
+    <main class="screen-body" id="view-matters" style="display:none;">
+      <div class="seg-row" id="matterSegs">
+        <button class="seg-pill active" type="button" onclick="setMatterSeg('waiting', this)">等你定 2</button>
+        <button class="seg-pill" type="button" onclick="setMatterSeg('running', this)">在推进 2</button>
+        <button class="seg-pill" type="button" onclick="setMatterSeg('others', this)">等别人 1</button>
+        <button class="seg-pill" type="button" onclick="setMatterSeg('done', this)">已结 2</button>
+      </div>
+
+      <div id="mattersContent"></div>
+    </main>
+
+    <!-- Tab 3: 我 -->
+    <main class="screen-body" id="view-me" style="display:none;">
+      <section class="me-section">
+        <div class="me-section-title">连接与节点</div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">Mac mini Hub（主力机）</div>
+            <div class="me-row-sub">v0.4.0 · 局域网直连</div>
+          </div>
+          <span class="me-tag good">在线</span>
+        </div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">xiaobei-ClawServer（Linux 节点）</div>
+            <div class="me-row-sub">可执行远程技能与代码任务</div>
+          </div>
+          <span class="me-tag good">在线</span>
+        </div>
+      </section>
+
+      <section class="me-section">
+        <div class="me-section-title">已授权技能（玄武的手脚）</div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">鱼缸灯控制 · fish-tank-light</div>
+            <div class="me-row-sub">定时 22:00 · 运行于 Mac mini</div>
+          </div>
+          <span class="me-tag accent">已授权</span>
+        </div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">Dev 分支合并部署 · deploy-dev</div>
+            <div class="me-row-sub">主人一句话 / 孟浩交付触发 · Linux</div>
+          </div>
+          <span class="me-tag accent">已授权</span>
+        </div>
+      </section>
+
+      <section class="me-section">
+        <div class="me-section-title">懂你 · 个人记忆与规则</div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">个人偏好记忆</div>
+            <div class="me-row-sub">已清理 3,725 条编码笔记，保留 14 条纯净偏好</div>
+          </div>
+          <span class="me-tag">14 条</span>
+        </div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">行为反馈三分法</div>
+            <div class="me-row-sub">已在别处处理记「玄武慢了」，绝不当负反馈</div>
+          </div>
+          <span class="me-tag good">运行中</span>
+        </div>
+      </section>
+
+      <section class="me-section">
+        <div class="me-section-title">消息插件（不再独占 Tab）</div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">钉钉插件</div>
+            <div class="me-row-sub">已接入收件箱分拣与回复草稿</div>
+          </div>
+          <span class="me-tag good">已启用</span>
+        </div>
+        <div class="me-row">
+          <div>
+            <div class="me-row-title">日历 / 邮件（架构稳定后接入）</div>
+            <div class="me-row-sub">通过开源 CLI 封装为技能</div>
+          </div>
+          <span class="me-tag">未启用</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- 仅在对话 Tab 显示输入框 -->
+    <form class="composer-wrap" id="composerForm" onsubmit="sendUserMessage(event)">
+      <button class="composer-plus" type="button" title="发图片或对接文档" onclick="showToast('可选择图片或设备/工具对接文档')">+</button>
+      <div class="composer-box">
+        <input id="chatInput" type="text" placeholder="对玄武说点什么…" autocomplete="off" />
+        <button class="composer-mic" type="button" title="语音输入（M3）" onclick="showToast('M3 将接入原生语音输入')">🎙</button>
+        <button class="composer-send" type="submit" aria-label="发送">↑</button>
+      </div>
+    </form>
+
+    <!-- 底部 3 Tab（选中胶囊） -->
+    <nav class="tabbar" aria-label="底部导航">
+      <button class="tab-btn active" id="tab-chat" type="button" onclick="switchTab('chat')">对话</button>
+      <button class="tab-btn" id="tab-matters" type="button" onclick="switchTab('matters')">
+        <span>事项</span>
+        <span class="tab-badge" id="tabBadge">2</span>
+      </button>
+      <button class="tab-btn" id="tab-me" type="button" onclick="switchTab('me')">我</button>
+    </nav>
+
+    <!-- 底部「原话与依据」Sheet（09-why） -->
+    <div class="sheet-scrim" id="sheetScrim" onclick="if(event.target===this) closeSheet()">
+      <div class="sheet">
+        <div class="sheet-handle"></div>
+        <h3 class="sheet-title" id="sheetTitle">事项原话与依据</h3>
+        <div class="xw-quote-box">
+          <div class="xw-quote-label"><span>ORIGINAL INTENT（不可篡改原话）</span><span id="sheetFrom"></span></div>
+          <div id="sheetQuote"></div>
+        </div>
+        <div class="xw-quote-box" id="sheetEvidenceBox">
+          <div class="xw-quote-label"><span>关联执行 / 证据</span><span>实时状态</span></div>
+          <div id="sheetEvidence"></div>
+        </div>
+        <form class="sheet-amend-row" onsubmit="submitAmendment(event)">
+          <input id="amendInput" type="text" placeholder="追加或修改你的要求（owner_amendment）…" />
+          <button class="ghost-pill" style="height:44px;" type="submit">追加</button>
+        </form>
+        <button class="btn-ghost-pill" style="width:100%;" type="button" onclick="closeSheet()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 桌面端讨论面板 -->
+  <aside class="side-guide">
+    <div>
+      <h1>玄武 v0.4.0 App 设计预览</h1>
+      <p>完全沿用 <code>docs/design/mobile-app/tokens.json</code> 的夜/晨双主题、萤火绿（玄武）与水蓝（Code Agent）色彩边界，把旧版杂糅动态收敛为 <strong>「对话 + 事项（Matter）+ 我」</strong> 三个 Tab。</p>
+    </div>
+
+    <div class="controls-bar">
+      <button class="ctrl-btn active" id="btnNight" type="button" onclick="setTheme('night')">🌙 夜色主题</button>
+      <button class="ctrl-btn" id="btnDay" type="button" onclick="setTheme('day')">☀️ 晨间主题</button>
+      <button class="ctrl-btn" type="button" onclick="switchTab('chat')">切到「对话」</button>
+      <button class="ctrl-btn" type="button" onclick="switchTab('matters')">切到「事项」</button>
+      <button class="ctrl-btn" type="button" onclick="openSwipeMode()">体验「逐张处理」</button>
+      <button class="ctrl-btn" type="button" onclick="switchTab('me')">切到「我」</button>
+    </div>
+
+    <div class="guide-block">
+      <h3>你可以直接点着试的交互</h3>
+      <ul class="guide-list">
+        <li><strong>对话页</strong>：点「早报」展开/已读；点鱼缸灯执行条看命令明细；点孟浩卡片上的<strong>「模拟重写完成」</strong>看 M1.4 过期草稿如何解锁发送；点智能插座的<strong>「采纳并授权」</strong>；在底部输入框直接发一句话。</li>
+        <li><strong>事项页</strong>：切「等你定 / 在推进 / 等别人 / 已结」，点右上角切<strong>「逐张处理」</strong>模式体验卡片切走与过期草稿锁发送；点「原话与依据」弹出底部 Sheet 并试着「追加要求」。</li>
+        <li><strong>我</strong>：查看双机节点状态、已授权技能、瘦身后的 14 条个人记忆与收敛后的消息插件状态。</li>
+      </ul>
+    </div>
+
+    <div class="guide-block">
+      <h3>想跟你一起拍板的 3 个设计问题</h3>
+      <ul class="guide-list">
+        <li><strong>1. 底部 Tab 数量</strong>：保留 3 个（<code>对话 / 事项 / 我</code>），还是把「事项」再收进对话顶栏做成极简 2 个（<code>对话 / 我</code>）？</li>
+        <li><strong>2. 首页「对话」里卡片密度</strong>：现在是简报卡 + 对话里按需穿插 Matter 卡；待决事项（等你定）是否只在「事项」Tab 里集中批处理，还是在对话输入框上方保留一条「眼下这件」停靠条？</li>
+        <li><strong>3. 语音入口位置</strong>：M3 要把 ChatGPT 的用法迁回来，你更习惯输入框右侧的麦克风按钮，还是底部 Tab 旁一个大号按住说话？</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script>
+const SHEET_DATA = {
+  laptop: {
+    title: 'MacBook Pro 选购比价',
+    from: '你交代的 · 无项目',
+    quote: '帮我对比下 MacBook Pro M4 Max 和 M4 Pro，我要 32GB 内存、静音、两万以内',
+    evidence: '后台调研已完成：比对官网与教育优惠 6 款配置，已过滤超预算的 M4 Max（¥24,999 起）。'
+  },
+  menghao: {
+    title: '回复孟浩：合并并部署 Dev',
+    from: '钉钉 · 孟浩',
+    quote: '三个改动分支都推好了，麻烦合并到 app-dev 并部署到 Dev 环境，部署完告诉我一声。',
+    evidence: '关联任务 #1217（movo-web）已完成并验收通过，Dev 环境可访问。'
+  },
+  codex: {
+    title: '#1229 修复支付回调重试幂等',
+    from: '你交代的 · movo-web',
+    quote: '排查一下支付回调偶发重复入账的问题，补上幂等锁和单测。',
+    evidence: 'Code Agent（Codex）正在运行第 4 步：已定位 webhook handler 缺少事务锁，正在跑回归测试。'
+  }
+};
+
+const MATTER_ITEMS = {
+  waiting: [
+    {
+      id: 'm1',
+      tone: 'wait',
+      source: '钉钉 · 孟浩',
+      pill: '过期重写中',
+      title: '回复孟浩：三个分支已部署 Dev',
+      desc: '原草稿写着「还没部署完成」，现已随 Dev 部署结果过期，主 Pi 正在重写。',
+      stale: true,
+      draft: '还没部署完成，合完代码我再发你。',
+      sheetKey: 'menghao',
+      primaryLabel: '发送给孟浩'
+    },
+    {
+      id: 'm2',
+      tone: 'accent',
+      source: '你交代的 · 智能家居',
+      pill: '技能待采纳',
+      title: '采纳并授权「智能插座控制」技能',
+      desc: '从 smart-plug-cli.md 生成，限定 3 个房间参数，运行于 Mac mini。',
+      stale: false,
+      draft: 'plugctl {room} {on|off|status}',
+      sheetKey: 'laptop',
+      primaryLabel: '采纳并授权'
+    }
+  ],
+  running: [
+    {
+      id: 'm3',
+      tone: 'run',
+      source: 'Code Agent · movo-web',
+      pill: '在跑 · 第 4 步',
+      title: '#1229 修复支付回调重试幂等',
+      desc: 'Codex 已补上数据库唯一约束与回滚单测，正在跑完整回归。',
+      runAction: true,
+      sheetKey: 'codex'
+    },
+    {
+      id: 'm4',
+      tone: 'run',
+      source: '你交代的 · 个人调研',
+      pill: '调研中',
+      title: '调研 GitHub 开源智能家居 CLI 项目',
+      desc: '主 Pi 正在对比 3 个支持 HomeKit / 米家局域网控制的开源 CLI。',
+      runAction: false,
+      sheetKey: 'laptop'
+    }
+  ],
+  others: [
+    {
+      id: 'm5',
+      tone: 'wait',
+      source: '钉钉 · 张皓',
+      pill: '等对方回复',
+      title: '确认本周前端发版是否影响更新日志',
+      desc: '已提醒你，等待张皓给出最终发版时间点。',
+      sheetKey: 'menghao'
+    }
+  ],
+  done: [
+    {
+      id: 'm6',
+      tone: 'good',
+      source: '智能家居 · 定时',
+      pill: '已完成',
+      title: '关闭客厅鱼缸灯并设置 22:00 定时',
+      desc: '已通过 fish-tank-light 在 Mac mini 执行成功。',
+      sheetKey: 'laptop'
+    },
+    {
+      id: 'm7',
+      tone: 'good',
+      source: '私人调研 · 无项目',
+      pill: '已出结论',
+      title: 'MacBook Pro M4 Pro vs Max 选购比价',
+      desc: '推荐 14 寸 M4 Pro 48GB（¥18,999），静音且符合预算。',
+      sheetKey: 'laptop'
+    }
+  ]
+};
+
+let currentTab = 'chat';
+let currentSeg = 'waiting';
+let swipeMode = false;
+let swipeIndex = 0;
+
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('btnNight').classList.toggle('active', theme === 'night');
+  document.getElementById('btnDay').classList.toggle('active', theme === 'day');
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  ['chat', 'matters', 'me'].forEach(k => {
+    document.getElementById('view-' + k).style.display = k === tab ? 'flex' : 'none';
+    document.getElementById('tab-' + k).classList.toggle('active', k === tab);
+  });
+  document.getElementById('composerForm').style.display = tab === 'chat' ? 'flex' : 'none';
+  const titleEl = document.getElementById('headerTitle');
+  const subEl = document.getElementById('headerSub');
+  const actBtn = document.getElementById('headerActionBtn');
+  const actText = document.getElementById('headerActionText');
+
+  if (tab === 'chat') {
+    titleEl.textContent = '玄武';
+    subEl.textContent = 'Mac mini 在线 · 主 Pi 就绪';
+    actBtn.style.display = 'inline-flex';
+    actBtn.classList.remove('active');
+    actText.textContent = MATTER_ITEMS.waiting.length + ' 件等你定';
+  } else if (tab === 'matters') {
+    titleEl.textContent = '事项';
+    subEl.textContent = '跨来源统一聚合 · 不按渠道拆页';
+    actBtn.style.display = 'inline-flex';
+    actBtn.classList.toggle('active', swipeMode);
+    actText.textContent = swipeMode ? '切回列表' : '逐张处理';
+    renderMatters();
+  } else {
+    titleEl.textContent = '我';
+    subEl.textContent = '节点 · 技能授权 · 纯净偏好';
+    actBtn.style.display = 'none';
+  }
+}
+
+function onHeaderAction() {
+  if (currentTab === 'chat') {
+    switchTab('matters');
+  } else if (currentTab === 'matters') {
+    swipeMode = !swipeMode;
+    swipeIndex = 0;
+    document.getElementById('headerActionBtn').classList.toggle('active', swipeMode);
+    document.getElementById('headerActionText').textContent = swipeMode ? '切回列表' : '逐张处理';
+    renderMatters();
+  }
+}
+
+function openSwipeMode() {
+  swipeMode = true;
+  currentSeg = 'waiting';
+  swipeIndex = 0;
+  switchTab('matters');
+}
+
+function setMatterSeg(seg, btn) {
+  currentSeg = seg;
+  swipeMode = false;
+  document.getElementById('headerActionBtn').classList.remove('active');
+  document.getElementById('headerActionText').textContent = '逐张处理';
+  document.querySelectorAll('#matterSegs .seg-pill').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderMatters();
+}
+
+function renderMatters() {
+  const host = document.getElementById('mattersContent');
+  if (swipeMode) {
+    const queue = MATTER_ITEMS.waiting;
+    if (swipeIndex >= queue.length) {
+      host.innerHTML = `<div class="brief-card" style="text-align:center;padding:28px 16px;">
+        <div style="font-size:17px;font-weight:700;">等你定的都看完了</div>
+        <div style="font-size:13px;color:var(--m-tx3);">有新事项需要拍板时，主 Pi 会再提醒你</div>
+        <div style="margin-top:8px;"><button class="ghost-pill" type="button" onclick="swipeIndex=0;renderMatters()">再看一遍</button></div>
+      </div>`;
+      return;
+    }
+    const item = queue[swipeIndex];
+    host.innerHTML = `
+      <div class="swipe-hint">逐张模式 · ${swipeIndex + 1} / ${queue.length} ${item.stale ? '（过期草稿已锁定右滑发送）' : '（点按钮模拟左滑/右滑）'}</div>
+      <div class="swipe-card-wrap" id="swipeWrap">
+        <article class="xw-card">
+          <div class="xw-card-head tone-${item.tone}">
+            <span>${item.source}</span>
+            <span>${item.pill}</span>
+          </div>
+          <div class="xw-card-body">
+            <h3 class="xw-card-title">${item.title}</h3>
+            <p class="xw-card-desc">${item.desc}</p>
+            ${item.stale ? `<div class="stale-banner"><span>⚠ 过期草稿禁止右滑发送</span></div>` : ''}
+            ${item.draft ? `<div class="xw-quote-box ${item.stale ? 'stale' : ''}">${item.draft}</div>` : ''}
+            <div class="card-actions">
+              <button class="btn-ghost-pill" type="button" onclick="swipeOut('left')">先不管</button>
+              <button class="btn-primary-pill" ${item.stale ? 'disabled' : ''} type="button" onclick="swipeOut('right')">${item.stale ? '重写中禁发' : item.primaryLabel}</button>
+            </div>
+            <div class="why-row">
+              <button class="text-btn" type="button" onclick="openSheet('${item.sheetKey}')">原话与依据 ›</button>
+              <span>左滑跳过 · 右滑确认</span>
+            </div>
+          </div>
+        </article>
+      </div>`;
+    return;
+  }
+
+  const list = MATTER_ITEMS[currentSeg] || [];
+  host.innerHTML = list.map(item => `
+    <article class="xw-card" style="margin-bottom:12px;">
+      <div class="xw-card-head tone-${item.tone}">
+        <span>${item.source}</span>
+        <span>${item.pill}</span>
+      </div>
+      <div class="xw-card-body">
+        <h3 class="xw-card-title">${item.title}</h3>
+        <p class="xw-card-desc">${item.desc}</p>
+        ${item.stale ? `<div class="stale-banner"><span>⚠ 过期，主 Pi 正在重写（禁发）</span></div>` : ''}
+        ${item.runAction ? `
+          <div class="card-actions">
+            <button class="btn-run-pill" type="button" onclick="showToast('进入水蓝 Code Agent 会话视图（15-run）')">进去看 Codex 在干嘛</button>
+          </div>` : ''}
+        <div class="why-row">
+          <button class="text-btn" type="button" onclick="openSheet('${item.sheetKey}')">原话与依据 ›</button>
+          <span>Matter</span>
+        </div>
+      </div>
+    </article>`).join('');
+}
+
+function swipeOut(dir) {
+  const wrap = document.getElementById('swipeWrap');
+  if (!wrap) return;
+  wrap.classList.add(dir === 'right' ? 'fly-right' : 'fly-left');
+  showToast(dir === 'right' ? '✓ 已确认执行' : '已跳过，稍后再看');
+  setTimeout(() => { swipeIndex += 1; renderMatters(); }, 230);
+}
+
+function toggleBrief() {
+  const text = document.getElementById('briefText');
+  const btn = document.getElementById('briefToggleBtn');
+  const folded = text.classList.toggle('folded');
+  btn.textContent = folded ? '展开全文' : '收起';
+}
+
+function markBriefRead() {
+  document.getElementById('briefCard').style.display = 'none';
+  showToast('早报已标记为已读');
+}
+
+function simulateRewrite() {
+  document.getElementById('staleBanner').style.display = 'none';
+  document.getElementById('updatedBanner').style.display = 'block';
+  document.getElementById('chatDraftPill').textContent = '已更新';
+  document.getElementById('chatDraftHead').className = 'xw-card-head tone-good';
+  const box = document.getElementById('chatDraftBox');
+  box.classList.remove('stale');
+  document.getElementById('chatDraftText').textContent = '三个分支已合入 app-dev 并部署到 Dev 环境，可以验收了。';
+  const btn = document.getElementById('chatSendBtn');
+  btn.disabled = false;
+  btn.textContent = '发给孟浩';
+  showToast('主 Pi 已按最新部署事实重写草稿');
+}
+
+function sendChatDraft() {
+  const card = document.getElementById('chatDraftCard');
+  card.innerHTML = `<div class="xw-card-body" style="padding:12px 16px;">
+    <div style="font-size:13px;color:var(--m-good);font-weight:600;">✓ 10:09 已发送给孟浩：“三个分支已合入 app-dev 并部署到 Dev 环境，可以验收了。”</div>
+  </div>`;
+  showToast('已通过钉钉发送给孟浩');
+}
+
+function adoptSkill() {
+  document.getElementById('skillHead').className = 'xw-card-head tone-good';
+  document.getElementById('skillHead').innerHTML = '<span>技能已采纳并授权</span><span>runs_on: mac-mini</span>';
+  document.getElementById('skillActions').innerHTML = '<div style="font-size:13px;color:var(--m-good);font-weight:600;">✓ 以后直接对我说「把书桌插座关了」即可执行</div>';
+  showToast('技能已授权生效');
+}
+
+function openSheet(key) {
+  const d = SHEET_DATA[key] || SHEET_DATA.laptop;
+  document.getElementById('sheetTitle').textContent = d.title;
+  document.getElementById('sheetFrom').textContent = d.from;
+  document.getElementById('sheetQuote').textContent = d.quote;
+  document.getElementById('sheetEvidence').textContent = d.evidence;
+  document.getElementById('sheetScrim').classList.add('open');
+}
+
+function closeSheet() {
+  document.getElementById('sheetScrim').classList.remove('open');
+}
+
+function submitAmendment(e) {
+  e.preventDefault();
+  const input = document.getElementById('amendInput');
+  const val = input.value.trim();
+  if (!val) return;
+  input.value = '';
+  closeSheet();
+  showToast('已记录你的补充要求，已唤醒主 Pi');
+}
+
+function sendUserMessage(e) {
+  e.preventDefault();
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  const box = document.getElementById('dynamicMessages');
+  const u = document.createElement('div');
+  u.className = 'user-bubble';
+  u.textContent = text;
+  const a = document.createElement('div');
+  a.className = 'ai-say';
+  a.textContent = `收到，我已经把「${text.slice(0, 28)}」建成了新的 Matter，并在后台交给主 Pi 跟进，有结果会直接在这里告诉你。`;
+  box.appendChild(u);
+  box.appendChild(a);
+  const body = document.getElementById('view-chat');
+  body.scrollTop = body.scrollHeight;
+}
+</script>
+</body>
+</html>

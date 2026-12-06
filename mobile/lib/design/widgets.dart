@@ -336,9 +336,9 @@ class XwFilterBar extends StatelessWidget {
 /// [allowEmpty] 允许只发附件不说话；[sendBlocked] 时发送键置灰（附件还在传或有失败）。
 class XwComposer extends StatefulWidget {
   const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false,
-    this.leading, this.top, this.allowEmpty = false, this.sendBlocked = false});
+    this.leading, this.top, this.voiceTrailing, this.allowEmpty = false, this.sendBlocked = false});
 
-  final Widget? leading, top;
+  final Widget? leading, top, voiceTrailing;
   final bool allowEmpty, sendBlocked;
 
   final String hint;
@@ -402,19 +402,23 @@ class _XwComposerState extends State<XwComposer> {
         isCollapsed: true,
       ),
     );
+    final showVoice = widget.voiceTrailing != null && _controller.text.trim().isEmpty && !widget.allowEmpty && widget.top == null && !waiting;
     final row = Row(children: [
         if (widget.leading case final leading?) ...[leading, const SizedBox(width: 6)],
         Expanded(child: field),
         const SizedBox(width: 8),
-        SizedBox.square(
-          dimension: XwSize.control,
-          child: IconButton(
-            onPressed: _sending || !widget.enabled || widget.sendBlocked ? null : _submit,
-            tooltip: tr('m.common.send'),
-            style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
-            icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
+        if (showVoice)
+          widget.voiceTrailing!
+        else
+          SizedBox.square(
+            dimension: XwSize.control,
+            child: IconButton(
+              onPressed: _sending || !widget.enabled || widget.sendBlocked ? null : _submit,
+              tooltip: tr('m.common.send'),
+              style: IconButton.styleFrom(backgroundColor: actionBg, foregroundColor: actionFg, disabledBackgroundColor: p.s2, disabledForegroundColor: p.tx3, shape: const CircleBorder()),
+              icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
+            ),
           ),
-        ),
       ]);
     final top = widget.top;
     return Container(

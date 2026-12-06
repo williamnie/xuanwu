@@ -11,11 +11,13 @@ import '../../design/fact_value.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
 import '../../state/feed_state.dart';
+import '../../state/matter_state.dart';
 import '../../state/queued_work.dart';
 import '../../state/thread_state.dart';
 import '../feed/brief_card.dart';
 import '../feed/session_card.dart' show sessionRelativeTime;
 import 'thread_controls.dart';
+import 'thread_dock.dart';
 import '../../state/assistant_name.dart';
 import 'attachment_views.dart';
 import '../../l10n/l10n.dart';
@@ -37,8 +39,16 @@ String _when(DateTime at, DateTime? previous, DateTime now) {
 
 typedef _FlowRow = ({Object item, String? when});
 
-/// 首页两个 Tab：动态放卡片和事件，对话只放和玄武说的话。
-enum ThreadPane { feed, chat }
+/// 首页视图模式：stream 为 v0.4.0 0-Tab 单信息流（默认）；feed/chat 保留兼容。
+enum ThreadPane { feed, chat, stream }
+
+/// 同一事项冒到流底部后，原旧位置自动折叠成一行轻锚点。
+class _CollapsedCardAnchor {
+  const _CollapsedCardAnchor(this.cardId, this.title, this.at);
+  final String cardId;
+  final String title;
+  final DateTime at;
+}
 
 String _dayLabel(DateTime at, DateTime now) {
   final today = DateUtils.dateOnly(now);
@@ -118,6 +128,59 @@ List<_FlowRow> _feedRows(ThreadController model) {
   ];
 }
 
+/// 0-Tab 统一单信息流：消息、简报、待决活卡、在跑/交付卡、回执按时间正序融合（最新在底部，列表反向渲染）。
+List<_FlowRow> _streamRows(ThreadController model, Map<String, DateTime> firstSeenAt) {
+  final rawEntries = <(Object, DateTime)>[];
+  for (final item in model.feed.items) {
+    if (model.locallyHidden(item)) continue;
+    final at = item.atTime.toLocal();
+    if (item is CardItem && item.card.kind == CardKind.decide && !item.card.isAgentSession) {
+      final first = firstSeenAt.putIfAbsent(item.card.id, () => at);
+      if (at.difference(first) >= const Duration(minutes: 1)) {
+        rawEntries.add((_CollapsedCardAnchor(item.card.id, item.card.shortTitle, first), first));
+      }
+    }
+    rawEntries.add((item, at));
+  }
+  for (final r in model.receipts) {
+    rawEntries.add((r, r.at.toLocal()));
+  }
+  rawEntries.sort((a, b) => a.$2.compareTo(b.$2));
+
+  // 已完成的 code agent 会话按项目折叠为轻摘要，避免在单流中刷屏。
+  final groups = <String, _SessionGroup>{};
+  final entries = <(Object, DateTime)>[];
+  for (final entry in rawEntries) {
+    final item = entry.$1;
+    if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
+      final project = item.card.sessionProject;
+      final label = project == null || project.isEmpty ? tr('m.features.thread.thread_flow.5') : project;
+      final group = groups.putIfAbsent(label, () {
+        final g = _SessionGroup(label);
+        entries.add((g, entry.$2));
+        return g;
+      });
+      group.sessions.add(item);
+    } else {
+      entries.add(entry);
+    }
+  }
+  for (final q in model.queued) {
+    entries.add((q, model.now()));
+  }
+
+  final rows = <_FlowRow>[];
+  DateTime? day, lastAt;
+  for (final (item, at) in entries) {
+    final newDay = !DateUtils.isSameDay(at, day);
+    final gap = lastAt != null && at.difference(lastAt) >= const Duration(minutes: 30);
+    rows.add((item: item, when: newDay || gap ? _when(at, day, model.now()) : null));
+    day = at;
+    lastAt = at;
+  }
+  return rows.reversed.toList();
+}
+
 class ThreadFlow extends ConsumerStatefulWidget {
   const ThreadFlow({
     super.key,
@@ -126,6 +189,12 @@ class ThreadFlow extends ConsumerStatefulWidget {
     this.expanded = const {},
     this.focusId,
     this.onToggle,
+    this.onEditCard,
+    this.onAskCard,
+    this.onSpeak,
+    this.speakingMessageId,
+    this.onJumpToCard,
+    this.scrollToBottomSeq = 0,
   });
   final ThreadController model;
   final ThreadPane pane;
@@ -134,6 +203,12 @@ class ThreadFlow extends ConsumerStatefulWidget {
   /// 推送或清单定位到的卡片，放在视口零点。
   final String? focusId;
   final ValueChanged<String>? onToggle;
+  final ValueChanged<AppCard>? onEditCard;
+  final ValueChanged<AppCard>? onAskCard;
+  final void Function(String messageId, String text)? onSpeak;
+  final String? speakingMessageId;
+  final ValueChanged<String>? onJumpToCard;
+  final int scrollToBottomSeq;
 
   @override
   ConsumerState<ThreadFlow> createState() => _ThreadFlowState();
@@ -143,12 +218,16 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   final _scroll = ScrollController(keepScrollOffset: false);
   static const _center = ValueKey('thread-flow-anchor');
   final _expandedReceipts = <ThreadReceipt>{};
+  final _firstSeenAt = <String, DateTime>{};
 
   @override
   void didUpdateWidget(ThreadFlow old) {
     super.didUpdateWidget(old);
-    if (old.model != widget.model) _expandedReceipts.clear();
-    if (old.focusId != widget.focusId || old.model != widget.model) {
+    if (old.model != widget.model) {
+      _expandedReceipts.clear();
+      _firstSeenAt.clear();
+    }
+    if (old.focusId != widget.focusId || old.model != widget.model || old.scrollToBottomSeq != widget.scrollToBottomSeq) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
       });
@@ -179,12 +258,16 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   @override
   Widget build(BuildContext context) {
     final model = widget.model;
-    final chat = widget.pane == ThreadPane.chat;
-    final rows = chat ? _chatRows(model) : _feedRows(model);
+    final reverseList = widget.pane == ThreadPane.chat || widget.pane == ThreadPane.stream;
+    final rows = switch (widget.pane) {
+      ThreadPane.chat => _chatRows(model),
+      ThreadPane.stream => _streamRows(model, _firstSeenAt),
+      ThreadPane.feed => _feedRows(model),
+    };
     if (rows.isEmpty) {
       return Center(
         child: Text(
-          chat ? tr('m.features.thread.thread_flow.6', {'v': assistantNameOf(context)}) : tr('m.features.thread.thread_flow.7'),
+          reverseList ? tr('m.features.thread.thread_flow.6', {'v': assistantNameOf(context)}) : tr('m.features.thread.thread_flow.7'),
           style: xwText(XwText.sub, color: context.xw.tx3),
         ),
       );
@@ -205,7 +288,7 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
     // 也能按 ID 定位，不用猜行高；前后仍可按原顺序滚动。
     return CustomScrollView(
       controller: _scroll,
-      reverse: chat,
+      reverse: reverseList,
       center: _center,
       slivers: [
         if (pivot > 0)
@@ -248,11 +331,80 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
                     text: item.text,
                   ),
                   if (item.text.isNotEmpty) XwMarkdown(data: item.text),
+                  if (item.text.isNotEmpty && widget.onSpeak != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(XwRadius.pill),
+                        onTap: () => widget.onSpeak!(item.id, item.text),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                widget.speakingMessageId == item.id ? Icons.stop_circle_outlined : Icons.volume_up_outlined,
+                                size: 16,
+                                color: widget.speakingMessageId == item.id ? p.accentInk : p.tx3,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                widget.speakingMessageId == item.id ? tr('m.v04.flow.stop_speak') : tr('m.v04.flow.speak'),
+                                style: xwText(XwText.cap, color: widget.speakingMessageId == item.id ? p.accentInk : p.tx3),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   for (final link in item.links ?? const <FeedLink>[])
                     ThreadAction(link.label, () => _run(() => ref.read(feedControllerProvider.notifier).undoNote(link.href))),
                 ],
               ),
+      CardItem() when widget.pane == ThreadPane.stream && item.card.kind == CardKind.decide && !item.card.isAgentSession =>
+        ThreadDock(
+          key: ValueKey('stream-decide-${item.card.id}'),
+          model: model,
+          card: item.card,
+          inline: true,
+          staleDraft: ref.watch(matterListControllerProvider).isCardStale(item.card),
+          onEdit: () => widget.onEditCard?.call(item.card),
+          onAsk: () => widget.onAskCard?.call(item.card),
+        ),
       CardItem() => _work(item),
+      _CollapsedCardAnchor() => InkWell(
+        borderRadius: BorderRadius.circular(XwRadius.inner),
+        onTap: () {
+          widget.onJumpToCard?.call(item.cardId);
+          if (_scroll.hasClients) {
+            _scroll.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: p.s1,
+            borderRadius: BorderRadius.circular(XwRadius.inner),
+            border: Border.all(color: p.s3),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.history_rounded, size: 16, color: p.tx3),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: xwText(XwText.cap, color: p.tx2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(tr('m.v04.flow.updated_below'), style: xwText(XwText.cap, color: p.accentInk, weight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
       _SessionGroup() => _ProjectSessions(
         group: item,
         expanded: widget.expanded.contains('group:${item.project}'),

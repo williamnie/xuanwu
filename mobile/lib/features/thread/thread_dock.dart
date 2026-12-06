@@ -14,12 +14,24 @@ import '../../state/assistant_name.dart';
 import '../../l10n/l10n.dart';
 
 class ThreadDock extends StatefulWidget {
-  const ThreadDock({super.key, required this.model, required this.card, required this.onEdit, required this.onAsk});
+  const ThreadDock({
+    super.key,
+    required this.model,
+    required this.card,
+    required this.onEdit,
+    required this.onAsk,
+    this.inline = false,
+    this.staleDraft = false,
+  });
   final ThreadController model;
   final AppCard card;
   final VoidCallback onEdit;
   /// 切到对话并带上这件事的引用。
   final VoidCallback onAsk;
+  /// 嵌入单信息流或事项抽屉时为 true：无顶部折叠/翻页叠层，高度自然撑开。
+  final bool inline;
+  /// 关联草稿已过期（主 Pi 正在重写）时锁定主发送动作。
+  final bool staleDraft;
 
   @override
   State<ThreadDock> createState() => _ThreadDockState();
@@ -56,7 +68,7 @@ class _ThreadDockState extends State<ThreadDock> {
     final busy = model.locked;
     final unknown = model.unknown[card.id];
     final revisionPending = model.unresolvedRevisions.containsKey(card.id);
-    final frozen = busy || unknown != null || revisionPending;
+    final frozen = busy || unknown != null || revisionPending || widget.staleDraft;
     final stagedChange = !card.canReviseDraft && card.offers(Decision.requestChanges);
     final changeLabel = card.reviewKind != null ? tr('m.features.thread.thread_dock.1') : tr('m.features.thread.thread_dock.2', {'v': assistantNameOf(context)});
     final readOnly = card.sendsMessage && card.destination == null;
@@ -68,7 +80,7 @@ class _ThreadDockState extends State<ThreadDock> {
     }
 
     Widget link(String label, VoidCallback? fn, {Color? color}) => ThreadAction(label, fn, color: color);
-    if (model.collapsed) {
+    if (!widget.inline && model.collapsed) {
       return XwCard(
         padding: EdgeInsets.zero,
         child: ThreadRow(
@@ -84,7 +96,9 @@ class _ThreadDockState extends State<ThreadDock> {
     final canEdit = card.offers(Decision.requestChanges);
 
     final String actionLabel;
-    if (unknown != null || revisionPending) {
+    if (widget.staleDraft) {
+      actionLabel = tr('m.v04.dock.stale_locked');
+    } else if (unknown != null || revisionPending) {
       actionLabel = tr('m.features.thread.thread_dock.3');
     } else if (model.success != null) {
       actionLabel = '✓ ${model.success}';
@@ -201,78 +215,67 @@ class _ThreadDockState extends State<ThreadDock> {
     if (card.sessionSeenAction case final seen? when !card.offers(Decision.approve)) {
       secondary.add(chip(seen.label, () => model.act(card, seen.decision)));
     }
-    return AnimatedOpacity(
-      opacity: model.fading ? 0 : 1,
-      duration: XwMotion.swipeFade,
-      child: GestureDetector(
-        onHorizontalDragStart: (_) => _drag = 0,
-        onHorizontalDragUpdate: (event) => _drag += event.primaryDelta ?? 0,
-        onHorizontalDragEnd: (event) {
-          final velocity = event.primaryVelocity ?? 0;
-          if (_drag.abs() >= 60 || velocity.abs() > XwSwipe.velocity) move(_drag < 0 ? 1 : -1);
-        },
-        child: _DockHeadOverlay(
-          onCollapse: model.toggleCollapsed,
-          onPrevious: !busy && index > 0 ? () => move(-1) : null,
-          onNext: !busy && index + 1 < cards.length ? () => move(1) : null,
-          paged: cards.length > 1,
-          child: XwCard(
-          padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 0, XwSpace.gutter, 12),
-          flexibleBody: true,
-          head: XwCardHead(
-            inset: XwSpace.gutter,
-            tone: card.isTodo
-                ? null
-                : card.isAgentPermission || card.isAgentSession
-                ? CardTone.run
-                : card.isSkillCandidate
-                ? CardTone.xuanwu
-                : CardTone.wait,
-            icon: cardTypeIcon(card),
-            label: card.isTodo ? tr('m.features.thread.thread_screen.18') : card.label,
-            trailing: cards.length > 1
-                ? Padding(
-                    padding: const EdgeInsets.only(right: _DockHeadOverlay.pagerWidth - XwSpace.gutter),
-                    child: Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
-                  )
-                : null,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final head = XwCardHead(
+      inset: XwSpace.gutter,
+      tone: widget.staleDraft
+          ? CardTone.wait
+          : card.isTodo
+          ? null
+          : card.isAgentPermission || card.isAgentSession
+          ? CardTone.run
+          : card.isSkillCandidate
+          ? CardTone.xuanwu
+          : CardTone.wait,
+      icon: widget.staleDraft ? Icons.sync_problem_rounded : cardTypeIcon(card),
+      label: widget.staleDraft
+          ? tr('m.v04.drawer.status_stale')
+          : (card.isTodo ? tr('m.features.thread.thread_screen.18') : card.label),
+      trailing: !widget.inline && cards.length > 1
+          ? Padding(
+              padding: const EdgeInsets.only(right: _DockHeadOverlay.pagerWidth - XwSpace.gutter),
+              child: Text('${index + 1} / ${cards.length}', style: xwText(XwText.cap, color: p.tx3)),
+            )
+          : null,
+    );
+    final bodyContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Text.rich(
+          TextSpan(
+            style: xwText(XwText.cap, color: p.tx3),
             children: [
-              Flexible(
-                child: SingleChildScrollView(
-                  controller: _scroll,
-                  key: PageStorageKey('thread-body-${card.id}'),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 10),
-                      Text.rich(
-                        TextSpan(
-                          style: xwText(XwText.cap, color: p.tx3),
-                          children: [
-                            TextSpan(text: '$clock  ${card.displaySource ?? ''}'),
-                            if (card.fact('截止', key: 'due') case final due?)
-                              TextSpan(
-                                text: ' · $due',
-                                style: TextStyle(color: p.wait),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        card.headline,
-                        style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 8),
-                      if (card.soulChange case final change?) SoulChangeView(change: change),
-                      if (card.isSkillCandidate) SkillCandidateView(card: card),
-                      if (card.soulChange == null && !card.isSkillCandidate && (draft != null || card.fact('范围', key: 'scope') != null))
-                        Container(
-                          padding: const EdgeInsets.all(12),
+              TextSpan(text: '$clock  ${card.displaySource ?? ''}'),
+              if (card.fact('截止', key: 'due') case final due?)
+                TextSpan(
+                  text: ' · $due',
+                  style: TextStyle(color: p.wait),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          card.headline,
+          style: xwText(XwText.h, color: p.tx, weight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (widget.staleDraft) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: p.waitSoft, borderRadius: BorderRadius.circular(XwRadius.inner)),
+            child: Text(
+              tr('m.v04.dock.stale_banner'),
+              style: xwText(XwText.cap, color: p.wait, weight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (card.soulChange case final change?) SoulChangeView(change: change),
+        if (card.isSkillCandidate) SkillCandidateView(card: card),
+        if (card.soulChange == null && !card.isSkillCandidate && (draft != null || card.fact('范围', key: 'scope') != null))
+          Container(
+            padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: p.s2,
                             borderRadius: BorderRadius.circular(XwRadius.inner),
@@ -399,22 +402,72 @@ class _ThreadDockState extends State<ThreadDock> {
                         ],
                       ),
                     ],
-                  ),
-                ),
-              ),
-              if (!model.online || unknown != null || n.error != null || readOnly)
-                Text(
-                  !model.online ? tr('m.features.thread.thread_dock.35') : unknown ?? n.error ?? tr('m.features.thread.thread_dock.36'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: xwText(XwText.cap, color: p.bad),
-                ),
-              actionable,
-              if (secondary.isNotEmpty && unknown == null && !revisionPending)
-                Wrap(spacing: 4, children: secondary),
-            ],
+                  );
+    final footer = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!model.online || unknown != null || n.error != null || readOnly)
+          Text(
+            !model.online ? tr('m.features.thread.thread_dock.35') : unknown ?? n.error ?? tr('m.features.thread.thread_dock.36'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: xwText(XwText.cap, color: p.bad),
+          ),
+        actionable,
+        if (secondary.isNotEmpty && unknown == null && !revisionPending)
+          Wrap(spacing: 4, children: secondary),
+      ],
+    );
+    if (widget.inline) {
+      return AnimatedOpacity(
+        opacity: model.fading && model.current?.id == card.id ? 0 : 1,
+        duration: XwMotion.swipeFade,
+        child: XwCard(
+          padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 0, XwSpace.gutter, 12),
+          head: head,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [bodyContent, footer],
           ),
         ),
+      );
+    }
+    return AnimatedOpacity(
+      opacity: model.fading ? 0 : 1,
+      duration: XwMotion.swipeFade,
+      child: GestureDetector(
+        onHorizontalDragStart: (_) => _drag = 0,
+        onHorizontalDragUpdate: (event) => _drag += event.primaryDelta ?? 0,
+        onHorizontalDragEnd: (event) {
+          final velocity = event.primaryVelocity ?? 0;
+          if (_drag.abs() >= 60 || velocity.abs() > XwSwipe.velocity) move(_drag < 0 ? 1 : -1);
+        },
+        child: _DockHeadOverlay(
+          onCollapse: model.toggleCollapsed,
+          onPrevious: !busy && index > 0 ? () => move(-1) : null,
+          onNext: !busy && index + 1 < cards.length ? () => move(1) : null,
+          paged: cards.length > 1,
+          child: XwCard(
+            padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 0, XwSpace.gutter, 12),
+            flexibleBody: true,
+            head: head,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    key: PageStorageKey('thread-body-${card.id}'),
+                    child: bodyContent,
+                  ),
+                ),
+                footer,
+              ],
+            ),
+          ),
         ),
       ),
     );

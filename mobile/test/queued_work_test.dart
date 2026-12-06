@@ -48,24 +48,19 @@ void main() {
         brightness: brightness,
         size: const Size(320, 700),
       );
-      final header = find.text('0 件等你 · 1 个在跑 · 3 个排队');
-      expect(header, findsOneWidget);
+      // 0-Tab 单信息流中，0 待定时顶栏收起为极淡清单图标，点开进入事项抽屉可看在推进/排队任务。
+      final quietList = find.byKey(const ValueKey('header-quiet-matters'));
+      expect(quietList, findsOneWidget);
       expect(find.textContaining('排队中'), findsNWidgets(3));
-      expect(
-        tester.getTopLeft(find.text('执行任务')).dy,
-        lessThan(tester.getTopLeft(find.text('排队任务 1')).dy),
-      );
-      await tester.tap(header);
-      await tester.pumpAndSettle();
-      expect(
-        tester.getTopLeft(find.text('执行任务').last).dy,
-        lessThan(tester.getTopLeft(find.text('排队任务 1').last).dy),
-      );
+      await tester.tap(quietList);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('执行任务'), findsWidgets);
+      expect(find.text('排队任务 1'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
   }
   for (final queued in [null, 0]) {
-    testWidgets('zero or missing queued keeps header $queued', (tester) async {
+    testWidgets('zero or missing queued keeps quiet header $queued', (tester) async {
       final page = queuedPage();
       await pumpThread(
         tester,
@@ -80,7 +75,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('0 件等你 · 1 个在跑'), findsOneWidget);
+      expect(find.byKey(const ValueKey('header-quiet-matters')), findsOneWidget);
     });
   }
 }

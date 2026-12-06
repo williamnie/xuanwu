@@ -34,7 +34,8 @@ void main() {
     await speakToXuanwu(tester, question);
     expect(repo.questions.single.toJson(), sample);
     expect(find.text(question).hitTestable(), findsOneWidget);
-    expect(find.text('记下这条规矩').hitTestable(), findsNothing);
+    // 0-Tab 单信息流中，提问后卡片仍保留在信息流上方可见。
+    expect(find.text('记下这条规矩'), findsOneWidget);
     await speakToXuanwu(tester, '第二条也算吗？');
     expect(repo.questions.last.card?.id, 'rule:1');
     await tester.tap(find.byTooltip('去掉引用'));

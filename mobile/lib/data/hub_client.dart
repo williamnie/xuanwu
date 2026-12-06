@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -103,6 +104,28 @@ class HubClient {
       ..body = jsonEncode(body);
     final response = await http.Response.fromStream(await _client.send(request));
     return _decode(response, failureMessage: failureMessage);
+  }
+
+  /// POST JSON 并返回二进制响应（如 TTS 语音流 audio/mpeg）。
+  Future<Uint8List> postBytes(
+    String path,
+    Json body, {
+    Duration timeout = const Duration(seconds: 45),
+    String Function(int, String) failureMessage = hubFailureMessage,
+  }) async {
+    final request = http.Request('POST', _uri(path))
+      ..headers.addAll({..._headers, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg, application/octet-stream'})
+      ..followRedirects = false
+      ..body = jsonEncode(body);
+    final response = await http.Response.fromStream(await _client.send(request).timeout(timeout));
+    if (response.statusCode == 401) throw HubUnauthorized();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HubRequestFailed(
+        response.statusCode,
+        failureMessage(response.statusCode, utf8.decode(response.bodyBytes, allowMalformed: true)),
+      );
+    }
+    return response.bodyBytes;
   }
 
   /// 上传一个文件（multipart 的 file 字段）。读附件内容用 [hubUri] + [hubAuthHeaders]。

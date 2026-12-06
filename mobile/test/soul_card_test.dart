@@ -42,6 +42,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(repo.decisions, [decision]);
+      await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
     });
   }

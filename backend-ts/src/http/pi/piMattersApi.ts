@@ -54,8 +54,9 @@ type MatterIssueSummary = {
   project_id: string;
 };
 
-export function registerPiMattersRoutes(router: Router, context: PiMattersRouteContext): void {
-  router.get("/api/pi/matters", (request) => {
+export function registerPiMattersRoutes(router: Router, context: PiMattersRouteContext, prefix = "/api/pi/matters"): void {
+  const base = prefix.replace(/\/$/, "");
+  router.get(base, (request) => {
     const params = new URL(request.url).searchParams;
     const project = params.get("project");
     const matters = listMatters(context.database, {
@@ -66,7 +67,7 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
     return json({ matters: enrichMatterList(context.database, matters) });
   });
 
-  router.get("/api/pi/matters/:id", (request) => {
+  router.get(`${base}/:id`, (request) => {
     const id = parseMatterId(request);
     try {
       const view = readMatterView(context.database, id);
@@ -84,7 +85,7 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
     }
   });
 
-  router.post("/api/pi/matters/:id/amend", async (request) => {
+  router.post(`${base}/:id/amend`, async (request) => {
     requireAutonomyUser(request);
     const id = parseMatterId(request);
     const body = await objectBody(request);
@@ -110,7 +111,7 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
     }
   });
 
-  router.post("/api/pi/matters/:id/status", async (request) => {
+  router.post(`${base}/:id/status`, async (request) => {
     requireAutonomyUser(request);
     const id = parseMatterId(request);
     const body = await objectBody(request);
@@ -152,8 +153,8 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
     }
   });
 
-  router.post("/api/pi/matters/:id/fact-notice/correct", (request) => factNoticeCorrectionResponse(context, request));
-  router.post("/api/pi/matters/:id/drafts/void", async (request) => {
+  router.post(`${base}/:id/fact-notice/correct`, (request) => factNoticeCorrectionResponse(context, request));
+  router.post(`${base}/:id/drafts/void`, async (request) => {
     const actor = requireAutonomyUser(request);
     const id = parseMatterId(request);
     const body = await objectBody(request);
@@ -192,6 +193,21 @@ function enrichMatterList(db: RunnerDatabase, matters: ReturnType<typeof listMat
   ).all(...ids);
   const draftByMatter = new Map(draftRows.map((row) => [row.matter_id, row]));
 
+  const staleLinks = db.sqlite.query<{ matter_id: number; entity_id: string }, number[]>(
+    `select matter_id, entity_id
+     from matter_links
+     where matter_id in (${placeholders})
+       and role = 'draft'
+       and stale_at <> ''
+       and entity_type = 'pi_action_proposal'`
+  ).all(...ids);
+  const staleProposalIdsByMatter = new Map<number, string[]>();
+  for (const row of staleLinks) {
+    const list = staleProposalIdsByMatter.get(row.matter_id) ?? [];
+    list.push(row.entity_id);
+    staleProposalIdsByMatter.set(row.matter_id, list);
+  }
+
   const intentRows = db.sqlite.query<{ matter_id: number; raw_quote: string }, number[]>(
     `select i.matter_id, i.raw_quote
      from matter_intents i
@@ -207,6 +223,7 @@ function enrichMatterList(db: RunnerDatabase, matters: ReturnType<typeof listMat
       ...matter,
       draft_count: counts?.total ?? 0,
       stale_draft_count: counts?.stale ?? 0,
+      stale_proposal_ids: staleProposalIdsByMatter.get(matter.id) ?? [],
       intent_preview: raw.length > 140 ? `${raw.slice(0, 140)}…` : raw
     };
   });

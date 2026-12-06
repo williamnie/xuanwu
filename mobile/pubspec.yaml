@@ -22,6 +22,9 @@ dependencies:
   markdown: ^7.3.1
   image_picker: ^1.2.4
   file_picker: ^13.4.1
+  record: ^6.0.0
+  audioplayers: ^6.1.0
+  path_provider: ^2.1.5
   # 按阶段再加（ADR 6.2）：M1 mobile_scanner；M3 firebase_core / firebase_messaging。
 
 dev_dependencies:

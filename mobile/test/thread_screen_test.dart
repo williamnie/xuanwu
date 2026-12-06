@@ -43,11 +43,25 @@ const _send = '发到 支付值班群';
 const _original = '能贴一条报错的订单号和报错时间吗？';
 const _shortened = '能贴一条报错的订单号吗？';
 
+Finder _card(String id) => find.byKey(ValueKey('stream-decide-$id'));
+
+Future<void> _tapInCard(WidgetTester tester, String cardId, String label) async {
+  final cardFinder = _card(cardId);
+  if (cardFinder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(cardFinder, 240, scrollable: find.byType(Scrollable).first);
+  }
+  final target = find.descendant(of: cardFinder, matching: find.text(label));
+  await tester.scrollUntilVisible(target, 160, scrollable: find.byType(Scrollable).first);
+  await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+}
+
 void main() {
-  testWidgets('可改稿卡上的问玄武进入真实对话，普通问句也不会触发改稿', (tester) async {
+  testWidgets('可改稿卡上的问玄武带上引用直接对话，普通问句也不会触发改稿', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
-    await tester.tap(find.text('问玄武'));
+    await _tapInCard(tester, 'zhou', '问玄武');
     await tester.pumpAndSettle();
     const question = '这句话是小周说的吗？';
     await speakToXuanwu(tester, question);
@@ -61,6 +75,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('↳ 说的是'), findsOneWidget);
   });
+
   for (final entry in const {'我已处理': 'handled', '不用回 · 闲聊或分错了': 'ignore', '记成待办': 'todo'}.entries) {
     testWidgets('无需菜单即可用 ${entry.value} 处理回复', (tester) async {
       final repo = _RecordingRepo();
@@ -68,7 +83,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(find.byType(PopupMenuButton<String>), findsNothing);
       expect(find.byType(ListTile), findsNothing);
-      await tester.tap(find.text(entry.key).hitTestable());
+      await _tapInCard(tester, 'zhou', entry.key);
       await tester.pump();
       expect(repo.calls, [('zhou', Decision.reject)]);
       expect(repo.reasons, [entry.value]);
@@ -99,8 +114,10 @@ void main() {
     await pumpThread(tester, repo);
     await shortenDraft(tester);
     expect(find.text(_shortened), findsOneWidget);
-    expect(find.text('撤销'), findsOneWidget);
-    await tester.tap(find.text('撤销'));
+    final undo = find.descendant(of: _card('zhou'), matching: find.text('撤销'));
+    expect(undo, findsOneWidget);
+    await tester.ensureVisible(undo);
+    await tester.tap(undo);
     await tester.pumpAndSettle();
     final card = (await repo.load()).items.whereType<CardItem>().firstWhere((i) => i.card.id == 'zhou').card;
     expect(card.body, _original);
@@ -112,31 +129,22 @@ void main() {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text(_send));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump();
-    expect(find.textContaining('已回复小周'), findsWidgets);
-    final comment = find.text('评论到 MR !219');
-    await tester.tap(comment);
-    await tester.pump();
-    expect(repo.calls, [('zhou', Decision.approve)]);
-    await tester.ensureVisible(find.text('为什么提醒你'));
-    await tester.tap(find.text('为什么提醒你'));
+    await _tapInCard(tester, 'zhou', _send);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await _tapInCard(tester, 'mr', '为什么提醒你');
     await tester.pumpAndSettle();
     expect(find.textContaining('合并后再提'), findsWidgets);
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(comment);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('仅本次允许'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await _tapInCard(tester, 'mr', '评论到 MR !219');
     await tester.pumpAndSettle();
-    expect(find.textContaining('没有要你定的事'), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await _tapInCard(tester, 'perm', '仅本次允许');
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byTooltip('去掉引用'), findsNothing);
     expect(repo.calls, [('zhou', Decision.approve), ('mr', Decision.approve), ('perm', Decision.approve)]);
+    expect(find.textContaining('已回复小周'), findsWidgets);
   });
 
   testWidgets('渠道拒绝保留已改草稿，不产生回执，允许重试', (tester) async {
@@ -145,50 +153,48 @@ void main() {
     await shortenDraft(tester);
     repo.inject(ThreadDemoFault.sendFailed);
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text(_send));
+    await _tapInCard(tester, 'zhou', _send);
     await tester.pumpAndSettle();
     expect(find.textContaining('没发出去'), findsOneWidget);
     expect(find.text(_shortened), findsOneWidget);
     expect(find.textContaining('已回复小周'), findsNothing);
-    expect(find.text('评论到 MR !219'), findsNothing);
-    await tester.tap(find.textContaining('重试 ·'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    final retry = find.descendant(of: _card('zhou'), matching: find.textContaining('重试 ·'));
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
     await tester.pumpAndSettle();
     expect(find.textContaining('已回复小周'), findsWidgets);
-    expect(find.text('评论到 MR !219'), findsOneWidget);
   });
 
   testWidgets('重试拒绝权限请求时保留拒绝决定', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
-    for (var i = 0; i < 2; i++) {
-      await tester.tap(find.byTooltip('下一件'));
-      await tester.pumpAndSettle();
-    }
-    repo.inject(ThreadDemoFault.sendFailed);
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('拒绝'));
+    repo.inject(ThreadDemoFault.sendFailed);
+    await _tapInCard(tester, 'perm', '拒绝');
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('重试 · 拒绝'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    final retry = find.descendant(of: _card('perm'), matching: find.textContaining('重试 ·'));
+    await Scrollable.ensureVisible(tester.element(retry), alignment: 0.5);
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(repo.calls, [('perm', Decision.reject), ('perm', Decision.reject)]);
-    expect(find.textContaining('已拒绝'), findsWidgets);
   });
 
   testWidgets('未知送达只允许查快照，不重发也不生成成功回执', (tester) async {
     final repo = _RecordingRepo()..inject(ThreadDemoFault.deliveryUnknown);
     await pumpThread(tester, repo);
     await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text(_send));
+    await _tapInCard(tester, 'zhou', _send);
     await tester.pumpAndSettle();
     expect(find.textContaining('送达待确认'), findsWidgets);
     expect(find.textContaining('重试 ·'), findsNothing);
     expect(find.textContaining('已回复小周'), findsNothing);
     final reads = repo.inspections;
-    await tester.tap(find.text('查一下'));
+    await _tapInCard(tester, 'zhou', '查一下');
     await tester.pumpAndSettle();
     expect(repo.inspections, reads + 1);
     expect(repo.calls, [('zhou', Decision.approve)]);
@@ -196,18 +202,16 @@ void main() {
     expect(find.textContaining('重试 ·'), findsNothing);
   });
 
-  testWidgets('断线禁用对外动作；从 Tab 进对话的发言在重连时交给玄武', (tester) async {
+  testWidgets('断线禁用对外动作；单流底部的发言在重连时交给玄武', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
     await tester.pump(const Duration(seconds: 1));
     repo.setOnline(false);
     await tester.pumpAndSettle();
     expect(find.textContaining('连不上电脑'), findsWidgets);
-    await tester.tap(find.text(_send));
+    await _tapInCard(tester, 'zhou', _send);
     await tester.pump();
     expect(repo.calls, isEmpty);
-    await tester.tap(find.text('对话'));
-    await tester.pumpAndSettle();
     expect(find.byTooltip('去掉引用'), findsNothing);
     const speech = '记得帮我看回归结果';
     await speakToXuanwu(tester, speech);
@@ -218,10 +222,11 @@ void main() {
     expect(find.text(speech), findsOneWidget);
     expect(repo.calls, isEmpty);
   });
-  testWidgets('小屏点改一下切到对话，键盘弹出后仍看得到改的是哪件和输入框', (tester) async {
+
+  testWidgets('小屏点改一下，键盘弹出后仍看得到改的是哪件和输入框', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo, size: const Size(320, 640));
-    await tester.tap(find.text('改一下'));
+    await _tapInCard(tester, 'zhou', '改一下');
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     await tester.pumpAndSettle();
     final reference = tester.getRect(find.textContaining('正在改：').hitTestable());
@@ -231,14 +236,13 @@ void main() {
     expect(composer.bottom, lessThanOrEqualTo(400));
   });
 
-  testWidgets('首页默认是动态；改完草稿回到动态那张卡', (tester) async {
+  testWidgets('0-Tab 单信息流首页同屏展示活卡片与输入框，改稿原地更新', (tester) async {
     final repo = _RecordingRepo();
     await pumpThread(tester, repo);
-    expect(find.text(_send).hitTestable(), findsOneWidget);
-    expect(find.byType(TextField).hitTestable(), findsNothing);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
     await shortenDraft(tester);
-    expect(find.byType(TextField).hitTestable(), findsNothing);
-    expect(find.text(_shortened).hitTestable(), findsOneWidget);
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+    expect(find.text(_shortened), findsOneWidget);
   });
 
   testWidgets('改稿出错保留原文；为什么提醒你原地列出依据、不代玄武作答', (tester) async {
@@ -248,10 +252,9 @@ void main() {
     expect(find.textContaining('可以直接点原文编辑'), findsOneWidget);
     expect(find.text(_original), findsOneWidget);
     expect(find.text(_shortened), findsNothing);
-    await tester.ensureVisible(find.text('为什么提醒你'));
-    await tester.tap(find.text('为什么提醒你'));
+    await _tapInCard(tester, 'zhou', '为什么提醒你');
     await tester.pumpAndSettle();
-    expect(find.text('为什么提醒你'), findsNothing);
+    expect(find.descendant(of: _card('zhou'), matching: find.text('为什么提醒你')), findsNothing);
     expect(find.textContaining('不替你下结论'), findsWidgets);
     expect(find.textContaining('玄武：'), findsNothing);
     expect(repo.messages, isEmpty);
@@ -261,8 +264,6 @@ void main() {
   testWidgets('发言未获确认时以浮动轻提示弹出并保留输入框草稿', (tester) async {
     final repo = _RecordingRepo()..failNextSay = Exception('timeout');
     await pumpThread(tester, repo);
-    await tester.tap(find.text('对话'));
-    await tester.pumpAndSettle();
     const speech = '这个应该追加到#1163中';
     await speakToXuanwu(tester, speech);
     await tester.pump();

@@ -1,5 +1,6 @@
 import '../../state/push_state.dart';
 import '../../state/theme_mode_state.dart';
+import '../../state/voice_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -86,6 +87,8 @@ class MePage extends ConsumerWidget {
               },
             ),
             const SizedBox(height: XwSpace.gutter),
+            _VoiceSettingsCard(),
+            const SizedBox(height: XwSpace.gutter),
             XwCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('m.features.me.me_page.12'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
               Text(ref.watch(pushControllerProvider), style: xwText(XwText.sub, color: p.tx2)),
@@ -121,6 +124,48 @@ class MePage extends ConsumerWidget {
               ),
           ]),
         ))]),
+      ),
+    );
+  }
+}
+
+class _VoiceSettingsCard extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.xw;
+    final voice = ref.watch(voiceControllerProvider);
+    final statusText = demoMode
+        ? tr('m.v04.me.voice_demo')
+        : tr('m.v04.me.voice_status', {
+            'asr': voice.status.asrEnabled ? tr('m.v04.me.ready') : tr('m.v04.me.unconfigured'),
+            'tts': voice.status.ttsEnabled ? tr('m.v04.me.ready') : tr('m.v04.me.unconfigured'),
+          });
+    return XwCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(tr('m.v04.me.voice_title'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+                    const SizedBox(height: 2),
+                    Text(statusText, style: xwText(XwText.cap, color: p.tx2)),
+                  ],
+                ),
+              ),
+              Switch(
+                value: voice.autoSpeakOnVoice,
+                activeThumbColor: p.accent,
+                onChanged: (v) => ref.read(voiceControllerProvider.notifier).setAutoSpeakOnVoice(v),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(tr('m.v04.me.voice_sub'), style: xwText(XwText.cap, color: p.tx3)),
+        ],
       ),
     );
   }

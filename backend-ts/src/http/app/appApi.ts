@@ -1,5 +1,7 @@
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
 import { registerAppTodoRoutes } from "./appTodosApi.ts";
+import { registerAppVoiceRoutes } from "./appVoiceApi.ts";
+import { registerPiMattersRoutes } from "../pi/piMattersApi.ts";
 import { registerPrecedentAskRoutes } from "../pi/precedentAskApi.ts";
 import { registerStandingRoutes } from "../pi/standingApi.ts";
 import { registerOwnSessionLinkRoutes } from "../pi/ownSessionLinkApi.ts";
@@ -29,7 +31,6 @@ import { decideAppCard } from "./appDecisions.ts";
 import { deviceToken, validDeviceToken } from "./deviceTokens.ts";
 import type { TriageModel } from "../../pi/inbox/triageRunner.ts";
 import { requireAutonomyUser } from "../pi/piAutonomyApi.ts";
-import { factNoticeCorrectionResponse } from "../pi/piMattersApi.ts";
 import { markBriefRead } from "../../pi/briefs/briefs.ts";
 import { assistantName } from "../../app/assistantName.ts";
 import { appAttachmentView, appPromptWithAttachments, resolveAppAttachments, saveAppMessageAttachments } from "../../app/appMessageAttachments.ts";
@@ -70,6 +71,8 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppPushRoutes(router, active.database);
   registerAppSettingsRoutes(router, active.database, bus);
   registerAppTodoRoutes(router, active.database, bus, active.now);
+  registerPiMattersRoutes(router, { database: active.database, bus }, "/api/app/matters");
+  registerAppVoiceRoutes(router);
   const continuations = active.continuations ?? new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   runtime.continuations = continuations;
@@ -89,7 +92,6 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     return json(page, { headers: { "cache-control": "no-store", "server-timing": timing } });
   });
   router.get("/api/app/events", request => appEvents(runtime, request, updates));
-  router.post("/api/app/matters/:id/fact-notice/correct", request => factNoticeCorrectionResponse({ database: active.database, bus }, request));
   // M3.3：通知后台唤醒时只拉一张卡，不拉整页信息流。
   router.get("/api/app/cards/:id", request => {
     const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);

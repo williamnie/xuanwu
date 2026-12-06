@@ -3,28 +3,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../contract/app_contract.dart';
-import '../../data/thread_demo_repository.dart';
 import '../../data/hub_client.dart';
+import '../../data/thread_demo_repository.dart';
 import '../../design/theme.dart';
 import '../../design/tokens.g.dart';
 import '../../design/widgets.dart';
-import '../../state/thread_state.dart';
-import '../../state/queued_work.dart';
-import '../../state/todo_state.dart';
-import 'attachment_views.dart';
-import 'thread_controls.dart';
-import 'thread_dock.dart';
-import 'thread_flow.dart';
-import 'todo_sheet.dart';
-import '../../state/assistant_name.dart';
 import '../../l10n/l10n.dart';
+import '../../state/assistant_name.dart';
+import '../../state/feed_state.dart';
+import '../../state/matter_state.dart';
+import '../../state/thread_state.dart';
+import '../../state/voice_state.dart';
+import 'attachment_views.dart';
+import 'matter_drawer_sheet.dart';
+import 'thread_controls.dart';
+import 'thread_flow.dart';
+import 'voice_hold_button.dart';
 
+/// v0.4.0 0-Tab 单信息流首页：
+/// 顶部（玄武状态 + 待定胶囊/清单图标 + 右上角设置）+ 中间唯一单信息流 + 底部极简输入框（支持按住说话）。
 class ThreadScreen extends ConsumerStatefulWidget {
-  const ThreadScreen({super.key, this.initialCardId, this.focusRequest, this.openedSessionId, this.openChat = false});
+  const ThreadScreen({
+    super.key,
+    this.initialCardId,
+    this.focusRequest,
+    this.openedSessionId,
+    this.openChat = false,
+  });
+
   final String? initialCardId;
   final int? focusRequest;
   final String? openedSessionId;
   final bool openChat;
+
   @override
   ConsumerState<ThreadScreen> createState() => _ThreadScreenState();
 }
@@ -32,38 +43,19 @@ class ThreadScreen extends ConsumerStatefulWidget {
 class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
   final _expanded = <String>{};
-  String? _focusCard, _openedCard, _seenReply, _toastedReply;
+  String? _focusCard, _openedCard, _lastSpokenReplyId;
   int _shownErrorSeq = 0;
   Object? _shownFeedError;
-  late var _pane = widget.openChat ? ThreadPane.chat : ThreadPane.feed;
+  String? _shownVoiceError;
+  bool _awaitingAutoSpeak = false;
+  int _scrollToBottomSeq = 0;
 
   @override
   void didUpdateWidget(ThreadScreen old) {
     super.didUpdateWidget(old);
-    if (widget.openChat && (!old.openChat || widget.focusRequest != old.focusRequest)) {
-      _pane = ThreadPane.chat;
-    }
     if (widget.initialCardId != old.initialCardId || widget.focusRequest != old.focusRequest) {
       _openedCard = null;
     }
-  }
-
-  String? _latestReply(ThreadController model) =>
-      model.feed.items.whereType<MessageItem>().where((m) => m.speaker == Speaker.xuanwu).lastOrNull?.id;
-
-  void _openPane(ThreadController model, ThreadPane pane) {
-    // 从 Tab 栏进对话就是对玄武说话；只有卡片上的入口才带引用。
-    if (pane == ThreadPane.chat && _pane != pane && !model.editing) model.refer(false);
-    if (pane == ThreadPane.chat) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    setState(() => _pane = pane);
-  }
-
-  void _toChat(VoidCallback prepare) {
-    prepare();
-    setState(() => _pane = ThreadPane.chat);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
-    });
   }
 
   @override
@@ -72,77 +64,43 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     super.dispose();
   }
 
-  void _showFlowCard(ThreadController model, String id) {
-    if (!model.collapsed) model.toggleCollapsed();
+  void _focusComposer(VoidCallback prepare) {
+    prepare();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  void _focusFlowCard(String id) {
     setState(() {
-      _pane = ThreadPane.feed;
       _expanded.add(id);
       _focusCard = id;
     });
   }
 
-  Future<void> _directory(ThreadController model) async {
-    final selection = await threadSheet<({String id, bool run})>(
+  Future<void> _openMatterDrawer(ThreadController model, MatterDrawerTab tab) async {
+    final selectedId = await showMatterDrawerSheet(
       context,
-      tr('m.features.thread.thread_screen.1'),
-      (sheet) => ListenableBuilder(
-        listenable: model,
-        builder: (context, _) => Column(
-          children: [
-            for (final (index, card) in model.decisions.indexed)
-              ThreadRow(
-                card.shortTitle,
-                () => Navigator.pop(sheet, (id: card.id, run: false)),
-                subtitle: card.isAgentSession ? card.label : card.displaySource ?? card.label,
-                leading: Text('${index + 1}', style: xwText(XwText.sub, color: context.xw.wait)),
-              ),
-            for (final item in model.questions)
-              ThreadRow(
-                item.card.headline,
-                () => Navigator.pop(sheet, (id: item.card.id, run: true)),
-                subtitle: [item.card.label, ?item.card.sessionProject].join(' · '),
-                leading: Icon(Icons.help_outline_rounded, color: context.xw.wait),
-              ),
-            for (final pending in model.unknown.entries.where((e) => !model.cards.any((c) => c.id == e.key)))
-              ThreadRow(
-                tr('m.features.thread.thread_screen.2', {'key': pending.key}),
-                null,
-                subtitle: pending.value,
-                trailing: ThreadAction(tr('m.features.thread.thread_screen.3'), model.locked || !model.online ? null : () => model.check(pending.key)),
-              ),
-            for (final item in runningWorkItems(model.feed.items))
-              ThreadRow(
-                item.card.headline,
-                () => Navigator.pop(sheet, (id: item.card.id, run: true)),
-                subtitle: item.card.isQueued ? item.card.label : item.card.progress?.stage ?? tr('m.features.thread.thread_screen.4'),
-                leading: Icon(Icons.timelapse, color: context.xw.run),
-              ),
-          ],
-        ),
-      ),
+      ref,
+      model: model,
+      initialTab: tab,
+      onEditCard: (card) => _focusComposer(() {
+        model.select(card.id);
+        model.setEditing(true);
+      }),
+      onAskCard: (card) => _focusComposer(() {
+        model.select(card.id);
+        model.refer(true);
+      }),
     );
-    if (!mounted || selection == null) return;
-    if (selection.run) {
-      _showFlowCard(model, selection.id);
+    if (!mounted || selectedId == null) return;
+    final exists = model.cards.any((c) => c.id == selectedId) ||
+        model.feed.items.whereType<CardItem>().any((i) => i.card.id == selectedId);
+    if (exists) {
+      model.select(selectedId);
+      _focusFlowCard(selectedId);
     } else {
-      model.select(selection.id);
-      setState(() => _pane = ThreadPane.feed);
-    }
-  }
-
-  Future<void> _todos(ThreadController model) async {
-    final cardId = await showTodoSheet(context, ref);
-    if (!mounted || cardId == null) return;
-    if (model.cards.any((card) => card.id == cardId)) {
-      model.select(cardId);
-      setState(() => _pane = ThreadPane.feed);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: context.xw.s2,
-          content: Text(tr('m.features.thread.thread_screen.5'), style: xwText(XwText.sub, color: context.xw.tx)),
-        ),
-      );
+      _showSnack(tr('m.features.thread.thread_screen.5'));
     }
   }
 
@@ -159,7 +117,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       (sheet) => Column(
         children: [
           for (final e in labels.entries) ThreadRow(e.value, () => Navigator.pop(sheet, e.key.name)),
-          ThreadRow(demo.online.value ? tr('m.features.thread.thread_screen.11') : tr('m.features.thread.thread_screen.12'), () => Navigator.pop(sheet, 'connection')),
+          ThreadRow(
+            demo.online.value ? tr('m.features.thread.thread_screen.11') : tr('m.features.thread.thread_screen.12'),
+            () => Navigator.pop(sheet, 'connection'),
+          ),
         ],
       ),
     );
@@ -179,23 +140,98 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     _openedCard = id;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || widget.initialCardId != id) return;
-      final item = model.feed.items.whereType<CardItem>().where((i) => i.card.id == id).firstOrNull;
-      setState(() => _pane = ThreadPane.feed);
-      if (item?.card.kind == CardKind.decide && item?.card.isAgentSession != true) {
-        model.focusDecision(id);
-      } else if (item != null) {
-        _showFlowCard(model, id);
-      } else if (model.feed.items.whereType<BriefItem>().any((brief) => brief.id == id)) {
-        _showFlowCard(model, id);
+      final hasCard = model.feed.items.whereType<CardItem>().any((i) => i.card.id == id);
+      final hasBrief = model.feed.items.whereType<BriefItem>().any((b) => b.id == id);
+      if (hasCard || hasBrief) {
+        model.select(id);
+        _focusFlowCard(id);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: context.xw.s2,
-            content: Text(tr('m.features.thread.thread_screen.13'), style: xwText(XwText.sub, color: context.xw.tx)),
-          ),
-        );
+        _showSnack(tr('m.features.thread.thread_screen.13'));
       }
     });
+  }
+
+  void _showSnack(String text, {bool isError = false}) {
+    final p = context.xw;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: p.s2,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
+          content: Row(
+            children: [
+              if (isError) ...[
+                Icon(Icons.error_outline_rounded, size: 18, color: p.bad),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: xwText(XwText.sub, color: p.tx),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  void _maybeShowErrorToast(ThreadController model, AppCard? card, VoiceState voice) {
+    String? message;
+    final noticeError = model.generalError ?? model.dismissalError;
+    if (noticeError != null && model.errorSeq != _shownErrorSeq) {
+      _shownErrorSeq = model.errorSeq;
+      message = noticeError;
+      model.clearNoticeErrors();
+    } else if (card == null && model.feed.error != null) {
+      if (!identical(_shownFeedError, model.feed.error)) {
+        _shownFeedError = model.feed.error;
+        message = userFacingError(model.feed.error!);
+      }
+    } else if (model.feed.error == null) {
+      _shownFeedError = null;
+    }
+
+    if (message == null && voice.error != null && voice.error != _shownVoiceError) {
+      _shownVoiceError = voice.error;
+      message = voice.error;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(voiceControllerProvider.notifier).clearError();
+      });
+    } else if (voice.error == null) {
+      _shownVoiceError = null;
+    }
+
+    if (message == null) return;
+    final text = message;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _showSnack(text, isError: true);
+    });
+  }
+
+  void _maybeAutoSpeakReply(ThreadController model, VoiceState voice) {
+    final latest = model.feed.items
+        .whereType<MessageItem>()
+        .where((m) => m.speaker == Speaker.xuanwu && m.text.isNotEmpty)
+        .lastOrNull;
+    if (latest == null) return;
+    final stillStreaming = model.feed.liveReplies.contains(latest.id);
+    if (_awaitingAutoSpeak && !stillStreaming && latest.id != _lastSpokenReplyId) {
+      _awaitingAutoSpeak = false;
+      _lastSpokenReplyId = latest.id;
+      if (voice.autoSpeakOnVoice) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            ref.read(voiceControllerProvider.notifier).toggleSpeak(latest.id, latest.text);
+          }
+        });
+      }
+    }
   }
 
   Widget _header(ThreadController model) {
@@ -207,11 +243,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         : model.unknown.isNotEmpty
         ? tr('m.features.thread.thread_screen.7')
         : model.status ?? model.feed.status.stateText ?? tr('m.features.thread.thread_screen.16');
-    final queued = model.feed.status.queued ?? 0;
-    final todos = model.feed.status.todos ?? 0;
-    final running = model.feed.status.queued != null
-        ? model.feed.status.running
-        : runningWorkItems(model.feed.items).length;
+    final waiting = model.waiting;
     return Row(
       children: [
         if (model.repo case final ThreadDemoRepository repo)
@@ -242,44 +274,49 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             style: xwText(XwText.cap, color: p.tx2),
           ),
         ),
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (queued > 0 ? .55 : .43)),
-          child: ThreadAction(
-            tr('m.features.thread.thread_screen.17', {'waiting': model.waiting, 'running': running, 'v': queued > 0 ? tr('m.features.thread.thread_screen.37', {'queued': queued}) : ''}),
-            model.locked ? null : () => _directory(model),
-            pill: true,
-          ),
-        ),
-        if (ref.watch(todoApiProvider) != null)
-          Tooltip(
-            message: tr('m.features.thread.thread_screen.18'),
-            child: Semantics(
-              button: true,
-              label: todos > 0 ? tr('m.features.thread.thread_screen.39', {'todos': todos}) : tr('m.features.thread.thread_screen.18'),
-              excludeSemantics: true,
-              onTap: model.locked ? null : () => _todos(model),
-              child: InkWell(
-                onTap: model.locked ? null : () => _todos(model),
-                borderRadius: BorderRadius.circular(XwRadius.pill),
-                child: SizedBox.square(
-                  dimension: XwSize.touch,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      Icon(Icons.checklist_rounded, color: p.tx),
-                      if (todos > 0)
-                        Positioned(
-                          top: 4,
-                          left: XwSize.touch - 10,
-                          child: Text(
-                            todos > 99 ? '99+' : '$todos',
-                            textScaler: TextScaler.noScaling,
-                            style: xwText(XwText.cap, color: p.tx2, weight: FontWeight.w700, height: 1.2),
-                          ),
-                        ),
-                    ],
-                  ),
+        if (waiting > 0)
+          Semantics(
+            button: true,
+            label: tr('m.v04.header.pending', {'n': waiting}),
+            child: InkWell(
+              key: const ValueKey('header-pending-pill'),
+              borderRadius: BorderRadius.circular(XwRadius.pill),
+              onTap: model.locked ? null : () => _openMatterDrawer(model, MatterDrawerTab.waiting),
+              child: Container(
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: p.accentSoft,
+                  borderRadius: BorderRadius.circular(XwRadius.pill),
                 ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: p.accentInk, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      tr('m.v04.header.pending', {'n': waiting}),
+                      style: xwText(XwText.cap, color: p.accentInk, weight: FontWeight.w700),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else
+          Tooltip(
+            message: tr('m.v04.header.view_matters'),
+            child: InkWell(
+              key: const ValueKey('header-quiet-matters'),
+              onTap: model.locked ? null : () => _openMatterDrawer(model, MatterDrawerTab.running),
+              borderRadius: BorderRadius.circular(XwRadius.pill),
+              child: SizedBox.square(
+                dimension: XwSize.touch,
+                child: Center(child: Icon(Icons.format_list_bulleted_rounded, color: p.tx3)),
               ),
             ),
           ),
@@ -288,13 +325,14 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           child: Semantics(
             button: true,
             child: InkWell(
+              key: const ValueKey('header-settings-btn'),
               onTap: () => context.push('/me'),
               borderRadius: BorderRadius.circular(XwRadius.pill),
               child: SizedBox.square(
                 dimension: XwSize.touch,
                 child: Align(
                   alignment: Alignment.centerRight,
-                  child: Icon(Icons.person_outline, color: p.tx),
+                  child: Icon(Icons.settings_outlined, color: p.tx),
                 ),
               ),
             ),
@@ -304,43 +342,13 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     );
   }
 
-  Widget _feedPane(ThreadController model, AppCard? card) => LayoutBuilder(
-    builder: (context, box) => Column(
-      children: [
-        if (card != null)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: (MediaQuery.sizeOf(context).height * .58).clamp(0.0, box.maxHeight)),
-            child: ThreadDock(
-              key: ValueKey(card.id),
-              model: model,
-              card: card,
-              onEdit: () => _toChat(() => model.setEditing(true)),
-              onAsk: () => _toChat(() => model.refer(true)),
-            ),
-          ),
-        Expanded(
-          child: ThreadFlow(
-            model: model,
-            pane: ThreadPane.feed,
-            expanded: _expanded,
-            focusId: _focusCard,
-            onToggle: (id) => setState(() {
-              if (!_expanded.remove(id)) _expanded.add(id);
-            }),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _chatPane(ThreadController model, AppCard? card) {
+  Widget _composer(ThreadController model, AppCard? card) {
     final p = context.xw;
     final aboutCard = card != null && model.referenced;
     return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Expanded(
-          child: ThreadFlow(model: model, pane: ThreadPane.chat),
-        ),
+        const VoiceStatusBanner(),
         if (aboutCard)
           Row(
             children: [
@@ -348,7 +356,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 child: Text(
                   model.editing
                       ? (card.canReviseDraft
-                            ? tr('m.features.thread.thread_screen.20', {'v': card.isReviewIntent ? tr('m.features.thread.thread_screen.38') : tr('m.common.reply'), 'v2': card.destination ?? card.shortTitle})
+                            ? tr('m.features.thread.thread_screen.20', {
+                                'v': card.isReviewIntent ? tr('m.features.thread.thread_screen.38') : tr('m.common.reply'),
+                                'v2': card.destination ?? card.shortTitle,
+                              })
                             : tr('m.features.thread.thread_screen.21', {'shortTitle': card.shortTitle}))
                       : tr('m.features.thread.thread_screen.22', {'shortTitle': card.shortTitle}),
                   maxLines: 1,
@@ -383,226 +394,43 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 ? null
                 : AttachmentAddButton(attachments: model.attachments, enabled: !model.locked && model.online),
             top: model.editing || model.attachments.isEmpty ? null : DraftAttachmentStrip(attachments: model.attachments),
+            voiceTrailing: model.editing
+                ? null
+                : VoiceHoldButton(
+                    enabled: !model.locked && model.online,
+                    onTranscribed: (text) async {
+                      _awaitingAutoSpeak = true;
+                      final latest = model.feed.items
+                          .whereType<MessageItem>()
+                          .where((m) => m.speaker == Speaker.xuanwu)
+                          .lastOrNull;
+                      _lastSpokenReplyId = latest?.id;
+                      setState(() => _scrollToBottomSeq++);
+                      await model.submit(text);
+                    },
+                  ),
             allowEmpty: !model.editing && model.attachments.ready,
             sendBlocked: !model.editing && !model.canSubmitAttachments,
             onSubmit: (text) async {
-              final revising = model.editing && aboutCard;
+              _awaitingAutoSpeak = false;
+              setState(() => _scrollToBottomSeq++);
               await model.submit(text);
-              if (revising && mounted) setState(() => _pane = ThreadPane.feed);
             },
           ),
         ),
-        const SizedBox(height: 8),
       ],
     );
-  }
-
-  Widget _tabBar(ThreadController model) {
-    final p = context.xw;
-    final waiting = model.waiting;
-    final reply = _latestReply(model);
-    final unread = _pane != ThreadPane.chat && reply != null && reply != _seenReply;
-    Widget tab(ThreadPane pane, IconData icon, String label, Widget? badge, {bool lit = false}) {
-      final on = _pane == pane;
-      final color = on || lit ? p.tx : p.tx3;
-      return Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
-          child: Semantics(
-            button: true,
-            selected: on,
-            child: Material(
-              color: on ? p.tabOn : Colors.transparent,
-              shape: const StadiumBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => _openPane(model, pane),
-                child: SizedBox(
-                  height: XwSize.touch + 8,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(icon, color: color),
-                          ?badge,
-                        ],
-                      ),
-                      Text(
-                        label,
-                        style: xwText(XwText.cap, color: color, weight: on || lit ? FontWeight.w700 : FontWeight.w400),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: p.bg,
-        border: Border(top: BorderSide(color: p.s2)),
-      ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(top: 6, left: 12, right: 12),
-        child: Row(
-          children: [
-            tab(
-              ThreadPane.feed,
-              Icons.view_agenda_outlined,
-              tr('m.features.thread.thread_screen.30'),
-              waiting == 0
-                  ? null
-                  : Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: Text(
-                        '$waiting',
-                        style: xwText(XwText.cap, color: p.wait, weight: FontWeight.w700),
-                      ),
-                    ),
-            ),
-            tab(
-              ThreadPane.chat,
-              Icons.chat_bubble_outline_rounded,
-              tr('m.features.thread.thread_screen.31'),
-              unread
-                  ? Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 12),
-                      child: Semantics(label: tr('m.features.thread.thread_screen.32', {'v': ref.watch(assistantNameProvider)}), child: const XwOrb(size: 8)),
-                    )
-                  : null,
-              lit: unread,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _maybeShowErrorToast(ThreadController model, AppCard? card) {
-    String? message;
-    final noticeError = model.generalError ?? model.dismissalError;
-    if (noticeError != null && model.errorSeq != _shownErrorSeq) {
-      _shownErrorSeq = model.errorSeq;
-      message = noticeError;
-      model.clearNoticeErrors();
-    } else if (card == null && model.feed.error != null) {
-      if (!identical(_shownFeedError, model.feed.error)) {
-        _shownFeedError = model.feed.error;
-        message = userFacingError(model.feed.error!);
-      }
-    } else if (model.feed.error == null) {
-      _shownFeedError = null;
-    }
-    if (message == null) return;
-    final text = message;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final p = context.xw;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            backgroundColor: p.s2,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 4),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
-            content: Row(
-              children: [
-                Icon(Icons.error_outline_rounded, size: 18, color: p.bad),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: xwText(XwText.sub, color: p.tx),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-    });
-  }
-
-  /// 停在动态时玄武回了话：底栏上方弹一条，点一下进对话。
-  void _maybeShowReplyToast(ThreadController model, String? reply) {
-    if (_pane == ThreadPane.chat || reply == null || _seenReply == null) return;
-    if (reply == _seenReply || reply == _toastedReply) return;
-    _toastedReply = reply;
-    final message = model.feed.items.whereType<MessageItem>().where((m) => m.id == reply).lastOrNull;
-    final preview = message?.text.trim().split('\n').first ?? '';
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _pane == ThreadPane.chat) return;
-      final p = context.xw;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            key: const ValueKey('reply-toast'),
-            backgroundColor: p.s2,
-            behavior: SnackBarBehavior.floating,
-            duration: const Duration(seconds: 5),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(XwRadius.inner)),
-            padding: EdgeInsets.zero,
-            content: Semantics(
-              button: true,
-              liveRegion: true,
-              child: InkWell(
-                onTap: () {
-                  messenger.hideCurrentSnackBar();
-                  _openPane(model, ThreadPane.chat);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap, vertical: XwSpace.gap * 0.75),
-                  child: Row(
-                    children: [
-                      const XwOrb(size: 8),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              tr('m.features.thread.thread_screen.33', {'v': assistantNameOf(context)}),
-                              style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
-                            ),
-                            if (preview.isNotEmpty)
-                              Text(
-                                preview,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: xwText(XwText.sub, color: p.tx2),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Text(
-                        tr('m.features.thread.thread_screen.34'),
-                        style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w700),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     final model = ref.watch(threadControllerProvider);
+    final voice = ref.watch(voiceControllerProvider);
+    ref.listen(feedControllerProvider, (prev, next) {
+      if (prev != null && !identical(prev.items, next.items)) {
+        ref.read(matterListControllerProvider.notifier).refresh();
+      }
+    });
     return ListenableBuilder(
       listenable: model,
       builder: (context, _) {
@@ -618,35 +446,58 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           }
         }
         final card = model.current;
-        final reply = _latestReply(model);
-        // 首次加载完的回复算已看过；之后在动态时新来的回复才点亮对话角标。
-        if ((_seenReply == null && !model.feed.loading) || _pane == ThreadPane.chat) _seenReply = reply ?? '';
-        _maybeShowReplyToast(model, reply);
-        _maybeShowErrorToast(model, card);
+        _maybeAutoSpeakReply(model, voice);
+        _maybeShowErrorToast(model, card, voice);
         return Scaffold(
-          bottomNavigationBar: _tabBar(model),
           body: SafeArea(
-            bottom: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: XwSpace.gutter),
               child: Column(
                 children: [
                   _header(model),
                   Expanded(
-                    child: IndexedStack(index: _pane.index, children: [_feedPane(model, card), _chatPane(model, card)]),
+                    child: ThreadFlow(
+                      model: model,
+                      pane: ThreadPane.stream,
+                      expanded: _expanded,
+                      focusId: _focusCard,
+                      onToggle: (id) => setState(() {
+                        if (!_expanded.remove(id)) _expanded.add(id);
+                      }),
+                      onEditCard: (c) => _focusComposer(() {
+                        model.select(c.id);
+                        model.setEditing(true);
+                      }),
+                      onAskCard: (c) => _focusComposer(() {
+                        model.select(c.id);
+                        model.refer(true);
+                      }),
+                      onSpeak: (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text),
+                      speakingMessageId: voice.playingMessageId,
+                      onJumpToCard: (id) => _focusFlowCard(id),
+                      scrollToBottomSeq: _scrollToBottomSeq,
+                    ),
                   ),
-                  if (model.undoCount > 0 && _pane == ThreadPane.feed)
-                    XwCard(
-                      padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(tr('m.features.thread.thread_screen.35', {'undoCount': model.undoCount}), style: xwText(XwText.sub, color: p.tx)),
-                          ),
-                          ThreadAction(tr('m.features.thread.thread_screen.36'), model.undoDismissals),
-                        ],
+                  if (model.undoCount > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: XwCard(
+                        padding: const EdgeInsets.symmetric(horizontal: XwSpace.gap),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                tr('m.features.thread.thread_screen.35', {'undoCount': model.undoCount}),
+                                style: xwText(XwText.sub, color: p.tx),
+                              ),
+                            ),
+                            ThreadAction(tr('m.features.thread.thread_screen.36'), model.undoDismissals),
+                          ],
+                        ),
                       ),
                     ),
+                  _composer(model, card),
+                  const SizedBox(height: 8),
                 ],
               ),
             ),

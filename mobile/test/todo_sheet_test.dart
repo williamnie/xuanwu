@@ -59,6 +59,8 @@ DemoFeedRepository emptyFeed() => DemoFeedRepository(page: FeedPage.fromJson({
 
 Future<void> openTodos(WidgetTester tester, FakeTodoApi api, {Brightness brightness = Brightness.light}) async {
   await pumpThread(tester, emptyFeed(), brightness: brightness, overrides: [todoApiProvider.overrideWithValue(api)]);
+  await tester.tap(find.byKey(const ValueKey('header-quiet-matters')));
+  await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('待办'));
   await tester.pumpAndSettle();
 }

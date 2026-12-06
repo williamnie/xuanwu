@@ -428,37 +428,25 @@ void main() {
     expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.add_rounded)).onPressed, isNull);
   });
 
-  testWidgets('助理改名后首页、Tab 角标、输入框和回复提示都用新名字', (tester) async {
+  testWidgets('助理改名后首页与输入框都用新名字', (tester) async {
     final (_, repo) = await _launch(tester, assistantName: '小北');
     expect(find.text('小北'), findsOneWidget);
     expect(find.text('玄武'), findsNothing);
+    expect(find.text('对小北说点什么'), findsOneWidget);
     repo.updates.add(const FeedUpsert(MessageItem(id: 'reply-name', speaker: Speaker.xuanwu,
         text: '好了', at: '2026-11-09T20:00:01Z')));
     await tester.pumpAndSettle();
-    expect(find.text('小北回复了'), findsOneWidget);
-    await tester.tap(find.text('去看'));
-    await tester.pumpAndSettle();
-    expect(find.text('对小北说点什么'), findsOneWidget);
+    expect(find.text('好了'), findsOneWidget);
   });
 
-  testWidgets('停在动态时玄武回复：对话亮光点，底部提示点一下进对话', (tester) async {
+  testWidgets('单流首页直接显示玄武新回复，无需切 Tab 提示', (tester) async {
     var sounds = 0;
-    final semantics = tester.ensureSemantics();
     final (_, repo) = await _launch(tester, playSound: () async { sounds++; });
-    expect(find.text('玄武回复了'), findsNothing);
     repo.updates.add(const FeedUpsert(MessageItem(id: 'reply-feed', speaker: Speaker.xuanwu,
-        text: '查好了\n第二行不显示', at: '2026-11-09T20:00:01Z')));
+        text: '查好了\n第二行直接可见', at: '2026-11-09T20:00:01Z')));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel(RegExp('玄武有新回复')), findsOneWidget);
-    expect(find.text('玄武回复了'), findsOneWidget);
-    expect(find.text('查好了'), findsOneWidget);
+    expect(find.textContaining('第二行直接可见').hitTestable(), findsOneWidget);
     expect(sounds, 0);
-    await tester.tap(find.text('去看'));
-    await tester.pumpAndSettle();
-    expect(find.text('玄武回复了'), findsNothing);
-    expect(find.bySemanticsLabel(RegExp('玄武有新回复')), findsNothing);
-    expect(find.textContaining('第二行不显示').hitTestable(), findsOneWidget);
-    semantics.dispose();
   });
 
   testWidgets('手动切到别件后，再点同一通知会再次聚焦且保留首页状态', (tester) async {

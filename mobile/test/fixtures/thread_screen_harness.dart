@@ -46,7 +46,12 @@ Future<void> speakToXuanwu(WidgetTester tester, String message) async {
 }
 
 Future<void> shortenDraft(WidgetTester tester) async {
-  await tester.tap(find.text('改一下'));
+  final zhou = find.byKey(const ValueKey('stream-decide-zhou'));
+  final edit = zhou.evaluate().isNotEmpty
+      ? find.descendant(of: zhou, matching: find.text('改一下'))
+      : find.text('改一下').first;
+  await tester.ensureVisible(edit);
+  await tester.tap(edit);
   await tester.pumpAndSettle();
   await speakToXuanwu(tester, '只问订单号');
 }

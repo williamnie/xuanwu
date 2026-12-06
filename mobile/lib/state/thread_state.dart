@@ -470,13 +470,15 @@ class ThreadController extends ChangeNotifier {
   Future<FeedPage> _inspect() => (_connection?.inspect() ?? repo.load()).timeout(const Duration(seconds: 15));
 
   Future<void> act(AppCard card, Decision decision, {String? reason, String? instruction}) async {
+    final live = cards.where((c) => c.id == card.id).firstOrNull;
     if (!canAct ||
-        current?.id != card.id ||
-        current?.updatedAt != card.updatedAt ||
+        live == null ||
+        live.updatedAt != card.updatedAt ||
         unknown.containsKey(card.id) ||
         unresolvedRevisions.containsKey(card.id)) {
       return;
     }
+    selected = card.id;
     final n = notes(card.id);
     if (decision != card.primary?.decision && !card.offers(decision)) return;
     busyId = card.id;
