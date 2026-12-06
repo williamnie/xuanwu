@@ -22,7 +22,7 @@ describe("appVoiceApi & /api/app/matters", () => {
         ttsModel: "tts-1",
         ttsVoice: "nova",
       }),
-      fetchImpl: (async (input: RequestInfo | URL, init?: RequestInit) => {
+      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
         const url = String(input);
         const headers = (init?.headers ?? {}) as Record<string, string>;
         calls.push({ url, method: init?.method ?? "GET", auth: headers.Authorization });
