@@ -10,6 +10,7 @@
  * - 作息里的休息时段不发；
  * - 每天（主人时区）最多 20 条。
  * 发出后不推送打扰主人，只在 Matter 里记一条 fact_notice_sent（带原文），主人在事项和对话里能看到并纠正。
+ * 主人纠正过的会话（correctFactNotice），以后一律不再自动代发，并写一条强偏好记忆。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import { getActionProposal, updateActionProposalActions } from "../../db/repositories/pi/actionProposals.ts";
@@ -18,12 +19,14 @@ import { isInboxProposal } from "../actions/inboxAutonomy.ts";
 import { isOnDuty, readUserSchedule } from "../contact/userSchedule.ts";
 import { isSensitiveText } from "../inbox/triageApply.ts";
 import { cleanString } from "../../util/values.ts";
-import { appendMatterEvent, findLink, matterForEntity } from "./matterStore.ts";
+import { recordFactNoticeCorrection } from "../feedback/behaviorFeedbackMemory.ts";
+import { appendMatterEvent, findLink, matterForEntity, resolveMatterId } from "./matterStore.ts";
 
 export const FACT_NOTICE_DAILY_LIMIT = 20;
 export const FACT_NOTICE_MAX_LENGTH = 300;
 export const FACT_NOTICE_SENT_EVENT = "fact_notice_sent";
 export const FACT_NOTICE_ACTOR = "xuanwu_fact_notice";
+export const FACT_NOTICE_CORRECTED_EVENT = "fact_notice_corrected";
 
 /** 提问、承诺、道歉、拒绝、评价：这些不是事实告知，留给主人。 */
 const NOT_FACTUAL = /[?？]|吗|呢|吧|么|抱歉|对不起|不好意思|sorry|保证|承诺|答应|一定会|放心|不行|不能|不可以|拒绝|没法|做不了|我觉得|我认为|建议|感觉|应该|可能|大概|也许|哈哈|谢谢|辛苦/i;
@@ -32,7 +35,7 @@ const ASKS_DECISION = /要不要|行不行|可不可以|能不能|好不好|怎�
 
 export type FactNoticeHold =
   | "not_found" | "not_inbox_draft" | "handled" | "no_matter" | "stale" | "group_chat" | "empty"
-  | "too_long" | "not_factual" | "sensitive" | "asks_decision" | "off_duty" | "daily_limit";
+  | "too_long" | "not_factual" | "sensitive" | "asks_decision" | "off_duty" | "daily_limit" | "corrected_chat";
 
 export type FactNoticeCheck =
   | { ok: true; matterId: number; text: string; chatId: number }
@@ -53,6 +56,7 @@ export function checkFactNotice(db: RunnerDatabase, proposalId: string, now: Dat
   const chatId = Number(action.payload.inbox_chat_id);
   const chat = getInboxChat(db, chatId);
   if (!chat || chat.chat_type !== "direct") return hold("group_chat");
+  if (correctedChat(db, chat.id)) return hold("corrected_chat");
   const text = (cleanString(action.payload.draft) || cleanString(action.payload.content) || cleanString(action.payload.text)).trim();
   if (text === "") return hold("empty");
   if (text.length > FACT_NOTICE_MAX_LENGTH) return hold("too_long");
@@ -100,6 +104,33 @@ const defaultExecute: FactNoticeExecute = async (db, input) => {
   });
   return { status: result.executions[0]?.execution_status ?? "" };
 };
+
+export class FactNoticeNotFound extends Error {}
+
+/** 主人说这条不该自动发：记事件、写强偏好，这个会话以后不再自动代发。重复纠正幂等。 */
+export function correctFactNotice(db: RunnerDatabase, input: { matterId: number; proposalId: string; note?: string; actor: string; now?: Date }) {
+  const now = input.now ?? new Date();
+  const matterId = resolveMatterId(db, input.matterId);
+  const sent = db.sqlite.query<{ payload_json: string }, [number, string, string]>(
+    "select payload_json from matter_events where matter_id = ? and kind = ? and json_extract(payload_json, '$.proposal_id') = ? order by id desc limit 1"
+  ).get(matterId, FACT_NOTICE_SENT_EVENT, input.proposalId);
+  if (!sent) throw new FactNoticeNotFound("no auto-sent notice for this draft in this matter");
+  const payload = JSON.parse(sent.payload_json) as { inbox_chat_id?: number; text?: string };
+  const chatId = Number(payload.inbox_chat_id) || 0;
+  const note = cleanString(input.note).slice(0, 500);
+  const { inserted } = appendMatterEvent(db, {
+    matterId, kind: FACT_NOTICE_CORRECTED_EVENT, dedupeKey: `fact_notice_corrected:${input.proposalId}`,
+    payload: { proposal_id: input.proposalId, inbox_chat_id: chatId, note, actor: input.actor }, now
+  });
+  const feedback = recordFactNoticeCorrection(db, { proposalId: input.proposalId, chatId, text: cleanString(payload.text), note, actor: input.actor, now });
+  return { matter_id: matterId, corrected: inserted, memory_id: feedback?.memory_id ?? "" };
+}
+
+function correctedChat(db: RunnerDatabase, chatId: number): boolean {
+  return Boolean(db.sqlite.query(
+    "select 1 from matter_events where kind = ? and json_extract(payload_json, '$.inbox_chat_id') = ? limit 1"
+  ).get(FACT_NOTICE_CORRECTED_EVENT, chatId));
+}
 
 function lastIncoming(db: RunnerDatabase, chatId: number): string {
   return db.sqlite.query<{ content: string }, [number]>(

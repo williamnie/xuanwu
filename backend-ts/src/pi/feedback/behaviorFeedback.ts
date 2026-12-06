@@ -30,7 +30,8 @@ export type BehaviorFeedbackSignalKind =
   | "untouched_timeout"
   | "draft_edited"
   | "card_revised"
-  | "proposal_corrected";
+  | "proposal_corrected"
+  | "fact_notice_corrected";
 
 export const FEEDBACK_WEIGHT: Record<BehaviorFeedbackCategory, number> = {
   handled_elsewhere: 0,

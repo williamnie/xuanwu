@@ -26,6 +26,7 @@ import {
   type MatterLink
 } from "../../pi/matters/matterStore.ts";
 import { amendMatter } from "../../pi/matters/ownerMatterTools.ts";
+import { correctFactNotice, FactNoticeNotFound } from "../../pi/matters/factNotice.ts";
 import { cleanString } from "../../util/values.ts";
 import { HttpError, json } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -151,6 +152,7 @@ export function registerPiMattersRoutes(router: Router, context: PiMattersRouteC
     }
   });
 
+  router.post("/api/pi/matters/:id/fact-notice/correct", (request) => factNoticeCorrectionResponse(context, request));
   router.post("/api/pi/matters/:id/drafts/void", async (request) => {
     const actor = requireAutonomyUser(request);
     const id = parseMatterId(request);
@@ -271,6 +273,23 @@ function hydrateMatterIssues(db: RunnerDatabase, links: MatterLink[]): MatterIss
     out.push({ id: issue.id, title: issue.title, status: issue.status, project_id: issue.project_id });
   }
   return out;
+}
+
+/** v0.4.0 M3.4：主人纠正一条自动代发的事实告知。网页和手机（/api/app/matters/:id/fact-notice/correct）共用。 */
+export async function factNoticeCorrectionResponse(context: PiMattersRouteContext, request: Request): Promise<Response> {
+  const actor = requireAutonomyUser(request);
+  const id = parseMatterId(request);
+  const body = await objectBody(request);
+  const proposalId = cleanString(body.proposal_id);
+  if (!proposalId) throw new HttpError(400, "proposal_id is required");
+  try {
+    const result = correctFactNotice(context.database, { matterId: id, proposalId, note: cleanString(body.note), actor });
+    context.bus?.publish({ type: "app.feed_changed" });
+    return json({ ok: true, ...result });
+  } catch (error) {
+    if (error instanceof FactNoticeNotFound) throw new HttpError(404, error.message);
+    throw mapMatterWriteError(error);
+  }
 }
 
 function parseMatterId(request: Request): number {

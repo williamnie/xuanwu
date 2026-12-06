@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { getActionProposal } from "../../db/repositories/pi/actionProposals.ts";
 import { listSyncOutbox } from "../../db/repositories/imReplyOutbox.ts";
-import { autonomyFixture, type AutonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
+import { autonomyFixture, BASE_URL, type AutonomyFixture } from "../../http/pi/piInboxAutonomy.testFixture.ts";
+import { createDeviceToken } from "../../http/app/deviceTokens.ts";
+import { createRequestHandler } from "../../http/server.ts";
 import { buildSourcePluginSendEnvelope, sendRequestFromEnvelope } from "../../integrations/sourcePlugins/pluginOutbox.ts";
 import { writeUserSchedule } from "../contact/userSchedule.ts";
 import { checkFactNotice, FACT_NOTICE_DAILY_LIMIT, FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
@@ -93,5 +95,39 @@ describe("事实类告知代发", () => {
     const forged = buildSourcePluginSendEnvelope(base);
     forged.authorization = { ...forged.authorization, authority: "deterministic_policy" };
     expect(sendRequestFromEnvelope(forged)).toMatchObject({ ok: false });
+  });
+
+  test("主人纠正一条代发：写强偏好记忆和行为反馈，这个会话以后不再自动代发，别的会话不受影响", async () => {
+    const f = await fixture();
+    const first = draft(f, "已部署到生产");
+    expect((await sendFactNotice(f.db, { proposalId: first.proposal.id, now: MONDAY_10 })).sent).toBe(true);
+    const path = `/api/pi/matters/${first.matterId}/fact-notice/correct`;
+    expect((await f.call(path, { method: "POST", json: { proposal_id: "nope" } })).status).toBe(404);
+    const response = await f.call(path, { method: "POST", json: { proposal_id: first.proposal.id, note: "跟他说话要客气点，别自动发" } });
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ ok: true, corrected: true });
+    const memory = f.db.sqlite.query<{ content: string; authority: string; scope: string }, []>(
+      "select content, authority, scope from pi_memory_items where source_type = 'behavior_feedback'").all();
+    expect(memory).toHaveLength(1);
+    expect(memory[0]).toMatchObject({ authority: "user_explicit", scope: "inbox_chat" });
+    expect(memory[0]!.content).toContain("别自动发");
+    expect(f.db.sqlite.query("select signal_kind from pi_behavior_feedback").all()).toEqual([{ signal_kind: "fact_notice_corrected" }]);
+    expect((await f.call(path, { method: "POST", json: { proposal_id: first.proposal.id } })).body).toMatchObject({ corrected: false });
+    expect(checkFactNotice(f.db, draft(f, "已修好").proposal.id, MONDAY_10)).toEqual({ ok: false, hold: "corrected_chat" });
+    expect(checkFactNotice(f.db, draft(f, "已修好", "chat-b").proposal.id, MONDAY_10).ok).toBe(true);
+  });
+
+  test("手机令牌走 /api/app/matters/:id/fact-notice/correct 纠正", async () => {
+    const f = await fixture();
+    const { proposal, matterId } = draft(f, "已部署");
+    await sendFactNotice(f.db, { proposalId: proposal.id, now: MONDAY_10 });
+    const phone = createDeviceToken(f.db, "phone");
+    const handle = createRequestHandler(f.router, "master", { database: f.db });
+    const response = await handle(new Request(`${BASE_URL}/api/app/matters/${matterId}/fact-notice/correct`, {
+      method: "POST", headers: { authorization: `Bearer ${phone.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposal.id })
+    }));
+    expect(response.status).toBe(200);
+    expect(factEvents(f, "fact_notice_corrected")).toHaveLength(1);
   });
 });

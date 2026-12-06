@@ -188,6 +188,45 @@ export function recordProposalCorrectionPreference(db: RunnerDatabase, input: {
   });
 }
 
+/** v0.4.0 M3.4：主人纠正一条事实告知代发 → 强偏好写入记忆（按会话），这个会话以后也不再自动代发。 */
+export function recordFactNoticeCorrection(db: RunnerDatabase, input: {
+  proposalId: string;
+  chatId: number;
+  text: string;
+  note: string;
+  actor: string;
+  now?: Date;
+}): BehaviorFeedbackRecord | null {
+  const now = input.now ?? new Date();
+  const chatLabel = input.chatId > 0 ? (getInboxChat(db, input.chatId)?.label || `会话#${input.chatId}`) : "";
+  const note = cleanString(input.note);
+  const content = `${chatLabel ? `在「${chatLabel}」中，` : ""}不要以主人身份自动发这类消息，留草稿给主人：「${clipFeedbackText(input.text, 120)}」${note ? `；主人说：${clipFeedbackText(note, 160)}` : ""}`;
+  const memoryId = persistExplicitPreferenceMemory(db, {
+    scope: input.chatId > 0 ? "inbox_chat" : "global",
+    scopeId: input.chatId > 0 ? String(input.chatId) : "runner",
+    kind: "user_preference",
+    content,
+    actor: input.actor,
+    sourceId: `proposal:${input.proposalId}`,
+    citationType: "action_proposal",
+    citationId: input.proposalId,
+    citationLabel: chatLabel ? `${chatLabel} · 纠正代发` : "纠正代发",
+    now
+  });
+  return recordBehaviorFeedback(db, {
+    category: "explicit_preference",
+    signalKind: "fact_notice_corrected",
+    subjectRef: `proposal:${input.proposalId}`,
+    inboxChatId: input.chatId,
+    actor: input.actor,
+    summary: `纠正代发${note ? `：${clipFeedbackText(note, 120)}` : ""}`,
+    detail: { text: clipFeedbackText(input.text, 240), note: clipFeedbackText(note, 240) },
+    memoryId,
+    dedupeKey: `explicit_preference:fact_notice_corrected:proposal:${input.proposalId}`,
+    now
+  });
+}
+
 function persistExplicitPreferenceMemory(db: RunnerDatabase, input: {
   scope: string;
   scopeId: string;
