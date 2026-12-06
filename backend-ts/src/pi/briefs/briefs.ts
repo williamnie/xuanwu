@@ -139,7 +139,8 @@ function bodyCoversFacts(body: string, facts: BriefFacts): boolean {
     facts.notices.every(item => body.includes(item.text)) &&
     facts.forgotten.every(item => body.includes(item.title)) &&
     facts.stalled.every(item => body.includes(item.title)) &&
-    (facts.engineering.held_project_summaries ?? []).every(item => body.includes(item.summary));
+    (facts.engineering.held_project_summaries ?? []).every(item => body.includes(item.summary)) &&
+    (facts.fact_notices ?? []).every(item => body.includes(item.text));
 }
 
 function coveredByFacts(db: RunnerDatabase, facts: BriefFacts): string[] {

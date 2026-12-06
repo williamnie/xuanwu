@@ -19,7 +19,8 @@ export function healthNews(facts: BriefFacts): boolean {
 export function factsAreEmpty(facts: BriefFacts): boolean {
   const { engineering: work } = facts;
   return [facts.pending, facts.notices, facts.todos, facts.forgotten, facts.stalled, facts.inbox.due_today, facts.people, facts.matter_updates ?? [], facts.auto_done, facts.failed,
-    work.completed, work.running, work.stuck, work.held_project_summaries ?? [], facts.own_sessions].every((list) => list.length === 0)
+    work.completed, work.running, work.stuck, work.held_project_summaries ?? [], facts.own_sessions,
+    facts.owner_matters ?? [], facts.waiting_on_others ?? [], facts.fact_notices ?? []].every((list) => list.length === 0)
     && !healthNews(facts);
 }
 
@@ -80,6 +81,7 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
   const work = facts.engineering;
   const doing = [
     ...(facts.matter_updates ?? []).map((item) => `- ${item.text}`),
+    ...(facts.owner_matters ?? []).map((item) => bt("b.pi.briefs.briefFormat.53", { title: item.title, status: matterStatusLabel(item.status) })),
     ...work.completed.map((item) => bt("b.pi.briefs.briefFormat.31", { id: item.id, title: item.title })),
     ...work.running.map((item) => bt("b.pi.briefs.briefFormat.32", { id: item.id, title: item.title })),
     ...work.stuck.map((item) => bt("b.pi.briefs.briefFormat.35", { id: item.id, title: item.title, value: item.status === "needs_user" ? bt("b.pi.briefs.briefFormat.33") : bt("b.pi.briefs.briefFormat.34") })),
@@ -100,10 +102,19 @@ export function formatFacts(facts: BriefFacts, options: BriefFormatOptions = {})
   return [
     bt("b.pi.briefs.briefFormat.45", { title, headline: headline(facts) }),
     section(facts.kind === "evening" ? bt("b.pi.briefs.briefFormat.46") : bt("b.pi.briefs.briefFormat.47"), waiting),
-    section(bt("b.pi.briefs.briefFormat.48"), facts.people.map((item) => bt("b.pi.briefs.briefFormat.50", { who: item.who, value: item.updates.join(bt("b.pi.briefs.briefFormat.49")) }))),
+    section(bt("b.pi.briefs.briefFormat.48"), [
+      ...facts.people.map((item) => bt("b.pi.briefs.briefFormat.50", { who: item.who, value: item.updates.join(bt("b.pi.briefs.briefFormat.49")) })),
+      ...(facts.waiting_on_others ?? []).map((item) => bt("b.pi.briefs.briefFormat.54", { title: item.title, when: when(item.since, true) }))
+    ]),
     section(bt("b.pi.briefs.briefFormat.51", { name }), doing),
+    section(bt("b.pi.briefs.briefFormat.55", { name }), (facts.fact_notices ?? []).map((item) => bt("b.pi.briefs.briefFormat.56", { to: item.to || "?", text: item.text }))),
     section(bt("b.pi.briefs.briefFormat.52"), attention)
   ].filter(Boolean).join("\n\n");
+}
+
+function matterStatusLabel(status: string): string {
+  const key = ({ waiting_user: 57, waiting_others: 58, in_progress: 59 } as Record<string, number>)[status];
+  return key ? bt(`b.pi.briefs.briefFormat.${key}`) : bt("b.pi.briefs.briefFormat.59");
 }
 
 function clock(iso: string, timeZone: string | undefined, withDate: boolean): string {

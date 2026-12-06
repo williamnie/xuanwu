@@ -18,6 +18,9 @@ export function briefStructureRules(kind: string, assistantName = bt("b.pi.brief
       + bt("b.pi.briefs.briefStructure.8", { assistantName }),
     bt("b.pi.briefs.briefStructure.9"),
     bt("b.pi.briefs.briefStructure.10", { assistantName }),
+    bt("b.pi.briefs.briefStructure.14", { assistantName }),
+    bt("b.pi.briefs.briefStructure.15"),
+    bt("b.pi.briefs.briefStructure.16", { assistantName }),
     bt("b.pi.briefs.briefStructure.11"),
     bt("b.pi.briefs.briefStructure.12"),
     bt("b.pi.briefs.briefStructure.13")

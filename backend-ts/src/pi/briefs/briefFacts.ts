@@ -54,6 +54,12 @@ export type BriefFacts = {
   people: BriefPersonUpdates[];
   /** 主 Pi 定为「进简报」的事项结果（v0.4.0 M1.2），正文由主 Pi 写好 */
   matter_updates?: Array<{ matter_id: number; text: string; at: string }>;
+  /** 主人在对话里交代、还没结束的事（v0.4.0 M2.1 的 owner_chat 事项） */
+  owner_matters?: Array<{ matter_id: number; title: string; status: string; asked: string }>;
+  /** 别人答应、两天以上没动静的事；同一件 3 天内只提一次 */
+  waiting_on_others?: Array<{ matter_id: number; title: string; since: string }>;
+  /** 以主人身份自动代发的事实告知（v0.4.0 M3.4），原文照抄 */
+  fact_notices?: Array<{ to: string; text: string; at: string }>;
   /** 自动做了：放权规则放行的动作 */
   auto_done: Array<{ summary: string; at: string }>;
   /** 没做成：失败的动作、结果未知的发送 */
@@ -105,6 +111,9 @@ export function collectBriefFacts(db: RunnerDatabase, input: { kind: BriefKind; 
     failed: failedFacts(db, windowStart, windowEnd),
     inbox: inboxFacts(db, input.now),
     ...matterFacts(db, windowStart, windowEnd),
+    owner_matters: ownerMatterFacts(db),
+    waiting_on_others: waitingOnOthersFacts(db, input.now),
+    fact_notices: factNoticeFacts(db, windowStart, windowEnd),
     own_sessions: ownSessionFacts(db, input.now),
     health: healthFacts(db, windowEnd)
   };
@@ -178,6 +187,50 @@ function ownSessionFacts(db: RunnerDatabase, now: Date): BriefFacts["own_session
     headline: text(row.headline, 120),
     at: row.last_turn_at
   }));
+}
+
+const OWNER_MATTER_MAX = 8;
+const WAITING_MAX = 5;
+const WAITING_QUIET_MS = 2 * 86_400_000;
+const WAITING_REPEAT_MS = 3 * 86_400_000;
+
+/** 主人交代的事还开着的：标题、状态、主人原话开头。 */
+function ownerMatterFacts(db: RunnerDatabase): NonNullable<BriefFacts["owner_matters"]> {
+  return db.sqlite.query<{ id: number; title: string; status: string; asked: string | null }, []>(`
+    select m.id, m.title, m.status,
+      (select raw_quote from matter_intents i where i.matter_id = m.id and i.kind = 'original' order by i.id limit 1) as asked
+    from matters m
+    where m.origin_kind = 'owner_chat' and m.merged_into = 0 and m.status not in ('done', 'dropped')
+    order by m.updated_at desc limit ${OWNER_MATTER_MAX}
+  `).all().map((row) => ({ matter_id: row.id, title: text(row.title, 120), status: row.status, asked: text(row.asked ?? "", 120) }));
+}
+
+/** 等别人超过两天没动静的；最近 3 天的简报里提过的不再提。 */
+function waitingOnOthersFacts(db: RunnerDatabase, now: Date): NonNullable<BriefFacts["waiting_on_others"]> {
+  const quietBefore = new Date(now.getTime() - WAITING_QUIET_MS).toISOString();
+  const recent = new Set<number>();
+  for (const row of db.sqlite.query<{ facts_json: string }, [string]>("select facts_json from pi_briefs where created_at >= ?")
+    .all(new Date(now.getTime() - WAITING_REPEAT_MS).toISOString())) {
+    const list = parse(row.facts_json).waiting_on_others;
+    if (Array.isArray(list)) for (const item of list) recent.add(Number((item as { matter_id?: unknown }).matter_id));
+  }
+  return db.sqlite.query<{ id: number; title: string; updated_at: string }, [string]>(`
+    select id, title, updated_at from matters
+    where status = 'waiting_others' and merged_into = 0 and updated_at <= ?
+    order by updated_at asc limit 50
+  `).all(quietBefore).filter((row) => !recent.has(row.id)).slice(0, WAITING_MAX)
+    .map((row) => ({ matter_id: row.id, title: text(row.title, 120), since: row.updated_at }));
+}
+
+/** 窗口内自动代发的事实告知：发给谁、原文。 */
+function factNoticeFacts(db: RunnerDatabase, from: string, to: string): NonNullable<BriefFacts["fact_notices"]> {
+  return db.sqlite.query<{ payload_json: string; created_at: string; label: string | null }, [string, string]>(`
+    select e.payload_json, e.created_at, c.label from matter_events e
+    left join inbox_chats c on c.id = json_extract(e.payload_json, '$.inbox_chat_id')
+    where e.kind = 'fact_notice_sent' and julianday(e.created_at) > julianday(?) and julianday(e.created_at) <= julianday(?)
+    order by e.id asc limit ${LIST_MAX}
+  `).all(from, to).map((row) => ({ to: text(row.label ?? "", 60), text: text(parse(row.payload_json).text, 300), at: row.created_at }))
+    .filter((item) => item.text !== "");
 }
 
 /** 主 Pi 定为进简报的结果；这些事项挂着的 issue 不再在「完成」里重复一行 #id 标题。 */
