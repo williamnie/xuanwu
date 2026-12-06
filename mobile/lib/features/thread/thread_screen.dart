@@ -52,6 +52,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   Object? _shownFeedError;
   String? _shownVoiceError;
   bool _awaitingAutoSpeak = false;
+  bool _shareBannerVisible = false;
   int _scrollToBottomSeq = 0;
 
   @override
@@ -78,11 +79,13 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     if (share.files.isNotEmpty && model.attachments.supported) {
       model.attachments.add(share.files);
     }
-    setState(() => _scrollToBottomSeq++);
+    setState(() {
+      _scrollToBottomSeq++;
+      _shareBannerVisible = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focus.requestFocus();
-      _showSnack(tr('m.v04.share.attached'));
     });
   }
 
@@ -396,6 +399,31 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         const VoiceStatusBanner(),
+        if (_shareBannerVisible)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              key: const ValueKey('share-attached-banner'),
+              children: [
+                Icon(Icons.ios_share_rounded, size: 15, color: p.accentInk),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    tr('m.v04.share.attached'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: xwText(XwText.cap, color: p.tx2),
+                  ),
+                ),
+                IconButton(
+                  tooltip: tr('m.v04.drawer.close'),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _shareBannerVisible = false),
+                  icon: Icon(Icons.close_rounded, size: 16, color: p.tx3),
+                ),
+              ],
+            ),
+          ),
         if (aboutCard)
           Row(
             children: [
@@ -461,7 +489,10 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             sendBlocked: !model.editing && !model.canSubmitAttachments,
             onSubmit: (text) async {
               _awaitingAutoSpeak = false;
-              setState(() => _scrollToBottomSeq++);
+              setState(() {
+                _scrollToBottomSeq++;
+                _shareBannerVisible = false;
+              });
               await model.submit(text);
             },
           ),

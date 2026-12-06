@@ -179,6 +179,17 @@ void main() {
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.controller?.text, 'https://github.com/example/repo');
     expect(repo.uploadedNames, ['shot.png']);
+    // 分享提示显示在输入框上方一行，不弹底部 SnackBar 遮挡输入框正文。
+    expect(find.byType(SnackBar), findsNothing);
+    final banner = find.byKey(const ValueKey('share-attached-banner'));
+    expect(banner, findsOneWidget);
+    expect(
+      tester.getRect(banner).bottom,
+      lessThanOrEqualTo(tester.getRect(find.byType(TextField)).top),
+    );
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-attached-banner')), findsNothing);
   });
 
   test('M3.3 后台拉取单卡弹本地通知，一键发送处理 200 与 409 过期冲突', () async {
