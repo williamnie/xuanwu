@@ -15,6 +15,7 @@ import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefe
 import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
 import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
+import { heldIssuesOfMatter } from "./matterHeldAcceptance.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, mergeMatters,
   readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
@@ -57,7 +58,7 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       }, { additionalProperties: false }),
       (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, actor, now: now() })),
     tool("matter_redispatch",
-      "Create and enqueue a follow-up execution issue when the accepted result did not satisfy the original intent. Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
+      "The result does not satisfy the original intent: if an issue in this matter is waiting for your verdict (issue_accepted with awaiting_your_call), the same executor continues it in the same session with your instruction; otherwise a follow-up execution issue is created and enqueued. Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
       Type.Object({
         matter_id: matterId,
         instruction: Type.String({ minLength: 1, maxLength: 4000, description: "What is still unmet and the concrete follow-up work to perform." })
@@ -138,6 +139,16 @@ export function redispatchMatter(db: RunnerDatabase, input: {
   }
   if (!claimRedispatch(db, id, input.now)) {
     throw new Error(`redispatch limit reached (${MATTER_REDISPATCH_LIMIT}/${MATTER_REDISPATCH_LIMIT}); use matter_ask_user to ask the owner`);
+  }
+  // M2.8：验收通过、正在等结论的 issue，大脑判断没达到原意时由原执行者在同一个会话里接着改（回合结束后由主 Pi 回合执行），不另建 issue。
+  const held = heldIssuesOfMatter(db, id)[0];
+  if (held !== undefined) {
+    setMatterStatus(db, id, "in_progress", input.now);
+    appendMatterEvent(db, {
+      matterId: id, kind: "redispatched", dedupeKey: `redispatched:${id}:same_issue:${held}:${input.now.toISOString()}`,
+      payload: { mode: "same_issue", issue_id: held, project_id: projectId, instruction, actor: input.actor }, now: input.now
+    });
+    return { matter_id: id, issue_id: held, mode: "same_issue" as const, project_id: projectId, redispatch_count: getMatter(db, id)!.redispatch_count, status: "in_progress" as const };
   }
   const issue = createIssue(db, {
     title: clipRunes(`补派：${sourceIssue?.title || view.title}`, ISSUE_TITLE_MAX_RUNES),

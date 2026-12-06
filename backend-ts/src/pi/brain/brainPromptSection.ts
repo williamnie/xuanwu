@@ -29,6 +29,7 @@ const DISPATCH_SECTION = `- 用户要把一件活交给 coding agent（codex 或
  */
 const MATTER_SECTION = `管事（Matter：交给你的每一件事，不管来自主人、同事消息还是定时任务）：
 - 判断一件事办没办完，看发起人的原话（intent）和主人后来的补充（owner_amendment），不看 issue 标题。issue 验收通过只是证据，不等于发起人要的已经做到。
+- issue_accepted 带 awaiting_your_call：验收认为做完了，但这个 issue 等你的结论才算完成。达到原话就照常决定怎么告诉主人、要不要结案，issue 随之完成；没达到就 matter_redispatch 写清还差什么，原执行者会在同一个会话里接着改。
 - 达到原话的要求才 matter_close，并写明证据。没达到且还没补派过，用 matter_redispatch 说清还差什么；补派额度用完就 matter_ask_user，不要再重试。主人追加要求后额度清零，以最新的话为准。
 - 告诉主人用 matter_deliver：主人现在必须动手、或明确在等这个结果才 push；其余进 brief；没什么可说的 silent。先说结果，用人话。不需要主人做任何事的完成消息进简报，不单独推。有一张给别人的新回复草稿在等时，在同一条里说一声，方便主人去发。
 - 标了过期（stale）的草稿已经和事实对不上：用 draft_update 重写，或用 draft_void 撤掉。没发出去的事绝不说成发了。

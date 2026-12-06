@@ -1,5 +1,6 @@
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import { recordIssueAccepted, recordIssueFailed, recordIssueNeedsOwner } from "../pi/matters/matterIssueEvents.ts";
+import { issueAwaitsBrainVerdict, PI_ACCEPTANCE_HELD_EVENT } from "../pi/matters/matterHeldAcceptance.ts";
 import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
 import { appendMatterEvent, matterForEntity } from "../pi/matters/matterStore.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -241,7 +242,12 @@ export async function applyPiAcceptanceDecision(
         follow_up_prompt: `${problem} 仅 prior_evidence 中 reusable 且输入/环境覆盖范围已确认的原始命令可复用；若只是报告字段缺失，不重复执行这些命令。revalidation_required 按 reasons 选择必要补验；revalidation_commands 是来源索引，不得自动重放修改或外部副作用。`, unmet_requirements: [problem] };
     }
   }
-  if (effectiveDecision.decision === "accept") return acceptIssue(runtime, card, effectiveDecision);
+  if (effectiveDecision.decision === "accept") {
+    // 主人自己在验收卡上点了接受：主人的结论直接生效。
+    if (card.human_review?.action === "accept" && card.human_review.request.kind === "acceptance") return acceptIssue(runtime, card, effectiveDecision);
+    if (issueAwaitsBrainVerdict(runtime.database, card.issue.id)) return holdForBrain(runtime, card, effectiveDecision);
+    return acceptIssue(runtime, card, effectiveDecision);
+  }
   recordDecision(runtime.database, card, effectiveDecision);
   if (effectiveDecision.decision === "needs_user") return requestUser(runtime, card, effectiveDecision);
   if (effectiveDecision.decision === "failed") return failIssue(runtime, card, effectiveDecision);
@@ -279,6 +285,25 @@ export async function applyPiAcceptanceDecision(
     });
   }
   return continueSameSession(runtime, card, effectiveDecision);
+}
+
+/**
+ * v0.4.0 M2.8：验收只取证，结论交大脑（大纲 §5）。issue 所在的事记着发起人原话时，验收判通过后 issue 不标完成，停在 in_progress，
+ * 把结论和证据写成事项的 issue_accepted 待决事件（awaiting_your_call）。大脑对照发起人原话下结论：
+ * 认可就照常决定（推送 / 简报 / 结案），没达到就 matter_redispatch 让原执行者接着改；回合结束后由
+ * runner/brainAcceptance.ts 按结论把 issue 标完成或续跑。大脑回合失败时兜底采纳验收结论（issue 完成，事项不结案）。
+ * 写事项事件失败时不卡住 issue，直接按验收结论完成。
+ */
+async function holdForBrain(runtime: PiAcceptanceApplicationRuntime, card: CompletionCard, decision: PiAcceptanceDecision): Promise<Issue> {
+  const db = runtime.database;
+  recordDecision(db, card, decision);
+  const issue = mustGetIssue(db, card.issue.id);
+  recordIssueEvent(db, issue.id, PI_ACCEPTANCE_HELD_EVENT, { card_fingerprint: card.fingerprint, decision, run_id: card.run.id });
+  const matterId = recordMatterOutcome(db, issue, () => recordIssueAccepted(db, issue, {
+    resultSummary: decision.result_summary ?? "", fingerprint: card.fingerprint, awaitingBrain: true
+  }));
+  if (matterId === null) return acceptIssue(runtime, card, decision);
+  return issue;
 }
 
 /** Host 代为转人工时，给用户看的“卡在哪”：取第一条未满足项，没有则取验收理由，限长并补句号。 */

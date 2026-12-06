@@ -1,6 +1,7 @@
 /**
  * v0.4.0 M1 T5 / M2.8：验收只取证，结论交给大脑（大纲 §5，M1 设计 D4、D5）。
- * - 验收通过：写 issue_accepted 待决事件，大脑对照发起人原话决定推送、进简报还是不说，结不结案、补不补派。
+ * - 验收通过：issue 先不标完成，写 issue_accepted 待决事件（awaiting_your_call），大脑对照发起人原话下结论：
+ *   认可就决定推送、进简报还是不说、结不结案；没达到就让原执行者接着改（见 matterHeldAcceptance.ts、runner/brainAcceptance.ts）。
  * - 要主人拍板：主人已经从验收的待确认卡片知道了（「需要你批准」类推送 D4 不动），这里只把事项标成等主人、记一条事件，
  *   大脑之后看这件事时知道卡在哪，不重复推送。
  * - 失败：写 issue_failed 待决事件，由大脑决定补派、问主人还是进简报。
@@ -14,11 +15,11 @@ import { appendMatterEvent, getMatter, setMatterStatus } from "./matterStore.ts"
 export const ISSUE_NEEDS_OWNER_EVENT = "issue_needs_owner";
 export const ISSUE_FAILED_EVENT = "issue_failed";
 
-export function recordIssueAccepted(db: RunnerDatabase, issue: Issue, input: { resultSummary: string; fingerprint: string; now?: Date }): number {
+export function recordIssueAccepted(db: RunnerDatabase, issue: Issue, input: { resultSummary: string; fingerprint: string; awaitingBrain?: boolean; now?: Date }): number {
   const matterId = ensureIssueMatter(db, issue, input.now);
   appendMatterEvent(db, {
     matterId, kind: "issue_accepted", dedupeKey: `issue:${issue.id}:accepted:${input.fingerprint.slice(0, 16)}`, needsDecision: true, now: input.now,
-    payload: { issue_id: issue.id, title: issue.title, result_summary: input.resultSummary.trim() }
+    payload: { issue_id: issue.id, title: issue.title, result_summary: input.resultSummary.trim(), ...(input.awaitingBrain ? { awaiting_your_call: true } : {}) }
   });
   return matterId;
 }

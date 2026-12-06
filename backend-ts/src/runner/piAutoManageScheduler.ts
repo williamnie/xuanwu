@@ -411,7 +411,7 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
     catch (error) { return { status: "failed" as const, reason: String(error) }; }
   });
   // v0.4.0 T4：有待决的 Matter 事件就叫醒主 Pi（单飞、10 秒合并）。出错不影响后续阶段。
-  await timedSchedulePhase(timing, "main_pi", () => runMainPiOnce(input.database, { now: optionalDate(input.watchdogNow) })
+  await timedSchedulePhase(timing, "main_pi", () => runMainPiOnce(input.database, { now: optionalDate(input.watchdogNow), runtime: { bus: input.bus, providers: input.providers } })
     .catch((error) => ({ status: "failed" as const, reason: String(error) })));
   // v0.4.0 M2.5：到点的定时技能，后台单飞执行。
   await timedSchedulePhase(timing, "skill_schedule", async () => {

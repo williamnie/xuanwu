@@ -10,6 +10,8 @@
  *   完成类事件进简报、不结案，草稿保持过期待复核。弱模型最坏只是保守。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import type { EventBus } from "../../events/bus.ts";
+import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
 import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts";
 import { errorMessage } from "../../util/values.ts";
@@ -30,7 +32,27 @@ export type MainPiRunResult = { status: "skipped" | "ran" | "failed"; reason: st
 
 let running = false;
 
-export async function runMainPiOnce(db: RunnerDatabase, options: { now?: Date; immediate?: boolean; decide?: MainPiDecide } = {}): Promise<MainPiRunResult> {
+/** 回合用到的执行环境：大脑让原执行者接着改时要用（runner/brainAcceptance.ts）。 */
+export type MainPiRuntime = { bus?: Pick<EventBus, "publish">; providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>> };
+
+export async function runMainPiOnce(
+  db: RunnerDatabase, options: { now?: Date; immediate?: boolean; decide?: MainPiDecide; runtime?: MainPiRuntime } = {}
+): Promise<MainPiRunResult> {
+  const result = await runMainPiTurn(db, options);
+  // M2.8：大脑对「验收通过、等结论」的 issue 下了结论（或回合兜底）后，把结论落到 issue 上。
+  if (result.reason !== "busy") {
+    try {
+      const { applyBrainAcceptanceVerdicts } = await import("../../runner/brainAcceptance.ts");
+      const applied = await applyBrainAcceptanceVerdicts({ database: db, ...options.runtime });
+      for (const failure of applied.failed) console.warn(JSON.stringify({ event: "brain_acceptance_apply_failed", ...failure }));
+    } catch (error) {
+      console.warn("[matters] applying brain acceptance verdicts failed:", errorMessage(error));
+    }
+  }
+  return result;
+}
+
+async function runMainPiTurn(db: RunnerDatabase, options: { now?: Date; immediate?: boolean; decide?: MainPiDecide }): Promise<MainPiRunResult> {
   const skipped = (reason: string): MainPiRunResult => ({ status: "skipped", reason, decided: 0, fallback: 0 });
   if (running) return skipped("busy");
   const now = options.now ?? new Date();
