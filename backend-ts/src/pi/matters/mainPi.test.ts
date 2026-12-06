@@ -102,7 +102,7 @@ describe("main pi turn", () => {
     let redispatchedIssueId = 0;
     const firstTurn = await runMainPiOnce(db, {
       decide: async (_db, prompt) => {
-        expect(prompt).toContain("matter_redispatch");
+        expect(prompt).toContain("管事");
         expect(prompt).toContain(WORDS);
         const res = await call(db, "matter_redispatch", {
           matter_id: matter.id,

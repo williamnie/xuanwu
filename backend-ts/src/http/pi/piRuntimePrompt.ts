@@ -29,7 +29,6 @@ export function buildPiRuntimeSystemPrompt(input: RuntimeSessionInput, db: Runne
     case "recovery": return buildPiInternalSystemPrompt(input, db);
     case "brief": return buildPiBriefSystemPrompt(input, db);
     case "proactive": return buildPiInternalSystemPrompt(input, db);
-    case "main": return buildPiMainSystemPrompt(input, db);
   }
 }
 
@@ -84,21 +83,6 @@ function buildPiInternalSystemPrompt(
     assistantNamePrompt(db),
     piRuntimeContextEnvelopePrompt(runtimeContext),
     "Follow the task-specific JSON contract in the current prompt exactly. Do not add markdown, conversational framing, Chat Persona style, or control-plane commentary outside that contract.",
-  ].filter(Boolean).join("\n");
-}
-
-/** v0.4.0 主 Pi：按事实替小北管事，用工具做决定；Soul 全文放在固定规则之后。 */
-function buildPiMainSystemPrompt(input: RuntimeSessionInput, db: RunnerDatabase): string {
-  const runtimeContext = buildPiRuntimeContextEnvelope(db, input);
-  return [
-    internalLanguageContract(runtimeLanguage(input, db)),
-    sharedRuntimeAuthorityInvariant(),
-    "Runtime prompt profile: main. You are the owner's assistant deciding, matter by matter, what happens next with things the owner handed off or that people asked of them. This is not a user chat: act only through the matter tools.",
-    assistantNamePrompt(db),
-    promptInjectionDefenseSystemPrompt(),
-    piRuntimeContextEnvelopePrompt(runtimeContext),
-    "Be honest: never say something was done, merged, deployed or sent unless the linked facts show it. When unsure, prefer the conservative choice (brief instead of push, keep open instead of close).",
-    buildPiSoulPromptSection(db)
   ].filter(Boolean).join("\n");
 }
 

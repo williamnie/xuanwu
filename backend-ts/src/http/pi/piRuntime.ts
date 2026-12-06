@@ -59,6 +59,8 @@ export type RuntimeSessionInput = {
   onIssueEnqueued?: (projectID: string) => void;
   project?: Project;
   promptProfile: PiRuntimePromptProfile;
+  /** 没有主人原话的后台回合（pi/brain/brainTurn.ts）拿什么去检索记忆。 */
+  memoryQuery?: string;
   memoryReflection?: import("../../pi/memory/memoryReflectionQueue.ts").ReflectionLease;
   issueRunID?: string;
   providers?: Partial<Record<ExecutorProviderId, ExecutorProvider>>;
