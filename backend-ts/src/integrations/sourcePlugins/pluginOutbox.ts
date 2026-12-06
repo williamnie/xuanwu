@@ -2,7 +2,8 @@
  * TD-2 6.2：来源插件 send 作为 outbox 的一个投递目标，不新增写路径。
  *
  * - 入队只接受 ADR-0064 OutboundEnvelope：带 action_id、idempotency_key、action_gate_ref，
- *   authority 必须是 `human_approval`（TD-0 D6：第一版不开放自动发送）。
+ *   authority 是 `human_approval`；唯一例外是 v0.4.0 M3 的事实类告知：`deterministic_policy`，且 action_gate_ref 必须是
+ *   `fact_notice:` 开头（只由 factNotice 的确定性检查放行，见 pi/matters/factNotice.ts）。
  * - 投递：认领（CAS）→ 再校验信封 → 调插件 send：
  *   - 已发出：标 sent，回执 provider_message_ref 存 provider_request_ref，并给已入库的回声补标 xuanwu_sent；
  *   - 没发出去：按 outbox 现有重试（首次 + 最多 2 次），幂等键不变；
@@ -24,6 +25,7 @@ import { bt } from "../../i18n/text.ts";
 
 export const SOURCE_PLUGIN_SEND_OPERATION = "message.send";
 export const SOURCE_PLUGIN_SEND_UNKNOWN_ALERT = "source_plugin_send_unknown";
+export const FACT_NOTICE_GATE_PREFIX = "fact_notice:";
 
 export type SourcePluginSender = (source: string, request: SendRequest) => Promise<SendOutcome>;
 
@@ -38,6 +40,8 @@ export function buildSourcePluginSendEnvelope(input: {
   idempotencyKey: string;
   correlationId?: string;
   occurredAt?: string;
+  /** 事实类告知代发：由确定性检查放行，不是主人点的发送 */
+  factNotice?: boolean;
 }): OutboundEnvelope {
   return {
     audit: {
@@ -47,7 +51,9 @@ export function buildSourcePluginSendEnvelope(input: {
       idempotency_key: input.idempotencyKey,
       occurred_at: input.occurredAt ?? new Date().toISOString()
     },
-    authorization: { action_gate_ref: input.actionGateRef, authority: "human_approval", decision: "allow" },
+    authorization: input.factNotice
+      ? { action_gate_ref: `${FACT_NOTICE_GATE_PREFIX}${input.actionGateRef}`, authority: "deterministic_policy", decision: "allow" }
+      : { action_gate_ref: input.actionGateRef, authority: "human_approval", decision: "allow" },
     connector_id: input.source,
     idempotency_key: input.idempotencyKey,
     operation: SOURCE_PLUGIN_SEND_OPERATION,
@@ -62,7 +68,8 @@ export function sendRequestFromEnvelope(value: unknown, source?: string): { ok: 
   if (!conformance.ok) return { ok: false, errors: conformance.errors };
   const envelope = value as OutboundEnvelope;
   const errors: string[] = [];
-  if (envelope.authorization.authority !== "human_approval") errors.push("source plugin send requires human_approval authority");
+  const factNotice = envelope.authorization.authority === "deterministic_policy" && envelope.authorization.action_gate_ref.startsWith(FACT_NOTICE_GATE_PREFIX);
+  if (envelope.authorization.authority !== "human_approval" && !factNotice) errors.push("source plugin send requires human_approval authority");
   if (envelope.operation !== SOURCE_PLUGIN_SEND_OPERATION) errors.push(`operation must be ${SOURCE_PLUGIN_SEND_OPERATION}`);
   if (envelope.idempotency_key !== envelope.audit.idempotency_key) errors.push("idempotency_key must match audit.idempotency_key");
   if (source !== undefined && envelope.connector_id !== source) errors.push("connector_id does not match outbox source");

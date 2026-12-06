@@ -88,6 +88,13 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     return json(page, { headers: { "cache-control": "no-store", "server-timing": timing } });
   });
   router.get("/api/app/events", request => appEvents(runtime, request, updates));
+  // M3.3：通知后台唤醒时只拉一张卡，不拉整页信息流。
+  router.get("/api/app/cards/:id", request => {
+    const id = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1)!);
+    const item = updates.readFreshPage().items.find(row => row.type === "card" && row.card.id === id);
+    if (item?.type !== "card") throw new HttpError(404, "card not found");
+    return json(item.card, { headers: { "cache-control": "no-store" } });
+  });
   router.post("/api/app/briefs/:id/read", request => {
     requireAutonomyUser(request);
     const id = Number(decodeURIComponent(new URL(request.url).pathname.split("/").at(-2)!));

@@ -14,17 +14,18 @@ import { getProject } from "../../db/repositories/projects.ts";
 import { formatModelVisibleToolOutput } from "../../security/promptInjectionDefense.ts";
 import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { updateMatterDraft, voidMatterDraft } from "./matterDrafts.ts";
+import { FACT_NOTICE_SENT_EVENT, sendFactNotice } from "./factNotice.ts";
 import {
   appendMatterEvent, claimRedispatch, getMatter, linkEntity, MATTER_REDISPATCH_LIMIT, mergeMatters,
   readMatterView, resolveMatterId, setMatterStatus, type MatterStatus, type MatterView
 } from "./matterStore.ts";
 
 export const MATTER_TOOL_NAMES = [
-  "matter_view", "matter_deliver", "matter_close", "matter_redispatch", "matter_ask_user", "matter_set_status", "matter_merge", "draft_update", "draft_void"
+  "matter_view", "matter_deliver", "matter_close", "matter_redispatch", "matter_ask_user", "matter_set_status", "matter_merge", "draft_update", "draft_void", "draft_send_fact"
 ] as const;
 export const MATTER_READ_TOOL_NAMES = ["matter_view"] as const;
 /** 这些事件说明主 Pi 对这件事做了决定。 */
-export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided"] as const;
+export const MATTER_DECISION_EVENT_KINDS = ["delivered", "closed", "redispatched", "asked_user", "status_set", "merged", "draft_updated", "draft_voided", FACT_NOTICE_SENT_EVENT] as const;
 export const MATTER_TEXT_MAX = 1000;
 export type DeliveryMode = "push" | "brief" | "silent";
 
@@ -82,6 +83,10 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
         text: Type.String({ minLength: 1, maxLength: 2000 })
       }, { additionalProperties: false }),
       (input) => updateMatterDraft(db, { draftId: input.draft_id, entityType: input.entity_type, text: input.text, actor, now: now() })),
+    tool("draft_send_fact",
+      "Send a fresh one-to-one reply draft as the owner, without asking, ONLY when it is a pure factual notice (something was deployed, fixed, released, or a plain status/time/version fact). Never for questions, promises, apologies, refusals, opinions, small talk, or anything you are unsure about: those stay drafts for the owner. The program re-checks group chat, wording, sensitivity, quiet hours and the daily limit; if it holds the draft, leave it for the owner.",
+      Type.Object({ draft_id: Type.String({ minLength: 1, description: "The pi_action_proposal id of the reply draft." }) }, { additionalProperties: false }),
+      (input) => sendFactNotice(db, { proposalId: input.draft_id, now: now() })),
     tool("draft_void", "Withdraw a reply draft that should no longer be sent.",
       Type.Object({
         draft_id: Type.String({ minLength: 1 }),
@@ -232,7 +237,7 @@ function tool<T extends TSchema>(name: string, description: string, parameters: 
   return {
     name, label: name, description, parameters,
     async execute(_toolCallID, input) {
-      const details = run(input as Static<T>);
+      const details = await run(input as Static<T>);
       return result(details);
     }
   };

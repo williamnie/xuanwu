@@ -32,6 +32,8 @@ type ExecuteProposalInput = {
   approveAlways?: { scopeKind?: string; reason?: string };
   /** 由放权规则自动执行（TD-3 5.1 第 7 行）；内部调用，HTTP 不可传 */
   autonomy?: { ruleId: number; category: InboxAutonomyCategory };
+  /** v0.4.0 M3：主 Pi 判定为事实类告知、已过 factNotice 的确定性检查后代发；内部调用，HTTP 不可传 */
+  factNotice?: { matterId: number };
 };
 
 /** TD-3 5.3：Inbox 提案执行时忽略、并从执行 payload 中去掉的授权字段。 */
@@ -54,7 +56,7 @@ export async function approveAndExecuteActionProposal(
   const editable = existing.status === "proposed"
     ? updateActionProposalActions(context.database, existing.id, editedActions(existing, input.actionEdits))
     : existing;
-  const deferApproval = !!input.autonomy || (editable.status === "proposed" && retryableProposal(editable));
+  const deferApproval = !!input.autonomy || !!input.factNotice || (editable.status === "proposed" && retryableProposal(editable));
   const approved = deferApproval || editable.status === "approved"
     ? editable
     : approveActionProposal(context.database, editable.id, cleanString(input.actor) || "user");
@@ -98,7 +100,7 @@ async function executeProposalAction(
   // 5.3：Inbox 提案不走 sourcePermission（它从 payload 读授权）；是否需要确认只由放权判定决定，
   // 用户手动批准的路径一律先进待批再由用户的批准放行。
   const permission = inbox ? undefined : sourcePermission(proposal, action, payload);
-  const confirmation = inbox ? input.autonomy === undefined : requiresConfirmation(action, permission);
+  const confirmation = inbox ? input.autonomy === undefined && input.factNotice === undefined : requiresConfirmation(action, permission);
   const created = createProposalPiAction(context.database, {
     bus: context.bus,
     source: "action_proposal"
@@ -110,10 +112,11 @@ async function executeProposalAction(
     projectID: projectID(action, payload),
     rationale: action.rationale || proposal.summary,
     riskOverride: { requiresConfirmation: confirmation, riskLevel: action.risk }
-  }, proposal, action, !!input.autonomy, actor);
+  }, proposal, action, !!input.autonomy || !!input.factNotice, actor);
   const actionID = cleanString(created.action_id);
   recordSourcePolicyDecision(context.database, getPiAction(context.database, actionID), permission);
   if (input.autonomy) return summaryFromAction(await finishAutonomousAction(context, proposal, actionID, input.autonomy));
+  if (input.factNotice) return summaryFromAction(await finishFactNoticeAction(context, proposal, actionID, input.factNotice));
   const final = await finishAction(context, actionID, actor, inbox ? input.approveAlways : undefined);
   return summaryFromAction(final);
 }
@@ -150,6 +153,18 @@ async function finishAutonomousAction(
   }
   if (final.status === "failed") revertSkillRuleAfterFailure(context.database, autonomy.ruleId, final); // ADR-XW-0101：按技能自动办失败回到每次问
   return final;
+}
+
+/** 和放权自动执行一样两者取更严格：Gate 仍判为需要确认（待批）时留给主人，不代主人批准。 */
+async function finishFactNoticeAction(
+  context: ProposalExecutionContext, proposal: ActionProposalRecord, id: string, factNotice: NonNullable<ExecuteProposalInput["factNotice"]>
+): Promise<PiAction> {
+  const current = getPiAction(context.database, id);
+  if (!current) throw new HttpError(500, "PI action missing after proposal execution enqueue");
+  recordPiActionAuditEvent(context.database, current, "fact_notice_decision", {
+    actor: "xuanwu_fact_notice", decision: "auto", reason: "fact_notice", payload: { matter_id: factNotice.matterId, proposal_id: proposal.id }
+  });
+  return current.status === "approved" ? await executeApprovedPiAction(context, id) : current;
 }
 
 function withoutAuthorizationFields(payload: JsonObject): JsonObject {
