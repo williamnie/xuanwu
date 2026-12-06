@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant_name.dart';
 import '../../state/feed_state.dart';
 import '../../state/matter_state.dart';
+import '../../state/share_inbox.dart';
 import '../../state/thread_state.dart';
 import '../../state/voice_state.dart';
 import 'attachment_views.dart';
@@ -29,12 +30,14 @@ class ThreadScreen extends ConsumerStatefulWidget {
     this.focusRequest,
     this.openedSessionId,
     this.openChat = false,
+    this.reviseOnFocus = false,
   });
 
   final String? initialCardId;
   final int? focusRequest;
   final String? openedSessionId;
   final bool openChat;
+  final bool reviseOnFocus;
 
   @override
   ConsumerState<ThreadScreen> createState() => _ThreadScreenState();
@@ -42,6 +45,7 @@ class ThreadScreen extends ConsumerStatefulWidget {
 
 class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   final _focus = FocusNode();
+  final _composerText = TextEditingController();
   final _expanded = <String>{};
   String? _focusCard, _openedCard, _lastSpokenReplyId;
   int _shownErrorSeq = 0;
@@ -61,7 +65,47 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   @override
   void dispose() {
     _focus.dispose();
+    _composerText.dispose();
     super.dispose();
+  }
+
+  void _consumeShare(ThreadController model, IncomingShare share) {
+    if (share.text.isNotEmpty) {
+      final existing = _composerText.text.trim();
+      _composerText.text = existing.isEmpty ? share.text : '$existing\n${share.text}';
+      _composerText.selection = TextSelection.collapsed(offset: _composerText.text.length);
+    }
+    if (share.files.isNotEmpty && model.attachments.supported) {
+      model.attachments.add(share.files);
+    }
+    setState(() => _scrollToBottomSeq++);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focus.requestFocus();
+      _showSnack(tr('m.v04.share.attached'));
+    });
+  }
+
+  Future<void> _correctFactNotice(FactNoticeEntry entry) async {
+    if (entry.proposalId.isEmpty) return;
+    final note = await threadTextInput(
+      context,
+      tr('m.v04.fact_notice.correct_title'),
+      '',
+      maxLength: 300,
+      singleLine: true,
+    );
+    if (note == null || !mounted) return;
+    try {
+      await ref.read(matterListControllerProvider.notifier).correctFactNotice(
+            entry.matterId,
+            entry.proposalId,
+            note: note,
+          );
+      if (mounted) _showSnack(tr('m.v04.fact_notice.correct_done'));
+    } catch (e) {
+      if (mounted) _showSnack(userFacingError(e), isError: true);
+    }
   }
 
   void _focusComposer(VoidCallback prepare) {
@@ -145,6 +189,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
       if (hasCard || hasBrief) {
         model.select(id);
         _focusFlowCard(id);
+        if (widget.reviseOnFocus && hasCard) {
+          _focusComposer(() => model.setEditing(true));
+        }
       } else {
         _showSnack(tr('m.features.thread.thread_screen.13'));
       }
@@ -381,6 +428,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
           position: DecorationPosition.foreground,
           child: XwComposer(
             chat: !model.editing,
+            textController: _composerText,
             hint: !model.online
                 ? tr('m.features.thread.thread_screen.25')
                 : model.editing
@@ -426,6 +474,14 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   Widget build(BuildContext context) {
     final model = ref.watch(threadControllerProvider);
     final voice = ref.watch(voiceControllerProvider);
+    final pendingShare = ref.watch(shareInboxProvider);
+    if (pendingShare != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final share = ref.read(shareInboxProvider.notifier).take();
+        if (share != null) _consumeShare(model, share);
+      });
+    }
     ref.listen(feedControllerProvider, (prev, next) {
       if (prev != null && !identical(prev.items, next.items)) {
         ref.read(matterListControllerProvider.notifier).refresh();
@@ -475,6 +531,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       onSpeak: (msgId, text) => ref.read(voiceControllerProvider.notifier).toggleSpeak(msgId, text),
                       speakingMessageId: voice.playingMessageId,
                       onJumpToCard: (id) => _focusFlowCard(id),
+                      onCorrectFactNotice: _correctFactNotice,
                       scrollToBottomSeq: _scrollToBottomSeq,
                     ),
                   ),

@@ -125,6 +125,7 @@ class AppMatterEvent {
   final Map<String, Object?> payload;
 
   bool get isFactNoticeSent => kind == 'fact_notice_sent';
+  bool get isFactNoticeCorrected => kind == 'fact_notice_corrected';
   String get factNoticeText => (payload['text'] as String? ?? '').trim();
   String get factNoticeProposalId => (payload['proposal_id'] as String? ?? '').trim();
 
@@ -253,14 +254,33 @@ final matterApiProvider = Provider<MatterApi?>((ref) {
   return HubMatterApi(client);
 });
 
+/// 单条代发事实类告知记录（用于主对话流和事项时间线展示「已代发：原文」与纠正入口）。
+class FactNoticeEntry {
+  const FactNoticeEntry({
+    required this.matterId,
+    required this.proposalId,
+    required this.text,
+    required this.at,
+    this.corrected = false,
+  });
+
+  final int matterId;
+  final String proposalId;
+  final String text;
+  final DateTime at;
+  final bool corrected;
+}
+
 class MatterListState {
   const MatterListState({
     this.matters = const [],
+    this.factNotices = const [],
     this.loading = false,
     this.error,
   });
 
   final List<AppMatterSummary> matters;
+  final List<FactNoticeEntry> factNotices;
   final bool loading;
   final Object? error;
 
@@ -299,15 +319,56 @@ class MatterListController extends Notifier<MatterListState> {
     if (api == null) return;
     try {
       final list = await api.listMatters(includeClosed: true);
-      state = MatterListState(matters: list, loading: false);
+      final notices = await _collectRecentFactNotices(api, list);
+      state = MatterListState(matters: list, factNotices: notices, loading: false);
     } catch (error) {
       // 旧版 hub 无 /api/app/matters 时优雅降级为空列表，不阻塞主信息流。
       if (error is HubRequestFailed && error.status == 404) {
-        state = const MatterListState(matters: [], loading: false);
+        state = const MatterListState(matters: [], factNotices: [], loading: false);
         return;
       }
-      state = MatterListState(matters: state.matters, loading: false, error: error);
+      state = MatterListState(
+        matters: state.matters,
+        factNotices: state.factNotices,
+        loading: false,
+        error: error,
+      );
     }
+  }
+
+  Future<List<FactNoticeEntry>> _collectRecentFactNotices(MatterApi api, List<AppMatterSummary> list) async {
+    final candidates = list.take(8).toList();
+    if (candidates.isEmpty) return const [];
+    final results = await Future.wait(
+      candidates.map((m) async {
+        try {
+          return await api.readMatter(m.id);
+        } catch (_) {
+          return null;
+        }
+      }),
+    );
+    final entries = <FactNoticeEntry>[];
+    for (final detail in results) {
+      if (detail == null) continue;
+      final correctedIds = {
+        for (final ev in detail.events)
+          if (ev.isFactNoticeCorrected && ev.factNoticeProposalId.isNotEmpty) ev.factNoticeProposalId,
+      };
+      for (final ev in detail.events) {
+        if (!ev.isFactNoticeSent || ev.factNoticeText.isEmpty) continue;
+        final at = DateTime.tryParse(ev.createdAt) ?? DateTime.now();
+        entries.add(FactNoticeEntry(
+          matterId: detail.summary.id,
+          proposalId: ev.factNoticeProposalId,
+          text: ev.factNoticeText,
+          at: at,
+          corrected: correctedIds.contains(ev.factNoticeProposalId),
+        ));
+      }
+    }
+    entries.sort((a, b) => a.at.compareTo(b.at));
+    return entries;
   }
 
   Future<void> amend(int id, String text) async {

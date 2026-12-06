@@ -1,4 +1,6 @@
+import '../state/draft_notification.dart';
 import '../state/push_state.dart';
+import '../state/share_inbox.dart';
 import '../state/theme_mode_state.dart';
 import 'providers.dart';
 
@@ -40,6 +42,8 @@ class _XuanwuAppState extends ConsumerState<XuanwuApp>
   @override
   Widget build(BuildContext context) {
     ref.watch(pushControllerProvider);
+    ref.watch(draftNotificationBridgeProvider);
+    ref.watch(shareInboxProvider);
     final router = ref.watch(routerProvider);
     // 换语言时整棵界面按新语言重建（文案在 build 时用 tr() 取）。
     return ValueListenableBuilder<String>(

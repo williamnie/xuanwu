@@ -69,6 +69,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               openedSessionId: state.uri.pathSegments.firstOrNull == 'session'
                   ? state.uri.pathSegments.elementAtOrNull(1) : null,
               openChat: state.uri.queryParameters['pane'] == 'chat',
+              reviseOnFocus: state.uri.queryParameters['revise'] == '1',
               focusRequest: state.extra is int ? state.extra as int : null,
             );
           },

@@ -128,8 +128,12 @@ List<_FlowRow> _feedRows(ThreadController model) {
   ];
 }
 
-/// 0-Tab 统一单信息流：消息、简报、待决活卡、在跑/交付卡、回执按时间正序融合（最新在底部，列表反向渲染）。
-List<_FlowRow> _streamRows(ThreadController model, Map<String, DateTime> firstSeenAt) {
+/// 0-Tab 统一单信息流：消息、简报、待决活卡、在跑/交付卡、代发回执、普通回执按时间正序融合（最新在底部，列表反向渲染）。
+List<_FlowRow> _streamRows(
+  ThreadController model,
+  Map<String, DateTime> firstSeenAt,
+  List<FactNoticeEntry> factNotices,
+) {
   final rawEntries = <(Object, DateTime)>[];
   for (final item in model.feed.items) {
     if (model.locallyHidden(item)) continue;
@@ -141,6 +145,9 @@ List<_FlowRow> _streamRows(ThreadController model, Map<String, DateTime> firstSe
       }
     }
     rawEntries.add((item, at));
+  }
+  for (final notice in factNotices) {
+    rawEntries.add((notice, notice.at.toLocal()));
   }
   for (final r in model.receipts) {
     rawEntries.add((r, r.at.toLocal()));
@@ -194,6 +201,7 @@ class ThreadFlow extends ConsumerStatefulWidget {
     this.onSpeak,
     this.speakingMessageId,
     this.onJumpToCard,
+    this.onCorrectFactNotice,
     this.scrollToBottomSeq = 0,
   });
   final ThreadController model;
@@ -208,6 +216,7 @@ class ThreadFlow extends ConsumerStatefulWidget {
   final void Function(String messageId, String text)? onSpeak;
   final String? speakingMessageId;
   final ValueChanged<String>? onJumpToCard;
+  final ValueChanged<FactNoticeEntry>? onCorrectFactNotice;
   final int scrollToBottomSeq;
 
   @override
@@ -259,9 +268,10 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
   Widget build(BuildContext context) {
     final model = widget.model;
     final reverseList = widget.pane == ThreadPane.chat || widget.pane == ThreadPane.stream;
+    final factNotices = ref.watch(matterListControllerProvider).factNotices;
     final rows = switch (widget.pane) {
       ThreadPane.chat => _chatRows(model),
-      ThreadPane.stream => _streamRows(model, _firstSeenAt),
+      ThreadPane.stream => _streamRows(model, _firstSeenAt, factNotices),
       ThreadPane.feed => _feedRows(model),
     };
     if (rows.isEmpty) {
@@ -418,6 +428,35 @@ class _ThreadFlowState extends ConsumerState<ThreadFlow> {
         toggle: () => setState(() {
           if (!_expandedReceipts.remove(item)) _expandedReceipts.add(item);
         }),
+      ),
+      FactNoticeEntry() => Container(
+        key: ValueKey('fact-notice-${item.matterId}-${item.proposalId}'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: p.s1,
+          borderRadius: BorderRadius.circular(XwRadius.inner),
+          border: Border.all(color: p.s2),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(Icons.send_rounded, size: 15, color: p.tx3),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr('m.v04.fact_notice.sent', {'text': item.text}),
+                style: xwText(XwText.sub, color: p.tx),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ThreadAction(
+              item.corrected ? tr('m.v04.fact_notice.corrected') : tr('m.v04.fact_notice.correct'),
+              item.corrected || item.proposalId.isEmpty || widget.onCorrectFactNotice == null
+                  ? null
+                  : () => widget.onCorrectFactNotice!(item),
+            ),
+          ],
+        ),
       ),
       QueuedSpeech() => _Bubble(
         text: item.text,
