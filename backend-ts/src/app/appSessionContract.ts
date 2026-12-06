@@ -46,3 +46,24 @@ export const AppAgentSessionSchema = Type.Object({
   }, { additionalProperties: false }))
 }, { $id: "app.agent_session.v1", additionalProperties: false });
 export type AppAgentSession = Static<typeof AppAgentSessionSchema>;
+
+/** `GET /api/app/agent-sessions` 列表项：独立会话页按需拉取，不依赖主信息流。 */
+export const AppAgentSessionSummarySchema = Type.Object({
+  id: text,
+  agent: literals(["claude", "codex"] as const),
+  project: Type.String(),
+  branch: Type.String(),
+  machine: Type.String(),
+  title: Type.String(),
+  summary: Type.Optional(Type.String()),
+  open: Type.Boolean(),
+  asking: Type.Boolean(),
+  last_active_at: isoTime
+}, { additionalProperties: false });
+export type AppAgentSessionSummary = Static<typeof AppAgentSessionSummarySchema>;
+
+export const AppAgentSessionListSchema = Type.Object({
+  contract: Type.Literal("app.agent_session_list.v1"),
+  sessions: Type.Array(AppAgentSessionSummarySchema)
+}, { $id: "app.agent_session_list.v1", additionalProperties: false });
+export type AppAgentSessionList = Static<typeof AppAgentSessionListSchema>;

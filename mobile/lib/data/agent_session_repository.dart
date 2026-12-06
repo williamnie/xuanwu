@@ -9,6 +9,7 @@ import '../l10n/l10n.dart';
 
 /// 会话快照与幂等续聊（ADR 2.11）。页面开着时定时重拉，新轮次自动出现。
 abstract interface class AgentSessionRepository {
+  Future<List<AgentSessionSummary>> listRecent();
   Stream<AgentSession> watch(String id);
   Future<SessionMessage> send(
     String id, {
@@ -24,6 +25,20 @@ class HubAgentSessionRepository implements AgentSessionRepository {
   });
   final HubClient client;
   final Duration interval;
+
+  @override
+  Future<List<AgentSessionSummary>> listRecent() async {
+    try {
+      final data = await client
+          .getJson('/api/app/agent-sessions')
+          .timeout(const Duration(seconds: 20));
+      return AgentSessionList.fromJson(data).sessions;
+    } on HubRequestFailed catch (error) {
+      // 老版本 hub 没有该接口时静默降级为空，不影响页面使用。
+      if (error.status == 404) return const [];
+      rethrow;
+    }
+  }
 
   @override
   Future<SessionMessage> send(
@@ -77,6 +92,31 @@ String _sendFailureMessage(int status, String body) => switch (status) {
 class DemoAgentSessionRepository implements AgentSessionRepository {
   DemoAgentSessionRepository({this.session});
   final AgentSession? session;
+
+  @override
+  Future<List<AgentSessionSummary>> listRecent() async {
+    final s = session ??
+        AgentSession.fromJson(
+          jsonDecode(
+            await rootBundle.loadString('contract/fixtures/agent_session.json'),
+          ) as Json,
+        );
+    final lastReply = s.turns.where((t) => t.assistant?.isNotEmpty == true).lastOrNull?.assistant;
+    return [
+      AgentSessionSummary(
+        id: s.id,
+        agent: s.agent,
+        project: s.project,
+        branch: s.branch,
+        machine: s.machine,
+        title: s.title,
+        summary: lastReply,
+        open: s.open,
+        asking: false,
+        lastActiveAt: s.lastActiveAt,
+      ),
+    ];
+  }
   @override
   Future<SessionMessage> send(
     String id, {

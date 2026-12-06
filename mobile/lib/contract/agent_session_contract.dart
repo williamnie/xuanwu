@@ -164,3 +164,57 @@ class SessionMessage {
     if (text != null) 'text': text,
   };
 }
+
+/// `GET /api/app/agent-sessions` 列表项（`app.agent_session_list.v1`）。
+class AgentSessionSummary {
+  const AgentSessionSummary({
+    required this.id,
+    required this.agent,
+    required this.project,
+    required this.branch,
+    required this.machine,
+    required this.title,
+    required this.open,
+    required this.asking,
+    required this.lastActiveAt,
+    this.summary,
+  });
+
+  factory AgentSessionSummary.fromJson(Json json) => AgentSessionSummary(
+    id: json['id'] as String,
+    agent: json['agent'] as String,
+    project: json['project'] as String? ?? '',
+    branch: json['branch'] as String? ?? '',
+    machine: json['machine'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    summary: json['summary'] as String?,
+    open: json['open'] as bool? ?? false,
+    asking: json['asking'] as bool? ?? false,
+    lastActiveAt: json['last_active_at'] as String,
+  );
+
+  final String id, agent, project, branch, machine, title, lastActiveAt;
+  final String? summary;
+  final bool open, asking;
+
+  DateTime get lastActiveAtTime =>
+      DateTime.tryParse(lastActiveAt) ?? DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+class AgentSessionList {
+  const AgentSessionList({required this.sessions});
+
+  factory AgentSessionList.fromJson(Json json) {
+    if (json['contract'] != 'app.agent_session_list.v1') {
+      throw FormatException('unknown session list contract: ${json['contract']}');
+    }
+    return AgentSessionList(
+      sessions: [
+        for (final item in json['sessions'] as List)
+          AgentSessionSummary.fromJson(item as Json),
+      ],
+    );
+  }
+
+  final List<AgentSessionSummary> sessions;
+}

@@ -10,6 +10,7 @@ import '../features/me/me_page.dart';
 import '../features/pairing/pair_page.dart';
 import '../features/run/run_page.dart';
 import '../features/session/agent_session_page.dart';
+import '../features/session/agent_sessions_page.dart';
 import '../features/thread/demo_pairing_page.dart';
 import '../features/thread/thread_screen.dart';
 import 'providers.dart';
@@ -88,6 +89,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'run/:id',
             builder: (_, state) => RunPage(runId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: 'sessions',
+            builder: (_, _) => const AgentSessionsPage(),
           ),
           GoRoute(
             path: 'session/:id',

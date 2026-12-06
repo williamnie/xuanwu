@@ -139,18 +139,21 @@ test("foreground during offline grace suppresses push; absent cards clear pendin
   expect(f.db.sqlite.query("select pending,kind from app_push_cards").get()).toEqual({pending:0,kind:"absent"});
 });
 
-test("desktop session completion bypasses quiet hours without becoming urgent", async () => {
+test("desktop session question bypasses quiet hours without becoming urgent; plain completion does not push", async () => {
   const f=await setup(); createDeviceToken(f.db,"test");
   f.db.sqlite.run("update app_devices set push_token='fake'");
   writeUserSchedule(f.db,{workdays:[],off_duty:{hold_notices:true}});
   f.inboxProposal(); const page=projectAppFeed(f.db).page;
-  const card=await Bun.file(new URL("../../../../mobile/contract/fixtures/agent_session_card.json", import.meta.url)).json() as AppCard;
-  page.items.push({type:"card",id:card.id,at:card.updated_at,card});
+  const doneCard=await Bun.file(new URL("../../../../mobile/contract/fixtures/agent_session_card.json", import.meta.url)).json() as AppCard;
+  const askCard=await Bun.file(new URL("../../../../mobile/contract/fixtures/agent_session_question_card.json", import.meta.url)).json() as AppCard;
+  page.items.push({type:"card",id:doneCard.id,at:doneCard.updated_at,card:doneCard});
+  page.items.push({type:"card",id:askCard.id,at:askCard.updated_at,card:askCard});
   const sent:string[]=[];
   await flushAppPush(f.db,{send:async(_,id)=>{sent.push(id);return "OK";}},new Date(),page);
-  expect(sent).toEqual([card.id]);
-  expect(f.db.sqlite.query("select urgent from app_push_cards where id=?").get(card.id)).toEqual({urgent:0});
-  expect(f.db.sqlite.query("select pending from app_push_cards where kind='decide'").get()).toEqual({pending:1});
+  expect(sent).toEqual([askCard.id]);
+  expect(f.db.sqlite.query("select urgent from app_push_cards where id=?").get(askCard.id)).toEqual({urgent:0});
+  expect(f.db.sqlite.query("select pending from app_push_cards where id=?").get(doneCard.id)).toEqual({pending:0});
+  expect(f.db.sqlite.query("select pending from app_push_cards where id<>? and kind='decide'").get(askCard.id)).toEqual({pending:1});
 });
 
 test("push test requires this paired app device, records audit and safe health for every FCM outcome", async () => {

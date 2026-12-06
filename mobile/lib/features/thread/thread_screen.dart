@@ -297,6 +297,9 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
         ? tr('m.features.thread.thread_screen.7')
         : model.status ?? model.feed.status.stateText ?? tr('m.features.thread.thread_screen.16');
     final waiting = model.waiting;
+    final hasAskingSession = model.feed.items.any(
+      (item) => item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.decide && !model.locallyHidden(item),
+    );
     return Row(
       children: [
         if (model.repo case final ThreadDemoRepository repo)
@@ -325,6 +328,37 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: xwText(XwText.cap, color: p.tx2),
+          ),
+        ),
+        Tooltip(
+          message: tr('m.v04.header.sessions'),
+          child: Semantics(
+            button: true,
+            label: tr('m.v04.header.sessions'),
+            child: InkWell(
+              key: const ValueKey('header-sessions-btn'),
+              onTap: model.locked ? null : () => context.push('/sessions'),
+              borderRadius: BorderRadius.circular(XwRadius.pill),
+              child: SizedBox.square(
+                dimension: XwSize.touch,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(Icons.terminal_rounded, size: 20, color: p.tx2),
+                    if (hasAskingSession)
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: p.wait, shape: BoxShape.circle),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
         if (waiting > 0)

@@ -2,7 +2,7 @@ import type { SessionContinuations } from "../../app/sessionContinuations.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { EventBus } from "../../events/bus.ts";
 import { checkAppContract } from "../../app/appContract.ts";
-import { readAgentSession, markAgentSessionSeen, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
+import { listRecentAgentSessions, readAgentSession, markAgentSessionSeen, recordAgentSessionReport, validAgentSessionReport } from "../../app/externalAgentSessions.ts";
 import { homeAgentSessionCards, linkedContinuationCards } from "../../app/linkedSessionContinuations.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
@@ -61,6 +61,12 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
     const device = token ? scopedDevice(db, token) : null;
     if (device?.scope !== "app") throw new HttpError(403, "paired app device required");
     return submitMessage(request);
+  });
+  router.get("/api/app/agent-sessions", () => {
+    const list = listRecentAgentSessions(db);
+    const errors = checkAppContract("app.agent_session_list.v1", list);
+    if (errors.length) throw new HttpError(500, `agent session list contract: ${errors[0]}`);
+    return noStore(list);
   });
   router.get("/api/app/agent-sessions/:id", detail);
   // Desktop routes retain desktop authentication; no device scope is broadened.

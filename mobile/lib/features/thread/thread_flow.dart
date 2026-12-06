@@ -161,23 +161,14 @@ List<_FlowRow> _streamRows(
     return 0;
   });
 
-  // 已完成的 code agent 会话按项目折叠为轻摘要，避免在单流中刷屏。
-  final groups = <String, _SessionGroup>{};
+  // 已完成的 code agent 会话不再进入主信息流，收口到顶栏独立会话页。
   final entries = <(Object, DateTime)>[];
   for (final entry in rawEntries) {
     final item = entry.$1;
     if (item is CardItem && item.card.isAgentSession && item.card.kind == CardKind.delivered) {
-      final project = item.card.sessionProject;
-      final label = project == null || project.isEmpty ? tr('m.features.thread.thread_flow.5') : project;
-      final group = groups.putIfAbsent(label, () {
-        final g = _SessionGroup(label);
-        entries.add((g, entry.$2));
-        return g;
-      });
-      group.sessions.add(item);
-    } else {
-      entries.add(entry);
+      continue;
     }
+    entries.add(entry);
   }
   for (final q in model.queued) {
     entries.add((q, model.now()));
@@ -638,6 +629,102 @@ class _WorkRow extends StatelessWidget {
             ? [card.label, ?card.displaySource, sessionRelativeTime(card.updatedAtTime, now)].join(' · ')
             : card.displaySource ?? card.label;
     final question = card.isAgentSession && card.kind == CardKind.decide;
+    if (question) {
+      final body = card.cleanBody ?? '';
+      final extraFacts = [
+        for (final f in card.facts ?? const <Fact>[])
+          if (f.key != 'project' && f.label != '项目') f,
+      ];
+      final hasExtra =
+          (card.evidence?.isNotEmpty ?? false) ||
+          extraFacts.isNotEmpty ||
+          card.followupAvailable == true ||
+          body.length > 120 ||
+          body.contains('\n');
+      final sessionPath = '/session/${Uri.encodeComponent(card.subject.id)}';
+      return XwCard(
+        head: XwCardHead(
+          tone: CardTone.wait,
+          icon: Icons.help_outline_rounded,
+          label: tr('m.v04.session_card.asking'),
+          trailing: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: xwText(XwText.cap, color: p.tx3),
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(XwSpace.cardPad, XwSpace.gap / 2, XwSpace.cardPad, XwSpace.gap / 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => context.push(sessionPath),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          streamTitle(card),
+                          maxLines: expanded ? 3 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: xwText(XwText.sub, color: p.tx, weight: FontWeight.w600),
+                        ),
+                      ),
+                      if (hasExtra)
+                        InkWell(
+                          onTap: onToggle,
+                          borderRadius: BorderRadius.circular(XwRadius.pill),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Icon(
+                              expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                              color: p.tx3,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (body.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    if (expanded || !hasExtra)
+                      XwMarkdown(data: body)
+                    else
+                      Text(
+                        body,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: xwText(XwText.sub, color: p.tx2),
+                      ),
+                  ],
+                  if (expanded) ...[
+                    for (final e in card.evidence ?? const <Evidence>[])
+                      Text('${e.label} · ${e.text}', style: xwText(XwText.sub, color: p.tx2)),
+                    for (final f in extraFacts)
+                      FactValue(label: f.label, value: f.value, style: xwText(XwText.sub, color: p.tx2)),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                XwLink(
+                  run: true,
+                  label: tr('m.common.reply'),
+                  onTap: () => context.push('$sessionPath?reply=1'),
+                ),
+                const SizedBox(width: XwSpace.gap),
+                ThreadAction(tr('m.features.thread.thread_flow.17'), onDismiss),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return XwCard(
       padding: const EdgeInsets.symmetric(
         horizontal: XwSpace.cardPad,

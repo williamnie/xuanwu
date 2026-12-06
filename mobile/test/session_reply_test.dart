@@ -42,6 +42,8 @@ class ReplyRepo implements AgentSessionRepository {
   final sent = <({String id, String text, String clientId})>[];
   Completer<SessionMessage> response = Completer();
   @override
+  Future<List<AgentSessionSummary>> listRecent() async => const [];
+  @override
   Stream<AgentSession> watch(String id) async* {
     yield session;
     yield* updates.stream;

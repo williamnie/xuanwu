@@ -15,7 +15,7 @@ import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../db/database.ts";
 import { redactSensitiveText } from "../util/redact.ts";
 import type { AppCard } from "./appContract.ts";
-import type { AppAgentSession } from "./appSessionContract.ts";
+import type { AppAgentSession, AppAgentSessionList } from "./appSessionContract.ts";
 import { agentSessionHeadline, displayTitleLine, agentSessionProject, summarizeAgentReply, agentReplyAsksUser } from "./agentSessionSummary.ts";
 
 import { sessionNotifyMode, sessionUnseenDelayMs, UNSEEN_AFTER_MS } from "./sessionNotifyMode.ts";
@@ -238,4 +238,35 @@ export function readAgentSession(db: RunnerDatabase, key: string): AppAgentSessi
       at: turn.finished_at || turn.prompted_at
     }))
   };
+}
+
+/** 独立「会话」页列表：按最近活跃时间倒序返回非后台会话，无论是否已在电脑上看过。 */
+export function listRecentAgentSessions(db: RunnerDatabase, limit = 50): AppAgentSessionList {
+  const rows = db.sqlite.query<SessionRow, [number]>(`select * from external_agent_sessions
+    order by max(last_turn_at,last_prompt_at,updated_at) desc limit ?`).all(Math.max(1, Math.min(limit, 100)));
+  const roots = rows.length ? projectRoots(db) : [];
+  const sessions = rows.flatMap(row => {
+    const turn = desktopTurns(db, row.id).filter(t => t.finished_at).at(-1);
+    const reply = turn?.assistant_text ?? "";
+    if (isBackgroundSession(db, row, reply)) return [];
+    const title = sessionDisplayTitle(db, row);
+    const summaryText = summarizeAgentReply(reply);
+    const summary = summaryText && summaryText !== title ? summaryText : undefined;
+    const unanswered = Boolean(row.last_turn_at) && row.last_turn_at > row.last_prompt_at && row.last_turn_at > row.seen_at;
+    const asking = unanswered && agentReplyAsksUser(reply);
+    const lastActive = [row.last_turn_at, row.last_prompt_at, row.updated_at].filter(Boolean).sort().at(-1)!;
+    return [{
+      id: row.id,
+      agent: row.agent,
+      project: project(row, roots),
+      branch: row.branch,
+      machine: row.machine,
+      title,
+      ...(summary ? { summary } : {}),
+      open: !row.ended_at,
+      asking,
+      last_active_at: lastActive
+    }];
+  });
+  return { contract: "app.agent_session_list.v1", sessions };
 }

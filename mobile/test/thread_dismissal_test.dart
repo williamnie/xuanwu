@@ -96,7 +96,7 @@ void main() {
   });
 
   for (final session in [true, false]) {
-    testWidgets(session ? '完成会话只标已读，隐藏分支和机器名' : '简报划走调用已读', (tester) async {
+    testWidgets(session ? '提问会话只标已读，隐藏分支和机器名' : '简报划走调用已读', (tester) async {
       final item = session
           ? CardItem(
               id: 'session',
@@ -104,8 +104,11 @@ void main() {
               card: AppCard.fromJson({
                 ..._delivery.card.toJson(),
                 'id': 'agent_session:demo:1',
+                'kind': 'decide',
+                'tone': 'wait',
                 'subject_ref': {'type': 'agent_session', 'id': '1'},
-                'headline': '会话完成',
+                'headline': '会话提问',
+                'body': '需要我继续吗？',
                 'source': '图片服务 · feature/private · test.local',
                 'secondary': [
                   {'decision': 'approve', 'label': '先不看'},
@@ -125,9 +128,7 @@ void main() {
       addTearDown(repo.updates.close);
       await pumpThread(tester, repo);
       if (session) {
-        await tester.tap(find.text('图片服务'));
-        await tester.pumpAndSettle();
-        expect(find.text('会话完成'), findsOneWidget);
+        expect(find.text('会话提问'), findsOneWidget);
         expect(find.textContaining('test.local'), findsNothing);
       }
       await _swipe(tester, item.id);

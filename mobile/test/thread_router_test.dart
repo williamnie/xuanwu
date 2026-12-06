@@ -294,12 +294,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ThreadScreen), findsOneWidget);
   });
-  testWidgets('完成会话通知直达详情，返回时项目已经展开', (tester) async {
+  testWidgets('完成会话不占主信息流也不弹前台横幅，可从顶栏入口查看并直达详情', (tester) async {
     final (container, repo) = await _launch(tester);
     final card = AppCard.fromJson(_fixture('agent_session_card'));
     repo.updates.add(FeedUpsert(CardItem(id: card.id, at: card.updatedAt, card: card)));
     await tester.pumpAndSettle();
-    expect(find.text(card.headline), findsOneWidget, reason: '新消息在前台横幅可见');
+    expect(find.text(card.headline), findsNothing, reason: '普通完成会话不占主信息流也不弹前台横幅');
+    // 通知仍可直达详情，返回后回到首页。
     container.read(pushControllerProvider.notifier).openNotification(
       RemoteMessage(data: {'card_id': card.id}),
     );
@@ -307,7 +308,11 @@ void main() {
     expect(tester.widget<AgentSessionPage>(find.byType(AgentSessionPage)).sessionId, card.subject.id);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text(card.headline), findsOneWidget);
+    expect(find.byType(ThreadScreen), findsOneWidget);
+    // 点顶栏终端按钮进入独立会话列表页。
+    await tester.tap(find.byKey(const ValueKey('header-sessions-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('电脑上的会话'), findsOneWidget);
   });
   testWidgets('前台 SSE 提醒可从任意页进入提问会话，重复快照和 FCM 不再打扰', (tester) async {
     var sounds = 0;

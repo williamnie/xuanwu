@@ -10,7 +10,7 @@ import { SoulChangeSchema } from "./soulChangeContract.ts";
 import { FormatRegistry, Type, type Static, type TSchema } from "@sinclair/typebox";
 import { AppAssistantNameUpdateSchema, AppHostShellRevokeSchema, AppProactiveUpdateSchema, AppSessionNotifyUpdateSchema, AppSettingsSchema } from "./appSettingsContract.ts";
 import { AppTodoListSchema, AppTodoSchema } from "./appTodosContract.ts";
-import { AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
+import { AppAgentSessionListSchema, AppAgentSessionSchema, AppSessionMessageSchema, AppSessionSaySchema } from "./appSessionContract.ts";
 import { AppPresenceSchema, AppPushHealthSchema, AppPushTestSchema, AppPushTokenSchema } from "./appPushContract.ts";
 import { Value } from "@sinclair/typebox/value";
 /** RFC 3339 时间，必须带时区（Z 或 ±hh:mm）。 */
@@ -275,6 +275,7 @@ export const APP_CONTRACT_SCHEMAS: Record<string, TSchema> = {
   "app.presence.v1": AppPresenceSchema,
   "app.run_timeline.v1": AppRunTimelineSchema, "app.run_turn_detail.v1": RunTurnDetailSchema,
   "app.agent_session.v1": AppAgentSessionSchema,
+  "app.agent_session_list.v1": AppAgentSessionListSchema,
   "app.session_message.v1": AppSessionMessageSchema,
   "app.session_say.v1": AppSessionSaySchema,
   "app.run_event.v1": AppRunEventSchema,

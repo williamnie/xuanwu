@@ -84,24 +84,24 @@ void main() {
     expect(container.read(assistantNameProvider), '小北');
   });
 
-  testWidgets('会话跑完提醒三档：默认没看到再提醒，切换后保存并更新说明', (tester) async {
+  testWidgets('会话在问你提醒三档：默认没看到再提醒，切换后保存并更新说明', (tester) async {
     final api = _FakeApi();
     await _pump(tester, api);
     final row = find.byKey(const ValueKey('session-notify'));
-    expect(find.text('跑完 2 分钟里你没在电脑上接着说，才推送。'), findsOneWidget);
+    expect(find.text('会话向你提问 2 分钟里你没在电脑回复才推送；普通跑完不推送。'), findsOneWidget);
     await tester.tap(find.descendant(of: row, matching: find.text('立即')));
     await tester.pumpAndSettle();
     expect(api.modes, [SessionNotify.immediate]);
-    expect(find.text('跑完就推送，即使你还在电脑前。'), findsOneWidget);
+    expect(find.text('会话向你提问时立即推送，普通跑完不推送（可在顶部会话入口查看）。'), findsOneWidget);
     await tester.tap(find.descendant(of: row, matching: find.text('不推送')));
     await tester.pumpAndSettle();
     expect(api.modes.last, SessionNotify.off);
-    expect(find.text('不推送；回到 App 仍能在信息流里看到。'), findsOneWidget);
+    expect(find.text('不推送；提问仍会出现在信息流里，全部会话可在顶部入口查看。'), findsOneWidget);
     api.fail = true;
     await tester.tap(find.descendant(of: row, matching: find.text('立即')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('settings-error')), findsOneWidget);
-    expect(find.text('不推送；回到 App 仍能在信息流里看到。'), findsOneWidget);
+    expect(find.text('不推送；提问仍会出现在信息流里，全部会话可在顶部入口查看。'), findsOneWidget);
   });
 
   testWidgets('旧 hub 没有会话提醒设置时不显示这一块', (tester) async {

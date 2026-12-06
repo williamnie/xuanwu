@@ -24,3 +24,10 @@ final agentSessionProvider = StreamProvider.autoDispose
       final repo = ref.watch(agentSessionRepositoryProvider);
       return foregroundStream(ref, () => repo.watch(id));
     });
+
+/// 独立「会话」页按需拉取最近电脑会话列表。
+final recentAgentSessionsProvider =
+    FutureProvider.autoDispose<List<AgentSessionSummary>>((ref) {
+      final repo = ref.watch(agentSessionRepositoryProvider);
+      return repo.listRecent();
+    });

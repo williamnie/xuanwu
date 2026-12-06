@@ -273,9 +273,11 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   // Coding agents blocked on a permission prompt (ADR 2.10): every live run, not only runs opened on the phone.
   mark("human_review");
   for (const { approval, card } of pendingProviderApprovals(db)) add(card, { kind: "approval", id: approval.approval_id });
-  // Desktop claude / codex sessions whose finished turn nobody answered (ADR 2.11).
+  // 桌面 claude / codex 会话：主信息流只保留「在问你（decide）」，普通跑完收进独立会话页，不再刷屏与推送。
   mark("approvals");
-  for (const { key, card } of unseenAgentSessionCards(db, now)) add(card, { kind: "agent_session", id: key });
+  for (const { key, card } of unseenAgentSessionCards(db, now)) {
+    if (card.kind === "decide") add(card, { kind: "agent_session", id: key });
+  }
   // 玄武转进你会话的续聊：同一会话的卡由它接管（在跑 / 跑完了 / 没送进）。
   for (const { key, card } of linkedContinuationCards(db, now)) add(card, { kind: "agent_session", id: key });
   mark("agent_sessions");

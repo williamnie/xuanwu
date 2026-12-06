@@ -21,6 +21,8 @@ class _Repo implements AgentSessionRepository {
   final requested = <String>[];
   AgentSession session = AgentSession.fromJson(_fixture('agent_session.json'));
   @override
+  Future<List<AgentSessionSummary>> listRecent() async => const [];
+  @override
   Future<SessionMessage> send(String id, {required String text, required String clientMessageId}) async => SessionMessage(messageId: 'message-$clientMessageId', clientMessageId: clientMessageId, status: 'running', createdAt: '2026-11-07T00:00:00Z', updatedAt: '2026-11-07T00:00:00Z');
   @override
   Stream<AgentSession> watch(String id) async* {

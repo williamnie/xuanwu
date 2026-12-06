@@ -1748,6 +1748,82 @@
         }
       }
     },
+    "app.agent_session_list.v1": {
+      "$id": "app.agent_session_list.v1",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "contract",
+        "sessions"
+      ],
+      "properties": {
+        "contract": {
+          "const": "app.agent_session_list.v1",
+          "type": "string"
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "id",
+              "agent",
+              "project",
+              "branch",
+              "machine",
+              "title",
+              "open",
+              "asking",
+              "last_active_at"
+            ],
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "agent": {
+                "anyOf": [
+                  {
+                    "const": "claude",
+                    "type": "string"
+                  },
+                  {
+                    "const": "codex",
+                    "type": "string"
+                  }
+                ]
+              },
+              "project": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "open": {
+                "type": "boolean"
+              },
+              "asking": {
+                "type": "boolean"
+              },
+              "last_active_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "app.session_message.v1": {
       "$id": "app.session_message.v1",
       "additionalProperties": false,
