@@ -2,6 +2,8 @@
  * v0.4.0 M2.1：主人在自己的对话里交代的事也是 Matter（M1 D3 剩下的部分）。
  * - 派活（dispatch_start）时用主人这一轮的原话建事，或挂到主人点名的那件事上；之后验收结果走主 Pi。
  * - matter_amend：主人追加或改要求时，原话写成 owner_amendment，并叫主 Pi 处理（补派额度随之清零）。
+ * - matter_take_on（M2.8）：主人交代一件不用当场等的事（调研、比价、查资料），记成事项，由同一个大脑在后台回合里带工具做完、交付到这件事上
+ *   （大纲 M2「无项目的后台任务：主 Pi 带工具在后台做完，结果交付到对应 Matter，不要求他在对话里等着」）。
  * 原话只认这一轮用户对话的文字；别人的消息、记忆、模型推断都写不进意图。
  */
 import { Type } from "typebox";
@@ -13,7 +15,8 @@ import { isRunnerChatSource } from "../runnerTools/runnerChatAuthorization.ts";
 import { addMatterIntent, appendMatterEvent, createMatter, getMatter, linkEntity, listMatters, resolveMatterId, setMatterStatus } from "./matterStore.ts";
 
 export type OwnerTurnContext = { source?: string; sourceTurn?: { id?: string; source?: string; userPrompt?: string } };
-export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend"] as const;
+export const OWNER_MATTER_TOOL_NAMES = ["matter_list", "matter_amend", "matter_take_on"] as const;
+export const MATTER_TAKE_ON_EVENT = "take_on";
 export const OWNER_MATTER_READ_TOOL_NAMES = ["matter_list"] as const;
 const QUOTE_LIMIT = 2000;
 
@@ -62,8 +65,33 @@ export function createOwnerMatterTools(db: RunnerDatabase, context: OwnerTurnCon
         matter_id: Type.Integer({ minimum: 1 }),
         quote: Type.String({ minLength: 1, maxLength: QUOTE_LIMIT, description: "The owner's own words from this turn, verbatim." })
       }, { additionalProperties: false }),
-      (input: { matter_id: number; quote: string }) => amend(db, context, input, now()))
+      (input: { matter_id: number; quote: string }) => amend(db, context, input, now())),
+    tool("matter_take_on",
+      "Take on something the owner asked for that they do not need to wait for here (research, comparing prices, looking things up, gathering information). It becomes a matter; you finish it in a background turn with your tools and deliver the result to the owner. Heavy coding or long-running work goes to dispatch_start instead; things you can answer right now, just answer.",
+      Type.Object({
+        title: Type.String({ minLength: 1, maxLength: 120, description: "Short title of the job." }),
+        instruction: Type.String({ minLength: 1, maxLength: 2000, description: "What exactly to find out or produce, and what counts as done." })
+      }, { additionalProperties: false }),
+      (input: { title: string; instruction: string }) => takeOn(db, context, input, now()))
   ];
+}
+
+/** 主人这一轮的原话写成意图；写一条待决的 take_on 事件，叫醒大脑在后台做。 */
+function takeOn(db: RunnerDatabase, context: OwnerTurnContext, input: { title: string; instruction: string }, at: Date) {
+  const owner = ownerWords(context);
+  if (!owner) throw new Error("only the owner's own chat turn can hand over a job");
+  const quote = owner.words.slice(0, QUOTE_LIMIT);
+  const matterId = db.sqlite.transaction(() => {
+    const matter = createMatter(db, { title: input.title.trim(), originKind: "owner_chat", originRef: owner.turnId, status: "in_progress", now: at });
+    addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "owner", rawQuote: quote, sourceText: quote, sourceRef: `chat_turn:${owner.turnId}`, now: at });
+    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:take_on:${owner.turnId}:${matter.id}`, now: at });
+    appendMatterEvent(db, {
+      matterId: matter.id, kind: MATTER_TAKE_ON_EVENT, dedupeKey: `matter:${matter.id}:take_on`, needsDecision: true, now: at,
+      payload: { title: input.title.trim(), instruction: input.instruction.trim() }
+    });
+    return matter.id;
+  })();
+  return { ok: true, matter_id: matterId, tell_user: "已经记下，我在后台做，做好了告诉你。" };
 }
 
 function listOpen(db: RunnerDatabase, query: string) {

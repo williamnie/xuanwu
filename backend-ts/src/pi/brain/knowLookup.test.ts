@@ -5,7 +5,6 @@ import { createPiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { saveProjectProfile } from "../../db/repositories/projectProfiles.ts";
 import { editField, emptyFields } from "../projectProfile/profileFields.ts";
 import { createPiBrainReadTools } from "./brainReadTools.ts";
-import { PROACTIVE_TOOL_NAMES } from "./brainToolNames.ts";
 import { recordBrainEvent } from "./brainLedger.ts";
 import { record } from "../../domain/handoff/contractsTestFixtures.ts";
 import { createPiRuntimeToolKit } from "../tools/piRuntimeTools.ts";
@@ -88,7 +87,6 @@ test("每组默认 8 条，自定义 limit 生效，组合条件过滤", async (
   for (const key of ["memories", "projects", "people", "issues", "ledger"]) expect(filtered[key]).toEqual([]);
 });
 test("加入主动回合工具面，构造时无数据库访问", () => {
-  expect(PROACTIVE_TOOL_NAMES as readonly string[]).toContain("know_lookup");
   expect(createPiBrainReadTools({} as never).some(tool => tool.name === "know_lookup")).toBe(true);
 });
 
@@ -102,7 +100,7 @@ test("项目关联的 issue scope 记忆也可召回", async () => {
 
 test("真实对话与主动入口公开只读工具，分拣入口隔离", async () => {
   const f = await fixture();
-  for (const promptProfile of ["chat", "proactive"] as const) {
+  for (const promptProfile of ["chat"] as const) {
     const kit = createPiRuntimeToolKit(f.db, undefined, { source: "runner_chat" }, { promptProfile });
     expect(kit.tools).toContain("know_lookup");
     expect(kit.customTools.some(tool => tool.name === "know_lookup")).toBe(true);

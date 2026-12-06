@@ -55,23 +55,6 @@ export function registerKeepsSoulFinalInControlledCases(testScope: TestFixture) 
         expect(prompt).not.toContain("Relevant Skill Metadata:");
         expect(tools.length).toBeGreaterThan(0);
       }
-      // 简报是无工具会话，读 Soul 全文。
-      for (const profile of ["brief"] as const) {
-        const runtime = await createPiRuntimeSession(database, {
-          agent: agentRecord(),
-          conversationID: `controlled-${profile}`,
-          promptProfile: profile,
-          project: projectRecord("demo")
-        });
-        const prompt = runtime.session.systemPrompt;
-        const tools = runtime.session.getActiveToolNames();
-        runtime.dispose();
-        expect(prompt).toContain(`Runtime prompt profile: ${profile}`);
-        expect(prompt.match(/## Soul（用户写的人格与偏好）/g)).toHaveLength(1);
-        expect(prompt).not.toContain("CHANNEL_RUNTIME_SENTINEL");
-        expect(prompt).not.toContain("Relevant Skill Metadata:");
-        expect(tools).toEqual([]);
-      }
     });
   
   test("Runner Chat authorization exposes canonical Issue status management", () => {

@@ -1,4 +1,3 @@
-import { handoffResultText } from "../../domain/handoff/acceptedDelivery.ts";
 /** 验收后的完成回复编排；仅由 Runner 验收入口调用，不属于消息分拣。 */
 import type { RunnerDatabase } from "../../db/database.ts";
 import type { Issue } from "../../db/repositories/issues.ts";
@@ -17,15 +16,14 @@ import { effectiveTier } from "../inbox/effectiveInboxTier.ts";
 import { INBOX_SOURCE_POLICY } from "../inbox/triageApply.ts";
 import { neutralize } from "../inbox/triageContext.ts";
 import type { TriageModel } from "../inbox/triageRunner.ts";
-import { sendContactMessage } from "../contact/contactDelivery.ts";
 import { addressedToOwner, preparedReply, recipientNames } from "./completionReplyText.ts";
 import { bt } from "../../i18n/text.ts";
 
 /** done 已落库而草稿尚未写入时，重复验收从已接受的交付凭证补齐。 */
-export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "", notifyOwner = true) {
+export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fingerprint: string, finalMessage = "") {
   if (!issue.source_turn_id.startsWith("inbox_chat:")) return null;
   const stored = getStoredHandoff(db, makeDomainID("handoff", "derived", `accepted-${fingerprint}`));
-  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage, notifyOwner }) : null;
+  return stored ? draftCompletionReply(db, issue, stored.handoff, { finalMessage }) : null;
 }
 
 /**
@@ -34,7 +32,7 @@ export async function resumeCompletionReply(db: RunnerDatabase, issue: Issue, fi
  */
 export async function draftCompletionReply(
   db: RunnerDatabase, issue: Issue, handoff: { summary: string },
-  options: { model?: TriageModel; finalMessage?: string; notifyOwner?: boolean } = {}
+  options: { model?: TriageModel; finalMessage?: string } = {}
 ) {
   const chatId = Number(/^inbox_chat:(\d+)$/.exec(issue.source_turn_id)?.[1]);
   if (issue.status !== "done" || !chatId) return null;
@@ -81,13 +79,7 @@ export async function draftCompletionReply(
         }
       }]
     });
-    // v0.4.0 T5：事项里的 issue 由主 Pi 决定要不要提这份草稿；只有不在任何事项里时才直接问主人。
-    if (options.notifyOwner !== false) sendContactMessage(db, {
-      kind: "pi_user_notice", idempotencyKey: `completion-reply:issue:${issue.id}`,
-      text: bt("b.pi.issues.completionReply.4", { id: issue.id, title: issue.title, value: handoffResultText(handoff.summary) ? bt("b.pi.issues.completionReply.2", { handoffResultText: handoffResultText(handoff.summary) }) : bt("b.pi.issues.completionReply.3"), value2: currentChat.label || currentChat.chat_key }),
-      issueID: issue.id, projectID: issue.project_id,
-      payload: { card_id: `proposal:${id}`, proposal_id: id }
-    });
+    // v0.4.0 M2.8：每个 issue 都在某件事里，要不要提这份草稿一律由大脑决定（draft_created 事件），这里不再直接问主人。
     return { proposal, created: true };
   }).immediate();
   if (result?.created) recordBrainEvent(db, {

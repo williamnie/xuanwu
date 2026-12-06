@@ -98,14 +98,28 @@ function linkLooseIssues(db: RunnerDatabase, since: string, now: Date, summary: 
      left join matter_links l on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
      where i.created_at >= ? and l.id is null order by i.id`
   ).all(since);
-  for (const issue of rows) {
-    const matter = createMatter(db, {
-      title: issue.title, originKind: "issue", originRef: String(issue.id), projectId: issue.project_id, status: issueStatus(issue.status), now
-    });
-    summary.created += 1;
-    link(db, summary, matter.id, "issue", issue.id, "execution");
-    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:issue:${issue.id}`, now });
-  }
+  for (const issue of rows) createIssueMatter(db, issue, now, summary);
+}
+
+/**
+ * v0.4.0 M2.8：每个 issue 都要在某件事里，验收结果才都交给大脑（大纲 §5「acceptance 降为取证员，结论交主 Pi」）。
+ * 回填窗口之外的老 issue 到了验收时还没有事项，就按 linkLooseIssues 的同一规则单独建一件。
+ */
+export function ensureIssueMatter(db: RunnerDatabase, issue: IssueRow, now = new Date()): number {
+  syncMatterLinks(db, { now });
+  const existing = matterForEntity(db, "issue", issue.id);
+  if (existing !== null) return existing;
+  return db.sqlite.transaction(() => matterForEntity(db, "issue", issue.id) ?? createIssueMatter(db, issue, now, { created: 0, linked: 0 }))();
+}
+
+function createIssueMatter(db: RunnerDatabase, issue: IssueRow, now: Date, summary: MatterLinkSummary): number {
+  const matter = createMatter(db, {
+    title: issue.title, originKind: "issue", originRef: String(issue.id), projectId: issue.project_id, status: issueStatus(issue.status), now
+  });
+  summary.created += 1;
+  link(db, summary, matter.id, "issue", issue.id, "execution");
+  appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:issue:${issue.id}`, now });
+  return matter.id;
 }
 
 /** 「做完了」草稿挂到对应 issue 那件事上，事实一变就会被标为过期。 */

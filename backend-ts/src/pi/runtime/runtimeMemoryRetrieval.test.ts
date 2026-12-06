@@ -27,7 +27,7 @@ async function fixture(history?: Array<[string, string]>) {
   }
   return db;
 }
-for (const profile of ["chat", "proactive"] as const) {
+for (const profile of ["chat"] as const) {
   test(`${profile} recalls inferred chat and person memory without explicit scopes`, async () => {
     const result = buildPiRuntimeContextEnvelope(await fixture(), input(profile));
     expect(result.durable_context.memory_items.map(x => x.id).sort()).toEqual(["inbox_chat", "person"]);

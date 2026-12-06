@@ -2,10 +2,12 @@
  * TD-8 A3「按用途分模型」：系统设置 `pi.model_policy`（存在 app_preferences）。
  *
  * ```jsonc
- * { "chat": { "provider": "anthropic", "model": "…" }, "triage": null, "memory": null, "brief": null }
+ * { "chat": { "provider": "anthropic", "model": "…" }, "triage": null }
  * ```
  *
  * - `chat` 必填，其余为 null 时回落到 chat。
+ * - v0.4.0 M2.8：只有两档（大纲 §3）。chat 是玄武唯一的大脑（对话、后台管事、写简报都用它）；
+ *   triage 是便宜档（分拣、抽取、摘要、记忆整理）。原来的 memory、brief 两档并入，旧数据和旧客户端带上时忽略。
  * - 还没保存过策略（或 chat 缺失）时，chat 取 PI Supervisor 已配置的模型（升级前唯一的模型设置），保证老数据不用迁移。
  * - 保存时 chat 同步写回 Supervisor 的 model_provider/model_id，现有对话运行时继续从那里取模型；
  *   反过来经 PATCH /api/pi/supervisor 改模型时 `syncModelPolicyChat` 把 chat 跟上，两处不会分叉。
@@ -16,9 +18,9 @@ import { getPiSupervisor, updatePiSupervisor } from "../../db/repositories/pi.ts
 import { bt } from "../../i18n/text.ts";
 
 export const MODEL_POLICY_PREFERENCE_KEY = "pi.model_policy";
-export const MODEL_PURPOSES = ["chat", "triage", "memory", "brief"] as const;
-/** v0.4.0 M2.6：通知改写不再调模型；旧客户端还会带上这个键，忽略即可。 */
-const RETIRED_PURPOSES = new Set(["notification"]);
+export const MODEL_PURPOSES = ["chat", "triage"] as const;
+/** 已并掉的用途：M2.6 通知改写不再调模型；M2.8 memory 并入 triage、brief 并入 chat。旧客户端还会带上这些键，忽略即可。 */
+const RETIRED_PURPOSES = new Set(["notification", "memory", "brief"]);
 export type ModelPurpose = typeof MODEL_PURPOSES[number];
 export type ModelChoice = { provider: string; model: string };
 export type ModelPolicy = { chat: ModelChoice | null } & Record<Exclude<ModelPurpose, "chat">, ModelChoice | null>;
@@ -30,7 +32,7 @@ export type ResolvedModel = ModelChoice & {
 
 export class ModelPolicyValidationError extends Error {}
 
-const EMPTY_POLICY: ModelPolicy = { chat: null, triage: null, memory: null, brief: null };
+const EMPTY_POLICY: ModelPolicy = { chat: null, triage: null };
 
 export function isModelPurpose(value: unknown): value is ModelPurpose {
   return typeof value === "string" && (MODEL_PURPOSES as readonly string[]).includes(value);

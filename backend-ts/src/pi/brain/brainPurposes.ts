@@ -1,5 +1,6 @@
 /**
  * R1：直接调模型（不开 Pi 会话）的每一种用途，以及它用 `pi.model_policy` 的哪一档模型。
+ * v0.4.0 M2.8 起只有两档：chat（大脑）和 triage（便宜档：初筛、抽取、摘要、记忆整理）。
  * 清单见 docs/pi-brain-call-inventory.md 表 1.2。新增用途在这里登记；不要借用别的用途的名字。
  */
 import type { ModelPurpose } from "../runtime/modelPolicy.ts";
@@ -16,12 +17,12 @@ export const BRAIN_PURPOSES = {
   onboarding_know: "triage",
   onboarding_say: "triage",
   tell: "triage",
-  rule_learn: "memory",
-  memory_extract: "memory",
-  memory_consolidate: "memory",
-  memory_digest: "memory",
+  rule_learn: "triage",
+  memory_extract: "triage",
+  memory_consolidate: "triage",
+  memory_digest: "triage",
   // ADR-XW-0103 §8.5：把导入的笔记提炼成项目须知；任务开工前从中挑几条。
-  project_notes: "memory",
+  project_notes: "triage",
   project_note_pick: "triage",
   // ADR-XW-0102：用户自开会话的"这件事干了啥"，会话停下来后整理一次。
   own_session_summary: "triage",

@@ -1,10 +1,9 @@
 import { tx } from '../i18n/tx.js';
 // TD-8 L1/L4：按用途分模型（`pi.model_policy`）。对话模型由上方连接决定；其余用途留空即跟随对话模型。
+// v0.4.0 M2.8：只有两档（大纲 §3）：对话（玄武唯一的大脑，也写简报）和便宜档（分拣、抽取、摘要、记忆整理）。
 
 export const POLICY_PURPOSES = [
   { id: 'triage', label: 'TRIAGE', name: tx('s.piModelPolicy.1'), hint: tx('s.piModelPolicy.2') },
-  { id: 'memory', label: 'MEMORY', name: tx('s.piModelPolicy.3'), hint: tx('s.piModelPolicy.4') },
-  { id: 'brief', label: 'BRIEF', name: tx('s.piModelPolicy.5'), hint: tx('s.piModelPolicy.6') },
 ];
 
 /** 从服务端读到的已保存策略得到编辑草稿：每个用途 `{ custom, provider, model }`。 */

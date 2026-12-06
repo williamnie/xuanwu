@@ -445,7 +445,7 @@ export async function createPiRuntimeResourceLoader(
   options: Omit<ControlledPiResourceOptions, "allowedSkillIDs" | "onSnapshot">
 ): Promise<ResourceLoader & { snapshot(): PiRuntimeResourceSnapshot }> {
   const promptProject = input.toolProject ?? input.project;
-  const optionalJev = input.promptProfile !== "brief" && input.promptProfile !== "memory_reflection" && input.promptProfile !== "proactive" && jevAvailableForContext(db, { ...input, projectID: promptProject?.id });
+  const optionalJev = input.promptProfile !== "memory_reflection" && jevAvailableForContext(db, { ...input, projectID: promptProject?.id });
   const resourceScope = input.promptProfile === "chat" ? "full" : "core";
   const skillContext = resourceScope === "full"
     ? buildSkillPromptContext(db, { ...input, project: promptProject })

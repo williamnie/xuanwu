@@ -9,10 +9,3 @@ export const PI_BRAIN_WRITE_TOOL_NAMES = ["dispatch_start", "proposal_revise"] a
 
 /** ADR-XW-0101：出候选技能卡（只出卡，留下 / 删除由用户点）。 */
 export const PI_SKILL_CANDIDATE_TOOL_NAMES = ["skill_candidate_propose"] as const;
-
-/** R7：主动回合（proactive 场景）只给的只读工具：R3 的全局工具 + 任务、Work、项目、记忆。没有任何写工具，说话由代码按输出投递。 */
-export const PROACTIVE_TOOL_NAMES = [
-  ...PI_BRAIN_READ_TOOL_NAMES, "issue_list", "issue_read", "work_list", "work_read", "project_status", "memory_search"
-] as const;
-
-

@@ -8,7 +8,7 @@ import { neutralize } from "../inbox/triageContext.ts";
 /** 检索辅助文本，不把历史重新注入对话。同步提示词构建只读取有界文件尾。 */
 export function runtimeMemoryTask(db: RunnerDatabase, input: RuntimeSessionInput): string | undefined {
   const current = input.sourceTurn?.userPrompt || input.memoryQuery;
-  if (!["chat", "proactive"].includes(input.promptProfile)) return current;
+  if (input.promptProfile !== "chat") return current;
   const file = getPiConversation(db, input.conversationID)?.session_file || input.sessionFile;
   const history = file ? recentConversationText(file) : "";
   return neutralize([current, history].filter(Boolean).join("\n"));

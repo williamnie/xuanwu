@@ -5,14 +5,14 @@ const open = useTestDatabase();
 const now = new Date("2026-11-16T12:00:00Z");
 const api = () => import("./memoryDigest.ts");
 
-test("empty digest has four sections and is available in proactive prompts", async () => {
+test("empty digest has four sections and is in every brain background turn", async () => {
   const { refreshMemoryDigest } = await api();
   const db = await open();
   const digest = refreshMemoryDigest(db, now);
   expect(digest.content.match(/（暂无）/g)).toHaveLength(4);
   expect(digest.revision).toBe(1);
-  const { buildProactivePrompt } = await import("../brain/proactiveTurn.ts");
-  expect(buildProactivePrompt(db, { kind: "brief", brief_kind: "manual", facts_text: "" }, now)).toContain("玄武的小抄（每回合都带）");
+  const { brainSharedContext } = await import("../brain/brainTurn.ts");
+  expect(brainSharedContext(db, now)).toContain("玄武的小抄（每回合都带）");
 });
 
 test("confirmed active global preferences and workflows are bounded and neutralized", async () => {

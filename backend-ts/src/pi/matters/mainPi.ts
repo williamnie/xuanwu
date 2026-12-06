@@ -15,6 +15,9 @@ import { formatUntrustedContent } from "../../security/promptInjectionDefense.ts
 import { errorMessage } from "../../util/values.ts";
 import { MATTER_DRAFT_SEND_BLOCKED_EVENT } from "./matterDrafts.ts";
 import { deliverMatter, MATTER_DECISION_EVENT_KINDS, MATTER_TOOL_NAMES } from "./matterTools.ts";
+import { ISSUE_FAILED_EVENT } from "./matterIssueEvents.ts";
+import { MATTER_TAKE_ON_EVENT } from "./ownerMatterTools.ts";
+import { bt } from "../../i18n/text.ts";
 import { pendingMatterEvents, readMatterView, settleMatterEvent, type MatterEvent, type MatterView } from "./matterStore.ts";
 
 export const MAIN_PI_DEBOUNCE_MS = 10_000;
@@ -77,7 +80,9 @@ function decisionSince(db: RunnerDatabase, matterId: number, since: string): boo
 
 /** 保守兜底：有结果的进简报，不推送、不结案；草稿保持过期，等下一次事实变化或小北自己处理。 */
 function applyFallback(db: RunnerDatabase, event: MatterEvent): void {
-  const summary = typeof event.payload.result_summary === "string" ? event.payload.result_summary.trim() : "";
+  const summary = typeof event.payload.result_summary === "string" ? event.payload.result_summary.trim()
+    : event.kind === ISSUE_FAILED_EVENT ? bt("b.pi.matters.mainPi.failedFallback", { id: String(event.payload.issue_id ?? ""), title: String(event.payload.title ?? ""), reason: String(event.payload.reason ?? "") })
+    : event.kind === MATTER_TAKE_ON_EVENT ? bt("b.pi.matters.mainPi.takeOnFallback", { title: String(event.payload.title ?? "") }) : "";
   if (!summary) return;
   deliverMatter(db, { matterId: event.matter_id, mode: "brief", text: summary, actor: "fallback", now: new Date() });
 }

@@ -22,7 +22,7 @@ export function buildPiRuntimeContextEnvelope(db: RunnerDatabase, input: Runtime
     conversationID: input.conversationID,
     issueID: input.issueID,
     taskDescription: runtimeMemoryTask(db, input),
-    includeRecentSocialMemory: ["chat", "proactive"].includes(input.promptProfile),
+    includeRecentSocialMemory: input.promptProfile === "chat",
     projectID: project?.id,
     sourceID: input.source || input.sourceTurn?.source
   });

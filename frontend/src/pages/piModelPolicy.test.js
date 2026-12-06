@@ -5,23 +5,23 @@ import { draftChanged, draftFromPolicy, draftValid, policyPayload, providerSugge
 const chat = { provider: 'anthropic', model: 'chat-model' };
 
 test('purposes left on follow are sent as null so they fall back to the chat model', () => {
-  const draft = draftFromPolicy({ chat, triage: { provider: 'openai', model: 'small' }, memory: null });
+  const draft = draftFromPolicy({ chat, triage: { provider: 'openai', model: 'small' } });
   assert.deepEqual(draft.triage, { custom: true, provider: 'openai', model: 'small' });
-  assert.deepEqual(draft.memory, { custom: false, provider: '', model: '' });
-  assert.deepEqual(policyPayload(chat, draft), { chat, triage: { provider: 'openai', model: 'small' }, memory: null, brief: null });
+  assert.deepEqual(policyPayload(chat, draft), { chat, triage: { provider: 'openai', model: 'small' } });
+  assert.deepEqual(policyPayload(chat, draftFromPolicy({ chat })), { chat, triage: null });
 });
 
 test('custom purposes need both provider and model; changes are detected against the saved policy', () => {
   const stored = { chat, triage: null };
   const draft = draftFromPolicy(stored);
   assert.equal(draftChanged(draft, stored), false);
-  const custom = { ...draft, brief: { custom: true, provider: 'openai', model: '' } };
+  const custom = { ...draft, triage: { custom: true, provider: 'openai', model: '' } };
   assert.equal(draftValid(custom), false);
   assert.equal(draftChanged(custom, stored), true);
-  const filled = { ...custom, brief: { custom: true, provider: ' openai ', model: ' brief ' } };
+  const filled = { ...custom, triage: { custom: true, provider: ' openai ', model: ' small ' } };
   assert.equal(draftValid(filled), true);
-  assert.deepEqual(policyPayload(chat, filled).brief, { provider: 'openai', model: 'brief' });
-  assert.equal(draftChanged(draftFromPolicy({ chat, brief: { provider: 'openai', model: 'brief' } }), { chat, brief: { provider: 'openai', model: 'brief' } }), false);
+  assert.deepEqual(policyPayload(chat, filled).triage, { provider: 'openai', model: 'small' });
+  assert.equal(draftChanged(draftFromPolicy({ chat, triage: { provider: 'openai', model: 'small' } }), { chat, triage: { provider: 'openai', model: 'small' } }), false);
 });
 
 test('resolved labels name the source and provider suggestions merge connections and signed-in providers', () => {

@@ -22,7 +22,7 @@ import { sendMissedDigestPendingFallback } from "../pi/guardian/guardianMissedDi
 import { runWatchAutomationsOnce } from "./watchAutomationRuntime.ts";
 import { createNativeAutomationExecutor } from "./automationRuntime.ts";
 import { resolveRecoveredAlerts } from "../pi/guardian/guardianWatchdogMaintenance.ts";
-import { raiseOwnerWaitingOnce } from "../pi/brain/proactiveTurn.ts";
+import { raiseOwnerWaitingOnce } from "../pi/brain/ownerWaiting.ts";
 import { runContactCycleOnce } from "../pi/contact/contactScheduler.ts";
 import { queuePendingImActionNotifications } from "../pi/actions/pendingActionNotifications.ts";
 import { queueReadyImDigestNotifications } from "../pi/notifications/digestNotifications.ts";

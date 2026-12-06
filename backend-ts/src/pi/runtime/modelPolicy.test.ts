@@ -31,18 +31,18 @@ const chat = { provider: "anthropic", model: "chat-model" };
 describe("resolveModelFor", () => {
   test("没保存过策略：所有用途回落到 Supervisor 的模型", async () => {
     const db = await database();
-    for (const purpose of ["chat", "triage", "memory", "brief"] as const) {
+    for (const purpose of ["chat", "triage"] as const) {
       expect(resolveModelFor(db, purpose)).toEqual({ provider: "supervisor-provider", model: "supervisor-model", purpose, source: "supervisor" });
     }
   });
 
   test("用途自己配了用自己的，没配回落到 chat", async () => {
     const db = await database();
-    saveModelPolicy(db, { chat, triage: { provider: "openai", model: "small" }, memory: null });
+    saveModelPolicy(db, { chat, triage: { provider: "openai", model: "small" } });
     expect(resolveModelFor(db, "chat")).toEqual({ ...chat, purpose: "chat", source: "purpose" });
     expect(resolveModelFor(db, "triage")).toEqual({ provider: "openai", model: "small", purpose: "triage", source: "purpose" });
-    expect(resolveModelFor(db, "memory")).toEqual({ ...chat, purpose: "memory", source: "chat" });
-    expect(resolveModelFor(db, "brief")).toEqual({ ...chat, purpose: "brief", source: "chat" });
+    saveModelPolicy(db, { chat, triage: null });
+    expect(resolveModelFor(db, "triage")).toEqual({ ...chat, purpose: "triage", source: "chat" });
   });
 
   test("连对话模型都没有时返回 null", async () => {
@@ -54,10 +54,10 @@ describe("resolveModelFor", () => {
   test("坏数据按未设置处理，不抛错", async () => {
     const db = await database();
     db.sqlite.run("insert into app_preferences (key, value, updated_at) values (?, ?, ?)", [MODEL_POLICY_PREFERENCE_KEY, "{not json", new Date().toISOString()]);
-    expect(resolveModelFor(db, "brief")?.source).toBe("supervisor");
+    expect(resolveModelFor(db, "triage")?.source).toBe("supervisor");
     db.sqlite.run("update app_preferences set value=? where key=?", [JSON.stringify({ chat: { provider: "" }, triage: { provider: "x", model: "y" } }), MODEL_POLICY_PREFERENCE_KEY]);
     expect(resolveModelFor(db, "triage")).toMatchObject({ provider: "x", model: "y", source: "purpose" });
-    expect(resolveModelFor(db, "memory")?.source).toBe("supervisor");
+    expect(resolveModelFor(db, "chat")?.source).toBe("supervisor");
   });
 });
 
@@ -68,9 +68,10 @@ describe("保存与校验", () => {
     expect(() => parseModelPolicy({ chat, triage: { provider: "openai" } })).toThrow("triage.model");
     expect(() => parseModelPolicy([])).toThrow();
     expect(parseModelPolicy({ chat: { provider: " anthropic ", model: " m " } })).toEqual({
-      chat: { provider: "anthropic", model: "m" }, triage: null, memory: null, brief: null
+      chat: { provider: "anthropic", model: "m" }, triage: null
     });
-    expect(parseModelPolicy({ chat, notification: null })).toMatchObject({ chat });
+    // 已并掉的用途（M2.6 通知改写，M2.8 memory、brief）旧客户端还会带上，忽略。
+    expect(parseModelPolicy({ chat, notification: null, memory: chat, brief: chat })).toEqual({ chat, triage: null });
   });
 
   test("保存 chat 同步 Supervisor；经 PATCH /api/pi/supervisor 改模型时策略里的 chat 跟上", async () => {
@@ -84,7 +85,7 @@ describe("保存与校验", () => {
     }));
     expect(patched.status).toBe(200);
     expect(storedModelPolicy(db)).toMatchObject({ chat: { provider: "openai", model: "big" }, triage: { provider: "openai", model: "small" } });
-    expect(resolveModelFor(db, "memory")).toMatchObject({ provider: "openai", model: "big", source: "chat" });
+    expect(resolveModelFor(db, "chat")).toMatchObject({ provider: "openai", model: "big", source: "purpose" });
   });
 });
 
@@ -102,10 +103,11 @@ describe("/api/pi/model-policy", () => {
     }));
     expect((await put({ triage: chat })).status).toBe(400);
     expect((await put({ chat }, { "x-xuanwu-managed-execution": "1" })).status).toBe(403);
-    const saved = await put({ chat, brief: { provider: "openai", model: "brief-model" } });
+    const saved = await put({ chat, triage: { provider: "openai", model: "small" }, brief: { provider: "openai", model: "brief-model" } });
     expect(saved.status).toBe(200);
     const body = await saved.json() as any;
-    expect(body.resolved.brief).toEqual({ provider: "openai", model: "brief-model", purpose: "brief", source: "purpose" });
+    expect(body.resolved.triage).toEqual({ provider: "openai", model: "small", purpose: "triage", source: "purpose" });
+    expect(body.resolved.brief).toBeUndefined();
     expect(body.resolved.notification).toBeUndefined();
     const audit = db.sqlite.query<{ n: number }, []>("select count(*) n from pi_action_events where event_type='model_policy_updated'").get();
     expect(audit?.n).toBe(1);

@@ -1,5 +1,5 @@
 import type { RunnerDatabase } from "../../db/database.ts";
-import { PROACTIVE_TOOL_NAMES, PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
+import { PI_BRAIN_READ_TOOL_NAMES, PI_BRAIN_WRITE_TOOL_NAMES } from "../brain/brainToolNames.ts";
 import { createPiProjectTools } from "../../http/pi/piProjectTools.ts";
 import { MATTER_READ_TOOL_NAMES, MATTER_TOOL_NAMES } from "../matters/matterTools.ts";
 import { OWNER_MATTER_READ_TOOL_NAMES, OWNER_MATTER_TOOL_NAMES } from "../matters/ownerMatterTools.ts";
@@ -99,7 +99,6 @@ const ACCEPTANCE_TOOLS = new Set([
 const RECOVERY_TOOLS = new Set([
   "issue_read", "issue_state_diagnose", "session_read_summary", "project_status", "memory_search"
 ]);
-const PROACTIVE_TOOLS = new Set<string>(PROACTIVE_TOOL_NAMES);
 const TOOL_ALIASES: Record<string, string[]> = {
   session_steer_proposal: ["继续用户自己开的 Codex 会话", "继续用户自己开的 Claude 会话", "在原会话里继续", "own_session", "continue desktop session"],
   mcp_install_propose: ["安装 MCP", "接入 MCP", "添加 MCP server", "install mcp server", "connect mcp", "装一个 MCP"],
@@ -212,7 +211,6 @@ function runtimePolicy(name: string, permission: ToolPermission): PiRuntimeToolP
   if (REVIEW_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("review");
   if (ACCEPTANCE_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("acceptance");
   if (RECOVERY_TOOLS.has(name) || PRIMITIVE_READ_TOOL_NAMES.includes(name as never)) profiles.push("recovery");
-  if (PROACTIVE_TOOLS.has(name)) profiles.push("proactive");
   return {
     aliases: TOOL_ALIASES[name] ?? [],
     family: toolFamily(name),

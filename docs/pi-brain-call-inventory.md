@@ -5,6 +5,8 @@
 - 用途：`docs/personal-agent-backlog-2026-11-10.md` 第 3 节 R 系列的依据。R1 到 R5 都照这份清单改。
 - 方法：只读。三条搜索命令（见 R0）的结果全部覆盖，并逐个打开文件核对。路径相对 `backend-ts/src/`。
 
+> 2026-12-06（v0.4.0 M2.8）：表 1.1 里 `notification`、`manager_cycle`、`brief`、`proactive` 已拆除，新增过又删掉的 `main` 也已并入。现在 Pi 会话只剩：`chat`（玄武唯一的大脑：主人对话 + 后台回合，见 `pi/brain/brainTurn.ts`）、`acceptance`（取证，结论交大脑）、`recovery`、`memory_reflection` 和派活前审查。模型只有两档：`chat` 与 `triage`。
+
 ## 0. 先看结论：和 R 系列原文对不上的地方
 
 这几条会影响后面的任务，已同步改进 backlog 文档的 R1、R3、R5：
