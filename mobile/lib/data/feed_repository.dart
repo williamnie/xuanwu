@@ -47,13 +47,15 @@ extension FeedDeliveryHiding on FeedRepository {
 /// 玄武回复的逐字增量（打字机效果）。`text` 是本回合目前为止的全文；`done` 表示这条流结束，
 /// 之后以信息流推来的版本为准。演示和测试的数据源可以不实现。
 class LiveReply {
-  const LiveReply(this.id, this.text, {this.done = false, this.tools = const []});
+  const LiveReply(this.id, this.text, {this.done = false, this.tools = const [], this.at});
   /// 与服务端这条回复在信息流里的 id 相同（`<turn_id>:1`）。
   final String id;
   final String text;
   final bool done;
   /// 本回合到目前为止调用过的工具。
   final List<ToolActivity> tools;
+  /// 服务端在 `accepted` 时给出的本回合回复时间戳；缺省时由本地占位对齐。
+  final String? at;
 }
 
 abstract interface class LiveReplyRepository {
@@ -179,13 +181,14 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
   Future<void> sayWithAttachments(String text, List<AppAttachment> attachments, {AppCard? card}) async {
     var accepted = false;
     var replyId = '';
+    String? replyAt;
     final reply = StringBuffer();
     Timer? flush;
     var tools = const <ToolActivity>[];
     void emit({bool done = false}) {
       flush?.cancel();
       flush = null;
-      if (replyId.isNotEmpty) _liveReplies.add(LiveReply(replyId, reply.toString(), done: done, tools: tools));
+      if (replyId.isNotEmpty) _liveReplies.add(LiveReply(replyId, reply.toString(), done: done, tools: tools, at: replyAt));
     }
     try {
       await for (final data in client.postEventStream(
@@ -203,6 +206,7 @@ class HubFeedRepository implements FeedRepository, FeedConnectivity, DeliveryHid
             }
             if (type == 'accepted' && decoded['turn_id'] is String) {
               replyId = '${decoded['turn_id']}:1';
+              replyAt = decoded['at'] is String ? decoded['at'] as String : null;
               emit(); // 受理即显示「正在想」，不等第一个字。
             }
             if (type == 'tool' && decoded['tool'] is Map<String, Object?>) {

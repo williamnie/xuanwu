@@ -18,6 +18,7 @@ class VoiceStatus {
     this.asrModel = '',
     this.ttsModel = '',
     this.ttsVoice = '',
+    this.autoSpeak = true,
   });
 
   final bool asrEnabled;
@@ -25,6 +26,7 @@ class VoiceStatus {
   final String asrModel;
   final String ttsModel;
   final String ttsVoice;
+  final bool autoSpeak;
 
   factory VoiceStatus.fromJson(Map<String, Object?> json) => VoiceStatus(
         asrEnabled: json['asr_enabled'] == true,
@@ -32,11 +34,13 @@ class VoiceStatus {
         asrModel: (json['asr_model'] as String? ?? '').trim(),
         ttsModel: (json['tts_model'] as String? ?? '').trim(),
         ttsVoice: (json['tts_voice'] as String? ?? '').trim(),
+        autoSpeak: json['auto_speak'] != false,
       );
 }
 
 abstract interface class VoiceApi {
   Future<VoiceStatus> status();
+  Future<bool> setAutoSpeak(bool value);
   Future<String> transcribe(String filePath, {String? language});
   Future<Uint8List> speak(String text);
 }
@@ -49,6 +53,12 @@ class HubVoiceApi implements VoiceApi {
   Future<VoiceStatus> status() async {
     final res = await _client.getJson('/api/app/voice/status');
     return VoiceStatus.fromJson(res);
+  }
+
+  @override
+  Future<bool> setAutoSpeak(bool value) async {
+    final res = await _client.postJson('/api/app/voice/preferences', {'auto_speak': value});
+    return res['auto_speak'] != false;
   }
 
   @override
@@ -197,14 +207,33 @@ class VoiceController extends Notifier<VoiceState> {
     if (api == null) return;
     try {
       final status = await api.status();
-      state = state.copyWith(status: status, error: null);
+      state = state.copyWith(status: status, autoSpeakOnVoice: status.autoSpeak, error: null);
     } catch (_) {
       // 旧 hub 无 /api/app/voice/status 时静默保持关闭状态。
     }
   }
 
-  void setAutoSpeakOnVoice(bool value) {
+  Future<void> setAutoSpeakOnVoice(bool value) async {
     state = state.copyWith(autoSpeakOnVoice: value);
+    if (demoMode) return;
+    final api = ref.read(voiceApiProvider);
+    if (api == null) return;
+    try {
+      final saved = await api.setAutoSpeak(value);
+      state = state.copyWith(
+        autoSpeakOnVoice: saved,
+        status: VoiceStatus(
+          asrEnabled: state.status.asrEnabled,
+          ttsEnabled: state.status.ttsEnabled,
+          asrModel: state.status.asrModel,
+          ttsModel: state.status.ttsModel,
+          ttsVoice: state.status.ttsVoice,
+          autoSpeak: saved,
+        ),
+      );
+    } catch (_) {
+      // 旧 hub 无 /api/app/voice/preferences 时保留本机本次会话的选择。
+    }
   }
 
   Future<bool> startRecording() async {

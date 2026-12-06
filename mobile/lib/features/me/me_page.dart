@@ -144,27 +144,31 @@ class _VoiceSettingsCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(tr('m.v04.me.voice_title'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+          const SizedBox(height: 2),
+          Text(statusText, style: xwText(XwText.cap, color: p.tx2)),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(tr('m.v04.me.voice_title'), style: xwText(XwText.body, weight: FontWeight.w700, color: p.tx)),
+                    Text(tr('m.v04.me.auto_speak_label'), style: xwText(XwText.sub, weight: FontWeight.w600, color: p.tx)),
                     const SizedBox(height: 2),
-                    Text(statusText, style: xwText(XwText.cap, color: p.tx2)),
+                    Text(tr('m.v04.me.voice_sub'), style: xwText(XwText.cap, color: p.tx3)),
                   ],
                 ),
               ),
+              const SizedBox(width: 12),
               Switch(
+                key: const ValueKey('voice-auto-speak-switch'),
                 value: voice.autoSpeakOnVoice,
                 activeThumbColor: p.accent,
                 onChanged: (v) => ref.read(voiceControllerProvider.notifier).setAutoSpeakOnVoice(v),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(tr('m.v04.me.voice_sub'), style: xwText(XwText.cap, color: p.tx3)),
         ],
       ),
     );

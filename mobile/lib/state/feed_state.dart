@@ -53,9 +53,16 @@ class FeedState {
 }
 
 // Hub 用同一轮的 ID 后缀 :0、:1 区分提问和回复，两条记录可能精确到同一毫秒。
-int _compareFeedItems(FeedItem a, FeedItem b) {
+int compareFeedItems(FeedItem a, FeedItem b) {
   final time = a.atTime.compareTo(b.atTime);
   return time != 0 ? time : a.id.compareTo(b.id);
+}
+
+String? _turnPrefix(String id) {
+  final colon = id.lastIndexOf(':');
+  if (colon <= 0) return null;
+  final suffix = id.substring(colon + 1);
+  return (suffix == '0' || suffix == '1') ? id.substring(0, colon) : null;
 }
 
 // Keep one brief even across a reconnect or a batch of SSE changes. Reading the
@@ -77,7 +84,7 @@ FeedState applyStreamEvent(FeedState state, StreamEvent event) {
       // 卡片 id 稳定：同一张卡换了 feed item id 也只保留最新一项。
       if (item is CardItem) items.removeWhere((i) => i is CardItem && i.card.id == item.card.id);
       items.add(item);
-      items.sort(_compareFeedItems);
+      items.sort(compareFeedItems);
       return state.copyWith(items: _latestBriefOnly(items), error: state.error);
     case FeedRemove(:final id):
       return state.copyWith(items: [for (final i in state.items) if (i.id != id) i], error: state.error);
@@ -127,6 +134,24 @@ class FeedController extends Notifier<FeedState> {
     unawaited(live?.cancel());
   }
 
+  /// 计算实时占位回复的时间戳：优先用服务端 `accepted` 给出的时间；
+  /// 旧版 hub 未提供时，保证不早于同轮用户消息及当前流最新项，避免手机与服务端时钟偏差导致「正在想」排到用户消息前面。
+  String _placeholderAt(LiveReply reply) {
+    final serverAt = reply.at;
+    if (serverAt != null && serverAt.isNotEmpty) return serverAt;
+    var anchor = DateTime.now().toUtc();
+    final turn = _turnPrefix(reply.id);
+    if (turn != null) {
+      final userMsg = state.items.whereType<MessageItem>().where((i) => i.id == '$turn:0').firstOrNull;
+      if (userMsg != null && userMsg.atTime.isAfter(anchor)) anchor = userMsg.atTime;
+    }
+    if (state.items.isNotEmpty) {
+      final latest = state.items.last.atTime;
+      if (latest.isAfter(anchor)) anchor = latest;
+    }
+    return anchor.toIso8601String();
+  }
+
   /// 打字机效果：用发言请求自己的流里的增量先显示回复和工具；信息流推来的较旧版本（服务端每 0.5 秒合并一次）不回退已显示的内容。
   void _applyLive(LiveReply reply) {
     if (reply.done) {
@@ -136,9 +161,35 @@ class FeedController extends Notifier<FeedState> {
     }
     _live[reply.id] = reply;
     final existing = state.items.whereType<MessageItem>().where((item) => item.id == reply.id).firstOrNull;
-    final merged = _mergeLive(existing ?? MessageItem(id: reply.id, at: DateTime.now().toUtc().toIso8601String(), speaker: Speaker.xuanwu, text: ''), reply);
+    final merged = _mergeLive(existing ?? MessageItem(id: reply.id, at: _placeholderAt(reply), speaker: Speaker.xuanwu, text: ''), reply);
     final live = state.liveReplies.contains(reply.id) ? state.liveReplies : {...state.liveReplies, reply.id};
     state = applyStreamEvent(state.copyWith(liveReplies: live, error: state.error), FeedUpsert(merged));
+  }
+
+  /// 收到用户消息 `<turn>:0` 时，若同轮本地占位回复 `<turn>:1` 尚未被服务端时间戳覆盖且早于用户消息，
+  /// 将占位回复对齐到用户消息时间，防止本地时钟偏慢导致顺序倒挂。
+  FeedState _alignPendingLiveReplyAfterUser(FeedState next, StreamEvent event) {
+    if (event case FeedUpsert(item: final MessageItem userItem)) {
+      if (!userItem.id.endsWith(':0')) return next;
+      final turn = _turnPrefix(userItem.id);
+      if (turn == null) return next;
+      final replyId = '$turn:1';
+      if (!_live.containsKey(replyId)) return next;
+      final pending = next.items.whereType<MessageItem>().where((i) => i.id == replyId).firstOrNull;
+      if (pending == null || !pending.atTime.isBefore(userItem.atTime)) return next;
+      final aligned = MessageItem(
+        id: pending.id,
+        at: userItem.at,
+        speaker: pending.speaker,
+        text: pending.text,
+        links: pending.links,
+        about: pending.about,
+        attachments: pending.attachments,
+        tools: pending.tools,
+      );
+      return applyStreamEvent(next, FeedUpsert(aligned));
+    }
+    return next;
   }
 
   /// 本地累积的比信息流里的新（更长的同前缀文字、更多或更新的工具）时用本地的。
@@ -174,7 +225,7 @@ class FeedController extends Notifier<FeedState> {
       try {
         final page = await repo.load();
         if (!isCurrent() || generation != _generation) return;
-        final items = [...page.items]..sort(_compareFeedItems);
+        final items = [...page.items]..sort(compareFeedItems);
         state = state.copyWith(items: _latestBriefOnly(items), status: page.status, loading: false);
         if (repo case final LiveReplyRepository live) {
           _liveSubscription = live.liveReplies.listen((reply) {
@@ -186,7 +237,7 @@ class FeedController extends Notifier<FeedState> {
             if (!isCurrent() || generation != _generation) return;
             final event = _keepLiveText(raw);
             final before = state;
-            state = applyStreamEvent(before, event);
+            state = _alignPendingLiveReplyAfterUser(applyStreamEvent(before, event), event);
             if (event case FeedUpsert(:final item)) {
               final previous = before.items.where((old) => old.id == item.id ||
                   (item is CardItem && old is CardItem && old.card.id == item.card.id)).firstOrNull;

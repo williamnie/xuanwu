@@ -83,4 +83,49 @@ void main() {
     await pumpEventQueue();
     expect(container.read(feedControllerProvider).liveReplies, isEmpty);
   });
+
+  test('pending live reply stays after its user message even when phone clock lags server clock', () async {
+    final repo = _Feed();
+    final container = ProviderContainer(overrides: [feedRepositoryProvider.overrideWithValue(repo)]);
+    addTearDown(container.dispose);
+    container.read(feedControllerProvider);
+    await pumpEventQueue();
+
+    // 旧版 hub 未带 accepted.at，且手机本地时间落后服务端（服务端时间设为遥远未来模拟时钟偏慢）。
+    repo.live.add(const LiveReply('turn-3:1', ''));
+    await pumpEventQueue();
+    repo.updates.add(FeedUpsert(MessageItem(
+      id: 'turn-3:0',
+      at: '2099-01-01T00:00:05.000Z',
+      speaker: Speaker.user,
+      text: '把鱼缸灯打开。',
+    )));
+    await pumpEventQueue();
+
+    final items = container.read(feedControllerProvider).items.whereType<MessageItem>().toList();
+    expect(items.map((m) => m.id).toList(), ['turn-3:0', 'turn-3:1']);
+    expect(items[1].atTime.isBefore(items[0].atTime), isFalse);
+  });
+
+  test('accepted server timestamp keeps live reply ordered after same-millisecond user message', () async {
+    final repo = _Feed();
+    final container = ProviderContainer(overrides: [feedRepositoryProvider.overrideWithValue(repo)]);
+    addTearDown(container.dispose);
+    container.read(feedControllerProvider);
+    await pumpEventQueue();
+
+    const ts = '2099-01-01T00:01:00.000Z';
+    repo.live.add(const LiveReply('turn-4:1', '', at: ts));
+    await pumpEventQueue();
+    repo.updates.add(FeedUpsert(MessageItem(
+      id: 'turn-4:0',
+      at: ts,
+      speaker: Speaker.user,
+      text: '把鱼缸灯打开。',
+    )));
+    await pumpEventQueue();
+
+    final items = container.read(feedControllerProvider).items.whereType<MessageItem>().toList();
+    expect(items.map((m) => m.id).toList(), ['turn-4:0', 'turn-4:1']);
+  });
 }

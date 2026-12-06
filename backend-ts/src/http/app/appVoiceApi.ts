@@ -1,6 +1,6 @@
 /**
  * 手机端语音代理接口（OpenAI 兼容 ASR / TTS）：
- * - API Key 与 Base URL 仅保留在服务端环境变量，不落手机端。
+ * - API Key 与 Base URL 仅保留在服务端本地设置或环境变量，不落手机端。
  *
  * | GET  | /api/app/voice/status     | 检查服务端是否已配置 ASR / TTS |
  * | POST | /api/app/voice/transcribe | 音频转文字（转发至 OpenAI 兼容 /audio/transcriptions） |
@@ -22,10 +22,12 @@ export type VoiceProviderConfig = {
   ttsApiKey: string;
   ttsModel: string;
   ttsVoice: string;
+  autoSpeak?: boolean;
 };
 
 export type AppVoiceRouteOptions = {
   config?: () => VoiceProviderConfig;
+  saveAutoSpeak?: (autoSpeak: boolean) => Promise<boolean> | boolean;
   fetchImpl?: typeof fetch;
 };
 
@@ -43,7 +45,9 @@ export function readVoiceConfigFromEnv(env: Record<string, string | undefined> =
   const ttsApiKey = (env.XUANWU_TTS_API_KEY ?? asrApiKey).trim();
   const ttsModel = (env.XUANWU_TTS_MODEL ?? "tts-1").trim() || "tts-1";
   const ttsVoice = (env.XUANWU_TTS_VOICE ?? "alloy").trim() || "alloy";
-  return { asrBaseUrl, asrApiKey, asrModel, ttsBaseUrl, ttsApiKey, ttsModel, ttsVoice };
+  const rawAutoSpeak = (env.XUANWU_TTS_AUTO_SPEAK ?? "").trim().toLowerCase();
+  const autoSpeak = rawAutoSpeak === "false" || rawAutoSpeak === "0" ? false : true;
+  return { asrBaseUrl, asrApiKey, asrModel, ttsBaseUrl, ttsApiKey, ttsModel, ttsVoice, autoSpeak };
 }
 
 function asrEndpoint(baseUrl: string): string {
@@ -66,14 +70,25 @@ export function registerAppVoiceRoutes(router: Router, options: AppVoiceRouteOpt
       asr_model: cfg.asrBaseUrl ? cfg.asrModel : "",
       tts_model: cfg.ttsBaseUrl ? cfg.ttsModel : "",
       tts_voice: cfg.ttsBaseUrl ? cfg.ttsVoice : "",
+      auto_speak: cfg.autoSpeak ?? true,
     });
+  });
+
+  router.post("/api/app/voice/preferences", async (request) => {
+    requireAutonomyUser(request);
+    const body = (await parseJsonBody(request)) as { auto_speak?: unknown } | null;
+    if (!body || typeof body.auto_speak !== "boolean") {
+      throw new HttpError(400, "auto_speak must be a boolean");
+    }
+    const saved = options.saveAutoSpeak ? await options.saveAutoSpeak(body.auto_speak) : body.auto_speak;
+    return json({ ok: true, auto_speak: saved });
   });
 
   router.post("/api/app/voice/transcribe", async (request) => {
     requireAutonomyUser(request);
     const cfg = readConfig();
     if (!cfg.asrBaseUrl) {
-      throw new HttpError(503, "服务端尚未配置语音识别接口（XUANWU_ASR_BASE_URL）");
+      throw new HttpError(503, "服务端尚未配置语音识别接口（可在 Web「设置 → AI 连接」或环境变量 XUANWU_ASR_BASE_URL 中配置）");
     }
     const form = await request.formData().catch(() => null);
     const file = form?.get("file");
@@ -129,7 +144,7 @@ export function registerAppVoiceRoutes(router: Router, options: AppVoiceRouteOpt
     requireAutonomyUser(request);
     const cfg = readConfig();
     if (!cfg.ttsBaseUrl) {
-      throw new HttpError(503, "服务端尚未配置语音合成接口（XUANWU_TTS_BASE_URL）");
+      throw new HttpError(503, "服务端尚未配置语音合成接口（可在 Web「设置 → AI 连接」或环境变量 XUANWU_TTS_BASE_URL 中配置）");
     }
     const body = (await parseJsonBody(request)) as { text?: unknown; voice?: unknown; speed?: unknown } | null;
     const rawText = typeof body?.text === "string" ? body.text.trim() : "";

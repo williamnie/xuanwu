@@ -336,9 +336,9 @@ class XwFilterBar extends StatelessWidget {
 /// [allowEmpty] 允许只发附件不说话；[sendBlocked] 时发送键置灰（附件还在传或有失败）。
 class XwComposer extends StatefulWidget {
   const XwComposer({super.key, required this.hint, required this.onSubmit, this.run = false, this.textController, this.focusNode, this.revising = false, this.enabled = true, this.chat = false,
-    this.leading, this.top, this.voiceTrailing, this.allowEmpty = false, this.sendBlocked = false});
+    this.leading, this.top, this.centerOverride, this.trailing, this.allowEmpty = false, this.sendBlocked = false});
 
-  final Widget? leading, top, voiceTrailing;
+  final Widget? leading, top, centerOverride, trailing;
   final bool allowEmpty, sendBlocked;
 
   final String hint;
@@ -402,14 +402,15 @@ class _XwComposerState extends State<XwComposer> {
         isCollapsed: true,
       ),
     );
-    final showVoice = widget.voiceTrailing != null && _controller.text.trim().isEmpty && !widget.allowEmpty && widget.top == null && !waiting;
+    final useCenterOverride = widget.centerOverride != null && !waiting;
+    final hasInput = _controller.text.trim().isNotEmpty || widget.allowEmpty || widget.top != null || waiting;
+    final showSend = !useCenterOverride && (widget.trailing == null || hasInput);
     final row = Row(children: [
         if (widget.leading case final leading?) ...[leading, const SizedBox(width: 6)],
-        Expanded(child: field),
-        const SizedBox(width: 8),
-        if (showVoice)
-          widget.voiceTrailing!
-        else
+        Expanded(child: useCenterOverride ? widget.centerOverride! : field),
+        if (widget.trailing case final trailing?) ...[const SizedBox(width: 6), trailing],
+        if (showSend) ...[
+          const SizedBox(width: 6),
           SizedBox.square(
             dimension: XwSize.control,
             child: IconButton(
@@ -419,6 +420,7 @@ class _XwComposerState extends State<XwComposer> {
               icon: waiting ? SizedBox.square(dimension: XwText.body, child: CircularProgressIndicator(strokeWidth: 2, color: p.tx3)) : const Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ),
+        ],
       ]);
     final top = widget.top;
     return Container(

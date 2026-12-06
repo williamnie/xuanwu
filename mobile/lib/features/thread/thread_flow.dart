@@ -152,7 +152,14 @@ List<_FlowRow> _streamRows(
   for (final r in model.receipts) {
     rawEntries.add((r, r.at.toLocal()));
   }
-  rawEntries.sort((a, b) => a.$2.compareTo(b.$2));
+  rawEntries.sort((a, b) {
+    final time = a.$2.compareTo(b.$2);
+    if (time != 0) return time;
+    final ia = a.$1;
+    final ib = b.$1;
+    if (ia is FeedItem && ib is FeedItem) return compareFeedItems(ia, ib);
+    return 0;
+  });
 
   // 已完成的 code agent 会话按项目折叠为轻摘要，避免在单流中刷屏。
   final groups = <String, _SessionGroup>{};

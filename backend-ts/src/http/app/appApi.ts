@@ -1,6 +1,7 @@
 import { registerAppSettingsRoutes } from "./appSettingsApi.ts";
 import { registerAppTodoRoutes } from "./appTodosApi.ts";
 import { registerAppVoiceRoutes } from "./appVoiceApi.ts";
+import { resolveVoiceProviderConfig, updateVoiceAutoSpeak } from "../settings/voiceSettingsApi.ts";
 import { registerPiMattersRoutes } from "../pi/piMattersApi.ts";
 import { registerPrecedentAskRoutes } from "../pi/precedentAskApi.ts";
 import { registerStandingRoutes } from "../pi/standingApi.ts";
@@ -72,7 +73,10 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
   registerAppSettingsRoutes(router, active.database, bus);
   registerAppTodoRoutes(router, active.database, bus, active.now);
   registerPiMattersRoutes(router, { database: active.database, bus }, "/api/app/matters");
-  registerAppVoiceRoutes(router);
+  registerAppVoiceRoutes(router, {
+    config: () => resolveVoiceProviderConfig({ config: active.config, database: active.database }),
+    saveAutoSpeak: (autoSpeak) => updateVoiceAutoSpeak({ config: active.config, database: active.database }, autoSpeak),
+  });
   const continuations = active.continuations ?? new SessionContinuations({ database: active.database, bus, nodeHub: active.nodeHub, providers: active.providers, providersRegistry: active.providersRegistry, stateDir: active.config?.stateDir });
   registerAgentSessionRoutes(router, active.database, bus, active.now, continuations);
   runtime.continuations = continuations;
@@ -180,7 +184,8 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     })();
     changed();
     const replyId = `${turn}:1`;
-    const at = new Date().toISOString();
+    const replyNow = new Date().toISOString();
+    const at = replyNow < sentAt ? sentAt : replyNow;
     // 本回合调用过的工具：随回复一起落库，App 折叠显示在回复上方。
     let tools: ToolActivity[] = [];
     const publishReply = (value: string) => {
@@ -233,7 +238,7 @@ export function registerAppRoutes(router: Router, context?: AppContext | { now?:
     const send = (event: string, data: Record<string, unknown>) => {
       if (!output.closed) output.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
     };
-    send("accepted", { ok: true, turn_id: turn });
+    send("accepted", { ok: true, turn_id: turn, at });
     if (!output.closed) heartbeat = setInterval(() => output.write(": heartbeat\n\n"), 15_000);
     void runTurn(delta => send("delta", { delta }), tool => send("tool", { tool })).then(result => {
       send("completed", { ok: true, conversation_id: result.conversation_id });

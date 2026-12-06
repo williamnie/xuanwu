@@ -36,6 +36,17 @@ type AntigravityLocalSettings = {
   timeoutMs?: number;
 };
 
+export type VoiceLocalSettings = {
+  asrBaseUrl?: string;
+  asrApiKeyRef?: string;
+  asrModel?: string;
+  ttsBaseUrl?: string;
+  ttsApiKeyRef?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  autoSpeak?: boolean;
+};
+
 export type RunnerLocalSettings = {
   optionalSkills?: Record<string, Record<string, unknown>>;
   integrations?: {
@@ -44,6 +55,7 @@ export type RunnerLocalSettings = {
     gitlab?: Record<string, unknown>;
     telegram?: Record<string, unknown>;
     webSearch?: WebSearchSettings;
+    voice?: VoiceLocalSettings;
   };
   providers?: {
     codex?: {
@@ -122,8 +134,10 @@ function normalizeLocalSettings(value: unknown): RunnerLocalSettings {
   const github = objectValue(integrations.github);
   const gitlab = objectValue(integrations.gitlab);
   const telegram = objectValue(integrations.telegram);
+  const voice = normalizedVoiceSettings(integrations.voice);
   const normalizedIntegrations = {
     ...(integrations.webSearch ? { webSearch: integrations.webSearch as WebSearchSettings } : {}),
+    ...(Object.keys(voice).length === 0 ? {} : { voice }),
     ...(Object.keys(feishu).length === 0 ? {} : { feishu }),
     ...(Object.keys(github).length === 0 ? {} : { github }),
     ...(Object.keys(gitlab).length === 0 ? {} : { gitlab }),
@@ -230,6 +244,27 @@ function normalizedPiSettings(value: unknown): NonNullable<NonNullable<RunnerLoc
     ...(cwd ? { cwd } : {}),
     ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
     ...(Number.isInteger(timeoutMs) && timeoutMs > 0 ? { timeoutMs } : {})
+  };
+}
+
+function normalizedVoiceSettings(value: unknown): VoiceLocalSettings {
+  const raw = objectValue(value);
+  const asrBaseUrl = cleanString(raw.asrBaseUrl);
+  const asrApiKeyRef = cleanString(raw.asrApiKeyRef);
+  const asrModel = cleanString(raw.asrModel);
+  const ttsBaseUrl = cleanString(raw.ttsBaseUrl);
+  const ttsApiKeyRef = cleanString(raw.ttsApiKeyRef);
+  const ttsModel = cleanString(raw.ttsModel);
+  const ttsVoice = cleanString(raw.ttsVoice);
+  return {
+    ...(asrBaseUrl ? { asrBaseUrl } : {}),
+    ...(asrApiKeyRef ? { asrApiKeyRef } : {}),
+    ...(asrModel ? { asrModel } : {}),
+    ...(ttsBaseUrl ? { ttsBaseUrl } : {}),
+    ...(ttsApiKeyRef ? { ttsApiKeyRef } : {}),
+    ...(ttsModel ? { ttsModel } : {}),
+    ...(ttsVoice ? { ttsVoice } : {}),
+    ...(typeof raw.autoSpeak === "boolean" ? { autoSpeak: raw.autoSpeak } : {})
   };
 }
 

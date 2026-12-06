@@ -131,6 +131,7 @@ test("请求 Accept: text/event-stream 时立即返回 SSE accepted 并流式推
       text += decoder.decode(next.value);
     }
     expect(text).toContain("event: accepted");
+    expect(text).toMatch(/"at":"\d{4}-\d{2}-\d{2}T/);
     release();
     while (true) {
       const next = await reader.read();

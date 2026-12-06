@@ -3,6 +3,7 @@ import { registerTelegramSettingsRoutes } from "./telegramSettingsApi.ts";
 import { registerRunnerSettingsRoutes } from "./runnerSettingsApi.ts";
 import { registerGitHubSettingsRoutes } from "./githubSettingsApi.ts";
 import { registerWebSearchSettingsRoutes } from "./webSearchSettingsApi.ts";
+import { registerVoiceSettingsRoutes } from "./voiceSettingsApi.ts";
 import { registerCodeAgentsRoutes } from "./codeAgentsApi.ts";
 import type { Router } from "../router.ts";
 
@@ -36,4 +37,5 @@ export function registerIntegrationSettingsRoutes(router: Router, runtime: Conte
     });
     registerGitHubSettingsRoutes(router, { config: runtime.config, database: runtime.database, githubIssueSync: runtime.githubIssueSync });
     registerWebSearchSettingsRoutes(router, runtime);
+    registerVoiceSettingsRoutes(router, runtime);
 }

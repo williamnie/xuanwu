@@ -13,10 +13,19 @@ import 'package:xuanwu_mobile/state/voice_state.dart';
 class _FakeVoiceApi implements VoiceApi {
   int transcribeCalls = 0;
   int speakCalls = 0;
+  bool autoSpeak = true;
+  final List<bool> setAutoSpeakCalls = [];
   String nextText = '把客厅鱼缸灯调暗一点';
 
   @override
-  Future<VoiceStatus> status() async => const VoiceStatus(asrEnabled: true, ttsEnabled: true);
+  Future<VoiceStatus> status() async => VoiceStatus(asrEnabled: true, ttsEnabled: true, autoSpeak: autoSpeak);
+
+  @override
+  Future<bool> setAutoSpeak(bool value) async {
+    autoSpeak = value;
+    setAutoSpeakCalls.add(value);
+    return value;
+  }
 
   @override
   Future<String> transcribe(String filePath, {String? language}) async {
@@ -140,15 +149,33 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 空输入时显示麦克风按住说话按钮。
-    expect(find.byIcon(Icons.mic_none_rounded), findsOneWidget);
+    // 默认文字模式：左侧显示语音切换键，右侧空输入时显示附件「+」，不显示发送箭头。
+    expect(find.byKey(const ValueKey('voice-mode-toggle')), findsOneWidget);
+    expect(find.byIcon(Icons.graphic_eq_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
     expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
 
-    // 输入文字后切换为发送箭头。
+    // 输入文字后右侧出现发送箭头，附件「+」仍保留方便继续添加。
     await tester.enterText(find.byType(TextField), '测试文字');
     await tester.pump();
     expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
+    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
+
+    // 清空后点击左侧切换键，进入微信式语音模式：中间显示全宽「按住 转文字」大条，左侧变为键盘图标。
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('voice-mode-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('voice-hold-bar')), findsOneWidget);
+    expect(find.text('按住 转文字'), findsOneWidget);
+    expect(find.byIcon(Icons.keyboard_alt_outlined), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+
+    // 再次点击左侧切换键，切回键盘文字输入模式。
+    await tester.tap(find.byKey(const ValueKey('voice-mode-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-hold-bar')), findsNothing);
 
     // 验证 TTS 朗读与停止切换。
     final vc = container.read(voiceControllerProvider.notifier);
@@ -160,5 +187,13 @@ void main() {
     await vc.toggleSpeak('m1', '鱼缸灯已关闭');
     expect(player.stopCount, 1);
     expect(container.read(voiceControllerProvider).playingMessageId, isNull);
+
+    // 验证自动朗读开关同步到服务端。
+    expect(container.read(voiceControllerProvider).autoSpeakOnVoice, isTrue);
+    await vc.setAutoSpeakOnVoice(false);
+    expect(voiceApi.setAutoSpeakCalls, [false]);
+    expect(container.read(voiceControllerProvider).autoSpeakOnVoice, isFalse);
+    await vc.refreshStatus();
+    expect(container.read(voiceControllerProvider).autoSpeakOnVoice, isFalse);
   });
 }

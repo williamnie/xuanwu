@@ -50,6 +50,7 @@ describe("appVoiceApi & /api/app/matters", () => {
       asr_model: "whisper-large-v3",
       tts_model: "tts-1",
       tts_voice: "nova",
+      auto_speak: true,
     });
 
     const form = new FormData();
@@ -107,6 +108,7 @@ describe("appVoiceApi & /api/app/matters", () => {
       asr_model: "",
       tts_model: "",
       tts_voice: "",
+      auto_speak: true,
     });
     const ttsRes = await router.handle(
       new Request("http://localhost/api/app/voice/speak", {

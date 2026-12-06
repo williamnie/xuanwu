@@ -53,6 +53,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   String? _shownVoiceError;
   bool _awaitingAutoSpeak = false;
   bool _shareBannerVisible = false;
+  bool _voiceMode = false;
   int _scrollToBottomSeq = 0;
 
   @override
@@ -82,6 +83,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
     setState(() {
       _scrollToBottomSeq++;
       _shareBannerVisible = true;
+      _voiceMode = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -112,6 +114,7 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
   }
 
   void _focusComposer(VoidCallback prepare) {
+    if (_voiceMode) setState(() => _voiceMode = false);
     prepare();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
@@ -466,13 +469,26 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                 : tr('m.features.thread.thread_screen.29', {'v': ref.watch(assistantNameProvider)}),
             focusNode: _focus,
             enabled: !model.locked,
-            leading: model.editing || !model.attachments.supported
+            leading: model.editing
                 ? null
-                : AttachmentAddButton(attachments: model.attachments, enabled: !model.locked && model.online),
+                : VoiceModeToggleButton(
+                    voiceMode: _voiceMode && model.attachments.isEmpty,
+                    enabled: !model.locked,
+                    onPressed: () {
+                      final nextVoice = !(_voiceMode && model.attachments.isEmpty);
+                      setState(() => _voiceMode = nextVoice);
+                      if (nextVoice) {
+                        _focus.unfocus();
+                      } else {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _focus.requestFocus();
+                        });
+                      }
+                    },
+                  ),
             top: model.editing || model.attachments.isEmpty ? null : DraftAttachmentStrip(attachments: model.attachments),
-            voiceTrailing: model.editing
-                ? null
-                : VoiceHoldButton(
+            centerOverride: !model.editing && _voiceMode && model.attachments.isEmpty
+                ? VoiceHoldBar(
                     enabled: !model.locked && model.online,
                     onTranscribed: (text) async {
                       _awaitingAutoSpeak = true;
@@ -484,7 +500,11 @@ class _ThreadScreenState extends ConsumerState<ThreadScreen> {
                       setState(() => _scrollToBottomSeq++);
                       await model.submit(text);
                     },
-                  ),
+                  )
+                : null,
+            trailing: model.editing || !model.attachments.supported
+                ? null
+                : AttachmentAddButton(attachments: model.attachments, enabled: !model.locked && model.online),
             allowEmpty: !model.editing && model.attachments.ready,
             sendBlocked: !model.editing && !model.canSubmitAttachments,
             onSubmit: (text) async {
