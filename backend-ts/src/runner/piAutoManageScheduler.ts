@@ -31,6 +31,7 @@ import { runAgentMemoryImportOnce } from "../pi/memory/agentMemoryImportSchedule
 import { runOwnSessionSummariesOnce } from "../pi/ownSessions/ownSessionSummaries.ts";
 import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
 import { runMainPiOnce } from "../pi/matters/mainPi.ts";
+import { feedProjectSignals } from "../pi/matters/matterProjectSignals.ts";
 import { refreshMemoryDigestIfDue } from "../pi/memory/memoryDigest.ts";
 import { runIssueDispatchReviewOnce } from "./issueDispatchReviewCoordinator.ts";
 import { startProjectNotes } from "../pi/memory/projectNotes.ts";
@@ -408,6 +409,11 @@ export async function runAgenticCycle(input: PiAutoManageCycleInput): Promise<Ag
   // v0.4.0 T2：按确定的派生关系把新实体挂到 Matter 上（第一轮即回填最近 14 天）。出错不影响后续阶段。
   await timedSchedulePhase(timing, "matter_links", async () => {
     try { return syncMatterLinks(input.database, { now: optionalDate(input.watchdogNow) }); }
+    catch (error) { return { status: "failed" as const, reason: String(error) }; }
+  });
+  // v0.4.0 M2.8（大纲 §4）：项目体检的信号写成 Matter 事件交给主 Pi。出错不影响后续阶段。
+  await timedSchedulePhase(timing, "matter_signals", async () => {
+    try { return feedProjectSignals(input.database, optionalDate(input.watchdogNow)); }
     catch (error) { return { status: "failed" as const, reason: String(error) }; }
   });
   // v0.4.0 T4：有待决的 Matter 事件就叫醒主 Pi（单飞、10 秒合并）。出错不影响后续阶段。

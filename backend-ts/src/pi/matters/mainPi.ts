@@ -10,6 +10,7 @@
  *   完成类事件进简报、不结案，草稿保持过期待复核。弱模型最坏只是保守。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
+import { PROJECT_SIGNAL_EVENT } from "./matterProjectSignals.ts";
 import type { EventBus } from "../../events/bus.ts";
 import type { ExecutorProvider, ExecutorProviderId } from "../../providers/types.ts";
 import { runBrainBackgroundTurn } from "../brain/brainTurn.ts";
@@ -109,7 +110,8 @@ function decisionSince(db: RunnerDatabase, matterId: number, since: string): boo
 function applyFallback(db: RunnerDatabase, event: MatterEvent): void {
   const summary = typeof event.payload.result_summary === "string" ? event.payload.result_summary.trim()
     : event.kind === ISSUE_FAILED_EVENT ? bt("b.pi.matters.mainPi.failedFallback", { id: String(event.payload.issue_id ?? ""), title: String(event.payload.title ?? ""), reason: String(event.payload.reason ?? "") })
-    : event.kind === MATTER_TAKE_ON_EVENT ? bt("b.pi.matters.mainPi.takeOnFallback", { title: String(event.payload.title ?? "") }) : "";
+    : event.kind === MATTER_TAKE_ON_EVENT ? bt("b.pi.matters.mainPi.takeOnFallback", { title: String(event.payload.title ?? "") })
+    : event.kind === PROJECT_SIGNAL_EVENT ? String(event.payload.message ?? "").trim() : "";
   if (!summary) return;
   deliverMatter(db, { matterId: event.matter_id, mode: "brief", text: summary, actor: "fallback", now: new Date() });
 }
