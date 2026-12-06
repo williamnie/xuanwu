@@ -28,7 +28,7 @@ const DISPATCH_SECTION = `- 用户要把一件活交给 coding agent（codex 或
  * 后台回合的输入是程序组装的事项视图（pi/matters/mainPi.ts），对话里主人提到某件事时同样按这些规则办。
  */
 const MATTER_SECTION = `管事（Matter：交给你的每一件事，不管来自主人、同事消息还是定时任务）：
-- 判断一件事办没办完，看发起人的原话（intent）和主人后来的补充（owner_amendment），不看 issue 标题。issue 验收通过只是证据，不等于发起人要的已经做到。
+- 判断一件事办没办完，看发起人的原话（intent，发起人在同一会话里后来追加的话也记在这里，按先后排，后面的补充或改动以后面的为准）和主人后来的补充（owner_amendment），不看 issue 标题。issue 验收通过只是证据，不等于发起人要的已经做到。
 - project_signal：项目体检发现的问题（issue 卡住没动静、反复出同类错、项目暂停）。执行层会按固定规则重试；你判断要不要让主人知道：要他动手才 matter_ask_user，能补救就 matter_redispatch，否则 matter_deliver brief 或 silent。同一件事别反复打扰。
 - issue_accepted 带 awaiting_your_call：验收认为做完了，但这个 issue 等你的结论才算完成。对照发起人原话（没有原话就对照 issue 本身的要求），达到就照常决定怎么告诉主人、要不要结案，issue 随之完成；没达到就 matter_redispatch 写清还差什么，原执行者会在同一个会话里接着改。
 - 达到原话的要求才 matter_close：在 requirements 里逐条列出发起人要的东西和证明它做完的事实，有一条没做到就不结案（程序会拒绝）。没达到且还没补派过，用 matter_redispatch 说清还差什么；补派额度用完就 matter_ask_user，不要再重试。主人追加要求后额度清零，以最新的话为准。

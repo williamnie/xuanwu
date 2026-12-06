@@ -11,7 +11,8 @@ import { buildTriageJob } from "../inbox/inboxScheduler.ts";
 import type { SourceEventLine } from "../inbox/sourceEvent.ts";
 import { runInboxTriage, type TriageModel, type TriageModelRequest } from "../inbox/triageRunner.ts";
 import { syncMatterLinks } from "./matterLinking.ts";
-import { addMatterIntent, createMatter, findLink, linkEntity, matterForEntity, pendingMatterEvents } from "./matterStore.ts";
+import { addMatterIntent, createMatter, findLink, linkEntity, matterForEntity, pendingMatterEvents, readMatterView } from "./matterStore.ts";
+import { ownWords, recordRequesterFollowup } from "./matterTriage.ts";
 
 // 构造数据，不含真实会话或联系人。
 const trackDatabase = useDatabaseCleanup();
@@ -72,10 +73,57 @@ describe("triage attaches follow-up messages to an ongoing matter", () => {
       expect(matterForEntity(db, "external_event", other.eventId)).toBeNull();
       expect(pendingMatterEvents(db).filter((event) => event.matter_id === matter.id).map((event) => event.kind)).toEqual(["new_message"]);
       expect(findLink(db, "pi_action_proposal", "old-draft")!.stale_at).not.toBe("");
+      // 发起人追加的话记成原话，主 Pi 判断办没办完时对照全部原话。
+      expect(readMatterView(db, matter.id)!.intents.map((intent) => [intent.requester, intent.raw_quote])).toEqual([
+        ["demo-im:u-mh", WORDS], ["demo-im:u-mh", "部署好了吗？顺便把 #1232 也合进去"]
+      ]);
 
       syncMatterLinks(db, { now: NOW });
       const reply = listInboxDecisions(db, follow.inboxChatId).find((decision) => decision.conclusion === "reply_draft")!;
       expect(matterForEntity(db, "pi_action_proposal", reply.proposal_id)).toBe(matter.id);
+    } finally { db.close(); await rm(root, { recursive: true, force: true }); }
+  });
+
+  test("a reply quoting a message of an open matter joins it even when the model names no matter; only the requester's own words become intent", async () => {
+    const root = await mkdtemp(join(tmpdir(), "xuanwu-matter-quote-"));
+    const db = await openDatabase({ stateDir: join(root, "state") }).then(trackDatabase);
+    try {
+      const first = ingest(db, line("q1", 0, "u-mh", WORDS));
+      db.sqlite.run("update external_events set inbox_status='covered' where id=?", [first.eventId]);
+      const matter = createMatter(db, { title: "孟浩三个分支", originKind: "inbox_proposal", status: "in_progress" });
+      addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "demo-im:u-mh", rawQuote: WORDS, sourceText: WORDS, sourceRef: `external_event:${first.eventId}` });
+      linkEntity(db, { matterId: matter.id, entityType: "external_event", entityId: first.eventId, role: "context" });
+
+      const extra = ingest(db, line("q2", 600, "u-mh", `第一个 dev 还没更新，CTA 没出来\n> 引用 u-mh-name：${WORDS}`));
+      const thanks = ingest(db, line("q3", 610, "u-other", `好的\n> 引用 u-mh-name：${WORDS}`));
+      const model = (async () => ({ model: "fake/triage", inputTokens: 1, outputTokens: 1, output: { summary: "追加", decisions: [
+        { event_refs: [`e${extra.eventId}`], conclusion: "reply_draft", reason: "孟浩说 dev 没更新", purpose: "回复", draft: "我看下。", risk: "low", confidence: 0.8 },
+        { event_refs: [`e${thanks.eventId}`], conclusion: "ignore", reason: "chitchat", risk: "low", confidence: 0.9 }
+      ] } })) as TriageModel;
+      const job = buildTriageJob(db, getInboxChat(db, extra.inboxChatId)!, NOW);
+      expect((await runInboxTriage(db, job, new AbortController().signal, { model, now: () => NOW, rules: { compiled: "", hash: "" } })).status).toBe("applied");
+
+      expect(matterForEntity(db, "external_event", extra.eventId)).toBe(matter.id);
+      expect(matterForEntity(db, "external_event", thanks.eventId)).toBeNull();
+      expect(readMatterView(db, matter.id)!.intents.map((intent) => intent.raw_quote)).toEqual([WORDS, "第一个 dev 还没更新，CTA 没出来"]);
+    } finally { db.close(); await rm(root, { recursive: true, force: true }); }
+  });
+
+  test("someone else's message stays context, and the same message is recorded once", async () => {
+    const root = await mkdtemp(join(tmpdir(), "xuanwu-matter-followup-"));
+    const db = await openDatabase({ stateDir: join(root, "state") }).then(trackDatabase);
+    try {
+      const first = ingest(db, line("r1", 0, "u-mh", WORDS));
+      const matter = createMatter(db, { title: "孟浩三个分支", originKind: "inbox_proposal", status: "in_progress" });
+      addMatterIntent(db, { matterId: matter.id, kind: "original", requester: "demo-im:u-mh", rawQuote: WORDS, sourceText: WORDS, sourceRef: `external_event:${first.eventId}` });
+      const other = ingest(db, line("r2", 60, "u-other", "我这边也要部署"));
+      const again = ingest(db, line("r3", 120, "u-mh", "顺便发 prod"));
+      expect(recordRequesterFollowup(db, matter.id, other.eventId)).toBe(false);
+      expect(recordRequesterFollowup(db, matter.id, first.eventId)).toBe(false);
+      expect(recordRequesterFollowup(db, matter.id, again.eventId)).toBe(true);
+      expect(recordRequesterFollowup(db, matter.id, again.eventId)).toBe(false);
+      expect(readMatterView(db, matter.id)!.intents.map((intent) => intent.raw_quote)).toEqual([WORDS, "顺便发 prod"]);
+      expect(ownWords("只有引用\n> 引用 某人：原文")).toBe("只有引用");
     } finally { db.close(); await rm(root, { recursive: true, force: true }); }
   });
 });

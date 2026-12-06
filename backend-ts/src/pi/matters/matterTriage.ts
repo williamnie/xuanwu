@@ -2,9 +2,12 @@
  * v0.4.0 M1 T3（docs/v0.4.0-m1-design.md D2 第三层）：分拣时把本会话里还没办完的事列给模型（m1、m2……），
  * 模型判断新消息是其中某件事的后续时，在结论上带 matter.ref。程序核对编号后把消息挂到那件事上，
  * 写一条 new_message 待决事件（会让那件事的草稿过期），由主 Pi 决定怎么处理；之后从这条消息出的提案会自动归到同一件事。
+ *
+ * 发起人在同一会话里的追加（「合进去再部署 dev」）也是他要的东西：同一个人的后续消息记成这件事的原话，
+ * 主 Pi 判断办没办完时对照全部原话，不只看第一句。引用了某件事里那条消息的回复，模型没认出来也按引用挂上去。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { appendMatterEvent, linkEntity, matterForEntity, resolveMatterId } from "./matterStore.ts";
+import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, resolveMatterId } from "./matterStore.ts";
 
 export type MatterContextRef = { ref: string; matter_id: number };
 type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null };
@@ -56,7 +59,56 @@ export function attachTriageMessages(db: RunnerDatabase, input: {
       matterId: target, kind: "new_message", dedupeKey: `external_event:${eventId}:new_message`, needsDecision: true, now: input.now,
       payload: { event_id: eventId, from: message?.sender_name ?? "", text: text.slice(0, 500), triage_conclusion: input.conclusion }
     });
+    recordRequesterFollowup(db, target, eventId, input.now);
     attached.push(eventId);
   }
   return attached;
+}
+
+const QUOTE = /\n?\s*> 引用 [^：\n]{1,60}：([\s\S]*)$/;
+const QUOTE_PROBE = 24;
+const FOLLOWUP_LIMIT = 2000;
+
+type EventRow = { id: number; source: string; sender_key: string; is_self: number; content: string };
+
+/** 去掉钉钉等引用块（「> 引用 名字：原文」），只留这个人自己这次说的话。 */
+export function ownWords(content: string): string {
+  const quote = QUOTE.exec(content);
+  return (quote ? content.slice(0, quote.index) : content).trim();
+}
+
+/**
+ * 发起人追加的话记成原话。只认这件事已有原话的同一个人（同一来源、同一账号），别人的消息仍只是上下文；
+ * 同一条消息只记一次。主人自己的话走对话里的 matter_amend。
+ */
+export function recordRequesterFollowup(db: RunnerDatabase, matterId: number, eventId: number, now?: Date): boolean {
+  const event = db.sqlite.query<EventRow, [number]>("select id, source, sender_key, is_self, content from external_events where id = ?").get(eventId);
+  if (!event || event.is_self === 1 || !event.sender_key) return false;
+  const requester = `${event.source}:${event.sender_key}`;
+  const sourceRef = `external_event:${event.id}`;
+  const known = db.sqlite.query<{ requester: string; source_ref: string }, [number]>(
+    "select requester, source_ref from matter_intents where matter_id = ?"
+  ).all(resolveMatterId(db, matterId));
+  if (!known.some((intent) => intent.requester === requester) || known.some((intent) => intent.source_ref === sourceRef)) return false;
+  const words = ownWords(event.content).slice(0, FOLLOWUP_LIMIT);
+  if (!words) return false;
+  return addMatterIntent(db, { matterId, kind: "original", requester, rawQuote: words, sourceText: words, sourceRef, now }) !== null;
+}
+
+/**
+ * 这条消息引用了本会话里某件还没办完的事的消息，返回那件事。只按引用原文的开头对，对不上就不挂。
+ */
+export function quotedOpenMatter(db: RunnerDatabase, chatId: number, content: string): number | null {
+  const quoted = QUOTE.exec(content)?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+  if (quoted.length < 6) return null;
+  const probe = quoted.slice(0, QUOTE_PROBE);
+  const rows = db.sqlite.query<{ id: number; content: string; matter_id: number }, [number]>(`
+    select e.id, e.content, l.matter_id from external_events e
+    join matter_links l on l.entity_type = 'external_event' and l.entity_id = cast(e.id as text)
+    join matters m on m.id = l.matter_id
+    where e.inbox_chat_id = ? and m.status not in ('done', 'dropped') and m.merged_into = 0
+    order by e.id desc limit 200
+  `).all(chatId);
+  const hit = rows.find((row) => ownWords(row.content).replace(/\s+/g, " ").startsWith(probe));
+  return hit ? resolveMatterId(db, hit.matter_id) : null;
 }

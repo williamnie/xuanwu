@@ -16,7 +16,7 @@
  * 所有提案 payload 都按白名单由引擎构造：模型输出里的其他字段（例如 auto_reply_enabled、issue_policy）
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
-import { attachTriageMessages } from "../matters/matterTriage.ts";
+import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -333,7 +333,8 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
-      if (decision.matter_id) attachToMatter(db, decision, input.context.segment, now);
+      const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
+      if (matterId) attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
       records.push(record);
     });
     markContext(db, chat.id, input.job.truncatedEventIds);
@@ -342,6 +343,17 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
     updateInboxTriageRun(db, input.runId, { ...input.runPatch, status: input.plan.status, bundle_id: input.bundleId }, now);
     return { decisions: records, memoryIds, standingAskIds };
   }).immediate();
+}
+
+/** 模型没指认事项时，按引用找：回复引用了某件还没办完的事的消息，就是那件事的后续。 */
+function quotedMatterFor(db: RunnerDatabase, chatId: number, eventIds: number[]): number | null {
+  for (const id of eventIds) {
+    const row = db.sqlite.query<{ content: string; is_self: number }, [number]>("select content, is_self from external_events where id = ?").get(id);
+    if (!row || row.is_self === 1) continue;
+    const matterId = quotedOpenMatter(db, chatId, row.content);
+    if (matterId !== null) return matterId;
+  }
+  return null;
 }
 
 /** 挂事项失败不能挡住分拣：结论照常落库，这条消息之后由 T2 的派生关系挂靠。 */

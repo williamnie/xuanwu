@@ -104,7 +104,9 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   ];
 }
 
-export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date }) {
+export type MatterDeliveryResult = { matter_id: number; mode: DeliveryMode; delivery: string; downgraded_from?: "push"; reason?: string };
+
+export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date }): MatterDeliveryResult {
   const id = resolveMatterId(db, input.matterId);
   const matter = getMatter(db, id)!;
   const text = input.text.trim();
