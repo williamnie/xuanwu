@@ -12,7 +12,7 @@ export const PI_CHAT_PLAYBOOK_TOPICS = ["issue_planning", "issue_lifecycle", "wo
 export type PiChatPlaybookTopic = typeof PI_CHAT_PLAYBOOK_TOPICS[number];
 
 const PLAYBOOK_WHEN: Record<PiChatPlaybookTopic, string> = {
-  issue_planning: "before proposing or creating any Issue (one or a batch), writing an Issue body, or turning a PRD/spec/design into Work",
+  issue_planning: "before turning a PRD/spec/design or a large initiative into a batch of Issues, or creating Issues the owner asked not to start yet (a single job the owner hands off goes straight to dispatch_start)",
   issue_lifecycle: "before changing an Issue's status, adding scope or instructions to a running Issue, answering a human review, retrying or interrupting a Run, or deciding acceptance of a finished Turn",
   work_control: "before scheduling later or recurring work, setting completion notifications or follow-ups, using dependencies, or enqueueing several Issues",
   local_workspace: "before creating a local project folder, writing PRD/README/notes files, or fetching external message context (group messages, screenshots, threads) with manual_context_intake",

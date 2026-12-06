@@ -5,6 +5,8 @@ import { usePiChatRuntime } from './piChatRuntime.js';
 import { useCreatePiConversation, useSendPiMessage, useStopPiMessage, clearPiTurnState } from './piChatMessageActions.js';
 
 const RUNTIME_REFRESH_INTERVAL_MS = 30_000;
+// v0.4.0：网页和手机共用一条主对话（后端 MOBILE_CONVERSATION_ID），没有指定会话时默认打开它。
+export const MAIN_CONVERSATION_ID = 'xuanwu-mobile';
 const ACTIVE_REFRESH_INTERVAL_MS = 5_000;
 
 export function usePiChatState(initialConversationId = '', onConversationChange = null) {
@@ -63,7 +65,7 @@ export function usePiChatState(initialConversationId = '', onConversationChange 
     const preferredId = initialAvailable && initialConversationId !== state.selectedConversationId
       ? initialConversationId
       : !state.selectedConversationId
-        ? conversations.find(conversation => conversation.runtime_status === 'running')?.id || ''
+        ? defaultConversationId(conversations)
         : '';
     if (!preferredId || initialSelectionRef.current === preferredId) return;
     initialSelectionRef.current = preferredId;
@@ -80,4 +82,10 @@ export function usePiChatState(initialConversationId = '', onConversationChange 
     handleStop: stopMessage,
     loadPiState
   };
+}
+
+export function defaultConversationId(conversations) {
+  return conversations.find(conversation => conversation.runtime_status === 'running')?.id
+    || conversations.find(conversation => conversation.id === MAIN_CONVERSATION_ID)?.id
+    || '';
 }

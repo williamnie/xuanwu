@@ -40,12 +40,13 @@ test("评审意图的会话不带摘要", async () => {
   expect(prompt).not.toContain("[玄武现状摘要");
 });
 
-test("R4：派活、改卡片的规则只在手机对话里；两个工具在对话里都能用", async () => {
+test("M2.6：派活、改卡片的规则在手机、网页、IM 对话里一致；两个工具都能用", async () => {
   const mobile = await turn({ prompt: "让 codex 修一下登录页" }, undefined, MOBILE_CONVERSATION_ID);
   expect(mobile.prompt).toContain("用 dispatch_start 直接建任务并开工");
   expect(mobile.prompt).toContain("你不能替用户给别人发消息");
   expect(mobile.tools).toEqual(expect.arrayContaining([...PI_BRAIN_WRITE_TOOL_NAMES]));
   const im = await turn({ prompt: "让 codex 修一下登录页" });
-  expect(im.prompt).not.toContain("用 dispatch_start 直接建任务并开工");
+  expect(im.prompt).toContain("用 dispatch_start 直接建任务并开工");
+  expect(im.prompt).toContain("不属于任何项目的个人事务");
   expect(im.tools).toEqual(expect.arrayContaining([...PI_BRAIN_WRITE_TOOL_NAMES]));
 });
