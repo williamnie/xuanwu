@@ -1,4 +1,5 @@
 import { setMemoryReflectionEnabled } from "../pi/memory/memoryReflectionQueue.ts";
+import { acceptThroughBrain } from "./piAcceptanceApplicationTestFixtures.ts";
 import { evidenceReuseFixture, reuseReport } from "../domain/acceptance/evidenceReuseTestSupport.ts";
 import { EXECUTION_EVIDENCE_REVOKED_EVENT } from "../domain/acceptance/priorExecutionEvidence.ts";
 import { writeFile } from "node:fs/promises";
@@ -23,7 +24,7 @@ describe("PI acceptance decision application", () => {
       f.bindGitHub(stage);
       await f.run([{ command: "bun test", exit: 0 }], "missing report fields");
       const card = await f.run([], reuseReport(stage));
-      expect((await applyPiAcceptanceDecision({ database: f.db }, card, decision("accept"))).status).toBe("done");
+      expect((await acceptThroughBrain({ database: f.db }, card, decision("accept"))).status).toBe("done");
       expect(listIssueRuns(f.db, f.issue.id)).toHaveLength(2);
       expect(f.db.sqlite.query("select count(*) n from pi_memory_items").get()).toEqual({ n: 0 });
     } finally { await f.close(); }
@@ -80,7 +81,7 @@ describe("PI acceptance decision application", () => {
       await writeFile(join(f.cwd, "input.txt"), "new code");
       const fresh = await f.run([{ command: "bun test", exit: 0 }], reuseReport("repair"));
       expect(fresh.prior_evidence?.items[0]?.status).toBe("revalidation_required");
-      expect((await applyPiAcceptanceDecision({ database: f.db }, fresh, decision("accept"))).status).toBe("done");
+      expect((await acceptThroughBrain({ database: f.db }, fresh, decision("accept"))).status).toBe("done");
     } finally { await f.close(); }
   });
 
@@ -128,10 +129,10 @@ describe("PI acceptance decision application", () => {
     recordIssueEvent(db, seed.issueID, "issue.pi_acceptance_requested.v1", { issue_run_id: seed.legacyRunID });
     const card = await buildIssueCompletionCard(db, seed.issueID);
     db.sqlite.run("create trigger reflection_storage_error before insert on pi_memory_reflections begin select raise(abort, 'storage unavailable'); end");
-    expect((await applyPiAcceptanceDecision({ database: db }, card, decision("accept"))).status).toBe("done");
+    expect((await acceptThroughBrain({ database: db }, card, decision("accept"))).status).toBe("done");
     db.sqlite.run("drop trigger reflection_storage_error");
-    await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
-    await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
+    await acceptThroughBrain({ database: db }, card, decision("accept"));
+    await acceptThroughBrain({ database: db }, card, decision("accept"));
     expect(db.sqlite.query("select status, attempts from pi_memory_reflections").all()).toEqual([{ status: "pending", attempts: 0 }]);
     expect(db.sqlite.query("select count(*) n from pi_memory_items").get()).toEqual({ n: 0 });
   });
@@ -155,8 +156,8 @@ describe("PI acceptance decision application", () => {
     const db = await fixture();
     const issue = completedIssue(db, "Accept delivery");
     const card = await buildIssueCompletionCard(db, issue.id);
-    const first = await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
-    const replay = await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
+    const first = await acceptThroughBrain({ database: db }, card, decision("accept"));
+    const replay = await acceptThroughBrain({ database: db }, card, decision("accept"));
 
     expect(first.status).toBe("done");
     expect(replay.status).toBe("done");
@@ -171,7 +172,7 @@ describe("PI acceptance decision application", () => {
     const issue = completedIssue(db, "Required handoff");
     const card = await buildIssueCompletionCard(db, issue.id);
 
-    const accepted = await applyPiAcceptanceDecision({ database: db }, card, decision("accept"));
+    const accepted = await acceptThroughBrain({ database: db }, card, decision("accept"));
     expect(accepted.status).toBe("done");
   });
 

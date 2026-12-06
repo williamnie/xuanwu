@@ -10,6 +10,7 @@ import { createHumanReviewRequest, readIssueDecisionProjection, reviewHumanIssue
 import { runPiAcceptanceCoordinatorOnce } from "./piAcceptanceCoordinator.ts";
 import { acceptance, fixture, completedIssue, LatestTurnProvider, NextIssueProvider, CoordinatorContinuationProvider, waitFor } from "./piAcceptanceCoordinatorTestFixtures.ts";
 import { eventTypes } from "./issueWatchdogTestFixtures.ts";
+import { settleBrainVerdicts } from "./piAcceptanceApplicationTestFixtures.ts";
 import { createIssue } from "../db/repositories/issueCreate.ts";
 import { pausePiHeartbeat } from "../db/repositories/pi.ts";
 import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts";
@@ -29,6 +30,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
         return acceptance("accept");
       } });
       expect(result.failed).toBe(0);
+      await settleBrainVerdicts({ database: f.db }).catch(() => undefined);
       expect(getIssue(f.db, f.issue.id)?.status === "done").toBe(!changed);
       expect(listIssueRuns(f.db, f.issue.id)).toHaveLength(2);
     } finally { await f.close(); }
@@ -39,6 +41,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
     setMemoryReflectionEnabled(db, "demo", true);
     completedIssue(db, "Reflection recovery");
     await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => acceptance("accept") });
+    await settleBrainVerdicts({ database: db });
     db.sqlite.run("delete from pi_memory_reflections"); // 模拟验收提交后请求入库前崩溃。
     await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => { throw new Error("unexpected PI call"); } });
     expect(db.sqlite.query("select count(*) n from pi_memory_reflections").get()).toEqual({ n: 1 });
@@ -58,6 +61,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
       }
     });
 
+    await settleBrainVerdicts({ database: db });
     expect(result).toEqual({ failed: 0, issues: 1, projects: 1, skipped: 0, started: 1 });
     expect(seen).toEqual([{ issue: issue.id, commands: 0 }]);
     expect(getIssue(db, issue.id)?.status).toBe("done");
@@ -330,6 +334,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
       providers: { codex: provider }
     });
 
+    await settleBrainVerdicts({ database: db, providers: { codex: provider } });
     expect(result).toMatchObject({ failed: 0, started: 1 });
     expect(seenLatestTurn).toBe("019fbb3c-886f-74d0-a834-2d488e237a5d");
     expect(getIssue(db, issue.id)?.status).toBe("done");
@@ -378,6 +383,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
       decideIssueAcceptance: decide,
       providers: { codex: provider }
     });
+    await settleBrainVerdicts({ database: db, providers: { codex: provider } });
 
     expect(calls).toBe(2);
     expect(getIssue(db, issue.id)?.status).toBe("done");
@@ -397,6 +403,7 @@ describe("issue-scoped PI acceptance coordinator", () => {
       decideIssueAcceptance: async () => acceptance("accept"),
       providers: { codex: provider }
     });
+    await settleBrainVerdicts({ database: db, providers: { codex: provider } });
     await waitFor(() => provider.inputs.some((input) => input.issueId === second.id));
 
     expect(getIssue(db, first.id)?.status).toBe("done");

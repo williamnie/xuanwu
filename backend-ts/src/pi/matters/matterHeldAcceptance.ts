@@ -7,10 +7,10 @@
  * - 大脑这次说的是「没达到，原执行者接着改」（matter_redispatch 在有等结论的 issue 时写 redispatched + mode=same_issue）。
  */
 import type { RunnerDatabase } from "../../db/database.ts";
-import { syncMatterLinks } from "./matterLinking.ts";
-import { matterForEntity, readMatterView } from "./matterStore.ts";
 
 export const PI_ACCEPTANCE_HELD_EVENT = "issue.pi_acceptance_held_for_brain.v1";
+/** 落结论失败（比如 issue 期间变了）时放开等待，重新请验收取证。 */
+export const PI_ACCEPTANCE_HOLD_RELEASED_EVENT = "issue.pi_acceptance_hold_released.v1";
 const APPLIED_EVENT = "issue.pi_acceptance_applied.v1";
 
 /** issue 正停在验收通过、等大脑结论：最近一条 held 事件之后没有任何 applied 事件，且 issue 还是 in_progress。 */
@@ -20,7 +20,8 @@ export function isAcceptanceHeld(db: RunnerDatabase, issueId: number): boolean {
   const held = db.sqlite.query<{ id: number }, [number, string]>(
     "select id from issue_events where issue_id = ? and type = ? order by id desc limit 1").get(issueId, PI_ACCEPTANCE_HELD_EVENT);
   if (!held) return false;
-  return !db.sqlite.query("select 1 from issue_events where issue_id = ? and type = ? and id > ? limit 1").get(issueId, APPLIED_EVENT, held.id);
+  return !db.sqlite.query("select 1 from issue_events where issue_id = ? and type in (?, ?) and id > ? limit 1")
+    .get(issueId, APPLIED_EVENT, PI_ACCEPTANCE_HOLD_RELEASED_EVENT, held.id);
 }
 
 /** 这件事里正在等大脑结论的 issue（执行类挂靠）。 */
@@ -56,14 +57,10 @@ export function brainReworkInstruction(db: RunnerDatabase, issueId: number): str
   try { return String((JSON.parse(row.payload_json) as { instruction?: unknown }).instruction ?? "").trim() || null; } catch { return null; }
 }
 
-/**
- * 验收通过后要不要等大脑下结论：issue 所在的事记着发起人原话（意图）时才等（M1.3 / D5「对照 original_intent 判断是否真完成」）。
- * 没有原话可对照的事（比如网页上直接建的 issue），验收的证据就是全部依据，结论直接生效。
- */
-export function issueAwaitsBrainVerdict(db: RunnerDatabase, issueId: number): boolean {
-  try {
-    syncMatterLinks(db);
-    const matterId = matterForEntity(db, "issue", issueId);
-    return matterId !== null && (readMatterView(db, matterId)?.intents.length ?? 0) > 0;
-  } catch { return false; }
+/** 正在等大脑结论的那张验收卡的指纹；没在等则 null。 */
+export function heldFingerprint(db: RunnerDatabase, issueId: number): string | null {
+  if (!isAcceptanceHeld(db, issueId)) return null;
+  const row = db.sqlite.query<{ payload: string }, [number, string]>(
+    "select payload from issue_events where issue_id = ? and type = ? order by id desc limit 1").get(issueId, PI_ACCEPTANCE_HELD_EVENT);
+  try { return String((JSON.parse(row?.payload ?? "{}") as { card_fingerprint?: unknown }).card_fingerprint ?? "") || null; } catch { return null; }
 }

@@ -1,6 +1,6 @@
 import type { ExecutorProvider, ExecutorProviderId } from "../providers/types.ts";
 import { recordIssueAccepted, recordIssueFailed, recordIssueNeedsOwner } from "../pi/matters/matterIssueEvents.ts";
-import { issueAwaitsBrainVerdict, PI_ACCEPTANCE_HELD_EVENT } from "../pi/matters/matterHeldAcceptance.ts";
+import { heldFingerprint, PI_ACCEPTANCE_HELD_EVENT } from "../pi/matters/matterHeldAcceptance.ts";
 import { syncMatterLinks } from "../pi/matters/matterLinking.ts";
 import { appendMatterEvent, matterForEntity } from "../pi/matters/matterStore.ts";
 import type { EventBus } from "../events/bus.ts";
@@ -245,8 +245,7 @@ export async function applyPiAcceptanceDecision(
   if (effectiveDecision.decision === "accept") {
     // 主人自己在验收卡上点了接受：主人的结论直接生效。
     if (card.human_review?.action === "accept" && card.human_review.request.kind === "acceptance") return acceptIssue(runtime, card, effectiveDecision);
-    if (issueAwaitsBrainVerdict(runtime.database, card.issue.id)) return holdForBrain(runtime, card, effectiveDecision);
-    return acceptIssue(runtime, card, effectiveDecision);
+    return holdForBrain(runtime, card, effectiveDecision);
   }
   recordDecision(runtime.database, card, effectiveDecision);
   if (effectiveDecision.decision === "needs_user") return requestUser(runtime, card, effectiveDecision);
@@ -288,15 +287,17 @@ export async function applyPiAcceptanceDecision(
 }
 
 /**
- * v0.4.0 M2.8：验收只取证，结论交大脑（大纲 §5）。issue 所在的事记着发起人原话时，验收判通过后 issue 不标完成，停在 in_progress，
- * 把结论和证据写成事项的 issue_accepted 待决事件（awaiting_your_call）。大脑对照发起人原话下结论：
+ * v0.4.0 M2.8：验收只取证，结论交大脑（大纲 §5）。验收判通过后 issue 不标完成，停在 in_progress，
+ * 把结论和证据写成事项的 issue_accepted 待决事件（awaiting_your_call）。大脑对照发起人原话（没有原话就对照 issue 本身的要求）下结论：
  * 认可就照常决定（推送 / 简报 / 结案），没达到就 matter_redispatch 让原执行者接着改；回合结束后由
  * runner/brainAcceptance.ts 按结论把 issue 标完成或续跑。大脑回合失败时兜底采纳验收结论（issue 完成，事项不结案）。
  * 写事项事件失败时不卡住 issue，直接按验收结论完成。
  */
 async function holdForBrain(runtime: PiAcceptanceApplicationRuntime, card: CompletionCard, decision: PiAcceptanceDecision): Promise<Issue> {
   const db = runtime.database;
+  if (heldFingerprint(db, card.issue.id) === card.fingerprint) return mustGetIssue(db, card.issue.id); // 同一张卡重放：已在等大脑。
   recordDecision(db, card, decision);
+  recordIssueCompletionCard(db, card, "brain_hold");
   const issue = mustGetIssue(db, card.issue.id);
   recordIssueEvent(db, issue.id, PI_ACCEPTANCE_HELD_EVENT, { card_fingerprint: card.fingerprint, decision, run_id: card.run.id });
   const matterId = recordMatterOutcome(db, issue, () => recordIssueAccepted(db, issue, {

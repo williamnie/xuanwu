@@ -28,7 +28,11 @@ export const MAIN_PI_TIMEOUT_MS = 300_000;
 
 /** 跑一个回合：主 Pi 读 prompt、调工具。可在测试里替换。 */
 export type MainPiDecide = (db: RunnerDatabase, prompt: string) => Promise<void>;
-export type MainPiRunResult = { status: "skipped" | "ran" | "failed"; reason: string; decided: number; fallback: number };
+export type MainPiRunResult = {
+  status: "skipped" | "ran" | "failed"; reason: string; decided: number; fallback: number;
+  /** 回合后按大脑结论落到 issue 上的结果（有才带）。 */
+  acceptance?: { accepted: number[]; reworked: number[]; failed: Array<{ issue_id: number; error: string }> };
+};
 
 let running = false;
 
@@ -45,6 +49,7 @@ export async function runMainPiOnce(
       const { applyBrainAcceptanceVerdicts } = await import("../../runner/brainAcceptance.ts");
       const applied = await applyBrainAcceptanceVerdicts({ database: db, ...options.runtime });
       for (const failure of applied.failed) console.warn(JSON.stringify({ event: "brain_acceptance_apply_failed", ...failure }));
+      if (applied.accepted.length + applied.reworked.length + applied.failed.length > 0) result.acceptance = applied;
     } catch (error) {
       console.warn("[matters] applying brain acceptance verdicts failed:", errorMessage(error));
     }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { acceptThroughBrain, settleBrainVerdicts } from "../../runner/piAcceptanceApplicationTestFixtures.ts";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,11 +37,14 @@ test("ordinary acceptance publishes one linked receipt and evidence through the 
   expect(card.git).not.toHaveProperty("workspace_snapshot");
   const before = git(repo, "status", "--porcelain=v1");
   const head = git(repo, "rev-parse", "HEAD");
-  const [first, replay] = await Promise.all([
+  // 两次并发验收只等一次大脑，结论落一次。
+  await Promise.all([
     applyPiAcceptanceDecision({ database: db }, card, acceptance),
     applyPiAcceptanceDecision({ database: db }, card, acceptance),
   ]);
-  expect([first.status, replay.status]).toEqual(["done", "done"]);
+  await settleBrainVerdicts({ database: db });
+  const replay = await acceptThroughBrain({ database: db }, card, acceptance);
+  expect([getIssue(db, issueID)!.status, replay.status]).toEqual(["done", "done"]);
   const records = receipts(db, issueID);
   expect(records).toHaveLength(1);
   const handoff = records[0]!.handoff;
@@ -71,7 +75,7 @@ test("the receipt covers earlier Runs and does not claim external delivery from 
   await writeFile(join(repo, "second.txt"), "second run\n");
   git(repo, "add", "second.txt"); git(repo, "commit", "-qm", "second output");
   const card = await finishRun(db, repo, issueID, second.id);
-  await applyPiAcceptanceDecision({ database: db }, card, { ...acceptance, rationale: "修改完成，Agent 声称已发布。" });
+  await acceptThroughBrain({ database: db }, card, { ...acceptance, rationale: "修改完成，Agent 声称已发布。" });
   expect(receipts(db, issueID)[0]?.handoff).toMatchObject({ status: "ready", changed_files: ["first.txt", "second.txt"],
     run_ids: [`xw:run:issue_runs:${first.id}`, `xw:run:issue_runs:${second.id}`], delivery: { mode: "local_changes" }, delivery_actions: [] });
 });
@@ -80,7 +84,7 @@ test("a read-only ordinary task also gets a valid zero-file receipt", async () =
   const { db, repo, issueID } = await fixture();
   const run = await startRun(db, issueID);
   const card = await finishRun(db, repo, issueID, run.id);
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   const handoff = receipts(db, issueID)[0]!.handoff;
   expect(handoff.status).toBe("ready");
   expect(handoff.changed_files).toEqual([]);
@@ -93,7 +97,7 @@ test("edits to a pre-existing dirty file remain uncertain and never block PI acc
   const run = await startRun(db, issueID);
   await writeFile(join(repo, "README.md"), "mixed user and task edit\n");
   const card = await finishRun(db, repo, issueID, run.id);
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   expect(getIssue(db, issueID)?.status).toBe("done");
   expect(receipts(db, issueID)[0]?.handoff).toMatchObject({ status: "draft", changed_files: [], risks: expect.arrayContaining([
     expect.objectContaining({ summary: expect.stringContaining("执行前已存在") }),
@@ -105,7 +109,7 @@ test("failed command observations stay failed rather than becoming proof of succ
   const { db, repo, issueID } = await fixture();
   const run = await startRun(db, issueID);
   const card = await finishRun(db, repo, issueID, run.id, 1);
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   expect(receipts(db, issueID)[0]?.handoff.status).toBe("draft");
   const evidence = listStoredEvidence(db, { work_id: `xw:work:issues:${issueID}`, limit: 100 }).items;
   expect(evidence.find(item => item.evidence.kind === "shell")?.evidence.status).toBe("failed");
@@ -116,7 +120,7 @@ test("missing legacy snapshots produce an honest draft without changing acceptan
   const run = await startRun(db, issueID);
   const card = await finishRun(db, repo, issueID, run.id);
   db.sqlite.run("delete from issue_events where issue_id=? and type='issue.run_git_workspace_baseline.v1'", [issueID]);
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   expect(getIssue(db, issueID)?.status).toBe("done");
   expect(receipts(db, issueID)[0]?.handoff.status).toBe("draft");
 });
@@ -126,7 +130,7 @@ test("a newer Run prevents the stale acceptance from writing either completion o
   const run = await startRun(db, issueID);
   const card = await finishRun(db, repo, issueID, run.id);
   await startRun(db, issueID);
-  await expect(applyPiAcceptanceDecision({ database: db }, card, acceptance)).rejects.toThrow("stale");
+  await expect(acceptThroughBrain({ database: db }, card, acceptance)).rejects.toThrow("stale");
   expect(receipts(db, issueID)).toHaveLength(0);
   expect(getIssue(db, issueID)?.status).toBe("in_progress");
 });
@@ -135,7 +139,7 @@ test("acceptance rechecks the issue revision after asynchronous preparation", as
   const { db, repo, issueID } = await fixture();
   const run = await startRun(db, issueID);
   const card = await finishRun(db, repo, issueID, run.id);
-  const accepting = applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  const accepting = acceptThroughBrain({ database: db }, card, acceptance);
   db.sqlite.run("update issues set updated_at=? where id=?", [new Date(Date.now() + 5000).toISOString(), issueID]);
   await expect(accepting).rejects.toThrow("stale");
   expect(receipts(db, issueID)).toHaveLength(0);
@@ -149,7 +153,7 @@ test("terminal workspace observations exclude files added after the Run ended", 
   await finishRun(db, repo, issueID, run.id);
   await writeFile(join(repo, "later.txt"), "later user output\n");
   const card = await buildIssueCompletionCard(db, issueID);
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   expect(receipts(db, issueID)[0]?.handoff.changed_files).toEqual(["owned.txt"]);
 });
 
@@ -159,13 +163,13 @@ test("a receipt storage failure rolls back completion, evidence and notification
   const card = await finishRun(db, repo, issueID, run.id);
   const notificationsBefore = db.sqlite.query<{ n: number }, []>("select count(*) n from notifications").get()!.n;
   db.sqlite.exec("create trigger reject_handoff before insert on issue_events when new.type='issue.pi_acceptance_applied.v1' begin select raise(abort, 'fixture receipt write failure'); end");
-  await expect(applyPiAcceptanceDecision({ database: db }, card, acceptance)).rejects.toThrow("fixture receipt write failure");
+  await expect(acceptThroughBrain({ database: db }, card, acceptance)).rejects.toThrow("fixture receipt write failure");
   expect(getIssue(db, issueID)?.status).toBe("in_progress");
   expect(receipts(db, issueID)).toHaveLength(0);
   expect(listStoredEvidence(db, { work_id: `xw:work:issues:${issueID}`, limit: 100 }).items).toHaveLength(0);
   expect(db.sqlite.query<{ n: number }, []>("select count(*) n from notifications").get()!.n).toBe(notificationsBefore);
   db.sqlite.exec("drop trigger reject_handoff");
-  await applyPiAcceptanceDecision({ database: db }, card, acceptance);
+  await acceptThroughBrain({ database: db }, card, acceptance);
   expect(receipts(db, issueID)).toHaveLength(1);
 });
 

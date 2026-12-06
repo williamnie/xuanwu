@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { settleBrainVerdicts } from "../../runner/piAcceptanceApplicationTestFixtures.ts";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,6 +78,7 @@ describe("Runner Chat main flow", () => {
     expect(listIssueRuns(db, issue.id)).toHaveLength(1);
     expect(await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => decision("accept") }))
       .toMatchObject({ started: 1, failed: 0 });
+    await settleBrainVerdicts({ database: db });
     expect(getIssue(db, issue.id)?.status).toBe("done");
   });
 

@@ -6,6 +6,9 @@ import { runMainPiOnce } from "../pi/matters/mainPi.ts";
 import { addMatterIntent, createMatter, linkEntity, readMatterView } from "../pi/matters/matterStore.ts";
 import { createMatterTools } from "../pi/matters/matterTools.ts";
 import { applyPiAcceptanceDecision } from "./piAcceptanceApplication.ts";
+import { runPiAcceptanceCoordinatorOnce } from "./piAcceptanceCoordinator.ts";
+import { acceptance, completedIssue as coordinatorIssue, fixture as coordinatorFixture } from "./piAcceptanceCoordinatorTestFixtures.ts";
+import { readIssueDecisionProjection, reviewHumanIssue } from "../domain/review/humanReview.ts";
 import { completedIssue, ContinuingProvider, decision, fixture } from "./piAcceptanceApplicationTestFixtures.ts";
 
 // v0.4.0 M2.8：验收只取证，结论交大脑（大纲 §5）。记着发起人原话的事，验收通过后 issue 等大脑下结论。全部为构造数据。
@@ -62,9 +65,21 @@ describe("验收只取证，结论交大脑", () => {
     expect(readMatterView(db, matter.id)!.status).not.toBe("done");
   });
 
-  test("没有原话可对照的事：验收结论直接生效", async () => {
+  test("没有原话可对照的事也等大脑：大脑对照 issue 本身的要求下结论", async () => {
     const db = await fixture();
-    const { after } = await heldIssue(db, false);
-    expect(after.status).toBe("done");
+    const { issue, after } = await heldIssue(db, false);
+    expect(after.status).toBe("in_progress");
+    await runMainPiOnce(db, { immediate: true, decide: async () => undefined });
+    expect(getIssue(db, issue.id)!.status).toBe("done");
+  });
+
+  test("主人自己在验收卡上点了接受：主人的结论直接生效", async () => {
+    const db = await coordinatorFixture();
+    const issue = coordinatorIssue(db, "主人亲自验收");
+    await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => acceptance("needs_user", "acceptance") });
+    const review = readIssueDecisionProjection(db, issue.id).request!;
+    await reviewHumanIssue(db, issue.id, { action: "accept", review_request_id: review.id, review_revision: review.revision });
+    await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => acceptance("accept") });
+    expect(getIssue(db, issue.id)!.status).toBe("done");
   });
 });

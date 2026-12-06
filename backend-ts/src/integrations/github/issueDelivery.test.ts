@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { acceptThroughBrain } from "../../runner/piAcceptanceApplicationTestFixtures.ts";
 import { createHash } from "node:crypto";
 import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -98,7 +99,7 @@ async function fixture(remote = false, extraFiles = false) {
   }
   const card = await buildIssueCompletionCard(db, issue.id);
   expect(githubWorkAcceptanceProblem(db, card)).toBe("");
-  await applyPiAcceptanceDecision({ database: db }, card, accept);
+  await acceptThroughBrain({ database: db }, card, accept);
   const record = getGitHubIssueCase(db, "I_delivery")!;
   expect(readAcceptedGitHubReport(db, record)).not.toBeNull();
   const policy = buildGitHubIssueSyncConfig({ repositories: [{ repository: "acme/demo", projectId: "demo", allowFix: true, allowPullRequest: true, closeOnMerge: true }] }).repositories[0]!;

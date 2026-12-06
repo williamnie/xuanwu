@@ -19,6 +19,9 @@ import type {
 } from "../providers/types.ts";
 
 import { useDatabaseCleanup } from "../testing/harness.ts";
+import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
+import { runMainPiOnce } from "../pi/matters/mainPi.ts";
+import { applyPiAcceptanceDecision, type PiAcceptanceApplicationRuntime } from "./piAcceptanceApplication.ts";
 
 export const trackDatabase = useDatabaseCleanup();
 
@@ -151,4 +154,21 @@ export function decision(
     ...(humanReviewKind ? { human_review_kind: humanReviewKind } : {}),
     ...(followUp ? { follow_up_prompt: followUp } : {})
   };
+}
+
+/**
+ * v0.4.0 M2.8：验收判通过后 issue 等大脑下结论。测试里模拟大脑回合没给决定（走兜底，采纳验收结论），
+ * 把结论落到 issue 上；落结论时的错误照样抛出，和以前直接在验收里完成时一样。
+ */
+export async function settleBrainVerdicts(runtime: PiAcceptanceApplicationRuntime): Promise<void> {
+  const result = await runMainPiOnce(runtime.database, { immediate: true, decide: async () => undefined, runtime });
+  const failure = result.acceptance?.failed[0];
+  if (failure) throw new Error(failure.error);
+}
+
+/** 验收 + 大脑兜底点头，返回 issue 最终状态。非 accept 的决定不受影响。 */
+export async function acceptThroughBrain(runtime: PiAcceptanceApplicationRuntime, card: CompletionCard, value: PiAcceptanceDecision) {
+  const applied = await applyPiAcceptanceDecision(runtime, card, value);
+  await settleBrainVerdicts(runtime);
+  return getIssue(runtime.database, applied.id)!;
 }

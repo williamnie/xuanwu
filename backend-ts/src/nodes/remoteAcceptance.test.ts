@@ -7,6 +7,7 @@ import type { CompletionCard } from "../domain/acceptance/completionCard.ts";
 import type { PiAcceptanceRuntimeResult } from "../pi/issues/issueAcceptance.ts";
 import { readIssueDecisionProjection, reviewHumanIssue } from "../domain/review/humanReview.ts";
 import { runPiAcceptanceCoordinatorOnce } from "../runner/piAcceptanceCoordinator.ts";
+import { settleBrainVerdicts } from "../runner/piAcceptanceApplicationTestFixtures.ts";
 import { runProjectLoopOnce } from "../runner/projectLoop.ts";
 import { FIXTURE_TIME, insertIssue } from "../testing/harness.ts";
 import { adminFetch, useTestNodeHub, waitUntil } from "../../test-support/nodes/testing.ts";
@@ -87,6 +88,7 @@ describe("unattended acceptance of remote work", () => {
     expect(reviewed?.git.changed_files).toContain("edited.txt");
     // 会话摘要经节点读取，而不是用中心本机的 provider。
     expect(reviewed?.session).toMatchObject({ inspected: true, latest_turn_id: "turn-on-node" });
+    await settleBrainVerdicts({ database, providers: {} });
     expect(getIssue(database, issueId)?.status).toBe("done");
   });
 
@@ -114,6 +116,7 @@ describe("unattended acceptance of remote work", () => {
 
     await waitForAcceptanceRequests(database, issueId, 2);
     await runPiAcceptanceCoordinatorOnce({ database, decideIssueAcceptance: async () => accept(), providers: {} });
+    await settleBrainVerdicts({ database, providers: {} });
     expect(getIssue(database, issueId)?.status).toBe("done");
   });
 
