@@ -42,21 +42,27 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
       Type.Object({ matter_id: matterId }, { additionalProperties: false }),
       (input) => readMatterView(db, input.matter_id) ?? { error: "matter not found" }),
     tool("matter_deliver",
-      "Decide how the owner hears about this matter. push = send now (only when the owner must act or is clearly waiting for this result); brief = include in the next brief; silent = nothing to tell.",
+      "Decide how the owner hears about this matter. push = send now, only when the owner must do something now (name it in owner_action); brief = include in the next brief (the default for results that need nothing from the owner); silent = nothing to tell. A push without owner_action goes to the brief instead, except for things the owner handed over himself.",
       Type.Object({
         matter_id: matterId,
         mode: Type.Union([Type.Literal("push"), Type.Literal("brief"), Type.Literal("silent")]),
-        text: Type.String({ maxLength: MATTER_TEXT_MAX, description: "What the owner reads: the result first, plain words. Empty for silent." })
+        text: Type.String({ maxLength: MATTER_TEXT_MAX, description: "What the owner reads: the result first, plain words. Empty for silent." }),
+        owner_action: Type.Optional(Type.String({ maxLength: 300, description: "For push: the concrete thing the owner must do now (reply to someone, approve, decide, fix a blocker). Leave empty if nothing." }))
       }, { additionalProperties: false }),
-      (input) => deliverMatter(db, { matterId: input.matter_id, mode: input.mode, text: input.text, actor, now: now() })),
+      (input) => deliverMatter(db, { matterId: input.matter_id, mode: input.mode, text: input.text, ownerAction: input.owner_action, actor, now: now() })),
     tool("matter_close",
-      "Close a matter as done. Only when the evidence shows the requester's original intent (their exact words and any owner amendment) is met, not merely the issue text.",
+      "Close a matter as done. List every thing the requester asked for (their exact words and any owner amendment, not merely the issue text) with the evidence that it is done. If any item is not met, the matter is not closed: use matter_redispatch or matter_ask_user instead.",
       Type.Object({
         matter_id: matterId,
         summary: Type.String({ minLength: 1, maxLength: MATTER_TEXT_MAX }),
-        evidence_refs: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 20 })
+        evidence_refs: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 20 }),
+        requirements: Type.Array(Type.Object({
+          asked: Type.String({ minLength: 1, maxLength: 300, description: "One thing the requester asked for, in their terms." }),
+          evidence: Type.String({ maxLength: 300, description: "The fact that shows it is done; empty if there is none." }),
+          met: Type.Boolean()
+        }, { additionalProperties: false }), { minItems: 1, maxItems: 12 })
       }, { additionalProperties: false }),
-      (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, actor, now: now() })),
+      (input) => closeMatter(db, { matterId: input.matter_id, summary: input.summary, evidenceRefs: input.evidence_refs, requirements: input.requirements, actor, now: now() })),
     tool("matter_redispatch",
       "The result does not satisfy the original intent: if an issue in this matter is waiting for your verdict (issue_accepted with awaiting_your_call), the same executor continues it in the same session with your instruction; otherwise a follow-up execution issue is created and enqueued. Allowed at most once per intent; if the limit is reached, use matter_ask_user instead.",
       Type.Object({
@@ -98,10 +104,15 @@ export function createMatterTools(db: RunnerDatabase, context: MatterToolContext
   ];
 }
 
-export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; actor: string; now: Date }) {
+export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mode: DeliveryMode; text: string; ownerAction?: string; actor: string; now: Date }) {
   const id = resolveMatterId(db, input.matterId);
   const matter = getMatter(db, id)!;
   const text = input.text.trim();
+  // 大纲 §3：宁进简报不乱推。玄武自己决定推送时必须说清主人现在要做什么；主人自己交代的事（他在等结果）除外。
+  if (input.mode === "push" && input.actor !== "fallback" && !(input.ownerAction ?? "").trim() && matter.origin_kind !== "owner_chat") {
+    const downgraded = deliverMatter(db, { ...input, mode: "brief" });
+    return { ...downgraded, downgraded_from: "push", reason: "push needs owner_action (what the owner must do now); recorded for the brief instead" };
+  }
   if (input.mode !== "silent" && text === "") throw new Error("text is required unless mode is silent");
   const key = `delivered:${id}:${input.now.toISOString()}:${crypto.randomUUID().slice(0, 8)}`;
   let delivery = "";
@@ -115,11 +126,18 @@ export function deliverMatter(db: RunnerDatabase, input: { matterId: number; mod
   return { matter_id: id, mode: input.mode, delivery };
 }
 
-function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: string; evidenceRefs: string[]; actor: string; now: Date }) {
+type CloseRequirement = { asked: string; evidence: string; met: boolean };
+
+function closeMatter(db: RunnerDatabase, input: { matterId: number; summary: string; evidenceRefs: string[]; requirements: CloseRequirement[]; actor: string; now: Date }) {
+  // 大纲 §3：宁不结案不乱判。逐条对照发起人要的东西，有一条没达到或没有证据就不结案。
+  const unmet = input.requirements.filter((item) => !item.met || !item.evidence.trim());
+  if (unmet.length > 0) {
+    throw new Error(`not closed: ${unmet.map((item) => item.asked).join("; ")} not shown done. Use matter_redispatch for the missing work or matter_ask_user.`);
+  }
   const matter = setMatterStatus(db, input.matterId, "done", input.now);
   appendMatterEvent(db, {
     matterId: matter.id, kind: "closed", dedupeKey: `closed:${matter.id}:${input.now.toISOString()}`,
-    payload: { summary: input.summary, evidence_refs: input.evidenceRefs, actor: input.actor }, now: input.now
+    payload: { summary: input.summary, evidence_refs: input.evidenceRefs, requirements: input.requirements, actor: input.actor }, now: input.now
   });
   return { matter_id: matter.id, status: matter.status };
 }

@@ -30,7 +30,7 @@ test("主人交代的事记成事项（原话为意图），大脑在后台回�
     decide: async (_db, input) => {
       prompt = input;
       await call(db, "matter_deliver", { matter_id: matterId, mode: "push", text: "M5 Pro 款贵 4500 元。" });
-      await call(db, "matter_close", { matter_id: matterId, summary: "已查到两款价格", evidence_refs: ["web:apple.com"] });
+      await call(db, "matter_close", { matter_id: matterId, summary: "已查到两款价格", evidence_refs: ["web:apple.com"], requirements: [{ asked: "比较两款价格", evidence: "官网价格页", met: true }] });
     }
   });
   expect(result).toMatchObject({ status: "ran", decided: 1, fallback: 0 });

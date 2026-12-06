@@ -1,6 +1,6 @@
 export default Object.freeze({
   "s.piModelPolicy.1": "Triage",
-  "s.piModelPolicy.2": "Inbox message triage: high volume, suited to a cheap small model.",
+  "s.piModelPolicy.2": "High-volume small tasks such as inbox triage and memory upkeep, suited to a cheap small model; the main Pi still judges with the chat model.",
   "s.piModelPolicy.3": "Memory consolidation",
   "s.piModelPolicy.4": "Consolidates long-term memory from chats and events.",
   "s.piModelPolicy.5": "Briefs",

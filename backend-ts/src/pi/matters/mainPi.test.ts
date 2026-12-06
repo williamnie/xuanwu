@@ -66,7 +66,7 @@ describe("main pi turn", () => {
     const matter = setup(db, new Date(Date.now() - 60_000));
     await runMainPiOnce(db, {
       decide: async () => {
-        await call(db, "matter_close", { matter_id: matter.id, summary: "三个提交已合入 app-dev 并部署 Dev", evidence_refs: ["issue:1217"] });
+        await call(db, "matter_close", { matter_id: matter.id, summary: "三个提交已合入 app-dev 并部署 Dev", evidence_refs: ["issue:1217"], requirements: [{ asked: "合到 app-dev", evidence: "issue:1217 合并记录", met: true }, { asked: "部署 dev", evidence: "Dev 部署成功", met: true }] });
         await call(db, "matter_deliver", { matter_id: matter.id, mode: "brief", text: "孟浩的三个分支已合并部署到 Dev。" });
       }
     });
@@ -159,5 +159,18 @@ describe("main pi turn", () => {
     });
     const thirdRes = await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "权限已开，重新执行 Dev 部署" });
     expect((thirdRes.details as { redispatch_count: number }).redispatch_count).toBe(1);
+  });
+
+  test("宁不结案不乱判、宁进简报不乱推：有一条没做到就拒绝结案；推送不说主人要做什么就进简报", async () => {
+    const db = await open();
+    const matter = setup(db, new Date(Date.now() - 60_000));
+    await expect(call(db, "matter_close", { matter_id: matter.id, summary: "收到了", evidence_refs: ["issue:1216"], requirements: [
+      { asked: "确认三个分支收到", evidence: "远端都有", met: true }, { asked: "合到 app-dev 部署 dev", evidence: "", met: false }
+    ] })).rejects.toThrow("合到 app-dev 部署 dev");
+    expect(readMatterView(db, matter.id)!.status).not.toBe("done");
+    const result = await call(db, "matter_deliver", { matter_id: matter.id, mode: "push", text: "三个分支都收到了。" });
+    expect(result.details).toMatchObject({ mode: "brief", downgraded_from: "push" });
+    const asked = await call(db, "matter_deliver", { matter_id: matter.id, mode: "push", text: "孟浩在等你确认要不要合并。", owner_action: "回复孟浩是否合并到 app-dev" });
+    expect(asked.details).toMatchObject({ mode: "push" });
   });
 });
