@@ -139,7 +139,8 @@ export function buildTriageContext(
   const decisions = listInboxDecisions(db, chat.id, DECISION_LIMIT * 3).filter((decision) => decision.status === "active");
   const decisionsBlock = fitBlock(decisionParts(db, decisions.slice(0, DECISION_LIMIT), timeZone), budgets.decisions, "decisions", truncatedBlocks);
   const correctionsBlock = correctionsText(db, chat.id, timeZone, budgets.corrections, truncatedBlocks);
-  const openBlock = fitBlock(openItemParts(db, decisions), budgets.openItems, "open_items", truncatedBlocks);
+  const segmentSenders = [...new Set(segment.filter((item) => item.to_triage && item.sender_key).map((item) => item.sender_key))];
+  const openBlock = fitBlock(openItemParts(db, decisions, { chatId: chat.id, senderKeys: segmentSenders, now }), budgets.openItems, "open_items", truncatedBlocks);
   const ownSessions = ownSessionLines(relatedOwnSessions(db, {
     names: [chat.label, ...segment.filter((item) => !item.is_self).map((item) => item.sender_name)].filter(Boolean),
     projectId: chat.project_id, texts: segment.map((item) => item.text), now

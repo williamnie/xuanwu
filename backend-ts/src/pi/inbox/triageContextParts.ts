@@ -117,10 +117,47 @@ export const TERMINAL_PROPOSAL_STATUSES = new Set([
   "executed", "applied", "completed", "rejected", "cancelled", "canceled", "expired", "failed", "dismissed", "superseded", "done"
 ]);
 
-export function openItemParts(db: RunnerDatabase, decisions: InboxDecisionRecord[]): BlockParts {
+export function openItemParts(
+  db: RunnerDatabase,
+  decisions: InboxDecisionRecord[],
+  crossChat?: { chatId: number; senderKeys: string[]; now?: Date }
+): BlockParts {
   const lines = decisions.filter((decision) => OPEN_CONCLUSIONS.has(decision.conclusion) && isOpen(db, decision)).map((decision) =>
     `- ${decision.conclusion}：${neutralize(decision.purpose || decision.reason || "(无说明)")}`);
-  return { heading: "## 本会话未完成事项（仍待用户处理）", lines, empty: "- 无" };
+  if (crossChat && crossChat.senderKeys.length > 0) {
+    const since = new Date((crossChat.now ?? new Date()).getTime() - 24 * 60 * 60 * 1000).toISOString();
+    const senderPlaceholders = crossChat.senderKeys.map(() => "?").join(",");
+    const rows = db.sqlite.query<{
+      conclusion: string;
+      purpose: string;
+      reason: string;
+      proposal_id: string;
+      attention_item_id: number;
+      chat_label: string;
+    }, (number | string)[]>(`
+      select distinct d.conclusion, d.purpose, d.reason, d.proposal_id, d.attention_item_id,
+        coalesce(nullif(c.label, ''), c.chat_key) as chat_label
+      from inbox_decisions d
+      join inbox_chats c on c.id = d.inbox_chat_id
+      join external_events e on e.inbox_decision_id = d.id
+      where d.inbox_chat_id != ?
+        and d.status = 'active'
+        and d.created_at >= ?
+        and d.conclusion in ('reply_draft', 'todo', 'triage_issue', 'reminder')
+        and e.is_self = 0
+        and e.sender_key in (${senderPlaceholders})
+      order by d.id desc
+      limit 8
+    `).all(crossChat.chatId, since, ...crossChat.senderKeys);
+    for (const row of rows) {
+      const open = row.proposal_id
+        ? (() => { const s = proposalStatus(db, row.proposal_id); return s !== "" && !TERMINAL_PROPOSAL_STATUSES.has(s); })()
+        : row.attention_item_id > 0 && attentionStatus(db, row.attention_item_id) === "new";
+      if (!open) continue;
+      lines.push(`- [来自其他会话：${neutralize(row.chat_label)}] ${row.conclusion}：${neutralize(row.purpose || row.reason || "(无说明)")}`);
+    }
+  }
+  return { heading: "## 本会话及同人近期未完成事项（仍待用户处理；同一件事不要重复建卡）", lines, empty: "- 无" };
 }
 
 export function followUpStatus(db: RunnerDatabase, decision: InboxDecisionRecord): string {

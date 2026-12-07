@@ -9,14 +9,18 @@ import { createContextBundle } from "../../db/repositories/contextBundles.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
 
 const tempDirs: string[] = [];
+const openDbs: RunnerDatabase[] = [];
 
 async function createTestDb(): Promise<RunnerDatabase> {
   const dir = mkdtempSync(join(tmpdir(), "xuanwu-todo-supersede-"));
   tempDirs.push(dir);
-  return await openDatabase(join(dir, "runner.db"));
+  const db = await openDatabase({ path: join(dir, "runner.db"), stateDir: dir });
+  openDbs.push(db);
+  return db;
 }
 
 afterEach(() => {
+  while (openDbs.length) openDbs.pop()!.close();
   while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
 });
 

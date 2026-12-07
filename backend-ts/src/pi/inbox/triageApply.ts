@@ -17,6 +17,7 @@
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
+import { deduplicateInboxProposals } from "./proposalDedup.ts";
 import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
@@ -345,6 +346,18 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
           proposalId,
           now
         });
+        if (proposalId) {
+          deduplicateInboxProposals(db, {
+            chatId: chat.id,
+            eventIds: decision.event_ids,
+            matterId,
+            newConclusion: decision.conclusion,
+            newProposalId: proposalId,
+            projectId: projectId?.project_id ?? "",
+            title: decision.issue?.title || decision.reason,
+            now
+          });
+        }
       }
       records.push(record);
     });
