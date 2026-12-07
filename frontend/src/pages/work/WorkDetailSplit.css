@@ -33,7 +33,8 @@
     display: grid;
     flex: 1 1 0;
     gap: var(--space-4);
-    grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+    /* 左栏放长段的需求、反馈与确认卡，按比例给宽度，不要固定成窄条。 */
+    grid-template-columns: minmax(380px, 2fr) minmax(0, 3fr);
     min-height: 0;
     overflow: hidden;
     padding-bottom: 0;

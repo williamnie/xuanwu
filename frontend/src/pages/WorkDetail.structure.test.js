@@ -30,7 +30,7 @@ test('Work Detail keeps Now above the left-column tabs and the runs in their own
   assert.match(detail, /WORK_DETAIL_TABS\.map\(tab =>/);
   assert.match(detail, /role="tablist"/);
   assert.match(detail, /defaultWorkDetailTab\(workStatus, \{ selectedHandoffId \}\)/);
-  assert.match(detail, /<section className="work-detail-page work-detail-split animate-fade-in">\s*<div className="work-detail-main">/);
+  assert.match(detail, /<section className=\{`work-detail-page animate-fade-in\$\{shownRunId \? ' work-detail-split' : ''\}`\}>\s*<div className="work-detail-main">/);
   assert.ok(detail.indexOf('role="tablist"') < detail.indexOf('className="work-detail-runs"'), 'runs column follows the task column');
   const nowIndex = detail.indexOf("t('work.sectionNow')");
   const tabsIndex = detail.indexOf('role="tablist"');
