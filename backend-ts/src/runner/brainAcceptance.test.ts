@@ -48,12 +48,16 @@ describe("验收只取证，结论交大脑", () => {
     const { issue, matter } = await heldIssue(db);
     const provider = new ContinuingProvider();
     const before = db.sqlite.query<{ n: number }, []>("select count(*) n from issues").get()!.n;
+    const instruction = "只核对了收到，还要合并到 app-dev 并部署 Dev。";
     await runMainPiOnce(db, { immediate: true, runtime: { providers: { codex: provider } }, decide: async () => {
-      await call(db, "matter_redispatch", { matter_id: matter.id, instruction: "只核对了收到，还要合并到 app-dev 并部署 Dev。" });
+      await call(db, "matter_redispatch", { matter_id: matter.id, instruction });
     } });
     expect(db.sqlite.query<{ n: number }, []>("select count(*) n from issues").get()!.n).toBe(before);
     expect(provider.inputs).toHaveLength(1);
-    expect(provider.inputs[0]!.prompt).toContain("还要合并到 app-dev 并部署 Dev");
+    const reworkPrompt = provider.inputs[0]!.prompt;
+    expect(reworkPrompt).toContain("还要合并到 app-dev 并部署 Dev");
+    // 主大脑指令在续跑 prompt 中只应出现一次，不能在理由/未满足项/具体后续里重复贴三遍。
+    expect(reworkPrompt.split(instruction).length - 1).toBe(1);
     expect(getIssue(db, issue.id)!.status).not.toBe("done");
   });
 

@@ -313,6 +313,22 @@ function stuckPoint(decision: PiAcceptanceDecision): string {
   return /[。！？.!?]$/.test(text) ? text : bt("b.runner.piAcceptanceApplication.11", { text });
 }
 
+/** 拼装验收反馈段落；当理由、未满足项与具体后续完全相同时去重，避免把同一段指令重复发给执行者。 */
+function decisionFeedbackLines(decision: PiAcceptanceDecision, fallbackFollowUp: string): string[] {
+  const followUp = (decision.follow_up_prompt ?? "").trim();
+  const rationale = decision.rationale.trim();
+  const unmet = [...new Set(
+    decision.unmet_requirements
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0 && item !== followUp && item !== rationale)
+  )];
+  return [
+    rationale && rationale !== followUp ? `理由：${rationale}` : "",
+    unmet.length > 0 ? `未满足项：${unmet.join("；")}` : "",
+    `具体后续：${followUp || fallbackFollowUp}`
+  ].filter(Boolean);
+}
+
 export function continuationPrompt(
   issue: Issue,
   decision: PiAcceptanceDecision,
@@ -328,9 +344,7 @@ export function continuationPrompt(
     "PI 在理由或具体后续中对执行偏差作出的决定，即满足 Issue 里「发现不一致就停下确认」类条款；按该决定继续，不要就同一偏差再次报告 needs_user。",
     humanReviewContext(humanReview),
     `验收动作：${decision.decision}`,
-    `理由：${decision.rationale}`,
-    decision.unmet_requirements.length > 0 ? `未满足项：${decision.unmet_requirements.join("；")}` : "",
-    `具体后续：${decision.follow_up_prompt || "修复上述问题并补充最小充分的真实验证。"}`,
+    ...decisionFeedbackLines(decision, "修复上述问题并补充最小充分的真实验证。"),
     "",
     issueExecutionContextFull(issue.id),
     "先读取当前工作区，避免重复已经成功的步骤。完成后报告改动文件、命令和退出码。Runner Host 负责最终状态写回。",
@@ -348,9 +362,7 @@ export function retryPrompt(issue: Issue, decision: PiAcceptanceDecision, humanR
     "",
     "PI 已确认原 Provider Session 无法可靠继续，因此这是同一个 Issue 的新 Session。不要创建新的业务 Issue 或 Verifier Issue。",
     humanReviewContext(humanReview),
-    `理由：${decision.rationale}`,
-    decision.unmet_requirements.length > 0 ? `未满足项：${decision.unmet_requirements.join("；")}` : "",
-    `具体后续：${decision.follow_up_prompt || "读取当前工作区，完成剩余工作并执行最小充分验证。"}`,
+    ...decisionFeedbackLines(decision, "读取当前工作区，完成剩余工作并执行最小充分验证。"),
     "",
     issueExecutionContextFull(issue.id),
     "必须先读取当前工作区和已有改动，避免重复或覆盖已完成步骤。Runner Host 负责最终状态写回。",
