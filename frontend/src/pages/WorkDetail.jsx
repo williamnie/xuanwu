@@ -30,7 +30,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
     blockReason, visibleTimeline, customAcceptance, setActiveTab, setTimelineKind,
     setActiveDeliveryId, setEditorOpen, setPendingAction, refreshAll, loadMoreTimeline,
     submitAction, copyWorkId, handleLatestRunChange, handleRunTotalChange, review,
-  } = useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, workId });
+  } = useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, selectedRunId, workId });
   if (loading && !work) return <WorkDetailLoading />;
   if (error || !work) return <WorkDetailFailure error={error} navigateTo={navigateTo} />;
 
@@ -42,13 +42,14 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
     activity: '',
     description: customAcceptance.length ? String(customAcceptance.length) : '',
     result: results.handoffs.length ? String(results.handoffs.length) : '',
+    runs: runCount ? String(runCount) : '',
   };
 
   return (
-    // 2026-12-07 用户拍板左右分栏：宽屏左栏看任务（要求、状态、操作、需求 / 结果 / 动态），
-    // 右栏全高看执行过程；窄屏退回单列，执行段落在最后。样式在 work/WorkDetailSplit.css。
-    // 还没有执行的任务（待确认、排队中）不分栏：右栏会整片空着、需求被挤成窄条（用户实测 2026-12-07）。
-    <section className={`work-detail-page animate-fade-in${shownRunId ? ' work-detail-split' : ''}`}>
+    // 2026-12-07 左右分栏（用户实测后定）：左栏只放「这件事现在怎样、要我做什么」——操作、标题状态、
+    // 现在怎样与人工确认；右栏是唯一的 Tab 区 执行过程 | 需求说明 | 交付结果 | 动态，全高铺满。
+    // 默认 Tab 按状态选，没执行的任务右栏就是需求说明，不会空着。窄屏退回单列。样式在 work/WorkDetailSplit.css。
+    <section className="work-detail-page work-detail-split animate-fade-in">
       <div className="work-detail-main">
       <div className="work-detail-toolbar">
         <button className="work-detail-back" onClick={() => navigateTo('tasks')} type="button"><ArrowLeft size={15} /> {t('work.backToBoard')}</button>
@@ -83,7 +84,9 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
         {availableActions.review ? <HumanReviewCard disabled={submitting || review.submitting} onSelect={action => review.select(work, decision.request, action)} request={decision.request} /> : null}
       </section>
 
-      <section className="work-detail-panel work-detail-tabs-panel">
+      </div>
+
+      <section className="work-detail-panel work-detail-tabs-panel work-detail-side">
         <div aria-label={t('work.detailTabs')} className="work-detail-tabs" role="tablist">
           {WORK_DETAIL_TABS.map(tab => (
             <button
@@ -145,12 +148,8 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
           </div>
           {timelineCursor ? <button className="work-timeline-more" disabled={timelineLoadingMore} onClick={loadMoreTimeline} type="button">{timelineLoadingMore ? <LoaderCircle className="is-spinning" size={14} /> : null}{timelineLoadingMore ? t('work.loadingEarlier') : t('work.loadEarlier')}</button> : null}
         </div>
-      </section>
-      </div>
-
-      <section aria-label={t('work.tab.runs')} className="work-detail-runs">
+        <div aria-labelledby="work-detail-tabbtn-runs" className="work-detail-tabpanel work-detail-tabpanel-runs" hidden={activeTab !== 'runs'} id="work-detail-tab-runs" role="tabpanel">
         <div className="work-detail-runs-head">
-          <span className="ds-mono-label">{t('work.tab.runs')}{runCount ? ` · ${runCount}` : ''}</span>
           <WorkRunList
             navigateTo={navigateTo}
             onLatestRunChange={handleLatestRunChange}
@@ -170,7 +169,8 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
             </dl>
           </details>
         </div>
-        {shownRunId ? <WorkRunPanel key={shownRunId} navigateTo={navigateTo} runId={shownRunId} /> : null}
+        {activeTab === 'runs' && shownRunId ? <WorkRunPanel key={shownRunId} navigateTo={navigateTo} runId={shownRunId} /> : null}
+        </div>
       </section>
 
       {editorOpen ? <WorkEditorDialog mode="edit" onClose={() => setEditorOpen(false)} onSaved={async () => { setEditorOpen(false); await refreshAll(); onWorkChanged?.(); }} projects={projects} work={work} /> : null}

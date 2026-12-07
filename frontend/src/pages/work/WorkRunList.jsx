@@ -51,7 +51,8 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
   }, [loadRuns, refreshToken]);
 
   useEffect(() => { onLatestRunChange?.(runs[0] || null); }, [onLatestRunChange, runs]);
-  useEffect(() => { onTotalChange?.(total); }, [onTotalChange, total]);
+  // 读完第一页才报总数：挂载时的 0 会让任务详情误以为没有执行、把 Tab 换走。
+  useEffect(() => { if (!listLoading) onTotalChange?.(total); }, [listLoading, onTotalChange, total]);
 
   // 与执行记录页同一组生命周期事件，只刷新本任务的执行列表。
   const refreshTimer = useRef(0);

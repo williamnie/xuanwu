@@ -3,7 +3,9 @@ import test from 'node:test';
 
 import {
   buildWorkActionPayload,
+  WORK_DETAIL_TABS,
   defaultWorkDetailTab,
+  fallbackWorkDetailTab,
   filterTimelineItems,
   mergeTimelinePages,
   timelineItemTitle,
@@ -85,9 +87,24 @@ test('Work block reason only reports facts the project API provides', () => {
   assert.equal(workBlockReason({ status: 'in_progress' }, { auto_run: 1, hold: { reason: 'x' } }), '');
 });
 
-test('Work Detail opens the left tab that matches the deep link, then the task state', () => {
-  // 执行过程常驻右栏（2026-12-07），runId 深链不再切 Tab。
-  assert.equal(defaultWorkDetailTab('done', { selectedHandoffId: 'handoff:1' }), 'result');
-  for (const status of ['triage', 'todo', 'in_progress']) assert.equal(defaultWorkDetailTab(status), 'description');
-  for (const status of ['done', 'failed', 'needs_user', 'cancelled']) assert.equal(defaultWorkDetailTab(status), 'result');
+test('Work Detail opens the tab that matches the deep link, then the task state', () => {
+  assert.deepEqual(WORK_DETAIL_TABS, ['runs', 'description', 'result', 'activity']);
+  assert.equal(defaultWorkDetailTab('done', { selectedHandoffId: 'handoff:1', selectedRunId: 'run:1' }), 'result');
+  assert.equal(defaultWorkDetailTab('done', { selectedRunId: 'run:1' }), 'runs');
+  assert.equal(defaultWorkDetailTab('triage'), 'description');
+  assert.equal(defaultWorkDetailTab('todo'), 'description');
+  for (const status of ['in_progress', 'failed', 'needs_user']) assert.equal(defaultWorkDetailTab(status), 'runs');
+  for (const status of ['done', 'cancelled']) assert.equal(defaultWorkDetailTab(status), 'result');
+});
+
+test('an automatically chosen tab that turns out empty falls back to one with content', () => {
+  const state = { hasResults: false, resultsLoading: false, runCount: 2, fellBack: false };
+  assert.equal(fallbackWorkDetailTab('result', state), 'runs');
+  assert.equal(fallbackWorkDetailTab('result', { ...state, runCount: 0 }), 'description');
+  assert.equal(fallbackWorkDetailTab('result', { ...state, resultsLoading: true }), 'result');
+  assert.equal(fallbackWorkDetailTab('result', { ...state, hasResults: true }), 'result');
+  assert.equal(fallbackWorkDetailTab('runs', { ...state, runCount: 0 }), 'description');
+  assert.equal(fallbackWorkDetailTab('runs', { ...state, runCount: null }), 'runs');
+  assert.equal(fallbackWorkDetailTab('description', { ...state, fellBack: true }), 'runs');
+  assert.equal(fallbackWorkDetailTab('description', state), 'description');
 });

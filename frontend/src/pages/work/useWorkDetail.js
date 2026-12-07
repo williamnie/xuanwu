@@ -6,14 +6,14 @@ import { workApi } from '../../api/work.js';
 import { message } from '../../store/toastStore.js';
 import { useHumanReview } from '../work/useHumanReview.jsx';
 import { issueIdFromWorkId } from '../workBoardModel.js';
-import { buildWorkActionPayload, defaultWorkDetailTab, filterTimelineItems, mergeTimelinePages, workAvailableActions, workBlockReason } from '../workDetailModel.js';
+import { buildWorkActionPayload, defaultWorkDetailTab, fallbackWorkDetailTab, filterTimelineItems, mergeTimelinePages, workAvailableActions, workBlockReason } from '../workDetailModel.js';
 import { useI18n } from '../../i18n/context.js';
 
 const EMPTY_RESULTS = { evidence: [], handoffs: [] };
 const DEFAULT_ACCEPTANCE_ID = 'issue-delivery';
 
 
-export default function useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, workId }) {
+export default function useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, selectedRunId, workId }) {
   const nodesById = useProjectNodes();
   const { language, t } = useI18n();
   const detailRequest = useRef(0);
@@ -28,6 +28,8 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
   const [timelineKind, setTimelineKind] = useState('');
   const [timelineError, setTimelineError] = useState('');
   const [activeTab, setActiveTab] = useState('');
+  const tabChosenByUser = useRef(false);
+  const tabFellBack = useRef(false);
   const [runCount, setRunCount] = useState(null);
   const [activeDeliveryId, setActiveDeliveryId] = useState(selectedHandoffId);
   const [loading, setLoading] = useState(true);
@@ -100,6 +102,8 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
     setTimelineKind('');
     setTimelineError('');
     setActiveTab('');
+    tabChosenByUser.current = false;
+    tabFellBack.current = false;
     setRunCount(null);
     setActivityLoaded(false);
     setActiveDeliveryId(selectedHandoffId);
@@ -145,8 +149,22 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
   // 首次拿到任务时选默认 Tab；之后状态刷新不抢走用户手动选的 Tab。
   const workStatus = work?.status || '';
   useEffect(() => {
-    if (workStatus) setActiveTab(current => current || defaultWorkDetailTab(workStatus, { selectedHandoffId }));
-  }, [selectedHandoffId, workStatus]);
+    if (workStatus) setActiveTab(current => current || defaultWorkDetailTab(workStatus, { selectedHandoffId, selectedRunId }));
+  }, [selectedHandoffId, selectedRunId, workStatus]);
+
+  // 点选某一次执行（runId 深链）时切到执行过程。
+  useEffect(() => {
+    if (selectedRunId) setActiveTab('runs');
+  }, [selectedRunId]);
+
+  // 默认 Tab 是空的就换到有内容的那个（右栏不留整片空白）；用户点过 Tab 之后不再自动换。
+  const hasAnyResult = results.handoffs.length > 0 || results.evidence.length > 0;
+  useEffect(() => {
+    if (tabChosenByUser.current || !activeTab || selectedRunId || selectedHandoffId) return;
+    const next = fallbackWorkDetailTab(activeTab, { hasResults: hasAnyResult, resultsLoading, runCount, fellBack: tabFellBack.current });
+    if (next !== activeTab) { tabFellBack.current = true; setActiveTab(next); }
+  }, [activeTab, hasAnyResult, resultsLoading, runCount, selectedHandoffId, selectedRunId]);
+  const chooseTab = useCallback(tab => { tabChosenByUser.current = true; setActiveTab(tab); }, []);
 
   useEffect(() => {
     if (!work) return;
@@ -215,7 +233,7 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
     resultsLoading, activityLoading, activityLoaded, timelineLoadingMore, refreshing,
     editorOpen, pendingAction, submitting, processToken, error,
     issueId, project, projectName, decision, availableActions,
-    blockReason, visibleTimeline, customAcceptance, setActiveTab, setTimelineKind,
+    blockReason, visibleTimeline, customAcceptance, setActiveTab: chooseTab, setTimelineKind,
     setActiveDeliveryId, setEditorOpen, setPendingAction, refreshAll, loadMoreTimeline,
     submitAction, copyWorkId, handleLatestRunChange, handleRunTotalChange, review,
   };

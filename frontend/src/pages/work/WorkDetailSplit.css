@@ -1,16 +1,10 @@
-/* 任务详情左右分栏（2026-12-07 用户拍板）：宽屏锁视口高度，左栏任务、右栏执行过程各自滚动；
-   1024px 以下退回单列堆叠，执行段落放在最后。复用 1px 细线视窗与既有令牌（spec 4 / 5.0 / 5.3 / 9）。 */
+/* 任务详情左右分栏（2026-12-07 用户实测后定）：宽屏锁视口高度，左栏是「现在怎样、要我做什么」，
+   右栏是唯一的 Tab 区（执行过程 | 需求说明 | 交付结果 | 动态），各自滚动；1024px 以下退回单列。
+   复用 1px 细线视窗、spec 5.3 Tab 与既有令牌（spec 4 / 5.0 / 5.3 / 9）。 */
 .work-detail-main { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
-.work-detail-runs {
-  background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-}
+.work-detail-tabpanel-runs { padding: 0; }
+.work-detail-tabpanel-runs:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
 .work-detail-runs-head {
   align-items: center;
   border-bottom: 1px solid var(--border-color);
@@ -20,27 +14,29 @@
   gap: var(--space-2) var(--space-3);
   padding: var(--space-2-5) var(--space-3);
 }
-.work-detail-runs-head > .ds-mono-label { flex-shrink: 0; }
 .work-detail-runs-head > .work-run-list { flex: 1 1 auto; flex-direction: row; flex-wrap: wrap; align-items: center; }
 .work-detail-runs-head .work-section-empty { min-height: 0; }
 .work-detail-runs-head .work-resource-error { margin-bottom: 0; }
-.work-detail-runs .work-run-config { border-top: 0; margin: 0 0 0 auto; padding-top: 0; }
-.work-detail-runs .work-run-config[open] { flex-basis: 100%; margin-left: 0; }
-.work-detail-runs .work-run-panel { border: 0; border-radius: 0; margin-top: 0; }
+.work-detail-tabpanel-runs .work-run-config { border-top: 0; margin: 0 0 0 auto; padding-top: 0; }
+.work-detail-tabpanel-runs .work-run-config[open] { flex-basis: 100%; margin-left: 0; }
+.work-detail-tabpanel-runs .work-run-panel { border: 0; border-radius: 0; margin-top: 0; }
 
 @media (min-width: 1024px) {
   .work-detail-split {
     display: grid;
     flex: 1 1 0;
     gap: var(--space-4);
-    /* 左栏放长段的需求、反馈与确认卡，按比例给宽度，不要固定成窄条。 */
-    grid-template-columns: minmax(380px, 2fr) minmax(0, 3fr);
+    /* 左栏是摘要与确认卡，右栏放要读的正文和执行过程，宽度给右边。 */
+    grid-template-columns: minmax(340px, 1fr) minmax(0, 2fr);
     min-height: 0;
     overflow: hidden;
     padding-bottom: 0;
   }
   .work-detail-split > .work-detail-main { min-height: 0; overflow-y: auto; padding-bottom: var(--space-5); }
-  .work-detail-split > .work-detail-runs { min-height: 0; }
+  .work-detail-split > .work-detail-side { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+  .work-detail-split > .work-detail-side > .work-detail-tabs { flex-shrink: 0; }
+  .work-detail-split > .work-detail-side > .work-detail-tabpanel { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .work-detail-split > .work-detail-side > .work-detail-tabpanel-runs { overflow: hidden; }
   .work-detail-split .work-run-panel { flex: 1 1 0; height: auto; min-height: 0; }
   .work-detail-split .work-detail-toolbar { flex-wrap: wrap; }
   .work-detail-split .work-detail-actions { flex-wrap: wrap; }

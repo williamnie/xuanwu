@@ -26,14 +26,25 @@ export function workAvailableActions(status, decision = null, work = null) {
   };
 }
 
-// 2026-12-07 左右分栏：执行过程常驻右栏，不再是 Tab；左栏只切 需求说明 | 交付结果 | 动态。
-export const WORK_DETAIL_TABS = ['description', 'result', 'activity'];
+// 右栏唯一的 Tab 区（2026-12-07）：执行过程排第一，左栏只留现在怎样与操作。
+export const WORK_DETAIL_TABS = ['runs', 'description', 'result', 'activity'];
 
-// 打开任务时左栏默认看哪个 Tab：带交付深链看结果；没做完看需求说明（右栏已在放执行过程）；做完看结果。
-export function defaultWorkDetailTab(status, { selectedHandoffId = '' } = {}) {
+// 打开任务时默认看哪个 Tab：深链优先，其余按状态选用户此刻最关心的内容（Q11）。
+export function defaultWorkDetailTab(status, { selectedHandoffId = '', selectedRunId = '' } = {}) {
   if (selectedHandoffId) return 'result';
-  if (status === 'triage' || status === 'todo' || status === 'in_progress') return 'description';
+  if (selectedRunId) return 'runs';
+  if (status === 'triage' || status === 'todo') return 'description';
+  // 失败、等你处理的任务通常还没有交付，先看执行过程里卡在哪（2026-12-07）。
+  if (status === 'in_progress' || status === 'failed' || status === 'needs_user') return 'runs';
   return 'result';
+}
+
+// 自动选中的 Tab 读完发现是空的（没有交付、没有执行）时换一个有内容的；用户自己点过就不动。
+export function fallbackWorkDetailTab(activeTab, { hasResults, resultsLoading, runCount, fellBack }) {
+  if (activeTab === 'result' && !resultsLoading && !hasResults) return runCount > 0 ? 'runs' : 'description';
+  if (activeTab === 'runs' && runCount === 0) return hasResults ? 'result' : 'description';
+  if (fellBack && activeTab === 'description' && runCount > 0) return 'runs';
+  return activeTab;
 }
 
 // 未返回 schedule 的旧响应 / 创建草稿仍显示已有项目事实；新投影由共享组件呈现。

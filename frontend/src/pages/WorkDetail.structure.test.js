@@ -24,14 +24,16 @@ const runPanel = readFileSync(new URL('./work/WorkRunPanel.jsx', import.meta.url
 const reviewCard = readFileSync(new URL('./work/HumanReview.jsx', import.meta.url), 'utf8');
 const reviewHook = readFileSync(new URL('./work/useHumanReview.jsx', import.meta.url), 'utf8');
 
-// 2026-12-07 左右分栏：左栏 现在怎样 + 需求说明 / 交付结果 / 动态 三个 Tab，右栏常驻执行过程。
-test('Work Detail keeps Now above the left-column tabs and the runs in their own column', () => {
+// 2026-12-07 左右分栏：左栏 现在怎样 + 操作；右栏是唯一的 Tab 区，执行过程也是其中一个 Tab。
+test('Work Detail keeps Now in the left column and every tab, runs included, on the right', () => {
   assert.match(detail, /t\('work\.sectionNow'\)/);
   assert.match(detail, /WORK_DETAIL_TABS\.map\(tab =>/);
   assert.match(detail, /role="tablist"/);
-  assert.match(detail, /defaultWorkDetailTab\(workStatus, \{ selectedHandoffId \}\)/);
-  assert.match(detail, /<section className=\{`work-detail-page animate-fade-in\$\{shownRunId \? ' work-detail-split' : ''\}`\}>\s*<div className="work-detail-main">/);
-  assert.ok(detail.indexOf('role="tablist"') < detail.indexOf('className="work-detail-runs"'), 'runs column follows the task column');
+  assert.match(detail, /defaultWorkDetailTab\(workStatus, \{ selectedHandoffId, selectedRunId \}\)/);
+  assert.match(detail, /<section className="work-detail-page work-detail-split animate-fade-in">\s*<div className="work-detail-main">/);
+  const mainEnd = detail.indexOf('<section className="work-detail-panel work-detail-tabs-panel work-detail-side">');
+  assert.ok(mainEnd > detail.indexOf("t('work.sectionNow')"), 'Now stays in the left column');
+  assert.ok(detail.indexOf('id="work-detail-tab-runs"') > mainEnd, 'runs live in the right-side tab area');
   const nowIndex = detail.indexOf("t('work.sectionNow')");
   const tabsIndex = detail.indexOf('role="tablist"');
   assert.ok(nowIndex > 0 && nowIndex < tabsIndex);
@@ -57,7 +59,7 @@ test('Task runs column switches runs with chips and shows the selected run in fu
   assert.match(runList, /navigateTo\?\.\('tasks', workId, '', '', \{ runId: run\.id, replace: true \}\)/);
   assert.doesNotMatch(runList, /navigateTo\?\.\('runs'/);
   assert.match(runList, /RUN_REFRESH_EVENT_TYPES\.has/);
-  assert.match(detail, /\{shownRunId \? <WorkRunPanel key=\{shownRunId\}/);
+  assert.match(detail, /activeTab === 'runs' && shownRunId \? <WorkRunPanel key=\{shownRunId\}/);
   assert.match(runList, /className="work-run-chips" role="tablist"/);
   assert.match(runList, /aria-selected=\{current\}/);
   assert.match(runPanel, /<RunContextBar allowRetry=\{false\}[^>]*showWorkLink=\{false\}/);
