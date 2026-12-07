@@ -49,6 +49,7 @@ function literalLooksSecret(raw: string): boolean {
     if (/\$\{|\{\{|^<.*>$|^\*+$|^x+$/i.test(inner)) return false; // 模板、占位
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(inner)) return false; // URL 常量，不是值
     if (/^[A-Za-z_.:-]+$/.test(inner)) return false; // 字段名、头名这类不含数字的单词串
+    if (/^[a-z][a-z0-9]*(?:_+[a-z0-9]+)+$/.test(inner)) return false; // 纯小写 snake_case 标识符（如 colorToken: "common_level2_base_color"）
     return inner.length >= 8 && !/\s/.test(inner);
   }
   return bareLooksSecret(value);

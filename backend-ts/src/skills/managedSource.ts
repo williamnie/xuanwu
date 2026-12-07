@@ -11,8 +11,17 @@ const SKIP = new Set([".git", "node_modules", ".DS_Store", ".xuanwu-skill.json"]
 /** TD-8 B3：导入的知识型技能单文件 ≤ 256KB，整个技能 ≤ 2MB。 */
 export const IMPORT_MAX_FILE_BYTES = 256 * 1024;
 export const IMPORT_MAX_TOTAL_BYTES = 2 * 1024 * 1024;
-export const IMPORT_AGENTS = ["claude", "codex", "pi", "project-claude"] as const;
-const SECRET = /^(?:\.env(?:\..*)?|auth\.json|credentials(?:\..*)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12))$/i;
+export const IMPORT_AGENTS = [
+  "claude",
+  "codex",
+  "codex-superpowers",
+  "codex-plugins",
+  "agents",
+  "pi",
+  "project-claude",
+  "project-pi"
+] as const;
+const SECRET = /^(?:\.env(?:\..*)?|auth\.json|credentials(?:\.(?!md$|txt$)[^.]+)?|id_(?:rsa|ed25519)|.*\.(?:pem|key|p12))$/i;
 
 export function isSecretFileName(name: string): boolean {
   return SECRET.test(name) && name !== ".env.example";

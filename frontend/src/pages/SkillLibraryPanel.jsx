@@ -25,17 +25,18 @@ export default function SkillLibraryPanel() {
   const [installing, setInstalling] = useState(false);
   const [busy, setBusy] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const sequence = useRef(0);
   const detailSequence = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
     const current = ++sequence.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const result = await skillLibraryApi.list(projectId);
-      if (current === sequence.current) setLibrary(result);
+      if (current === sequence.current) { setLibrary(result); setLoaded(true); }
     } catch (failure) { if (current === sequence.current) setError(failure.message); }
     finally { if (current === sequence.current) setLoading(false); }
   }, [projectId]);
@@ -103,12 +104,12 @@ export default function SkillLibraryPanel() {
         busy={Boolean(busy)}
         detail={selected ? <SkillDetail key={selected.key} detail={detail} skill={selected} busy={Boolean(busy)} onManage={manage} onVerify={() => mutate(tx('s.SkillLibraryPanel.25'), () => skillLibraryApi.verify(selected.key), selected.key)} /> : null}
         groups={splitSkillsByKind(items)}
-        loading={loading}
+        loading={loading && !loaded}
         onSelect={select}
         query={query}
         selectedKey={selected?.key || ''}
       />
-      <SkillLocalImportPanel key={projectId} projectId={projectId} installed={library.installed} discovered={library.discovered} query={query} onImported={result => { setNotice(''); return load().then(() => result?.skill?.key && select(result.skill.key)); }} />
+      <SkillLocalImportPanel key={projectId} projectId={projectId} installed={library.installed} discovered={library.discovered} query={query} onImported={result => { setNotice(''); return load({ silent: true }).then(() => result?.skill?.key && select(result.skill.key)); }} />
     </section>
   );
 }

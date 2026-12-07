@@ -1,7 +1,7 @@
 // TD-8 B：从本机 claude / codex / pi 与项目目录导入技能。
 // 所有数据都是构造的；"本机 agent 目录"是临时目录里的假 home，不读真实 ~/.claude、~/.codex、~/.pi。
 import { describe, expect, test } from "bun:test";
-import { readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { PEER_ADDRESS_HEADER, recordRequestPeerAddress } from "../http/peerAddress.ts";
 import { createDefaultRouter } from "../http/server.ts";
@@ -160,7 +160,9 @@ describe("K3 本机导入", () => {
     const listed = await router.handle(request("GET", "127.0.0.1"));
     expect(listed.status).toBe(200);
     expect((await listed.json() as { candidates: Array<{ id: string }> }).candidates.map(item => item.id)).toEqual(["writer"]);
-    expect((await router.handle(request("POST", "127.0.0.1", { agent: "claude", name: "a/b" }))).status).toBe(400);
+    expect((await router.handle(request("POST", "127.0.0.1", { agent: "claude", name: "../b" }))).status).toBe(400);
+    expect((await router.handle(request("POST", "127.0.0.1", { agent: "claude", name: "/abs" }))).status).toBe(400);
+    expect((await router.handle(request("POST", "127.0.0.1", { agent: "claude", name: "a/b" }))).status).toBe(404);
     const imported = await router.handle(request("POST", "::1", { agent: "claude", name: "writer" }));
     expect(imported.status).toBe(200);
   });
@@ -174,5 +176,66 @@ describe("K3 本机导入", () => {
     const [candidate] = (await listLocalSkillImportCandidates(db, {}, { home })).candidates;
     expect(candidate).toMatchObject({ id: "leaky", importable: false, blocked: [{ path: "scripts/leak.sh" }] });
     await expect(importLocalSkill(db, { agent: "claude", name: "leaky" }, { home })).rejects.toThrow("疑似含有秘密");
+  });
+
+  test("文档中的鉴权说明、占位符、credentials.md 与设计令牌不会被误判为秘密", async () => {
+    const { db, home } = await fixture();
+    await writeTree(join(home, ".claude", "skills", "auth-guide"), {
+      "SKILL.md": `${skillMarkdown("auth-guide", "Auth guidance.")}\nSet the bearer token via env before running.\n`,
+      "references/credentials.md": "Authorization: Bearer <TOKEN>\nAPI_KEY=<your-api-key>\n",
+      "references/theme.json": JSON.stringify({ colorToken: "common_level2_base_color", sizeToken: "common_h4_text_style__font_size" })
+    });
+    const [candidate] = (await listLocalSkillImportCandidates(db, {}, { home })).candidates;
+    expect(candidate).toMatchObject({ id: "auth-guide", importable: true, blocked: [], problems: [] });
+    const imported = await importLocalSkill(db, { agent: "claude", name: "auth-guide" }, { home });
+    expect(imported.copied_files.sort()).toEqual(["SKILL.md", "references/credentials.md", "references/theme.json"]);
+  });
+
+  test("支持 agents、codex .system / superpowers / plugins 嵌套目录、项目 .pi/skills、大小写名称与符号链接去重", async () => {
+    const { db, cwd, home, project } = await fixture();
+    await writeTree(join(home, ".agents", "skills", "shared-skill"), { "SKILL.md": skillMarkdown("shared-skill") });
+    await mkdir(join(home, ".claude", "skills"), { recursive: true });
+    await symlink(join(home, ".agents", "skills", "shared-skill"), join(home, ".claude", "skills", "shared-skill"));
+    await writeTree(join(home, ".codex", "skills", ".system", "sys-tool"), { "SKILL.md": skillMarkdown("sys-tool") });
+    await writeTree(join(home, ".codex", "superpowers", "skills", "brainstorming"), { "SKILL.md": skillMarkdown("brainstorming") });
+    await writeTree(join(home, ".codex", "plugins", "cache", "org", "deck", "1.0.0", "skills", "presentations"), { "SKILL.md": skillMarkdown("Presentations") });
+    await writeTree(join(cwd, ".pi", "skills", "proj-pi"), { "SKILL.md": skillMarkdown("proj-pi") });
+
+    const { candidates } = await listLocalSkillImportCandidates(db, { project_id: project.id }, { home });
+    expect(candidates.map(item => [item.agent, item.name, item.id, item.importable])).toEqual([
+      ["claude", "shared-skill", "shared-skill", true],
+      ["codex", ".system/sys-tool", "sys-tool", true],
+      ["codex-superpowers", "brainstorming", "brainstorming", true],
+      ["codex-plugins", "org/deck/1.0.0/skills/presentations", "presentations", true],
+      ["project-pi", "proj-pi", "proj-pi", true]
+    ]);
+    expect((await importLocalSkill(db, { agent: "codex", name: ".system/sys-tool" }, { home })).operation).toBe("installed");
+    expect((await importLocalSkill(db, { agent: "codex-plugins", name: "org/deck/1.0.0/skills/presentations" }, { home })).skill.id).toBe("presentations");
+    expect((await importLocalSkill(db, { agent: "project-pi", name: "proj-pi", project_id: project.id }, { home })).skill).toMatchObject({ scope: "project", project_id: project.id });
+  });
+
+  test("不同目录的同名技能真实副本自动按 ID 去重并提炼用途摘要与分类；已安装同名技能不再报红字冲突", async () => {
+    const { db, home } = await fixture();
+    await writeTree(join(home, ".claude", "skills", "chrome-use"), {
+      "SKILL.md": skillMarkdown("chrome-use", "Browser automation in real Chrome. Use when opening web pages. 中文触发：搜一下。")
+    });
+    await writeTree(join(home, ".agents", "skills", "chrome-use"), {
+      "SKILL.md": skillMarkdown("chrome-use", "Browser automation in real Chrome. Use when opening web pages.")
+    });
+    const first = await listLocalSkillImportCandidates(db, {}, { home });
+    expect(first.duplicate_count).toBe(1);
+    expect(first.candidates).toHaveLength(1);
+    expect(first.candidates[0]).toMatchObject({
+      id: "chrome-use",
+      category: "browser",
+      summary: "Browser automation in real Chrome.",
+      sources_found: ["~/.claude/skills/chrome-use", "~/.agents/skills/chrome-use"],
+      importable: true
+    });
+    // 从 agents 导入后，再次扫描仍只保留一条并识别为已导入，不报“已有同名技能”冲突。
+    await importLocalSkill(db, { agent: "agents", name: "chrome-use" }, { home });
+    const after = await listLocalSkillImportCandidates(db, {}, { home });
+    expect(after.candidates).toHaveLength(1);
+    expect(after.candidates[0]).toMatchObject({ id: "chrome-use", agent: "agents", status: "imported", problems: [], importable: false });
   });
 });

@@ -44,18 +44,37 @@
 .skill-kind-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .skill-kind-head > div { display: grid; gap: var(--space-1); min-width: 0; }
 .skill-kind-head .btn { border-radius: var(--button-radius); min-height: 32px; gap: var(--space-1-5); }
-/* 从本机导入：区块内细线分隔的候选列表。 */
+/* 从本机导入：区块内细线分隔的分类分组与候选列表。 */
 .skill-import { display: grid; gap: var(--space-2-5); padding: var(--space-3) 0; border-block: 1px solid var(--border-light); min-width: 0; }
-.skill-import-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
-.skill-import-head .btn { margin-left: auto; border-radius: var(--button-radius); min-height: 32px; gap: var(--space-1-5); }
+.skill-import-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+.skill-import-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); }
+.skill-import-head-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.skill-import-head .btn, .skill-import-bar .btn { border-radius: var(--button-radius); min-height: 32px; gap: var(--space-1-5); }
 .skill-library .skill-import-sources { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .skill-import code { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
+/* 分类 Tabs（spec 5.3）：通栏细线底 + 2px 主色下划线。 */
+.skill-import-tabs { display: flex; align-items: center; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border-color); }
+.skill-import-tab { position: relative; flex-shrink: 0; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 700; letter-spacing: 0.045em; padding: var(--space-2) var(--space-2-5); cursor: pointer; transition: background-color 140ms ease, color 140ms ease; }
+.skill-import-tab:hover { background: var(--nav-hover); color: var(--text-primary); }
+.skill-import-tab.active { background: var(--bg-card); color: var(--text-primary); }
+.skill-import-tab.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--primary); }
+.skill-import-groups { display: grid; gap: var(--space-4); }
+.skill-import-group { display: grid; gap: var(--space-1); min-width: 0; }
+.skill-import-group-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-bottom: var(--space-1-5); border-bottom: 1px solid var(--border-color); }
+.skill-import-link { border: 0; background: transparent; color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); font-weight: 600; padding: var(--space-1) var(--space-1-5); cursor: pointer; transition: color 140ms ease; }
+.skill-import-link:hover:not(:disabled) { color: var(--primary); }
+.skill-import-link:disabled { opacity: 0.5; cursor: not-allowed; }
 .skill-import-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
-.skill-import-candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); padding: var(--space-2-5) 0; border-top: 1px solid var(--border-light); min-width: 0; overflow-wrap: anywhere; }
+.skill-import-candidate { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); padding: var(--space-2-5) var(--space-2); border-top: 1px solid var(--border-light); min-width: 0; overflow-wrap: anywhere; transition: background-color 140ms ease; }
 .skill-import-candidate:first-child { border-top: 0; }
+.skill-import-candidate.is-selected { background: var(--nav-active); box-shadow: inset 2px 0 0 var(--primary); }
 .skill-import-candidate-head { color: var(--text-primary); display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.skill-import-candidate-head input { accent-color: var(--primary); }
+.skill-import-candidate-head input { accent-color: var(--primary); cursor: pointer; }
 .skill-import-candidate-head strong { font-size: var(--text-base); }
+.skill-library .skill-import-summary { margin: var(--space-1) 0 0; color: var(--text-secondary); font-size: var(--text-md); line-height: 1.5; }
+.skill-import-more { margin-top: var(--space-1); color: var(--text-muted); }
+.skill-import-more summary { font-size: var(--text-xs); font-weight: 500; }
+.skill-import-more p { margin-top: var(--space-1); font-size: var(--text-sm); color: var(--text-muted); }
 /* status-pill（spec 5.5）：1px 同色透明边 + 8% 同色底。 */
 .skill-import-pill { display: inline-flex; align-items: center; border: 1px solid var(--border-color); border-radius: var(--radius-xs); color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-2xs); font-weight: 700; letter-spacing: 0.1em; padding: var(--space-1) var(--space-2); text-transform: uppercase; }
 .skill-import-pill[data-tone='warning'] { background: var(--warning-bg); border-color: var(--warning-glow); color: var(--warning); }
@@ -68,7 +87,11 @@
 .skill-import-files ul { list-style: none; margin: var(--space-1-5) 0 0; padding: 0; display: grid; gap: var(--space-1); }
 .skill-import-files li { display: flex; flex-wrap: wrap; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); }
 .skill-import-files.is-error summary, .skill-import-files.is-error li { color: var(--error); }
+/* 吸底批量导入栏：滚动长列表时随时一键导入所选。 */
+.skill-import-bar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2-5) var(--space-3); background: var(--surface-raised); border: 1px solid var(--border-color); }
+.skill-import-bar > span { font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); }
 @media (max-width: 760px) {
-  .skill-import-head .btn { margin-left: 0; }
+  .skill-import-head { align-items: flex-start; }
   .skill-import-candidate { grid-template-columns: minmax(0, 1fr); }
+  .skill-import-bar { align-items: flex-start; }
 }

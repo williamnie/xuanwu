@@ -10,14 +10,15 @@ import { SkillLibraryError } from "../../skills/managedTypes.ts";
 import { HttpError, json, parseJsonBody } from "../errors.ts";
 import type { Router } from "../router.ts";
 import { importLocalSkill, listLocalSkillImportCandidates } from "../../skills/localImport.ts";
+import { IMPORT_AGENTS } from "../../skills/managedSource.ts";
 import { isLocalRequest } from "../pi/piLocalPiImportApi.ts";
 import { bt } from "../../i18n/text.ts";
 
 export type SkillLibraryRouteOptions = { localHomeDir?: string };
 
 const localImportSchema = Type.Object({
-  agent: Type.Union([Type.Literal("claude"), Type.Literal("codex"), Type.Literal("pi"), Type.Literal("project-claude")]),
-  name: Type.String({ minLength: 1, maxLength: 255, pattern: "^[^/\\\\]+$" }),
+  agent: Type.Union(IMPORT_AGENTS.map(item => Type.Literal(item))),
+  name: Type.String({ minLength: 1, maxLength: 512, pattern: "^(?!/)(?!.*\\\\)(?!.*(?:^|/)\\.\\.(?:/|$))(?!.*//).+$" }),
   project_id: Type.Optional(Type.String({ minLength: 1 })),
   scope: Type.Optional(Type.Union([Type.Literal("instance"), Type.Literal("project")])),
   enabled: Type.Optional(Type.Boolean())

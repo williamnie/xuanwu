@@ -16,7 +16,10 @@ test("code that reads secrets from variables, responses or the environment is no
     'export TOKEN="${XUANWU_TOKEN}"',
     'ACCESS_TOKEN_URL = "https://api.dingtalk.com/v1.0/oauth2/accessToken"',
     'TOKEN_FIELD = "access_token"',
-    'token_type = "Bearer"'
+    'token_type = "Bearer"',
+    'Before running CLI commands, set the bearer token when auth-protected.',
+    '"colorToken": "common_level2_base_color"',
+    '"sizeToken": "common_h4_text_style__font_size"'
   ]) expect(scriptLineHasSecret(line)).toBe(false);
 });
 

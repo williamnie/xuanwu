@@ -178,3 +178,48 @@ test('selected candidates install sequentially and blocked candidates cannot be 
   expect(container.querySelector('[aria-label="已安装的知识型技能"]').textContent).toContain('first');
   expect(container.querySelector('[aria-label="已安装的知识型技能"]').textContent).toContain('second');
 });
+
+test('prefixed discovered skills match imported candidates and builtin repo skills are not flagged as unsupported', async () => {
+  const state = {
+    candidates: [candidate('brainstorming', { agent: 'codex-superpowers', source: '~/.codex/superpowers/skills' })],
+    installed: [],
+  };
+  fakeBackend(state);
+  await mount(
+    <SkillLocalImportPanel
+      installed={[]}
+      discovered={[
+        { id: 'superpowers:brainstorming', name: 'brainstorming', description: 'desc', source_path: 'codex-superpowers:brainstorming/SKILL.md' },
+        { id: 'jev-assist', name: 'jev-assist', description: 'builtin', source_path: 'repo:skills/jev-assist/SKILL.md' },
+      ]}
+    />
+  );
+  expect(container.querySelectorAll('.skill-import-candidate')).toHaveLength(1);
+  expect(container.textContent).not.toContain('此目录暂不支持本机导入');
+});
+
+test('category tabs, group select-all and sticky import bar install selected skills in one click', async () => {
+  const state = {
+    candidates: [
+      candidate('dingtalk-doc', { category: 'dingtalk', summary: '钉钉在线文档读写。', sources_found: ['~/.claude/skills/dingtalk-doc', '~/.agents/skills/dingtalk-doc'] }),
+      candidate('dingtalk-mail', { category: 'dingtalk', summary: '钉钉邮箱读写与搜索。' }),
+      candidate('chrome-use', { category: 'browser', summary: '控制真实 Chrome 浏览器。' }),
+    ],
+    installed: [],
+  };
+  const calls = fakeBackend(state);
+  await mount(<SkillLibraryPanel />);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
+  expect(container.textContent).toContain('+1 个重复目录');
+  // 切到钉钉办公分类并全选当前，再点底部一键导入条。
+  const dingtalkTab = [...container.querySelectorAll('[role="tab"]')].find(tab => tab.textContent.includes('钉钉办公'));
+  await click(dingtalkTab);
+  expect(container.querySelectorAll('.skill-import-candidate')).toHaveLength(2);
+  await click(buttonByText('全选当前'));
+  expect(container.querySelector('.skill-import-bar').textContent).toContain('已选 2 个技能');
+  const beforeLibraryLoads = calls.filter(call => call.path === '/api/pi/skill-library' && call.method === 'GET').length;
+  await click(buttonByText('一键导入所选（2）'));
+  expect(importCalls(calls).filter(call => call.method === 'POST').map(call => call.body.name)).toEqual(['dingtalk-doc', 'dingtalk-mail']);
+  // 批量安装结束后只刷新一次技能库，避免安装过程中上方列表反复重排抖动。
+  expect(calls.filter(call => call.path === '/api/pi/skill-library' && call.method === 'GET').length).toBe(beforeLibraryLoads + 1);
+});

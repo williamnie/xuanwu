@@ -18,7 +18,40 @@ export function splitSkillsByKind(skills = []) {
   return groups;
 }
 
-export const AGENT_LABELS = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', 'project-claude': tx('s.skills.skillSectionsModel.5') };
+export const AGENT_LABELS = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  'codex-superpowers': 'Codex Superpowers',
+  'codex-plugins': 'Codex Plugins',
+  agents: 'Agents',
+  pi: 'Pi',
+  'project-claude': tx('s.skills.skillSectionsModel.5'),
+  'project-pi': tx('s.skills.skillSectionsModel.20'),
+};
+
+export const IMPORT_CATEGORIES = [
+  { key: 'dingtalk', index: '01', label: tx('s.skills.skillSectionsModel.cat.dingtalk') },
+  { key: 'dev', index: '02', label: tx('s.skills.skillSectionsModel.cat.dev') },
+  { key: 'docs', index: '03', label: tx('s.skills.skillSectionsModel.cat.docs') },
+  { key: 'browser', index: '04', label: tx('s.skills.skillSectionsModel.cat.browser') },
+  { key: 'ops', index: '05', label: tx('s.skills.skillSectionsModel.cat.ops') },
+  { key: 'other', index: '06', label: tx('s.skills.skillSectionsModel.cat.other') },
+];
+
+export function groupCandidatesByCategory(candidates = []) {
+  const buckets = new Map(IMPORT_CATEGORIES.map(item => [item.key, []]));
+  for (const item of candidates) {
+    const key = buckets.has(item.category) ? item.category : 'other';
+    buckets.get(key).push(item);
+  }
+  return IMPORT_CATEGORIES
+    .map(meta => ({ ...meta, items: buckets.get(meta.key) || [] }))
+    .filter(group => group.items.length > 0);
+}
+
+export function candidateSummary(candidate) {
+  return candidate?.summary || candidate?.description || '';
+}
 
 const STATUS = {
   new: { text: tx('s.skills.skillSectionsModel.6'), tone: 'muted' },
