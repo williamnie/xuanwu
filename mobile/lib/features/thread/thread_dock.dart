@@ -221,7 +221,9 @@ class _ThreadDockState extends State<ThreadDock> {
           ? CardTone.wait
           : card.isTodo
           ? null
-          : card.isAgentPermission || card.isAgentSession
+          : card.tone == CardTone.problem
+          ? CardTone.problem
+          : card.isAgentPermission || card.isAgentSession || card.subject.type == SubjectType.work || card.tone == CardTone.run
           ? CardTone.run
           : card.isSkillCandidate
           ? CardTone.xuanwu
@@ -419,6 +421,52 @@ class _ThreadDockState extends State<ThreadDock> {
           Wrap(spacing: 4, children: secondary),
       ],
     );
+    if (widget.inline && card.isTodo && unknown == null && !revisionPending && n.error == null) {
+      return AnimatedOpacity(
+        opacity: model.fading && model.current?.id == card.id ? 0 : 1,
+        duration: XwMotion.swipeFade,
+        child: XwCard(
+          padding: const EdgeInsets.fromLTRB(XwSpace.gutter, 0, XwSpace.gutter, 10),
+          head: head,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Text(
+                card.headline,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: xwText(XwText.body, color: p.tx, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text.rich(
+                TextSpan(
+                  style: xwText(XwText.cap, color: p.tx3),
+                  children: [
+                    TextSpan(text: '$clock  ${card.displaySource ?? ''}'),
+                    if (card.fact('截止', key: 'due') case final due?)
+                      TextSpan(text: ' · $due', style: TextStyle(color: p.wait)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (card.primary != null)
+                    ThreadAction(actionLabel, primaryTap, pill: true, color: p.accentInk),
+                  ...secondary,
+                  link(tr('m.features.thread.thread_dock.31', {'v': assistantNameOf(context)}), frozen || !model.online ? null : widget.onAsk),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (widget.inline) {
       return AnimatedOpacity(
         opacity: model.fading && model.current?.id == card.id ? 0 : 1,

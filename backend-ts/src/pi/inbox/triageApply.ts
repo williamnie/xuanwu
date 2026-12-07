@@ -17,6 +17,7 @@
  * 不会进入 payload；回复目标由引擎从会话取；Inbox 来源的 action_mode 固定为 draft_only。
  */
 import { attachTriageMessages, quotedOpenMatter } from "../matters/matterTriage.ts";
+import { supersedeTodosOnTriageUpgrade } from "./todoSupersede.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { createAttentionInboxItem, createIntakeRun } from "../../db/repositories/intakeRuns.ts";
 import { createInboxDecision, type InboxConclusion, type InboxDecisionRecord } from "../../db/repositories/inbox/inboxDecisions.ts";
@@ -335,6 +336,16 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       markCovered(db, chat.id, record.id, decision.event_ids);
       const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       if (matterId) attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
+      if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill") {
+        supersedeTodosOnTriageUpgrade(db, {
+          chatId: chat.id,
+          eventIds: decision.event_ids,
+          matterId,
+          newConclusion: decision.conclusion,
+          proposalId,
+          now
+        });
+      }
       records.push(record);
     });
     markContext(db, chat.id, input.job.truncatedEventIds);

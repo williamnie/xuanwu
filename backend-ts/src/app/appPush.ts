@@ -47,6 +47,16 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
   return { agent, project, headline: agentSessionPromptTitle(db, card.subject_ref.id), question: card.kind === "decide" };
 }
 type StoredCard = Pending & { kind: string; revision: string; pending: number };
+/** 同一张非紧急卡在冷却窗口内已成功推送过时，不因 running→decide 反复重弹推送。 */
+const SAME_CARD_COOLDOWN_MS = 15 * 60 * 1000;
+
+function recentlyPushedCard(db: RunnerDatabase, cardId: string, now: Date): boolean {
+  const since = new Date(now.getTime() - SAME_CARD_COOLDOWN_MS).toISOString();
+  return Boolean(db.sqlite.query<{ ok: number }, [string, string]>(
+    "select 1 as ok from app_push_audit where card_id=? and result='OK' and created_at>=? limit 1"
+  ).get(cardId, since));
+}
+
 /** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
 function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage, now = new Date()): void {
   const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
@@ -69,11 +79,12 @@ function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedP
   for (const card of candidates) {
     const old = byId.get(card.id);
     const origin = card.origin;
+    const cooledDown = !origin.urgent && !card.id.startsWith("agent_session:") && old?.kind !== card.kind && card.push && recentlyPushedCard(db, card.id, now);
     const row: StoredCard = { id: card.id, kind: card.kind, revision: card.revision,
-      pending: card.push && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
+      pending: card.push && !cooledDown && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
       group_key: origin.group, urgent: origin.urgent ? 1 : 0 };
     if (old && old.kind === row.kind && old.revision === row.revision && old.pending === row.pending && old.group_key === row.group_key && old.urgent === row.urgent) continue;
-    changed.push({ row, resetDelivery: old?.kind !== card.kind });
+    changed.push({ row, resetDelivery: old?.kind !== card.kind && !cooledDown });
   }
   if (!absent.length && !changed.length) return;
   db.transaction(() => {

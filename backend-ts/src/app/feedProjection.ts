@@ -127,9 +127,10 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
     if (item?.kind === "engineering") {
       const issue = getIssue(db, Number(item.issue_id));
       if (!issue || !row.work_id) continue;
-      add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", label: bt("b.app.feedProjection.5"),
+      const source = [str(item.project_name) || issue.project_id, `#${issue.id}`].filter(Boolean).join(" · ");
+      add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "run", label: bt("b.app.feedProjection.5"),
         subject_ref: { type: "work", id: row.work_id }, headline: issue.title,
-        body: str(item.plan), risk: "high", source: str(item.project_name),
+        body: str(item.plan), risk: "high", source: source || undefined,
         primary: { label: bt("b.app.feedProjection.6"), decision: "approve" }, secondary: secondary().filter(action => action.decision !== "request_changes"),
         evidence: [...working, { label: bt("b.app.feedProjection.7"), text: str(item.quote) }, { label: bt("b.app.feedProjection.8"), text: str(item.reason) }].filter(evidence => evidence.text),
         updated_at: issue.updated_at
@@ -258,9 +259,20 @@ export function projectAppFeed(db: RunnerDatabase, now = new Date(), { includeHi
   for (const row of commandCenterInboxReaders(db, () => []).human_review()) {
     const review = row.request;
     if (!review || !row.work_id) continue;
-    add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "wait", intent: "acceptance", label: bt("b.app.feedProjection.39"),
-      subject_ref: { type: "work", id: row.work_id }, headline: review.question,
-      body: review.recommendation || undefined, risk: "high", review_kind: review.kind, followup_available: review.kind === "acceptance",
+    const issue = getIssue(db, review.issue_id);
+    const issueTitle = issue?.title?.trim() || "";
+    const source = [issue?.project_id, issue ? `#${issue.id}` : ""].filter(Boolean).join(" · ") || undefined;
+    const question = review.question.trim();
+    const recommendation = review.recommendation?.trim() || "";
+    const bodyParts = issueTitle
+      ? [question, recommendation ? bt("b.app.feedProjection.reviewRecommendation", { text: recommendation }) : ""].filter(Boolean)
+      : [recommendation].filter(Boolean);
+    add({ schema: "app.card.v1", id: workCardId(row.work_id), kind: "decide", tone: "run", intent: "acceptance",
+      label: review.kind === "acceptance" ? bt("b.app.feedProjection.39") : bt("b.app.feedProjection.reviewConfirm"),
+      subject_ref: { type: "work", id: row.work_id },
+      headline: issueTitle || question,
+      source,
+      body: bodyParts.join("\n\n") || undefined, risk: "high", review_kind: review.kind, followup_available: review.kind === "acceptance",
       primary: { label: bt("b.app.feedProjection.40"), decision: "approve" },
       secondary: [
         ...(review.kind !== "risk_acceptance" ? [{ label: bt("b.app.feedProjection.1"), decision: "request_changes" as const }] : []),
