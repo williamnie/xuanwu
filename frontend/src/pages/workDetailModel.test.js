@@ -85,11 +85,9 @@ test('Work block reason only reports facts the project API provides', () => {
   assert.equal(workBlockReason({ status: 'in_progress' }, { auto_run: 1, hold: { reason: 'x' } }), '');
 });
 
-test('Work Detail opens the tab that matches the deep link, then the task state', () => {
-  assert.equal(defaultWorkDetailTab('done', { selectedHandoffId: 'handoff:1', selectedRunId: 'run:1' }), 'result');
-  assert.equal(defaultWorkDetailTab('done', { selectedRunId: 'run:1' }), 'runs');
-  assert.equal(defaultWorkDetailTab('triage'), 'description');
-  assert.equal(defaultWorkDetailTab('todo'), 'description');
-  assert.equal(defaultWorkDetailTab('in_progress'), 'runs');
+test('Work Detail opens the left tab that matches the deep link, then the task state', () => {
+  // 执行过程常驻右栏（2026-12-07），runId 深链不再切 Tab。
+  assert.equal(defaultWorkDetailTab('done', { selectedHandoffId: 'handoff:1' }), 'result');
+  for (const status of ['triage', 'todo', 'in_progress']) assert.equal(defaultWorkDetailTab(status), 'description');
   for (const status of ['done', 'failed', 'needs_user', 'cancelled']) assert.equal(defaultWorkDetailTab(status), 'result');
 });

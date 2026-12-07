@@ -13,7 +13,7 @@ const EMPTY_RESULTS = { evidence: [], handoffs: [] };
 const DEFAULT_ACCEPTANCE_ID = 'issue-delivery';
 
 
-export default function useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, selectedRunId, workId }) {
+export default function useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, workId }) {
   const nodesById = useProjectNodes();
   const { language, t } = useI18n();
   const detailRequest = useRef(0);
@@ -145,13 +145,8 @@ export default function useWorkDetail({ onPageContextChange, onWorkChanged, proj
   // 首次拿到任务时选默认 Tab；之后状态刷新不抢走用户手动选的 Tab。
   const workStatus = work?.status || '';
   useEffect(() => {
-    if (workStatus) setActiveTab(current => current || defaultWorkDetailTab(workStatus, { selectedHandoffId, selectedRunId }));
-  }, [selectedHandoffId, selectedRunId, workStatus]);
-
-  // 从执行记录页“所属任务”回来时，同一任务也切到执行并高亮那一次。
-  useEffect(() => {
-    if (selectedRunId) setActiveTab('runs');
-  }, [selectedRunId]);
+    if (workStatus) setActiveTab(current => current || defaultWorkDetailTab(workStatus, { selectedHandoffId }));
+  }, [selectedHandoffId, workStatus]);
 
   useEffect(() => {
     if (!work) return;

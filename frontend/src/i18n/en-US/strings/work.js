@@ -190,6 +190,7 @@ export default Object.freeze({
   "s.work.WorkRunList.10": "View this run",
   "s.work.WorkRunList.11": "Loading…",
   "s.work.WorkRunList.12": "{value} earlier",
+  "s.work.WorkRunList.13": "Run {value}",
   "s.work.WorkDeliveryEvidence.1": "Hide checks",
   "s.work.WorkDeliveryEvidence.2": "View checks",
   "s.work.WorkDeliveryEvidence.3": "Retry",

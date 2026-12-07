@@ -190,6 +190,7 @@ export default Object.freeze({
   "s.work.WorkRunList.10": "看这次过程",
   "s.work.WorkRunList.11": "加载中…",
   "s.work.WorkRunList.12": "更早的 {value} 次",
+  "s.work.WorkRunList.13": "第 {value} 次",
   "s.work.WorkDeliveryEvidence.1": "收起验证结果",
   "s.work.WorkDeliveryEvidence.2": "查看验证结果",
   "s.work.WorkDeliveryEvidence.3": "重试",

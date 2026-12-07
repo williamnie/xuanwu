@@ -101,7 +101,8 @@
     "pages/command-center/OnboardingSupervisorConnection.css",
     "pages/external-sessions/ExternalAgentSession.css",
     "pages/work/MySessions.css",
-    "pages/work/WorkRunPanel.css"
+    "pages/work/WorkRunPanel.css",
+    "pages/work/WorkDetailSplit.css"
   ],
   "panelPadding": [
     {
@@ -1139,13 +1140,6 @@
       "file": "pages/WorkDetail.css",
       "selector": ".work-delivery-evidence p",
       "property": "margin",
-      "context": "stacked-text",
-      "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
-    },
-    {
-      "file": "pages/work/WorkRunList.css",
-      "selector": ".work-run-list-main",
-      "property": "gap",
       "context": "stacked-text",
       "reason": "Spec 4.0.1 / approved micro-spacing correction: spacing between stacked text lines."
     },

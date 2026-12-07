@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, History, LoaderCircle } from 'lucide-react';
+import { Check, History, LoaderCircle } from 'lucide-react';
 import { eventsApi } from '../../api/events.js';
 import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
@@ -9,7 +9,7 @@ import { tx } from '../../i18n/tx.js';
 
 const RUN_PAGE_SIZE = 10;
 
-// 任务详情的“执行” Tab：列出这个任务的每次执行，点一次就在下面展开那次的完整过程（WorkRunPanel）。
+// 任务详情右栏顶部：这个任务的每次执行排成一行，点一次就在下面全高展开那次的完整过程（WorkRunPanel）。
 export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange, onTotalChange, refreshToken = 0, selectedRunId = '', workId }) {
   const [runs, setRuns] = useState([]);
   const [total, setTotal] = useState(0);
@@ -113,24 +113,29 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
           {run.id === selectedRunId && <Check aria-hidden="true" size={13} />}
         </button>
       )) : (
-        <ul aria-label={tx('s.work.WorkRunList.8')}>
+        // 2026-12-07 任务详情左右分栏：右栏顶部一行横向切换「第 3 次 · 失败 | 第 2 次 · 成功」，取代纵向列表。
+        <div aria-label={tx('s.work.WorkRunList.8')} className="work-run-chips" role="tablist">
           {runs.map((run, index) => {
             const error = run.status === 'failed' ? run.legacy?.error || '' : '';
+            const current = run.id === selectedRunId;
             return (
-              <li aria-current={run.id === selectedRunId || undefined} data-status={run.status || 'unknown'} key={run.id}>
+              <button
+                aria-selected={current}
+                className="work-run-chip"
+                data-status={run.status || 'unknown'}
+                key={run.id}
+                onClick={() => { if (!current) navigateTo?.('tasks', workId, '', '', { runId: run.id, replace: true }); }}
+                role="tab"
+                title={[`${providerLabel(run.provider)} · ${run.attempt_count || 1} ${tx('s.work.WorkRunList.9')} ${formatTime(run.started_at || run.created_at)}${run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}`, error].filter(Boolean).join('\n')}
+                type="button"
+              >
                 <i aria-hidden="true" />
-                <div className="work-run-list-main">
-                  <strong>{tx('s.work.WorkRunList.6')} {run.sequence || total - index} {tx('s.work.WorkRunList.7')}</strong>
-                  <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} {tx('s.work.WorkRunList.9')} {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
-                  {error ? <p>{error}</p> : null}
-                </div>
-                {run.id === selectedRunId ? null : (
-                  <button onClick={() => navigateTo?.('tasks', workId, '', '', { runId: run.id, replace: true })} type="button">{tx('s.work.WorkRunList.10')} <ChevronDown size={13} /></button>
-                )}
-              </li>
+                <span>{tx('s.work.WorkRunList.13', { value: run.sequence || total - index })}</span>
+                <small>{runStatusLabel(run.status)}</small>
+              </button>
             );
           })}
-        </ul>
+        </div>
       )}
       {runs.length < total ? (
         <button className="work-run-list-more" disabled={loadingMore} onClick={loadMore} type="button">

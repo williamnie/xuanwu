@@ -26,14 +26,13 @@ export function workAvailableActions(status, decision = null, work = null) {
   };
 }
 
-export const WORK_DETAIL_TABS = ['result', 'description', 'runs', 'activity'];
+// 2026-12-07 左右分栏：执行过程常驻右栏，不再是 Tab；左栏只切 需求说明 | 交付结果 | 动态。
+export const WORK_DETAIL_TABS = ['description', 'result', 'activity'];
 
-// 打开任务时默认看哪个 Tab：深链优先，其余按状态选用户此刻最关心的内容。
-export function defaultWorkDetailTab(status, { selectedHandoffId = '', selectedRunId = '' } = {}) {
+// 打开任务时左栏默认看哪个 Tab：带交付深链看结果；没做完看需求说明（右栏已在放执行过程）；做完看结果。
+export function defaultWorkDetailTab(status, { selectedHandoffId = '' } = {}) {
   if (selectedHandoffId) return 'result';
-  if (selectedRunId) return 'runs';
-  if (status === 'triage' || status === 'todo') return 'description';
-  if (status === 'in_progress') return 'runs';
+  if (status === 'triage' || status === 'todo' || status === 'in_progress') return 'description';
   return 'result';
 }
 

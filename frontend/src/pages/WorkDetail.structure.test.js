@@ -24,11 +24,14 @@ const runPanel = readFileSync(new URL('./work/WorkRunPanel.jsx', import.meta.url
 const reviewCard = readFileSync(new URL('./work/HumanReview.jsx', import.meta.url), 'utf8');
 const reviewHook = readFileSync(new URL('./work/useHumanReview.jsx', import.meta.url), 'utf8');
 
-test('Work Detail keeps Now above the tabs and puts result, description, runs and activity into tabs', () => {
+// 2026-12-07 左右分栏：左栏 现在怎样 + 需求说明 / 交付结果 / 动态 三个 Tab，右栏常驻执行过程。
+test('Work Detail keeps Now above the left-column tabs and the runs in their own column', () => {
   assert.match(detail, /t\('work\.sectionNow'\)/);
   assert.match(detail, /WORK_DETAIL_TABS\.map\(tab =>/);
   assert.match(detail, /role="tablist"/);
-  assert.match(detail, /defaultWorkDetailTab\(workStatus, \{ selectedHandoffId, selectedRunId \}\)/);
+  assert.match(detail, /defaultWorkDetailTab\(workStatus, \{ selectedHandoffId \}\)/);
+  assert.match(detail, /<section className="work-detail-page work-detail-split animate-fade-in">\s*<div className="work-detail-main">/);
+  assert.ok(detail.indexOf('role="tablist"') < detail.indexOf('className="work-detail-runs"'), 'runs column follows the task column');
   const nowIndex = detail.indexOf("t('work.sectionNow')");
   const tabsIndex = detail.indexOf('role="tablist"');
   assert.ok(nowIndex > 0 && nowIndex < tabsIndex);
@@ -49,12 +52,14 @@ test('Work Detail keeps Now above the tabs and puts result, description, runs an
 });
 
 // 2026-12-07 Web 改版：执行记录不再单独成页，任务详情的执行 Tab 列出每次执行，并在下面内嵌选中那次的完整过程（取代 plan Q10）。
-test('Task process lists runs and embeds the selected run in full inside the task', () => {
+test('Task runs column switches runs with chips and shows the selected run in full', () => {
   assert.match(runList, /runsApi\.getRuns\(\{ page: 1, pageSize: RUN_PAGE_SIZE, workId \}\)/);
   assert.match(runList, /navigateTo\?\.\('tasks', workId, '', '', \{ runId: run\.id, replace: true \}\)/);
   assert.doesNotMatch(runList, /navigateTo\?\.\('runs'/);
   assert.match(runList, /RUN_REFRESH_EVENT_TYPES\.has/);
-  assert.match(detail, /activeTab === 'runs' && shownRunId \? <WorkRunPanel key=\{shownRunId\}/);
+  assert.match(detail, /\{shownRunId \? <WorkRunPanel key=\{shownRunId\}/);
+  assert.match(runList, /className="work-run-chips" role="tablist"/);
+  assert.match(runList, /aria-selected=\{current\}/);
   assert.match(runPanel, /<RunContextBar allowRetry=\{false\}[^>]*showWorkLink=\{false\}/);
   assert.match(runPanel, /<RunDetail navigateTo=\{navigateTo\} run=\{run\} \/>/);
   assert.match(runPanel, /runsApi\.getRun\(runId/);

@@ -16,6 +16,7 @@ import useWorkDetail from './work/useWorkDetail.js';
 import { WorkStateSummary, WorkDetailLoading, WorkDetailFailure, SectionHeading, EmptySection, ResourceError, InlineConfirmation } from './work/WorkDetailStates.jsx';
 import { formatTime } from './work/workDetailFormatting.js';
 import './WorkDetail.css';
+import './work/WorkDetailSplit.css';
 import { tx } from '../i18n/tx.js';
 
 export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChanged, projects = [], selectedHandoffId = '', selectedRunId = '', workId }) {
@@ -29,7 +30,7 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
     blockReason, visibleTimeline, customAcceptance, setActiveTab, setTimelineKind,
     setActiveDeliveryId, setEditorOpen, setPendingAction, refreshAll, loadMoreTimeline,
     submitAction, copyWorkId, handleLatestRunChange, handleRunTotalChange, review,
-  } = useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, selectedRunId, workId });
+  } = useWorkDetail({ onPageContextChange, onWorkChanged, projects, selectedHandoffId, workId });
   if (loading && !work) return <WorkDetailLoading />;
   if (error || !work) return <WorkDetailFailure error={error} navigateTo={navigateTo} />;
 
@@ -41,11 +42,13 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
     activity: '',
     description: customAcceptance.length ? String(customAcceptance.length) : '',
     result: results.handoffs.length ? String(results.handoffs.length) : '',
-    runs: runCount ? String(runCount) : '',
   };
 
   return (
-    <section className="work-detail-page animate-fade-in">
+    // 2026-12-07 用户拍板左右分栏：宽屏左栏看任务（要求、状态、操作、需求 / 结果 / 动态），
+    // 右栏全高看执行过程；窄屏退回单列，执行段落在最后。样式在 work/WorkDetailSplit.css。
+    <section className="work-detail-page work-detail-split animate-fade-in">
+      <div className="work-detail-main">
       <div className="work-detail-toolbar">
         <button className="work-detail-back" onClick={() => navigateTo('tasks')} type="button"><ArrowLeft size={15} /> {t('work.backToBoard')}</button>
         <div className="work-detail-actions">
@@ -123,28 +126,6 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
           ) : null}
         </div>
 
-        <div aria-labelledby="work-detail-tabbtn-runs" className="work-detail-tabpanel" hidden={activeTab !== 'runs'} id="work-detail-tab-runs" role="tabpanel">
-          <WorkRunList
-            navigateTo={navigateTo}
-            onLatestRunChange={handleLatestRunChange}
-            onTotalChange={handleRunTotalChange}
-            refreshToken={processToken}
-            selectedRunId={shownRunId}
-            workId={workId}
-          />
-          {activeTab === 'runs' && shownRunId ? <WorkRunPanel key={shownRunId} navigateTo={navigateTo} runId={shownRunId} /> : null}
-          <details className="work-detail-disclosure">
-            <summary>{t('work.executionConfig')}</summary>
-            <dl className="work-provider-profile-facts">
-              <div><dt>{t('work.profile.preset')}</dt><dd>{profileSummary.effectiveProfile}</dd></div>
-              <div><dt>{t('work.profile.provider')}</dt><dd>{profileSummary.effectiveProvider}</dd></div>
-              <div><dt>{t('work.profile.model')}</dt><dd>{profileSummary.effectiveModel}</dd></div>
-              <div><dt>{t('work.profile.source')}</dt><dd>{profileSummary.sourceLabel}</dd></div>
-              <div><dt>{t('work.profile.actual')}</dt><dd>{profileSummary.runProvider}</dd></div>
-            </dl>
-          </details>
-        </div>
-
         <div aria-labelledby="work-detail-tabbtn-activity" className="work-detail-tabpanel" hidden={activeTab !== 'activity'} id="work-detail-tab-activity" role="tabpanel">
           <div className="work-timeline-filters" role="group" aria-label={t('work.activityKind')}>
             <button aria-pressed={!timelineKind} onClick={() => setTimelineKind('')} type="button">{t('work.all')}</button>
@@ -163,6 +144,32 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
           </div>
           {timelineCursor ? <button className="work-timeline-more" disabled={timelineLoadingMore} onClick={loadMoreTimeline} type="button">{timelineLoadingMore ? <LoaderCircle className="is-spinning" size={14} /> : null}{timelineLoadingMore ? t('work.loadingEarlier') : t('work.loadEarlier')}</button> : null}
         </div>
+      </section>
+      </div>
+
+      <section aria-label={t('work.tab.runs')} className="work-detail-runs">
+        <div className="work-detail-runs-head">
+          <span className="ds-mono-label">{t('work.tab.runs')}{runCount ? ` · ${runCount}` : ''}</span>
+          <WorkRunList
+            navigateTo={navigateTo}
+            onLatestRunChange={handleLatestRunChange}
+            onTotalChange={handleRunTotalChange}
+            refreshToken={processToken}
+            selectedRunId={shownRunId}
+            workId={workId}
+          />
+          <details className="work-detail-disclosure work-run-config">
+            <summary>{t('work.executionConfig')}</summary>
+            <dl className="work-provider-profile-facts">
+              <div><dt>{t('work.profile.preset')}</dt><dd>{profileSummary.effectiveProfile}</dd></div>
+              <div><dt>{t('work.profile.provider')}</dt><dd>{profileSummary.effectiveProvider}</dd></div>
+              <div><dt>{t('work.profile.model')}</dt><dd>{profileSummary.effectiveModel}</dd></div>
+              <div><dt>{t('work.profile.source')}</dt><dd>{profileSummary.sourceLabel}</dd></div>
+              <div><dt>{t('work.profile.actual')}</dt><dd>{profileSummary.runProvider}</dd></div>
+            </dl>
+          </details>
+        </div>
+        {shownRunId ? <WorkRunPanel key={shownRunId} navigateTo={navigateTo} runId={shownRunId} /> : null}
       </section>
 
       {editorOpen ? <WorkEditorDialog mode="edit" onClose={() => setEditorOpen(false)} onSaved={async () => { setEditorOpen(false); await refreshAll(); onWorkChanged?.(); }} projects={projects} work={work} /> : null}

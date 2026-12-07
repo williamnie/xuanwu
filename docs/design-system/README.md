@@ -110,3 +110,8 @@ Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDr
 「我的会话」复用 `home-progress` / `todo-row` 细线行与 `status-dot`（在问你 `warning`、还开着 `running`、已结束 `idle`），空状态为 34px lucide `TerminalSquare` + 一句说明。待我处理、任务、我的会话页头下各加一句 `--text-sm` muted 的大白话说明。
 事项抽屉与详情的字段标签改为中文大白话（你要的是 / 做到什么算完 / 你后来补充的 / 关联的任务 / 来龙去脉 / 待发的回复），状态与来源也用中文；对话页「在跟的事」抽屉默认收起并记住偏好。按 spec 8 的 2026-12-07 补充执行。
 新 CSS `pages/work/MySessions.css`、`pages/work/WorkRunPanel.css` 已纳入 Global.typescale-contract。无新颜色、圆角、字号或动效；浅深 × 1200 / 760 已目检。
+
+## 任务详情左右分栏（2026-12-07）
+
+用户体验部署后拍板：任务详情在 1024px 及以上分两栏，视口锁高、各自滚动。左栏（`minmax(340px, 400px)`）放工具栏、标题、「现在怎样」与人工确认卡，下面三个 Tab「需求说明 | 交付结果 | 动态」；右栏 `work-detail-runs` 为 1px 细线视窗，顶部一行横向执行切换（`work-run-chip`：`--radius-xs` + 1px 边，选中为 `--nav-active` 底 + `inset 0 -2px 0 var(--primary)` 下划线，沿用原执行列表的 7px 状态点与 1.4s 运行脉冲）+ 折叠的「执行配置」，下面 `WorkRunPanel` 全高铺满。执行不再是 Tab，打开任务即可看最近一次执行。1024px 以下退回单列，执行段落放在最后，面板 72vh / 80vh。
+左栏标题在分栏下用 `--text-3xl`。原纵向执行列表的样式已删除，圆形与循环动画白名单换成芯片选择器，未扩项。新 CSS `pages/work/WorkDetailSplit.css` 已纳入 Global.typescale-contract。无新颜色、圆角、字号或动效；浅深 × 1200 / 760 已目检。
