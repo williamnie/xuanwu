@@ -112,3 +112,16 @@ test("nested session cwd uses the closest registered project on its reporting no
     expect(card.source).toBe(expected);
   }
 });
+
+test("web 'my sessions' lists every recent session like the App, not only the ones asking", async () => {
+  const f = await fixture();
+  f.turn("question", "修复会话卡", "全部完成。\n\n需要我继续部署吗？", 50);
+  f.turn("done", "整理文档", "全部完成。", 51);
+  const body = await (await f.call("/api/agent-sessions/recent")).json() as { contract: string; sessions: Array<Record<string, unknown>> };
+  expect(body.contract).toBe("app.agent_session_list.v1");
+  expect(body.sessions.map(session => session.id).sort()).toEqual(["codex:done", "codex:question"]);
+  expect(body.sessions.find(session => session.id === "codex:question")).toMatchObject({ title: "修复会话卡", asking: true, open: true });
+  expect(body.sessions.find(session => session.id === "codex:done")).toMatchObject({ title: "整理文档", asking: false });
+  // The literal route must not be swallowed by /api/agent-sessions/:id, and stays desktop-only.
+  expect((await f.call("/api/agent-sessions/recent", f.phone.token)).status).toBe(403);
+});

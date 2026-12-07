@@ -123,7 +123,7 @@ export default function TaskList({ beginRefresh, counts = {}, navigateTo, onCrea
       {!loading && !error && items.length === 0 ? (
         <div className="task-list-empty">
           <Inbox size={34} />
-          <p>{query || projectId || source ? tx('s.work.TaskList.4') : scope === 'attention' ? tx('s.work.TaskList.5') : scope === 'active' ? tx('s.work.TaskList.6') : scope === 'done' ? tx('s.work.TaskList.7') : tx('s.work.TaskList.8')}</p>
+          <p>{query || projectId || source ? tx('s.work.TaskList.4') : scope === 'attention' ? tx('s.work.TaskList.5') : scope === 'running' ? tx('s.work.TaskList.runningEmpty') : scope === 'active' ? tx('s.work.TaskList.6') : scope === 'done' ? tx('s.work.TaskList.7') : tx('s.work.TaskList.8')}</p>
           <button className="btn btn-secondary" onClick={onCreate} type="button">{tx('s.work.TaskList.9')}</button>
         </div>
       ) : null}

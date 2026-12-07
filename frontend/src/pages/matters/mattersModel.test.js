@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { tx } from '../../i18n/tx.js';
 import {
   availableOriginTags,
   canSendMatterDraft,
@@ -38,10 +39,12 @@ test('filters matters by tab, personal/project scope, origin tag and search quer
   assert.deepEqual(filterMatters(SAMPLE, { tab: 'waiting' }).map(m => m.id), [1, 5]);
   assert.deepEqual(filterMatters(SAMPLE, { tab: 'all_open', scope: 'personal' }).map(m => m.id), [2, 5]);
   assert.deepEqual(filterMatters(SAMPLE, { tab: 'all_open', scope: 'project' }).map(m => m.id), [1, 3]);
-  assert.deepEqual(filterMatters(SAMPLE, { tab: 'all_open', origin: 'OWNER' }).map(m => m.id), [2]);
+  assert.deepEqual(filterMatters(SAMPLE, { tab: 'all_open', origin: tx('matters.origin.owner') }).map(m => m.id), [2]);
   assert.deepEqual(filterMatters(SAMPLE, { tab: 'all_open', query: '电脑' }).map(m => m.id), [2]);
-  assert.deepEqual(availableOriginTags(SAMPLE), ['CRON', 'INBOX', 'OWNER', 'PROMISE']);
-  assert.equal(matterOriginTag('owner_chat'), 'OWNER');
+  // 来源标签是大白话（2026-12-07），不再是 OWNER / INBOX 这类内部代号。
+  assert.deepEqual(availableOriginTags(SAMPLE), ['matters.origin.schedule', 'matters.origin.message', 'matters.origin.owner', 'matters.origin.commitment'].map(key => tx(key)).sort());
+  assert.equal(matterOriginTag('owner_chat'), tx('matters.origin.owner'));
+  assert.equal(matterOriginTag('something_new'), tx('matters.origin.other'));
 });
 
 test('blocks sending stale, non-sendable or empty drafts on the frontend', () => {

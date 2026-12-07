@@ -19,14 +19,15 @@ const appSource = [
 ].map(path => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
 const sidebarSource = readFileSync(new URL('../components/AppSidebar.jsx', import.meta.url), 'utf8');
 
+// 2026-12-07 Web 改版：一级 待我处理 / 对话 / 任务 / 消息；执行记录、定时任务是任务的子视图，事项只留路由。
 const EXPECTED_PAGES = [
-  'ask-xuanwu',
-  'matters',
-  'messages',
   'inbox',
+  'ask-xuanwu',
   'tasks',
+  'messages',
   'runs',
   'automations',
+  'matters',
   'assistant',
   'analytics',
   'settings',
@@ -42,9 +43,13 @@ test('product navigation has one ordered Xuanwu identity and centralized labels'
   assert.equal(new Set(PRODUCT_NAV_ITEMS.map(item => item.label)).size, PRODUCT_NAV_ITEMS.length);
   assert.deepEqual(new Set(PRODUCT_NAV_ITEMS.map(item => item.availability)), new Set(['available', 'compatibility']));
   assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'settings')?.placement, 'footer');
-  assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'ask-xuanwu')?.placement, 'primary');
-  assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'matters')?.placement, 'primary');
-  assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'messages')?.placement, 'primary');
+  assert.deepEqual(PRODUCT_NAV_ITEMS.filter(item => item.placement === 'primary').map(item => item.page), ['inbox', 'ask-xuanwu', 'tasks', 'messages']);
+  assert.deepEqual(PRODUCT_NAV_ITEMS.filter(item => item.placement === 'secondary').map(item => item.page), ['assistant', 'analytics']);
+  assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'matters')?.placement, 'subview');
+  assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'runs')?.placement, 'subview');
+  assert.equal(productNavPageForRoute('runs'), 'tasks');
+  assert.equal(productNavPageForRoute('sessions'), 'tasks');
+  assert.equal(productNavPageForRoute('matters'), 'inbox');
   assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'analytics')?.placement, 'secondary');
   assert.equal(PRODUCT_NAV_ITEMS.find(item => item.page === 'automations')?.placement, 'subview');
   assert.equal(productNavPageForRoute('automations'), 'tasks');

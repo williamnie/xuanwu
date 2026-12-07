@@ -86,7 +86,7 @@ export default Object.freeze({
   'sidebar.expand': 'Expand menu',
   'sidebar.close': 'Close menu',
   'sidebar.navigation': 'Primary navigation',
-  'sidebar.moreViews': 'More views',
+  'sidebar.moreViews': 'More',
   'sidebar.lightTheme': 'Light theme',
   'sidebar.darkTheme': 'Dark theme',
   'sidebar.switchEnglish': 'Switch to English',

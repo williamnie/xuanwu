@@ -103,7 +103,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
         <div className="matters-header-left">
           <div className="matters-eyebrow">
             <Layers aria-hidden="true" size={14} />
-            <span className="ds-mono-label">MATTERS · {counts.all_open} OPEN</span>
+            <span className="ds-mono-label">{tx('matters.page.openCount', { count: counts.all_open ?? 0 })}</span>
           </div>
           <h1>{tx('matters.title')}</h1>
         </div>
@@ -131,7 +131,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
 
       <div className="matters-filter-bar">
         <label className="matters-filter-group">
-          <span className="ds-mono-label">SCOPE</span>
+          <span className="ds-mono-label">{tx('matters.page.scopeLabel')}</span>
           <select className="matters-select" onChange={(e) => setScope(e.target.value)} value={scope}>
             <option value="all">{tx('matters.page.scopeAll')}</option>
             <option value="project">{tx('matters.page.scopeProject')}</option>
@@ -139,7 +139,7 @@ export default function MattersPage({ navigateTo, onDiscussPrompt = null }) {
           </select>
         </label>
         <label className="matters-filter-group">
-          <span className="ds-mono-label">ORIGIN</span>
+          <span className="ds-mono-label">{tx('matters.page.originLabel')}</span>
           <select className="matters-select" onChange={(e) => setOrigin(e.target.value)} value={origin}>
             <option value="all">{tx('matters.page.originAll')}</option>
             {origins.map((tag) => <option key={tag} value={tag}>{tag}</option>)}

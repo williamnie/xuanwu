@@ -86,7 +86,7 @@ export default Object.freeze({
   'sidebar.expand': '展开菜单',
   'sidebar.close': '关闭菜单',
   'sidebar.navigation': '主导航',
-  'sidebar.moreViews': '更多视图',
+  'sidebar.moreViews': '更多',
   'sidebar.lightTheme': '浅色主题',
   'sidebar.darkTheme': '深色主题',
   'sidebar.switchEnglish': '切换到 English',

@@ -237,7 +237,7 @@ export default Object.freeze({
   "s.command-center.HomeProgress.4": "{queued} queued",
   "s.command-center.HomeProgress.5": "{automations} schedules on",
   "s.command-center.HomeProgress.6": "What Xuanwu is working on",
-  "s.command-center.HomeProgress.7": "Execution logs",
+  "s.command-center.HomeProgress.7": "Running tasks",
   "s.command-center.HomeProgress.8": "No tasks are running right now.",
   "s.command-center.HomeProgress.9": "Couldn't load progress; retrying automatically shortly.",
   "s.command-center.HomeProgress.10": "Loading…",

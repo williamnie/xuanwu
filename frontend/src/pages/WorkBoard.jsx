@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { selectProjects, selectRefreshData, selectWorkSummary, useDataStore } from '../store/dataStore';
 import WorkKanban from './work/WorkKanban.jsx';
 import WorkDetail from './WorkDetail.jsx';
-import { defaultTaskScope } from './work/taskListModel.js';
+import { defaultTaskScope, runningTaskCount } from './work/taskListModel.js';
 import TaskList from './work/TaskList.jsx';
 import TaskSubviewTabs from './work/TaskSubviewTabs.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
@@ -14,7 +14,7 @@ import './WorkBoard.css';
 const WORK_REFRESH_EVENTS = new Set(['issue.created', 'issue.deleted', 'issue.status_changed', 'issue.updated']);
 const TASK_VIEW_STORAGE_KEY = 'xuanwu-task-view';
 
-// 任务页：默认列表视图，看板保留为可切换视图；两者共享搜索、项目筛选和同一套创建/编辑对话框。
+// 任务页：默认看板视图（2026-12-07 用户要求看板优先），列表保留为可切换视图；两者共享搜索、项目筛选和同一套创建/编辑对话框。
 export default function WorkBoard({ filterProject: projectId = '', onProjectChange, onSourceChange, onScopeChange, navigateTo, onPageContextChange, selectedHandoffId = '', selectedRunId = '', selectedWorkId = '', taskScope = '', taskSource = '' }) {
   const projects = useDataStore(selectProjects);
   const workSummary = useDataStore(selectWorkSummary);
@@ -79,6 +79,8 @@ export default function WorkBoard({ filterProject: projectId = '', onProjectChan
     <section className={`work-board-page bg-grid-tech is-${view}`}>
       <TaskSubviewTabs active="tasks" navigateTo={navigateTo} />
       <WorkBoardHeader
+        onShowRunning={scope === 'running' && view === 'list' ? null : () => onScopeChange?.('running')}
+        runningCount={Number(runningTaskCount(counts)) || 0}
         onCreate={() => setDialog({ mode: 'create' })}
         onProjectChange={onProjectChange}
         onSourceChange={onSourceChange}
@@ -141,8 +143,8 @@ export default function WorkBoard({ filterProject: projectId = '', onProjectChan
 
 function readTaskView() {
   try {
-    return localStorage.getItem(TASK_VIEW_STORAGE_KEY) === 'board' ? 'board' : 'list';
+    return localStorage.getItem(TASK_VIEW_STORAGE_KEY) === 'list' ? 'list' : 'board';
   } catch {
-    return 'list';
+    return 'board';
   }
 }

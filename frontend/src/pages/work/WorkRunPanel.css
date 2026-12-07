@@ -1,0 +1,26 @@
+/* 任务详情内嵌的执行过程：沿用执行记录页的 RunContextBar / RunDetail，外面一层 1px 细线视窗（spec 5.0 / 5.8）。
+   RunDetail 是按整屏高度排的 flex 布局，这里给它一个随视口变化的固定高度，内部各自滚动。 */
+.work-run-panel {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  height: 72vh;
+  margin-top: var(--space-3);
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.work-run-panel.is-placeholder {
+  align-items: center;
+  color: var(--text-muted);
+  flex-direction: row;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+  height: auto;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+}
+@media (max-width: 760px) {
+  .work-run-panel { height: 80vh; }
+}

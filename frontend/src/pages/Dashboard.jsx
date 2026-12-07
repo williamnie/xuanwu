@@ -47,6 +47,7 @@ export default function Dashboard({ navigateTo }) {
           <div className="dashboard-intro-titlegroup">
             <span className="ds-mono-label">{todayLine()}</span>
             <h1>{t('nav.commandCenter')}</h1>
+            <p className="dashboard-intro-note">{tx('s.Dashboard.11')}</p>
           </div>
           <button className="btn btn-primary" onClick={() => setTaskDraft({})} type="button">
             <Plus size={14} /> {t('board.newWork')}

@@ -102,3 +102,11 @@
 
 Web 端默认首页切为「对话（主对话 + 右侧可折叠 340px `MatterDrawer`）」，侧栏一级导航收敛为 `01 对话 / 02 事项 / 03 消息`，旧工程管理入口收进可折叠次级区，底部保留「设置 + 主题切换」双控件。
 新增 `MattersPage`、`MatterCard`、`MatterDetailPanel`、`MatterDraftList`、`MatterDrawer` 及四份样式文件（`Matters.css`、`MatterDrawer.css`、`MatterDetail.css`、`MatterDrafts.css`），全部纳入 `Global.typescale-contract.json`，严格复用既有令牌与 5.1/5.3/5.5/5.8.1 几何（无新颜色、无新圆角、无新字号、无新动效，重复卡片操作统一 secondary，过期草稿以 `--warning` 标注并禁用发送）。
+
+## Web 端改版：待我处理为首页、任务收进执行过程、去掉事项黑话（2026-12-07）
+
+用户体验 v0.4.0 后反馈 Web「不知道要干啥」，拍板方案 B：侧栏一级导航改为 `01 待我处理（首页，带要你拍板角标）/ 02 对话 / 03 任务 / 04 消息`，「更多」只放圈子、统计，底部仍是「设置 + 主题切换」。事项（matters）与执行记录（runs）不再占一级入口：事项路由保留给卡片跳转，执行记录作为任务的子视图。
+任务页默认看板，顶部 `TaskSubviewTabs` 为「任务 | 我的会话 | 定时任务」；列表多一个「正在跑」筛选，看板与列表头部有「正在跑 N」secondary 按钮（`status-dot running` + 文字）。任务详情「执行」Tab 在执行列表下内嵌选中那次（默认最近一次）的 `RunContextBar` + `RunDetail`，外壳 `work-run-panel` 为 1px `--border-color` + `--radius-md` 细线视窗，高度 72vh（760px 以下 80vh）、内部各自滚动；旧 `#/runs?runId=` 读到所属任务后 replace 到 `#/tasks?workId=&runId=`。
+「我的会话」复用 `home-progress` / `todo-row` 细线行与 `status-dot`（在问你 `warning`、还开着 `running`、已结束 `idle`），空状态为 34px lucide `TerminalSquare` + 一句说明。待我处理、任务、我的会话页头下各加一句 `--text-sm` muted 的大白话说明。
+事项抽屉与详情的字段标签改为中文大白话（你要的是 / 做到什么算完 / 你后来补充的 / 关联的任务 / 来龙去脉 / 待发的回复），状态与来源也用中文；对话页「在跟的事」抽屉默认收起并记住偏好。按 spec 8 的 2026-12-07 补充执行。
+新 CSS `pages/work/MySessions.css`、`pages/work/WorkRunPanel.css` 已纳入 Global.typescale-contract。无新颜色、圆角、字号或动效；浅深 × 1200 / 760 已目检。

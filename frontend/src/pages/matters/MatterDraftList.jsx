@@ -57,7 +57,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
   return (
     <section className="matter-detail-section">
       <div className="matter-section-head">
-        <span className="ds-mono-label">REPLY DRAFTS</span>
+        <span className="ds-mono-label">{tx('matters.label.drafts')}</span>
         <span className="ds-mono-label">{drafts.length}</span>
       </div>
       {error ? <div className="matter-inline-error" role="alert">{error}</div> : null}
@@ -72,7 +72,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
           if (isClosed) {
             return (
               <div className="matter-draft-closed" key={key}>
-                <span className="ds-mono-label">{draft.status === 'rejected' ? 'VOIDED' : 'SENT'}</span>
+                <span className="ds-mono-label">{draft.status === 'rejected' ? tx('matters.label.voided') : tx('matters.label.sent')}</span>
                 <span className="matter-draft-closed-text">
                   {draft.target_label} · {draft.status === 'rejected' ? tx('matters.draft.voidedLabel') : tx('matters.draft.sentLabel')}
                 </span>
@@ -90,7 +90,7 @@ export function MatterDraftList({ matterId, drafts = [], onChanged }) {
                     <span>{tx('matters.draft.staleBadge')}</span>
                   </span>
                 ) : (
-                  <span className="ds-mono-label">READY</span>
+                  <span className="ds-mono-label">{tx('matters.label.ready')}</span>
                 )}
               </div>
 

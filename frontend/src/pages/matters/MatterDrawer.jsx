@@ -66,7 +66,7 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
       <header className="matter-drawer-header">
         <div className="matter-drawer-title">
           <Layers aria-hidden="true" size={14} />
-          <span className="ds-mono-label">MATTERS ({counts.all_open})</span>
+          <span className="ds-mono-label">{tx('matters.drawer.title', { count: counts.all_open ?? 0 })}</span>
         </div>
         <div className="matter-drawer-header-actions">
           <button
@@ -125,7 +125,6 @@ export function MatterDrawer({ open, onClose, navigateTo, onDiscussMatter }) {
               <div className="matter-inline-error" role="alert">{error}</div>
             ) : visible.length === 0 ? (
               <div className="matter-list-empty">
-                <span className="ds-mono-label">{loading ? 'LOADING' : 'EMPTY'}</span>
                 <span>{loading ? tx('matters.drawer.loading') : tx('matters.drawer.empty')}</span>
               </div>
             ) : (

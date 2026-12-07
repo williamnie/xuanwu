@@ -98,6 +98,8 @@ for (const view of ['list', 'board']) test(`${view} refresh reads one head after
 });
 
 test('a refresh waits for in-flight pagination and resumes foreground polling without losing rows', async () => {
+  // 默认是看板（2026-12-07），这条用例验的是列表分页。
+  localStorage.setItem('xuanwu-task-view', 'list');
   await update(() => root.render(<I18nProvider><WorkBoard filterProject="demo" navigateTo={() => {}} /></I18nProvider>));
   let release;
   let active = 0;

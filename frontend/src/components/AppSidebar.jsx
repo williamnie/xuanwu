@@ -26,6 +26,7 @@ import {
 } from '../store/dataStore';
 import { PRODUCT_NAV_ITEMS, productNavPageForRoute } from '../pages/assistantModules';
 import { useI18n } from '../i18n/context.js';
+import { useInboxTotal } from './useInboxTotal.js';
 import './AppSidebar.css';
 
 const NAV_ICONS = {
@@ -55,9 +56,10 @@ const NAV_TRANSLATION_KEYS = {
 };
 
 const NAV_CODE_PREFIX = {
-  'ask-xuanwu': '01',
-  matters: '02',
-  messages: '03',
+  'inbox': '01',
+  'ask-xuanwu': '02',
+  tasks: '03',
+  messages: '04',
 };
 
 export default function AppSidebar({
@@ -222,8 +224,20 @@ function ApiStatus() {
 }
 
 function ProductNavBadge({ active, page }) {
+  if (page === 'inbox') return <InboxCountBadge active={active} />;
   if (page === 'automations') return <AutomationCountBadge active={active} />;
   return null;
+}
+
+// 待我处理的角标：要你拍板的条数，0 时不显示。
+function InboxCountBadge({ active }) {
+  const total = useInboxTotal();
+  if (!total) return null;
+  return (
+    <span aria-label={String(total)} className={`nav-badge${active ? ' is-active' : ''}`}>
+      {`[${String(Math.min(total, 99)).padStart(2, '0')}]`}
+    </span>
+  );
 }
 
 function AutomationCountBadge({ active }) {

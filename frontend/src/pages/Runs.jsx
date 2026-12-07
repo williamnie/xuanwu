@@ -10,6 +10,7 @@ import RunContextBar from './runs/RunContextBar.jsx';
 import RunDetail from './runs/RunDetail.jsx';
 import { NewProviderSessionNotice, RunLoadError } from './runs/RunDetailPrimitives.jsx';
 import RunSidebar from './runs/RunSidebar.jsx';
+import MySessions from './work/MySessions.jsx';
 import {
   RUN_REFRESH_EVENT_TYPES,
   mergeRunGroups,
@@ -28,7 +29,9 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
   const { spinning, beginRefresh } = useRefreshFeedback();
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
-  const [surface, setSurface] = useState(selectedSessionId ? 'compat-session' : 'run');
+  // 2026-12-07：执行记录不再单独成页。不带参数打开是任务页的「我的会话」；带 runId 的旧链接
+  // 读到所属任务后改道到任务详情（replace，不留回退死循环），只有不属于任何任务的执行才留在这里看。
+  const [surface, setSurface] = useState(initialSurface(selectedRunId, selectedSessionId));
   const [activeRunId, setActiveRunId] = useState(selectedRunId);
   const [runDetail, setRunDetail] = useState(null);
   const [detailError, setDetailError] = useState('');
@@ -130,13 +133,8 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
   }, [loadFirstPage]);
 
   useEffect(() => {
-    if (selectedSessionId) {
-      setSurface('compat-session');
-      setActiveRunId('');
-      return;
-    }
-    setSurface('run');
-    setActiveRunId(selectedRunId);
+    setSurface(initialSurface(selectedRunId, selectedSessionId));
+    setActiveRunId(selectedSessionId ? '' : selectedRunId);
   }, [selectedRunId, selectedSessionId]);
 
   useEffect(() => {
@@ -171,7 +169,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
   }, [navigateTo, onMobileSidebarAction]);
 
   const showAllRuns = () => {
-    setSurface('run');
+    setSurface('mine');
     setActiveRunId('');
     setRunDetail(null);
     navigateTo?.('runs');
@@ -183,6 +181,11 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
     setActiveRunId('');
     setRunDetail(null);
   }, []);
+
+  const redirectWorkId = surface === 'run' && runDetail?.id === activeRunId ? runDetail.work_id || '' : '';
+  useEffect(() => {
+    if (redirectWorkId) navigateTo?.('tasks', redirectWorkId, '', '', { runId: activeRunId, replace: true });
+  }, [activeRunId, navigateTo, redirectWorkId]);
 
   const providerSessionRef = useMemo(() => runProviderSessionRef(runDetail), [runDetail]);
   const hasMore = page < totalPages;
@@ -202,6 +205,14 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       interaction_surface: surface !== 'run' ? 'provider-session' : '',
     });
   }, [activeRunId, onPageContextChange, providerSessionRef, runDetail, selectedSessionId, surface]);
+
+  if (surface === 'mine') {
+    return (
+      <section className="runs-page-shell bg-grid-tech">
+        <MySessions navigateTo={navigateTo} onNewSession={openNewProviderSession} />
+      </section>
+    );
+  }
 
   return (
     <section className="runs-page-shell bg-grid-tech">
@@ -246,7 +257,7 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
           <strong>{!loading && !error && !runs.length ? tx('s.Runs.5') : tx('s.Runs.6')}</strong>
           {onOpenRunList && <button className="btn btn-secondary" onClick={onOpenRunList} type="button">{tx('s.Runs.7')}</button>}
         </div>
-      ) : runDetail?.id === activeRunId ? (
+      ) : runDetail?.id === activeRunId && !redirectWorkId ? (
         <div className="run-detail-surface">
           <RunContextBar
             key={activeRunId}
@@ -269,4 +280,9 @@ export default function Runs({ navigateTo, onMobileSidebarAction, onOpenRunList,
       )}
     </section>
   );
+}
+
+function initialSurface(runId, sessionId) {
+  if (sessionId) return 'compat-session';
+  return runId ? 'run' : 'mine';
 }

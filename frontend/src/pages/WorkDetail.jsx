@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowLeft, CircleDot, Copy, LoaderCircle, Pencil, Play, 
 import MarkdownPreview from '../components/editor/MarkdownPreview.jsx';
 import WorkEditorDialog from './work/WorkEditorDialog.jsx';
 import WorkRunList from './work/WorkRunList.jsx';
+import WorkRunPanel from './work/WorkRunPanel.jsx';
 import { HumanReviewCard } from './work/HumanReview.jsx';
 import { workProfileSummary } from './work/workProfileRouting.js';
 import WorkDeliveryView from './work/WorkDeliveryView.jsx';
@@ -33,6 +34,8 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
   if (error || !work) return <WorkDetailFailure error={error} navigateTo={navigateTo} />;
 
   const profileSummary = workProfileSummary(work, latestRun);
+  // 执行 Tab 默认展开最近一次执行的完整过程；深链或点选某一次时展开那一次。
+  const shownRunId = selectedRunId || latestRun?.id || '';
   const hasResults = results.handoffs.length > 0 || results.evidence.length > 0 || resultErrors.evidence || resultErrors.handoffs;
   const tabBadges = {
     activity: '',
@@ -126,9 +129,10 @@ export default function WorkDetail({ navigateTo, onPageContextChange, onWorkChan
             onLatestRunChange={handleLatestRunChange}
             onTotalChange={handleRunTotalChange}
             refreshToken={processToken}
-            selectedRunId={selectedRunId}
+            selectedRunId={shownRunId}
             workId={workId}
           />
+          {activeTab === 'runs' && shownRunId ? <WorkRunPanel key={shownRunId} navigateTo={navigateTo} runId={shownRunId} /> : null}
           <details className="work-detail-disclosure">
             <summary>{t('work.executionConfig')}</summary>
             <dl className="work-provider-profile-facts">

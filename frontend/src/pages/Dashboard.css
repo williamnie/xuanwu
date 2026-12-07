@@ -1,6 +1,7 @@
 .dashboard-page { display: flex; flex-direction: column; min-width: 0; gap: var(--space-5); }
 .dashboard-intro { display: flex; align-items: flex-end; flex-wrap: wrap; justify-content: space-between; gap: var(--space-4); padding: var(--space-6) 0 0; }
 .dashboard-intro-titlegroup { display: flex; flex-direction: column; gap: var(--space-0-5); }
+.dashboard-intro-note { color: var(--text-muted); font-size: var(--text-sm); margin: 0; }
 .dashboard-intro h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -.02em; margin: var(--space-1) 0 var(--space-0-5); color: var(--text-primary); }
 .dashboard-connection-error { align-items: center; display: flex; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--error); color: var(--error); }
 .dashboard-connection-error > div { flex: 1; }

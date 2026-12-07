@@ -160,6 +160,7 @@ export default Object.freeze({
   "s.Dashboard.8": "暂时无法连接玄武",
   "s.Dashboard.9": "当前内容可能不是最新状态，恢复连接后可继续查看。",
   "s.Dashboard.10": "重试连接",
+  "s.Dashboard.11": "打开玄武先看这里：要你拍板的事、玄武正在做的、刚做完的结果。拍板、改一下或追问，都在这一页直接做。",
   "s.PiSubscriptionLoginPanel.1": "重新登录",
   "s.PiSubscriptionLoginPanel.2": "登录",
   "s.PiSubscriptionLoginPanel.3": "刷新登录状态",

@@ -278,7 +278,7 @@ export default function App() {
                 <Settings initialTab={settingsSection || 'preferences'} navigateTo={navigateTo} onSectionChange={navigateToSettingsSection} theme={theme} toggleTheme={toggleTheme} />
               </>
             ) : (
-              <PiChat navigateTo={navigateTo} initialConversationId={selectedPiConversationId} onConversationChange={rememberPiConversation} />
+              <Dashboard navigateTo={navigateTo} />
             )}
           </Suspense>
         )}

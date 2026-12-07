@@ -77,11 +77,14 @@ test('Work Board avoids learned intrinsic card heights that move the lane scroll
   assert.match(css, /\.work-column-stack\s*\{[\s\S]*scrollbar-gutter:\s*stable;/);
 });
 
-test('Task page keeps search in the header, defaults to the list and keeps the board one click away', () => {
+test('Task page keeps search in the header, defaults to the board and keeps the list one click away', () => {
   assert.doesNotMatch(board, /work-ledger-stats|CompatibilityNotice/);
   assert.match(board, /className="work-header-search"/);
   assert.match(board, /aria-label=\{t\('board\.search'\)\}/);
-  assert.match(board, /localStorage\.getItem\(TASK_VIEW_STORAGE_KEY\) === 'board' \? 'board' : 'list'/);
+  assert.match(board, /localStorage\.getItem\(TASK_VIEW_STORAGE_KEY\) === 'list' \? 'list' : 'board'/);
+  // 「正在跑 N」快速筛选：看板和列表都能一键只看在跑的任务。
+  assert.match(board, /onShowRunning=\{scope === 'running' && view === 'list' \? null : \(\) => onScopeChange\?\.\('running'\)\}/);
+  assert.match(board, /runningCount=\{Number\(runningTaskCount\(counts\)\) \|\| 0\}/);
   assert.match(board, /view === 'list' \? \([\s\S]*<TaskList[\s\S]*<WorkKanban/);
   assert.match(board, /<TaskSubviewTabs active="tasks"/);
   assert.doesNotMatch(board, /board\.count|board\.filteredCount/);

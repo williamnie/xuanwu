@@ -177,7 +177,7 @@ export function useAppNavigation({ startPageTransition, setMobileSidebarOpen }) 
       draft.pageContext = null;
     }));
     setMobileSidebarOpen(false);
-    writeBrowserRoute(targetRoute);
+    writeBrowserRoute(targetRoute, { replace: navigationOptions?.replace === true });
   }, [selectedPiConversationId, setMobileSidebarOpen, startPageTransition, updateAppState, writeBrowserRoute]);
 
   const navigateToSettingsSection = useCallback((section) => {

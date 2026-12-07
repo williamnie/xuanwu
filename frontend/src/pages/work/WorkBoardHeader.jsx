@@ -4,7 +4,7 @@ import { Columns3, List, Plus, RefreshCw, Search } from 'lucide-react';
 import { useI18n } from '../../i18n/context.js';
 import { tx } from '../../i18n/tx.js';
 
-export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, refreshing, onViewChange, projectId, projects, query, source, view }) {
+export default function WorkBoardHeader({ onShowRunning, runningCount = 0, onCreate, onProjectChange, onSourceChange, onQueryChange, onRefresh, refreshing, onViewChange, projectId, projects, query, source, view }) {
   const nodesById = useProjectNodes();
   const { t } = useI18n();
   return (
@@ -13,6 +13,7 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
         <div className="work-ledger-heading-row">
           <h1>{t('work.board')}</h1>
         </div>
+        <p className="work-ledger-note">{tx('s.work.WorkBoardHeader.10')}</p>
       </div>
       <div className="work-ledger-actions">
         <label className="work-header-search">
@@ -39,6 +40,12 @@ export default function WorkBoardHeader({ onCreate, onProjectChange, onSourceCha
             <option value="manual">{t('board.sourceManual')}</option>
           </select>
         </label>
+        {runningCount > 0 && onShowRunning ? (
+          <button className="work-action-secondary work-running-filter" onClick={onShowRunning} title={tx('s.work.WorkBoardHeader.9')} type="button">
+            <span className="status-dot running" aria-hidden="true" />
+            {tx('s.work.WorkBoardHeader.8', { count: runningCount })}
+          </button>
+        ) : null}
         <div className="work-view-toggle" role="group" aria-label={tx('s.work.WorkBoardHeader.3')}>
           <button aria-label={tx('s.work.WorkBoardHeader.4')} aria-pressed={view === 'list'} onClick={() => onViewChange('list')} title={tx('s.work.WorkBoardHeader.5')} type="button"><List size={14} /></button>
           <button aria-label={tx('s.work.WorkBoardHeader.6')} aria-pressed={view === 'board'} onClick={() => onViewChange('board')} title={tx('s.work.WorkBoardHeader.7')} type="button"><Columns3 size={14} /></button>

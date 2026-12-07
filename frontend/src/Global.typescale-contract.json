@@ -82,7 +82,9 @@
     "pages/ProjectSettingsEditor.css",
     "pages/Projects.css",
     "pages/ReleaseUpdatePanel.css",
-    "pages/RunnerSettingsPanel.css", "pages/WebSearchSettingsPanel.css", "pages/VoiceSettingsPanel.css",
+    "pages/RunnerSettingsPanel.css",
+    "pages/WebSearchSettingsPanel.css",
+    "pages/VoiceSettingsPanel.css",
     "pages/SessionHooksControl.css",
     "pages/Settings.css",
     "pages/settings-styles/contact.css",
@@ -97,7 +99,9 @@
     "pages/circle/Circle.css",
     "pages/messages/MessagesPi.css",
     "pages/command-center/OnboardingSupervisorConnection.css",
-    "pages/external-sessions/ExternalAgentSession.css"
+    "pages/external-sessions/ExternalAgentSession.css",
+    "pages/work/MySessions.css",
+    "pages/work/WorkRunPanel.css"
   ],
   "panelPadding": [
     {

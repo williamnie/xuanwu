@@ -1,7 +1,16 @@
 import { PRODUCT_NAV_LABELS } from '../brand.js';
 import { tx } from '../i18n/tx.js';
 
+// 2026-12-07 Web 改版：一级只留 待我处理（首页）/ 对话 / 任务 / 消息；圈子、统计收进「更多」。
+// 事项不再是一级入口（路由保留给卡片里的「来龙去脉」）；执行记录收进任务，作为任务的子视图。
 export const PRODUCT_NAV_ITEMS = Object.freeze([
+  {
+    page: 'inbox',
+    label: PRODUCT_NAV_LABELS.commandCenter,
+    icon: 'command-center',
+    placement: 'primary',
+    availability: 'available',
+  },
   {
     page: 'ask-xuanwu',
     label: PRODUCT_NAV_LABELS.askXuanwu,
@@ -10,9 +19,9 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     availability: 'available',
   },
   {
-    page: 'matters',
-    label: PRODUCT_NAV_LABELS.matters,
-    icon: 'matters',
+    page: 'tasks',
+    label: PRODUCT_NAV_LABELS.work,
+    icon: 'work',
     placement: 'primary',
     availability: 'available',
   },
@@ -24,24 +33,11 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     availability: 'available',
   },
   {
-    page: 'inbox',
-    label: PRODUCT_NAV_LABELS.commandCenter,
-    icon: 'command-center',
-    placement: 'secondary',
-    availability: 'compatibility',
-  },
-  {
-    page: 'tasks',
-    label: PRODUCT_NAV_LABELS.work,
-    icon: 'work',
-    placement: 'secondary',
-    availability: 'compatibility',
-  },
-  {
     page: 'runs',
     label: PRODUCT_NAV_LABELS.runs,
     icon: 'runs',
-    placement: 'secondary',
+    placement: 'subview',
+    parent: 'tasks',
     availability: 'compatibility',
   },
   {
@@ -50,6 +46,14 @@ export const PRODUCT_NAV_ITEMS = Object.freeze([
     icon: 'automations',
     placement: 'subview',
     parent: 'tasks',
+    availability: 'compatibility',
+  },
+  {
+    page: 'matters',
+    label: PRODUCT_NAV_LABELS.matters,
+    icon: 'matters',
+    placement: 'subview',
+    parent: 'inbox',
     availability: 'compatibility',
   },
   {

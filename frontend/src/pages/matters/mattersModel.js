@@ -22,13 +22,14 @@ const STATUS_META = {
   dropped: { labelKey: 'matters.status.dropped', code: 'DROPPED', tone: 'idle' },
 };
 
+// 来源用大白话（2026-12-07 Web 改版）：消息 / 你说的 / 任务 / 答应过的 / 定时。
 const ORIGIN_META = {
-  inbox_proposal: 'INBOX',
-  inbox_chat: 'INBOX',
-  owner_chat: 'OWNER',
-  issue: 'ISSUE',
-  commitment: 'PROMISE',
-  schedule: 'CRON',
+  inbox_proposal: 'matters.origin.message',
+  inbox_chat: 'matters.origin.message',
+  owner_chat: 'matters.origin.owner',
+  issue: 'matters.origin.issue',
+  commitment: 'matters.origin.commitment',
+  schedule: 'matters.origin.schedule',
 };
 
 export function matterStatusMeta(status) {
@@ -38,7 +39,7 @@ export function matterStatusMeta(status) {
 }
 
 export function matterOriginTag(originKind) {
-  return ORIGIN_META[originKind] || String(originKind || 'MATTER').toUpperCase();
+  return ORIGIN_META[originKind] ? tx(ORIGIN_META[originKind]) : tx('matters.origin.other');
 }
 
 export function matterTabForStatus(status) {

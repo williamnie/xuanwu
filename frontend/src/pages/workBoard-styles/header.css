@@ -27,6 +27,8 @@
   margin: 0;
 }
 
+.work-ledger-note { color: var(--text-muted); font-size: var(--text-sm); margin: var(--space-2) 0 0; }
+
 .work-ledger-kicker {
   align-items: center;
   color: var(--text-muted);

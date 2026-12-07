@@ -17,7 +17,7 @@ export function MatterCard({ matter, selected = false, compact = false, onSelect
       <span className={`status-dot matter-dot-${status.tone}`} aria-hidden="true" />
       <div className="matter-card-body">
         <div className="matter-card-meta">
-          <span className="ds-mono-label">{status.code}</span>
+          <span className="ds-mono-label">{status.label}</span>
           <span className="ds-mono-label">{originTag}</span>
           {matter.project_id ? (
             <span className="matter-card-project">
@@ -25,7 +25,7 @@ export function MatterCard({ matter, selected = false, compact = false, onSelect
               <span>{matter.project_id}</span>
             </span>
           ) : (
-            <span className="ds-mono-label">PERSONAL</span>
+            <span className="ds-mono-label">{tx('matters.label.personal')}</span>
           )}
           <time className="matter-card-time">{formatMatterTime(matter.updated_at || matter.created_at)}</time>
         </div>

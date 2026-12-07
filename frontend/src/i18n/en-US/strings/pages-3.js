@@ -160,6 +160,7 @@ export default Object.freeze({
   "s.Dashboard.8": "Can't connect to Xuanwu right now",
   "s.Dashboard.9": "This content may be out of date; you can continue once the connection is back.",
   "s.Dashboard.10": "Reconnect",
+  "s.Dashboard.11": "Start here: what needs your call, what Xuanwu is working on, and what just finished. Approve, adjust or follow up right on this page.",
   "s.PiSubscriptionLoginPanel.1": "Sign in again",
   "s.PiSubscriptionLoginPanel.2": "Sign in",
   "s.PiSubscriptionLoginPanel.3": "Refresh sign-in status",

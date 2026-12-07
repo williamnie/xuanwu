@@ -1,6 +1,8 @@
 import { tx } from '../../i18n/tx.js';
 // 任务页四个筛选（方案 5.4）：进行中 = 排队中 + 执行中；待你处理 = 待确认 + 待你处理 + 失败。
+// 2026-12-07 加「正在跑」= 只看执行中，执行记录不再单独成页后，用它全局看在跑的活。
 export const TASK_SCOPES = [
+  { id: 'running', label: tx('s.work.taskListModel.5'), statuses: ['in_progress'] },
   { id: 'active', label: tx('s.work.taskListModel.1'), statuses: ['todo', 'in_progress'] },
   { id: 'attention', label: tx('s.work.taskListModel.2'), statuses: ['triage', 'needs_user', 'failed'] },
   { id: 'done', label: tx('s.work.taskListModel.3'), statuses: ['done'] },
@@ -13,13 +15,19 @@ export function scopeCount(scope, counts) {
   return values.every(value => typeof value === 'number') ? values.reduce((sum, value) => sum + value, 0) : '';
 }
 
+const scopeById = id => TASK_SCOPES.find(scope => scope.id === id);
+
 export function attentionTaskCount(counts) {
-  return scopeCount(TASK_SCOPES[1], counts);
+  return scopeCount(scopeById('attention'), counts);
+}
+
+export function runningTaskCount(counts) {
+  return scopeCount(scopeById('running'), counts);
 }
 
 export function defaultTaskScope(counts, filtered = false) {
   if (filtered) return 'all';
-  if (scopeCount(TASK_SCOPES[0], counts) > 0) return 'active';
+  if (scopeCount(scopeById('active'), counts) > 0) return 'active';
   if (attentionTaskCount(counts) > 0) return 'attention';
   return counts.total > 0 ? 'all' : 'active';
 }

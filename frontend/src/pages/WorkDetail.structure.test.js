@@ -20,6 +20,7 @@ const board = [
 const model = readFileSync(new URL('./workDetailModel.js', import.meta.url), 'utf8');
 const runList = readFileSync(new URL('./work/WorkRunList.jsx', import.meta.url), 'utf8');
 const runsPage = readFileSync(new URL('./Runs.jsx', import.meta.url), 'utf8');
+const runPanel = readFileSync(new URL('./work/WorkRunPanel.jsx', import.meta.url), 'utf8');
 const reviewCard = readFileSync(new URL('./work/HumanReview.jsx', import.meta.url), 'utf8');
 const reviewHook = readFileSync(new URL('./work/useHumanReview.jsx', import.meta.url), 'utf8');
 
@@ -39,20 +40,26 @@ test('Work Detail keeps Now above the tabs and puts result, description, runs an
   assert.match(detail, /handoffsApi\.getHandoffs/);
   assert.match(detail, /<WorkDeliveryView/);
   assert.match(detail, /<WorkRunList/);
-  assert.match(detail, /selectedRunId=\{selectedRunId\}/);
+  assert.match(detail, /const shownRunId = selectedRunId \|\| latestRun\?\.id \|\| '';/);
+  assert.match(detail, /selectedRunId=\{shownRunId\}/);
   assert.doesNotMatch(detail, /navigateTo\('handoffs'/);
   assert.match(detail, /activeTab === 'activity' && !activityLoaded/);
   assert.doesNotMatch(detail, /getWorkRelations|readiness|relationship|guardianAlerts|compatibility/);
   assert.doesNotMatch(detail, /<EvidencePanel/);
 });
 
-test('Task process lists runs and opens each one on the Runs page instead of embedding it', () => {
+// 2026-12-07 Web 改版：执行记录不再单独成页，任务详情的执行 Tab 列出每次执行，并在下面内嵌选中那次的完整过程（取代 plan Q10）。
+test('Task process lists runs and embeds the selected run in full inside the task', () => {
   assert.match(runList, /runsApi\.getRuns\(\{ page: 1, pageSize: RUN_PAGE_SIZE, workId \}\)/);
-  assert.match(runList, /navigateTo\?\.\('runs', null, run\.id\)/);
+  assert.match(runList, /navigateTo\?\.\('tasks', workId, '', '', \{ runId: run\.id, replace: true \}\)/);
+  assert.doesNotMatch(runList, /navigateTo\?\.\('runs'/);
   assert.match(runList, /RUN_REFRESH_EVENT_TYPES\.has/);
-  assert.doesNotMatch(runList, /<RunContextBar|<RunDetail|runsApi\.getRun\(/);
-  assert.doesNotMatch(detail, /<RunContextBar|<RunDetail/);
-  assert.doesNotMatch(runsPage, /navigateTo\('tasks', run\.work_id/);
+  assert.match(detail, /activeTab === 'runs' && shownRunId \? <WorkRunPanel key=\{shownRunId\}/);
+  assert.match(runPanel, /<RunContextBar allowRetry=\{false\}[^>]*showWorkLink=\{false\}/);
+  assert.match(runPanel, /<RunDetail navigateTo=\{navigateTo\} run=\{run\} \/>/);
+  assert.match(runPanel, /runsApi\.getRun\(runId/);
+  assert.match(runPanel, /RUN_REFRESH_EVENT_TYPES\.has/);
+  assert.match(runsPage, /navigateTo\?\.\('tasks', redirectWorkId, '', '', \{ runId: activeRunId, replace: true \}\)/);
 });
 
 test('Task page lists and boards tasks and opens canonical Work Detail', () => {

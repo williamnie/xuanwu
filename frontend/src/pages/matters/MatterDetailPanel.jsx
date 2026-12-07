@@ -42,8 +42,7 @@ export function MatterDetailPanel({
   if (!matter) {
     return (
       <div className="matter-detail-empty">
-        <span className="ds-mono-label">NO MATTER SELECTED</span>
-        <span>{tx('matters.detail.empty')}</span>
+                <span>{tx('matters.detail.empty')}</span>
       </div>
     );
   }
@@ -99,7 +98,7 @@ export function MatterDetailPanel({
           <div className="matter-card-meta">
             <span className={`status-dot matter-dot-${status.tone}`} aria-hidden="true" />
             <span className="ds-mono-label">#{matter.id}</span>
-            <span className="ds-mono-label">{status.code}</span>
+            <span className="ds-mono-label">{status.label}</span>
             <span className="ds-mono-label">{matterOriginTag(matter.origin_kind)}</span>
             {matter.project_id ? (
               <span className="matter-card-project">
@@ -107,7 +106,7 @@ export function MatterDetailPanel({
                 <span>{matter.project_id}</span>
               </span>
             ) : (
-              <span className="ds-mono-label">PERSONAL</span>
+              <span className="ds-mono-label">{tx('matters.label.personal')}</span>
             )}
             <time className="matter-card-time">{formatMatterTime(matter.updated_at || matter.created_at)}</time>
           </div>
@@ -161,7 +160,7 @@ export function MatterDetailPanel({
       <div className="matter-detail-scroll">
         <section className="matter-detail-section">
           <div className="matter-section-head">
-            <span className="ds-mono-label">ORIGINAL INTENT</span>
+            <span className="ds-mono-label">{tx('matters.label.intent')}</span>
             {originalIntent?.requester ? <span className="ds-mono-label">{originalIntent.requester}</span> : null}
           </div>
           <blockquote className="matter-intent-quote">
@@ -169,7 +168,7 @@ export function MatterDetailPanel({
           </blockquote>
           {originalIntent?.done_criteria?.length ? (
             <div className="matter-criteria">
-              <span className="ds-mono-label">DONE CRITERIA</span>
+              <span className="ds-mono-label">{tx('matters.label.doneCriteria')}</span>
               <ul>
                 {originalIntent.done_criteria.map((item, idx) => <li key={idx}>{item}</li>)}
               </ul>
@@ -177,7 +176,7 @@ export function MatterDetailPanel({
           ) : null}
           {amendments.length ? (
             <div className="matter-amendments">
-              <span className="ds-mono-label">OWNER AMENDMENT</span>
+              <span className="ds-mono-label">{tx('matters.label.amendments')}</span>
               {amendments.map((item) => (
                 <div className="matter-amendment-row" key={item.id}>
                   <p>{item.raw_quote}</p>
@@ -212,7 +211,7 @@ export function MatterDetailPanel({
         {issues.length ? (
           <section className="matter-detail-section">
             <div className="matter-section-head">
-              <span className="ds-mono-label">LINKED EXECUTION</span>
+              <span className="ds-mono-label">{tx('matters.label.linkedTasks')}</span>
               <span className="ds-mono-label">{issues.length}</span>
             </div>
             <div className="matter-issue-list">
@@ -240,7 +239,7 @@ export function MatterDetailPanel({
             type="button"
           >
             {showEvents ? <ChevronDown aria-hidden="true" size={13} /> : <ChevronRight aria-hidden="true" size={13} />}
-            <span className="ds-mono-label">MATTER EVENTS ({events.length})</span>
+            <span className="ds-mono-label">{tx('matters.label.timeline', { count: events.length })}</span>
           </button>
           {showEvents ? (
             <ul className="matter-event-list">

@@ -1,0 +1,39 @@
+/* 任务页「我的会话」：复用 home-progress / todo-row 细线行，只排版页面骨架（spec 4 / 5.3 / 5.9）。 */
+.my-sessions-page {
+  color: var(--text-primary);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  /* 执行记录路由下主区 padding 为 0（creation-shell.css），这里自带与 .main-content 一致的左右留白。 */
+  padding: var(--space-4) var(--space-8) var(--space-2);
+}
+.my-sessions-page > .task-subview-tabs { margin-bottom: var(--space-3); }
+.my-sessions-header {
+  align-items: flex-start;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-3);
+  justify-content: space-between;
+  padding: 0 0 var(--space-3);
+}
+.my-sessions-header h1 { font-size: var(--text-page); font-weight: 650; letter-spacing: -0.02em; margin: 0; }
+.my-sessions-header p { color: var(--text-muted); font-size: var(--text-sm); margin: var(--space-1) 0 0; }
+.my-sessions-actions { display: flex; flex-shrink: 0; gap: var(--space-2); }
+.my-sessions-scroll { flex: 1; min-height: 0; overflow: auto; }
+.my-sessions-empty {
+  align-items: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-md);
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .my-sessions-page { padding: var(--space-3) var(--space-3) var(--space-2); }
+  .my-sessions-header { flex-direction: column; }
+}

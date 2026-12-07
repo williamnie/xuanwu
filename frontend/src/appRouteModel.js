@@ -9,7 +9,7 @@ import { settingsRouteForAssistant } from './pages/settingsNavigation.js';
 import { handoffHref, handoffRouteFromHash } from './pages/handoffPageModel.js';
 
 const TASK_SOURCES = new Set(['github', 'manual']);
-const TASK_SCOPES = new Set(['active', 'attention', 'done', 'all']);
+const TASK_SCOPES = new Set(['running', 'active', 'attention', 'done', 'all']);
 const ROUTABLE_PAGES = new Set([
   ...PRODUCT_NAV_ITEMS.map((item) => item.page),
   ...PI_ASSISTANT_MODULES.map((item) => item.page),
@@ -20,7 +20,7 @@ const ROUTABLE_PAGES = new Set([
 ]);
 
 export const DEFAULT_APP_ROUTE = Object.freeze({
-  currentPage: 'ask-xuanwu',
+  currentPage: 'inbox',
   filterProject: '',
   selectedHandoffId: '',
   selectedPiConversationId: '',

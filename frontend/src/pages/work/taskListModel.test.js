@@ -1,20 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { TASK_SCOPES, attentionTaskCount, defaultTaskScope, scopeCount, workGoalSummary } from './taskListModel.js';
+import { TASK_SCOPES, attentionTaskCount, defaultTaskScope, runningTaskCount, scopeCount, workGoalSummary } from './taskListModel.js';
+
+const scope = id => TASK_SCOPES.find(item => item.id === id);
 
 test('task scopes cover every status exactly once, with cancelled only under all', () => {
-  const statuses = TASK_SCOPES.flatMap(scope => scope.statuses);
+  // 「正在跑」是「进行中」的子集快捷筛选（2026-12-07），其余分组仍各管一组状态。
+  assert.deepEqual(scope('running').statuses, ['in_progress']);
+  const statuses = TASK_SCOPES.filter(item => item.id !== 'running').flatMap(item => item.statuses);
   assert.deepEqual(statuses.sort(), ['done', 'failed', 'in_progress', 'needs_user', 'todo', 'triage']);
   assert.deepEqual(TASK_SCOPES.find(scope => scope.id === 'all').statuses, []);
 });
 
 test('scope counts come from the work summary and stay blank when unknown', () => {
   const counts = { todo: 2, in_progress: 1, triage: 1, needs_user: 0, failed: 3, done: 4, total: 12 };
-  assert.equal(scopeCount(TASK_SCOPES[0], counts), 3);
-  assert.equal(scopeCount(TASK_SCOPES[1], counts), 4);
-  assert.equal(scopeCount(TASK_SCOPES[3], counts), 12);
-  assert.equal(scopeCount(TASK_SCOPES[0], {}), '');
+  assert.equal(scopeCount(scope('active'), counts), 3);
+  assert.equal(scopeCount(scope('attention'), counts), 4);
+  assert.equal(scopeCount(scope('all'), counts), 12);
+  assert.equal(scopeCount(scope('active'), {}), '');
+  assert.equal(runningTaskCount(counts), 1);
 });
 
 test('unscoped task entry chooses a nonempty group and searches across all groups', () => {

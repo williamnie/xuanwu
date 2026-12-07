@@ -56,7 +56,8 @@ export default function HomeProgress({ backendOnline, children = null, navigateT
   const rows = progressRows(sections.active_work);
   const deliveries = deliveryRows(sections.recent_deliveries);
   const status = systemLine({ backendOnline, health: sections.system_health, error });
-  const open = row => (row.runId ? navigateTo('runs', null, row.runId) : navigateTo('tasks', row.workId));
+  // 执行过程在任务详情里看（2026-12-07）；没有所属任务的执行才去执行记录路由。
+  const open = row => (row.workId ? navigateTo('tasks', row.workId, '', '', row.runId ? { runId: row.runId } : {}) : row.runId ? navigateTo('runs', null, row.runId) : null);
   const openDelivery = item => {
     if (!item.route) { toast.error(tx('s.command-center.HomeProgress.2')); return; }
     navigateTo(item.route.page, item.route.workId || item.workId, '', item.route.handoffId);
@@ -89,7 +90,7 @@ export default function HomeProgress({ backendOnline, children = null, navigateT
     <section className="home-progress" aria-label={tx('s.command-center.HomeProgress.6')}>
       <header className="home-progress-head">
         <span className="ds-mono-label">{tx('s.command-center.HomeProgress.6')}</span>
-        <button className="home-progress-link" onClick={() => navigateTo('runs')} type="button">{tx('s.command-center.HomeProgress.7')} <ArrowRight size={13} /></button>
+        <button className="home-progress-link" onClick={() => navigateTo('tasks', null, '', '', { scope: 'running' })} type="button">{tx('s.command-center.HomeProgress.7')} <ArrowRight size={13} /></button>
       </header>
       {rows.length === 0 ? <p className="home-progress-empty">{summary ? tx('s.command-center.HomeProgress.8') : error ? tx('s.command-center.HomeProgress.9') : tx('s.command-center.HomeProgress.10')}</p> : null}
       {rows.map(row => (

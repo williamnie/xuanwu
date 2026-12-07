@@ -5,7 +5,7 @@ import { productNavPageForRoute } from './pages/assistantModules.js';
 import { buildGlobalComposerPageReference } from './components/globalAskComposerModel.js';
 
 test('canonical inbox/tasks routes and their permanent aliases resolve to identical state', () => {
-  assert.equal(DEFAULT_APP_ROUTE.currentPage, 'ask-xuanwu');
+  assert.equal(DEFAULT_APP_ROUTE.currentPage, 'inbox');
   for (const [legacy, canonical] of [['command-center', 'inbox'], ['work', 'tasks']]) {
     for (const query of ['', '?project=one&source=github&scope=attention', '?workId=xw%3Awork%3Aissues%3A42&runId=run-42']) {
       assert.deepEqual(appRouteFromHash(`#/${legacy}${query}`), appRouteFromHash(`#/${canonical}${query}`));

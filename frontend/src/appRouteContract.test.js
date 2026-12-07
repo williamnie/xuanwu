@@ -94,7 +94,10 @@ test('D4 baseline 2: Run wins over session and unresolved or standalone executio
   assert.doesNotMatch(loading, /navigateTo|location\s*=/);
   assert.match(source, /surface === 'compat-session'[\s\S]*autoSelectFirstSession=\{false\}[\s\S]*selectedSessionId=\{selectedSessionId\}/);
   assert.match(source, /selectedWorkId=\{selectedWorkId\}/);
-  assert.match(source, /runDetail\?\.id === activeRunId \? \([\s\S]*<RunDetail[\s\S]*<RunLoadError error=\{detailError\}/);
+  assert.match(source, /runDetail\?\.id === activeRunId && !redirectWorkId \? \([\s\S]*<RunDetail[\s\S]*<RunLoadError error=\{detailError\}/);
+  // 2026-12-07：属于某个任务的执行读到后改道任务详情（replace），只有无主执行留在执行记录路由。
+  assert.match(source, /redirectWorkId\) navigateTo\?\.\('tasks', redirectWorkId, '', '', \{ runId: activeRunId, replace: true \}\)/);
+  assert.match(source, /if \(sessionId\) return 'compat-session';\s*return runId \? 'run' : 'mine';/);
 });
 
 test('D4 baseline 3: conversation and project/source/scope filters survive round trips', () => {

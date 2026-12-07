@@ -34,7 +34,13 @@ export default function PiChat({ navigateTo, initialConversationId = '', onConve
 }
 
 function PiChatLayout({ navigateTo, state }) {
-  const [drawerOpen, setDrawerOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 1280));
+  // 「待我处理」已是首页，对话页右侧的「在跟的事」默认收起，展开与否记住个人偏好（2026-12-07 Web 改版）。
+  const [drawerOpen, setDrawerOpenState] = useState(readMatterDrawerOpen);
+  const setDrawerOpen = (next) => setDrawerOpenState((prev) => {
+    const value = typeof next === 'function' ? next(prev) : next;
+    try { localStorage.setItem(MATTER_DRAWER_STORAGE_KEY, value ? '1' : '0'); } catch { /* 仅为个人偏好 */ }
+    return value;
+  });
   const handleDiscussMatter = (matter) => {
     state.setPrompt(discussMatterPrompt(matter));
     if (typeof window !== 'undefined' && window.innerWidth < 1280) setDrawerOpen(false);
@@ -58,6 +64,16 @@ function PiChatLayout({ navigateTo, state }) {
       </section>
     </div>
   );
+}
+
+const MATTER_DRAWER_STORAGE_KEY = 'xuanwu-chat-matter-drawer';
+
+function readMatterDrawerOpen() {
+  try {
+    return localStorage.getItem(MATTER_DRAWER_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function PiChatMain({ embedded = false, drawerOpen = false, onToggleDrawer = null, navigateTo, state }) {
@@ -115,7 +131,7 @@ function ChatHeader({ drawerOpen = false, onToggleDrawer = null, state }) {
             type="button"
           >
             <Layers aria-hidden="true" size={13} />
-            <span className="ds-mono-label">MATTERS</span>
+            <span className="ds-mono-label">{t('matters.drawer.toggle')}</span>
           </button>
         ) : null}
         <button

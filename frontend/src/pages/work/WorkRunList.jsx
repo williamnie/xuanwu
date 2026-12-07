@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Check, History, LoaderCircle } from 'lucide-react';
+import { Check, ChevronDown, History, LoaderCircle } from 'lucide-react';
 import { eventsApi } from '../../api/events.js';
 import { runsApi } from '../../api/runs.js';
 import { RUN_REFRESH_EVENT_TYPES, mergeRunPages, providerLabel, runIssueId, runStatusLabel } from '../runs/runPageModel.js';
@@ -9,7 +9,7 @@ import { tx } from '../../i18n/tx.js';
 
 const RUN_PAGE_SIZE = 10;
 
-// 任务详情的“执行” Tab：只列出这个任务的每次执行；完整过程到执行记录页查看。
+// 任务详情的“执行” Tab：列出这个任务的每次执行，点一次就在下面展开那次的完整过程（WorkRunPanel）。
 export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange, onTotalChange, refreshToken = 0, selectedRunId = '', workId }) {
   const [runs, setRuns] = useState([]);
   const [total, setTotal] = useState(0);
@@ -124,7 +124,9 @@ export default function WorkRunList({ navigateTo, onSelectRun, onLatestRunChange
                   <span>{runStatusLabel(run.status)} · {providerLabel(run.provider)} · {run.attempt_count || 1} {tx('s.work.WorkRunList.9')} {formatTime(run.started_at || run.created_at)}{run.ended_at ? ` → ${formatTime(run.ended_at)}` : ''}</span>
                   {error ? <p>{error}</p> : null}
                 </div>
-                <button onClick={() => navigateTo?.('runs', null, run.id)} type="button">{tx('s.work.WorkRunList.10')} <ArrowUpRight size={13} /></button>
+                {run.id === selectedRunId ? null : (
+                  <button onClick={() => navigateTo?.('tasks', workId, '', '', { runId: run.id, replace: true })} type="button">{tx('s.work.WorkRunList.10')} <ChevronDown size={13} /></button>
+                )}
               </li>
             );
           })}

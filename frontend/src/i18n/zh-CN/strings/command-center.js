@@ -237,7 +237,7 @@ export default Object.freeze({
   "s.command-center.HomeProgress.4": "排队 {queued} 个",
   "s.command-center.HomeProgress.5": "自动化 {automations} 个开着",
   "s.command-center.HomeProgress.6": "玄武在做的",
-  "s.command-center.HomeProgress.7": "执行记录",
+  "s.command-center.HomeProgress.7": "看在跑的任务",
   "s.command-center.HomeProgress.8": "现在没有在跑的任务。",
   "s.command-center.HomeProgress.9": "读不到进展，稍后会自动重试。",
   "s.command-center.HomeProgress.10": "正在读…",

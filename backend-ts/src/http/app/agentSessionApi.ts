@@ -72,6 +72,8 @@ export function registerAgentSessionRoutes(router: Router, db: RunnerDatabase, b
   // Desktop routes retain desktop authentication; no device scope is broadened.
   // 网页首页「你的会话」：不算要你拍板，也不计数（2026-12-02）。
   router.get("/api/agent-sessions", request => { requireAutonomyUser(request); return noStore({ sessions: homeAgentSessionCards(db, now?.()) }); });
+  // 网页任务页「我的会话」：最近的全部会话（和手机的列表同一份），不只是在问你的（2026-12-07）。必须排在 :id 前面。
+  router.get("/api/agent-sessions/recent", request => { requireAutonomyUser(request); return noStore(listRecentAgentSessions(db)); });
   router.get("/api/agent-sessions/:id", request => { requireAutonomyUser(request); return detail(request); });
   router.post("/api/agent-sessions/:id/messages", request => { requireAutonomyUser(request); return submitMessage(request); });
   router.post("/api/agent-sessions/:id/seen", async request => {
