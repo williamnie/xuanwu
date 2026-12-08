@@ -264,7 +264,10 @@ test("the production-scale rule blocks fit without using the prior-message budge
         authority: "user_explicit", source_type: "manual_settings" });
     }
     const projectIds = Array.from({ length: 20 }, (_, index) => `example-project-${index}`);
-    for (const id of projectIds) createProject(db, { id, name: `项目 ${id}`, cwd: "/var/tmp", provider: "codex" });
+    for (const id of projectIds) db.sqlite.run(`
+      insert into projects (id, name, cwd, provider, sort_order, created_at, updated_at)
+      values (?, ?, ?, 'codex', 1, ?, ?)
+    `, [id, `项目 ${id}`, `/var/tmp/${id}`, NOW.toISOString(), NOW.toISOString()]);
     const rules = "- 需要发布时先匹配项目与分支\n- 已有明确答复时不重复起草\n- 处理人主动接手后只保留进度";
     const context = buildTriageContext(db, buildTriageJob(db, getInboxChat(db, chatA)!, NOW), { now: NOW, rules });
     expect(context.tokens.user_rules).toBeGreaterThan(243);
