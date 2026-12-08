@@ -67,7 +67,8 @@ describe("triage attaches follow-up messages to an ongoing matter", () => {
       expect(prompt).toContain("还没办完的事");
       expect(prompt).toContain(`m1（在做）孟浩三个分支｜原话：${WORDS}`);
       expect(prompt).not.toContain("已结的事");
-      expect(calls[0]!.systemPrompt).toContain('"matter"');
+      expect(calls[0]!.systemPrompt).toContain('matter：{"ref":"m1"}');
+      expect(JSON.stringify(calls[0]!.schema)).toContain('"matter"');
 
       expect(matterForEntity(db, "external_event", follow.eventId)).toBe(matter.id);
       expect(matterForEntity(db, "external_event", other.eventId)).toBeNull();
