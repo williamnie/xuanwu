@@ -81,3 +81,23 @@ test("authorized DEV history gives a high-risk fallback task and a draft only af
     status: "proposed", actions: [{ type: "message.reply_draft", requires_approval: true }]
   });
 });
+
+test("deployment work is not itself counted as awaiting deployment", async () => {
+  const db = await open();
+  db.sqlite.run("insert into projects(id,name,cwd,provider,sort_order,created_at,updated_at) values('demo','Demo','/var/tmp/demo','codex',0,'','')");
+  for (const [id, title, body] of [
+    [51, "修复首页", ""],
+    [52, "部署到 DEV", ""],
+    [53, "交付", "将上个变更发布到开发环境"],
+    [54, "复核上线", ""]
+  ] as const) {
+    db.sqlite.run("insert into issues(id,project_id,title,description,status,created_at,updated_at) values(?,'demo',?,?,'done','','')", [id, title, body]);
+    db.sqlite.run("insert into issue_events(issue_id,type,payload,created_at) values(?,'handoff.prepared.v1',?,'')",
+      [id, JSON.stringify({ handoff: { changed_files: ["home.ts"] } })]);
+  }
+  const proposal = createActionProposal(db, { id: "handoff-dev-deploy:test", origin: "inbox", skill_run_id: "test",
+    source_item_ids: ["inbox_chat:7"], summary: "DEV", actions: [{ type: "issue.create", payload: { title: "Follow-up" } }] });
+  const approved = approveActionProposal(db, proposal.id, "operator");
+  updateActionProposalActions(db, proposal.id, [{ ...approved.actions[0]!, execution_status: "completed", result: { id: 54 } }]);
+  expect(listAwaitingDevDeployment(db).map((issue) => issue.id)).toEqual([51]);
+});

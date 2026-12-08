@@ -183,12 +183,25 @@ function finishDevDeployment(db: RunnerDatabase, proposal: ActionProposalRecord)
 }
 
 export function listAwaitingDevDeployment(db: RunnerDatabase, limit = 8): Array<{ id: number; title: string; project_id: string }> {
-  return db.sqlite.query<{ id: number; title: string; project_id: string }, [number]>(`
-    select i.id, i.title, i.project_id from issues i
-    where i.status = 'done'
+  const candidates = db.sqlite.query<{ id: number; title: string; description: string; project_id: string }, []>(`
+    with actions as (
+      select a.value from pi_action_proposals p,
+        json_each(case when json_valid(p.actions_json) then p.actions_json else '[]' end) a
+      where p.id like 'handoff-dev-deploy:%' and p.status = 'approved'
+        and json_extract(a.value, '$.execution_status') = 'completed'
+    ), deployed_issues as (
+      select json_extract(value, '$.result.id') id from actions where json_extract(value, '$.type') = 'issue.create'
+      union
+      select json_extract(j.value, '$.issue_id') from actions a, json_each(a.value, '$.result.issues') j
+      where json_extract(a.value, '$.type') = 'skill.run'
+    )
+    select i.id, i.title, i.description, i.project_id from issues i
+    where i.status = 'done' and not exists (select 1 from deployed_issues d where d.id = i.id)
       and (select coalesce(max(e.id),0) from issue_events e where e.issue_id = i.id and e.type = 'handoff.prepared.v1'
         and json_array_length(json_extract(case when json_valid(e.payload) then e.payload else '{}' end, '$.handoff.changed_files')) > 0)
           > (select coalesce(max(d.id),0) from issue_events d where d.issue_id = i.id and d.type = '${DEPLOYED_EVENT}')
-    order by i.updated_at desc, i.id desc limit ?
-  `).all(limit);
+    order by i.updated_at desc, i.id desc
+  `).all();
+  return candidates.filter((item) => !DEV_DEPLOYMENT_WORDS.test(item.title) && !DEV_DEPLOYMENT_WORDS.test(item.description))
+    .slice(0, limit).map(({ id, title, project_id }) => ({ id, title, project_id }));
 }
