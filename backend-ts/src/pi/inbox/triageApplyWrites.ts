@@ -50,7 +50,7 @@ export function writeMemories(
   }));
   const result = rememberInferredMemory(db, {
     source: chat.source, inboxChatID: chat.id, senders, projectID: projectId || undefined,
-    sourceLabel: `${chat.source} · ${chat.label || chat.chat_key}`, eventRefs: decision.refs, now
+    sourceLabel: `${chat.source} · ${chat.label || chat.chat_key}`, eventRefs: decision.event_ids.map((id) => `external_event:${id}`), now
   }, candidates);
   return result.written.map((item) => item.id);
 }

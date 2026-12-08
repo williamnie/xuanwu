@@ -1,3 +1,4 @@
+import { syncMatterStatus } from "../matters/matterStatusSync.ts";
 /**
  * v0.4.0 M2.4：行为反馈三分法（核心记录 + 类别 1「玄武慢了」+ 类别 2「弱参考忽略」+ 汇总）。
  * 类别 3（显式改稿/纠正沉淀记忆）在 behaviorFeedbackMemory.ts 中实现并由本文件统一重导出。
@@ -201,6 +202,7 @@ export function syncMatterOnSelfReplyDraft(db: RunnerDatabase, proposalId: strin
     dedupeKey: `matter:handled_elsewhere:pi_action_proposal:${proposalId}`,
     now
   });
+  syncMatterStatus(db, matterId, now);
 }
 
 /** 类别 2：记录一次「真的没有后续的忽略」（弱参考，weight=0.2）。 */

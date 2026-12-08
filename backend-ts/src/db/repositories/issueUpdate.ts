@@ -1,3 +1,4 @@
+import { syncMatterStatusForEntity } from "../../pi/matters/matterStatusSync.ts";
 import type { RunnerDatabase } from "../database.ts";
 import { getIssue, type Issue } from "./issues.ts";
 import { issueTimestamp } from "./issueCreate.ts";
@@ -86,6 +87,7 @@ export function updateIssue(db: RunnerDatabase, id: number, input: UpdateIssueIn
           [current.id, "issue.status_changed", JSON.stringify({ status: next.status }), timestamp]
         );
       }
+      if (current.status !== next.status && ["done", "cancelled"].includes(next.status)) syncMatterStatusForEntity(db, "issue", current.id);
       syncPiRunGroupItems(db, next, timestamp);
     }
     const metadataFields = [

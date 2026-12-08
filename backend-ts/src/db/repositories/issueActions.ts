@@ -1,3 +1,4 @@
+import { syncMatterStatusForEntity } from "../../pi/matters/matterStatusSync.ts";
 import { assertAutomaticWork } from "../../domain/work/manualWork.ts";
 import type { RunnerDatabase } from "../database.ts";
 import {
@@ -53,6 +54,7 @@ export function cancelIssue(db: RunnerDatabase, id: number, reason = "issue_canc
     closeOpenIssueRun(db, { ...record, status: STATUS_CANCELLED }, STATUS_CANCELLED, reason, timestamp);
     restoreInterruptedAttempt(db, interruptedAttemptID, reason, timestamp);
     recordStatusEvent(db, record.id, { status: STATUS_CANCELLED, reason }, timestamp);
+    syncMatterStatusForEntity(db, "issue", record.id);
     syncPiRunGroupsForIssueStatus(db, {
       completedAt: timestamp,
       issueID: record.id,

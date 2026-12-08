@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { useTestDatabase } from "../../testing/harness.ts";
-import { syncMatterLinks } from "./matterLinking.ts";
+import { repairExistingMatters, syncMatterLinks } from "./matterLinking.ts";
 import { draftStaleness, appendMatterEvent, listMatters, matterForEntity, readMatterView } from "./matterStore.ts";
 
 const open = useTestDatabase("matter-linking-");
@@ -80,11 +80,62 @@ describe("syncMatterLinks", () => {
 
     syncMatterLinks(db, { now: NOW });
     const status = (type: string, id: string | number) => readMatterView(db, matterForEntity(db, type, id)!)!.status;
-    expect(status("pi_action_proposal", "inbox-triage-1-1")).toBe("dropped");
+    expect(matterForEntity(db, "pi_action_proposal", "inbox-triage-1-1")).toBeNull();
     expect(status("pi_action_proposal", "inbox-triage-2-1")).toBe("waiting_user");
     expect(readMatterView(db, matterForEntity(db, "pi_action_proposal", "inbox-triage-2-1")!)!.links[0].role).toBe("draft");
     expect(status("issue", 1300)).toBe("waiting_user");
     expect(status("pi_memory_item", "c1")).toBe("waiting_others");
     expect(matterForEntity(db, "issue", 900)).toBeNull();
   });
+});
+
+test("terminal sync waits for open work and records the result once", async () => {
+  const db = await open();
+  project(db);
+  event(db, 4749, MESSAGE);
+  issue(db, 1226, "todo", 4);
+  proposal(db, "work", "approved", [issueCreate(1226)]);
+  proposal(db, "followup", "proposed", [{ type: "message.reply_draft" }]);
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "issue", 1226)!;
+  db.sqlite.run("update issues set status = 'done' where id = 1226");
+  syncMatterLinks(db, { now: NOW });
+  expect(readMatterView(db, matterId)?.status).not.toBe("done");
+  db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'draft_unused' where id = 'followup'");
+  repairExistingMatters(db, NOW);
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("done");
+  expect(readMatterView(db, matterId)?.events.filter((event) => event.kind === "status_synced")).toHaveLength(1);
+});
+
+test("same sender and dated commitment link both source messages and preserve the original quote", async () => {
+  const db = await open();
+  event(db, 10, "计划回归 MOVO 安卓缺陷");
+  event(db, 11, "补充检查功能边界");
+  for (const [id, citation, content] of [
+    ["a", "2#e10", "2026-12-09 回归 MOVO 安卓缺陷"],
+    ["b", "2#external_event:11", "2026-12-09 回归 MOVO 安卓缺陷，检查边界"]
+  ]) {
+    db.sqlite.run(`insert into pi_memory_items (id, scope, scope_id, kind, content, citation_type, citation_id, confidence, created_at, updated_at)
+      values (?, 'inbox_chat', '2', 'commitment', ?, 'inbox_chat', ?, 'high', ?, ?)`, [id, content, citation, ago(2), ago(2)]);
+  }
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "pi_memory_item", "a")!;
+  expect(matterForEntity(db, "pi_memory_item", "b")).toBe(matterId);
+  expect(matterForEntity(db, "external_event", 11)).toBe(matterId);
+  expect(readMatterView(db, matterId)?.intents).toEqual([expect.objectContaining({ source_ref: "external_event:10" })]);
+});
+
+test("owner-handled proposals with a newer incoming message leave the matter open", async () => {
+  const db = await open();
+  event(db, 4749, MESSAGE);
+  proposal(db, "handled", "proposed", [{ type: "message.reply_draft" }]);
+  syncMatterLinks(db, { now: NOW });
+  const matterId = matterForEntity(db, "pi_action_proposal", "handled")!;
+  db.sqlite.run("update pi_action_proposals set status = 'rejected', resolution = 'handled_by_user' where id = 'handled'");
+  appendMatterEvent(db, { matterId, kind: "new_message", dedupeKey: "new-message", now: NOW });
+  repairExistingMatters(db, NOW);
+  repairExistingMatters(db, NOW);
+  expect(readMatterView(db, matterId)?.status).toBe("open");
+  expect(readMatterView(db, matterId)?.events.filter((event) => event.kind === "status_synced")).toHaveLength(1);
 });

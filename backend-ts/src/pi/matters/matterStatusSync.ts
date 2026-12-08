@@ -1,0 +1,48 @@
+import type { RunnerDatabase } from "../../db/database.ts";
+import { appendMatterEvent, getMatter, matterForEntity, setMatterStatus } from "./matterStore.ts";
+
+type Entity = "issue" | "pi_action_proposal";
+
+export function syncMatterStatusForEntity(db: RunnerDatabase, type: Entity, id: string | number): void {
+  const matterId = matterForEntity(db, type, id);
+  if (matterId !== null) syncMatterStatus(db, matterId);
+}
+
+export function syncMatterStatus(db: RunnerDatabase, matterId: number, now = new Date()): void {
+  db.sqlite.transaction(() => {
+    const matter = getMatter(db, matterId);
+    if (!matter || matter.merged_into || matter.status === "done" || matter.status === "dropped") return;
+    const entities = db.sqlite.query<{ entity_type: Entity; entity_id: string; status: string; resolution: string; updated_at: string }, [number]>(`
+      select l.entity_type, l.entity_id, coalesce(i.status, p.status) status, coalesce(p.resolution, '') resolution,
+        coalesce(i.updated_at, p.updated_at) updated_at
+      from matter_links l
+      left join issues i on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
+      left join pi_action_proposals p on l.entity_type = 'pi_action_proposal' and l.entity_id = p.id
+      where l.matter_id = ? and (i.id is not null or p.id is not null)
+      order by updated_at desc, l.id desc
+    `).all(matterId);
+    if (entities.some((entity) => entity.entity_type === "issue"
+      ? !["done", "cancelled"].includes(entity.status)
+      : entity.status === "proposed")) return;
+    const handled = db.sqlite.query<{ id: number; created_at: string }, [number]>(
+      "select id, created_at from matter_events where matter_id = ? and kind = 'handled_elsewhere' order by id desc limit 1"
+    ).get(matterId);
+    const completed = entities.find((entity) => entity.status === "done" || entity.resolution === "handled_by_user");
+    const abandoned = entities.find((entity) => ["cancelled", "rejected"].includes(entity.status));
+    const source = completed ?? (handled
+      ? { entity_type: "matter_event", entity_id: String(handled.id), updated_at: handled.created_at }
+      : abandoned);
+    if (!source) return;
+    const hasNewMessage = db.sqlite.query(
+      "select 1 from matter_events where matter_id = ? and kind = 'new_message' and julianday(created_at) > julianday(?) limit 1"
+    ).get(matterId, source.updated_at);
+    if (hasNewMessage && matter.status !== "waiting_user") return;
+    const status = hasNewMessage ? "open" : completed || handled ? "done" : "dropped";
+    setMatterStatus(db, matterId, status, now);
+    appendMatterEvent(db, {
+      matterId, kind: "status_synced", now,
+      dedupeKey: `matter:status_synced:${matterId}:${status}:${source.entity_type}:${source.entity_id}`,
+      payload: { status, entity_type: source.entity_type, entity_id: source.entity_id }
+    });
+  })();
+}

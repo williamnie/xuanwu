@@ -1,3 +1,4 @@
+import { syncMatterStatusForEntity } from "../../../pi/matters/matterStatusSync.ts";
 import type { RunnerDatabase } from "../../database.ts";
 import { jsonArray, objectArray, requiredString, stringList } from "../intakeRunSupport.ts";
 import { requiredString as requiredRowString } from "./common.ts";
@@ -182,6 +183,7 @@ function updateProposalDecision(
     proposalResolution({ status, decidedBy: actor, reason: cleanString(reason), actionTypes: current.actions.map((action) => action.type) }),
     new Date().toISOString(), current.id
   ]);
+  if (status === "rejected") syncMatterStatusForEntity(db, "pi_action_proposal", current.id);
   return requireActionProposal(db, current.id);
 }
 

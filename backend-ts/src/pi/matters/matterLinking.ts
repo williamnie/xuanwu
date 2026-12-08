@@ -10,9 +10,11 @@
  */
 import type { RunnerDatabase } from "../../db/database.ts";
 import {
-  addMatterIntent, appendMatterEvent, createMatter, findLink, linkEntity, matterForEntity,
+  addMatterIntent, appendMatterEvent, createMatter, findLink, getMatter, linkEntity, matterForEntity, mergeMatters,
   type MatterLinkRole, type MatterStatus
 } from "./matterStore.ts";
+
+import { syncMatterStatus } from "./matterStatusSync.ts";
 
 export const MATTER_LINK_WINDOW_DAYS = 14;
 const COMPLETION_REPLY = /^inbox-completion-reply:issue:(\d+)$/;
@@ -36,6 +38,10 @@ export function syncMatterLinks(db: RunnerDatabase, options: { now?: Date; windo
     linkCompletionReplies(db, since, summary);
     linkImReplyDrafts(db, since, summary);
     linkCommitments(db, since, now, summary);
+    const active = db.sqlite.query<{ id: number }, []>(
+      "select id from matters where merged_into = 0 and status not in ('done', 'dropped')"
+    ).all();
+    for (const matter of active) syncMatterStatus(db, matter.id, now);
   })();
   return summary;
 }
@@ -58,6 +64,7 @@ function linkInboxProposals(db: RunnerDatabase, since: string, now: Date, summar
     let matterId = eventIds.map((id) => matterForEntity(db, "external_event", id)).find((id) => id !== null)
       ?? issueIds.map((id) => matterForEntity(db, "issue", id)).find((id) => id !== null) ?? null;
     if (matterId === null) {
+      if (["rejected", "handled"].includes(proposal.status)) continue;
       const matter = createMatter(db, {
         title: proposal.summary || `收件箱提案 ${proposal.id}`, originKind: "inbox_proposal", originRef: proposal.id,
         projectId: projectHint(proposal.target_hints_json), status: proposalStatus(db, proposal.status, issueIds, replyOnly), now
@@ -96,7 +103,7 @@ function linkLooseIssues(db: RunnerDatabase, since: string, now: Date, summary: 
   const rows = db.sqlite.query<IssueRow, [string]>(
     `select i.id, i.title, i.project_id, i.status, i.created_at from issues i
      left join matter_links l on l.entity_type = 'issue' and l.entity_id = cast(i.id as text)
-     where i.created_at >= ? and l.id is null order by i.id`
+     where i.created_at >= ? and l.id is null and i.status <> 'cancelled' order by i.id`
   ).all(since);
   for (const issue of rows) createIssueMatter(db, issue, now, summary);
 }
@@ -151,19 +158,83 @@ function linkImReplyDrafts(db: RunnerDatabase, since: string, summary: MatterLin
   }
 }
 
-/** 同事答应的事：等别人的那一类。 */
-function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary): void {
-  const rows = db.sqlite.query<{ id: string; content: string }, [string]>(
-    `select m.id, m.content from pi_memory_items m
+type Commitment = { id: string; content: string; citation_id: string; citation_type: string; matter_id: number | null };
+
+function commitmentEvidence(db: RunnerDatabase, row: Commitment) {
+  const [chat, refs] = row.citation_id.split("#", 2);
+  if (row.citation_type !== "inbox_chat" || !/^\d+$/.test(chat) || !refs) return [];
+  return externalEventIds(refs.split(",").map((ref) => ref.replace(/^e(\d+)$/, "external_event:$1"))).flatMap((id) => {
+    const event = db.sqlite.query<EventRow, [number, number]>(
+      "select id, source, content, sender_key, is_self from external_events where id = ? and inbox_chat_id = ?"
+    ).get(id, Number(chat));
+    return event && !event.is_self ? [event] : [];
+  });
+}
+
+function sameCommitment(a: string, b: string): boolean {
+  const dates = a.match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  if (!dates.some((date) => b.includes(date))) return false;
+  const words = (text: string) => new Set(
+    text.toLowerCase().replace(/\d{4}-\d{2}-\d{2}/g, " ").match(/[a-z][a-z0-9-]{2,}|[\p{Script=Han}]{2}/gu) ?? []
+  );
+  const first = words(a);
+  const second = words(b);
+  return [...first].filter((word) => second.has(word)).length >= 2;
+}
+
+/** 已有承诺也可补回证据。存量模式不限时间窗口。 */
+function linkCommitments(db: RunnerDatabase, since: string, now: Date, summary: MatterLinkSummary, repair = false): void {
+  const rows = db.sqlite.query<Commitment, [string, number]>(
+    `select m.id, m.content, m.citation_id, m.citation_type, l.matter_id from pi_memory_items m
      left join matter_links l on l.entity_type = 'pi_memory_item' and l.entity_id = m.id
-     where m.kind = 'commitment' and m.disabled = 0 and m.created_at >= ? and l.id is null order by m.id`
-  ).all(since);
+     where m.kind = 'commitment' and (l.id is not null or (m.disabled = 0 and m.created_at >= ? and ? = 0))
+     order by l.id is null, l.matter_id, m.created_at, m.id`
+  ).all(since, Number(repair));
+  const waiting = new Map<string, { text: string; matterId: number }[]>();
   for (const row of rows) {
-    const matter = createMatter(db, { title: row.content.slice(0, 120), originKind: "commitment", originRef: row.id, status: "waiting_others", now });
-    summary.created += 1;
-    link(db, summary, matter.id, "pi_memory_item", row.id, "origin");
-    appendMatterEvent(db, { matterId: matter.id, kind: "created", dedupeKey: `matter:created:pi_memory_item:${row.id}`, now });
+    const evidence = commitmentEvidence(db, row);
+    const senders = [...new Set(evidence.map((event) => `${event.source}:${event.sender_key}`))];
+    const sender = senders.length === 1 ? senders[0] : "";
+    const candidates = waiting.get(sender) ?? [];
+    const duplicate = sender ? candidates.find((candidate) => sameCommitment(candidate.text, row.content)) : undefined;
+    let matterId = row.matter_id;
+    if (matterId !== null && repair && duplicate && duplicate.matterId !== matterId
+        && getMatter(db, matterId)?.status === "waiting_others") {
+      matterId = mergeMatters(db, matterId, duplicate.matterId, now).id;
+    }
+    if (matterId === null) {
+      matterId = duplicate?.matterId ?? evidence.map((event) => matterForEntity(db, "external_event", event.id))
+        .find((id) => id !== null && getMatter(db, id)?.status === "waiting_others") ?? null;
+      if (matterId === null) {
+        matterId = createMatter(db, { title: row.content.slice(0, 120), originKind: "commitment",
+          originRef: row.id, status: "waiting_others", now }).id;
+        summary.created += 1;
+      }
+      link(db, summary, matterId, "pi_memory_item", row.id, "origin");
+      appendMatterEvent(db, { matterId, kind: duplicate ? "commitment_linked" : "created",
+        dedupeKey: `matter:commitment:pi_memory_item:${row.id}`, now, payload: { memory_id: row.id } });
+    }
+    const eventIds = evidence.map((event) => event.id);
+    for (const id of eventIds) link(db, summary, matterId, "external_event", id, "context");
+    if (!db.sqlite.query("select 1 from matter_intents where matter_id = ? and kind = 'original' limit 1").get(matterId)) {
+      recordOriginalIntent(db, matterId, eventIds);
+    }
+    if (sender && getMatter(db, matterId)?.status === "waiting_others") {
+      candidates.push({ text: row.content, matterId });
+      waiting.set(sender, candidates);
+    }
   }
+}
+
+export function repairExistingMatters(db: RunnerDatabase, now = new Date()): MatterLinkSummary {
+  const summary = { created: 0, linked: 0 };
+  db.sqlite.transaction(() => {
+    linkCommitments(db, "", now, summary, true);
+    for (const row of db.sqlite.query<{ id: number }, []>("select id from matters where merged_into = 0").all()) {
+      syncMatterStatus(db, row.id, now);
+    }
+  })();
+  return summary;
 }
 
 /** 原始意图：第一条别人发来的消息原文（小北自己发的记为 owner）。 */
@@ -193,7 +264,7 @@ function proposalStatus(db: RunnerDatabase, status: string, issueIds: number[], 
   const issue = issueIds.length > 0
     ? db.sqlite.query<{ status: string }, [number]>("select status from issues where id = ?").get(issueIds[0])
     : null;
-  if (issue) return issueStatus(issue.status);
+  if (issue) return ["done", "cancelled"].includes(issue.status) ? "open" : issueStatus(issue.status);
   return replyOnly ? "done" : "open";
 }
 
