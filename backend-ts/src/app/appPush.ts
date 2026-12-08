@@ -1,9 +1,10 @@
+import { appCardPushPriority, auditPushSuppression, reserveOrdinaryPush } from "./appPushPolicy.ts";
 import { setAppPushActive } from "./appPushRecipients.ts";
 import { createHash } from "node:crypto";
 import type { RunnerDatabase } from "../db/database.ts";
 import type { AppFeedUpdates, FeedNotice } from "./appFeedUpdates.ts";
 import { getInboxDecision, getInboxDecisionByProposal } from "../db/repositories/inbox/inboxDecisions.ts";
-import { isOnDuty, readUserSchedule } from "../pi/contact/userSchedule.ts";
+import { isOnDuty, readUserSchedule, todayAt } from "../pi/contact/userSchedule.ts";
 import { projectAppFeed } from "./feedProjection.ts";
 import type { AppCard, AppFeedPage } from "./appContract.ts";
 import type { AppPushTestResult } from "./appPushContract.ts";
@@ -16,7 +17,7 @@ import { sessionNotifyMode, type SessionNotifyMode } from "./sessionNotifyMode.t
 import { appContactCardTarget, isAppContactMessage, isUrgentAppContactMessage } from "../pi/contact/appContactDelivery.ts";
 import { bt } from "../i18n/text.ts";
 
-type Pending = { id: string; group_key: string; urgent: number };
+type Pending = { id: string; revision: string; group_key: string; urgent: number };
 type Sender = Pick<FcmClient, "send">;
 /** Only typed source hints count, never an @ substring in message text. */
 export function pushOrigin(db: RunnerDatabase, card: AppCard) {
@@ -58,7 +59,7 @@ function pushText(db: RunnerDatabase, card: AppCard): SessionPushNotice | undefi
   const headline = isLinkedContinuationCard(card) && card.headline ? card.headline : agentSessionPromptTitle(db, card.subject_ref.id);
   return { agent, project, headline, question: card.kind === "decide" };
 }
-type StoredCard = Pending & { kind: string; revision: string; pending: number };
+type StoredCard = Pending & { kind: string; pending: number };
 /** 同一张非紧急卡在冷却窗口内已成功推送过时，不因 running→decide 反复重弹推送。 */
 const SAME_CARD_COOLDOWN_MS = 15 * 60 * 1000;
 
@@ -69,44 +70,35 @@ function recentlyPushedCard(db: RunnerDatabase, cardId: string, now: Date): bool
   ).get(cardId, since));
 }
 
-/** Reconcile only changed rows; cache refreshes with identical cards need no write transaction. */
-const REPLY_DRAFT_PUSH_DELAY_MS = 15 * 60_000;
-
-function replyDraftStillInQuietDelay(db: RunnerDatabase, card: AppCard, now: Date): boolean {
-  const decision = card.subject_ref.type === "inbox_decision"
-    ? getInboxDecision(db, Number(card.subject_ref.id))
-    : card.subject_ref.type === "action_proposal"
-      ? getInboxDecisionByProposal(db, card.subject_ref.id)
-      : null;
-  if (!decision || decision.conclusion !== "reply_draft") return false;
-  const createdMs = Date.parse(decision.created_at);
-  return Number.isFinite(createdMs) && now.getTime() - createdMs < REPLY_DRAFT_PUSH_DELAY_MS;
-}
-
 function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedPage, now = new Date()): void {
   const stored = db.sqlite.query<StoredCard, []>("select id,kind,revision,pending,group_key,urgent from app_push_cards").all();
   const byId = new Map(stored.map(row => [row.id, row]));
   const mode = sessionNotifyMode(db);
-  const candidates = cards.map(card => ({
-    id: card.id,
-    kind: card.kind as string,
-    revision: card.updated_at,
-    push: pushes(card, mode) && !replyDraftStillInQuietDelay(db, card, now),
-    origin: pushOrigin(db, card)
-  }));
+  const candidates = cards.map(card => {
+    const priority = isLinkedContinuationCard(card) && card.kind === "delivered" ? "interrupt" : appCardPushPriority(card);
+    const enabled = pushes(card, mode);
+    const origin = pushOrigin(db, card);
+    return {
+      id: card.id, kind: card.kind as string, revision: card.updated_at,
+      push: enabled && priority !== "silent",
+      suppressed: enabled && priority === "silent",
+      origin: { ...origin, group: priority === "ordinary" ? `ordinary:${origin.group}` : origin.group }
+    };
+  });
   for (const item of page.items) {
     if (item.type !== "brief" || !db.sqlite.query("select 1 from pi_briefs where id=? and delivery_status='app_delivered' and read_at=''").get(item.brief_id)) continue;
-    candidates.push({ id: item.id, kind: "brief", revision: item.at, push: true, origin: { group: "briefs", urgent: false } });
+    candidates.push({ id: item.id, kind: "brief", revision: item.at, push: true, suppressed: false, origin: { group: "briefs", urgent: false } });
   }
   // T1：联系我写进信息流的玄武消息也推送（只推最近 24 小时的，避免历史消息首次对账时补推）。
   const contactSince = now.getTime() - 86_400_000;
   for (const item of page.items) {
     if (item.type !== "message" || item.role !== "xuanwu" || Date.parse(item.at) < contactSince || !isAppContactMessage(db, item.id)) continue;
-    candidates.push({ id: item.id, kind: "contact", revision: item.at, push: true, origin: { group: "contact", urgent: isUrgentAppContactMessage(db, item.id) } });
+    const urgent = isUrgentAppContactMessage(db, item.id);
+    candidates.push({ id: item.id, kind: "contact", revision: item.at, push: urgent, suppressed: !urgent, origin: { group: "contact", urgent } });
   }
   const ids = new Set(candidates.map(card => card.id));
   const absent = stored.filter(row => !ids.has(row.id) && (row.kind !== "absent" || row.pending !== 0));
-  const changed: Array<{ row: StoredCard; resetDelivery: boolean }> = [];
+  const changed: Array<{ row: StoredCard; resetDelivery: boolean; suppressed: boolean }> = [];
   for (const card of candidates) {
     const old = byId.get(card.id);
     const origin = card.origin;
@@ -115,12 +107,14 @@ function reconcilePushCards(db: RunnerDatabase, cards: AppCard[], page: AppFeedP
       pending: card.push && !cooledDown && (old?.kind !== card.kind || old.pending === 1) ? 1 : 0,
       group_key: origin.group, urgent: origin.urgent ? 1 : 0 };
     if (old && old.kind === row.kind && old.revision === row.revision && old.pending === row.pending && old.group_key === row.group_key && old.urgent === row.urgent) continue;
-    changed.push({ row, resetDelivery: old?.kind !== card.kind && !cooledDown });
+    changed.push({ row, resetDelivery: old?.kind !== card.kind && !cooledDown, suppressed: card.suppressed });
   }
   if (!absent.length && !changed.length) return;
   db.transaction(() => {
     for (const row of absent) db.sqlite.run("update app_push_cards set kind='absent',pending=0 where id=?", [row.id]);
-    for (const { row, resetDelivery } of changed) {
+    const midnight = changed.some((entry) => entry.suppressed) ? todayAt(now, readUserSchedule(db).timezone, "00:00").toISOString() : "";
+    for (const { row, resetDelivery, suppressed } of changed) {
+      if (suppressed) auditPushSuppression(db, row.id, "SILENT", now, midnight);
       if (resetDelivery) db.sqlite.run("delete from app_push_deliveries where card_id=?", [row.id]);
       db.sqlite.run(`insert into app_push_cards(id,kind,revision,pending,group_key,urgent) values(?,?,?,?,?,?)
         on conflict(id) do update set kind=excluded.kind,revision=excluded.revision,pending=excluded.pending,group_key=excluded.group_key,urgent=excluded.urgent`,
@@ -134,7 +128,7 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
   const currentTime = () => now.getTime() + performance.now() - started;
   const updatedCards = reconcileCards ? page.items.flatMap(item => item.type === "card" ? [item.card] : []) : null;
   if (updatedCards) reconcilePushCards(db, updatedCards, page, now);
-  const pending = db.sqlite.query<Pending, []>("select id,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
+  const pending = db.sqlite.query<Pending, []>("select id,revision,group_key,urgent from app_push_cards where pending=1 order by rowid").all();
   if (!pending.length) return;
   const cards = updatedCards ?? page.items.flatMap(item => item.type === "card" ? [item.card] : []);
   if (appIsOnline(db, now.getTime())) return;
@@ -171,6 +165,17 @@ export async function flushAppPush(db: RunnerDatabase, sender: Sender, now = new
       const activeRows = rows.filter(row => db.sqlite.query("select 1 from app_push_cards where id=? and pending=1").get(row.id));
       if (!activeRows.length) continue;
       if (activeRows.every(row => db.sqlite.query("select 1 from app_push_deliveries where card_id=? and device_id=?").get(row.id, device.id))) continue;
+      if (!attempted && group.startsWith("ordinary:")
+        && !reserveOrdinaryPush(db, `budget:${createHash("sha256").update(JSON.stringify([group, rows.map((row) => [row.id, row.revision])])).digest("hex")}`, now, schedule.timezone)) {
+        db.transaction(() => {
+          const midnight = todayAt(now, schedule.timezone, "00:00").toISOString();
+          for (const row of rows) {
+            auditPushSuppression(db, row.id, "DAILY_BUDGET", now, midnight);
+            db.sqlite.run("update app_push_cards set pending=0 where id=?", [row.id]);
+          }
+        }).immediate();
+        break;
+      }
       if (!attempted) db.sqlite.run("insert into app_push_groups values(?,?) on conflict(id) do update set last_sent=excluded.last_sent", [group, now.getTime()]);
       attempted = true;
       // Claim before the network request: a crash or unknown outcome must not resend.
