@@ -9,7 +9,7 @@ import {
   claimMemoryReflection,
   reconcileMemoryReflectionEvents,
   REFLECTION_LIMITS,
-  setMemoryReflectionEnabled
+
 } from "../pi/memory/memoryReflectionQueue.ts";
 import { runMemoryReflectionOnce } from "./memoryReflectionWorker.ts";
 import { recordReflectionAttempt, unknownReflectionUsage } from "../pi/memory/memoryReflectionTelemetry.ts";
@@ -74,20 +74,12 @@ export function registerMemoryReflectionWorkerEvidenceCases() {
   expect(event.payload).not.toContain(row.lease_token);
 });
 
-  test("disabled project revokes an active lease; empty or superseded evidence never calls a model", async () => {
-  const { db, seed, input } = await fixture();
-  reconcileMemoryReflectionEvents(db);
-  const row = claimMemoryReflection(db)!;
-  const tools = createMemoryReflectionTools(db, { id: row.id, token: row.lease_token });
-  await invoke(tools, "reflection_evidence_read");
-  setMemoryReflectionEnabled(db, "demo", false);
-  await expect(invoke(tools, "memory_remember", input)).rejects.toThrow("lease");
-  expect(rows(db)[0]?.reason).toBe("project_disabled");
+  test("empty or superseded evidence never calls a model", async () => {
   const empty = await fixture();
   empty.db.sqlite.run("delete from issue_events where type='evidence.recorded.v1'");
   expect(await runMemoryReflectionOnce(empty.db, { reflect: () => { throw new Error("must not run"); } })).toBe(false);
   expect(rows(empty.db)[0]).toMatchObject({ status: "skipped", reason: "no_valid_evidence", attempts: 0 });
-  expect(listPiMemoryItems(db)).toHaveLength(0);
+  expect(listPiMemoryItems(empty.db)).toHaveLength(0);
 });
 
   test("only diagnosed failures become diagnosis_only, never a successful repair", async () => {

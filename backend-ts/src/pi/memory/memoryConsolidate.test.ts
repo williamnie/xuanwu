@@ -35,9 +35,10 @@ test("updates or expires inference with history and only touches a memory once p
     const db = await open(); memory(db); candidate(db); candidate(db, "server owner another");
     const result = await (await api()).runMemoryConsolidate(db, { date, now, model: async () => ({ output: { operation, id: "old", ...(operation === "update" ? { content: "server owner new" } : {}), reason: "changed" } }) });
     expect(result.updated + result.expired).toBe(1);
-    expect(getPiMemoryItem(db, "old")!.revision).toBe(2);
+    expect(getPiMemoryItem(db, "old")?.revision).toBe(operation === "update" ? 2 : undefined);
     expect(listPiMemoryHistory(db, "old")).toHaveLength(2);
-    expect(operation === "update" ? getPiMemoryItem(db, "old")!.content : getPiMemoryItem(db, "old")!.expires_at).toContain(operation === "update" ? "server owner new" : now.toISOString());
+    if (operation === "update") expect(getPiMemoryItem(db, "old")!.content).toContain("server owner new");
+    else expect(getPiMemoryItem(db, "old")).toBeNull();
   }
 });
 test("explicit memories produce pending update and forget cards without mutation", async () => {

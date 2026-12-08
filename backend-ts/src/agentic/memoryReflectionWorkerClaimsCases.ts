@@ -11,20 +11,18 @@ import {
   memoryReflectionEnabled,
   reconcileMemoryReflectionEvents,
   requestMemoryReflection,
-  setMemoryReflectionEnabled
+
 } from "../pi/memory/memoryReflectionQueue.ts";
 import { runMemoryReflectionOnce } from "./memoryReflectionWorker.ts";
 
 import { databases, fixture, rows, invoke, skip, claimTools } from "./memoryReflectionWorkerTestFixtures.ts";
 
 export function registerMemoryReflectionWorkerClaimsCases() {
-  test("default off; enabling does not backfill previous acceptance or force needs_user attribution", async () => {
-  const { db, seed, event } = await fixture(false);
-  expect(memoryReflectionEnabled(db, "demo")).toBe(false);
-  reconcileMemoryReflectionEvents(db); expect(rows(db)).toHaveLength(0);
-  setMemoryReflectionEnabled(db, "demo", true);
-  requestMemoryReflection(db, seed.issueID); expect(rows(db)).toHaveLength(0);
-  event(); reconcileMemoryReflectionEvents(db); expect(rows(db)).toHaveLength(1);
+  test("enabled without project settings; needs_user is not a terminal reflection source", async () => {
+  const { db } = await fixture(false);
+  expect(memoryReflectionEnabled(db, "demo")).toBe(true);
+  reconcileMemoryReflectionEvents(db);
+  expect(rows(db)).toHaveLength(1);
   const other = await fixture(true, "needs_user");
   reconcileMemoryReflectionEvents(other.db); expect(rows(other.db)).toHaveLength(0);
 });

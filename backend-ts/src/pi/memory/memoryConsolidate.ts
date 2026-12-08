@@ -2,7 +2,7 @@ import { MEMORY_WRITING_RULES } from "./memoryWriting.ts";
 import { Type, type Static } from "@sinclair/typebox";
 import { Value } from "@sinclair/typebox/value";
 import type { RunnerDatabase } from "../../db/database.ts";
-import { createPiMemoryItem, getPiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
+import { createPiMemoryItem, deletePiMemoryItem, getPiMemoryItem, updatePiMemoryItem } from "../../db/repositories/pi/memoryItems.ts";
 import { createPendingPiAction } from "../actions/actionEngine.ts";
 import { brainModelConfigured, createBrainModel } from "../brain/brainModel.ts";
 import { recordBrainEvent } from "../brain/brainLedger.ts";
@@ -106,7 +106,7 @@ function apply(db: RunnerDatabase, candidate: Candidate, decision: Decision, sco
     });
     return { kind: "suggested" as const, id: item.id };
   }
-  updatePiMemoryItem(db, item.id, decision.operation === "update" ? { content } : { expires_at: now.toISOString() },
-    { expectedRevision: item.revision, historyReason: decision.reason });
+  if (decision.operation === "expire") deletePiMemoryItem(db, item.id);
+  else updatePiMemoryItem(db, item.id, { content }, { expectedRevision: item.revision, historyReason: decision.reason });
   return { kind: decision.operation === "update" ? "updated" as const : "expired" as const, id: item.id };
 }

@@ -23,10 +23,8 @@ export type MemoryReflection = {
 };
 export type ReflectionLease = { id: string; token: string };
 
-export function memoryReflectionEnabled(db: RunnerDatabase, projectID: string): boolean {
-  return db.sqlite.query<{ enabled: number }, [string]>(
-    "select enabled from pi_memory_reflection_settings where project_id=?"
-  ).get(projectID)?.enabled === 1;
+export function memoryReflectionEnabled(_db: RunnerDatabase, _projectID: string): boolean {
+  return true;
 }
 
 // 同一来源的已遗忘经验不能通过下一次证据指纹、更换 key 自动复活。
@@ -37,22 +35,8 @@ export function reflectionSourceSuppressed(db: RunnerDatabase, projectID: string
   `).get(projectID, runID));
 }
 
-export function setMemoryReflectionEnabled(db: RunnerDatabase, projectID: string, enabled: boolean): void {
-  db.transaction(() => {
-    db.sqlite.run(`insert into pi_memory_reflection_settings values (?, ?, (select coalesce(max(id), 0) from issue_events), ?)
-      on conflict(project_id) do update set enabled=excluded.enabled,
-        after_event_id=case when pi_memory_reflection_settings.enabled=0 and excluded.enabled=1
-          then excluded.after_event_id else pi_memory_reflection_settings.after_event_id end,
-        updated_at=excluded.updated_at`, [projectID, enabled ? 1 : 0, new Date().toISOString()]);
-    if (!enabled) db.sqlite.run(`update pi_memory_reflections set status='skipped', reason='project_disabled',
-      lease_token='', lease_until=0, updated_at=? where project_id=? and status in ('pending', 'running')`,
-    [new Date().toISOString(), projectID]);
-  }).immediate();
-}
-
 // 只读指定 Work/Run 的结构化摘要；不读取 Provider 日志、仓库或完整项目历史。
 export function requestMemoryReflection(db: RunnerDatabase, issueID: number): void {
-  // 与项目关闭/重新启用串行，避免关闭后迟到入队的请求在下一次启用时复活。
   db.transaction(() => enqueueMemoryReflection(db, issueID)).immediate();
 }
 
@@ -70,21 +54,6 @@ function enqueueMemoryReflection(db: RunnerDatabase, issueID: number): void {
   if (!accepted) return;
   const applied = JSON.parse(accepted.payload);
   if (!applied || applied.action !== (issue.status === "done" ? "accept" : "failed")) return;
-  const setting = db.sqlite.query<{ enabled: number; after_event_id: number }, [string]>(
-    "select enabled, after_event_id from pi_memory_reflection_settings where project_id=?"
-  ).get(issue.project_id);
-  const blocked = setting?.enabled !== 1 ? "project_disabled"
-    : accepted.id <= setting.after_event_id ? "before_enabled_window" : "";
-  if (blocked) {
-    // 同一验收游标只记录一次关闭/不回填事实，不创建另一套任务状态。
-    const exists = db.sqlite.query<{ id: number }, [number, number]>(`select id from issue_events
-      where issue_id=? and type='issue.memory_reflection_trigger.v1'
-        and json_extract(payload, '$.acceptance_event_id')=? limit 1`).get(issueID, accepted.id);
-    if (!exists) recordIssueEvent(db, issueID, "issue.memory_reflection_trigger.v1", {
-      issue_run_id: run.id, acceptance_event_id: accepted.id, status: "skipped", reason_code: blocked
-    });
-    return;
-  }
   const workID = `xw:work:issues:${issueID}`;
   const runID = `xw:run:issue_runs:${run.id}`;
   const page = listStoredEvidence(db, { issue_ids: [issueID], run_ids: [runID], limit: 16 });
@@ -153,7 +122,6 @@ export function claimMemoryReflection(db: RunnerDatabase, now = Date.now()): Mem
     db.sqlite.run(`update pi_memory_reflections set status='failed', reason='crash_retry_exhausted',
       lease_token='', updated_at=? where status='running' and lease_until<=? and attempts>=2`, [new Date(now).toISOString(), now]);
     const row = db.sqlite.query<MemoryReflection, [number]>(`select r.* from pi_memory_reflections r
-      join pi_memory_reflection_settings s on s.project_id=r.project_id and s.enabled=1
       where (r.status='pending' or (r.status='running' and r.lease_until<=?)) and r.attempts<2
       order by r.created_at, r.id limit 1`).get(now);
     if (!row) return null;
@@ -166,8 +134,7 @@ export function claimMemoryReflection(db: RunnerDatabase, now = Date.now()): Mem
 
 export function requireReflectionLease(db: RunnerDatabase, lease: ReflectionLease, now = Date.now()): MemoryReflection {
   const row = getMemoryReflection(db, lease.id);
-  if (!row || row.status !== "running" || row.lease_token !== lease.token || row.lease_until <= now
-    || !memoryReflectionEnabled(db, row.project_id)) throw new Error("reflection lease is no longer valid");
+  if (!row || row.status !== "running" || row.lease_token !== lease.token || row.lease_until <= now) throw new Error("reflection lease is no longer valid");
   const issue = getIssue(db, row.issue_id);
   const summary = JSON.parse(row.summary_json) as ReflectionSummary;
   if (issue?.status !== (summary.outcome === "accepted" ? "done" : "failed")

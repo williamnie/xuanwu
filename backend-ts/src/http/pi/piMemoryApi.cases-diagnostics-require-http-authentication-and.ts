@@ -6,7 +6,7 @@ import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { appendRunMemoryPrompt, readRunMemorySnapshot, recordExecutorMemoryCitations } from "../../pi/memory/runMemoryContext.ts";
 import { createPiMemoryTools } from "../../pi/memory/memoryTools.ts";
 import { createMemoryReflectionTools } from "../../pi/memory/memoryReflectionTools.ts";
-import { requestMemoryReflection, setMemoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
+import { requestMemoryReflection } from "../../pi/memory/memoryReflectionQueue.ts";
 import { runMemoryReflectionOnce } from "../../agentic/memoryReflectionWorker.ts";
 import type { TestFixture } from "./piMemoryApi.testFixture.ts";
 
@@ -34,7 +34,7 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
       expect((await router.handle(new Request(`${BASE_URL}/api/projects/missing/pi/memory-diagnostics`))).status).toBe(404);
       const empty = await (await router.handle(new Request(path))).json();
       expect(empty).toMatchObject({ items: [], next_after: null, missing_data: "unknown_not_zero_or_not_triggered",
-        evidence_supported_reuse: { status: "unknown" }, automatic_reflection: { enabled: false, existing_memory: "preserved_and_still_retrievable" } });
+        evidence_supported_reuse: { status: "unknown" }, automatic_reflection: { enabled: true, existing_memory: "preserved_and_still_retrievable" } });
     });
   
   test("diagnostics paginate immutable event identities, expose versions and estimates, and never treat citations as reuse", async () => {
@@ -106,11 +106,10 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
       expect(data.evidence_supported_reuse.status).toBe("unknown");
     });
   
-  test("reflection diagnostics distinguish disabled, queued, no lesson, failures and budgets without exposing raw reasons", async () => {
-      for (const mode of ["disabled", "no_evidence", "no_lesson", "failure", "budget", "saved"] as const) {
+  test("reflection diagnostics distinguish queued, no lesson, failures and budgets without exposing raw reasons", async () => {
+      for (const mode of ["no_evidence", "no_lesson", "failure", "budget", "saved"] as const) {
         const db = await openFixtureDatabase();
         const seed = seedMemoryExperience(db);
-        if (mode !== "disabled") setMemoryReflectionEnabled(db, "demo", true);
         db.sqlite.run("update issues set status='done' where id=?", [seed.issueID]);
         db.sqlite.run("update issue_runs set status='succeeded', ended_at=? where id=?", [new Date().toISOString(), seed.legacyRunID]);
         recordIssueEvent(db, seed.issueID, "issue.pi_acceptance_applied.v1", { action: "accept", run_id: seed.legacyRunID });
@@ -118,7 +117,7 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
         requestMemoryReflection(db, seed.issueID);
         const router = createDefaultRouter({ database: db });
         const read = (source: string) => router.handle(new Request(`${BASE_URL}/api/projects/demo/pi/memory-diagnostics?source=${source}&issue_id=${seed.issueID}&run_id=${seed.legacyRunID}`)).then(r => r.json() as Promise<any>);
-        if (mode !== "disabled") expect((await read("reflections")).items[0].status).toBe(mode === "no_evidence" ? "skipped" : "pending");
+        expect((await read("reflections")).items[0].status).toBe(mode === "no_evidence" ? "skipped" : "pending");
         await runMemoryReflectionOnce(db, { reflect: async (_row, lease) => {
           if (mode === "failure") throw new Error("provider failed RAW_SECRET_ERROR token=sk-test-secret-diagnostic");
           if (mode === "budget") throw new Error("reflection model input budget exceeded");
@@ -135,9 +134,8 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
           return '{"status":"skipped","reason":"no_new_reusable_experience"}';
         } });
         const data = await read("events");
-        expect(data.items[0]).toMatchObject({ kind: "reflection_trigger", reason_code: mode === "disabled" ? "project_disabled"
-          : mode === "no_evidence" ? "no_valid_evidence" : "queued" });
-        if (mode !== "disabled" && mode !== "no_evidence") {
+        expect(data.items[0]).toMatchObject({ kind: "reflection_trigger", reason_code: mode === "no_evidence" ? "no_valid_evidence" : "queued" });
+        if (mode !== "no_evidence") {
           const attempt = data.items.find((x: any) => x.kind === "reflection_attempt");
           expect(attempt).toMatchObject({ reason_code: mode === "failure" ? "call_failed" : mode === "budget" ? "model_input_budget_exhausted"
             : mode === "saved" ? "experience_saved" : "no_new_reusable_experience",
@@ -147,11 +145,9 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
         expect(JSON.stringify(data)).not.toContain("RAW_SECRET_ERROR");
         expect(JSON.stringify(data)).not.toContain("lease_token");
         const memories = listPiMemoryItems(db);
-        setMemoryReflectionEnabled(db, "demo", false);
         expect(listPiMemoryItems(db)).toEqual(memories);
         const closed = await read("reflections");
-        expect(closed.automatic_reflection).toMatchObject({ enabled: false, existing_memory: "preserved_and_still_retrievable" });
-        if (mode === "failure" || mode === "budget") expect(closed.items[0].reason_code).toBe("project_disabled");
+        expect(closed.automatic_reflection).toMatchObject({ enabled: true, existing_memory: "preserved_and_still_retrievable" });
         if (mode === "saved") {
           expect(memories).toHaveLength(1);
           expect((await read("actions")).items.some((x: any) => x.write_result === "created")).toBe(true);
@@ -183,14 +179,14 @@ export function registerDiagnosticsRequireHttpAuthenticationAndCases(testScope: 
       expect(next.has_more).toBe(false);
     });
   
-  test("project reflection setting defaults off and accepts only an explicit boolean", async () => {
+  test("reflection compatibility endpoint always reports enabled", async () => {
       const database = await openFixtureDatabase();
       seedMemoryExperience(database);
       const router = createDefaultRouter({ database });
       const path = "/api/projects/demo/pi/memory-reflection";
-      expect(await (await router.handle(new Request(BASE_URL + path))).json()).toMatchObject({ enabled: false });
+      expect(await (await router.handle(new Request(BASE_URL + path))).json()).toMatchObject({ enabled: true });
       expect((await request(router, path, "PUT", { enabled: "true" })).status).toBe(400);
       expect(await (await request(router, path, "PUT", { enabled: true })).json()).toMatchObject({ enabled: true });
-      expect(await (await request(router, path, "PUT", { enabled: false })).json()).toMatchObject({ enabled: false });
+      expect(await (await request(router, path, "PUT", { enabled: false })).json()).toMatchObject({ enabled: true });
     });
 }

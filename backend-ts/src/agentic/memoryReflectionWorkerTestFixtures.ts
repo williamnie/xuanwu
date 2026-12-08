@@ -11,7 +11,7 @@ import { createMemoryReflectionTools } from "../pi/memory/memoryReflectionTools.
 import {
   claimMemoryReflection,
   reconcileMemoryReflectionEvents,
-  setMemoryReflectionEnabled,
+
   type MemoryReflection
 } from "../pi/memory/memoryReflectionQueue.ts";
 
@@ -25,11 +25,10 @@ export const fauxPi = useFauxPi();
 
 afterEach(async () => { for (const db of databases.splice(0)) db.close(); for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-export async function fixture(enabled = true, status = "done") {
+export async function fixture(_enabled = true, status = "done") {
   const root = await mkdtemp(join(tmpdir(), "memory-reflection-")); roots.push(root);
   const db = await openDatabase({ stateDir: root }); databases.push(db);
   const seed = seedMemoryExperience(db);
-  if (enabled) setMemoryReflectionEnabled(db, "demo", true);
   db.sqlite.run("update issues set status=? where id=?", [status, seed.issueID]);
   db.sqlite.run("update issue_runs set status='succeeded', ended_at=? where id=?", [new Date().toISOString(), seed.legacyRunID]);
   const event = () => recordIssueEvent(db, seed.issueID, "issue.pi_acceptance_applied.v1", {

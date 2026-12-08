@@ -1,3 +1,4 @@
+import { redactSensitiveText } from "../../util/redact.ts";
 import type { RunnerDatabase } from "../../db/database.ts";
 import { todayAt } from "../contact/userSchedule.ts";
 import { listStoredHandoffs } from "../../db/repositories/handoffs.ts";
@@ -5,7 +6,7 @@ import { makeDomainID } from "../../xuanwu/coreDomainContracts.ts";
 import { MOBILE_HANDLED_ANNOTATION_SQL, MOBILE_HANDLED_PROPOSAL_SQL, notRejectionProposalSQL } from "./ruleLearnSources.ts";
 
 type Material = { source: string; text: string };
-export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "own_sessions", Material[]>;
+export type ExtractMaterials = Record<"issues" | "corrections" | "decisions" | "own_sessions" | "owner_conversations", Material[]>;
 
 /** All windows use the user's local midnight, including DST days. */
 export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone: string): ExtractMaterials {
@@ -41,5 +42,20 @@ export function collectExtractMaterials(db: RunnerDatabase, now: Date, timezone:
     from own_session_summaries where excluded=0 and headline<>'' and julianday(last_turn_at) between julianday(?) and julianday(?)
     order by last_turn_at desc limit 30
   `).all(from, to);
-  return { issues, corrections, decisions, own_sessions };
+  const owner_conversations = db.sqlite.query<Material, [string, string]>(`
+    select 'owner_conversation:'||id as source,
+      json_object('project',project_id,'owner_text',owner_text,'reply_summary',reply_summary) as text
+    from pi_memory_owner_turns where created_at between ? and ?
+    order by created_at desc,id desc limit 40
+  `).all(from, to);
+  return { issues, corrections, decisions, own_sessions, owner_conversations };
+}
+
+/** Reply text supplies context only. The owner's explicit words are the evidence. */
+export function recordOwnerMemoryTurn(db: RunnerDatabase, id: string, projectId: string,
+  prompt: string, reply: string, now = new Date()): void {
+  if (!/(?:以后|往后|一直|每次|默认|记住|偏好|长期|习惯|不用管|不用问|在另一个|from now on|always|prefer|remember)/i.test(prompt)) return;
+  db.sqlite.run(`insert or ignore into pi_memory_owner_turns (id, project_id, owner_text, reply_summary, created_at)
+    values (?, ?, ?, ?, ?)`, [id, projectId, redactSensitiveText(prompt).slice(0, 2000),
+    redactSensitiveText(reply).slice(0, 400), now.toISOString()]);
 }

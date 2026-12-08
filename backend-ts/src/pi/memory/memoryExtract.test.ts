@@ -99,3 +99,14 @@ test("agentic cycle orders extraction after import and resumes on the following 
     expect((await runMemoryExtractOnce(db, { now: tomorrow, model: async () => ({ output: [] }) })).status).toBe('completed');
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+test("owner conversation sources retain only durable statements from the local day", async () => {
+  const db = await fixture();
+  const { recordOwnerMemoryTurn, collectExtractMaterials } = await import("./memoryExtractSources.ts");
+  recordOwnerMemoryTurn(db, "durable", "demo", "Google Play 账号在另一个 Chrome，你不用管", "收到", night);
+  recordOwnerMemoryTurn(db, "transient", "", "今天运行正常吗", "", night);
+  recordOwnerMemoryTurn(db, "previous", "", "以后默认执行", "", new Date(+night - 24 * 60 * 60 * 1000));
+  const sources = collectExtractMaterials(db, night, "America/Los_Angeles").owner_conversations;
+  expect(sources.map((item) => item.source)).toEqual(["owner_conversation:durable"]);
+  expect(JSON.parse(sources[0]!.text)).toMatchObject({ project: "demo", owner_text: expect.stringContaining("Chrome"), reply_summary: "收到" });
+});

@@ -1,3 +1,4 @@
+import { memoryReviewSourcesMigration } from "./152_memory_review_sources.ts";
 import { piMemoryCandidatesMigration } from "./134_pi_memory_candidates.ts";
 import { scheduleKindsMigration } from "./135_schedule_kinds.ts";
 import { piSkillBusinessMigration } from "./136_pi_skill_business.ts";
@@ -306,4 +307,5 @@ export const migrations = [
   mattersMigration,
   memorySubtractionAndFtsMigration,
   behaviorFeedbackMigration,
+  memoryReviewSourcesMigration,
 ];

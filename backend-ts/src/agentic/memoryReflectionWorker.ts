@@ -1,3 +1,4 @@
+import { queueProjectMemoryReviews, runProjectMemoryReview } from "../pi/memory/memoryProjectReview.ts";
 import type { RunnerDatabase } from "../db/database.ts";
 import { recordReflectionAttempt, unknownReflectionUsage } from "../pi/memory/memoryReflectionTelemetry.ts";
 import {
@@ -70,10 +71,18 @@ export async function runMemoryReflectionOnce(db: RunnerDatabase, options: {
 export function startMemoryReflectionWorker(db: RunnerDatabase): () => void {
   const controller = new AbortController();
   let active = false;
+  let nextProjectQueueAt = 0;
   const tick = async () => {
     if (active || controller.signal.aborted) return;
     active = true;
-    try { await runMemoryReflectionOnce(db, { signal: controller.signal }); }
+    try {
+      if (Date.now() >= nextProjectQueueAt) {
+        queueProjectMemoryReviews(db);
+        nextProjectQueueAt = Date.now() + 60 * 60 * 1000;
+      }
+      runProjectMemoryReview(db);
+      await runMemoryReflectionOnce(db, { signal: controller.signal });
+    }
     catch { console.warn("[pi-memory] reflection worker deferred after storage error"); }
     finally { active = false; }
   };

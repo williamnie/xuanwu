@@ -1,4 +1,3 @@
-import { setMemoryReflectionEnabled } from "../pi/memory/memoryReflectionQueue.ts";
 import { evidenceReuseFixture, reuseReport } from "../domain/acceptance/evidenceReuseTestSupport.ts";
 import { expect, test, describe } from "bun:test";
 import { type CompletionCard, buildIssueCompletionCard, recordIssueCompletionCard } from "../domain/acceptance/completionCard.ts";
@@ -38,7 +37,6 @@ describe("issue-scoped PI acceptance coordinator", () => {
 
   test("reconciles post-acceptance delivery events without invoking PI again", async () => {
     const db = await fixture();
-    setMemoryReflectionEnabled(db, "demo", true);
     completedIssue(db, "Reflection recovery");
     await runPiAcceptanceCoordinatorOnce({ database: db, decideIssueAcceptance: async () => acceptance("accept") });
     await settleBrainVerdicts({ database: db });

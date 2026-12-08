@@ -1,4 +1,3 @@
-import { setMemoryReflectionEnabled } from "../pi/memory/memoryReflectionQueue.ts";
 import { acceptThroughBrain } from "./piAcceptanceApplicationTestFixtures.ts";
 import { evidenceReuseFixture, reuseReport } from "../domain/acceptance/evidenceReuseTestSupport.ts";
 import { EXECUTION_EVIDENCE_REVOKED_EVENT } from "../domain/acceptance/priorExecutionEvidence.ts";
@@ -124,7 +123,6 @@ describe("PI acceptance decision application", () => {
   test("automatically persists one reflection for accepted evidence; request failure never rolls back done", async () => {
     const db = await fixture();
     const seed = seedMemoryExperience(db);
-    setMemoryReflectionEnabled(db, "demo", true);
     db.sqlite.run("update issue_runs set status='succeeded', ended_at=? where id=?", [new Date().toISOString(), seed.legacyRunID]);
     recordIssueEvent(db, seed.issueID, "issue.pi_acceptance_requested.v1", { issue_run_id: seed.legacyRunID });
     const card = await buildIssueCompletionCard(db, seed.issueID);
@@ -139,7 +137,6 @@ describe("PI acceptance decision application", () => {
 
   test("final failure persists a diagnostic reflection but needs_user does not", async () => {
     const db = await fixture();
-    setMemoryReflectionEnabled(db, "demo", true);
     for (const outcome of ["failed", "needs_user"] as const) {
       const seed = seedMemoryExperience(db);
       db.sqlite.run("update issue_runs set status='failed', ended_at=? where id=?", [new Date().toISOString(), seed.legacyRunID]);

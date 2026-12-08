@@ -1,5 +1,5 @@
 import { seedMemoryExperience } from "../memory/memoryExperienceTestFixtures.ts";
-import { claimMemoryReflection, setMemoryReflectionEnabled, requestMemoryReflection } from "../memory/memoryReflectionQueue.ts";
+import { claimMemoryReflection, requestMemoryReflection } from "../memory/memoryReflectionQueue.ts";
 import { recordIssueEvent } from "../../db/repositories/issueEvents.ts";
 import { describe, expect, test } from "bun:test";
 import { listPiActionEvents } from "../../db/repositories/pi.ts";
@@ -14,7 +14,6 @@ describe("PI runtime tool registry adapter", () => {
   test("reflection exposes only bounded evidence and memory tools under a Host lease", async () => {
     const db = await openFixture();
     const seed = seedMemoryExperience(db);
-    setMemoryReflectionEnabled(db, "demo", true);
     db.sqlite.run("update issues set status='done' where id=?", [seed.issueID]);
     db.sqlite.run("update issue_runs set status='succeeded', ended_at=? where id=?", [new Date().toISOString(), seed.legacyRunID]);
     recordIssueEvent(db, seed.issueID, "issue.pi_acceptance_applied.v1", { action: "accept", run_id: seed.legacyRunID });

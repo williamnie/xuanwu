@@ -1,3 +1,4 @@
+import { recordOwnerMemoryTurn } from "../../pi/memory/memoryExtractSources.ts";
 import { objectBody as parseObjectBody } from "./piReportsApi.ts";
 import { writeResponse, pathPart } from "./piApi.ts";
 import { syncAppNoticesIntoSession } from "../../app/appNoticeSessionSync.ts";
@@ -122,7 +123,15 @@ export async function executePiConversationTurn(
       source: "rpc"
     });
     await absorbLateSteers(conversation.id, runtime.session);
-    return piConversationTurnResult(turn);
+    const result = piConversationTurnResult(turn);
+    if (turn.ownerMemorySource) {
+      try {
+        recordOwnerMemoryTurn(context.database, turn.turnID, turn.ownerMemorySource.projectId, prompt, result.text);
+      } catch {
+        console.warn("[pi-memory] owner conversation evidence unavailable");
+      }
+    }
+    return result;
   } finally {
     if (turn.contextReservation && !contextPresented) {
       failImContextProjectionReservation(context.database, turn.contextReservation, "turn_not_presented");

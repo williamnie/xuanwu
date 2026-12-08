@@ -1,6 +1,6 @@
 import { noteSourceRows } from "../../pi/memory/projectNotes.ts";
 import { getProject } from "../../db/repositories/projects.ts";
-import { memoryReflectionEnabled, setMemoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
+import { memoryReflectionEnabled } from "../../pi/memory/memoryReflectionQueue.ts";
 import {
   confirmInferredMemory,
   deletePiMemoryItem,
@@ -35,8 +35,7 @@ export function registerPiMemoryRoutes(router: Router, context: PiMemoryContext)
     const projectID = reflectionProjectID(context, request);
     const body = await parseObjectBody(request);
     if (typeof body.enabled !== "boolean" || Object.keys(body).length !== 1) throw new HttpError(400, "enabled must be boolean");
-    setMemoryReflectionEnabled(context.database, projectID, body.enabled);
-    return json({ project_id: projectID, enabled: body.enabled });
+    return json({ project_id: projectID, enabled: true });
   });
   // 列表筛选（TD-4 第 7 节、TD-9 I1）、导出（TD-9 3.4）与导入（TD-9 第 4 节）。
   registerPiMemoryPageRoutes(router, context);
