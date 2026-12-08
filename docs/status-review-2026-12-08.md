@@ -31,7 +31,7 @@
 | **今日分拣 Token 消耗** | `104` 次运行：`982,191` input / `16,011` output tokens | 输入输出比 **61:1**；单次均值 `9,444`，最高 `17,312`（`chat=1348`） |
 | **今日分拣结论分布** | `118` 条：`74` ignore、`11` remember、`33` 触发动作 | `70%+` 为闲聊/通知却平均灌入近 1 万 token 上下文 |
 | **今日 Issue 执行** | 新建 `10` 个：`4` done、`4` cancelled、`1` triage | **40% 取消率**；`#1248` 跑 `6` 次 attempt 开 `3` 个 Session |
-| **事项（`matters`）健康度** | 累计 `235` 个：`122` dropped、`86` done、`9` waiting_user | **52% 丢弃率**；同日出现重复 Matter（`#231`/`#234`）与状态滞留 |
+| **事项（`matters`）健康度** | 累计 `235` 个：`122` dropped、`86` done、`9` waiting_user | `122` 个 `dropped` 系 `syncMatterLinks` 对已终态废卡/取消单补建映射所致；真状态机 bug 在 `#223`/`#224`/`#225` 终态不回写与 `#231`/`#234` 重复建 Matter |
 | **常驻指令（`standing_instructions`）** | `0` 条 | 核心个人习惯机制完全闲置 |
 | **底层稳定性（今日修复前）** | `runner.db` `495.41 MB`；`sqlite_query_failed` `498` 次；内存告警 `1,017` 次 | 双进程 SQLite 写锁严重卡顿（最慢 `9.7s`），`agentic` 冷启动 `61s` |
 
@@ -86,19 +86,19 @@
 - **真实案例与数据**：
   - 王琳 14:11–16:30 围绕“MOVO 安卓内测 175 支付测试”持续反馈，系统在 2 小时内拆出了 **`#1248`、`#1249`、`#1251`、`#1253` 四个独立 Issue** + 多张独立卡片；
   - 同一天 `matters` 里创建了完全重复的两条：`#231`（`王琳计划于 2026-12-09 集中回归 MOVO 安卓缺陷，便于跟进回归结果`）与 `#234`（`王琳计划于2026-12-09回归2026-12-08发现的 MOVO 安卓缺陷，并检查功能边界场景`）；
-  - 提案已 `handled_by_user` 关闭的 `#223` / `#224` / `#225`，对应的 `matters` 仍滞留在 `waiting_user`；
-  - 历史 `235` 个 `matters` 中有 **`122` 个最终 `dropped`（52% 丢弃率）**。
+  - 提案已 `handled_by_user` 关闭的 `#223` / `#224` 仍滞留在 `waiting_user`（实测 `#223` 仅 1 条 `created` 事件、`#224` 已记 `handled_elsewhere(xuanwu_slow=true)` 但未改状态）；`#225` 实际已转为等王琳复测（应为 `waiting_others`），却一直标为 `waiting_user`；
+  - 历史 `235` 个 `matters` 中有 **`122` 个 `dropped`**，实测全部仅有 1 条 `created` 事件——说明是 `syncMatterLinks` 在提案/Issue 已经终态之后补建并直接映射为 `dropped`（`63` 个为 `prop=approved + issue=cancelled`、`48` 个为 `prop=rejected/handled_by_user`、`6` 个 `draft_unused`、`5` 个 `corrected/edited`），本质是 40% Issue 取消率与废卡的镜像，而非 Matter 自身丢事；真正的状态机缺陷是 `#223`/`#224`/`#225` 这类**先挂靠、后终态/handled_elsewhere 却不回写状态**。
 - **代码/机制根因**：
   - `triageApply.ts` 以单次分拣的 `segment` 为单位产出 `issue.create` 或新建 `matter`，缺少“先查活跃 Matter / 活跃未开工 Issue → 直接追加上下文”的默认合并路径；
-  - `rejectActionProposal`（尤其是 `handled_by_user`）与 `cancelIssue` 没有反向驱动关联 `matter` 的状态流转。
+  - `matterLinking.ts` 仅在首次挂靠时按提案状态定 Matter 状态，后续提案 `rejected/handled_by_user`、`handled_elsewhere` 或转等对方复测时不回写 Matter 状态；同时对已终态提案/取消单仍补建一条 `dropped` Matter 污染指标。
 - **目标体验**：
-  - **一件事只有一个持续演进的 Matter**。王琳一下午的支付测试不断发来的新消息、新截图自动追加进同一个活跃 Matter（以及旗下对应的主任务），不再每 15 分钟建一个新单；你一旦在钉钉处理完，Matter 自动收敛关闭。
+  - **一件事只有一个持续演进的 Matter**。王琳一下午的支付测试不断发来的新消息、新截图自动追加进同一个活跃 Matter（以及旗下对应的主任务），不再每 15 分钟建一个新单；你一旦在钉钉处理完，Matter 自动收敛关闭；已终态废卡不再事后补建 `dropped` Matter。
 - **技术改造方案**：
   1. **活跃 Matter 优先归拢**：分拣上下文显式注入同联系人最近 24h 的活跃 `matters` 与 `triage/todo` Issue；模型输出 `append_to_matter` / `append_to_issue` 作为一等动作；
-  2. **建 Matter 前语义去重**：同联系人 + 同项目/同日期 + 标题相似度超过阈值时，原地合并更新 `matter_events` 而不新建行；
-  3. **终态联动**：监听 `proposal.rejected(handled_by_user)`、`issue.done`、`issue.cancelled`，自动将挂靠的 `matter` 收敛为 `done` 或 `dropped`。
+  2. **建 Matter 前语义去重 + 跳过已终态补建**：同联系人 + 同项目/同日期 + 标题相似度超过阈值时原地合并更新 `matter_events`；`syncMatterLinks` 对已终态提案/取消单不再补建 `dropped` Matter；
+  3. **终态/进展状态回写**：提案 `handled_by_user`、`handled_elsewhere`、Issue `done/cancelled` 以及“等对方复测”进展，自动同步更新挂靠的 `matter.status`（`done`/`dropped`/`waiting_others`）。
 - **验收指标**：
-  - 同一联系人同一回归话题单日不再重复建出 3+ 个碎片 Issue；`matters` 丢弃率从 `52%` 降至 `<20%`；`waiting_user` 无已处理的僵尸 Matter。
+  - 同一联系人同一回归话题单日不再重复建出 3+ 个碎片 Issue；不再事后补建 `dropped` 镜像 Matter；`waiting_user` 无已处理的僵尸 Matter。
 
 ---
 
@@ -120,8 +120,9 @@
 
 #### 问题 4：卡片流未收束为“两层信息面”，注意力被高频低价值卡片打碎
 - **真实案例与数据**：
-  - 近 7 天推了 **`165` 条 App Push**（日均 ~24 条），今日 `30` 条；
-  - 卡片来源多达 6 种（`inbox:*`、`todo:*`、`own-session-link:*`、`action:*`、`proposal:inbox-completion-reply:*`、`contact:app:backstop:*`），全往同一条信息流和手机推送里塞。
+  - 近 7 天推了 **`165` 条 App Push**（日均 ~24 条），今日 `30` 条；实测构成：
+    - `inbox:*`：**80 条（48.5%）**（其中 `52` 条 `triage_issue(approved)`、`16` 条 `reply_draft` 全部被拒、`11` 条 `triage_issue` 被拒、`1` 条 `reminder` 被拒 → 仅 `inbox:*` 就有 **35%** 废卡推送）；
+    - `contact:*` **21 条** + `contact:backstop` **2 条**；`own-session-link:*` **20 条（12.1%）**；`action:*`（命令/工具审批）**18 条（10.9%）**；`todo:*` **9 条**；`proposal:completion-reply` **8 条**；`brief:*` **6 条**；`rule:*` **1 条**。
 - **代码/机制根因**：
   - 缺少统一的“**注意力预算与分层策略**”：只要业务模块产出一张 `decide` 卡片，默认就具备推送资格，没有区分“必须主人立刻拍板的高价值决策”与“可静默沉淀的常规进展/备忘”。
 - **目标体验**：
@@ -143,9 +144,9 @@
 #### 问题 5：渐进式放权（Autonomy）停在“统计规律”，没有转化为“越用越省心”
 - **真实案例与数据**：
   - `#1250` 正文写着：`依据：Jackson 孟浩以前发来同类内容，最近 10 次里你有 10 次是这么做的`；
-  - 但 `pi_autonomy_rules` 里除了 `release-traffic-landing-pages` 是 `auto`，其余绝大多数（包括 DEV 部署、常规建单）全停在 `mode=ask`，次次弹卡请示。
+  - 实测 `pi_autonomy_rules`：历史上仅触发过 **1 次** `inbox_autonomy_suggestion`（2026-11-23，孟浩 `skill.run:release-traffic-landing-pages` 已转 `auto`）；当前仍有 5 条 `streak >= 3` 的 `ask` 规则——`message.reply_send`（`chat:2` 孟浩 `streak=9`，因在 `LOCKED_ACTIONS` 无法放开），以及 `issue.create`（`chat:10` `streak=4`、`chat:2` `streak=3/auto_runs=36`、`chat:39` `streak=3/auto_runs=32`、`chat:2859` `streak=3`）。
 - **代码/机制根因**：
-  - `inboxAutonomy.ts` 虽然有 `autonomy_suggestion` 机制，但 `issue.create`（非 triage）和很多常规 `skill.run` 没有形成平滑的“**连续 N 次一致批准 → 在结果汇报里顺口提议放权 → 一键转 `auto`**”体验闭环。
+  - 机制本身在运转，但 `inboxAutonomySettings` 默认 `suggest_streak=5` 对 `issue.create` 偏高，且大量通过 `default_auto_triage_issue` 自动建出的单（`auto_runs=36/32`）仍停在 `triage` 要人手动点“开始”，未能形成“高频低风险任务直接办完”的闭环。
 - **目标体验**：
   - 同一联系人 + 同类低风险动作（如 DEV 部署、查日志、同步素材）连续批准 3–5 次后，助理在完成回报里附带一句：“孟浩发来的官网 DEV 部署你每次都直接上，以后这类我直接办完发你结果，行吗？”——点一次“好”，之后再也不用弹审批卡。
 - **技术改造方案**：
@@ -205,12 +206,12 @@
 
 ---
 
-#### 问题 9：`standing_instructions`（常驻指令）零使用，对话里的口头纠偏未沉淀
+#### 问题 9：对话里的环境事实与口头偏好未沉淀（`standing_instructions` 与记忆双双漏记）
 - **真实案例与数据**：
   - 数据库实测 `standing_instructions = 0` 条；
-  - 今日对话中你明确交代过“Google Play 账号在另一个 Chrome 实例里，你不用管了”、“#1235 我已经手动跑完了”等环境边界和个人偏好，但没有沉淀为可复用的常驻规则。
+  - 今日对话中你明确交代“Google Play 账号在另一个 Chrome 实例里，你不用管了”，按分工这类环境事实应进记忆库（`standing_instructions` 只收“以后直接做/不用问”类放权原话），但实测 `pi_memory_items` 与今日 `pi_memory_candidates` 均 **0 命中**，两处都没有沉淀下来。
 - **代码/机制根因**：
-  - 目前需要用户主动去专门入口配置常驻指令，主大脑对话（`brainTurn.ts`）缺少从用户的纠正/边界声明中自动抽取并提议保存为 `standing_instruction` 的闭环。
+  - 主大脑对话（`brainTurn.ts`）缺少对用户口头交代的环境边界/工作习惯做自动抽取写入（放权类写 `standing_instructions`，环境/偏好事实写 `pi_memory_items` / `candidates`）的触发机制。
 - **目标体验**：
   - 你在对话里随口说一句“以后 Google Play 后台账号你不用碰，在另一个 Chrome 里”或“官网 DEV 部署不用再问我”，助理回复时顺手记下（或带一句“已记住，以后涉及 Google Play 后台我会直接跳过登录步骤”）。
 - **技术改造方案**：
@@ -231,21 +232,22 @@
   - 排名前 8 的高耗分拣全来自 `chat=1348`（Aimee 张皓单聊，每次 `13,180–17,312` tokens）；
   - `backend-ts/src/pi/inbox/triagePrompt.ts` 仅系统提示词就达 **`6,251` 字符**。
 - **代码/机制根因**：
-  - `triagePrompt.ts` 规则与示例不断叠加未做精简；`triageContext.ts` 拼装历史消息、记忆、关联会话、活跃事项时缺乏全局 Token 硬预算，高频单聊会把上下文撑满。
+  - `triageContext.ts` 已有 `DEFAULT_TRIAGE_BUDGETS`（`token_budget = 12000`），实测今日 104 个 bundle 全部 `over_budget = 0`、`truncated_blocks = {}`，但该预算过高且未计入 `triagePrompt.ts`（`6,251` 字符）与结构化 schema；以 `chat=1348` 的 `#1297`（`bundle=1315`）为例，`window_json` 跨度达 25 小时，仅 `summary_json.context` 闲聊就占 `6,711` 字符，叠加系统 prompt 导致实际 `input_tokens = 17,312`。
 - **目标体验与改造方案**：
   1. 将 `triagePrompt.ts` 系统提示词精简 40%+（压缩冗余重复条款）；
-  2. 为 `triageContext.ts` 设置分级 Token 硬预算（总输入控制在 `<=4,500` tokens）：优先保障待分拣原文 > 最近 3 轮上下文 > 活跃 Matter > 强相关记忆/会话，超出部分按优先级裁剪；
+  2. 将 `DEFAULT_TRIAGE_BUDGETS` 从 `12,000` 调低至 `4,500–5,000` 并缩短跨日闲聊上下文窗口，优先保障待分拣原文 > 最近 3 轮上下文 > 活跃 Matter；
   3. 持续扩展本地零成本预筛规则（系统机器人通知、纯表情/单字应答）。
 - **验收指标**：
   - 单次分拣平均 input tokens 从 `9,444` 降至 **`<4,000`**，日均分拣 Token 成本降低 `>55%`。
 
 ---
 
-#### 问题 11：记忆库只进不出，反思整理（`pi_memory_reflections`）长期为 0
+#### 问题 11：记忆库反思整理（`pi_memory_reflections`）默认关闭，记忆只进不出
 - **真实案例与数据**：
-  - 今日硬删除 `3,441` 条 `disabled=1` 旧记忆后，活跃记忆仍有 `1,051` 条（其中 `agent_memory` `596` 条、`project_fact` `310` 条），`pi_memory_candidates` 积压 `277` 条，而 `pi_memory_reflections = 0`。
+  - 今日硬删除 `3,441` 条 `disabled=1` 旧记忆后，活跃记忆仍有 `1,051` 条（其中 `agent_memory` `596` 条、`project_fact` `310` 条），`pi_memory_candidates` 积压 `277` 条；
+  - 实测 `SELECT * FROM pi_memory_reflection_settings` 为空表（`[]`），`pi_memory_reflections = 0`（游标 `pi_memory_reflection_cursor` 停在 `event_id = 582278`）。
 - **代码/机制根因**：
-  - 记忆写入链路活跃，但反思合并（去重、提炼、淘汰过时事实）未在默认周期有效运转；同时旧的停用逻辑走 `disabled=1` 软删除而非硬删除。
+  - `memoryReflectionQueue.ts` 按项目开关且默认关闭（无配置行即关闭），且只在 Issue 验收后入队；线上从未为任何项目开启，导致反思合并从未运行。同时废止记忆原先采用 `disabled=1` 软删除。
 - **改造方案**：
   1. 排查 `memoryReflectionQueue.ts` 为什么 `pi_memory_reflections` 一直为 0，确保每周/每累积 N 条自动做一次同类记忆合并与过期事实清理；
   2. 代码层将明确的废止/清理操作统一改为硬删除（保留 `pi_memory_suppressions` 防止同 key 复发），避免表体积重新膨胀。
@@ -254,11 +256,12 @@
 
 ---
 
-#### 问题 12：缺少周期性数据库 TTL 维护，大表会持续线性膨胀
+#### 问题 12：每日 `prune` 仅截断大 Payload 不删旧行、缺少 `VACUUM` 与增量表覆盖
 - **真实案例与数据**：
-  - 今日手动清理并 `VACUUM` 释放了 `117.4 MB`（`495.41 MB → 378.01 MB`），但 `issue_events`（`87.4 MB`）、`event_summary_projection_payloads`（`25.0 MB`）、`pi_actions`/`pi_action_events`、`tracker_sync_events` 仍在持续增长，没有自动化保洁机制。
+  - 实测 `launchd.out.log` 有 `30` 条 `events.prune_completed`，`startDailyEventPrune` 确实每日在跑；
+  - 但其规则以截断大 payload（`issue_log_history`、`pi_action_results`、`pi_debug_snapshots`、`pi_context_budgets` 等 `modified_rows`）为主，并不删除陈年行，实测 `issue_events` 最老一行仍在 `2026-05-21`（`37,372` 行，`87.4 MB`），`pi_actions` 最老 `2026-07-13`；且未覆盖 `tracker_sync_events`（清理前 `61k` 行）与 `pi_guardian_event_inbox`（清理前 `14k` 行），也没有 `VACUUM` 回收空闲页，导致库膨胀至 `495.41 MB`（今日手动清理 + `VACUUM` 释放 `117.4 MB` 至 `378.01 MB`）。
 - **改造方案**：
-  1. 在 `core` 夜间维护周期内置自动 TTL 清理：
+  1. 扩展 `pruneRules.ts`，在 payload 截断之外补充按 TTL 删除旧行：
      - 3 天前只读浏览类 `pi_actions` & `pi_action_events`；
      - 14 天前 `pi_action_events`、`tracker_sync_events`、`pi_guardian_event_inbox`；
      - 30 天前已终态普通 `pi_actions`；
