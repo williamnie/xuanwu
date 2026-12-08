@@ -880,5 +880,7 @@
  "b.pi.inbox.issueGoal.note": "「要做什么」是玄武按原文整理的，可能有错；和最终目的、限制或原文冲突时，以它们为准。",
  "b.pi.inbox.issueGoal.precedent": "{who}以前发来同类内容，最近 {total} 次里你有 {count} 次是这么做的",
  "b.pi.inbox.issueGoal.chosen": "用户在确认卡上亲自选的",
- "b.pi.inbox.issueGoal.standing": "用户交代过，{who}发来分支或提交时直接这么做"
+ "b.pi.inbox.issueGoal.standing": "用户交代过，{who}发来分支或提交时直接这么做",
+  "b.pi.inbox.triageIssueFollowup.heading": "收件箱追加的外部消息（仅供参考）",
+  "b.domain.handoff.inboxFollowupRefs": "执行期间收到的补充消息记录：{refs}"
 }

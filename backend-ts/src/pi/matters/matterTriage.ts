@@ -10,28 +10,45 @@ import type { RunnerDatabase } from "../../db/database.ts";
 import { addMatterIntent, appendMatterEvent, linkEntity, matterForEntity, resolveMatterId } from "./matterStore.ts";
 
 export type MatterContextRef = { ref: string; matter_id: number };
-type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null };
+type CandidateRow = { id: number; title: string; status: string; updated_at: string; quote: string | null; cross_chat: string };
 
 const CANDIDATE_LIMIT = 5;
 const STATUS_TEXT: Record<string, string> = {
   open: "刚记下", in_progress: "在做", waiting_user: "等用户", waiting_others: "等对方"
 };
 
-/** 本会话里挂过消息、还没办完的事，最近动过的在前。 */
-export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize: (text: string) => string): { lines: string[]; refs: MatterContextRef[] } {
-  const rows = db.sqlite.query<CandidateRow, [number]>(`
+/** 当前会话优先，同一平台同一发送方近 24 小时内的其他事项补足余量。 */
+export function matterCandidates(db: RunnerDatabase, chatId: number, neutralize: (text: string) => string,
+  options: { senderKeys?: string[]; source?: string; now?: Date } = {}
+): { lines: string[]; refs: MatterContextRef[] } {
+  const senderKeys = [...new Set((options.senderKeys ?? []).filter(Boolean))];
+  const since = new Date((options.now ?? new Date()).getTime() - 86_400_000).toISOString();
+  const rows = db.sqlite.query<CandidateRow, Array<string | number>>(`
+    with linked as (
+      select l.matter_id, e.inbox_chat_id, coalesce(c.label, '') as label, e.id
+      from matter_links l join external_events e on e.id = cast(l.entity_id as integer)
+      left join inbox_chats c on c.id = e.inbox_chat_id
+      where l.entity_type = 'external_event' and (
+        e.inbox_chat_id = ? ${senderKeys.length ? `or (e.source = ? and e.is_self = 0
+          and e.sender_key in (${senderKeys.map(() => "?").join(",")}) and e.occurred_at >= ?)` : ""}
+      )
+    ), ranked as (
+      select matter_id, inbox_chat_id, label,
+        row_number() over (partition by matter_id order by (inbox_chat_id = ?) desc, id desc) as rank
+      from linked
+    )
     select m.id, m.title, m.status, m.updated_at,
+      case when x.inbox_chat_id <> ? then x.label else '' end as cross_chat,
       (select raw_quote from matter_intents i where i.matter_id = m.id order by i.id desc limit 1) as quote
-    from matters m
-    where m.status not in ('done', 'dropped') and m.merged_into = 0
-      and exists (select 1 from matter_links l join external_events e on e.id = cast(l.entity_id as integer)
-                  where l.matter_id = m.id and l.entity_type = 'external_event' and e.inbox_chat_id = ?)
-    order by m.updated_at desc, m.id desc limit ${CANDIDATE_LIMIT}
-  `).all(chatId);
+    from ranked x join matters m on m.id = x.matter_id
+    where x.rank = 1 and m.status not in ('done', 'dropped') and m.merged_into = 0
+    order by (x.inbox_chat_id = ?) desc, m.updated_at desc, m.id desc limit ${CANDIDATE_LIMIT}
+  `).all(chatId, ...(senderKeys.length ? [options.source ?? "", ...senderKeys, since] : []), chatId, chatId, chatId);
   const refs = rows.map((row, index) => ({ ref: `m${index + 1}`, matter_id: row.id }));
   const lines = rows.map((row, index) => {
     const quote = (row.quote ?? "").replace(/\s+/g, " ").slice(0, 120);
-    return `- m${index + 1}（${STATUS_TEXT[row.status] ?? row.status}）${neutralize(row.title.slice(0, 80))}${quote ? `｜原话：${neutralize(quote)}` : ""}`;
+    const source = row.cross_chat ? `｜来源：${neutralize(row.cross_chat.slice(0, 40))}` : "";
+    return `- m${index + 1}（${STATUS_TEXT[row.status] ?? row.status}）${neutralize(row.title.slice(0, 80))}${source}${quote ? `｜原话：${neutralize(quote)}` : ""}`;
   });
   return { lines, refs };
 }

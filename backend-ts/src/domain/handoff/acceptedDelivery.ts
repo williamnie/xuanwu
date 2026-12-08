@@ -69,11 +69,17 @@ export async function prepareAcceptedDelivery(db: RunnerDatabase, card: Completi
   if (linked.some(item => item.status !== "passed")) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.7"));
   if (!scope.paths.length && scope.baseline !== scope.final) scope.problems.push(bt("b.domain.handoff.acceptedDelivery.8"));
   const problems = [...new Set(scope.problems)];
+  const followupRefs = db.sqlite.query<{ id: number }, [number]>(`
+    select id from issue_events where issue_id = ? and type = 'issue.inbox_followup.v1'
+      and json_valid(payload) and json_extract(payload, '$.during_execution') = 1
+    order by id desc limit 3
+  `).all(card.issue.id).map((item) => `issue_event:${item.id}`);
   const handoff: HandoffRecord = {
     schema_version: 1, id: makeDomainID("handoff", "derived", `accepted-${card.fingerprint}`),
     work_id: workID, run_ids: runIDs, evidence_ids: [...new Set(linked.map(item => item.id))],
     revision: 0, status: problems.length ? "draft" : "ready", created_at: now, updated_at: now,
-    summary: redactSensitiveText(bt("b.domain.handoff.acceptedDelivery.10", { title: card.issue.title, value: decision.result_summary ? bt("b.domain.handoff.acceptedDelivery.9", { value: decision.result_summary.replace(/\s*\n\s*/g, " ") }) : "", rationale: decision.rationale })).slice(0, 4096),
+    summary: redactSensitiveText(bt("b.domain.handoff.acceptedDelivery.10", { title: card.issue.title, value: decision.result_summary ? bt("b.domain.handoff.acceptedDelivery.9", { value: decision.result_summary.replace(/\s*\n\s*/g, " ") }) : "", rationale: decision.rationale }) + (followupRefs.length
+      ? ` ${bt("b.domain.handoff.inboxFollowupRefs", { refs: followupRefs.join(", ") })}` : "")).slice(0, 4096),
     baseline_revision: scope.baseline, final_revision: scope.final, review_ref: `pi-acceptance:${card.fingerprint}`,
     changed_files: scope.paths, delivery: { mode: "local_changes", working_tree_ref: scope.final }, delivery_actions: [],
     risks: problems.map((summary, index) => ({ id: `observation_${index}`, severity: "medium", summary,

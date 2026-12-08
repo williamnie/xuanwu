@@ -1,3 +1,4 @@
+import { appendInboxIssueFollowup } from "./triageIssueFollowup.ts";
 /**
  * TD-1 7.2 引擎校验与 7.3 结论落地。
  *
@@ -93,7 +94,7 @@ export type TriagePlan = {
   status: "applied" | "invalid" | "skipped";
 };
 
-type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions" | "matters">>;
+type PlanContext = Pick<TriageContext, "triage_refs" | "segment"> & Partial<Pick<TriageContext, "own_sessions" | "matters" | "blocks">>;
 
 /** 7.2 第 1–6 条的确定性校验。`output=null` 表示 schema 两次校验都失败。 */
 export function planTriageDecisions(
@@ -138,6 +139,10 @@ export function planTriageDecisions(
     }
     if (fresh.length === 0) { notes.push(`decision ${index}: no uncovered refs; dropped`); return; }
     fresh.forEach((ref) => covered.add(ref));
+    if (decision.conclusion === "ignore" && decision.reason === "resolved_elsewhere" && !context.blocks?.cross_chat_replies) {
+      planned.push(make("needs_review", fresh, "missing_cross_chat_reply", decision));
+      return;
+    }
     const normalized = normalizeDecision(make(decision.conclusion as InboxConclusion, fresh, clean(decision.reason), decision), decision, index, notes);
     planned.push(withMatter(withRelatedSession(normalized, decision, context.own_sessions ?? [], index, notes), decision, context.matters ?? [], index, notes));
   });
@@ -259,6 +264,7 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
       }) : null;
       const decision: PlannedDecision = skillPlan && !skillPlan.ok ? skillFallback(db, planned) : planned;
       const projectId = decision.conclusion === "triage_issue" ? resolveProject(decision, input.context.project, requiring) : null;
+      const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       let proposalId = "";
       let attentionId = 0;
       const writtenMemories = writeMemories(db, chat, decision, segmentSenders, projectId?.project_id ?? "", now);
@@ -293,7 +299,12 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
           };
           // ADR-XW-0102：和你自己在做的某个会话有关时先问你，不直接出提案。
           if (decision.related_session) attentionId = createOwnSessionLinkItem(db, { ...deferred, bundleId: input.bundleId, intakeRunId: attentionIntakeRun() });
-          else proposalId = createDecisionProposal(db, deferred);
+          else {
+            const addedTo = matterId && decision.conclusion === "triage_issue"
+              ? appendInboxIssueFollowup(db, matterId, projectId?.project_id ?? "", decision.event_ids, input.context.segment)
+              : null;
+            if (!addedTo) proposalId = createDecisionProposal(db, deferred);
+          }
           break;
         }
         case "reminder":
@@ -335,7 +346,6 @@ export function applyTriageDecisions(db: RunnerDatabase, input: TriageApplyInput
         project_id: projectId?.project_id ?? "", proposal_id: proposalId, attention_item_id: attentionId, memory_ids: writtenMemories
       }, now);
       markCovered(db, chat.id, record.id, decision.event_ids);
-      const matterId = decision.matter_id ?? (decision.conclusion === "ignore" ? null : quotedMatterFor(db, chat.id, decision.event_ids));
       if (matterId) attachToMatter(db, { ...decision, matter_id: matterId }, input.context.segment, now);
       if (decision.conclusion === "triage_issue" || decision.conclusion === "run_skill" || decision.conclusion === "reminder") {
         if (decision.conclusion !== "reminder") {

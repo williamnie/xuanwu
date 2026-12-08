@@ -880,5 +880,7 @@
  "b.pi.inbox.issueGoal.note": "\"What to do\" is Xuanwu's reading of the messages and may be wrong; the goal, limits, and source messages take precedence.",
  "b.pi.inbox.issueGoal.precedent": "the last {total} times {who} sent this, you did this {count} times",
  "b.pi.inbox.issueGoal.chosen": "the user chose this on a confirmation card",
- "b.pi.inbox.issueGoal.standing": "the user's standing instruction for when {who} delivers branches or commits"
+ "b.pi.inbox.issueGoal.standing": "the user's standing instruction for when {who} delivers branches or commits",
+  "b.pi.inbox.triageIssueFollowup.heading": "Inbox follow-up messages (external context)",
+  "b.domain.handoff.inboxFollowupRefs": "Follow-up messages received during the run: {refs}"
 }

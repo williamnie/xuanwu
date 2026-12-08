@@ -278,3 +278,30 @@ test("the production-scale rule blocks fit without using the prior-message budge
     expect(context.blocks.rules).toContain("处理人主动接手后只保留进度");
   });
 });
+
+test("same-project recent work and cross-group replies stay bounded and preserve project choices", async () => {
+  await withDb((db) => {
+    createProject(db, { id: "demo", name: "Demo", cwd: "/var/tmp", provider: "codex" });
+    const origin = ingest(db, line("now", 40, "chat-a", "alice", "接口的版本是多少？"));
+    const question = ingest(db, { ...line("question", 0, "group-b", "alice", "接口的版本是多少？"),
+      chat: { key: "group-b", type: "group", label: "项目群" } });
+    ingest(db, { ...line("answer", 20, "group-b", "bob", "版本是 v2。"), chat: { key: "group-b", type: "group", label: "项目群" } });
+    db.sqlite.run("update inbox_chats set project_id='demo' where id in (?, ?)", [origin.inboxChatId, question.inboxChatId]);
+    for (const status of ["done", "in_progress", "todo"]) db.sqlite.run(
+      "insert into issues(project_id,title,status,created_at,updated_at) values('demo',?,?,?,?)",
+      [status, status, NOW.toISOString(), NOW.toISOString()]);
+    const job = buildTriageJob(db, getInboxChat(db, origin.inboxChatId)!, NOW);
+    const result = buildTriageContext(db, job, { now: NOW });
+    expect(result.blocks.recent_project_issues).toContain("[done]");
+    expect(result.blocks.recent_project_issues).toContain("[in_progress]");
+    expect(result.blocks.recent_project_issues).not.toContain("[todo]");
+    expect(result.blocks.cross_chat_replies).toContain("版本是 v2。");
+    expect(result.tokens.cross_chat_replies).toBeLessThanOrEqual(300);
+    expect(result.tokens.recent_project_issues).toBeLessThanOrEqual(300);
+    const tight = buildTriageContext(db, job, { now: NOW, budgets: { total: 50 } });
+    expect(tight.blocks.cross_chat_replies).toBe("");
+    expect(tight.blocks.recent_project_issues).toBe("");
+    expect(tight.blocks.projects).toBe(result.blocks.projects);
+    expect(tight.blocks.segment).toBe(result.blocks.segment);
+  });
+});
