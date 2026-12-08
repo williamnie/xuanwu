@@ -94,7 +94,7 @@ describe("triage context: user corrections of this chat", () => {
       ]);
       expect(context.text).toContain(context.blocks.corrections);
       expect(context.text.indexOf(HEADING)).toBeGreaterThan(context.text.indexOf("## 本会话先前结论"));
-      expect(context.text.indexOf(HEADING)).toBeLessThan(context.text.indexOf("## 本会话未完成事项"));
+      expect(context.text.indexOf(HEADING)).toBeLessThan(context.text.indexOf("## 本会话及同人近期未完成事项"));
       expect(context.blocks.corrections).not.toContain("结论没错的标注");
       expect(context.blocks.corrections).not.toContain("B 会话");
     });

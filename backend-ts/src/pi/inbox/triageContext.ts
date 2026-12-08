@@ -41,7 +41,7 @@ export type TriageContextBudgets = {
 
 /** 6.1 默认预算（tokens）。 */
 export const DEFAULT_TRIAGE_BUDGETS: TriageContextBudgets = {
-  total: 12_000, self: 1_000, rules: 2_500, projects: 1_500, memory: 1_500, decisions: 1_000, openItems: 500, corrections: 800, userRules: 1500, ownSessions: 1400
+  total: 5_000, self: 400, rules: 950, projects: 350, memory: 450, decisions: 300, openItems: 300, corrections: 350, userRules: 500, ownSessions: 350
 };
 export const PRIOR_MESSAGE_LIMIT = 30;
 export const MEMORY_ITEM_LIMIT = 8;
@@ -75,6 +75,7 @@ export type TriageContextMessage = {
   is_self: boolean;
   /** 只有段内他人消息为 true */
   to_triage: boolean;
+  has_attachments?: boolean;
   text: string;
 };
 
@@ -128,7 +129,14 @@ export function buildTriageContext(
   const pending = new Set(job.pendingEventIds);
   // 只取本会话、且属于段的事件；调用方传错会话的事件在这里被丢弃。
   const segmentEvents = job.events.filter((event) => event.inbox_chat_id === chat.id);
-  const segment = segmentEvents.map((event) => message(event, pending.has(event.id) && !event.is_self, timeZone));
+  const attachmentIds = segmentEvents.length ? new Set(db.sqlite.query<{ id: number }, number[]>(
+    `select id from external_events where id in (${segmentEvents.map(() => "?").join(",")})
+      and json_array_length(case when json_valid(attachments_json) then attachments_json else '[]' end) > 0`
+  ).all(...segmentEvents.map((event) => event.id)).map((row) => row.id)) : new Set<number>();
+  const segment = segmentEvents.map((event) => ({
+    ...message(event, pending.has(event.id) && !event.is_self, timeZone),
+    ...(attachmentIds.has(event.id) ? { has_attachments: true } : {})
+  }));
   const truncatedBlocks: TriageContextBlockName[] = [];
 
   const selfBlock = fitBlock(selfParts(options.self), budgets.self, "self", truncatedBlocks);
@@ -160,10 +168,13 @@ export function buildTriageContext(
   const precedentsBlock = precedentText(precedents);
 
   let memoryItems = memoryFor(db, chat, segment, chat.project_id, budgets.memory, now);
-  const firstSegmentId = segmentEvents[0]?.id;
+  const firstEvent = segmentEvents[0];
+  const firstSegmentId = firstEvent?.id;
+  const priorCutoff = Date.parse(firstEvent?.occurred_at ?? "") - 6 * 60 * 60 * 1000;
   let prior = firstSegmentId === undefined ? [] : listInboxChatMessages(db, chat.id, {
     beforeId: firstSegmentId, limit: PRIOR_MESSAGE_LIMIT, newestFirst: true
-  }).map((event) => message(event, false, timeZone));
+  }).filter((event, index, rows) => index >= rows.length - 5 || Date.parse(event.occurred_at) >= priorCutoff)
+    .map((event) => message(event, false, timeZone));
 
   const quoted = quotedContext(db, segmentEvents, prior, timeZone);
   const header = headerText(chat, now, timeZone);
@@ -172,16 +183,16 @@ export function buildTriageContext(
   const render = () => [header, selfBlock, rulesBlock, userRulesBlock, projectsBlock, ...(autonomyBlock ? [autonomyBlock] : []), ...(skillsBlock ? [skillsBlock] : []), memoryBlock, decisionsBlock,
     ...(correctionsBlock ? [correctionsBlock] : []), openBlock, ownSessionsBlock, ...(mattersBlock ? [mattersBlock] : []), priorBlock, ...(precedentsBlock ? [precedentsBlock] : []), ...(quoted.text ? [quoted.text] : []), segmentBlock, CLOSING_INSTRUCTION].join("\n\n");
   const trimmed = { prior_messages: 0, memory_items: 0 };
-  // 6.1：超预算时由远到近裁掉上文，然后裁记忆；段本身不裁。按渲染后的全文计，和返回的 tokens.total 同一口径。
-  while (estimateTokens(render()) > budgets.total && prior.length > 0) {
-    prior = prior.slice(1);
-    trimmed.prior_messages++;
-    priorBlock = priorText(prior);
-  }
+  // 保留待分拣原文，优先裁记忆，再从最远的上文开始裁。
   while (estimateTokens(render()) > budgets.total && memoryItems.length > 0) {
     memoryItems = memoryItems.slice(0, -1);
     trimmed.memory_items++;
     memoryBlock = memoryText(memoryItems);
+  }
+  while (estimateTokens(render()) > budgets.total && prior.length > 0) {
+    prior = prior.slice(1);
+    trimmed.prior_messages++;
+    priorBlock = priorText(prior);
   }
 
   const blocks: Record<TriageContextBlockName, string> = {

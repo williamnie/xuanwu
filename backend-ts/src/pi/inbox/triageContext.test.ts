@@ -1,3 +1,4 @@
+import { isTrivialChitchatSegment } from "./triagePrefilter.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ import { emptyFields, mergeDraft } from "../projectProfile/profileFields.ts";
 import { rememberInferredMemory } from "../memory/inferredMemory.ts";
 import { ingestInboxEvent } from "./inboxIngest.ts";
 import { buildTriageJob } from "./inboxScheduler.ts";
-import { buildTriageContext, localDateTime, neutralize, saveTriageContextSnapshot } from "./triageContext.ts";
+import { buildTriageContext, DEFAULT_TRIAGE_BUDGETS, localDateTime, neutralize, saveTriageContextSnapshot } from "./triageContext.ts";
 import type { SourceEventLine } from "./sourceEvent.ts";
 
 // 全部为构造数据，不含任何真实会话或联系人。
@@ -192,9 +193,9 @@ describe("TD-1 6.1 blocks and budgets", () => {
     });
   });
 
-  test("over budget: prior messages are trimmed from the farthest, then memories; the segment is never trimmed", async () => {
+  test("over budget: memories are trimmed first; the segment is never trimmed", async () => {
     await withDb((db) => {
-      const { chatA, ids } = seedInterleaved(db);
+      const { chatA } = seedInterleaved(db);
       rememberInferredMemory(db, { source: SOURCE, inboxChatID: chatA, senders: ["u-alice"] }, [{ text: "一条会话记忆", kind: "episode" }]);
       const job = buildTriageJob(db, getInboxChat(db, chatA)!, NOW);
       const full = buildTriageContext(db, job, { now: NOW });
@@ -202,9 +203,9 @@ describe("TD-1 6.1 blocks and budgets", () => {
 
       const withoutFarthest = full.tokens.total - 5;
       const trimmedPrior = buildTriageContext(db, job, { now: NOW, budgets: { total: withoutFarthest } });
-      expect(trimmedPrior.prior.map((item) => item.event_id)).toEqual([ids.a2!.eventId]);
-      expect(trimmedPrior.trimmed.prior_messages).toBe(1);
-      expect(trimmedPrior.memory_ids).toHaveLength(1);
+      expect(trimmedPrior.prior).toEqual(full.prior);
+      expect(trimmedPrior.trimmed.prior_messages).toBe(0);
+      expect(trimmedPrior.memory_ids).toHaveLength(0);
 
       const tiny = buildTriageContext(db, job, { now: NOW, budgets: { total: 10 } });
       expect(tiny.prior).toEqual([]);
@@ -224,5 +225,32 @@ describe("TD-1 6.1 blocks and budgets", () => {
       expect(context.blocks.rules).toContain("第 0 条");
       expect(context.trimmed.truncated_blocks).toContain("rules");
     });
+  });
+});
+
+test("default budget is 5000 and six-hour history keeps at least five messages", async () => {
+  expect(DEFAULT_TRIAGE_BUDGETS.total).toBe(5000);
+  await withDb((db) => {
+    const previous = Array.from({ length: 8 }, (_, index) => ingest(db,
+      line(`old-${index}`, -28800 + index, "window", "alice", `previous ${index}`)));
+    for (const item of previous) db.sqlite.run("update external_events set inbox_status='covered' where id=?", [item.eventId]);
+    const recent = ingest(db, line("recent", -3600, "window", "alice", "recent"));
+    db.sqlite.run("update external_events set inbox_status='covered' where id=?", [recent.eventId]);
+    ingest(db, line("pending", 0, "window", "alice", "pending"));
+    const job = buildTriageJob(db, getInboxChat(db, recent.inboxChatId)!, NOW);
+    expect(buildTriageContext(db, job, { now: NOW }).prior.map((item) => item.event_id)).toEqual(
+      [...previous.slice(-4), recent].map((item) => item.eventId)
+    );
+  });
+});
+
+test("emoji-only prefilter preserves a message with an attachment", async () => {
+  await withDb((db) => {
+    const stored = ingest(db, { ...line("emoji", 0, "chat", "alice", "🧑🏽‍💻"),
+      attachments: [{ kind: "file", name: "details.txt", ref: "file-1" }] });
+    const job = buildTriageJob(db, getInboxChat(db, stored.inboxChatId)!, NOW);
+    const { segment } = buildTriageContext(db, job, { now: NOW });
+    expect(isTrivialChitchatSegment(segment)).toBe(false);
+    expect(isTrivialChitchatSegment(segment.map((message) => ({ ...message, has_attachments: false })))).toBe(true);
   });
 });
