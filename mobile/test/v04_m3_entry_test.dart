@@ -95,6 +95,18 @@ class _FakeMatterApi implements MatterApi {
             createdAt: '2026-12-06T07:05:00Z',
             payload: {'proposal_id': 'prop-9', 'text': 'v0.4.0 已经部署到 Mac mini。'},
           ),
+          const AppMatterEvent(
+            id: 3,
+            kind: 'owner_progress',
+            createdAt: '2026-12-06T07:03:00Z',
+            payload: {'text': '在电脑上复查列表断点。'},
+          ),
+          const AppMatterEvent(
+            id: 4,
+            kind: 'owner_replied',
+            createdAt: '2026-12-06T07:04:00Z',
+            payload: {'text': '已答复需要复测。'},
+          ),
           if (corrected)
             const AppMatterEvent(
               id: 2,
@@ -262,4 +274,25 @@ void main() {
     expect(matterApi.corrections, [(42, 'prop-9', '这个要我亲自确认')]);
     expect(find.text('已纠正'), findsOneWidget);
   });
+  for (final brightness in Brightness.values) {
+    testWidgets('事项详情显示主人接手进展与回复（$brightness，320px）', (tester) async {
+      tester.view.physicalSize = const Size(320, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final repo = DemoFeedRepository(page: const FeedPage(items: [], status: AppStatus(waiting: 0, running: 0)));
+      await tester.pumpWidget(ProviderScope(overrides: [
+        feedRepositoryProvider.overrideWithValue(repo),
+        matterApiProvider.overrideWithValue(_FakeMatterApi()),
+      ], child: MaterialApp(theme: buildXwTheme(brightness), home: const ThreadScreen())));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('header-quiet-matters')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('原话与追加要求').first);
+      await tester.pumpAndSettle();
+      expect(find.text('你在电脑上推进 · 在电脑上复查列表断点。'), findsOneWidget);
+      expect(find.text('你已回复 · 已答复需要复测。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
 }
